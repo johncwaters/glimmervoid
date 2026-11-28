@@ -75,7 +75,6 @@
   "public/settings-link.ts",
   "public/settings/settings-controls.ts",
   "public/settings/settings-panel.ts",
-  "public/settings/settings-readouts.ts",
   "public/settings/settings-rows.ts",
   "public/sheet-width.ts",
   "public/shortcuts.ts",

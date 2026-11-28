@@ -8,7 +8,8 @@ import { isExperimentalSection, isExperimentalSetting } from '#shared/settings/r
 import { hasUnsavedEdit, isAtDefault, pageScopeOf, resetConfirmationOf, resetValueOf, rowChipsOf, secretEnvironmentSource, shouldShowDangerWarning } from './settings-view-core.ts';
 import { settingsHash } from '../settings-link.ts';
 import { contentEl, draftByControl, fieldErrorById, replaceSettingsHash, saveStatusById, sectionOfSetting, selectedPage, settingsPayload, storedValue } from './settings-panel-state.ts';
-import { buildExperimentalTag, buildStatusSlot, renderReadout } from './settings-readouts.ts';
+import { renderReadout } from './SettingsReadout.tsx';
+import { buildStatusSlot } from './SettingsStatusSlot.tsx';
 import { commitSetting } from './settings-save.ts';
 import { isTextField, renderControl } from './settings-controls.ts';
 
@@ -204,4 +205,18 @@ function refreshSettingsStatus() {
   }
 }
 
-export { focusControl, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshVisibleRows, renderChips, renderRow };
+function externalLink(label: string, href: string) {
+  const link = el('a', 'settings-about-link', label);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
+
+function buildExperimentalTag() {
+  const element = tag({ text: 'Experimental', tone: 'warning' });
+  element.classList.add('settings-view-experimental-tag');
+  return element;
+}
+
+export { buildExperimentalTag, externalLink, focusControl, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshVisibleRows, renderChips, renderRow };

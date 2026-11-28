@@ -1,11 +1,10 @@
-import { For, Show, createMemo, onSettled } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
 import { formatAgo } from '../poll-ago.ts';
 import { Button } from '../ui/Button.tsx';
-import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { UpdateActionId } from '../updates-view-core.ts';
-import { onSettingsUpdateChanged, requestUpdateApply, requestUpdateCheck, restartServer, settingsUpdateState } from './settings-panel-bridge.ts';
+import { requestUpdateApply, requestUpdateCheck, restartServer, settingsUpdateState } from './settings-panel-bridge.ts';
 import { settingsPayload } from './settings-panel-state.ts';
 import { SettingsUpdateProgress } from './SettingsUpdateProgress.tsx';
 import { updateStatusDisplayOf } from './settings-view-core.ts';
@@ -29,12 +28,7 @@ function runUpdateAction(actionId: UpdateActionId): void {
 }
 
 export function SettingsUpdateStatus(): JSX.Element {
-  const updateFrames = createSyncedSignal(0);
-  onSettled(() => onSettingsUpdateChanged(() => updateFrames.update((count) => count + 1)));
-  const display = createMemo(() => {
-    updateFrames.read();
-    return updateStatusDisplayOf(settingsUpdateState(), settingsPayload.checkForUpdates, UPDATE_TIME_FORMATTERS);
-  });
+  const display = createMemo(() => updateStatusDisplayOf(settingsUpdateState(), settingsPayload.checkForUpdates, UPDATE_TIME_FORMATTERS));
 
   return (
     <>

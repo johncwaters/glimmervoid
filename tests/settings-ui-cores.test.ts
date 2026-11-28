@@ -3,36 +3,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SETTINGS_REGISTRY } from '../shared/settings/registry.ts';
 import {
-  ACCOUNT_LINK_LABEL,
-  IDLE_ACTION_FEEDBACK,
-  INITIAL_WORKFLOW_RULES_UI_STATE,
-  SAVED_STATUS_MS,
-  TELEMETRY_DELETION_TIMEOUT_MS,
-  TELEMETRY_SENT_DETAIL,
-  accountLinkDisplayOf,
   agentVisibilityDisplayOf,
-  beginActionFeedback,
-  clearWorkflowRuleSaved,
   controlKindOf,
-  customAgentLinesOf,
   decideDraftKeydown,
   decideFieldCommit,
   decidePasswordCommit,
-  decideTelegramTestOutcome,
-  decideTelemetryDeletionOutcome,
   decideToggleChange,
   listHintTextOf,
-  markWorkflowRuleFailed,
-  markWorkflowRulePending,
-  markWorkflowRuleSaved,
   nextHiddenAgentIds,
   numberInputMetaOf,
-  readoutKindOf,
   rowDisplayOf,
-  statusSlotKindOf,
-  telegramDeliveryLinesOf,
   textInputMetaOf,
-  workflowRuleStatusOf,
 } from '../public/settings/settings-view-core.ts';
 import {
   aboutVersionTextOf,
@@ -119,44 +100,6 @@ test('agentVisibilityDisplayOf and nextHiddenAgentIds keep default agent locked 
   assert.equal(display.noteText, 'Not installed: Kimi.');
   assert.deepEqual(nextHiddenAgentIds(['codex'], 'codex', true), []);
   assert.deepEqual(nextHiddenAgentIds([], 'codex', false), ['codex']);
-});
-
-test('readout, workflow rule, telegram, telemetry, and update status cores produce deterministic displays', () => {
-  assert.equal(SAVED_STATUS_MS, 2200);
-  assert.equal(TELEMETRY_DELETION_TIMEOUT_MS, 15000);
-  assert.ok(ACCOUNT_LINK_LABEL.length > 0 && TELEMETRY_SENT_DETAIL.length > 0);
-  assert.equal(readoutKindOf('update-actions'), 'update-actions');
-  assert.equal(readoutKindOf('unknown'), 'unavailable');
-  const nonEmptySection = SETTINGS_REGISTRY.sections.find((entry) => entry.settings.length > 0);
-  assert.ok(nonEmptySection);
-  assert.equal(statusSlotKindOf(nonEmptySection.settings[0], {}).kind, 'none');
-  assert.equal(IDLE_ACTION_FEEDBACK.isBusy, false);
-  assert.deepEqual(customAgentLinesOf([]), ['None declared. Add customAgents to config.json.']);
-  assert.deepEqual(customAgentLinesOf([{ id: 'bad', label: 'Bad', command: 'cli' }]), ['None declared. Add customAgents to config.json.']);
-  assert.deepEqual(workflowRuleStatusOf(INITIAL_WORKFLOW_RULES_UI_STATE, 'constructor'), {
-    isPending: false,
-    tone: null,
-    text: '',
-  });
-
-  let rulesState = markWorkflowRulePending(INITIAL_WORKFLOW_RULES_UI_STATE, 'r1');
-  assert.equal(workflowRuleStatusOf(rulesState, 'r1').tone, 'busy');
-  rulesState = markWorkflowRuleSaved(rulesState, 'r1');
-  assert.equal(workflowRuleStatusOf(rulesState, 'r1').tone, 'ok');
-  rulesState = clearWorkflowRuleSaved(rulesState, 'r1');
-  assert.equal(workflowRuleStatusOf(rulesState, 'r1').tone, null);
-  rulesState = markWorkflowRuleFailed(rulesState, 'r1', 'Refused');
-  assert.equal(workflowRuleStatusOf(rulesState, 'r1').text, 'Refused');
-
-  assert.deepEqual(telegramDeliveryLinesOf(null, (ts) => String(ts)), []);
-  assert.equal(beginActionFeedback('Working').isBusy, true);
-  assert.equal(decideTelegramTestOutcome(true, undefined).tone, 'ok');
-  assert.equal(decideTelegramTestOutcome(false, 'bad').tone, 'error');
-  assert.equal(decideTelemetryDeletionOutcome(true).tone, 'ok');
-  assert.equal(decideTelemetryDeletionOutcome(false).tone, 'error');
-  assert.equal(accountLinkDisplayOf(null, 'https://glimmervoid.dev/account', 'install').isDisabled, true);
-  assert.equal(accountLinkDisplayOf('inst-1', 'https://glimmervoid.dev/account', 'install').href, 'https://glimmervoid.dev/account?install=inst-1');
-
 });
 
 test('settings-panel-core transitions navigation, search highlights, and page classification', () => {

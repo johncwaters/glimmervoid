@@ -13,7 +13,7 @@ import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
 import { fieldErrorById, panelRefresher, pendingSaveById, saveStatusById, settingsPayload, storedValue, storedValues, viewMap } from './settings-panel-state.ts';
 import type { SaveStatus } from './settings-panel-state.ts';
-import { SAVED_STATUS_MS } from './settings-readouts.ts';
+import { SAVED_STATUS_MS } from './settings-view-core.ts';
 
 const TEAM_REVIEW_ENABLED_ID = 'team-review-enabled';
 const savedStatusTimerById = new Map<string, number>();

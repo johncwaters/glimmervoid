@@ -1,0 +1,36 @@
+import { For } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { clock } from '#shared/clock.ts';
+import { createActionStatus } from '../action-status.ts';
+import { Button } from '../ui/Button.tsx';
+import { createSyncedSignal } from '../ui/store-signal.ts';
+import { sendTelegramTest } from './settings-panel-bridge.ts';
+import { settingsPayload } from './settings-panel-state.ts';
+import { telegramDeliveryLinesOf } from './settings-view-core.ts';
+
+function formatFailedAt(failedAt: number): string {
+  return clock.format(failedAt, 'date-time');
+}
+
+export function SettingsTelegramDelivery(): JSX.Element {
+  const testStatus = createActionStatus('settings-telegram-test-status');
+  const isSending = createSyncedSignal(false);
+  const deliveryLines = createSyncedSignal(telegramDeliveryLinesOf(settingsPayload.telegramDelivery, formatFailedAt));
+  const sendTest = async (): Promise<void> => {
+    isSending.update(() => true);
+    await sendTelegramTest(testStatus);
+    isSending.update(() => false);
+    deliveryLines.update(() => telegramDeliveryLinesOf(settingsPayload.telegramDelivery, formatFailedAt));
+  };
+  return (
+    <>
+      <div class="settings-telegram-delivery-lines">
+        <For each={deliveryLines.read()}>{(line) => <p class="settings-view-warning">{line}</p>}</For>
+      </div>
+      <div class="settings-telegram-test">
+        <Button variant="secondary" label="Send test message" action="send-telegram-test" disabled={isSending.read()} onClick={() => { void sendTest(); }} />
+        {testStatus.element}
+      </div>
+    </>
+  );
+}

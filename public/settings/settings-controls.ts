@@ -13,7 +13,7 @@ import { choicePresentation, displayRange, draftCommitOf, listValue, needsDanger
 import { buildShortcutKeys, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { recordNextAttentionKey, shortcutChord } from '../shortcuts-core.ts';
 import { draftByControl, settingsPayload, storedValue, storedValues, viewMap } from './settings-panel-state.ts';
-import { renderReadout } from './settings-readouts.ts';
+import { renderReadout } from './SettingsReadout.tsx';
 import { commitSetting, setFieldError } from './settings-save.ts';
 import { listAddSessionAgents } from '../state/actions/add-session.ts';
 import { DEFAULT_AGENT_ID } from '../session-card/agent-core.ts';

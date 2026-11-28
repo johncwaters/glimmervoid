@@ -10,7 +10,12 @@ import agentAccountRenameAction from '../state/actions/agent-account-rename.ts';
 import agentLaneAccountAction from '../state/actions/agent-lane-account.ts';
 import type { ActionResult } from '../state/define-action.ts';
 import { LANE_TITLES, laneChoiceOf } from './settings-accounts-core.ts';
-import { accountPlanLimitsOf } from '../usage/usage-store.ts';
+import { accountPlanLimitsOf, usageStatusLines } from '../usage/usage-store.ts';
+import updateSettingsAction, { requestTelegramTest, requestTelemetryDeletion } from '../state/actions/update-settings.ts';
+import { patchSettingsPayload } from '../state/collections/settings.ts';
+import { panelRefresher, setSettingsPayload } from './settings-panel-state.ts';
+import { INITIAL_WORKFLOW_RULES_UI_STATE, SAVED_STATUS_MS, clearWorkflowRuleSaved, decideTelegramTestOutcome, decideTelemetryDeletionOutcome, markWorkflowRuleFailed, markWorkflowRulePending, markWorkflowRuleSaved } from './settings-view-core.ts';
+import type { WorkflowRuleToggleRow } from './settings-view-core.ts';
 import type { PlanLimits, PlanLimitsVendor } from '../usage/usage-store-core.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { isPhoneLayout } from '../form-factor.ts';
@@ -95,12 +100,6 @@ export function requestUpdateCheck(): Promise<void> {
     isUpdateCheckInFlight = false;
     if (!outcome.ok) updateCheckSendFailure = updateErrorText(outcome.error.message);
     notifyUiEvent({ kind: 'update', frame: 'request' });
-  });
-}
-
-export function onSettingsUpdateChanged(listener: () => void): () => void {
-  return onSettingsUiEvent((event) => {
-    if (event.kind === 'update') listener();
   });
 }
 
@@ -248,4 +247,78 @@ export async function renameAgentAccount(accountId: string, label: string): Prom
 export async function chooseLaneAccount(lane: LaneAccountLane, value: string): Promise<void> {
   const reply = await sendAccountRequest(laneAccountsStatus, `Saving the ${LANE_TITLES[lane]} account.`, () => agentLaneAccountAction({ lane, ...laneChoiceOf(value) }));
   applyAccountsReply(laneAccountsStatus, reply);
+}
+
+export function readUsageStatusLines(): string[] {
+  return usageStatusLines();
+}
+
+let workflowRulesUiState = INITIAL_WORKFLOW_RULES_UI_STATE;
+
+export function readWorkflowRulesUiState(): typeof INITIAL_WORKFLOW_RULES_UI_STATE {
+  return workflowRulesUiState;
+}
+
+function clearWorkflowRuleSavedLater(ruleId: string): void {
+  window.setTimeout(() => {
+    const clearedState = clearWorkflowRuleSaved(workflowRulesUiState, ruleId);
+    if (clearedState === workflowRulesUiState) return;
+    workflowRulesUiState = clearedState;
+    panelRefresher().refreshSettingsStatus();
+  }, SAVED_STATUS_MS);
+}
+
+export async function saveWorkflowRuleToggle(rule: WorkflowRuleToggleRow, isTurningOn: boolean): Promise<void> {
+  workflowRulesUiState = markWorkflowRulePending(workflowRulesUiState, rule.id);
+  panelRefresher().refreshSettingsStatus();
+  const outcome = await updateSettingsAction({ settings: { workflows: { rules: [{ id: rule.id, enabled: isTurningOn }] } } });
+  if (outcome.ok && outcome.reply.type === 'settings-updated') {
+    workflowRulesUiState = markWorkflowRuleSaved(workflowRulesUiState, rule.id);
+    clearWorkflowRuleSavedLater(rule.id);
+    panelRefresher().refreshSettingsStatus();
+    return;
+  }
+  const errorText = outcome.ok ? 'The server did not confirm the save.' : outcome.error.message;
+  workflowRulesUiState = markWorkflowRuleFailed(workflowRulesUiState, rule.id, errorText);
+  panelRefresher().refreshSettingsStatus();
+}
+
+export async function sendTelegramTest(status: ActionStatus): Promise<void> {
+  const reply = await requestTelegramTest(status);
+  if (reply?.type !== 'telegram-test-result') return;
+  setSettingsPayload(patchSettingsPayload({ telegramDelivery: reply.telegramDelivery }));
+  const outcome = decideTelegramTestOutcome(reply.ok, reply.error ?? undefined);
+  status.show(outcome.tone ?? 'error', outcome.text);
+}
+
+export const telemetryDeletionStatus = createActionStatus('settings-telemetry-deletion-status');
+let pendingTelemetryDeletion: Promise<void> | null = null;
+const telemetryDeletionListeners = new Set<() => void>();
+
+export function isTelemetryDeletionSending(): boolean {
+  return pendingTelemetryDeletion !== null;
+}
+
+export function onTelemetryDeletionChanged(listener: () => void): () => void {
+  telemetryDeletionListeners.add(listener);
+  return () => { telemetryDeletionListeners.delete(listener); };
+}
+
+function notifyTelemetryDeletionChanged(): void {
+  for (const listener of telemetryDeletionListeners) listener();
+}
+
+async function sendTelemetryDeletion(): Promise<void> {
+  const reply = await requestTelemetryDeletion(telemetryDeletionStatus);
+  pendingTelemetryDeletion = null;
+  notifyTelemetryDeletionChanged();
+  if (reply?.type !== 'telemetry-deletion-result') return;
+  const outcome = decideTelemetryDeletionOutcome(reply.ok);
+  telemetryDeletionStatus.show(outcome.tone ?? 'error', outcome.text);
+}
+
+export function deleteTelemetryData(): Promise<void> {
+  pendingTelemetryDeletion = sendTelemetryDeletion();
+  notifyTelemetryDeletionChanged();
+  return pendingTelemetryDeletion;
 }

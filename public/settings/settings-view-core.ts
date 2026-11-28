@@ -32,6 +32,9 @@ export interface WorkflowRuleToggleRow {
   name: string;
   isEnabled: boolean;
   summary: string;
+  stateText: string;
+  lineText: string;
+  accessibleName: string;
 }
 
 export interface ControlDraft {
@@ -503,7 +506,18 @@ export function workflowRuleSummaryLines(workflows: unknown): string[] {
 export function workflowRuleToggleRows(workflows: unknown): WorkflowRuleToggleRow[] {
   const parsed = WorkflowsSettings.safeParse(workflows ?? {});
   if (!parsed.success) return [];
-  return parsed.data.rules.map((rule) => ({ id: rule.id, name: rule.name, isEnabled: rule.enabled, summary: workflowRuleSummary(rule) }));
+  return parsed.data.rules.map((rule) => {
+    const summary = workflowRuleSummary(rule);
+    return {
+      id: rule.id,
+      name: rule.name,
+      isEnabled: rule.enabled,
+      summary,
+      stateText: rule.enabled ? 'On' : 'Off',
+      lineText: `${rule.name}  ${summary}`,
+      accessibleName: `Run rule ${rule.name}`,
+    };
+  });
 }
 
 function withoutWorkflowRuleDefinitions(settings: Record<string, unknown>): Record<string, unknown> {
@@ -794,6 +808,17 @@ type ReadoutKind =
   | 'workflows'
   | 'unavailable';
 
+export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> = Object.freeze({
+  'server-power': 'settings-view-status-block settings-server-power',
+  'agent-accounts': 'settings-accounts',
+  'lane-accounts': 'settings-background-jobs',
+  'remote-setup': 'settings-view-status-block',
+  'update-actions': 'settings-view-status-block settings-update-status',
+  'custom-agents': 'settings-view-status-block',
+  workflows: 'settings-view-status-block',
+  unavailable: 'settings-readonly',
+});
+
 export function readoutKindOf(status: string | undefined): ReadoutKind {
   if (status === 'server-power') return 'server-power';
   if (status === 'agent-accounts') return 'agent-accounts';
@@ -930,16 +955,6 @@ interface ActionFeedbackState {
   isBusy: boolean;
   tone: 'busy' | 'ok' | 'error' | null;
   text: string;
-}
-
-export const IDLE_ACTION_FEEDBACK: ActionFeedbackState = Object.freeze({
-  isBusy: false,
-  tone: null,
-  text: '',
-});
-
-export function beginActionFeedback(busyText: string): ActionFeedbackState {
-  return { isBusy: true, tone: 'busy', text: busyText };
 }
 
 export function decideTelegramTestOutcome(

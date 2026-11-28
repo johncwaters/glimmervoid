@@ -1,25 +1,6 @@
-import { For, Show, createEffect } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { UpdateProgressDisplay } from './settings-view-core.ts';
-
-function writeAriaLabel(element: HTMLElement, label: string | null): void {
-  if (label === null) {
-    element.removeAttribute('aria-label');
-    return;
-  }
-  element.setAttribute('aria-label', label);
-}
-
-function ariaLabelDirective(source: () => string | null): (element: HTMLElement) => void {
-  let targetElement: HTMLElement | undefined;
-  createEffect(source, (label) => {
-    if (targetElement) writeAriaLabel(targetElement, label);
-  });
-  return (nextElement) => {
-    targetElement = nextElement;
-    writeAriaLabel(nextElement, source());
-  };
-}
 
 export function SettingsUpdateSteps(props: { progress: UpdateProgressDisplay }): JSX.Element {
   return (
@@ -38,7 +19,7 @@ export function SettingsUpdateSteps(props: { progress: UpdateProgressDisplay }):
         <Show when={props.progress.outputCaption}>
           {(caption) => <div class="settings-update-output-label">{caption()}</div>}
         </Show>
-        <pre class="settings-update-output" data-step={props.progress.outputStepId ?? undefined} ref={ariaLabelDirective(() => props.progress.outputCaption)}>
+        <pre class="settings-update-output" data-step={props.progress.outputStepId ?? undefined}>
           {props.progress.outputText}
         </pre>
       </Show>
