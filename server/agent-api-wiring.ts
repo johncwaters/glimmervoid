@@ -123,7 +123,7 @@ function createAgentApiWiring({
     return describeRoleRefusal(verb, roleFactsOf(session));
   }
 
-  return { handle, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, linkBranchSession: channels.linkBranchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: wakes, operatorRules: () => readAgentRules(config.agentRules) };
+  return { handle, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, linkBranchSession: channels.linkBranchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
 }
 
 export { createAgentApiWiring };

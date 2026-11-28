@@ -420,7 +420,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       const session = getSessionAny(sessionId);
       if (!session) return { ok: false, error: 'The session that asked is gone.' };
       const queued = session.queueChatMessage(text, [], 'board-answer');
-      return queued.ok ? { ok: true } : { ok: false, error: queued.error };
+      if (!queued.ok) return { ok: false, error: queued.error };
+      session.resumeIfSnoozed();
+      return { ok: true };
     },
   });
   const reviews = createReviewWiring({
@@ -564,7 +566,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     tellOrchestrator: (branchId, text) => {
       if (agentApi?.tellParent(branchId, text)) return;
       const orchestratorId = branchParentIdOf(getSessionAny(branchId)?.parent);
-      const queued = orchestratorId === null ? null : getSessionAny(orchestratorId)?.queueChatMessage(text, []) ?? null;
+      const orchestrator = orchestratorId === null ? null : getSessionAny(orchestratorId);
+      const queued = orchestrator?.queueChatMessage(text, []) ?? null;
+      if (queued?.ok && laneAssembly.budgetHoldReason() === null) orchestrator?.resumeIfSnoozed();
       if (!queued?.ok) console.warn(`[director] the Orchestrator was not told about ${branchId}: ${queued?.error ?? 'it is gone'}`);
     },
     boards: whiteboards,

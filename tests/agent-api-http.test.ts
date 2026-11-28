@@ -1,4 +1,5 @@
 import './helpers/isolate-home.ts';
+import { unreadNoticeFlagPath } from '../detection/settings-injector.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launchPlanFor } from '../shared/agent-models-core.ts';
@@ -1032,6 +1033,85 @@ test('a parent and the child it spawned message each other through their own cha
     assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'still', 'there?'] })).status, 409);
   } finally {
     stranger.destroy();
+    fixture.destroyAll();
+  }
+});
+
+test('a snoozed session started by someone else while its channel resume waits at the spawn gate keeps the message waking, so it is typed once the session is idle', async () => {
+  const fixture = wiringFixture({ holdSpawnGate: true });
+  try {
+    const spawning = fixture.spawn(fixture.parent, { prompt: 'build the slice' });
+    await fixture.untilSpawnGateHolds();
+    fixture.releaseSpawnGate();
+    const spawned = await spawning;
+    const childId = String(spawned.body.sessionId);
+    const child = fixture.created[0];
+    const resumePrompts: (string | null | undefined)[] = [];
+    child.start = async (options = {}) => {
+      resumePrompts.push(options.resumePrompt);
+      child.transition('user_start');
+    };
+    child._resumeSessionId = 'conversation-1';
+    assert.equal(child.snooze().ok, true);
+    await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed');
+
+    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'rebase', 'first'] })).status, 200);
+    await fixture.untilSpawnGateHolds();
+    await child.start();
+    fixture.releaseSpawnGate();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(resumePrompts, [undefined], 'the gated resume does not start a session that is already starting');
+    await waitFor(() => fs.existsSync(unreadNoticeFlagPath(childId)), 'the unread notice flag to be set');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(fs.existsSync(unreadNoticeFlagPath(childId)), true, 'the unread notice flag stays set for the message the resume did not deliver');
+    const channel = AgentReadReply.parse((await fixture.wiring.handle(child, 'read', {})).body).channels;
+    assert.deepEqual(channel[0]?.entries.map(({ text }) => text), ['rebase first']);
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
+test('a snoozed session wakes for a channel message once the budget hold lifts, resuming its conversation with the message line, and for a queued board answer, while a never-started one stays dormant on a channel message', async () => {
+  let budgetHold: string | null = null;
+  const fixture = wiringFixture({ budgetHoldReason: () => budgetHold });
+  try {
+    const spawned = await fixture.spawn(fixture.parent, { prompt: 'build the slice' });
+    const childId = String(spawned.body.sessionId);
+    const child = fixture.created[0];
+    const resumePrompts: (string | null | undefined)[] = [];
+    child.start = async (options = {}) => {
+      resumePrompts.push(options.resumePrompt);
+      child.transition('user_start');
+    };
+    child._resumeSessionId = 'conversation-1';
+    assert.equal(child.snooze().ok, true);
+    await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed');
+
+    budgetHold = 'daily budget reached';
+    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'rebase', 'first'] })).status, 200);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([child.state, resumePrompts], [STATES.DORMANT, []], 'a budget hold keeps a snoozed recipient asleep');
+
+    budgetHold = null;
+    fixture.wiring.sessionWakes.noteBudgetHoldReleased();
+    await waitFor(() => resumePrompts.length === 1, 'snoozed child to resume once the budget hold lifts');
+    assert.notEqual(child.state, STATES.DORMANT);
+    assert.match(String(resumePrompts[0]), /\w/, 'the resume carries the channel message line');
+    const childRead = AgentReadReply.parse((await fixture.wiring.handle(child, 'read', {})).body).channels;
+    assert.deepEqual(childRead[0]?.entries.map(({ text }) => text), ['rebase first'], 'the woken child still reads the message');
+
+    assert.equal(child.snooze().ok, true);
+    child._resumeSessionId = null;
+    await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed again');
+    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'hello'] })).status, 200);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([child.state, resumePrompts.length], [STATES.DORMANT, 1], 'a dormant session with no saved conversation is not started by a channel message');
+
+    child._resumeSessionId = 'conversation-1';
+    assert.equal(child.queueChatMessage('Use the second option', [], 'board-answer').ok, true);
+    child.resumeIfSnoozed();
+    assert.deepEqual([child.state === STATES.DORMANT, resumePrompts.length], [false, 2], 'a board answer queued for a snoozed session starts it');
+  } finally {
     fixture.destroyAll();
   }
 });

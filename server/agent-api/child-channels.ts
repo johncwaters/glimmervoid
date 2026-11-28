@@ -294,6 +294,50 @@ function createChildChannels(runtime: AgentApiRuntime) {
     link.pendingWakeSides.add(side);
   }
 
+  const budgetHeldWakeKeys = new Set<string>();
+
+  async function startAsleepRecipient(recipient: Session, resumePrompt: string, isStillWanted: () => boolean): Promise<'started' | 'not-wanted' | 'start-failed'> {
+    if (!isStillWanted()) return 'not-wanted';
+    await recipient.start({ resumePrompt });
+    return recipient.state === STATES.DORMANT || recipient.state === STATES.FAILED ? 'start-failed' : 'started';
+  }
+
+  function resumeAsleepRecipient(childId: string, link: ChannelLink, channel: AgentChannel, side: ChannelSide, recipient: Session): void {
+    if (runtime.budgetHoldReason?.() != null) {
+      budgetHeldWakeKeys.add(`${side}:${childId}`);
+      return;
+    }
+    const submittedSeq = highestWakingSeq(channel[side]);
+    const resumePrompt = describeWakeLine(channel, side);
+    const isStillWanted = () => !recipient._destroyed && recipient.state === STATES.DORMANT && recipient._startPending === null;
+    link.pendingWakeSides.add(side);
+    runtime.spawnGate.run(() => startAsleepRecipient(recipient, resumePrompt, isStillWanted), { claimant: recipient })
+      .then((outcome) => {
+        link.pendingWakeSides.delete(side);
+        if (outcome === 'not-wanted') {
+          wakeRecipient(childId, side);
+          return;
+        }
+        if (outcome !== 'started') return;
+        const current = channelsByChildId.get(childId);
+        if (!current) return;
+        channelsByChildId.set(childId, quietUnread(current, side, submittedSeq));
+        syncUnreadFlag(recipientIdOf(current, side));
+      }, (error: unknown) => {
+        link.pendingWakeSides.delete(side);
+        logger.warn(`[child-channels] resuming ${recipient.id} for a channel message failed: ${errorMessage(error)}`);
+      });
+  }
+
+  function noteBudgetHoldReleased(): void {
+    const heldKeys = [...budgetHeldWakeKeys];
+    budgetHeldWakeKeys.clear();
+    for (const heldKey of heldKeys) {
+      const [side, childId] = heldKey.split(':') as [ChannelSide, string];
+      wakeRecipient(childId, side);
+    }
+  }
+
   function wakeRecipient(childId: string, side: ChannelSide): void {
     const link = linksByChildId.get(childId);
     const channel = channelsByChildId.get(childId);
@@ -302,6 +346,10 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (recipient._destroyed) return;
     if (isWakeLineInFlight(recipient) && !link.pendingWakeSides.has(side)) {
       waitForWakeLineRelease(recipient, childId, side);
+      return;
+    }
+    if (recipient.state === STATES.DORMANT) {
+      if (recipient._resumeSessionId && hasWakingUnread(channel[side]) && !link.pendingWakeSides.has(side)) resumeAsleepRecipient(childId, link, channel, side, recipient);
       return;
     }
     const decision = decideWake({
@@ -561,7 +609,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     return notices.length === 0 ? null : notices.join('\n');
   }
 
-  return { noteEndCause, forgetLink, openChildChannel, linkBranchSession, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
+  return { noteBudgetHoldReleased, noteEndCause, forgetLink, openChildChannel, linkBranchSession, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
 }
 
 type ChildChannels = ReturnType<typeof createChildChannels>;

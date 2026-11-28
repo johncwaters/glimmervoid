@@ -39,3 +39,8 @@ The session domain: spawning, supervising, resuming and shutting down agent sess
   via: a session with a live child refuses snooze and is passed over by the idle sweep, which snoozes the next idle session, then the parent once its child is closed
   because: a snoozed parent's exit closed every session it had spawned mid-task, and a snoozed Studio main never heard its branches
   kinds: none
+- a message wakes a snoozed session: A snoozed session with a saved conversation resumes when an agent channel message, a chat message or a board ask answer reaches it; an agent message under a budget hold waits for the hold to lift.
+  over: every message path into a session: chat-send, session send from a parent, child or sibling, a Studio branch report, and a board ask answer
+  via: a snoozed session wakes for a channel message once the budget hold lifts, resuming its conversation with the message line, and for a queued board answer, while a never-started one stays dormant on a channel message
+  because: the idle sweep snoozes idle sessions, and a channel message or board answer to one sat unread until the operator pressed Start
+  kinds: none

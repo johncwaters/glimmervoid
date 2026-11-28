@@ -2638,6 +2638,10 @@ class Session extends EventEmitter {
 
   queueChatMessage(text: string, attachments: readonly string[] = [], origin: ChatOutboxOrigin = "operator") { return this._chatOutbox.queue(text, attachments, origin); }
 
+  resumeIfSnoozed(): void {
+    if (this.state === STATES.DORMANT && this._resumeSessionId) void this.start();
+  }
+
   cancelChatMessage(entryId: string): ChatOutboxEntry[] { return this._chatOutbox.cancel(entryId); }
   noteChatPromptRecorded() { this._chatOutbox.noteTurnTaken(); }
   takenChatEntryIds(): string[] { return this._chatOutbox.takenEntryIds(); }
