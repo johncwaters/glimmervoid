@@ -6,7 +6,7 @@ import type { MeterTone } from '../ui/meter-core.ts';
 export type AccountAgent = 'claude-code' | 'codex';
 type LoginState = AgentAccountStatus['login']['state'];
 
-export const ACCOUNT_AGENTS: readonly AccountAgent[] = ['claude-code', 'codex'];
+const ACCOUNT_AGENTS: readonly AccountAgent[] = ['claude-code', 'codex'];
 
 export const LANE_TITLES: Readonly<Record<LaneAccountLane, string>> = Object.freeze({
   'team-review': 'Team review',
@@ -32,7 +32,7 @@ const LOGIN_STATE_TEXT: Readonly<Record<LoginState, string>> = Object.freeze({
   unchecked: 'Sign-in not checked',
 });
 
-export const PLAN_VENDOR_BY_AGENT: Readonly<Record<AccountAgent, PlanLimitsVendor>> = Object.freeze({
+const PLAN_VENDOR_BY_AGENT: Readonly<Record<AccountAgent, PlanLimitsVendor>> = Object.freeze({
   'claude-code': 'claude',
   codex: 'codex',
 });

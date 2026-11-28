@@ -1,4 +1,8 @@
+import type { ServerMessage } from '#shared/contracts/control-messages.ts';
+import { requestWithStatus } from '../../action-status.ts';
+import type { ActionStatus } from '../../action-status.ts';
 import { defineAction } from '../define-action.ts';
+import { TELEMETRY_DELETION_TIMEOUT_MS } from '../../settings/settings-view-core.ts';
 import type { SettingsPayload } from '../../settings/settings-view-core.ts';
 import settingsCollection from '../collections/settings.ts';
 import { applyOptimisticSettingsPatch } from '../settings-core.ts';
@@ -23,3 +27,11 @@ const updateSettingsAction = defineAction<UpdateSettingsInput>({
 });
 
 export default updateSettingsAction;
+
+export function requestTelegramTest(status: ActionStatus): Promise<ServerMessage | null> {
+  return requestWithStatus('telegram-test', {}, status, { busyText: 'Sending a test message to Telegram.' });
+}
+
+export function requestTelemetryDeletion(status: ActionStatus): Promise<ServerMessage | null> {
+  return requestWithStatus('request-telemetry-deletion', {}, status, { busyText: 'Sending the deletion request.', timeoutMs: TELEMETRY_DELETION_TIMEOUT_MS });
+}

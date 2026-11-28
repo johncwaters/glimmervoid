@@ -1,6 +1,7 @@
 import type { CustomAgentSummaryRow } from '#shared/contracts/control-messages.ts';
 import { TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
-import { createActionStatus, requestWithStatus } from '../action-status.ts';
+import { createActionStatus } from '../action-status.ts';
+import { requestTelegramTest, requestTelemetryDeletion as sendTelemetryDeletionRequest } from '../state/actions/update-settings.ts';
 import { el } from '../dom-helpers.ts';
 import { button, linkButton } from '../ui/button.ts';
 import { ACCOUNT_PAGE_URL, LINK_INSTALL_PARAM } from '#shared/cloud-account.ts';
@@ -26,7 +27,6 @@ import { confirmServerRestart, confirmServerShutdown, trackShutdownButton } from
 import { clock } from '#shared/clock.ts';
 
 const SAVED_STATUS_MS = 2200;
-const TELEMETRY_DELETION_TIMEOUT_MS = 15000;
 const pendingWorkflowRuleIds = new Set<string>();
 
 type WorkflowRuleFeedback = { tone: 'ok' | 'error'; text: string };
@@ -224,7 +224,7 @@ function buildTelegramDeliverySlot() {
   const testStatus = createActionStatus('settings-telegram-test-status');
   testButton.addEventListener('click', async () => {
     testButton.disabled = true;
-    const reply = await requestWithStatus('telegram-test', {}, testStatus, { busyText: 'Sending a test message to Telegram.' });
+    const reply = await requestTelegramTest(testStatus);
     testButton.disabled = false;
     if (reply?.type !== 'telegram-test-result') return;
     setSettingsPayload(patchSettingsPayload({ telegramDelivery: reply.telegramDelivery }));
@@ -243,9 +243,7 @@ function buildTelegramDeliverySlot() {
 
 async function requestTelemetryDeletion() {
   telemetryDeletionButton.disabled = true;
-  const reply = await requestWithStatus('request-telemetry-deletion', {}, telemetryDeletionStatus, {
-    busyText: 'Sending the deletion request.', timeoutMs: TELEMETRY_DELETION_TIMEOUT_MS,
-  });
+  const reply = await sendTelemetryDeletionRequest(telemetryDeletionStatus);
   telemetryDeletionButton.disabled = false;
   if (reply?.type !== 'telemetry-deletion-result') return;
   if (reply.ok) {
