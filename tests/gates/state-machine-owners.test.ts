@@ -55,6 +55,15 @@ const MACHINES: OwnedMachine[] = [
       ['session/sessions.ts', { writeCount: 2, reason: 'the constructor seeds NO_TEARDOWN and _dispatchTeardown applies the decideTeardown verdict' }],
     ]),
   },
+  {
+    name: 'session status',
+    owner: 'session/core/state-machine.ts',
+    handles: /\b(?:Session|SessionState|STATES)\b/,
+    writes: [/\.state\s*=[^=]/, /\[\s*["'`]state["'`]\s*\]\s*=[^=]/, /\.state\s*(?:\?\?|\|\||&&)=/, /\bObject\.assign\([^)]*\bstate\b/],
+    allowedOffenders: new Map([
+      ['session/sessions.ts', { writeCount: 2, reason: 'the constructor seeds DORMANT and transition applies the target the table names' }],
+    ]),
+  },
 ];
 
 const MACHINE_WRITER_SOURCE = /^(?:server|session|mcp|cloud|detection|notifications)\/(?!.*\.test\.ts$).*\.ts$/;
