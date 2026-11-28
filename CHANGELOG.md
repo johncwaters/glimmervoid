@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-11-28
+
 ### Added
 
 - **Parent and sibling messages now reach busy child sessions at the next tool boundary.** Sending a message with `session send` while a child session is working now delivers a read notice at the child's next tool boundary (`PostToolUse` on Claude Code and Codex CLI, `PreInvocation` on Antigravity CLI) and on its next Glimmervoid MCP tool reply, so the child can run `session read` and steer before its turn ends instead of waiting for the turn to finish. A message announced at a tool boundary does not wake the child a second time at turn end, and idle children still wake at the turn boundary as before.
