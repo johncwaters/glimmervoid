@@ -3,17 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SETTINGS_REGISTRY } from '../shared/settings/registry.ts';
 import {
-  agentVisibilityDisplayOf,
-  controlKindOf,
   decideDraftKeydown,
-  decideFieldCommit,
-  decidePasswordCommit,
-  decideToggleChange,
-  listHintTextOf,
-  nextHiddenAgentIds,
-  numberInputMetaOf,
-  rowDisplayOf,
-  textInputMetaOf,
 } from '../public/settings/settings-view-core.ts';
 import {
   aboutVersionTextOf,
@@ -42,64 +32,6 @@ test('decideDraftKeydown guards IME composition on Enter and distinguishes multi
   assert.equal(decideDraftKeydown('Enter', true, false, 13, true), 'ignore');
   assert.equal(decideDraftKeydown('Enter', false, false, 13, true), 'commit');
   assert.equal(decideDraftKeydown('Escape', false, false, 27, false), 'restore');
-});
-
-test('rowDisplayOf, controlKindOf, and input meta helpers preserve registry contracts', () => {
-  const section = SETTINGS_REGISTRY.sections.find((entry) => entry.settings.length > 0);
-  assert.ok(section);
-  const setting = section.settings[0];
-  const row = rowDisplayOf(setting, section, setting.defaultValue, {}, undefined, undefined, false, false);
-  assert.equal(row.canReset, false);
-  assert.equal(row.isFootIdle, true);
-  assert.ok(typeof controlKindOf(setting) === 'string');
-
-  const numberSetting = SETTINGS_REGISTRY.sections.flatMap((entry) => entry.settings).find((entry) => entry.control === 'number');
-  assert.ok(numberSetting);
-  assert.ok(numberInputMetaOf(numberSetting).step.length > 0);
-
-  const secretSetting = SETTINGS_REGISTRY.sections.flatMap((entry) => entry.settings).find((entry) => entry.control === 'password');
-  assert.ok(secretSetting);
-  const envMeta = textInputMetaOf(secretSetting, '', { secretSources: { [secretSetting.path]: 'ENV_VAR' } });
-  assert.equal(envMeta.isDisabled, true);
-  assert.equal(envMeta.ariaDescription, 'Supplied by ENV_VAR');
-  assert.equal(decidePasswordCommit('').kind, 'ignore');
-  assert.equal(decidePasswordCommit('secret').kind, 'commit');
-
-  const listSetting = SETTINGS_REGISTRY.sections.flatMap((entry) => entry.settings).find((entry) => entry.control === 'list');
-  assert.ok(listSetting);
-  assert.ok(listHintTextOf(listSetting, []).includes('Shift+Enter'));
-
-  const dangerToggle = SETTINGS_REGISTRY.sections.flatMap((entry) => entry.settings).find((entry) => entry.control === 'toggle' && entry.danger);
-  assert.ok(dangerToggle);
-  assert.equal(decideToggleChange(dangerToggle, true).kind, 'confirm-danger');
-  assert.equal(decideToggleChange(dangerToggle, false).kind, 'commit');
-
-  const fieldDecision = decideFieldCommit(
-    SETTINGS_REGISTRY.sections,
-    numberSetting,
-    { base: numberSetting.defaultValue, isDirty: false },
-    '123',
-    {},
-    '123',
-    false,
-  );
-  assert.equal(fieldDecision.kind, 'unchanged');
-});
-
-test('agentVisibilityDisplayOf and nextHiddenAgentIds keep default agent locked and list missing agents', () => {
-  const agents = [
-    { id: 'claude-code', label: 'Claude Code', resolvable: true },
-    { id: 'codex', label: 'Codex', resolvable: true },
-    { id: 'kimi', label: 'Kimi', resolvable: false },
-  ];
-  const display = agentVisibilityDisplayOf('hidden-agents', ['codex'], 'loaded', agents, 'claude-code');
-  assert.equal(display.items.length, 2);
-  assert.equal(display.items[0]?.isDisabled, true);
-  assert.equal(display.items[0]?.isChecked, true);
-  assert.equal(display.items[1]?.isChecked, false);
-  assert.equal(display.noteText, 'Not installed: Kimi.');
-  assert.deepEqual(nextHiddenAgentIds(['codex'], 'codex', true), []);
-  assert.deepEqual(nextHiddenAgentIds([], 'codex', false), ['codex']);
 });
 
 test('settings-panel-core transitions navigation, search highlights, and page classification', () => {

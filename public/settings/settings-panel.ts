@@ -16,7 +16,7 @@ import { isExperimentalSection, SETTINGS_MOVED_SETTINGS, SETTINGS_REGISTRY, SETT
 import { MACHINE_HOME } from '#shared/settings/machine-sections.ts';
 import type { SettingsSearchMatch, SettingsSearchResult } from '#shared/settings/registry-core.ts';
 import { parseSettingsHash, scoreSettingsSearch } from '#shared/settings/registry-core.ts';
-import { SCOPE_LABELS, childSectionsOf, fileOnlySearchCard, gatesOnPath, isSettingShown, pageScopeOf, pageSectionOf, phoneSettingsScreenOf, settingsNavigationGroupsOf, settingsSearchBreadcrumb, topLevelSectionsOf } from './settings-view-core.ts';
+import { SCOPE_LABELS, rowChipsOf, childSectionsOf, fileOnlySearchCard, gatesOnPath, isSettingShown, pageScopeOf, pageSectionOf, phoneSettingsScreenOf, settingsNavigationGroupsOf, settingsSearchBreadcrumb, topLevelSectionsOf } from './settings-view-core.ts';
 import { createSettingsLink, parseSettingsSearchHash, settingsSearchHash } from '../settings-link.ts';
 import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-surfaces-core.ts';
 import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
@@ -32,12 +32,12 @@ import type { SettingsUiEvent } from './settings-panel-bridge.ts';
 import { onSoundEnabledChange } from '../mute-button.ts';
 import { onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
-import { ABOUT_PAGE_ID, availableSettingsSections, contentEl, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, hydrate, rebuildSettingsViewMap, replaceSettingsHash, selectedPage, setContentEl, setPanelRefresher, setSelectedPage, setSettingsPayload, settingById, settingsPayload, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, storedValue, storedValues, viewMap, websiteUrl } from './settings-panel-state.ts';
+import { ABOUT_PAGE_ID, availableSettingsSections, contentEl, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, hydrate, rebuildSettingsViewMap, replaceSettingsHash, selectedPage, setContentEl, setPanelRefresher, setSelectedPage, setSettingsPayload, settingById, settingsPayload, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, storedValue, storedValues, viewMap, websiteUrl, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshVisibleRows } from './settings-panel-state.ts';
 
 import { renderPacksTabLink } from '../packs/packs-catalog.ts';
 import { renderGithubPage, renderSecretsPage } from '../secrets/secrets-settings.ts';
 import { refreshHooksPage, renderHooksPage } from '../hooks-panel.ts';
-import { buildExperimentalTag, externalLink, focusControl, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshVisibleRows, renderChips, renderRow } from './settings-rows.ts';
+import { renderRow } from './SettingsRow.tsx';
 
 type SectionSearchResult = SettingsSearchResult & { section: SettingsSection };
 
@@ -53,6 +53,36 @@ let searchEl: HTMLInputElement | null = null;
 let phoneSectionId: string | null = null;
 let backButtonEl: HTMLButtonElement | null = null;
 let searchQuery = '';
+
+
+function externalLink(label: string, href: string) {
+  const link = el('a', 'settings-about-link', label);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
+
+function buildExperimentalTag() {
+  const element = tag({ text: 'Experimental', tone: 'warning' });
+  element.classList.add('settings-view-experimental-tag');
+  return element;
+}
+
+function renderChips(setting: SettingsSetting, pageScope: SettingsSetting['scope'] | null) {
+  const chips = el('div', 'settings-view-chips');
+  for (const chip of rowChipsOf(setting, pageScope)) chips.appendChild(tag({ text: chip.text, tone: chip.kind === 'scope' ? 'neutral' : 'muted' }));
+  return chips;
+}
+
+function focusControl(row: HTMLElement) {
+  const control = row.querySelector<HTMLElement>('.settings-view-setting-control');
+  if (!control) return;
+  const target = control.querySelector<HTMLElement>('[data-restores-focus="true"]:not([disabled])')
+    ?? control.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+    ?? control.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])');
+  target?.focus();
+}
 
 function flashSetting(settingId: string) {
   requestAnimationFrame(() => {

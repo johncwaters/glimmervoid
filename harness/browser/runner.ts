@@ -416,7 +416,45 @@ async function runAssertSettingsBack(viewer: Viewer, deadlines: Deadlines): Prom
   if (!backAtList.ok) return failedOutcome('settings-back-to-list', backAtList.detail);
   await viewer.page.evaluate(() => history.back());
   const backAtBoard = await waitForSettingsHistory(viewer, 'second back lands on the board', { phoneScreen: 'board' }, deadlines);
-  return outcomeFor('settings-back-to-board', backAtBoard);
+  if (!backAtBoard.ok) return failedOutcome('settings-back-to-board', backAtBoard.detail);
+  return runSettingsToggleSaves(viewer, deadlines);
+}
+
+const SETTINGS_SAVE_TOGGLE_SELECTOR = '[data-setting-id="link-previews"] input[role="switch"]';
+const SETTINGS_SAVE_STATUS_SELECTOR = '[data-setting-id="link-previews"] .settings-view-save-status';
+const SETTINGS_REFUSAL_TEXT = 'Refused by the browser harness.';
+
+async function waitForToggleSave(viewer: Viewer, label: string, statusText: string, isChecked: boolean, deadlines: Deadlines): Promise<PollResult> {
+  return pollUntil(async () => {
+    const status = (await viewer.page.locator(SETTINGS_SAVE_STATUS_SELECTOR).first().textContent()) ?? '';
+    const checked = await viewer.page.locator(SETTINGS_SAVE_TOGGLE_SELECTOR).first().isChecked();
+    return { ok: status === statusText && checked === isChecked, detail: `status ${JSON.stringify(status)}, checked ${checked}` };
+  }, { label, timeoutMs: deadlines.stepMs, intervalMs: deadlines.pollIntervalMs });
+}
+
+async function runSettingsToggleSaves(viewer: Viewer, deadlines: Deadlines): Promise<StepOutcome> {
+  await viewer.page.locator(PHONE_MORE_SELECTOR).first().click();
+  await viewer.page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
+  await viewer.page.locator('[data-settings-section="machine-sessions"]').first().click();
+  const toggle = viewer.page.locator(SETTINGS_SAVE_TOGGLE_SELECTOR).first();
+  await toggle.scrollIntoViewIfNeeded();
+  const wasChecked = await toggle.isChecked();
+  await toggle.focus();
+  await viewer.page.keyboard.press('Space');
+  const saved = await waitForToggleSave(viewer, 'a toggle save shows Saved', 'Saved', !wasChecked, deadlines);
+  if (!saved.ok) return failedOutcome('settings-toggle-saved', saved.detail);
+  const cleared = await waitForToggleSave(viewer, 'the Saved status clears', '', !wasChecked, deadlines);
+  if (!cleared.ok) return failedOutcome('settings-toggle-saved-cleared', cleared.detail);
+  viewer.controlFaults.stubRequestReply('update-settings', () => ({ reply: { type: 'error', message: SETTINGS_REFUSAL_TEXT } }));
+  await toggle.focus();
+  await viewer.page.keyboard.press('Space');
+  const refused = await waitForToggleSave(viewer, 'a refused save shows its error and rolls the toggle back', SETTINGS_REFUSAL_TEXT, !wasChecked, deadlines);
+  viewer.controlFaults.clearStubbedReplies();
+  if (!refused.ok) return failedOutcome('settings-toggle-refused', refused.detail);
+  await toggle.focus();
+  await viewer.page.keyboard.press('Space');
+  const restored = await waitForToggleSave(viewer, 'the toggle saves back to its first value', 'Saved', wasChecked, deadlines);
+  return outcomeFor('settings-toggle-restored', restored);
 }
 
 async function runKeyboard(viewer: Viewer, state: 'up' | 'down', deadlines: Deadlines): Promise<StepOutcome> {

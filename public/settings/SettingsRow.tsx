@@ -1,0 +1,82 @@
+import { For, Show, createMemo, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import type { SettingsSetting } from '#shared/settings/registry.ts';
+import { isExperimentalSection, isExperimentalSetting } from '#shared/settings/registry.ts';
+import { el } from '../dom-helpers.ts';
+import { mountIsland } from '../ui/island.ts';
+import { createSyncedSignal } from '../ui/store-signal.ts';
+import { Tag } from '../ui/Tag.tsx';
+import { SettingsControl } from './SettingsControl.tsx';
+import { SettingsControlFoot } from './SettingsControlFoot.tsx';
+import { SettingsRowHeading } from './SettingsRowHeading.tsx';
+import { buildStatusSlot } from './SettingsStatusSlot.tsx';
+import { fieldErrorById, onSettingsStateChanged, saveStatusById, sectionOfSetting, settingsPayload, storedValue } from './settings-panel-state.ts';
+import { rowDisplayOf, rowRefreshOf } from './settings-view-core.ts';
+
+function SettingsRow(props: { setting: SettingsSetting }): JSX.Element {
+  const version = createSyncedSignal(0);
+  const rebuild = createSyncedSignal(0);
+  const resetGeneration = createSyncedSignal(0);
+  onSettled(() => onSettingsStateChanged((change) => {
+    const refresh = rowRefreshOf(change, props.setting);
+    if (refresh.isVersionBumped) version.update((count) => count + 1);
+    if (refresh.isRebuildBumped) rebuild.update((count) => count + 1);
+    if (refresh.isReset) resetGeneration.update((count) => count + 1);
+  }));
+  const section = sectionOfSetting(props.setting);
+  const display = createMemo(() => {
+    version.read();
+    return rowDisplayOf(
+      props.setting,
+      section,
+      storedValue(props.setting),
+      settingsPayload,
+      saveStatusById.get(props.setting.id),
+      fieldErrorById.get(props.setting.id),
+      isExperimentalSetting(props.setting),
+      isExperimentalSection(section),
+    );
+  });
+  const statusSlot = createMemo(() => {
+    rebuild.read();
+    return buildStatusSlot(props.setting);
+  });
+  return (
+    <>
+      <div class="settings-view-setting-text">
+        <SettingsRowHeading setting={props.setting} section={section} showExperimentalTag={display().showExperimentalTag} />
+        <p class="settings-view-setting-description">{props.setting.description}</p>
+        <Show when={display().chips.length > 0}>
+          <div class="settings-view-chips">
+            <For each={display().chips}>{(chip) => <Tag text={chip.text} tone={chip.kind === 'scope' ? 'neutral' : 'muted'} />}</For>
+          </div>
+        </Show>
+      </div>
+      <div class="settings-view-setting-control">
+        <SettingsControl setting={props.setting} version={version.read} rebuild={rebuild.read} resetGeneration={resetGeneration.read} />
+        <Show when={!display().isReadout}>
+          <SettingsControlFoot
+            setting={props.setting}
+            isIdle={display().isFootIdle}
+            canReset={display().canReset}
+            saveStatusText={display().saveStatusText}
+            saveStatusTone={display().saveStatusTone}
+          />
+        </Show>
+        <Show when={display().fieldError}>{(fieldError) => <div class="settings-view-field-error">{fieldError()}</div>}</Show>
+      </div>
+      <Show when={display().showDangerWarning}>
+        <div class="settings-view-warning settings-warning">{props.setting.warning}</div>
+      </Show>
+      {statusSlot()}
+    </>
+  );
+}
+
+export function renderRow(setting: SettingsSetting): HTMLElement {
+  const article = el('article', 'settings-view-setting');
+  article.dataset.settingId = setting.id;
+  if (setting.control === 'readonly') article.dataset.readout = 'true';
+  mountIsland(article, () => SettingsRow({ setting }));
+  return article;
+}

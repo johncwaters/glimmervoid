@@ -151,7 +151,7 @@ function listFromDraft(draft: string): string[] {
   return draft.split('\n').map((entry) => entry.trim()).filter((entry) => entry !== '');
 }
 
-export function displayRange(setting: SettingsSetting): SettingsRange | null {
+function displayRange(setting: SettingsSetting): SettingsRange | null {
   const range = setting.range;
   if (!range) return null;
   const scaled: SettingsRange = { min: Number(displayValue(setting, range.min)) };
@@ -401,11 +401,11 @@ function wiredDraftBase(setting: SettingsSetting, base: unknown): unknown {
   return wireValue(setting, setting.control === 'list' ? listValue(base) : base);
 }
 
-export function hasUnsavedEdit(draft: ControlDraft | undefined): boolean {
+function hasUnsavedEdit(draft: ControlDraft | undefined): boolean {
   return draft?.isDirty === true;
 }
 
-export function draftCommitOf(
+function draftCommitOf(
   sections: readonly SettingsSection[], setting: SettingsSetting, draft: ControlDraft, draftText: string, values: SettingsValues, isUnparsable = false,
 ): DraftCommit {
   if (!hasUnsavedEdit(draft)) return { kind: 'unchanged' };
@@ -423,7 +423,7 @@ export function resetValueOf(setting: SettingsSetting): unknown {
   return displayValue(setting, setting.defaultValue);
 }
 
-export function isAtDefault(setting: SettingsSetting, value: unknown): boolean {
+function isAtDefault(setting: SettingsSetting, value: unknown): boolean {
   return valuesEqual(value, resetValueOf(setting));
 }
 
@@ -473,11 +473,11 @@ export function gatesOnPath(settings: readonly SettingsSetting[], path: string):
   return settings.some((setting) => visibleConditionsOf(setting).some((condition) => conditionReferencesPath(condition, path)));
 }
 
-export function shouldShowDangerWarning(setting: Pick<SettingsSetting, 'danger' | 'warning'>, value: unknown): boolean {
+function shouldShowDangerWarning(setting: Pick<SettingsSetting, 'danger' | 'warning'>, value: unknown): boolean {
   return setting.danger === true && Boolean(setting.warning) && isNonEmptyValue(value);
 }
 
-export function needsDangerConfirmation(setting: SettingsSetting, value: unknown): boolean {
+function needsDangerConfirmation(setting: SettingsSetting, value: unknown): boolean {
   return shouldShowDangerWarning(setting, value);
 }
 
@@ -584,6 +584,33 @@ type SettingsControlKind =
   | 'agent-visibility'
   | 'text'
   | 'password';
+
+interface RowRefresh {
+  isVersionBumped: boolean;
+  isRebuildBumped: boolean;
+  isReset: boolean;
+}
+
+const NO_ROW_REFRESH: RowRefresh = Object.freeze({ isVersionBumped: false, isRebuildBumped: false, isReset: false });
+
+export function rowRefreshOf(
+  change: { kind: 'row'; settingId: string; isForced: boolean } | { kind: 'foot' | 'readout'; settingId: string } | { kind: 'status' | 'all-rows' },
+  setting: SettingsSetting,
+): RowRefresh {
+  switch (change.kind) {
+    case 'all-rows':
+      return { isVersionBumped: true, isRebuildBumped: true, isReset: false };
+    case 'status':
+      return setting.status ? { isVersionBumped: false, isRebuildBumped: true, isReset: false } : NO_ROW_REFRESH;
+    case 'row':
+      if (change.settingId !== setting.id) return NO_ROW_REFRESH;
+      return { isVersionBumped: true, isRebuildBumped: true, isReset: change.isForced };
+    case 'foot':
+      return change.settingId === setting.id ? { isVersionBumped: true, isRebuildBumped: false, isReset: false } : NO_ROW_REFRESH;
+    case 'readout':
+      return change.settingId === setting.id ? { isVersionBumped: false, isRebuildBumped: true, isReset: false } : NO_ROW_REFRESH;
+  }
+}
 
 export function controlKindOf(setting: SettingsSetting): SettingsControlKind {
   if (setting.control === 'readonly') return 'readonly';

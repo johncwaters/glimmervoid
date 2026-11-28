@@ -2,7 +2,7 @@ import { resolveSoundId, soundOptions } from '../alert-sound.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
 import { hydrateFromSettings, pageSectionOf } from './settings-view-core.ts';
-import type { ControlDraft, SettingsPayload, SettingsValues } from './settings-view-core.ts';
+import type { SettingsPayload, SettingsValues } from './settings-view-core.ts';
 import { settingsHash } from '../settings-link.ts';
 import { getThemeList } from '../theme.ts';
 import { isFlyingAnimalsEnabled, getSoundId, getThemeId, isNotificationsEnabled, isPhoneArrowPad, isSoundEnabled, getNextAttentionKeyCode, getReviewsTurnLimit } from '../ui-prefs.ts';
@@ -110,7 +110,6 @@ function buildSettingsViewMap(): readonly SettingsSection[] {
 
 const saveStatusById = new Map<string, SaveStatus>();
 const pendingSaveById = new Map<string, unknown>();
-const draftByControl = new WeakMap<Element, ControlDraft>();
 const fieldErrorById = new Map<string, string>();
 
 function browserPreferences() {
@@ -201,5 +200,54 @@ function panelRefresher(): PanelRefresher {
   return installedRefresher;
 }
 
-export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, availableSettingsSections, draftByControl, fieldErrorById, hydrate, panelRefresher, contentEl, selectedPage, settingsPayload, storedValues, viewMap, setContentEl, setSelectedPage, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, setPanelRefresher, settingById, storedValue, websiteUrl };
+type SettingsStateChange =
+  | { kind: 'row'; settingId: string; isForced: boolean }
+  | { kind: 'foot'; settingId: string }
+  | { kind: 'readout'; settingId: string }
+  | { kind: 'status' }
+  | { kind: 'all-rows' };
+
+const settingsStateListeners = new Set<(change: SettingsStateChange) => void>();
+const dirtyDraftSettingIds = new Set<string>();
+
+function onSettingsStateChanged(listener: (change: SettingsStateChange) => void): () => void {
+  settingsStateListeners.add(listener);
+  return () => { settingsStateListeners.delete(listener); };
+}
+
+function notifySettingsStateChanged(change: SettingsStateChange) {
+  for (const listener of settingsStateListeners) listener(change);
+}
+
+function setDraftDirty(settingId: string, isDirty: boolean) {
+  if (isDirty) dirtyDraftSettingIds.add(settingId);
+  if (!isDirty) dirtyDraftSettingIds.delete(settingId);
+}
+
+function refreshRow(setting: SettingsSetting, { force = false }: { force?: boolean } = {}) {
+  if (force || !dirtyDraftSettingIds.has(setting.id)) fieldErrorById.delete(setting.id);
+  if (force) dirtyDraftSettingIds.delete(setting.id);
+  notifySettingsStateChanged({ kind: 'row', settingId: setting.id, isForced: force });
+}
+
+function refreshRowFoot(setting: SettingsSetting) {
+  notifySettingsStateChanged({ kind: 'foot', settingId: setting.id });
+}
+
+function refreshReadout(setting: SettingsSetting) {
+  notifySettingsStateChanged({ kind: 'readout', settingId: setting.id });
+}
+
+function refreshSettingsStatus() {
+  notifySettingsStateChanged({ kind: 'status' });
+}
+
+function refreshVisibleRows() {
+  for (const setting of selectedPage.settings) {
+    if (setting.control !== 'readonly' && !dirtyDraftSettingIds.has(setting.id)) fieldErrorById.delete(setting.id);
+  }
+  notifySettingsStateChanged({ kind: 'all-rows' });
+}
+
+export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, availableSettingsSections, fieldErrorById, onSettingsStateChanged, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshVisibleRows, setDraftDirty, hydrate, panelRefresher, contentEl, selectedPage, settingsPayload, storedValues, viewMap, setContentEl, setSelectedPage, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, setPanelRefresher, settingById, storedValue, websiteUrl };
 export type { SaveStatus };
