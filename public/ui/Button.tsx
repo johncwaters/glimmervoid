@@ -55,6 +55,7 @@ type MenuButtonProps = {
   label: string;
   action: string;
   onClick?: (event: MouseEvent) => void;
+  ref?: (element: HTMLButtonElement) => void;
 };
 
 type OutlineIconButtonProps<State extends Exclude<OutlineState, 'idle'>> = Omit<CommonButtonProps, 'shortcutKey'> & {
@@ -135,6 +136,7 @@ export function LinkButton(props: LinkButtonProps): JSX.Element {
 export function MenuButton(props: MenuButtonProps): JSX.Element {
   return (
     <Button
+      ref={props.ref}
       variant="icon"
       size="small"
       label={props.label}

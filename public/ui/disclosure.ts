@@ -9,6 +9,9 @@ type DisclosureOptions = {
   body?: DisclosureContent | (() => DisclosureContent);
   open?: boolean;
   marker?: DisclosureMarker;
+  class?: string;
+  summaryClass?: string;
+  bodyClass?: string;
   onToggle?: (open: boolean) => void;
 };
 
@@ -19,7 +22,13 @@ export type Disclosure = {
 };
 
 export function disclosure(options: DisclosureOptions): Disclosure {
-  const descriptor = disclosureDescriptor({ marker: options.marker, open: options.open });
+  const descriptor = disclosureDescriptor({
+    marker: options.marker,
+    open: options.open,
+    class: options.class,
+    summaryClass: options.summaryClass,
+    bodyClass: options.bodyClass,
+  });
   const element = el('details', descriptor.className);
   element.dataset.marker = descriptor.marker;
   const summary = el('summary', descriptor.summaryClassName);

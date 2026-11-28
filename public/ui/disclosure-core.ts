@@ -3,13 +3,16 @@ export type DisclosureMarker = 'chevron' | 'plus';
 type DisclosureDescriptorInput = {
   marker?: DisclosureMarker;
   open?: boolean;
+  class?: string;
+  summaryClass?: string;
+  bodyClass?: string;
 };
 
 type DisclosureDescriptor = {
-  className: 'ui-disclosure';
-  summaryClassName: 'ui-disclosure-summary';
+  className: string;
+  summaryClassName: string;
   markerClassName: 'ui-disclosure-marker';
-  bodyClassName: 'ui-disclosure-body';
+  bodyClassName: string;
   marker: DisclosureMarker;
   open: boolean;
 };
@@ -22,10 +25,10 @@ type DetailsBlockDescriptor = {
 
 export function disclosureDescriptor(input: DisclosureDescriptorInput = {}): DisclosureDescriptor {
   return {
-    className: 'ui-disclosure',
-    summaryClassName: 'ui-disclosure-summary',
+    className: withExtraClass('ui-disclosure', input.class),
+    summaryClassName: withExtraClass('ui-disclosure-summary', input.summaryClass),
     markerClassName: 'ui-disclosure-marker',
-    bodyClassName: 'ui-disclosure-body',
+    bodyClassName: withExtraClass('ui-disclosure-body', input.bodyClass),
     marker: input.marker ?? 'plus',
     open: input.open ?? false,
   };
@@ -37,4 +40,9 @@ export function detailsBlockDescriptor(text: string): DetailsBlockDescriptor {
     bodyClassName: 'ui-details-block-text',
     text,
   };
+}
+
+function withExtraClass(baseClassName: string, extraClassName: string | undefined): string {
+  const trimmedExtraClassName = extraClassName?.trim() ?? '';
+  return trimmedExtraClassName ? `${baseClassName} ${trimmedExtraClassName}` : baseClassName;
 }

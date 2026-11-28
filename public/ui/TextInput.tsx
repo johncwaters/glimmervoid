@@ -10,6 +10,7 @@ import type { TextFieldCoreOptions, TextInputSize, TextInputType } from './text-
 type TextFieldEventProps = TextFieldCoreOptions & {
   onInput?: (value: string) => void;
   onChange?: (value: string) => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
 };
 
 type TextInputProps = TextFieldEventProps & {
@@ -75,6 +76,7 @@ export function TextInput(props: TextInputProps): JSX.Element {
       disabled={descriptor().disabled}
       onInput={(event) => props.onInput?.(event.currentTarget.value)}
       onChange={(event) => props.onChange?.(event.currentTarget.value)}
+      onKeyDown={(event) => props.onKeyDown?.(event)}
     />
   );
 }
@@ -131,6 +133,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
       disabled={descriptor().disabled}
       onInput={(event) => props.onInput?.(event.currentTarget.value)}
       onChange={(event) => props.onChange?.(event.currentTarget.value)}
+      onKeyDown={(event) => props.onKeyDown?.(event)}
     />
   );
 }

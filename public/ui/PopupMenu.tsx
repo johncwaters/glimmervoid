@@ -1,6 +1,7 @@
 import { For, createEffect, createMemo, createSignal, createUniqueId, flush, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Pressable } from './Pressable.tsx';
+import { buttonDescriptor } from './button-core.ts';
 import {
   findTypeaheadIndex,
   isMenuArrowKey,
@@ -28,6 +29,7 @@ type PopupMenuItemConfig = {
 type PopupMenuProps = {
   id?: string;
   triggerLabel: string;
+  triggerIcon?: JSX.Element;
   triggerClass?: string;
   triggerAction?: string;
   menuLabel?: string;
@@ -55,6 +57,12 @@ export function PopupMenu(props: PopupMenuProps): JSX.Element {
   const menuId = createMemo(() => props.id ?? `popup-menu-${generatedId}`);
   const [isOpen, setIsOpen] = createSignal(false);
   const state = createMemo(() => popupMenuStateAttributes(isOpen()));
+  const iconTrigger = createMemo(() => (props.triggerIcon === undefined ? null : buttonDescriptor({
+    variant: 'icon',
+    size: 'small',
+    label: props.triggerLabel,
+    action: props.triggerAction,
+  })));
   const menuClassName = createMemo(() => (props.menuClass ? `popup-menu ${props.menuClass}` : 'popup-menu'));
 
   let triggerElement: HTMLButtonElement | undefined;
@@ -227,14 +235,19 @@ export function PopupMenu(props: PopupMenuProps): JSX.Element {
       <Pressable
         ref={attachTrigger}
         class={props.triggerClass ?? 'ui-button'}
-        text={props.triggerLabel}
+        text={iconTrigger() ? undefined : props.triggerLabel}
+        data-variant={iconTrigger()?.variant}
+        data-size={iconTrigger()?.size}
+        aria-label={iconTrigger()?.ariaLabel}
         data-action={props.triggerAction}
         aria-haspopup="menu"
         aria-expanded={state().ariaExpanded}
         aria-controls={menuId()}
         onKeyDown={handleTriggerKeyDown}
         onFocusOut={handleFocusOut}
-      />
+      >
+        {props.triggerIcon}
+      </Pressable>
       <div
         ref={attachMenu}
         id={menuId()}

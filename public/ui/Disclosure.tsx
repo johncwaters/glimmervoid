@@ -10,6 +10,9 @@ type DisclosureProps = {
   body?: DisclosureContent | (() => DisclosureContent);
   open?: boolean;
   marker?: DisclosureMarker;
+  class?: string;
+  summaryClass?: string;
+  bodyClass?: string;
   onToggle?: (open: boolean) => void;
   children?: JSX.Element;
 };
@@ -23,6 +26,9 @@ export function Disclosure(props: DisclosureProps): JSX.Element {
   const descriptor = createMemo(() => disclosureDescriptor({
     marker: props.marker,
     open: props.open,
+    class: props.class,
+    summaryClass: props.summaryClass,
+    bodyClass: props.bodyClass,
   }));
 
   let wasBodyActivated = false;

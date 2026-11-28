@@ -53,6 +53,9 @@ interface LoadedParityModules {
   mountIsland: typeof mountIsland;
   createLineIcon: (path: string, strokeWidth?: string) => SVGElement;
   CLOSE_ICON_PATH: string;
+  MENU_ICON_PATH: string;
+  popupMenu: (options: Record<string, unknown>) => unknown;
+  PopupMenu: SolidComponentFn;
   createPressable: (className: string, text?: string) => HTMLButtonElement;
   Pressable: SolidComponentFn;
   button: (options: Record<string, unknown>) => HTMLButtonElement;
@@ -159,6 +162,8 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       copyButtonSolidMod,
       noticeMod,
       noticeSolidMod,
+      popupMenuMod,
+      popupMenuSolidMod,
     ] = await Promise.all([
       import(urls.island),
       import(urls.svgDom),
@@ -194,12 +199,17 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.copyButtonSolid),
       import(urls.notice),
       import(urls.noticeSolid),
+      import(urls.popupMenu),
+      import(urls.popupMenuSolid),
     ]);
 
     const modules: LoadedParityModules = {
       mountIsland: islandMod.mountIsland,
       createLineIcon: svgDomMod.createLineIcon,
       CLOSE_ICON_PATH: svgDomMod.CLOSE_ICON_PATH,
+      MENU_ICON_PATH: svgDomMod.MENU_ICON_PATH,
+      popupMenu: popupMenuMod.popupMenu,
+      PopupMenu: popupMenuSolidMod.PopupMenu,
       createPressable: pressableMod.createPressable,
       Pressable: pressableSolidMod.Pressable,
       button: buttonMod.button,
@@ -565,6 +575,27 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         }),
       },
       {
+        name: 'disclosure/classes',
+        buildImperative: () => modules.disclosure({
+          summary: 'Sources',
+          marker: 'chevron',
+          open: true,
+          class: 'packs-sources',
+          summaryClass: 'packs-sources-summary',
+          bodyClass: 'packs-sources-body',
+          body: 'Two sources',
+        }).element,
+        renderSolid: () => modules.Disclosure({
+          summary: 'Sources',
+          marker: 'chevron',
+          open: true,
+          class: 'packs-sources',
+          summaryClass: 'packs-sources-summary',
+          bodyClass: 'packs-sources-body',
+          body: 'Two sources',
+        }),
+      },
+      {
         name: 'disclosure/details-block',
         buildImperative: () => modules.detailsBlock('Error: connection refused'),
         renderSolid: () => modules.DetailsBlock({ text: 'Error: connection refused' }),
@@ -738,7 +769,125 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       if (failure) return { ok: false, detail: failure };
     }
 
-    return { ok: true, detail: `${cases.length} UI primitive parity cases matched` };
+    const styledDisclosure = modules.disclosure({
+      summary: 'Sources',
+      class: 'packs-sources',
+      summaryClass: 'packs-sources-summary',
+      bodyClass: 'packs-sources-body',
+    });
+    const disclosureClassNames = [styledDisclosure.element.className, styledDisclosure.summary.className, styledDisclosure.body.className];
+    const expectedDisclosureClassNames = ['ui-disclosure packs-sources', 'ui-disclosure-summary packs-sources-summary', 'ui-disclosure-body packs-sources-body'];
+    if (JSON.stringify(disclosureClassNames) !== JSON.stringify(expectedDisclosureClassNames)) {
+      return { ok: false, detail: `disclosure/classes: expected ${JSON.stringify(expectedDisclosureClassNames)}, got ${JSON.stringify(disclosureClassNames)}` };
+    }
+
+    const menuButtonRefFailure = (() => {
+      const referencedElements: HTMLButtonElement[] = [];
+      const failure = assertParity(
+        'button/menu-ref',
+        () => modules.menuButton({ label: 'Account actions', action: 'agent-account-menu' }),
+        () => modules.MenuButton({
+          label: 'Account actions',
+          action: 'agent-account-menu',
+          ref: (element: HTMLButtonElement) => { referencedElements.push(element); },
+        }),
+      );
+      if (failure) return failure;
+      if (referencedElements.length !== 1) return `button/menu-ref: MenuButton ref ran ${referencedElements.length} times`;
+      if (referencedElements[0].dataset.action !== 'agent-account-menu') return 'button/menu-ref: MenuButton ref received a different element than it rendered';
+      return null;
+    })();
+    if (menuButtonRefFailure) return { ok: false, detail: menuButtonRefFailure };
+
+    const pressKeysOn = (field: HTMLInputElement | HTMLTextAreaElement, entries: string[]): string[] => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', shiftKey: true, bubbles: true, cancelable: true }));
+      return entries;
+    };
+    const textFieldKeydownCases = [
+      {
+        name: 'text-input/keydown',
+        buildImperative: () => modules.textInput({ value: 'draft', label: 'Rename' }),
+        renderSolid: (onKeyDown: (event: KeyboardEvent) => void) => modules.TextInput({ value: 'draft', label: 'Rename', onKeyDown }),
+      },
+      {
+        name: 'text-input/textarea-keydown',
+        buildImperative: () => modules.textArea({ value: 'notes', label: 'Notes' }),
+        renderSolid: (onKeyDown: (event: KeyboardEvent) => void) => modules.TextArea({ value: 'notes', label: 'Notes', onKeyDown }),
+      },
+    ];
+    for (const keydownCase of textFieldKeydownCases) {
+      const imperativeEntries: string[] = [];
+      const solidEntries: string[] = [];
+      const recordInto = (entries: string[]) => (event: Event) => {
+        if (!(event instanceof KeyboardEvent)) return;
+        entries.push(`${event.key}:${event.isComposing}:${event.shiftKey}`);
+      };
+      let imperativeField: HTMLInputElement | HTMLTextAreaElement | null = null;
+      const failure = assertParity(
+        keydownCase.name,
+        () => {
+          const field = keydownCase.buildImperative();
+          field.addEventListener('keydown', recordInto(imperativeEntries));
+          imperativeField = field;
+          return field;
+        },
+        () => keydownCase.renderSolid(() => {}),
+      );
+      if (failure) return { ok: false, detail: failure };
+      const solidHost = document.createElement('div');
+      document.body.append(solidHost);
+      const dispose = modules.mountIsland(solidHost, () => keydownCase.renderSolid(recordInto(solidEntries)) as never);
+      const solidField = solidHost.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+      const solidResult = solidField ? pressKeysOn(solidField, solidEntries) : [];
+      dispose();
+      solidHost.remove();
+      const imperativeResult = imperativeField ? pressKeysOn(imperativeField, imperativeEntries) : [];
+      const expectedEntries = ['Enter:false:false', 'Enter:true:false', 'Escape:false:true'];
+      if (JSON.stringify(solidResult) !== JSON.stringify(expectedEntries) || JSON.stringify(imperativeResult) !== JSON.stringify(expectedEntries)) {
+        return { ok: false, detail: `${keydownCase.name}: keydown mismatch\n  imperative: ${JSON.stringify(imperativeResult)}\n  solid:      ${JSON.stringify(solidResult)}` };
+      }
+    }
+
+    const popoverOnlyAttributes = ['popovertarget', 'popovertargetaction', 'aria-controls'];
+    const triggerCases = [
+      {
+        name: 'popup-menu/icon-trigger',
+        buildImperativeTrigger: () => modules.menuButton({ label: 'Board actions', action: 'open-board-menu' }),
+        renderSolid: () => modules.PopupMenu({
+          triggerLabel: 'Board actions',
+          triggerAction: 'open-board-menu',
+          triggerIcon: modules.createLineIcon(modules.MENU_ICON_PATH, '1.5'),
+          items: [],
+        }),
+      },
+    ];
+    for (const triggerCase of triggerCases) {
+      const imperativeHost = document.createElement('div');
+      const solidHost = document.createElement('div');
+      document.body.append(imperativeHost, solidHost);
+      const imperativeTrigger = triggerCase.buildImperativeTrigger();
+      const imperativeMenu = document.createElement('div');
+      const imperativeController = new AbortController();
+      imperativeHost.append(imperativeTrigger, imperativeMenu);
+      modules.popupMenu({ trigger: imperativeTrigger, menu: imperativeMenu, signal: imperativeController.signal });
+      const dispose = modules.mountIsland(solidHost, () => triggerCase.renderSolid() as never);
+      const solidTrigger = solidHost.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+      const solidTriggerCopy = solidTrigger?.cloneNode(true) as HTMLButtonElement | undefined;
+      for (const attributeName of popoverOnlyAttributes) solidTriggerCopy?.removeAttribute(attributeName);
+      const expected = JSON.stringify(snapshotNode(imperativeTrigger));
+      const actual = solidTriggerCopy ? JSON.stringify(snapshotNode(solidTriggerCopy)) : 'no Solid trigger';
+      dispose();
+      imperativeController.abort();
+      imperativeHost.remove();
+      solidHost.remove();
+      if (expected !== actual) {
+        return { ok: false, detail: `${triggerCase.name}: DOM mismatch\n  expected: ${expected}\n  actual:   ${actual}` };
+      }
+    }
+
+    return { ok: true, detail: `${cases.length} UI primitive parity cases, MenuButton ref, ${textFieldKeydownCases.length} keydown and ${triggerCases.length} PopupMenu trigger checks matched` };
   }, MODULE_URLS);
 
   if (!staticResult.ok) return staticResult;
