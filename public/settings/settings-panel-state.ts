@@ -171,7 +171,6 @@ let contentEl: HTMLDivElement | null = null;
 let selectedPage: SettingsSection = viewMap[0];
 let settingsPayload: SettingsPayload = settingsPayloadSnapshot();
 let storedValues: SettingsValues = {};
-let isAutoUpdateCheckAwaitingStatus = false;
 
 function setContentEl(element: HTMLDivElement) {
   contentEl = element;
@@ -183,10 +182,6 @@ function setSelectedPage(page: SettingsSection) {
 
 function setSettingsPayload(payload: SettingsPayload) {
   settingsPayload = payload;
-}
-
-function setAutoUpdateCheckAwaitingStatus(isAwaiting: boolean) {
-  isAutoUpdateCheckAwaitingStatus = isAwaiting;
 }
 
 const inertRefresher: PanelRefresher = {
@@ -206,5 +201,5 @@ function panelRefresher(): PanelRefresher {
   return installedRefresher;
 }
 
-export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, availableSettingsSections, draftByControl, fieldErrorById, hydrate, panelRefresher, contentEl, isAutoUpdateCheckAwaitingStatus, selectedPage, settingsPayload, storedValues, viewMap, setContentEl, setSelectedPage, setSettingsPayload, setAutoUpdateCheckAwaitingStatus, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, setPanelRefresher, settingById, storedValue, websiteUrl };
+export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, availableSettingsSections, draftByControl, fieldErrorById, hydrate, panelRefresher, contentEl, selectedPage, settingsPayload, storedValues, viewMap, setContentEl, setSelectedPage, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, setPanelRefresher, settingById, storedValue, websiteUrl };
 export type { SaveStatus };

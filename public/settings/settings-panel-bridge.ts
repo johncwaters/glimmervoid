@@ -3,7 +3,7 @@ import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import updateApplyAction from '../state/actions/update-apply.ts';
 import updateCheckAction from '../state/actions/update-check.ts';
-import { IDLE_UPDATE_REQUEST, reduceUpdateRequest, updateErrorText } from '../updates-view-core.ts';
+import { IDLE_UPDATE_REQUEST, reduceUpdateRequest, shouldAutoCheckUpdates, updateErrorText } from '../updates-view-core.ts';
 import type { UpdateRequestEvent, UpdateRequestState, UpdateStatusView } from '../updates-view-core.ts';
 import type { PrimaryViewDefinition } from '../view-registry-core.ts';
 
@@ -27,6 +27,7 @@ let updateJournal: UpdateJournal | null = null;
 let updateRequest: UpdateRequestState = IDLE_UPDATE_REQUEST;
 let lastAutoUpdateCheckAt: number | null = null;
 let isUpdateCheckInFlight = false;
+let isAutoUpdateCheckAwaitingStatus = false;
 let updateCheckSendFailure: string | null = null;
 let featureTabViews: readonly FeatureTabView[] = [];
 let pendingActivation: SectionActivation | null = null;
@@ -82,6 +83,26 @@ export function requestUpdateCheck(): Promise<void> {
     if (!outcome.ok) updateCheckSendFailure = updateErrorText(outcome.error.message);
     notifyUiEvent({ kind: 'update', frame: 'request' });
   });
+}
+
+export function onSettingsUpdateChanged(listener: () => void): () => void {
+  return onSettingsUiEvent((event) => {
+    if (event.kind === 'update') listener();
+  });
+}
+
+export function isAwaitingUpdateStatusForAutoCheck(): boolean {
+  return isAutoUpdateCheckAwaitingStatus;
+}
+
+export function checkUpdatesIfStale(checkForUpdates: unknown): void {
+  if (!updateStatus) {
+    isAutoUpdateCheckAwaitingStatus = true;
+    return;
+  }
+  isAutoUpdateCheckAwaitingStatus = false;
+  const isStale = shouldAutoCheckUpdates({ status: updateStatus, checkForUpdates, now: clock.nowMs(), lastAutoCheckAt: lastAutoUpdateCheckAt });
+  if (isStale) void requestUpdateCheck();
 }
 
 export function applySettingsUpdateStatus(status: unknown): void {

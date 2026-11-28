@@ -78,7 +78,6 @@
   "public/settings/settings-panel.ts",
   "public/settings/settings-readouts.ts",
   "public/settings/settings-rows.ts",
-  "public/settings/settings-update-status.ts",
   "public/sheet-width.ts",
   "public/shortcuts.ts",
   "public/signal.ts",

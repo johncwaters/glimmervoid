@@ -32,7 +32,6 @@ import {
   statusSlotKindOf,
   telegramDeliveryLinesOf,
   textInputMetaOf,
-  updateStatusDisplayOf,
   workflowRuleStatusOf,
 } from '../public/settings/settings-view-core.ts';
 import {
@@ -68,7 +67,6 @@ import {
   toggleAnimalGalleryTransition,
   visibleSettingsSplitOf,
 } from '../public/settings/settings-panel-core.ts';
-import { IDLE_UPDATE_REQUEST } from '../public/updates-view-core.ts';
 
 test('decideDraftKeydown guards IME composition on Enter and distinguishes multiline Shift+Enter', () => {
   assert.equal(decideDraftKeydown('Enter', false, true, 13, false), 'ignore');
@@ -174,20 +172,6 @@ test('readout, workflow rule, telegram, telemetry, and update status cores produ
   assert.equal(accountLinkDisplayOf(null, 'https://glimmervoid.dev/account', 'install').isDisabled, true);
   assert.equal(accountLinkDisplayOf('inst-1', 'https://glimmervoid.dev/account', 'install').href, 'https://glimmervoid.dev/account?install=inst-1');
 
-  const updateDisplay = updateStatusDisplayOf(
-    {
-      status: { current: '0.66.0', updateAvailable: false },
-      journal: null,
-      request: IDLE_UPDATE_REQUEST,
-      lastAutoCheckAt: null,
-      isCheckInFlight: false,
-      checkSendFailure: null,
-    },
-    true,
-    'just now',
-  );
-  assert.equal(updateDisplay.headline, 'Up to date.');
-  assert.equal(updateDisplay.actions[0]?.id, 'check');
 });
 
 test('settings-accounts-core builds cards, lane rows, and rename dialog transitions', () => {

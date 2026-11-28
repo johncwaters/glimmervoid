@@ -19,7 +19,8 @@ import { openRemoteSetupDialog } from '../dialogs.ts';
 import { buildAgentAccountsBlock, buildLaneAccountsBlock } from './settings-accounts.ts';
 import { buildVaultConnectionSlot } from '../secrets/secrets-settings.ts';
 import { panelRefresher, setSettingsPayload, settingsPayload, websiteUrl } from './settings-panel-state.ts';
-import { buildUpdateStatusBlock } from './settings-update-status.ts';
+import { mountIsland } from '../ui/island.ts';
+import { SettingsUpdateStatus } from './SettingsUpdateStatus.tsx';
 import { confirmServerRestart, confirmServerShutdown, trackShutdownButton } from '../server-power.ts';
 import { clock } from '#shared/clock.ts';
 
@@ -147,6 +148,12 @@ function buildServerPowerStatus() {
   const shutdownButton = button({ variant: 'danger', label: 'Shut down', action: 'shutdown-server', onClick: confirmServerShutdown });
   trackShutdownButton(shutdownButton);
   block.append(button({ variant: 'secondary', label: 'Restart server', action: 'restart-server', onClick: confirmServerRestart }), shutdownButton);
+  return block;
+}
+
+function buildUpdateStatusBlock() {
+  const block = el('div', 'settings-view-status-block settings-update-status');
+  mountIsland(block, () => SettingsUpdateStatus());
   return block;
 }
 

@@ -994,12 +994,14 @@ interface UpdateActionButtonDisplay {
   isDisabled: boolean;
 }
 
-interface UpdateProgressDisplay {
+export interface UpdateProgressDisplay {
   state: string;
   terminalLine: string | null;
+  terminalClass: string;
   isFailed: boolean;
   failureDetail: string | null;
   steps: { id: string; label: string; status: string }[];
+  hasOutput: boolean;
   outputText: string;
   outputStepId: string | null;
   outputCaption: string | null;
@@ -1037,10 +1039,21 @@ function updateActionButtonOf(actionId: UpdateActionId, isCheckInFlight: boolean
   };
 }
 
+interface UpdateTimeFormatters {
+  formatAgo: (timestampMs: number | null) => string;
+  formatDateTime: (timestampMs: number) => string;
+}
+
+function lastCheckedRelativeTextOf(lastCheckAt: unknown, formatters: UpdateTimeFormatters): string {
+  if (typeof lastCheckAt !== 'number') return formatters.formatAgo(null);
+  if (!lastCheckAt) return formatters.formatAgo(lastCheckAt);
+  return `${formatters.formatAgo(lastCheckAt)}, ${formatters.formatDateTime(lastCheckAt)}`;
+}
+
 export function updateStatusDisplayOf(
   updateState: SettingsUpdateStateInput,
   checkForUpdates: unknown,
-  lastCheckedRelativeText: string,
+  formatters: UpdateTimeFormatters,
 ): UpdateStatusDisplay {
   const { status, journal, request, isCheckInFlight, checkSendFailure } = updateState;
   const summary = updateSummary(status, journal);
@@ -1051,9 +1064,11 @@ export function updateStatusDisplayOf(
     ? {
       state: projection.state,
       terminalLine: projection.terminalLine,
+      terminalClass: projection.state === 'failed' ? 'dialog-error' : 'settings-update-terminal',
       isFailed: projection.state === 'failed',
       failureDetail: projection.failureDetail,
       steps: projection.steps,
+      hasOutput: projection.outputTail.length > 0,
       outputText: projection.outputTail.join('\n'),
       outputStepId: projection.outputStepId,
       outputCaption: projection.outputStepLabel ? `Output from ${projection.outputStepLabel}` : null,
@@ -1070,7 +1085,7 @@ export function updateStatusDisplayOf(
     lastCheckedText: lastUpdateCheckText({
       status,
       checkForUpdates,
-      relativeTime: lastCheckedRelativeText,
+      relativeTime: lastCheckedRelativeTextOf(status?.lastCheckAt, formatters),
     }),
     actions: decided.actions.map((actionId) => updateActionButtonOf(actionId, isCheckInFlight)),
     checkStatusText: isCheckInFlight ? 'Checking for updates.' : checkSendFailure,
