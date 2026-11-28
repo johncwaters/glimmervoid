@@ -136,7 +136,7 @@ const NOTICE_TONE_BY_HEADER_TONE: Record<HeaderNoticeTone, NoticeTone> = {
 
 function ensureHeaderErrorNotice(): Notice {
   if (headerErrorNotice) return headerErrorNotice;
-  headerErrorNotice = createNotice({ id: 'header-error-notice', dismissLabel: 'Dismiss', isDismissIcon: false, onDismiss: dismissHeaderStatus });
+  headerErrorNotice = createNotice({ id: 'header-error-notice', dismissLabel: 'Dismiss', onDismiss: dismissHeaderStatus });
   noticeStack().prepend(headerErrorNotice.element);
   return headerErrorNotice;
 }

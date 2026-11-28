@@ -397,7 +397,6 @@ describe('notice-core', () => {
     const hiddenNotice = noticeDescriptor({
       id: 'update-notice',
       dismissLabel: 'Dismiss',
-      isDismissIcon: true,
       shown: false,
       hasActions: false,
     });
@@ -405,12 +404,10 @@ describe('notice-core', () => {
     assert.equal(hiddenNotice.actionsHidden, false);
     assert.equal(hiddenNotice.commandHidden, false);
     assert.equal(hiddenNotice.metaHidden, false);
-    assert.equal(hiddenNotice.dismissVariant, 'icon');
 
     const shownNotice = noticeDescriptor({
       id: 'update-notice',
       dismissLabel: 'Dismiss',
-      isDismissIcon: false,
       shown: true,
       tone: 'warning',
       hasActions: true,
@@ -421,7 +418,6 @@ describe('notice-core', () => {
     assert.equal(shownNotice.actionsHidden, false);
     assert.equal(shownNotice.commandHidden, false);
     assert.equal(shownNotice.metaHidden, false);
-    assert.equal(shownNotice.dismissVariant, 'secondary');
     assert.deepEqual(noticeMetaState(''), { text: '', hidden: true });
     assert.deepEqual(noticeShownPayload({
       id: 'update-notice',
@@ -434,6 +430,7 @@ describe('notice-core', () => {
       tone: 'warning',
       source: 'release',
     });
+    assert.equal(noticeShownPayload({ id: 'your-day-notice', isTip: true, message: '3h 10m without a break, 5 sessions waiting' }), null, 'a tip, such as a Your day tip with the operator\'s usage numbers, never leaves the browser in a notice report');
   });
 });
 

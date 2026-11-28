@@ -717,17 +717,15 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         }),
       },
       {
-        name: 'notice/hidden-icon-dismiss',
+        name: 'notice/hidden',
         buildImperative: () => modules.createNotice({
           id: 'update-notice',
           dismissLabel: 'Dismiss',
-          isDismissIcon: true,
           onDismiss: () => {},
         }).element,
         renderSolid: () => modules.Notice({
           id: 'update-notice',
           dismissLabel: 'Dismiss',
-          isDismissIcon: true,
           onDismiss: () => {},
         }),
       },
@@ -737,7 +735,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
           const noticeHandle = modules.createNotice({
             id: 'update-notice',
             dismissLabel: 'Dismiss',
-            isDismissIcon: false,
             onDismiss: () => {},
           });
           noticeHandle.show({
@@ -752,7 +749,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         renderSolid: () => modules.Notice({
           id: 'update-notice',
           dismissLabel: 'Dismiss',
-          isDismissIcon: false,
           onDismiss: () => {},
           shown: true,
           text: 'Update available',

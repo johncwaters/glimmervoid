@@ -747,10 +747,7 @@ async function verifyBoardSessionBody(
   }, undefined, { timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.equal(await root.locator('.bs-log').isVisible(), false, 'the chat log stays folded on open');
   await verifyFirstViewClearOfBar(page);
-  await verifyHintCardClearOfDesktopControls(page, root, null);
-  await verifyHintCardClearOfQueuedPrompt(page);
-  await verifyHintCardWaitsWhereNoViewHoldsIt(page);
-  await verifyHintCardClearOfJumpToLatest(page);
+  await verifyNoticesMoveNothingOnDesktop(page, root, null);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('#tab-board-session').click();
   await root.locator('.bs-pill.chat-composer').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
@@ -1014,170 +1011,25 @@ async function verifyBoardSessionBody(
   assert.equal(await root.isHidden(), true, 'the Studio tab hides when Focus opens');
   await page.locator('.focus-view button.session-row[data-id]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.equal(await page.locator(`.focus-view button.session-row[data-id="${studioMainId}"]`).count(), 0, 'the Studio main stays out of Focus session rows');
-  await verifyHintCardClearOfDesktopControls(page, root, projectDirectory);
-  await verifyHintCardClearOfOperatorSplits(page, projectDirectory);
+  await verifyNoticesMoveNothingOnDesktop(page, root, projectDirectory);
 }
 
-const SPLIT_STEADY_SELECTORS = ['#app-body', '#focus-pane-terminal', '.session-chat .chat-composer', '.pane-group[data-pane="shell"]'];
-
-export async function showHintCardWithoutWaitingForRoom(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    for (const existing of document.querySelectorAll('aside.feature-hint')) existing.remove();
-    const featureHintUrl = '/feature-hint.ts';
-    const { showHintCard } = await import(featureHintUrl);
-    showHintCard({ eyebrow: 'Glimmervoid', title: 'Enjoying Glimmervoid?', detail: 'A star on GitHub helps other people find it.', ariaLabel: 'Star Glimmervoid on GitHub', openLabel: 'Star on GitHub', onOpen: () => {}, onDismiss: () => {} });
-  });
-  await page.locator('aside.feature-hint').waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
-  await nextFrames(page);
-}
-
-async function verifyHintCardWaitsForRoom(page: Page, layout: string, giveRoomBack: () => Promise<void>): Promise<void> {
-  const hintCard = page.locator('aside.feature-hint');
-  for (const viewport of HINT_CARD_VIEWPORTS.toReversed()) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await openFocusChat(page);
-    const place = `${layout} at ${viewport.name}`;
-    const before = await steadyBoxesOf(page, SPLIT_STEADY_SELECTORS);
-    await showHintCardWithoutWaitingForRoom(page);
-    assert.deepEqual(await steadyBoxesOf(page, SPLIT_STEADY_SELECTORS), before, `a hint card moves nothing with ${place}`);
-    assert.deepEqual(await controlsUnderHintCard(page), [], `the feature hint covers no control with ${place}`);
-    if (viewport.name === 'desktop-800') continue;
-    if (await hintCard.isVisible()) await dismissHintCard(page);
-  }
-  assert.equal(await hintCard.isVisible(), false, `the feature hint waits, unseen, while ${layout} leaves it no room at desktop-800`);
-  assert.equal(await hintCard.evaluate((card) => card.contains(document.activeElement)), false, `the waiting feature hint takes no focus with ${layout}`);
-  await giveRoomBack();
-  await hintCard.waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
-  assert.deepEqual(await controlsUnderHintCard(page), [], `the feature hint covers no control once ${layout} gives it room back`);
-  await dismissHintCard(page);
-}
-
-async function verifyHintCardClearOfQueuedPrompt(page: Page): Promise<void> {
-  const queuedRow = page.locator('.session-chat .chat-queued-row');
-  for (const viewport of HINT_CARD_VIEWPORTS) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await startFocusTurn(page);
-    const composerInput = page.locator('.session-chat textarea.chat-composer-input');
-    await composerInput.fill('queued behind the running turn');
-    await composerInput.press('Enter');
-    await queuedRow.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-    const queuedSteadySelectors = ['#app-body', '.session-chat .chat-composer', '.session-chat .chat-queued-list'];
-    const before = await steadyBoxesOf(page, queuedSteadySelectors);
-    await showHintCardWithoutWaitingForRoom(page);
-    assert.deepEqual(await steadyBoxesOf(page, queuedSteadySelectors), before, `a hint card moves nothing with a queued prompt at ${viewport.name}`);
-    assert.deepEqual(await controlsUnderHintCard(page), [], `the feature hint covers no control with a queued prompt at ${viewport.name}`);
-    if (await page.locator('aside.feature-hint').isVisible()) {
-      await assertHintCardClearOf(page, '.session-chat .chat-queued-row button', `the feature hint stays clear of the queued prompt's Cancel at ${viewport.name}`);
-      await dismissHintCard(page);
-    }
-    await queuedRow.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await queuedRow.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
-    await stopFocusTurn(page);
-  }
-}
-
-async function verifyHintCardWaitsWhereNoViewHoldsIt(page: Page): Promise<void> {
-  for (const viewport of HINT_CARD_VIEWPORTS) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await page.locator('#tab-packs').click();
-    const before = await steadyBoxesOf(page, ['#app-body']);
-    await showHintCardWithoutWaitingForRoom(page);
-    assert.deepEqual(await steadyBoxesOf(page, ['#app-body']), before, `a hint card moves nothing in Packs at ${viewport.name}`);
-    assert.equal(await page.locator('aside.feature-hint').isVisible(), false, `the feature hint waits, unseen, in Packs where neither a pane nor a composer holds it at ${viewport.name}`);
-    assert.deepEqual(await controlsUnderHintCard(page), [], `the feature hint covers no control in Packs at ${viewport.name}`);
-  }
-  await page.locator('#tab-focus').click();
-  await page.locator('aside.feature-hint').waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
-  await dismissHintCard(page);
-}
-
-async function verifyHintCardClearOfJumpToLatest(page: Page): Promise<void> {
-  for (const viewport of HINT_CARD_VIEWPORTS) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await scrollFocusChatAwayFromLatest(page);
-    await showDesktopHintCard(page);
-    await assertHintCardClearOf(page, '.session-chat .chat-jump-slot > button', `the feature hint stays clear of Focus chat Jump to latest at ${viewport.name}`);
-    assert.deepEqual(await controlsUnderHintCard(page), [], `the feature hint covers no control with Focus chat scrolled away from the latest message at ${viewport.name}`);
-    await dismissHintCard(page);
-  }
-}
-
-async function verifyHintCardClearOfOperatorSplits(page: Page, projectDirectory: string): Promise<void> {
-  const originalViewport = page.viewportSize() ?? { width: 1280, height: 720 };
-  await openFocusChat(page);
-  const rowDivider = page.locator('.pane-split[data-direction="row"] > .pane-divider').first();
-  await rowDivider.focus();
-  for (let step = 0; step < WIDENED_SPLIT_STEPS; step += 1) await rowDivider.press('ArrowRight');
-  await verifyHintCardWaitsForRoom(page, 'the chat pane widened until the Board pane is narrow', async () => {
-    await rowDivider.focus();
-    for (let step = 0; step < WIDENED_SPLIT_STEPS; step += 1) await rowDivider.press('ArrowLeft');
-  });
-
-  const hostId = await page.locator('#focus-pane-terminal .session-card').getAttribute('data-id');
-  assert.ok(hostId, 'a session is centered in Focus');
-  const addedReply = z.object({ sessionId: z.string() }).parse(await controlReplyOf(page, 'add-session', { name: 'hint-shell', path: projectDirectory, agent: 'shell' }));
-  const shellRow = page.locator(`.focus-rail .session-row[data-id="${addedReply.sessionId}"]`).first();
-  const hostRow = page.locator(`.focus-rail .session-row[data-id="${hostId}"]`).first();
-  await shellRow.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  await hostRow.click();
-  await shellRow.dragTo(hostRow);
-  await page.locator('.pane-group[data-pane="shell"] .pane-body .session-card').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  await verifyHintCardWaitsForRoom(page, 'a shell joined into the split', async () => {
-    await controlReplyOf(page, 'remove-session', { id: addedReply.sessionId, discardWork: true });
-    await page.locator('.pane-group[data-pane="shell"]').waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
-  });
-  await page.setViewportSize(originalViewport);
-}
-
-async function assertHintCardClearOf(page: Page, targetSelector: string, description: string): Promise<void> {
-  const hintBox = await boxOf(page, 'aside.feature-hint');
-  for (const target of await page.locator(targetSelector).all()) {
-    const targetBox = await target.boundingBox();
-    assert.ok(targetBox, `${targetSelector} is laid out`);
-    assert.equal(
-      rectsOverlap(hintBox, targetBox),
-      false,
-      `${description} (${JSON.stringify(hintBox)} vs ${JSON.stringify(targetBox)})`,
-    );
-  }
-}
-
-async function showDesktopHintCard(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    for (const existing of document.querySelectorAll('aside.feature-hint')) existing.remove();
-    const featureHintUrl = '/feature-hint.ts';
-    const { showHintCard } = await import(featureHintUrl);
-    showHintCard({
-      eyebrow: 'Glimmervoid',
-      title: 'Enjoying Glimmervoid?',
-      detail: 'A star on GitHub helps other people find it.',
-      ariaLabel: 'Star Glimmervoid on GitHub',
-      openLabel: 'Star on GitHub',
-      onOpen: () => {},
-      onDismiss: () => {},
-    });
-  });
-  await page.locator('aside.feature-hint').waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
-}
-
-const HINT_CARD_VIEWPORTS = [
+const NOTICE_VIEWPORTS = [
   { name: 'desktop-800', width: 800, height: 600 },
   { name: 'desktop-1280', width: 1280, height: 720 },
   { name: 'desktop-1920', width: 1920, height: 1080 },
 ] as const;
-const CONTROL_SELECTOR = 'button, a[href], input, textarea, select, [role="button"], [role="menuitem"], [role="tab"], [contenteditable="true"]';
-const CONTENT_REGION_SELECTOR = '.chat-log, .xterm, .bs-log';
-const HINT_CHANGES_FILE_NAME = 'hint-placement.txt';
-const HINT_DOCS_PATH = 'hint-placement.md';
-const WIDENED_SPLIT_STEPS = 4;
-const MAX_PROMPTS_TO_FILL_CHAT = 30;
-const STOP_POLL_MS = 250;
-const SCROLLED_AWAY_MARGIN_PX = 200;
+const NOTICE_CHANGES_FILE_NAME = 'notice-shift.txt';
+const NOTICE_DOCS_PATH = 'notice-shift.md';
+export const TIP_NOTICE = '#your-day-notice';
 
-interface HintCardView {
+declare global {
+  interface Window { harnessTipSeenCount?: number }
+}
+
+interface NoticeView {
   name: string;
   steadySelectors: readonly string[];
-  namedControlSelectors: readonly (readonly [string, string])[];
   open: () => Promise<void>;
   close: () => Promise<void>;
 }
@@ -1215,14 +1067,52 @@ export async function dismissOrdinaryNotice(page: Page): Promise<void> {
   await page.locator('#header-error-notice').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
-export async function dismissHintCard(page: Page): Promise<void> {
-  const dismissedCard = await page.locator('aside.feature-hint').first().elementHandle();
-  assert.ok(dismissedCard, 'a hint card is mounted');
-  await clickPastOpenDialog(page, page.locator('aside.feature-hint').first().getByRole('button', { name: 'Dismiss', exact: true }));
-  await page.waitForFunction((card) => !card.isConnected, dismissedCard, { timeout: BOARD_SESSION_TIMEOUT_MS });
+export async function showTipNoticeUnseen(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    window.harnessTipSeenCount = 0;
+    const bannersUrl = '/boot/banners.ts';
+    const { showYourDayNotice } = await import(bannersUrl);
+    showYourDayNotice({
+      text: 'Agents get your fastest answers 10:00 to 11:00',
+      meta: 'Yesterday: 4 sessions, 3h 20m active, 1h 5m longest run',
+      actionLabel: 'Open usage',
+      onAction: () => {},
+      onDismiss: () => {},
+      claimOnSight: () => {
+        window.harnessTipSeenCount = (window.harnessTipSeenCount ?? 0) + 1;
+        return true;
+      },
+    });
+  });
+  await page.locator(TIP_NOTICE).waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
-async function assertNothingMovesWhile(page: Page, place: string, shownThing: string, steadySelectors: readonly string[], show: () => Promise<void>, dismiss: () => Promise<void>): Promise<void> {
+export async function showTipNotice(page: Page): Promise<void> {
+  await showTipNoticeUnseen(page);
+  await page.locator(TIP_NOTICE).waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await page.waitForFunction(() => window.harnessTipSeenCount === 1, undefined, { timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
+export async function tipSeenCountOf(page: Page): Promise<number> {
+  return page.evaluate(() => window.harnessTipSeenCount ?? 0);
+}
+
+export async function dismissTipNotice(page: Page): Promise<void> {
+  await clickPastOpenDialog(page, page.locator(TIP_NOTICE).getByRole('button', { name: 'Dismiss', exact: true }));
+  await page.locator(TIP_NOTICE).waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
+async function showTipAndOrdinaryNotice(page: Page): Promise<void> {
+  await showTipNotice(page);
+  await showOrdinaryNotice(page);
+}
+
+async function dismissTipAndOrdinaryNotice(page: Page): Promise<void> {
+  await dismissOrdinaryNotice(page);
+  await dismissTipNotice(page);
+}
+
+export async function assertNothingMovesWhile(page: Page, place: string, shownThing: string, steadySelectors: readonly string[], show: () => Promise<void>, dismiss: () => Promise<void>): Promise<void> {
   const before = await steadyBoxesOf(page, steadySelectors);
   await show();
   const during = await steadyBoxesOf(page, steadySelectors);
@@ -1232,47 +1122,11 @@ async function assertNothingMovesWhile(page: Page, place: string, shownThing: st
   assert.deepEqual(after, before, `dismissing ${shownThing} moves nothing in ${place}`);
 }
 
-export async function controlsUnderHintCard(page: Page): Promise<string[]> {
-  return page.evaluate(({ controlSelector, contentSelector }) => {
-    const hintCard = document.querySelector<HTMLElement>('aside.feature-hint');
-    if (!hintCard) return ['no hint card is shown'];
-    const cardRect = hintCard.getBoundingClientRect();
-    const findings: string[] = [];
-    const describe = (element: Element) => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')} "${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40)}"`;
-    for (const control of document.querySelectorAll(controlSelector)) {
-      if (hintCard.contains(control) || control.closest(contentSelector)) continue;
-      if (!control.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
-      const controlRect = control.getBoundingClientRect();
-      const left = Math.max(controlRect.left, cardRect.left);
-      const right = Math.min(controlRect.right, cardRect.right);
-      const top = Math.max(controlRect.top, cardRect.top);
-      const bottom = Math.min(controlRect.bottom, cardRect.bottom);
-      if (right <= left || bottom <= top) continue;
-      const pointX = (left + right) / 2;
-      const pointY = (top + bottom) / 2;
-      const topmost = document.elementFromPoint(pointX, pointY);
-      if (topmost === null || !hintCard.contains(topmost)) continue;
-      hintCard.style.pointerEvents = 'none';
-      const topmostWithoutCard = document.elementFromPoint(pointX, pointY);
-      hintCard.style.pointerEvents = '';
-      if (topmostWithoutCard === null || !control.contains(topmostWithoutCard)) continue;
-      findings.push(`${describe(control)} at ${JSON.stringify(controlRect)}`);
-    }
-    for (const notice of document.querySelectorAll('.notice:not([hidden])')) {
-      const noticeRect = notice.getBoundingClientRect();
-      const isApart = noticeRect.right <= cardRect.left || cardRect.right <= noticeRect.left || noticeRect.bottom <= cardRect.top || cardRect.bottom <= noticeRect.top;
-      if (!isApart) findings.push(`notice ${notice.id} at ${JSON.stringify(noticeRect)}`);
-    }
-    if (document.querySelector('.dialog-overlay') !== null || !hintCard.checkVisibility({ visibilityProperty: true })) return findings;
-    for (const ownButton of hintCard.querySelectorAll('button')) {
-      const ownRect = ownButton.getBoundingClientRect();
-      const ownCenterY = ownRect.top + ownRect.height / 2;
-      if (ownCenterY < cardRect.top || ownCenterY > cardRect.bottom) continue;
-      const topmost = document.elementFromPoint(ownRect.left + ownRect.width / 2, ownRect.top + ownRect.height / 2);
-      if (topmost === null || !ownButton.contains(topmost)) findings.push(`the card's own ${describe(ownButton)} is covered by ${topmost ? describe(topmost) : 'nothing on screen'}`);
-    }
-    return findings;
-  }, { controlSelector: CONTROL_SELECTOR, contentSelector: CONTENT_REGION_SELECTOR });
+async function assertTipStacksBelowOrdinaryNotice(page: Page, place: string): Promise<void> {
+  await showTipAndOrdinaryNotice(page);
+  const order = await page.evaluate((tipSelector) => [...document.querySelectorAll('.notice:not([hidden])')].map((notice) => notice.id).filter((id) => id === 'header-error-notice' || `#${id}` === tipSelector), TIP_NOTICE);
+  assert.deepEqual(order, ['header-error-notice', TIP_NOTICE.slice(1)], `a tip sits below an error in the notice stack in ${place}`);
+  await dismissTipAndOrdinaryNotice(page);
 }
 
 async function commitToFocusSessionWorktree(page: Page, projectDirectory: string): Promise<void> {
@@ -1282,7 +1136,7 @@ async function commitToFocusSessionWorktree(page: Page, projectDirectory: string
   const listing = await git(projectDirectory, ['worktree', 'list', '--porcelain']);
   const worktreePath = listing.split('\n\n').find((block) => block.includes(sessionId))?.split('\n')[0]?.slice('worktree '.length);
   assert.ok(worktreePath, `the Focus session ${sessionId} has a worktree`);
-  await commitFile(worktreePath, HINT_CHANGES_FILE_NAME, 'a change the Changes page lists\n', 'test: a change for the hint placement check');
+  await commitFile(worktreePath, NOTICE_CHANGES_FILE_NAME, 'a change the Changes page lists\n', 'test: a change for the notice shift check');
 }
 
 async function openFocusChat(page: Page): Promise<void> {
@@ -1292,39 +1146,6 @@ async function openFocusChat(page: Page): Promise<void> {
     await page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true }).click();
   }
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-}
-
-async function startFocusTurn(page: Page): Promise<void> {
-  await openFocusChat(page);
-  const composerInput = page.locator('.session-chat textarea.chat-composer-input');
-  await composerInput.fill('work');
-  await composerInput.press('Enter');
-  await page.locator('.session-chat .chat-composer button[aria-label="Stop"]:not([disabled])').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-}
-
-async function stopFocusTurn(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const stopButton = document.querySelector<HTMLButtonElement>('.session-chat .chat-composer button[aria-label="Stop"]');
-    if (stopButton !== null && stopButton.checkVisibility() && !stopButton.disabled) stopButton.click();
-    return document.querySelector('.session-chat .chat-composer button[aria-label="Send"]')?.checkVisibility() === true;
-  }, undefined, { timeout: BOARD_SESSION_TIMEOUT_MS, polling: STOP_POLL_MS });
-}
-
-async function scrollFocusChatAwayFromLatest(page: Page): Promise<void> {
-  await openFocusChat(page);
-  const composerInput = page.locator('.session-chat textarea.chat-composer-input');
-  const isScrollable = () => page.evaluate((marginPx) => {
-    const scroller = document.querySelector('.session-chat .chat-scroller');
-    return scroller !== null && scroller.scrollHeight > scroller.clientHeight + marginPx;
-  }, SCROLLED_AWAY_MARGIN_PX);
-  for (let sent = 0; sent < MAX_PROMPTS_TO_FILL_CHAT && !await isScrollable(); sent += 1) {
-    await composerInput.fill('stop');
-    await composerInput.press('Enter');
-    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.session-chat textarea.chat-composer-input')?.value === '', undefined, { timeout: BOARD_SESSION_TIMEOUT_MS });
-    await page.locator('.session-chat .chat-composer button[aria-label="Send"]:visible').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  }
-  await page.locator('.session-chat .chat-scroller').evaluate((scroller) => { scroller.scrollTop = 0; });
-  await page.locator('.session-chat .chat-jump-slot > button').waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
 async function openFocusTerminal(page: Page): Promise<void> {
@@ -1337,7 +1158,7 @@ async function openFocusTerminal(page: Page): Promise<void> {
 async function openFocusChanges(page: Page): Promise<void> {
   await openFocusTerminal(page);
   await page.locator('.session-page-bar').getByRole('button', { name: 'Changes', exact: true }).click();
-  await page.locator('.review-reader').locator(`.review-reader-file[data-path="${HINT_CHANGES_FILE_NAME}"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await page.locator('.review-reader').locator(`.review-reader-file[data-path="${NOTICE_CHANGES_FILE_NAME}"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
 async function closeFocusChanges(page: Page): Promise<void> {
@@ -1351,15 +1172,15 @@ async function openDocs(page: Page): Promise<void> {
     const docEditorUrl = '/doc-editor/doc-editor.ts';
     const { openDocEditorOn } = await import(docEditorUrl);
     openDocEditorOn({
-      key: 'hint-placement',
+      key: 'notice-shift',
       docs: () => [{ path: docPath, name: docPath }],
       isSaveable: () => true,
       conflictText: '',
       unsaveableText: '',
-      read: async () => ({ ok: true, text: '# Hint placement\n\nA document under the hint card.\n', hash: 'hint-placement', format: 'markdown' }),
-      save: async () => ({ ok: true, hash: 'hint-placement' }),
+      read: async () => ({ ok: true, text: '# Notice shift\n\nA document under the notice stack.\n', hash: 'notice-shift', format: 'markdown' }),
+      save: async () => ({ ok: true, hash: 'notice-shift' }),
     });
-  }, HINT_DOCS_PATH);
+  }, NOTICE_DOCS_PATH);
   await page.locator('.doc-editor').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
@@ -1368,67 +1189,16 @@ async function closeDocs(page: Page): Promise<void> {
   await page.locator('.doc-editor').waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
-function hintCardViews(page: Page, studioRoot: Locator): HintCardView[] {
+function noticeViews(page: Page, studioRoot: Locator): NoticeView[] {
   const doNothing = async () => {};
   return [
-    {
-      name: 'Focus chat',
-      steadySelectors: ['#app-body', '.session-chat .chat-composer', '#focus-pane-terminal'],
-      namedControlSelectors: [
-        ['.session-chat .chat-composer', 'Focus chat composer'],
-        ['.session-chat .chat-composer .chat-composer-send', 'Focus chat Send button'],
-        ['.session-chat .chat-composer .chat-composer-stop', 'Focus chat Stop button'],
-        ['.session-chat .chat-composer .chat-composer-attach', 'Focus chat attach button'],
-        ['.session-chat .chat-composer .chat-rail-model', 'Focus chat model picker'],
-        ['.pane-header', 'Focus pane header'],
-        ['header.header', 'dashboard header'],
-        ['.health-footer', 'health footer'],
-      ],
-      open: () => openFocusChat(page),
-      close: doNothing,
-    },
-    {
-      name: 'Focus chat with a turn running',
-      steadySelectors: ['#app-body', '.session-chat .chat-composer', '#focus-pane-terminal'],
-      namedControlSelectors: [
-        ['.session-chat .chat-composer', 'Focus chat composer'],
-        ['.session-chat .chat-composer .chat-composer-stop', 'Focus chat Stop button'],
-      ],
-      open: () => startFocusTurn(page),
-      close: () => stopFocusTurn(page),
-    },
-    {
-      name: 'Focus terminal',
-      steadySelectors: ['#app-body', '#focus-pane-terminal'],
-      namedControlSelectors: [['.pane-header', 'Focus pane header'], ['header.header', 'dashboard header'], ['.health-footer', 'health footer']],
-      open: () => openFocusTerminal(page),
-      close: doNothing,
-    },
-    {
-      name: 'Changes',
-      steadySelectors: ['#app-body', '#focus-pane-terminal', '.review-reader'],
-      namedControlSelectors: [['.pane-header', 'Focus pane header'], ['header.header', 'dashboard header'], ['.health-footer', 'health footer']],
-      open: () => openFocusChanges(page),
-      close: () => closeFocusChanges(page),
-    },
-    {
-      name: 'Docs',
-      steadySelectors: ['#app-body', '.doc-editor'],
-      namedControlSelectors: [],
-      open: () => openDocs(page),
-      close: () => closeDocs(page),
-    },
+    { name: 'Focus chat', steadySelectors: ['#app-body', '.session-chat .chat-composer', '#focus-pane-terminal'], open: () => openFocusChat(page), close: doNothing },
+    { name: 'Focus terminal', steadySelectors: ['#app-body', '#focus-pane-terminal'], open: () => openFocusTerminal(page), close: doNothing },
+    { name: 'Changes', steadySelectors: ['#app-body', '#focus-pane-terminal', '.review-reader'], open: () => openFocusChanges(page), close: () => closeFocusChanges(page) },
+    { name: 'Docs', steadySelectors: ['#app-body', '.doc-editor'], open: () => openDocs(page), close: () => closeDocs(page) },
     {
       name: 'Studio',
       steadySelectors: ['#app-body', '.board-session-view .bs-dock-slot'],
-      namedControlSelectors: [
-        ['.board-session-view .bs-pill', 'Studio composer'],
-        ['.board-session-view .bs-pill .chat-composer-send', 'Studio Send button'],
-        ['.board-session-view .bs-pill .chat-composer-stop', 'Studio Stop button'],
-        ['.board-session-view .bs-pill .chat-rail-model', 'Studio model picker'],
-        ['header.header', 'dashboard header in Studio'],
-        ['.health-footer', 'health footer in Studio'],
-      ],
       open: async () => {
         await page.locator('#tab-board-session').click();
         await studioRoot.locator('.bs-pill.chat-composer').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
@@ -1438,36 +1208,26 @@ function hintCardViews(page: Page, studioRoot: Locator): HintCardView[] {
   ];
 }
 
-async function verifyHintCardClearOfDesktopControls(page: Page, studioRoot: Locator, changesProjectDirectory: string | null): Promise<void> {
+async function verifyNoticesMoveNothingOnDesktop(page: Page, studioRoot: Locator, changesProjectDirectory: string | null): Promise<void> {
   const originalViewport = page.viewportSize() ?? { width: 1280, height: 720 };
   if (changesProjectDirectory !== null) await commitToFocusSessionWorktree(page, changesProjectDirectory);
-  const viewNamesForThisPass = changesProjectDirectory === null ? new Set(['Focus chat', 'Focus chat with a turn running', 'Focus terminal', 'Docs', 'Studio']) : new Set(['Focus chat', 'Focus terminal', 'Changes', 'Docs', 'Studio']);
-  const views = hintCardViews(page, studioRoot).filter((view) => viewNamesForThisPass.has(view.name));
+  const viewNamesForThisPass = changesProjectDirectory === null ? new Set(['Focus chat', 'Focus terminal', 'Docs', 'Studio']) : new Set(['Focus chat', 'Changes', 'Studio']);
+  const views = noticeViews(page, studioRoot).filter((view) => viewNamesForThisPass.has(view.name));
   const paneCount = await page.locator('.pane-header').count();
   try {
-    for (const viewport of HINT_CARD_VIEWPORTS) {
+    for (const viewport of NOTICE_VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       for (const view of views) {
         const place = `${view.name} at ${viewport.name} with ${paneCount} Focus pane(s)`;
         await view.open();
-        await assertNothingMovesWhile(page, place, 'a hint card', view.steadySelectors, () => showDesktopHintCard(page), () => dismissHintCard(page));
+        await assertNothingMovesWhile(page, place, 'a tip notice', view.steadySelectors, () => showTipNotice(page), () => dismissTipNotice(page));
         await assertNothingMovesWhile(page, place, 'an ordinary notice', view.steadySelectors, () => showOrdinaryNotice(page), () => dismissOrdinaryNotice(page));
-        await showDesktopHintCard(page);
-        await nextFrames(page);
-        for (const [selector, label] of view.namedControlSelectors) {
-          await assertHintCardClearOf(page, selector, `the feature hint stays clear of ${label} at ${viewport.name}`);
-        }
-        assert.deepEqual(await controlsUnderHintCard(page), [], `the feature hint covers no control in ${place}`);
-        await showOrdinaryNotice(page);
-        assert.deepEqual(await controlsUnderHintCard(page), [], `the feature hint covers no control or notice in ${place} with a notice showing`);
-        await dismissOrdinaryNotice(page);
+        await assertNothingMovesWhile(page, place, 'a tip and an error together', view.steadySelectors, () => showTipAndOrdinaryNotice(page), () => dismissTipAndOrdinaryNotice(page));
         await view.close();
-        if (await page.locator('aside.feature-hint').count() > 0) await dismissHintCard(page);
       }
     }
+    await assertTipStacksBelowOrdinaryNotice(page, 'Focus chat');
   } finally {
-    const dismissButton = page.locator('aside.feature-hint').getByRole('button', { name: 'Dismiss', exact: true });
-    if (await dismissButton.count() > 0) await dismissButton.click();
     await page.setViewportSize(originalViewport);
     await page.locator('#tab-board-session').click();
     await studioRoot.locator('.bs-pill.chat-composer').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });

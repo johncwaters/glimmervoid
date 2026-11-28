@@ -4,16 +4,16 @@ import { el, queryTag } from '../dom-helpers.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { button } from './button.ts';
 import { copyButton } from './copy-button.ts';
-import { noticeDescriptor, noticeMetaState, noticeShownPayload } from './notice-core.ts';
+import { noticeDescriptor, noticeMetaState, sendNoticeShownReport } from './notice-core.ts';
 
 export type { NoticeTone };
 
 type NoticeOptions = {
   id: NoticeId;
   dismissLabel: string;
-  isDismissIcon: boolean;
   onDismiss: () => void;
   leading?: HTMLElement;
+  isTip?: boolean;
 };
 
 type NoticeContent = {
@@ -37,10 +37,11 @@ export function noticeStack(): HTMLDivElement {
   return queryTag(document, '#notice-stack', 'div');
 }
 
-export function createNotice({ id, dismissLabel, isDismissIcon, onDismiss, leading }: NoticeOptions): Notice {
-  const initial = noticeDescriptor({ id, dismissLabel, isDismissIcon, shown: false, hasActions: false });
+export function createNotice({ id, dismissLabel, onDismiss, leading, isTip }: NoticeOptions): Notice {
+  const initial = noticeDescriptor({ id, isTip, dismissLabel, shown: false, hasActions: false });
   const element = el('div', initial.className);
   element.id = initial.id;
+  if (initial.tipMark !== undefined) element.dataset.tip = initial.tipMark;
   element.setAttribute('role', initial.role);
   element.hidden = initial.hidden;
   const textElement = el('span', initial.textClassName);
@@ -49,9 +50,7 @@ export function createNotice({ id, dismissLabel, isDismissIcon, onDismiss, leadi
   let shownCommand = '';
   const commandCopy = copyButton({ size: 'small', action: initial.copyAction, text: () => shownCommand });
   const metaElement = el('span', initial.metaClassName);
-  const dismissButton = initial.dismissVariant === 'icon'
-    ? button({ variant: 'icon', size: 'small', label: initial.dismissLabel, icon: createLineIcon(CLOSE_ICON_PATH), action: initial.dismissAction })
-    : button({ variant: 'secondary', size: 'small', label: initial.dismissLabel, action: initial.dismissAction });
+  const dismissButton = button({ variant: 'icon', size: 'small', label: initial.dismissLabel, icon: createLineIcon(CLOSE_ICON_PATH), action: initial.dismissAction });
   dismissButton.classList.add(initial.dismissClassName);
   if (leading) element.append(leading);
   element.append(textElement, actionsElement, commandElement, commandCopy.element, metaElement, dismissButton);
@@ -70,8 +69,8 @@ export function createNotice({ id, dismissLabel, isDismissIcon, onDismiss, leadi
   const show = ({ text, tone, actions = [], command = '', meta = '', reported }: NoticeContent) => {
     const next = noticeDescriptor({
       id,
+      isTip,
       dismissLabel,
-      isDismissIcon,
       shown: true,
       tone,
       hasActions: actions.length > 0,
@@ -90,7 +89,7 @@ export function createNotice({ id, dismissLabel, isDismissIcon, onDismiss, leadi
     if (next.tone) element.dataset.tone = next.tone;
     if (!next.tone) delete element.dataset.tone;
     element.hidden = next.hidden;
-    reportNoticeShown(noticeShownPayload({ id, message: textElement.textContent ?? '', tone: next.tone, reported }));
+    sendNoticeShownReport({ id, isTip, message: textElement.textContent ?? '', tone: next.tone, reported }, reportNoticeShown);
   };
 
   const hide = () => {

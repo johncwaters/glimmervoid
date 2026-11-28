@@ -20,8 +20,8 @@ type NoticeMetaState = {
 
 type NoticeDescriptorInput = {
   id: NoticeId;
+  isTip?: boolean;
   dismissLabel: string;
-  isDismissIcon: boolean;
   shown: boolean;
   tone?: NoticeTone;
   hasActions: boolean;
@@ -40,6 +40,7 @@ type NoticeDescriptor = {
   copyAction: 'copy-notice-command';
   role: 'status';
   id: NoticeId;
+  tipMark: '' | undefined;
   shown: boolean;
   hidden: boolean;
   tone?: NoticeTone;
@@ -48,7 +49,6 @@ type NoticeDescriptor = {
   commandHidden: boolean;
   meta: string;
   metaHidden: boolean;
-  dismissVariant: 'icon' | 'secondary';
   dismissLabel: string;
 };
 
@@ -58,16 +58,23 @@ export function noticeMetaState(metaText: string): NoticeMetaState {
 
 export function noticeShownPayload(input: {
   id: NoticeId;
+  isTip?: boolean;
   message: string;
   tone?: NoticeTone;
   reported?: NoticeReported;
-}): NoticeShownPayload {
+}): NoticeShownPayload | null {
+  if (input.isTip) return null;
   return {
     notice: input.id,
     message: input.message,
     ...(input.tone ? { tone: input.tone } : {}),
     ...input.reported,
   };
+}
+
+export function sendNoticeShownReport(input: Parameters<typeof noticeShownPayload>[0], send: (payload: NoticeShownPayload) => void): void {
+  const shownPayload = noticeShownPayload(input);
+  if (shownPayload) send(shownPayload);
 }
 
 export function noticeDescriptor(input: NoticeDescriptorInput): NoticeDescriptor {
@@ -85,6 +92,7 @@ export function noticeDescriptor(input: NoticeDescriptorInput): NoticeDescriptor
     copyAction: 'copy-notice-command',
     role: 'status',
     id: input.id,
+    tipMark: input.isTip ? '' : undefined,
     shown: input.shown,
     hidden: !input.shown,
     tone: input.tone,
@@ -93,7 +101,6 @@ export function noticeDescriptor(input: NoticeDescriptorInput): NoticeDescriptor
     commandHidden: input.shown ? !hasCommand : false,
     meta,
     metaHidden: input.shown ? meta === '' : false,
-    dismissVariant: input.isDismissIcon ? 'icon' : 'secondary',
     dismissLabel: input.dismissLabel,
   };
 }

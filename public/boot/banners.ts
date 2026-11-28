@@ -1,14 +1,17 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
+import { clock } from '#shared/clock.ts';
 import { trackedReportNoticeText } from '#shared/post-turn-leftovers.ts';
-import { describeFailure } from '../client-error-core.ts';
-import { reportToServerLog } from '../control-ws.ts';
+import { REPO_SLUG } from '#shared/repo.ts';
+import { reportDashboardTelemetry } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
+import { openExternalUrl } from '../external-link.ts';
 import { button } from '../ui/button.ts';
 import { createNotice, noticeStack } from '../ui/notice.ts';
+import type { Notice } from '../ui/notice.ts';
 import { UPDATES_ACTIONS_SETTING_ID, UPDATES_SECTION_ID } from '../feature-surfaces-core.ts';
 import { createSettingsLink } from '../settings-link.ts';
 import { shouldShowTelemetryNotice } from '../telemetry-notice-core.ts';
-import { getDismissedUpdate, isTelemetryNoticeDismissed, setDismissedUpdate, setTelemetryNoticeDismissed } from '../ui-prefs.ts';
+import { claimStarRequest, getDismissedUpdate, isStarRequestClaimed, isTelemetryNoticeDismissed, setDismissedUpdate, setTelemetryNoticeDismissed } from '../ui-prefs.ts';
 import { updateBanner } from '../updates-view-core.ts';
 import { confirmServerRestart } from '../server-power.ts';
 
@@ -18,13 +21,12 @@ let dismissedUpdateBannerIdentity: string | null | undefined;
 let dismissedSecurityNoticeText: string | null = null;
 let onUpdateNoticeDismissed = () => {};
 
-const updateNotice = createNotice({ id: 'update-notice', dismissLabel: 'Dismiss update notice', isDismissIcon: true, onDismiss: () => onUpdateNoticeDismissed() });
+const updateNotice = createNotice({ id: 'update-notice', dismissLabel: 'Dismiss update notice', onDismiss: () => onUpdateNoticeDismissed() });
 
 let isPostTurnLeftoversBannerDismissed = false;
 const leftoversNotice = createNotice({
   id: 'post-turn-leftovers-notice',
   dismissLabel: 'Dismiss old report notice',
-  isDismissIcon: true,
   onDismiss: () => { isPostTurnLeftoversBannerDismissed = true; },
 });
 
@@ -33,12 +35,16 @@ telemetryCat.setAttribute('aria-hidden', 'true');
 const telemetryNotice = createNotice({
   id: 'telemetry-notice',
   dismissLabel: 'Dismiss',
-  isDismissIcon: false,
   leading: telemetryCat,
   onDismiss: () => setTelemetryNoticeDismissed(true),
 });
 
-noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element);
+let dismissShownTip = () => {};
+let showAfterTipCloses: (() => void) | null = null;
+const starNotice = createNotice({ id: 'star-notice', isTip: true, dismissLabel: 'Dismiss', onDismiss: () => dismissShownTip() });
+const yourDayNotice = createNotice({ id: 'your-day-notice', isTip: true, dismissLabel: 'Dismiss', onDismiss: () => dismissShownTip() });
+
+noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element, starNotice.element, yourDayNotice.element);
 
 function noticeLink(label: string, href: string, isExternal: boolean) {
   const link = el('a', 'notice-link', label);
@@ -115,11 +121,91 @@ function syncTelemetryBanner(settings: unknown) {
   telemetryNotice.show({ text: 'Glimmervoid collects usage data to help us improve it. No prompts or project information are collected.', actions: [settingsLink] });
 }
 
-function showStarHintCard() {
-  void import('../feature-hint.ts').then(
-    (featureHint) => featureHint.showStarHint(),
-    (error: unknown) => reportToServerLog('star-hint', `star card failed to load: ${describeFailure(error)}`),
-  );
+type TipNoticeContent = {
+  text: string;
+  meta?: string;
+  actionLabel: string;
+  onAction: () => void;
+  onDismiss: () => void;
+  claimOnSight: () => boolean;
+};
+
+function isTipNoticeShown() {
+  return starNotice.isShown() || yourDayNotice.isShown();
 }
 
-export { showPostTurnLeftoversBanner, showStarHintCard, showUpdateBanner, syncTelemetryBanner };
+function watchUntilSeen(element: HTMLElement, onSeen: () => void) {
+  let isIntersecting = false;
+  const checkSeen = () => {
+    if (!isIntersecting || document.visibilityState !== 'visible') return;
+    stopWatching();
+    onSeen();
+  };
+  const observer = new IntersectionObserver((entries) => {
+    isIntersecting = entries.at(-1)?.isIntersecting ?? false;
+    checkSeen();
+  });
+  function stopWatching() {
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', checkSeen);
+  }
+  observer.observe(element);
+  document.addEventListener('visibilitychange', checkSeen);
+  return stopWatching;
+}
+
+function showTipNotice(notice: Notice, { text, meta = '', actionLabel, onAction, onDismiss, claimOnSight }: TipNoticeContent) {
+  let stopWatching = () => {};
+  const closeTip = () => {
+    stopWatching();
+    notice.hide();
+    const showWaitingTip = showAfterTipCloses;
+    showAfterTipCloses = null;
+    showWaitingTip?.();
+  };
+  const actionButton = button({ variant: 'primary', size: 'small', label: actionLabel, action: 'open-tip', onClick: () => { closeTip(); onAction(); } });
+  dismissShownTip = () => {
+    closeTip();
+    onDismiss();
+  };
+  notice.show({ text, meta, actions: [actionButton] });
+  stopWatching = watchUntilSeen(notice.element, () => {
+    if (!claimOnSight()) closeTip();
+  });
+}
+
+function showYourDayNotice(content: TipNoticeContent) {
+  showTipNotice(yourDayNotice, content);
+}
+
+function reportStarAction(action: 'shown' | 'open' | 'dismiss') {
+  reportDashboardTelemetry('operator_action', { surface: 'star', action });
+}
+
+function showStarNotice() {
+  if (starNotice.isShown()) return;
+  if (isTipNoticeShown()) {
+    showAfterTipCloses = showStarNotice;
+    return;
+  }
+  if (isStarRequestClaimed(clock.nowMs())) {
+    reportStarAction('shown');
+    return;
+  }
+  showTipNotice(starNotice, {
+    text: 'Enjoying Glimmervoid? A star on GitHub helps others find it.',
+    actionLabel: 'Star on GitHub',
+    onAction: () => {
+      reportStarAction('open');
+      openExternalUrl(`https://github.com/${REPO_SLUG}`);
+    },
+    onDismiss: () => reportStarAction('dismiss'),
+    claimOnSight: () => {
+      if (!claimStarRequest(clock.nowMs())) return false;
+      reportStarAction('shown');
+      return true;
+    },
+  });
+}
+
+export { isTipNoticeShown, showPostTurnLeftoversBanner, showStarNotice, showUpdateBanner, showYourDayNotice, syncTelemetryBanner };

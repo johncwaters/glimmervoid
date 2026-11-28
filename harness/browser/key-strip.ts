@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import type { CDPSession, Page } from 'playwright-core';
 import { STAR_HINT_PROMPT_THRESHOLD } from '../../shared/contracts/star-hint.ts';
 import { WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
-import { controlsUnderHintCard, dismissHintCard, dismissOrdinaryNotice, showHintCardWithoutWaitingForRoom, showOrdinaryNotice, steadyBoxesOf } from './board-session.ts';
+import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './board-session.ts';
 import { heightWithKeyboardUp, VIEWPORTS } from './cases-core.ts';
 import { PHONE_MAX_WIDTH_PX } from '../../public/form-factor-core.ts';
 
 const CONTEXT_TIMEOUT_MS = 10_000;
 
 const keyStrip = '.phone-key-strip';
-const starHintCard = 'aside.feature-hint[aria-label="Star Glimmervoid on GitHub"]';
+const starNotice = '#star-notice';
 const PRIOR_WORK_PROMPTS_IN_KEY_STRIP_CASE = 2;
 const ARROW_RIGHT_BYTES = '\x1b[C';
 const ARROW_UP_BYTES = '\x1b[A';
@@ -83,7 +83,7 @@ export async function modifierState(page: Page, slotId: string) {
 }
 
 export async function verifyKeyStripContexts(page: Page, typeCommand: (command: string) => Promise<void>): Promise<string> {
-  await assertHintCardLeavesTheNewestChatCardAnswerable(page);
+  await verifyPhoneNoticesMoveNothing(page);
   await typeCommand('work');
   await waitForContext(page, 'working');
   assert.deepEqual(await rowKeyIds(page), ['esc', 'ctrl', 'shift-tab', 'left', 'up', 'down', 'right', 'enter'], 'a working agent leads with Esc, Ctrl and Shift+Tab');
@@ -131,12 +131,10 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   }
   await typeCommand('stop');
   await waitForContext(page, 'ready');
-  await page.locator(starHintCard).waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'showing the star card moves nothing on the phone Terminal screen');
-  assert.deepEqual(await controlsUnderHintCard(page), [], 'the star card covers no control on the phone Terminal screen');
-  await assertElementsDoNotOverlap(page, starHintCard, '.phone-terminal-bar', 'the feature hint stays clear of the phone top bar');
-  await assertElementsDoNotOverlap(page, starHintCard, keyStrip, 'the feature hint stays clear of the phone key strip');
-  await assertElementsDoNotOverlap(page, starHintCard, '.phone-nav', 'the feature hint stays clear of the phone bottom nav');
+  await page.locator(starNotice).waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'showing the star request moves nothing on the phone Terminal screen');
+  await assertElementsDoNotOverlap(page, starNotice, keyStrip, 'the star request stays clear of the phone key strip');
+  await assertElementsDoNotOverlap(page, starNotice, '.phone-nav', 'the star request stays clear of the phone bottom nav');
 
   const control = page.locator(`${keyStrip} [data-key="ctrl"]`);
   await control.click();
@@ -154,131 +152,78 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   const moreSheet = page.locator('.phone-key-more-sheet');
   await page.locator('.phone-key-more').click();
   await moreSheet.waitFor();
-  await assertElementsDoNotOverlap(page, starHintCard, '.phone-key-more-sheet', 'the feature hint stays clear of the phone More key sheet');
+  await assertElementsDoNotOverlap(page, starNotice, '.phone-key-more-sheet', 'the star request stays clear of the phone More key sheet');
   await moreSheet.locator('[data-key="alt"]').click();
   assert.equal(await moreSheet.isVisible(), true, 'tapping Alt keeps the More sheet open');
   await moreSheet.locator('[data-key="pipe"]').click();
   await moreSheet.waitFor({ state: 'hidden' });
   assert.deepEqual(await modifierState(page, 'alt'), { isPressed: false, isLocked: false }, 'a sheet key consumes Alt and closes the sheet');
-  await dismissHintCard(page);
-  assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'dismissing the star card moves nothing on the phone Terminal screen');
+  await page.locator(starNotice).getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await page.locator(starNotice).waitFor({ state: 'hidden', timeout: CONTEXT_TIMEOUT_MS });
+  assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'dismissing the star request moves nothing on the phone Terminal screen');
 
-  await verifyPhoneHintCardPlacement(page);
-  return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; a hint card floats over content, moves nothing, covers no control on Terminal and Chat at every phone size, and waits unseen with the keyboard open or where nothing holds it; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key';
+  return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and Chat and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key';
 }
 
-async function dismissOrRemoveHintCard(page: Page, isShown: boolean) {
-  if (isShown) return dismissHintCard(page);
-  await page.evaluate(() => { for (const waitingCard of document.querySelectorAll('aside.feature-hint')) waitingCard.remove(); });
+async function showTipAndOrdinaryNotice(page: Page) {
+  await showTipNotice(page);
+  await showOrdinaryNotice(page);
 }
 
-async function assertHintCardFloatsOver(page: Page, steadySelectors: readonly string[], place: string) {
-  const before = await steadyBoxesOf(page, steadySelectors);
-  await showHintCardWithoutWaitingForRoom(page);
-  assert.deepEqual(await steadyBoxesOf(page, steadySelectors), before, `a hint card moves nothing on ${place}`);
-  assert.deepEqual(await controlsUnderHintCard(page), [], `a hint card covers no control on ${place}`);
-  const isShown = await page.locator('aside.feature-hint').isVisible();
-  await dismissOrRemoveHintCard(page, isShown);
-  assert.deepEqual(await steadyBoxesOf(page, steadySelectors), before, `dismissing a hint card moves nothing on ${place}`);
-  return isShown;
+async function dismissTipAndOrdinaryNotice(page: Page) {
+  await dismissOrdinaryNotice(page);
+  await dismissTipNotice(page);
 }
 
-async function assertHintCardWaitsWithKeyboardOpen(page: Page, keyboardHeightPx: number) {
-  const viewport = page.viewportSize();
-  assert.ok(viewport, 'the page has a viewport');
-  await showHintCardWithoutWaitingForRoom(page);
-  await page.locator('aside.feature-hint').waitFor({ state: 'visible', timeout: CONTEXT_TIMEOUT_MS });
-  await page.setViewportSize({ width: viewport.width, height: heightWithKeyboardUp(viewport.height, keyboardHeightPx) });
-  await page.locator('#phone-shell[data-keyboard="open"]').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  await page.locator('aside.feature-hint').waitFor({ state: 'hidden', timeout: CONTEXT_TIMEOUT_MS });
-  assert.equal(await page.locator('aside.feature-hint').evaluate((card) => card.contains(document.activeElement)), false, 'a hint card waiting behind the keyboard takes no focus');
-  await page.setViewportSize(viewport);
-  await page.locator('#phone-shell:not([data-keyboard])').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  await page.locator('aside.feature-hint').waitFor({ state: 'visible', timeout: CONTEXT_TIMEOUT_MS });
-  assert.deepEqual(await controlsUnderHintCard(page), [], 'a hint card covers no control once the keyboard closes');
-  await dismissHintCard(page);
+async function assertNoticesMoveNothingOn(page: Page, steadySelectors: readonly string[], place: string) {
+  await assertNothingMovesWhile(page, place, 'an ordinary notice', steadySelectors, () => showOrdinaryNotice(page), () => dismissOrdinaryNotice(page));
+  await assertNothingMovesWhile(page, place, 'a tip notice', steadySelectors, () => showTipNotice(page), () => dismissTipNotice(page));
+  await showTipAndOrdinaryNotice(page);
+  const stackTop = await page.locator('.phone-notice-slot').evaluate((slot) => slot.getBoundingClientRect().top);
+  assert.equal(stackTop, 0, `the phone notice stack lies over the very top on ${place}`);
+  await dismissTipAndOrdinaryNotice(page);
 }
 
-async function assertHintCardFloatsOverAtEveryPhoneSize(page: Page, steadySelectors: readonly string[], screenName: string) {
+async function assertNoticesMoveNothingAtEveryPhoneSize(page: Page, steadySelectors: readonly string[], screenName: string) {
   const originalViewport = page.viewportSize();
   assert.ok(originalViewport, 'the page has a viewport');
   const otherPhoneSizes = VIEWPORTS.filter((viewport) => viewport.isMobile && viewport.width <= PHONE_MAX_WIDTH_PX && viewport.width !== originalViewport.width);
-  for (const phone of [...otherPhoneSizes, { name: 'landscape', ...PHONE_LANDSCAPE }]) {
+  for (const phone of [{ name: 'this phone', ...originalViewport }, ...otherPhoneSizes, { name: 'landscape', ...PHONE_LANDSCAPE }]) {
     await page.setViewportSize({ width: phone.width, height: phone.height });
-    await assertHintCardFloatsOver(page, steadySelectors, `${screenName} at ${phone.name}`);
+    await assertNoticesMoveNothingOn(page, steadySelectors, `${screenName} at ${phone.name}`);
   }
   await page.setViewportSize(originalViewport);
 }
 
-async function assertHintCardLeavesTheNewestChatCardAnswerable(page: Page) {
-  await page.locator('.phone-terminal-bar button[data-action="show-chat"]').click();
-  const composerInput = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
-  await composerInput.fill('ask-chat');
-  await composerInput.press('Enter');
-  const openCard = page.locator('.session-chat .chat-card[data-card-type="permission"][data-resolved="false"]');
-  await openCard.waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  await showHintCardWithoutWaitingForRoom(page);
-  await page.locator('aside.feature-hint').waitFor({ state: 'visible', timeout: CONTEXT_TIMEOUT_MS });
-  const answersUnderCard = await openCard.locator('button').evaluateAll((answers) => answers.filter((answer) => {
-    const { left, top, width, height } = answer.getBoundingClientRect();
-    return !answer.contains(document.elementFromPoint(left + width / 2, top + height / 2));
-  }).map((answer) => answer.textContent));
-  assert.deepEqual(answersUnderCard, [], 'a hint card leaves the newest chat card\'s answers uncovered on a phone');
-  await openCard.getByRole('button', { name: 'Allow', exact: true }).click();
-  await page.locator('.session-chat .chat-card[data-card-type="permission"][data-resolved="true"]').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  await dismissHintCard(page);
-  await page.locator('.phone-terminal-bar button[data-action="show-terminal"]').click();
-  await page.locator('.phone-card-slot .terminal-wrap').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+async function assertTipWaitsWithKeyboardOpen(page: Page, keyboardHeightPx: number) {
+  const viewport = page.viewportSize();
+  assert.ok(viewport, 'the page has a viewport');
+  await focusTerminalTextarea(page);
+  await page.setViewportSize({ width: viewport.width, height: heightWithKeyboardUp(viewport.height, keyboardHeightPx) });
+  await page.locator('#phone-shell[data-keyboard="open"]').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await showTipNoticeUnseen(page);
+  await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  assert.equal(await page.locator(TIP_NOTICE).isVisible(), false, 'a tip waits unseen while the keyboard is open');
+  assert.equal(await tipSeenCountOf(page), 0, 'a tip behind the keyboard is not counted as seen');
+  await page.setViewportSize(viewport);
+  await page.locator('#phone-shell:not([data-keyboard])').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await page.locator(TIP_NOTICE).waitFor({ state: 'visible', timeout: CONTEXT_TIMEOUT_MS });
+  await page.waitForFunction(() => window.harnessTipSeenCount === 1, undefined, { timeout: CONTEXT_TIMEOUT_MS });
+  await dismissTipNotice(page);
 }
 
-async function verifyPhoneHintCardPlacement(page: Page) {
+async function verifyPhoneNoticesMoveNothing(page: Page) {
   const viewport = page.viewportSize();
   const keyboardHeightPx = VIEWPORTS.find((phone) => phone.width === viewport?.width && phone.height === viewport?.height)?.keyboardHeight;
   assert.ok(keyboardHeightPx, 'the case runs at a phone size with a keyboard height');
-  assert.equal(await assertHintCardFloatsOver(page, TERMINAL_STEADY_SELECTORS, 'the phone Terminal screen'), true, 'a hint card shows over the phone terminal');
-  await assertHintCardWaitsWithKeyboardOpen(page, keyboardHeightPx);
+  await assertNoticesMoveNothingAtEveryPhoneSize(page, TERMINAL_STEADY_SELECTORS, 'the phone Terminal screen');
+  await assertTipWaitsWithKeyboardOpen(page, keyboardHeightPx);
 
   await page.locator('.phone-terminal-bar button[data-action="show-chat"]').click();
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  assert.equal(await assertHintCardFloatsOver(page, CHAT_STEADY_SELECTORS, 'the phone Chat screen'), true, 'a hint card shows over the phone chat feed');
-
-  await assertHintCardFloatsOverAtEveryPhoneSize(page, CHAT_STEADY_SELECTORS, 'the phone Chat screen');
-
-  await page.locator('.phone-nav > .phone-nav-item[data-screen="board"]').click();
-  await page.locator('.phone-board-list').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  assert.equal(await assertHintCardFloatsOver(page, ['.phone-topbar', '.phone-board-list', '.phone-nav'], 'the phone Board screen'), false, 'a hint card waits unseen on the Board list, where every row is a control');
-
-  await page.locator('.phone-nav > .phone-nav-item[aria-expanded]').click();
-  await page.locator('button.phone-nav-menu-item[data-screen="settings"]').click();
-  await page.locator('.phone-settings .settings-view').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  assert.equal(await assertHintCardFloatsOver(page, ['.phone-settings .settings-view', '.phone-nav'], 'the phone Settings screen'), false, 'a hint card waits unseen on Settings, where every row is a control');
-
-  await page.locator('.phone-nav > .phone-nav-item[data-screen="terminal"]').click();
-  await page.locator('.phone-terminal-bar').getByRole('button', { name: 'Changes', exact: true }).click();
-  await page.locator('.phone-page-changes .review-reader').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  assert.equal(await assertHintCardFloatsOver(page, ['.phone-terminal-bar', '.phone-page-changes', '.phone-nav'], 'the phone Changes screen'), false, 'a hint card waits unseen on Changes, where no feed holds it');
-
+  await assertNoticesMoveNothingAtEveryPhoneSize(page, CHAT_STEADY_SELECTORS, 'the phone Chat screen');
   await page.locator('.phone-terminal-bar button[data-action="show-terminal"]').click();
   await page.locator('.phone-card-slot .terminal-wrap').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  await showOrdinaryNotice(page);
-  assert.equal(await assertHintCardFloatsOver(page, TERMINAL_STEADY_SELECTORS, 'the phone Terminal screen with a notice showing'), true, 'a hint card shows beside a notice on the phone terminal');
-  await dismissOrdinaryNotice(page);
-
-  await showHintCardWithoutWaitingForRoom(page);
-  await page.locator('aside.feature-hint').waitFor({ state: 'visible', timeout: CONTEXT_TIMEOUT_MS });
-  await page.locator('.phone-nav > .phone-nav-item[aria-expanded]').click();
-  await page.locator('.phone-nav-more-menu').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  const menuItemsUnderCard = await page.locator('.phone-nav-more-menu .phone-nav-menu-item').evaluateAll((menuItems) => menuItems.filter((menuItem) => {
-    const { left, top, width, height } = menuItem.getBoundingClientRect();
-    const topmost = document.elementFromPoint(left + width / 2, top + height / 2);
-    return topmost !== null && topmost.closest('aside.feature-hint') !== null;
-  }).map((menuItem) => menuItem.textContent));
-  assert.deepEqual(menuItemsUnderCard, [], 'the open phone More menu lies over a hint card, never under it');
-  await page.locator('.phone-nav > .phone-nav-item[aria-expanded]').click();
-  await page.locator('.phone-nav-more-menu').waitFor({ state: 'hidden', timeout: CONTEXT_TIMEOUT_MS });
-  await dismissHintCard(page);
-
-  await assertHintCardFloatsOverAtEveryPhoneSize(page, TERMINAL_STEADY_SELECTORS, 'the phone Terminal screen');
 }
 
 export async function focusTerminalTextarea(page: Page) {

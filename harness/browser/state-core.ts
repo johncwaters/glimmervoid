@@ -226,7 +226,6 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
           shown: true,
           text: 'state-core watcher probe',
           dismissLabel: 'Dismiss',
-          isDismissIcon: false,
           onDismiss() {},
           onShown() {
             try {
@@ -249,7 +248,6 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
                         shown: false,
                         text: 'nested watcher island',
                         dismissLabel: 'Dismiss',
-                        isDismissIcon: false,
                         onDismiss() {},
                       })),
                     );

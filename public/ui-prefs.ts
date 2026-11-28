@@ -2,7 +2,8 @@ import { normalizeExcludedSprites, normalizeFlyingAnimalsOptions } from './flyin
 import { DEFAULT_SOUND_ID } from './alert-sound-core.ts';
 import type { FocusLayout } from '#shared/contracts/focus-layout.ts';
 import { REVIEWS_TURN_LIMIT_DEFAULT, REVIEWS_TURN_LIMIT_RANGE } from '#shared/settings-ranges.ts';
-import { getJSON, getString, removeKeysWithPrefix, setJSON, setString } from './local-store.ts';
+import { getJSON, getString, localStorageBackend, removeKeysWithPrefix, setJSON, setString } from './local-store.ts';
+import { claimKey, claimNotification, isNotificationClaimed } from './notify-dedupe-core.ts';
 import { parseFocusLayout } from './focus-view/pane-layout-core.ts';
 import type { SplitBoardBySession } from './focus-view/roster-groups-core.ts';
 import { parseSplitBoardBySession } from './focus-view/roster-groups-core.ts';
@@ -269,3 +270,7 @@ export const setChatDraft = (sessionId: string, text: string): void => {
 export const pruneChatDrafts = (liveSessionIds: ReadonlySet<string>): void => {
   removeKeysWithPrefix(CHAT_DRAFT_KEY_PREFIX, (key) => liveSessionIds.has(key.slice(CHAT_DRAFT_KEY_PREFIX.length)));
 };
+
+const STAR_REQUEST_CLAIM_KEY = claimKey('star-hint', 'card');
+export const isStarRequestClaimed = (now: number) => isNotificationClaimed(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
+export const claimStarRequest = (now: number) => claimNotification(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);

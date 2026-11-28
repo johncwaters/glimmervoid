@@ -101,7 +101,7 @@ export function buildLockMark(className: string): HTMLElement {
   return elWithMarkup('span', className, `<svg viewBox="${BRAND_MARK_VIEWBOX}" aria-hidden="true"><path class="lock-mark-halo" d="${BRAND_MARK_LIGHT}"/><g class="lock-mark-dial">${brackets}</g><path class="lock-mark-light" d="${BRAND_MARK_LIGHT}"/></svg>`);
 }
 
-export function playLockMark(host: Element): Promise<void> {
+function playLockMark(host: Element): Promise<void> {
   const mark = host.querySelector('svg');
   const dial = mark?.querySelector('.lock-mark-dial');
   const light = mark?.querySelector('.lock-mark-light');

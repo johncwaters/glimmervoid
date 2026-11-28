@@ -741,7 +741,7 @@
     },
     {
       "name": "hint card",
-      "definition": "The retired Sessions setting (hintCards) that showed feature tips on the dashboard; folded into Usage, Your day, and a config migration drops the key; the name survives in the changelog and the old settings link that now opens Your day (also: hint)",
+      "definition": "Retired: the hintCards Sessions setting and the popup card that showed the GitHub star request and Your day tips; both are gone, the star request and the tips are now rows in the notice stack, and the name survives only in the changelog and the config migration that drops the hintCards key (also: hint)",
       "aliases": [
         "hint"
       ]

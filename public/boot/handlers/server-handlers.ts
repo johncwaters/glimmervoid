@@ -8,7 +8,7 @@ import { applyCloneJobs } from '../../onboarding/clone-jobs.ts';
 import { reportSessionProblem } from '../../session-card/card-problems.ts';
 import { applySettingsUpdateError, applySettingsUpdateProgress, applySettingsUpdateStatus } from '../../settings/settings-panel-bridge.ts';
 import { applyTraceError } from '../../trace-store.ts';
-import { showPostTurnLeftoversBanner, showStarHintCard, showUpdateBanner } from '../banners.ts';
+import { showPostTurnLeftoversBanner, showStarNotice, showUpdateBanner } from '../banners.ts';
 import { SERVER_ERROR_SOURCE, showServerGoingDown } from '../connection-screen.ts';
 import type { DashboardHandlerTable } from '../core/message-dispatch-core.ts';
 import { applyClientTrust } from '../../server-power.ts';
@@ -21,7 +21,7 @@ const messageHandlers = {
   'update-status':      (msg) => { showUpdateBanner(msg); applySettingsUpdateStatus(msg); },
   'update-progress':    (msg) => applySettingsUpdateProgress(msg.journal),
   'post-turn-leftovers': (msg) => showPostTurnLeftoversBanner(msg),
-  'star-hint':          () => showStarHintCard(),
+  'star-hint':          () => showStarNotice(),
   'error':              (msg) => {
     const isUpdateErrorShownInline = applySettingsUpdateError(msg);
     const isTraceErrorShownInline = applyTraceError(msg);

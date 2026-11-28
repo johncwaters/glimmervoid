@@ -37,7 +37,7 @@
   }
 
   .notice-meta {
-    flex-shrink: 0;
+    min-width: 0;
   }
 
   .notice-dismiss {
@@ -119,6 +119,7 @@
   }
 
   .notice-meta {
+    overflow-wrap: anywhere;
     color: var(--text-muted);
     font-family: var(--font-mono);
     font-size: var(--type-meta);

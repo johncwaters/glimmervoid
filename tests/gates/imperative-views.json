@@ -22,7 +22,6 @@
   "public/dialogs.ts",
   "public/doc-editor/doc-editor-ui.ts",
   "public/doc-editor/markup-pane.ts",
-  "public/feature-hint.ts",
   "public/focus-view/focus-view.ts",
   "public/focus-view/pane-layout.ts",
   "public/focus-view/pane-window.ts",

@@ -70,11 +70,6 @@
       "sendControlRequest": 1,
       "onControlMessage": 0
     },
-    "public/feature-hint.ts": {
-      "sendControlMsg": 0,
-      "sendControlRequest": 0,
-      "onControlMessage": 0
-    },
     "public/github/lane-read-token-step.ts": {
       "sendControlMsg": 1,
       "sendControlRequest": 0,
@@ -284,7 +279,6 @@
   "localStoreImports": {
     "public/boot/client-errors.ts": 1,
     "public/boot/connection-screen.ts": 1,
-    "public/feature-hint.ts": 1,
     "public/notifications.ts": 1,
     "public/review/review-reader.ts": 1,
     "public/ui-prefs.ts": 1,
