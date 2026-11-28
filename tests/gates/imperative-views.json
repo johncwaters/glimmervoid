@@ -73,7 +73,6 @@
   "public/session-card/workspace-repos-dialog.ts",
   "public/session-row.ts",
   "public/settings-link.ts",
-  "public/settings/settings-accounts.ts",
   "public/settings/settings-controls.ts",
   "public/settings/settings-panel.ts",
   "public/settings/settings-readouts.ts",

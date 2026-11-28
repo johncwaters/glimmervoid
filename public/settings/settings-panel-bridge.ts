@@ -10,6 +10,8 @@ import agentAccountRenameAction from '../state/actions/agent-account-rename.ts';
 import agentLaneAccountAction from '../state/actions/agent-lane-account.ts';
 import type { ActionResult } from '../state/define-action.ts';
 import { LANE_TITLES, laneChoiceOf } from './settings-accounts-core.ts';
+import { accountPlanLimitsOf } from '../usage/usage-store.ts';
+import type { PlanLimits, PlanLimitsVendor } from '../usage/usage-store-core.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import updateApplyAction from '../state/actions/update-apply.ts';
@@ -200,6 +202,10 @@ export function returnToSettingsList(): void {
 
 export function refreshSettingsStatus(): void {
   notifyUiEvent({ kind: 'status' });
+}
+
+export function readAccountPlanLimits(vendor: PlanLimitsVendor, accountId: string | null): PlanLimits | null {
+  return accountPlanLimitsOf(vendor, accountId);
 }
 
 export const agentAccountsStatus = createActionStatus('settings-agent-accounts-status');

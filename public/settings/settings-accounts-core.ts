@@ -16,7 +16,7 @@ export const LANE_TITLES: Readonly<Record<LaneAccountLane, string>> = Object.fre
   'question-manager': 'Question manager',
 });
 
-export const LANE_DESCRIPTIONS: Readonly<Record<LaneAccountLane, string>> = Object.freeze({
+const LANE_DESCRIPTIONS: Readonly<Record<LaneAccountLane, string>> = Object.freeze({
   'team-review': 'Reviews the pull requests your teams are asked on.',
   radar: 'Investigates PostHog errors and traffic spikes.',
   community: 'Researches community questions and drafts replies.',
@@ -65,8 +65,9 @@ interface AccountRowDisplay {
   swatchColor: string;
   subText: string;
   planMeters: PlanMeterDisplay[] | null;
-  showSignInButton: boolean;
+  signInAccountId: string | null;
   menuAccountId: string | null;
+  menuLabel: string;
 }
 
 interface AgentAccountCardDisplay {
@@ -96,8 +97,6 @@ type RenameDialogState =
     errorText: string;
   };
 
-export const CLOSED_RENAME_DIALOG: RenameDialogState = Object.freeze({ isOpen: false });
-
 export function openRenameDialogState(accountId: string, currentLabel: string): RenameDialogState {
   return {
     isOpen: true,
@@ -118,6 +117,11 @@ export function failRenameSubmit(state: RenameDialogState, errorText: string): R
   return { ...state, isSubmitting: false, errorText };
 }
 
+export function renameDialogDisplayOf(state: RenameDialogState): { title: string; canConfirm: boolean; errorText: string } {
+  if (!state.isOpen) return { title: '', canConfirm: false, errorText: '' };
+  return { title: `Rename ${state.currentLabel}`, canConfirm: !state.isSubmitting, errorText: state.errorText };
+}
+
 function clampPct(pct: unknown): number {
   const numeric = Number(pct);
   if (!Number.isFinite(numeric)) return 0;
@@ -130,7 +134,7 @@ function meterToneForPlanWindow(tone: string): MeterTone {
   return 'accent';
 }
 
-export function accountSubText(account: AgentAccountStatus): string {
+function accountSubText(account: AgentAccountStatus): string {
   if (account.login.state !== 'signed-in') return LOGIN_STATE_TEXT[account.login.state];
   return [account.plan, account.detail].filter((part) => part !== null && part !== '').join(' \u00b7 ');
 }
@@ -183,8 +187,9 @@ export function agentAccountCardsOf(
           swatchColor: colourOf(accountId),
           subText: accountSubText(account),
           planMeters: isSignedIn ? planMetersDisplayOf(planLimitsLookup(vendor, accountId), account.label) : null,
-          showSignInButton: !isSignedIn && !account.isPending && accountId !== null,
-          menuAccountId: accountId === null || account.isPending ? null : accountId,
+          signInAccountId: isSignedIn || account.isPending ? null : accountId,
+          menuAccountId: account.isPending ? null : accountId,
+          menuLabel: `${account.label} actions`,
         };
       }),
     };

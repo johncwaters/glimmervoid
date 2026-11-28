@@ -16,7 +16,8 @@ import { usageStatusLines } from '../usage/usage-store.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { patchSettingsPayload } from '../state/collections/settings.ts';
 import { openRemoteSetupDialog } from '../dialogs.ts';
-import { buildAgentAccountsBlock, buildLaneAccountsBlock } from './settings-accounts.ts';
+import { SettingsAccounts } from './SettingsAccounts.tsx';
+import { SettingsLaneAccounts } from './SettingsLaneAccounts.tsx';
 import { buildVaultConnectionSlot } from '../secrets/secrets-settings.ts';
 import { panelRefresher, setSettingsPayload, settingsPayload, websiteUrl } from './settings-panel-state.ts';
 import { mountIsland } from '../ui/island.ts';
@@ -148,6 +149,18 @@ function buildServerPowerStatus() {
   const shutdownButton = button({ variant: 'danger', label: 'Shut down', action: 'shutdown-server', onClick: confirmServerShutdown });
   trackShutdownButton(shutdownButton);
   block.append(button({ variant: 'secondary', label: 'Restart server', action: 'restart-server', onClick: confirmServerRestart }), shutdownButton);
+  return block;
+}
+
+function buildAgentAccountsBlock() {
+  const block = el('div', 'settings-accounts');
+  mountIsland(block, () => SettingsAccounts());
+  return block;
+}
+
+function buildLaneAccountsBlock() {
+  const block = el('div', 'settings-background-jobs');
+  mountIsland(block, () => SettingsLaneAccounts());
   return block;
 }
 

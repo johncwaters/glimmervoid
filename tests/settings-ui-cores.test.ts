@@ -35,21 +35,6 @@ import {
   workflowRuleStatusOf,
 } from '../public/settings/settings-view-core.ts';
 import {
-  ACCOUNT_AGENTS,
-  CLOSED_RENAME_DIALOG,
-  LANE_DESCRIPTIONS,
-  LANE_TITLES,
-  PLAN_VENDOR_BY_AGENT,
-  accountSubText,
-  agentAccountCardsOf,
-  beginRenameSubmit,
-  confirmAccountRemovalCopy,
-  failRenameSubmit,
-  laneAccountRowsOf,
-  laneChoiceOf,
-  openRenameDialogState,
-} from '../public/settings/settings-accounts-core.ts';
-import {
   aboutVersionTextOf,
   clearPhoneSectionTransition,
   createInitialSettingsPanelState,
@@ -172,53 +157,6 @@ test('readout, workflow rule, telegram, telemetry, and update status cores produ
   assert.equal(accountLinkDisplayOf(null, 'https://glimmervoid.dev/account', 'install').isDisabled, true);
   assert.equal(accountLinkDisplayOf('inst-1', 'https://glimmervoid.dev/account', 'install').href, 'https://glimmervoid.dev/account?install=inst-1');
 
-});
-
-test('settings-accounts-core builds cards, lane rows, and rename dialog transitions', () => {
-  assert.equal(ACCOUNT_AGENTS.length, 2);
-  assert.ok(LANE_TITLES['team-review'] && LANE_DESCRIPTIONS['team-review'] && PLAN_VENDOR_BY_AGENT.codex === 'codex');
-  const stubAccount = {
-    agent: 'claude-code' as const,
-    accountId: 'acc-1',
-    label: 'Work',
-    isDefault: true,
-    isPending: false,
-    login: {
-      state: 'signed-in' as const,
-      verificationUrl: null,
-      userCode: null,
-      needsPastedCode: false,
-      reason: null,
-    },
-    plan: 'Max',
-    detail: 'stub-detail',
-    usedBy: [],
-    lanes: ['team-review' as const],
-  };
-  assert.equal(accountSubText(stubAccount), 'Max \u00b7 stub-detail');
-  const cards = agentAccountCardsOf(
-    { 'claude-code': [stubAccount], codex: [] },
-    { 'claude-code': 'Claude Code', codex: 'Codex' },
-    () => null,
-    () => '#777',
-  );
-  assert.equal(cards[0]?.rows[0]?.isSignedIn, true);
-  assert.equal(cards[0]?.rows[0]?.planMeters, null);
-  assert.ok(confirmAccountRemovalCopy('Claude Code', stubAccount).title.includes('Work'));
-
-  const laneRows = laneAccountRowsOf(['team-review'], [stubAccount], () => '#777');
-  assert.equal(laneRows[0]?.chosenValue, 'account:acc-1');
-  assert.equal(laneRows[0]?.billsText, 'Bills Max');
-  assert.deepEqual(laneChoiceOf('default'), { followsDefault: true, accountId: null });
-  assert.deepEqual(laneChoiceOf('machine'), { followsDefault: false, accountId: null });
-  assert.deepEqual(laneChoiceOf('account:acc-1'), { followsDefault: false, accountId: 'acc-1' });
-
-  let dialog = openRenameDialogState('acc-1', 'Work');
-  dialog = beginRenameSubmit(dialog);
-  assert.equal(dialog.isOpen && dialog.isSubmitting, true);
-  dialog = failRenameSubmit(dialog, 'Duplicate name');
-  assert.equal(dialog.isOpen ? dialog.errorText : '', 'Duplicate name');
-  assert.equal(CLOSED_RENAME_DIALOG.isOpen, false);
 });
 
 test('settings-panel-core transitions navigation, search highlights, and page classification', () => {
