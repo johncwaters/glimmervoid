@@ -5,7 +5,11 @@
   }
 
   .app-shell > .notice-stack {
-    flex-shrink: 0;
+    position: fixed;
+    top: var(--header-h);
+    left: 0;
+    right: 0;
+    z-index: 99;
   }
 
   .notice {
@@ -52,6 +56,10 @@
     max-height: 40vh;
     overflow-y: auto;
     background: var(--bg);
+  }
+
+  .app-shell > .notice-stack:has(.notice:not([hidden])) {
+    box-shadow: var(--shadow-lg);
   }
 
   .notice {

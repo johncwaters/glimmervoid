@@ -1,15 +1,52 @@
 @layer components {
+  .chat-composer:not(.pane-split > :not(:last-child) *) {
+    anchor-name: --feature-hint-composer;
+  }
+
+  .chat-jump-slot:not(.pane-split > :not(:last-child) *) {
+    anchor-name: --feature-hint-jump;
+  }
+
+  .chat-queued-list:not(.pane-split > :not(:last-child) *) {
+    anchor-name: --feature-hint-queued;
+  }
+
+  .health-footer {
+    anchor-name: --feature-hint-footer;
+  }
+
+  .pane-group:not(.pane-split > :not(:last-child), .pane-split > :not(:last-child) *) > .pane-body {
+    anchor-name: --feature-hint-pane;
+  }
+
   .feature-hint {
-    flex-shrink: 0;
+    position: fixed;
+    right: 16px;
+    bottom: 44px;
+    z-index: 120;
     box-sizing: border-box;
-    width: auto;
-    margin: 8px 16px;
+    width: min(340px, 30vw);
+    max-height: 0;
+    overflow: hidden;
     padding: 14px 16px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-surface);
     color: var(--text);
+    box-shadow: var(--shadow-lg);
     animation: feature-hint-arrive 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @supports (anchor-name: --feature-hint-footer) {
+    .feature-hint {
+      bottom: calc(max(anchor(--feature-hint-composer top, 0px), anchor(--feature-hint-jump top, 0px), anchor(--feature-hint-queued top, 0px), anchor(--feature-hint-footer top, 32px)) + 12px);
+      width: max(0px, min(340px, 30vw, calc(max(anchor-size(--feature-hint-pane width, 0px), anchor-size(--feature-hint-composer width, 0px)) - 32px)));
+      max-height: calc(anchor-size(--feature-hint-pane height, 100vh) - anchor-size(--feature-hint-composer height, 0px) - anchor-size(--feature-hint-jump height, 0px) - anchor-size(--feature-hint-queued height, 0px) - 52px);
+    }
+  }
+
+  html:not([data-layout="phone"]) .feature-hint[data-room="none"] {
+    visibility: hidden;
   }
 
   .feature-hint-head {
@@ -82,13 +119,22 @@
 
   .feature-hint-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     margin-top: 14px;
   }
 
   html[data-layout="phone"] .feature-hint {
+    position: static;
+    right: auto;
+    bottom: auto;
+    z-index: auto;
+    width: auto;
+    max-height: none;
+    overflow: visible;
     margin: 8px;
+    box-shadow: none;
   }
 
   @keyframes feature-hint-arrive {

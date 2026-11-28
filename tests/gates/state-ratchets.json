@@ -71,7 +71,7 @@
       "onControlMessage": 0
     },
     "public/feature-hint.ts": {
-      "sendControlMsg": 1,
+      "sendControlMsg": 0,
       "sendControlRequest": 0,
       "onControlMessage": 0
     },

@@ -197,7 +197,6 @@ async function performAction(page: Page, action: SearchAction) {
 }
 
 async function performStep(page: Page, action: SearchAction): Promise<StepObservation> {
-  await page.evaluate(() => { for (const hintCard of document.querySelectorAll('aside.feature-hint')) hintCard.remove(); });
   const fieldBefore = await keyboardTextOf(page);
   await recordTerminalInputs(page);
   await page.evaluate(() => { window.searchFieldWrites = []; });

@@ -48,7 +48,7 @@ function tempStatePath(): string {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'star-hint-')), 'feature-hints.json');
 }
 
-test('the fifth operator prompt sends the star hint once ever, across restarts, and lane prompts never count', async () => {
+test('the fifth operator prompt offers the star hint on every connect and restart until a dashboard reports it shown, then never again, and lane prompts never count', async () => {
   const statePath = tempStatePath();
   const firstRun = startStarHint(statePath);
   const operatorSession = attachedSession(firstRun.starHint, 'session-a');
@@ -64,17 +64,25 @@ test('the fifth operator prompt sends the star hint once ever, across restarts, 
   operatorSession.submitPrompt('six');
   await firstRun.starHint.idle();
   assert.equal(firstRun.starHintBroadcasts.length, 1);
-  assert.equal(pendingStarHintCount(firstRun.starHint), 0);
+  assert.equal(pendingStarHintCount(firstRun.starHint), 1);
+  assert.equal(pendingStarHintCount(firstRun.starHint), 1);
   await firstRun.starHint.stop();
 
-  const restarted = startStarHint(statePath);
-  attachedSession(restarted.starHint, 'session-b').submitPrompt('seven');
-  await restarted.starHint.idle();
-  assert.equal(pendingStarHintCount(restarted.starHint), 0);
-  assert.equal(restarted.starHintBroadcasts.length, 0);
+  const unseenRestart = startStarHint(statePath);
+  await unseenRestart.starHint.idle();
+  assert.equal(pendingStarHintCount(unseenRestart.starHint), 1);
+  await unseenRestart.starHint.settleStar('shown');
+  assert.equal(pendingStarHintCount(unseenRestart.starHint), 0);
+  await unseenRestart.starHint.stop();
+
+  const seenRestart = startStarHint(statePath);
+  attachedSession(seenRestart.starHint, 'session-b').submitPrompt('seven');
+  await seenRestart.starHint.idle();
+  assert.equal(pendingStarHintCount(seenRestart.starHint), 0);
+  assert.equal(seenRestart.starHintBroadcasts.length, 0);
 });
 
-test('a star hint raised with no dashboard connected waits for the next connect and is then sent once', async () => {
+test('a star hint raised with no dashboard connected waits for the next connect', async () => {
   const dashboards = { count: 0 };
   const { starHint, starHintBroadcasts } = startStarHint(tempStatePath(), dashboards);
   const session = attachedSession(starHint, 'session-a');
@@ -85,20 +93,4 @@ test('a star hint raised with no dashboard connected waits for the next connect 
 
   dashboards.count = 1;
   assert.equal(pendingStarHintCount(starHint), 1);
-  assert.equal(pendingStarHintCount(starHint), 0);
-});
-
-test('a star hint left pending by an older build replays on one connect only, across restarts', async () => {
-  const statePath = tempStatePath();
-  const pendingStarState = { signalsByFeature: {}, settledByFeature: {}, lastShownAtByView: {}, pendingHint: null, starHintPromptCount: STAR_HINT_PROMPT_THRESHOLD, starHintOutcome: null };
-  fs.writeFileSync(statePath, JSON.stringify(pendingStarState));
-  const firstRun = startStarHint(statePath);
-  await firstRun.starHint.idle();
-  assert.equal(pendingStarHintCount(firstRun.starHint), 1);
-  assert.equal(pendingStarHintCount(firstRun.starHint), 0);
-  await firstRun.starHint.stop();
-
-  const restarted = startStarHint(statePath);
-  await restarted.starHint.idle();
-  assert.equal(pendingStarHintCount(restarted.starHint), 0);
 });

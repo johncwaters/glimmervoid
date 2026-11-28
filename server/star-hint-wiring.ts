@@ -22,6 +22,7 @@ interface HintableSession extends Pick<EventEmitter, 'on' | 'off'> {
 function createStarHintWiring({ statePath, broadcast, log, controlClientCount = () => 0 }: StarHintWiringOptions) {
   let state = core.emptyStarHintState();
   let isStopped = false;
+  let hasBroadcastPendingOffer = false;
   const attachedSessions = new WeakSet<HintableSession>();
   const store = createJsonStateStore({
     name: 'star hint', filePath: statePath,
@@ -36,17 +37,14 @@ function createStarHintWiring({ statePath, broadcast, log, controlClientCount = 
     await store.write(persistedState, () => `${JSON.stringify(persistedState, null, 2)}\n`);
   }
 
-  function takeStarHint(): boolean {
-    if (!core.isStarHintPending(state)) return false;
-    state = core.settleStarHint(state, 'shown');
-    return true;
-  }
-
   function update(nextStateOf: (current: StarHintState) => StarHintState): Promise<void> {
     return loaded.then(() => {
       if (isStopped) return;
       state = nextStateOf(state);
-      if (controlClientCount() > 0 && takeStarHint()) broadcast({ type: 'star-hint' });
+      if (!hasBroadcastPendingOffer && controlClientCount() > 0 && core.isStarHintPending(state)) {
+        hasBroadcastPendingOffer = true;
+        broadcast({ type: 'star-hint' });
+      }
       return persist();
     });
   }
@@ -70,8 +68,7 @@ function createStarHintWiring({ statePath, broadcast, log, controlClientCount = 
   }
 
   function pendingHintMessages(): StarHintMessage[] {
-    if (isStopped || !takeStarHint()) return [];
-    void persist();
+    if (isStopped || !core.isStarHintPending(state)) return [];
     return [{ type: 'star-hint' }];
   }
 
