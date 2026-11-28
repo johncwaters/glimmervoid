@@ -1,4 +1,7 @@
+import path from 'node:path';
 import { z } from 'zod';
+import { AGENT_URL_ENV, GIT_CREDENTIAL_URL_ENV, SIGN_URL_ENV } from '../../shared/contracts/session.ts';
+import { MCP_CREDENTIAL_ENV } from './mcp-env-core.ts';
 
 const ALLOW_SHARED_HOME_ENV = 'GLIMMERVOID_ALLOW_SHARED_HOME';
 const HANDOFF_FROM_PID_ENV = 'GLIMMERVOID_HANDOFF_FROM_PID';
@@ -6,6 +9,7 @@ const HOME_LOCK_FILE_NAME = 'server.lock';
 const HOME_LOCK_METADATA_FILE_NAME = 'server.lock.json';
 const HOME_LOCK_HANDOFF_WAIT_MS = 5_000;
 const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/;
+const SESSION_MARKER_ENVS = [AGENT_URL_ENV, MCP_CREDENTIAL_ENV, SIGN_URL_ENV, GIT_CREDENTIAL_URL_ENV];
 
 const HomeLockHolderSchema = z.object({
   pid: z.number().int().positive(),
@@ -45,6 +49,19 @@ function formatHomeLockRefusal({ homeDir, holder }: { homeDir: string; holder: H
   return `Refusing to start: Glimmervoid home ${homeDir} is already held by a live server (${formatHomeLockHolderSummary(holder)}). Stop that server, pass a separate GLIMMERVOID_HOME, or set ${ALLOW_SHARED_HOME_ENV}=1 to share the live home on purpose.`;
 }
 
+function sessionMarkerIn(env: Record<string, string | undefined>): string | null {
+  return SESSION_MARKER_ENVS.find((name) => (env[name] ?? '').trim() !== '') ?? null;
+}
+
+function isOperatorDefaultHome(homeDir: string, defaultHomeDirs: readonly string[]): boolean {
+  const resolvedHomeDir = path.resolve(homeDir);
+  return defaultHomeDirs.some((defaultHomeDir) => path.resolve(defaultHomeDir) === resolvedHomeDir);
+}
+
+function formatSessionHomeRefusal({ homeDir, marker }: { homeDir: string; marker: string }): string {
+  return `Refusing to start: this process runs inside a Glimmervoid session (${marker} is set), and ${homeDir} is the operator's own Glimmervoid home. Start it on a scratch home instead: GLIMMERVOID_HOME=$(mktemp -d). ${ALLOW_SHARED_HOME_ENV} does not lift this.`;
+}
+
 function formatSharedHomeNotice({ homeDir, holder }: { homeDir: string; holder: HomeLockHolder | null }): string {
   return `[glimmervoid] Sharing live home ${homeDir} (${formatHomeLockHolderSummary(holder)}) because ${ALLOW_SHARED_HOME_ENV}=1 is set.`;
 }
@@ -56,9 +73,12 @@ export {
   HOME_LOCK_HANDOFF_WAIT_MS,
   HOME_LOCK_METADATA_FILE_NAME,
   formatHomeLockRefusal,
+  formatSessionHomeRefusal,
   formatSharedHomeNotice,
+  isOperatorDefaultHome,
   isSharedHomeAllowed,
   parseHandoffFromPid,
   parseHomeLockHolder,
+  sessionMarkerIn,
 };
 export type { HomeLockHolder };

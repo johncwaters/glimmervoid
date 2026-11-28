@@ -122,13 +122,13 @@ function readTextOrNull(filePath: string): string | null {
   }
 }
 
-type ShimInstall = { binDir: string; cliLaunch: readonly string[]; platform?: NodeJS.Platform; log?: Pick<Console, 'warn'> };
+type ShimInstall = { binDir: string; cliLaunch: readonly string[]; ownsHome: boolean; platform?: NodeJS.Platform; log?: Pick<Console, 'warn'> };
 
-function installCliShim({ binDir, platform = process.platform, log = console }: ShimInstall, { shimName, shimText, offWarning }: { shimName: string; shimText: string; offWarning: string }): string | null {
+function installCliShim({ binDir, ownsHome, platform = process.platform, log = console }: ShimInstall, { shimName, shimText, offWarning }: { shimName: string; shimText: string; offWarning: string }): string | null {
   if (platform === 'win32') return null;
   const shimPath = path.join(binDir, shimName);
   try {
-    if (shouldWriteCliShim(readTextOrNull(shimPath), shimText)) writeTextAtomicSync(shimPath, shimText, { mode: 0o755, mkdir: true, enforceMode: true });
+    if (shouldWriteCliShim(readTextOrNull(shimPath), shimText, ownsHome)) writeTextAtomicSync(shimPath, shimText, { mode: 0o755, mkdir: true, enforceMode: true });
     return shimPath;
   } catch (error) {
     log.warn(`${offWarning}: could not write ${shimPath}: ${errorMessage(error)}`);

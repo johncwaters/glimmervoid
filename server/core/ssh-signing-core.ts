@@ -81,8 +81,8 @@ function gitCredentialShimText(cliLaunch: readonly string[]): string {
   return cliShimText(cliLaunch, 'git-credential');
 }
 
-function shouldWriteCliShim(existingText: string | null, expectedText: string): boolean {
-  return existingText !== expectedText;
+function shouldWriteCliShim(existingText: string | null, expectedText: string, ownsHome: boolean): boolean {
+  return ownsHome && existingText !== expectedText;
 }
 
 const GH_SHIM_NAME = 'gh';

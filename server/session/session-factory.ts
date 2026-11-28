@@ -103,8 +103,9 @@ function gitCredentialHelperResolverFor(helperProgram: ShimPathSource | null | u
   if (!helperProgram) return null;
   if (isSandboxed) return async () => resolveShimPath(helperProgram);
   return async (cwd) => {
+    const helperPath = resolveShimPath(helperProgram);
     const ownHelper = await runGit(['config', '--get-urlmatch', 'credential.helper', GITHUB_CREDENTIAL_SCOPE], { cwd });
-    return ownHelper.ok && ownHelper.out !== '' ? null : resolveShimPath(helperProgram);
+    return ownHelper.ok && ownHelper.out !== '' ? null : helperPath;
   };
 }
 

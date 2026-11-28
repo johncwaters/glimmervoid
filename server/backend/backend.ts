@@ -253,6 +253,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     getBroadcastControl: () => broadcastControl,
     recordOutcome,
     logger: console,
+    ownsHome: homeLock.mode !== 'shared',
     liveSessionNamesUsing: (accountId) => laneAssembly.allLiveSessions()
       .filter((session) => session.accountIdInUse === accountId || configStore.config.projects.some((project) => project.id === session.id && project.accountId === accountId))
       .map((session) => session.name),

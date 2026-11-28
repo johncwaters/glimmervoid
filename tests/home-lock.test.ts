@@ -18,6 +18,7 @@ import {
   parseHomeLockHolder,
 } from '../server/core/home-lock-core.ts';
 import type { HomeLockHolder } from '../server/core/home-lock-core.ts';
+import { AGENT_URL_ENV } from '../shared/contracts/session.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SERVER_ENTRY = path.join(REPO_ROOT, 'server', 'index.ts');
@@ -215,8 +216,14 @@ test('a second server on a held scratch home refuses before writing anything, bo
     const serverLogText = await fs.readFile(path.join(homeDir, 'logs', 'server.log'), 'utf8').catch(() => '');
     assert.equal(serverLogText.includes('Refusing to start'), false, 'refused server writes nothing to logs/server.log');
 
+    const shimRelativePaths = process.platform === 'win32' ? [] : [path.join('bin', 'glimmervoid-ssh-sign'), path.join('bin', 'glimmervoid-git-credential'), path.join('gh-bin', 'gh')];
+    const ownerShimText = '#!/bin/sh\nexec /owner/glimmervoid "$@"\n';
+    for (const relativePath of shimRelativePaths) await fs.writeFile(path.join(homeDir, relativePath), ownerShimText);
     server2Shared = spawnServerProcess(homeDir, { [ALLOW_SHARED_HOME_ENV]: '1' });
     await waitForListeningServer(server2Shared, homeDir);
+    for (const relativePath of shimRelativePaths) {
+      assert.equal(await fs.readFile(path.join(homeDir, relativePath), 'utf8'), ownerShimText, `a backend sharing the home leaves ${relativePath} as its owner wrote it`);
+    }
     assert.ok(server2Shared.stderr().includes(`Sharing live home ${homeDir}`), 'shared-home boot prints the one-line sharing notice');
     assert.ok(server2Shared.stderr().includes(`${ALLOW_SHARED_HOME_ENV}=1`), 'shared-home notice names the override flag');
     const holderAfterShared = parseHomeLockHolder(await fs.readFile(path.join(homeDir, HOME_LOCK_METADATA_FILE_NAME), 'utf8'));
@@ -236,6 +243,45 @@ test('a second server on a held scratch home refuses before writing anything, bo
     if (server2Refused) await stopServerProcess(server2Refused);
     await stopServerProcess(server1);
     await fs.rm(homeDir, { recursive: true, force: true });
+  }
+});
+
+test('a backend started inside a session on the default home, or with its config there, refuses and creates nothing, while git-credential still answers there', async () => {
+  const operatorHome = await fs.mkdtemp(path.join(os.tmpdir(), 'gv-session-home-'));
+  const defaultGlimmervoidHome = path.join(operatorHome, '.glimmervoid');
+  const sessionEnv = { HOME: operatorHome, USERPROFILE: operatorHome, GLIMMERVOID_HOME: undefined, [AGENT_URL_ENV]: 'http://127.0.0.1:9/agent/probe?t=probe' };
+  const startedServers: SpawnedServer[] = [];
+  try {
+    const scratchHomeWithOperatorConfig = { ...sessionEnv, GLIMMERVOID_HOME: path.join(operatorHome, 'scratch-home'), GLIMMERVOID_CONFIG: path.join(defaultGlimmervoidHome, 'config.json') };
+    for (const extraEnv of [sessionEnv, { ...sessionEnv, [ALLOW_SHARED_HOME_ENV]: '1' }, scratchHomeWithOperatorConfig]) {
+      const refused = spawnServerProcess(defaultGlimmervoidHome, extraEnv);
+      startedServers.push(refused);
+      const refusedExit = await Promise.race([
+        refused.exitPromise,
+        sleep(BOOT_TIMEOUT_MS).then(() => { throw new Error(`session backend did not refuse: stdout=${refused.stdout()} stderr=${refused.stderr()}`); }),
+      ]);
+      assert.notEqual(refusedExit.code, 0, 'a session backend on the default home exits non-zero');
+      assert.match(refused.stderr(), /GLIMMERVOID_HOME=\$\(mktemp -d\)/, 'the refusal names the scratch-home fix');
+      await assert.rejects(fs.stat(defaultGlimmervoidHome), { code: 'ENOENT' }, 'the refused backend creates no home folder');
+    }
+
+    const credentialHelper = spawn(process.execPath, [path.join(REPO_ROOT, 'bin', 'glimmervoid.ts'), 'git-credential', 'get'], {
+      cwd: REPO_ROOT,
+      env: buildServerEnv(defaultGlimmervoidHome, sessionEnv),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let credentialOutput = '';
+    credentialHelper.stdout?.on('data', (chunk: Buffer) => { credentialOutput += chunk.toString('utf8'); });
+    credentialHelper.stdin?.end('protocol=https\nhost=example.invalid\n\n');
+    const [credentialExitCode] = await Promise.race([
+      new Promise<[number | null]>((resolve) => { credentialHelper.once('exit', (code) => resolve([code])); }),
+      sleep(BOOT_TIMEOUT_MS).then(() => { throw new Error('git-credential get did not exit'); }),
+    ]);
+    assert.equal(credentialExitCode, 0, 'git-credential get still runs inside a session');
+    assert.equal(credentialOutput, '', 'git-credential get answers nothing for an unknown host');
+  } finally {
+    for (const server of startedServers) await stopServerProcess(server);
+    await fs.rm(operatorHome, { recursive: true, force: true });
   }
 });
 

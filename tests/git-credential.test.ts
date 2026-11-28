@@ -54,7 +54,7 @@ async function startedSessionUnder(inheritedEnv: Record<string, string | undefin
 
 test('git in an operator session reads the connected GitHub user token for github.com only, a session of a server started inside it inherits none, and nothing once the session ends', async () => {
   const binDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-git-credential-'));
-  const helperProgram = installGitCredentialShim({ binDir, cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')] });
+  const helperProgram = installGitCredentialShim({ binDir, cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')], ownsHome: true });
   assert.ok(helperProgram);
   let session: Session | null = null;
   const app = createAgentIngressApp({
@@ -89,7 +89,7 @@ test('git in an operator session reads the connected GitHub user token for githu
     assert.ok(github.stdout.split('\n').includes('username=octo-carbon'), 'git reads the connected login');
     assert.ok(github.stdout.split('\n').includes(`password=${USER_TOKEN}`), 'git reads the connected user token');
 
-    const ghShimDir = installGhShim({ binDir: path.join(binDir, 'gh-bin'), cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')] });
+    const ghShimDir = installGhShim({ binDir: path.join(binDir, 'gh-bin'), cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')], ownsHome: true });
     assert.ok(ghShimDir);
     const signedOutGhDir = path.join(binDir, 'signed-out-gh');
     await fsp.mkdir(signedOutGhDir);
@@ -99,7 +99,7 @@ test('git in an operator session reads the connected GitHub user token for githu
     assert.equal(await tokenGhRanWith(ghEnv), USER_TOKEN, 'a signed-out gh in a session runs as the connected GitHub account');
     assert.equal(await tokenGhRanWith({ ...ghEnv, GH_TOKEN: 'ghp_set_by_the_operator' }), 'ghp_set_by_the_operator', 'a token the operator set for gh is left alone');
     assert.ok(!(await fsp.readFile(path.join(ghShimDir, 'gh'), 'utf8')).includes(USER_TOKEN), 'no token is written to disk');
-    const outerShimDir = installGhShim({ binDir: path.join(binDir, 'outer-gh-bin'), cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')] });
+    const outerShimDir = installGhShim({ binDir: path.join(binDir, 'outer-gh-bin'), cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')], ownsHome: true });
     assert.ok(outerShimDir);
     assert.equal(hasGhOutside(ghShimDir, outerShimDir), false, 'the gh wrapper of another Glimmervoid is not taken for gh');
     assert.equal(await tokenGhRanWith({ ...ghEnv, PATH: [ghShimDir, outerShimDir, signedOutGhDir, process.env.PATH].join(path.delimiter) }), USER_TOKEN, 'a session of a server started inside a session still reaches the real gh');

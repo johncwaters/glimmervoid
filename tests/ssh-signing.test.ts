@@ -129,7 +129,7 @@ async function newRepository(root: string, name: string): Promise<string> {
 test('a session commit is signed with the host signing key outside the session, and any repository with its own signing settings keeps them', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gv-host-sign-'));
   const hostSigningKeys = createHostSigningKeyStore({ folder: path.join(root, 'commit-signing') });
-  const signingProgram = installCommitSigningShim({ binDir: path.join(root, 'bin'), cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')] });
+  const signingProgram = installCommitSigningShim({ binDir: path.join(root, 'bin'), cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')], ownsHome: true });
   assert.ok(signingProgram);
   const sessions: Session[] = [];
   const app = createAgentIngressApp({
@@ -394,12 +394,13 @@ test('a host that cannot be prepared announces nothing, and a connection that ch
   }
 });
 
-test('a session start repairs commit signing, git credential, and gh shims after another server overwrote them', async () => {
+test('a session start repairs commit signing, git credential, and gh shims after another server overwrote them, even in a repository with its own credential helper', async () => {
   if (process.platform === 'win32') return;
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gv-shim-heal-'));
   const binDir = path.join(root, 'bin');
   const ghBinDir = path.join(root, 'gh-bin');
   const repoDir = await newRepository(root, 'repo');
+  await execFileAsync('git', ['config', 'credential.helper', 'store'], { cwd: repoDir });
   const configPath = path.join(root, 'config.json');
   await fs.writeFile(configPath, '{"projects":[]}\n');
   const previousConfigEnv = process.env.GLIMMERVOID_CONFIG;
@@ -418,6 +419,7 @@ test('a session start repairs commit signing, git credential, and gh shims after
     getGitWorkspace: () => null,
     getBroadcastControl: () => null,
     logger: { warn: () => {} },
+    ownsHome: true,
     liveSessionNamesUsing: () => [],
     githubUserToken: async () => null,
     onConfigSaved: () => {},
@@ -436,9 +438,9 @@ test('a session start repairs commit signing, git credential, and gh shims after
     const firstGhShim = await fs.readFile(ghShimPath, 'utf8');
 
     const secondServerLaunch = ['/other/node', '/deleted/worktree/bin/glimmervoid.ts'];
-    installCommitSigningShim({ binDir, cliLaunch: secondServerLaunch });
-    installGitCredentialShim({ binDir, cliLaunch: secondServerLaunch });
-    installGhShim({ binDir: ghBinDir, cliLaunch: secondServerLaunch });
+    installCommitSigningShim({ binDir, cliLaunch: secondServerLaunch, ownsHome: true });
+    installGitCredentialShim({ binDir, cliLaunch: secondServerLaunch, ownsHome: true });
+    installGhShim({ binDir: ghBinDir, cliLaunch: secondServerLaunch, ownsHome: true });
     assert.match(await fs.readFile(signingShimPath, 'utf8'), /\/deleted\/worktree\/bin\/glimmervoid\.ts/);
     assert.match(await fs.readFile(credentialShimPath, 'utf8'), /\/deleted\/worktree\/bin\/glimmervoid\.ts/);
     assert.match(await fs.readFile(ghShimPath, 'utf8'), /\/deleted\/worktree\/bin\/glimmervoid\.ts/);

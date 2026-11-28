@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { clock } from '../shared/clock.ts';
@@ -9,19 +10,23 @@ import {
   HOME_LOCK_HANDOFF_WAIT_MS,
   HOME_LOCK_METADATA_FILE_NAME,
   formatHomeLockRefusal,
+  formatSessionHomeRefusal,
   formatSharedHomeNotice,
+  isOperatorDefaultHome,
   isSharedHomeAllowed,
   parseHandoffFromPid,
   parseHomeLockHolder,
+  sessionMarkerIn,
 } from './core/home-lock-core.ts';
 import type { HomeLockHolder } from './core/home-lock-core.ts';
+import { glimmervoidHomeDir } from './core/config-path-core.ts';
 import { writeJsonAtomicSync } from './json-file.ts';
 import { loadFileLocks } from './session-temp/session-temp-locks.ts';
 
 type FileLocks = NonNullable<ReturnType<typeof loadFileLocks>>;
 
 interface HomeLockHandle {
-  readonly mode: 'exclusive' | 'shared';
+  readonly mode: 'exclusive' | 'shared' | 'unlocked';
   updatePort(port: number): void;
   release(): void;
 }
@@ -39,6 +44,7 @@ const HOME_DIR_MODE = 0o700;
 const LOCK_METADATA_MODE = 0o600;
 const HANDOFF_POLL_INTERVAL_MS = 25;
 const HOME_LOCKED_ERROR_CODE = 'GLIMMERVOID_HOME_LOCKED';
+const SESSION_HOME_ERROR_CODE = 'GLIMMERVOID_SESSION_ON_OPERATOR_HOME';
 const SYNC_SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 
 const bootHomeLocksByDir = new Map<string, HomeLockHandle>();
@@ -72,8 +78,40 @@ function homeLockRefusalError(homeDir: string, holder: HomeLockHolder | null): E
 
 function isHomeLockRefusal(error: unknown): error is Error & { glimmervoidBoot: true; code: string } {
   if (!(error instanceof Error)) return false;
-  if (!('code' in error) || error.code !== HOME_LOCKED_ERROR_CODE) return false;
+  if (!('code' in error) || (error.code !== HOME_LOCKED_ERROR_CODE && error.code !== SESSION_HOME_ERROR_CODE)) return false;
   return 'glimmervoidBoot' in error && error.glimmervoidBoot === true;
+}
+
+function passwdHomeOrNull(): string | null {
+  try {
+    return os.userInfo().homedir;
+  } catch {
+    return null;
+  }
+}
+
+function operatorDefaultHomeDirs(): string[] {
+  const passwdHome = passwdHomeOrNull();
+  const homeDirectories = passwdHome === null ? [os.homedir()] : [os.homedir(), passwdHome];
+  return homeDirectories.map((homeDirectory) => glimmervoidHomeDir(homeDirectory, {}));
+}
+
+function stateDirsOf(homeDir: string, env: Record<string, string | undefined>): string[] {
+  const configPath = env.GLIMMERVOID_CONFIG;
+  if (!configPath) return [homeDir];
+  return [homeDir, path.dirname(path.resolve(configPath))];
+}
+
+function refuseSessionStartOnOperatorHome(homeDir: string, env: Record<string, string | undefined>): void {
+  const marker = sessionMarkerIn(env);
+  if (marker === null) return;
+  const defaultHomeDirs = operatorDefaultHomeDirs();
+  const operatorHomeDir = stateDirsOf(homeDir, env).find((stateDir) => isOperatorDefaultHome(stateDir, defaultHomeDirs));
+  if (operatorHomeDir === undefined) return;
+  throw Object.assign(new Error(formatSessionHomeRefusal({ homeDir: operatorHomeDir, marker })), {
+    glimmervoidBoot: true as const,
+    code: SESSION_HOME_ERROR_CODE,
+  });
 }
 
 function tryOpenExistingLockFile(filePath: string): number | null {
@@ -100,9 +138,9 @@ function tryAcquireExclusiveDescriptor(locks: FileLocks, homeDir: string): numbe
   return null;
 }
 
-function createSharedHomeHandle(): HomeLockHandle {
+function createLocklessHomeHandle(mode: 'shared' | 'unlocked'): HomeLockHandle {
   return {
-    mode: 'shared',
+    mode,
     updatePort() {},
     release() {},
   };
@@ -110,7 +148,7 @@ function createSharedHomeHandle(): HomeLockHandle {
 
 function sharedHandleWhenLocksUnavailable(log: Pick<Console, 'warn'>): HomeLockHandle {
   log.warn('[glimmervoid] Home lock disabled: fs-native-extensions could not load.');
-  return createSharedHomeHandle();
+  return createLocklessHomeHandle('unlocked');
 }
 
 function releaseDescriptor(locks: FileLocks, descriptor: number): void {
@@ -172,7 +210,7 @@ function handleHeldHomeLock(homeDir: string, env: Record<string, string | undefi
   const holder = readHomeLockHolder(homeDir);
   if (isSharedHomeAllowed(env)) {
     log.warn(formatSharedHomeNotice({ homeDir, holder }));
-    return createSharedHomeHandle();
+    return createLocklessHomeHandle('shared');
   }
   throw homeLockRefusalError(homeDir, holder);
 }
@@ -186,6 +224,7 @@ function acquireHomeLockSync({
   log = console,
 }: AcquireHomeLockOptions): HomeLockHandle {
   const resolvedHomeDir = path.resolve(homeDir);
+  refuseSessionStartOnOperatorHome(resolvedHomeDir, env);
   const handoffFromPid = consumeHandoffFromPid(env);
   const locks = loadFileLocks();
   if (locks === null) return sharedHandleWhenLocksUnavailable(log);
@@ -215,6 +254,7 @@ async function acquireHomeLockAsync({
   log = console,
 }: AcquireHomeLockOptions): Promise<HomeLockHandle> {
   const resolvedHomeDir = path.resolve(homeDir);
+  refuseSessionStartOnOperatorHome(resolvedHomeDir, env);
   const handoffFromPid = consumeHandoffFromPid(env);
   const locks = loadFileLocks();
   if (locks === null) return sharedHandleWhenLocksUnavailable(log);

@@ -38,6 +38,7 @@ interface BackendSessionRuntimeDependencies {
   getBroadcastControl: () => ControlBroadcast | null;
   recordOutcome?: OutcomeRecorder;
   logger: Pick<Console, 'warn'>;
+  ownsHome: boolean;
   getQuestionManagerLane?: () => QuestionManagerLane | null;
   getSecretsBroker?: () => Pick<SecretsBroker, 'holdForLaunch' | 'deniedLaunchNames'> | null;
   liveSessionNamesUsing: (accountId: string) => string[];
@@ -66,9 +67,10 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   const cliLaunch = selfLaunch('cli');
   const shimBinDir = configSiblingPath(dependencies.configStore.configPath, 'bin');
   const ghShimBinDir = configSiblingPath(dependencies.configStore.configPath, 'gh-bin');
-  const ensureCommitSigningProgram = () => installCommitSigningShim({ binDir: shimBinDir, cliLaunch, log: dependencies.logger });
-  const ensureGitCredentialProgram = () => installGitCredentialShim({ binDir: shimBinDir, cliLaunch, log: dependencies.logger });
-  const ensureGhShimDir = () => installGhShim({ binDir: ghShimBinDir, cliLaunch, log: dependencies.logger });
+  const { ownsHome } = dependencies;
+  const ensureCommitSigningProgram = () => installCommitSigningShim({ binDir: shimBinDir, cliLaunch, ownsHome, log: dependencies.logger });
+  const ensureGitCredentialProgram = () => installGitCredentialShim({ binDir: shimBinDir, cliLaunch, ownsHome, log: dependencies.logger });
+  const ensureGhShimDir = () => installGhShim({ binDir: ghShimBinDir, cliLaunch, ownsHome, log: dependencies.logger });
   const commitSigningProgram = ensureCommitSigningProgram();
   const gitCredentialProgram = ensureGitCredentialProgram();
   const ghShimDir = ensureGhShimDir();
