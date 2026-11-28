@@ -2,9 +2,7 @@ import './settings-accounts.css';
 
 import { LANE_ACCOUNT_AGENT_ID, LaneAccountLane } from '#shared/contracts/agent-accounts.ts';
 import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
-import type { ActionStatus } from '../action-status.ts';
-import { createActionStatus, requestWithStatus } from '../action-status.ts';
-import { agentAccountsOf, applyAgentAccounts, CONNECTABLE_AGENT_NAMES } from '../agent-logins.ts';
+import { agentAccountsOf, CONNECTABLE_AGENT_NAMES } from '../agent-logins.ts';
 import { openAgentAccountDialog } from '../dialogs.ts';
 import { el } from '../dom-helpers.ts';
 import { accountColourOf } from '../agent-account-colour.ts';
@@ -19,6 +17,7 @@ import type { PlanLimits, PlanLimitsVendor } from '../usage/usage-store-core.ts'
 import { buildMeter } from '../usage/usage-panel-parts.ts';
 import { select } from '../ui/select.ts';
 import { textInput } from '../ui/text-input.ts';
+import { agentAccountsStatus, chooseLaneAccount, laneAccountsStatus, makeAgentAccountDefault, removeAgentAccount, renameAgentAccount } from './settings-panel-bridge.ts';
 
 type AccountAgent = 'claude-code' | 'codex';
 type LoginState = AgentAccountStatus['login']['state'];
@@ -52,23 +51,6 @@ const LOGIN_STATE_TEXT: Readonly<Record<LoginState, string>> = Object.freeze({
 const FOLLOWS_DEFAULT_VALUE = 'default';
 const MACHINE_LOGIN_VALUE = 'machine';
 
-const accountActionStatus = createActionStatus('settings-agent-accounts-status');
-const laneActionStatus = createActionStatus('settings-lane-accounts-status');
-
-async function removeAgentAccount(account: AgentAccountStatus) {
-  const reply = await requestWithStatus('agent-account-remove', { accountId: account.accountId }, accountActionStatus, { busyText: `Removing ${account.label}.` });
-  if (reply?.type !== 'agent-accounts') return;
-  applyAgentAccounts(reply.accounts);
-  if (reply.error) accountActionStatus.show('error', reply.error);
-}
-
-async function makeAgentAccountDefault(agent: AccountAgent, account: AgentAccountStatus) {
-  const reply = await requestWithStatus('agent-account-default', { agent, accountId: account.accountId }, accountActionStatus, { busyText: `Making ${account.label} the default.` });
-  if (reply?.type !== 'agent-accounts') return;
-  applyAgentAccounts(reply.accounts);
-  if (reply.error) accountActionStatus.show('error', reply.error);
-}
-
 function confirmAccountRemoval(agent: AccountAgent, account: AgentAccountStatus) {
   openConfirmDialog({
     title: `Remove ${account.label}?`,
@@ -79,13 +61,6 @@ function confirmAccountRemoval(agent: AccountAgent, account: AgentAccountStatus)
     danger: true,
     onConfirm: () => { void removeAgentAccount(account); },
   });
-}
-
-async function renameAgentAccount(accountId: string, label: string): Promise<string | null> {
-  const reply = await requestWithStatus('agent-account-rename', { accountId, label }, accountActionStatus, { busyText: `Renaming ${label}.` });
-  if (reply?.type !== 'agent-accounts') return 'Could not rename the account.';
-  applyAgentAccounts(reply.accounts);
-  return reply.error ?? null;
 }
 
 function openRenameDialog(accountId: string, currentLabel: string) {
@@ -218,19 +193,6 @@ function chosenValueOf(lane: LaneAccountLane, accounts: readonly AgentAccountSta
   return pinned ? optionValueOf(pinned) : FOLLOWS_DEFAULT_VALUE;
 }
 
-function laneChoiceOf(value: string): { followsDefault: boolean; accountId: string | null } {
-  if (value === FOLLOWS_DEFAULT_VALUE) return { followsDefault: true, accountId: null };
-  if (value === MACHINE_LOGIN_VALUE) return { followsDefault: false, accountId: null };
-  return { followsDefault: false, accountId: value.slice('account:'.length) };
-}
-
-async function chooseLaneAccount(lane: LaneAccountLane, value: string, status: ActionStatus) {
-  const reply = await requestWithStatus('agent-lane-account', { lane, ...laneChoiceOf(value) }, status, { busyText: `Saving the ${LANE_TITLES[lane]} account.` });
-  if (reply?.type !== 'agent-accounts') return;
-  applyAgentAccounts(reply.accounts);
-  if (reply.error) status.show('error', reply.error);
-}
-
 function resolvedLaneAccountOf(lane: LaneAccountLane, accounts: readonly AgentAccountStatus[]): AgentAccountStatus | undefined {
   return accounts.find((account) => account.lanes.includes(lane)) ?? accounts.find((account) => account.isDefault);
 }
@@ -241,7 +203,7 @@ function billsText(account: AgentAccountStatus | undefined): string {
   return `Bills ${account.plan}`;
 }
 
-function buildLaneAccountRow(lane: LaneAccountLane, accounts: readonly AgentAccountStatus[], status: ActionStatus) {
+function buildLaneAccountRow(lane: LaneAccountLane, accounts: readonly AgentAccountStatus[]) {
   const row = el('div', 'settings-background-job');
   const selectId = `settings-lane-account-${lane}`;
   const title = el('label', 'settings-background-job-title', LANE_TITLES[lane]);
@@ -256,7 +218,7 @@ function buildLaneAccountRow(lane: LaneAccountLane, accounts: readonly AgentAcco
       ...accounts.map((account) => ({ value: optionValueOf(account), label: account.label })),
     ],
     value: chosenValueOf(lane, accounts),
-    onChange: (value) => { void chooseLaneAccount(lane, value, status); },
+    onChange: (value) => { void chooseLaneAccount(lane, value); },
   });
   const resolvedAccount = resolvedLaneAccountOf(lane, accounts);
   const swatch = el('span', 'settings-accounts-swatch');
@@ -272,7 +234,7 @@ function buildLaneAccountRow(lane: LaneAccountLane, accounts: readonly AgentAcco
 export function buildLaneAccountsBlock(): HTMLElement {
   const block = el('div', 'settings-background-jobs');
   const accounts = agentAccountsOf(LANE_ACCOUNT_AGENT_ID).filter((account) => !account.isPending);
-  block.append(...LaneAccountLane.options.map((lane) => buildLaneAccountRow(lane, accounts, laneActionStatus)), laneActionStatus.element);
+  block.append(...LaneAccountLane.options.map((lane) => buildLaneAccountRow(lane, accounts)), laneAccountsStatus.element);
   return block;
 }
 
@@ -285,6 +247,6 @@ export function buildAgentAccountsBlock(): HTMLElement {
   const block = el('div', 'settings-accounts');
   const groups = el('div', 'settings-accounts-groups');
   groups.append(...ACCOUNT_AGENTS.map((agent) => buildAgentCard(agent, signal)));
-  block.append(groups, accountActionStatus.element);
+  block.append(groups, agentAccountsStatus.element);
   return block;
 }

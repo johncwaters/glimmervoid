@@ -1,4 +1,15 @@
 import { clock } from '#shared/clock.ts';
+import type { AgentAccountStatus, LaneAccountLane } from '#shared/contracts/agent-accounts.ts';
+import type { ServerMessage } from '#shared/contracts/control-messages.ts';
+import { createActionStatus } from '../action-status.ts';
+import type { ActionStatus } from '../action-status.ts';
+import { applyAgentAccounts } from '../agent-logins.ts';
+import agentAccountDefaultAction from '../state/actions/agent-account-default.ts';
+import agentAccountRemoveAction from '../state/actions/agent-account-remove.ts';
+import agentAccountRenameAction from '../state/actions/agent-account-rename.ts';
+import agentLaneAccountAction from '../state/actions/agent-lane-account.ts';
+import type { ActionResult } from '../state/define-action.ts';
+import { LANE_TITLES, laneChoiceOf } from './settings-accounts-core.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import updateApplyAction from '../state/actions/update-apply.ts';
@@ -189,4 +200,46 @@ export function returnToSettingsList(): void {
 
 export function refreshSettingsStatus(): void {
   notifyUiEvent({ kind: 'status' });
+}
+
+export const agentAccountsStatus = createActionStatus('settings-agent-accounts-status');
+export const laneAccountsStatus = createActionStatus('settings-lane-accounts-status');
+
+async function sendAccountRequest(status: ActionStatus, busyText: string, send: () => Promise<ActionResult>): Promise<ServerMessage | null> {
+  status.show('busy', busyText);
+  const outcome = await send();
+  if (!outcome.ok) {
+    status.show('error', outcome.error.message);
+    return null;
+  }
+  status.clear();
+  return outcome.reply;
+}
+
+function applyAccountsReply(status: ActionStatus, reply: ServerMessage | null): void {
+  if (reply?.type !== 'agent-accounts') return;
+  applyAgentAccounts(reply.accounts);
+  if (reply.error) status.show('error', reply.error);
+}
+
+export async function removeAgentAccount(account: AgentAccountStatus): Promise<void> {
+  const reply = await sendAccountRequest(agentAccountsStatus, `Removing ${account.label}.`, () => agentAccountRemoveAction({ accountId: account.accountId }));
+  applyAccountsReply(agentAccountsStatus, reply);
+}
+
+export async function makeAgentAccountDefault(agent: string, account: AgentAccountStatus): Promise<void> {
+  const reply = await sendAccountRequest(agentAccountsStatus, `Making ${account.label} the default.`, () => agentAccountDefaultAction({ agent, accountId: account.accountId }));
+  applyAccountsReply(agentAccountsStatus, reply);
+}
+
+export async function renameAgentAccount(accountId: string, label: string): Promise<string | null> {
+  const reply = await sendAccountRequest(agentAccountsStatus, `Renaming ${label}.`, () => agentAccountRenameAction({ accountId, label }));
+  if (reply?.type !== 'agent-accounts') return 'Could not rename the account.';
+  applyAgentAccounts(reply.accounts);
+  return reply.error ?? null;
+}
+
+export async function chooseLaneAccount(lane: LaneAccountLane, value: string): Promise<void> {
+  const reply = await sendAccountRequest(laneAccountsStatus, `Saving the ${LANE_TITLES[lane]} account.`, () => agentLaneAccountAction({ lane, ...laneChoiceOf(value) }));
+  applyAccountsReply(laneAccountsStatus, reply);
 }

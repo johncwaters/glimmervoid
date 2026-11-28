@@ -62,8 +62,13 @@ const MODULE_URLS = {
   chatOutboxCollection: '/state/collections/chat-outbox.ts',
   packsCollection: '/state/collections/packs.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
+  agentLogins: '/agent-logins.ts',
   addRepoRoots: '/state/actions/add-repo-roots.ts',
   addSession: '/state/actions/add-session.ts',
+  agentAccountDefault: '/state/actions/agent-account-default.ts',
+  agentAccountRemove: '/state/actions/agent-account-remove.ts',
+  agentAccountRename: '/state/actions/agent-account-rename.ts',
+  agentLaneAccount: '/state/actions/agent-lane-account.ts',
   answerApproval: '/state/actions/answer-approval.ts',
   branchSpawn: '/state/actions/branch-spawn.ts',
   chatCancel: '/state/actions/chat-cancel.ts',
@@ -410,6 +415,57 @@ async function prepareSessionWaitActionCase(
   };
 }
 
+
+type AccountRequestCaseName = 'agent-account-remove' | 'agent-account-default' | 'agent-account-rename' | 'agent-lane-account';
+
+function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): ActionContinuityCase {
+  return {
+    name,
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      await preloadModules(page, [MODULE_URLS.settingsBridge, MODULE_URLS.agentLogins, actionUrl]);
+      await page.evaluate(({ bridgeUrl, requestName }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const bridge = cache[bridgeUrl];
+        const statusFor = (bridge[requestName === 'agent-lane-account' ? 'laneAccountsStatus' : 'agentAccountsStatus'] as { element: HTMLElement; clear: () => void });
+        statusFor.clear();
+        const account = { accountId: 'continuity-account', label: 'Continuity' };
+        const sendByName: Record<string, () => Promise<unknown>> = {
+          'agent-account-remove': () => (bridge.removeAgentAccount as (input: unknown) => Promise<unknown>)(account),
+          'agent-account-default': () => (bridge.makeAgentAccountDefault as (agent: string, input: unknown) => Promise<unknown>)('claude-code', account),
+          'agent-account-rename': () => (bridge.renameAgentAccount as (accountId: string, label: string) => Promise<unknown>)('continuity-account', 'Continuity'),
+          'agent-lane-account': () => (bridge.chooseLaneAccount as (lane: string, value: string) => Promise<unknown>)('radar', 'default'),
+        };
+        const readBusy = (): string => String(statusFor.element.dataset.tone === 'busy');
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue: readBusy,
+          isOptimisticShown: () => readBusy() === 'true',
+          fire: () => {
+            Reflect.set(window, '__continuityActionPromise', sendByName[requestName]());
+          },
+        });
+      }, { bridgeUrl: MODULE_URLS.settingsBridge, requestName: name });
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply(name, (_frame, nextSeq) => ({
+          reply: { type: 'agent-accounts', accounts: [], seq: nextSeq, appliedSeq: nextSeq },
+          push: { type: 'hooks-updated', count: 0 },
+        }));
+      }
+      return {
+        cleanup: async () => {
+          await page.evaluate(({ bridgeUrl, agentLoginsUrl, requestName }) => {
+            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+            const bridge = cache[bridgeUrl];
+            (bridge[requestName === 'agent-lane-account' ? 'laneAccountsStatus' : 'agentAccountsStatus'] as { clear: () => void }).clear();
+            (cache[agentLoginsUrl].refreshAgentAccounts as () => void)();
+          }, { bridgeUrl: MODULE_URLS.settingsBridge, agentLoginsUrl: MODULE_URLS.agentLogins, requestName: name });
+        },
+      };
+    },
+  };
+}
+
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
     name: 'add-repo-roots',
@@ -487,6 +543,10 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       };
     },
   },
+  accountRequestCase('agent-account-default', MODULE_URLS.agentAccountDefault),
+  accountRequestCase('agent-account-remove', MODULE_URLS.agentAccountRemove),
+  accountRequestCase('agent-account-rename', MODULE_URLS.agentAccountRename),
+  accountRequestCase('agent-lane-account', MODULE_URLS.agentLaneAccount),
   {
     name: 'answer-approval',
     checks: ['C1', 'C2', 'C5'],
