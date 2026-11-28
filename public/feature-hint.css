@@ -19,6 +19,10 @@
     anchor-name: --feature-hint-pane;
   }
 
+  html[data-layout="phone"] :is(.phone-card-slot, .chat-scroller) {
+    anchor-name: --feature-hint-feed;
+  }
+
   .feature-hint {
     position: fixed;
     right: 16px;
@@ -43,9 +47,18 @@
       width: max(0px, min(340px, 30vw, calc(max(anchor-size(--feature-hint-pane width, 0px), anchor-size(--feature-hint-composer width, 0px)) - 32px)));
       max-height: calc(anchor-size(--feature-hint-pane height, 100vh) - anchor-size(--feature-hint-composer height, 0px) - anchor-size(--feature-hint-jump height, 0px) - anchor-size(--feature-hint-queued height, 0px) - 52px);
     }
+
+    html[data-layout="phone"] .feature-hint {
+      top: calc(anchor(--feature-hint-feed top, 0px) + 12px);
+      right: 8px;
+      bottom: auto;
+      z-index: 2;
+      width: max(0px, min(480px, calc(anchor-size(--feature-hint-feed width, 0px) - 16px)));
+      max-height: calc(anchor-size(--feature-hint-feed height, 0px) - anchor-size(--feature-hint-composer height, 0px) - anchor-size(--feature-hint-jump height, 0px) - anchor-size(--feature-hint-queued height, 0px) - 24px);
+    }
   }
 
-  html:not([data-layout="phone"]) .feature-hint[data-room="none"] {
+  .feature-hint[data-room="none"] {
     visibility: hidden;
   }
 
@@ -123,18 +136,6 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 14px;
-  }
-
-  html[data-layout="phone"] .feature-hint {
-    position: static;
-    right: auto;
-    bottom: auto;
-    z-index: auto;
-    width: auto;
-    max-height: none;
-    overflow: visible;
-    margin: 8px;
-    box-shadow: none;
   }
 
   @keyframes feature-hint-arrive {

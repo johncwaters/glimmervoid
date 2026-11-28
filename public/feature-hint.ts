@@ -16,7 +16,7 @@ let isStarHintWaiting = false;
 
 function hintCardHost(): HTMLElement {
   if (!isPhoneLayout()) return document.body;
-  return document.querySelector<HTMLElement>('.phone-notice-slot') ?? document.body;
+  return document.querySelector<HTMLElement>('#phone-shell') ?? document.body;
 }
 
 function mountHintCard(hintCard: HTMLElement) {

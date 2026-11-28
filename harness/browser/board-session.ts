@@ -1020,7 +1020,7 @@ async function verifyBoardSessionBody(
 
 const SPLIT_STEADY_SELECTORS = ['#app-body', '#focus-pane-terminal', '.session-chat .chat-composer', '.pane-group[data-pane="shell"]'];
 
-async function showHintCardWithoutWaitingForRoom(page: Page): Promise<void> {
+export async function showHintCardWithoutWaitingForRoom(page: Page): Promise<void> {
   await page.evaluate(async () => {
     for (const existing of document.querySelectorAll('aside.feature-hint')) existing.remove();
     const featureHintUrl = '/feature-hint.ts';
@@ -1186,7 +1186,7 @@ async function nextFrames(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); }));
 }
 
-async function steadyBoxesOf(page: Page, selectors: readonly string[]): Promise<Record<string, Box | null>> {
+export async function steadyBoxesOf(page: Page, selectors: readonly string[]): Promise<Record<string, Box | null>> {
   await nextFrames(page);
   return page.evaluate((wanted) => Object.fromEntries(wanted.map((selector) => {
     const found = document.querySelector(selector);
@@ -1196,7 +1196,7 @@ async function steadyBoxesOf(page: Page, selectors: readonly string[]): Promise<
   })), selectors);
 }
 
-async function showOrdinaryNotice(page: Page): Promise<void> {
+export async function showOrdinaryNotice(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const actionStatusUrl = '/action-status.ts';
     const { reportHeaderError } = await import(actionStatusUrl);
@@ -1210,12 +1210,12 @@ async function clickPastOpenDialog(page: Page, control: Locator): Promise<void> 
   return control.click();
 }
 
-async function dismissOrdinaryNotice(page: Page): Promise<void> {
+export async function dismissOrdinaryNotice(page: Page): Promise<void> {
   await clickPastOpenDialog(page, page.locator('#header-error-notice').getByRole('button', { name: 'Dismiss', exact: true }));
   await page.locator('#header-error-notice').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
-async function dismissHintCard(page: Page): Promise<void> {
+export async function dismissHintCard(page: Page): Promise<void> {
   const dismissedCard = await page.locator('aside.feature-hint').first().elementHandle();
   assert.ok(dismissedCard, 'a hint card is mounted');
   await clickPastOpenDialog(page, page.locator('aside.feature-hint').first().getByRole('button', { name: 'Dismiss', exact: true }));
@@ -1232,7 +1232,7 @@ async function assertNothingMovesWhile(page: Page, place: string, shownThing: st
   assert.deepEqual(after, before, `dismissing ${shownThing} moves nothing in ${place}`);
 }
 
-async function controlsUnderHintCard(page: Page): Promise<string[]> {
+export async function controlsUnderHintCard(page: Page): Promise<string[]> {
   return page.evaluate(({ controlSelector, contentSelector }) => {
     const hintCard = document.querySelector<HTMLElement>('aside.feature-hint');
     if (!hintCard) return ['no hint card is shown'];
