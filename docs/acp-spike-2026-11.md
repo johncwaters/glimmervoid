@@ -134,6 +134,26 @@ Two gaps:
 - **Codex:** reports its subagent through `subagent_update`, keyed by a child session id of the form `<thread>:subagent:<id>`. The `nohup ... &` background command did not survive the exec, so `bg.txt` was never written, and Codex sent no background-task signal.
 - **Antigravity:** the operator's `spec-gate` PreToolUse hook denied both `run_command` and `invoke_subagent`, every time, including in a scratch repository under the temp folder. The attempts came through as `tool_call` updates. Nothing showed whether a subagent or a background shell would be reported.
 
+## No Node on the host, 2026-11-29
+
+Run on Linux x64, against commit c38e67eed plus the e2e case below.
+
+**Before:** a Studio session with Claude Code could not start on a PATH without npx, because its only launch was the npx command in the table above.
+
+**Now:**
+
+- **The pinned archive path.** When npx is not on PATH, the ACP driver starts Claude Code's adapter from the release archive pinned in `session/acp-adapter-archives.json` (claude-agent-acp 0.112.0), kept under `<glimmervoid home>/adapters`. On first use it fetches the archive once and checks its sha256 before unpacking.
+- **The e2e case** `tests/e2e/studio-without-node.e2e.ts` passes. It starts the server from source with PATH set to a folder that holds only `git`: no node, npm or npx. It puts a ready adapter install where the store looks, as a shell script that runs the fake ACP agent with the test's own Node. A Studio session with the built-in Claude Code agent then reaches the end of its first turn, launched from that install, and the agent finds no node, npm or npx on its PATH. It downloads nothing: the case points the server's HTTP proxy at a closed port. With the install removed, the same case fails: `the Studio session failed: could not fetch the claude-agent-acp adapter: https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.112.0/claude-agent-acp-linux-x64.tar.gz could not be fetched: fetch failed`.
+- **One real fetch, by hand.** The shared store's `ensure` fetched the pinned linux-x64 archive (234,631,507 bytes) into an empty folder in 52.1 s and returned ok, so the sha256 matched the pin. The install holds `claude-agent-acp` (112,646,320 bytes), `claude` (398,622,992 bytes) and the ready marker. The installed `claude-agent-acp` was started with no node on PATH: a fresh empty home and a PATH with only an empty folder. It answered one ACP `initialize` in 199 ms with `protocolVersion: 1`, agent `@agentclientprotocol/claude-agent-acp` ("Claude Agent") 0.112.0, and no `authMethods`. No session was created, no prompt was sent and no login was used. The install was deleted afterwards.
+
+**Still open:**
+
+- Codex has no adapter binary, so it still needs npx. This waits on an operator decision.
+- The session sandbox in binary mode needs a node on the host.
+- The standalone Glimmervoid binary on a host with no Node installed was not run.
+- The archive layout for Linux arm64 and Windows arm64 was not checked.
+- A musl host would fetch the glibc build.
+
 ## Recordings
 
 | Recording | Used for |
