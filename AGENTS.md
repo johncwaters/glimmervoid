@@ -54,15 +54,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 
 ### Feature freeze
 
-These areas stay on as today and take fixes for crashes, data loss and security only, with no feature work (Packs is not frozen). When asked to add to one, stop and tell the operator.
-
-- Wargames: `server/wargames/`, `public/wargames/`, `shared/wargames/`
-- Arena: `public/arena/`, `server/race/`
-- Radar: `server/radar/`, `public/radar/`
-- Community: `server/community/`, `public/community/`
-- Team Review: `server/github/team-review-*`, `server/github/core/team-review-*`, `server/github/core/github-teams-core.ts`, `public/github/team-review-*`, `public/github/review*`, `public/github/pr-queue-columns.ts`
-- Usage: `server/usage/`, `public/usage/`
-- Celebration extras (flying animals, nyan cat, merge celebration): `public/animals/`, `public/flying-animal*`, `public/nyan-*`, `public/merge-celebration*`
+Wargames, Arena, Radar, Community, Team Review, Usage and the celebration extras (flying animals, nyan cat, merge celebration) stay on as today and take fixes for crashes, data loss and security only, with no feature work (Packs is not frozen). When asked to add to one, stop and tell the operator. `tests/gates/frozen-paths.json` lists their paths; the frozen-features gate fails a change under them that `tests/gates/frozen-changes.json` does not record as `crash`, `data-loss` or `security`.
 
 ### Testing Requirements
 
