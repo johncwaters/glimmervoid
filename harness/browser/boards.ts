@@ -2624,12 +2624,13 @@ export async function verifyRailDrag(page: Page, sessionId: string, projectDirec
   const secondRow = page.locator(`.focus-rail .session-row[data-id="${secondSessionId}"]`).first();
   await secondRow.waitFor();
   const boardTitle = `Rail drag plan ${sessionId.slice(0, 8)}`;
-  await createBoardOverControl(page, boardTitle);
+  const boardId = await createBoardOverControl(page, boardTitle);
   await page.locator('.focus-rail .session-row[data-board-id]', { hasText: boardTitle }).dragTo(firstRow);
   await waitForSplitBoardTitle(page, sessionId, boardTitle);
+  await verifyBoardOpenBesideBothSessions(page, { firstSessionId: sessionId, secondSessionId, boardId, boardTitle });
   await firstRow.locator('[data-member="board"]').dragTo(secondRow);
   await waitForSplitBoardTitle(page, secondSessionId, boardTitle);
-  await waitForSplitBoardTitle(page, sessionId, null);
+  assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'dragging a split board onto another session opens it there and keeps it beside the first');
   const railOrder = () => page.locator('.focus-rail .session-row[data-id]').evaluateAll((rows, ids) => rows.map((row) => row.getAttribute('data-id')).filter((id) => id !== null && ids.includes(id)), [sessionId, secondSessionId]);
   assert.deepEqual(await railOrder(), [sessionId, secondSessionId], 'the added session starts below the case session');
   await secondRow.locator('[data-member="terminal"]').dragTo(firstRow, { targetPosition: { x: 20, y: 2 } });
@@ -2638,7 +2639,26 @@ export async function verifyRailDrag(page: Page, sessionId: string, projectDirec
     return order[0] === secondSessionId ? order : null;
   });
   await verifyShellJoinsSplit(page, sessionId, projectDirectory);
-  return 'the split board line drags its board to another session, the session row still reorders, and a shell row dropped on a session joins its split';
+  return 'a board stays open beside both sessions connected to it, the split board line opens its board beside another session, the session row still reorders, and a shell row dropped on a session joins its split';
+}
+
+async function focusSessionOnBoard(page: Page, sessionId: string, boardTitle: string): Promise<void> {
+  await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
+  await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
+  await openBoardTitle(page.locator('#focus-center'), boardTitle).waitFor();
+}
+
+async function verifyBoardOpenBesideBothSessions(page: Page, shared: { firstSessionId: string; secondSessionId: string; boardId: string; boardTitle: string }): Promise<void> {
+  const { firstSessionId, secondSessionId, boardId, boardTitle } = shared;
+  await controlReplyOf(page, 'whiteboard-connect', { boardId, sessionId: secondSessionId });
+  await waitForSplitBoardTitle(page, secondSessionId, boardTitle);
+  assert.equal(await splitBoardTitleOf(page, firstSessionId), boardTitle, 'a second session connecting to the board leaves it open beside the first');
+  await focusSessionOnBoard(page, secondSessionId, boardTitle);
+  await focusSessionOnBoard(page, firstSessionId, boardTitle);
+  await focusSessionOnBoard(page, secondSessionId, boardTitle);
+  await page.locator('.pane-group[data-pane="board"] > .pane-header').dragTo(page.locator(`.focus-rail .session-row[data-id="${secondSessionId}"]`).first());
+  await waitForSplitBoardTitle(page, secondSessionId, null);
+  assert.equal(await splitBoardTitleOf(page, firstSessionId), boardTitle, 'closing the board beside one session leaves it open beside the other');
 }
 
 async function verifyShellJoinsSplit(page: Page, sessionId: string, projectDirectory: string): Promise<void> {

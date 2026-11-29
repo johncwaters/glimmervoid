@@ -6,7 +6,7 @@ import { getJSON, getString, localStorageBackend, removeKeysWithPrefix, setJSON,
 import { claimKey, claimNotification, isNotificationClaimed } from './notify-dedupe-core.ts';
 import { parseFocusLayout } from './focus-view/pane-layout-core.ts';
 import type { SplitBoardBySession } from './focus-view/roster-groups-core.ts';
-import { parseSplitBoardBySession } from './focus-view/roster-groups-core.ts';
+import { parseSplitBoardBySession, parseSplitShellBySession } from './focus-view/roster-groups-core.ts';
 import { DEFAULT_NEXT_ATTENTION_KEY_CODE, isNextAttentionKeyCode } from './shortcuts-core.ts';
 import { DEFAULT_COMMUNITY_SORT, isCommunitySort } from './community/community-view-core.ts';
 import type { CommunityFilterPrefs, CommunitySort } from './community/community-view-core.ts';
@@ -93,7 +93,7 @@ const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   railFoldedProjectKeys: asStringList,
   focusLayout: parseFocusLayout,
   splitBoardBySession: parseSplitBoardBySession,
-  splitShellBySession: parseSplitBoardBySession,
+  splitShellBySession: parseSplitShellBySession,
   prsQueueWidth: asNullableNumber,
   reviewsLayout: (value: unknown): ReviewsLayout => (value === 'list' ? 'list' : 'board'),
   sessionView: (value: unknown): SessionView => (value === 'chat' ? 'chat' : 'terminal'),

@@ -106,6 +106,11 @@ const byTitle = (left: RailBoard, right: RailBoard) => left.title.localeCompare(
 
 export function parseSplitBoardBySession(stored: unknown): SplitBoardBySession {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+}
+
+export function parseSplitShellBySession(stored: unknown): SplitBoardBySession {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
   const sessionIdByBoardId = new Map<string, string>();
   for (const [sessionId, boardId] of Object.entries(stored)) {
     if (typeof boardId === 'string' && boardId) sessionIdByBoardId.set(boardId, sessionId);
@@ -123,6 +128,11 @@ export function splitsOfBoards(splits: SplitBoardBySession, boards: readonly Rai
 export function openSplit(splits: SplitBoardBySession, sessionId: string, boardId: string): SplitBoardBySession {
   const otherSplits = Object.entries(splits).filter(([splitSessionId, splitBoardId]) => splitSessionId !== sessionId && splitBoardId !== boardId);
   return Object.fromEntries([...otherSplits, [sessionId, boardId]]);
+}
+
+export function openBoardSplit(splits: SplitBoardBySession, sessionId: string, boardId: string): SplitBoardBySession {
+  if (splits[sessionId] === boardId) return splits;
+  return { ...splits, [sessionId]: boardId };
 }
 
 export function closeSplit(splits: SplitBoardBySession, sessionId: string): SplitBoardBySession {
@@ -150,18 +160,12 @@ export function connectionKeysOf(boards: readonly RailBoard[]): Set<string> {
 }
 
 export function splitNewConnections(splits: SplitBoardBySession, boardsNewestFirst: readonly RailBoard[], previousConnectionKeys: ReadonlySet<string>, isLiveSession: (sessionId: string) => boolean): SplitBoardBySession {
+  const boardIds = new Set(boardsNewestFirst.map((board) => board.id));
+  const hasShownSplit = (splitsSoFar: SplitBoardBySession, sessionId: string) => boardIds.has(splitsSoFar[sessionId] ?? '') && isLiveSession(sessionId);
   return boardsNewestFirst.reduce((nextSplits, board) => board.connectedSessionIds.reduce((splitsSoFar, sessionId) => {
     if (previousConnectionKeys.has(connectionKeyOf(board.id, sessionId))) return splitsSoFar;
-    const shownSplits = liveSplits(splitsSoFar, boardsNewestFirst, isLiveSession);
-    const isSessionFree = !Object.hasOwn(shownSplits, sessionId);
-    const isBoardFree = !Object.values(shownSplits).includes(board.id);
-    return isSessionFree && isBoardFree ? openSplit(splitsSoFar, sessionId, board.id) : splitsSoFar;
+    return hasShownSplit(splitsSoFar, sessionId) ? splitsSoFar : openBoardSplit(splitsSoFar, sessionId, board.id);
   }, nextSplits), splits);
-}
-
-export function newestFreeBoardOf(splits: SplitBoardBySession, connectedBoardsNewestFirst: readonly RailBoard[]): RailBoard | null {
-  const splitBoardIds = new Set(Object.values(splits));
-  return connectedBoardsNewestFirst.find((board) => !splitBoardIds.has(board.id)) ?? null;
 }
 
 export interface ProjectBoards<Board> {

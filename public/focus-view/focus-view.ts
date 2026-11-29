@@ -21,7 +21,7 @@ import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { ProjectBoards, RosterGroup, SplitBoardBySession } from './roster-groups-core.ts';
-import { boardsByProject, closeSplit, connectionKeysOf, groupRoster, liveShellSplits, liveSplits, newestFreeBoardOf, openSplit, splitNewConnections, splitsOfBoards, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
+import { boardsByProject, closeSplit, connectionKeysOf, groupRoster, liveShellSplits, liveSplits, openBoardSplit, openSplit, splitNewConnections, splitsOfBoards, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
 import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
 import type { SessionGroupHeader } from './roster-group-header.ts';
 import { buildSessionGroupHeader, paintSessionGroupHeader } from './roster-group-header.ts';
@@ -343,9 +343,6 @@ function boardChangeToShowOf(sessionId: string | null) {
   const unshownChange = unshownAgentChangeOf(sessionId);
   const changedBoard = boardsConnectedTo(sessionId).find((board) => board.id === unshownChange?.boardId);
   if (!changedBoard) return null;
-  const splits = currentLiveSplits();
-  const isBesideSession = splits[sessionId] === changedBoard.id;
-  if (!isBesideSession && newestFreeBoardOf(splits, [changedBoard]) === null) return null;
   return { sessionId, boardId: changedBoard.id };
 }
 
@@ -403,12 +400,8 @@ function splitSessionWithBoard(sessionId: string, boardId: string) {
 }
 
 function openOperatorSplit(sessionId: string, boardId: string) {
-  const nextSplits = openSplit(splitBoardBySession, sessionId, boardId);
-  for (const [displacedSessionId, displacedBoardId] of Object.entries(splitBoardBySession)) {
-    if (displacedSessionId !== sessionId && nextSplits[displacedSessionId] !== displacedBoardId) detachBoardFromSession(displacedBoardId, displacedSessionId).then(reportBoardAttachmentRefusal);
-  }
   connectSessionToBoard(boardId, sessionId).then(reportBoardAttachmentRefusal);
-  saveSplits(nextSplits);
+  saveSplits(openBoardSplit(splitBoardBySession, sessionId, boardId));
 }
 
 function closeOperatorSplit(sessionId: string) {
