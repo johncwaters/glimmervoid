@@ -15,7 +15,6 @@
   "pending": [
     "tests/add-session-picker-core.test.ts",
     "tests/board-session-agent-card-core.test.ts",
-    "tests/board-session-agent-waits-core.test.ts",
     "tests/board-session-dock-core.test.ts",
     "tests/chat-composer-core.test.ts",
     "tests/state-hooks-core.test.ts",

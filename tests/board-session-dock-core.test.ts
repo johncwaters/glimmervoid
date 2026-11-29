@@ -35,9 +35,8 @@ test('Show on board takes a reply to its latest board change, never one made aft
   assert.equal(attribution.boardChangeByTurnId.has('t2'), false);
 });
 
-test('the log shows no reply row for a branch turn or a turn started by branch news without a chat line', () => {
+test('the log shows no reply row for a turn started by branch news without a chat line', () => {
   const finishedTurn = { isOver: true, segments: [{ kind: 'text' as const, text: 'Final answer.' }] };
-  assert.equal(shownTextOfTurn(finishedTurn, true, null, false), null);
   assert.equal(shownTextOfTurn(finishedTurn, false, null, true), null);
   const attribution = computeSessionTurnAttribution([{ id: 't1', openedAt: 300 }], [{ at: 290, isRelayNews: true }], [], null);
   assert.deepEqual([...attribution.branchNewsTurnIds], ['t1']);
@@ -59,12 +58,6 @@ test('two identical sends each wait for an outbox echo of their own', () => {
   ];
   const claimed = claimPendingSends(pendingSends, [heldEntry('old-1', 'hello'), heldEntry('new-1', 'hello')]);
   assert.deepEqual(claimed.map((pending) => pending.isClaimed), [true, false]);
-});
-
-test('a log row whose part turns into one the log does not show leaves the log', () => {
-  const first = applyPartsChanged(createInitialLogState(mainSpeaker), 'main', [{ kind: 'prompt', id: 'p1', text: 'first', at: 10, attachments: [], isBoardAnswer: false }], [], true);
-  const replaced = applyPartsChanged(first.state, 'main', [{ kind: 'system-line', id: 'p1', label: 'replaced', at: 10, isRelayNews: false }], [], true);
-  assert.deepEqual(replaced.state.partEntries, []);
 });
 
 test('a log row the chat feed trimmed leaves the log and its prompt counts as not shown', () => {

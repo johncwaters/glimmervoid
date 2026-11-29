@@ -81,7 +81,7 @@ export function isBusyPhase(phase: ChatPhase): boolean {
   return BUSY_PHASES.has(phase);
 }
 
-export function isShrunk(model: Pick<AgentCardCoreModel, 'isBranch' | 'isOpened' | 'phase' | 'isAsking' | 'failure'>): boolean {
+function isShrunk(model: Pick<AgentCardCoreModel, 'isBranch' | 'isOpened' | 'phase' | 'isAsking' | 'failure'>): boolean {
   return model.isBranch && !model.isOpened && !isBusyPhase(model.phase) && !model.isAsking && model.failure === null;
 }
 

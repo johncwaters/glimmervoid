@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { readableFloorScale } from '../../public/board-session/board-session-core.ts';
-import { boardElementsOf, boxBoardRectsOf, boxScreenRectsOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, hoverBoardBoxWhere, showBoardInFocus } from './boards.ts';
+import { boardElementsOf, boardOf, boxBoardRectsOf, boxScreenRectsOf, cameraOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, hoverBoardBoxWhere, screenRectOn, showBoardInFocus } from './boards.ts';
+import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_PR_STATE } from './fake-pr.ts';
 import type { Element as BoardElement } from '../../shared/contracts/whiteboard.ts';
@@ -24,6 +25,9 @@ const DIRECTOR_AWAY_MS = 15000;
 const HELD_REPLY_MS = 3000;
 const POSITION_TOLERANCE_PX = 1.5;
 const FACE_CORNER_REACH_PX = 24;
+const WORKING_CARD_HOLD_MS = 3000;
+const REPLY_ROW_HOLD_MS = 3000;
+const SHORT_VIEWPORT = { width: 1280, height: 480 };
 const STOPPED_ORCHESTRATOR_REASON = 'The harness stopped the Orchestrator to pick its agent.';
 const REFUSED_AGENT_LIST_TEXT = 'The harness refused the agent list.';
 const REFUSED_AGENT_SWITCH_TEXT = 'The harness refused the agent switch.';
@@ -458,8 +462,11 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   const wireEnds = await pollFor('the opened branch card to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
   const branchCardBounds = await branchCard.boundingBox();
   assert.ok(branchCardBounds, 'the opened branch card is laid out');
-  const isWireFromNearABox = [...(await boxScreenRectsOf(page, root, steadyBoardId)).values()].some((rect) => Math.hypot(Math.max(0, rect.x - wireEnds.start.x, wireEnds.start.x - rect.x - rect.width), Math.max(0, rect.y - wireEnds.start.y, wireEnds.start.y - rect.y - rect.height)) <= FACE_CORNER_REACH_PX);
-  assert.equal(isWireFromNearABox, true, `the branch wire starts at its box (start ${JSON.stringify(wireEnds.start)})`);
+  const branchSessionId = await branchCard.getAttribute('data-session-id');
+  assert.ok(branchSessionId, 'the opened branch card names its session');
+  const branchBoxId = await branchBoxIdOf(page, branchSessionId);
+  await verifyWireStartsMidEdgeFacingCard(page, root, steadyBoardId, branchBoxId, wireEnds.start, branchCardBounds, 'below');
+  await verifyWireStartWithCardBesideBox(page, root, steadyBoardId, branchBoxId);
   const coveredBoxRects = [...(await boxScreenRectsOf(page, root, steadyBoardId)).values()].filter((rect) => rectsOverlap(rect, branchCardBounds));
   assert.deepEqual(coveredBoxRects, [], `the opened branch card, placed by its measured size, covers no map box (card ${JSON.stringify(branchCardBounds)})`);
   assert.equal(isPointOnRectEdge(wireEnds.end, branchCardBounds), true, `the branch wire ends on the card's edge (end ${JSON.stringify(wireEnds.end)}, card ${JSON.stringify(branchCardBounds)})`);
@@ -487,13 +494,37 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   assert.equal(await root.locator('.bs-card[data-branch][data-flagged], .bs-card-shrunk[data-flagged]').count(), 0, 'the flag leaves once a later turn fits the task');
   const hasOpenedBranchFolded = await root.locator('.bs-card[data-branch]:not([hidden])').first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
   assert.equal(hasOpenedBranchFolded, true, 'a branch opened by its face folds again once it has worked');
-  await recordUnfoldedBranchPhases(page);
+  const foldedBranchId = await root.locator('.bs-card-shrunk:not([hidden])').first().getAttribute('data-session-id');
+  assert.ok(foldedBranchId, 'the folded branch names its session');
+  await verifyWorkingBranchKeepsWholeCard(page, root, foldedBranchId);
   await pillInput.fill('edit-shop');
   await pillInput.press('Enter');
   await root.locator('.bs-presence-glow[data-tier="edited"]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  const workingPhases = await unfoldedBranchPhasesOf(page);
-  assert.ok(workingPhases.includes('working'), `a folded branch shows its whole card while it works (${workingPhases.join(', ')})`);
+  await verifyBranchTurnWithoutChatLineShowsNoReply(root, foldedBranchId);
   assertSameBox(pillBefore, await boxOf(page, '.board-session-view .bs-pill'), 'the pill after the branch agent edits');
+}
+
+async function verifyWorkingBranchKeepsWholeCard(page: Page, root: Locator, branchId: string): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  const foldedFace = root.locator(`.bs-card-shrunk[data-session-id="${branchId}"]:not([hidden])`);
+  await foldedFace.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await pillInput.fill('work');
+  await pillInput.press('Enter');
+  const workingCard = root.locator(`.bs-card[data-branch][data-phase="working"][data-session-id="${branchId}"]:not([hidden])`);
+  const hasUnfolded = await workingCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(hasUnfolded, true, 'a folded branch shows its whole card once it is working');
+  const hasFoldedWhileWorking = await foldedFace.waitFor({ timeout: WORKING_CARD_HOLD_MS }).then(() => true, () => false);
+  assert.equal(hasFoldedWhileWorking, false, 'a working branch keeps its whole card, never just its face');
+  assert.equal(await workingCard.isVisible(), true, 'a working branch still shows its whole card after a hold');
+  await stopAgentTurn(page, branchId);
+  await foldedFace.waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+}
+
+async function verifyBranchTurnWithoutChatLineShowsNoReply(root: Locator, branchId: string): Promise<void> {
+  await root.locator(`.bs-card-shrunk[data-session-id="${branchId}"]:not([hidden])`).waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  const branchReplyRow = root.locator(`.bs-row-agent.bs-row-branch[data-session-id="${branchId}"]:not([hidden])`, { hasText: 'The charge goes through' });
+  const hasShownReply = await branchReplyRow.first().waitFor({ timeout: REPLY_ROW_HOLD_MS }).then(() => true, () => false);
+  assert.equal(hasShownReply, false, 'the log shows no reply row for a branch turn the director gave no chat line');
 }
 
 async function stopAgentTurn(page: Page, sessionId: string): Promise<void> {
@@ -919,6 +950,65 @@ async function branchWireEndsOf(page: Page): Promise<{ start: { x: number; y: nu
     const end = wire.getPointAtLength(wire.getTotalLength()).matrixTransform(screenMatrix);
     return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
   });
+}
+
+async function branchBoxIdOf(page: Page, branchSessionId: string): Promise<string> {
+  const boxId = await page.evaluate(async (sessionId) => {
+    const sessionsUrl = '/state/collections/sessions.ts';
+    const { default: sessionsCollection } = await import(sessionsUrl);
+    const sessionRecord: unknown = sessionsCollection.state.byId[sessionId];
+    const parentBoxId: unknown = typeof sessionRecord === 'object' && sessionRecord !== null ? Reflect.get(Reflect.get(Reflect.get(sessionRecord, 'parent') ?? {}, 'box') ?? {}, 'id') : null;
+    return typeof parentBoxId === 'string' ? parentBoxId : null;
+  }, branchSessionId);
+  assert.ok(boxId, `the branch ${branchSessionId} names the box it works on`);
+  return boxId;
+}
+
+function wireStartFacingCard(box: Box, card: Box): { side: string; x: number; y: number } {
+  if (card.x >= box.x + box.width) return { side: 'right', x: box.x + box.width, y: box.y + box.height / 2 };
+  if (card.x + card.width <= box.x) return { side: 'left', x: box.x, y: box.y + box.height / 2 };
+  if (card.y >= box.y + box.height) return { side: 'below', x: box.x + box.width / 2, y: box.y + box.height };
+  return { side: 'above', x: box.x + box.width / 2, y: box.y };
+}
+
+async function shownScreenRectOfBox(page: Page, root: Locator, boardId: string, boxId: string): Promise<Box | null> {
+  const open = { page, panel: root, boardId };
+  const board = await boardOf(open);
+  const foldedStack = [...board.elements.values()].find((element) => element.kind === 'frame' && element.collapsed && element.contains.includes(boxId));
+  const shownElementId = foldedStack?.id ?? boxId;
+  const shownElement = layoutBoard(board).elements.find((element) => element.id === shownElementId && (element.kind === 'box' || element.kind === 'frame'));
+  if (!shownElement || (shownElement.kind !== 'box' && shownElement.kind !== 'frame')) return null;
+  return screenRectOn(await cameraOf(open), shownElement);
+}
+
+async function verifyWireStartsMidEdgeFacingCard(page: Page, root: Locator, boardId: string, branchBoxId: string, wireStart: { x: number; y: number }, cardBounds: Box, expectedSide: string): Promise<void> {
+  const branchBoxRect = await shownScreenRectOfBox(page, root, boardId, branchBoxId);
+  assert.ok(branchBoxRect, `the branch box ${branchBoxId}, or the folded stack holding it, is laid out on the map`);
+  const expectedStart = wireStartFacingCard(branchBoxRect, cardBounds);
+  assert.equal(expectedStart.side, expectedSide, `the opened branch card sits ${expectedSide} its box (box ${JSON.stringify(branchBoxRect)}, card ${JSON.stringify(cardBounds)})`);
+  const startMissPx = Math.hypot(wireStart.x - expectedStart.x, wireStart.y - expectedStart.y);
+  assert.ok(startMissPx <= POSITION_TOLERANCE_PX, `the branch wire starts at the middle of its box's ${expectedSide} edge, the one facing its card (start ${JSON.stringify(wireStart)}, expected ${JSON.stringify(expectedStart)}, box ${JSON.stringify(branchBoxRect)}, card ${JSON.stringify(cardBounds)})`);
+}
+
+async function verifyWireStartWithCardBesideBox(page: Page, root: Locator, boardId: string, branchBoxId: string): Promise<void> {
+  const originalViewport = page.viewportSize() ?? { width: 1280, height: 720 };
+  const branchCard = root.locator('.bs-card[data-branch]:not([hidden])').first();
+  const isCardBesideBox = async () => {
+    const cardBounds = await branchCard.boundingBox();
+    const boxRect = await shownScreenRectOfBox(page, root, boardId, branchBoxId);
+    return cardBounds !== null && boxRect !== null && wireStartFacingCard(boxRect, cardBounds).side === 'right';
+  };
+  await page.setViewportSize(SHORT_VIEWPORT);
+  try {
+    await pollFor('the opened branch card to move beside its box in a short view', BOARD_SESSION_TIMEOUT_MS, async () => await isCardBesideBox() ? true : null).catch(() => undefined);
+    const wireEnds = await pollFor('the branch wire to draw in a short view', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
+    const cardBounds = await branchCard.boundingBox();
+    assert.ok(cardBounds, 'the opened branch card is laid out in a short view');
+    await verifyWireStartsMidEdgeFacingCard(page, root, boardId, branchBoxId, wireEnds.start, cardBounds, 'right');
+  } finally {
+    await page.setViewportSize(originalViewport);
+  }
+  await pollFor('the opened branch card to move back below its box', BOARD_SESSION_TIMEOUT_MS, async () => await isCardBesideBox() ? null : true);
 }
 
 async function verifyClosedBranchReturnsAddressToMain(page: Page, root: Locator): Promise<void> {
