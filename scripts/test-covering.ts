@@ -2,8 +2,12 @@ import '../harness/support/git-local-env.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 import { clock } from '../shared/clock.ts';
+import { frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../tests/helpers/frozen-paths.ts';
 import {
+  PRODUCT_SOURCE_PATH,
+  coveringRootsOf,
   extractFixtureKeys,
   globalInfrastructureTriggerOf,
   repoImportGraphOf,
@@ -15,6 +19,10 @@ import type { ContinuitySelection, TestSelectionResult } from './core/test-selec
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SOURCE_GLOBS = ['*.ts', '*.tsx', '*.mjs', '*.js', '*.jsx', '*.json'];
 const CONTINUITY_ONLY_ENV = 'GLIMMERVOID_CONTINUITY_ONLY';
+const UNIT_TESTS_ALLOWED_FILE = 'tests/gates/unit-tests-allowed.json';
+const UNCOVERED_ALLOWED_FILE = 'tests/gates/uncovered-allowed.json';
+const PendingPureTests = z.object({ pending: z.array(z.string()) });
+const ReasonByExemptPath = z.record(z.string(), z.string());
 const USAGE = 'usage: node scripts/test-covering.ts [--since <ref> | --changed <path>... | --all] [--list] [--no-gates]';
 
 type DiffChoice = { kind: 'all' } | { kind: 'since'; commit: string | null } | { kind: 'changed'; paths: string[] };
@@ -76,9 +84,14 @@ function changedPathsSince(requestedCommit: string | null): string[] | null {
   return [...new Set([...changedTrackedPaths, ...untrackedPaths])];
 }
 
+function readRepoJson(repoPath: string): unknown {
+  return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, repoPath), 'utf8'));
+}
+
 function scanRepoGraphAndFixtures(sourcePaths: readonly string[], changedPaths: readonly string[]): {
   dependentsByPath: Map<string, Set<string>>;
   filesByFixtureKey: Map<string, string[]>;
+  sourceTextByPath: Map<string, string>;
 } {
   const sourceTextByPath = new Map<string, string>();
   const filesByFixtureKey = new Map<string, string[]>();
@@ -98,7 +111,7 @@ function scanRepoGraphAndFixtures(sourcePaths: readonly string[], changedPaths: 
     importlessPaths: [...sourcePaths.filter((sourcePath) => sourcePath.endsWith('.json')), ...changedPaths],
     packageJsonText: fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
   });
-  return { dependentsByPath, filesByFixtureKey };
+  return { dependentsByPath, filesByFixtureKey, sourceTextByPath };
 }
 
 function fullSuiteResult(testFiles: readonly string[], gateTestFiles: readonly string[], reason: string): TestSelectionResult {
@@ -153,9 +166,15 @@ function selectForRequest(choice: DiffChoice, sourcePaths: readonly string[], in
       dependentsByPath: NO_DEPENDENTS,
     };
   }
-  const { dependentsByPath, filesByFixtureKey } = scanRepoGraphAndFixtures(sourcePaths, changedPaths);
+  const { dependentsByPath, filesByFixtureKey, sourceTextByPath } = scanRepoGraphAndFixtures(sourcePaths, changedPaths);
+  const coveringRoots = coveringRootsOf({
+    sourceTextByPath,
+    testFiles,
+    gateTestFiles,
+    pendingPureTests: PendingPureTests.parse(readRepoJson(UNIT_TESTS_ALLOWED_FILE)).pending,
+  });
   return {
-    result: selectCoveringTests({ changedPaths, testFiles, gateTestFiles: activeGateTestFiles, dependentsByPath, filesByFixtureKey }),
+    result: selectCoveringTests({ changedPaths, testFiles, gateTestFiles: activeGateTestFiles, dependentsByPath, filesByFixtureKey, coveringRoots }),
     hadChangedPaths: true,
     changedPaths,
     dependentsByPath,
@@ -183,6 +202,19 @@ function parseRunRequest(argumentList: readonly string[]): RunRequest | null {
   if (flag === '--since' && values.length === 1) return { choice: { kind: 'since', commit: values[0] }, isListOnly, includeGates };
   if (flag === '--changed' && values.length > 0) return { choice: { kind: 'changed', paths: values }, isListOnly, includeGates };
   return null;
+}
+
+function failingUncoveredPathsIn(uncoveredPaths: readonly string[]): string[] {
+  if (uncoveredPaths.length === 0) return [];
+  const frozenPrefixesByFeature = readFrozenPathPrefixesByFeature();
+  const reasonByExemptPath = ReasonByExemptPath.parse(readRepoJson(UNCOVERED_ALLOWED_FILE));
+  return uncoveredPaths.filter(
+    (uncoveredPath) =>
+      PRODUCT_SOURCE_PATH.test(uncoveredPath)
+      && fs.existsSync(path.join(REPO_ROOT, uncoveredPath))
+      && frozenFeatureOfPath(uncoveredPath, frozenPrefixesByFeature) === null
+      && !Object.hasOwn(reasonByExemptPath, uncoveredPath),
+  );
 }
 
 function runTestFiles(testFiles: readonly string[]): number {
@@ -250,8 +282,14 @@ function main(argumentList: readonly string[]): number {
       console.log(`[test:covering] + ${gateTestFiles.length} gate test file(s)`);
     }
   }
+  const failingUncoveredPaths = failingUncoveredPathsIn(result.uncoveredPaths);
+  const failingUncoveredPathSet = new Set(failingUncoveredPaths);
   for (const uncoveredPath of result.uncoveredPaths) {
+    if (failingUncoveredPathSet.has(uncoveredPath)) continue;
     console.log(`[test:covering] no test covers ${uncoveredPath}`);
+  }
+  for (const failingPath of failingUncoveredPaths) {
+    console.error(`[test:covering] nothing covers ${failingPath}: add a gate, a contract test, a fixture replay, a browser harness scenario or an e2e case that reaches it`);
   }
   if (result.changedPublicFolders.length > 0) {
     console.log(`[test:covering] public/ folders changed (their own browser cases are not selected): ${result.changedPublicFolders.join(', ')}`);
@@ -262,8 +300,12 @@ function main(argumentList: readonly string[]): number {
 
   if (request.isListOnly) return 0;
   const testStatus = filesToRun.length === 0 ? 0 : runTestFiles(filesToRun);
-  if (testStatus !== 0 || continuity.kind === 'none') return testStatus;
-  return runContinuityScenario(continuity);
+  const continuityStatus = testStatus !== 0 || continuity.kind === 'none' ? 0 : runContinuityScenario(continuity);
+  if (testStatus !== 0) return testStatus;
+  if (continuityStatus !== 0) return continuityStatus;
+  if (failingUncoveredPaths.length === 0) return 0;
+  console.error(`[test:covering] ${failingUncoveredPaths.length} changed source file(s) have nothing covering them`);
+  return 1;
 }
 
 process.exitCode = main(process.argv.slice(2));

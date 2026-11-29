@@ -6,6 +6,10 @@ const ISOLATE_HOME_PATH = 'tests/helpers/isolate-home.ts';
 const FIXTURES_PREFIX = 'tests/fixtures/';
 const GATES_PREFIX = 'tests/gates/';
 const PUBLIC_PREFIX = 'public/';
+const HARNESS_BROWSER_PREFIX = 'harness/browser/';
+const COVERING_ENTRY_PATHS: readonly string[] = ['harness/browser/harness.ts', 'public/app.ts'];
+const PRODUCT_SOURCE_PATH = /^(?:server|session|detection|notifications|shared|public|mcp|cloud|bin|scripts)\/.*(?<!\.d)\.(?:ts|tsx|mjs|js)$/;
+const SERVED_MODULE_URL_LITERAL = /['"`]\/([A-Za-z0-9_./-]+\.(?:ts|tsx|js|mjs))['"`]/g;
 
 const GLOBAL_TEST_INFRASTRUCTURE_PATHS: readonly string[] = [
   'package.json',
@@ -39,6 +43,7 @@ interface TestSelectionInput {
   dependentsByPath: ReadonlyMap<string, ReadonlySet<string>>;
   filesByFixtureKey?: ReadonlyMap<string, readonly string[]>;
   fullSuiteRatioCap?: number;
+  coveringRoots?: readonly string[];
 }
 
 interface TestSelectionResult {
@@ -175,9 +180,9 @@ function extractFixtureKeys(sourceText: string): string[] {
   return [...keys];
 }
 
-function pathsReachingAnyTest(
+function pathsReachedFrom(
   dependentsByPath: ReadonlyMap<string, ReadonlySet<string>>,
-  testFiles: readonly string[],
+  rootPaths: readonly string[],
 ): Set<string> {
   const importsByDependent = new Map<string, string[]>();
   for (const [importedPath, dependents] of dependentsByPath) {
@@ -187,8 +192,8 @@ function pathsReachingAnyTest(
       importsByDependent.set(dependentPath, imported);
     }
   }
-  const visited = new Set<string>(testFiles);
-  const queue = [...testFiles];
+  const visited = new Set<string>(rootPaths);
+  const queue = [...rootPaths];
   for (let index = 0; index < queue.length; index++) {
     const currentPath = queue[index];
     for (const importedPath of importsByDependent.get(currentPath) ?? []) {
@@ -198,6 +203,41 @@ function pathsReachingAnyTest(
     }
   }
   return visited;
+}
+
+function harnessNamedPublicPathsIn(harnessSourceTexts: Iterable<string>, publicPaths: ReadonlySet<string>): string[] {
+  const namedPublicPaths = new Set<string>();
+  for (const harnessSourceText of harnessSourceTexts) {
+    for (const match of harnessSourceText.matchAll(SERVED_MODULE_URL_LITERAL)) {
+      const publicPath = `${PUBLIC_PREFIX}${match[1]}`;
+      if (publicPaths.has(publicPath)) namedPublicPaths.add(publicPath);
+    }
+  }
+  return [...namedPublicPaths].sort();
+}
+
+function coveringRootsOf({
+  sourceTextByPath,
+  testFiles,
+  gateTestFiles,
+  pendingPureTests,
+}: {
+  sourceTextByPath: ReadonlyMap<string, string>;
+  testFiles: readonly string[];
+  gateTestFiles: readonly string[];
+  pendingPureTests: readonly string[];
+}): string[] {
+  const pendingPureTestSet = new Set(pendingPureTests);
+  const publicPaths = new Set([...sourceTextByPath.keys()].filter((sourcePath) => sourcePath.startsWith(PUBLIC_PREFIX)));
+  const harnessSourceTexts = [...sourceTextByPath].filter(([sourcePath]) => sourcePath.startsWith(HARNESS_BROWSER_PREFIX)).map(([, sourceText]) => sourceText);
+  return [
+    ...new Set([
+      ...gateTestFiles,
+      ...testFiles.filter((testFile) => !pendingPureTestSet.has(testFile)),
+      ...COVERING_ENTRY_PATHS,
+      ...harnessNamedPublicPathsIn(harnessSourceTexts, publicPaths),
+    ]),
+  ].sort();
 }
 
 function fullSuiteSelection(testFiles: readonly string[], gateTestFiles: readonly string[], reason: string, changedPublicFolders: string[]): TestSelectionResult {
@@ -218,6 +258,7 @@ function selectCoveringTests({
   dependentsByPath,
   filesByFixtureKey = new Map(),
   fullSuiteRatioCap = FULL_SUITE_RATIO_CAP,
+  coveringRoots = testFiles,
 }: TestSelectionInput): TestSelectionResult {
   const uniqueChanged = [...new Set(changedPaths)].sort();
   const changedPublicFolders = changedPublicFoldersOf(uniqueChanged);
@@ -232,6 +273,7 @@ function selectCoveringTests({
 
   const sortedTestFiles = [...testFiles].sort();
   const changedOriginByPath = originByDependentPath(dependentsByPath, uniqueChanged);
+  const coveringRootSet = new Set(coveringRoots);
   const coveredOrigins = new Set<string>();
   const reasonsByTest = new Map<string, string[]>();
 
@@ -239,7 +281,7 @@ function selectCoveringTests({
     const existing = reasonsByTest.get(testFile) ?? [];
     if (!existing.includes(reason)) existing.push(reason);
     reasonsByTest.set(testFile, existing);
-    coveredOrigins.add(origin);
+    if (coveringRootSet.has(testFile)) coveredOrigins.add(origin);
   };
 
   for (const testFile of sortedTestFiles) {
@@ -270,23 +312,28 @@ function selectCoveringTests({
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([testFile, reasons]) => ({ testFile, reasons }));
 
+  const potentiallyUncovered = uniqueChanged.filter((changedPath) => !coveredOrigins.has(changedPath));
+  const reachedByCoveringRoot = potentiallyUncovered.length === 0 ? new Set<string>() : pathsReachedFrom(dependentsByPath, coveringRoots);
+  const uncoveredPaths = potentiallyUncovered.filter((changedPath) => !reachedByCoveringRoot.has(changedPath));
+
   if (testFiles.length > 0 && selected.length / testFiles.length >= fullSuiteRatioCap) {
     const percent = Math.round((selected.length / testFiles.length) * 100);
     const capPercent = Math.round(fullSuiteRatioCap * 100);
     const reason = `${selected.length}/${testFiles.length} non-gate tests (${percent}%) reached by diff (cap ${capPercent}%)`;
-    return fullSuiteSelection(testFiles, gateTestFiles, reason, changedPublicFolders);
+    return { ...fullSuiteSelection(testFiles, gateTestFiles, reason, changedPublicFolders), uncoveredPaths };
   }
 
-  const potentiallyUncovered = uniqueChanged.filter((changedPath) => !coveredOrigins.has(changedPath));
-  const reachingAnyTest = potentiallyUncovered.length === 0 ? new Set<string>() : pathsReachingAnyTest(dependentsByPath, testFiles);
-  const uncoveredPaths = potentiallyUncovered.filter((changedPath) => !reachingAnyTest.has(changedPath));
   return { selected, escalatedToFullSuite: false, escalationReason: null, uncoveredPaths, changedPublicFolders };
 }
 
 export {
   ISOLATE_HOME_PATH,
+  PRODUCT_SOURCE_PATH,
+  coveringRootsOf,
   extractFixtureKeys,
   globalInfrastructureTriggerOf,
+  harnessNamedPublicPathsIn,
+  pathsReachedFrom,
   pureUnitTestsIn,
   repoImportGraphOf,
   selectContinuityCases,

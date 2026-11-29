@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { FROZEN_PATHS_FILE, frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../helpers/frozen-paths.ts';
+import type { FrozenPathPrefixesByFeature } from '../helpers/frozen-paths.ts';
 import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 
 const REPO_ROOT = path.join(import.meta.dirname, '../..');
-const FROZEN_PATHS_FILE = 'tests/gates/frozen-paths.json';
 const FREEZE_DIGESTS_FILE = 'tests/gates/frozen-digests.json';
 const FROZEN_CHANGES_FILE = 'tests/gates/frozen-changes.json';
 const ALLOWED_CHANGE_CLASSES = ['crash', 'data-loss', 'security'];
@@ -17,7 +18,6 @@ const NUL_BYTE = 0;
 const LINE_FEED = 10;
 const CARRIAGE_RETURN = 13;
 
-type FrozenPathPrefixesByFeature = Readonly<Record<string, readonly string[]>>;
 type DigestByFeature = Readonly<Record<string, string>>;
 
 interface FrozenChangeRecord {
@@ -30,13 +30,6 @@ interface FrozenChangeRecord {
 interface FrozenFile {
   path: string;
   bytes: Buffer;
-}
-
-function frozenFeatureOfPath(repoPath: string, prefixesByFeature: FrozenPathPrefixesByFeature): string | null {
-  for (const [feature, pathPrefixes] of Object.entries(prefixesByFeature)) {
-    if (pathPrefixes.some((pathPrefix) => repoPath.startsWith(pathPrefix))) return feature;
-  }
-  return null;
 }
 
 function bytesWithLfLineEndings(fileBytes: Buffer): Uint8Array {
@@ -101,7 +94,7 @@ function frozenChangeViolationsIn(frozenState: {
   return violations;
 }
 
-const prefixesByFeature: FrozenPathPrefixesByFeature = JSON.parse(readTracked(FROZEN_PATHS_FILE));
+const prefixesByFeature = readFrozenPathPrefixesByFeature();
 const freezeDigestByFeature: DigestByFeature = JSON.parse(readTracked(FREEZE_DIGESTS_FILE));
 const changeRecords: Partial<FrozenChangeRecord>[] = JSON.parse(readTracked(FROZEN_CHANGES_FILE));
 const trackedPaths = trackedFiles(/./);
