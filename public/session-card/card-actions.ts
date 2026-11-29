@@ -33,8 +33,9 @@ export function showSessionActionFailure(sessionId: string, pendingAction: Promi
   });
 }
 
-export function runSessionAction(ui: SessionUi, sessionId: string, pendingAction: Promise<ActionResult>): Promise<ActionResult> {
-  sessionActionStatus(ui).clear();
+export function runSessionAction(sessionId: string, pendingAction: Promise<ActionResult>): Promise<ActionResult> {
+  const ui = findSessionUi(sessionId);
+  if (ui) sessionActionStatus(ui).clear();
   return showSessionActionFailure(sessionId, pendingAction);
 }
 
@@ -45,7 +46,7 @@ interface RestartMessage {
   conversationId?: string;
 }
 
-export function runRestartMessage(ui: SessionUi, sessionId: string, message: RestartMessage): Promise<ActionResult> {
+export function runRestartMessage(sessionId: string, message: RestartMessage): Promise<ActionResult> {
   const runRestart = message.type === 'restart' ? restartAction : forceRestartAction;
-  return runSessionAction(ui, sessionId, runRestart({ id: message.id, fresh: message.fresh, conversationId: message.conversationId }));
+  return runSessionAction(sessionId, runRestart({ id: message.id, fresh: message.fresh, conversationId: message.conversationId }));
 }

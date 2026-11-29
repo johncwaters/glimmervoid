@@ -31,6 +31,7 @@ export interface ActionOptions<Input = Record<string, unknown>> {
   optimistic?: (input: Input, apply: OptimisticApplier) => void;
   rollbackNotice: string | ((error: unknown, input: Input, failure: ActionFailure) => string);
   noticeSource?: string;
+  noticeSessionId?: (input: Input) => string;
   timeoutMs?: number | ((input: Input) => number);
   isReplyOk?: (reply: ServerMessage) => boolean;
   onReply?: (reply: ServerMessage, input: Input) => void;
@@ -138,6 +139,7 @@ export function defineAction<Input = Record<string, unknown>>(
       reportHeaderError({
         source: options.noticeSource ?? 'Action',
         message: noticeMessage,
+        ...(options.noticeSessionId ? { sessionId: options.noticeSessionId(input) } : {}),
       });
       return { ok: false, error, ...failure };
     } finally {

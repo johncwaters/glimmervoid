@@ -1,4 +1,11 @@
+import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { STATES } from '#shared/states.ts';
+
+export function addSessionRefusalText(reply: ServerMessage): string {
+  if (reply.type === 'add-session-result' && reply.error) return reply.error;
+  if (reply.type === 'error') return reply.message;
+  return 'The session was not added.';
+}
 
 export interface SessionStateSource {
   currentState?: string | null;

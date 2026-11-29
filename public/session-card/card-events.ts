@@ -25,12 +25,12 @@ function closeSessionMenu(ui: SessionUi) {
 
 function restartShell(ui: SessionUi, sessionId: string) {
   if (ui.currentState === STATES.DORMANT) {
-    void runSessionAction(ui, sessionId, startSessionAction({ id: sessionId }));
+    void runSessionAction(sessionId, startSessionAction({ id: sessionId }));
     return;
   }
   runRestartChoice('restart', sessionId, {
     readState: () => ui.currentState,
-    send: (message) => { void runRestartMessage(ui, sessionId, message); },
+    send: (message) => { void runRestartMessage(sessionId, message); },
     confirm: openConfirmDialog,
   });
 }

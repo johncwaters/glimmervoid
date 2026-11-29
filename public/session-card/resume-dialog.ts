@@ -1,14 +1,14 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { elapsedText } from '#shared/display-text.ts';
 import type { ActionStatus } from '../action-status.ts';
-import { createActionStatus, DEFAULT_REPLY_TIMEOUT_MS, requestFailureText, requestWithStatus } from '../action-status.ts';
+import { createActionStatus, DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
 import { runRestartMessage, runSessionAction } from './card-actions.ts';
 import { sessionUIs } from './card-registry.ts';
-import type { SessionUi } from './card-registry.ts';
 import { buildDialogShell, openConfirmDialog } from './modal.ts';
 import { runRestartChoice } from './restart-menu-core.ts';
+import resumeConversationAction, { resumeConversationFailureText } from '../state/actions/resume-conversation.ts';
 import startSessionAction from '../state/actions/start-session.ts';
 import { button } from '../ui/button.ts';
 import { createPressable } from '../ui/pressable.ts';
@@ -67,23 +67,22 @@ const NEXT_OPTION_STEP_BY_KEY: Record<string, number> = { ArrowDown: 1, ArrowRig
 async function bindConversation(sessionId: string, target: RestartTarget, status: ActionStatus) {
   if (target.kind === 'this') return true;
   const conversationId = target.kind === 'earlier' ? target.conversationId : '';
-  const reply = await requestWithStatus('resume-conversation', { id: sessionId, conversationId }, status);
-  if (!reply) return false;
-  if (reply.type === 'resume-conversation-ack' && reply.ok) return true;
-  const errorText = reply.type === 'error'
-    ? reply.message
-    : (reply.type === 'resume-conversation-ack' && reply.error ? reply.error : 'The conversation was not changed.');
-  status.show('error', errorText);
+  const result = await resumeConversationAction({ id: sessionId, conversationId });
+  if (result.ok) {
+    status.clear();
+    return true;
+  }
+  status.show('error', resumeConversationFailureText(result.error.message, result.refusedReply));
   return false;
 }
 
 const RESTART_CHOICE_BY_TARGET_KIND = { this: 'restart', fresh: 'restart-fresh', earlier: 'restart-into' } as const;
 
-function restartLiveSessionInto(ui: SessionUi, sessionId: string, target: RestartTarget, readState: () => string) {
+function restartLiveSessionInto(sessionId: string, target: RestartTarget, readState: () => string) {
   const conversationId = target.kind === 'earlier' ? target.conversationId : '';
   runRestartChoice(RESTART_CHOICE_BY_TARGET_KIND[target.kind], sessionId, {
     readState,
-    send: (message) => { void runRestartMessage(ui, sessionId, message); },
+    send: (message) => { void runRestartMessage(sessionId, message); },
     confirm: openConfirmDialog,
   }, conversationId);
 }
@@ -147,13 +146,13 @@ export function openRestartDialog(sessionId: string, { readState, canListEarlier
     next.scrollIntoView({ block: 'nearest' });
   });
 
-  async function startDormantSessionInto(ui: SessionUi, target: RestartTarget) {
+  async function startDormantSessionInto(target: RestartTarget) {
     dialog.dataset.applying = '';
     const isBound = await bindConversation(sessionId, target, applyStatus);
     delete dialog.dataset.applying;
     if (!isBound) return;
     close();
-    void runSessionAction(ui, sessionId, startSessionAction({ id: sessionId }));
+    void runSessionAction(sessionId, startSessionAction({ id: sessionId }));
   }
 
   function restartIntoSelected() {
@@ -161,9 +160,9 @@ export function openRestartDialog(sessionId: string, { readState, canListEarlier
     const ui = sessionUIs.get(sessionId);
     if (!ui) { close(); return; }
     const selectedTarget = (selectedOption && targetByOption.get(selectedOption)) ?? { kind: 'this' };
-    if (readState() === DORMANT) { void startDormantSessionInto(ui, selectedTarget); return; }
+    if (readState() === DORMANT) { void startDormantSessionInto(selectedTarget); return; }
     close();
-    restartLiveSessionInto(ui, sessionId, selectedTarget, readState);
+    restartLiveSessionInto(sessionId, selectedTarget, readState);
   }
 
   btnCancel.addEventListener('click', close);

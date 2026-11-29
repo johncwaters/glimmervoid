@@ -1,15 +1,13 @@
 import { AgentModelCatalog, type AgentSetup, type ModelSelection } from '#shared/contracts/agent-models.ts';
-import { errorMessage } from '#shared/text.ts';
 import { agentsWithModels, configuredSetup, defaultSetup, setupModelsOf } from '../arena/lineup-core.ts';
 import { setupControls } from '../arena/setup-controls.ts';
-import { sendControlRequest } from '../control-ws.ts';
+import switchSessionModelAction, { switchModelFailureText } from '../state/actions/switch-session-model.ts';
 import { el } from '../dom-helpers.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { button } from '../ui/button.ts';
 import { findSessionUi } from './card-registry.ts';
 import { buildDialogShell } from './modal.ts';
 
-const SWITCH_TIMEOUT_MS = 10000;
 const AGENT_DEFAULT_MODEL_LABEL = "Agent's default";
 
 const modelSelectionBySessionId = new Map<string, ModelSelection | null>();
@@ -96,13 +94,8 @@ export function switchableSetupOf(sessionId: string): { catalog: AgentModelCatal
 }
 
 export function switchSessionModel(sessionId: string, setup: AgentSetup): Promise<string | null> {
-  return sendControlRequest('switch-session-model', { id: sessionId, setup: selectionOf(setup) }, { timeoutMs: SWITCH_TIMEOUT_MS })
-    .then((reply) => {
-      if (reply.type !== 'switch-session-model-result') return 'Unexpected reply';
-      if (reply.ok) return null;
-      return reply.error ?? 'The model was not switched.';
-    })
-    .catch((error: unknown) => `The model was not switched: ${errorMessage(error)}`);
+  return switchSessionModelAction({ id: sessionId, setup: selectionOf(setup) })
+    .then((result) => (result.ok ? null : switchModelFailureText(result.error.message, result.refusedReply)));
 }
 
 export function openSwitchModelDialog(sessionId: string): void {

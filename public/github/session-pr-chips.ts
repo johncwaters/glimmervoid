@@ -5,7 +5,8 @@ import type { LinkedPr } from '#shared/contracts/my-prs.ts';
 import { el } from '../dom-helpers.ts';
 import { openExternalUrl } from '../external-link.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
-import { sendForSession } from '../session-actions.ts';
+import { runSessionAction } from '../session-card/card-actions.ts';
+import unlinkSessionPrAction from '../state/actions/unlink-session-pr.ts';
 import { setMyPrsSessionLinks } from './my-prs-store.ts';
 import { showPrInReviewQueue } from './review-queue-store.ts';
 import { repaintSessionRowSignals, repaintSessionRowSignalsFor } from '../session-row.ts';
@@ -48,7 +49,7 @@ function createUnlinkButton(chip: PrSignal, sessionId: string): HTMLButtonElemen
       message: `Unlink ${chip.key} from this session? Its checks and reviews stop showing here until you link it again.`,
       confirmLabel: 'Unlink',
       danger: true,
-      onConfirm: () => { sendForSession(sessionId, { type: 'unlink-session-pr', id: sessionId, key: chip.key }); },
+      onConfirm: () => { void runSessionAction(sessionId, unlinkSessionPrAction({ id: sessionId, key: chip.key })); },
     });
   });
   return unlinkButton;

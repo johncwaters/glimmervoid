@@ -368,3 +368,12 @@ export function applyOptimisticPendingRequest(
 ): void {
   if (!draft.pendingRequests.includes(requestKey)) draft.pendingRequests.push(requestKey);
 }
+
+export function applyOptimisticSessionAccount(
+  draft: SessionsCollectionState,
+  sessionId: string,
+  accountId: string | null,
+): void {
+  const record = draft.byId[sessionId];
+  if (record) record.accountId = accountId;
+}

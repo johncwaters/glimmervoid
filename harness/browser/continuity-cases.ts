@@ -549,7 +549,7 @@ function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): Ac
   };
 }
 
-type SessionsBatchReadField = 'state' | 'unseenOutcome' | 'taskTitle' | 'isQuestionManagerOn' | 'pendingRequest';
+type SessionsBatchReadField = 'state' | 'unseenOutcome' | 'taskTitle' | 'isQuestionManagerOn' | 'accountId' | 'pendingRequest';
 
 interface SessionsBatchCaseSpec {
   name: MutatingClientMessageType;
@@ -559,6 +559,7 @@ interface SessionsBatchCaseSpec {
   optimisticValue: (sessionId: string) => string;
   pendingRequest?: { detail: string };
   seedStatus?: Record<string, unknown>;
+  replyType?: string;
 }
 
 const SESSIONS_CORE_URL = '/state/sessions-core.ts';
@@ -572,7 +573,7 @@ function sessionsBatchActionCase(spec: SessionsBatchCaseSpec): ActionContinuityC
       await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL, spec.actionUrl]);
       if (check === 'C1' || check === 'C5') {
         faults.stubRequestReply(spec.name, (_frame, nextSeq) => ({
-          reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
+          reply: { type: spec.replyType ?? 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
           push: { type: 'session-status', id: sessionId, session: 'continuity', timestamp: Date.now() },
         }));
       }
@@ -764,6 +765,8 @@ const SESSION_DORMANT_SEED = { transition: { from: 'IDLE', to: 'DORMANT', event:
 const CONTINUITY_TASK_TITLE = 'continuity task';
 const CONTINUITY_PULL_REQUEST_KEY = 'continuity/repo#1';
 const CONTINUITY_MANAGER_SEEN_SEQ = 7;
+const CONTINUITY_ACCOUNT_ID = 'continuity-account';
+const CONTINUITY_CONVERSATION_ID = 'continuity-conversation';
 
 const SESSIONS_BATCH_ACTION_CASES: readonly ActionContinuityCase[] = [
   sessionsBatchActionCase({
@@ -827,6 +830,67 @@ const SESSIONS_BATCH_ACTION_CASES: readonly ActionContinuityCase[] = [
     readField: 'pendingRequest',
     input: (id) => ({ id, throughSeq: CONTINUITY_MANAGER_SEEN_SEQ }),
     pendingRequest: { detail: String(CONTINUITY_MANAGER_SEEN_SEQ) },
+    optimisticValue: () => 'pending',
+  }),
+  sessionsBatchActionCase({
+    name: 'switch-session-account',
+    actionUrl: '/state/actions/switch-session-account.ts',
+    readField: 'accountId',
+    replyType: 'switch-session-account-result',
+    seedStatus: { accountId: null },
+    input: (id) => ({ id, accountId: CONTINUITY_ACCOUNT_ID }),
+    optimisticValue: () => CONTINUITY_ACCOUNT_ID,
+  }),
+  sessionsBatchActionCase({
+    name: 'switch-session-model',
+    actionUrl: '/state/actions/switch-session-model.ts',
+    readField: 'pendingRequest',
+    replyType: 'switch-session-model-result',
+    input: (id) => ({ id, setup: { agent: 'claude-code', model: null, effort: null } }),
+    pendingRequest: { detail: '' },
+    optimisticValue: () => 'pending',
+  }),
+  sessionsBatchActionCase({
+    name: 'resume-conversation',
+    actionUrl: '/state/actions/resume-conversation.ts',
+    readField: 'pendingRequest',
+    replyType: 'resume-conversation-ack',
+    input: (id) => ({ id, conversationId: CONTINUITY_CONVERSATION_ID }),
+    pendingRequest: { detail: CONTINUITY_CONVERSATION_ID },
+    optimisticValue: () => 'pending',
+  }),
+  sessionsBatchActionCase({
+    name: 'set-workspace-repos',
+    actionUrl: '/state/actions/set-workspace-repos.ts',
+    readField: 'pendingRequest',
+    replyType: 'set-workspace-repos-result',
+    input: (id) => ({ id, repos: ['/continuity/one', '/continuity/two'] }),
+    pendingRequest: { detail: '' },
+    optimisticValue: () => 'pending',
+  }),
+  sessionsBatchActionCase({
+    name: 'quick-session',
+    actionUrl: '/state/actions/quick-session.ts',
+    readField: 'pendingRequest',
+    replyType: 'add-session-result',
+    input: (id) => ({ id }),
+    pendingRequest: { detail: '' },
+    optimisticValue: () => 'pending',
+  }),
+  sessionsBatchActionCase({
+    name: 'unlink-session-pr',
+    actionUrl: '/state/actions/unlink-session-pr.ts',
+    readField: 'pendingRequest',
+    input: (id) => ({ id, key: CONTINUITY_PULL_REQUEST_KEY }),
+    pendingRequest: { detail: CONTINUITY_PULL_REQUEST_KEY },
+    optimisticValue: () => 'pending',
+  }),
+  sessionsBatchActionCase({
+    name: 'run-session-review',
+    actionUrl: '/state/actions/run-session-review.ts',
+    readField: 'pendingRequest',
+    input: (id) => ({ id }),
+    pendingRequest: { detail: '' },
     optimisticValue: () => 'pending',
   }),
 ];

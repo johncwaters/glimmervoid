@@ -3,10 +3,10 @@ import { sendControlMsg, sendControlRequest } from './control-ws.ts';
 import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
 import type { SessionOpenStatePolicy } from './session-actions-core.ts';
-import { decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
+import { addSessionRefusalText, decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
 import { runSessionAction, sendSessionAction } from './session-card/card-actions.ts';
 import { removeActionLabel } from './session-card/agent-core.ts';
-import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
+import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
 import { sessionName, sessionUIs } from './session-card/card-registry.ts';
 import { suggestSessionName } from './session-card/naming.ts';
@@ -14,6 +14,7 @@ import { isStudioSession } from './board-session/studio-target.ts';
 import { getSelectedId, setSelectedId } from './review/selection.ts';
 import dismissAction from './state/actions/dismiss.ts';
 import removeSessionAction from './state/actions/remove-session.ts';
+import quickSessionAction from './state/actions/quick-session.ts';
 import startSessionAction from './state/actions/start-session.ts';
 import { hasSessionInCollection } from './state/collections/sessions.ts';
 import { markStatusDirty } from './status-paint.ts';
@@ -26,7 +27,7 @@ export function requestSessionOpen(id: string, statePolicy: SessionOpenStatePoli
   const ui = sessionUIs.get(id);
   if (!ui) return null;
   const action = decideSessionOpenAction(ui.currentState, statePolicy);
-  if (action) void runSessionAction(ui, id, SESSION_OPEN_ACTIONS[action]({ id }));
+  if (action) void runSessionAction(id, SESSION_OPEN_ACTIONS[action]({ id }));
   return ui;
 }
 
@@ -59,12 +60,6 @@ export function sendForSession(id: string, message: Record<string, unknown>): bo
 }
 
 const ADD_SESSION_ERROR_SOURCE = 'Add session';
-
-export function addSessionRefusalText(reply: ServerMessage): string {
-  if (reply.type === 'add-session-result' && reply.error) return reply.error;
-  if (reply.type === 'error') return reply.message;
-  return 'The session was not added.';
-}
 
 type DialogsModule = typeof import('./dialogs.ts');
 
@@ -127,16 +122,8 @@ export function quickAddSession(path: string | null | undefined, label: string |
 }
 
 async function requestQuickSession(sourceId: string) {
-  try {
-    const reply = await sendControlRequest('quick-session', { id: sourceId }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
-    if (reply.type === 'add-session-result' && reply.ok) {
-      revealAddedSession(reply.sessionId);
-      return;
-    }
-    reportHeaderError({ source: ADD_SESSION_ERROR_SOURCE, sessionId: sourceId, message: addSessionRefusalText(reply) });
-  } catch (reason) {
-    reportHeaderError({ source: ADD_SESSION_ERROR_SOURCE, sessionId: sourceId, message: `The session was not added: ${requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)} Add it again once the server answers.` });
-  }
+  const result = await quickSessionAction({ id: sourceId });
+  if (result.ok && result.reply.type === 'add-session-result' && result.reply.ok) revealAddedSession(result.reply.sessionId);
 }
 
 export function spawnQuickSession(sourceId: string) {
@@ -255,3 +242,5 @@ export function requestSessionRemovalNow(id: string) {
   if (!ui) return;
   void requestCheckedSessionRemoval(ui, id, false);
 }
+
+export { addSessionRefusalText };

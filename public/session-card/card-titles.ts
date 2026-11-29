@@ -46,7 +46,7 @@ export function startInlineTitleEdit(ui: SessionUi, sessionId: string) {
     input.removeEventListener('blur', commit);
     input.removeEventListener('keydown', onKey);
     input.removeEventListener('input', cutToMaxLength);
-    if (shouldCommit) void runSessionAction(ui, sessionId, setSessionTitleAction({ id: sessionId, title: firstCodePoints(input.value.trim(), TASK_TITLE_MAX_LENGTH) }));
+    if (shouldCommit) void runSessionAction(sessionId, setSessionTitleAction({ id: sessionId, title: firstCodePoints(input.value.trim(), TASK_TITLE_MAX_LENGTH) }));
     targetEl.replaceChildren();
     if (previousRole !== null) targetEl.setAttribute('role', previousRole);
     if (previousTabIndex !== null) targetEl.setAttribute('tabindex', previousTabIndex);

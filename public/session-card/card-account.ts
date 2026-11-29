@@ -1,7 +1,6 @@
 import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
-import { errorMessage } from '#shared/text.ts';
 import { agentAccountsOf, onAgentAccountsChanged } from '../agent-logins.ts';
-import { sendControlRequest } from '../control-ws.ts';
+import switchSessionAccountAction, { switchAccountFailureText } from '../state/actions/switch-session-account.ts';
 import { el } from '../dom-helpers.ts';
 import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { button } from '../ui/button.ts';
@@ -107,24 +106,18 @@ export function openSwitchAccountDialog(sessionId: string) {
     btnSignIn.hidden = true;
     btnSwitch.disabled = true;
     statusEl.textContent = 'Checking the sign-in, then restarting.';
-    sendControlRequest('switch-session-account', { id: sessionId, accountId })
-      .then((reply) => {
-        if (!overlay.isConnected) return;
-        if (reply.type === 'switch-session-account-result' && reply.ok) {
-          close();
-          return;
-        }
-        btnSwitch.disabled = false;
-        statusEl.textContent = '';
-        errorEl.textContent = reply.type === 'switch-session-account-result' ? reply.error ?? 'Could not switch the account.' : 'Unexpected reply';
-        btnSignIn.hidden = openAccountSignIn === null || !accountId || reply.type !== 'switch-session-account-result' || reply.needsSignIn !== true;
-      })
-      .catch((error) => {
-        if (!overlay.isConnected) return;
-        btnSwitch.disabled = false;
-        statusEl.textContent = '';
-        errorEl.textContent = `Could not switch the account: ${errorMessage(error)}`;
-      });
+    void switchSessionAccountAction({ id: sessionId, accountId }).then((result) => {
+      if (!overlay.isConnected) return;
+      if (result.ok) {
+        close();
+        return;
+      }
+      const refusedReply = result.refusedReply;
+      btnSwitch.disabled = false;
+      statusEl.textContent = '';
+      errorEl.textContent = switchAccountFailureText(result.error.message, refusedReply);
+      btnSignIn.hidden = openAccountSignIn === null || !accountId || refusedReply?.type !== 'switch-session-account-result' || refusedReply.needsSignIn !== true;
+    });
   });
   requestAnimationFrame(() => btnCancel.focus());
 }

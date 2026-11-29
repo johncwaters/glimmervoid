@@ -112,7 +112,7 @@
         "onControlMessage": 0
       },
       "public/review/review-store.ts": {
-        "sendControlMsg": 8,
+        "sendControlMsg": 7,
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
@@ -138,22 +138,12 @@
       },
       "public/session-actions.ts": {
         "sendControlMsg": 1,
-        "sendControlRequest": 2,
-        "onControlMessage": 0
-      },
-      "public/session-card/card-account.ts": {
-        "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/session-card/card-debug.ts": {
         "sendControlMsg": 2,
         "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/session-card/card-model.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/session-card/resume-dialog.ts": {
@@ -168,7 +158,7 @@
       },
       "public/session-card/workspace-repos-dialog.ts": {
         "sendControlMsg": 0,
-        "sendControlRequest": 3,
+        "sendControlRequest": 2,
         "onControlMessage": 0
       },
       "public/wake-timeline.ts": {
@@ -367,23 +357,16 @@
       "cancel-repository-clone",
       "cancel-wake",
       "kill",
-      "quick-session",
       "resolve-session-merge",
-      "resume-conversation",
       "resync-branch",
-      "run-session-review",
       "secret-decision",
       "secret-revoke",
       "session-doc-open",
       "session-doc-save",
-      "set-workspace-repos",
       "sign-in-start",
       "start-remote-setup",
       "start-repository-clones",
       "studio-guide",
-      "switch-session-account",
-      "switch-session-model",
-      "unlink-session-pr",
       "wake-at-limit-reset"
     ],
     "frozen": [

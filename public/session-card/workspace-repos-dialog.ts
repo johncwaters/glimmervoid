@@ -1,5 +1,6 @@
 import { errorMessage } from '#shared/text.ts';
 import { sendControlRequest } from '../control-ws.ts';
+import setWorkspaceReposAction, { setWorkspaceReposFailureText } from '../state/actions/set-workspace-repos.ts';
 import { el } from '../dom-helpers.ts';
 import { buildDialogShell } from './modal.ts';
 import { button } from '../ui/button.ts';
@@ -69,23 +70,15 @@ export function openWorkspaceReposDialog(sessionId: string) {
     errorEl.textContent = '';
     btnSave.disabled = true;
     statusEl.textContent = 'Saving';
-    sendControlRequest('set-workspace-repos', { id: sessionId, repos })
-      .then((reply) => {
-        if (!overlay.isConnected) return;
-        if (reply.type === 'set-workspace-repos-result' && reply.ok) {
-          close();
-          return;
-        }
-        const failure = reply.type === 'set-workspace-repos-result' ? reply.error : null;
-        errorEl.textContent = failure || 'Could not update the workspace.';
-      })
-      .catch((error) => {
-        if (!overlay.isConnected) return;
-        errorEl.textContent = `Could not update the workspace: ${errorMessage(error)}`;
-      })
-      .finally(() => {
-        statusEl.textContent = '';
-        btnSave.disabled = false;
-      });
+    void setWorkspaceReposAction({ id: sessionId, repos }).then((result) => {
+      statusEl.textContent = '';
+      btnSave.disabled = false;
+      if (!overlay.isConnected) return;
+      if (result.ok) {
+        close();
+        return;
+      }
+      errorEl.textContent = setWorkspaceReposFailureText(result.error.message, result.refusedReply);
+    });
   });
 }

@@ -6,6 +6,7 @@ import { SessionReviewResult } from '#shared/contracts/session-review.ts';
 import type { ChangeMapView } from '#shared/change-map-view-core.ts';
 import { buildChangeMapView } from '#shared/change-map-view-core.ts';
 import { sendControlMsg } from '../control-ws.ts';
+import runSessionReviewAction from '../state/actions/run-session-review.ts';
 import { sessionIdOf, sessionUIs } from '../session-card/card-registry.ts';
 import { shouldDropDiffCache } from './diff-core.ts';
 import type { SessionDiffPayload } from './review-copy-core.ts';
@@ -213,7 +214,7 @@ export function setSessionReviewResult(id: unknown, result: unknown) {
 }
 
 export function runSessionReview(sessionId: string) {
-  sendControlMsg({ type: 'run-session-review', id: sessionId });
+  void runSessionReviewAction({ id: sessionId });
 }
 
 export function noteWorktreeChanged(id: unknown) {
