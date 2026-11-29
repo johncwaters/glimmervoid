@@ -547,6 +547,146 @@ function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): Ac
   };
 }
 
+type SessionsBatchReadField = 'state' | 'unseenOutcome' | 'taskTitle' | 'isQuestionManagerOn' | 'pendingRequest';
+
+interface SessionsBatchCaseSpec {
+  name: MutatingClientMessageType;
+  actionUrl: string;
+  readField: SessionsBatchReadField;
+  input: (sessionId: string) => Record<string, unknown>;
+  optimisticValue: (sessionId: string) => string;
+  pendingRequest?: { detail: string };
+  seedStatus?: Record<string, unknown>;
+}
+
+const SESSIONS_CORE_URL = '/state/sessions-core.ts';
+
+function sessionsBatchActionCase(spec: SessionsBatchCaseSpec): ActionContinuityCase {
+  return {
+    name: spec.name,
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, sessionId, faults } = ctx;
+      await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL, spec.actionUrl]);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply(spec.name, (_frame, nextSeq) => ({
+          reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
+          push: { type: 'session-status', id: sessionId, session: 'continuity', timestamp: Date.now() },
+        }));
+      }
+      await page.evaluate(({ defineCollectionUrl, sessionsUrl, sessionsCoreUrl, actionUrl, actionType, targetSessionId, readField, actionInput, optimisticValue, pendingDetail, seedStatus }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const pendingRequestKeyOf = cache[sessionsCoreUrl].sessionPendingRequestKey as (type: string, sessionId: string, detail?: string) => string;
+        const pendingKey = pendingRequestKeyOf(actionType, targetSessionId, pendingDetail);
+        if (seedStatus) {
+          const applyCollectionServerMessage = cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, msg: Record<string, unknown>) => boolean;
+          applyCollectionServerMessage('sessions', { type: 'session-status', id: targetSessionId, session: 'continuity', timestamp: Date.now(), ...seedStatus });
+        }
+        const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, Record<string, unknown>>; pendingRequests: string[] } };
+        const readValue = (): string => {
+          if (readField === 'pendingRequest') return sessions.state.pendingRequests.includes(pendingKey) ? 'pending' : 'idle';
+          return String(sessions.state.byId[targetSessionId]?.[readField] ?? '');
+        };
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === optimisticValue,
+          fire: () => {
+            const runAction = cache[actionUrl].default as (input: Record<string, unknown>) => Promise<unknown>;
+            Reflect.set(window, '__continuityActionPromise', runAction(actionInput));
+          },
+        });
+      }, {
+        defineCollectionUrl: MODULE_URLS.defineCollection,
+        sessionsUrl: MODULE_URLS.sessionsCollection,
+        sessionsCoreUrl: SESSIONS_CORE_URL,
+        actionUrl: spec.actionUrl,
+        actionType: spec.name,
+        targetSessionId: sessionId,
+        readField: spec.readField,
+        actionInput: spec.input(sessionId),
+        optimisticValue: spec.optimisticValue(sessionId),
+        pendingDetail: spec.pendingRequest?.detail ?? '',
+        seedStatus: spec.seedStatus ?? null,
+      });
+      return {
+        cleanup: async () => {},
+      };
+    },
+  };
+}
+
+const SESSION_IDLE_SEED = { transition: { from: 'RUNNING', to: 'IDLE', event: 'idle' } };
+const SESSION_DORMANT_SEED = { transition: { from: 'IDLE', to: 'DORMANT', event: 'user_snooze' } };
+const CONTINUITY_TASK_TITLE = 'continuity task';
+const CONTINUITY_PULL_REQUEST_KEY = 'continuity/repo#1';
+const CONTINUITY_MANAGER_SEEN_SEQ = 7;
+
+const SESSIONS_BATCH_ACTION_CASES: readonly ActionContinuityCase[] = [
+  sessionsBatchActionCase({
+    name: 'start-session',
+    actionUrl: '/state/actions/start-session.ts',
+    readField: 'state',
+    seedStatus: SESSION_DORMANT_SEED,
+    input: (id) => ({ id }),
+    optimisticValue: () => 'INITIALIZING',
+  }),
+  sessionsBatchActionCase({
+    name: 'force-restart',
+    actionUrl: '/state/actions/force-restart.ts',
+    readField: 'state',
+    seedStatus: SESSION_IDLE_SEED,
+    input: (id) => ({ id }),
+    optimisticValue: () => 'INITIALIZING',
+  }),
+  sessionsBatchActionCase({
+    name: 'snooze-session',
+    actionUrl: '/state/actions/snooze-session.ts',
+    readField: 'state',
+    seedStatus: SESSION_IDLE_SEED,
+    input: (id) => ({ id }),
+    optimisticValue: () => 'DORMANT',
+  }),
+  sessionsBatchActionCase({
+    name: 'dismiss',
+    actionUrl: '/state/actions/dismiss.ts',
+    readField: 'unseenOutcome',
+    seedStatus: { unseenOutcome: 'finished' },
+    input: (id) => ({ id }),
+    optimisticValue: () => '',
+  }),
+  sessionsBatchActionCase({
+    name: 'set-session-title',
+    actionUrl: '/state/actions/set-session-title.ts',
+    readField: 'taskTitle',
+    input: (id) => ({ id, title: CONTINUITY_TASK_TITLE }),
+    optimisticValue: () => CONTINUITY_TASK_TITLE,
+  }),
+  sessionsBatchActionCase({
+    name: 'set-session-question-manager',
+    actionUrl: '/state/actions/set-session-question-manager.ts',
+    readField: 'isQuestionManagerOn',
+    seedStatus: { isQuestionManagerOn: false },
+    input: (id) => ({ id, isOn: true }),
+    optimisticValue: () => 'true',
+  }),
+  sessionsBatchActionCase({
+    name: 'link-session-pr',
+    actionUrl: '/state/actions/link-session-pr.ts',
+    readField: 'pendingRequest',
+    input: (id) => ({ id, key: CONTINUITY_PULL_REQUEST_KEY }),
+    pendingRequest: { detail: CONTINUITY_PULL_REQUEST_KEY },
+    optimisticValue: () => 'pending',
+  }),
+  sessionsBatchActionCase({
+    name: 'manager-seen',
+    actionUrl: '/state/actions/manager-seen.ts',
+    readField: 'pendingRequest',
+    input: (id) => ({ id, throughSeq: CONTINUITY_MANAGER_SEEN_SEQ }),
+    pendingRequest: { detail: String(CONTINUITY_MANAGER_SEEN_SEQ) },
+    optimisticValue: () => 'pending',
+  }),
+];
+
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
     name: 'add-repo-roots',
@@ -1594,6 +1734,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       };
     },
   },
+  ...SESSIONS_BATCH_ACTION_CASES,
   ...ACTION_CONTINUITY_STUBS,
 ];
 

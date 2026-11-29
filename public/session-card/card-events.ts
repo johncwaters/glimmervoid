@@ -11,10 +11,10 @@ import { popupMenu } from '../ui/popup-menu.ts';
 import type { PopupMenu } from '../ui/popup-menu.ts';
 import { loadResumeDialog } from './deferred-loads.ts';
 import { SHELL_AGENT_ID } from './agent-core.ts';
-import { sendSessionAction } from './card-actions.ts';
+import { runRestartMessage, runSessionAction } from './card-actions.ts';
 import { openConfirmDialog } from './modal.ts';
 import { runRestartChoice } from './restart-menu-core.ts';
-import restartAction from '../state/actions/restart.ts';
+import startSessionAction from '../state/actions/start-session.ts';
 import { STATES } from '#shared/states.ts';
 
 const sessionMenus = new WeakMap<SessionUi, PopupMenu>();
@@ -25,18 +25,12 @@ function closeSessionMenu(ui: SessionUi) {
 
 function restartShell(ui: SessionUi, sessionId: string) {
   if (ui.currentState === STATES.DORMANT) {
-    sendSessionAction(ui, { type: 'start-session', id: sessionId });
+    void runSessionAction(ui, sessionId, startSessionAction({ id: sessionId }));
     return;
   }
   runRestartChoice('restart', sessionId, {
     readState: () => ui.currentState,
-    send: (message) => {
-      if (message.type === 'restart') {
-        void restartAction({ id: message.id, fresh: message.fresh, conversationId: message.conversationId });
-        return;
-      }
-      sendSessionAction(ui, message);
-    },
+    send: (message) => { void runRestartMessage(ui, sessionId, message); },
     confirm: openConfirmDialog,
   });
 }

@@ -1,5 +1,6 @@
 import { STATES } from '#shared/states.ts';
-import { sendControlMsg } from '../control-ws.ts';
+import dismissAction from '../state/actions/dismiss.ts';
+import { showSessionActionFailure } from './card-actions.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { getVisiblePhoneSessionId } from '../phone/phone-shell-gate.ts';
 import { isCompletionWatchedByOperator } from '../session-actions-core.ts';
@@ -16,7 +17,7 @@ function cancelWatchedCompletionDismiss(ui: SessionUi) {
 function holdThenDismissWatchedCompletion(ui: SessionUi, sessionId: string) {
   const timer = setTimeout(() => {
     pendingWatchedDismissBySessionUi.delete(ui);
-    sendControlMsg({ type: 'dismiss', id: sessionId, expectedState: STATES.COMPLETE });
+    void showSessionActionFailure(sessionId, dismissAction({ id: sessionId, expectedState: STATES.COMPLETE }));
   }, WATCHED_COMPLETION_HOLD_MS);
   pendingWatchedDismissBySessionUi.set(ui, timer);
 }

@@ -21,10 +21,7 @@ const restartAction = defineAction<RestartSessionInput>({
     });
   },
   noticeSource: 'Restart session',
-  rollbackNotice: (error) => {
-    const detail = error instanceof Error ? error.message : String(error);
-    return `Could not restart session: ${detail}`;
-  },
+  rollbackNotice: (error) => (error instanceof Error ? error.message : String(error)),
 });
 
 export default restartAction;

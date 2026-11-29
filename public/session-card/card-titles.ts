@@ -4,7 +4,8 @@ import { markAsNotCredential } from '../dom-helpers.ts';
 import renameSessionAction from '../state/actions/rename-session.ts';
 import type { SessionUi } from './card-registry.ts';
 import { sessionUIs } from './card-registry.ts';
-import { sessionActionStatus, sendSessionAction } from './card-actions.ts';
+import { runSessionAction, sessionActionStatus, showSessionActionFailure } from './card-actions.ts';
+import setSessionTitleAction from '../state/actions/set-session-title.ts';
 
 export function makeTitleEditable(titleEl: HTMLElement, onActivate: () => void) {
   titleEl.tabIndex = 0;
@@ -45,7 +46,7 @@ export function startInlineTitleEdit(ui: SessionUi, sessionId: string) {
     input.removeEventListener('blur', commit);
     input.removeEventListener('keydown', onKey);
     input.removeEventListener('input', cutToMaxLength);
-    if (shouldCommit) sendSessionAction(ui, { type: 'set-session-title', id: sessionId, title: firstCodePoints(input.value.trim(), TASK_TITLE_MAX_LENGTH) });
+    if (shouldCommit) void runSessionAction(ui, sessionId, setSessionTitleAction({ id: sessionId, title: firstCodePoints(input.value.trim(), TASK_TITLE_MAX_LENGTH) }));
     targetEl.replaceChildren();
     if (previousRole !== null) targetEl.setAttribute('role', previousRole);
     if (previousTabIndex !== null) targetEl.setAttribute('tabindex', previousTabIndex);
@@ -133,7 +134,7 @@ export function startInlineRename(ui: SessionUi, sessionId: string, { returnsFoc
       return;
     }
     status.clear();
-    void renameSessionAction({ id: sessionId, newName });
+    void showSessionActionFailure(sessionId, renameSessionAction({ id: sessionId, newName }));
     finishEditing(newName);
   }
 

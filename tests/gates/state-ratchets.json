@@ -156,24 +156,9 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/session-card/card-dom.ts": {
-        "sendControlMsg": 3,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
       "public/session-card/card-model.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/session-card/card-problems.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/session-card/lifecycle.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
         "onControlMessage": 0
       },
       "public/session-card/resume-dialog.ts": {
@@ -183,11 +168,6 @@
       },
       "public/session-card/secret-request-face.ts": {
         "sendControlMsg": 2,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/session-card/watched-completion.ts": {
-        "sendControlMsg": 1,
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
@@ -392,11 +372,7 @@
       "board-ask-answer",
       "cancel-repository-clone",
       "cancel-wake",
-      "dismiss",
-      "force-restart",
       "kill",
-      "link-session-pr",
-      "manager-seen",
       "pack-data-set",
       "pack-session-send",
       "pack-session-start",
@@ -411,14 +387,10 @@
       "secret-revoke",
       "session-doc-open",
       "session-doc-save",
-      "set-session-question-manager",
-      "set-session-title",
       "set-workspace-repos",
       "sign-in-start",
-      "snooze-session",
       "start-remote-setup",
       "start-repository-clones",
-      "start-session",
       "studio-guide",
       "switch-session-account",
       "switch-session-model",

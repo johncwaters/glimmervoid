@@ -1,7 +1,10 @@
 import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { pullRequestKeyFromReference } from '#shared/contracts/control-messages.ts';
 import { STATES } from '#shared/states.ts';
-import { sendControlMsg } from '../control-ws.ts';
+import linkSessionPrAction from '../state/actions/link-session-pr.ts';
+import setSessionQuestionManagerAction from '../state/actions/set-session-question-manager.ts';
+import snoozeSessionAction from '../state/actions/snooze-session.ts';
+import { showSessionActionFailure } from './card-actions.ts';
 import { el } from '../dom-helpers.ts';
 import { textInput } from '../ui/text-input.ts';
 import { buildMenuItem } from '../ui/popup-menu.ts';
@@ -11,7 +14,6 @@ import { canSwitchSessionModel, openSwitchModelDialog } from './card-model.ts';
 import type { CardOptions } from './card-options-core.ts';
 import { buildDialogShell, openConfirmDialog } from './modal.ts';
 import { findSessionUi } from './card-registry.ts';
-import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import { paintTaskTitle } from './card-titles.ts';
 import { hasPendingWakes, openSessionWakes, paintWakeChip } from './session-wakes.ts';
 import { button, menuButton } from '../ui/button.ts';
@@ -39,7 +41,7 @@ export function sessionQuestionManagerOf(card: HTMLElement | null): boolean | nu
 }
 
 function snoozeSession(sessionId: string) {
-  const sendSnooze = () => sendControlMsg({ type: 'snooze-session', id: sessionId });
+  const sendSnooze = () => { void showSessionActionFailure(sessionId, snoozeSessionAction({ id: sessionId })); };
   if (findSessionUi(sessionId)?.currentState !== STATES.RUNNING) { sendSnooze(); return; }
   openConfirmDialog({
     title: 'Snooze',
@@ -122,7 +124,7 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   const btnQuestionManager = buildMenuItem('Question manager', 'overflow-question-manager');
   btnQuestionManager.setAttribute('role', 'menuitemcheckbox');
   paintQuestionManager(card, btnQuestionManager, options.isQuestionManagerOn ?? null);
-  btnQuestionManager.onclick = () => sendControlMsg({ type: 'set-session-question-manager', id: sessionId, isOn: sessionQuestionManagerOf(card) !== true });
+  btnQuestionManager.onclick = () => { void showSessionActionFailure(sessionId, setSessionQuestionManagerAction({ id: sessionId, isOn: sessionQuestionManagerOf(card) !== true })); };
   const btnSwitchAccountMenuItem = buildMenuItem('Switch account', 'overflow-switch-account');
   btnSwitchAccountMenuItem.setAttribute('aria-haspopup', 'dialog');
   btnSwitchAccountMenuItem.onclick = () => openSwitchAccountDialog(sessionId);
@@ -189,10 +191,7 @@ function openLinkPullRequestDialog(sessionId: string) {
       errorEl.textContent = 'Enter a github.com pull request URL or owner/repo#number.';
       return;
     }
-    if (!sendControlMsg({ type: 'link-session-pr', id: sessionId, key: pullRequestKey })) {
-      errorEl.textContent = NOT_CONNECTED_TEXT;
-      return;
-    }
+    void showSessionActionFailure(sessionId, linkSessionPrAction({ id: sessionId, key: pullRequestKey }));
     close();
   }
 

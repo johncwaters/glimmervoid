@@ -16,10 +16,7 @@ const renameSessionAction = defineAction<RenameSessionInput>({
     });
   },
   noticeSource: 'Rename session',
-  rollbackNotice: (error, { newName }) => {
-    const detail = error instanceof Error ? error.message : String(error);
-    return `Could not rename session to "${newName}": ${detail}`;
-  },
+  rollbackNotice: (error) => (error instanceof Error ? error.message : String(error)),
 });
 
 export default renameSessionAction;

@@ -39,6 +39,7 @@ export interface SessionsCollectionState {
   order: string[];
   serverBuild: string | null;
   pendingLaunches: string[];
+  pendingRequests: string[];
 }
 
 export const INITIAL_SESSIONS_STATE: SessionsCollectionState = {
@@ -46,6 +47,7 @@ export const INITIAL_SESSIONS_STATE: SessionsCollectionState = {
   order: [],
   serverBuild: null,
   pendingLaunches: [],
+  pendingRequests: [],
 };
 
 function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
@@ -212,6 +214,7 @@ export function applySessionsServerMessage(
       order: nextOrder,
       serverBuild: message.serverBuild ?? null,
       pendingLaunches: [],
+      pendingRequests: [],
     });
     return;
   }
@@ -307,4 +310,61 @@ export function applyOptimisticPendingLaunch(
   launchKey: string,
 ): void {
   if (!draft.pendingLaunches.includes(launchKey)) draft.pendingLaunches.push(launchKey);
+}
+
+export function applyOptimisticSessionStart(
+  draft: SessionsCollectionState,
+  sessionId: string,
+): void {
+  const record = draft.byId[sessionId];
+  if (record?.state !== STATES.DORMANT) return;
+  record.state = STATES.INITIALIZING;
+  record.failureReason = null;
+}
+
+export function applyOptimisticSessionDismiss(
+  draft: SessionsCollectionState,
+  sessionId: string,
+): void {
+  const record = draft.byId[sessionId];
+  if (record) record.unseenOutcome = null;
+}
+
+export function applyOptimisticSessionSnooze(
+  draft: SessionsCollectionState,
+  sessionId: string,
+): void {
+  const record = draft.byId[sessionId];
+  if (record) record.state = STATES.DORMANT;
+}
+
+export function applyOptimisticTaskTitle(
+  draft: SessionsCollectionState,
+  sessionId: string,
+  title: string,
+): void {
+  const record = draft.byId[sessionId];
+  if (!record) return;
+  record.taskTitle = title || null;
+  record.taskTitleIsCustom = title.length > 0;
+}
+
+export function applyOptimisticQuestionManager(
+  draft: SessionsCollectionState,
+  sessionId: string,
+  isOn: boolean,
+): void {
+  const record = draft.byId[sessionId];
+  if (record) record.isQuestionManagerOn = isOn;
+}
+
+export function sessionPendingRequestKey(type: string, sessionId: string, detail = ''): string {
+  return detail ? `${type}:${sessionId}:${detail}` : `${type}:${sessionId}`;
+}
+
+export function applyOptimisticPendingRequest(
+  draft: SessionsCollectionState,
+  requestKey: string,
+): void {
+  if (!draft.pendingRequests.includes(requestKey)) draft.pendingRequests.push(requestKey);
 }

@@ -4,12 +4,12 @@ import type { ActionStatus } from '../action-status.ts';
 import { createActionStatus, DEFAULT_REPLY_TIMEOUT_MS, requestFailureText, requestWithStatus } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
-import { sendSessionAction } from './card-actions.ts';
+import { runRestartMessage, runSessionAction } from './card-actions.ts';
 import { sessionUIs } from './card-registry.ts';
 import type { SessionUi } from './card-registry.ts';
 import { buildDialogShell, openConfirmDialog } from './modal.ts';
 import { runRestartChoice } from './restart-menu-core.ts';
-import restartAction from '../state/actions/restart.ts';
+import startSessionAction from '../state/actions/start-session.ts';
 import { button } from '../ui/button.ts';
 import { createPressable } from '../ui/pressable.ts';
 import { createLineIcon, PLUS_ICON_PATH } from '../svg-dom.ts';
@@ -83,13 +83,7 @@ function restartLiveSessionInto(ui: SessionUi, sessionId: string, target: Restar
   const conversationId = target.kind === 'earlier' ? target.conversationId : '';
   runRestartChoice(RESTART_CHOICE_BY_TARGET_KIND[target.kind], sessionId, {
     readState,
-    send: (message) => {
-      if (message.type === 'restart') {
-        void restartAction({ id: message.id, fresh: message.fresh, conversationId: message.conversationId });
-        return;
-      }
-      sendSessionAction(ui, message);
-    },
+    send: (message) => { void runRestartMessage(ui, sessionId, message); },
     confirm: openConfirmDialog,
   }, conversationId);
 }
@@ -159,7 +153,7 @@ export function openRestartDialog(sessionId: string, { readState, canListEarlier
     delete dialog.dataset.applying;
     if (!isBound) return;
     close();
-    sendSessionAction(ui, { type: 'start-session', id: sessionId });
+    void runSessionAction(ui, sessionId, startSessionAction({ id: sessionId }));
   }
 
   function restartIntoSelected() {

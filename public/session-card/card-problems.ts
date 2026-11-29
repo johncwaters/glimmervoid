@@ -1,13 +1,13 @@
 import { STATES } from '#shared/states.ts';
 import { ManagerDecision } from '#shared/contracts/question-manager.ts';
 import type { AttentionNote } from '#shared/contracts/session.ts';
-import { sendControlMsg } from '../control-ws.ts';
+import managerSeenAction from '../state/actions/manager-seen.ts';
 import { el } from '../dom-helpers.ts';
 import { button } from '../ui/button.ts';
 import { answersAckSeq, decisionsAfter, managerDecisionText, passedOnReason, unseenAnswers } from '../attention-core.ts';
 import { markStatusDirty } from '../status-paint.ts';
 import { uiState } from '../ui-state-core.ts';
-import { sessionActionStatus } from './card-actions.ts';
+import { sessionActionStatus, showSessionActionFailure } from './card-actions.ts';
 import { findSessionUi } from './card-registry.ts';
 import { reportHeaderError } from '../action-status.ts';
 import { clock } from '#shared/clock.ts';
@@ -127,7 +127,7 @@ export function markManagerAnswersSeen(sessionId: string, listedThroughSeq: numb
 function markManagerDecisionsSeen(sessionId: string, throughSeq = managerDecisionsFor(sessionId).at(-1)?.seq ?? 0) {
   if (throughSeq <= managerSeenSeqFor(sessionId)) return;
   managerSeenSeqBySessionId.set(sessionId, throughSeq);
-  sendControlMsg({ type: 'manager-seen', id: sessionId, throughSeq });
+  void showSessionActionFailure(sessionId, managerSeenAction({ id: sessionId, throughSeq }));
   markStatusDirty(sessionId);
 }
 

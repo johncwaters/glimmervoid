@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A refused session action also shows at the top of the page.** When the server refuses to start, snooze, dismiss or restart a session, set its task, turn its question manager on or off, or link a pull request, the reason still shows on the session's card and now also shows in the notice at the top of the page, with the same words. If Glimmervoid has lost its connection to the server, the action now waits for the connection to come back and goes through then; if it does not come back in time, the card and the notice say the server did not answer.
+
+### Fixed
+
+- **A refused restart or rename shows on the session's card again.** When the server refuses to restart or rename a session, the reason shows on its card again, as well as in the notice at the top of the page.
+
 ## [0.67.2] - 2026-11-29
 
 ### Changed

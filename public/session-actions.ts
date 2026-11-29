@@ -4,7 +4,7 @@ import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
 import type { SessionOpenStatePolicy } from './session-actions-core.ts';
 import { decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
-import { sendSessionAction } from './session-card/card-actions.ts';
+import { runSessionAction, sendSessionAction } from './session-card/card-actions.ts';
 import { removeActionLabel } from './session-card/agent-core.ts';
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
@@ -12,17 +12,21 @@ import { sessionName, sessionUIs } from './session-card/card-registry.ts';
 import { suggestSessionName } from './session-card/naming.ts';
 import { isStudioSession } from './board-session/studio-target.ts';
 import { getSelectedId, setSelectedId } from './review/selection.ts';
+import dismissAction from './state/actions/dismiss.ts';
 import removeSessionAction from './state/actions/remove-session.ts';
+import startSessionAction from './state/actions/start-session.ts';
 import { hasSessionInCollection } from './state/collections/sessions.ts';
 import { markStatusDirty } from './status-paint.ts';
 import { getLastFocusedSessionId, setLastFocusedSessionId } from './ui-prefs.ts';
 import { NOT_CONNECTED_TEXT } from './updates-view-core.ts';
 
+const SESSION_OPEN_ACTIONS = { 'start-session': startSessionAction, 'dismiss': dismissAction } as const;
+
 export function requestSessionOpen(id: string, statePolicy: SessionOpenStatePolicy = 'explicit-state') {
   const ui = sessionUIs.get(id);
   if (!ui) return null;
   const action = decideSessionOpenAction(ui.currentState, statePolicy);
-  if (action) sendSessionAction(ui, { type: action, id });
+  if (action) void runSessionAction(ui, id, SESSION_OPEN_ACTIONS[action]({ id }));
   return ui;
 }
 

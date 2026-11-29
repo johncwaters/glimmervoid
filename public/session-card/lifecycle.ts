@@ -3,7 +3,8 @@ import { ownerIdOf } from '#shared/parent-link.ts';
 import type { UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
 import { hasSessionDocs } from '../doc-editor/doc-editor.ts';
-import { sendControlMsg } from '../control-ws.ts';
+import dismissAction from '../state/actions/dismiss.ts';
+import { showSessionActionFailure } from './card-actions.ts';
 import { isMonitoringState } from '../dom-helpers.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { setHealthMonitorDebugMode } from '../health-monitor.ts';
@@ -279,7 +280,7 @@ export function markSessionSeen(sessionId: string) {
   if (!isPhoneLayout() && !document.hasFocus()) return;
   openManagerDecisionLine(sessionId);
   if (!needsAttention({ state: ui.currentState, unseenOutcome: ui.unseenOutcome })) return;
-  sendControlMsg({ type: 'dismiss', id: sessionId, expectedState: ui.currentState });
+  void showSessionActionFailure(sessionId, dismissAction({ id: sessionId, expectedState: ui.currentState }));
 }
 
 export function applyState(sessionId: unknown, nextState: unknown, stateSince: unknown) {
