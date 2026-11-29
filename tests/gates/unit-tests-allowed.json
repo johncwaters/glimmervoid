@@ -1,0 +1,34 @@
+{
+  "allowed": {
+    "tests/contracts-my-prs.test.ts": "contract",
+    "tests/contracts-team-review.test.ts": "contract",
+    "tests/contracts-trace.test.ts": "contract",
+    "tests/credential-decider-core.test.ts": "security",
+    "tests/data-messages-contract.test.ts": "contract",
+    "tests/frontend-plan-markdown.test.ts": "security",
+    "tests/git-changed-paths-core.test.ts": "security",
+    "tests/github-issue-prompt.test.ts": "security",
+    "tests/keyring-login-core.test.ts": "security",
+    "tests/settings-surface-audit.test.ts": "contract",
+    "tests/test-selection-core.test.ts": "contract"
+  },
+  "pending": [
+    "tests/add-session-picker-core.test.ts",
+    "tests/board-session-agent-card-core.test.ts",
+    "tests/board-session-agent-waits-core.test.ts",
+    "tests/board-session-dock-core.test.ts",
+    "tests/browser-harness-cases.test.ts",
+    "tests/chat-composer-core.test.ts",
+    "tests/settings-ui-cores.test.ts",
+    "tests/state-chat-outbox-core.test.ts",
+    "tests/state-hooks-core.test.ts",
+    "tests/state-packs-core.test.ts",
+    "tests/state-persist-core.test.ts",
+    "tests/state-seq-core.test.ts",
+    "tests/state-sessions-core.test.ts",
+    "tests/state-settings-core.test.ts",
+    "tests/state-studio-core.test.ts",
+    "tests/ui-primitives-core.test.ts",
+    "tests/view-registry-load.test.ts"
+  ]
+}

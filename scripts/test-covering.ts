@@ -2,13 +2,11 @@ import '../harness/support/git-local-env.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readImportsMap } from '../server/change-map/core/change-map-core.ts';
-import { buildImportGraph, extractImportSpecifiers } from '../server/core/import-graph-core.ts';
 import { clock } from '../shared/clock.ts';
 import {
-  ISOLATE_HOME_PATH,
   extractFixtureKeys,
   globalInfrastructureTriggerOf,
+  repoImportGraphOf,
   selectContinuityCases,
   selectCoveringTests,
 } from './core/test-selection-core.ts';
@@ -82,16 +80,12 @@ function scanRepoGraphAndFixtures(sourcePaths: readonly string[], changedPaths: 
   dependentsByPath: Map<string, Set<string>>;
   filesByFixtureKey: Map<string, string[]>;
 } {
-  const specifiersByPath = new Map<string, string[]>();
+  const sourceTextByPath = new Map<string, string>();
   const filesByFixtureKey = new Map<string, string[]>();
   for (const sourcePath of sourcePaths) {
-    if (sourcePath.endsWith('.json')) {
-      specifiersByPath.set(sourcePath, []);
-      continue;
-    }
+    if (sourcePath.endsWith('.json')) continue;
     const sourceText = fs.readFileSync(path.join(REPO_ROOT, sourcePath), 'utf8');
-    const specifiers = sourcePath === ISOLATE_HOME_PATH ? [] : extractImportSpecifiers(sourceText);
-    specifiersByPath.set(sourcePath, specifiers);
+    sourceTextByPath.set(sourcePath, sourceText);
     if (!sourcePath.startsWith('tests/') || sourcePath.startsWith('tests/gates/') || sourcePath.startsWith('tests/fixtures/')) continue;
     for (const fixtureKey of extractFixtureKeys(sourceText)) {
       const linkedFiles = filesByFixtureKey.get(fixtureKey) ?? [];
@@ -99,11 +93,11 @@ function scanRepoGraphAndFixtures(sourcePaths: readonly string[], changedPaths: 
       filesByFixtureKey.set(fixtureKey, linkedFiles);
     }
   }
-  for (const changedPath of changedPaths) {
-    if (!specifiersByPath.has(changedPath)) specifiersByPath.set(changedPath, []);
-  }
-  const packageJsonText = fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8');
-  const { dependentsByPath } = buildImportGraph({ specifiersByPath, importsMap: readImportsMap(packageJsonText) });
+  const { dependentsByPath } = repoImportGraphOf({
+    sourceTextByPath,
+    importlessPaths: [...sourcePaths.filter((sourcePath) => sourcePath.endsWith('.json')), ...changedPaths],
+    packageJsonText: fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
+  });
   return { dependentsByPath, filesByFixtureKey };
 }
 

@@ -1,4 +1,5 @@
-import { originByDependentPath } from '../../server/core/import-graph-core.ts';
+import { readImportsMap } from '../../server/change-map/core/change-map-core.ts';
+import { buildImportGraph, extractImportSpecifiers, extractTypeOnlySpecifiers, originByDependentPath } from '../../server/core/import-graph-core.ts';
 
 const FULL_SUITE_RATIO_CAP = 0.5;
 const ISOLATE_HOME_PATH = 'tests/helpers/isolate-home.ts';
@@ -17,6 +18,12 @@ const FIXTURE_PATH_PATTERN = /(?:tests\/)?fixtures\/([A-Za-z0-9._/-]+)/g;
 const FIXTURE_JOIN_PATTERN = /['"]fixtures['"]\s*,\s*['"]([A-Za-z0-9._-]+)['"]/g;
 const FIXTURE_FILENAME_PATTERN = /['"]([A-Za-z0-9._-]+\.(?:jsonl|json|txt|toml|pptx|py|go|rs|scip|md|yaml|yml|ts|js))['"]/g;
 const FIXTURE_DIR_TOKEN = /['"]fixtures['"]|(?:tests\/)?fixtures\b/;
+const PURE_NODE_BUILTINS: ReadonlySet<string> = new Set(
+  ['assert', 'assert/strict', 'test', 'path', 'path/posix', 'url', 'util', 'crypto', 'buffer', 'events', 'string_decoder', 'timers', 'timers/promises', 'querystring', 'zlib'].map(
+    (builtinName) => `node:${builtinName}`,
+  ),
+);
+const PURE_PACKAGES: ReadonlySet<string> = new Set(['zod', 'solid-js', '@solidjs/web', 'croner']);
 const CONTINUITY_CASE_FILE = /^public\/state\/(?:actions|collections)\/([^/]+)\.ts$/;
 const CONTINUITY_SHARED_PATH = /^(?:public\/state\/|shared\/contracts\/control\/|server\/control\/|harness\/browser\/continuity)|^public\/.*\.tsx$/;
 
@@ -40,6 +47,64 @@ interface TestSelectionResult {
   escalationReason: string | null;
   uncoveredPaths: string[];
   changedPublicFolders: string[];
+}
+
+interface RepoImportGraph {
+  specifiersByPath: Map<string, string[]>;
+  dependentsByPath: Map<string, Set<string>>;
+}
+
+type ImportsCounted = 'all' | 'runtime';
+
+function specifiersCountedIn(sourceText: string, importsCounted: ImportsCounted): string[] {
+  const specifiers = extractImportSpecifiers(sourceText);
+  if (importsCounted === 'all') return specifiers;
+  const typeOnlySpecifiers = new Set(extractTypeOnlySpecifiers(sourceText));
+  return specifiers.filter((specifier) => !typeOnlySpecifiers.has(specifier));
+}
+
+function repoImportGraphOf({
+  sourceTextByPath,
+  importlessPaths,
+  packageJsonText,
+  importsCounted = 'all',
+}: {
+  sourceTextByPath: ReadonlyMap<string, string>;
+  importlessPaths: readonly string[];
+  packageJsonText: string;
+  importsCounted?: ImportsCounted;
+}): RepoImportGraph {
+  const specifiersByPath = new Map<string, string[]>(importlessPaths.map((importlessPath) => [importlessPath, []]));
+  for (const [sourcePath, sourceText] of sourceTextByPath) {
+    specifiersByPath.set(sourcePath, sourcePath === ISOLATE_HOME_PATH ? [] : specifiersCountedIn(sourceText, importsCounted));
+  }
+  const { dependentsByPath } = buildImportGraph({ specifiersByPath, importsMap: readImportsMap(packageJsonText) });
+  return { specifiersByPath, dependentsByPath };
+}
+
+function packageNameOf(packageSpecifier: string): string {
+  const segments = packageSpecifier.split('/');
+  return packageSpecifier.startsWith('@') ? segments.slice(0, 2).join('/') : (segments[0] ?? packageSpecifier);
+}
+
+function namesModuleOutsidePureSets(specifier: string): boolean {
+  if (specifier.startsWith('.') || specifier.startsWith('#')) return false;
+  if (specifier.startsWith('node:')) return !PURE_NODE_BUILTINS.has(specifier);
+  return !PURE_PACKAGES.has(packageNameOf(specifier));
+}
+
+function pureUnitTestsIn({
+  testFiles,
+  specifiersByPath,
+  dependentsByPath,
+}: {
+  testFiles: readonly string[];
+  specifiersByPath: ReadonlyMap<string, readonly string[]>;
+  dependentsByPath: ReadonlyMap<string, ReadonlySet<string>>;
+}): string[] {
+  const pathsNamingOtherModules = [...specifiersByPath].filter(([, specifiers]) => specifiers.some(namesModuleOutsidePureSets)).map(([sourcePath]) => sourcePath);
+  const pathsReachingOtherModules = originByDependentPath(dependentsByPath, pathsNamingOtherModules);
+  return testFiles.filter((testFile) => !pathsReachingOtherModules.has(testFile)).sort();
 }
 
 type ContinuitySelection =
@@ -222,6 +287,8 @@ export {
   ISOLATE_HOME_PATH,
   extractFixtureKeys,
   globalInfrastructureTriggerOf,
+  pureUnitTestsIn,
+  repoImportGraphOf,
   selectContinuityCases,
   selectCoveringTests,
 };
