@@ -78,19 +78,16 @@ function isNpxCommand(command: string): boolean {
   return baseName === 'npx' || baseName === 'npx.cmd' || baseName === 'npx.exe';
 }
 
-function npxPackageArgOf(args: readonly string[]): string | null {
-  return args.find((argument) => argument.length > 0 && !argument.startsWith('-')) ?? null;
+function displayedCommandWordOf(commandWord: string): string {
+  const isReadAsOneWord = commandWord !== '' && !/[\s"]/.test(commandWord);
+  return isReadAsOneWord ? commandWord : `"${commandWord.replaceAll('"', '\\"')}"`;
 }
 
 function formatAcpAgentDoctorValue(entry: AcpAgentEntry, resolvedPath: string | null): string {
-  if (isNpxCommand(entry.command)) {
-    if (resolvedPath === null) return 'not found on PATH (npx is required)';
-    const packageSpec = npxPackageArgOf(entry.args);
-    if (packageSpec) return `${resolvedPath} (via npx; ${packageSpec} not downloaded)`;
-    return `${resolvedPath} (via npx; package not downloaded)`;
-  }
-  if (resolvedPath === null) return 'not found on PATH';
-  return resolvedPath;
+  const commandLine = [entry.command, ...entry.args].map(displayedCommandWordOf).join(' ');
+  if (resolvedPath === null) return `${commandLine}: not found on PATH`;
+  if (isNpxCommand(entry.command)) return `${commandLine}: ${resolvedPath}, npx fetches the package on first use`;
+  return `${commandLine}: ${resolvedPath}`;
 }
 
 export {

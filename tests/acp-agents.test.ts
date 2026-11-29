@@ -24,7 +24,7 @@ test('ACP agent table resolves built-in and config rows to launch commands and f
   const parsedConfig = Config.parse({
     projects: [],
     acpAgents: [
-      { id: 'my-acp', label: 'My ACP', command: 'my-acp-bin', args: ['--stdio'] },
+      { id: 'my-acp', label: 'My ACP', command: 'my-acp-bin', args: ['--stdio', '--model', 'Claude Opus', ''] },
     ],
   });
 
@@ -40,7 +40,7 @@ test('ACP agent table resolves built-in and config rows to launch commands and f
   const customLaunch = resolveAcpAgentLaunch('my-acp', parsedConfig.acpAgents);
   assert.equal(customLaunch.ok, true);
   assert.equal(customLaunch.file, 'my-acp-bin');
-  assert.deepEqual(customLaunch.args, ['--stdio']);
+  assert.deepEqual(customLaunch.args, ['--stdio', '--model', 'Claude Opus', '']);
 
   const unknownLaunch = resolveAcpAgentLaunch('nonexistent', parsedConfig.acpAgents);
   assert.equal(unknownLaunch.ok, false);
@@ -55,11 +55,11 @@ test('ACP agent table resolves built-in and config rows to launch commands and f
   };
   const claudeProbe: AcpAgentResolvability = describeAcpAgentResolvability(table.entries[0], probeOptions);
   assert.equal(claudeProbe.resolvable, true);
-  assert.match(claudeProbe.doctorValue, /\/usr\/bin\/npx \(via npx; @agentclientprotocol\/claude-agent-acp@0\.112\.0 not downloaded\)/);
+  assert.equal(claudeProbe.doctorValue, 'npx -y @agentclientprotocol/claude-agent-acp@0.112.0: /usr/bin/npx, npx fetches the package on first use');
 
   const missingCustomProbe = describeAcpAgentResolvability(table.entries[3], probeOptions);
   assert.equal(missingCustomProbe.resolvable, false);
-  assert.equal(missingCustomProbe.doctorValue, 'not found on PATH');
+  assert.equal(missingCustomProbe.doctorValue, 'my-acp-bin --stdio --model "Claude Opus" "": not found on PATH');
 
   for (const invalidRows of [
     [{ id: 'claude-code', label: 'Shadow', command: 'claude-acp', args: [] }],
