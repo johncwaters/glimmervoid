@@ -355,7 +355,7 @@ test('a scheduled pack launcher starts a session on its cron in the operator tim
   const hourMs = 60 * 60 * 1000;
   const firstFireAt = Date.parse('2026-11-13T03:00:00Z');
   let nowMs = firstFireAt - hourMs;
-  const armedTimers: { fire: () => void; delayMs: number; savedRunsAtArm: string }[] = [];
+  const armedTimers: { fire: () => unknown; delayMs: number; savedRunsAtArm: string }[] = [];
   const endedSessionIds = new Set<string>();
   let operatorTimezone = 'UTC';
   let budgetHoldReason: string | null = null;
@@ -368,7 +368,7 @@ test('a scheduled pack launcher starts a session on its cron in the operator tim
     isSessionLive: (sessionId: string) => config.projects.some((project) => project.id === sessionId) && !endedSessionIds.has(sessionId),
     liveSessionNames: () => config.projects.map((project) => project.name), maxScheduledSessions: () => 3, timezone: () => operatorTimezone,
     now: () => nowMs,
-    setTimeoutFn: (fire: () => void, delayMs: number) => {
+    setTimeoutFn: (fire: () => unknown, delayMs: number) => {
       const runsPathNow = packLauncherRunsPath(homeDir);
       armedTimers.push({ fire, delayMs, savedRunsAtArm: fs.statSync(runsPathNow, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(runsPathNow, 'utf8') : '' });
       return setTimeout(() => {}, 0);
@@ -379,9 +379,7 @@ test('a scheduled pack launcher starts a session on its cron in the operator tim
   createControlServer(controlDeps(config, { packLaunchers, generateProjectId: () => `scheduled-${config.projects.length}` }));
   const fireArmedTimer = async (atMs: number, timer = armedTimers.at(-1)) => {
     nowMs = atMs;
-    const timersBefore = armedTimers.length;
-    timer?.fire();
-    await waitFor(() => armedTimers.length > timersBefore);
+    await timer?.fire();
   };
   try {
     await packStore.start();
@@ -564,7 +562,7 @@ test('a scheduled pack launcher with catchUp starts one run at once for the runs
   const hourMs = 60 * 60 * 1000;
   const firstFireAt = Date.parse('2026-11-13T03:00:00Z');
   let nowMs = firstFireAt - hourMs;
-  const armedTimers: { fire: () => void; delayMs: number }[] = [];
+  const armedTimers: { fire: () => unknown; delayMs: number }[] = [];
   const startedNames: string[] = [];
   const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const bootLaunchers = async () => {
@@ -573,7 +571,7 @@ test('a scheduled pack launcher with catchUp starts one run at once for the runs
       operatorSaneYolo: () => true, onResolved: () => {}, log: { warn: () => {} }, runsPath: packLauncherRunsPath(homeDir),
       isSessionLive: () => false, liveSessionNames: () => [], maxScheduledSessions: () => 3, timezone: () => 'UTC',
       now: () => nowMs,
-      setTimeoutFn: (fire: () => void, delayMs: number) => {
+      setTimeoutFn: (fire: () => unknown, delayMs: number) => {
         armedTimers.push({ fire, delayMs });
         return setTimeout(() => {}, 0);
       },
@@ -597,9 +595,7 @@ test('a scheduled pack launcher with catchUp starts one run at once for the runs
     nowMs = firstFireAt + 50 * hourMs;
     await bootLaunchers();
     assert.equal(armedTimers.at(-1)?.delayMs, 0, 'two runs fell while Glimmervoid was down, so one catches up at once');
-    const timersBeforeFire = armedTimers.length;
-    armedTimers.at(-1)?.fire();
-    await waitFor(() => armedTimers.length > timersBeforeFire);
+    await armedTimers.at(-1)?.fire();
     assert.deepEqual(startedNames, ['Nightly checks'], 'the missed runs start one session, not one each');
     assert.equal(armedTimers.at(-1)?.delayMs, 22 * hourMs);
 

@@ -318,7 +318,7 @@ export function createPackLaunchers({
     noteAlarmsMayHaveChanged();
     if (nextFireAtByKey.size === 0) return;
     const delayMs = Math.min(Math.max(0, Math.min(...nextFireAtByKey.values()) - armedAt), LONGEST_SCHEDULE_TIMER_MS);
-    scheduleTimer = unrefTimer(setTimeoutFn(() => void fireDueLaunchers(), delayMs));
+    scheduleTimer = unrefTimer(setTimeoutFn(() => fireDueLaunchers(), delayMs));
   }
 
   function missedRunOf(entry: ScheduledPackEntry, zone: string, armedAt: number): number | null {
