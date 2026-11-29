@@ -2,13 +2,14 @@ import pty from "node-pty";
 import { assertLaunchable } from "../../server/child-process-safe.ts";
 import { requireExecutableSpawnHelper } from "../../server/node-pty-preflight.ts";
 import { requireRelayExecutable } from "../../server/runtime-paths.ts";
+import type { SessionState } from "../../shared/states.ts";
 import { errorMessage } from "../../shared/text.ts";
 import { NO_INPUT_READY_SCAN, scanInputReady } from "../core/input-ready-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import { isBenignPtySocketError } from "../core/pty-socket-error-core.ts";
 import { scanTerminalColorQueries } from "../core/terminal-color-query.ts";
 import type { TerminalColors } from "../core/terminal-color-query.ts";
-import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
+import { isComposerSubmit, LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import { createSessionOutput } from "../session-output.ts";
 import type { SessionOutputOptions } from "../session-output.ts";
 import { signalWindowChangeBelow } from "../window-change-signal.ts";
@@ -32,11 +33,6 @@ type PtySpawn = (
 
 type PtyLifecycle = "idle" | "live" | "exited";
 
-interface PtyHandle {
-  pid: number;
-  scopeUnit: string | null;
-}
-
 interface PtyDriverOptions extends Omit<SessionOutputOptions, "hasLivePty"> {
   sessionId: string;
   spawn: PtySpawn | null;
@@ -58,13 +54,9 @@ interface PtyDriver extends SessionDriver {
   readonly isMarkedLive: boolean;
   adoptProcess(process: SessionPty | null): void;
   setLive(isLive: boolean): void;
-  currentHandle(): PtyHandle | null;
-  forget(): void;
-  markExited(): void;
   streamOutput(): void;
   handleOutput(data: string): void;
   write(text: string): boolean;
-  resize(cols: number, rows: number): number | null;
   ptySize(): { cols: number; rows: number; seq: number };
   resetForStart(): void;
   spawnFunction(): PtySpawn;
@@ -190,6 +182,12 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     return resizeSeq;
   }
 
+  function writeRaw(text: string, state: SessionState): boolean {
+    if (!write(text)) return false;
+    if (isComposerSubmit(text, state)) output.forgetUnsubmittedComposerPaste();
+    return true;
+  }
+
   function stop(): boolean {
     if (!ptyProcess) return false;
     lifecycle = "exited";
@@ -197,13 +195,14 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     return true;
   }
 
-  return {
+  const driver: PtyDriver = {
     hasTerminal: true,
     get pid() { return ptyProcess ? ptyProcess.pid : null; },
     get scopeUnit() { return scopeUnit; },
     get isLive() { return isLive(); },
     get process() { return ptyProcess; },
     get isMarkedLive() { return lifecycle === "live"; },
+    get terminal() { return driver; },
     output,
     start,
     send: (text, deliverOptions) => output.deliver(text, deliverOptions),
@@ -215,7 +214,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     },
     adoptProcess(process) { ptyProcess = process; },
     setLive(isLiveNow) { lifecycle = isLiveNow ? "live" : "exited"; },
-    currentHandle: () => (ptyProcess ? { pid: ptyProcess.pid, scopeUnit } : null),
+    liveHandle: () => (ptyProcess ? { pid: ptyProcess.pid, scopeUnit } : null),
     forget() {
       ptyProcess = null;
       scopeUnit = null;
@@ -224,7 +223,13 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     streamOutput,
     handleOutput,
     write,
+    writeRaw,
     resize,
+    hasPendingPaste: () => output.hasPendingPaste(),
+    clearPendingPaste: () => output.clearPendingPaste(),
+    isDeliveryInFlight: () => output.isDeliveryInFlight(),
+    outputStats: () => output.stats(),
+    dispose: () => output.disposeScreenKeeper(),
     ptySize() {
       const size = output.ptySize();
       return { cols: size.cols, rows: size.rows, seq: resizeSeq };
@@ -237,6 +242,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     useSpawnFunction(spawn) { spawnFunction = spawn; },
     spawnsWithNodePty: () => spawnFunction === spawnWithNodePty,
   };
+  return driver;
 }
 
 export { createPtyDriver };

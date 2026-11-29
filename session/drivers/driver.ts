@@ -1,6 +1,9 @@
 import type { McpServer, PermissionOption, SessionUpdate, StopReason, ToolKind } from "@agentclientprotocol/sdk";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
+import type { SessionState } from "../../shared/states.ts";
 import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-core.ts";
+import type { OutputRingStats } from "../core/output-ring.ts";
+import type { PtyDriver } from "./pty-driver.ts";
 
 interface DriverLaunch {
   file: string;
@@ -69,12 +72,48 @@ interface SessionDriver {
   interrupt(): void;
   stop(): boolean;
   subscribe(listener: DriverListener): () => void;
+  readonly terminal: PtyDriver | null;
+  liveHandle(): { pid: number; scopeUnit: string | null } | null;
+  forget(): void;
+  markExited(): void;
+  resize(cols: number, rows: number): number | null;
+  hasPendingPaste(): boolean;
+  clearPendingPaste(): void;
+  isDeliveryInFlight(isPromptOpen: boolean): boolean;
+  outputStats(): OutputRingStats | null;
+  writeRaw(text: string, state: SessionState): boolean;
+  dispose(): void;
 }
 
 type SessionDriverChoice =
   | { kind: "pty" }
   | { kind: "acp"; command: { file: string; args: string[] }; mcpServers: McpServer[]; clientVersion: string }
   | { kind: "stopped"; reason: string };
+
+type NoTerminalMemberName =
+  | "terminal"
+  | "forget"
+  | "markExited"
+  | "resize"
+  | "hasPendingPaste"
+  | "clearPendingPaste"
+  | "isDeliveryInFlight"
+  | "outputStats"
+  | "writeRaw"
+  | "dispose";
+
+const NO_TERMINAL_MEMBERS: Pick<SessionDriver, NoTerminalMemberName> = Object.freeze({
+  terminal: null,
+  forget() {},
+  markExited() {},
+  resize: () => null,
+  hasPendingPaste: () => false,
+  clearPendingPaste() {},
+  isDeliveryInFlight: (isPromptOpen: boolean) => isPromptOpen,
+  outputStats: () => null,
+  writeRaw: () => false,
+  dispose() {},
+});
 
 const SESSION_DRIVER_EVENTS = Object.freeze({
   agentSession: "driver-agent-session",
@@ -96,7 +135,7 @@ interface SessionDriverEventPayloads {
   [SESSION_DRIVER_EVENTS.promptError]: { message: string };
 }
 
-export { SESSION_DRIVER_EVENTS };
+export { NO_TERMINAL_MEMBERS, SESSION_DRIVER_EVENTS };
 export type {
   DriverEvent,
   DriverFailureStage,

@@ -29,7 +29,7 @@ import { execFile } from "../server/child-process-safe.ts";
 import { createPtyDriver } from "./drivers/pty-driver.ts";
 import type { PtyDriver, PtySpawn, SessionPty } from "./drivers/pty-driver.ts";
 import { createAcpDriver } from "./drivers/acp-driver.ts";
-import { SESSION_DRIVER_EVENTS } from "./drivers/driver.ts";
+import { NO_TERMINAL_MEMBERS, SESSION_DRIVER_EVENTS } from "./drivers/driver.ts";
 import type { DriverEvent, DriverPermissionRequest, DriverQuestion, SessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
 import { ACP_TURN_AT_START, acpStatusEventFor, stepAcpStatus } from "./core/acp-status-core.ts";
 import type { AcpStatusInput, AcpTurn } from "./core/acp-status-core.ts";
@@ -75,7 +75,7 @@ import {
   nextStateClock,
 } from "./core/state-machine.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
-import { decideWaitingInput, isComposerSubmit, isOperatorKeystroke, isPromptSubmit, isWaitingOnHookRaisedPrompt, LONE_ESCAPE } from "./core/waiting-input-core.ts";
+import { decideWaitingInput, isOperatorKeystroke, isPromptSubmit, isWaitingOnHookRaisedPrompt, LONE_ESCAPE } from "./core/waiting-input-core.ts";
 import { decideExitTransition } from "./core/exit-transition.ts";
 import { decideTeardown, NO_TEARDOWN } from "./core/session-teardown.ts";
 import type { Teardown, TeardownAction } from "./core/session-teardown.ts";
@@ -299,6 +299,8 @@ function createStoppedDriver(): SessionDriver {
     interrupt() {},
     stop() { return false; },
     subscribe() { return () => {}; },
+    ...NO_TERMINAL_MEMBERS,
+    liveHandle: () => null,
   };
 }
 
@@ -879,12 +881,13 @@ class Session extends EventEmitter {
   }
 
   _terminal(): PtyDriver {
-    if (this._pty === null) throw new Error(`session ${this.id} runs on the ACP driver and has no terminal`);
-    return this._pty;
+    const terminal = this._driver.terminal;
+    if (terminal === null) throw new Error(`session ${this.id} runs on the ACP driver and has no terminal`);
+    return terminal;
   }
 
   get _ptyAlive(): boolean {
-    return this._pty?.isMarkedLive ?? this._driver.isLive;
+    return this._driver.terminal?.isMarkedLive ?? this._driver.isLive;
   }
 
   set _ptyAlive(isAlive: boolean) {
@@ -892,7 +895,7 @@ class Session extends EventEmitter {
   }
 
   get ptyProcess(): SessionPty | null {
-    return this._pty?.process ?? null;
+    return this._driver.terminal?.process ?? null;
   }
 
   set ptyProcess(process: SessionPty | null) {
@@ -1708,18 +1711,15 @@ class Session extends EventEmitter {
         options.onSettled?.(settlement, detail);
       },
     });
-    if (outcome.ok && this._pty === null) this._stepAcpStatus({ kind: "prompt-accepted" });
+    if (outcome.ok && !this._driver.hasTerminal) this._stepAcpStatus({ kind: "prompt-accepted" });
     return outcome;
   }
 
 
-  hasPendingPaste(): boolean { return this._pty?.output.hasPendingPaste() ?? false; }
-  isDeliveryInFlight(): boolean {
-    if (this._pty !== null) return this._pty.output.isDeliveryInFlight();
-    return this._acpTurn.isPromptOpen;
-  }
+  hasPendingPaste(): boolean { return this._driver.hasPendingPaste(); }
+  isDeliveryInFlight(): boolean { return this._driver.isDeliveryInFlight(this._acpTurn.isPromptOpen); }
 
-  _clearPendingPaste(): void { this._pty?.output.clearPendingPaste(); }
+  _clearPendingPaste(): void { this._driver.clearPendingPaste(); }
 
   hasUnmergedWork() { return this.worktreeLifecycle.hasUnmergedWork(); }
 
@@ -1771,9 +1771,9 @@ class Session extends EventEmitter {
       pendingRestart: this.pendingRestart,
       hasPty: this.ptyProcess !== null,
       ptyPid: this._driver.pid,
-      outputBufferEntries: this._pty?.output.stats().entries ?? 0,
-      outputBufferBytes: this._pty?.output.stats().bytes ?? 0,
-      outputBufferTotal: this._pty?.output.stats().total ?? 0,
+      outputBufferEntries: this._driver.outputStats()?.entries ?? 0,
+      outputBufferBytes: this._driver.outputStats()?.bytes ?? 0,
+      outputBufferTotal: this._driver.outputStats()?.total ?? 0,
       auditLogLength: this.auditLog.length,
       dataListenerCount: this.listenerCount("data"),
       hookSeen: this.hookSeen,
@@ -1947,7 +1947,7 @@ class Session extends EventEmitter {
     if (previousPty) {
       console.warn(`[session:${this.name}] start() called while PTY exists - killing previous PTY first`);
       this._reaper.killReap = this._reaper.reapTreeOnce(previousPty.pid, previousPty.scopeUnit);
-      this._pty?.forget();
+      this._driver.forget();
     }
 
     const pendingReaps = this._reaper.awaitPendingReaps();
@@ -2009,10 +2009,10 @@ class Session extends EventEmitter {
     }
     this._launch.clearApprovedLaunches();
 
-    if (this._pty === null) {
+    if (!this._driver.hasTerminal) {
       return this._startAcpAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv: launchSecretEnv.env, packMcpLaunch });
     }
-    const terminal = this._pty;
+    const terminal = this._terminal();
 
     if (this.worktreeDir) {
       this.worktreeLifecycle.startWatching();
@@ -2259,9 +2259,7 @@ class Session extends EventEmitter {
   }
 
   _liveAgentHandle(): { pid: number; scopeUnit: string | null } | null {
-    if (this._pty !== null) return this._pty.currentHandle();
-    const pid = this._driver.pid;
-    return pid !== null && this._driver.isLive ? { pid, scopeUnit: this._driver.scopeUnit } : null;
+    return this._driver.liveHandle();
   }
 
   _inputReadyCondition(): InputReadyCondition | undefined {
@@ -2448,7 +2446,7 @@ class Session extends EventEmitter {
         if (this.listenerCount("data") > 0) this.emit("data", event.data);
         return;
       case "exit":
-        if (this._pty === null && this.state === STATES.INITIALIZING) return;
+        if (!this._driver.hasTerminal && this.state === STATES.INITIALIZING) return;
         void this._handleSpawnedPtyExit(event.exitCode, event.signal);
         return;
       case "agent-session": {
@@ -2569,14 +2567,14 @@ class Session extends EventEmitter {
 
   async _handlePtyExit(exitCode: number, signal: ExitSignal): Promise<void> {
     const exitedPid = this._driver.pid;
-    const exitedPty = this._pty?.currentHandle() ?? (exitedPid === null ? null : { pid: exitedPid, scopeUnit: this._driver.scopeUnit });
+    const exitedPty = exitedPid === null ? null : { pid: exitedPid, scopeUnit: this._driver.scopeUnit };
     this._resetDetectionSources({ quiet: false, clearTracking: true });
     this._dispatchAttention({ type: "teardown" });
 
     this._hooks.cleanup();
     this._launch.releaseAcpAgentHome();
-    this._pty?.markExited();
-    this._pty?.forget();
+    this._driver.markExited();
+    this._driver.forget();
     this._lastClaudeSessionReport = null;
     this._promptNotes.dropResumeNote();
     if (this._acpLoadFallback === "pending") this._acpLoadFallback = "armed";
@@ -2629,9 +2627,8 @@ class Session extends EventEmitter {
       this._recorder.writeInput(text);
     }
 
-    if (this._pty === null || !this._pty.write(text)) return;
+    if (!this._driver.writeRaw(text, this.state)) return;
     if (!isPromptSubmit(text)) return;
-    if (isComposerSubmit(text, this.state)) this._pty.output.forgetUnsubmittedComposerPaste();
     this._observeCompaction("resume");
     this._titleGate = "open";
   }
@@ -2650,7 +2647,7 @@ class Session extends EventEmitter {
   stopFromChat(sendNextEntryId?: string): void {
     const isTurnEndHeldForBackgroundWork = this._isTurnEndHeldForBackgroundWork();
     if (sendNextEntryId !== undefined) {
-      const isTurnRunning = this.state === STATES.RUNNING || isTurnEndHeldForBackgroundWork || (this._pty === null && this._acpTurn.isPromptOpen);
+      const isTurnRunning = this.state === STATES.RUNNING || isTurnEndHeldForBackgroundWork || (!this._driver.hasTerminal && this._acpTurn.isPromptOpen);
       if (!isTurnRunning || !this._chatOutbox.sendNext(sendNextEntryId)) return;
       if (isTurnEndHeldForBackgroundWork) {
         this._chatOutbox.drain();
@@ -2662,7 +2659,7 @@ class Session extends EventEmitter {
       if (!isStopAlreadyAsked) this._chatOutbox.queue(STOP_BACKGROUND_WORK_TEXT, [], "stop-background");
       return;
     }
-    if (this._pty === null) {
+    if (!this._driver.hasTerminal) {
       this.interrupt();
       return;
     }
@@ -2759,7 +2756,7 @@ class Session extends EventEmitter {
     if (this._recorder) {
       this._recorder.writeResize(cols, rows);
     }
-    const resizeSeq = this._pty?.resize(cols, rows) ?? null;
+    const resizeSeq = this._driver.resize(cols, rows);
     if (resizeSeq === null) return;
     this.emit("resize", { cols, rows, seq: resizeSeq });
   }
@@ -2961,7 +2958,7 @@ class Session extends EventEmitter {
       this._recorder.close();
     }
     this.worktreeLifecycle.stopWatching();
-    this._pty?.output.disposeScreenKeeper();
+    this._driver.dispose();
     this._titleSource.destroy();
     this._statusSource.destroy();
     this.emit("teardown", { id: this.id, cause });

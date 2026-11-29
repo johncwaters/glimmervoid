@@ -35,6 +35,7 @@ import {
 import type { AcpPhase } from "../core/acp-driver-core.ts";
 import type { ResolvedHookTool } from "../core/hook-tools.ts";
 import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-core.ts";
+import { NO_TERMINAL_MEMBERS } from "./driver.ts";
 import type { DriverEvent, DriverFailureStage, DriverLaunch, DriverListener, SessionDriver } from "./driver.ts";
 
 interface AcpDriverOptions {
@@ -364,6 +365,10 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     connection.agent.notify(methods.agent.session.cancel, { sessionId: agentSessionId }).catch((error: unknown) => reportFailure(generation, "prompt", error));
   }
 
+  function isLive(): boolean {
+    return phase === "opening" || phase === "ready";
+  }
+
   function stop(): boolean {
     if (child === null || child.pid === undefined) return false;
     phase = "closed";
@@ -378,7 +383,8 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     hasTerminal: false,
     get pid() { return child?.pid ?? null; },
     get scopeUnit() { return scopeUnit; },
-    get isLive() { return phase === "opening" || phase === "ready"; },
+    get isLive() { return isLive(); },
+    ...NO_TERMINAL_MEMBERS,
     start,
     send,
     interrupt,
@@ -386,6 +392,10 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    liveHandle() {
+      const pid = child?.pid ?? null;
+      return pid !== null && isLive() ? { pid, scopeUnit } : null;
     },
   };
 }
