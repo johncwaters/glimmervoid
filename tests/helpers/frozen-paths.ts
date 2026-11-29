@@ -15,6 +15,18 @@ export function frozenFeatureOfPath(repoPath: string, prefixesByFeature: FrozenP
   return null;
 }
 
+function looseFormOf(repoPathOrPrefix: string): string {
+  return repoPathOrPrefix.toLowerCase().replace(/\.[cm]?[jt]sx?$/, '').replaceAll('-', '');
+}
+
+export function frozenFeatureOfLoosePath(repoPath: string, prefixesByFeature: FrozenPathPrefixesByFeature): string | null {
+  const loosePath = looseFormOf(repoPath);
+  for (const [feature, pathPrefixes] of Object.entries(prefixesByFeature)) {
+    if (pathPrefixes.some((pathPrefix) => loosePath.startsWith(looseFormOf(pathPrefix)))) return feature;
+  }
+  return null;
+}
+
 export const FROZEN_MESSAGE_CONTRACT_FILES: readonly string[] = [
   'shared/contracts/control/community-messages.ts',
   'shared/contracts/control/github-messages.ts',

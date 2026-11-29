@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { relativeImportBasePath } from '../../server/core/import-graph-core.ts';
+import { frozenFeatureOfLoosePath, readFrozenPathPrefixesByFeature } from '../helpers/frozen-paths.ts';
+import { excludedAreaOfPath } from '../helpers/ratchet-buckets.ts';
 import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 
 const REPO_ROOT = path.join(import.meta.dirname, '../..');
@@ -39,18 +41,6 @@ const SVG_DOM_BUILDER_EXPORTS = new Set([
   'createSvgShape',
   'createSvgIcon',
   'createLineIcon',
-]);
-
-const NEVER_CONVERTED_FROZEN_DIRS = new Set([
-  'wargames',
-  'arena',
-  'radar',
-  'community',
-  'usage',
-  'animals',
-  'merge-celebration',
-  'flying-animals',
-  'nyan',
 ]);
 
 const JS_TO_TS_EXTENSION: Readonly<Record<string, string>> = {
@@ -122,76 +112,12 @@ function normalizedStemOf(repoPath: string): string {
   return normalizeToken(path.posix.basename(repoPath));
 }
 
-function normalizedSubpathTokens(repoPath: string, prefixSegmentCount: number): string[] {
-  const segments = repoPath.toLowerCase().split('/').slice(prefixSegmentCount);
-  return segments.map((segment) => normalizeToken(segment));
-}
-
-function matchesAnyPrefix(tokens: readonly string[], prefixes: readonly string[]): boolean {
-  return tokens.some((token) => prefixes.some((prefix) => token.startsWith(prefix)));
-}
+const FROZEN_PATH_PREFIXES_BY_FEATURE = readFrozenPathPrefixesByFeature();
 
 function neverConvertedAreaOf(repoPath: string): string | null {
-  const lowerPath = repoPath.toLowerCase();
-  if (!lowerPath.startsWith('public/')) return null;
-
-  const segments = lowerPath.split('/');
-  const topSegment = segments[1] ?? '';
-  if (segments.length >= 3 && NEVER_CONVERTED_FROZEN_DIRS.has(topSegment)) {
-    return `frozen feature (${topSegment})`;
-  }
-
-  const rootTokens = normalizedSubpathTokens(lowerPath, 1);
-  if (matchesAnyPrefix(rootTokens.slice(0, 1), ['flyinganimal', 'nyan', 'mergecelebration'])) {
-    return 'frozen feature (celebration extras)';
-  }
-  if (segments.length === 2 && (rootTokens[0] === 'renderscheduler' || rootTokens[0] === 'terminalcolorreport')) {
-    return 'xterm terminal';
-  }
-
-  if (topSegment === 'github') {
-    const tokens = normalizedSubpathTokens(lowerPath, 2);
-    if (matchesAnyPrefix(tokens, ['teamreview', 'review']) || tokens.includes('prqueuecolumns')) {
-      return 'frozen feature (team review)';
-    }
-    return null;
-  }
-
-  if (topSegment === 'whiteboard') {
-    const tokens = normalizedSubpathTokens(lowerPath, 2);
-    if (
-      matchesAnyPrefix(tokens, [
-        'boardgl',
-        'boardcanvaspainter',
-        'boardpaintworker',
-        'boardpaintprotocol',
-        'boardflowlayer',
-        'renderer',
-        'paintworker',
-      ])
-    ) {
-      return 'board renderer and paint worker';
-    }
-    return null;
-  }
-
-  if (topSegment === 'session-card') {
-    const tokens = normalizedSubpathTokens(lowerPath, 2);
-    if (matchesAnyPrefix(tokens, ['terminal', 'xterm', 'touchscroll', 'touchselect', 'selectionmirror', 'webgl'])) {
-      return 'xterm terminal';
-    }
-    return null;
-  }
-
-  if (topSegment === 'chat') {
-    const tokens = normalizedSubpathTokens(lowerPath, 2);
-    if (matchesAnyPrefix(tokens, ['chatfeed', 'sticktobottom'])) {
-      return 'chat feed';
-    }
-    return null;
-  }
-
-  return null;
+  const frozenFeature = frozenFeatureOfLoosePath(repoPath, FROZEN_PATH_PREFIXES_BY_FEATURE);
+  if (frozenFeature !== null) return `frozen feature (${frozenFeature})`;
+  return excludedAreaOfPath(repoPath);
 }
 
 function normalizeTsExtension(normalizedPath: string): string {
@@ -517,6 +443,7 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/radar/RadarPanel.tsx',
     'public/community/CommunityPanel.tsx',
     'public/github/TeamReviewPanel.tsx',
+    'public/doc-editor/DocEditor.tsx',
     'public/github/team-review/SubPanel.tsx',
     'public/github/review-queue/QueueRow.tsx',
     'public/github/PrQueueColumns.tsx',
@@ -539,7 +466,7 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/whiteboard/BoardsView.tsx',
     'public/chat/Composer.tsx',
   ]);
-  assert.equal(neverConvertedViolations.length, 22, `expected 22 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
+  assert.equal(neverConvertedViolations.length, 23, `expected 23 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
   assert.equal(
     neverConvertedViolations.filter((entry) => entry.includes('StudioCard.tsx') || entry.includes('MyPrsPanel.tsx') || entry.includes('BoardsView.tsx') || entry.includes('Composer.tsx')).length,
     0,
