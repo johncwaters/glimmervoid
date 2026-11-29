@@ -1875,6 +1875,14 @@
     {
       "name": "kobalte",
       "definition": "The @kobalte/core headless Solid 2 component library dashboard islands use for focus, keyboard, ARIA and positioning, styled only by this project's own classes"
+    },
+    {
+      "name": "primitive",
+      "definition": "A shared dashboard control under public/ui/ (a button, field, notice, select, combobox and the like) that views compose. Its layout defaults sit in the primitive-layout cascade layer and its look in primitive-look, so a view can place a primitive but not restyle it."
+    },
+    {
+      "name": "combobox",
+      "definition": "The dashboard's picker primitive (public/ui/Combobox.tsx): a text field with a filtered list of options, built on Kobalte for focus, keyboard and positioning. The chat model picker is one."
     }
   ],
   "retired": [
