@@ -27,6 +27,7 @@ type CommonButtonProps = {
   hidden?: boolean;
   class?: string;
   ariaLabel?: string;
+  type?: 'button' | 'submit';
   ref?: (element: HTMLButtonElement) => void;
 };
 
@@ -83,6 +84,7 @@ export function Button(props: ButtonProps): JSX.Element {
   return (
     <Pressable
       ref={props.ref}
+      type={props.type}
       class={className()}
       data-variant={descriptor().variant}
       data-size={descriptor().size}

@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Clicking a setting's title no longer changes the address to that setting.** Use the # button beside it to copy the setting's link, by mouse or keyboard.
 
+### Fixed
+
+- **The Send button in Chat sends again.** Tapping or clicking it did nothing since 0.67.0; only Enter sent a message.
+
 ## [0.67.0] - 2026-11-28
 
 ### Added

@@ -274,7 +274,7 @@ export function Composer(props: ComposerProps): JSX.Element {
           data-turn-running={slotState().dataTurnRunning}
         >
           <Button
-            ref={(element) => { element.type = 'submit'; }}
+            type="submit"
             variant="primary-icon"
             size="large"
             label="Send"
