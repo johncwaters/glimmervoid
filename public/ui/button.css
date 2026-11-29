@@ -74,6 +74,7 @@
 
   html:not([data-layout="phone"]) .ui-button:not([data-variant$="icon"]):has(> .ui-button-shortcut) {
     padding-inline-end: calc((var(--button-inner-height) - var(--button-shortcut-size)) / 2);
+    border-color: transparent;
   }
 
   .ui-button[data-size="small"] {

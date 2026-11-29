@@ -126,7 +126,7 @@ Every action button is `button()` from `public/ui/button.ts`, and a link drawn a
 - **Variants:** primary (lavender outline, the one forward action in a group), secondary (base border, Cancel, Edit, Copy), danger (red-tinted outline, an action that loses work, always behind a confirm), quiet (no border, a low-stakes extra), icon (square, glyph only, label carried as the accessible name and hover tip).
 - **Sizes:** default for dialogs and panels, small for dense rows and card chrome. The phone layout draws default buttons 44px tall and small ones 32px; an invisible extension brings any smaller button's hit area to 32px tall, and to 44px on every side on a coarse pointer, since a mouse extension that also reached sideways would steal clicks from a neighbor 2px away (`tests/gates/ui-primitives.test.ts` fails without it).
 - **No state in the button:** the label never changes and nothing renders inside it while work runs; disable it and put progress or a new-output dot beside it.
-- **Pressed and shortcut:** a button that toggles or marks the picked choice carries `aria-pressed`, drawn with a lavender fill; a keyboard shortcut shows as a key cap after the label, hidden on the phone, which has no keyboard.
+- **Pressed and shortcut:** a button that toggles or marks the picked choice carries `aria-pressed`, drawn with a lavender fill; a keyboard shortcut shows as a key cap after the label, and a button showing one draws no outline of its own, because an outlined key cap inside an outlined button reads as a button nested in a button. The phone, which has no keyboard, hides the key cap and keeps the button's outline.
 - **Layout belongs to the parent:** `button()` takes no class, so spacing, alignment and placement come from the container.
 
 ### Section Heading
@@ -158,7 +158,7 @@ A labelled checkbox is `checkbox()` and one choice of a radio group is `radio()`
 ### Key Caps
 A keyboard key is `keycap(text, { tone })` (tone `neutral` or `accent`) from `public/ui/keycap.ts` (look in `public/ui/keycap.css`), and a chord of keys is `keyChord(keys)`, the caps joined by a muted `+`; `setKeyChordKeys(chord, keys)` redraws a chord in place when its binding changes, and a chord marked `data-look="raised"` draws pressed keys tinted by its container's `--keycap-tone`. Platform naming (Cmd or Alt) stays in `public/shortcuts.ts`, which draws through them.
 - **Look:** bold mono `--type-meta` in Paper on the surface fill, `--chip-height` tall with `--chip-padding-inline` each side (a tag's size), a 1px Rule border at the 2px pill radius, so a key reads as a key and not as a chip or a button. The caps of a chord sit 6px apart.
-- **Layout belongs to the parent:** neither takes a class; a surface that hides its caps on the phone, which has no keyboard, hides its own container. A button's own shortcut cap (`button({ shortcutKey })`) keeps its in-button look.
+- **Layout belongs to the parent:** neither takes a class; a surface that hides its caps on the phone, which has no keyboard, hides its own container. A button's own shortcut cap (`button({ shortcutKey })`) keeps its own look, and is that button's one outlined shape (see Buttons).
 
 ### Meter
 A horizontal track and fill showing one value from 0 to 1 is `meter()` from `public/ui/meter.ts` (look in `public/ui/meter.css`); it returns `{ element, setValue, setTone }`.
