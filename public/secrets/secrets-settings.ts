@@ -1,16 +1,18 @@
-import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { ProjectApprovals } from '#shared/contracts/secrets.ts';
 import { SECRET_MANAGER_LABELS, SecretManager } from '#shared/contracts/secrets.ts';
 import type { SettingsSetting } from '#shared/settings/registry.ts';
 import { createActionStatus, requestFailureText } from '../action-status.ts';
 import type { ActionStatusTone } from '../action-status.ts';
-import { sendControlMsg, sendControlRequest } from '../control-ws.ts';
+import { sendControlRequest } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
 import { settingById, storedValue } from '../settings/settings-panel-state.ts';
 import { button } from '../ui/button.ts';
 import { detailsBlock } from '../ui/disclosure.ts';
 import { buildGithubConnectSection } from './github-connect.ts';
 import { buildCommitSigningSection } from './commit-signing.ts';
+import ageFileRemoveAction from '../state/actions/age-file-remove.ts';
+import secretRevokeAction from '../state/actions/secret-revoke.ts';
+import { secretAgeFileNames, secretApprovalsByProject, watchSecretApprovals } from '../state/collections/secret-approvals.ts';
 
 const SECRETS_NOTE = 'Secrets agents may read from your password manager, per project. Revoking one makes the next request ask again.';
 
@@ -19,8 +21,6 @@ const SOURCE_TEST_TIMEOUT_MS = 130_000;
 
 const AGE_FILE_NOTE = 'Names whose values Glimmervoid keeps encrypted in the age file on this machine. Removing one deletes its value; an agent that asks again gets a field on its card to type a new one.';
 
-let approvalsByProject: readonly ProjectApprovals[] | null = null;
-let ageFileNames: readonly string[] = [];
 let secretsContainer: HTMLElement | null = null;
 
 function approvalArticle(project: string, approval: ProjectApprovals['approvals'][number]): HTMLElement {
@@ -30,7 +30,7 @@ function approvalArticle(project: string, approval: ProjectApprovals['approvals'
   heading.append(el('h2', 'settings-view-setting-title', approval.name));
   text.append(heading, el('p', 'settings-view-setting-description', approval.isAllowed ? 'Always allowed' : 'Denied'));
   const control = el('div', 'settings-view-setting-control');
-  control.append(button({ variant: 'secondary', label: 'Revoke', action: 'secret-revoke', onClick: () => { sendControlMsg({ type: 'secret-revoke', project, name: approval.name }); } }));
+  control.append(button({ variant: 'secondary', label: 'Revoke', action: 'secret-revoke', onClick: () => { void secretRevokeAction({ project, name: approval.name }); } }));
   article.append(text, control);
   return article;
 }
@@ -42,12 +42,13 @@ function ageFileArticle(name: string): HTMLElement {
   heading.append(el('h2', 'settings-view-setting-title', name));
   text.append(heading, el('p', 'settings-view-setting-description', 'Saved in the age file'));
   const control = el('div', 'settings-view-setting-control');
-  control.append(button({ variant: 'secondary', label: 'Remove', action: 'age-file-remove', onClick: () => { sendControlMsg({ type: 'age-file-remove', name }); } }));
+  control.append(button({ variant: 'secondary', label: 'Remove', action: 'age-file-remove', onClick: () => { void ageFileRemoveAction({ name }); } }));
   article.append(text, control);
   return article;
 }
 
 function ageFileGroup(): HTMLElement[] {
+  const ageFileNames = secretAgeFileNames();
   if (ageFileNames.length === 0) return [];
   return [el('h2', 'settings-view-subsection-title', 'Age file'), el('p', 'settings-view-setting-description', AGE_FILE_NOTE), ...ageFileNames.map(ageFileArticle)];
 }
@@ -58,6 +59,7 @@ function projectGroup(row: ProjectApprovals): HTMLElement[] {
 
 function secretsContent(): HTMLElement[] {
   const intro = el('p', 'settings-view-section-description', SECRETS_NOTE);
+  const approvalsByProject = secretApprovalsByProject();
   if (!approvalsByProject) return [intro, el('p', 'settings-view-setting-description', 'Waiting for the server to list approvals.')];
   if (approvalsByProject.length === 0) return [intro, el('p', 'settings-view-setting-description', 'No approvals yet. An agent that runs glimmervoid need asks on its session card first.'), ...ageFileGroup()];
   return [intro, ...approvalsByProject.flatMap(projectGroup), ...ageFileGroup()];
@@ -68,11 +70,7 @@ function repaintSecrets(): void {
   secretsContainer.replaceChildren(...secretsContent());
 }
 
-function applySecretApprovals(message: ServerMessageOf<'secret-approvals'>): void {
-  approvalsByProject = message.projects;
-  ageFileNames = message.ageFileNames;
-  repaintSecrets();
-}
+watchSecretApprovals(repaintSecrets);
 
 function testDetails(detail: string): HTMLElement {
   const details = detailsBlock(detail);
@@ -149,4 +147,4 @@ function renderGithubPage(container: HTMLElement): void {
   container.append(githubStack);
 }
 
-export { applySecretApprovals, buildVaultConnectionSlot, renderGithubPage, renderSecretsPage };
+export { buildVaultConnectionSlot, renderGithubPage, renderSecretsPage };

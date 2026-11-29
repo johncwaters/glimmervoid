@@ -73,6 +73,8 @@ const MODULE_URLS = {
   repositoryClonesCollection: '/state/collections/repository-clones.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
   agentLogins: '/agent-logins.ts',
+  secretsSettings: '/secrets/secrets-settings.ts',
+  secretApprovalsCollection: '/state/collections/secret-approvals.ts',
   dialogs: '/dialogs.ts',
   agentAccountsCollection: '/state/collections/agent-accounts.ts',
   addRepoRoots: '/state/actions/add-repo-roots.ts',
@@ -1215,6 +1217,67 @@ function signInRequestCase(spec: SignInCaseSpec): ActionContinuityCase {
   };
 }
 
+
+const SECRETS_CASE_CONTAINER_ID = 'continuity-secrets-case';
+const SECRETS_CASE_PROJECT = 'continuity-project';
+const SECRETS_CASE_APPROVAL = 'CONTINUITY_TOKEN';
+const SECRETS_CASE_AGE_NAME = 'CONTINUITY_AGE';
+const SECRETS_ACTION_SETTLE_MS = 6000;
+
+async function mountContinuitySecretsPage(page: Page): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.secretsSettings, MODULE_URLS.secretApprovalsCollection, MODULE_URLS.defineCollection]);
+  await page.evaluate(({ settingsUrl, defineCollectionUrl, containerId, project, approvalName, ageName }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('secret-approvals', { type: 'secret-approvals', projects: [{ project, approvals: [{ name: approvalName, isAllowed: true }] }], ageFileNames: [ageName] });
+    document.getElementById(containerId)?.remove();
+    const container = document.createElement('div');
+    container.id = containerId;
+    document.body.append(container);
+    (cache[settingsUrl].renderSecretsPage as (host: HTMLElement) => void)(container);
+  }, { settingsUrl: MODULE_URLS.secretsSettings, defineCollectionUrl: MODULE_URLS.defineCollection, containerId: SECRETS_CASE_CONTAINER_ID, project: SECRETS_CASE_PROJECT, approvalName: SECRETS_CASE_APPROVAL, ageName: SECRETS_CASE_AGE_NAME });
+}
+
+async function unmountContinuitySecretsPage(page: Page): Promise<void> {
+  await page.evaluate(({ defineCollectionUrl, containerId }) => {
+    document.getElementById(containerId)?.remove();
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('secret-approvals', { type: 'secret-approvals', projects: [], ageFileNames: [] });
+  }, { defineCollectionUrl: MODULE_URLS.defineCollection, containerId: SECRETS_CASE_CONTAINER_ID });
+}
+
+function secretsActionCase(name: 'secret-revoke' | 'age-file-remove', rowTitle: string, buttonAction: string): ActionContinuityCase {
+  return {
+    name,
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      await mountContinuitySecretsPage(page);
+      if (check === 'C1' || check === 'C5') {
+        const remaining = name === 'secret-revoke'
+          ? { projects: [], ageFileNames: [SECRETS_CASE_AGE_NAME] }
+          : { projects: [{ project: SECRETS_CASE_PROJECT, approvals: [{ name: SECRETS_CASE_APPROVAL, isAllowed: true }] }], ageFileNames: [] };
+        faults.stubRequestReply(name, (_frame, nextSeq) => ({
+          reply: { type: 'session-action-result', ok: true, appliedSeq: nextSeq },
+          push: { type: 'secret-approvals', ...remaining },
+        }));
+      }
+      await page.evaluate(({ containerId, title, action, settleMs }) => {
+        const rowOf = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>(`#${containerId} article`)].find((article) => article.querySelector('h2')?.textContent === title) ?? null;
+        const readValue = (): string => (rowOf() ? 'shown' : 'gone');
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === 'gone',
+          fire: () => {
+            rowOf()?.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`)?.click();
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }));
+          },
+        });
+      }, { containerId: SECRETS_CASE_CONTAINER_ID, title: rowTitle, action: buttonAction, settleMs: SECRETS_ACTION_SETTLE_MS });
+      return { cleanup: () => unmountContinuitySecretsPage(page) };
+    },
+  };
+}
+
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
     name: 'add-repo-roots',
@@ -2119,6 +2182,8 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       return { cleanup: () => closeContinuityDialog(page, faults) };
     },
   },
+  secretsActionCase('secret-revoke', SECRETS_CASE_APPROVAL, 'secret-revoke'),
+  secretsActionCase('age-file-remove', SECRETS_CASE_AGE_NAME, 'age-file-remove'),
   {
     name: 'remove-session',
     checks: ['C1', 'C2', 'C5'],
@@ -2704,6 +2769,29 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
             (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('agent-accounts', { type: 'agent-accounts', accounts: [] });
           }, MODULE_URLS.defineCollection);
         },
+      };
+    },
+  },
+  {
+    name: 'secret-approvals',
+    checks: ['C3', 'C4'],
+    async prepare(ctx) {
+      const { page, layout } = ctx;
+      await openFocusBoard(page, layout);
+      await mountContinuitySecretsPage(page);
+      return {
+        listSelector: `#${SECRETS_CASE_CONTAINER_ID}`,
+        scrollSelector: `#${SECRETS_CASE_CONTAINER_ID}`,
+        focusSelector: null,
+        switchAwayAndBack: async () => {
+          await openPacksScreen(page, layout);
+          await openFocusBoard(page, layout);
+        },
+        verifyAfterReturn: () => page.evaluate(({ containerId, title }) => {
+          const titles = [...document.querySelectorAll(`#${containerId} article h2`)].map((heading) => heading.textContent);
+          return titles.includes(title) ? null : `the approval row was gone after view return (rows: ${titles.join(', ')})`;
+        }, { containerId: SECRETS_CASE_CONTAINER_ID, title: SECRETS_CASE_APPROVAL }),
+        cleanup: () => unmountContinuitySecretsPage(page),
       };
     },
   },

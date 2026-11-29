@@ -1887,6 +1887,10 @@
     {
       "name": "agent account",
       "definition": "A separate login for one agent CLI (Claude Code or Codex) with its own folder, added and signed in from the account dialog and chosen per session or lane"
+    },
+    {
+      "name": "revoke",
+      "definition": "The Settings > Secrets action that withdraws a project's saved Allow or Deny for one secret, so the next request for it asks on the session card again"
     }
   ],
   "retired": [

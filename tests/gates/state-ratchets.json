@@ -117,7 +117,7 @@
         "onControlMessage": 0
       },
       "public/secrets/secrets-settings.ts": {
-        "sendControlMsg": 2,
+        "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
@@ -335,10 +335,8 @@
   },
   "legacyMutatingActions": {
     "pending": [
-      "age-file-remove",
       "cancel-wake",
       "secret-decision",
-      "secret-revoke",
       "sign-in-start",
       "wake-at-limit-reset"
     ],
