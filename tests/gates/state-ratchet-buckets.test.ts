@@ -19,14 +19,14 @@ import type { StateRatchetData } from '../../scripts/state-inventory.ts';
 const GATE_FILE = 'tests/gates/state-ratchet-buckets.test.ts';
 
 const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> & { unsent?: BucketMeasure } } = {
-  socketCalls: { pending: { entries: 33, total: 74 }, frozen: { entries: 10, total: 20 }, excluded: { entries: 5, total: 5 } },
+  socketCalls: { pending: { entries: 33, total: 72 }, frozen: { entries: 10, total: 20 }, excluded: { entries: 5, total: 5 } },
   localStoreImports: { pending: { entries: 7, total: 7 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   subscribeModules: { pending: { entries: 2, total: 2 }, frozen: { entries: 7, total: 7 }, excluded: { entries: 1, total: 1 } },
   unconvertedMutatingHandlers: { pending: { entries: 0, total: 0 }, frozen: { entries: 5, total: 16 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingWithoutRequestId: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingRepliesWithoutAppliedSeq: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 15 }, excluded: { entries: 0, total: 0 } },
-  legacyCollections: { pending: { entries: 11, total: 11 }, frozen: { entries: 10, total: 10 }, excluded: { entries: 2, total: 2 } },
-  legacyMutatingActions: { pending: { entries: 17, total: 17 }, frozen: { entries: 26, total: 26 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
+  legacyCollections: { pending: { entries: 10, total: 10 }, frozen: { entries: 10, total: 10 }, excluded: { entries: 2, total: 2 } },
+  legacyMutatingActions: { pending: { entries: 15, total: 15 }, frozen: { entries: 26, total: 26 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
 };
 
 type BucketValue = readonly string[] | Readonly<Record<string, number | Readonly<Record<string, number>>>>;

@@ -76,7 +76,8 @@ export const settingsServerVariants = [
     suggestions: z.array(openObject({ path: z.string(), label: z.string(), gitRepoCount: z.number().int().nonnegative() })).optional(),
     error: z.string().optional(),
   }),
-  looseCollection('repository-clones', { requestId: requestId.optional(), jobs: RepositoryCloneJobs.optional(), error: optionalError }),
+  looseCollection('repository-clones', { jobs: RepositoryCloneJobs.optional() }),
+  looseMutatingReply('repository-clones-result', { requestId, error: optionalError }),
   loose('folders-listed', { requestId, folder: z.string(), entries: z.array(z.object({ name: z.string(), path: z.string(), isGit: z.boolean() })), error: optionalError }),
   loose('github-repos-listed', {
     requestId,

@@ -110,8 +110,9 @@ test('a pasted repository source that could inject git options or another transp
     for (const source of refusedSources) {
       settings.sent.length = 0;
       await settings.send({ type: 'start-repository-clones', requestId: 'refused', sources: [source] });
-      const reply = settings.sent.find((message) => message.type === 'repository-clones');
-      assert.deepEqual(blockOf(reply, 'jobs'), [], source);
+      const reply = settings.sent.find((message) => message.type === 'repository-clones-result');
+      const broadcastJobs = settings.sent.filter((message) => message.type === 'repository-clones').flatMap((message) => blockOf(message, 'jobs') as unknown[]);
+      assert.deepEqual(broadcastJobs, [], source);
       assert.match(String(blockOf(reply, 'error')), /is not a repository URL/, source);
     }
     assert.deepEqual(fs.readdirSync(cloneRoot), []);

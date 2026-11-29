@@ -359,6 +359,7 @@ export const SERVER_MESSAGE_CLASS = {
   'pack-session-send-result': 'reply',
   'pack-settings-result': 'reply',
   'pack-source-result': 'reply',
+  'repository-clones-result': 'reply',
   'packs-status': 'collection',
   'plan-limits': 'collection',
   'pong': 'reply',

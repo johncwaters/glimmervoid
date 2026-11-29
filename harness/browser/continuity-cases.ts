@@ -63,6 +63,8 @@ const MODULE_URLS = {
   packsCollection: '/state/collections/packs.ts',
   packDataCollection: '/state/collections/pack-data.ts',
   packBridgeHost: '/packs/pack-bridge-host.ts',
+  repoRootsAdder: '/onboarding/repo-roots-adder.ts',
+  repositoryClonesCollection: '/state/collections/repository-clones.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
   agentLogins: '/agent-logins.ts',
   addRepoRoots: '/state/actions/add-repo-roots.ts',
@@ -895,6 +897,88 @@ const SESSIONS_BATCH_ACTION_CASES: readonly ActionContinuityCase[] = [
   }),
 ];
 
+
+const CLONE_ADDER_CONTAINER_ID = 'continuity-clone-adder';
+const START_CLONE_SETTLE_MS = 250;
+
+async function mountContinuityCloneAdder(page: Page): Promise<string> {
+  await preloadModules(page, [MODULE_URLS.repoRootsAdder, MODULE_URLS.defineCollection]);
+  const source = `https://github.com/continuity/clone-${Date.now()}`;
+  await page.evaluate(({ adderUrl, defineCollectionUrl, containerId }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('repository-clones', { type: 'repository-clones', jobs: [] });
+    document.getElementById(containerId)?.remove();
+    const container = document.createElement('div');
+    container.id = containerId;
+    const createRepoRootsAdder = cache[adderUrl].createRepoRootsAdder as (options: { onAdded: () => void }) => { element: HTMLElement };
+    container.append(createRepoRootsAdder({ onAdded: () => {} }).element);
+    document.body.append(container);
+  }, { adderUrl: MODULE_URLS.repoRootsAdder, defineCollectionUrl: MODULE_URLS.defineCollection, containerId: CLONE_ADDER_CONTAINER_ID });
+  return source;
+}
+
+async function unmountContinuityCloneAdder(page: Page): Promise<void> {
+  await page.evaluate(({ defineCollectionUrl, containerId }) => {
+    document.getElementById(containerId)?.remove();
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('repository-clones', { type: 'repository-clones', jobs: [] });
+  }, { defineCollectionUrl: MODULE_URLS.defineCollection, containerId: CLONE_ADDER_CONTAINER_ID });
+}
+
+function cloneJobFor(source: string, state: string): Record<string, unknown> {
+  return { source, name: source.split('/').slice(-2).join('/'), state, progress: '' };
+}
+
+async function clickPastedClone(page: Page, source: string): Promise<void> {
+  await page.evaluate(({ containerId, cloneSource }) => {
+    const container = document.getElementById(containerId);
+    const input = container?.querySelector<HTMLInputElement>('input[aria-label="Repository URL to clone"]');
+    if (!input) throw new Error('clone adder has no URL input');
+    input.value = cloneSource;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const cloneButton = input.closest('.repo-roots-adder-row')?.querySelector<HTMLButtonElement>('button');
+    cloneButton?.click();
+  }, { containerId: CLONE_ADDER_CONTAINER_ID, cloneSource: source });
+}
+
+function registerPastedCloneAction(page: Page, optimisticSuffix: string, fireSelector: string | null, source: string): Promise<void> {
+  return page.evaluate(({ containerId, suffix, buttonSelector, cloneSource }) => {
+    const container = document.getElementById(containerId);
+    const readStatus = (): string => container?.querySelector<HTMLElement>('.repo-roots-adder-url-progress [role="status"]')?.textContent ?? '';
+    const before = readStatus();
+    Reflect.set(window, '__continuityActiveAction', {
+      readValue: readStatus,
+      isOptimisticShown: () => readStatus().endsWith(suffix),
+      fire: () => {
+        if (buttonSelector) {
+          container?.querySelector<HTMLButtonElement>(buttonSelector)?.click();
+        }
+        if (!buttonSelector) {
+          const input = container?.querySelector<HTMLInputElement>('input[aria-label="Repository URL to clone"]');
+          if (input) {
+            input.value = cloneSource;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.closest('.repo-roots-adder-row')?.querySelector<HTMLButtonElement>('button')?.click();
+          }
+        }
+        Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+          const deadline = performance.now() + 4000;
+          let sawOptimistic = false;
+          const poll = (): void => {
+            const status = readStatus();
+            sawOptimistic ||= status.endsWith(suffix);
+            const isSettledBack = sawOptimistic && status === before;
+            const isServerShown = sawOptimistic && !status.endsWith(suffix) && status !== before;
+            if (isSettledBack || isServerShown || performance.now() > deadline) { resolve(); return; }
+            setTimeout(poll, 20);
+          };
+          poll();
+        }));
+      },
+    });
+  }, { containerId: CLONE_ADDER_CONTAINER_ID, suffix: optimisticSuffix, buttonSelector: fireSelector, cloneSource: source });
+}
+
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
     name: 'add-repo-roots',
@@ -1601,6 +1685,45 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   packSourceRequestCase('pack-source-add'),
   packSourceRequestCase('pack-source-update'),
   {
+    name: 'start-repository-clones',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      const source = await mountContinuityCloneAdder(page);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply('start-repository-clones', (_frame, nextSeq) => ({
+          reply: { type: 'repository-clones-result', appliedSeq: nextSeq },
+          push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'cloning')] },
+        }));
+      }
+      await registerPastedCloneAction(page, ': Queued', null, source);
+      return { cleanup: () => unmountContinuityCloneAdder(page) };
+    },
+  },
+  {
+    name: 'cancel-repository-clone',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      const source = await mountContinuityCloneAdder(page);
+      faults.stubRequestReply('start-repository-clones', (_frame, nextSeq) => ({
+        reply: { type: 'repository-clones-result', appliedSeq: nextSeq },
+        push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'queued')] },
+      }));
+      await clickPastedClone(page, source);
+      await page.locator(`#${CLONE_ADDER_CONTAINER_ID} .repo-roots-adder-url-progress [role="status"]`, { hasText: ': Queued' }).waitFor({ state: 'attached', timeout: 5000 });
+      await page.waitForTimeout(START_CLONE_SETTLE_MS);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply('cancel-repository-clone', (_frame, nextSeq) => ({
+          reply: { type: 'repository-clones-result', appliedSeq: nextSeq },
+          push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'cancelled')] },
+        }));
+      }
+      await registerPastedCloneAction(page, ': Cancelled', 'button[aria-label="Cancel the clone of the pasted URL"]', source);
+      return { cleanup: () => unmountContinuityCloneAdder(page) };
+    },
+  },
+  {
     name: 'remove-session',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx) {
@@ -2089,6 +2212,38 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           return null;
         }),
         cleanup: () => unmountContinuityPackFrame(page),
+      };
+    },
+  },
+  {
+    name: 'repository-clones',
+    checks: ['C3', 'C4'],
+    async prepare(ctx) {
+      const { page, layout, faults } = ctx;
+      await openFocusBoard(page, layout);
+      const source = await mountContinuityCloneAdder(page);
+      faults.stubRequestReply('start-repository-clones', (_frame, nextSeq) => ({
+        reply: { type: 'repository-clones-result', appliedSeq: nextSeq },
+        push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'cloning')] },
+      }));
+      await clickPastedClone(page, source);
+      const statusSelector = `#${CLONE_ADDER_CONTAINER_ID} .repo-roots-adder-url-progress [role="status"]`;
+      await page.locator(statusSelector, { hasText: ': Starting' }).waitFor({ state: 'attached', timeout: 5000 });
+      faults.clearStubbedReplies();
+      return {
+        listSelector: `#${CLONE_ADDER_CONTAINER_ID}`,
+        scrollSelector: `#${CLONE_ADDER_CONTAINER_ID}`,
+        focusSelector: null,
+        allowControlRequestsOnC4: true,
+        switchAwayAndBack: async () => {
+          await openPacksScreen(page, layout);
+          await openFocusBoard(page, layout);
+        },
+        verifyAfterReturn: () => page.evaluate((selector) => {
+          const status = document.querySelector<HTMLElement>(selector)?.textContent ?? '';
+          return status.endsWith(': Starting') ? null : `the clone status read ${JSON.stringify(status)} after view return`;
+        }, statusSelector),
+        cleanup: () => unmountContinuityCloneAdder(page),
       };
     },
   },

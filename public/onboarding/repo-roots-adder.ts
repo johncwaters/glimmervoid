@@ -11,7 +11,7 @@ import { buildGithubConnectSection } from '../secrets/github-connect.ts';
 import { githubRepoListHintOf } from '../secrets/github-connect-core.ts';
 import { MAX_CLONE_SOURCES_PER_REQUEST } from '#shared/contracts/control/settings-messages.ts';
 import type { GithubConnection } from '#shared/contracts/watcher-link.ts';
-import { applyCloneJobs, cloneJobOf, cloneJobStatusText, clonedSources, errorText, hasUnsettledCloneJobs, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from './clone-jobs.ts';
+import { cancelRepositoryClone, cloneJobOf, cloneJobStatusText, clonedSources, errorText, hasUnsettledCloneJobs, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from './clone-jobs.ts';
 import type { GithubRepo } from './clone-jobs.ts';
 import { refreshWhileShown } from '../host-ready/host-ready-changes.ts';
 
@@ -148,9 +148,7 @@ export function createRepoRootsAdder({ onAdded }: { onAdded: (source: RepoRootSo
   }
 
   function cancelClone(source: string) {
-    void sendControlRequest('cancel-repository-clone', { source })
-      .then((reply) => { if (reply.type === 'repository-clones') applyCloneJobs(reply.jobs); })
-      .catch((error: unknown) => { errorEl.textContent = `Could not cancel the clone: ${errorText(error)}`; });
+    void cancelRepositoryClone(source).then((failure) => { if (failure !== null) errorEl.textContent = failure; });
   }
 
   async function clonePastedUrl(source: string) {

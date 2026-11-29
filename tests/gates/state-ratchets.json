@@ -73,7 +73,7 @@
       },
       "public/onboarding/clone-jobs.ts": {
         "sendControlMsg": 0,
-        "sendControlRequest": 2,
+        "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/onboarding/first-run-checklist.ts": {
@@ -83,7 +83,7 @@
       },
       "public/onboarding/repo-roots-adder.ts": {
         "sendControlMsg": 0,
-        "sendControlRequest": 2,
+        "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/packs/pack-approval-content.ts": {
@@ -320,7 +320,6 @@
       "agent-accounts",
       "client-trust",
       "health",
-      "repository-clones",
       "secrets",
       "session-docs",
       "session-previews",
@@ -354,7 +353,6 @@
       "agent-account-code",
       "agent-account-sign-in",
       "board-ask-answer",
-      "cancel-repository-clone",
       "cancel-wake",
       "secret-decision",
       "secret-revoke",
@@ -362,7 +360,6 @@
       "session-doc-save",
       "sign-in-start",
       "start-remote-setup",
-      "start-repository-clones",
       "studio-guide",
       "wake-at-limit-reset"
     ],

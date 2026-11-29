@@ -4,7 +4,7 @@ import { applyAgentAccounts } from '../../agent-logins.ts';
 import type { HealthSnapshot } from '../../health-monitor.ts';
 import { applyHealthSnapshot } from '../../health-monitor.ts';
 import { applyHooksReport, applyLateHookResult } from '../../state/collections/hooks.ts';
-import { applyCloneJobs } from '../../onboarding/clone-jobs.ts';
+import '../../state/collections/repository-clones.ts';
 import { reportSessionProblem } from '../../session-card/card-problems.ts';
 import { applySettingsUpdateError, applySettingsUpdateProgress, applySettingsUpdateStatus } from '../../settings/settings-panel-bridge.ts';
 import { applyTraceError } from '../../trace-store.ts';
@@ -30,7 +30,6 @@ const messageHandlers = {
     reportHeaderError({ source: SERVER_ERROR_SOURCE, message: msg.message });
   },
   'agent-accounts':     (msg) => applyAgentAccounts(msg.accounts),
-  'repository-clones':  (msg) => applyCloneJobs(msg.jobs),
   'health-snapshot':    (msg) => { if (msg.stats) applyHealthSnapshot(msg.stats as HealthSnapshot & ServerMessageOf<'health-snapshot'>['stats']); },
 
   'client-trust':       (msg) => applyClientTrust(msg.trust),

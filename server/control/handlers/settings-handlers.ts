@@ -457,13 +457,13 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     await cloneJobs.forgetMissingFolders();
     const refusal = cloneJobs.start(msg.sources);
     flushCloneJobsBroadcast();
-    replyApplied(ws, msg, 'repository-clones', { jobs: cloneJobs.list(), ...(refusal === null ? {} : { error: refusal }) });
+    replyApplied(ws, msg, 'repository-clones-result', refusal === null ? {} : { error: refusal });
   }
 
   function handleCancelRepositoryClone(msg: ClientMessageOf<'cancel-repository-clone'>, ws: ControlSocket): void {
     cloneJobs.cancel(msg.source);
     flushCloneJobsBroadcast();
-    replyApplied(ws, msg, 'repository-clones', { jobs: cloneJobs.list() });
+    replyApplied(ws, msg, 'repository-clones-result', {});
   }
 
   async function handleTelegramTest(msg: ClientMessageOf<'telegram-test'>, ws: ControlSocket): Promise<void> {
@@ -657,8 +657,8 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'scan-repo-roots': (_msg, requestId, message) => ({ type: 'repo-roots-scanned', requestId, directories: [], error: message }),
     'add-repo-roots': (_msg, requestId, message) => ({ type: 'settings-error', requestId, message }),
     'list-agents': (_msg, requestId, message) => ({ type: 'agents-listed', requestId, agents: [], error: message }),
-    'start-repository-clones': (_msg, requestId, message) => ({ type: 'repository-clones', requestId, error: message }),
-    'cancel-repository-clone': (_msg, requestId, message) => ({ type: 'repository-clones', requestId, error: message }),
+    'start-repository-clones': (_msg, requestId, message) => ({ type: 'repository-clones-result', requestId, error: message }),
+    'cancel-repository-clone': (_msg, requestId, message) => ({ type: 'repository-clones-result', requestId, error: message }),
     'list-folders': (_msg, requestId, message) => ({ type: 'folders-listed', requestId, folder: '', entries: [], error: message }),
     'list-github-repos': (_msg, requestId, message) => ({ type: 'github-repos-listed', requestId, source: 'none', repos: [], error: message }),
     'telegram-test': (_msg, requestId, message) => ({ type: 'telegram-test-result', requestId, ok: false, error: message, telegramDelivery: null }),
