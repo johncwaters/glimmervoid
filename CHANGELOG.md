@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.2] - 2026-11-29
+
 ### Changed
 
 - **The chat no longer scrolls sideways.** A turn's tool, time and edit counts now wrap onto a second line when they do not fit, instead of pushing the whole chat wider than the screen on the phone.
