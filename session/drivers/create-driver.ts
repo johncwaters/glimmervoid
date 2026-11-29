@@ -1,9 +1,10 @@
 import { saneYoloHomeDir } from "../../server/hook-tools.ts";
+import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { ScreenKeeperFactory } from "../screen-keeper.ts";
 import type { Session } from "../sessions.ts";
 import { createAcpDriver } from "./acp-driver.ts";
 import { NO_TERMINAL_MEMBERS } from "./driver.ts";
-import type { SessionDriver, SessionDriverChoice } from "./driver.ts";
+import type { InputReadySessionDriver, SessionDriver, SessionDriverChoice } from "./driver.ts";
 import { createPtyDriver } from "./pty-driver.ts";
 import type { PtySpawn } from "./pty-driver.ts";
 
@@ -22,7 +23,8 @@ type DriverSession = Pick<
   | "_hooks"
   | "_hookTools"
   | "_getTerminalColors"
-  | "_inputReadyCondition"
+  | "_adapter"
+  | "_titleQuietFallbackMs"
   | "_noteInputReady"
   | "_noteOutput"
   | "_feedTitle"
@@ -31,6 +33,7 @@ type DriverSession = Pick<
   | "start"
   | "restart"
   | "kill"
+  | "transition"
   | "on"
   | "off"
 >;
@@ -39,6 +42,16 @@ interface TerminalDriverOptions {
   spawn: PtySpawn | null;
   replayBufferKB: number;
   screenKeeperFactory: ScreenKeeperFactory | null;
+}
+
+function inputReadyConditionOf(session: DriverSession): InputReadyCondition | undefined {
+  const condition = session._adapter.inputReady;
+  if (condition === "startup-hook" && !session._hooks.hasInjection()) return undefined;
+  return condition;
+}
+
+function withInputReadyCondition(driver: SessionDriver, session: DriverSession): InputReadySessionDriver {
+  return Object.assign(driver, { inputReadyCondition: () => inputReadyConditionOf(session) });
 }
 
 function createStoppedDriver(): SessionDriver {
@@ -57,14 +70,17 @@ function createStoppedDriver(): SessionDriver {
   };
 }
 
-function createTerminalDriver(session: DriverSession, terminalOptions: TerminalDriverOptions): SessionDriver {
+function createTerminalDriver(session: DriverSession, terminalOptions: TerminalDriverOptions): InputReadySessionDriver {
   return createPtyDriver({
     sessionId: session.id,
     spawn: terminalOptions.spawn,
     platform: () => session._platform,
-    inputReadyCondition: () => session._inputReadyCondition(),
+    sessionName: () => session.name,
+    inputReadyCondition: () => inputReadyConditionOf(session),
+    inputReadyFallbackMs: () => session._titleQuietFallbackMs,
     isInputReady: () => session._startupSignals.has("ready"),
     noteInputReady: () => session._noteInputReady(),
+    transitionOnFirstOutput: () => { session.transition("first_output"); },
     noteOutput: (outputChunk) => session._noteOutput(outputChunk),
     feedTitle: (outputChunk) => session._feedTitle(outputChunk),
     terminalColors: () => session._getTerminalColors(),
@@ -104,10 +120,10 @@ function createConversationDriver(launch: Extract<SessionDriverChoice, { kind: "
   });
 }
 
-function createSessionDriver(choice: SessionDriverChoice, session: DriverSession, terminalOptions: TerminalDriverOptions): SessionDriver {
+function createSessionDriver(choice: SessionDriverChoice, session: DriverSession, terminalOptions: TerminalDriverOptions): InputReadySessionDriver {
   if (choice.kind === "pty") return createTerminalDriver(session, terminalOptions);
-  if (choice.kind === "stopped") return createStoppedDriver();
-  return createConversationDriver(choice, session);
+  if (choice.kind === "stopped") return withInputReadyCondition(createStoppedDriver(), session);
+  return withInputReadyCondition(createConversationDriver(choice, session), session);
 }
 
 export { createSessionDriver };

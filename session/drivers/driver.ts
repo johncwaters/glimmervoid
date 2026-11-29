@@ -2,6 +2,7 @@ import type { McpServer, PermissionOption, SessionUpdate, StopReason, ToolKind }
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 import type { SessionState } from "../../shared/states.ts";
 import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-core.ts";
+import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { OutputRingStats } from "../core/output-ring.ts";
 import type { PtyDriver } from "./pty-driver.ts";
 
@@ -83,6 +84,13 @@ interface SessionDriver {
   outputStats(): OutputRingStats | null;
   writeRaw(text: string, state: SessionState): boolean;
   dispose(): void;
+  armInputReadyFallback(): void;
+  cancelInputReadyFallback(): void;
+  noteHookSignal(): void;
+}
+
+interface InputReadySessionDriver extends SessionDriver {
+  inputReadyCondition(): InputReadyCondition | undefined;
 }
 
 type SessionDriverChoice =
@@ -100,7 +108,10 @@ type NoTerminalMemberName =
   | "isDeliveryInFlight"
   | "outputStats"
   | "writeRaw"
-  | "dispose";
+  | "dispose"
+  | "armInputReadyFallback"
+  | "cancelInputReadyFallback"
+  | "noteHookSignal";
 
 const NO_TERMINAL_MEMBERS: Pick<SessionDriver, NoTerminalMemberName> = Object.freeze({
   terminal: null,
@@ -113,6 +124,9 @@ const NO_TERMINAL_MEMBERS: Pick<SessionDriver, NoTerminalMemberName> = Object.fr
   outputStats: () => null,
   writeRaw: () => false,
   dispose() {},
+  armInputReadyFallback() {},
+  cancelInputReadyFallback() {},
+  noteHookSignal() {},
 });
 
 const SESSION_DRIVER_EVENTS = Object.freeze({
@@ -145,6 +159,7 @@ export type {
   DriverPermissionRequest,
   DriverQuestion,
   DriverQuestionAnswer,
+  InputReadySessionDriver,
   SessionDriver,
   SessionDriverChoice,
   SessionDriverEventPayloads,

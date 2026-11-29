@@ -2,8 +2,10 @@ import pty from "node-pty";
 import { assertLaunchable } from "../../server/child-process-safe.ts";
 import { requireExecutableSpawnHelper } from "../../server/node-pty-preflight.ts";
 import { requireRelayExecutable } from "../../server/runtime-paths.ts";
+import { STATES } from "../../shared/states.ts";
 import type { SessionState } from "../../shared/states.ts";
 import { errorMessage } from "../../shared/text.ts";
+import { unrefTimer } from "../../shared/timer-deps.ts";
 import { NO_INPUT_READY_SCAN, scanInputReady } from "../core/input-ready-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import { isBenignPtySocketError } from "../core/pty-socket-error-core.ts";
@@ -13,7 +15,7 @@ import { isComposerSubmit, LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import { createSessionOutput } from "../session-output.ts";
 import type { SessionOutputOptions } from "../session-output.ts";
 import { signalWindowChangeBelow } from "../window-change-signal.ts";
-import type { DriverEvent, DriverLaunch, DriverListener, SessionDriver } from "./driver.ts";
+import type { DriverEvent, DriverLaunch, DriverListener, InputReadySessionDriver } from "./driver.ts";
 
 interface SessionPty {
   readonly pid: number;
@@ -37,9 +39,12 @@ interface PtyDriverOptions extends Omit<SessionOutputOptions, "hasLivePty"> {
   sessionId: string;
   spawn: PtySpawn | null;
   platform: () => NodeJS.Platform;
+  sessionName: () => string;
   inputReadyCondition: () => InputReadyCondition | undefined;
+  inputReadyFallbackMs: () => number;
   isInputReady: () => boolean;
   noteInputReady: () => void;
+  transitionOnFirstOutput: () => void;
   noteOutput: (data: string) => void;
   feedTitle: (data: string) => void;
   terminalColors: () => TerminalColors;
@@ -48,7 +53,7 @@ interface PtyDriverOptions extends Omit<SessionOutputOptions, "hasLivePty"> {
   onSocketFailure: () => void;
 }
 
-interface PtyDriver extends SessionDriver {
+interface PtyDriver extends InputReadySessionDriver {
   readonly output: ReturnType<typeof createSessionOutput>;
   readonly process: SessionPty | null;
   readonly isMarkedLive: boolean;
@@ -72,6 +77,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
   let resizeSeq = 0;
   let pendingColorQuery = "";
   let inputReadyScan = NO_INPUT_READY_SCAN;
+  let inputReadyFallbackTimer: NodeJS.Timeout | null = null;
 
   const spawnWithNodePty: PtySpawn = (file, args, spawnOptions) => {
     requireExecutableSpawnHelper();
@@ -141,11 +147,48 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     ptyProcess?.onData((data) => handleOutput(data));
   }
 
+  function cancelInputReadyFallback(): void {
+    if (!inputReadyFallbackTimer) return;
+    clearTimeout(inputReadyFallbackTimer);
+    inputReadyFallbackTimer = null;
+  }
+
+  function noteInputReady(): void {
+    cancelInputReadyFallback();
+    options.noteInputReady();
+  }
+
+  function onInputReadyFallbackExpired(): void {
+    if (options.isDestroyed() || options.getState() !== STATES.STARTING) return;
+    const waitedSeconds = Math.round(options.inputReadyFallbackMs() / 1000);
+    if (options.inputReadyCondition() !== "startup-hook") {
+      console.warn(`[session:${options.sessionName()}] the agent showed no input-ready signal within ${waitedSeconds}s of first output - treating it as ready to take input`);
+      noteInputReady();
+      return;
+    }
+    console.warn(`[session:${options.sessionName()}] the agent showed no input-ready signal within ${waitedSeconds}s of first output - showing the session as idle (detection is degraded); Chat keeps holding messages until the signal arrives`);
+    options.transitionOnFirstOutput();
+  }
+
+  function armInputReadyFallback(): void {
+    cancelInputReadyFallback();
+    const timer = setTimeout(() => {
+      inputReadyFallbackTimer = null;
+      onInputReadyFallbackExpired();
+    }, options.inputReadyFallbackMs());
+    inputReadyFallbackTimer = timer;
+    unrefTimer(timer);
+  }
+
+  function noteHookSignal(): void {
+    if (!options.isInputReady() && options.inputReadyCondition() === "startup-hook") noteInputReady();
+  }
+
   function scanForInputReady(data: string): void {
     if (options.isInputReady()) return;
     const { isReady, scan } = scanInputReady(options.inputReadyCondition(), inputReadyScan, data);
     inputReadyScan = scan;
-    if (isReady) options.noteInputReady();
+    if (isReady) noteInputReady();
   }
 
   function answerColorQueries(data: string): void {
@@ -230,6 +273,10 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     isDeliveryInFlight: () => output.isDeliveryInFlight(),
     outputStats: () => output.stats(),
     dispose: () => output.disposeScreenKeeper(),
+    inputReadyCondition: options.inputReadyCondition,
+    armInputReadyFallback,
+    cancelInputReadyFallback,
+    noteHookSignal,
     ptySize() {
       const size = output.ptySize();
       return { cols: size.cols, rows: size.rows, seq: resizeSeq };

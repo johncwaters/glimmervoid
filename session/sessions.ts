@@ -6,7 +6,6 @@ import type { CompactionTracking } from "./core/compaction-core.ts";
 import { HOOK_TOOLS } from './core/hook-tools.ts';
 import { DEFAULT_TERMINAL_COLORS } from "./core/terminal-color-query.ts";
 import type { TerminalColors } from "./core/terminal-color-query.ts";
-import type { InputReadyCondition } from "./core/input-ready-core.ts";
 import type { ResolvedHookTool } from './core/hook-tools.ts';
 import fs from "node:fs";
 import { isSelfWakePrompt } from "./core/task-title-core.ts";
@@ -28,7 +27,7 @@ import { execFile } from "../server/child-process-safe.ts";
 import type { PtyDriver, PtySpawn, SessionPty } from "./drivers/pty-driver.ts";
 import { createSessionDriver } from "./drivers/create-driver.ts";
 import { SESSION_DRIVER_EVENTS } from "./drivers/driver.ts";
-import type { DriverEvent, DriverPermissionRequest, DriverQuestion, SessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
+import type { DriverEvent, DriverPermissionRequest, DriverQuestion, InputReadySessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
 import { ACP_TURN_AT_START, acpStatusEventFor, stepAcpStatus } from "./core/acp-status-core.ts";
 import type { AcpStatusInput, AcpTurn } from "./core/acp-status-core.ts";
 import { mergeAcpMcpServers, pickAcpSessionEnv } from "./core/acp-driver-core.ts";
@@ -162,7 +161,6 @@ function startsTurn(from: SessionState, to: SessionState): boolean {
 }
 
 type StartupSignal = "output" | "ready";
-type TimerField = "_titleQuietFallbackTimer" | "_inputReadyFallbackTimer";
 type SnoozeRefusal = "in-progress" | "no-conversation" | "has-children" | "not-snoozable";
 type SnoozeOutcome = { ok: true } | { ok: false; reason: SnoozeRefusal };
 type LinkedChild = Pick<Session, "state" | "_destroyed">;
@@ -317,12 +315,11 @@ class Session extends EventEmitter {
   _startupSignals: Set<StartupSignal>;
   _promptPhase: PromptPhase;
   _titleQuietFallbackTimer: NodeJS.Timeout | null;
-  _inputReadyFallbackTimer: NodeJS.Timeout | null;
   _reaper: SessionProcessReaper;
   _teardown: Teardown;
   _recorder: SessionRecorderPort | null;
   _deliveredSecretValues: readonly string[] = [];
-  _driver: SessionDriver;
+  _driver: InputReadySessionDriver;
   _acpLaunch: Extract<SessionDriverChoice, { kind: "acp" }> | null;
   _stoppedReason: string | null;
   _acpTurn: AcpTurn = ACP_TURN_AT_START;
@@ -623,7 +620,6 @@ class Session extends EventEmitter {
     });
     this._titleQuietFallbackMs = titleQuietFallbackMs;
     this._titleQuietFallbackTimer = null;
-    this._inputReadyFallbackTimer = null;
 
     this._hookActivity = "unseen";
     this._lastSignal = null;
@@ -989,7 +985,7 @@ class Session extends EventEmitter {
     return this._adapter.capabilities?.[capability] === true;
   }
 
-  _armTimer(field: TimerField, ms: number, fn: () => void, { unref = false }: { unref?: boolean } = {}): void {
+  _armTimer(field: "_titleQuietFallbackTimer", ms: number, fn: () => void, { unref = false }: { unref?: boolean } = {}): void {
     this._clearTimer(field);
     const timer = setTimeout(() => {
       this[field] = null;
@@ -999,7 +995,7 @@ class Session extends EventEmitter {
     if (unref) unrefTimer(timer);
   }
 
-  _clearTimer(field: TimerField): void {
+  _clearTimer(field: "_titleQuietFallbackTimer"): void {
     const timer = this[field];
     if (!timer) return;
     clearTimeout(timer);
@@ -1052,7 +1048,7 @@ class Session extends EventEmitter {
       return;
     }
     this._hookActivity = "seen";
-    if (!this._startupSignals.has("ready") && this._inputReadyCondition() === "startup-hook") this._noteInputReady();
+    this._driver.noteHookSignal();
     if (this._recorder && raw?.event) {
       this._recorder.writeHook(raw.event, raw.payload);
     }
@@ -1962,7 +1958,7 @@ class Session extends EventEmitter {
     }
     this._startupSignals.clear();
     this._promptPhase = "awaiting-first-prompt";
-    this._clearTimer("_inputReadyFallbackTimer");
+    this._driver.cancelInputReadyFallback();
 
     this._clearDetectionTracking();
     terminal.resetForStart();
@@ -2203,12 +2199,6 @@ class Session extends EventEmitter {
     return this._driver.liveHandle();
   }
 
-  _inputReadyCondition(): InputReadyCondition | undefined {
-    const condition = this._adapter.inputReady;
-    if (condition === "startup-hook" && !this._hooks.hasInjection()) return undefined;
-    return condition;
-  }
-
   isBetweenTurns(): boolean {
     return BETWEEN_PROMPT_STATES.has(this.state) || this._isTurnEndHeldForBackgroundWork();
   }
@@ -2218,28 +2208,13 @@ class Session extends EventEmitter {
   }
 
   _isAgentReadyForChat(): boolean {
-    return this._startupSignals.has("ready") || this._inputReadyCondition() === undefined;
+    return this._startupSignals.has("ready") || this._driver.inputReadyCondition() === undefined;
   }
 
   _noteInputReady(): void {
     this._startupSignals.add("ready");
-    this._clearTimer("_inputReadyFallbackTimer");
     if (this.state === STATES.STARTING) this.transition("first_output");
     this._chatOutbox.drain();
-  }
-
-  _armInputReadyFallback(): void {
-    this._armTimer("_inputReadyFallbackTimer", this._titleQuietFallbackMs, () => {
-      if (this._destroyed || this.state !== STATES.STARTING) return;
-      const waitedSeconds = Math.round(this._titleQuietFallbackMs / 1000);
-      if (this._inputReadyCondition() !== "startup-hook") {
-        console.warn(`[session:${this.name}] the agent showed no input-ready signal within ${waitedSeconds}s of first output - treating it as ready to take input`);
-        this._noteInputReady();
-        return;
-      }
-      console.warn(`[session:${this.name}] the agent showed no input-ready signal within ${waitedSeconds}s of first output - showing the session as idle (detection is degraded); Chat keeps holding messages until the signal arrives`);
-      this.transition("first_output");
-    }, { unref: true });
   }
 
   _armResumeNoteFallback(): void {
@@ -2369,7 +2344,7 @@ class Session extends EventEmitter {
     }
     if (this.state === STATES.STARTING && !this._startupSignals.has("output")) {
       this._startupSignals.add("output");
-      this._armInputReadyFallback();
+      this._driver.armInputReadyFallback();
     }
   }
 
@@ -2890,7 +2865,7 @@ class Session extends EventEmitter {
     this._reaper.clearKillPoll();
     this._clearTimer("_titleQuietFallbackTimer");
     this._promptNotes.dispose();
-    this._clearTimer("_inputReadyFallbackTimer");
+    this._driver.cancelInputReadyFallback();
 
     this.backgroundTracking.clearGateHeldReady();
     this.backgroundTracking.clearWakeups();
