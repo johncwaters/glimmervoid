@@ -104,6 +104,8 @@ interface LoadedParityModules {
   Notice: SolidComponentFn;
 }
 
+const TYPEAHEAD_PAUSE_PAST_RESET_MS = 650;
+
 export async function verifyUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResult> {
   const solidDiagnostics: string[] = [];
   const onConsole = (message: ConsoleMessage): void => {
@@ -777,6 +779,57 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       return { ok: false, detail: `disclosure/classes: expected ${JSON.stringify(expectedDisclosureClassNames)}, got ${JSON.stringify(disclosureClassNames)}` };
     }
 
+    const fixedValueFailure = (() => {
+      const docsLink = modules.linkButton({ variant: 'secondary', label: 'Docs', href: 'https://example.com', size: 'small' });
+      if (docsLink.tagName !== 'A' || docsLink.getAttribute('target') !== '_blank' || docsLink.getAttribute('rel') !== 'noopener') {
+        return `button/link: a link button opens in a new tab without the opener, got ${docsLink.outerHTML}`;
+      }
+      const passwordManagerOptOut: Record<string, string> = { autocomplete: 'off', 'data-bwignore': '', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-form-type': 'other' };
+      const hostField = modules.textInput({ id: 'host-in', value: 'localhost', placeholder: 'Host', label: 'Host name', size: 'small' });
+      for (const [attributeName, expectedValue] of Object.entries(passwordManagerOptOut)) {
+        if (hostField.getAttribute(attributeName) !== expectedValue) return `text-input/default: password managers skip a plain text field (${attributeName}="${expectedValue}"), got ${hostField.outerHTML}`;
+      }
+      const secretField = modules.textInput({ type: 'password', value: 'secret', disabled: true, spellcheck: true });
+      if (secretField.getAttribute('autocomplete') !== 'off') return `text-input/password: expected autocomplete="off", got ${secretField.outerHTML}`;
+      for (const attributeName of Object.keys(passwordManagerOptOut).filter((name) => name.startsWith('data-'))) {
+        if (secretField.hasAttribute(attributeName)) return `text-input/password: password managers may fill a password field, but it carries ${attributeName}`;
+      }
+      const notesField = modules.textArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' });
+      if (notesField.getAttribute('autocomplete') !== 'off') return `text-input/textarea: expected autocomplete="off", got ${notesField.outerHTML}`;
+      const unknownLoadMeter = modules.meter({ value: Number.NaN, label: 'Context window' }).element;
+      if (unknownLoadMeter.getAttribute('aria-valuenow') !== '0' || unknownLoadMeter.style.getPropertyValue('--meter-value') !== '0') {
+        return `meter/not-a-number: an unknown value shows an empty meter, got ${unknownLoadMeter.outerHTML}`;
+      }
+      return null;
+    })();
+    if (fixedValueFailure) return { ok: false, detail: fixedValueFailure };
+
+    const tipReportFailure = await (async () => {
+      const sentFrameTexts: string[] = [];
+      const sendWithoutRecording = WebSocket.prototype.send;
+      WebSocket.prototype.send = function recordSentFrame(frame) {
+        if (typeof frame === 'string') sentFrameTexts.push(frame);
+        sendWithoutRecording.call(this, frame);
+      };
+      const runMarker = `parity-${Date.now()}`;
+      const updateNotice = modules.createNotice({ id: 'update-notice', dismissLabel: 'Dismiss', onDismiss: () => {} });
+      const tipNotice = modules.createNotice({ id: 'your-day-notice', dismissLabel: 'Dismiss', onDismiss: () => {}, isTip: true });
+      document.body.append(updateNotice.element, tipNotice.element);
+      try {
+        updateNotice.show({ text: `Update ${runMarker}` });
+        tipNotice.show({ text: `Tip ${runMarker}` });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (!sentFrameTexts.some((frameText) => frameText.includes(`Update ${runMarker}`))) return 'notice/report: a shown notice sent no report, so the tip check proves nothing';
+        if (sentFrameTexts.some((frameText) => frameText.includes(`Tip ${runMarker}`))) return 'notice/tip: a shown tip was reported to the server';
+        return null;
+      } finally {
+        WebSocket.prototype.send = sendWithoutRecording;
+        updateNotice.element.remove();
+        tipNotice.element.remove();
+      }
+    })();
+    if (tipReportFailure) return { ok: false, detail: tipReportFailure };
+
     const menuButtonRefFailure = (() => {
       const referencedElements: HTMLButtonElement[] = [];
       const failure = assertParity(
@@ -1060,6 +1113,11 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
     await page.keyboard.press('r');
     snap = await readMenuSnapshot(solidTrigger, solidMenu);
     if (snap.activeText !== 'Remove') return { ok: false, detail: `PopupMenu typeahead repeat r failed: ${JSON.stringify(snap)}` };
+
+    await page.waitForTimeout(TYPEAHEAD_PAUSE_PAST_RESET_MS);
+    await page.keyboard.press('s');
+    snap = await readMenuSnapshot(solidTrigger, solidMenu);
+    if (snap.activeText !== 'Snooze') return { ok: false, detail: `PopupMenu typeahead after a pause starts a new search: ${JSON.stringify(snap)}` };
 
     await page.keyboard.press('Escape');
     snap = await readMenuSnapshot(solidTrigger, solidMenu);

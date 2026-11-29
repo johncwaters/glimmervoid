@@ -22,7 +22,6 @@
     "tests/state-persist-core.test.ts",
     "tests/state-seq-core.test.ts",
     "tests/state-settings-core.test.ts",
-    "tests/ui-primitives-core.test.ts",
     "tests/view-registry-load.test.ts"
   ]
 }

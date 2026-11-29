@@ -55,11 +55,11 @@ type OutlineIconStateAttributes = {
   readonly ariaPressed?: 'true' | 'false';
 };
 
-export function isToggledOutlineState(state: OutlineState): state is ToggledOutlineState {
+function isToggledOutlineState(state: OutlineState): state is ToggledOutlineState {
   return state === 'pressed' || state === 'off';
 }
 
-export function isIconButtonVariant(variant: ButtonVariant | 'outline-icon'): variant is IconVariant {
+function isIconButtonVariant(variant: ButtonVariant | 'outline-icon'): variant is IconVariant {
   return variant === 'icon' || variant === 'primary-icon' || variant === 'outline-icon' || variant === 'floating-icon';
 }
 

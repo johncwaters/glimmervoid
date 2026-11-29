@@ -265,6 +265,15 @@ async function runConfirmDialogChecks(page: Page): Promise<ConfirmDialogCheckRes
     await page.mouse.up();
     if (!(await dialog.isVisible())) return { ok: false, detail: 'dragging selection out of dialog closed it as a backdrop click' };
 
+    const closedBeforeLayout = await dialog.evaluate((dialogElement: HTMLDialogElement) => {
+      dialogElement.style.display = 'none';
+      dialogElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 2, clientY: 2 }));
+      dialogElement.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 2, clientY: 2 }));
+      dialogElement.style.display = '';
+      return !dialogElement.isConnected || !dialogElement.open;
+    });
+    if (closedBeforeLayout) return { ok: false, detail: 'a click on a dialog with no layout yet closed it as a backdrop click' };
+
     await page.mouse.click(2, 2);
     await dialog.waitFor({ state: 'detached' });
 

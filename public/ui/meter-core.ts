@@ -28,7 +28,7 @@ type MeterDescriptor = MeterValueState & {
   ariaHidden?: 'true';
 };
 
-export function clampMeterFraction(value: number): number {
+function clampMeterFraction(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(Math.max(value, 0), 1);
 }

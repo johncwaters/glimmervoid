@@ -56,7 +56,7 @@ export function noticeMetaState(metaText: string): NoticeMetaState {
   return { text: metaText, hidden: metaText === '' };
 }
 
-export function noticeShownPayload(input: {
+function noticeShownPayload(input: {
   id: NoticeId;
   isTip?: boolean;
   message: string;

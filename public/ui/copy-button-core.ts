@@ -2,7 +2,7 @@ export type CopyButtonVariant = 'secondary' | 'quiet';
 export type CopyButtonSize = 'default' | 'small';
 export type CopyOutcome = 'copied' | 'failed';
 
-export const DEFAULT_COPY_CLEAR_AFTER_MS = 1600;
+const DEFAULT_COPY_CLEAR_AFTER_MS = 1600;
 
 type CopyButtonDescriptorInput = {
   label?: string;

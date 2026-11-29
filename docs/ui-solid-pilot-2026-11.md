@@ -54,7 +54,7 @@ Counted from git (`git show <before-ref>:<path> | wc -l` vs `git show main:<path
 | Solid 2 components (`public/ui/*.tsx`, 18 files) | 0 | 1,752 | +1,752 |
 | **Pilot UI modules subtotal** | **1,180** | **4,148** | **+2,968** |
 | Supporting UI files (`modal-state.ts`, `dialogs.css`) | 595 | 634 | +39 |
-| Node tests and gates (`tests/ui-primitives-core.test.ts`, `tests/gates/ui-primitives.test.ts`) | 288 | 856 | +568 |
+| Node tests and gates (`tests/ui-primitives-core.test.ts`, since retired for checks in `harness/browser/ui-primitives-parity.ts`; `tests/gates/ui-primitives.test.ts`) | 288 | 856 | +568 |
 | Browser harness (`ui-primitives-parity.ts`, `confirm-dialog.ts`, `cases-core.ts`, `runner.ts`) | 2,396 | 3,855 | +1,459 |
 | **Tests and harness subtotal** | **2,684** | **4,711** | **+2,027** |
 
@@ -165,7 +165,7 @@ Every item from the U2.1 (`699bc7b88`..`a1e6f7788`), U2.2 (`28b81a9cd`), and U2.
 | Convention | Held or Bent | Verified Details |
 |---|---|---|
 | One function per `.tsx` file | **Bent (5 files)** | Multi-export primitives keep tightly coupled variants in one file to preserve 1:1:1 mapping with `.ts` shells: `Button.tsx` (4 exports), `TextInput.tsx` (2), `Checkbox.tsx` (2), `Disclosure.tsx` (2), `Keycap.tsx` (2) |
-| Pure core beside every component (`*-core.ts`) | **Held** | All 18 pilot modules follow `*-core.ts` + shell + `.tsx`; all 18 cores run under `node:test` (`tests/ui-primitives-core.test.ts`, 26/26 passing across 18 suites) |
+| Pure core beside every component (`*-core.ts`) | **Held** | All 18 pilot modules follow `*-core.ts` + shell + `.tsx`; all 18 cores ran under `node:test` at the pilot (`tests/ui-primitives-core.test.ts`, 26/26 passing across 18 suites); that test is since retired, and the browser case `harness/browser/ui-primitives-parity.ts` checks the cores through both shells |
 | No inline `style=` in `.tsx` | **Held (workaround)** | `Meter.tsx:24` sets CSS custom property `--meter-value` via `element.style.setProperty` inside `ref` + `createEffect` instead of a JSX `style=` attribute |
 | No `control-ws.ts` imports in `.tsx` (`state-tsx-imports.test.ts`) | **Held** | `Notice.tsx:25,59-60` exposes an optional `onShown` callback prop while imperative `notice.ts` keeps calling `reportNoticeShown` |
 | No `title=` outside `pressable.ts` (`no-tooltips.test.ts`) | **Held** | `Pressable.tsx` has zero `title` references; `pressable.ts` keeps the sole allowed `title` line |
