@@ -2,7 +2,6 @@ import { ConversationAnswers, UsageLimit, type ConversationApproval } from '#sha
 import { parseJsonOrNull } from '#shared/coerce.ts';
 import type { PlanGate } from '#shared/contracts/plan-gate.ts';
 import { API_KEY_PROMPT_KIND, LOGIN_COMMAND_BY_AGENT, LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND, STATES } from '#shared/states.ts';
-import { errorMessage } from '#shared/text.ts';
 import { agentLabel } from '../arena/lineup-core.ts';
 import { type sendControlMsg, sendControlRequest } from '../control-ws.ts';
 import { adoptElement, el, isRealInputOwningKey, releaseElement } from '../dom-helpers.ts';
@@ -13,6 +12,8 @@ import { setSessionView } from '../ui-prefs.ts';
 import { holdCardKeys, keyTargetOf } from './chat-cards.ts';
 import type { ChatCard, ChatPart, PlanVerdict, SignInStage } from './chat-part.ts';
 import { NO_ARRIVING_PARTS, type createChatView } from './chat-view.ts';
+import wakeAtLimitResetAction from '../state/actions/wake-at-limit-reset.ts';
+import type { ActionFailure } from '../state/define-action.ts';
 
 export type ChatWaitsView = Pick<ReturnType<typeof createChatView>, 'element' | 'upsert' | 'remove' | 'keepLogInPlace' | 'readDraft' | 'readAttachments'>;
 type SignInCard = Extract<ChatCard, { cardType: 'sign-in' }>;
@@ -405,16 +406,19 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     const usageLimit = usageLimitOfActionValue(value);
     if (usageLimit === null || cardIdsSettingLimitWake.has(cardId)) return;
     cardIdsSettingLimitWake.add(cardId);
-    sendControlRequest('wake-at-limit-reset', { id: sessionId })
-      .finally(() => cardIdsSettingLimitWake.delete(cardId))
-      .then((reply) => {
-        if (reply.type !== 'wake-at-limit-reset-result' || !reply.ok) {
-          showFailure(reply.type === 'wake-at-limit-reset-result' ? reply.error ?? WAKE_NOT_SET_TEXT : WAKE_NOT_SET_TEXT);
-          return;
-        }
-        view().upsert([cardPartOf({ cardType: 'usage-limit', cardId, data: usageLimit, resolution: { isContinuingAtReset: true } })], NO_ARRIVING_PARTS);
-      })
-      .catch((error: unknown) => showFailure(errorMessage(error)));
+    const describeFailure = (failure: ActionFailure): string => {
+      const reply = failure.refusedReply;
+      if (reply === null) return failure.cause;
+      return reply.type === 'wake-at-limit-reset-result' ? reply.error ?? WAKE_NOT_SET_TEXT : WAKE_NOT_SET_TEXT;
+    };
+    void wakeAtLimitResetAction({ id: sessionId, describeFailure }).then((outcome) => {
+      cardIdsSettingLimitWake.delete(cardId);
+      if (!outcome.ok) {
+        showFailure(describeFailure(outcome));
+        return;
+      }
+      view().upsert([cardPartOf({ cardType: 'usage-limit', cardId, data: usageLimit, resolution: { isContinuingAtReset: true } })], NO_ARRIVING_PARTS);
+    });
   };
 
   const answerCard = (cardId: string, action: string, value: string) => {

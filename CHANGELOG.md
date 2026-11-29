@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A doc that cannot open or save also shows at the top of the page.** When opening a changed file from the review reader or saving a session doc fails, the header now says why, with the same words as the reader or the editor.
 - **An account sign-in or remote setup that fails also shows at the top of the page.** When adding an agent account, signing in, stopping a sign-in, sending a sign-in code or starting a remote host setup fails, the header now says why, with the same words as the dialog. A Settings account change the server refuses (remove, rename, default or a background job's account) now raises it too, where only a timeout or a dropped connection did.
 - **Revoking a secret or removing an age file name answers at once.** In Settings > Secrets the row goes away as soon as you press Revoke or Remove, and comes back with the reason at the top of the page if the server refuses.
+- **A wake at the usage limit reset that fails also shows at the top of the page.** When a usage limit card cannot set the wake for the reset, the header now says why, with the same words as the card.
 - **A refused review run now says so.** When the server cannot start a review of a session's changes, the notice at the top of the page gives the reason; before, nothing showed.
 
 ### Fixed

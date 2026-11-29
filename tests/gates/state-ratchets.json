@@ -28,7 +28,7 @@
       },
       "public/chat/chat-waits.ts": {
         "sendControlMsg": 0,
-        "sendControlRequest": 2,
+        "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/dialogs.ts": {
@@ -337,8 +337,7 @@
     "pending": [
       "cancel-wake",
       "secret-decision",
-      "sign-in-start",
-      "wake-at-limit-reset"
+      "sign-in-start"
     ],
     "frozen": [
       "community-action",
