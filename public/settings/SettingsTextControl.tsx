@@ -3,7 +3,7 @@ import { Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import type { SettingsSetting } from '#shared/settings/registry.ts';
 import { TextInput } from '../ui/TextInput.tsx';
-import { attachFieldDraft } from './settings-field-draft.ts';
+import { createFieldDraft } from './settings-field-draft.ts';
 import { syncFieldOnRefresh } from './settings-field-sync.ts';
 import { settingsPayload, storedValue, storedValues } from './settings-panel-state.ts';
 import { textInputMetaOf } from './settings-view-core.ts';
@@ -25,8 +25,9 @@ export function SettingsTextControl(props: SettingsTextControlProps): JSX.Elemen
     const source = props.setting.suggestionsFrom;
     return source ? teamReviewSuggestions(source, readTeamReviewEnvironment(settingsPayload.teamReviewEnvironment), storedValues) : [];
   });
-  let syncDraft = (_isReset: boolean): void => {};
-  syncFieldOnRefresh(props.setting.id, props.version, props.resetGeneration, (isReset) => syncDraft(isReset));
+  const mountMeta = untrack(meta);
+  const draft = createFieldDraft(props.setting, mountMeta.inputType, () => textInputMetaOf(props.setting, storedValue(props.setting), settingsPayload).storedText);
+  syncFieldOnRefresh(props.setting.id, props.version, props.resetGeneration, draft.syncFromStore);
   return (
     <>
       <TextInput
@@ -34,10 +35,10 @@ export function SettingsTextControl(props: SettingsTextControlProps): JSX.Elemen
         labelledBy={props.setting.id}
         placeholder={meta().placeholder}
         disabled={meta().isDisabled}
+        onInput={draft.markEdited}
+        onKeyDown={draft.handleKeydown}
         ref={(element) => {
-          const mountMeta = untrack(meta);
-          const binding = attachFieldDraft(element, props.setting, mountMeta.inputType, () => textInputMetaOf(props.setting, storedValue(props.setting), settingsPayload).storedText);
-          syncDraft = (isReset) => binding.syncFromStore(isReset);
+          draft.bindField(element);
           if (mountMeta.ariaDescription) element.setAttribute('aria-description', mountMeta.ariaDescription);
           if (mountMeta.listId) element.setAttribute('list', mountMeta.listId);
         }}

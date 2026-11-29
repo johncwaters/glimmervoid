@@ -42,12 +42,12 @@ function RenameAccountDialog(props: RenameAccountDialogProps): JSX.Element {
     >
       <TextInput
         label="Account name"
+        onKeyDown={(event) => {
+          if (decideDraftKeydown(event.key, event.shiftKey, event.isComposing, event.keyCode, false) === 'commit') void submitRename();
+        }}
         ref={(element) => {
           nameInput = element;
           element.value = props.currentLabel;
-          element.addEventListener('keydown', (event) => {
-            if (decideDraftKeydown(event.key, event.shiftKey, event.isComposing, event.keyCode, false) === 'commit') void submitRename();
-          });
           requestAnimationFrame(() => element.select());
         }}
       />

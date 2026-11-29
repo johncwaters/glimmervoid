@@ -166,7 +166,7 @@ export function createDashboardViews(actions: ViewRegistryActions): DashboardVie
     { view: 'benchmarks', label: 'Arena', iconPath: ARENA_ICON_PATH, panelClass: 'arena-view', load: () => import('../arena/arena-panel.ts').then((panel) => panel.view) },
     { view: 'wargames', label: 'Wargames', iconPath: WARGAMES_ICON_PATH, panelClass: 'wargames-view', load: () => import('../wargames/wargames-panel.ts').then((panel) => panel.view), refreshOn: ['connected'] },
     { view: 'packs', label: 'Packs', iconPath: PACKS_ICON_PATH, panelClass: 'packs-view', load: () => import('../packs/packs-catalog.ts').then((panel) => panel.view), attention: { subscribe: subscribePackApprovals, acknowledge: () => {} } },
-    { view: 'settings', label: 'Settings', iconPath: SETTINGS_ICON_PATH, panelClass: 'settings-view', hasPanelChrome: false, load: () => import('../settings/settings-panel.ts').then((panel) => panel.view), refreshOn: ['shown', 'connected', 'hooks-updated'] },
+    { view: 'settings', label: 'Settings', iconPath: SETTINGS_ICON_PATH, panelClass: 'settings-view', hasPanelChrome: false, load: () => import('../settings/SettingsPanel.tsx').then((panel) => panel.view), refreshOn: ['shown', 'connected', 'hooks-updated'] },
   ];
 
   const views = definitions.map((definition) => buildDashboardView(definition, createLineIcon(definition.iconPath), actions.setPhoneAttention));

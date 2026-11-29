@@ -2,6 +2,8 @@ import { resolveSoundId, soundOptions } from '../alert-sound.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
 import { hydrateFromSettings, pageSectionOf } from './settings-view-core.ts';
+import { createInitialSettingsPanelState } from './settings-panel-core.ts';
+import type { SettingsPanelState } from './settings-panel-core.ts';
 import type { SettingsPayload, SettingsValues } from './settings-view-core.ts';
 import { settingsHash } from '../settings-link.ts';
 import { getThemeList } from '../theme.ts';
@@ -135,7 +137,7 @@ function storedValue(setting: SettingsSetting): unknown {
 }
 
 function sectionOfSetting(setting: SettingsSetting): SettingsSection {
-  return viewMap.find((section) => section.settings.some((entry) => entry.id === setting.id)) ?? selectedPage;
+  return viewMap.find((section) => section.settings.some((entry) => entry.id === setting.id)) ?? selectedPage();
 }
 
 function replaceSettingsHash(sectionId: string, settingId: string | null = null) {
@@ -155,49 +157,45 @@ function settingById(settingId: string): SettingsSetting | null {
 
 function rebuildSettingsViewMap() {
   viewMap = buildSettingsViewMap();
-  selectedPage = pageSectionOf(viewMap, selectedPage.id) ?? viewMap[0];
 }
 
-interface PanelRefresher {
-  refreshRow(setting: SettingsSetting, options?: { force?: boolean }): void;
-  refreshRowFoot(setting: SettingsSetting): void;
-  refreshSettingsStatus(): void;
-  refreshShortcutGroups(): void;
-}
+type PanelChange = 'state' | 'page' | 'search' | 'shortcuts';
 
 let viewMap = buildSettingsViewMap();
-let contentEl: HTMLDivElement | null = null;
-let selectedPage: SettingsSection = viewMap[0];
+let panelState: SettingsPanelState = createInitialSettingsPanelState(viewMap[0].id);
 let settingsPayload: SettingsPayload = settingsPayloadSnapshot();
 let storedValues: SettingsValues = {};
+const panelListeners = new Set<(change: PanelChange) => void>();
 
-function setContentEl(element: HTMLDivElement) {
-  contentEl = element;
+function selectedPage(): SettingsSection {
+  return pageSectionOf(viewMap, panelState.selectedPageId) ?? viewMap[0];
 }
 
-function setSelectedPage(page: SettingsSection) {
-  selectedPage = page;
+function currentPanelState(): SettingsPanelState {
+  return panelState;
+}
+
+function onPanelChanged(listener: (change: PanelChange) => void): () => void {
+  panelListeners.add(listener);
+  return () => { panelListeners.delete(listener); };
+}
+
+function notifyPanelChanged(change: PanelChange) {
+  for (const listener of [...panelListeners]) listener(change);
+}
+
+function setPanelState(nextState: SettingsPanelState) {
+  if (nextState === panelState) return;
+  panelState = nextState;
+  notifyPanelChanged('state');
+}
+
+function refreshShortcutGroups() {
+  notifyPanelChanged('shortcuts');
 }
 
 function setSettingsPayload(payload: SettingsPayload) {
   settingsPayload = payload;
-}
-
-const inertRefresher: PanelRefresher = {
-  refreshRow: () => {},
-  refreshRowFoot: () => {},
-  refreshSettingsStatus: () => {},
-  refreshShortcutGroups: () => {},
-};
-
-let installedRefresher = inertRefresher;
-
-function setPanelRefresher(refresher: PanelRefresher) {
-  installedRefresher = refresher;
-}
-
-function panelRefresher(): PanelRefresher {
-  return installedRefresher;
 }
 
 type SettingsStateChange =
@@ -243,11 +241,11 @@ function refreshSettingsStatus() {
 }
 
 function refreshVisibleRows() {
-  for (const setting of selectedPage.settings) {
+  for (const setting of selectedPage().settings) {
     if (setting.control !== 'readonly' && !dirtyDraftSettingIds.has(setting.id)) fieldErrorById.delete(setting.id);
   }
   notifySettingsStateChanged({ kind: 'all-rows' });
 }
 
-export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, availableSettingsSections, fieldErrorById, onSettingsStateChanged, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshVisibleRows, setDraftDirty, hydrate, panelRefresher, contentEl, selectedPage, settingsPayload, storedValues, viewMap, setContentEl, setSelectedPage, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, setPanelRefresher, settingById, storedValue, websiteUrl };
+export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, availableSettingsSections, currentPanelState, fieldErrorById, notifyPanelChanged, onPanelChanged, onSettingsStateChanged, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshShortcutGroups, refreshVisibleRows, setDraftDirty, hydrate, selectedPage, settingsPayload, storedValues, viewMap, setPanelState, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, settingById, storedValue, websiteUrl };
 export type { SaveStatus };

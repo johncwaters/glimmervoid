@@ -7,7 +7,8 @@ import { SettingsReadoutLines } from './SettingsReadoutLines.tsx';
 import { SettingsTelegramDelivery } from './SettingsTelegramDelivery.tsx';
 import { SettingsTelemetryData } from './SettingsTelemetryData.tsx';
 import { readUsageStatusLines } from './settings-panel-bridge.ts';
-import { panelRefresher, settingsPayload } from './settings-panel-state.ts';
+import { refreshRowOrPage } from './settings-panel-navigation.ts';
+import { settingsPayload } from './settings-panel-state.ts';
 import { statusSlotKindOf } from './settings-view-core.ts';
 
 function mountedSlot(className: string, render: () => ReturnType<typeof SettingsTelemetryData>): HTMLElement {
@@ -17,7 +18,7 @@ function mountedSlot(className: string, render: () => ReturnType<typeof Settings
 }
 
 function notificationPermissionSlot(setting: SettingsSetting): HTMLElement | null {
-  const permissionControl = createNotificationPermissionControl(() => panelRefresher().refreshRow(setting, { force: true }));
+  const permissionControl = createNotificationPermissionControl(() => refreshRowOrPage(setting, { force: true }));
   if (permissionControl.element.hidden) return null;
   permissionControl.element.classList.add('settings-view-status-slot');
   return permissionControl.element;

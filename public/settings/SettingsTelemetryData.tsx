@@ -3,14 +3,13 @@ import type { JSX } from '@solidjs/web';
 import { ACCOUNT_PAGE_URL, LINK_INSTALL_PARAM } from '#shared/cloud-account.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
 import { Button, LinkButton } from '../ui/Button.tsx';
-import { disclosureDescriptor } from '../ui/disclosure-core.ts';
+import { Disclosure } from '../ui/Disclosure.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { deleteTelemetryData, isTelemetryDeletionSending, onTelemetryDeletionChanged, telemetryDeletionStatus } from './settings-panel-bridge.ts';
 import { settingsPayload, websiteUrl } from './settings-panel-state.ts';
 import { ACCOUNT_LINK_LABEL, TELEMETRY_SENT_DETAIL, accountLinkDisplayOf } from './settings-view-core.ts';
 
 export function SettingsTelemetryData(): JSX.Element {
-  const sentDetail = disclosureDescriptor({ class: 'settings-telemetry-sent' });
   const accountLink = accountLinkDisplayOf(settingsPayload.telemetryInstallId, ACCOUNT_PAGE_URL, LINK_INSTALL_PARAM);
   const isDeleting = createSyncedSignal(isTelemetryDeletionSending());
   onSettled(() => onTelemetryDeletionChanged(() => isDeleting.update(isTelemetryDeletionSending)));
@@ -23,15 +22,11 @@ export function SettingsTelemetryData(): JSX.Element {
   });
   return (
     <>
-      <details class={sentDetail.className} data-marker={sentDetail.marker}>
-        <summary class={sentDetail.summaryClassName}>
-          <span class={sentDetail.markerClassName} aria-hidden="true" />
-          What is sent
-        </summary>
-        <div class={sentDetail.bodyClassName}>
-          <For each={TELEMETRY_SENT_DETAIL}>{(line) => <p class="settings-view-setting-description">{line}</p>}</For>
-        </div>
-      </details>
+      <Disclosure
+        summary="What is sent"
+        class="settings-telemetry-sent"
+        body={() => <For each={TELEMETRY_SENT_DETAIL}>{(line) => <p class="settings-view-setting-description">{line}</p>}</For>}
+      />
       <a class="settings-about-link" href={websiteUrl('/privacy')} target="_blank" rel="noopener">Privacy details</a>
       <div class="settings-telegram-test">
         <span class="settings-view-setting-description">{accountLink.explanation}</span>

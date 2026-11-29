@@ -11,7 +11,8 @@ import { reportTerminalColors } from '../terminal-color-report.ts';
 import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
-import { fieldErrorById, panelRefresher, pendingSaveById, saveStatusById, settingsPayload, storedValue, storedValues, viewMap } from './settings-panel-state.ts';
+import { refreshRowOrPage } from './settings-panel-navigation.ts';
+import { fieldErrorById, pendingSaveById, refreshRowFoot, refreshShortcutGroups, saveStatusById, settingsPayload, storedValue, storedValues, viewMap } from './settings-panel-state.ts';
 import type { SaveStatus } from './settings-panel-state.ts';
 import { SAVED_STATUS_MS } from './settings-view-core.ts';
 
@@ -28,7 +29,7 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
   if (setting.path === 'pref:nextAttentionKeyCode') {
     setNextAttentionKeyCode(String(value));
     applyNextAttentionKeyCode(getNextAttentionKeyCode());
-    panelRefresher().refreshShortcutGroups();
+    refreshShortcutGroups();
     return;
   }
   if (setting.path === 'pref:themeId') {
@@ -57,7 +58,7 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
   }
   if (setting.path !== 'pref:notificationsEnabled') return;
   setNotificationsEnabled(value === true);
-  if (value === true) ensureNotificationPermission().then(() => panelRefresher().refreshRow(setting, { force: true }));
+  if (value === true) ensureNotificationPermission().then(() => refreshRowOrPage(setting, { force: true }));
 }
 
 function setSaveStatus(setting: SettingsSetting, status: SaveStatus | null) {
@@ -66,7 +67,7 @@ function setSaveStatus(setting: SettingsSetting, status: SaveStatus | null) {
   savedStatusTimerById.delete(setting.id);
   if (status) saveStatusById.set(setting.id, status);
   if (!status) saveStatusById.delete(setting.id);
-  panelRefresher().refreshRowFoot(setting);
+  refreshRowFoot(setting);
 }
 
 function markSaved(setting: SettingsSetting) {
@@ -81,14 +82,14 @@ function isTeamReviewTurningOnWithoutSkill(setting: SettingsSetting, value: unkn
 function commitSetting(setting: SettingsSetting, value: unknown) {
   fieldErrorById.delete(setting.id);
   if (isTeamReviewTurningOnWithoutSkill(setting, value)) {
-    panelRefresher().refreshRow(setting, { force: true });
+    refreshRowOrPage(setting, { force: true });
     confirmTeamReviewWithoutSkill(setting);
     return;
   }
   if (setting.path.startsWith('pref:')) {
     storedValues[setting.path] = value;
     applyBrowserPreference(setting, value);
-    panelRefresher().refreshRow(setting);
+    refreshRowOrPage(setting);
     markSaved(setting);
     return;
   }
@@ -103,7 +104,7 @@ async function saveMachineSetting(setting: SettingsSetting, value: unknown) {
   if (Object.keys(settings).length === 0) {
     pendingSaveById.delete(setting.id);
     setSaveStatus(setting, null);
-    panelRefresher().refreshRow(setting);
+    refreshRowOrPage(setting);
     return;
   }
   setSaveStatus(setting, { tone: 'saving', text: 'Saving' });
@@ -111,12 +112,12 @@ async function saveMachineSetting(setting: SettingsSetting, value: unknown) {
   if (pendingSaveById.get(setting.id) === value) pendingSaveById.delete(setting.id);
   if (!outcome.ok) {
     setSaveStatus(setting, { tone: 'error', text: outcome.error.message || 'Failed to save the setting.' });
-    panelRefresher().refreshRow(setting, { force: true });
+    refreshRowOrPage(setting, { force: true });
     return;
   }
   if (outcome.reply.type !== 'settings-updated') {
     setSaveStatus(setting, { tone: 'error', text: 'The server did not confirm the save.' });
-    panelRefresher().refreshRow(setting, { force: true });
+    refreshRowOrPage(setting, { force: true });
     return;
   }
   markSaved(setting);
@@ -125,7 +126,7 @@ async function saveMachineSetting(setting: SettingsSetting, value: unknown) {
 function setFieldError(setting: SettingsSetting, error: string | null) {
   if (error) fieldErrorById.set(setting.id, error);
   if (!error) fieldErrorById.delete(setting.id);
-  panelRefresher().refreshRowFoot(setting);
+  refreshRowFoot(setting);
 }
 
 function confirmTeamReviewWithoutSkill(enabledSetting: SettingsSetting) {

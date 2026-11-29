@@ -7,33 +7,40 @@ import type { ControlDraft } from './settings-view-core.ts';
 
 type DraftFieldKind = 'text' | 'password' | 'number' | 'list';
 
-interface FieldDraftBinding {
+interface FieldDraft {
+  bindField(field: HTMLInputElement | HTMLTextAreaElement): void;
+  markEdited(): void;
+  handleKeydown(event: KeyboardEvent): void;
   syncFromStore(isReset: boolean): void;
 }
 
-export function attachFieldDraft(
-  field: HTMLInputElement | HTMLTextAreaElement,
+export function createFieldDraft(
   setting: SettingsSetting,
   kind: DraftFieldKind,
   storedText: () => string,
-): FieldDraftBinding {
+): FieldDraft {
+  let field: HTMLInputElement | HTMLTextAreaElement | null = null;
+  const writeFieldText = (text: string): void => {
+    if (field && field.value !== text) field.value = text;
+  };
   let draft: ControlDraft = { base: storedValue(setting), isDirty: false };
   const markClean = (base: unknown): void => {
     draft = { base, isDirty: false };
     setDraftDirty(setting.id, false);
   };
   const restore = (text: string): void => {
-    if (field.value !== text) field.value = text;
+    writeFieldText(text);
     markClean(storedValue(setting));
     setFieldError(setting, null);
   };
   const commitPassword = (): void => {
-    const decision = decidePasswordCommit(field.value);
+    const decision = decidePasswordCommit(field?.value ?? '');
     if (decision.kind === 'ignore') return;
     restore('');
     commitSetting(setting, decision.secret);
   };
   const commit = (): void => {
+    if (!field) return;
     if (kind === 'password') {
       commitPassword();
       return;
@@ -56,29 +63,30 @@ export function attachFieldDraft(
         commitSetting(setting, decision.value);
     }
   };
-  field.value = storedText();
-  field.addEventListener('input', () => {
-    draft.isDirty = true;
-    setDraftDirty(setting.id, true);
-  });
-  field.addEventListener('blur', commit);
-  field.addEventListener('keydown', (event) => {
-    if (!(event instanceof KeyboardEvent)) return;
-    const keyAction = decideDraftKeydown(event.key, event.shiftKey, event.isComposing, event.keyCode, kind === 'list');
-    if (keyAction === 'ignore') return;
-    event.preventDefault();
-    if (keyAction === 'commit') {
-      commit();
-      return;
-    }
-    restore(storedText());
-  });
   return {
+    bindField(boundField) {
+      field = boundField;
+      boundField.value = storedText();
+      boundField.addEventListener('blur', commit);
+    },
+    markEdited() {
+      draft.isDirty = true;
+      setDraftDirty(setting.id, true);
+    },
+    handleKeydown(event) {
+      const keyAction = decideDraftKeydown(event.key, event.shiftKey, event.isComposing, event.keyCode, kind === 'list');
+      if (keyAction === 'ignore') return;
+      event.preventDefault();
+      if (keyAction === 'commit') {
+        commit();
+        return;
+      }
+      restore(storedText());
+    },
     syncFromStore(isReset: boolean) {
       if (!isReset && draft.isDirty) return;
       markClean(storedValue(setting));
-      const text = storedText();
-      if (field.value !== text) field.value = text;
+      writeFieldText(storedText());
     },
   };
 }

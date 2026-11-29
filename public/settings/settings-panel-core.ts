@@ -10,7 +10,7 @@ import {
 } from './settings-view-core.ts';
 import type { SettingsPayload, SettingsRowChip, SettingsValues } from './settings-view-core.ts';
 
-interface SettingsPanelState {
+export interface SettingsPanelState {
   selectedPageId: string;
   phoneSectionId: string | null;
   searchQuery: string;
@@ -25,7 +25,7 @@ type NavigationKeydownDecision =
   | { kind: 'clear-search' }
   | { kind: 'move-nav'; nextIndex: number };
 
-interface HighlightedTextPart {
+export interface HighlightedTextPart {
   text: string;
   isMatch: boolean;
 }
@@ -92,16 +92,19 @@ export function selectSectionTransition(
     selectedPageId: page.id,
     searchQuery: shouldClearSearchInput ? '' : state.searchQuery,
     isAdvancedExpanded: isPageChange ? false : state.isAdvancedExpanded,
+    fileOnlyOpenPageId: isPageChange ? null : state.fileOnlyOpenPageId,
     phoneSectionId: options.openPhoneSection && options.isPhone ? page.id : state.phoneSectionId,
   };
   return { state: nextState, page, isPageChange, shouldClearSearchInput };
 }
 
 export function setSearchQueryTransition(state: SettingsPanelState, rawQuery: string): SettingsPanelState {
+  const searchQuery = rawQuery.trim();
   return {
     ...state,
-    searchQuery: rawQuery.trim(),
+    searchQuery,
     phoneSectionId: null,
+    fileOnlyOpenPageId: searchQuery === '' ? state.fileOnlyOpenPageId : null,
   };
 }
 
@@ -146,7 +149,7 @@ export function decideNavigationKeydown(
   return { kind: 'move-nav', nextIndex: (currentNavIndex + direction + navCount) % navCount };
 }
 
-export function highlightedSearchPartsOf(
+function highlightedSearchPartsOf(
   text: string,
   searchResult: SettingsSearchResult,
   field: SettingsSearchMatch['field'],

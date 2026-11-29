@@ -13,7 +13,7 @@ import { LANE_TITLES, laneChoiceOf } from './settings-accounts-core.ts';
 import { accountPlanLimitsOf, usageStatusLines } from '../usage/usage-store.ts';
 import updateSettingsAction, { requestTelegramTest, requestTelemetryDeletion } from '../state/actions/update-settings.ts';
 import { patchSettingsPayload } from '../state/collections/settings.ts';
-import { panelRefresher, setSettingsPayload } from './settings-panel-state.ts';
+import { refreshSettingsStatus as refreshSettingsRowsStatus, setSettingsPayload } from './settings-panel-state.ts';
 import { INITIAL_WORKFLOW_RULES_UI_STATE, SAVED_STATUS_MS, clearWorkflowRuleSaved, decideTelegramTestOutcome, decideTelemetryDeletionOutcome, markWorkflowRuleFailed, markWorkflowRulePending, markWorkflowRuleSaved } from './settings-view-core.ts';
 import type { WorkflowRuleToggleRow } from './settings-view-core.ts';
 import type { PlanLimits, PlanLimitsVendor } from '../usage/usage-store-core.ts';
@@ -264,23 +264,23 @@ function clearWorkflowRuleSavedLater(ruleId: string): void {
     const clearedState = clearWorkflowRuleSaved(workflowRulesUiState, ruleId);
     if (clearedState === workflowRulesUiState) return;
     workflowRulesUiState = clearedState;
-    panelRefresher().refreshSettingsStatus();
+    refreshSettingsRowsStatus();
   }, SAVED_STATUS_MS);
 }
 
 export async function saveWorkflowRuleToggle(rule: WorkflowRuleToggleRow, isTurningOn: boolean): Promise<void> {
   workflowRulesUiState = markWorkflowRulePending(workflowRulesUiState, rule.id);
-  panelRefresher().refreshSettingsStatus();
+  refreshSettingsRowsStatus();
   const outcome = await updateSettingsAction({ settings: { workflows: { rules: [{ id: rule.id, enabled: isTurningOn }] } } });
   if (outcome.ok && outcome.reply.type === 'settings-updated') {
     workflowRulesUiState = markWorkflowRuleSaved(workflowRulesUiState, rule.id);
     clearWorkflowRuleSavedLater(rule.id);
-    panelRefresher().refreshSettingsStatus();
+    refreshSettingsRowsStatus();
     return;
   }
   const errorText = outcome.ok ? 'The server did not confirm the save.' : outcome.error.message;
   workflowRulesUiState = markWorkflowRuleFailed(workflowRulesUiState, rule.id, errorText);
-  panelRefresher().refreshSettingsStatus();
+  refreshSettingsRowsStatus();
 }
 
 export async function sendTelegramTest(status: ActionStatus): Promise<void> {

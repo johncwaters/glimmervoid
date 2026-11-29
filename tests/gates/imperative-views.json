@@ -72,7 +72,6 @@
   "public/session-card/workspace-repos-dialog.ts",
   "public/session-row.ts",
   "public/settings-link.ts",
-  "public/settings/settings-panel.ts",
   "public/sheet-width.ts",
   "public/shortcuts.ts",
   "public/signal.ts",

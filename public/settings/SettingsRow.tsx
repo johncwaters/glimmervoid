@@ -2,8 +2,6 @@ import { For, Show, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { SettingsSetting } from '#shared/settings/registry.ts';
 import { isExperimentalSection, isExperimentalSetting } from '#shared/settings/registry.ts';
-import { el } from '../dom-helpers.ts';
-import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tag } from '../ui/Tag.tsx';
 import { SettingsControl } from './SettingsControl.tsx';
@@ -73,10 +71,10 @@ function SettingsRow(props: { setting: SettingsSetting }): JSX.Element {
   );
 }
 
-export function renderRow(setting: SettingsSetting): HTMLElement {
-  const article = el('article', 'settings-view-setting');
-  article.dataset.settingId = setting.id;
-  if (setting.control === 'readonly') article.dataset.readout = 'true';
-  mountIsland(article, () => SettingsRow({ setting }));
-  return article;
+export function SettingsRowArticle(props: { setting: SettingsSetting }): JSX.Element {
+  return (
+    <article class="settings-view-setting" data-setting-id={props.setting.id} data-readout={props.setting.control === 'readonly' ? 'true' : undefined}>
+      <SettingsRow setting={props.setting} />
+    </article>
+  );
 }

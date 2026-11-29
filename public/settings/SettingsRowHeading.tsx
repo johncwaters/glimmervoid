@@ -4,7 +4,6 @@ import type { SettingsSection, SettingsSetting } from '#shared/settings/registry
 import { settingsHash } from '../settings-link.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
 import { tagDescriptor } from '../ui/tag-core.ts';
-import { replaceSettingsHash } from './settings-panel-state.ts';
 
 interface SettingsRowHeadingProps {
   setting: SettingsSetting;
@@ -12,13 +11,18 @@ interface SettingsRowHeadingProps {
   showExperimentalTag: boolean;
 }
 
+const experimentalTag = tagDescriptor({ text: 'Experimental', tone: 'warning' });
+
+export function ExperimentalTag(): JSX.Element {
+  return <span class={[experimentalTag.className, 'settings-view-experimental-tag']} data-tone={experimentalTag.tone} data-shape={experimentalTag.shape}>{experimentalTag.text}</span>;
+}
+
 export function SettingsRowHeading(props: SettingsRowHeadingProps): JSX.Element {
-  const experimentalTag = tagDescriptor({ text: 'Experimental', tone: 'warning' });
   return (
     <div class="settings-view-setting-heading">
-      <h2 class="settings-view-setting-title" id={props.setting.id} ref={(heading) => heading.addEventListener('click', () => replaceSettingsHash(props.section.id, props.setting.id))}>{props.setting.title}</h2>
+      <h2 class="settings-view-setting-title" id={props.setting.id}>{props.setting.title}</h2>
       <Show when={props.showExperimentalTag}>
-        <span class={[experimentalTag.className, 'settings-view-experimental-tag']} data-tone={experimentalTag.tone} data-shape={experimentalTag.shape}>{experimentalTag.text}</span>
+        <ExperimentalTag />
       </Show>
       <CopyButton
         variant="quiet"

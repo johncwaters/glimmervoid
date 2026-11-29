@@ -1,7 +1,6 @@
 import { onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { MENU_ICON_PATH, createLineIcon } from '../svg-dom.ts';
-import { Button } from '../ui/Button.tsx';
+import { MenuButton } from '../ui/Button.tsx';
 import { buildMenuItem, popupMenu } from '../ui/popup-menu.ts';
 
 interface SettingsAccountMenuProps {
@@ -29,7 +28,7 @@ export function SettingsAccountMenu(props: SettingsAccountMenuProps): JSX.Elemen
   });
   return (
     <div class="settings-accounts-menu">
-      <Button variant="icon" size="small" label={props.label} icon={createLineIcon(MENU_ICON_PATH, '1.5')} action="agent-account-menu" ref={(element: HTMLButtonElement) => { trigger = element; }} />
+      <MenuButton label={props.label} action="agent-account-menu" ref={(element) => { trigger = element; }} />
       <div class="popup-menu settings-accounts-menu-panel" ref={(element) => { menu = element; }} />
     </div>
   );
