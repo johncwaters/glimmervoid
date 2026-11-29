@@ -16,10 +16,10 @@ import {
   renderCollectionStubContinuityCase,
   renderCollectionTemplate,
 } from '../scripts/state-generator.ts';
-import { STATE_RATCHETS_RELATIVE_PATH } from '../scripts/state-inventory.ts';
+import { STATE_RATCHETS_RELATIVE_PATH, readCommittedStateRatchets } from '../scripts/state-inventory.ts';
 import type { StateRatchetData } from '../scripts/state-inventory.ts';
 
-const committedRatchets = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', STATE_RATCHETS_RELATIVE_PATH), 'utf8')) as StateRatchetData;
+const committedRatchets = readCommittedStateRatchets();
 const SAMPLE_PENDING_TYPE = committedRatchets.legacyMutatingActions.pending[0] as Parameters<typeof renderActionTemplate>[0];
 const UNSENT_TYPE = committedRatchets.legacyMutatingActions.unsent[0] ?? '';
 
