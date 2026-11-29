@@ -119,3 +119,5 @@ Runtime: `express`, `ws`, `node-pty` (a real PTY; needs C++ build tools, VS Buil
 `@anthropic-ai/sandbox-runtime` sandboxes sessions (`sessionSandbox`; on macOS only its proxy), keeping the server's home, vault and credentials from agents.
 
 `solid-js` and `@solidjs/web` provide the Solid 2 component model for dashboard islands (client-only; compiled by `@solidjs/vite-plugin`).
+
+`@kobalte/core` gives islands headless focus, keyboard, ARIA and positioning under our own styles; the Solid plugin compiles its `.jsx`, the one package `vite.config.ts` lets it.

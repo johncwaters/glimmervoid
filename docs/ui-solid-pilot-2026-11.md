@@ -229,3 +229,28 @@ Followed by a scratch `vite build` of a minimal `<Menu.Root>` island against the
    4. Add Session picker: `public/add-session/add-session-picker.ts` (1,113 lines)
    5. Settings: `public/settings/`
    6. Session card and Focus rail: `public/session-card/`, `public/focus-view/focus-view.ts`
+
+---
+
+## 8. Kobalte 2.0 Compatibility (U4 K0, 2026-11-28)
+
+`@kobalte/core` 2.0.0 (published 2026-11-28, peers `solid-js ^2.0.0` and `@solidjs/web ^2.0.0`) passed where both Ark UI channels failed (section 5). It is pinned exactly in `package.json`.
+
+| Check | Result |
+|---|---|
+| `npm install --save-exact @kobalte/core@2.0.0` | Exit 0, 30 packages added, every Kobalte dependency deduped onto `solid-js@2.0.4` and `@solidjs/web@2.0.4`, no `ERESOLVE` |
+| `npm ls --all \| wc -l` | 753 before, 866 after |
+| Browser harness mount (throwaway Combobox, 5 options, via `mountIsland`) | ArrowDown opens, Enter selects, Escape closes, dispose leaves 0 nodes, 0 console errors |
+| `npm run dev` on a scratch home (same throwaway page) | Mounts and selects with 0 console errors; Kobalte's `.jsx` is served from `node_modules`, not pre-bundled, and compiles to `@solidjs/web` calls |
+| `npm run build` | Exit 0; dashboard entry chunk byte-identical with and without Kobalte installed (424,904 B raw at `7adb0c1df`) |
+| Lazy chunk carrying one Kobalte Combobox | 102,966 B raw, 34,094 B gzip, 30,338 B brotli |
+
+**The one config change.** Kobalte ships uncompiled JSX under the `solid` export condition (`"./*": { "solid": "./dist/*/index.jsx" }`), which `@solidjs/vite-plugin` resolves and must compile itself. The plugin's `include` was `.tsx` only, so the first mount failed with `Failed to resolve import "react/jsx-dev-runtime" from "node_modules/@kobalte/core/dist/polymorphic/index.jsx"`: oxc compiled the `.jsx` as React. `vite.config.ts` now adds `.jsx` under `node_modules/@kobalte/core/` only, the one installed package that ships Solid JSX (`@kobalte/utils` points `solid` at plain `.js`). A wider `[jt]sx` would compile some later dependency's React JSX as Solid without a warning. A new Solid JSX dependency joins that pattern by name. The pattern changes no other build output (client builds before and after are file-for-file identical).
+
+**Recheck** after a Kobalte or Solid upgrade:
+
+```bash
+npm view @kobalte/core version peerDependencies --json
+```
+
+Then mount one Kobalte component in the browser harness and run `npm run build`; a peer range alone proves nothing (section 5).

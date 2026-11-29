@@ -91,6 +91,7 @@
     "@agentclientprotocol/sdk": "2.12.0",
     "@aiden0z/pptx-renderer": "1.4.0",
     "@anthropic-ai/sandbox-runtime": "0.0.83",
+    "@kobalte/core": "2.0.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@pierre/diffs": "1.6.4",

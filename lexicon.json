@@ -1868,6 +1868,10 @@
     {
       "name": "menu",
       "definition": "A dashboard action menu panel: either the header dropdown menu (DESIGN.md:223) or a trigger-opened popup menu wired by popupMenu and buildMenuItem in public/ui/popup-menu.ts (such as Session actions and Board actions); the whiteboard right-click menu is context menu"
+    },
+    {
+      "name": "kobalte",
+      "definition": "The @kobalte/core headless Solid 2 component library dashboard islands use for focus, keyboard, ARIA and positioning, styled only by this project's own classes"
     }
   ],
   "retired": [

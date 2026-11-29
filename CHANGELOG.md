@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **New dependency: `@kobalte/core` 2.0.0**, which upcoming pickers, tabs and menus build on for keyboard and screen reader behavior. It adds 30 packages and nothing to the dashboard's first load: a view that uses it loads it on demand (about 30 KB compressed for one combobox).
+
 ### Changed
 
 - **Clicking a setting's title no longer changes the address to that setting.** Use the # button beside it to copy the setting's link, by mouse or keyboard.

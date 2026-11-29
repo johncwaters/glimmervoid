@@ -126,7 +126,7 @@ function brotliOutputPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [
-    solid({ include: /\.tsx(?:\?|$)/ }),
+    solid({ include: [/\.tsx(?:\?|$)/, /[\\/]node_modules[\\/]@kobalte[\\/]core[\\/].+\.jsx(?:\?|$)/] }),
     tailwindcss(),
     glimmervoidBackendPlugin(),
     deckViewerSourcePlugin(),
