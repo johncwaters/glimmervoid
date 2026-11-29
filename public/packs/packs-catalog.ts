@@ -16,7 +16,7 @@ import type { ViewModule } from '../view-registry-core.ts';
 import packFolderRemoveAction from '../state/actions/pack-folder-remove.ts';
 import packSourceEnableAction from '../state/actions/pack-source-enable.ts';
 import packSourceRemoveAction from '../state/actions/pack-source-remove.ts';
-import { PACKS_TAB_HASH, packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
+import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
 import type { ActionResult } from '../state/define-action.ts';
 import { PACK_SOURCE_REPLY_TIMEOUT_MS } from '../state/packs-core.ts';
 import { kindGlyphPath, openPackDetail } from './pack-approval-content.ts';
@@ -351,11 +351,3 @@ function mountPacksView(parent: HTMLElement): void {
 }
 
 export const view: ViewModule<HTMLElement> = { mount: mountPacksView };
-
-export function renderPacksTabLink(container: HTMLElement): void {
-  const note = el('p', 'settings-view-section-description', 'Install, approve and remove packs in the ');
-  const link = el('a', '', 'Packs tab');
-  link.href = PACKS_TAB_HASH;
-  note.append(link, '. Below are the extra folders Glimmervoid loads packs from.');
-  container.appendChild(note);
-}

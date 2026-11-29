@@ -10,8 +10,8 @@ import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { renderHooksPage } from '../hooks-panel.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
-import { renderPacksTabLink } from '../packs/packs-catalog.ts';
 import { renderGithubPage, renderSecretsPage } from '../secrets/secrets-settings.ts';
+import { PACKS_TAB_HASH } from '../state/packs-core.ts';
 import { createSettingsLink } from '../settings-link.ts';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { shortcutGroupsFor } from '../shortcuts-core.ts';
@@ -52,11 +52,19 @@ type PanelStateAccessor = Accessor<SettingsPanelState>;
 
 const FLYING_ANIMALS_SETTING_ID = 'flying-animals';
 const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, statusKey: STATUS_KEY_PAGE_ID, features: FEATURES_PAGE_ID, hooks: HOOKS_PAGE_ID };
-const PAGE_LEAD_RENDERERS: Readonly<Record<string, (container: HTMLElement) => void>> = {
-  [PACKS_PAGE_ID]: renderPacksTabLink,
-  [VAULT_PAGE_ID]: renderSecretsPage,
-  [GITHUB_PAGE_ID]: renderGithubPage,
+const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
+  [PACKS_PAGE_ID]: SettingsPacksLead,
+  [VAULT_PAGE_ID]: () => <ImperativeNodes append={renderSecretsPage} />,
+  [GITHUB_PAGE_ID]: () => <ImperativeNodes append={renderGithubPage} />,
 };
+
+function SettingsPacksLead(): JSX.Element {
+  return (
+    <p class="settings-view-section-description">
+      Install, approve and remove packs in the <a href={PACKS_TAB_HASH}>Packs tab</a>. Below are the extra folders Glimmervoid loads packs from.
+    </p>
+  );
+}
 
 function ImperativeNodes(props: { append: (container: HTMLElement) => void }): JSX.Element {
   const marker = document.createTextNode('');
@@ -247,7 +255,7 @@ function SettingsPageHeader(props: { page: SettingsSection }): JSX.Element {
 
 export function SettingsPage(props: { page: SettingsSection; panelState: PanelStateAccessor }): JSX.Element {
   const kind = pageKindOf(props.page.id, SPECIAL_PAGE_IDS);
-  const leadRenderer = PAGE_LEAD_RENDERERS[props.page.id];
+  const PageLead = PAGE_LEADS[props.page.id];
   return (
     <>
       <SettingsPageHeader page={props.page} />
@@ -262,7 +270,7 @@ export function SettingsPage(props: { page: SettingsSection; panelState: PanelSt
         <Match when={kind === 'features'}><SettingsFeatureList /></Match>
         <Match when={kind === 'hooks'}><ImperativeNodes append={renderHooksPage} /></Match>
         <Match when={kind === 'standard'}>
-          <Show when={leadRenderer}>{(append) => <ImperativeNodes append={append()} />}</Show>
+          {PageLead ? <PageLead /> : null}
           <SettingsStack page={props.page} panelState={props.panelState} />
           <SettingsFileOnly pageId={props.page.id} panelState={props.panelState} />
         </Match>
