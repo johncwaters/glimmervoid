@@ -21,6 +21,7 @@ Design documents, postmortems, and operator guides. Background reading for why t
 | `troubleshooting.md` | Install and startup failures: PATH, node-pty under npm 12's install-script policy, port and bind refusals, the legacy `github:` install |
 | `acp-spike-2026-11.md` | 2026-11 ACP spike verdict, results table and launch commands for Claude Code, Codex and Antigravity (`harness/acp-spike/`) |
 | `packs-gap-2026-11.md` | 2026-11 packs capability gap report for Community and Team Review against current pack APIs |
+| `packs-ui-2026.md` | 2026-11 report on making a pack panel look native: one stylesheet of the primitive layers and tokens against a custom-element kit, with measured sizes and sandbox behaviour; recommends the stylesheet |
 
 ## For AI Agents
 
