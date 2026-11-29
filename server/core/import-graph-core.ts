@@ -18,6 +18,7 @@ export const STATIC_IMPORT = /\bimport\b(?:(?:(?!\b(?:import|export)\b)[^'";])*?
 export const EXPORT_FROM =/\bexport\b(?:(?!\b(?:import|export)\b)[^'";])*?\bfrom\s*(['"])([^'"]+)\1/g;
 const TYPE_ONLY_IMPORT = /\b(?:import|export)\s+type(?=\s*[{*]|\s+(?!from\b)[A-Za-z_$])(?:(?!\b(?:import|export)\b)[^'";])*?\bfrom\s*(['"])([^'"]+)\1/dg;
 const SPECIFIER_PATTERNS = [CALL_IMPORT, STATIC_IMPORT, EXPORT_FROM].map((pattern) => new RegExp(pattern.source, 'dg'));
+const STATIC_SPECIFIER_PATTERNS = [STATIC_IMPORT, EXPORT_FROM].map((pattern) => new RegExp(pattern.source, 'dg'));
 const MASKING_START = /[/'"`{}]/g;
 const WORD_BEFORE = /[\w$]+$/;
 const KEYWORDS_BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'instanceof', 'new', 'delete', 'void', 'throw', 'yield', 'await', 'of']);
@@ -182,9 +183,9 @@ function specifierSlicedFrom(sourceText: string, match: RegExpExecArray): string
   return sourceText.slice(specifierStart, specifierEnd);
 }
 
-function specifiersMatchedIn(sourceText: string, maskedText: string): string[] {
+function specifiersMatchedIn(sourceText: string, maskedText: string, patterns: readonly RegExp[] = SPECIFIER_PATTERNS): string[] {
   const matches: { index: number; specifier: string }[] = [];
-  for (const pattern of SPECIFIER_PATTERNS) {
+  for (const pattern of patterns) {
     for (const match of maskedText.matchAll(pattern)) matches.push({ index: match.index, specifier: specifierSlicedFrom(sourceText, match) });
   }
   matches.sort((left, right) => left.index - right.index);
@@ -193,6 +194,10 @@ function specifiersMatchedIn(sourceText: string, maskedText: string): string[] {
 
 export function extractImportSpecifiers(sourceText: string): string[] {
   return specifiersMatchedIn(sourceText, maskedSourceOf(sourceText));
+}
+
+export function extractStaticSpecifiers(sourceText: string): string[] {
+  return specifiersMatchedIn(sourceText, maskedSourceOf(sourceText), STATIC_SPECIFIER_PATTERNS);
 }
 
 export function extractTypeOnlySpecifiers(sourceText: string): string[] {
