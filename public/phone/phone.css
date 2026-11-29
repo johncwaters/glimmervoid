@@ -245,7 +245,7 @@ html[data-layout="phone"] .pr-link { display: inline-flex; align-items: center; 
 
 .phone-nav {
   position: relative;
-  z-index: 3;
+  z-index: 7;
   flex: 0 0 auto;
   display: flex;
   align-items: stretch;
@@ -323,7 +323,8 @@ html[data-layout="phone"] .phone-shell[data-keyboard="open"] :is(.phone-nav, .ph
   border: 1px solid var(--border-dim);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
+  max-height: calc(var(--phone-vh, 100dvh) - 100% - env(safe-area-inset-top) - 16px);
+  overflow-y: auto;
 }
 .phone-nav-more-menu[hidden] { display: none; }
 .phone-nav-menu-item {

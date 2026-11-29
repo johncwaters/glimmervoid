@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The Send button in Chat sends again.** Tapping or clicking it did nothing since 0.67.0; only Enter sent a message.
+- **The phone More menu fits on short screens.** On a phone turned sideways, the top views in More (Reviews, Usage) sat above the screen and could not be tapped. The menu now stops below the top of the screen and scrolls, and it opens above any notice.
 
 ## [0.67.0] - 2026-11-28
 

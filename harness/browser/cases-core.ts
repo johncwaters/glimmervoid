@@ -43,6 +43,7 @@ export type Step =
   | { kind: 'open'; viewer?: ViewerId }
   | { kind: 'back'; viewer?: ViewerId }
   | { kind: 'assert-settings-back'; viewer?: ViewerId }
+  | { kind: 'assert-phone-more-menu-reach'; viewer?: ViewerId }
   | { kind: 'resize'; width: number; height: number; viewer?: ViewerId }
   | { kind: 'resize-by'; deltaWidth?: number; deltaHeight?: number; viewer?: ViewerId }
   | { kind: 'keyboard'; state: 'up' | 'down'; viewer?: ViewerId }
@@ -417,6 +418,12 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'phone-settings-back',
     phoneOnly: true,
     steps: [{ kind: 'assert-settings-back' }],
+  },
+  {
+    name: 'phone-more-menu-reach',
+    phoneOnly: true,
+    viewports: ['phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-phone-more-menu-reach' }],
   },
   {
     name: 'resize-storm',
@@ -871,6 +878,10 @@ export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
 
 export function needsTeamReview(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-team-review');
+}
+
+export function needsEveryPhonePanel(scenario: Scenario): boolean {
+  return scenario.steps.some((step) => step.kind === 'assert-phone-more-menu-reach');
 }
 
 export function needsSessionChat(scenario: Scenario): boolean {

@@ -23,6 +23,7 @@ import type { ControlFaultController } from './continuity.ts';
 import { controlServerFrameDelayMs } from './control-faults-core.ts';
 import { SCREEN_KEEPER_ATTACH_SCROLLBACK } from '../../session/core/screen-keeper-core.ts';
 import { verifyPacks } from './packs.ts';
+import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
 import { verifyHooks } from './hooks.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
 import { verifyConfirmDialog } from './confirm-dialog.ts';
@@ -1640,6 +1641,7 @@ export async function runCase({
     if (step.kind === 'open') return runOpen(viewer, sessionId, deadlines);
     if (step.kind === 'back') return runBack(viewer, sessionId, deadlines);
     if (step.kind === 'assert-settings-back') return runAssertSettingsBack(viewer, deadlines);
+    if (step.kind === 'assert-phone-more-menu-reach') return passedOutcome('phone-more-menu-reach', await verifyPhoneMoreMenuReach(viewer.page, artifacts.shotsDir, key));
     if (step.kind === 'resize') {
       await viewer.page.setViewportSize({ width: step.width, height: step.height });
       viewer.width = step.width;

@@ -17,7 +17,7 @@ import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts'
 import { findFreeHighPort, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
-import { needsDoneMeansChecks, needsGitOrigin, needsSessionChat, needsTeamReview, selectCases } from './cases-core.ts';
+import { needsDoneMeansChecks, needsEveryPhonePanel, needsGitOrigin, needsSessionChat, needsTeamReview, selectCases } from './cases-core.ts';
 import { DONE_MEANS_UNTRACKED_FILE } from './chat-page.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
@@ -183,6 +183,8 @@ function readPlaywrightVersion(): string {
   }
 }
 
+const USAGE_TRANSCRIPT_ROOT_ENV_NAMES = ['ANTIGRAVITY_BRAIN_DIR', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'OPENCODE_DB'];
+
 function writeConfigDocument(configPath: string, port: number, cases: HarnessCase[], sessionIds: string[], projectDirs: string[], lanOrigin: string | null): void {
   const projects = cases.map((harnessCase, index) => ({
     id: sessionIds[index],
@@ -194,18 +196,20 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
   const doneMeansRepos = Object.fromEntries(cases.flatMap((harnessCase, index) => needsDoneMeansChecks(harnessCase.scenario) ? [[projectDirs[index], {
     checks: [{ id: 'status', command: 'git status --short' }, { id: 'committed', command: `git ls-files --error-unmatch ${DONE_MEANS_UNTRACKED_FILE}` }],
   }]] : []));
+  const isEveryPhonePanelNeeded = cases.some((harnessCase) => needsEveryPhonePanel(harnessCase.scenario));
   const configDocument = {
     port,
     projects,
     teams: [],
-    teamReview: { enabled: cases.some((harnessCase) => needsTeamReview(harnessCase.scenario)) },
+    teamReview: { enabled: isEveryPhonePanelNeeded || cases.some((harnessCase) => needsTeamReview(harnessCase.scenario)) },
     sessionChat: { enabled: cases.some((harnessCase) => needsSessionChat(harnessCase.scenario)) },
     repoRoots: [],
     autoResume: false,
     sessionMemoryReserveMB: 0,
     worktree: { autoRebase: false, syncOnStart: false },
     branchGc: { enabled: false },
-    usage: { enabled: false },
+    usage: { enabled: isEveryPhonePanelNeeded },
+    ...(isEveryPhonePanelNeeded ? { posthog: { enabled: true }, community: { enabled: true } } : {}),
     capture: { enabled: false },
     recordSignals: false,
     postTurnChecks: { enabled: false },
@@ -419,8 +423,10 @@ async function main(): Promise<number> {
     PATH: process.env.PATH,
     [FAKE_PR_STATE_ENV]: process.env[FAKE_PR_STATE_ENV],
     ...Object.fromEntries(agentCredentialEnvNames().map((name) => [name, process.env[name]])),
+    ...Object.fromEntries(USAGE_TRANSCRIPT_ROOT_ENV_NAMES.map((name) => [name, process.env[name]])),
   };
   for (const name of agentCredentialEnvNames()) delete process.env[name];
+  for (const name of USAGE_TRANSCRIPT_ROOT_ENV_NAMES) process.env[name] = path.join(tempDirectory, 'usage-roots', name.toLowerCase());
   const restoreTranscriptHomes = isolateTranscriptHomes(tempDirectory);
 
   let browser: Browser | null = null;
