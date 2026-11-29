@@ -1280,6 +1280,62 @@ function secretsActionCase(name: 'secret-revoke' | 'age-file-remove', rowTitle: 
 
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
+    name: 'wake-at-limit-reset',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, layout, sessionId, faults } = ctx;
+      await openFocusBoard(page, layout);
+      const sessionRow = page.locator(`button.session-row[data-id="${sessionId}"]`).first();
+      if (layout === 'phone' && await sessionRow.isVisible()) await sessionRow.click();
+      await preloadModules(page, [MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL]);
+      if (check === 'C1' || check === 'C5') {
+        const isAccepted = check === 'C5';
+        faults.stubRequestReply('wake-at-limit-reset', (_frame, nextSeq) => ({
+          reply: { type: 'wake-at-limit-reset-result', id: sessionId, ok: isAccepted, error: isAccepted ? null : 'Continuity keeps the card open for the next check', appliedSeq: nextSeq },
+          push: { type: 'hooks-updated', count: 0 },
+        }));
+      }
+      const chatButton = page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true });
+      const openLimitCards = page.locator('.session-chat .chat-card[data-card-type="usage-limit"][data-keys-ready]:not([data-resolved="true"])');
+      const anyLimitCards = page.locator('.session-chat .chat-card[data-card-type="usage-limit"]');
+      if ((await page.locator('.session-chat').count()) === 0) await chatButton.click();
+      const composer = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
+      await composer.waitFor({ timeout: 10000 });
+      if ((await anyLimitCards.count()) === 0) {
+        await composer.fill('limit');
+        await composer.press('Enter');
+      }
+      await openLimitCards.first().waitFor({ state: 'attached', timeout: 15000 });
+      const pendingKey = await page.evaluate(({ coreUrl, targetSessionId }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        return (cache[coreUrl].sessionPendingRequestKey as (type: string, id: string) => string)('wake-at-limit-reset', targetSessionId);
+      }, { coreUrl: SESSIONS_CORE_URL, targetSessionId: sessionId });
+      await page.evaluate(({ sessionsUrl, key }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const sessions = cache[sessionsUrl].default as { state: { pendingRequests: string[] } };
+        const readValue = (): string => (sessions.state.pendingRequests.includes(key) ? 'in-flight' : 'idle');
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === 'in-flight',
+          fire: () => {
+            const openCards = [...document.querySelectorAll<HTMLElement>('.session-chat .chat-card[data-card-type="usage-limit"]:not([data-resolved="true"])')];
+            const continueButton = [...(openCards.at(-1)?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((candidate) => candidate.textContent?.includes('Continue at reset'));
+            continueButton?.click();
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+              const deadline = performance.now() + 20000;
+              const poll = (): void => {
+                if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
+                setTimeout(poll, 20);
+              };
+              setTimeout(poll, 20);
+            }));
+          },
+        });
+      }, { sessionsUrl: MODULE_URLS.sessionsCollection, key: pendingKey });
+      return { cleanup: async () => {} };
+    },
+  },
+  {
     name: 'add-repo-roots',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx) {
@@ -2184,59 +2240,6 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   },
   secretsActionCase('secret-revoke', SECRETS_CASE_APPROVAL, 'secret-revoke'),
   secretsActionCase('age-file-remove', SECRETS_CASE_AGE_NAME, 'age-file-remove'),
-  {
-    name: 'wake-at-limit-reset',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL]);
-      if (check === 'C1' || check === 'C5') {
-        const isAccepted = check === 'C5';
-        faults.stubRequestReply('wake-at-limit-reset', (_frame, nextSeq) => ({
-          reply: { type: 'wake-at-limit-reset-result', id: sessionId, ok: isAccepted, error: isAccepted ? null : 'Continuity keeps the card open for the next check', appliedSeq: nextSeq },
-          push: { type: 'hooks-updated', count: 0 },
-        }));
-      }
-      const chatButton = page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true });
-      const openLimitCards = page.locator('.session-chat .chat-card[data-card-type="usage-limit"][data-keys-ready]:not([data-resolved="true"])');
-      const anyLimitCards = page.locator('.session-chat .chat-card[data-card-type="usage-limit"]');
-      if ((await page.locator('.session-chat').count()) === 0) await chatButton.click();
-      const composer = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
-      await composer.waitFor({ timeout: 10000 });
-      if ((await anyLimitCards.count()) === 0) {
-        await composer.fill('limit');
-        await composer.press('Enter');
-      }
-      await openLimitCards.first().waitFor({ state: 'attached', timeout: 15000 });
-      const pendingKey = await page.evaluate(({ coreUrl, targetSessionId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        return (cache[coreUrl].sessionPendingRequestKey as (type: string, id: string) => string)('wake-at-limit-reset', targetSessionId);
-      }, { coreUrl: SESSIONS_CORE_URL, targetSessionId: sessionId });
-      await page.evaluate(({ sessionsUrl, key }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const sessions = cache[sessionsUrl].default as { state: { pendingRequests: string[] } };
-        const readValue = (): string => (sessions.state.pendingRequests.includes(key) ? 'in-flight' : 'idle');
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue,
-          isOptimisticShown: () => readValue() === 'in-flight',
-          fire: () => {
-            const openCards = [...document.querySelectorAll<HTMLElement>('.session-chat .chat-card[data-card-type="usage-limit"]:not([data-resolved="true"])')];
-            const continueButton = [...(openCards.at(-1)?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((candidate) => candidate.textContent?.includes('Continue at reset'));
-            continueButton?.click();
-            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
-              const deadline = performance.now() + 20000;
-              const poll = (): void => {
-                if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
-                setTimeout(poll, 20);
-              };
-              setTimeout(poll, 20);
-            }));
-          },
-        });
-      }, { sessionsUrl: MODULE_URLS.sessionsCollection, key: pendingKey });
-      return { cleanup: async () => {} };
-    },
-  },
   {
     name: 'remove-session',
     checks: ['C1', 'C2', 'C5'],
