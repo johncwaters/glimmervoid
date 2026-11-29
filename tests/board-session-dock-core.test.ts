@@ -14,7 +14,6 @@ import {
   markPendingSendOutcome,
   reconcileOutboxEcho,
   settleDockPendingSend,
-  shownTextOfTurn,
 } from '../public/board-session/dock-core.ts';
 import type { PendingSend } from '../public/board-session/dock-core.ts';
 
@@ -24,22 +23,14 @@ function heldEntry(entryId: string, text: string) {
   return { entryId, text, attachments: [], state: 'held' as const, failure: null, shouldOpenTerminal: false, origin: 'operator' as const };
 }
 
-test('Show on board takes a reply to its latest board change, never one made after a newer prompt', () => {
+test('Show on board never takes a reply to a board change made after a newer start', () => {
   const attribution = computeSessionTurnAttribution(
-    [{ id: 't1', openedAt: 100 }, { id: 't2', openedAt: 300 }],
-    [{ at: 90, isRelayNews: false }, { at: 200, isRelayNews: false }, { at: 290, isRelayNews: false }],
-    [{ at: 120, boardId: 'board-1' }, { at: 150, boardId: 'board-1' }, { at: 250, boardId: 'board-1' }, { at: 350, boardId: 'board-other' }],
+    [{ id: 't1', openedAt: 100 }],
+    [{ at: 90, isRelayNews: false }, { at: 200, isRelayNews: false }],
+    [{ at: 250, boardId: 'board-1' }],
     'board-1',
   );
-  assert.equal(attribution.boardChangeByTurnId.get('t1')?.at, 150);
-  assert.equal(attribution.boardChangeByTurnId.has('t2'), false);
-});
-
-test('the log shows no reply row for a turn started by branch news without a chat line', () => {
-  const finishedTurn = { isOver: true, segments: [{ kind: 'text' as const, text: 'Final answer.' }] };
-  assert.equal(shownTextOfTurn(finishedTurn, false, null, true), null);
-  const attribution = computeSessionTurnAttribution([{ id: 't1', openedAt: 300 }], [{ at: 290, isRelayNews: true }], [], null);
-  assert.deepEqual([...attribution.branchNewsTurnIds], ['t1']);
+  assert.equal(attribution.boardChangeByTurnId.has('t1'), false);
 });
 
 test('the @ picker starts a new repo heading only where the repo changes', () => {

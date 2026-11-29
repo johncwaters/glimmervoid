@@ -7,6 +7,7 @@ import readline from 'node:readline';
 
 import { parsePresentedCredential } from '../../mcp/core/credentials.ts';
 import { BRANCH_PROMPT_PREFIX } from '../../shared/board-branch-core.ts';
+import { isRelayNewsLine } from '../../shared/glimmervoid-lines.ts';
 import {
   BOARD_ASK_QUESTION,
   LONG_CHECKOUT_REPLY,
@@ -33,6 +34,8 @@ interface JsonRpcMessage {
 const BOARD_ANSWER_PREFIX = 'Answer to your board question';
 const BRANCH_FOLLOW_UP = 'branch-follow-up';
 const BRANCH_DRAFT_REQUEST = 'Draft refunds';
+const SHOW_TWICE_THEN_ELSEWHERE_COMMAND = 'show-twice-then-elsewhere ';
+const RELAYED_BRANCH_NEWS_REPLY = 'The branch has news, and its own line already reached you.';
 const GIT_IDENTITY_ARGS = ['-c', 'user.name=Fake Agent', '-c', 'user.email=fake-agent@localhost', '-c', 'commit.gpgsign=false'];
 
 let sessionId: string = randomUUID();
@@ -157,6 +160,18 @@ function commitRefunds(): void {
   execFileSync('git', [...GIT_IDENTITY_ARGS, 'commit', '--no-verify', '-m', 'Add refunds beside the card module'], { cwd: sessionCwd, stdio: 'ignore' });
 }
 
+function writeShownCard(): string {
+  const cardPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shown-card-')), 'refund-flow.svg');
+  fs.writeFileSync(cardPath, SHOWN_CARD_SVG);
+  return cardPath;
+}
+
+async function showCardNear(boxId: string, side: string): Promise<void> {
+  const cardPath = writeShownCard();
+  sendToolCall('mcp__glimmervoid__whiteboard', { action: 'show', path: cardPath }, 'ok');
+  await postAgentVerb('whiteboard', { sub: 'show', path: cardPath, near: { of: boxId, side } });
+}
+
 function promptTextOf(params: Record<string, unknown> | undefined): string {
   const blocks = params?.prompt;
   if (!Array.isArray(blocks)) return '';
@@ -255,15 +270,24 @@ async function handlePrompt(id: JsonRpcId, command: string): Promise<void> {
     return;
   }
   if (command.startsWith(SHOW_CARD_BELOW_COMMAND)) {
-    const cardPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shown-card-')), 'refund-flow.svg');
-    fs.writeFileSync(cardPath, SHOWN_CARD_SVG);
-    sendToolCall('mcp__glimmervoid__whiteboard', { action: 'show', path: cardPath }, 'ok');
-    await postAgentVerb('whiteboard', {
-      sub: 'show',
-      path: cardPath,
-      near: { of: command.slice(SHOW_CARD_BELOW_COMMAND.length).trim(), side: 'bottom' },
-    });
+    await showCardNear(command.slice(SHOW_CARD_BELOW_COMMAND.length).trim(), 'bottom');
     sendAssistantText('Shown below the card.');
+    send({ id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (command.startsWith(SHOW_TWICE_THEN_ELSEWHERE_COMMAND)) {
+    const [anchorBoxId = '', otherBoardId = ''] = command.slice(SHOW_TWICE_THEN_ELSEWHERE_COMMAND.length).trim().split(/\s+/);
+    await showCardNear(anchorBoxId, 'left');
+    await showCardNear(anchorBoxId, 'right');
+    const elsewhereOps = [{ op: 'add', element: { kind: 'box', id: 'elsewhere-note', title: 'Noted elsewhere', place: { at: { x: 40, y: 40 } } } }];
+    sendToolCall('mcp__glimmervoid__whiteboard', { action: 'put', board: otherBoardId, ops: elsewhereOps }, 'ok');
+    await postAgentVerb('whiteboard', { sub: 'put', board: otherBoardId, ops: elsewhereOps });
+    sendAssistantText('Shown on both sides of the map card and noted on another board.');
+    send({ id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (isRelayNewsLine(command)) {
+    sendAssistantText(RELAYED_BRANCH_NEWS_REPLY);
     send({ id, result: { stopReason: 'end_turn' } });
     return;
   }

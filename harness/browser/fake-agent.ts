@@ -59,11 +59,12 @@ if (process.argv.includes('-p') && process.argv.at(-1) === DIRECTOR_LANE_PROMPT)
   const payloadText = fs.readFileSync(path.join(process.cwd(), 'untrusted.json'), 'utf8');
   const isLongReply = payloadText.includes(LONG_CHECKOUT_REPLY.slice(0, 40));
   const isUnimportantReply = payloadText.includes('The charge goes through src/payments/card.js');
+  const isRelayedBranchNews = payloadText.includes('its own line already reached you');
   const replyLine = /"text":\s*"([^"]{1,160})/.exec(payloadText)?.[1]?.trim() ?? null;
   const verdictOf = () => {
     if (payloadText.includes('"studio-progress"')) return /how is it going/i.test(payloadText) ? { isProgress: true, answer: STUDIO_PROGRESS_ANSWER } : { isProgress: false, answer: null };
     if (isLongReply) return { chatLine: DIRECTOR_DIGEST_TEXT, digest: DIRECTOR_DIGEST_TEXT, points: ['Tax rounds to cents'] };
-    if (isUnimportantReply) return { chatLine: null, digest: null, points: [] };
+    if (isUnimportantReply || isRelayedBranchNews) return { chatLine: null, digest: null, points: [] };
     return { chatLine: replyLine, digest: null, points: [] };
   };
   const isOffTask = payloadText.includes('Committed refunds');

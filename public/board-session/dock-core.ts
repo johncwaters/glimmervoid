@@ -209,7 +209,7 @@ function lastReplyTextOf(part: TurnSegmentsSource): string | null {
   return lastTextSegment?.kind === 'text' ? lastTextSegment.text : null;
 }
 
-export function shownTextOfTurn(
+function shownTextOfTurn(
   part: TurnShownSource,
   isBranch: boolean,
   chatLine: string | null,

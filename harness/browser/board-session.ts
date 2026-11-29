@@ -303,6 +303,82 @@ async function verifyShownPageOnMap(page: Page): Promise<void> {
   await verifyShownCardKeepsMapInView(page);
 }
 
+async function waitForSteadyStudioCamera(page: Page, reason: string): Promise<void> {
+  await pollFor(reason, BOARD_SESSION_TIMEOUT_MS, async () => {
+    const cameraBefore = await studioCameraOf(page);
+    await nextFrames(page);
+    const cameraAfter = await studioCameraOf(page);
+    return cameraBefore.x === cameraAfter.x && cameraBefore.y === cameraAfter.y && cameraBefore.scale === cameraAfter.scale ? true : null;
+  });
+}
+
+async function verifyShowOnBoardFramesLatestMapChange(page: Page): Promise<void> {
+  const root = page.locator('.board-session-view');
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  const boardId = await studioMapBoardIdOf(page, root);
+  assert.ok(boardId, 'the Studio map is known');
+  const anchorBox = (await boardElementsOf(page, root, boardId)).find((element) => element.kind === 'box' && element.title.startsWith('Map at'));
+  assert.ok(anchorBox, 'the map has its freshness box to show cards beside');
+  const otherBoardId = await createBoardOverControl(page, 'Elsewhere board');
+  const boxIdsBefore = new Set((await boxScreenRectsOf(page, root, boardId)).keys());
+  await pillInput.click();
+  await pillInput.fill(`show-twice-then-elsewhere ${anchorBox.id} ${otherBoardId}`);
+  await pillInput.press('Enter');
+  const showOnBoard = root.locator('.bs-row-agent:not([hidden])', { hasText: 'Shown on both sides of the map card' }).getByRole('button', { name: 'Show on board', exact: true });
+  await showOnBoard.waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  const shownCardIds = await pollFor('both shown cards to land on the map', BOARD_SESSION_TIMEOUT_MS, async () => {
+    const newBoxIds = [...(await boxScreenRectsOf(page, root, boardId)).keys()].filter((boxId) => !boxIdsBefore.has(boxId));
+    return newBoxIds.length === 2 ? newBoxIds : null;
+  });
+  const anchorRect = (await boxScreenRectsOf(page, root, boardId)).get(anchorBox.id);
+  assert.ok(anchorRect, 'the freshness box is laid out');
+  const shownRectOf = async (boxId: string) => (await boxScreenRectsOf(page, root, boardId)).get(boxId);
+  const firstShownId = await pollFor('the card shown first to sit left of the freshness box', BOARD_SESSION_TIMEOUT_MS, async () => {
+    for (const boxId of shownCardIds) {
+      const rect = await shownRectOf(boxId);
+      if (rect && rect.x + rect.width <= anchorRect.x) return boxId;
+    }
+    return null;
+  });
+  const secondShownId = shownCardIds.find((boxId) => boxId !== firstShownId);
+  assert.ok(secondShownId, 'the second shown card is on the map');
+  const secondRectBefore = await shownRectOf(secondShownId);
+  assert.ok(secondRectBefore && secondRectBefore.x >= anchorRect.x + anchorRect.width, 'the card shown second sits right of the freshness box');
+  await waitForSteadyStudioCamera(page, 'the map to settle after the shown cards arrive');
+  const viewport = await boxOf(page, '.board-session-view .wb-viewport');
+  await page.mouse.move(viewport.x + 30, viewport.y + viewport.height / 2);
+  for (let step = 0; step < MAP_PAN_STEPS; step += 1) await page.mouse.wheel(MAP_PAN_STEP_PX, 0);
+  await waitForSteadyStudioCamera(page, 'the map to settle after panning');
+  const isLeftOfView = (rect: Box | undefined) => rect !== undefined && rect.x + rect.width < viewport.x;
+  assert.ok(isLeftOfView(await shownRectOf(secondShownId)), 'panning moves both shown cards out of view to the left');
+  await pillInput.click();
+  await showOnBoard.click();
+  await pollFor('Show on board to bring the card shown last on the map into view', BOARD_SESSION_TIMEOUT_MS, async () => {
+    const secondRect = await shownRectOf(secondShownId);
+    return secondRect !== undefined && isRectWithin(secondRect, await clearMapArea(page)) ? true : null;
+  });
+  await waitForSteadyStudioCamera(page, 'the map to settle after Show on board');
+  const firstRect = await shownRectOf(firstShownId);
+  assert.ok(firstRect, 'the card shown first is laid out');
+  assert.equal(rectsOverlap(firstRect, await clearMapArea(page)), false, 'Show on board frames the reply\'s latest map change, not its first, and a change on another board is not its to show');
+}
+
+async function verifyBranchNewsTurnShowsNoReply(page: Page, studioMainId: string): Promise<void> {
+  const root = page.locator('.board-session-view');
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  const mainTurnRows = root.locator(`.bs-row-agent[data-session-id="${studioMainId}"]`);
+  const mainTurnPartIdsOf = () => mainTurnRows.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-part-id') ?? ''));
+  const knownPartIds = new Set(await mainTurnPartIdsOf());
+  await addressBranch(page);
+  await pillInput.fill('branch-follow-up');
+  await pillInput.press('Enter');
+  const newsTurnPartId = await pollFor('branch news to start a turn on the Orchestrator', DIRECTOR_TIMEOUT_MS, async () => (await mainTurnPartIdsOf()).find((partId) => !knownPartIds.has(partId)) ?? null);
+  const newsReplyRow = root.locator(`.bs-row-agent[data-session-id="${studioMainId}"][data-part-id="${newsTurnPartId}"]:not([hidden])`);
+  const hasShownNewsReply = await newsReplyRow.waitFor({ state: 'attached', timeout: REPLY_ROW_HOLD_MS }).then(() => true, () => false);
+  assert.equal(hasShownNewsReply, false, 'the log shows no reply row for a turn branch news started when the director gave no chat line');
+  await clearAddress(page);
+}
+
 function prCardLinesOf(element: BoardElement | undefined): Record<string, string> | null {
   if (element?.kind !== 'box' || element.pullRequest?.url !== FAKE_PR_URL) return null;
   return Object.fromEntries(element.lines.map((line) => [line.key ?? '', line.text]));
@@ -1390,7 +1466,9 @@ async function verifyBoardSessionBody(
   await pollFor('the Orchestrator card to show Starting while it restarts', BOARD_SESSION_TIMEOUT_MS, async () => /\bstarting\b/.test(await mainCard.getAttribute('data-seen-phases') ?? '') ? true : null);
   await root.locator('.bs-pill-address').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
   await verifyShownPageOnMap(page);
+  await verifyShowOnBoardFramesLatestMapChange(page);
   await verifyPrCardOnMap(page);
+  await verifyBranchNewsTurnShowsNoReply(page, studioMainId);
   await verifyClosedBranchReturnsAddressToMain(page, root);
   await verifyStalledAgentShowsFailureWithoutTerminal(root);
   await collectStudioSessionIds(root);
