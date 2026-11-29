@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The chat model picker takes arrow keys.** Down, Up, Home and End move through the models and efforts, Enter picks the highlighted one, and typing then Enter still picks the first match. Tab stays inside the open picker, and All models shows the whole list again.
 - **A button with a keyboard shortcut no longer looks like a button inside a button.** Show on board, Allow, Deny, Send and every other button that shows its key now draw no outline of their own and keep the key cap's. On the phone, where no key shows, buttons keep their outline.
 
 ## [0.67.1] - 2026-11-28

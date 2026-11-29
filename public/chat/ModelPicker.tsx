@@ -2,24 +2,35 @@ import { Show, createEffect, createMemo, flush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { markAsNotCredential } from '../dom-helpers.ts';
 import { switchSessionModel, switchableSetupOf } from '../session-card/card-model.ts';
+import { Combobox } from '../ui/Combobox.tsx';
+import { Listbox } from '../ui/Listbox.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { ModelPickerRows } from './ModelPickerRows.tsx';
 import {
   CLOSED_MODEL_PICKER_STATE,
   applyModelPickerQuery,
   decideModelFindKeydown,
   decideModelPickerPanelKeydown,
+  effortPickerOptionsOf,
+  modelOptionClassOf,
   modelPickerDisplayOf,
-  modelPickerRowsOf,
+  modelPickerSectionsOf,
   openModelPickerState,
   pickEffortChoice,
   pickListedModel,
+  pickModelOption,
   pickTypedModel,
+  pickedModelOptionOf,
   selectModelPickerStep,
 } from './model-picker-core.ts';
+import type { ModelPickerEffortOption, ModelPickerOption } from './model-picker-core.ts';
 
 const FIND_MODEL_PLACEHOLDER = 'Find or type a model';
+const PANEL_FOCUSABLE_SELECTOR = 'button:not([hidden]):not(:disabled), input:not([tabindex="-1"]), [tabindex="0"]';
+
+function panelFocusablesOf(panel: HTMLElement): HTMLElement[] {
+  return [...panel.querySelectorAll<HTMLElement>(PANEL_FOCUSABLE_SELECTOR)].filter((element) => element.getClientRects().length > 0);
+}
 
 export interface ModelPickerHandle {
   toggle(triggerElement: HTMLButtonElement): void;
@@ -38,7 +49,7 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
   const pickerState = createSyncedSignal(CLOSED_MODEL_PICKER_STATE);
   let panelElement: HTMLDivElement | undefined;
   let findInputElement: HTMLInputElement | undefined;
-  let listElement: HTMLDivElement | undefined;
+  let listElement: HTMLElement | undefined;
   let triggerElement: HTMLButtonElement | undefined;
 
   const focusStepTarget = (target: 'find' | 'selected-effort'): void => {
@@ -105,9 +116,20 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
         closePicker(false);
       };
       const handlePanelKeyDown = (event: KeyboardEvent): void => {
-        if (decideModelPickerPanelKeydown(event.key) !== 'close-with-focus') return;
+        const focusables = panelElement === undefined ? [] : panelFocusablesOf(panelElement);
+        const decision = decideModelPickerPanelKeydown({
+          key: event.key,
+          isShiftHeld: event.shiftKey,
+          focusIndex: document.activeElement instanceof HTMLElement ? focusables.indexOf(document.activeElement) : -1,
+          focusableCount: focusables.length,
+        });
+        if (decision.kind === 'none') return;
         event.preventDefault();
         event.stopPropagation();
+        if (decision.kind === 'focus') {
+          focusables[decision.focusIndex]?.focus();
+          return;
+        }
         closePicker(true);
       };
       const activePanel = panelElement;
@@ -134,7 +156,9 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
     <Show when={openState()}>
       {(activeState) => {
         const display = createMemo(() => modelPickerDisplayOf(activeState()));
-        const rows = createMemo(() => modelPickerRowsOf(activeState()));
+        const sections = createMemo(() => modelPickerSectionsOf(activeState()));
+        const effortPick = createMemo(() => effortPickerOptionsOf(activeState()));
+        const pickedModelOption = createMemo(() => pickedModelOptionOf(activeState()));
 
         return (
           <div
@@ -164,59 +188,88 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
                 {display().effortLabel}
               </Pressable>
             </p>
-            <div class="add-session-pick" data-slot={display().slot}>
-              <div class="add-session-top">
-                <p class="add-session-slot-title">{display().slotTitle}</p>
-                <input
-                  ref={(element) => { findInputElement = markAsNotCredential(element); }}
-                  class="dialog-input add-session-find"
-                  type="text"
-                  spellcheck={false}
-                  placeholder={FIND_MODEL_PLACEHOLDER}
-                  aria-label={FIND_MODEL_PLACEHOLDER}
-                  onInput={(event) => {
-                    const current = pickerState.peek();
-                    if (!current.isOpen) return;
-                    pickerState.update(applyModelPickerQuery(current, event.currentTarget.value));
-                  }}
-                  onKeyDown={(event) => {
-                    const current = pickerState.peek();
-                    if (!current.isOpen) return;
-                    const decision = decideModelFindKeydown(current, event.key);
-                    if (decision.kind === 'none') return;
-                    event.preventDefault();
-                    if (decision.kind === 'pick-listed') {
-                      applyActionOutcome(pickListedModel(current, decision.provider, decision.modelId));
-                      return;
-                    }
-                    applyActionOutcome(pickTypedModel(current, decision.provider, decision.modelId));
-                  }}
-                />
+            <Show when={display().slot === 'model'}>
+              <Combobox<ModelPickerOption>
+                class="add-session-pick"
+                slot="model"
+                topClass="add-session-top"
+                title={<p class="add-session-slot-title">{display().slotTitle}</p>}
+                controlClass="add-session-find-control"
+                inputClass="dialog-input add-session-find"
+                placeholder={FIND_MODEL_PLACEHOLDER}
+                listClass="add-session-list"
+                listLabel="Models"
+                sectionClass="add-session-list-label"
+                sections={sections()}
+                optionKey={(option) => option.key}
+                optionText={(option) => option.label}
+                optionClass={modelOptionClassOf}
+                renderOption={(option) => (
+                  <>
+                    <span class="add-session-row-name">{option.label}</span>
+                    <Show when={option.kind === 'model' ? option.meta : null}>
+                      {(meta) => <span class="add-session-row-meta">{meta()}</span>}
+                    </Show>
+                    <Show when={option.kind === 'typed'}>
+                      <span class="add-session-row-chevron" />
+                    </Show>
+                  </>
+                )}
+                picked={pickedModelOption()}
+                query={activeState().query}
+                onQueryChange={(query) => {
+                  const current = pickerState.peek();
+                  if (current.isOpen) pickerState.update(applyModelPickerQuery(current, query));
+                }}
+                onPick={(option) => {
+                  const current = pickerState.peek();
+                  if (current.isOpen) applyActionOutcome(pickModelOption(current, option));
+                }}
+                onInputKeyDown={(event, hasHighlightedOption) => {
+                  const current = pickerState.peek();
+                  if (!current.isOpen) return;
+                  const decision = decideModelFindKeydown(current, event.key, hasHighlightedOption);
+                  if (decision.kind === 'none') return;
+                  event.preventDefault();
+                  if (decision.kind === 'pick-listed') {
+                    applyActionOutcome(pickListedModel(current, decision.provider, decision.modelId));
+                    return;
+                  }
+                  applyActionOutcome(pickTypedModel(current, decision.provider, decision.modelId));
+                }}
+                inputRef={(element) => { findInputElement = markAsNotCredential(element); }}
+                listRef={(element) => { listElement = element; }}
+              />
+            </Show>
+            <Show when={display().slot === 'effort'}>
+              <div class="add-session-pick" data-slot="effort">
+                <div class="add-session-top">
+                  <p class="add-session-slot-title">{display().slotTitle}</p>
+                  <input class="dialog-input add-session-find" type="text" tabindex={-1} aria-label={FIND_MODEL_PLACEHOLDER} placeholder={FIND_MODEL_PLACEHOLDER} readonly />
+                </div>
+                <div class="add-session-list">
+                  <Pressable class="add-session-row add-session-row-back" data-key={effortPick().backRow.key} onClick={() => switchStep('models')}>
+                    <span class="add-session-row-chevron" />
+                    <span class="add-session-row-name">{effortPick().backRow.label}</span>
+                  </Pressable>
+                  <Listbox<ModelPickerEffortOption>
+                    ref={(element) => { listElement = element; }}
+                    class="add-session-list-options"
+                    label="Effort"
+                    options={effortPick().options}
+                    optionKey={(option) => option.key}
+                    optionText={(option) => option.label}
+                    optionClass={() => 'add-session-row'}
+                    renderOption={(option) => <span class="add-session-row-name">{option.label}</span>}
+                    pickedKeys={effortPick().pickedKeys}
+                    onPick={(option) => {
+                      const current = pickerState.peek();
+                      if (current.isOpen) applyActionOutcome(pickEffortChoice(current, option.effort));
+                    }}
+                  />
+                </div>
               </div>
-              <div
-                ref={(element) => { listElement = element; }}
-                class="add-session-list"
-                role="listbox"
-                aria-label="Models"
-              >
-                <ModelPickerRows
-                  rows={rows()}
-                  onBack={() => switchStep('models')}
-                  onPickModel={(provider, modelId) => {
-                    const current = pickerState.peek();
-                    if (current.isOpen) applyActionOutcome(pickListedModel(current, provider, modelId));
-                  }}
-                  onPickTypedModel={(provider, modelId) => {
-                    const current = pickerState.peek();
-                    if (current.isOpen) applyActionOutcome(pickTypedModel(current, provider, modelId));
-                  }}
-                  onPickEffort={(effort) => {
-                    const current = pickerState.peek();
-                    if (current.isOpen) applyActionOutcome(pickEffortChoice(current, effort));
-                  }}
-                />
-              </div>
-            </div>
+            </Show>
           </div>
         );
       }}

@@ -152,6 +152,10 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
   min-width: 0;
 }
 
+.add-session-find-control {
+  display: grid;
+}
+
 .add-session-slot-title {
   display: flex;
   align-items: center;
@@ -227,6 +231,26 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
   .add-session-row:hover {
     background: color-mix(in srgb, var(--accent) 6%, transparent);
   }
+}
+
+.add-session-row[data-highlighted] {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+ul.add-session-list,
+.add-session-list-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.add-session-list-options {
+  display: flex;
+  flex-direction: column;
+}
+
+.add-session-list-options > .add-session-row:first-child {
+  border-top: 1px solid var(--border-dim);
 }
 
 .add-session-row:disabled {

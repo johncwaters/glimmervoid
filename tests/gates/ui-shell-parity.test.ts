@@ -12,7 +12,9 @@ const UI_DIR = path.join(REPO_ROOT, 'public/ui');
 const DESCRIPTOR_FN_PATTERN = /(?:Descriptor|Attributes)$/;
 
 const SOLID_ONLY_CORES = new Set([
+  'combobox',
   'dialog',
+  'listbox',
 ]);
 
 const ALLOWED_OMITTED_INPUTS = new Map<string, string>([

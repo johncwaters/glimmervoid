@@ -81,7 +81,16 @@ type ModelFindKeydownDecision =
   | { readonly kind: 'none' }
   | { readonly kind: 'pick-listed' | 'pick-typed'; readonly provider: ModelProvider; readonly modelId: string };
 
-type ModelPickerPanelKeydownDecision = 'close-with-focus' | 'none';
+type ModelPickerPanelKeydownDecision =
+  | { readonly kind: 'close-with-focus' | 'none' }
+  | { readonly kind: 'focus'; readonly focusIndex: number };
+
+interface PanelKeydown {
+  readonly key: string;
+  readonly isShiftHeld: boolean;
+  readonly focusIndex: number;
+  readonly focusableCount: number;
+}
 
 function isSameAgentSetup(left: AgentSetup, right: AgentSetup): boolean {
   return providerOf(left) === providerOf(right) && left.model === right.model && effortOf(left) === effortOf(right);
@@ -108,7 +117,7 @@ export function selectModelPickerStep(
   step: ModelPickerStep,
 ): { readonly state: OpenModelPickerState; readonly focusTarget: 'find' | 'selected-effort' } {
   return {
-    state: { ...state, step },
+    state: step === 'models' ? { ...state, step, query: '' } : { ...state, step },
     focusTarget: step === 'models' ? 'find' : 'selected-effort',
   };
 }
@@ -207,6 +216,8 @@ export function modelListRowsOf(
   return [...nativeGroup.models.map((model) => toModelRow('native', model)), ...openRouterRows, ...typedRows];
 }
 
+const ALL_MODELS_BACK_ROW = { kind: 'back', key: 'back:All models', label: 'All models' } as const satisfies ModelPickerRow;
+
 export function effortListRowsOf(catalog: AgentModelCatalog, setup: AgentSetup): ModelPickerRow[] {
   const defaultEffort = agentDefaultEffort(catalog, setup);
   const defaultRow: ModelPickerRow = {
@@ -223,13 +234,60 @@ export function effortListRowsOf(catalog: AgentModelCatalog, setup: AgentSetup):
     isPicked: effortOf(setup) === effort,
     effort,
   }));
-  return [{ kind: 'back', key: 'back:All models', label: 'All models' }, defaultRow, ...effortRows];
+  return [ALL_MODELS_BACK_ROW, defaultRow, ...effortRows];
 }
 
-export function modelPickerRowsOf(state: OpenModelPickerState): ModelPickerRow[] {
-  if (state.step === 'models') return modelListRowsOf(state.catalog, state.pendingSetup.agent, state.pendingSetup, state.query);
-  return effortListRowsOf(state.catalog, state.pendingSetup);
+export type ModelPickerOption = Extract<ModelPickerRow, { kind: 'model' | 'typed' }>;
+export type ModelPickerEffortOption = Extract<ModelPickerRow, { kind: 'effort' }>;
+
+interface ModelPickerSection {
+  readonly key: string;
+  readonly label: string | null;
+  readonly options: readonly ModelPickerOption[];
 }
+
+export function modelPickerSectionsOf(state: OpenModelPickerState): ModelPickerSection[] {
+  const rows = modelListRowsOf(state.catalog, state.pendingSetup.agent, state.pendingSetup, state.query);
+  const sections: { key: string; label: string | null; options: ModelPickerOption[] }[] = [{ key: 'section:models', label: null, options: [] }];
+  for (const row of rows) {
+    if (row.kind === 'group-label') {
+      sections.push({ key: row.key, label: row.text, options: [] });
+      continue;
+    }
+    if (row.kind !== 'model' && row.kind !== 'typed') continue;
+    const current = sections[sections.length - 1];
+    if (row.kind === 'typed' && current.label !== null) {
+      sections.push({ key: 'section:typed', label: null, options: [row] });
+      continue;
+    }
+    current.options.push(row);
+  }
+  return sections.filter((section) => section.options.length > 0);
+}
+
+export function pickedModelOptionOf(state: OpenModelPickerState): ModelPickerOption | null {
+  const unfilteredRows = modelListRowsOf(state.catalog, state.pendingSetup.agent, state.pendingSetup, '');
+  return unfilteredRows.find((row): row is ModelPickerOption => row.kind === 'model' && row.isPicked) ?? null;
+}
+
+export function effortPickerOptionsOf(state: OpenModelPickerState): { backRow: typeof ALL_MODELS_BACK_ROW; options: ModelPickerEffortOption[]; pickedKeys: string[] } {
+  const options = effortListRowsOf(state.catalog, state.pendingSetup).filter((row): row is ModelPickerEffortOption => row.kind === 'effort');
+  return {
+    backRow: ALL_MODELS_BACK_ROW,
+    options,
+    pickedKeys: options.filter((option) => option.isPicked).map((option) => option.key),
+  };
+}
+
+export function modelOptionClassOf(option: ModelPickerOption): string {
+  return option.kind === 'typed' ? 'add-session-row add-session-row-choice' : 'add-session-row';
+}
+
+export function pickModelOption(state: OpenModelPickerState, option: ModelPickerOption): ModelPickerActionResult {
+  if (option.kind === 'typed') return pickTypedModel(state, option.provider, option.modelId);
+  return pickListedModel(state, option.provider, option.modelId);
+}
+
 
 function commitModelSetup(runningSetup: AgentSetup, nextSetup: AgentSetup): ModelPickerActionResult {
   return {
@@ -279,12 +337,15 @@ export function firstModelPickOf(catalog: AgentModelCatalog, agent: string, quer
   return { kind: 'pick-typed', provider: 'native', modelId: typed };
 }
 
-export function decideModelFindKeydown(state: OpenModelPickerState, key: string): ModelFindKeydownDecision {
-  if (key !== 'Enter') return { kind: 'none' };
+export function decideModelFindKeydown(state: OpenModelPickerState, key: string, hasHighlightedOption: boolean): ModelFindKeydownDecision {
+  if (key !== 'Enter' || hasHighlightedOption) return { kind: 'none' };
   return firstModelPickOf(state.catalog, state.pendingSetup.agent, state.query);
 }
 
-export function decideModelPickerPanelKeydown(key: string): ModelPickerPanelKeydownDecision {
-  if (key === 'Escape') return 'close-with-focus';
-  return 'none';
+export function decideModelPickerPanelKeydown(keydown: PanelKeydown): ModelPickerPanelKeydownDecision {
+  if (keydown.key === 'Escape') return { kind: 'close-with-focus' };
+  if (keydown.key !== 'Tab' || keydown.focusableCount === 0) return { kind: 'none' };
+  const lastIndex = keydown.focusableCount - 1;
+  if (keydown.isShiftHeld) return keydown.focusIndex <= 0 ? { kind: 'focus', focusIndex: lastIndex } : { kind: 'none' };
+  return keydown.focusIndex >= lastIndex || keydown.focusIndex < 0 ? { kind: 'focus', focusIndex: 0 } : { kind: 'none' };
 }

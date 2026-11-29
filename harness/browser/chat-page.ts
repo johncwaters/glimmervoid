@@ -88,14 +88,26 @@ async function verifyChatModelSwitch(page: Page): Promise<void> {
   await modelPanel.waitFor({ timeout: CARD_TIMEOUT_MS });
   assert.equal(await page.getByRole('dialog', { name: 'Change model' }).count(), 0, 'the status row opens a panel above the message box, not a dialog');
   assert.equal(await modelPanel.locator('.add-session-row[aria-selected="true"]').getAttribute('data-key'), `native:${otherModel}`, 'the panel marks the model the session switched to');
+  await verifyModelPickerKeyboard(page, modelPanel);
+  await verifyModelPickerThemes(page, modelPanel);
   await page.keyboard.press('Escape');
   await modelPanel.waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   assert.equal(await railModelButton.evaluate((modelName) => modelName === document.activeElement), true, 'Escape closes the panel and returns focus to the model name');
   await railModelButton.click();
   const nextModelRow = modelPanel.locator('.add-session-row[aria-selected="false"][data-key^="native:"]').first();
   const nextModelKey = await nextModelRow.getAttribute('data-key');
-  await nextModelRow.click();
+  const fullOptionCount = await modelPanel.locator('[role="option"]').count();
+  const chosenModelRow = modelPanel.locator(`.add-session-row[data-key="${nextModelKey}"]`);
+  await modelPanel.getByRole('combobox', { name: 'Find or type a model' }).fill(await chosenModelRow.locator('.add-session-row-name').innerText());
+  await chosenModelRow.click();
   const defaultEffortRow = modelPanel.locator('.add-session-row[data-key="default"]');
+  const backRow = modelPanel.locator('.add-session-row-back');
+  if ((await backRow.count()) > 0) {
+    await backRow.click();
+    assert.equal(await modelPanel.getByRole('combobox', { name: 'Find or type a model' }).inputValue(), '', 'All models opens with an empty find field');
+    assert.equal(await modelPanel.locator('[role="option"]').count(), fullOptionCount, 'All models lists every model, not the earlier filter');
+    await chosenModelRow.click();
+  }
   if ((await defaultEffortRow.count()) > 0) await defaultEffortRow.click();
   await modelPanel.waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   await railModelButton.waitFor({ timeout: CARD_TIMEOUT_MS });
@@ -111,6 +123,85 @@ async function verifyChatModelSwitch(page: Page): Promise<void> {
   assert.equal(await composerInput.inputValue(), 'draft kept across the switch', 'an unsent draft survives the restart a model switch causes');
   await composerInput.fill('');
   await waitForTurnRunning(page, false);
+}
+
+async function activeOptionKeyOf(findInput: Locator): Promise<string | null> {
+  return findInput.evaluate((input) => {
+    const activeId = input.getAttribute('aria-activedescendant');
+    return activeId === null ? null : document.getElementById(activeId)?.getAttribute('data-key') ?? null;
+  });
+}
+
+async function verifyModelPickerKeyboard(page: Page, modelPanel: Locator): Promise<void> {
+  const findInput = modelPanel.getByRole('combobox', { name: 'Find or type a model' });
+  const optionKeys = await modelPanel.locator('[role="option"]').evaluateAll((options) => options.map((option) => option.getAttribute('data-key')));
+  assert.ok(optionKeys.length > 1, `the model list has more than one option to move through (${optionKeys.join(', ')})`);
+  await findInput.focus();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await activeOptionKeyOf(findInput), optionKeys[0], 'ArrowDown from the find field highlights the first model');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await activeOptionKeyOf(findInput), optionKeys[1], 'ArrowDown again highlights the next model');
+  await page.keyboard.press('End');
+  assert.equal(await activeOptionKeyOf(findInput), optionKeys[optionKeys.length - 1], 'End highlights the last model');
+  await page.keyboard.press('Home');
+  assert.equal(await activeOptionKeyOf(findInput), optionKeys[0], 'Home highlights the first model');
+  const pickedPrefix = (await modelPanel.locator('[role="option"][aria-selected="true"] .add-session-row-name').innerText()).slice(0, 2);
+  await findInput.fill('');
+  await findInput.pressSequentially(`${pickedPrefix}q`);
+  await page.keyboard.press('Backspace');
+  assert.equal(await findInput.inputValue(), pickedPrefix, 'deleting a typo that hid the picked model keeps the rest of the query');
+  await page.keyboard.press('Tab');
+  assert.equal(await findInput.inputValue(), pickedPrefix, 'Tab out of the find field keeps the query');
+  await findInput.fill('');
+  const pageErrors: string[] = [];
+  const recordPageError = (error: Error): void => { pageErrors.push(error.message); };
+  page.on('pageerror', recordPageError);
+  await findInput.pressSequentially('foo');
+  await page.keyboard.press('End');
+  page.off('pageerror', recordPageError);
+  assert.deepEqual(pageErrors, [], 'highlighting a typed-model row raises no page error');
+  assert.match((await activeOptionKeyOf(findInput)) ?? '', /foo/, 'End highlights the last typed-model row');
+  await findInput.fill('');
+  const focusableCount = await modelPanel.evaluate((panel) => panel.querySelectorAll('button:not([hidden]):not(:disabled), input:not([tabindex="-1"]), [tabindex="0"]').length);
+  for (const tabKey of ['Tab', 'Shift+Tab']) {
+    for (let press = 0; press < focusableCount + 2; press += 1) {
+      await page.keyboard.press(tabKey);
+      assert.equal(await modelPanel.evaluate((panel) => panel.contains(document.activeElement)), true, `${tabKey} keeps focus inside the open model panel (press ${press})`);
+    }
+  }
+  await findInput.focus();
+}
+
+async function verifyModelPickerThemes(page: Page, modelPanel: Locator): Promise<void> {
+  const findInput = modelPanel.getByRole('combobox', { name: 'Find or type a model' });
+  await findInput.focus();
+  await page.keyboard.press('ArrowDown');
+  const unstyledByTheme = await page.evaluate(async (themeModuleUrl) => {
+    const themeModule = (await import(themeModuleUrl)) as { getThemeList: () => { id: string }[]; applyTheme: (themeId: string) => void; currentThemeColors: () => { id: string | null } };
+    const shownThemeId = themeModule.currentThemeColors().id;
+    const findings: string[] = [];
+    for (const theme of themeModule.getThemeList()) {
+      themeModule.applyTheme(theme.id);
+      const panel = document.querySelector('.session-chat .chat-model-pick');
+      const list = panel?.querySelector('[role="listbox"]');
+      const highlighted = panel?.querySelector('[role="option"][data-highlighted]');
+      const input = panel?.querySelector('input[role="combobox"]');
+      if (!(list instanceof HTMLElement) || !(highlighted instanceof HTMLElement) || !(input instanceof HTMLElement)) {
+        findings.push(`${theme.id}: the open panel lacks its list, highlighted option or find field`);
+        continue;
+      }
+      const listStyle = getComputedStyle(list);
+      if (listStyle.listStyleType !== 'none' || listStyle.paddingLeft !== '0px') findings.push(`${theme.id}: the list keeps browser list styling (${listStyle.listStyleType}, padding ${listStyle.paddingLeft})`);
+      for (const option of panel?.querySelectorAll<HTMLElement>('[role="option"]') ?? []) {
+        if (getComputedStyle(option).display === 'list-item') findings.push(`${theme.id}: option ${option.dataset.key} renders as a bare list item`);
+      }
+      if (getComputedStyle(highlighted).backgroundColor === 'rgba(0, 0, 0, 0)') findings.push(`${theme.id}: the highlighted option has no highlight background`);
+      if (getComputedStyle(input).borderTopStyle === 'inset') findings.push(`${theme.id}: the find field keeps the browser border`);
+    }
+    if (shownThemeId !== null) themeModule.applyTheme(shownThemeId);
+    return findings;
+  }, '/theme.ts');
+  assert.deepEqual(unstyledByTheme, [], 'every theme styles the model list, its highlighted option and the find field');
 }
 
 async function verifyComposerHeightSteady(page: Page): Promise<void> {

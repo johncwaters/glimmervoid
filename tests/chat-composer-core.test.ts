@@ -22,7 +22,7 @@ import {
   decideModelFindKeydown,
   decideModelPickerPanelKeydown,
   modelPickerDisplayOf,
-  modelPickerRowsOf,
+  effortPickerOptionsOf,
   openModelPickerState,
   pickEffortChoice,
   pickListedModel,
@@ -129,9 +129,9 @@ test('model-picker-core steps through models and efforts, filters queries, and s
   assert.equal(pickedWithEfforts.state.isOpen, true);
   if (pickedWithEfforts.state.isOpen) {
     assert.equal(modelPickerDisplayOf(pickedWithEfforts.state).slot, 'effort');
-    const effortRows = modelPickerRowsOf(pickedWithEfforts.state);
-    assert.equal(effortRows[0]?.kind, 'back');
-    assert.equal(effortRows[1]?.kind, 'effort');
+    const effortPick = effortPickerOptionsOf(pickedWithEfforts.state);
+    assert.equal(effortPick.backRow.label, 'All models');
+    assert.equal(effortPick.options[0]?.key, 'default');
 
     const sameEffortCommit = pickEffortChoice(pickedWithEfforts.state, 'medium');
     assert.equal(sameEffortCommit.outcome, 'commit');
@@ -151,16 +151,17 @@ test('model-picker-core steps through models and efforts, filters queries, and s
   assert.equal(pickedNoEfforts.switchSetup?.model, 'claude-haiku-4-5');
 
   const typedQueryState = applyModelPickerQuery(opened, 'custom-model-1');
-  const findDecision = decideModelFindKeydown(typedQueryState, 'Enter');
+  const findDecision = decideModelFindKeydown(typedQueryState, 'Enter', false);
+  assert.deepEqual(decideModelFindKeydown(typedQueryState, 'Enter', true), { kind: 'none' });
   assert.deepEqual(findDecision, { kind: 'pick-typed', provider: 'native', modelId: 'custom-model-1' });
   const typedCommit = pickTypedModel(typedQueryState, 'native', 'custom-model-1');
   assert.equal(typedCommit.outcome, 'commit');
   assert.equal(typedCommit.switchSetup?.model, 'custom-model-1');
   const nonOpenRouterSetup: AgentSetup = { agent: 'antigravity', provider: 'native', model: 'gemini-2.5-pro', options: [], instructions: '' };
   const nonOpenRouterTyped = applyModelPickerQuery(openModelPickerState(SAMPLE_CATALOG, nonOpenRouterSetup), 'anthropic/claude-sonnet-4-5');
-  assert.deepEqual(decideModelFindKeydown(nonOpenRouterTyped, 'Enter'), { kind: 'pick-typed', provider: 'native', modelId: 'anthropic/claude-sonnet-4-5' });
+  assert.deepEqual(decideModelFindKeydown(nonOpenRouterTyped, 'Enter', false), { kind: 'pick-typed', provider: 'native', modelId: 'anthropic/claude-sonnet-4-5' });
 
-  assert.equal(decideModelPickerPanelKeydown('Escape'), 'close-with-focus');
+  assert.deepEqual(decideModelPickerPanelKeydown({ key: 'Escape', isShiftHeld: false, focusIndex: 0, focusableCount: 3 }), { kind: 'close-with-focus' });
   assert.equal(CLOSED_MODEL_PICKER_STATE.isOpen, false);
 });
 
