@@ -4,6 +4,7 @@ import type { Viewport } from './cases-core.ts';
 import {
   BOARD_FEEL_ELEMENT_COUNT,
   GESTURE_P95_FRAME_BUDGET_MS,
+  NOTE_CARET_BUDGET_MS,
   SELECTION_OUTLINE_BUDGET_MS,
   TRACKING_FRAME_BUDGET,
   ZOOM_ANCHOR_DRIFT_BUDGET_PX,
@@ -99,6 +100,11 @@ const SELECTION_TIMEOUT_MS = 1000;
 const FEEL_FRAME_ID = 'feel-frame';
 const WIRE_CLEARANCE_PX = 12;
 const TURNED_BOX_IDS = { upright: 'feel-turned-upright', slanted: 'feel-turned-slanted' };
+const TAP_HOLD_MS = 80;
+const SIGNAL_TIMEOUT_MS = 1000;
+const SAVE_TIMEOUT_MS = 15000;
+const TYPED_NOTE_TEXT = 'Feel';
+const NOTE_DIALOG_FIELD_SELECTOR = '[role="dialog"] input, [role="dialog"] textarea';
 
 function formatMeasured(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -792,9 +798,153 @@ async function measureSelect(feel: FeelBoard): Promise<string[]> {
   return lines;
 }
 
+async function startCaretTiming(feel: FeelBoard, editorSelector: string): Promise<void> {
+  await feel.page.evaluate(({ selector, timeoutMs }) => {
+    const timing = { upAt: 0, caretAt: 0 };
+    Reflect.set(window, 'harnessBoardFeelCaret', timing);
+    const watch = () => requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      const hasCaret = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused.matches(selector) && focused.selectionStart !== null : false;
+      if (hasCaret) {
+        timing.caretAt = performance.now();
+        return;
+      }
+      if (performance.now() - timing.upAt > timeoutMs) {
+        timing.caretAt = -1;
+        return;
+      }
+      watch();
+    });
+    window.addEventListener('pointerup', () => {
+      timing.upAt = performance.now();
+      watch();
+    }, { capture: true, once: true });
+  }, { selector: editorSelector, timeoutMs: SIGNAL_TIMEOUT_MS });
+}
+
+async function openDialogCountOf(feel: FeelBoard): Promise<number> {
+  return feel.page.locator('[role="dialog"]').count();
+}
+
+async function caretShownMs(feel: FeelBoard): Promise<number> {
+  const timing = await pollFor('B7 the note editor takes focus', SIGNAL_TIMEOUT_MS * 3, async () => {
+    const read = await feel.page.evaluate(() => Reflect.get(window, 'harnessBoardFeelCaret') as { upAt: number; caretAt: number });
+    return read.caretAt !== 0 ? read : null;
+  });
+  const openDialogCount = await openDialogCountOf(feel);
+  assert.ok(timing.caretAt > 0, `B7 ${feel.viewportName}: the note editor never took focus within ${SIGNAL_TIMEOUT_MS} ms (${openDialogCount} dialogs open)`);
+  return timing.caretAt - timing.upAt;
+}
+
+async function typingFrames(feel: FeelBoard, text: string): Promise<number> {
+  await feel.page.evaluate((maxFrames) => {
+    const typing = { framesToShow: [] as number[], typed: '', stop: () => {} };
+    Reflect.set(window, 'harnessBoardFeelTyping', typing);
+    const record = (expected: string, frame: number) => requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      const shown = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused.value : '';
+      if (shown === expected) {
+        typing.framesToShow.push(frame);
+        return;
+      }
+      if (frame >= maxFrames) {
+        typing.framesToShow.push(maxFrames + 1);
+        return;
+      }
+      record(expected, frame + 1);
+    });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.length !== 1) return;
+      typing.typed += event.key;
+      record(typing.typed, 1);
+    };
+    window.addEventListener('keydown', onKey, true);
+    typing.stop = () => window.removeEventListener('keydown', onKey, true);
+  }, MAX_TRACKING_FRAMES);
+  for (const character of text) {
+    await feel.page.keyboard.type(character);
+    await nextFrame(feel.page);
+  }
+  await nextFrame(feel.page);
+  const framesToShow = await feel.page.evaluate(() => {
+    const typing = Reflect.get(window, 'harnessBoardFeelTyping') as { framesToShow: number[]; stop: () => void };
+    typing.stop();
+    return typing.framesToShow;
+  });
+  assert.equal(framesToShow.length, text.length, `B7 ${feel.viewportName}: every typed key was sampled`);
+  return Math.max(...framesToShow);
+}
+
+async function tapAt(page: Page, at: ScreenPoint): Promise<void> {
+  const driver = await touchDriver(page);
+  await driver.press(at);
+  await page.waitForTimeout(TAP_HOLD_MS);
+  await driver.release();
+}
+
+async function backdropPointOf(feel: FeelBoard): Promise<ScreenPoint> {
+  const backdropPoint = await feel.page.evaluate(() => {
+    const overlay = document.querySelector('.dialog-overlay');
+    const dialogRect = overlay?.querySelector('[role="dialog"]')?.getBoundingClientRect();
+    if (!overlay || !dialogRect) return null;
+    const candidates = [{ x: window.innerWidth / 2, y: (dialogRect.bottom + window.innerHeight) / 2 }, { x: window.innerWidth / 2, y: dialogRect.top / 2 }];
+    return candidates.find((point) => document.elementFromPoint(point.x, point.y) === overlay) ?? null;
+  });
+  assert.ok(backdropPoint, `B7 ${feel.viewportName}: a point on the dialog backdrop outside the dialog`);
+  return backdropPoint;
+}
+
+async function measurePhoneNote(feel: FeelBoard): Promise<string[]> {
+  const { page } = feel;
+  const [tapped, panned] = await boxesOnScreen(feel);
+  assert.ok(tapped && panned, `B7 ${feel.viewportName}: two boxes on screen, one to tap and one to pan from`);
+  await startCaretTiming(feel, NOTE_DIALOG_FIELD_SELECTOR);
+  await tapAt(page, centerOf(tapped.rect));
+  const caretMs = await caretShownMs(feel);
+  const framesToShow = await typingFrames(feel, TYPED_NOTE_TEXT);
+  assert.equal(await page.locator(NOTE_DIALOG_FIELD_SELECTOR).inputValue(), TYPED_NOTE_TEXT, `B7 ${feel.viewportName}: the Pin a note dialog is still open and holds the typed text`);
+  await tapAt(page, await backdropPointOf(feel));
+  await pollFor('B7 a backdrop tap closes the Pin a note dialog', SIGNAL_TIMEOUT_MS, async () => ((await openDialogCountOf(feel)) === 0 ? true : null));
+  const panFrom = centerOf(panned.rect);
+  const driver = await touchDriver(page);
+  await driver.press(panFrom);
+  await movePaced(page, driver, panFrom, { x: panFrom.x - 60, y: panFrom.y - 30 }, 10);
+  await driver.release();
+  await page.waitForTimeout(TAP_HOLD_MS);
+  await nextFrame(page);
+  assert.equal(await openDialogCountOf(feel), 0, `B7 ${feel.viewportName}: a pan that starts and ends on a box opens no dialog`);
+  return [
+    reportFact(feel, 'B7', 'the phone note is the Pin a note dialog a box tap opens; a backdrop tap closes it and a pan from a box opens none'),
+    assertWithinBudget(feel, { row: 'B7', what: 'pin note caret after tap', measured: caretMs, budget: NOTE_CARET_BUDGET_MS, unit: 'ms' }),
+    assertWithinBudget(feel, { row: 'B7', what: 'pin note typing frames until the text shows', measured: framesToShow, budget: TRACKING_FRAME_BUDGET, unit: 'frames' }),
+  ];
+}
+
+async function measureNote(feel: FeelBoard): Promise<string[]> {
+  const { page, panel } = feel;
+  await showWorkingView(feel, 'B7');
+  if (feel.isPhone) return measurePhoneNote(feel);
+  const boardBefore = await boardOf(openOf(feel));
+  const placeAt = await emptyPointNear(feel, centerOf(await viewportBoxOf(feel)));
+  await panel.locator('.wb-viewport').focus();
+  await page.keyboard.press('s');
+  await startCaretTiming(feel, '.wb-title-input');
+  await page.mouse.click(placeAt.x, placeAt.y);
+  const caretMs = await caretShownMs(feel);
+  const framesToShow = await typingFrames(feel, TYPED_NOTE_TEXT);
+  await page.keyboard.press('Escape');
+  const placed = await pollFor('B7 the placed note saves', SAVE_TIMEOUT_MS, async () => [...(await boardOf(openOf(feel))).elements.values()].find((element) => element.kind === 'box' && element.shape === 'note' && !boardBefore.elements.get(element.id)) ?? null);
+  await controlReplyOf(page, 'whiteboard-op', { boardId: feel.boardId, ops: [{ op: 'remove', id: placed.id }] });
+  await pollFor('B7 the placed note is removed', SETTLE_TIMEOUT_MS, async () => ((await shownBoardOf(openOf(feel))).elements.has(placed.id) ? null : true));
+  return [
+    assertWithinBudget(feel, { row: 'B7', what: 'note caret after placing', measured: caretMs, budget: NOTE_CARET_BUDGET_MS, unit: 'ms' }),
+    assertWithinBudget(feel, { row: 'B7', what: 'note typing frames until the text shows', measured: framesToShow, budget: TRACKING_FRAME_BUDGET, unit: 'frames' }),
+  ];
+}
+
 export async function assertBoardFeel(page: Page, viewport: Viewport): Promise<string> {
   const feel = await openFeelBoard(page, viewport);
-  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect];
+  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect, measureNote];
   const lines: string[] = [];
   for (const measureRow of rowMeasures) lines.push(...await measureRow(feel));
   return lines.join('; ');

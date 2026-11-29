@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Studio runs Claude Code on a machine with no Node tools.** When `npx` is not on PATH, the first Claude Code session in Studio downloads the pinned Claude Code adapter release once (about 230 MB, checked against its pinned checksum) and says so in its chat while it downloads; later sessions start it straight away. A failed download fails the session start with the reason. Where `npx` is on PATH, nothing changes, and `glimmervoid doctor` says which of the two will happen.
 - **Dragging a selection box on a board selects every box it touches.** Before, a box was selected only when the selection box covered all of it. A frame is still selected only when the selection box covers the whole frame, so dragging inside a frame picks its boxes and not the frame; wires and code map cards are still never picked by a drag.
 
+### Fixed
+
+- **On a phone, tapping a box to pin a note leaves the note dialog open.** Before, the Pin a note dialog closed in the same tap that opened it, so no note could be pinned from a phone. Now it opens ready to type, and a tap outside it still closes it.
+
 ## [0.67.1] - 2026-11-28
 
 ### Added

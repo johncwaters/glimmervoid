@@ -213,6 +213,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   let guideLines: SVGLineElement[] = [];
   let camera: Camera = { x: 0, y: 0, scale: 1 };
   let gesture: Gesture = null;
+  let phoneTappedBoxId: string | null = null;
   let inlineEditor: InlineEditor | null = null;
   let previewFrameId: number | null = null;
   let activeTool: BoardTool = 'select';
@@ -699,6 +700,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   }
 
   function onPointerDown(event: PointerEvent): void {
+    phoneTappedBoxId = null;
     if (inlineEditor) return;
     if (event.pointerType === 'mouse' && BOARD_MOUSE_PAN_BUTTONS.includes(event.button) && !gesture) {
       startButtonPan(event);
@@ -1193,10 +1195,16 @@ export function createBoardEditor(options: BoardEditorOptions) {
       return;
     }
     if (finished.tappedBoxId && isPhoneLayout()) {
-      options.onPhoneTapBox(finished.tappedBoxId);
+      phoneTappedBoxId = finished.tappedBoxId;
       return;
     }
     if (!finished.tappedBoxId) setSelection(new Set());
+  }
+
+  function onClick(): void {
+    const tappedBoxId = phoneTappedBoxId;
+    phoneTappedBoxId = null;
+    if (tappedBoxId) options.onPhoneTapBox(tappedBoxId);
   }
 
   function onPointerCancel(event: PointerEvent): void {
@@ -1492,6 +1500,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   viewport.addEventListener('pointermove', onPointerMove);
   viewport.addEventListener('pointerup', onPointerUp);
   viewport.addEventListener('pointercancel', onPointerCancel);
+  viewport.addEventListener('click', onClick);
   viewport.addEventListener('mousedown', preventAuxiliaryMouseDown);
   viewport.addEventListener('auxclick', preventAuxiliaryClick);
   viewport.addEventListener('wheel', onWheel, { passive: false });
