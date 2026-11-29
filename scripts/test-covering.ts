@@ -9,12 +9,14 @@ import {
   ISOLATE_HOME_PATH,
   extractFixtureKeys,
   globalInfrastructureTriggerOf,
+  selectContinuityCases,
   selectCoveringTests,
 } from './core/test-selection-core.ts';
-import type { TestSelectionResult } from './core/test-selection-core.ts';
+import type { ContinuitySelection, TestSelectionResult } from './core/test-selection-core.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SOURCE_GLOBS = ['*.ts', '*.tsx', '*.mjs', '*.js', '*.jsx', '*.json'];
+const CONTINUITY_ONLY_ENV = 'GLIMMERVOID_CONTINUITY_ONLY';
 const USAGE = 'usage: node scripts/test-covering.ts [--since <ref> | --changed <path>... | --all] [--list] [--no-gates]';
 
 type DiffChoice = { kind: 'all' } | { kind: 'since'; commit: string | null } | { kind: 'changed'; paths: string[] };
@@ -116,33 +118,53 @@ function fullSuiteResult(testFiles: readonly string[], gateTestFiles: readonly s
   };
 }
 
-function selectForRequest(choice: DiffChoice, sourcePaths: readonly string[], includeGates: boolean): { result: TestSelectionResult; hadChangedPaths: boolean } {
+interface RequestSelection {
+  result: TestSelectionResult;
+  hadChangedPaths: boolean;
+  changedPaths: readonly string[];
+  dependentsByPath: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+const NO_DEPENDENTS: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
+function selectForRequest(choice: DiffChoice, sourcePaths: readonly string[], includeGates: boolean): RequestSelection {
   const { testFiles, gateTestFiles } = partitionTestFiles(sourcePaths);
   const activeGateTestFiles = includeGates ? gateTestFiles : [];
   if (choice.kind === 'all') {
-    return { result: fullSuiteResult(testFiles, activeGateTestFiles, '--all'), hadChangedPaths: true };
+    return { result: fullSuiteResult(testFiles, activeGateTestFiles, '--all'), hadChangedPaths: true, changedPaths: [], dependentsByPath: NO_DEPENDENTS };
   }
   const changedPaths = choice.kind === 'changed' ? choice.paths.map(normalizeChangedPath) : changedPathsSince(choice.commit);
   if (changedPaths === null) {
     const refLabel = choice.kind === 'since' ? (choice.commit ?? 'main') : 'the change';
-    return { result: fullSuiteResult(testFiles, activeGateTestFiles, `git could not diff against ${refLabel}, so the full suite runs`), hadChangedPaths: true };
+    return {
+      result: fullSuiteResult(testFiles, activeGateTestFiles, `git could not diff against ${refLabel}, so the full suite runs`),
+      hadChangedPaths: true,
+      changedPaths: [],
+      dependentsByPath: NO_DEPENDENTS,
+    };
   }
   if (changedPaths.length === 0) {
     return {
       result: { selected: [], escalatedToFullSuite: false, escalationReason: null, uncoveredPaths: [], changedPublicFolders: [] },
       hadChangedPaths: false,
+      changedPaths: [],
+      dependentsByPath: NO_DEPENDENTS,
     };
   }
   if (globalInfrastructureTriggerOf(changedPaths) !== null) {
     return {
-      result: selectCoveringTests({ changedPaths, testFiles, gateTestFiles: activeGateTestFiles, dependentsByPath: new Map() }),
+      result: selectCoveringTests({ changedPaths, testFiles, gateTestFiles: activeGateTestFiles, dependentsByPath: NO_DEPENDENTS }),
       hadChangedPaths: true,
+      changedPaths,
+      dependentsByPath: NO_DEPENDENTS,
     };
   }
   const { dependentsByPath, filesByFixtureKey } = scanRepoGraphAndFixtures(sourcePaths, changedPaths);
   return {
     result: selectCoveringTests({ changedPaths, testFiles, gateTestFiles: activeGateTestFiles, dependentsByPath, filesByFixtureKey }),
     hadChangedPaths: true,
+    changedPaths,
+    dependentsByPath,
   };
 }
 
@@ -180,6 +202,21 @@ function runTestFiles(testFiles: readonly string[]): number {
   return run.status ?? 1;
 }
 
+function runContinuityScenario(selection: Exclude<ContinuitySelection, { kind: 'none' }>): number {
+  if (process.platform === 'win32') {
+    console.log('[test:covering] continuity scenario skipped: the browser harness runs on Linux and macOS only');
+    return 0;
+  }
+  const startedAt = clock.nowMs();
+  const harnessEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== CONTINUITY_ONLY_ENV));
+  if (selection.kind === 'cases') harnessEnv[CONTINUITY_ONLY_ENV] = selection.caseNames.join(',');
+  const run = spawnSync(process.execPath, ['harness/browser/harness.ts', '--only', 'continuity'], { cwd: REPO_ROOT, stdio: 'inherit', env: harnessEnv });
+  console.log(`[test:covering] ran the continuity scenario in ${clock.nowMs() - startedAt} ms`);
+  const harnessStatus = run.status ?? 1;
+  if (harnessStatus !== 0) console.log('[test:covering] continuity scenario failed; when the harness could not launch Chromium, run scripts/install-browsers.sh');
+  return harnessStatus;
+}
+
 function main(argumentList: readonly string[]): number {
   const request = parseRunRequest(argumentList);
   if (request === null) {
@@ -194,7 +231,8 @@ function main(argumentList: readonly string[]): number {
     return 1;
   }
   const { gateTestFiles } = partitionTestFiles(sourcePaths);
-  const { result, hadChangedPaths } = selectForRequest(request.choice, sourcePaths, request.includeGates);
+  const { result, hadChangedPaths, changedPaths, dependentsByPath } = selectForRequest(request.choice, sourcePaths, request.includeGates);
+  const continuity = selectContinuityCases(changedPaths, dependentsByPath);
   const selectMs = clock.nowMs() - selectStartedAt;
 
   if (!hadChangedPaths) {
@@ -222,12 +260,16 @@ function main(argumentList: readonly string[]): number {
     console.log(`[test:covering] no test covers ${uncoveredPath}`);
   }
   if (result.changedPublicFolders.length > 0) {
-    console.log(`[test:covering] public/ folders changed (browser cases not selected): ${result.changedPublicFolders.join(', ')}`);
+    console.log(`[test:covering] public/ folders changed (their own browser cases are not selected): ${result.changedPublicFolders.join(', ')}`);
   }
+  if (continuity.kind === 'cases') console.log(`[test:covering] continuity cases: ${continuity.caseNames.join(', ')}`);
+  if (continuity.kind === 'whole') console.log(`[test:covering] continuity: whole scenario (${continuity.causedBy} changed)`);
   console.log(`[test:covering] selected ${filesToRun.length} test file(s) in ${selectMs} ms`);
 
-  if (request.isListOnly || filesToRun.length === 0) return 0;
-  return runTestFiles(filesToRun);
+  if (request.isListOnly) return 0;
+  const testStatus = filesToRun.length === 0 ? 0 : runTestFiles(filesToRun);
+  if (testStatus !== 0 || continuity.kind === 'none') return testStatus;
+  return runContinuityScenario(continuity);
 }
 
 process.exitCode = main(process.argv.slice(2));

@@ -17,6 +17,8 @@ const FIXTURE_PATH_PATTERN = /(?:tests\/)?fixtures\/([A-Za-z0-9._/-]+)/g;
 const FIXTURE_JOIN_PATTERN = /['"]fixtures['"]\s*,\s*['"]([A-Za-z0-9._-]+)['"]/g;
 const FIXTURE_FILENAME_PATTERN = /['"]([A-Za-z0-9._-]+\.(?:jsonl|json|txt|toml|pptx|py|go|rs|scip|md|yaml|yml|ts|js))['"]/g;
 const FIXTURE_DIR_TOKEN = /['"]fixtures['"]|(?:tests\/)?fixtures\b/;
+const CONTINUITY_CASE_FILE = /^public\/state\/(?:actions|collections)\/([^/]+)\.ts$/;
+const CONTINUITY_SHARED_PATH = /^(?:public\/state\/|shared\/contracts\/control\/|server\/control\/|harness\/browser\/continuity)|^public\/.*\.tsx$/;
 
 interface SelectedTest {
   testFile: string;
@@ -38,6 +40,27 @@ interface TestSelectionResult {
   escalationReason: string | null;
   uncoveredPaths: string[];
   changedPublicFolders: string[];
+}
+
+type ContinuitySelection =
+  | { kind: 'none' }
+  | { kind: 'cases'; caseNames: string[] }
+  | { kind: 'whole'; causedBy: string };
+
+function selectContinuityCases(
+  changedPaths: readonly string[],
+  dependentsByPath: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+): ContinuitySelection {
+  const sortedChangedPaths = [...new Set(changedPaths)].sort();
+  const sharedPath = sortedChangedPaths.find((changedPath) => !CONTINUITY_CASE_FILE.test(changedPath) && CONTINUITY_SHARED_PATH.test(changedPath));
+  if (sharedPath !== undefined) return { kind: 'whole', causedBy: sharedPath };
+  const caseNames = new Set<string>();
+  for (const changedOrDependentPath of originByDependentPath(dependentsByPath, sortedChangedPaths).keys()) {
+    const caseName = CONTINUITY_CASE_FILE.exec(changedOrDependentPath)?.[1];
+    if (caseName !== undefined) caseNames.add(caseName);
+  }
+  if (caseNames.size === 0) return { kind: 'none' };
+  return { kind: 'cases', caseNames: [...caseNames].sort() };
 }
 
 function globalInfrastructureTriggerOf(changedPaths: readonly string[]): string | null {
@@ -199,6 +222,7 @@ export {
   ISOLATE_HOME_PATH,
   extractFixtureKeys,
   globalInfrastructureTriggerOf,
+  selectContinuityCases,
   selectCoveringTests,
 };
-export type { SelectedTest, TestSelectionInput, TestSelectionResult };
+export type { ContinuitySelection, SelectedTest, TestSelectionInput, TestSelectionResult };
