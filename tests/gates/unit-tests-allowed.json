@@ -17,17 +17,12 @@
     "tests/board-session-agent-card-core.test.ts",
     "tests/board-session-agent-waits-core.test.ts",
     "tests/board-session-dock-core.test.ts",
-    "tests/browser-harness-cases.test.ts",
     "tests/chat-composer-core.test.ts",
     "tests/settings-ui-cores.test.ts",
-    "tests/state-chat-outbox-core.test.ts",
     "tests/state-hooks-core.test.ts",
-    "tests/state-packs-core.test.ts",
     "tests/state-persist-core.test.ts",
     "tests/state-seq-core.test.ts",
-    "tests/state-sessions-core.test.ts",
     "tests/state-settings-core.test.ts",
-    "tests/state-studio-core.test.ts",
     "tests/ui-primitives-core.test.ts",
     "tests/view-registry-load.test.ts"
   ]
