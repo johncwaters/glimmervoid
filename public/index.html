@@ -22,6 +22,13 @@
         if (propertyName.indexOf('--') === 0 && typeof themeColors[propertyName] === 'string') document.documentElement.style.setProperty(propertyName, themeColors[propertyName]);
       }
     })();
+    (function capAppleTouchFocusZoom() {
+      var userAgent = navigator.userAgent;
+      var isAppleTouchDevice = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1);
+      if (!isAppleTouchDevice) return;
+      var viewport = document.querySelector('meta[name="viewport"]');
+      if (viewport) viewport.content += ', maximum-scale=1';
+    })();
   </script>
   <style>
     @layer tailwind, xterm, primitive-layout, components, primitive-look;

@@ -863,7 +863,7 @@ html[data-layout="phone"] .chat-card-option-keys .ui-keycap { display: none; }
 
 .chat-composer-input::placeholder { color: var(--text-muted); }
 
-html[data-layout="phone"] :is(.chat-composer-input, .chat-prompt) { font-size: var(--type-field); }
+html[data-layout="phone"] :is(.chat-view, .chat-composer) { --type-body: 14px; font-size: var(--type-body); }
 
 .chat-composer-row { display: flex; align-items: flex-end; gap: 8px; }
 

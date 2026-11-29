@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **On the phone, a sent message stays the size you typed it.** Your message in the chat now shows at the same text size as the box you typed it in, instead of shrinking when you press Send.
+- **Phone chat text is one size, the same as on desktop.** On the phone, the message box, your sent messages and the agent's replies all show at 14px, so a message no longer changes size when you press Send. On iPhone and iPad, tapping the message box no longer zooms the page, and pinch to zoom still works.
 - **The chat model picker takes arrow keys.** Down, Up, Home and End move through the models and efforts, Enter picks the highlighted one, and typing then Enter still picks the first match. Tab stays inside the open picker, and All models shows the whole list again.
 - **A board stays open beside every session connected to it.** Two sessions on one board each keep it open in Focus, so switching between them shows the board without reopening it. Opening the board beside one session no longer closes it beside another, and closing it beside one session leaves it open beside the rest. A session still has one board beside it.
 - **The Add Session picker takes arrow keys.** Down, Up, Home and End move through agents, accounts, models, efforts, projects and workspace repos, and Enter picks the highlighted one. Typing then Enter still picks the first match, and #128 then Enter still opens the issue.
