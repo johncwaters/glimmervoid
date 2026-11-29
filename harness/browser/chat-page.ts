@@ -27,6 +27,78 @@ async function sendFromComposer(page: Page, text: string): Promise<void> {
   await input.press('Enter');
 }
 
+const FRAME_SETTLE_MS = 300;
+const UPLOAD_SETTLE_MS = 1000;
+const ChatSendFrame = z.object({ type: z.literal('chat-send'), text: z.string(), attachments: z.array(z.string()) });
+const SwitchModelFrame = z.object({ type: z.literal('switch-session-model'), setup: z.object({ model: z.string().nullable(), options: z.array(z.object({ id: z.string(), value: z.string() })) }) });
+
+async function startRecordingControlFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Object.assign(window, { recordedControlFrames: [] });
+    if (Reflect.get(window, 'isRecordingControlFrames') === true) return;
+    Object.assign(window, { isRecordingControlFrames: true });
+    const originalSend = WebSocket.prototype.send;
+    WebSocket.prototype.send = function recordingSend(this: WebSocket, payload: Parameters<WebSocket['send']>[0]) {
+      if (typeof payload === 'string') (Reflect.get(window, 'recordedControlFrames') as string[]).push(payload);
+      return originalSend.call(this, payload);
+    };
+  });
+}
+
+async function recordedFramesOf<FrameSchema extends z.ZodType>(page: Page, frameSchema: FrameSchema): Promise<z.infer<FrameSchema>[]> {
+  const recordedTexts = z.array(z.string()).parse(await page.evaluate(() => Reflect.get(window, 'recordedControlFrames')));
+  return recordedTexts.flatMap((text) => {
+    const parsedFrame = frameSchema.safeParse(parseJsonOrNull(text));
+    return parsedFrame.success ? [parsedFrame.data] : [];
+  });
+}
+
+async function framesSentAfterSettle<FrameSchema extends z.ZodType>(page: Page, frameSchema: FrameSchema, awaitedFrame: string): Promise<z.infer<FrameSchema>[]> {
+  await pollFor(awaitedFrame, CARD_TIMEOUT_MS, async () => ((await recordedFramesOf(page, frameSchema)).length > 0 ? true : null));
+  await page.waitForTimeout(FRAME_SETTLE_MS);
+  return recordedFramesOf(page, frameSchema);
+}
+
+interface BuiltKeydown {
+  key: string;
+  keyCode: number;
+  isComposing: boolean;
+}
+
+async function checkKeydownSendsNothing(page: Page, input: Locator, draftText: string, keydown: BuiltKeydown, keydownName: string): Promise<void> {
+  await startRecordingControlFrames(page);
+  await input.evaluate((element, keydownInit) => {
+    const keydownEvent = new KeyboardEvent('keydown', { key: keydownInit.key, code: keydownInit.key, isComposing: keydownInit.isComposing, bubbles: true, cancelable: true });
+    Object.defineProperty(keydownEvent, 'keyCode', { value: keydownInit.keyCode });
+    element.dispatchEvent(keydownEvent);
+  }, keydown);
+  await page.waitForTimeout(FRAME_SETTLE_MS);
+  assert.equal(await input.inputValue(), draftText, `${keydownName} keeps the draft`);
+  assert.equal((await recordedFramesOf(page, ChatSendFrame)).length, 0, `${keydownName} sends nothing`);
+}
+
+async function sendPastImeKeys(page: Page, text: string): Promise<void> {
+  const input = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
+  const sendButton = page.locator('.session-chat .chat-composer-send');
+  await input.fill('   ');
+  assert.equal(await sendButton.isDisabled(), true, 'a blank draft leaves Send off');
+  await checkKeydownSendsNothing(page, input, '   ', { key: 'Enter', keyCode: 13, isComposing: false }, 'Enter on a blank draft');
+  await input.fill(text);
+  await checkKeydownSendsNothing(page, input, text, { key: 'Enter', keyCode: 13, isComposing: true }, 'Enter during text composition');
+  await checkKeydownSendsNothing(page, input, text, { key: 'Enter', keyCode: 229, isComposing: false }, 'Enter with the IME key code 229');
+  await startRecordingControlFrames(page);
+  await input.press('Enter');
+  const sentFrames = await framesSentAfterSettle(page, ChatSendFrame, 'the draft sent once composition ends');
+  assert.deepEqual(sentFrames.map((frame) => frame.text), [text], 'Enter once composition ends sends the draft exactly once');
+  assert.equal(await sendButton.isDisabled(), true, 'a sent draft leaves Send off');
+}
+
+async function waitForAttachmentCount(page: Page, expectedCount: number, reason: string): Promise<void> {
+  const attachments = page.locator('.session-chat .chat-composer-attachment');
+  await page.waitForFunction((expected) => document.querySelectorAll('.session-chat .chat-composer-attachment').length === expected, expectedCount, { timeout: CARD_TIMEOUT_MS }).catch(() => undefined);
+  assert.equal(await attachments.count(), expectedCount, reason);
+}
+
 const CATALOG_POLL_MS = 250;
 
 async function waitUntilPageReports(page: Page, isReady: () => Promise<boolean>, awaitedState: string): Promise<void> {
@@ -89,6 +161,7 @@ async function verifyChatModelSwitch(page: Page): Promise<void> {
   await modelPanel.waitFor({ timeout: CARD_TIMEOUT_MS });
   assert.equal(await page.getByRole('dialog', { name: 'Change model' }).count(), 0, 'the status row opens a panel above the message box, not a dialog');
   assert.equal(await modelPanel.locator('.add-session-row[aria-selected="true"]').getAttribute('data-key'), `native:${otherModel}`, 'the panel marks the model the session switched to');
+  assert.equal(await modelPanel.locator('.add-session-sentence .add-session-word').nth(1).isVisible(), true, 'the panel names the effort of a model that has efforts');
   await verifyModelPickerKeyboard(page, modelPanel);
   await verifyListThemes(page, '.session-chat .chat-model-pick', modelPanel.getByRole('combobox', { name: 'Find or type a model' }), 'model');
   await page.keyboard.press('Escape');
@@ -101,29 +174,109 @@ async function verifyChatModelSwitch(page: Page): Promise<void> {
   const chosenModelRow = modelPanel.locator(`.add-session-row[data-key="${nextModelKey}"]`);
   await modelPanel.getByRole('combobox', { name: 'Find or type a model' }).fill(await chosenModelRow.locator('.add-session-row-name').innerText());
   await chosenModelRow.click();
-  const defaultEffortRow = modelPanel.locator('.add-session-row[data-key="default"]');
+  const findInput = modelPanel.getByRole('combobox', { name: 'Find or type a model' });
   const backRow = modelPanel.locator('.add-session-row-back');
-  if ((await backRow.count()) > 0) {
-    await backRow.click();
-    assert.equal(await modelPanel.getByRole('combobox', { name: 'Find or type a model' }).inputValue(), '', 'All models opens with an empty find field');
-    assert.equal(await modelPanel.locator('[role="option"]').count(), fullOptionCount, 'All models lists every model, not the earlier filter');
-    await chosenModelRow.click();
-  }
-  if ((await defaultEffortRow.count()) > 0) await defaultEffortRow.click();
+  assert.equal(await backRow.count(), 1, 'picking a model that has efforts opens its effort list');
+  await backRow.click();
+  assert.equal(await findInput.inputValue(), '', 'All models opens with an empty find field');
+  assert.equal(await findInput.evaluate((input) => input === document.activeElement), true, 'All models puts the caret in the find field');
+  assert.equal(await modelPanel.locator('[role="option"]').count(), fullOptionCount, 'All models lists every model, not the earlier filter');
+  await chosenModelRow.click();
+  await modelPanel.locator('.add-session-row[data-key="default"]').click();
   await modelPanel.waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   await railModelButton.waitFor({ timeout: CARD_TIMEOUT_MS });
-  await page.waitForFunction((expectedKey) => {
-    const railButton = document.querySelector<HTMLButtonElement>('.session-chat .chat-rail-model');
-    if (railButton === null || railButton.hidden) return false;
-    if (document.querySelector('.session-chat .chat-model-pick') !== null) railButton.click();
-    railButton.click();
-    const pickedRow = document.querySelector('.session-chat .chat-model-pick .add-session-row[aria-selected="true"]');
-    return pickedRow?.getAttribute('data-key') === expectedKey;
-  }, nextModelKey, { timeout: CARD_TIMEOUT_MS, polling: 500 });
+  await waitForPickedModelRow(page, nextModelKey);
+  await verifyModelPicks(page, modelPanel, nextModelKey ?? '');
   await page.keyboard.press('Escape');
   assert.equal(await composerInput.inputValue(), 'draft kept across the switch', 'an unsent draft survives the restart a model switch causes');
   await composerInput.fill('');
   await waitForTurnRunning(page, false);
+}
+
+async function waitForPickedModelRow(page: Page, expectedKey: string | null, expectedEffort: string | null = null): Promise<void> {
+  await page.waitForFunction(({ key, effort }) => {
+    const railButton = document.querySelector<HTMLButtonElement>('.session-chat .chat-rail-model');
+    if (railButton === null || railButton.hidden) return false;
+    if (document.querySelector('.session-chat .chat-model-pick') !== null) railButton.click();
+    railButton.click();
+    if (document.querySelector('.session-chat .chat-model-pick') === null) return false;
+    const pickedRow = document.querySelector('.session-chat .chat-model-pick .add-session-row[aria-selected="true"]');
+    const shownEffort = document.querySelectorAll('.session-chat .chat-model-pick .add-session-sentence .add-session-word')[1]?.textContent ?? null;
+    return (pickedRow?.getAttribute('data-key') ?? null) === key && (effort === null || shownEffort === effort);
+  }, { key: expectedKey, effort: expectedEffort }, { timeout: CARD_TIMEOUT_MS, polling: 500 });
+}
+
+const TYPED_MODEL_ID = 'custom-model-1';
+const CatalogModelRow = z.object({ id: z.string(), label: z.string(), hasEfforts: z.boolean() });
+type CatalogModelRow = z.infer<typeof CatalogModelRow>;
+
+async function catalogModelRowsOf(page: Page): Promise<CatalogModelRow[]> {
+  return z.array(CatalogModelRow).parse(await page.evaluate(async () => {
+    const settingsCollectionUrl = '/state/collections/settings.ts';
+    const { settingsPayloadSnapshot } = await import(settingsCollectionUrl);
+    const agents: { agent?: string; models?: { id: string; label: string; options?: { id: string }[] }[] }[] = settingsPayloadSnapshot()?.agentModels?.agents ?? [];
+    const models = agents.find((entry) => entry.agent === 'claude-code')?.models ?? [];
+    return models.map((model) => ({ id: model.id, label: model.label, hasEfforts: (model.options ?? []).some((option) => option.id === 'effort') }));
+  }));
+}
+
+function queryListingFirst(models: readonly CatalogModelRow[], firstModel: CatalogModelRow): string {
+  const firstModelId = firstModel.id.toLowerCase();
+  for (let length = 1; length <= firstModelId.length; length += 1) {
+    for (let start = 0; start + length <= firstModelId.length; start += 1) {
+      const query = firstModelId.slice(start, start + length);
+      const listedModels = models.filter((model) => model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query));
+      if (listedModels[0] === firstModel && listedModels[1]?.hasEfforts === true) return query;
+    }
+  }
+  throw new Error(`no query lists ${firstModel.id} first above a model with efforts`);
+}
+
+async function switchedModelIdsAfterSettle(page: Page, awaitedSwitch: string): Promise<(string | null)[]> {
+  return (await framesSentAfterSettle(page, SwitchModelFrame, awaitedSwitch)).map((frame) => frame.setup.model);
+}
+
+async function verifyModelPicks(page: Page, modelPanel: Locator, runningModelKey: string): Promise<void> {
+  const runningModelRow = modelPanel.locator(`.add-session-row[data-key="${runningModelKey}"]`);
+  const backRow = modelPanel.locator('.add-session-row-back');
+  const findInput = modelPanel.getByRole('combobox', { name: 'Find or type a model' });
+  await startRecordingControlFrames(page);
+  await runningModelRow.click();
+  await modelPanel.locator('.add-session-list-options .add-session-row[aria-selected="true"]').click();
+  await modelPanel.waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
+  await page.waitForTimeout(FRAME_SETTLE_MS);
+  assert.equal((await recordedFramesOf(page, SwitchModelFrame)).length, 0, 'picking the running model and effort again switches nothing');
+  await page.locator('.session-chat .chat-rail-model').click();
+  await runningModelRow.click();
+  await modelPanel.locator('.add-session-row[data-key="high"]').click();
+  const effortSwitches = await framesSentAfterSettle(page, SwitchModelFrame, 'the switch to another effort');
+  assert.deepEqual(effortSwitches.map((frame) => frame.setup.options.find((option) => option.id === 'effort')?.value), ['high'], 'picking another effort switches the session to that effort');
+  await waitForPickedModelRow(page, runningModelKey, 'high');
+  const catalogModels = await catalogModelRowsOf(page);
+  const modelWithoutEfforts = catalogModels.find((model) => !model.hasEfforts);
+  assert.ok(modelWithoutEfforts, 'the model catalog lists a model with no efforts');
+  await startRecordingControlFrames(page);
+  await modelPanel.locator(`.add-session-row[data-key="native:${modelWithoutEfforts.id}"]`).click();
+  assert.equal(await backRow.count(), 0, 'a model with no efforts switches at once, with no effort list');
+  assert.deepEqual(await switchedModelIdsAfterSettle(page, 'the switch to a model with no efforts'), [modelWithoutEfforts.id], 'the session switches to the model with no efforts');
+  await waitForPickedModelRow(page, `native:${modelWithoutEfforts.id}`);
+  await startRecordingControlFrames(page);
+  await findInput.fill(TYPED_MODEL_ID);
+  assert.equal(await activeOptionKeyOf(findInput), null, 'typing a model highlights no row');
+  await findInput.press('Enter');
+  assert.deepEqual(await switchedModelIdsAfterSettle(page, 'the switch to a typed model'), [TYPED_MODEL_ID], 'Enter on a typed model with no row highlighted switches to the typed model');
+  await waitForPickedModelRow(page, null);
+  await startRecordingControlFrames(page);
+  await findInput.fill(queryListingFirst(catalogModels, modelWithoutEfforts));
+  assert.equal(await modelPanel.locator('[role="option"]').first().getAttribute('data-key'), `native:${modelWithoutEfforts.id}`, 'the query lists the model with no efforts first');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  const highlightedKey = (await activeOptionKeyOf(findInput)) ?? '';
+  await page.keyboard.press('Enter');
+  assert.equal(await backRow.count(), 1, 'Enter with a row highlighted opens that row\'s effort list, not the first row\'s switch');
+  await modelPanel.locator('.add-session-row[data-key="default"]').click();
+  assert.deepEqual(await switchedModelIdsAfterSettle(page, 'the switch to the highlighted model'), [highlightedKey.replace(/^native:/, '')], 'Enter with a row highlighted switches to that row, not the first');
+  await waitForPickedModelRow(page, highlightedKey);
 }
 
 async function verifyModelPickerKeyboard(page: Page, modelPanel: Locator): Promise<void> {
@@ -176,6 +329,7 @@ async function verifyComposerKeepsFollowing(page: Page): Promise<void> {
     await page.keyboard.type(`line ${line}`);
     await page.keyboard.press('Shift+Enter');
   }
+  assert.equal(await composerInput.inputValue(), Array.from({ length: 8 }, (_, line) => `line ${line}\n`).join(''), 'Shift+Enter starts a new line and sends nothing');
   assert.equal(await scrollerBoxOf(), scrollerBoxBefore, 'growing the composer leaves the conversation where it is');
   await page.waitForFunction(() => {
     const scroller = document.querySelector('.session-chat .chat-scroller');
@@ -283,7 +437,7 @@ export async function verifyChatApprovals(page: Page): Promise<void> {
   await verifyChatModelSwitch(page);
   await verifyComposerKeepsFollowing(page);
   await startCountingSentPrompts(page, 'ask-chat');
-  await sendFromComposer(page, 'ask-chat');
+  await sendPastImeKeys(page, 'ask-chat');
   await verifySendFollowsLatest(page);
   const openCard = page.locator('.session-chat .chat-card[data-card-type="permission"][data-resolved="false"]');
   await openCard.waitFor({ timeout: CARD_TIMEOUT_MS });
@@ -319,6 +473,29 @@ export async function verifyChatApprovals(page: Page): Promise<void> {
   await verifyStackedAnswerChanges(page);
   await verifyMultiSelectAnswer(page);
   await verifyComposerAttachesImage(page);
+  await verifyRailReadings(page);
+}
+
+async function verifyRailReadings(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const sessionId = document.querySelector<HTMLElement>('#focus-pane-terminal .session-card')?.dataset.id ?? '';
+    const chatSessionStateUrl = '/chat/chat-session-state.ts';
+    const usageStoreUrl = '/usage/usage-store.ts';
+    const { chatSessionStateOf } = await import(chatSessionStateUrl);
+    const { applyPlanLimits, applySessionMeter } = await import(usageStoreUrl);
+    chatSessionStateOf(sessionId).permissionMode = { mode: 'plan', modeName: 'plan' };
+    applyPlanLimits({ vendor: 'claude', fiveHour: { pct: 82, resetsAtMs: Date.now() + 3_600_000 } });
+    applySessionMeter({ type: 'session-meter', id: sessionId, model: 'Example Large 2', effort: 'high', callCostUSD: 0.03 });
+  });
+  const rail = page.locator('.session-chat .chat-rail');
+  const railModelButton = rail.locator('.chat-rail-model');
+  await page.waitForFunction(() => document.querySelector('.session-chat .chat-rail [data-kind="permission"]') !== null, undefined, { timeout: CARD_TIMEOUT_MS });
+  assert.equal(await railModelButton.textContent(), 'Example Large 2 high', 'the status row names the model with its effort');
+  assert.equal(await railModelButton.getAttribute('aria-label'), 'Change model, Example Large 2 high', 'the model button names the action and the model');
+  const readingGroups = rail.locator('.chat-rail-readings > .chat-rail-group');
+  assert.deepEqual(await readingGroups.evaluateAll((groups) => groups.map((group) => group.getAttribute('data-group'))), ['limits', 'work'], 'the status row shows limits before work');
+  assert.deepEqual(await readingGroups.nth(1).locator('.chat-rail-field').evaluateAll((fields) => fields.map((field) => field.getAttribute('data-kind'))), ['callCost', 'permission'], 'the work group keeps its readings in order');
+  assert.equal(await readingGroups.nth(0).locator('.chat-rail-field[data-kind="plan"]').getAttribute('data-level'), 'hot', 'a plan window at 82 percent reads hot');
 }
 
 async function verifyQuestionTakesRecommendedOnEnter(page: Page): Promise<void> {
@@ -473,6 +650,8 @@ async function verifyHeldMessageWaitsForTurnEnd(page: Page): Promise<void> {
   await heldRow.waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   await waitForDraft(page, 'work', 'Esc puts the held message back in the composer');
   await waitForTurnRunning(page, true);
+  assert.equal(await chat.locator('.chat-composer-send').isVisible(), true, 'a draft during a running turn shows Send');
+  assert.equal(await chat.locator('.chat-composer-stop').isVisible(), false, 'a draft during a running turn hides Stop');
   await input.press('Enter');
   await heldRow.waitFor({ timeout: CARD_TIMEOUT_MS });
   await heldRow.getByRole('button', { name: 'Send now', exact: true }).click();
@@ -578,9 +757,63 @@ async function verifyComposerAttachesImage(page: Page): Promise<void> {
   const scroller = page.locator('.session-chat .chat-scroller');
   const scrollerBoxOf = () => scroller.evaluate((element) => JSON.stringify(element.getBoundingClientRect()));
   const scrollerBoxBefore = await scrollerBoxOf();
-  await page.locator('.session-chat .chat-composer-file-picker').setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: ONE_PIXEL_PNG });
+  const composerInput = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
+  const filePicker = page.locator('.session-chat .chat-composer-file-picker');
+  await composerInput.fill('');
+  await filePicker.setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: ONE_PIXEL_PNG });
   await page.locator('.session-chat .chat-composer-attachment img.chat-prompt-thumbnail-image').waitFor({ timeout: CARD_TIMEOUT_MS });
   assert.equal(await scrollerBoxOf(), scrollerBoxBefore, 'an attachment leaves the conversation where it is');
+  assert.equal(await page.locator('.session-chat .chat-composer-send').isEnabled(), true, 'an attachment alone turns Send on');
+  await verifySameAttachmentShowsOnce(page);
+  await pasteFileIntoComposer(composerInput, '');
+  await waitForAttachmentCount(page, 2, 'a pasted file with no text attaches');
+  await pasteFileIntoComposer(composerInput, 'pasted words');
+  await page.waitForTimeout(UPLOAD_SETTLE_MS);
+  await waitForAttachmentCount(page, 2, 'a paste that carries text attaches no file');
+  await verifyDroppedFileAttaches(page);
+  const removeButtons = page.locator('.session-chat .chat-composer-attachment').getByRole('button', { name: 'Remove' });
+  await removeButtons.last().click();
+  await waitForAttachmentCount(page, 2, 'Remove takes its attachment out of the composer');
+  await removeButtons.last().click();
+  await waitForAttachmentCount(page, 1, 'Remove takes the next attachment out too');
+}
+
+async function verifySameAttachmentShowsOnce(page: Page): Promise<void> {
+  const storedFileName = (await page.locator('.session-chat .chat-composer-attachment .chat-prompt-thumbnail-name').textContent()) ?? '';
+  const uploadRoute = '**/upload/*';
+  await page.route(uploadRoute, (route) => (route.request().method() === 'POST' ? route.fulfill({ json: { fileName: storedFileName } }) : route.fallback()));
+  const repeatedUpload = page.waitForResponse((response) => response.request().method() === 'POST' && /^\/upload\/[^/]+$/.test(new URL(response.url()).pathname), { timeout: CARD_TIMEOUT_MS });
+  await page.locator('.session-chat .chat-composer-file-picker').setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: ONE_PIXEL_PNG });
+  await repeatedUpload;
+  await page.waitForTimeout(FRAME_SETTLE_MS);
+  await page.unroute(uploadRoute);
+  await waitForAttachmentCount(page, 1, 'attaching the same stored file again shows one attachment');
+}
+
+async function pasteFileIntoComposer(composerInput: Locator, pastedText: string): Promise<void> {
+  await composerInput.evaluate((element, { pngBase64, plainText }) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([Uint8Array.from(atob(pngBase64), (character) => character.charCodeAt(0))], 'pasted.png', { type: 'image/png' }));
+    if (plainText !== '') clipboardData.setData('text/plain', plainText);
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, { pngBase64: ONE_PIXEL_PNG.toString('base64'), plainText: pastedText });
+}
+
+async function verifyDroppedFileAttaches(page: Page): Promise<void> {
+  const composer = page.locator('.session-chat .chat-composer');
+  await composer.evaluate((form, pngBase64) => {
+    const droppedFiles = new DataTransfer();
+    droppedFiles.items.add(new File([Uint8Array.from(atob(pngBase64), (character) => character.charCodeAt(0))], 'dropped.png', { type: 'image/png' }));
+    Object.assign(window, { harnessDroppedFiles: droppedFiles });
+    form.dispatchEvent(new DragEvent('dragover', { dataTransfer: droppedFiles, bubbles: true, cancelable: true }));
+  }, ONE_PIXEL_PNG.toString('base64'));
+  await page.locator('.session-chat .chat-composer[data-drop-ready]').waitFor({ timeout: CARD_TIMEOUT_MS }).catch(() => undefined);
+  assert.equal(await composer.getAttribute('data-drop-ready'), '', 'dragging a file over the composer marks it ready for the drop');
+  await composer.evaluate((form) => {
+    form.dispatchEvent(new DragEvent('drop', { dataTransfer: Reflect.get(window, 'harnessDroppedFiles') as DataTransfer, bubbles: true, cancelable: true }));
+  });
+  await waitForAttachmentCount(page, 3, 'a dropped file attaches');
+  assert.equal(await composer.getAttribute('data-drop-ready'), null, 'the drop clears the ready mark');
 }
 
 async function verifyBoardCardKeepsPlace(page: Page): Promise<void> {
@@ -1071,7 +1304,22 @@ export async function verifyChatDoneMeans(page: Page, projectDirectory: string):
   assert.equal(await page.locator('.session-chat').getByRole('button', { name: /Allow/ }).count(), 0, 'Chat has no Allow commands button');
   await pill.click();
   await list.waitFor({ state: 'hidden', timeout: CARD_TIMEOUT_MS });
+  await verifyAttachmentRidesSend(page);
   await verifySpawnedChildDoneMeans(page);
+}
+
+async function verifyAttachmentRidesSend(page: Page): Promise<void> {
+  await page.locator('.session-chat .chat-composer-file-picker').setInputFiles({ name: 'sent.png', mimeType: 'image/png', buffer: ONE_PIXEL_PNG });
+  await waitForAttachmentCount(page, 1, 'the picked file shows as an attachment');
+  await startRecordingControlFrames(page);
+  await sendFromComposer(page, 'take-any-prompt');
+  const sentFrames = await framesSentAfterSettle(page, ChatSendFrame, 'the send that carries an attachment');
+  assert.deepEqual(sentFrames.map((frame) => frame.attachments.length), [1], 'Send carries the attachment with the text');
+  await waitForAttachmentCount(page, 0, 'a sent attachment leaves the composer');
+  await waitForTurnRunning(page, true);
+  await waitForOutboxEmpty(page);
+  await page.locator('.session-chat').getByRole('button', { name: 'Stop', exact: true }).click();
+  await waitForTurnRunning(page, false);
 }
 
 async function verifySpawnedChildDoneMeans(page: Page): Promise<void> {

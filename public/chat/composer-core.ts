@@ -1,6 +1,6 @@
 import { isImeProcessingKeydown } from '../session-card/ime-core.ts';
 
-export const MAX_INPUT_HEIGHT_PX = 240;
+const MAX_INPUT_HEIGHT_PX = 240;
 export const ATTACH_ICON_PATH = 'M10.5 4.5L5.8 9.2a1.4 1.4 0 0 0 2 2l5-5a2.8 2.8 0 0 0-4-4l-5 5a4.2 4.2 0 0 0 6 6l4.2-4.2';
 export const SEND_ICON_PATH = 'M8 13V3M3.5 7.5L8 3l4.5 4.5';
 export const STOP_ICON_PATH = 'M5 5h6v6H5z';
