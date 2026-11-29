@@ -14,3 +14,12 @@ export function frozenFeatureOfPath(repoPath: string, prefixesByFeature: FrozenP
   }
   return null;
 }
+
+export const FROZEN_MESSAGE_CONTRACT_FILES: readonly string[] = [
+  'shared/contracts/control/community-messages.ts',
+  'shared/contracts/control/github-messages.ts',
+  'shared/contracts/control/race-messages.ts',
+  'shared/contracts/control/radar-messages.ts',
+  'shared/contracts/control/review-messages.ts',
+  'shared/contracts/control/wargames-messages.ts',
+];

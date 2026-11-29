@@ -7,7 +7,7 @@ import {
   STATE_RATCHETS_RELATIVE_PATH,
   findSocketCallsInSource,
   isSocketBoundaryExempt,
-  readCommittedStateRatchets,
+  readCommittedStateRatchetLists,
 } from '../../scripts/state-inventory.ts';
 import type { SocketCallRatchetEntry, TrackedSourceFile } from '../../scripts/state-inventory.ts';
 
@@ -70,7 +70,7 @@ test('no public file calls control-socket helpers past its recorded ratchet coun
   const trackedPaths = trackedFiles(PUBLIC_SOURCE_PATTERN);
   assert.ok(trackedPaths.length > 0, 'expected tracked public/**/*.{ts,tsx} files');
   const sourceFiles = trackedPaths.map((repoPath) => ({ path: repoPath, content: readTracked(repoPath) }));
-  const committedRatchets = readCommittedStateRatchets();
+  const committedRatchets = readCommittedStateRatchetLists();
   const violations = socketBoundaryViolationsIn(sourceFiles, committedRatchets.socketCalls);
   assert.deepEqual(
     violations,

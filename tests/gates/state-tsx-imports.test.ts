@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 import { CALL_IMPORT, EXPORT_FROM, STATIC_IMPORT, relativeImportBasePath } from '../../server/core/import-graph-core.ts';
-import { findMatchesWithLines, readCommittedStateRatchets } from '../../scripts/state-inventory.ts';
+import { findMatchesWithLines, readCommittedStateRatchetLists } from '../../scripts/state-inventory.ts';
 import type { TrackedSourceFile } from '../../scripts/state-inventory.ts';
 
 const PUBLIC_TSX_PATTERN = /^public\/.*\.tsx$/;
@@ -234,7 +234,7 @@ test('public/**/*.tsx files import no control-ws, local-store, legacy store, Sol
   const tsxPaths = trackedFiles(PUBLIC_TSX_PATTERN);
   assert.ok(tsxPaths.length > 0, 'expected at least one tracked public/**/*.tsx file');
   const sourceFiles = tsxPaths.map((repoPath) => ({ path: repoPath, content: readTracked(repoPath) }));
-  const committedRatchets = readCommittedStateRatchets();
+  const committedRatchets = readCommittedStateRatchetLists();
   const violations = tsxImportViolationsIn(sourceFiles, committedRatchets.subscribeModules);
   assert.deepEqual(
     violations,

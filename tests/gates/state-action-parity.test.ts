@@ -7,7 +7,7 @@ import {
   STATE_ACTIONS_DIR_PATTERN,
   STATE_ACTION_MODULE_PATTERN,
   STATE_RATCHETS_RELATIVE_PATH,
-  readCommittedStateRatchets,
+  readCommittedStateRatchetLists,
 } from '../../scripts/state-inventory.ts';
 
 function actionParityViolationsIn(
@@ -66,7 +66,7 @@ test('mutating CLIENT_MESSAGE_CLASS types match public/state/actions/<type>.ts p
     .map(([typeName]) => typeName)
     .sort();
   const actionModulePaths = trackedFiles(STATE_ACTIONS_DIR_PATTERN).sort();
-  const committedRatchets = readCommittedStateRatchets();
+  const committedRatchets = readCommittedStateRatchetLists();
   const violations = actionParityViolationsIn(
     mutatingClientTypes,
     actionModulePaths,

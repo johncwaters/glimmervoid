@@ -7,7 +7,7 @@ import {
   STATE_COLLECTIONS_DIR_PATTERN,
   STATE_COLLECTION_MODULE_PATTERN,
   STATE_RATCHETS_RELATIVE_PATH,
-  readCommittedStateRatchets,
+  readCommittedStateRatchetLists,
 } from '../../scripts/state-inventory.ts';
 
 function collectionParityViolationsIn(
@@ -63,7 +63,7 @@ function collectionParityViolationsIn(
 test('COLLECTION_OF collections match public/state/collections/<name>.ts plus recorded legacyCollections', () => {
   const collectionNamesInWire = wireCollectionNames();
   const collectionModulePaths = trackedFiles(STATE_COLLECTIONS_DIR_PATTERN).sort();
-  const committedRatchets = readCommittedStateRatchets();
+  const committedRatchets = readCommittedStateRatchetLists();
   const violations = collectionParityViolationsIn(
     collectionNamesInWire,
     collectionModulePaths,

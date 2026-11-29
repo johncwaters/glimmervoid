@@ -56,10 +56,13 @@ test('state:new-action generates deterministic module, updates ratchets, writes 
   const updatedRatchets = JSON.parse(
     fs.readFileSync(path.join(firstRoot, STATE_RATCHETS_RELATIVE_PATH), 'utf8'),
   ) as StateRatchetData;
-  assert.equal(updatedRatchets.legacyMutatingActions.includes('kill'), false);
+  assert.equal(updatedRatchets.legacyMutatingActions.pending.includes('kill'), false);
 
   assert.throws(() => generateStateAction('kill', firstRoot), /already exists/);
   assert.throws(() => generateStateAction('rename-session', firstRoot), /Continuity case "rename-session" already exists/);
+  assert.throws(() => generateStateAction('whiteboard-op', firstRoot), /legacyMutatingActions\.excluded/);
+  assert.equal(fs.existsSync(path.join(firstRoot, 'public/state/actions/whiteboard-op.ts')), false);
+  assert.throws(() => generateStateAction('community-action', firstRoot), /legacyMutatingActions\.frozen/);
   assert.throws(() => generateStateAction('ping', firstRoot), /classified as "signal", not "mutating"/);
   assert.throws(() => generateStateAction('get-settings', firstRoot), /classified as "read", not "mutating"/);
   assert.throws(() => generateStateAction('does-not-exist', firstRoot), /Unknown client message type/);
@@ -90,11 +93,12 @@ test('state:new-collection generates deterministic module, updates ratchets, wri
   const updatedRatchets = JSON.parse(
     fs.readFileSync(path.join(firstRoot, STATE_RATCHETS_RELATIVE_PATH), 'utf8'),
   ) as StateRatchetData;
-  assert.equal(updatedRatchets.legacyCollections.includes('health'), false);
+  assert.equal(updatedRatchets.legacyCollections.pending.includes('health'), false);
 
   assert.throws(() => generateStateCollection('health', firstRoot), /already exists/);
   assert.throws(() => generateStateCollection('sessions', firstRoot), /Continuity case "sessions" already exists/);
   assert.throws(() => generateStateCollection('not-a-collection', firstRoot), /Unknown collection/);
+  assert.throws(() => generateStateCollection('whiteboards', firstRoot), /legacyCollections\.excluded/);
   assert.throws(() => generateStateCollection(undefined, firstRoot), /Missing collection name/);
 });
 

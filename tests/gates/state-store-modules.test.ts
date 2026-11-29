@@ -7,7 +7,7 @@ import {
   STATE_RATCHETS_RELATIVE_PATH,
   findSubscribeExportsInSource,
   isStoreModuleExempt,
-  readCommittedStateRatchets,
+  readCommittedStateRatchetLists,
 } from '../../scripts/state-inventory.ts';
 import type { TrackedSourceFile } from '../../scripts/state-inventory.ts';
 
@@ -48,7 +48,7 @@ test('no new public file outside public/state/ exports subscribe[A-Z]', () => {
   const trackedPaths = trackedFiles(PUBLIC_SOURCE_PATTERN);
   assert.ok(trackedPaths.length > 0, 'expected tracked public/**/*.{ts,tsx} files');
   const sourceFiles = trackedPaths.map((repoPath) => ({ path: repoPath, content: readTracked(repoPath) }));
-  const committedRatchets = readCommittedStateRatchets();
+  const committedRatchets = readCommittedStateRatchetLists();
   const violations = storeModuleViolationsIn(sourceFiles, committedRatchets.subscribeModules);
   assert.deepEqual(
     violations,

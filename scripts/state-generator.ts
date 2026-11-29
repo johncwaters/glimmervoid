@@ -281,17 +281,25 @@ export function insertContinuityCaseStub(
   return `${source.slice(0, insertionOffset)}${normalizedStub}${eol}${source.slice(insertionOffset)}`;
 }
 
+function requirePendingEntry(entries: { pending: string[]; frozen: string[]; excluded: string[] }, name: string, listName: string): void {
+  if (entries.pending.includes(name)) return;
+  if (entries.frozen.includes(name)) throw new Error(`"${name}" is in ${listName}.frozen in ${STATE_RATCHETS_RELATIVE_PATH}: a frozen feature is never converted.`);
+  if (entries.excluded.includes(name)) throw new Error(`"${name}" is in ${listName}.excluded in ${STATE_RATCHETS_RELATIVE_PATH}: an excluded area is never converted.`);
+}
+
 export function removeLegacyActionFromRatchets(ratchets: StateRatchetData, type: string): StateRatchetData {
+  requirePendingEntry(ratchets.legacyMutatingActions, type, 'legacyMutatingActions');
   return {
     ...ratchets,
-    legacyMutatingActions: ratchets.legacyMutatingActions.filter((entry) => entry !== type),
+    legacyMutatingActions: { ...ratchets.legacyMutatingActions, pending: ratchets.legacyMutatingActions.pending.filter((entry) => entry !== type) },
   };
 }
 
 export function removeLegacyCollectionFromRatchets(ratchets: StateRatchetData, name: string): StateRatchetData {
+  requirePendingEntry(ratchets.legacyCollections, name, 'legacyCollections');
   return {
     ...ratchets,
-    legacyCollections: ratchets.legacyCollections.filter((entry) => entry !== name),
+    legacyCollections: { ...ratchets.legacyCollections, pending: ratchets.legacyCollections.pending.filter((entry) => entry !== name) },
   };
 }
 
@@ -302,8 +310,8 @@ function readRatchetsFromRoot(repoRoot: string): StateRatchetData {
     throw new Error(`Invalid ratchet file at ${STATE_RATCHETS_RELATIVE_PATH}: expected a JSON object.`);
   }
   const candidate = parsed as Partial<StateRatchetData>;
-  if (!Array.isArray(candidate.legacyMutatingActions) || !Array.isArray(candidate.legacyCollections)) {
-    throw new Error(`Invalid ratchet file at ${STATE_RATCHETS_RELATIVE_PATH}: missing legacyMutatingActions or legacyCollections array.`);
+  if (!Array.isArray(candidate.legacyMutatingActions?.pending) || !Array.isArray(candidate.legacyCollections?.pending)) {
+    throw new Error(`Invalid ratchet file at ${STATE_RATCHETS_RELATIVE_PATH}: missing legacyMutatingActions.pending or legacyCollections.pending array.`);
   }
   return candidate as StateRatchetData;
 }

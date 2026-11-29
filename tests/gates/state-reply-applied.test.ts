@@ -10,9 +10,9 @@ import {
   CONTROL_HANDLER_PATTERN,
   STATE_RATCHETS_RELATIVE_PATH,
   analyzeControlHandlerFile,
-  readCommittedStateRatchets,
+  readCommittedStateRatchetLists,
 } from '../../scripts/state-inventory.ts';
-import type { ControlHandlerEntryAnalysis, StateRatchetData, TrackedSourceFile } from '../../scripts/state-inventory.ts';
+import type { ControlHandlerEntryAnalysis, StateRatchetLists, TrackedSourceFile } from '../../scripts/state-inventory.ts';
 
 interface ClientSchemaSummary {
   type: string;
@@ -26,7 +26,7 @@ interface ServerReplySummary {
 }
 
 type ReplyAppliedRatchetSlice = Pick<
-  StateRatchetData,
+  StateRatchetLists,
   'unconvertedMutatingHandlers' | 'legacyMutatingWithoutRequestId' | 'legacyMutatingRepliesWithoutAppliedSeq'
 >;
 
@@ -180,7 +180,7 @@ test('mutating handlers reply through replyApplied with appliedSeq and requestId
     .filter((option) => SERVER_MESSAGE_CLASS[option.shape.type.value] === 'reply')
     .map((option) => ({ type: option.shape.type.value, hasAppliedSeq: Object.hasOwn(option.shape, 'appliedSeq') }));
 
-  const committedRatchets = readCommittedStateRatchets();
+  const committedRatchets = readCommittedStateRatchetLists();
   const expectedMutatingTypes = Object.keys(MUTATION_COLLECTIONS).sort();
   const violations = replyAppliedViolationsIn(handlerFiles, clientSchemas, serverReplySchemas, committedRatchets, expectedMutatingTypes);
   assert.deepEqual(

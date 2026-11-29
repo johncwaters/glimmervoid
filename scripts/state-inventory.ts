@@ -17,6 +17,9 @@ import type {
   CollectionServerMessageType,
   ServerMessageClass,
 } from '../shared/contracts/control/message-classes.ts';
+import { FROZEN_MESSAGE_CONTRACT_FILES, readFrozenPathPrefixesByFeature } from '../tests/helpers/frozen-paths.ts';
+import { bucketOfPath, bucketedList, bucketedRecord } from '../tests/helpers/ratchet-buckets.ts';
+import type { Buckets, RatchetBucket } from '../tests/helpers/ratchet-buckets.ts';
 import { readTracked, trackedFiles } from '../tests/helpers/tracked-files.ts';
 
 export interface TrackedSourceFile {
@@ -102,6 +105,7 @@ export interface StateInventory {
   clientTypes: ClientMessageVariant[];
   serverTypes: ServerMessageVariant[];
   unconvertedMutatingHandlers: Record<string, number>;
+  unconvertedMutatingHandlerTypesByPath: Record<string, string[]>;
   legacyMutatingWithoutRequestId: string[];
   legacyMutatingRepliesWithoutAppliedSeq: string[];
   collectionModules: string[];
@@ -114,7 +118,7 @@ export interface SocketCallRatchetEntry {
   onControlMessage: number;
 }
 
-export interface StateRatchetData {
+export interface StateRatchetLists {
   socketCalls: Record<string, SocketCallRatchetEntry>;
   localStoreImports: Record<string, number>;
   subscribeModules: string[];
@@ -124,6 +128,8 @@ export interface StateRatchetData {
   legacyCollections: string[];
   legacyMutatingActions: string[];
 }
+
+export type StateRatchetData = { [ListName in keyof StateRatchetLists]: Buckets<StateRatchetLists[ListName]> };
 
 const REPO_ROOT = path.join(import.meta.dirname, '..');
 export const STATE_RATCHETS_RELATIVE_PATH = 'tests/gates/state-ratchets.json';
@@ -884,22 +890,26 @@ function collectReplyAppliedRatchets(
   serverTypes: readonly ServerMessageVariant[],
 ): {
   unconvertedMutatingHandlers: Record<string, number>;
+  unconvertedMutatingHandlerTypesByPath: Record<string, string[]>;
   legacyMutatingWithoutRequestId: string[];
   legacyMutatingRepliesWithoutAppliedSeq: string[];
 } {
   const unconvertedMutatingHandlers: Record<string, number> = {};
+  const unconvertedMutatingHandlerTypesByPath: Record<string, string[]> = {};
   const mutatingReplyTypes = new Set<string>();
   const sortedHandlerFiles = [...handlerFiles].sort((left, right) => compareText(left.path, right.path));
 
   for (const handlerFile of sortedHandlerFiles) {
     const entries = analyzeControlHandlerFile(handlerFile);
-    let unconvertedCount = 0;
+    const unconvertedTypes: string[] = [];
     for (const entry of entries) {
       if (entry.messageClass !== 'mutating') continue;
       for (const replyType of entry.replyTypes) mutatingReplyTypes.add(replyType);
-      if (!entry.hasReplyApplied || entry.bareReplies.length > 0) unconvertedCount += 1;
+      if (!entry.hasReplyApplied || entry.bareReplies.length > 0) unconvertedTypes.push(entry.typeName);
     }
-    if (unconvertedCount > 0) unconvertedMutatingHandlers[handlerFile.path] = unconvertedCount;
+    if (unconvertedTypes.length === 0) continue;
+    unconvertedMutatingHandlers[handlerFile.path] = unconvertedTypes.length;
+    unconvertedMutatingHandlerTypesByPath[handlerFile.path] = unconvertedTypes;
   }
 
   const legacyMutatingWithoutRequestId = clientTypes
@@ -918,6 +928,7 @@ function collectReplyAppliedRatchets(
 
   return {
     unconvertedMutatingHandlers,
+    unconvertedMutatingHandlerTypesByPath,
     legacyMutatingWithoutRequestId,
     legacyMutatingRepliesWithoutAppliedSeq,
   };
@@ -968,7 +979,82 @@ export function formatStateInventory(inventory: StateInventory): string {
   return `${JSON.stringify(inventory, null, 2)}\n`;
 }
 
+const FROZEN_MESSAGE_TYPES: ReadonlySet<string> = new Set(
+  (await Promise.all(FROZEN_MESSAGE_CONTRACT_FILES.map((repoPath) => import(path.join(REPO_ROOT, repoPath)))))
+    .flatMap((contractModule: Record<string, unknown>) => Object.values(contractModule))
+    .filter((exported): exported is readonly { shape: { type: { value: string } } }[] => Array.isArray(exported))
+    .flatMap((variants) => variants.map((variant) => variant.shape.type.value)),
+);
+
+const EXCLUDED_COLLECTIONS: ReadonlySet<string> = new Set(['board-tiles', 'whiteboards']);
+
+export function bucketOfMessageType(type: string): RatchetBucket {
+  if (FROZEN_MESSAGE_TYPES.has(type)) return 'frozen';
+  if (type.startsWith('whiteboard-')) return 'excluded';
+  return 'pending';
+}
+
+function serverTypesFeeding(collectionName: string): string[] {
+  return (Object.entries(COLLECTION_OF) as [string, string | readonly string[]][])
+    .filter(([, target]) => target === collectionName || (Array.isArray(target) && target.includes(collectionName)))
+    .map(([serverType]) => serverType);
+}
+
+export function bucketOfCollection(collectionName: string): RatchetBucket {
+  if (EXCLUDED_COLLECTIONS.has(collectionName)) return 'excluded';
+  if (Object.hasOwn(readFrozenPathPrefixesByFeature(), collectionName)) return 'frozen';
+  const feedingTypes = serverTypesFeeding(collectionName);
+  if (feedingTypes.length > 0 && feedingTypes.every((serverType) => FROZEN_MESSAGE_TYPES.has(serverType))) return 'frozen';
+  return 'pending';
+}
+
+function bucketedHandlerCounts(typesByPath: Readonly<Record<string, string[]>>): Buckets<Record<string, number>> {
+  const buckets: Buckets<Record<string, number>> = { pending: {}, frozen: {}, excluded: {} };
+  for (const [handlerPath, handlerTypes] of Object.entries(typesByPath)) {
+    for (const handlerType of handlerTypes) {
+      const bucket = buckets[bucketOfMessageType(handlerType)];
+      bucket[handlerPath] = (bucket[handlerPath] ?? 0) + 1;
+    }
+  }
+  return buckets;
+}
+
+function mergedList(buckets: Buckets<string[]>): string[] {
+  return [...buckets.pending, ...buckets.frozen, ...buckets.excluded].sort(compareText);
+}
+
+function mergedRecord<Value>(buckets: Buckets<Record<string, Value>>, combine: (left: Value, right: Value) => Value): Record<string, Value> {
+  const merged: Record<string, Value> = {};
+  for (const bucket of [buckets.pending, buckets.frozen, buckets.excluded]) {
+    for (const [key, value] of Object.entries(bucket)) {
+      const existing = merged[key];
+      merged[key] = existing === undefined ? value : combine(existing, value);
+    }
+  }
+  return Object.fromEntries(Object.entries(merged).sort(([left], [right]) => compareText(left, right)));
+}
+
+function keepFirst<Value>(left: Value): Value {
+  return left;
+}
+
+export function mergeStateRatchetBuckets(ratchets: StateRatchetData): StateRatchetLists {
+  return {
+    socketCalls: mergedRecord(ratchets.socketCalls, keepFirst),
+    localStoreImports: mergedRecord(ratchets.localStoreImports, keepFirst),
+    subscribeModules: mergedList(ratchets.subscribeModules),
+    unconvertedMutatingHandlers: mergedRecord(ratchets.unconvertedMutatingHandlers, (left, right) => left + right),
+    legacyMutatingWithoutRequestId: mergedList(ratchets.legacyMutatingWithoutRequestId),
+    legacyMutatingRepliesWithoutAppliedSeq: mergedList(ratchets.legacyMutatingRepliesWithoutAppliedSeq),
+    legacyCollections: mergedList(ratchets.legacyCollections),
+    legacyMutatingActions: mergedList(ratchets.legacyMutatingActions),
+  };
+}
+
 export function buildStateRatchetData(inventory: StateInventory): StateRatchetData {
+  const prefixesByFeature = readFrozenPathPrefixesByFeature();
+  const bucketOfFile = (repoPath: string): RatchetBucket => bucketOfPath(repoPath, prefixesByFeature);
+
   const socketCalls: Record<string, SocketCallRatchetEntry> = {};
   for (const entry of inventory.socketCalls) {
     if (isSocketBoundaryExempt(entry.path)) continue;
@@ -992,8 +1078,7 @@ export function buildStateRatchetData(inventory: StateInventory): StateRatchetDa
   )].sort(compareText);
 
   const collectionModuleSet = new Set(inventory.collectionModules);
-  const collectionNamesInWire = wireCollectionNames();
-  const legacyCollections = collectionNamesInWire
+  const legacyCollections = wireCollectionNames()
     .filter((name) => !collectionModuleSet.has(name))
     .sort(compareText);
 
@@ -1004,14 +1089,14 @@ export function buildStateRatchetData(inventory: StateInventory): StateRatchetDa
     .sort(compareText);
 
   return {
-    socketCalls,
-    localStoreImports,
-    subscribeModules,
-    unconvertedMutatingHandlers: inventory.unconvertedMutatingHandlers,
-    legacyMutatingWithoutRequestId: inventory.legacyMutatingWithoutRequestId,
-    legacyMutatingRepliesWithoutAppliedSeq: inventory.legacyMutatingRepliesWithoutAppliedSeq,
-    legacyCollections,
-    legacyMutatingActions,
+    socketCalls: bucketedRecord(socketCalls, bucketOfFile),
+    localStoreImports: bucketedRecord(localStoreImports, bucketOfFile),
+    subscribeModules: bucketedList(subscribeModules, bucketOfFile),
+    unconvertedMutatingHandlers: bucketedHandlerCounts(inventory.unconvertedMutatingHandlerTypesByPath),
+    legacyMutatingWithoutRequestId: bucketedList(inventory.legacyMutatingWithoutRequestId, bucketOfMessageType),
+    legacyMutatingRepliesWithoutAppliedSeq: bucketedList(inventory.legacyMutatingRepliesWithoutAppliedSeq, bucketOfMessageType),
+    legacyCollections: bucketedList(legacyCollections, bucketOfCollection),
+    legacyMutatingActions: bucketedList(legacyMutatingActions, bucketOfMessageType),
   };
 }
 
@@ -1022,6 +1107,10 @@ export function formatStateRatchetData(ratchets: StateRatchetData): string {
 export function readCommittedStateRatchets(): StateRatchetData {
   const ratchetsPath = path.join(REPO_ROOT, STATE_RATCHETS_RELATIVE_PATH);
   return JSON.parse(fs.readFileSync(ratchetsPath, 'utf8')) as StateRatchetData;
+}
+
+export function readCommittedStateRatchetLists(): StateRatchetLists {
+  return mergeStateRatchetBuckets(readCommittedStateRatchets());
 }
 
 if (import.meta.main) {
