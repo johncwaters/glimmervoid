@@ -54,7 +54,7 @@ export type SlideChain = z.infer<typeof SlideChain>;
 
 export const whiteboardClientVariants = [
   loose('whiteboard-create', { title: Board.shape.title, requestId }),
-  loose('whiteboard-op', { boardId: Board.shape.id, ops: z.array(OperatorOp).min(1).max(WHITEBOARD_LIMITS.opsPerPut), expected: DiffBefore.optional(), requestId }),
+  loose('whiteboard-op', { boardId: Board.shape.id, ops: z.array(OperatorOp).min(1).max(WHITEBOARD_LIMITS.opsPerPut + 1), expected: DiffBefore.optional(), requestId }),
   loose('whiteboard-delete', { boardId: Board.shape.id, requestId }),
   loose('whiteboard-get', { boardId: Board.shape.id, requestId }),
   loose('whiteboard-review', { boardId: Board.shape.id, requestId }),

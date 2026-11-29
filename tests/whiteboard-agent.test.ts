@@ -37,8 +37,9 @@ import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
 import { execFileAsync } from '../server/child-process-safe.ts';
 import { resolveFfmpegPath, stableLauncherPath } from '../server/runtime-paths.ts';
 import { waitFor } from './helpers/wait-for.ts';
-import { undoStepOf } from '../shared/contracts/whiteboard-undo-core.ts';
+import { fitsOneUndoPut, undoPutOf, undoStepOf } from '../shared/contracts/whiteboard-undo-core.ts';
 import type { DiffBefore } from '../shared/contracts/control/whiteboard-messages.ts';
+import { ClientMessage } from '../shared/contracts/control-messages.ts';
 import type { WhiteboardPatch } from '../shared/contracts/control/whiteboard-messages.ts';
 
 const PLANNER_ID = 'whiteboard-planner';
@@ -1545,8 +1546,8 @@ async function restoreBoardOf(title: string, elements: readonly unknown[]) {
     return reply.patch;
   };
   const undoOf = async (patch: WhiteboardPatch) => {
-    const step = undoStepOf(patch.before, patch.diff);
-    return operatorPut([...step.ops, { op: 'restore', runs: patch.places }], step.expected);
+    const step = undoPutOf(patch);
+    return operatorPut(step.ops, step.expected);
   };
   const elementIds = async () => [...((await wiring.handleOperator.get(boardId)).board?.elements.keys() ?? [])];
   const restart = async () => {
@@ -1613,6 +1614,22 @@ test('a restore keeps an agent addition at the end, undoes a reorder from its pl
   assert.equal((await board.operatorPut([{ op: 'restore', runs: reorder.places }])).ok, true);
   assert.deepEqual(await board.elementIds(), ['ba', 'bb', 'bd']);
   assert.equal((await board.undoOf(deletion)).ok, true);
+  assert.deepEqual(await board.elementIds(), original);
+});
+
+test('the undo of an operator put that removes as many elements as one put carries is one operator whiteboard-op message that puts every element back in place', async () => {
+  const removedIds = Array.from({ length: WHITEBOARD_LIMITS.opsPerPut }, (_unused, index) => `f${index}`);
+  const board = await restoreBoardOf('full size undo', [restoreBox('framed')]);
+  const seeded = await board.operatorPut(removedIds.map((id) => ({ op: 'add', element: { kind: 'frame', id, title: id, contains: ['framed'] } })));
+  assert.equal(seeded.ok, true, String(seeded.error));
+  const original = await board.elementIds();
+  const removal = await board.removedBy(removedIds.map((id) => ({ op: 'remove', id })));
+  const undo = undoPutOf(removal);
+  assert.equal(fitsOneUndoPut(undo), true);
+  const message = ClientMessage.safeParse({ type: 'whiteboard-op', boardId: board.boardId, ops: undo.ops, expected: undo.expected, requestId: 'full-size-undo' });
+  assert.equal(message.success, true, String(message.error?.issues[0]?.message));
+  const reply = await board.operatorPut(undo.ops, undo.expected);
+  assert.equal(reply.ok, true, String(reply.error));
   assert.deepEqual(await board.elementIds(), original);
 });
 

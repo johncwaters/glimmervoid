@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Locator, Page } from 'playwright-core';
 import type { Viewport } from './cases-core.ts';
+import type { Board } from '../../shared/contracts/whiteboard.ts';
 import {
   BOARD_FEEL_ELEMENT_COUNT,
   FIRST_INK_BUDGET_MS,
@@ -118,6 +119,8 @@ const MIN_SAMPLES_PER_MOVE = 2;
 const INK_GAP_PRECISION_PX = 0.01;
 const INK_LONG_STROKE_LAPS = 10;
 const INK_LONG_STROKE_LAP_STEP_PX = 12;
+const UNDO_STROKE_LENGTH_PX = 40;
+const UNDO_ERASE_REACH_PX = 12;
 
 function formatMeasured(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -260,13 +263,17 @@ async function wireClearanceOf(feel: FeelBoard): Promise<(point: ScreenPoint) =>
   return (point) => wireSegments.every((segment) => distanceToSegment(point, segment.from, segment.to) > WIRE_CLEARANCE_PX);
 }
 
-async function emptyPointNear(feel: FeelBoard, preferred: ScreenPoint, isWanted: (point: ScreenPoint) => boolean = () => true): Promise<ScreenPoint> {
+async function boxClearanceOf(feel: FeelBoard): Promise<(point: ScreenPoint) => boolean> {
   const board = await shownBoardOf(openOf(feel));
   const camera = await cameraOf(openOf(feel));
-  const viewportBox = await viewportBoxOf(feel);
   const boxRects = layoutBoard(board).elements.flatMap((laidOut) => (laidOut.kind === 'box' || laidOut.kind === 'frame' ? [screenRectOn(camera, laidOut)] : []));
+  return (point) => boxRects.every((rect) => point.x < rect.x - 6 || point.x > rect.x + rect.width + 6 || point.y < rect.y - 6 || point.y > rect.y + rect.height + 6);
+}
+
+async function emptyPointNear(feel: FeelBoard, preferred: ScreenPoint, isWanted: (point: ScreenPoint) => boolean = () => true): Promise<ScreenPoint> {
+  const viewportBox = await viewportBoxOf(feel);
   const isClearOfWires = await wireClearanceOf(feel);
-  const isClearOfBoxes = (point: ScreenPoint) => boxRects.every((rect) => point.x < rect.x - 6 || point.x > rect.x + rect.width + 6 || point.y < rect.y - 6 || point.y > rect.y + rect.height + 6);
+  const isClearOfBoxes = await boxClearanceOf(feel);
   const isInViewport = (point: ScreenPoint) => point.x > viewportBox.x + VIEWPORT_MARGIN_PX && point.y > viewportBox.y + VIEWPORT_MARGIN_PX && point.x < viewportBox.x + viewportBox.width - VIEWPORT_MARGIN_PX && point.y < viewportBox.y + viewportBox.height - VIEWPORT_MARGIN_PX;
   const candidates: ScreenPoint[] = [];
   for (let radius = 0; radius <= 400; radius += 8) {
@@ -1120,9 +1127,200 @@ async function measurePen(feel: FeelBoard): Promise<string[]> {
   return [...gapLines, ...await measureLongPenStroke(feel, from, samplePx)];
 }
 
+interface UndoableAction {
+  name: string;
+  prepare?: () => Promise<void>;
+  act: () => Promise<void>;
+}
+
+function listDifferenceOf(expected: Board, shown: Board): string | null {
+  const expectedIds = [...expected.elements.keys()];
+  const shownIds = [...shown.elements.keys()];
+  const firstMismatchIndex = expectedIds.findIndex((elementId, index) => shownIds[index] !== elementId);
+  const differingIndex = firstMismatchIndex === -1 && expectedIds.length !== shownIds.length ? expectedIds.length : firstMismatchIndex;
+  if (differingIndex !== -1) {
+    const expectedId = expectedIds[differingIndex];
+    const expectedIdNowAt = expectedId === undefined ? -1 : shownIds.indexOf(expectedId);
+    return `ids differ first at index ${differingIndex} of ${expectedIds.length}: expected ${expectedId ?? 'the end'}, got ${shownIds[differingIndex] ?? 'the end'}${expectedId === undefined ? '' : `, ${expectedId} is ${expectedIdNowAt === -1 ? 'missing' : `at ${expectedIdNowAt}`}`}`;
+  }
+  const changedId = expectedIds.find((elementId) => JSON.stringify(expected.elements.get(elementId)) !== JSON.stringify(shown.elements.get(elementId)));
+  return changedId === undefined ? null : `same ids in the same order, but ${changedId} at index ${expectedIds.indexOf(changedId)} has other fields`;
+}
+
+async function settledBoardAfter(feel: FeelBoard, versionBefore: number, label: string): Promise<Board> {
+  let changed = await pollFor(label, SAVE_TIMEOUT_MS, async () => {
+    const board = await boardOf(openOf(feel));
+    return board.version > versionBefore ? board : null;
+  });
+  for (;;) {
+    await delay(SETTLED_FOR_MS);
+    const latest = await boardOf(openOf(feel));
+    if (latest.version === changed.version) return latest;
+    changed = latest;
+  }
+}
+
+async function pressHistoryKey(feel: FeelBoard, key: string, versionBefore: number, label: string): Promise<Board> {
+  await feel.panel.locator('.wb-viewport').focus();
+  await feel.page.keyboard.press(key);
+  return settledBoardAfter(feel, versionBefore, label);
+}
+
+async function selectOnly(feel: FeelBoard, box: ScreenBox): Promise<void> {
+  await clearSelection(feel);
+  await feel.page.mouse.click(centerOf(box.rect).x, centerOf(box.rect).y);
+  await feel.panel.locator('.wb-inspect .wb-inspect-heading', { hasText: box.title }).waitFor();
+}
+
+async function drawPenStroke(feel: FeelBoard, from: ScreenPoint): Promise<void> {
+  const { page, panel } = feel;
+  await panel.locator('.wb-viewport').focus();
+  await page.keyboard.press('p');
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + UNDO_STROKE_LENGTH_PX, from.y, { steps: 10 });
+  await page.mouse.up();
+  await panel.locator('.wb-viewport').focus();
+  await page.keyboard.press('Escape');
+}
+
+async function undoRedoLineOf(feel: FeelBoard, action: UndoableAction): Promise<{ line: string; isIdentical: boolean }> {
+  await clearSelection(feel);
+  const before = await boardOf(openOf(feel));
+  await action.act();
+  const after = await settledBoardAfter(feel, before.version, `B8 the ${action.name} saves`);
+  const undone = await pressHistoryKey(feel, 'ControlOrMeta+z', after.version, `B8 undo of ${action.name}`);
+  const redone = await pressHistoryKey(feel, 'ControlOrMeta+Shift+z', undone.version, `B8 redo of ${action.name}`);
+  const undoneAgain = await pressHistoryKey(feel, 'ControlOrMeta+z', redone.version, `B8 second undo of ${action.name}`);
+  const undoDifference = listDifferenceOf(before, undone);
+  const redoDifference = listDifferenceOf(after, redone);
+  const secondUndoDifference = listDifferenceOf(before, undoneAgain);
+  const isIdentical = undoDifference === null && redoDifference === null && secondUndoDifference === null;
+  const verdictOf = (difference: string | null) => difference ?? 'identical';
+  const line = reportFact(feel, 'B8', `${action.name} (${before.elements.size} to ${after.elements.size} elements): undo ${verdictOf(undoDifference)}; redo ${verdictOf(redoDifference)}; undo again ${verdictOf(secondUndoDifference)} (must all be identical)`);
+  return { line, isIdentical };
+}
+
+async function sequenceLineOf(feel: FeelBoard, name: string, steps: readonly UndoableAction[]): Promise<{ line: string; isIdentical: boolean }> {
+  await clearSelection(feel);
+  const original = await boardOf(openOf(feel));
+  let latestVersion = original.version;
+  for (const step of steps) {
+    await clearSelection(feel);
+    await step.act();
+    latestVersion = (await settledBoardAfter(feel, latestVersion, `B8 ${name}: the ${step.name} saves`)).version;
+  }
+  for (const step of [...steps].reverse()) latestVersion = (await pressHistoryKey(feel, 'ControlOrMeta+z', latestVersion, `B8 ${name}: undo of ${step.name}`)).version;
+  const difference = listDifferenceOf(original, await boardOf(openOf(feel)));
+  const line = reportFact(feel, 'B8', `${name}, then undo each in reverse: ${difference ?? 'identical to the list before'} (must be identical)`);
+  return { line, isIdentical: difference === null };
+}
+
+async function measureUndoRedo(feel: FeelBoard): Promise<string[]> {
+  if (feel.isPhone) return [reportNotOffered(feel, 'B8', 'undo and redo', 'Undo and Redo are hidden on phone, public/whiteboard/whiteboard.css:846; only the board menu and Fit are phone-visible, public/whiteboard/boards-view.ts:1632 and :1654')];
+  const { page, panel } = feel;
+  await showWorkingView(feel, 'B8');
+  const foundBoard = await boardOf(openOf(feel));
+  const everyBox = await boxesOnScreen(feel);
+  const wiredBoxIds = await wiredBoxIdsOf(feel);
+  const unwiredBoxes = everyBox.filter((box) => !wiredBoxIds.has(box.id));
+  const wiredBox = everyBox.find((box) => wiredBoxIds.has(box.id));
+  const framedRow = threeSideBySide(unwiredBoxes, () => true);
+  const [first, second, third] = unwiredBoxes;
+  assert.ok(first && second && third && wiredBox && framedRow, `B8 ${feel.viewportName}: three unwired boxes, a wired box and a row of three unwired boxes on screen`);
+  const [framedBox, framedNeighbour] = framedRow;
+  const pressOnSelected = (box: ScreenBox, key: string) => async () => {
+    await selectOnly(feel, box);
+    await page.keyboard.press(key);
+  };
+  await addFeelFrame(feel, [framedBox.id, framedNeighbour.id]);
+  const isClearOfBoxes = await boxClearanceOf(feel);
+  const isClearOfWires = await wireClearanceOf(feel);
+  const strokeReach = [{ x: 0, y: 0 }, { x: UNDO_STROKE_LENGTH_PX, y: 0 }, { x: UNDO_STROKE_LENGTH_PX / 2, y: -UNDO_ERASE_REACH_PX }, { x: UNDO_STROKE_LENGTH_PX / 2, y: UNDO_ERASE_REACH_PX }];
+  const strokeFrom = await emptyPointNear(feel, { x: centerOf(first.rect).x, y: first.rect.y - 40 }, (point) => strokeReach.every((offset) => isClearOfBoxes({ x: point.x + offset.x, y: point.y + offset.y }) && isClearOfWires({ x: point.x + offset.x, y: point.y + offset.y })));
+  const actions: UndoableAction[] = [
+    { name: 'move', act: async () => {
+      const target = await emptyPointNear(feel, { x: centerOf(first.rect).x + 120, y: centerOf(first.rect).y + 40 });
+      await page.mouse.move(centerOf(first.rect).x, centerOf(first.rect).y);
+      await page.mouse.down();
+      await page.mouse.move(target.x, target.y, { steps: 8 });
+      await page.mouse.up();
+    } },
+    { name: 'nudge', act: pressOnSelected(first, 'ArrowRight') },
+    { name: 'restyle (Gradient title)', act: async () => {
+      await selectOnly(feel, first);
+      await panel.locator('.wb-inspect details[data-disclosure="more"]').evaluate((details) => details.setAttribute('open', ''));
+      await panel.locator('.wb-inspect input[data-field="titleGradient"]').click();
+    } },
+    { name: 'duplicate', act: pressOnSelected(first, 'ControlOrMeta+d') },
+    { name: 'add a note', act: async () => {
+      const placeAt = await emptyPointNear(feel, centerOf(second.rect));
+      await panel.locator('.wb-viewport').focus();
+      await page.keyboard.press('s');
+      await page.mouse.click(placeAt.x, placeAt.y);
+      await panel.locator('.wb-title-input').waitFor();
+      await page.keyboard.press('Escape');
+    } },
+    { name: 'delete a box', act: pressOnSelected(first, 'Delete') },
+    { name: `delete a box with wires (${wiredBox.id})`, act: pressOnSelected(wiredBox, 'Delete') },
+    { name: 'delete a box inside a frame', act: pressOnSelected(framedBox, 'Delete') },
+    { name: 'multi-select delete', act: async () => {
+      await selectOnly(feel, first);
+      await page.keyboard.down('Shift');
+      await page.mouse.click(centerOf(third.rect).x, centerOf(third.rect).y);
+      await page.keyboard.up('Shift');
+      await panel.locator('.wb-inspect .wb-inspect-heading', { hasText: '2 selected' }).waitFor();
+      await page.keyboard.press('Delete');
+    } },
+    { name: 'bring to front', act: pressOnSelected(second, 'ControlOrMeta+Shift+BracketRight') },
+    { name: 'send to back', act: pressOnSelected(second, 'ControlOrMeta+Shift+BracketLeft') },
+    { name: 'pen stroke', act: () => drawPenStroke(feel, strokeFrom) },
+    { name: 'erase a stroke', prepare: async () => {
+      const versionBeforeStroke = (await boardOf(openOf(feel))).version;
+      await drawPenStroke(feel, strokeFrom);
+      await settledBoardAfter(feel, versionBeforeStroke, 'B8 the stroke to erase saves');
+    }, act: async () => {
+      await panel.locator('.wb-viewport').focus();
+      await page.keyboard.press('e');
+      const across = strokeFrom.x + UNDO_STROKE_LENGTH_PX / 2;
+      await page.mouse.move(across, strokeFrom.y - UNDO_ERASE_REACH_PX);
+      await page.mouse.down();
+      await page.mouse.move(across, strokeFrom.y + UNDO_ERASE_REACH_PX, { steps: 6 });
+      await page.mouse.up();
+      await panel.locator('.wb-viewport').focus();
+      await page.keyboard.press('Escape');
+    } },
+  ];
+  const lines = [reportNotOffered(feel, 'B8', 'resize', 'no resize handle: a box hit is only its body or its media, public/whiteboard/board-gl-renderer.ts:38')];
+  const mismatched: string[] = [];
+  for (const action of actions) {
+    await action.prepare?.();
+    const outcome = await undoRedoLineOf(feel, action);
+    lines.push(outcome.line);
+    if (!outcome.isIdentical) mismatched.push(action.name);
+  }
+  const sequences: { name: string; steps: UndoableAction[] }[] = [
+    { name: `delete ${first.id}, delete ${third.id}`, steps: [{ name: `delete ${first.id}`, act: pressOnSelected(first, 'Delete') }, { name: `delete ${third.id}`, act: pressOnSelected(third, 'Delete') }] },
+    { name: `delete ${first.id}, bring ${second.id} to front`, steps: [{ name: `delete ${first.id}`, act: pressOnSelected(first, 'Delete') }, { name: `bring ${second.id} to front`, act: pressOnSelected(second, 'ControlOrMeta+Shift+BracketRight') }] },
+  ];
+  for (const sequence of sequences) {
+    const outcome = await sequenceLineOf(feel, sequence.name, sequence.steps);
+    lines.push(outcome.line);
+    if (!outcome.isIdentical) mismatched.push(sequence.name);
+  }
+  await clearSelection(feel);
+  const addedIds = [...(await boardOf(openOf(feel))).elements.keys()].filter((elementId) => elementId !== FEEL_FRAME_ID && !foundBoard.elements.has(elementId));
+  if (addedIds.length > 0) await controlReplyOf(page, 'whiteboard-op', { boardId: feel.boardId, ops: addedIds.map((id) => ({ op: 'remove', id })) });
+  await removeFeelFrame(feel);
+  const leftDifference = listDifferenceOf(foundBoard, await shownBoardOf(openOf(feel)));
+  assert.deepEqual(mismatched, [], `B8 ${feel.viewportName} every operator action undoes and redoes to an identical element list`);
+  assert.equal(leftDifference, null, `B8 ${feel.viewportName}: the row leaves the board as it found it`);
+  return lines;
+}
+
 export async function assertBoardFeel(page: Page, viewport: Viewport): Promise<string> {
   const feel = await openFeelBoard(page, viewport);
-  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect, measurePen, measureNote];
+  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect, measurePen, measureNote, measureUndoRedo];
   const lines: string[] = [];
   for (const measureRow of rowMeasures) lines.push(...await measureRow(feel));
   return lines.join('; ');

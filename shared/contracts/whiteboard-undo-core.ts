@@ -1,5 +1,6 @@
-import type { Board, Element, Op } from './whiteboard.ts';
-import type { BoardDiff, DiffBefore } from './control/whiteboard-messages.ts';
+import type { Board, Element, Op, OperatorOp } from './whiteboard.ts';
+import type { BoardDiff, DiffBefore, WhiteboardPatch } from './control/whiteboard-messages.ts';
+import { WHITEBOARD_LIMITS } from './whiteboard.ts';
 import { applyBoardDiff } from './whiteboard-ops-core.ts';
 import { elementTableOf } from './whiteboard-element-table.ts';
 
@@ -64,6 +65,17 @@ function undoStepOf(before: DiffBefore, diff: BoardDiff): { ops: Op[]; expected:
   return { ops: restoringOps(touchedAfter, touchedBefore), expected: { fields, elements } };
 }
 
+function undoPutOf(patch: WhiteboardPatch): { ops: OperatorOp[]; expected: DiffBefore } {
+  const step = undoStepOf(patch.before, patch.diff);
+  if (patch.places.length === 0) return step;
+  return { ops: [...step.ops, { op: 'restore', runs: patch.places }], expected: step.expected };
+}
+
+function fitsOneUndoPut(put: { ops: readonly OperatorOp[]; expected: DiffBefore }): boolean {
+  const restoringOpCount = put.ops.filter((op) => op.op !== 'restore').length;
+  return restoringOpCount <= WHITEBOARD_LIMITS.opsPerPut && new TextEncoder().encode(JSON.stringify(put)).length <= WHITEBOARD_LIMITS.putBytes;
+}
+
 function withEntry<Entry>(stack: readonly Entry[], entry: Entry): Entry[] {
   return [...stack, entry].slice(-UNDO_LIMIT);
 }
@@ -83,5 +95,5 @@ function recordStep<Entry>(history: UndoHistory<Entry>, direction: UndoDirection
   return { ...history, [opposite]: withEntry(history[opposite], entry) };
 }
 
-export { EMPTY_HISTORY, recordEdit, recordStep, takeStep, undoStepOf };
+export { EMPTY_HISTORY, fitsOneUndoPut, recordEdit, recordStep, takeStep, undoPutOf, undoStepOf };
 export type { UndoDirection, UndoHistory };

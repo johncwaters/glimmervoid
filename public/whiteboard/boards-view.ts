@@ -1,5 +1,5 @@
 import './whiteboard.css';
-import type { Board, BoardReview, BoardSummary, BoxMedia, DialValue, Element, Frame, LinkStateOfBox, Op, WorthALookPath } from '#shared/contracts/whiteboard.ts';
+import type { Board, BoardReview, BoardSummary, BoxMedia, DialValue, Element, Frame, LinkStateOfBox, Op, OperatorOp, WorthALookPath } from '#shared/contracts/whiteboard.ts';
 import { refPathOf, refsOfElement } from '#shared/whiteboard-anchor-core.ts';
 import { ElementInput } from '#shared/contracts/whiteboard.ts';
 import { noteBoxTextOf } from '#shared/contracts/whiteboard-ops-core.ts';
@@ -26,14 +26,13 @@ import type { ViewModule, ViewRefreshReason } from '../view-registry-core.ts';
 import { createBoardEditor, newElementId, NUDGE_DIRECTION_BY_KEY, stacksByTopBoxIdOf } from './board-edit.ts';
 import { nextWiredBoxId } from './media-walk-core.ts';
 import type { BoardEditor, BoardTool, PressedImage } from './board-edit.ts';
-import { EMPTY_HISTORY, recordEdit, recordStep, takeStep, undoStepOf } from '#shared/contracts/whiteboard-undo-core.ts';
+import { EMPTY_HISTORY, fitsOneUndoPut, recordEdit, recordStep, takeStep, undoPutOf } from '#shared/contracts/whiteboard-undo-core.ts';
 import type { DiffBefore, WhiteboardPatch } from '#shared/contracts/control/whiteboard-messages.ts';
 import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import { rectAround } from './board-snap-core.ts';
 import type { UndoDirection, UndoHistory } from '#shared/contracts/whiteboard-undo-core.ts';
 import { createBoardInspector } from './board-inspect.ts';
 import { createBoardContextMenu } from './board-context-menu.ts';
-import { isArrayIndexKey } from '#shared/contracts/whiteboard-element-table.ts';
 import type { BoardContextMenu, ContextMenuGroup } from './board-context-menu.ts';
 import { SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import type { BoardInspector } from './board-inspect.ts';
@@ -171,7 +170,7 @@ type SentOps = { isSent: boolean; version: number | null };
 
 const status = createActionStatus('action-status wb-status');
 const emptyStatus = createActionStatus('action-status wb-empty-status');
-type UndoEntry = { ops: Op[]; expected: DiffBefore };
+type UndoEntry = { ops: OperatorOp[]; expected: DiffBefore };
 const historyByBoardId = new Map<string, UndoHistory<UndoEntry>>();
 let historyQueue: Promise<unknown> = Promise.resolve();
 
@@ -238,20 +237,10 @@ function sendRecordedOps(boardId: string, ops: Op[]): Promise<RecordedSend> {
   return inHistoryOrder(() => sendAndRecord(boardId, ops));
 }
 
-function fitsOnePut(entry: UndoEntry): boolean {
-  return entry.ops.length <= WHITEBOARD_LIMITS.opsPerPut && new TextEncoder().encode(JSON.stringify(entry)).length <= WHITEBOARD_LIMITS.putBytes;
-}
-
 function undoEntryOf(patch: WhiteboardPatch | null): UndoEntry | null {
   if (!patch) return { ops: [], expected: { fields: {}, elements: {} } };
-  const step = undoStepOf(patch.before, patch.diff);
-  const entry = { ops: [...step.ops, ...restoredStackOrderOpsOf(patch)], expected: step.expected };
-  return fitsOnePut(entry) ? entry : null;
-}
-
-function restoredStackOrderOpsOf(patch: WhiteboardPatch): Op[] {
-  const reslottedIds = Object.keys(patch.before.elements).filter((id) => !isArrayIndexKey(id) && patch.before.elements[id] && patch.diff.elements[id]?.[0] === 'put');
-  return reslottedIds.length === 0 ? [] : [{ op: 'order', ids: reslottedIds, to: 'front' }];
+  const entry = undoPutOf(patch);
+  return fitsOneUndoPut(entry) ? entry : null;
 }
 
 function commandChord(key: string): string {
