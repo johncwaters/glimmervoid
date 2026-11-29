@@ -61,6 +61,8 @@ const MODULE_URLS = {
   studioCollection: '/state/collections/studio.ts',
   chatOutboxCollection: '/state/collections/chat-outbox.ts',
   packsCollection: '/state/collections/packs.ts',
+  packDataCollection: '/state/collections/pack-data.ts',
+  packBridgeHost: '/packs/pack-bridge-host.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
   agentLogins: '/agent-logins.ts',
   addRepoRoots: '/state/actions/add-repo-roots.ts',
@@ -610,6 +612,148 @@ function sessionsBatchActionCase(spec: SessionsBatchCaseSpec): ActionContinuityC
       });
       return {
         cleanup: async () => {},
+      };
+    },
+  };
+}
+
+const CONTINUITY_PACK_NAME = 'continuity-pack';
+const CONTINUITY_PACK_VIEW_ID = 'continuity-pack-view';
+
+async function mountContinuityPackFrame(page: Page): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.packBridgeHost, MODULE_URLS.packDataCollection, MODULE_URLS.defineCollection]);
+  await page.evaluate(async ({ bridgeUrl, defineCollectionUrl, packName, viewId }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    const applyCollectionServerMessage = cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void;
+    applyCollectionServerMessage('pack-data', { type: 'pack-data-changed', pack: packName, data: {} });
+    document.getElementById('continuity-pack-frame')?.remove();
+    const frame = document.createElement('iframe');
+    frame.id = 'continuity-pack-frame';
+    frame.hidden = true;
+    frame.srcdoc = '<script>window.receivedFromHost=[];addEventListener("message",(event)=>{window.receivedFromHost.push(event.data)});window.sendToHost=(message)=>parent.postMessage(message,"*");</script>';
+    const loaded = new Promise<void>((resolve) => { frame.addEventListener('load', () => resolve(), { once: true }); });
+    document.body.append(frame);
+    await loaded;
+    const bridgePackFrame = cache[bridgeUrl].bridgePackFrame as (id: string, element: HTMLIFrameElement, grant: Record<string, unknown>, onSilentChange: (isSilent: boolean) => void) => void;
+    bridgePackFrame(viewId, frame, { id: 'continuity-panel', pack: packName, reads: [], acts: ['sessions'] }, () => {});
+    const panel = { sendToHost: Reflect.get(frame.contentWindow ?? {}, 'sendToHost') as (message: unknown) => void, receivedFromHost: Reflect.get(frame.contentWindow ?? {}, 'receivedFromHost') as Record<string, unknown>[] };
+    panel.sendToHost({ v: 1, kind: 'subscribe', topics: [] });
+    const deadline = performance.now() + 5000;
+    while (!panel.receivedFromHost.some((message) => message.kind === 'store') && performance.now() < deadline) {
+      await new Promise<void>((resolve) => { setTimeout(resolve, 20); });
+    }
+    panel.receivedFromHost.length = 0;
+  }, { bridgeUrl: MODULE_URLS.packBridgeHost, defineCollectionUrl: MODULE_URLS.defineCollection, packName: CONTINUITY_PACK_NAME, viewId: CONTINUITY_PACK_VIEW_ID });
+}
+
+async function unmountContinuityPackFrame(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.getElementById('continuity-pack-frame')?.remove();
+  });
+}
+
+function packPanelSessionCase(name: 'pack-session-start' | 'pack-session-send'): ActionContinuityCase {
+  return {
+    name,
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults, sessionId, projectDirectory } = ctx;
+      await mountContinuityPackFrame(page);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply(name, (_frame, nextSeq) => ({
+          reply: name === 'pack-session-start'
+            ? { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq }
+            : { type: 'pack-session-send-result', ok: true, error: null, appliedSeq: nextSeq },
+          push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity' },
+        }));
+      }
+      const request = name === 'pack-session-start'
+        ? { type: name, project: projectDirectory, agent: 'claude-code', prompt: 'continuity' }
+        : { type: name, id: sessionId, text: 'continuity' };
+      await page.evaluate(({ packDataUrl, viewId, panelRequest }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const isPanelActionInFlight = cache[packDataUrl].isPanelActionInFlight as (key: string) => boolean;
+        const frame = document.getElementById('continuity-pack-frame') as HTMLIFrameElement;
+        const panel = { sendToHost: Reflect.get(frame.contentWindow ?? {}, 'sendToHost') as (message: unknown) => void, receivedFromHost: Reflect.get(frame.contentWindow ?? {}, 'receivedFromHost') as Record<string, unknown>[] };
+        const actionId = `continuity-${Date.now()}`;
+        const readPanelAction = (): string => {
+          if (isPanelActionInFlight(`${viewId}:${actionId}`)) return 'sending';
+          const result = panel.receivedFromHost.find((message) => message.kind === 'action-result' && message.id === actionId);
+          return result?.ok === true ? 'done' : 'idle';
+        };
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue: readPanelAction,
+          isOptimisticShown: () => readPanelAction() === 'sending',
+          fire: () => {
+            panel.sendToHost({ v: 1, kind: 'action', id: actionId, request: panelRequest });
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+              const deadline = performance.now() + 5000;
+              const poll = (): void => {
+                const hasResult = panel.receivedFromHost.some((message) => message.kind === 'action-result' && message.id === actionId);
+                if (hasResult || performance.now() > deadline) { resolve(); return; }
+                setTimeout(poll, 20);
+              };
+              poll();
+            }));
+          },
+        });
+      }, { packDataUrl: MODULE_URLS.packDataCollection, viewId: CONTINUITY_PACK_VIEW_ID, panelRequest: request });
+      return { cleanup: () => unmountContinuityPackFrame(page) };
+    },
+  };
+}
+
+function packSourceRequestCase(name: 'pack-source-add' | 'pack-source-update'): ActionContinuityCase {
+  return {
+    name,
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, layout, faults } = ctx;
+      await openPacksScreen(page, layout);
+      await seedPacksFixture(page);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply(name, (_frame, nextSeq) => ({
+          reply: { type: 'pack-source-result', ok: true, text: 'Continuity done', appliedSeq: nextSeq },
+          push: buildPacksStatusPayload(),
+        }));
+      }
+      const sourcesSummary = page.locator('.packs-body details summary', { hasText: 'Sources' }).first();
+      const sourcesDetails = page.locator('.packs-body details', { has: page.locator('summary', { hasText: 'Sources' }) }).first();
+      if (!(await sourcesDetails.evaluate((details) => (details as HTMLDetailsElement).open))) await sourcesSummary.click();
+      if (name === 'pack-source-add') {
+        await page.locator('.settings-view-pack-source-add input').fill('https://github.com/example/continuity-added');
+      }
+      await page.evaluate((requestName) => {
+        const statusSelector = requestName === 'pack-source-add'
+          ? '.settings-view-pack-source-add [role="status"]'
+          : '.settings-view-pack [data-action="pack-source-update"] ~ [role="status"]';
+        const buttonSelector = requestName === 'pack-source-add'
+          ? '.settings-view-pack-source-add [data-action="pack-source-add"]'
+          : '.settings-view-pack [data-action="pack-source-update"]';
+        const readBusy = (): string => {
+          const status = document.querySelector<HTMLElement>(statusSelector);
+          return status?.dataset.tone === 'busy' ? 'busy' : 'idle';
+        };
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue: readBusy,
+          isOptimisticShown: () => readBusy() === 'busy',
+          fire: () => {
+            document.querySelector<HTMLButtonElement>(buttonSelector)?.click();
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+              const deadline = performance.now() + 5000;
+              const poll = (): void => {
+                if (readBusy() !== 'busy' || performance.now() > deadline) { resolve(); return; }
+                setTimeout(poll, 20);
+              };
+              setTimeout(poll, 20);
+            }));
+          },
+        });
+      }, name);
+      return {
+        cleanup: async () => {
+          await seedPacksFixture(page);
+        },
       };
     },
   };
@@ -1357,6 +1501,42 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     },
   },
   {
+    name: 'pack-data-set',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      await mountContinuityPackFrame(page);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply('pack-data-set', (_frame, nextSeq) => ({
+          reply: { type: 'pack-data-set-result', ok: true, data: { continuityKey: 'saved' }, appliedSeq: nextSeq },
+          push: { type: 'pack-data-changed', pack: CONTINUITY_PACK_NAME, data: { continuityKey: 'saved' } },
+        }));
+      }
+      await page.evaluate(() => {
+        const frame = document.getElementById('continuity-pack-frame') as HTMLIFrameElement;
+        const panel = { sendToHost: Reflect.get(frame.contentWindow ?? {}, 'sendToHost') as (message: unknown) => void, receivedFromHost: Reflect.get(frame.contentWindow ?? {}, 'receivedFromHost') as Record<string, unknown>[] };
+        const readShownStore = (): string => {
+          const stores = panel.receivedFromHost.filter((message) => message.kind === 'store');
+          const latest = stores[stores.length - 1];
+          return latest ? JSON.stringify(latest.data) : '{}';
+        };
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue: readShownStore,
+          isOptimisticShown: () => readShownStore() === JSON.stringify({ continuityKey: 'saved' }),
+          fire: () => {
+            panel.sendToHost({ v: 1, kind: 'store-set', key: 'continuityKey', value: 'saved' });
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, 2500); }));
+          },
+        });
+      });
+      return { cleanup: () => unmountContinuityPackFrame(page) };
+    },
+  },
+  packPanelSessionCase('pack-session-send'),
+  packPanelSessionCase('pack-session-start'),
+  packSourceRequestCase('pack-source-add'),
+  packSourceRequestCase('pack-source-update'),
+  {
     name: 'remove-session',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx) {
@@ -1797,6 +1977,54 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           return editorState;
         },
         cleanup: async () => {},
+      };
+    },
+  },
+  {
+    name: 'pack-data',
+    checks: ['C3', 'C4'],
+    async prepare(ctx) {
+      const { page, layout } = ctx;
+      await openPacksScreen(page, layout);
+      await mountContinuityPackFrame(page);
+      await preloadModules(page, [MODULE_URLS.ingest, MODULE_URLS.seq]);
+      await page.evaluate(async ({ ingestUrl, seqUrl, packName }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const ingestControlMessage = cache[ingestUrl].ingestControlMessage as (msg: Record<string, unknown>) => string;
+        const currentSeq = cache[seqUrl].currentSeq as () => number;
+        const frame = document.getElementById('continuity-pack-frame') as HTMLIFrameElement;
+        const received = Reflect.get(frame.contentWindow ?? {}, 'receivedFromHost') as Record<string, unknown>[];
+        const storePostCount = (): number => received.filter((message) => message.kind === 'store').length;
+        const settlePanelMessages = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 100); });
+        ingestControlMessage({ type: 'pack-data-changed', pack: packName, data: { continuityKey: 'kept' }, seq: currentSeq() + 1 });
+        await settlePanelMessages();
+        const afterFirstPush = storePostCount();
+        ingestControlMessage({ type: 'pack-data-changed', pack: packName, data: { continuityKey: 'kept' }, seq: currentSeq() + 1 });
+        await settlePanelMessages();
+        Reflect.set(window, '__continuityPackRepeatedPushPosted', storePostCount() === afterFirstPush + 1);
+        Reflect.set(window, '__continuityPackStorePostsBefore', storePostCount());
+      }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, packName: CONTINUITY_PACK_NAME });
+      return {
+        listSelector: '.packs-grid, .packs-list',
+        scrollSelector: '.packs-body',
+        focusSelector: '.packs-body button',
+        switchAwayAndBack: async () => {
+          await openFocusBoard(page, layout);
+          await openPacksScreen(page, layout);
+        },
+        verifyAfterReturn: () => page.evaluate(() => {
+          const frame = document.getElementById('continuity-pack-frame') as HTMLIFrameElement | null;
+          if (!frame) return 'the pack panel frame was lost on view return';
+          const received = Reflect.get(frame.contentWindow ?? {}, 'receivedFromHost') as Record<string, unknown>[];
+          const stores = received.filter((message) => message.kind === 'store');
+          const postsBefore = Reflect.get(window, '__continuityPackStorePostsBefore') as number;
+          if (stores.length === 0) return 'the pack panel never received the pushed store';
+          if (Reflect.get(window, '__continuityPackRepeatedPushPosted') !== true) return 'a repeated pack-data-changed push with the same store posted no store message to the pack panel';
+          if (JSON.stringify(stores[stores.length - 1].data) !== JSON.stringify({ continuityKey: 'kept' })) return `the pack panel shows ${JSON.stringify(stores[stores.length - 1].data)} after view return`;
+          if (stores.length !== postsBefore) return `view return posted ${stores.length - postsBefore} extra store messages to the pack panel`;
+          return null;
+        }),
+        cleanup: () => unmountContinuityPackFrame(page),
       };
     },
   },

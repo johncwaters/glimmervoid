@@ -1,5 +1,6 @@
 import { action, flush } from 'solid-js';
 import { clock } from '#shared/clock.ts';
+import { errorMessage } from '#shared/text.ts';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { CLIENT_MESSAGE_CLASS } from '#shared/contracts/control/message-classes.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from '../action-status.ts';
@@ -28,7 +29,7 @@ export interface ActionOptions<Input = Record<string, unknown>> {
   type: MutatingClientMessageType;
   payload?: (input: Input) => Record<string, unknown>;
   optimistic?: (input: Input, apply: OptimisticApplier) => void;
-  rollbackNotice: string | ((error: unknown, input: Input) => string);
+  rollbackNotice: string | ((error: unknown, input: Input, failure: ActionFailure) => string);
   noticeSource?: string;
   timeoutMs?: number | ((input: Input) => number);
   isReplyOk?: (reply: ServerMessage) => boolean;
@@ -36,9 +37,17 @@ export interface ActionOptions<Input = Record<string, unknown>> {
   request?: ControlRequester;
 }
 
+export interface ActionFailure {
+  refusedReply: ServerMessage | null;
+  isTimedOut: boolean;
+  cause: string;
+}
+
 export type ActionResult =
   | { ok: true; reply: ServerMessage }
-  | { ok: false; error: Error };
+  | ({ ok: false; error: Error } & ActionFailure);
+
+const refusedReplyByError = new WeakMap<Error, ServerMessage>();
 
 function defaultIsReplyOk(reply: ServerMessage): boolean {
   if (reply.type === 'error' || reply.type === 'settings-error') return false;
@@ -90,7 +99,9 @@ export function defineAction<Input = Record<string, unknown>>(
     const sendRequest = options.request ?? sendControlRequest;
     const reply = await sendRequest(options.type, requestPayload, { timeoutMs });
     if (!checkReplyOk(reply)) {
-      throw new Error(replyErrorMessage(reply));
+      const refusal = new Error(replyErrorMessage(reply));
+      refusedReplyByError.set(refusal, reply);
+      throw refusal;
     }
     const appliedSeq = 'appliedSeq' in reply && typeof reply.appliedSeq === 'number' ? reply.appliedSeq : null;
     if (appliedSeq !== null) {
@@ -115,14 +126,20 @@ export function defineAction<Input = Record<string, unknown>>(
       return { ok: true, reply };
     } catch (reason) {
       const error = new Error(requestFailureText(reason, timeoutMs));
+      const cause = errorMessage(reason);
+      const failure: ActionFailure = {
+        refusedReply: reason instanceof Error ? (refusedReplyByError.get(reason) ?? null) : null,
+        isTimedOut: cause === REQUEST_TIMED_OUT_TEXT,
+        cause,
+      };
       const noticeMessage = typeof options.rollbackNotice === 'function'
-        ? options.rollbackNotice(error, input)
+        ? options.rollbackNotice(error, input, failure)
         : options.rollbackNotice;
       reportHeaderError({
         source: options.noticeSource ?? 'Action',
         message: noticeMessage,
       });
-      return { ok: false, error };
+      return { ok: false, error, ...failure };
     } finally {
       for (let index = releaseOverlays.length - 1; index >= 0; index -= 1) {
         releaseOverlays[index]();

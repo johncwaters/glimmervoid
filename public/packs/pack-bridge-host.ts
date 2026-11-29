@@ -1,6 +1,5 @@
 import { HostToPanel, PACK_LOG_LINES_PER_MINUTE, PanelActionEnvelope, PanelToHost, packStoreAfterSet, packStoreSizeError } from '#shared/contracts/pack-bridge.ts';
 import type { PackBridgeTopic, PackBridgeTopicData, PackPanelAct, PackStoreData } from '#shared/contracts/pack-bridge.ts';
-import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { panelActionDecision, panelActionLogText } from '#shared/contracts/pack-action-core.ts';
 import type { z } from 'zod';
 import { clock } from '#shared/clock.ts';
@@ -14,6 +13,11 @@ import { currentThemeColors, onThemeShown } from '../theme.ts';
 import { uiState } from '../ui-state-core.ts';
 import { subscribeUsage, usageSnapshot } from '../usage/usage-store.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
+import { onPackStorePushed, packStoreOf, requestPackStore, watchPackStores } from '../state/collections/pack-data.ts';
+import type { ActionFailure } from '../state/define-action.ts';
+import packDataSetAction from '../state/actions/pack-data-set.ts';
+import packSessionSendAction from '../state/actions/pack-session-send.ts';
+import packSessionStartAction from '../state/actions/pack-session-start.ts';
 import { planWindowOf } from '../usage/usage-store-core.ts';
 
 const PANEL_ACTION_TIMEOUT_MS = 120_000;
@@ -36,6 +40,7 @@ type BridgedFrame = {
   connection: PanelConnection;
   helloTimer: ReturnType<typeof setTimeout> | null;
   logLineTimesMs: number[];
+  lastPostedStoreJson: string | null;
   onSilentChange: (isSilent: boolean) => void;
 };
 
@@ -120,51 +125,50 @@ subscribeUsage(() => notePackTopicsChanged(['usage']));
 onReviewQueueRebuilt(() => notePackTopicsChanged(['reviews']));
 watchPacksCollection(() => notePackTopicsChanged(['providers']));
 
-type PackDataReply = { ok: true; data: PackStoreData } | { ok: false; error: string };
-
-const lastStoreByPackName = new Map<string, PackStoreData>();
-
-async function requestPackData(type: 'pack-data-get' | 'pack-data-set', payload: Record<string, unknown>): Promise<PackDataReply> {
-  const reply = await sendControlRequest(type, payload).catch((error: unknown) => errorMessage(error));
-  if (typeof reply === 'string') return { ok: false, error: reply };
-  const expectedReplyType = type === 'pack-data-set' ? 'pack-data-set-result' : 'pack-data-result';
-  if (reply.type !== expectedReplyType) return { ok: false, error: `unexpected ${reply.type} reply` };
-  if (reply.ok && reply.data) return { ok: true, data: reply.data };
-  return { ok: false, error: reply.error ?? 'the pack store did not answer' };
+function postStore(bridged: BridgedFrame, error: string | null): void {
+  const packStoreJson = JSON.stringify(packStoreOf(bridged.packName));
+  bridged.lastPostedStoreJson = packStoreJson;
+  post(bridged, { v: 1, kind: 'store', data: JSON.parse(packStoreJson) as PackStoreData, error });
 }
 
-function postStore(bridged: BridgedFrame, error: string | null): void {
-  post(bridged, { v: 1, kind: 'store', data: lastStoreByPackName.get(bridged.packName) ?? {}, error });
+function postChangedStores(): void {
+  for (const bridged of bridgedFrameByViewId.values()) {
+    if (bridged.lastPostedStoreJson === null) continue;
+    if (bridged.lastPostedStoreJson === JSON.stringify(packStoreOf(bridged.packName))) continue;
+    postStore(bridged, null);
+  }
 }
 
 async function sendStore(bridged: BridgedFrame): Promise<void> {
-  const reply = await requestPackData('pack-data-get', { pack: bridged.packName });
-  if (reply.ok) lastStoreByPackName.set(bridged.packName, reply.data);
-  postStore(bridged, reply.ok ? null : reply.error);
+  const outcome = await requestPackStore(bridged.packName);
+  postStore(bridged, outcome.ok ? null : outcome.error);
+}
+
+function postPushedStore(packName: string): void {
+  for (const bridged of bridgedFrameByViewId.values()) {
+    if (bridged.packName === packName) postStore(bridged, null);
+  }
+}
+
+function packDataSetFailureText(failure: ActionFailure): string {
+  const reply = failure.refusedReply;
+  if (reply === null) return failure.cause;
+  if (reply.type !== 'pack-data-set-result') return `unexpected ${reply.type} reply`;
+  return reply.error ?? 'the pack store did not answer';
 }
 
 async function saveStoreKey(bridged: BridgedFrame, key: string, value: unknown): Promise<void> {
-  const sizeError = packStoreSizeError(bridged.packName, packStoreAfterSet(lastStoreByPackName.get(bridged.packName) ?? {}, key, value));
+  const sizeError = packStoreSizeError(bridged.packName, packStoreAfterSet(packStoreOf(bridged.packName), key, value));
   if (sizeError !== null) {
     postStore(bridged, sizeError);
     return;
   }
-  const reply = await requestPackData('pack-data-set', { pack: bridged.packName, key, value });
-  if (!reply.ok) {
-    postStore(bridged, reply.error);
-    return;
-  }
-  lastStoreByPackName.set(bridged.packName, reply.data);
+  const outcome = await packDataSetAction({ pack: bridged.packName, key, value, describeFailure: packDataSetFailureText });
+  if (!outcome.ok) postStore(bridged, packDataSetFailureText(outcome));
 }
 
-function applyPackDataChanged(message: ServerMessageOf<'pack-data-changed'>): void {
-  lastStoreByPackName.set(message.pack, message.data);
-  for (const bridged of bridgedFrameByViewId.values()) {
-    if (bridged.packName === message.pack) postStore(bridged, null);
-  }
-}
-
-export const packBridgeHandlers = { 'pack-data-changed': applyPackDataChanged };
+onPackStorePushed(postPushedStore);
+watchPackStores(postChangedStores);
 
 function writePanelLog(bridged: BridgedFrame, text: string): void {
   const line = `${bridged.packName}/${bridged.panelId} ${text}`;
@@ -207,6 +211,7 @@ function subscribe(bridged: BridgedFrame, topics: readonly PackBridgeTopic[]): v
   setConnection(bridged, 'connected');
   bridged.subscribedTopics = new Set(topics.filter((topic) => bridged.grantedTopics.has(topic)));
   bridged.lastSentJsonByTopic.clear();
+  bridged.lastPostedStoreJson = null;
   post(bridged, { v: 1, kind: 'hello', granted: [...bridged.subscribedTopics] });
   void sendStore(bridged);
   for (const topic of bridged.subscribedTopics) pushTopic(bridged, topic);
@@ -221,6 +226,37 @@ function replyErrorOf(type: string, result: Record<string, unknown>): string | n
   return typeof result.error === 'string' && result.error !== '' ? result.error : `${type} was refused`;
 }
 
+const PANEL_SESSION_ACTIONS = { 'pack-session-start': packSessionStartAction, 'pack-session-send': packSessionSendAction } as const;
+
+function isPanelSessionActionType(type: string): type is keyof typeof PANEL_SESSION_ACTIONS {
+  return Object.hasOwn(PANEL_SESSION_ACTIONS, type);
+}
+
+function panelActionTimedOutText(type: string): string {
+  return `${type} got no answer within ${PANEL_ACTION_TIMEOUT_MS / 1000} s; it may still run, so check before sending it again`;
+}
+
+function panelSessionFailureText(type: string, failure: ActionFailure): string {
+  if (failure.refusedReply !== null) return replyErrorOf(type, { ...failure.refusedReply }) ?? `${type} was refused`;
+  if (failure.isTimedOut) return panelActionTimedOutText(type);
+  return `${type} failed: ${failure.cause}`;
+}
+
+async function runPanelSessionAction(bridged: BridgedFrame, actionId: string, type: keyof typeof PANEL_SESSION_ACTIONS, payload: Record<string, unknown>): Promise<void> {
+  const outcome = await PANEL_SESSION_ACTIONS[type]({
+    panelActionKey: `${bridged.viewId}:${actionId}`,
+    payload,
+    timeoutMs: PANEL_ACTION_TIMEOUT_MS,
+    describeFailure: (failure) => panelSessionFailureText(type, failure),
+  });
+  if (outcome.ok) {
+    postActionResult(bridged, actionId, { ...outcome.reply }, null);
+    return;
+  }
+  const refusedResult = outcome.refusedReply === null ? null : { ...outcome.refusedReply };
+  postActionResult(bridged, actionId, refusedResult, panelSessionFailureText(type, outcome), outcome.isTimedOut);
+}
+
 async function runPanelAction(bridged: BridgedFrame, actionId: string, request: unknown): Promise<void> {
   const decision = panelActionDecision({ pack: bridged.packName, panelId: bridged.panelId, acts: bridged.acts }, request);
   if (!decision.ok) {
@@ -228,9 +264,13 @@ async function runPanelAction(bridged: BridgedFrame, actionId: string, request: 
     return;
   }
   sendControlMsg({ type: 'client-log', scope: 'packs', text: panelActionLogText(bridged.viewId, decision.type, decision.payload) });
+  if (isPanelSessionActionType(decision.type)) {
+    await runPanelSessionAction(bridged, actionId, decision.type, decision.payload);
+    return;
+  }
   const reply = await sendControlRequest(decision.type, decision.payload, { timeoutMs: PANEL_ACTION_TIMEOUT_MS }).catch((error: unknown) => errorMessage(error));
   if (reply === REQUEST_TIMED_OUT_TEXT) {
-    postActionResult(bridged, actionId, null, `${decision.type} got no answer within ${PANEL_ACTION_TIMEOUT_MS / 1000} s; it may still run, so check before sending it again`, true);
+    postActionResult(bridged, actionId, null, panelActionTimedOutText(decision.type), true);
     return;
   }
   if (typeof reply === 'string') {
@@ -268,7 +308,7 @@ export function bridgePackFrame(viewId: string, frame: HTMLIFrameElement, grant:
   if (replaced) stopHelloTimer(replaced);
   const bridged: BridgedFrame = {
     viewId, frame, packName: grant.pack, panelId: grant.id, acts: grant.acts, grantedTopics: new Set(grant.reads), subscribedTopics: new Set(), lastSentJsonByTopic: new Map(),
-    connection: 'waiting', helloTimer: null, logLineTimesMs: [], onSilentChange,
+    connection: 'waiting', helloTimer: null, logLineTimesMs: [], lastPostedStoreJson: null, onSilentChange,
   };
   bridgedFrameByViewId.set(viewId, bridged);
   if (grant.reads.length > 0) watchHello(bridged);

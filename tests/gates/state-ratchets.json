@@ -93,15 +93,10 @@
       },
       "public/packs/pack-bridge-host.ts": {
         "sendControlMsg": 2,
-        "sendControlRequest": 2,
-        "onControlMessage": 0
-      },
-      "public/packs/pack-settings-view.ts": {
-        "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
-      "public/packs/packs-catalog.ts": {
+      "public/packs/pack-settings-view.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
@@ -335,7 +330,6 @@
       "agent-accounts",
       "client-trust",
       "health",
-      "pack-data",
       "repository-clones",
       "secrets",
       "session-docs",
@@ -373,11 +367,6 @@
       "cancel-repository-clone",
       "cancel-wake",
       "kill",
-      "pack-data-set",
-      "pack-session-send",
-      "pack-session-start",
-      "pack-source-add",
-      "pack-source-update",
       "quick-session",
       "resolve-session-merge",
       "resume-conversation",

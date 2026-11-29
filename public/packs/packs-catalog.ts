@@ -1,8 +1,7 @@
 import type { PackRow, PackSourceRow, PackThemeSwatch } from '#shared/contracts/control/pack-messages.ts';
 import { packKindLabels } from '#shared/pack-approval.ts';
-import { paintActionStatus, requestFailureText } from '../action-status.ts';
+import { paintActionStatus } from '../action-status.ts';
 import type { ActionStatusTone } from '../action-status.ts';
-import { sendControlRequest } from '../control-ws.ts';
 import { emptyState } from '../ui/empty-state.ts';
 import { el } from '../dom-helpers.ts';
 import { textInput } from '../ui/text-input.ts';
@@ -14,11 +13,12 @@ import { tag } from '../ui/tag.ts';
 import { disclosure } from '../ui/disclosure.ts';
 import type { ViewModule } from '../view-registry-core.ts';
 import packFolderRemoveAction from '../state/actions/pack-folder-remove.ts';
+import packSourceAddAction from '../state/actions/pack-source-add.ts';
 import packSourceEnableAction from '../state/actions/pack-source-enable.ts';
 import packSourceRemoveAction from '../state/actions/pack-source-remove.ts';
+import packSourceUpdateAction from '../state/actions/pack-source-update.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
 import type { ActionResult } from '../state/define-action.ts';
-import { PACK_SOURCE_REPLY_TIMEOUT_MS } from '../state/packs-core.ts';
 import { kindGlyphPath, openPackDetail } from './pack-approval-content.ts';
 import { openFirstPackPanel, packTabIcon } from './pack-views.ts';
 import './packs-catalog.css';
@@ -43,15 +43,8 @@ async function runSourceRequest(request: SourceRequest): Promise<ActionResult> {
   if (request.type === 'pack-folder-remove') return packFolderRemoveAction({ dir: request.dir, packName: request.packName });
   if (request.type === 'pack-source-remove') return packSourceRemoveAction({ slug: request.slug });
   if (request.type === 'pack-source-enable') return packSourceEnableAction({ slug: request.slug, pack: request.pack, isEnabled: request.isEnabled });
-  try {
-    const { type, ...fields } = request;
-    const response = await sendControlRequest(type, fields, { timeoutMs: PACK_SOURCE_REPLY_TIMEOUT_MS });
-    if (response.type !== 'pack-source-result') return { ok: false, error: new Error('Unexpected pack source reply.') };
-    if (!response.ok) return { ok: false, error: new Error(response.error ?? 'The pack source did not change.') };
-    return { ok: true, reply: response };
-  } catch (error) {
-    return { ok: false, error: new Error(requestFailureText(error, PACK_SOURCE_REPLY_TIMEOUT_MS)) };
-  }
+  if (request.type === 'pack-source-update') return packSourceUpdateAction({ slug: request.slug });
+  return packSourceAddAction({ url: request.url });
 }
 
 async function changeSource(statusKey: string, request: SourceRequest): Promise<void> {
