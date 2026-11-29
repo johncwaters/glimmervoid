@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Chat view moved into the session menu.** The Chat button in the session header and the Terminal button in the phone session bar are gone, which leaves the header more room, most of all on the phone. To switch, open the session menu and tick or untick Chat view. Each session still opens in whichever view you used last.
+
 ## [0.67.2] - 2026-11-29
 
 ### Changed

@@ -15,6 +15,9 @@ import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import { paintTaskTitle } from './card-titles.ts';
 import { hasPendingWakes, openSessionWakes, paintWakeChip } from './session-wakes.ts';
 import { button, menuButton } from '../ui/button.ts';
+import { canOpenSessionPage, isSessionPageOpen, toggleSessionPage } from '../page-registry.ts';
+
+const CHAT_PAGE_ID = 'chat';
 
 type LinkedPrsPainter = (slot: HTMLElement, sessionId: string) => void;
 let paintLinkedPrs: LinkedPrsPainter | null = null;
@@ -113,7 +116,11 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   const btnWakes = buildMenuItem('Wakes', 'overflow-wakes');
   btnWakes.setAttribute('aria-haspopup', 'dialog');
   btnWakes.onclick = () => openSessionWakes(sessionId);
+  const btnChatView = buildMenuItem('Chat view', 'overflow-chat-view', { role: 'menuitemcheckbox', checked: false });
+  btnChatView.onclick = () => toggleSessionPage(CHAT_PAGE_ID, sessionId);
   const paintMenuItems = () => {
+    btnChatView.classList.toggle('visible', canOpenSessionPage(CHAT_PAGE_ID, sessionId));
+    btnChatView.setAttribute('aria-checked', String(isSessionPageOpen(CHAT_PAGE_ID, sessionId)));
     btnWakes.classList.toggle('visible', hasPendingWakes(sessionId));
     btnSwitchModelMenuItem.classList.toggle('visible', canSwitchSessionModel(sessionId));
   };
@@ -133,7 +140,7 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   btnSnooze.onclick = () => snoozeSession(sessionId);
   const btnDebug = buildMenuItem('Debug state', 'overflow-debug');
   const btnTrace = buildMenuItem('Trace', 'overflow-trace');
-  sessionMenu.append(btnWorkspaceRepos, btnWakes, btnQuestionManager, btnLinkPr, btnSwitchAccountMenuItem, btnSwitchModelMenuItem, btnDebug, btnTrace, btnSnooze, btnRestart);
+  sessionMenu.append(btnChatView, btnWorkspaceRepos, btnWakes, btnQuestionManager, btnLinkPr, btnSwitchAccountMenuItem, btnSwitchModelMenuItem, btnDebug, btnTrace, btnSnooze, btnRestart);
   sessionMenuWrap.append(btnSessionMenu, sessionMenu);
 
   const btnRemove = button({ variant: 'icon', size: 'small', label: 'Remove session', icon: createLineIcon(CLOSE_ICON_PATH), action: 'remove-session' });

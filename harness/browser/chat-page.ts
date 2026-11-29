@@ -15,9 +15,23 @@ const MIN_INLINE_TERMINAL_HEIGHT_PX = 200;
 const INLINE_TERMINAL_STEADY_WATCH_MS = 2000;
 const MAX_GRID_CLAIMS_FOR_INLINE_TERMINAL = 2;
 
+export async function toggleChatView(page: Page): Promise<void> {
+  await page.locator('button[data-action="session-menu"]:visible').click();
+  await page.getByRole('menuitemcheckbox', { name: 'Chat view' }).click();
+}
+
+async function readChatViewMenuItem(page: Page): Promise<{ isShown: boolean; isChecked: boolean }> {
+  await page.locator('button[data-action="session-menu"]:visible').click();
+  const chatViewItem = page.getByRole('menuitemcheckbox', { name: 'Chat view' });
+  const isShown = await chatViewItem.isVisible();
+  const menuItemState = { isShown, isChecked: isShown && (await chatViewItem.getAttribute('aria-checked')) === 'true' };
+  await page.keyboard.press('Escape');
+  return menuItemState;
+}
+
 async function openChat(page: Page): Promise<void> {
   const isChatOpen = (await page.locator('.session-chat').count()) > 0;
-  if (!isChatOpen) await page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true }).click();
+  if (!isChatOpen) await toggleChatView(page);
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CARD_TIMEOUT_MS });
 }
 
@@ -352,8 +366,7 @@ async function verifyComposerKeepsFollowing(page: Page): Promise<void> {
   await page.mouse.wheel(0, -600);
   await jumpButton.waitFor({ timeout: CARD_TIMEOUT_MS });
   const readingTop = await scroller.evaluate((element) => element.scrollTop);
-  const chatPageButton = page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true });
-  await chatPageButton.click();
+  await toggleChatView(page);
   await page.locator('.session-chat').waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   await openChat(page);
   await jumpButton.waitFor({ timeout: CARD_TIMEOUT_MS });
@@ -412,7 +425,7 @@ async function verifySentPromptNeverBlinks(page: Page): Promise<void> {
 }
 
 async function verifyOpenCardStaysLastAcrossRemount(page: Page): Promise<void> {
-  await page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true }).click();
+  await toggleChatView(page);
   await page.locator('.session-chat').waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   await openChat(page);
   const openCard = page.locator('.session-chat .chat-card[data-card-type="permission"][data-resolved="false"]');
@@ -697,7 +710,7 @@ export async function verifyChatAwayReply(page: Page): Promise<void> {
   await page.mouse.move(scrollerBox.x + scrollerBox.width / 2, scrollerBox.y + scrollerBox.height / 2);
   await page.mouse.wheel(0, -600);
   await page.locator('.session-chat').getByRole('button', { name: 'Jump to latest' }).waitFor({ timeout: CARD_TIMEOUT_MS });
-  await page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true }).click();
+  await toggleChatView(page);
   await page.locator('.session-chat').waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   await page.evaluate(() => { delete document.documentElement.dataset.sawArrivingText; });
   await page.evaluate(async ({ replyText, timeoutMs }) => {
@@ -827,9 +840,8 @@ async function verifyBoardCardKeepsPlace(page: Page): Promise<void> {
     return hasRecordedPrompt && !hasStandIn && hasPermissionCard;
   }, undefined, { timeout: CARD_TIMEOUT_MS });
   const orderBeforeReopen = await logOrder();
-  const chatPageButton = page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true });
-  await chatPageButton.click();
-  await chatPageButton.click();
+  await toggleChatView(page);
+  await toggleChatView(page);
   await page.locator('.session-chat .chat-board-change[data-card-type="board-change"]').waitFor({ timeout: CARD_TIMEOUT_MS });
   assert.equal(await logOrder(), orderBeforeReopen, 'closing and reopening Chat keeps the card where it was in the history');
 }
@@ -1134,7 +1146,7 @@ export async function verifyChatStaysDefault(page: Page): Promise<void> {
   await page.reload();
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CARD_TIMEOUT_MS });
   await page.waitForFunction(() => document.activeElement?.classList.contains('chat-composer-input') === true, undefined, { timeout: CARD_TIMEOUT_MS });
-  await page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true }).click();
+  await toggleChatView(page);
   await page.locator('.session-chat').waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
   await page.reload();
   await page.locator('#focus-pane-terminal .session-card .terminal-wrap').waitFor({ timeout: CARD_TIMEOUT_MS });
@@ -1145,12 +1157,12 @@ export async function verifyChatStaysDefaultOnPhone(
   page: Page,
   controlFaults: { setPushDelayMs(delayMs: number): void },
 ): Promise<void> {
-  await page.locator('button[data-action="show-chat"]:visible').first().click();
+  await toggleChatView(page);
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CARD_TIMEOUT_MS });
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('chat-composer-input') ?? false), false, 'opening Chat on a phone focuses nothing, so the keyboard stays down');
   const chatBar = page.locator('.phone-page-chat').locator('xpath=..').locator('.phone-terminal-bar');
   assert.equal(await chatBar.locator('.phone-terminal-badge').isVisible(), true, 'Chat shows the session bar with its state badge');
-  assert.equal(await chatBar.locator('button[data-action="show-chat"]').getAttribute('aria-pressed'), 'true', 'the Chat button reads pressed while Chat shows');
+  assert.equal((await readChatViewMenuItem(page)).isChecked, true, 'the Chat view menu item reads checked while Chat shows');
   await chatBar.locator('button[data-action="back-to-board"]').click();
   await page.locator('.phone-board-list button.session-row').first().click();
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CARD_TIMEOUT_MS });
@@ -1174,7 +1186,7 @@ export async function verifyChatStaysDefaultOnPhone(
   await shellRow.click();
   await page.locator('.phone-terminal .terminal-wrap').waitFor({ timeout: CARD_TIMEOUT_MS });
   assert.equal(await page.locator('.session-chat').count(), 0, 'a shell session opens directly in the terminal even when Chat is the remembered view');
-  assert.equal(await page.locator('.phone-terminal-bar button[data-action="show-chat"]').isVisible(), false, 'a shell session hides the Chat button in the phone session bar');
+  assert.equal((await readChatViewMenuItem(page)).isShown, false, 'a shell session hides the Chat view menu item');
   await page.locator('.phone-nav > .phone-nav-item[data-screen="terminal"]').click();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.session-chat').count(), 0, 'tapping the Session tab on a shell session keeps it on the terminal');
@@ -1182,9 +1194,9 @@ export async function verifyChatStaysDefaultOnPhone(
   await page.locator('.phone-board-list button.session-row:not([data-shell])').first().click();
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CARD_TIMEOUT_MS });
   await verifyPhoneChatRestoresAfterDelayedSnapshot(page, controlFaults);
-  await page.locator('button[data-action="show-terminal"]:visible').click();
+  await toggleChatView(page);
   await page.locator('.session-chat').waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
-  assert.equal(await page.locator('button[data-action="show-terminal"]:visible').getAttribute('aria-pressed'), 'true', 'the Terminal button reads pressed while the terminal shows');
+  assert.equal((await readChatViewMenuItem(page)).isChecked, false, 'the Chat view menu item reads unchecked while the terminal shows');
   await page.locator('button[data-action="back-to-board"]:visible').click();
   await page.locator('.phone-board-list button.session-row:not([data-shell])').first().click();
   await page.locator('.phone-terminal .terminal-wrap').waitFor({ timeout: CARD_TIMEOUT_MS });

@@ -18,6 +18,7 @@ export interface SessionPage {
   didCloseByOperator?(): void;
   focusInput?(): void;
   attachButton?(button: HTMLElement, style: ButtonStyle): void;
+  isInSessionMenu?: boolean;
 }
 
 export interface SessionPageHost {
@@ -83,6 +84,19 @@ export function isSessionPageOpen(pageId: string, sessionId: string) {
   return openPage?.page.id === pageId && openPage.sessionId === sessionId;
 }
 
+export function canOpenSessionPage(pageId: string, sessionId: string) {
+  const page = pages.find((registered) => registered.id === pageId);
+  return !!page && host?.sessionId() === sessionId && page.isAvailableFor(sessionId);
+}
+
+export function toggleSessionPage(pageId: string, sessionId: string) {
+  if (isSessionPageOpen(pageId, sessionId)) {
+    closeSessionPageAsOperator();
+    return;
+  }
+  openSessionPage(pageId, sessionId);
+}
+
 export function openSessionPage(pageId: string, sessionId: string, target: string | null = null) {
   const page = pages.find((registered) => registered.id === pageId);
   if (!page || !host || host.sessionId() !== sessionId || !page.isAvailableFor(sessionId)) return;
@@ -112,7 +126,7 @@ export function closeSessionPage() {
   announceSessionPageChange(page.id, sessionId);
 }
 
-export function closeSessionPageAsOperator() {
+function closeSessionPageAsOperator() {
   openPage?.page.didCloseByOperator?.();
   closeSessionPage();
 }
@@ -161,8 +175,8 @@ export function createSessionPageButtons({ style }: { style: ButtonStyle }) {
     const control = button({ variant: 'icon', size: isHeader ? 'small' : undefined, label: page.label, icon, action });
     control.addEventListener('click', () => {
       if (!shownSessionId) return;
-      if (isHeader && isSessionPageOpen(page.id, shownSessionId)) {
-        closeSessionPageAsOperator();
+      if (isHeader) {
+        toggleSessionPage(page.id, shownSessionId);
         return;
       }
       openSessionPage(page.id, shownSessionId);
@@ -187,13 +201,15 @@ export function createSessionPageButtons({ style }: { style: ButtonStyle }) {
   }
 
   function paintAll() {
-    for (const page of pages) paint(page);
+    for (const page of pages) {
+      if (!page.isInSessionMenu) paint(page);
+    }
   }
 
   onSessionPageChange((pageId, sessionId) => {
     if (sessionId !== null && sessionId !== shownSessionId) return;
     const page = pages.find((registered) => registered.id === pageId);
-    if (page) paint(page);
+    if (page && !page.isInSessionMenu) paint(page);
   });
   paintAll();
 
