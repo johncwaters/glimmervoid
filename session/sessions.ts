@@ -4,7 +4,6 @@ import { createCompactionTracking, observeCompaction, finishCompaction, isCompac
 import { isCompactionRestoreEvent } from "../shared/compaction-restore-events.ts";
 import type { CompactionTracking } from "./core/compaction-core.ts";
 import { HOOK_TOOLS } from './core/hook-tools.ts';
-import { saneYoloHomeDir } from "../server/hook-tools.ts";
 import { DEFAULT_TERMINAL_COLORS } from "./core/terminal-color-query.ts";
 import type { TerminalColors } from "./core/terminal-color-query.ts";
 import type { InputReadyCondition } from "./core/input-ready-core.ts";
@@ -26,10 +25,9 @@ import type { SessionPromptNotes } from "./session-prompt-notes.ts";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { execFile } from "../server/child-process-safe.ts";
-import { createPtyDriver } from "./drivers/pty-driver.ts";
 import type { PtyDriver, PtySpawn, SessionPty } from "./drivers/pty-driver.ts";
-import { createAcpDriver } from "./drivers/acp-driver.ts";
-import { NO_TERMINAL_MEMBERS, SESSION_DRIVER_EVENTS } from "./drivers/driver.ts";
+import { createSessionDriver } from "./drivers/create-driver.ts";
+import { SESSION_DRIVER_EVENTS } from "./drivers/driver.ts";
 import type { DriverEvent, DriverPermissionRequest, DriverQuestion, SessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
 import { ACP_TURN_AT_START, acpStatusEventFor, stepAcpStatus } from "./core/acp-status-core.ts";
 import type { AcpStatusInput, AcpTurn } from "./core/acp-status-core.ts";
@@ -288,22 +286,6 @@ type TitleGate = "open" | "quiet";
 type HookPromptReporting = "none" | "hooks";
 type ResumeCaptureMode = "active" | "suppressed";
 
-function createStoppedDriver(): SessionDriver {
-  return {
-    hasTerminal: false,
-    pid: null,
-    scopeUnit: null,
-    isLive: false,
-    start() {},
-    send() { return { ok: false, kind: "refused", reason: "no-pty" }; },
-    interrupt() {},
-    stop() { return false; },
-    subscribe() { return () => {}; },
-    ...NO_TERMINAL_MEMBERS,
-    liveHandle: () => null,
-  };
-}
-
 class Session extends EventEmitter {
   _taskTitle: SessionTaskTitleController;
   _promptNotes: SessionPromptNotes;
@@ -341,7 +323,6 @@ class Session extends EventEmitter {
   _recorder: SessionRecorderPort | null;
   _deliveredSecretValues: readonly string[] = [];
   _driver: SessionDriver;
-  _pty: PtyDriver | null;
   _acpLaunch: Extract<SessionDriverChoice, { kind: "acp" }> | null;
   _stoppedReason: string | null;
   _acpTurn: AcpTurn = ACP_TURN_AT_START;
@@ -576,47 +557,7 @@ class Session extends EventEmitter {
     this._acpLaunch = driver.kind === "acp" ? driver : null;
     this._stoppedReason = driver.kind === "stopped" ? driver.reason : null;
     this.failureReason = this._stoppedReason;
-    this._pty = driver.kind === "pty" ? createPtyDriver({
-      sessionId: id,
-      spawn: ptySpawn,
-      platform: () => this._platform,
-      inputReadyCondition: () => this._inputReadyCondition(),
-      isInputReady: () => this._startupSignals.has("ready"),
-      noteInputReady: () => this._noteInputReady(),
-      noteOutput: (data) => this._noteOutput(data),
-      feedTitle: (data) => this._feedTitle(data),
-      terminalColors: () => this._getTerminalColors(),
-      signalsWindowChange: () => this._launch.hasActiveSandbox,
-      killTree: (pid) => this._reaper.kill(pid),
-      onSocketFailure: () => this.kill(),
-      maxBytes: replayBufferKB * 1024,
-      getState: () => this.state,
-      isBetweenTurns: () => this.isBetweenTurns(),
-      isDestroyed: () => this._destroyed,
-      lastOperatorInputAt: () => this._lastOperatorInputAt,
-      write: (text) => this.write(text),
-      start: () => { this.start(); },
-      restart: () => { this.restart(); },
-      on: (event, listener) => { this.on(event, listener); },
-      off: (event, listener) => { this.off(event, listener); },
-      screenKeeperFactory,
-      onPasteExpired: (text) => { console.warn(`[session:${this.name}] dropped a queued paste of ${text.length} characters: the agent never became ready to take it (state ${this.state})`); },
-    }) : null;
-    this._driver = this._pty ?? (driver.kind === "stopped" ? createStoppedDriver() : createAcpDriver({
-      clientName: "glimmervoid",
-      clientVersion: this._acpLaunch?.clientVersion ?? "",
-      mcpServers: this._acpLaunch?.mcpServers ?? [],
-      killTree: (pid, scopeUnit) => {
-        this._reaper.kill(pid);
-        if (scopeUnit !== null) this._reaper.killReap = this._reaper.reapTreeOnce(pid, scopeUnit);
-      },
-      agentId: this.agentId,
-      saneYolo: () => {
-        const tool = this._hookTools.find((candidate) => candidate.id === "saneYolo");
-        return tool === undefined ? null : { tool, homeDir: saneYoloHomeDir() };
-      },
-      onSaneYoloCoverageChange: (isCovered) => { this._hooks.setSaneYoloActive(isCovered); },
-    }));
+    this._driver = createSessionDriver(driver, this, { spawn: ptySpawn, replayBufferKB, screenKeeperFactory });
     this._driver.subscribe((event) => this._onDriverEvent(event));
     this._chatOutbox = createChatOutbox({
       canTakeMessage: () => this.hasLivePty && this.isBetweenTurns() && this._isAgentReadyForChat(),
@@ -636,7 +577,7 @@ class Session extends EventEmitter {
       noteNotTaken: () => this.enterCheckTerminal(),
       emitChange: (chatOutbox) => this.emit("chat-outbox-change", { chatOutbox }),
     });
-    this._pty?.output.onDeliveryIdle(() => this._chatOutbox.drain());
+    this._driver.terminal?.output.onDeliveryIdle(() => this._chatOutbox.drain());
     this.on("state-change", ({ from, to }: { from: SessionState; to: SessionState }) => {
       if (startsTurn(from, to)) this._chatOutbox.noteTurnStarted();
       this._chatOutbox.drain();
