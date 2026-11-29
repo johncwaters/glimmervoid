@@ -9,24 +9,17 @@ export interface StorageAdapter {
   removeItem(key: string): void;
 }
 
-export interface PersistedCoreOptions<Value> {
+interface PersistedCoreOptions<Value> {
   key: string;
   schema: PersistedSchema<Value>;
   fallback: Value;
   storage: StorageAdapter;
 }
 
-export interface PersistedCore<Value> {
+interface PersistedCore<Value> {
   read(): Value;
   write(value: Value): Value;
   clear(): Value;
-}
-
-export interface PruneSessionStorageKeysOptions {
-  prefix: string;
-  liveSessionIds: ReadonlySet<string>;
-  keys: readonly string[];
-  removeItem(key: string): void;
 }
 
 export function createPersistedCore<Value>({ key, schema, fallback, storage }: PersistedCoreOptions<Value>): PersistedCore<Value> {
@@ -88,18 +81,4 @@ export function extractSessionIdFromPrefixedKey(prefix: string, key: string): st
   const sessionId = separatorIndex === -1 ? suffix : suffix.slice(0, separatorIndex);
   if (sessionId === '') return null;
   return sessionId;
-}
-
-export function pruneSessionStorageKeys({ prefix, liveSessionIds, keys, removeItem }: PruneSessionStorageKeysOptions): string[] {
-  const removedKeys: string[] = [];
-  for (const key of keys) {
-    const sessionId = extractSessionIdFromPrefixedKey(prefix, key);
-    if (sessionId === null || liveSessionIds.has(sessionId)) continue;
-    try {
-      removeItem(key);
-      removedKeys.push(key);
-    } catch {
-    }
-  }
-  return removedKeys;
 }

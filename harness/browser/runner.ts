@@ -18,7 +18,7 @@ import { verifyPhoneChanges, verifyReviewChanges } from './review-changes.ts';
 import { verifySolidHello } from './solid-hello.ts';
 import { verifySolidIsland } from './solid-island.ts';
 import { verifySolidStoreSignal } from './solid-store-signal.ts';
-import { verifyStateCore } from './state-core.ts';
+import { verifyStateCore, verifyStateCoreEdges } from './state-core.ts';
 import { verifyContinuity } from './continuity.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { controlServerFrameDelayMs } from './control-faults-core.ts';
@@ -1718,7 +1718,9 @@ export async function runCase({
     if (step.kind === 'assert-state-core') {
       const check = await verifyStateCore(viewer.page);
       if (!check.ok) return failedOutcome('state-core', check.detail);
-      return passedOutcome('state-core', check.detail);
+      const edgesCheck = await verifyStateCoreEdges(viewer.page);
+      if (!edgesCheck.ok) return failedOutcome('state-core', edgesCheck.detail);
+      return passedOutcome('state-core', `${check.detail}; ${edgesCheck.detail}`);
     }
     if (step.kind === 'assert-continuity') {
       const check = await verifyContinuity({

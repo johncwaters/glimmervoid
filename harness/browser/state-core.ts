@@ -578,3 +578,157 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
     },
   );
 }
+
+type SeqEdgesModule = typeof import('../../public/state/seq.ts');
+type PersistEdgesModule = typeof import('../../public/state/persist.ts');
+type HooksEdgesModule = typeof import('../../public/state/collections/hooks.ts');
+type SettingsEdgesModule = typeof import('../../public/state/collections/settings.ts');
+type SettingsCoreEdgesModule = typeof import('../../public/state/settings-core.ts');
+type ActionEdgesModule = typeof import('../../public/state/define-action.ts');
+type ActionStatusEdgesModule = typeof import('../../public/action-status.ts');
+
+export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckResult> {
+  return page.evaluate(async (moduleUrls: Record<string, string>) => {
+    const seqMod = (await import(moduleUrls.seq)) as SeqEdgesModule;
+    const persistMod = (await import(moduleUrls.persist)) as PersistEdgesModule;
+    const hooksMod = (await import(moduleUrls.hooks)) as HooksEdgesModule;
+    const settingsMod = (await import(moduleUrls.settings)) as SettingsEdgesModule;
+    const settingsCoreMod = (await import(moduleUrls.settingsCore)) as SettingsCoreEdgesModule;
+    const actionMod = (await import(moduleUrls.action)) as ActionEdgesModule;
+    const actionStatusMod = (await import(moduleUrls.actionStatus)) as ActionStatusEdgesModule;
+    const failures: string[] = [];
+    const flushMicrotasks = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    const settlesWithin = (promise: Promise<unknown>, timeoutMs: number) => Promise.race([
+      promise.then(() => true, () => true),
+      new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), timeoutMs); }),
+    ]);
+
+    const farSeqWait = seqMod.whenSeqReached(seqMod.currentSeq() + 100000);
+    seqMod.resetSeq(seqMod.currentSeq());
+    if (!(await settlesWithin(farSeqWait, 1000))) failures.push('seq: a snapshot reset did not settle a waiter for a seq never reached');
+
+    const persistKey = 'glimmervoid-state-edges-probe';
+    const sessionPrefix = 'glimmervoid-state-edges-session:';
+    const draftSchema = {
+      safeParse: (value: unknown) => {
+        const isDraft = typeof value === 'object' && value !== null
+          && typeof (value as { text?: unknown }).text === 'string'
+          && typeof (value as { count?: unknown }).count === 'number'
+          && (value as { count: number }).count >= 0;
+        return isDraft ? { success: true as const, data: value as { text: string; count: number } } : { success: false as const };
+      },
+      parse: (value: unknown) => {
+        const parsed = draftSchema.safeParse(value);
+        if (!parsed.success) throw new Error('not a draft');
+        return parsed.data;
+      },
+    };
+    const originalSetItem = Storage.prototype.setItem;
+    try {
+      window.localStorage.setItem(persistKey, '{not-json');
+      const corruptDraft = persistMod.definePersisted<{ text: string; count: number }>({ key: persistKey, schema: draftSchema, fallback: { text: '', count: 0 } });
+      if (JSON.stringify(corruptDraft.read()) !== '{"text":"","count":0}') failures.push(`persist: corrupt JSON did not fall back: ${JSON.stringify(corruptDraft.read())}`);
+      window.localStorage.setItem(persistKey, JSON.stringify({ text: 'ok', count: -5 }));
+      const invalidDraft = persistMod.definePersisted<{ text: string; count: number }>({ key: persistKey, schema: draftSchema, fallback: { text: '', count: 0 } });
+      const invalidRead = invalidDraft.read();
+      if (JSON.stringify(invalidRead) !== '{"text":"","count":0}') failures.push(`persist: a value the schema refuses did not fall back: ${JSON.stringify(invalidRead)}`);
+      invalidRead.count = 99;
+      if (invalidDraft.clear().count !== 0) failures.push('persist: changing a returned fallback changed the next fallback');
+      let didRefuseInvalidWrite = false;
+      try {
+        invalidDraft.write({ text: 'bad', count: -1 });
+      } catch {
+        didRefuseInvalidWrite = true;
+      }
+      if (!didRefuseInvalidWrite) failures.push('persist: a write the schema refuses was accepted');
+      Storage.prototype.setItem = () => { throw new Error('QuotaExceededError'); };
+      const quotaWrite = invalidDraft.write({ text: 'survives', count: 1 });
+      Storage.prototype.setItem = originalSetItem;
+      await flushMicrotasks();
+      if (quotaWrite.text !== 'survives' || invalidDraft.read().text !== 'survives') failures.push('persist: a full storage lost the written value in the page');
+
+      window.localStorage.setItem(`${sessionPrefix}live-2:cursor`, '12');
+      window.localStorage.setItem(`${sessionPrefix}dead-2:cursor`, '4');
+      window.localStorage.setItem('glimmervoid-state-edges-other:dead-2', '"untouched"');
+      persistMod.cleanupSessionPersistedKeys(sessionPrefix, new Set(['live-2']));
+      if (window.localStorage.getItem(`${sessionPrefix}live-2:cursor`) === null) failures.push('persist: cleanup removed a live session suffixed key');
+      if (window.localStorage.getItem(`${sessionPrefix}dead-2:cursor`) !== null) failures.push('persist: cleanup left a dead session suffixed key');
+      if (window.localStorage.getItem('glimmervoid-state-edges-other:dead-2') === null) failures.push('persist: cleanup removed a key under another prefix');
+    } finally {
+      Storage.prototype.setItem = originalSetItem;
+      window.localStorage.removeItem(persistKey);
+      window.localStorage.removeItem(`${sessionPrefix}live-2:cursor`);
+      window.localStorage.removeItem(`${sessionPrefix}dead-2:cursor`);
+      window.localStorage.removeItem('glimmervoid-state-edges-other:dead-2');
+    }
+
+    const probeHookId = 'state-edges-probe-hook';
+    const hasProbeHook = () => (hooksMod.hooksSnapshot().report?.hooks ?? []).some((hook) => (hook as { id?: unknown }).id === probeHookId);
+    const probeReport = (requestId?: string) => ({
+      type: 'hooks-report' as const,
+      ...(requestId ? { requestId } : {}),
+      hooks: [{ id: probeHookId, name: 'Probe', event: 'Stop', type: 'command', command: 'true', enabled: true }],
+    });
+    hooksMod.requestHooksReport({ force: true });
+    hooksMod.applyHooksReport(probeReport('state-edges-stale-request') as never);
+    await flushMicrotasks();
+    if (hasProbeHook()) failures.push('hooks: a report for an older request replaced the list');
+    hooksMod.applyHooksReport(probeReport() as never);
+    await flushMicrotasks();
+    if (!hasProbeHook()) failures.push('hooks: an unsolicited report was dropped');
+    hooksMod.requestHooksReport({ force: true });
+    const hooksRestoreDeadline = Date.now() + 5000;
+    while (hasProbeHook() && Date.now() < hooksRestoreDeadline) await new Promise((resolve) => { setTimeout(resolve, 50); });
+    if (hasProbeHook()) failures.push('hooks: the real report did not come back after the probe');
+
+    const noticeSource = 'State edges probe';
+    const settingsBefore = JSON.stringify(settingsMod.settingsPayloadSnapshot());
+    let refuseSettingsReply: (reply: never) => void = () => {};
+    const runSettingsProbe = actionMod.defineAction<Record<string, never>>({
+      type: 'update-settings',
+      noticeSource,
+      rollbackNotice: 'State edges settings probe rolled back',
+      optimistic: (_input, apply) => {
+        apply(settingsMod.default, (draft) => {
+          settingsCoreMod.applyOptimisticSettingsPatch(draft, {
+            teamReview: { enabled: true, skill: 'old-skill' },
+            workflows: {
+              enabled: true,
+              rules: [
+                { id: 'r1', name: 'Rule 1', enabled: false },
+                { id: 'r2', name: 'Rule 2', enabled: true },
+              ],
+            },
+          });
+          settingsCoreMod.applyOptimisticSettingsPatch(draft, {
+            teamReview: { skill: 'new-skill' },
+            workflows: { rules: [{ id: 'r1', enabled: true }] },
+          });
+        });
+      },
+      request: () => new Promise((resolve) => { refuseSettingsReply = resolve as never; }),
+    });
+    const settingsProbe = runSettingsProbe({});
+    await flushMicrotasks();
+    const patched = settingsMod.settingsPayloadSnapshot() as { teamReview?: unknown; workflows?: unknown };
+    if (JSON.stringify(patched.teamReview) !== '{"enabled":true,"skill":"new-skill"}') failures.push(`settings: a nested patch lost a sibling key: ${JSON.stringify(patched.teamReview)}`);
+    const expectedWorkflows = '{"enabled":true,"rules":[{"id":"r1","name":"Rule 1","enabled":true},{"id":"r2","name":"Rule 2","enabled":true}]}';
+    if (JSON.stringify(patched.workflows) !== expectedWorkflows) failures.push(`settings: a workflow rule toggle did not merge by id: ${JSON.stringify(patched.workflows)}`);
+    refuseSettingsReply({ type: 'error', error: 'state edges probe' } as never);
+    await settingsProbe;
+    await flushMicrotasks();
+    actionStatusMod.clearHeaderError(noticeSource);
+    if (JSON.stringify(settingsMod.settingsPayloadSnapshot()) !== settingsBefore) failures.push('settings: the refused probe did not roll back');
+
+    if (failures.length > 0) return { ok: false, detail: failures.join('; ') };
+    return { ok: true, detail: 'seq reset, persist fallback and cleanup, hooks stale report, settings nested merge verified' };
+  }, {
+    seq: SEQ_MODULE_URL,
+    persist: PERSIST_MODULE_URL,
+    hooks: '/state/collections/hooks.ts',
+    settings: '/state/collections/settings.ts',
+    settingsCore: '/state/settings-core.ts',
+    action: ACTION_MODULE_URL,
+    actionStatus: ACTION_STATUS_MODULE_URL,
+  });
+}
