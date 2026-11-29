@@ -16,19 +16,9 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/board-session/ask-card.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
       "public/board-session/board-session-view.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 4,
-        "onControlMessage": 0
-      },
-      "public/board-session/studio-guide.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 2,
         "onControlMessage": 0
       },
       "public/chat/chat-page.ts": {
@@ -352,7 +342,6 @@
       "agent-account-cancel",
       "agent-account-code",
       "agent-account-sign-in",
-      "board-ask-answer",
       "cancel-wake",
       "secret-decision",
       "secret-revoke",
@@ -360,7 +349,6 @@
       "session-doc-save",
       "sign-in-start",
       "start-remote-setup",
-      "studio-guide",
       "wake-at-limit-reset"
     ],
     "frozen": [

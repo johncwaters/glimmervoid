@@ -1,8 +1,9 @@
 import { el } from '../dom-helpers.ts';
-import { sendControlRequest } from '../control-ws.ts';
+import studioGuideAction from '../state/actions/studio-guide.ts';
+import studioCollection from '../state/collections/studio.ts';
+import { watchCollection } from '../state/define-collection.ts';
 import type { StudioGuideStep } from '#shared/contracts/studio-guide.ts';
 
-const GUIDE_TIMEOUT_MS = 10000;
 const WELCOME_TITLE_TEXT = 'Your repo as a map';
 const CORNER_TITLE_TEXT = 'Getting started';
 const WELCOME_LEAD_TEXT = 'Each box is a part of the repo. Agents show up on the boxes they work on.';
@@ -20,7 +21,7 @@ export type StudioMapState = 'drawn' | 'absent' | 'building' | 'failed';
 export interface StudioGuide {
   element: HTMLElement;
   show(mapState: StudioMapState, repoLabel: string): void;
-  markDone(step: StudioGuideStep): void;
+  markDone(step: StudioGuideStep): Promise<void>;
   isShowingWelcome(): boolean;
 }
 
@@ -45,16 +46,24 @@ export function createStudioGuide(): StudioGuide {
   mapLine.setAttribute('role', 'status');
   element.append(title, lead, stepList, mapLine);
 
-  let doneSteps: ReadonlySet<StudioGuideStep> | null = null;
   let shownMapState: StudioMapState = 'drawn';
   let shownRepoLabel = '';
   let hasShownDrawnMap = false;
 
   const isShowingWelcome = () => !hasShownDrawnMap && (shownMapState === 'building' || shownMapState === 'failed');
 
-  const isFinished = () => doneSteps !== null && GUIDE_STEPS.every((step) => doneSteps?.has(step));
+  const doneStepsOf = (): ReadonlySet<StudioGuideStep> | null => {
+    const guideDoneSteps = studioCollection.state.guideDoneSteps;
+    return guideDoneSteps === null ? null : new Set(guideDoneSteps);
+  };
+
+  const isFinished = () => {
+    const doneSteps = doneStepsOf();
+    return doneSteps !== null && GUIDE_STEPS.every((step) => doneSteps.has(step));
+  };
 
   const paint = () => {
+    const doneSteps = doneStepsOf();
     element.hidden = doneSteps === null || isFinished();
     if (element.hidden) return;
     const isWelcome = isShowingWelcome();
@@ -67,13 +76,8 @@ export function createStudioGuide(): StudioGuide {
     for (const [step, row] of stepRowByStep) row.toggleAttribute('data-done', doneSteps?.has(step) === true);
   };
 
-  const adopt = (reply: { type: string; ok?: boolean; doneSteps?: readonly StudioGuideStep[] }) => {
-    if (reply.type !== 'studio-guide-result' || reply.ok !== true) return;
-    doneSteps = new Set(reply.doneSteps ?? []);
-    paint();
-  };
-
-  sendControlRequest('studio-guide', { step: null }, { timeoutMs: GUIDE_TIMEOUT_MS }).then(adopt).catch(() => {});
+  watchCollection(studioCollection, (state) => state.guideDoneSteps?.join(' ') ?? null, () => paint());
+  void studioGuideAction({ step: null });
 
   return {
     element,
@@ -84,8 +88,8 @@ export function createStudioGuide(): StudioGuide {
       paint();
     },
     markDone: (step) => {
-      if (doneSteps?.has(step)) return;
-      sendControlRequest('studio-guide', { step }, { timeoutMs: GUIDE_TIMEOUT_MS }).then(adopt).catch(() => {});
+      if (doneStepsOf()?.has(step)) return Promise.resolve();
+      return studioGuideAction({ step }).then(() => {});
     },
     isShowingWelcome: () => !element.hidden && isShowingWelcome(),
   };

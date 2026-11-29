@@ -1,6 +1,6 @@
 import type { OpenBoardAsk } from '#shared/contracts/control/board-session-messages.ts';
-import { errorMessage } from '#shared/text.ts';
-import { sendControlRequest } from '../control-ws.ts';
+import boardAskAnswerAction from '../state/actions/board-ask-answer.ts';
+import type { ActionFailure } from '../state/define-action.ts';
 import { el } from '../dom-helpers.ts';
 import { button } from '../ui/button.ts';
 import { questionCardOf } from '../chat/chat-cards.ts';
@@ -9,10 +9,15 @@ import { withoutRecommendedSuffix } from '#shared/contracts/question-manager.ts'
 import { CHAT_SEND_MAX_CHARS } from '#shared/contracts/control/session-messages.ts';
 import type { Camera } from '../whiteboard/board-gl-renderer.ts';
 
-const ANSWER_TIMEOUT_MS = 10000;
 const BOARD_QUESTION_TOPIC = 'Board question';
 const CARD_RING_COVER = 5;
 const NOT_SENT_TEXT = 'The answer was not sent.';
+
+function answerFailureText(failure: ActionFailure): string {
+  const reply = failure.refusedReply;
+  if (reply === null) return `Could not confirm the answer was sent: ${failure.cause}`;
+  return reply.type === 'board-ask-answer-result' ? reply.error ?? NOT_SENT_TEXT : NOT_SENT_TEXT;
+}
 
 export interface AskCards {
   element: HTMLElement;
@@ -81,16 +86,10 @@ function createAskCard(boardId: string, shown: OpenBoardAsk): HTMLElement {
   const sendAnswer = (answer: string) => {
     answerForm.failure.textContent = '';
     setBusy(true);
-    sendControlRequest('board-ask-answer', { boardId, askBoxId: shown.askBoxId, answer }, { timeoutMs: ANSWER_TIMEOUT_MS })
-      .then((reply) => {
-        setBusy(false);
-        if (reply.type === 'board-ask-answer-result' && reply.ok) return;
-        answerForm.failure.textContent = reply.type === 'board-ask-answer-result' ? reply.error ?? NOT_SENT_TEXT : NOT_SENT_TEXT;
-      })
-      .catch((reason: unknown) => {
-        setBusy(false);
-        answerForm.failure.textContent = `Could not confirm the answer was sent: ${errorMessage(reason)}`;
-      });
+    void boardAskAnswerAction({ boardId, askBoxId: shown.askBoxId, answer, describeFailure: answerFailureText }).then((outcome) => {
+      setBusy(false);
+      if (!outcome.ok) answerForm.failure.textContent = answerFailureText(outcome);
+    });
   };
 
   element.addEventListener('pointerdown', (event) => event.stopPropagation());

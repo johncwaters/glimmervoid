@@ -64,6 +64,9 @@ const MODULE_URLS = {
   packDataCollection: '/state/collections/pack-data.ts',
   packBridgeHost: '/packs/pack-bridge-host.ts',
   repoRootsAdder: '/onboarding/repo-roots-adder.ts',
+  studioGuide: '/board-session/studio-guide.ts',
+  askCard: '/board-session/ask-card.ts',
+  boardAskAnswer: '/state/actions/board-ask-answer.ts',
   repositoryClonesCollection: '/state/collections/repository-clones.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
   agentLogins: '/agent-logins.ts',
@@ -979,6 +982,55 @@ function registerPastedCloneAction(page: Page, optimisticSuffix: string, fireSel
   }, { containerId: CLONE_ADDER_CONTAINER_ID, suffix: optimisticSuffix, buttonSelector: fireSelector, cloneSource: source });
 }
 
+
+const STUDIO_CASE_CONTAINER_ID = 'continuity-studio-case';
+const ASK_CASE_BOARD_ID = 'continuity-board';
+const ASK_CASE_BOX_ID = 'continuity-ask';
+
+function stubStudioGuideReplies(faults: ControlFaultController): void {
+  faults.stubRequestReply('studio-guide', (frame, nextSeq) => ({
+    reply: { type: 'studio-guide-result', ok: true, doneSteps: typeof frame.step === 'string' ? [frame.step] : [], appliedSeq: nextSeq },
+    push: { type: 'hooks-updated', count: 0 },
+  }));
+}
+
+async function mountContinuityStudioGuide(page: Page): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.studioGuide, MODULE_URLS.studioCollection, MODULE_URLS.defineCollection]);
+  await page.evaluate(({ guideUrl, defineCollectionUrl, containerId }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('studio', { type: 'studio-guide-result', ok: true, doneSteps: [] });
+    document.getElementById(containerId)?.remove();
+    const container = document.createElement('div');
+    container.id = containerId;
+    const createStudioGuide = cache[guideUrl].createStudioGuide as () => { element: HTMLElement; show: (mapState: string, repoLabel: string) => void; markDone: (step: string) => Promise<void> };
+    const guide = createStudioGuide();
+    container.append(guide.element);
+    document.body.append(container);
+    guide.show('drawn', 'continuity');
+    Reflect.set(window, '__continuityStudioGuide', guide);
+  }, { guideUrl: MODULE_URLS.studioGuide, defineCollectionUrl: MODULE_URLS.defineCollection, containerId: STUDIO_CASE_CONTAINER_ID });
+  await page.locator(`#${STUDIO_CASE_CONTAINER_ID} .bs-guide-step`).first().waitFor({ state: 'visible', timeout: 5000 });
+}
+
+async function mountContinuityAskCard(page: Page): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.askCard, MODULE_URLS.studioCollection, MODULE_URLS.boardAskAnswer]);
+  await page.evaluate(({ askCardUrl, containerId, boardId, askBoxId }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    document.getElementById(containerId)?.remove();
+    const container = document.createElement('div');
+    container.id = containerId;
+    const createAskCards = cache[askCardUrl].createAskCards as () => { element: HTMLElement; paint: (board: string, asks: unknown[], camera: { x: number; y: number; scale: number }) => unknown };
+    const askCards = createAskCards();
+    container.append(askCards.element);
+    document.body.append(container);
+    askCards.paint(boardId, [{ askBoxId, ask: { sessionId: 'continuity', question: 'Which way?', options: ['Left', 'Right'] }, rect: { x: 0, y: 0, width: 320, height: 200 } }], { x: 0, y: 0, scale: 1 });
+  }, { askCardUrl: MODULE_URLS.askCard, containerId: STUDIO_CASE_CONTAINER_ID, boardId: ASK_CASE_BOARD_ID, askBoxId: ASK_CASE_BOX_ID });
+}
+
+async function unmountContinuityStudioCase(page: Page): Promise<void> {
+  await page.evaluate((containerId) => { document.getElementById(containerId)?.remove(); }, STUDIO_CASE_CONTAINER_ID);
+}
+
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
     name: 'add-repo-roots',
@@ -1721,6 +1773,64 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       }
       await registerPastedCloneAction(page, ': Cancelled', 'button[aria-label="Cancel the clone of the pasted URL"]', source);
       return { cleanup: () => unmountContinuityCloneAdder(page) };
+    },
+  },
+  {
+    name: 'studio-guide',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx) {
+      const { page, faults } = ctx;
+      stubStudioGuideReplies(faults);
+      await mountContinuityStudioGuide(page);
+      await page.evaluate((containerId) => {
+        const readValue = (): string => (document.querySelector(`#${containerId} .bs-guide-step`)?.hasAttribute('data-done') ? 'done' : 'open');
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === 'done',
+          fire: () => {
+            const guide = Reflect.get(window, '__continuityStudioGuide') as { markDone: (step: string) => Promise<void> };
+            Reflect.set(window, '__continuityActionPromise', guide.markDone('talk'));
+          },
+        });
+      }, STUDIO_CASE_CONTAINER_ID);
+      return { cleanup: () => unmountContinuityStudioCase(page) };
+    },
+  },
+  {
+    name: 'board-ask-answer',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply('board-ask-answer', (_frame, nextSeq) => ({
+          reply: { type: 'board-ask-answer-result', ok: true, appliedSeq: nextSeq },
+          push: { type: 'hooks-updated', count: 0 },
+        }));
+      }
+      await mountContinuityAskCard(page);
+      await page.evaluate(({ containerId, studioUrl, answerUrl, boardId, askBoxId }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const studio = cache[studioUrl].default as { state: { askAnswersInFlight: string[] } };
+        const askAnswerKey = cache[answerUrl].askAnswerKey as (board: string, box: string) => string;
+        const key = askAnswerKey(boardId, askBoxId);
+        const readValue = (): string => (studio.state.askAnswersInFlight.includes(key) ? 'sending' : 'idle');
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === 'sending',
+          fire: () => {
+            document.querySelector<HTMLElement>(`#${containerId} .chat-card-option`)?.click();
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+              const deadline = performance.now() + 12000;
+              const poll = (): void => {
+                if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
+                setTimeout(poll, 20);
+              };
+              setTimeout(poll, 20);
+            }));
+          },
+        });
+      }, { containerId: STUDIO_CASE_CONTAINER_ID, studioUrl: MODULE_URLS.studioCollection, answerUrl: MODULE_URLS.boardAskAnswer, boardId: ASK_CASE_BOARD_ID, askBoxId: ASK_CASE_BOX_ID });
+      return { cleanup: () => unmountContinuityStudioCase(page) };
     },
   },
   {

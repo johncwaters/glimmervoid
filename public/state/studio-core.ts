@@ -3,6 +3,7 @@ import type { SessionMapBoxes, StudioMapArea } from '#shared/contracts/control/b
 import type { SessionProgressAnswer } from '#shared/contracts/director-digests.ts';
 import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import type { BoxChoice } from '../board-session/branch-core.ts';
+import type { StudioGuideStep } from '#shared/contracts/studio-guide.ts';
 
 export interface DirectorVerdict {
   chatLine: string | null;
@@ -29,6 +30,8 @@ export interface StudioCollectionState {
   digestRevisionBySessionId: Record<string, number>;
   spawningBoxIds: string[];
   pendingProgressQuestions: { sessionId: string; question: string }[];
+  guideDoneSteps: StudioGuideStep[] | null;
+  askAnswersInFlight: string[];
 }
 
 export interface StudioApplyContext {
@@ -56,6 +59,8 @@ export const INITIAL_STUDIO_STATE: StudioCollectionState = {
   digestRevisionBySessionId: {},
   spawningBoxIds: [],
   pendingProgressQuestions: [],
+  guideDoneSteps: null,
+  askAnswersInFlight: [],
 };
 
 function rebuildChangedBoxIndex(
@@ -232,6 +237,10 @@ export function applyStudioServerMessage(
       if (message.ok && context.confirmedFolderBoxId) {
         applyOptimisticFolderSet(draft, context.confirmedFolderBoxId, message.isOpen);
       }
+      return;
+    }
+    case 'studio-guide-result': {
+      if (message.ok) draft.guideDoneSteps = [...message.doneSteps];
       return;
     }
     case 'studio-main-ensure-result': {

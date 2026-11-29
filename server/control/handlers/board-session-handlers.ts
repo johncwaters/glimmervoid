@@ -165,7 +165,7 @@ function createBoardSessionHandlers(context: ControlContext, deps: ControlHandle
         const doneSteps = message.step === null ? await studioGuide.doneSteps() : await studioGuide.markDone(message.step);
         replyApplied(ws, message, 'studio-guide-result', { ok: true, doneSteps });
       } catch (error) {
-        replyApplied(ws, message, 'studio-guide-result', { ok: false, error: `The Studio guide was not saved: ${errorMessage(error)}` });
+        replyApplied(ws, message, 'studio-guide-result', { ok: false, error: `${message.step === null ? 'The Studio guide did not load' : 'The Studio guide was not saved'}: ${errorMessage(error)}` });
       }
     },
   } satisfies ControlHandlerTable;
