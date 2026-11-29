@@ -1883,6 +1883,10 @@
     {
       "name": "combobox",
       "definition": "The dashboard's picker primitive (public/ui/Combobox.tsx): a text field with a filtered list of options, built on Kobalte for focus, keyboard and positioning. The chat model picker is one."
+    },
+    {
+      "name": "agent account",
+      "definition": "A separate login for one agent CLI (Claude Code or Codex) with its own folder, added and signed in from the account dialog and chosen per session or lane"
     }
   ],
   "retired": [

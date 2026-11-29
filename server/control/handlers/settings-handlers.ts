@@ -243,15 +243,15 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
 
   async function answerMutatingAgentAccounts(msg: ClientMessageOf<MutatingAgentAccountMessageType>, ws: ControlSocket, act: (accounts: NonNullable<typeof agentAccounts>) => Promise<{ ok: true; accountId?: string } | { ok: false; error: string }>): Promise<void> {
     if (!agentAccounts) {
-      replyApplied(ws, msg, 'agent-accounts', { accounts: [], error: AGENT_ACCOUNTS_UNAVAILABLE });
+      replyApplied(ws, msg, 'agent-accounts-result', { ok: false, error: AGENT_ACCOUNTS_UNAVAILABLE });
       return;
     }
     const outcome = await act(agentAccounts);
     if (!outcome.ok) {
-      replyApplied(ws, msg, 'agent-accounts', { accounts: agentAccounts.list(), error: outcome.error });
+      replyApplied(ws, msg, 'agent-accounts-result', { ok: false, error: outcome.error });
       return;
     }
-    replyApplied(ws, msg, 'agent-accounts', { accounts: agentAccounts.list(), accountId: outcome.accountId });
+    replyApplied(ws, msg, 'agent-accounts-result', outcome.accountId === undefined ? { ok: true } : { ok: true, accountId: outcome.accountId });
   }
 
   function handleUpdateSettings(msg: ClientMessageOf<'update-settings'>, ws: ControlSocket): void {
@@ -645,14 +645,14 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'get-settings': (_msg, requestId, message) => ({ type: 'error', requestId, message }),
     'start-remote-setup': (_msg, requestId, message) => ({ type: 'start-remote-setup-result', requestId, ok: false, error: message }),
     'get-agent-accounts': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-account-add': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-account-sign-in': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-account-cancel': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-account-code': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-account-remove': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-account-rename': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-account-default': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
-    'agent-lane-account': (_msg, requestId, message) => ({ type: 'agent-accounts', requestId, accounts: [], error: message }),
+    'agent-account-add': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
+    'agent-account-sign-in': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
+    'agent-account-cancel': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
+    'agent-account-code': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
+    'agent-account-remove': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
+    'agent-account-rename': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
+    'agent-account-default': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
+    'agent-lane-account': (_msg, requestId, message) => ({ type: 'agent-accounts-result', requestId, ok: false, error: message }),
     'update-settings': (_msg, requestId, message) => ({ type: 'settings-error', requestId, message }),
     'scan-repo-roots': (_msg, requestId, message) => ({ type: 'repo-roots-scanned', requestId, directories: [], error: message }),
     'add-repo-roots': (_msg, requestId, message) => ({ type: 'settings-error', requestId, message }),

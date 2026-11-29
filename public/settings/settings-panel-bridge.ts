@@ -1,9 +1,7 @@
 import { clock } from '#shared/clock.ts';
 import type { AgentAccountStatus, LaneAccountLane } from '#shared/contracts/agent-accounts.ts';
-import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { createActionStatus } from '../action-status.ts';
 import type { ActionStatus } from '../action-status.ts';
-import { applyAgentAccounts } from '../agent-logins.ts';
 import agentAccountDefaultAction from '../state/actions/agent-account-default.ts';
 import agentAccountRemoveAction from '../state/actions/agent-account-remove.ts';
 import agentAccountRenameAction from '../state/actions/agent-account-rename.ts';
@@ -210,43 +208,31 @@ export function readAccountPlanLimits(vendor: PlanLimitsVendor, accountId: strin
 export const agentAccountsStatus = createActionStatus('settings-agent-accounts-status');
 export const laneAccountsStatus = createActionStatus('settings-lane-accounts-status');
 
-async function sendAccountRequest(status: ActionStatus, busyText: string, send: () => Promise<ActionResult>): Promise<ServerMessage | null> {
+async function sendAccountRequest(status: ActionStatus, busyText: string, send: () => Promise<ActionResult>): Promise<string | null> {
   status.show('busy', busyText);
   const outcome = await send();
   if (!outcome.ok) {
     status.show('error', outcome.error.message);
-    return null;
+    return outcome.error.message;
   }
   status.clear();
-  return outcome.reply;
-}
-
-function applyAccountsReply(status: ActionStatus, reply: ServerMessage | null): void {
-  if (reply?.type !== 'agent-accounts') return;
-  applyAgentAccounts(reply.accounts);
-  if (reply.error) status.show('error', reply.error);
+  return null;
 }
 
 export async function removeAgentAccount(account: AgentAccountStatus): Promise<void> {
-  const reply = await sendAccountRequest(agentAccountsStatus, `Removing ${account.label}.`, () => agentAccountRemoveAction({ accountId: account.accountId }));
-  applyAccountsReply(agentAccountsStatus, reply);
+  await sendAccountRequest(agentAccountsStatus, `Removing ${account.label}.`, () => agentAccountRemoveAction({ accountId: account.accountId }));
 }
 
 export async function makeAgentAccountDefault(agent: string, account: AgentAccountStatus): Promise<void> {
-  const reply = await sendAccountRequest(agentAccountsStatus, `Making ${account.label} the default.`, () => agentAccountDefaultAction({ agent, accountId: account.accountId }));
-  applyAccountsReply(agentAccountsStatus, reply);
+  await sendAccountRequest(agentAccountsStatus, `Making ${account.label} the default.`, () => agentAccountDefaultAction({ agent, accountId: account.accountId }));
 }
 
 export async function renameAgentAccount(accountId: string, label: string): Promise<string | null> {
-  const reply = await sendAccountRequest(agentAccountsStatus, `Renaming ${label}.`, () => agentAccountRenameAction({ accountId, label }));
-  if (reply?.type !== 'agent-accounts') return 'Could not rename the account.';
-  applyAgentAccounts(reply.accounts);
-  return reply.error ?? null;
+  return sendAccountRequest(agentAccountsStatus, `Renaming ${label}.`, () => agentAccountRenameAction({ accountId, label }));
 }
 
 export async function chooseLaneAccount(lane: LaneAccountLane, value: string): Promise<void> {
-  const reply = await sendAccountRequest(laneAccountsStatus, `Saving the ${LANE_TITLES[lane]} account.`, () => agentLaneAccountAction({ lane, ...laneChoiceOf(value) }));
-  applyAccountsReply(laneAccountsStatus, reply);
+  await sendAccountRequest(laneAccountsStatus, `Saving the ${LANE_TITLES[lane]} account.`, () => agentLaneAccountAction({ lane, ...laneChoiceOf(value) }));
 }
 
 export function readUsageStatusLines(): string[] {

@@ -73,6 +73,8 @@ const MODULE_URLS = {
   repositoryClonesCollection: '/state/collections/repository-clones.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
   agentLogins: '/agent-logins.ts',
+  dialogs: '/dialogs.ts',
+  agentAccountsCollection: '/state/collections/agent-accounts.ts',
   addRepoRoots: '/state/actions/add-repo-roots.ts',
   addSession: '/state/actions/add-session.ts',
   agentAccountDefault: '/state/actions/agent-account-default.ts',
@@ -539,7 +541,7 @@ function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): Ac
       }, { bridgeUrl: MODULE_URLS.settingsBridge, requestName: name });
       if (check === 'C1' || check === 'C5') {
         faults.stubRequestReply(name, (_frame, nextSeq) => ({
-          reply: { type: 'agent-accounts', accounts: [], seq: nextSeq, appliedSeq: nextSeq },
+          reply: { type: 'agent-accounts-result', ok: true, appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
         }));
       }
@@ -1113,6 +1115,104 @@ async function closeContinuityDocEditor(page: Page, faults: ControlFaultControll
     discardButton.waitFor({ state: 'visible', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS }).then(() => discardButton.click()),
   ]).catch(() => {});
   await page.locator('.doc-editor').waitFor({ state: 'detached', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS });
+}
+
+
+const SIGN_IN_CASE_ACCOUNT_ID = 'continuity-account';
+
+type SignInCaseLogin = 'signed-out' | 'connecting' | 'connecting-with-code';
+
+function continuityAccountOf(login: SignInCaseLogin): Record<string, unknown> {
+  const isConnecting = login !== 'signed-out';
+  return {
+    accountId: SIGN_IN_CASE_ACCOUNT_ID,
+    agent: 'claude-code',
+    label: 'Continuity',
+    plan: null,
+    detail: null,
+    login: { state: isConnecting ? 'connecting' : 'signed-out', verificationUrl: isConnecting ? 'https://example.test/login' : null, userCode: null, needsPastedCode: login === 'connecting-with-code', reason: null },
+    usedBy: [],
+    isPending: false,
+    isDefault: false,
+    lanes: [],
+  };
+}
+
+async function openContinuitySignInDialog(page: Page, faults: ControlFaultController, login: SignInCaseLogin | null): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.dialogs, MODULE_URLS.agentAccountsCollection, MODULE_URLS.defineCollection]);
+  const accounts = login === null ? [] : [continuityAccountOf(login)];
+  faults.stubRequestReply('get-agent-accounts', (_frame, nextSeq) => ({
+    reply: { type: 'agent-accounts', accounts, seq: nextSeq },
+  }));
+  await page.evaluate(({ dialogsUrl, defineCollectionUrl, seededAccounts, existingAccountId }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('agent-accounts', { type: 'agent-accounts', accounts: seededAccounts });
+    (cache[dialogsUrl].openAgentAccountDialog as (agent: string, accountId: string | null) => void)('claude-code', existingAccountId);
+  }, { dialogsUrl: MODULE_URLS.dialogs, defineCollectionUrl: MODULE_URLS.defineCollection, seededAccounts: accounts, existingAccountId: login === null ? null : SIGN_IN_CASE_ACCOUNT_ID });
+  await page.locator('#agent-connect-title').waitFor({ state: 'visible', timeout: 5000 });
+}
+
+async function closeContinuityDialog(page: Page, faults: ControlFaultController): Promise<void> {
+  faults.clearStubbedReplies();
+  const closeButton = page.locator('.dialog-overlay button', { hasText: /^(Close|Cancel)$/ }).first();
+  if (await closeButton.count() > 0) await closeButton.click();
+  await page.locator('.dialog-overlay').first().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+}
+
+function registerInFlightAction(page: Page, collectionUrl: string, listName: string, key: string, fireButtonText: string, typedCode: string | null): Promise<void> {
+  return page.evaluate(({ url, list, inFlightKey, buttonText, code }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    const collection = cache[url].default as { state: Record<string, string[]> };
+    const readValue = (): string => (collection.state[list].includes(inFlightKey) ? 'in-flight' : 'idle');
+    Reflect.set(window, '__continuityActiveAction', {
+      readValue,
+      isOptimisticShown: () => readValue() === 'in-flight',
+      fire: () => {
+        if (code !== null) {
+          const pasteInput = document.querySelector<HTMLInputElement>('#agent-connect-paste');
+          if (pasteInput) pasteInput.value = code;
+        }
+        const target = [...document.querySelectorAll<HTMLButtonElement>('.dialog-overlay button')].find((candidate) => candidate.textContent?.trim() === buttonText && !candidate.hidden);
+        target?.click();
+        Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+          const deadline = performance.now() + 20000;
+          const poll = (): void => {
+            if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
+            setTimeout(poll, 20);
+          };
+          setTimeout(poll, 20);
+        }));
+      },
+    });
+  }, { url: collectionUrl, list: listName, inFlightKey: key, buttonText: fireButtonText, code: typedCode });
+}
+
+interface SignInCaseSpec {
+  name: 'agent-account-add' | 'agent-account-sign-in' | 'agent-account-cancel' | 'agent-account-code';
+  login: SignInCaseLogin | null;
+  target: string;
+  buttonText: string;
+  typedCode: string | null;
+}
+
+function signInRequestCase(spec: SignInCaseSpec): ActionContinuityCase {
+  return {
+    name: spec.name,
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      await openContinuitySignInDialog(page, faults, spec.login);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply(spec.name, (_frame, nextSeq) => ({
+          reply: { type: 'agent-accounts-result', ok: true, appliedSeq: nextSeq },
+          push: { type: 'hooks-updated', count: 0 },
+        }));
+      }
+      await page.locator('.dialog-overlay button', { hasText: spec.buttonText }).first().waitFor({ state: 'visible', timeout: 5000 });
+      await registerInFlightAction(page, MODULE_URLS.agentAccountsCollection, 'signInRequestsInFlight', `${spec.name}:${spec.target}`, spec.buttonText, spec.typedCode);
+      return { cleanup: () => closeContinuityDialog(page, faults) };
+    },
+  };
 }
 
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
@@ -1967,6 +2067,58 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       return { cleanup: () => closeContinuityDocEditor(page, faults, sessionId) };
     },
   },
+  signInRequestCase({ name: 'agent-account-add', login: null, target: 'claude-code', buttonText: 'Start sign-in', typedCode: null }),
+  signInRequestCase({ name: 'agent-account-sign-in', login: 'signed-out', target: SIGN_IN_CASE_ACCOUNT_ID, buttonText: 'Start sign-in', typedCode: null }),
+  signInRequestCase({ name: 'agent-account-cancel', login: 'connecting', target: SIGN_IN_CASE_ACCOUNT_ID, buttonText: 'Stop sign-in', typedCode: null }),
+  signInRequestCase({ name: 'agent-account-code', login: 'connecting-with-code', target: SIGN_IN_CASE_ACCOUNT_ID, buttonText: 'Submit code', typedCode: 'continuity-code' }),
+  {
+    name: 'start-remote-setup',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, faults } = ctx;
+      await preloadModules(page, [MODULE_URLS.dialogs, MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL]);
+      faults.stubRequestReply('list-agents', () => ({
+        reply: { type: 'agents-listed', agents: [{ id: 'claude-code', label: 'Claude Code', resolvable: true }] },
+      }));
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply('start-remote-setup', (_frame, nextSeq) => ({
+          reply: { type: 'start-remote-setup-result', ok: true, error: null, sessionId: 'continuity-remote', sessionName: 'remote setup', appliedSeq: nextSeq },
+          push: { type: 'hooks-updated', count: 0 },
+        }));
+      }
+      await page.evaluate((dialogsUrl) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        (cache[dialogsUrl].openRemoteSetupDialog as () => void)();
+      }, MODULE_URLS.dialogs);
+      await page.locator('.dialog-overlay button:not([disabled])', { hasText: 'Start setup' }).waitFor({ state: 'visible', timeout: 5000 });
+      const pendingKey = await page.evaluate((coreUrl) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        return (cache[coreUrl].sessionPendingRequestKey as (type: string, sessionId: string) => string)('start-remote-setup', 'claude-code');
+      }, SESSIONS_CORE_URL);
+      await page.evaluate(({ sessionsUrl, key }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const sessions = cache[sessionsUrl].default as { state: { pendingRequests: string[] } };
+        const readValue = (): string => (sessions.state.pendingRequests.includes(key) ? 'in-flight' : 'idle');
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === 'in-flight',
+          fire: () => {
+            const target = [...document.querySelectorAll<HTMLButtonElement>('.dialog-overlay button')].find((candidate) => candidate.textContent?.trim() === 'Start setup');
+            target?.click();
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+              const deadline = performance.now() + 20000;
+              const poll = (): void => {
+                if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
+                setTimeout(poll, 20);
+              };
+              setTimeout(poll, 20);
+            }));
+          },
+        });
+      }, { sessionsUrl: MODULE_URLS.sessionsCollection, key: pendingKey });
+      return { cleanup: () => closeContinuityDialog(page, faults) };
+    },
+  },
   {
     name: 'remove-session',
     checks: ['C1', 'C2', 'C5'],
@@ -2515,6 +2667,43 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
           (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('session-docs', { type: 'session-docs-changed', id: targetSessionId, docs: [] });
         }, { defineCollectionUrl: MODULE_URLS.defineCollection, targetSessionId: sessionId }),
+      };
+    },
+  },
+  {
+    name: 'agent-accounts',
+    checks: ['C3', 'C4'],
+    async prepare(ctx) {
+      const { page, layout, faults } = ctx;
+      await openFocusBoard(page, layout);
+      await preloadModules(page, [MODULE_URLS.agentAccountsCollection, MODULE_URLS.defineCollection]);
+      faults.stubRequestReply('get-agent-accounts', (_frame, nextSeq) => ({
+        reply: { type: 'agent-accounts', accounts: [continuityAccountOf('signed-out')], seq: nextSeq },
+      }));
+      await page.evaluate(({ defineCollectionUrl, account }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('agent-accounts', { type: 'agent-accounts', accounts: [account] });
+      }, { defineCollectionUrl: MODULE_URLS.defineCollection, account: continuityAccountOf('signed-out') });
+      return {
+        listSelector: 'body',
+        scrollSelector: 'body',
+        focusSelector: null,
+        switchAwayAndBack: async () => {
+          await openPacksScreen(page, layout);
+          await openFocusBoard(page, layout);
+        },
+        verifyAfterReturn: () => page.evaluate(({ collectionUrl, accountId }) => {
+          const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+          const accounts = (cache[collectionUrl].agentAccountStatuses as () => readonly { accountId: string }[])();
+          return accounts.some((account) => account.accountId === accountId) ? null : 'the seeded account was gone after view return';
+        }, { collectionUrl: MODULE_URLS.agentAccountsCollection, accountId: SIGN_IN_CASE_ACCOUNT_ID }),
+        cleanup: async () => {
+          faults.clearStubbedReplies();
+          await page.evaluate((defineCollectionUrl) => {
+            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+            (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('agent-accounts', { type: 'agent-accounts', accounts: [] });
+          }, MODULE_URLS.defineCollection);
+        },
       };
     },
   },

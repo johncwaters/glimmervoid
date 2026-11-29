@@ -1,7 +1,8 @@
 import { DEFAULT_REPLY_TIMEOUT_MS } from './action-status.ts';
 import { sendControlRequest } from './control-ws.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
-import { AgentAccountStatuses } from '#shared/contracts/agent-accounts.ts';
+import { agentAccountStatuses, watchAgentAccounts } from './state/collections/agent-accounts.ts';
+import { applyCollectionServerMessage } from './state/define-collection.ts';
 import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
 
 export const CONNECTABLE_AGENT_NAMES: Readonly<Record<ConnectableAgent, string>> = Object.freeze({ 'claude-code': 'Claude Code', codex: 'Codex' });
@@ -11,32 +12,21 @@ export function connectableAgentOf(agentId: string): ConnectableAgent | null {
   return parsed.success ? parsed.data : null;
 }
 
-let latestAgentAccounts: AgentAccountStatus[] = [];
-const agentAccountListeners = new Set<() => void>();
-
-export function applyAgentAccounts(accounts: unknown) {
-  const parsed = AgentAccountStatuses.safeParse(accounts);
-  if (!parsed.success) return;
-  latestAgentAccounts = parsed.data;
-  for (const listener of agentAccountListeners) listener();
-}
-
 export function agentAccountsOf(agent: string): AgentAccountStatus[] {
-  return latestAgentAccounts.filter((account) => account.agent === agent);
+  return agentAccountStatuses().filter((account) => account.agent === agent);
 }
 
 export function agentAccountOf(accountId: string): AgentAccountStatus | null {
-  return latestAgentAccounts.find((account) => account.accountId === accountId) ?? null;
+  return agentAccountStatuses().find((account) => account.accountId === accountId) ?? null;
 }
 
 export function onAgentAccountsChanged(listener: () => void): () => void {
-  agentAccountListeners.add(listener);
-  return () => { agentAccountListeners.delete(listener); };
+  return watchAgentAccounts(listener);
 }
 
 export function refreshAgentAccounts() {
   sendControlRequest('get-agent-accounts', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS })
-    .then((reply) => { if (reply.type === 'agent-accounts') applyAgentAccounts(reply.accounts); })
+    .then((reply) => { if (reply.type === 'agent-accounts') applyCollectionServerMessage('agent-accounts', reply); })
     .catch(() => {});
 }
 

@@ -4,7 +4,7 @@ import { sendControlRequest } from './control-ws.ts';
 import { onSettingsPayloadChanged } from './state/collections/settings.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
 import type { AgentLoginStatus, InstallDetail } from '#shared/contracts/control-messages.ts';
-import { agentAccountOf, agentAccountSummary, applyAgentAccounts, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
+import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
 import { el, markAsNotCredential, query, queryTag, writeClipboardText } from './dom-helpers.ts';
 import { createSandboxedFrame } from './sandboxed-frame.ts';
 import { button } from './ui/button.ts';
@@ -13,6 +13,12 @@ import { radio } from './ui/checkbox.ts';
 import { field } from './ui/field.ts';
 import { applyDialogAria, buildDialogShell, createModalOverlay } from './session-card/modal.ts';
 import { mountAddSessionPicker } from './add-session/AddSessionPicker.tsx';
+import agentAccountAddAction from './state/actions/agent-account-add.ts';
+import agentAccountCancelAction from './state/actions/agent-account-cancel.ts';
+import agentAccountCodeAction from './state/actions/agent-account-code.ts';
+import agentAccountSignInAction from './state/actions/agent-account-sign-in.ts';
+import startRemoteSetupAction from './state/actions/start-remote-setup.ts';
+import type { ActionFailure, ActionResult } from './state/define-action.ts';
 import { onSessionTick } from './session-card/session-tick.ts';
 import { formatAgo } from './poll-ago.ts';
 import { formatTrailOffset, trailContentKey, trailStatusText, trailTimelineRows } from './radar/radar-core.ts';
@@ -33,15 +39,22 @@ interface SignInDialogBinding {
   submitCode: (code: string) => Promise<string | null>;
 }
 
-async function sendSignInRequest(type: string, payload: Record<string, unknown>, replyType: string, applyReply: (reply: Record<string, unknown>) => void): Promise<string | null> {
-  try {
-    const reply = await sendControlRequest(type, payload, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
-    if (reply.type !== replyType) return null;
-    applyReply(reply);
-    return typeof reply.error === 'string' && reply.error ? reply.error : null;
-  } catch (reason) {
-    return `The server did not answer (${requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)}).`;
-  }
+const SIGN_IN_FAILED_TEXT = 'The sign-in did not go through.';
+
+function serverDidNotAnswerText(failure: ActionFailure): string {
+  return `The server did not answer (${requestFailureText(new Error(failure.cause), DEFAULT_REPLY_TIMEOUT_MS)}).`;
+}
+
+function signInFailureText(failure: ActionFailure): string {
+  const reply = failure.refusedReply;
+  if (reply === null) return serverDidNotAnswerText(failure);
+  return reply.type === 'agent-accounts-result' && reply.error ? reply.error : SIGN_IN_FAILED_TEXT;
+}
+
+function remoteSetupFailureText(failure: ActionFailure): string {
+  const reply = failure.refusedReply;
+  if (reply === null) return serverDidNotAnswerText(failure);
+  return reply.type === 'start-remote-setup-result' && reply.error ? reply.error : 'The setup session did not start.';
 }
 
 function mountSignInDialog(binding: SignInDialogBinding) {
@@ -115,15 +128,20 @@ function mountSignInDialog(binding: SignInDialogBinding) {
 export function openAgentAccountDialog(agent: ConnectableAgent, existingAccountId: string | null = null) {
   const name = CONNECTABLE_AGENT_NAMES[agent];
   let accountId = existingAccountId;
-  const send = (type: string, payload: Record<string, unknown>) => sendSignInRequest(type, payload, 'agent-accounts', (reply) => {
-    applyAgentAccounts(reply.accounts);
-    if (typeof reply.accountId === 'string') accountId = reply.accountId;
-  });
+  const send = async (run: (describeFailure: (failure: ActionFailure) => string) => Promise<ActionResult>): Promise<string | null> => {
+    const outcome = await run(signInFailureText);
+    if (!outcome.ok) return signInFailureText(outcome);
+    if (outcome.reply.type === 'agent-accounts-result' && outcome.reply.accountId !== undefined) accountId = outcome.reply.accountId;
+    return null;
+  };
   const readAccount = () => (accountId === null ? null : agentAccountOf(accountId));
   async function addAccount() {
-    if (accountId !== null) await send('agent-account-cancel', { accountId });
+    if (accountId !== null) {
+      const cancelledAccountId = accountId;
+      await send((describeFailure) => agentAccountCancelAction({ accountId: cancelledAccountId, describeFailure }));
+    }
     accountId = null;
-    return send('agent-account-add', { agent });
+    return send((describeFailure) => agentAccountAddAction({ agent, describeFailure }));
   }
   mountSignInDialog({
     title: existingAccountId === null ? `Add a ${name} account` : `Sign in to ${readAccount()?.label ?? name}`,
@@ -136,9 +154,15 @@ export function openAgentAccountDialog(agent: ConnectableAgent, existingAccountI
     summary: () => agentAccountSummary(readAccount()),
     subscribe: onAgentAccountsChanged,
     refresh: refreshAgentAccounts,
-    start: existingAccountId === null ? addAccount : () => send('agent-account-sign-in', { accountId: existingAccountId }),
-    cancel: () => (accountId === null ? Promise.resolve(null) : send('agent-account-cancel', { accountId })),
-    submitCode: (code) => (accountId === null ? Promise.resolve(null) : send('agent-account-code', { accountId, code })),
+    start: existingAccountId === null ? addAccount : () => send((describeFailure) => agentAccountSignInAction({ accountId: existingAccountId, describeFailure })),
+    cancel: () => {
+      const cancelledAccountId = accountId;
+      return cancelledAccountId === null ? Promise.resolve(null) : send((describeFailure) => agentAccountCancelAction({ accountId: cancelledAccountId, describeFailure }));
+    },
+    submitCode: (code) => {
+      const codeAccountId = accountId;
+      return codeAccountId === null ? Promise.resolve(null) : send((describeFailure) => agentAccountCodeAction({ accountId: codeAccountId, code, describeFailure }));
+    },
   });
 }
 
@@ -196,19 +220,14 @@ export function openRemoteSetupDialog() {
     isStarting = true;
     startButton.disabled = true;
     status.show('busy', 'Starting the setup session.');
-    try {
-      const reply = await sendControlRequest('start-remote-setup', { agent: chosenAgent }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
-      if (reply.type === 'start-remote-setup-result' && reply.ok) {
-        close();
-        return;
-      }
-      status.show('error', reply.type === 'start-remote-setup-result' && reply.error ? reply.error : 'The setup session did not start.');
-    } catch (reason) {
-      status.show('error', `The server did not answer (${requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)}).`);
-    } finally {
-      isStarting = false;
-      renderAgentChoices();
+    const outcome = await startRemoteSetupAction({ agent: chosenAgent, describeFailure: remoteSetupFailureText });
+    isStarting = false;
+    renderAgentChoices();
+    if (outcome.ok) {
+      close();
+      return;
     }
+    status.show('error', remoteSetupFailureText(outcome));
   });
 
   void loadInstalledAgents();

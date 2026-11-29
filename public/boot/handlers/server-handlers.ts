@@ -1,6 +1,6 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { reportHeaderError } from '../../action-status.ts';
-import { applyAgentAccounts } from '../../agent-logins.ts';
+import '../../state/collections/agent-accounts.ts';
 import type { HealthSnapshot } from '../../health-monitor.ts';
 import { applyHealthSnapshot } from '../../health-monitor.ts';
 import { applyHooksReport, applyLateHookResult } from '../../state/collections/hooks.ts';
@@ -29,7 +29,6 @@ const messageHandlers = {
     if (msg.id) { reportSessionProblem(msg.id, msg.message); return; }
     reportHeaderError({ source: SERVER_ERROR_SOURCE, message: msg.message });
   },
-  'agent-accounts':     (msg) => applyAgentAccounts(msg.accounts),
   'health-snapshot':    (msg) => { if (msg.stats) applyHealthSnapshot(msg.stats as HealthSnapshot & ServerMessageOf<'health-snapshot'>['stats']); },
 
   'client-trust':       (msg) => applyClientTrust(msg.trust),

@@ -57,6 +57,7 @@ export const settingsServerVariants = [
   }),
   looseMutatingReply('save-hook-result', { requestId, ok: z.boolean(), error: optionalError, hook: opaqueObject.optional() }),
   looseCollection('agent-accounts', { requestId, accounts: AgentAccountStatuses, accountId: AgentAccountId.optional(), error: optionalError }),
+  looseMutatingReply('agent-accounts-result', { requestId, ok: z.boolean(), accountId: AgentAccountId.optional(), error: optionalError }),
   looseMutatingReply('start-remote-setup-result', { requestId, ok: z.boolean(), error: optionalError, sessionId: z.string().optional(), sessionName: z.string().optional() }),
   looseMutatingReply('delete-hook-result', { requestId, ok: z.boolean(), error: optionalError, id: z.string().optional() }),
   looseCollection('hooks-updated', { count: z.number().int().nonnegative() }),

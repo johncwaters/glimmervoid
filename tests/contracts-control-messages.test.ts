@@ -166,6 +166,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'telegram-test-result', requestId: 'telegram-test-1', ok: false, error: 'Telegram answered 401: Unauthorized', telegramDelivery: { setupWarning: null, lastFailure: { message: 'Telegram answered 401: Unauthorized', failedAt: NOW } } },
   { type: 'telegram-test-result', requestId: 'telegram-test-2', ok: false, error: 'Telegram is not running on this server.', telegramDelivery: null },
   { type: 'pong', requestId: 'ping-1' },
+  { type: 'agent-accounts-result', requestId: 'accounts-2', ok: true, accountId: 'claude-a1b2c3', error: null, appliedSeq: 1 },
   { type: 'agent-accounts', requestId: 'accounts-1', accounts: [{ accountId: 'claude-a1b2c3', agent: 'claude-code', label: 'Team Max', plan: 'Team Max', detail: null, login: { state: 'signed-in', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null }, usedBy: [], isPending: false, isDefault: true, lanes: ['team-review'] }], error: null },
   { type: 'agents-listed', requestId: 'agents-1', agents: [{ id: 'claude-code', label: 'Claude Code', resolvable: true }] },
   { type: 'start-picks', requestId: 'picks-1', picks: { version: 2, agentByPath: { '/repos/one': { agentId: 'codex', startedAtMs: 1761740000000 } }, selectionByAgent: { codex: { selection: { agent: 'codex', model: 'gpt-5.6', options: [{ id: 'effort', value: 'high' }] }, pickedAtMs: 1761740000000, configuredAtPick: { model: 'gpt-5.6', effort: null } } } } },

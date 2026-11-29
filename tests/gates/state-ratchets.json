@@ -33,7 +33,7 @@
       },
       "public/dialogs.ts": {
         "sendControlMsg": 0,
-        "sendControlRequest": 3,
+        "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/github/lane-read-token-step.ts": {
@@ -307,7 +307,6 @@
   },
   "legacyCollections": {
     "pending": [
-      "agent-accounts",
       "client-trust",
       "health",
       "secrets",
@@ -337,15 +336,10 @@
   "legacyMutatingActions": {
     "pending": [
       "age-file-remove",
-      "agent-account-add",
-      "agent-account-cancel",
-      "agent-account-code",
-      "agent-account-sign-in",
       "cancel-wake",
       "secret-decision",
       "secret-revoke",
       "sign-in-start",
-      "start-remote-setup",
       "wake-at-limit-reset"
     ],
     "frozen": [
