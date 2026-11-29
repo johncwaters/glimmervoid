@@ -1628,8 +1628,6 @@ class Session extends EventEmitter {
 
   releaseDroppedWorkspaceMembers(keepRepoPaths: string[]) { return this.worktreeLifecycle.releaseDroppedWorkspaceMembers(keepRepoPaths); }
 
-  pasteMergePrompt() { return this.worktreeLifecycle.pasteMergePrompt(); }
-
   deliver(text: string, options: DeliverOptions): DeliveryOutcome {
     const outcome = this._driver.send(cleanPastedText(text), {
       ...options,
@@ -1641,7 +1639,6 @@ class Session extends EventEmitter {
     if (outcome.ok && !this._driver.hasTerminal) this._stepAcpStatus({ kind: "prompt-accepted" });
     return outcome;
   }
-
 
   hasPendingPaste(): boolean { return this._driver.hasPendingPaste(); }
   isDeliveryInFlight(): boolean { return this._driver.isDeliveryInFlight(this._acpTurn.isPromptOpen); }
@@ -1656,10 +1653,6 @@ class Session extends EventEmitter {
   getChangeScopes() { return this.worktreeLifecycle.getChangeScopes(); }
 
   worktreeSignature(): string | null { return this.worktreeLifecycle.worktreeSignature(); }
-
-  getBranchSync() { return this.worktreeLifecycle.getBranchSync(); }
-
-  resyncBranch() { return this.worktreeLifecycle.resyncBranch(); }
 
   checkWorktreeChange(signature?: Parameters<ReturnType<typeof createSessionWorktreeLifecycle>["checkWorktreeChange"]>[0]) {
     return this.worktreeLifecycle.checkWorktreeChange(signature);

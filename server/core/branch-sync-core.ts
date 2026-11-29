@@ -119,7 +119,6 @@ export {
   decideBranchSyncState,
   parseRemoteFromUpstream,
   parseBranchUpstream,
-  isLocalRemote,
   decideResyncAction,
   buildResyncCommand,
   firstGitErrorLine,

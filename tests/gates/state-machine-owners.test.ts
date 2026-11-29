@@ -71,7 +71,6 @@ const MACHINE_WRITER_SOURCE = /^(?:server|session|mcp|cloud|detection|notificati
 const STATUS_FIELD_AS_FREE_STRING = /["'`]?\b(status|state|phase|mode|\w+Status|\w+State)["'`]?\s*:\s*z\s*\.\s*(?:coerce\s*\.\s*)?string\s*\(/g;
 
 const ALLOWED_FREE_STRING_STATUS_FIELDS = new Map<string, { count: number; reason: string }>([
-  ['shared/contracts/control/worktree-messages.ts#state', { count: 1, reason: 'branch sync verdict from decideBranchSyncState, not yet a contract enum' }],
   ['shared/contracts/my-prs.ts#state', { count: 5, reason: 'GitHub GraphQL review and status states, an external vocabulary that grows without notice' }],
   ['shared/contracts/my-prs.ts#mergeStateStatus', { count: 2, reason: 'GitHub GraphQL mergeStateStatus, an external vocabulary' }],
   ['shared/contracts/my-prs.ts#status', { count: 1, reason: 'GitHub GraphQL CheckRun status, an external vocabulary' }],

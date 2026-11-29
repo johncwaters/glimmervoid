@@ -19,17 +19,6 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
   });
 
   const handlers = {
-    'resolve-session-merge': (msg: ClientMessageOf<'resolve-session-merge'>, ws: ControlSocket) => {
-      const session = findSession(msg);
-      if (!session) {
-        replyApplied(ws, msg, 'session-action-result', { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
-        return;
-      }
-      const outcome = session.pasteMergePrompt();
-      const isPasted = outcome.ok === true;
-      const reason = typeof outcome.reason === 'string' ? outcome.reason : 'Merge prompt could not be pasted.';
-      replyApplied(ws, msg, 'session-action-result', { id: session.id, ok: isPasted, error: isPasted ? null : reason });
-    },
     'request-session-diff': async (msg: ClientMessageOf<'request-session-diff'>, ws: ControlSocket) => {
       const s = findSession(msg);
       if (!s) return;
@@ -90,33 +79,14 @@ function createWorktreeHandlers(context: ControlContext, deps: ControlHandlerDep
       void deps.sessionReview.run(session);
       replyApplied(ws, msg, 'session-action-result', { id: session.id, ok: true, error: null });
     },
-    'request-branch-sync': async (msg: ClientMessageOf<'request-branch-sync'>, ws: ControlSocket) => {
-      const s = findSession(msg);
-      if (!s) return;
-      const sync = await s.getBranchSync();
-      ws.send(JSON.stringify({ type: 'branch-sync-status', id: s.id, ...sync }));
-    },
-    'resync-branch': async (msg: ClientMessageOf<'resync-branch'>, ws: ControlSocket) => {
-      const session = findSession(msg);
-      if (!session) {
-        replyApplied(ws, msg, 'resync-branch-result', {
-          id: msg.id, branch: null, upstream: null, state: 'error', ahead: 0, behind: 0, fetched: null, action: 'none', error: SESSION_GONE_TEXT,
-        });
-        return;
-      }
-      const sync = await session.resyncBranch();
-      replyApplied(ws, msg, 'resync-branch-result', { id: session.id, ...sync });
-    },
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {
     'request-diff-file': (msg, requestId, message) => ({ type: 'diff-file', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, oldContents: null, newContents: null, error: message }),
-    'resolve-session-merge': (msg, requestId, message) => ({ type: 'session-action-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
-    'resync-branch': (msg, requestId, message) => ({ type: 'resync-branch-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', branch: null, upstream: null, state: 'error', ahead: 0, behind: 0, fetched: null, action: 'none', error: message }),
     'run-session-review': (msg, requestId, message) => ({ type: 'session-action-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
-  return { handlers, invalidReplies, genericErrorTypes: ['request-session-diff', 'request-change-map', 'request-branch-sync'] };
+  return { handlers, invalidReplies, genericErrorTypes: ['request-session-diff', 'request-change-map'] };
 }
 
 export { createWorktreeHandlers };

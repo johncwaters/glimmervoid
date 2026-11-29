@@ -356,9 +356,6 @@
       "board-ask-answer",
       "cancel-repository-clone",
       "cancel-wake",
-      "kill",
-      "resolve-session-merge",
-      "resync-branch",
       "secret-decision",
       "secret-revoke",
       "session-doc-open",
@@ -405,6 +402,9 @@
       "whiteboard-disconnect",
       "whiteboard-linked-doc-save",
       "whiteboard-op"
+    ],
+    "unsent": [
+      "kill"
     ]
   }
 }

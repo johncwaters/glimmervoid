@@ -13,7 +13,6 @@ import { watchPath } from "../server/path-watch.ts";
 import { followWorkingTree } from "../server/working-tree-follow.ts";
 import { createIntegrationRefWatcher } from "../detection/integration-ref-watch.ts";
 import { createRerereWatcher } from "../detection/rerere-watch.ts";
-import { buildMergePrompt } from "./core/merge-prompt.ts";
 import { decideSignatureDemotion } from "./core/merge-gate.ts";
 import type { StandardsGateVerdict } from "./core/merge-gate.ts";
 import { decideAutoRebase, decideRerereCooldownClear, AUTO_REBASE_STATES, SPAWN_GAP_TRIGGER } from "./core/rebase-gate.ts";
@@ -29,7 +28,6 @@ import type { KeptWorkPath } from "../shared/contracts/control-messages.ts";
 import type { AdoptWorktreeOptions, ChangeScope, GitWorkspace, MergeEngineOutcome, MergeResult, Workspace, WorkspaceMembersSetup, WorktreeLifecycleContext, WorktreeLifecycleOptions, WorktreeLifecycleState, WorktreeSignature } from "./worktree/worktree-lifecycle-context.ts";
 import { createWorktreeProvisioning } from "./worktree/worktree-provisioning.ts";
 import { createWorktreeDiffScopes } from "./worktree/worktree-diff-scopes.ts";
-import { createWorktreeBranchSync } from "./worktree/worktree-branch-sync.ts";
 import { clock } from '../shared/clock.ts';
 import { isCoherenceJournalPath } from "../server/git/core/git-changed-paths-core.ts";
 
@@ -128,7 +126,6 @@ function createSessionWorktreeLifecycle({
     isWorktree: detectLinkedWorktree(currentProjectPath()),
     autoRebasing: false,
     rebaseConflictKey: null,
-    resyncPromise: null,
     worktreeWatcher: null,
     integrationWatcher: null,
     rerereWatcher: null,
@@ -331,11 +328,10 @@ function createSessionWorktreeLifecycle({
   }
 
   const context: WorktreeLifecycleContext = {
-    id, projectPath, integrationBranch, startSha, gitWorkspace, syncOnStart, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, gitOut, gitLookup, readUpstreamOf, readBranchUpstreamOf, effectiveIntegrationBranch, setMergeStatus,
+    id, projectPath, integrationBranch, startSha, gitWorkspace, syncOnStart, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, gitOut, gitLookup, readUpstreamOf, effectiveIntegrationBranch, setMergeStatus,
   };
   const { provision, stopSeeding } = createWorktreeProvisioning(context, { adoptWorktree, resolveCommonGitDir, runAutoRebase, api: { computeWorktreeSignature: () => api.computeWorktreeSignature() } });
   const { resolveEffectiveBase, resolveVerifiedBaseRef, diffGitOptions, getChangeScopes, getDiff, getDiffFileContents } = createWorktreeDiffScopes(context);
-  const { getBranchSync, resyncBranch } = createWorktreeBranchSync(context);
 
   async function hasUnmergedWork(): Promise<boolean> {
     if (!lifecycleState.worktreeDir) return false;
@@ -464,20 +460,6 @@ function createSessionWorktreeLifecycle({
     if (!RESTARTABLE_STATES.includes(session.state)) return;
     if (await discardIfClean()) return;
     setMergeStatus("pending-review");
-  }
-
-  function pasteMergePrompt(): Record<string, unknown> {
-    const session = port.state();
-    if (session.isDestroyed) return { ok: false, reason: "destroyed" };
-    if (lifecycleState.mergeStatus !== "parked") return { ok: false, reason: "not-parked" };
-    if (!session.hasLivePty) return { ok: false, reason: "no-pty" };
-    return port.deliver(buildMergePrompt({
-      branch: lifecycleState.workspace?.branch || undefined,
-      target: effectiveIntegrationBranch() || undefined,
-      reason: lifecycleState.mergeReason || undefined,
-      conflicts: lifecycleState.mergeConflicts,
-      worktreeDir: lifecycleState.worktreeDir || undefined,
-    }), { when: "now", submit: false });
   }
 
   function statusPathsOf(porcelainZ: string): string[] {
@@ -821,7 +803,6 @@ function createSessionWorktreeLifecycle({
     settleOnExit,
     discardIfClean,
     setMergeStatus,
-    pasteMergePrompt,
     hasUnmergedWork,
     findWorkspaceKeptWork,
     addCheckout,
@@ -833,8 +814,6 @@ function createSessionWorktreeLifecycle({
     getChangeScopes,
     worktreeSignature: (): string | null => lifecycleState.lastSignature,
     resolveEffectiveBase,
-    getBranchSync,
-    resyncBranch,
     computeWorktreeSignature,
     computeGateTree,
     checkWorktreeChange,

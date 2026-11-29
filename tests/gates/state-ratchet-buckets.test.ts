@@ -4,19 +4,21 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readTracked } from '../helpers/tracked-files.ts';
-import { RATCHET_BUCKETS, bucketMeasureViolations, measureOf } from '../helpers/ratchet-buckets.ts';
-import type { BucketMeasure, Buckets } from '../helpers/ratchet-buckets.ts';
+import { ACTION_RATCHET_BUCKETS, RATCHET_BUCKETS, bucketMeasureViolations, measureOf } from '../helpers/ratchet-buckets.ts';
+import type { ActionBuckets, BucketMeasure, Buckets } from '../helpers/ratchet-buckets.ts';
 import {
   STATE_RATCHETS_RELATIVE_PATH,
   buildStateRatchetData,
   collectStateInventory,
+  collectStateInventoryFromFiles,
   formatStateRatchetData,
+  readStateInventorySources,
 } from '../../scripts/state-inventory.ts';
 import type { StateRatchetData } from '../../scripts/state-inventory.ts';
 
 const GATE_FILE = 'tests/gates/state-ratchet-buckets.test.ts';
 
-const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> } = {
+const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> & { unsent?: BucketMeasure } } = {
   socketCalls: { pending: { entries: 33, total: 74 }, frozen: { entries: 10, total: 20 }, excluded: { entries: 5, total: 5 } },
   localStoreImports: { pending: { entries: 7, total: 7 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   subscribeModules: { pending: { entries: 2, total: 2 }, frozen: { entries: 7, total: 7 }, excluded: { entries: 1, total: 1 } },
@@ -24,7 +26,7 @@ const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketM
   legacyMutatingWithoutRequestId: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingRepliesWithoutAppliedSeq: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 15 }, excluded: { entries: 0, total: 0 } },
   legacyCollections: { pending: { entries: 11, total: 11 }, frozen: { entries: 10, total: 10 }, excluded: { entries: 2, total: 2 } },
-  legacyMutatingActions: { pending: { entries: 20, total: 20 }, frozen: { entries: 26, total: 26 }, excluded: { entries: 7, total: 7 } },
+  legacyMutatingActions: { pending: { entries: 17, total: 17 }, frozen: { entries: 26, total: 26 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
 };
 
 type BucketValue = readonly string[] | Readonly<Record<string, number | Readonly<Record<string, number>>>>;
@@ -41,12 +43,14 @@ function countsOf(value: BucketValue): readonly string[] | Readonly<Record<strin
   return countsByKey;
 }
 
-function measuredBucketsOf(buckets: Buckets<BucketValue>): Buckets<BucketMeasure> {
-  return {
+function measuredBucketsOf(buckets: Buckets<BucketValue> & { unsent?: BucketValue }): Buckets<BucketMeasure> & { unsent?: BucketMeasure } {
+  const measured = {
     pending: measureOf(countsOf(buckets.pending)),
     frozen: measureOf(countsOf(buckets.frozen)),
     excluded: measureOf(countsOf(buckets.excluded)),
   };
+  if (buckets.unsent === undefined) return measured;
+  return { ...measured, unsent: measureOf(countsOf(buckets.unsent)) };
 }
 
 function measureViolationsIn(ratchets: StateRatchetData, recorded: typeof RECORDED_MEASURES): string[] {
@@ -104,7 +108,8 @@ function pendingGrowthViolationsIn(ratchets: StateRatchetData, baseRatchets: Rea
 test('state-ratchets.json is exactly what scripts/state-inventory.ts computes, every list split into pending, frozen and excluded', () => {
   const freshRatchets = buildStateRatchetData(collectStateInventory());
   for (const [listName, buckets] of Object.entries(freshRatchets)) {
-    assert.deepEqual(Object.keys(buckets), [...RATCHET_BUCKETS], `${listName} must hold exactly pending, frozen and excluded`);
+    const expectedBuckets = listName === 'legacyMutatingActions' ? ACTION_RATCHET_BUCKETS : RATCHET_BUCKETS;
+    assert.deepEqual(Object.keys(buckets), [...expectedBuckets], `${listName} must hold exactly ${expectedBuckets.join(', ')}`);
   }
   assert.equal(
     readTracked(STATE_RATCHETS_RELATIVE_PATH),
@@ -154,4 +159,35 @@ test('state-ratchet-buckets gate fails on planted pending growth, a pending drop
   assert.ok(swapViolations.some((entry) => entry.startsWith('localStoreImports.pending has public/planted-new-debt.ts at 1, 0 at main')), swapViolations.join(' | '));
   assert.ok(swapViolations.some((entry) => entry.startsWith('legacyCollections.pending gained "planted-new-collection"')), swapViolations.join(' | '));
   assert.equal(swapViolations.length, 2, swapViolations.join(' | '));
+});
+
+function legacyActionsWithPlantedFile(plantedPath: string, plantedSource: string): ActionBuckets<string[]> {
+  const { sourceFiles, handlerFiles, sharedFiles } = readStateInventorySources();
+  const plantedFile = { path: plantedPath, content: plantedSource };
+  const isShared = plantedPath.startsWith('shared/');
+  const inventory = collectStateInventoryFromFiles(isShared ? sourceFiles : [...sourceFiles, plantedFile], handlerFiles, isShared ? [...sharedFiles, plantedFile] : sharedFiles);
+  return buildStateRatchetData(inventory).legacyMutatingActions;
+}
+
+const PLANTED_KILL_SENDERS: readonly { name: string; path: string; source: string }[] = [
+  { name: 'a quoted literal', path: 'public/planted-sender.ts', source: "sendControlMsg({ type: 'kill', id: sessionId });\n" },
+  { name: 'a constant in shared/', path: 'shared/planted-types.ts', source: "export const SESSION_STOP_TYPE = 'kill';\n" },
+  { name: 'an object key', path: 'public/planted-sender.ts', source: "const senders = { kill: stopSession };\nsendControlMsg({ type: Object.keys(senders)[0], id: sessionId });\n" },
+  { name: 'a template head', path: 'public/planted-sender.ts', source: "const rest = 'll';\nsendControlMsg({ type: `ki${rest}`, id: sessionId });\n" },
+  { name: 'a template tail', path: 'public/planted-sender.ts', source: "const head = 'ki';\nsendControlMsg({ type: `${head}ll`, id: sessionId });\n" },
+  { name: 'a literal inside a template placeholder', path: 'public/planted-sender.ts', source: "sendControlMsg({ type: `${'kill'}`, id: sessionId });\n" },
+  { name: 'a concatenation', path: 'public/planted-sender.ts', source: "sendControlMsg({ type: 'ki' + suffix, id: sessionId });\n" },
+  { name: 'a joined array', path: 'public/planted-sender.ts', source: "sendControlMsg({ type: ['ki', 'll'].join(''), id: sessionId });\n" },
+  { name: 'an upper case literal', path: 'public/planted-sender.ts', source: "sendControlMsg({ type: 'KILL'.toLowerCase(), id: sessionId });\n" },
+];
+
+test('a mutating type nothing on the dashboard path names is unsent, and any planted sender, however it builds the type, moves it back to pending', () => {
+  const committed = buildStateRatchetData(collectStateInventory());
+  assert.deepEqual(committed.legacyMutatingActions.unsent, ['kill'], 'kill is the one mutating type no file under public/ or shared/ names');
+  for (const sender of PLANTED_KILL_SENDERS) {
+    const planted = legacyActionsWithPlantedFile(sender.path, sender.source);
+    assert.ok(planted.pending.includes('kill') && !planted.unsent.includes('kill'), `${sender.name} must move kill back to pending`);
+    const violations = measureViolationsIn({ ...committed, legacyMutatingActions: planted }, RECORDED_MEASURES);
+    assert.ok(violations.some((entry) => entry.startsWith('legacyMutatingActions.pending grew')), `${sender.name}: ${violations.join(' | ')}`);
+  }
 });

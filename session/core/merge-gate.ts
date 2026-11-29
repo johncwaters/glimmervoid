@@ -20,16 +20,6 @@ function decideSignatureDemotion(mergeStatus: MergeStatus, sig: WorktreeSignatur
   return null;
 }
 
-function decideBaseSyncDemotion(
-  mergeStatus: MergeStatus,
-  mergeReason: string | null,
-  baseSyncState: string,
-): MergeStatus | null {
-  if (mergeStatus !== "parked" || mergeReason !== "base-diverged") return null;
-  if (!["in-sync", "ahead", "behind"].includes(baseSyncState)) return null;
-  return "pending-review";
-}
-
 function decideDiffSelfHeal(
   mergeStatus: MergeStatus,
   patch: string,
@@ -68,5 +58,5 @@ function decideStandardsGate(facts: StandardsGateFacts): StandardsGateVerdict {
   return { allowed: false, reason: [`checks failed: ${failingIds.join(", ")}`, ...lastOutputLines].join("\n") };
 }
 
-export { decideSignatureDemotion, decideBaseSyncDemotion, decideDiffSelfHeal, decideStandardsGate };
+export { decideSignatureDemotion, decideDiffSelfHeal, decideStandardsGate };
 export type { StandardsGateVerdict };

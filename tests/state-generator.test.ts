@@ -19,6 +19,10 @@ import {
 import { STATE_RATCHETS_RELATIVE_PATH } from '../scripts/state-inventory.ts';
 import type { StateRatchetData } from '../scripts/state-inventory.ts';
 
+const committedRatchets = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', STATE_RATCHETS_RELATIVE_PATH), 'utf8')) as StateRatchetData;
+const SAMPLE_PENDING_TYPE = committedRatchets.legacyMutatingActions.pending[0] as Parameters<typeof renderActionTemplate>[0];
+const UNSENT_TYPE = committedRatchets.legacyMutatingActions.unsent[0] ?? '';
+
 function createTempRepoRoot(): string {
   const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-state-gen-'));
   const sourceRatchets = path.join(import.meta.dirname, '..', STATE_RATCHETS_RELATIVE_PATH);
@@ -40,27 +44,28 @@ test('state:new-action generates deterministic module, updates ratchets, writes 
     fs.rmSync(secondRoot, { recursive: true, force: true });
   });
 
-  const firstRun = generateStateAction('kill', firstRoot);
-  const secondRun = generateStateAction('kill', secondRoot);
+  const firstRun = generateStateAction(SAMPLE_PENDING_TYPE, firstRoot);
+  const secondRun = generateStateAction(SAMPLE_PENDING_TYPE, secondRoot);
   assert.equal(firstRun.content, secondRun.content);
-  assert.equal(firstRun.content, renderActionTemplate('kill'));
+  assert.equal(firstRun.content, renderActionTemplate(SAMPLE_PENDING_TYPE));
   assert.equal(fs.readFileSync(firstRun.filePath, 'utf8'), firstRun.content);
 
   const firstCases = fs.readFileSync(path.join(firstRoot, CONTINUITY_CASES_RELATIVE_PATH), 'utf8');
   const secondCases = fs.readFileSync(path.join(secondRoot, CONTINUITY_CASES_RELATIVE_PATH), 'utf8');
   assert.equal(firstCases, secondCases);
-  assert.equal(firstCases.includes(renderActionStubContinuityCase('kill')), true);
+  assert.equal(firstCases.includes(renderActionStubContinuityCase(SAMPLE_PENDING_TYPE)), true);
   assert.equal(firstCases.includes("    checks: ['C1', 'C2', 'C5'],"), true);
   assert.equal(firstCases.includes('    stub: true,'), true);
 
   const updatedRatchets = JSON.parse(
     fs.readFileSync(path.join(firstRoot, STATE_RATCHETS_RELATIVE_PATH), 'utf8'),
   ) as StateRatchetData;
-  assert.equal(updatedRatchets.legacyMutatingActions.pending.includes('kill'), false);
+  assert.equal(updatedRatchets.legacyMutatingActions.pending.includes(SAMPLE_PENDING_TYPE), false);
 
-  assert.throws(() => generateStateAction('kill', firstRoot), /already exists/);
+  assert.throws(() => generateStateAction(SAMPLE_PENDING_TYPE, firstRoot), /already exists/);
   assert.throws(() => generateStateAction('rename-session', firstRoot), /Continuity case "rename-session" already exists/);
   assert.throws(() => generateStateAction('whiteboard-op', firstRoot), /legacyMutatingActions\.excluded/);
+  assert.throws(() => generateStateAction(UNSENT_TYPE, firstRoot), /legacyMutatingActions\.unsent/);
   assert.equal(fs.existsSync(path.join(firstRoot, 'public/state/actions/whiteboard-op.ts')), false);
   assert.throws(() => generateStateAction('community-action', firstRoot), /legacyMutatingActions\.frozen/);
   assert.throws(() => generateStateAction('ping', firstRoot), /classified as "signal", not "mutating"/);
@@ -114,8 +119,8 @@ test('generator emits no unused named exports and leaves no orphan module on inv
   fs.mkdirSync(path.dirname(ratchetsPath), { recursive: true });
   fs.writeFileSync(ratchetsPath, '{}\n', 'utf8');
 
-  assert.throws(() => generateStateAction('kill', malformedRoot), /missing legacyMutatingActions/);
-  assert.equal(fs.existsSync(path.join(malformedRoot, 'public/state/actions/kill.ts')), false);
+  assert.throws(() => generateStateAction(SAMPLE_PENDING_TYPE, malformedRoot), /missing legacyMutatingActions/);
+  assert.equal(fs.existsSync(path.join(malformedRoot, `public/state/actions/${SAMPLE_PENDING_TYPE}.ts`)), false);
   assert.throws(() => generateStateCollection('health', malformedRoot), /missing legacyMutatingActions/);
   assert.equal(fs.existsSync(path.join(malformedRoot, 'public/state/collections/health.ts')), false);
 });
@@ -143,14 +148,14 @@ test('insertContinuityCaseStub preserves CRLF, handles reordered properties, and
   const inserted = insertContinuityCaseStub(
     crlfFixture,
     'action',
-    'kill',
-    renderActionStubContinuityCase('kill'),
+    SAMPLE_PENDING_TYPE,
+    renderActionStubContinuityCase(SAMPLE_PENDING_TYPE),
   );
 
   assert.equal(inserted.includes('\r\n'), true);
   assert.equal(/(?<!\r)\n/.test(inserted), false);
-  assert.ok(inserted.indexOf("name: 'add-repo-roots'") < inserted.indexOf("name: 'kill'"));
-  assert.ok(inserted.indexOf("name: 'kill'") < inserted.indexOf('  SAVE_HOOK_CASE,'));
+  assert.ok(inserted.indexOf("name: 'add-repo-roots'") < inserted.indexOf(`name: '${SAMPLE_PENDING_TYPE}'`));
+  assert.ok(inserted.indexOf(`name: '${SAMPLE_PENDING_TYPE}'`) < inserted.indexOf('  SAVE_HOOK_CASE,'));
   assert.throws(
     () => insertContinuityCaseStub(crlfFixture, 'action', 'save-hook', renderActionStubContinuityCase('save-hook')),
     /Continuity case "save-hook" already exists/,
@@ -173,7 +178,7 @@ test('state:new-action and state:new-collection insert stubs inside empty single
   ].join('\n');
   fs.writeFileSync(stubsPath, emptySingleLineStubs, 'utf8');
 
-  generateStateAction('kill', scratchRoot);
+  generateStateAction(SAMPLE_PENDING_TYPE, scratchRoot);
   generateStateCollection('health', scratchRoot);
 
   const generated = fs.readFileSync(stubsPath, 'utf8');
@@ -183,7 +188,7 @@ test('state:new-action and state:new-collection insert stubs inside empty single
       "import type { ActionContinuityCase, CollectionContinuityCase } from './continuity-cases.ts';",
       '',
       'export const ACTION_CONTINUITY_STUBS: readonly ActionContinuityCase[] = [',
-      renderActionStubContinuityCase('kill'),
+      renderActionStubContinuityCase(SAMPLE_PENDING_TYPE),
       '];',
       '',
       'export const COLLECTION_CONTINUITY_STUBS: readonly CollectionContinuityCase[] = [',

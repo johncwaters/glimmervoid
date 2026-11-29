@@ -13,7 +13,6 @@ import type { WorkspaceMember } from "../core/workspace-core.ts";
 import type { createSessionWorkspaceMembers } from "../session-workspace-members.ts";
 import type { OwnedPathOwner } from "../../shared/contracts/owned-paths.ts";
 import type { SeedDependencies } from "../../server/git/dependency-clone.ts";
-import type { BranchUpstream } from "../../server/core/branch-sync-core.ts";
 
 interface Workspace {
   cwd: string;
@@ -49,21 +48,6 @@ interface MergeResult {
   base?: string | null;
   kept?: boolean;
   landedRange?: { fromSha: string; toSha: string } | null;
-}
-
-interface BranchSyncStatus {
-  branch: string | null;
-  upstream: string | null;
-  state: string;
-  ahead: number;
-  behind: number;
-  fetched: boolean | null;
-  error?: string | null;
-}
-
-interface BranchSyncResult extends BranchSyncStatus {
-  action: string;
-  error: string | null;
 }
 
 interface RebaseResult {
@@ -149,7 +133,6 @@ interface WorktreeLifecycleState {
   isWorktree: boolean;
   autoRebasing: boolean;
   rebaseConflictKey: string | null;
-  resyncPromise: Promise<BranchSyncResult> | null;
   worktreeWatcher: ReturnType<typeof createWorktreeWatcher> | null;
   integrationWatcher: ReturnType<typeof createIntegrationRefWatcher> | null;
   rerereWatcher: ReturnType<typeof createRerereWatcher> | null;
@@ -220,10 +203,9 @@ type WorktreeLifecycleContext = Required<Pick<WorktreeLifecycleOptions, "id" | "
   gitOut(args: string[], options: RunGitOptions): Promise<string>;
   gitLookup(args: string[], options: RunGitOptions): Promise<string | null>;
   readUpstreamOf(branch: string, options: RunGitOptions): Promise<string | null>;
-  readBranchUpstreamOf(branch: string, options: RunGitOptions): Promise<BranchUpstream | null>;
   effectiveIntegrationBranch(): string | null;
   setMergeStatus(status: MergeStatus, detail?: Record<string, unknown>, options?: { emit?: boolean }): void;
 };
 
 export { branchFromHeadRef, branchFromRemoteRef, isOwnRemoteCopy, prefixRenameAndCopyHeaders };
-export type { AdoptWorktreeOptions, BranchSyncResult, BranchSyncStatus, ChangeScope, GitWorkspace, IntegrationSyncResult, MergeEngineOutcome, MergeResult, SessionPort, SessionSnapshot, Workspace, WorkspaceMembersSetup, WorktreeLifecycleContext, WorktreeLifecycleOptions, WorktreeLifecycleState, WorktreeSignature };
+export type { AdoptWorktreeOptions, ChangeScope, GitWorkspace, IntegrationSyncResult, MergeEngineOutcome, MergeResult, SessionPort, SessionSnapshot, Workspace, WorkspaceMembersSetup, WorktreeLifecycleContext, WorktreeLifecycleOptions, WorktreeLifecycleState, WorktreeSignature };

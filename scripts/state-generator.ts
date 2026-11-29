@@ -281,8 +281,9 @@ export function insertContinuityCaseStub(
   return `${source.slice(0, insertionOffset)}${normalizedStub}${eol}${source.slice(insertionOffset)}`;
 }
 
-function requirePendingEntry(entries: { pending: string[]; frozen: string[]; excluded: string[] }, name: string, listName: string): void {
+function requirePendingEntry(entries: { pending: string[]; frozen: string[]; excluded: string[]; unsent?: string[] }, name: string, listName: string): void {
   if (entries.pending.includes(name)) return;
+  if (entries.unsent?.includes(name)) throw new Error(`"${name}" is in ${listName}.unsent in ${STATE_RATCHETS_RELATIVE_PATH}: no file under public/ sends it, so an action would have no caller; write the dashboard sender through its action in the same change.`);
   if (entries.frozen.includes(name)) throw new Error(`"${name}" is in ${listName}.frozen in ${STATE_RATCHETS_RELATIVE_PATH}: a frozen feature is never converted.`);
   if (entries.excluded.includes(name)) throw new Error(`"${name}" is in ${listName}.excluded in ${STATE_RATCHETS_RELATIVE_PATH}: an excluded area is never converted.`);
 }

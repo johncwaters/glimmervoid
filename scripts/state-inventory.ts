@@ -18,8 +18,8 @@ import type {
   ServerMessageClass,
 } from '../shared/contracts/control/message-classes.ts';
 import { FROZEN_MESSAGE_CONTRACT_FILES, readFrozenPathPrefixesByFeature } from '../tests/helpers/frozen-paths.ts';
-import { bucketOfPath, bucketedList, bucketedRecord } from '../tests/helpers/ratchet-buckets.ts';
-import type { Buckets, RatchetBucket } from '../tests/helpers/ratchet-buckets.ts';
+import { bucketOfPath, bucketedActionList, bucketedList, bucketedRecord } from '../tests/helpers/ratchet-buckets.ts';
+import type { ActionBuckets, ActionRatchetBucket, Buckets, RatchetBucket } from '../tests/helpers/ratchet-buckets.ts';
 import { readTracked, trackedFiles } from '../tests/helpers/tracked-files.ts';
 
 export interface TrackedSourceFile {
@@ -110,6 +110,12 @@ export interface StateInventory {
   legacyMutatingRepliesWithoutAppliedSeq: string[];
   collectionModules: string[];
   actionModules: string[];
+  dashboardTypeEvidence: DashboardTypeEvidence;
+}
+
+export interface DashboardTypeEvidence {
+  namedTexts: string[];
+  builtPieces: string[];
 }
 
 export interface SocketCallRatchetEntry {
@@ -129,12 +135,16 @@ export interface StateRatchetLists {
   legacyMutatingActions: string[];
 }
 
-export type StateRatchetData = { [ListName in keyof StateRatchetLists]: Buckets<StateRatchetLists[ListName]> };
+export type StateRatchetData = {
+  [ListName in Exclude<keyof StateRatchetLists, 'legacyMutatingActions'>]: Buckets<StateRatchetLists[ListName]>;
+} & { legacyMutatingActions: ActionBuckets<string[]> };
 
 const REPO_ROOT = path.join(import.meta.dirname, '..');
 export const STATE_RATCHETS_RELATIVE_PATH = 'tests/gates/state-ratchets.json';
 export const PUBLIC_SOURCE_PATTERN = /^public\/.*\.tsx?$/;
 export const CONTROL_HANDLER_PATTERN = /^server\/control\/handlers\/.*-handlers\.ts$/;
+const SHARED_SOURCE_PATTERN = /^shared\/.*\.tsx?$/;
+const MESSAGE_CLASSES_RELATIVE_PATH = 'shared/contracts/control/message-classes.ts';
 export const STATE_COLLECTIONS_DIR_PATTERN = /^public\/state\/collections\//;
 export const STATE_ACTIONS_DIR_PATTERN = /^public\/state\/actions\//;
 export const STATE_COLLECTION_MODULE_PATTERN = /^public\/state\/collections\/([a-z0-9-]+)\.ts$/;
@@ -944,9 +954,58 @@ function collectNamedStateModules(sourceFiles: readonly TrackedSourceFile[], pat
   return names.sort(compareText);
 }
 
+const TYPE_DECLARATION_PATTERN = /\bloose\w*\(\s*(['"])[a-z0-9-]+\1/g;
+const TEMPLATE_LITERAL_PATTERN = /`((?:[^`\\]|\\.)*)`/g;
+const TEMPLATE_PLACEHOLDER_PATTERN = /\$\{[^}]*\}/g;
+const CONCATENATED_OPERAND_PATTERN = /(['"])([^'"\n]*)\1\s*\+|\+\s*(['"])([^'"\n]*)\3/g;
+const JOINED_ARRAY_PATTERN = /\[([^\]\n]*)\]\s*\.join\(/g;
+const QUOTED_PIECE_PATTERN = /(['"`])([^'"`\n]*)\1/g;
+const MIN_BUILT_PIECE_LENGTH = 2;
+
+function builtStringPiecesOf(content: string): string[] {
+  const pieces: string[] = [];
+  for (const match of content.matchAll(TEMPLATE_LITERAL_PATTERN)) {
+    const body = match[1] ?? '';
+    if (!body.includes('${')) continue;
+    pieces.push(...body.split(TEMPLATE_PLACEHOLDER_PATTERN));
+  }
+  for (const match of content.matchAll(CONCATENATED_OPERAND_PATTERN)) pieces.push(match[2] ?? match[4] ?? '');
+  for (const match of content.matchAll(JOINED_ARRAY_PATTERN)) {
+    for (const piece of (match[1] ?? '').matchAll(QUOTED_PIECE_PATTERN)) pieces.push(piece[2] ?? '');
+  }
+  return pieces.map((piece) => piece.toLowerCase()).filter((piece) => piece.length >= MIN_BUILT_PIECE_LENGTH);
+}
+
+const COMMENT_PATTERN = /\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/[^\n]*/g;
+const STRING_LITERAL_PATTERN = /(['"`])((?:[^\\]|\\.)*?)\1/g;
+const BARE_TOKEN_PATTERN = /[A-Za-z_$][A-Za-z0-9_$]*/g;
+const SINGLE_QUOTE_KIND_PATTERNS = [/'((?:[^'\\\n]|\\.)*)'/g, /"((?:[^"\\\n]|\\.)*)"/g, /`((?:[^`\\]|\\.)*)`/g];
+
+function collectDashboardTypeEvidence(evidenceFiles: readonly TrackedSourceFile[]): DashboardTypeEvidence {
+  const namedTexts = new Set<string>();
+  const builtPieces = new Set<string>();
+  for (const evidenceFile of evidenceFiles) {
+    if (evidenceFile.path === MESSAGE_CLASSES_RELATIVE_PATH) continue;
+    const code = evidenceFile.content.replace(TYPE_DECLARATION_PATTERN, '').replace(COMMENT_PATTERN, '');
+    for (const piece of builtStringPiecesOf(code)) builtPieces.add(piece);
+    for (const quoteKindPattern of SINGLE_QUOTE_KIND_PATTERNS) {
+      for (const match of code.matchAll(quoteKindPattern)) namedTexts.add((match[1] ?? '').toLowerCase());
+    }
+    for (const match of code.replace(STRING_LITERAL_PATTERN, ' ').matchAll(BARE_TOKEN_PATTERN)) namedTexts.add(match[0].toLowerCase());
+  }
+  return { namedTexts: [...namedTexts].sort(compareText), builtPieces: [...builtPieces].sort(compareText) };
+}
+
+export function isTypeUnsentFromDashboard(type: string, evidence: DashboardTypeEvidence): boolean {
+  const lowerType = type.toLowerCase();
+  if (evidence.namedTexts.includes(lowerType)) return false;
+  return !evidence.builtPieces.some((piece) => lowerType.includes(piece));
+}
+
 export function collectStateInventoryFromFiles(
   sourceFiles: readonly TrackedSourceFile[],
   handlerFiles: readonly TrackedSourceFile[] = [],
+  sharedFiles: readonly TrackedSourceFile[] = [],
 ): StateInventory {
   const clientTypes = collectClientTypes();
   const serverTypes = collectServerTypes();
@@ -961,10 +1020,11 @@ export function collectStateInventoryFromFiles(
     ...replyApplied,
     collectionModules: collectNamedStateModules(sourceFiles, STATE_COLLECTION_MODULE_PATTERN),
     actionModules: collectNamedStateModules(sourceFiles, STATE_ACTION_MODULE_PATTERN),
+    dashboardTypeEvidence: collectDashboardTypeEvidence([...sourceFiles, ...sharedFiles]),
   };
 }
 
-export function collectStateInventory(): StateInventory {
+export function readStateInventorySources(): { sourceFiles: TrackedSourceFile[]; handlerFiles: TrackedSourceFile[]; sharedFiles: TrackedSourceFile[] } {
   const trackedPaths = trackedFiles(PUBLIC_SOURCE_PATTERN).sort(compareText);
   if (trackedPaths.length === 0) {
     throw new Error('expected tracked TypeScript files under public/, found none');
@@ -972,7 +1032,13 @@ export function collectStateInventory(): StateInventory {
   const sourceFiles = trackedPaths.map((repoPath) => ({ path: repoPath, content: readTracked(repoPath) }));
   const handlerPaths = trackedFiles(CONTROL_HANDLER_PATTERN).sort(compareText);
   const handlerFiles = handlerPaths.map((repoPath) => ({ path: repoPath, content: readTracked(repoPath) }));
-  return collectStateInventoryFromFiles(sourceFiles, handlerFiles);
+  const sharedFiles = trackedFiles(SHARED_SOURCE_PATTERN).sort(compareText).map((repoPath) => ({ path: repoPath, content: readTracked(repoPath) }));
+  return { sourceFiles, handlerFiles, sharedFiles };
+}
+
+export function collectStateInventory(): StateInventory {
+  const { sourceFiles, handlerFiles, sharedFiles } = readStateInventorySources();
+  return collectStateInventoryFromFiles(sourceFiles, handlerFiles, sharedFiles);
 }
 
 export function formatStateInventory(inventory: StateInventory): string {
@@ -1019,8 +1085,14 @@ function bucketedHandlerCounts(typesByPath: Readonly<Record<string, string[]>>):
   return buckets;
 }
 
-function mergedList(buckets: Buckets<string[]>): string[] {
-  return [...buckets.pending, ...buckets.frozen, ...buckets.excluded].sort(compareText);
+function mergedList(buckets: Buckets<string[]> | ActionBuckets<string[]>): string[] {
+  return Object.values(buckets).flat().sort(compareText);
+}
+
+function bucketOfActionType(type: string, evidence: DashboardTypeEvidence): ActionRatchetBucket {
+  const bucket = bucketOfMessageType(type);
+  if (bucket !== 'pending') return bucket;
+  return isTypeUnsentFromDashboard(type, evidence) ? 'unsent' : 'pending';
 }
 
 function mergedRecord<Value>(buckets: Buckets<Record<string, Value>>, combine: (left: Value, right: Value) => Value): Record<string, Value> {
@@ -1096,7 +1168,7 @@ export function buildStateRatchetData(inventory: StateInventory): StateRatchetDa
     legacyMutatingWithoutRequestId: bucketedList(inventory.legacyMutatingWithoutRequestId, bucketOfMessageType),
     legacyMutatingRepliesWithoutAppliedSeq: bucketedList(inventory.legacyMutatingRepliesWithoutAppliedSeq, bucketOfMessageType),
     legacyCollections: bucketedList(legacyCollections, bucketOfCollection),
-    legacyMutatingActions: bucketedList(legacyMutatingActions, bucketOfMessageType),
+    legacyMutatingActions: bucketedActionList(legacyMutatingActions, (type) => bucketOfActionType(type, inventory.dashboardTypeEvidence)),
   };
 }
 

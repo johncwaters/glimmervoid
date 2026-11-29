@@ -5,6 +5,9 @@ import type { FrozenPathPrefixesByFeature } from './frozen-paths.ts';
 export const RATCHET_BUCKETS = ['pending', 'frozen', 'excluded'] as const;
 export type RatchetBucket = (typeof RATCHET_BUCKETS)[number];
 export type Buckets<Value> = { pending: Value; frozen: Value; excluded: Value };
+export const ACTION_RATCHET_BUCKETS = [...RATCHET_BUCKETS, 'unsent'] as const;
+export type ActionRatchetBucket = (typeof ACTION_RATCHET_BUCKETS)[number];
+export type ActionBuckets<Value> = Buckets<Value> & { unsent: Value };
 
 export interface BucketMeasure {
   entries: number;
@@ -73,8 +76,8 @@ function isSameMeasure(left: BucketMeasure, right: BucketMeasure): boolean {
 
 export function bucketMeasureViolations(
   listName: string,
-  measured: Buckets<BucketMeasure>,
-  recorded: Buckets<BucketMeasure>,
+  measured: Buckets<BucketMeasure> & { unsent?: BucketMeasure },
+  recorded: Buckets<BucketMeasure> & { unsent?: BucketMeasure },
   recordedIn: string,
 ): string[] {
   const violations: string[] = [];
@@ -91,11 +94,22 @@ export function bucketMeasureViolations(
     if (isSameMeasure(measured[bucket], recorded[bucket])) continue;
     violations.push(`${listName}.${bucket} is ${describeMeasure(measured[bucket])}, recorded ${describeMeasure(recorded[bucket])}: ${bucket} is exact and changes only with tests/gates/frozen-paths.json, FROZEN_MESSAGE_CONTRACT_FILES in tests/helpers/frozen-paths.ts, or the bucket rules in ${BUCKET_RULE_FILE} and scripts/state-inventory.ts`);
   }
+  if (recorded.unsent === undefined) return violations;
+  const unsentNow = measured.unsent ?? { entries: 0, total: 0 };
+  if (!isSameMeasure(unsentNow, recorded.unsent)) {
+    violations.push(`${listName}.unsent is ${describeMeasure(unsentNow)}, recorded ${describeMeasure(recorded.unsent)}: unsent is exact, a mutating type no file under public/ sends; a type that gains a dashboard sender moves to pending and needs its action, and one that loses its last sender needs its recorded measure changed in the same review`);
+  }
   return violations;
 }
 
 export function bucketedList(entries: readonly string[], bucketOf: (entry: string) => RatchetBucket): Buckets<string[]> {
   const buckets: Buckets<string[]> = { pending: [], frozen: [], excluded: [] };
+  for (const entry of entries) buckets[bucketOf(entry)].push(entry);
+  return buckets;
+}
+
+export function bucketedActionList(entries: readonly string[], bucketOf: (entry: string) => ActionRatchetBucket): ActionBuckets<string[]> {
+  const buckets: ActionBuckets<string[]> = { pending: [], frozen: [], excluded: [], unsent: [] };
   for (const entry of entries) buckets[bucketOf(entry)].push(entry);
   return buckets;
 }
