@@ -9,7 +9,7 @@ interface QuickSessionInput {
   id: string;
 }
 
-export function quickSessionFailureText(errorText: string, refusedReply: ServerMessage | null): string {
+function quickSessionFailureText(errorText: string, refusedReply: ServerMessage | null): string {
   if (refusedReply) return addSessionRefusalText(refusedReply);
   return `The session was not added: ${errorText} Add it again once the server answers.`;
 }
