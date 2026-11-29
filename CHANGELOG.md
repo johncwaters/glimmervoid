@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **On a phone, tapping a box to pin a note leaves the note dialog open.** Before, the Pin a note dialog closed in the same tap that opened it, so no note could be pinned from a phone. Now it opens ready to type, and a tap outside it still closes it.
+- **A quick pen stroke on a board keeps its curve.** The pen now uses every position the mouse or pen reports between frames, with points as close as 2 px apart. Before, it kept one point per pointer event, so quick strokes came out as a few long straight segments.
 
 ## [0.67.1] - 2026-11-28
 

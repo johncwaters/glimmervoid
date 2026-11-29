@@ -127,7 +127,7 @@ type Gesture =
   | { kind: 'pan'; pointerId: number; lastClient: ViewPoint; hasMoved: boolean; pressedButton: PanButton; tappedBoxId: string | null; pressedImage: PressedImage | null }
   | { kind: 'marquee'; pointerId: number; origin: ViewPoint; latest: ViewPoint; hasMoved: boolean; isAdditive: boolean; baseSelection: ReadonlySet<string>; outline: SVGRectElement; placementTool: PlacementTool | null }
   | { kind: 'pinch'; distance: number; viewWidth: number }
-  | { kind: 'ink'; pointerId: number; points: ViewPoint[]; draftLine: SVGPolylineElement }
+  | { kind: 'ink'; pointerId: number; points: ViewPoint[]; spacingPx: number; draftLine: SVGPolylineElement }
   | { kind: 'erase'; pointerId: number; latest: ViewPoint; erasedIds: Set<string>; trail: SVGPolylineElement; trailPoints: ViewPoint[] }
   | null;
 
@@ -607,7 +607,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
     const draftLine = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
     draftLine.setAttribute('class', 'wb-ink-draft');
     svg.append(draftLine);
-    gesture = { kind: 'ink', pointerId: event.pointerId, points: [toViewPoint(event.clientX, event.clientY)], draftLine };
+    gesture = { kind: 'ink', pointerId: event.pointerId, points: [toViewPoint(event.clientX, event.clientY)], spacingPx: INK_POINT_SPACING_PX, draftLine };
     drawInkDraft(gesture);
   }
 
@@ -616,12 +616,27 @@ export function createBoardEditor(options: BoardEditorOptions) {
   }
 
   function moveInk(ink: Extract<Gesture, { kind: 'ink' }>, event: PointerEvent): void {
-    const point = toViewPoint(event.clientX, event.clientY);
-    const lastPoint = ink.points[ink.points.length - 1];
-    if (ink.points.length >= WHITEBOARD_LIMITS.strokePoints) return;
-    if (lastPoint && Math.hypot(point.x - lastPoint.x, point.y - lastPoint.y) < INK_POINT_SPACING_PX * viewUnitsPerPixel()) return;
-    ink.points.push(point);
+    const coalescedSamples = event.getCoalescedEvents?.() ?? [];
+    const samples = coalescedSamples.length > 0 ? coalescedSamples : [event];
+    for (const sample of samples) keepInkPoint(ink, toViewPoint(sample.clientX, sample.clientY));
     drawInkDraft(ink);
+  }
+
+  function keepInkPoint(ink: Extract<Gesture, { kind: 'ink' }>, point: ViewPoint): void {
+    const lastPoint = ink.points[ink.points.length - 1];
+    const pointBeforeLast = ink.points[ink.points.length - 2];
+    if (lastPoint && pointBeforeLast && Math.hypot(lastPoint.x - pointBeforeLast.x, lastPoint.y - pointBeforeLast.y) < ink.spacingPx * viewUnitsPerPixel()) {
+      ink.points[ink.points.length - 1] = point;
+      return;
+    }
+    if (ink.points.length >= WHITEBOARD_LIMITS.strokePoints) thinInk(ink);
+    ink.points.push(point);
+  }
+
+  function thinInk(ink: Extract<Gesture, { kind: 'ink' }>): void {
+    const lastIndex = ink.points.length - 1;
+    ink.points = ink.points.filter((_point, index) => index % 2 === 0 || index === lastIndex);
+    ink.spacingPx *= 2;
   }
 
   async function finishInk(ink: Extract<Gesture, { kind: 'ink' }>): Promise<void> {

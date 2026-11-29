@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Locator, Page } from 'playwright-core';
 import type { Viewport } from './cases-core.ts';
 import {
   BOARD_FEEL_ELEMENT_COUNT,
+  FIRST_INK_BUDGET_MS,
   GESTURE_P95_FRAME_BUDGET_MS,
+  INK_GAP_BUDGET_PX,
+  INK_SPEED_PX_PER_SECOND,
   NOTE_CARET_BUDGET_MS,
   SELECTION_OUTLINE_BUDGET_MS,
   TRACKING_FRAME_BUDGET,
@@ -27,6 +31,7 @@ import {
   stopFrameRecorder,
 } from './boards.ts';
 import { pollFor } from './review-changes.ts';
+import { WHITEBOARD_LIMITS } from '../../shared/whiteboard-constants.ts';
 import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
 import { pointsOfPath } from '../../shared/whiteboard-route-core.ts';
 
@@ -105,6 +110,14 @@ const SIGNAL_TIMEOUT_MS = 1000;
 const SAVE_TIMEOUT_MS = 15000;
 const TYPED_NOTE_TEXT = 'Feel';
 const NOTE_DIALOG_FIELD_SELECTOR = '[role="dialog"] input, [role="dialog"] textarea';
+const INK_SAMPLE_SPACING_MS = 2;
+const INK_BURST_SPACING_MS = 16;
+const INK_STROKE_LENGTH_PX = 640;
+const INK_SPEED_TOLERANCE = 0.2;
+const MIN_SAMPLES_PER_MOVE = 2;
+const INK_GAP_PRECISION_PX = 0.01;
+const INK_LONG_STROKE_LAPS = 10;
+const INK_LONG_STROKE_LAP_STEP_PX = 12;
 
 function formatMeasured(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -942,9 +955,174 @@ async function measureNote(feel: FeelBoard): Promise<string[]> {
   ];
 }
 
+interface InkProbe {
+  downAt: number;
+  inkAt: number;
+  samplesPerMove: number[];
+  pathPx: number;
+  firstSampleAt: number;
+  lastSample: { x: number; y: number; at: number } | null;
+}
+
+interface DrawnInk {
+  probe: InkProbe;
+  keptPoints: ScreenPoint[];
+  savedPoints: readonly number[];
+  scale: number;
+}
+
+async function startInkProbe(feel: FeelBoard): Promise<void> {
+  await feel.page.evaluate(({ selector, timeoutMs }) => {
+    const probe: InkProbe = { downAt: 0, inkAt: 0, samplesPerMove: [], pathPx: 0, firstSampleAt: 0, lastSample: null };
+    Reflect.set(window, 'harnessBoardFeelInk', probe);
+    const watch = () => requestAnimationFrame(() => {
+      const pointsText = document.querySelector(`${selector} .wb-ink-draft`)?.getAttribute('points')?.trim() ?? '';
+      if (pointsText.split(/\s+/).filter(Boolean).length >= 2) {
+        probe.inkAt = performance.now();
+        return;
+      }
+      if (performance.now() - probe.downAt > timeoutMs) {
+        probe.inkAt = -1;
+        return;
+      }
+      watch();
+    });
+    window.addEventListener('pointerdown', () => {
+      probe.downAt = performance.now();
+      watch();
+    }, { capture: true, once: true });
+    const onMove = (event: PointerEvent) => {
+      if (probe.downAt === 0) return;
+      const samples = event.getCoalescedEvents();
+      probe.samplesPerMove.push(samples.length);
+      for (const sample of samples) {
+        if (probe.lastSample) probe.pathPx += Math.hypot(sample.clientX - probe.lastSample.x, sample.clientY - probe.lastSample.y);
+        if (probe.firstSampleAt === 0) probe.firstSampleAt = sample.timeStamp;
+        probe.lastSample = { x: sample.clientX, y: sample.clientY, at: sample.timeStamp };
+      }
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', () => window.removeEventListener('pointermove', onMove, true), { capture: true, once: true });
+  }, { selector: feel.panelSelector, timeoutMs: SIGNAL_TIMEOUT_MS });
+}
+
+async function inkDraftPointsOf(feel: FeelBoard): Promise<ScreenPoint[]> {
+  const pointsText = await feel.page.evaluate((selector) => document.querySelector(`${selector} .wb-ink-draft`)?.getAttribute('points') ?? '', feel.panelSelector);
+  return pointsText.trim().split(/\s+/).filter(Boolean).map((pair) => {
+    const [x, y] = pair.split(',').map(Number);
+    return { x: x ?? 0, y: y ?? 0 };
+  });
+}
+
+function inkSamplesAlong(corners: readonly ScreenPoint[], samplePx: number): ScreenPoint[] {
+  return corners.slice(1).flatMap((corner, index) => {
+    const start = corners[index] ?? corner;
+    const stepCount = Math.round(Math.hypot(corner.x - start.x, corner.y - start.y) / samplePx);
+    return Array.from({ length: stepCount }, (_unused, step) => ({ x: start.x + ((corner.x - start.x) * (step + 1)) / stepCount, y: start.y + ((corner.y - start.y) * (step + 1)) / stepCount }));
+  });
+}
+
+async function drawInkWithCoalescedInput(feel: FeelBoard, from: ScreenPoint, samples: readonly ScreenPoint[]): Promise<DrawnInk> {
+  const { page, panel } = feel;
+  const strokeIdsBefore = new Set([...(await boardOf(openOf(feel))).elements.values()].filter((element) => element.kind === 'stroke').map((element) => element.id));
+  await panel.locator('.wb-viewport').focus();
+  await page.keyboard.press('p');
+  await page.mouse.move(from.x, from.y);
+  await startInkProbe(feel);
+  const camera = await cameraOf(openOf(feel));
+  const input = await page.context().newCDPSession(page);
+  await input.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+  const pendingMoves: Promise<unknown>[] = [];
+  const startedAt = performance.now();
+  const startedAtSeconds = Date.now() / 1000;
+  for (let sentCount = 0; sentCount < samples.length; await delay(sentCount === 0 ? INK_SAMPLE_SPACING_MS : INK_BURST_SPACING_MS)) {
+    const dueCount = Math.min(samples.length, Math.floor((performance.now() - startedAt) / INK_SAMPLE_SPACING_MS));
+    for (; sentCount < dueCount; sentCount += 1) {
+      const sample = samples[sentCount] ?? from;
+      pendingMoves.push(input.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: sample.x, y: sample.y, button: 'left', buttons: 1, timestamp: startedAtSeconds + ((sentCount + 1) * INK_SAMPLE_SPACING_MS) / 1000 }));
+    }
+  }
+  await Promise.all(pendingMoves);
+  await nextFrame(page);
+  await nextFrame(page);
+  const keptPoints = await inkDraftPointsOf(feel);
+  const releasedAt = samples[samples.length - 1] ?? from;
+  await input.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: releasedAt.x, y: releasedAt.y, button: 'left', buttons: 0, clickCount: 1 });
+  await input.detach();
+  const probe = await page.evaluate(() => Reflect.get(window, 'harnessBoardFeelInk') as InkProbe);
+  const saved = await pollFor('B6 the pen stroke saves', SAVE_TIMEOUT_MS, async () => [...(await boardOf(openOf(feel))).elements.values()].find((element) => element.kind === 'stroke' && !strokeIdsBefore.has(element.id)) ?? null);
+  await controlReplyOf(page, 'whiteboard-op', { boardId: feel.boardId, ops: [{ op: 'remove', id: saved.id }] });
+  await pollFor('B6 the pen stroke is removed', SETTLE_TIMEOUT_MS, async () => ((await shownBoardOf(openOf(feel))).elements.has(saved.id) ? null : true));
+  await panel.locator('.wb-viewport').focus();
+  await page.keyboard.press('Escape');
+  assert.ok(saved.kind === 'stroke');
+  return { probe, keptPoints, savedPoints: saved.points, scale: camera.scale };
+}
+
+function widestInkGapPx(drawn: DrawnInk): number {
+  const widestGapPx = drawn.keptPoints.slice(1).reduce((widest, point, index) => {
+    const previous = drawn.keptPoints[index] ?? point;
+    return Math.max(widest, Math.hypot(point.x - previous.x, point.y - previous.y) * drawn.scale);
+  }, 0);
+  return Math.round(widestGapPx / INK_GAP_PRECISION_PX) * INK_GAP_PRECISION_PX;
+}
+
+function assertCoalescedInput(feel: FeelBoard, what: string, drawn: DrawnInk, samples: readonly ScreenPoint[], samplePx: number): string {
+  const { probe, keptPoints } = drawn;
+  const moveCount = probe.samplesPerMove.length;
+  const sampleTotal = probe.samplesPerMove.reduce((sum, count) => sum + count, 0);
+  const samplesPerMove = moveCount === 0 ? 0 : sampleTotal / moveCount;
+  const seenSpanMs = probe.lastSample ? probe.lastSample.at - probe.firstSampleAt : 0;
+  const seenSpeedPxPerSecond = seenSpanMs > 0 ? (probe.pathPx * 1000) / seenSpanMs : 0;
+  const inputLine = reportFact(feel, 'B6', `pen ${what}: real CDP mouse moves, ${samples.length} samples ${samplePx} px and ${INK_SAMPLE_SPACING_MS} ms apart by their timestamps over ${Math.round(probe.pathPx)} px of path, sent once per ${INK_BURST_SPACING_MS} ms without awaiting; page got ${moveCount} pointermoves holding ${sampleTotal} coalesced samples (${formatMeasured(samplesPerMove)} per move, per move ${probe.samplesPerMove.join(',')}) at ${Math.round(seenSpeedPxPerSecond)} px/s; draft kept ${keptPoints.length} points, saved ${drawn.savedPoints.length / 2}; widest gap ${formatMeasured(widestInkGapPx(drawn))} px`);
+  assert.ok(probe.inkAt > 0, `B6 ${feel.viewportName}: the ink draft never painted within ${SIGNAL_TIMEOUT_MS} ms of pointer down`);
+  assert.ok(keptPoints.length >= 2, `${inputLine}: the ink draft holds no stroke to measure`);
+  assert.equal(sampleTotal, samples.length, `${inputLine}: the page did not see every sample sent`);
+  assert.ok(samplesPerMove >= MIN_SAMPLES_PER_MOVE, `${inputLine}: the input did not coalesce, so the row cannot tell a dropped sample from a missing one`);
+  assert.ok(Math.abs(seenSpeedPxPerSecond - INK_SPEED_PX_PER_SECOND) <= INK_SPEED_PX_PER_SECOND * INK_SPEED_TOLERANCE, `${inputLine}: the page saw the stroke at ${Math.round(seenSpeedPxPerSecond)} px/s, not about ${INK_SPEED_PX_PER_SECOND}`);
+  return inputLine;
+}
+
+async function measureLongPenStroke(feel: FeelBoard, from: ScreenPoint, samplePx: number): Promise<string[]> {
+  const corners = Array.from({ length: INK_LONG_STROKE_LAPS + 1 }, (_unused, lap) => ({ x: lap % 2 === 0 ? from.x : from.x + INK_STROKE_LENGTH_PX, y: from.y + lap * INK_LONG_STROKE_LAP_STEP_PX }));
+  const lapCorners = corners.flatMap((corner, lap) => (lap === 0 ? [corner] : [{ x: corner.x, y: corner.y - INK_LONG_STROKE_LAP_STEP_PX }, corner]));
+  const samples = inkSamplesAlong(lapCorners, samplePx);
+  const drawn = await drawInkWithCoalescedInput(feel, from, samples);
+  const inputLine = assertCoalescedInput(feel, 'long stroke', drawn, samples, samplePx);
+  const lastSample = samples[samples.length - 1] ?? from;
+  const firstKept = drawn.keptPoints[0] ?? { x: 0, y: 0 };
+  const lastKept = drawn.keptPoints[drawn.keptPoints.length - 1] ?? firstKept;
+  const draftEndOffPx = Math.hypot(from.x + (lastKept.x - firstKept.x) * drawn.scale - lastSample.x, from.y + (lastKept.y - firstKept.y) * drawn.scale - lastSample.y);
+  const savedFirst = { x: drawn.savedPoints[0] ?? 0, y: drawn.savedPoints[1] ?? 0 };
+  const savedLast = { x: drawn.savedPoints[drawn.savedPoints.length - 2] ?? 0, y: drawn.savedPoints[drawn.savedPoints.length - 1] ?? 0 };
+  const savedEndOffPx = Math.hypot(from.x + (savedLast.x - savedFirst.x) * drawn.scale - lastSample.x, from.y + (savedLast.y - savedFirst.y) * drawn.scale - lastSample.y);
+  const endLine = reportFact(feel, 'B6', `pen long stroke end: draft ends ${formatMeasured(draftEndOffPx)} px and saved stroke ${formatMeasured(savedEndOffPx)} px from the pointer's last position, ${drawn.keptPoints.length} points kept (cap ${WHITEBOARD_LIMITS.strokePoints}, one sample is ${samplePx} px)`);
+  assert.ok(drawn.keptPoints.length <= WHITEBOARD_LIMITS.strokePoints, `${endLine}: over the stroke cap`);
+  assert.ok(draftEndOffPx <= samplePx, `${endLine}: the draft stopped following the pointer`);
+  assert.ok(savedEndOffPx <= samplePx, `${endLine}: the saved stroke stops short of the pointer`);
+  return [inputLine, endLine];
+}
+
+async function measurePen(feel: FeelBoard): Promise<string[]> {
+  if (feel.isPhone) return [reportNotOffered(feel, 'B6', 'pen stroke', 'the tools island holding the pen is hidden on phone, public/whiteboard/whiteboard.css:847')];
+  await showWorkingView(feel, 'B6');
+  const viewportBox = await viewportBoxOf(feel);
+  const from = { x: Math.round(viewportBox.x + 40), y: Math.round(viewportBox.y + viewportBox.height * 0.4) };
+  const samplePx = (INK_SPEED_PX_PER_SECOND * INK_SAMPLE_SPACING_MS) / 1000;
+  const samples = inkSamplesAlong([from, { x: from.x + INK_STROKE_LENGTH_PX, y: from.y }], samplePx);
+  const drawn = await drawInkWithCoalescedInput(feel, from, samples);
+  const inputLine = assertCoalescedInput(feel, 'stroke', drawn, samples, samplePx);
+  const gapLines = [
+    inputLine,
+    assertWithinBudget(feel, { row: 'B6', what: 'pen first ink after pointer down', measured: drawn.probe.inkAt - drawn.probe.downAt, budget: FIRST_INK_BUDGET_MS, unit: 'ms' }),
+    assertWithinBudget(feel, { row: 'B6', what: `pen widest gap at ${INK_SPEED_PX_PER_SECOND} px/s`, measured: widestInkGapPx(drawn), budget: INK_GAP_BUDGET_PX, unit: 'px' }),
+  ];
+  return [...gapLines, ...await measureLongPenStroke(feel, from, samplePx)];
+}
+
 export async function assertBoardFeel(page: Page, viewport: Viewport): Promise<string> {
   const feel = await openFeelBoard(page, viewport);
-  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect, measureNote];
+  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect, measurePen, measureNote];
   const lines: string[] = [];
   for (const measureRow of rowMeasures) lines.push(...await measureRow(feel));
   return lines.join('; ');
