@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js';
 import { shouldShowServerAction } from '#shared/client-trust.ts';
 import { sendControlMsg } from './control-ws.ts';
 import { getSessionCount } from './session-card/lifecycle.ts';
@@ -12,8 +13,7 @@ interface ServerPowerAction {
   actionAfterKillingSessions: string;
 }
 
-let isShutdownShown = false;
-const shutdownButtons = new Set<HTMLElement>();
+const [isShutdownShown, setIsShutdownShown] = createSignal(false);
 
 function confirmServerPowerAction({ type, title, confirmLabel, danger, idleMessage, actionAfterKillingSessions }: ServerPowerAction) {
   const count = getSessionCount();
@@ -31,19 +31,7 @@ function confirmServerShutdown() {
 }
 
 function applyClientTrust(trust: unknown) {
-  isShutdownShown = shouldShowServerAction('shutdown', trust);
-  for (const shutdownButton of shutdownButtons) {
-    if (!shutdownButton.isConnected) {
-      shutdownButtons.delete(shutdownButton);
-      continue;
-    }
-    shutdownButton.hidden = !isShutdownShown;
-  }
+  setIsShutdownShown(shouldShowServerAction('shutdown', trust));
 }
 
-function trackShutdownButton(shutdownButton: HTMLElement) {
-  shutdownButton.hidden = !isShutdownShown;
-  shutdownButtons.add(shutdownButton);
-}
-
-export { applyClientTrust, confirmServerRestart, confirmServerShutdown, trackShutdownButton };
+export { applyClientTrust, confirmServerRestart, confirmServerShutdown, isShutdownShown };

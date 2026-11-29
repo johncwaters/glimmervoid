@@ -1381,7 +1381,10 @@
     },
     {
       "name": "shutdown",
-      "definition": "Stopping the server cleanly, freeing every port and parking sessions so they auto-resume on the next start"
+      "definition": "Stopping the server cleanly, freeing every port and parking sessions so they auto-resume on the next start",
+      "aliases": [
+        "shut"
+      ]
     },
     {
       "name": "space",
