@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Locator, Page } from 'playwright-core';
 import type { Viewport } from './cases-core.ts';
 import type { Board } from '../../shared/contracts/whiteboard.ts';
+import { BOX_LAYER, RECT_FLOATS } from '../../public/whiteboard/board-gl-scene.ts';
 import {
   BOARD_FEEL_ELEMENT_COUNT,
   FIRST_INK_BUDGET_MS,
@@ -67,8 +68,18 @@ interface PointerDriver {
   release: () => Promise<void>;
 }
 
+interface PreviewSample {
+  at: number;
+  minX: number;
+  minY: number;
+}
+
 interface TrackingResult {
   framesToTrack: number[];
+  moves: number;
+  fullyCheckedMoves: number;
+  maxOffsetPx: number;
+  lastPreview: PreviewSample | null;
 }
 
 interface ScreenRect {
@@ -121,6 +132,10 @@ const INK_LONG_STROKE_LAPS = 10;
 const INK_LONG_STROKE_LAP_STEP_PX = 12;
 const UNDO_STROKE_LENGTH_PX = 40;
 const UNDO_ERASE_REACH_PX = 12;
+const LIFT_HOLD_WAIT_MS = 450;
+const DRAG_LEAD_PX = 8;
+const MIN_FULLY_CHECKED_MOVE_SHARE = 0.9;
+const CDP_CONTROL_MODIFIER = 2;
 
 function formatMeasured(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -169,17 +184,17 @@ function mouseDriver(page: Page, button: 'left' | 'middle'): PointerDriver {
   };
 }
 
-async function touchDriver(page: Page): Promise<PointerDriver> {
+async function touchDriver(page: Page, modifiers = 0): Promise<PointerDriver> {
   const session = await page.context().newCDPSession(page);
   return {
     press: async (at) => {
-      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y, id: 1 }] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y, id: 1 }], modifiers });
     },
     moveTo: async (at) => {
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: at.y, id: 1 }] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: at.y, id: 1 }], modifiers });
     },
     release: async () => {
-      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], modifiers });
       await session.detach();
     },
   };
@@ -206,6 +221,32 @@ async function waitForSceneToSettle(feel: FeelBoard): Promise<void> {
   });
 }
 
+async function installPaintObserver(page: Page): Promise<void> {
+  await page.evaluate(({ rectFloats, boxLayer }) => {
+    const observed = { previews: [] as { at: number; minX: number; minY: number }[] };
+    Reflect.set(window, 'harnessBoardFeel', observed);
+    const post = Worker.prototype.postMessage;
+    Reflect.set(Worker.prototype, 'postMessage', function postObserved(this: Worker, ...posted: unknown[]): void {
+      const message: unknown = posted[0];
+      const kind = typeof message === 'object' && message !== null && 'kind' in message ? message.kind : null;
+      const entries = kind === 'preview' && typeof message === 'object' && message !== null && 'entries' in message && Array.isArray(message.entries) ? message.entries : [];
+      let minX = Number.POSITIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      for (const entry of entries as { layer: number; parts: { rects: Float32Array }[] }[]) {
+        if (entry.layer !== boxLayer) continue;
+        for (const part of entry.parts) {
+          for (let at = 0; at < part.rects.length; at += rectFloats) {
+            minX = Math.min(minX, part.rects[at] ?? minX);
+            minY = Math.min(minY, part.rects[at + 1] ?? minY);
+          }
+        }
+      }
+      if (Number.isFinite(minX)) observed.previews.push({ at: performance.now(), minX, minY });
+      Reflect.apply(post, this, posted);
+    });
+  }, { rectFloats: RECT_FLOATS, boxLayer: BOX_LAYER });
+}
+
 async function openFeelBoard(page: Page, viewport: Viewport): Promise<FeelBoard> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
   const boardId = await createBoardOverControl(page, LARGE_MOVE_BOARD_TITLE);
@@ -223,6 +264,7 @@ async function openFeelBoard(page: Page, viewport: Viewport): Promise<FeelBoard>
   const feel: FeelBoard = { page, panel, panelSelector, boardId, viewportName: viewport.name, isPhone };
   const board = await shownBoardOf(openOf(feel));
   assert.equal(board.elements.size, BOARD_FEEL_ELEMENT_COUNT, `the board feel board holds ${BOARD_FEEL_ELEMENT_COUNT} elements`);
+  await installPaintObserver(page);
   return feel;
 }
 
@@ -375,10 +417,11 @@ async function measureTouchPinch(feel: FeelBoard): Promise<string[]> {
   return [assertWithinBudget(feel, { row: 'B2', what: 'touch pinch midpoint drift', measured: Math.max(outDriftPx, inDriftPx), budget: ZOOM_ANCHOR_DRIFT_BUDGET_PX, unit: 'px' })];
 }
 
-async function startTracking(feel: FeelBoard): Promise<void> {
-  await feel.page.evaluate(({ selector, maxFrames }) => {
+async function startTracking(feel: FeelBoard, dragStart: { client: ScreenPoint; scale: number; restingCorner: ScreenPoint } | null): Promise<void> {
+  await feel.page.evaluate(({ selector, start, maxFrames }) => {
     const world = document.querySelector<HTMLElement>(`${selector} .wb-world`);
-    const tracker = { framesToTrack: [] as number[], stop: () => {} };
+    const observed = Reflect.get(window, 'harnessBoardFeel') as { previews: { at: number; minX: number; minY: number }[] };
+    const tracker = { framesToTrack: [] as number[], moves: 0, fullyCheckedMoves: 0, maxOffsetPx: 0, stop: () => {} };
     Reflect.set(window, 'harnessBoardFeelTracker', tracker);
     const translateOf = () => {
       const match = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\) scale\(([\d.e-]+)\)/.exec(world?.style.transform ?? '');
@@ -395,6 +438,28 @@ async function startTracking(feel: FeelBoard): Promise<void> {
       }
       record(frame + 1, isHeld);
     });
+    if (start) {
+      const onPreviewMove = (event: PointerEvent) => {
+        const isSnapped = document.querySelector(`${selector} .wb-snap-guide`) !== null;
+        tracker.moves += 1;
+        if (!isSnapped) tracker.fullyCheckedMoves += 1;
+        const movedAt = performance.now();
+        const expected = { x: start.restingCorner.x + Math.round((event.clientX - start.client.x) / start.scale), y: start.restingCorner.y + Math.round((event.clientY - start.client.y) / start.scale) };
+        let isOffsetMeasured = false;
+        record(1, () => {
+          const latest = observed.previews.at(-1);
+          if (!latest || latest.at < movedAt) return false;
+          if (isSnapped) return true;
+          const offsetUnits = Math.hypot(latest.minX - expected.x, latest.minY - expected.y);
+          if (!isOffsetMeasured) tracker.maxOffsetPx = Math.max(tracker.maxOffsetPx, offsetUnits * start.scale);
+          isOffsetMeasured = true;
+          return offsetUnits < 0.5;
+        });
+      };
+      window.addEventListener('pointermove', onPreviewMove);
+      tracker.stop = () => window.removeEventListener('pointermove', onPreviewMove);
+      return;
+    }
     const startTranslate = translateOf();
     let downClient: { x: number; y: number } | null = null;
     let isMoving = false;
@@ -427,22 +492,32 @@ async function startTracking(feel: FeelBoard): Promise<void> {
       window.removeEventListener('pointermove', onCameraMove);
       window.removeEventListener('wheel', onWheel);
     };
-  }, { selector: feel.panelSelector, maxFrames: MAX_TRACKING_FRAMES });
+  }, { selector: feel.panelSelector, start: dragStart, maxFrames: MAX_TRACKING_FRAMES });
 }
 
 async function stopTracking(feel: FeelBoard): Promise<TrackingResult> {
   await nextFrame(feel.page);
   await nextFrame(feel.page);
   return feel.page.evaluate(() => {
-    const tracker = Reflect.get(window, 'harnessBoardFeelTracker') as { framesToTrack: number[]; stop: () => void };
+    const tracker = Reflect.get(window, 'harnessBoardFeelTracker') as { framesToTrack: number[]; moves: number; fullyCheckedMoves: number; maxOffsetPx: number; stop: () => void };
+    const observed = Reflect.get(window, 'harnessBoardFeel') as { previews: { at: number; minX: number; minY: number }[] };
     tracker.stop();
-    return { framesToTrack: tracker.framesToTrack };
+    return { framesToTrack: tracker.framesToTrack, moves: tracker.moves, fullyCheckedMoves: tracker.fullyCheckedMoves, maxOffsetPx: tracker.maxOffsetPx, lastPreview: observed.previews.at(-1) ?? null };
   });
 }
 
 function trackingFramesOf(row: BoardFeelRowId, what: string, tracking: TrackingResult): BoardFeelMeasurement {
   assert.ok(tracking.framesToTrack.length > 0, `${row} ${what}: the gesture gave tracking samples`);
   return { row, what, measured: Math.max(...tracking.framesToTrack), budget: TRACKING_FRAME_BUDGET, unit: 'frames' };
+}
+
+function previewTrackingOf(row: BoardFeelRowId, what: string, tracking: TrackingResult): BoardFeelMeasurement {
+  const lateMoveNumbers = tracking.framesToTrack.flatMap((frames, index) => (frames > TRACKING_FRAME_BUDGET ? [`#${index + 1}`] : []));
+  return trackingFramesOf(row, `${what} (preview off the pointer by up to ${formatMeasured(tracking.maxOffsetPx)} px; ${tracking.fullyCheckedMoves} of ${tracking.moves} moves checked on both axes; late moves ${lateMoveNumbers.join(' ') || 'none'})`, tracking);
+}
+
+function assertMovesChecked(feel: FeelBoard, row: BoardFeelRowId, tracking: TrackingResult): void {
+  assert.ok(tracking.fullyCheckedMoves >= tracking.moves * MIN_FULLY_CHECKED_MOVE_SHARE, `${row} ${feel.viewportName}: only ${tracking.fullyCheckedMoves} of ${tracking.moves} moves had both axes checked, at least ${MIN_FULLY_CHECKED_MOVE_SHARE * 100}% are needed`);
 }
 
 function p95Of(row: BoardFeelRowId, what: string, frames: { p95Ms: number; frames: number }): BoardFeelMeasurement {
@@ -455,7 +530,7 @@ async function measurePanGesture(feel: FeelBoard, what: string, gesture: (from: 
   const from = await emptyPointNear(feel, { x: viewportBox.x + viewportBox.width * 0.7, y: viewportBox.y + viewportBox.height * 0.6 });
   const to = { x: from.x - PAN_STEP_PX * GESTURE_FRAME_COUNT * 0.8, y: from.y - PAN_STEP_PX * GESTURE_FRAME_COUNT * 0.4 };
   await startFrameRecorder(feel.page);
-  await startTracking(feel);
+  await startTracking(feel, null);
   await gesture(from, to);
   const tracking = await stopTracking(feel);
   const frames = await stopFrameRecorder(feel.page);
@@ -1318,9 +1393,117 @@ async function measureUndoRedo(feel: FeelBoard): Promise<string[]> {
   return lines;
 }
 
+async function grabSelection(feel: FeelBoard, row: BoardFeelRowId): Promise<{ driver: PointerDriver; grabAt: ScreenPoint; movedIds: string[] }> {
+  const { page } = feel;
+  await showWorkingView(feel, row);
+  const [first, second] = await boxesOnScreen(feel);
+  assert.ok(first && second, 'two boxes on screen to move');
+  const grabAt = centerOf(first.rect);
+  if (feel.isPhone) {
+    const driver = await touchDriver(page, CDP_CONTROL_MODIFIER);
+    await driver.press(grabAt);
+    await delay(LIFT_HOLD_WAIT_MS);
+    return { driver, grabAt, movedIds: [first.id] };
+  }
+  await clearSelection(feel);
+  await page.mouse.click(grabAt.x, grabAt.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(centerOf(second.rect).x, centerOf(second.rect).y);
+  await page.keyboard.up('Shift');
+  await feel.panel.locator('.wb-inspect .wb-inspect-heading', { hasText: '2 selected' }).waitFor();
+  await waitForSceneToSettle(feel);
+  const driver = mouseDriver(page, 'left');
+  await driver.press(grabAt);
+  await page.keyboard.down('Control');
+  return { driver, grabAt, movedIds: [first.id, second.id] };
+}
+
+function minLaidOutCornerOf(board: Board, boxIds: readonly string[]): ScreenPoint {
+  const corners = layoutBoard(board).elements.flatMap((laidOut) => (laidOut.kind === 'box' && boxIds.includes(laidOut.id) ? [{ x: laidOut.x, y: laidOut.y }] : []));
+  assert.equal(corners.length, boxIds.length, 'every moved box is laid out');
+  return { x: Math.min(...corners.map((corner) => corner.x)), y: Math.min(...corners.map((corner) => corner.y)) };
+}
+
+async function dropAndMeasureJump(feel: FeelBoard, driver: PointerDriver, movedIds: readonly string[], boardBefore: Board, tracking: TrackingResult): Promise<number> {
+  await driver.release();
+  if (!feel.isPhone) await feel.page.keyboard.up('Control');
+  const saved = await pollFor('the drop saves the moved boxes', SAVE_TIMEOUT_MS, async () => {
+    const after = await boardOf(openOf(feel));
+    return after.version > boardBefore.version ? after : null;
+  });
+  const restingCorner = minLaidOutCornerOf(boardBefore, movedIds);
+  const savedCorner = minLaidOutCornerOf(saved, movedIds);
+  assert.ok(savedCorner.x !== restingCorner.x || savedCorner.y !== restingCorner.y, 'the drop moved the boxes, so the drag was not cancelled');
+  const { lastPreview } = tracking;
+  assert.ok(lastPreview, 'the drag painted a preview');
+  const scale = (await cameraOf(openOf(feel))).scale;
+  return Math.hypot(lastPreview.minX - savedCorner.x, lastPreview.minY - savedCorner.y) * scale;
+}
+
+async function leadIntoDrag(feel: FeelBoard, driver: PointerDriver, grabAt: ScreenPoint, target: ScreenPoint): Promise<ScreenPoint> {
+  const distance = Math.max(1, Math.hypot(target.x - grabAt.x, target.y - grabAt.y));
+  const leadAt = { x: grabAt.x + ((target.x - grabAt.x) / distance) * DRAG_LEAD_PX, y: grabAt.y + ((target.y - grabAt.y) / distance) * DRAG_LEAD_PX };
+  await driver.moveTo(leadAt);
+  await nextFrame(feel.page);
+  await nextFrame(feel.page);
+  return leadAt;
+}
+
+async function measureMove(feel: FeelBoard): Promise<string[]> {
+  const boardBefore = await shownBoardOf(openOf(feel));
+  const { driver, grabAt, movedIds } = await grabSelection(feel, 'B5');
+  const target = await emptyPointNear(feel, { x: grabAt.x + 140, y: grabAt.y + 60 });
+  const scale = (await cameraOf(openOf(feel))).scale;
+  await startTracking(feel, { client: grabAt, scale, restingCorner: minLaidOutCornerOf(boardBefore, movedIds) });
+  const leadAt = await leadIntoDrag(feel, driver, grabAt, target);
+  await startFrameRecorder(feel.page);
+  await movePaced(feel.page, driver, leadAt, target, GESTURE_FRAME_COUNT);
+  const tracking = await stopTracking(feel);
+  const frames = await stopFrameRecorder(feel.page);
+  const jumpPx = await dropAndMeasureJump(feel, driver, movedIds, boardBefore, tracking);
+  const lines = [
+    assertWithinBudget(feel, previewTrackingOf('B5', `move of ${movedIds.length} boxes, frames until the preview follows`, tracking)),
+    assertWithinBudget(feel, p95Of('B5', 'move p95 frame', frames)),
+  ];
+  assertMovesChecked(feel, 'B5', tracking);
+  lines.push(reportFact(feel, 'B5', `drop jump ${formatMeasured(jumpPx)} px (must not jump)`));
+  assert.ok(jumpPx < 0.5, `B5 ${feel.viewportName} no element jumps on pointer up, jumped ${jumpPx} px`);
+  return lines;
+}
+
+async function measureAgentEditMidDrag(feel: FeelBoard): Promise<string[]> {
+  const boardBefore = await shownBoardOf(openOf(feel));
+  const { driver, grabAt, movedIds } = await grabSelection(feel, 'B9');
+  const target = await emptyPointNear(feel, { x: grabAt.x + 140, y: grabAt.y + 60 });
+  const scale = (await cameraOf(openOf(feel))).scale;
+  await startTracking(feel, { client: grabAt, scale, restingCorner: minLaidOutCornerOf(boardBefore, movedIds) });
+  const leadAt = await leadIntoDrag(feel, driver, grabAt, target);
+  const halfway = { x: (leadAt.x + target.x) / 2, y: (leadAt.y + target.y) / 2 };
+  await movePaced(feel.page, driver, leadAt, halfway, GESTURE_FRAME_COUNT / 3);
+  const cameraBeforeOp = await cameraOf(openOf(feel));
+  const untouchedBoxId = [...boardBefore.elements.values()].find((element) => element.kind === 'box' && !movedIds.includes(element.id))?.id ?? '';
+  const versionBeforeOp = (await boardOf(openOf(feel))).version;
+  await controlReplyOf(feel.page, 'whiteboard-op', { boardId: feel.boardId, ops: [{ op: 'set', id: untouchedBoxId, fields: { title: 'Changed while dragging' } }] });
+  await feel.panel.locator(`.wb-board-meta[data-board-version="${versionBeforeOp + 1}"]`).waitFor({ timeout: SAVE_TIMEOUT_MS });
+  const cameraAfterOp = await cameraOf(openOf(feel));
+  await movePaced(feel.page, driver, halfway, target, GESTURE_FRAME_COUNT / 3);
+  const tracking = await stopTracking(feel);
+  const jumpPx = await dropAndMeasureJump(feel, driver, movedIds, { ...boardBefore, version: versionBeforeOp + 1 }, tracking);
+  const cameraMovedPx = Math.hypot(cameraAfterOp.translateX - cameraBeforeOp.translateX, cameraAfterOp.translateY - cameraBeforeOp.translateY);
+  const lines = [
+    reportFact(feel, 'B9', `camera moved ${formatMeasured(cameraMovedPx)} px and zoom ${cameraBeforeOp.scale} to ${cameraAfterOp.scale} when the op landed (must not move)`),
+    assertWithinBudget(feel, previewTrackingOf('B9', 'across the op, frames until the preview follows', tracking)),
+    reportFact(feel, 'B9', `drop after the op jumped ${formatMeasured(jumpPx)} px and saved the move (drag not cancelled)`),
+  ];
+  assertMovesChecked(feel, 'B9', tracking);
+  assert.ok(cameraMovedPx === 0 && cameraAfterOp.scale === cameraBeforeOp.scale, `B9 ${feel.viewportName} the mid-drag op leaves the viewport where it was`);
+  assert.ok(jumpPx < 0.5, `B9 ${feel.viewportName} the drag continues to the pointer after the op, jumped ${jumpPx} px`);
+  return lines;
+}
+
 export async function assertBoardFeel(page: Page, viewport: Viewport): Promise<string> {
   const feel = await openFeelBoard(page, viewport);
-  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect, measurePen, measureNote, measureUndoRedo];
+  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect, measurePen, measureNote, measureUndoRedo, measureMove, measureAgentEditMidDrag];
   const lines: string[] = [];
   for (const measureRow of rowMeasures) lines.push(...await measureRow(feel));
   return lines.join('; ');

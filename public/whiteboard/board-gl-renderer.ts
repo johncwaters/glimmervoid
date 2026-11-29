@@ -776,6 +776,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
     syncFlowLayer();
     if (current.hasPageMedia) mediaLayer.sync({ ...current.layout, elements: current.layout.elements.map((element) => preview?.elementById.get(element.id) ?? element) }, current.geometries.map((geometry) => geometry.id));
     if (!isGatherDirty && gatheredArea) writePreview(current, currentPalette);
+    if (isGatherDirty && gatheredArea) gather(current, currentPalette);
     requestDraw();
   }
 

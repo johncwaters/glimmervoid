@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **On a phone, tapping a box to pin a note leaves the note dialog open.** Before, the Pin a note dialog closed in the same tap that opened it, so no note could be pinned from a phone. Now it opens ready to type, and a tap outside it still closes it.
 - **Undo on a board puts each element back exactly where it was in the stack.** Undoing a delete, an erase or a reorder now returns every element to its old place, so it paints above and below the same elements as before. Before, an undone delete came back on top of everything added since, and an undone reorder could leave boxes and wires in a different order.
+- **A dragged selection on a board follows the pointer from the first movement.** Before, the selection lagged one frame behind the pointer at the start of every drag, by mouse or by touch, and then caught up.
 - **A quick pen stroke on a board keeps its curve.** The pen now uses every position the mouse or pen reports between frames, with points as close as 2 px apart. Before, it kept one point per pointer event, so quick strokes came out as a few long straight segments.
 
 ## [0.67.1] - 2026-11-28
