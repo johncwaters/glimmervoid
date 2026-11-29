@@ -385,9 +385,10 @@
 :root:not([data-chat-brief-off]) .chat-turn[data-over][data-has-thinking] .chat-turn-meta,
 :root:not([data-chat-brief-off]) .chat-turn[data-over][data-foldable] .chat-turn-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  height: 20px;
+  gap: 6px 14px;
+  min-height: 20px;
   color: var(--text-muted);
   font: var(--type-meta)/1 var(--font-mono);
   white-space: nowrap;
@@ -401,7 +402,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  height: 20px;
+  min-height: 20px;
   color: var(--text-muted);
   font: var(--type-meta)/1 var(--font-mono);
   white-space: nowrap;
@@ -409,10 +410,6 @@
 }
 
 :root[data-chat-brief-off] .chat-turn-meta > :not(.chat-done-pill) { display: none; }
-
-@media (max-width: 640px) {
-  :root .chat-log .chat-turn:has(> .chat-turn-meta > .chat-done-pill) > .chat-turn-meta { height: auto; min-height: 20px; }
-}
 
 .chat-turn-work { display: none; }
 
