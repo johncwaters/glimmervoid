@@ -20,6 +20,7 @@ export type Step =
   | { kind: 'assert-board-pane'; viewer?: ViewerId }
   | { kind: 'assert-rail-drag'; viewer?: ViewerId }
   | { kind: 'assert-board-scale'; viewer?: ViewerId }
+  | { kind: 'assert-board-feel'; viewer?: ViewerId }
   | { kind: 'assert-team-review'; viewer?: ViewerId }
   | { kind: 'assert-review-changes'; viewer?: ViewerId }
   | { kind: 'assert-chat-approvals'; viewer?: ViewerId }
@@ -260,6 +261,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'board-scale',
     viewports: ['desktop-1280'],
     steps: [{ kind: 'assert-board-scale' }, { kind: 'shot', name: 'board-scale' }],
+  },
+  {
+    name: 'board-feel',
+    viewports: PAIR_VIEWPORTS,
+    steps: [{ kind: 'assert-board-feel' }, { kind: 'shot', name: 'board-feel' }],
   },
   {
     name: 'terminal-link-repaint',

@@ -12,6 +12,7 @@ import { verifyFullScreenAppRow, verifyTerminalTyping, verifyTouchSelectCopy, ve
 import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
 import { verifyBoardSession } from './board-session.ts';
+import { assertBoardFeel } from './board-feel.ts';
 import { verifyChatApprovals, verifyChatAwayReply, verifyChatDoneMeans, verifyChatSignIn, verifyChatUsageLimit, verifyChatStaysDefault, verifyChatStaysDefaultOnPhone, verifyChatTerminal, verifyChatPlan, verifyChatElicitation } from './chat-page.ts';
 import { verifyPhoneChanges, verifyReviewChanges } from './review-changes.ts';
 import { verifySolidHello } from './solid-hello.ts';
@@ -1558,6 +1559,9 @@ export async function runCase({
     }
     if (step.kind === 'assert-board-scale') {
       return passedOutcome('board-scale', await verifyBoardScale(viewer.page, sessionId));
+    }
+    if (step.kind === 'assert-board-feel') {
+      return passedOutcome('board-feel', await assertBoardFeel(viewer.page, viewer.viewport));
     }
     if (step.kind === 'assert-board-pane') {
       await verifyBoardPane(viewer.page, sessionId, projectDirectory);

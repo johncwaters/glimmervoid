@@ -13,6 +13,7 @@ import { resolveFfmpegPath } from '../../server/runtime-paths.ts';
 import { BOARD_SHEET_CAP_BYTES, Board, BoardMediaUploadReply, BoardReview, WHITEBOARD_ASSET_ROUTE, WHITEBOARD_LIMITS, boardMediaDrawnFilename, pointOfBox } from '../../shared/contracts/whiteboard.ts';
 import type { Element, Op } from '../../shared/contracts/whiteboard.ts';
 import { benchmarkBoard } from '../board-layout-cost.ts';
+import { percentile } from '../load-cost/report-core.ts';
 import { layoutBoard, storedRectsOfBoxes } from '../../shared/whiteboard-layout-core.ts';
 import type { PlacedBox } from '../../shared/whiteboard-layout-core.ts';
 import { inflated, pointsOfPath, unionOf } from '../../shared/whiteboard-route-core.ts';
@@ -69,7 +70,7 @@ function titled(title: string): (element: BoardElement) => boolean {
   return (element) => 'title' in element && element.title === title;
 }
 
-async function boardOf(open: OpenBoard): Promise<Board> {
+export async function boardOf(open: OpenBoard): Promise<Board> {
   return BoardReply.parse(await controlReplyOf(open.page, 'whiteboard-get', { boardId: open.boardId })).board;
 }
 
@@ -77,7 +78,7 @@ async function reviewOf(open: OpenBoard): Promise<BoardReview> {
   return ReviewReply.parse(await controlReplyOf(open.page, 'whiteboard-review', { boardId: open.boardId })).review;
 }
 
-async function shownBoardOf(open: OpenBoard): Promise<Board> {
+export async function shownBoardOf(open: OpenBoard): Promise<Board> {
   const board = await boardOf(open);
   await pollFor(`board view catches up to version ${board.version}`, BOARD_TIMEOUT_MS, async () => {
     const shownVersion = Number(await open.panel.locator('.wb-board-meta').getAttribute('data-board-version') ?? -1);
@@ -123,11 +124,11 @@ interface Camera {
   scale: number;
 }
 
-function screenRectOn(camera: Camera, rect: ScreenRect): ScreenRect {
+export function screenRectOn(camera: Camera, rect: ScreenRect): ScreenRect {
   return { x: camera.left + camera.translateX + rect.x * camera.scale, y: camera.top + camera.translateY + rect.y * camera.scale, width: rect.width * camera.scale, height: rect.height * camera.scale };
 }
 
-async function cameraOf(open: OpenBoard): Promise<Camera> {
+export async function cameraOf(open: OpenBoard): Promise<Camera> {
   const placement = await open.panel.locator('.wb-viewport').evaluate((viewport) => {
     const viewportRect = viewport.getBoundingClientRect();
     const world = viewport.querySelector('.wb-world');
@@ -138,7 +139,7 @@ async function cameraOf(open: OpenBoard): Promise<Camera> {
   return { left: placement.left, top: placement.top, translateX: Number(camera[1]), translateY: Number(camera[2]), scale: Number(camera[3]) };
 }
 
-function centerOf(rect: ScreenRect): { x: number; y: number } {
+export function centerOf(rect: ScreenRect): { x: number; y: number } {
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
@@ -1985,7 +1986,7 @@ async function doubleTapOn(page: Page, point: { x: number; y: number }): Promise
   }
 }
 
-async function pinchOn(page: Page, center: { x: number; y: number }, fromGap: number, toGap: number): Promise<void> {
+export async function pinchOn(page: Page, center: { x: number; y: number }, fromGap: number, toGap: number): Promise<void> {
   const touchSession = await page.context().newCDPSession(page);
   const pointsAt = (gap: number) => [{ x: center.x - gap / 2, y: center.y, id: 1 }, { x: center.x + gap / 2, y: center.y, id: 2 }];
   try {
@@ -2138,7 +2139,7 @@ async function createBoardFromView(page: Page, panel: Locator, boardTitle: strin
   await openBoardTitle(panel, boardTitle).waitFor();
 }
 
-function openBoardTitle(panel: Locator, boardTitle: string): Locator {
+export function openBoardTitle(panel: Locator, boardTitle: string): Locator {
   return panel.locator('.wb-board-title', { hasText: boardTitle });
 }
 
@@ -2820,7 +2821,7 @@ async function verifyBoardToolsInBoardPane(panel: Locator, boardTitle: string): 
 
 const SCALE_BOARD_ELEMENTS = 20000;
 const LARGE_MOVE_BOARD_ELEMENTS = 1000;
-const LARGE_MOVE_BOARD_TITLE = 'Code map 1000';
+export const LARGE_MOVE_BOARD_TITLE = 'Code map 1000';
 const SCALE_BOARD_TITLE = 'Large board';
 const SCALE_HELD_FRAME_SAMPLES = 30;
 const SCALE_HELD_UPDATE_TITLE = 'Changed while dragging';
@@ -2837,7 +2838,7 @@ const SCALE_INSPECT_WIDTH_PX = 264;
 const SCALE_INSPECT_HEIGHT_PX = 220;
 const STACKED_BOX_EVERY = 10;
 
-function scaleBoardPuts(elementCount = SCALE_BOARD_ELEMENTS): Op[][] {
+export function scaleBoardPuts(elementCount = SCALE_BOARD_ELEMENTS): Op[][] {
   const board = benchmarkBoard(Math.min(elementCount, WHITEBOARD_LIMITS.elements));
   const puts: Op[][] = [[]];
   let putBytes = 0;
@@ -2887,13 +2888,13 @@ async function dashboardBoardFetchesOf(page: Page): Promise<number> {
   });
 }
 
-async function sceneBuildsOf(panel: Locator): Promise<number> {
+export async function sceneBuildsOf(panel: Locator): Promise<number> {
   const sceneBuilds = await panel.locator('.wb-gl').evaluate((canvas) => (canvas instanceof HTMLElement ? canvas.dataset.sceneBuilds : undefined));
   assert.ok(sceneBuilds, 'the board renderer counts its scene builds on its canvas');
   return Number(sceneBuilds);
 }
 
-async function startFrameRecorder(page: Page): Promise<void> {
+export async function startFrameRecorder(page: Page): Promise<void> {
   await page.evaluate(() => {
     const recorder = { gapsMs: [] as number[], isRecording: true };
     Object.assign(window, { harnessFrames: recorder });
@@ -2908,7 +2909,7 @@ async function startFrameRecorder(page: Page): Promise<void> {
   });
 }
 
-async function stopFrameRecorder(page: Page): Promise<{ maxMs: number; p50Ms: number; frames: number }> {
+export async function stopFrameRecorder(page: Page): Promise<{ maxMs: number; p50Ms: number; p95Ms: number; frames: number }> {
   const gapsMs = await page.evaluate(() => {
     const holder: unknown = Reflect.get(window, 'harnessFrames');
     if (typeof holder !== 'object' || holder === null || !('gapsMs' in holder) || !Array.isArray(holder.gapsMs)) return [];
@@ -2916,7 +2917,7 @@ async function stopFrameRecorder(page: Page): Promise<{ maxMs: number; p50Ms: nu
     return holder.gapsMs.filter((gap): gap is number => typeof gap === 'number');
   });
   const sorted = [...gapsMs].sort((first, second) => first - second);
-  return { maxMs: Math.round(sorted.at(-1) ?? 0), p50Ms: Math.round(sorted[Math.floor(sorted.length / 2)] ?? 0), frames: sorted.length };
+  return { maxMs: Math.round(sorted.at(-1) ?? 0), p50Ms: Math.round(sorted[Math.floor(sorted.length / 2)] ?? 0), p95Ms: Math.round(percentile(gapsMs, 0.95) * 10) / 10, frames: sorted.length };
 }
 
 function isPointInRect(point: { x: number; y: number }, rect: ScreenRect): boolean {
