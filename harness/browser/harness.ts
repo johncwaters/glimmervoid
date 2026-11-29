@@ -183,8 +183,6 @@ function readPlaywrightVersion(): string {
   }
 }
 
-const USAGE_TRANSCRIPT_ROOT_ENV_NAMES = ['ANTIGRAVITY_BRAIN_DIR', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'OPENCODE_DB'];
-
 function writeConfigDocument(configPath: string, port: number, cases: HarnessCase[], sessionIds: string[], projectDirs: string[], lanOrigin: string | null): void {
   const projects = cases.map((harnessCase, index) => ({
     id: sessionIds[index],
@@ -423,10 +421,8 @@ async function main(): Promise<number> {
     PATH: process.env.PATH,
     [FAKE_PR_STATE_ENV]: process.env[FAKE_PR_STATE_ENV],
     ...Object.fromEntries(agentCredentialEnvNames().map((name) => [name, process.env[name]])),
-    ...Object.fromEntries(USAGE_TRANSCRIPT_ROOT_ENV_NAMES.map((name) => [name, process.env[name]])),
   };
   for (const name of agentCredentialEnvNames()) delete process.env[name];
-  for (const name of USAGE_TRANSCRIPT_ROOT_ENV_NAMES) process.env[name] = path.join(tempDirectory, 'usage-roots', name.toLowerCase());
   const restoreTranscriptHomes = isolateTranscriptHomes(tempDirectory);
 
   let browser: Browser | null = null;

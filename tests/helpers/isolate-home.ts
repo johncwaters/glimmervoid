@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ENV_SECRET_BINDINGS } from '../../server/core/config-secrets-core.ts';
 import { GIT_CREDENTIAL_URL_ENV } from '../../shared/contracts/session.ts';
-import { VENDOR_HOME_VARS } from './transcript-homes.ts';
+import { TRANSCRIPT_LOCATION_VARIABLES } from './transcript-homes.ts';
 
 const REMOVAL_ATTEMPTS_WHILE_A_LATE_WRITER_FINISHES = 40;
 const DELAY_BETWEEN_REMOVAL_ATTEMPTS_MS = 25;
@@ -50,10 +50,7 @@ delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 
 process.env.GLIMMERVOID_HOME = resolveIsolatedTestHome();
 process.env.CLAUDE_CONFIG_DIR = path.join(process.env.GLIMMERVOID_HOME, 'claude-config');
-for (const vendorHomeVariable of VENDOR_HOME_VARS.filter((name) => name !== 'CLAUDE_CONFIG_DIR')) process.env[vendorHomeVariable] = path.join(process.env.GLIMMERVOID_HOME, vendorHomeVariable.toLowerCase());
-process.env.ANTIGRAVITY_BRAIN_DIR = path.join(process.env.GLIMMERVOID_HOME, 'antigravity-brain');
-process.env.PI_CODING_AGENT_DIR = path.join(process.env.GLIMMERVOID_HOME, 'pi-agent');
-delete process.env.PI_CODING_AGENT_SESSION_DIR;
+for (const transcriptLocationVariable of TRANSCRIPT_LOCATION_VARIABLES.filter((name) => name !== 'CLAUDE_CONFIG_DIR')) process.env[transcriptLocationVariable] = path.join(process.env.GLIMMERVOID_HOME, transcriptLocationVariable.toLowerCase());
 
 const isolatedTestTemp = mintFolderRemovedOnExit('glimmervoid-test-tmp-');
 for (const temporaryFolderVariable of ['TMPDIR', 'TEMP', 'TMP']) process.env[temporaryFolderVariable] = isolatedTestTemp;
