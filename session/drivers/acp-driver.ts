@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -5,6 +6,7 @@ import { Readable, Writable } from "node:stream";
 import { client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk";
 import type { ClientConnection, CreateElicitationResponse, McpServer, RequestPermissionResponse, SessionModeState } from "@agentclientprotocol/sdk";
 import type { ChildProcess } from "node:child_process";
+import { acpMcpEnvFor, acpMcpServersFor } from "../../mcp/core/agent-config.ts";
 import { spawn } from "../../server/child-process-safe.ts";
 import { glimmervoidHomeDir } from "../../server/core/config-path-core.ts";
 import { errorMessage } from "../../shared/text.ts";
@@ -24,8 +26,10 @@ import {
   initializeRequestFor,
   isAcpSaneYoloCovered,
   isCodexHooksTrustConfirmed,
+  mergeAcpMcpServers,
   openingModePlanFor,
   permissionFieldsOf,
+  pickAcpSessionEnv,
   planAcpConfigOption,
   planSessionOpen,
   questionFieldsOf,
@@ -33,10 +37,27 @@ import {
   wantedAcpConfigValues,
 } from "../core/acp-driver-core.ts";
 import type { AcpPhase } from "../core/acp-driver-core.ts";
+import { validResumeSessionId } from "../core/auto-resume.ts";
 import type { ResolvedHookTool } from "../core/hook-tools.ts";
 import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-core.ts";
+import { scopedLaunch, sessionScopeUnitName } from "../core/session-scope-core.ts";
+import { DETACHED_DESKTOP_BUS_ADDRESS } from "../core/spawn-env.ts";
+import { resolveSessionScopeHost } from "../systemd-user.ts";
 import { NO_TERMINAL_MEMBERS } from "./driver.ts";
-import type { DriverEvent, DriverFailureStage, DriverLaunch, DriverListener, SessionDriver } from "./driver.ts";
+import type { AgentStart, AgentStartPort, DriverEvent, DriverFailureStage, DriverLaunch, DriverListener, SessionDriver } from "./driver.ts";
+
+type AcpLoadFallback = "none" | "armed" | "pending";
+
+interface AcpStartPort extends AgentStartPort {
+  command: { file: string; args: string[] };
+  releaseOpenAsks: () => void;
+  startNewTurn: () => void;
+  resumeSessionId: () => string | null;
+  loadFallback: () => AcpLoadFallback;
+  setLoadFallback: (loadFallback: AcpLoadFallback) => void;
+  modelSelection: () => DriverLaunch["modelSelection"];
+  holdLaunchPrompt: (launchPrompt: { text: string; isResumePrompt: boolean } | null) => void;
+}
 
 interface AcpDriverOptions {
   clientName: string;
@@ -46,6 +67,7 @@ interface AcpDriverOptions {
   agentId?: string;
   saneYolo?: () => { tool: ResolvedHookTool; homeDir: string } | null;
   onSaneYoloCoverageChange?: (isCovered: boolean) => void;
+  startPort?: AcpStartPort;
 }
 
 interface ActivePrompt {
@@ -351,6 +373,87 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     });
   }
 
+  async function startAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv }: AgentStart): Promise<void> {
+    const port = options.startPort;
+    if (port === undefined) return;
+    const launcher = port.launcher();
+    const acpHomeRefusal = launcher.prepareAcpAgentHome(port.isCleanHome());
+    if (acpHomeRefusal !== null) {
+      port.abandonSpawn(new Error(acpHomeRefusal));
+      return;
+    }
+    const mcpServers = mergeAcpMcpServers(
+      options.mcpServers,
+      acpMcpServersFor({
+        listenerPort: port.hooks().listenerPort(),
+        sessionId: port.sessionId,
+        agentToken: port.agentToken(),
+        packServers: launcher.packMcpServers,
+        packEnv: launcher.packMcpEnv,
+      }),
+    );
+    const agentApiEnv = launcher.agentApiEnv();
+    const gitEnv = launcher.gitEnv();
+    const acpMcpEnv = acpMcpEnvFor({ agentId: port.agentId(), listenerPort: port.hooks().listenerPort(), agentToken: port.agentToken() });
+    const injectedEnv = { ...agentApiEnv, ...gitEnv, ...acpMcpEnv, ...launchPlan.env, ...launchSecretEnv };
+    const baseLaunchEnv = launcher.launchSpawnEnv();
+    const spawnExtraEnv = Object.keys(injectedEnv).length > 0
+      ? { ...(baseLaunchEnv || {}), ...injectedEnv }
+      : baseLaunchEnv;
+    const env = launcher.buildEnv({ prependPathDirs: port.prependPathDirs(), extraEnv: spawnExtraEnv });
+    if (await launcher.shouldDetachDesktopBus()) env.DBUS_SESSION_BUS_ADDRESS = DETACHED_DESKTOP_BUS_ADDRESS;
+    if (isStartSuperseded()) {
+      launcher.releaseAcpAgentHome();
+      return;
+    }
+    const scopeHost = await resolveSessionScopeHost();
+    if (isStartSuperseded()) {
+      launcher.releaseAcpAgentHome();
+      return;
+    }
+    const sandboxedCommand = await launcher.sandboxedCommand(port.command, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
+    if (sandboxedCommand === null) return;
+    const spawnScopeUnit = scopeHost === null ? null : sessionScopeUnitName(port.sessionId, randomBytes(4).toString("hex"));
+    const launch = spawnScopeUnit === null
+      ? { file: sandboxedCommand.file, args: sandboxedCommand.args, env: sandboxedCommand.env }
+      : scopedLaunch({ unitName: spawnScopeUnit, serverUnit: scopeHost?.serverUnit ?? null, file: sandboxedCommand.file, args: sandboxedCommand.args, env: sandboxedCommand.env });
+    const sessionEnv = pickAcpSessionEnv(sandboxedCommand.env, [...Object.keys(agentApiEnv), ...Object.keys(gitEnv)]);
+    const resumeAgentSessionId = validResumeSessionId(port.resumeSessionId());
+    const allowFreshFallbackOnLoadFailure = port.loadFallback() !== "none" && resumeAgentSessionId !== null;
+    if (allowFreshFallbackOnLoadFailure) port.setLoadFallback("pending");
+    if (!allowFreshFallbackOnLoadFailure && port.loadFallback() === "pending") port.setLoadFallback("armed");
+    try {
+      start({
+        file: launch.file,
+        args: launch.args,
+        cwd: port.cwd(),
+        env: launch.env,
+        scopeUnit: spawnScopeUnit,
+        resumeAgentSessionId,
+        allowFreshFallbackOnLoadFailure,
+        mcpServers,
+        sessionEnv,
+        modelSelection: port.modelSelection(),
+        isCleanHome: port.isCleanHome(),
+        claudePluginDirs: launcher.packLaunch?.claudePluginDirs ?? [],
+        packContextLines: launcher.packLaunch?.contextLines ?? [],
+      });
+    } catch (error) {
+      port.abandonSpawn(error);
+      return;
+    }
+    if (!port.transitionToSpawned(fs.existsSync(port.cwd()))) {
+      port.failSpawn();
+      return;
+    }
+    port.watchSandboxLogin();
+    console.log(
+      `[session ${port.sessionId}] spawn over ACP: ${sandboxedCommand.file} ${sandboxedCommand.args.join(" ")} (cwd=${port.cwd()}${spawnScopeUnit === null ? "" : `, scope=${spawnScopeUnit}`})`,
+    );
+    const launchPrompt = resumeAgentSessionId !== null ? resumePrompt : port.initialPrompt();
+    port.holdLaunchPrompt(launchPrompt ? { text: launchPrompt, isResumePrompt: resumeAgentSessionId !== null } : null);
+  }
+
   function send(text: string, deliverOptions: DeliverOptions): DeliveryOutcome {
     const decision = decideAcpSend({ phase, isPromptOpen }, deliverOptions);
     if (decision.action === "prompt" && connection !== null && agentSessionId !== null) {
@@ -386,6 +489,9 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     get isLive() { return isLive(); },
     ...NO_TERMINAL_MEMBERS,
     start,
+    startAgent,
+    releaseOpenAsks: () => options.startPort?.releaseOpenAsks(),
+    resetForStart: () => options.startPort?.startNewTurn(),
     send,
     interrupt,
     stop,

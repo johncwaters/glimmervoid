@@ -1,10 +1,11 @@
 import { saneYoloHomeDir } from "../../server/hook-tools.ts";
+import { ACP_TURN_AT_START } from "../core/acp-status-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { ScreenKeeperFactory } from "../screen-keeper.ts";
 import type { Session } from "../sessions.ts";
 import { createAcpDriver } from "./acp-driver.ts";
 import { NO_TERMINAL_MEMBERS } from "./driver.ts";
-import type { InputReadySessionDriver, SessionDriver, SessionDriverChoice } from "./driver.ts";
+import type { AgentStartPort, InputReadySessionDriver, SessionDriver, SessionDriverChoice } from "./driver.ts";
 import { createPtyDriver } from "./pty-driver.ts";
 import type { PtySpawn } from "./pty-driver.ts";
 
@@ -14,6 +15,31 @@ type DriverSession = Pick<
   | "name"
   | "state"
   | "agentId"
+  | "dangerouslySkipPermissions"
+  | "_agentToken"
+  | "_prependPathDirs"
+  | "_isCleanHome"
+  | "_initialPrompt"
+  | "_extraClaudeArgs"
+  | "_recorder"
+  | "_resumeSessionId"
+  | "_acpLoadFallback"
+  | "_acpTurn"
+  | "_resumeCapture"
+  | "_pendingAcpLaunchPrompt"
+  | "_agentSetup"
+  | "_approvals"
+  | "_cancelDriverAsks"
+  | "_abandonSpawn"
+  | "_watchSandboxLogin"
+  | "_armTitleGateForStart"
+  | "_noteLoginPromptKindFor"
+  | "_planTerminalLaunchPrompt"
+  | "_deliverPtyInitialPrompt"
+  | "_armResumeNoteFallback"
+  | "_armPromptSupervisionLine"
+  | "_resetDetectionSources"
+  | "effectiveCwd"
   | "_platform"
   | "_startupSignals"
   | "_destroyed"
@@ -54,6 +80,27 @@ function withInputReadyCondition(driver: SessionDriver, session: DriverSession):
   return Object.assign(driver, { inputReadyCondition: () => inputReadyConditionOf(session) });
 }
 
+function agentStartPortOf(session: DriverSession): AgentStartPort {
+  return {
+    sessionId: session.id,
+    agentId: () => session.agentId,
+    launcher: () => session._launch,
+    hooks: () => session._hooks,
+    cwd: () => session.effectiveCwd(),
+    agentToken: () => session._agentToken,
+    prependPathDirs: () => session._prependPathDirs,
+    isCleanHome: () => session._isCleanHome,
+    initialPrompt: () => session._initialPrompt,
+    abandonSpawn: (cause) => session._abandonSpawn(cause),
+    transitionToSpawned: (spawnCwdExists) => session.transition("spawn_success", { spawnCwdExists }),
+    failSpawn: () => {
+      session.transition("spawn_fail", { reason: "spawn_cwd_missing" });
+      session.kill();
+    },
+    watchSandboxLogin: () => session._watchSandboxLogin(),
+  };
+}
+
 function createStoppedDriver(): SessionDriver {
   return {
     hasTerminal: false,
@@ -61,6 +108,9 @@ function createStoppedDriver(): SessionDriver {
     scopeUnit: null,
     isLive: false,
     start() {},
+    async startAgent() {},
+    releaseOpenAsks() {},
+    resetForStart() {},
     send() { return { ok: false, kind: "refused", reason: "no-pty" }; },
     interrupt() {},
     stop() { return false; },
@@ -99,6 +149,24 @@ function createTerminalDriver(session: DriverSession, terminalOptions: TerminalD
     off: (event, listener) => { session.off(event, listener); },
     screenKeeperFactory: terminalOptions.screenKeeperFactory,
     onPasteExpired: (text) => { console.warn(`[session:${session.name}] dropped a queued paste of ${text.length} characters: the agent never became ready to take it (state ${session.state})`); },
+    reopenDetection: () => session._resetDetectionSources({ quiet: false }),
+    startPort: {
+      ...agentStartPortOf(session),
+      adapter: () => session._adapter,
+      dangerouslySkipPermissions: () => session.dangerouslySkipPermissions,
+      extraArgs: () => session._extraClaudeArgs,
+      armTitleGate: () => session._armTitleGateForStart(),
+      noteLaunchEnv: (env) => session._noteLoginPromptKindFor(env),
+      planLaunchPrompt: (env, resumePrompt) => session._planTerminalLaunchPrompt(env, resumePrompt),
+      writeRecordingHeader: ({ cols, rows }) => {
+        if (session._recorder) session._recorder.writeHeader({ agent: session.agentId, hooksInjected: session._hooks.hasInjection(), cols, rows });
+      },
+      superviseLaunchPrompt: (launchPrompt) => {
+        session._deliverPtyInitialPrompt(launchPrompt);
+        session._armResumeNoteFallback();
+        session._armPromptSupervisionLine();
+      },
+    },
   });
 }
 
@@ -117,6 +185,23 @@ function createConversationDriver(launch: Extract<SessionDriverChoice, { kind: "
       return tool === undefined ? null : { tool, homeDir: saneYoloHomeDir() };
     },
     onSaneYoloCoverageChange: (isCovered) => { session._hooks.setSaneYoloActive(isCovered); },
+    startPort: {
+      ...agentStartPortOf(session),
+      command: launch.command,
+      releaseOpenAsks: () => {
+        session._cancelDriverAsks();
+        session._approvals.releaseAll();
+      },
+      startNewTurn: () => {
+        session._acpTurn = { ...ACP_TURN_AT_START, turnNumber: session._acpTurn.turnNumber + 1 };
+        session._resumeCapture = "active";
+      },
+      resumeSessionId: () => session._resumeSessionId,
+      loadFallback: () => session._acpLoadFallback,
+      setLoadFallback: (loadFallback) => { session._acpLoadFallback = loadFallback; },
+      modelSelection: () => session._agentSetup,
+      holdLaunchPrompt: (launchPrompt) => { session._pendingAcpLaunchPrompt = launchPrompt; },
+    },
   });
 }
 

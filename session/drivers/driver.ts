@@ -1,9 +1,12 @@
 import type { McpServer, PermissionOption, SessionUpdate, StopReason, ToolKind } from "@agentclientprotocol/sdk";
+import type { LaunchPlan } from "../../shared/agent-models-core.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 import type { SessionState } from "../../shared/states.ts";
 import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { OutputRingStats } from "../core/output-ring.ts";
+import type { createSessionHookLifecycle } from "../session-hook-lifecycle.ts";
+import type { SessionLaunch } from "../session-launch.ts";
 import type { PtyDriver } from "./pty-driver.ts";
 
 interface DriverLaunch {
@@ -20,6 +23,29 @@ interface DriverLaunch {
   isCleanHome?: boolean;
   claudePluginDirs?: readonly string[];
   packContextLines?: readonly string[];
+}
+
+interface AgentStart {
+  isStartSuperseded: () => boolean;
+  resumePrompt: string | null;
+  launchPlan: LaunchPlan;
+  launchSecretEnv: Record<string, string>;
+}
+
+interface AgentStartPort {
+  sessionId: string;
+  agentId: () => string;
+  launcher: () => SessionLaunch;
+  hooks: () => ReturnType<typeof createSessionHookLifecycle>;
+  cwd: () => string;
+  agentToken: () => string | null;
+  prependPathDirs: () => string[];
+  isCleanHome: () => boolean;
+  initialPrompt: () => string | null;
+  abandonSpawn: (cause: unknown) => void;
+  transitionToSpawned: (spawnCwdExists: boolean) => boolean;
+  failSpawn: () => void;
+  watchSandboxLogin: () => void;
 }
 
 type DriverFailureStage = "open" | "prompt";
@@ -69,6 +95,10 @@ interface SessionDriver {
   readonly scopeUnit: string | null;
   readonly isLive: boolean;
   start(launch: DriverLaunch): void;
+  startAgent(agentStart: AgentStart): Promise<void>;
+  releaseOpenAsks(): void;
+  resetForStart(): void;
+  reopenDetection(): void;
   send(text: string, options: DeliverOptions): DeliveryOutcome;
   interrupt(): void;
   stop(): boolean;
@@ -111,7 +141,8 @@ type NoTerminalMemberName =
   | "dispose"
   | "armInputReadyFallback"
   | "cancelInputReadyFallback"
-  | "noteHookSignal";
+  | "noteHookSignal"
+  | "reopenDetection";
 
 const NO_TERMINAL_MEMBERS: Pick<SessionDriver, NoTerminalMemberName> = Object.freeze({
   terminal: null,
@@ -127,6 +158,7 @@ const NO_TERMINAL_MEMBERS: Pick<SessionDriver, NoTerminalMemberName> = Object.fr
   armInputReadyFallback() {},
   cancelInputReadyFallback() {},
   noteHookSignal() {},
+  reopenDetection() {},
 });
 
 const SESSION_DRIVER_EVENTS = Object.freeze({
@@ -151,6 +183,8 @@ interface SessionDriverEventPayloads {
 
 export { NO_TERMINAL_MEMBERS, SESSION_DRIVER_EVENTS };
 export type {
+  AgentStart,
+  AgentStartPort,
   DriverEvent,
   DriverFailureStage,
   DriverLaunch,

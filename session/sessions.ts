@@ -7,7 +7,6 @@ import { HOOK_TOOLS } from './core/hook-tools.ts';
 import { DEFAULT_TERMINAL_COLORS } from "./core/terminal-color-query.ts";
 import type { TerminalColors } from "./core/terminal-color-query.ts";
 import type { ResolvedHookTool } from './core/hook-tools.ts';
-import fs from "node:fs";
 import { isSelfWakePrompt } from "./core/task-title-core.ts";
 import type { PersistedTaskTitle } from "../shared/contracts/config.ts";
 import type { ParentLink } from "../shared/contracts/session.ts";
@@ -30,11 +29,7 @@ import { SESSION_DRIVER_EVENTS } from "./drivers/driver.ts";
 import type { DriverEvent, DriverPermissionRequest, DriverQuestion, InputReadySessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
 import { ACP_TURN_AT_START, acpStatusEventFor, stepAcpStatus } from "./core/acp-status-core.ts";
 import type { AcpStatusInput, AcpTurn } from "./core/acp-status-core.ts";
-import { mergeAcpMcpServers, pickAcpSessionEnv } from "./core/acp-driver-core.ts";
-import { probeGraphicalSession, resolveSessionScopeHost, stopSessionScope } from "./systemd-user.ts";
-import { scopedLaunch, sessionScopeUnitName } from "./core/session-scope-core.ts";
-import { randomBytes } from "node:crypto";
-import { DETACHED_DESKTOP_BUS_ADDRESS } from "./core/spawn-env.ts";
+import { probeGraphicalSession, stopSessionScope } from "./systemd-user.ts";
 import { readProcessTreeResidentBytes } from "./process-tree-memory.ts";
 import type { SessionAccountHome } from "./core/agent-account-core.ts";
 import type { GraphicalSessionState, SpawnEnv } from "./core/spawn-env.ts";
@@ -50,7 +45,6 @@ import type { PlanDecision, PlanGate } from "../shared/contracts/plan-gate.ts";
 import { attentionNotesOf, attentionOwnerOf, createAttentionLanes, reduceAttention } from "./core/session-attention-core.ts";
 import type { AttentionEvent, AttentionLanes } from "./core/session-attention-core.ts";
 import { generateToken } from "../detection/settings-injector.ts";
-import { acpMcpEnvFor, acpMcpServersFor, mcpLaunchFor } from "../mcp/core/agent-config.ts";
 import type { PackMcpLaunch, PackMcpLaunchHold, PackMcpServer } from "../shared/contracts/pack.ts";
 import { createOscTitleSource } from "../detection/osc-title-source.ts";
 import { createStatusSource } from "../detection/status-source.ts";
@@ -107,9 +101,7 @@ import { createSessionProcessReaper } from "./session-process-reaper.ts";
 import type { KillProc, SessionProcessReaper, SignalProc } from "./session-process-reaper.ts";
 import type { HookPayload } from "../shared/contracts/index.ts";
 import { REBASELINE_EVENT, type RebaselineSignal, SUBAGENT_SIGNAL_EVENT, type SubagentSignal } from "../shared/contracts/trace.ts";
-import { cleanHomeArgs, launchPlanFor } from "../shared/agent-models-core.ts";
-import type { LaunchPlan } from "../shared/agent-models-core.ts";
-import { claudePluginArgs } from "./core/pack-session-core.ts";
+import { launchPlanFor } from "../shared/agent-models-core.ts";
 import type { PackAgentLaunch } from "./core/pack-session-core.ts";
 import type { AgentSetup } from "../shared/contracts/agent-models.ts";
 import { clock } from '../shared/clock.ts';
@@ -320,7 +312,6 @@ class Session extends EventEmitter {
   _recorder: SessionRecorderPort | null;
   _deliveredSecretValues: readonly string[] = [];
   _driver: InputReadySessionDriver;
-  _acpLaunch: Extract<SessionDriverChoice, { kind: "acp" }> | null;
   _stoppedReason: string | null;
   _acpTurn: AcpTurn = ACP_TURN_AT_START;
   _chatOutbox: ChatOutbox;
@@ -551,7 +542,6 @@ class Session extends EventEmitter {
     this._recorder = null;
     this._lastOperatorInputAt = Number.NEGATIVE_INFINITY;
     this._lastOperatorChatAt = Number.NEGATIVE_INFINITY;
-    this._acpLaunch = driver.kind === "acp" ? driver : null;
     this._stoppedReason = driver.kind === "stopped" ? driver.reason : null;
     this.failureReason = this._stoppedReason;
     this._driver = createSessionDriver(driver, this, { spawn: ptySpawn, replayBufferKB, screenKeeperFactory });
@@ -1945,11 +1935,7 @@ class Session extends EventEmitter {
       return;
     }
     this._launch.clearApprovedLaunches();
-
-    if (!this._driver.hasTerminal) {
-      return this._startAcpAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv: launchSecretEnv.env, packMcpLaunch });
-    }
-    const terminal = this._terminal();
+    this._driver.releaseOpenAsks();
 
     if (this.worktreeDir) {
       this.worktreeLifecycle.startWatching();
@@ -1961,10 +1947,10 @@ class Session extends EventEmitter {
     this._driver.cancelInputReadyFallback();
 
     this._clearDetectionTracking();
-    terminal.resetForStart();
+    this._driver.resetForStart();
 
     this._emitRebaseline();
-    this._resetDetectionSources({ quiet: false });
+    this._driver.reopenDetection();
 
     const accountRefusal = await this._launch.prepareAccountAndPacks(this._isCleanHome, packMcpLaunch, isStartSuperseded);
     if (isStartSuperseded()) return;
@@ -1972,38 +1958,22 @@ class Session extends EventEmitter {
       this._abandonSpawn(new Error(accountRefusal));
       return;
     }
-    await this._hooks.prepare();
-    if (this._adapter.trustFolder) {
-      await this._adapter.trustFolder(this.effectiveCwd(), this._launch.buildEnv({ prependPathDirs: this._prependPathDirs }))
-        .catch((error: unknown) => console.warn(`[session:${this.name}] ${errorMessage(error)}`));
-    }
-    if (isStartSuperseded()) return;
-    const hookInjection = this._hooks.inject();
-    if (hookInjection.refusal) {
-      this._abandonSpawn(new Error(hookInjection.refusal));
-      return;
-    }
-    const mcpLaunch = mcpLaunchFor({ agentId: this.agentId, listenerPort: this._hooks.listenerPort(), sessionId: this.id, agentToken: this._agentToken, packServers: this._launch.packMcpServers });
-    const settingsArgs = [...hookInjection.args, ...mcpLaunch.args];
+    await this._driver.startAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv: launchSecretEnv.env });
+  }
 
+  _armTitleGateForStart(): void {
     this._hookPromptReporting = this._hooks.hasInjection() ? "hooks" : "none";
     this._titleGate = this._adapter.titleProfile.quietUntilFirstPrompt === true && this._hooksReportPrompts ? "quiet" : "open";
     this._armTitleQuietFallback();
 
     this._applyTitleContext();
-    const injectedEnv = { ...hookInjection.env, ...this._launch.agentApiEnv(), ...this._launch.packMcpEnv, ...mcpLaunch.env, ...this._launch.gitEnv(), ...launchPlan.env, ...launchSecretEnv.env };
-    const baseLaunchEnv = this._launch.launchSpawnEnv();
-    const spawnExtraEnv = Object.keys(injectedEnv).length > 0
-      ? { ...(baseLaunchEnv || {}), ...injectedEnv }
-      : baseLaunchEnv;
+  }
 
-    const env = this._launch.buildEnv({
-      prependPathDirs: this._prependPathDirs,
-      extraEnv: spawnExtraEnv,
-    });
+  _noteLoginPromptKindFor(env: SpawnEnv): void {
     this._loginFailurePromptKind = (this._adapter.credentialEnvNames ?? []).some((name) => (env[name] ?? "") !== "") ? API_KEY_PROMPT_KIND : SIGN_IN_PROMPT_KIND;
-    if (await this._launch.shouldDetachDesktopBus()) env.DBUS_SESSION_BUS_ADDRESS = DETACHED_DESKTOP_BUS_ADDRESS;
+  }
 
+  _planTerminalLaunchPrompt(env: SpawnEnv, resumePrompt: string | null): { resumeSessionId: string | null; launchPrompt: string | null } {
     const configuredResumeSessionId = this._can("resume") ? this._resumeSessionId : null;
     const resumeTarget = this._launch.resolveResumeSessionId(configuredResumeSessionId, this._transcriptPath, env);
     const spawnResumeSessionId = resumeTarget.resumeSessionId;
@@ -2018,175 +1988,7 @@ class Session extends EventEmitter {
     const launchPrompt = isResumeNoteLaunch ? (isResumeNoteByHook ? null : resumePrompt) : this._initialPrompt;
     if (!launchPrompt && !this._promptNotes.pendingResumeNote()) this._firstTurnSince = null;
     if (isResumeNoteLaunch) this.emit("delivered-input");
-    const agentArgs = this._adapter.buildArgs({
-      dangerouslySkipPermissions: this.dangerouslySkipPermissions,
-      resumeSessionId: spawnResumeSessionId,
-      extraArgs: [...this._extraClaudeArgs, ...launchPlan.args, ...cleanHomeArgs(this._adapter.id, this._isCleanHome), ...claudePluginArgs(this._adapter.id, this._launch.packLaunch), ...this._launch.osSandboxArgs(this.dangerouslySkipPermissions)],
-      initialPrompt: launchPrompt,
-    });
-
-    if (isStartSuperseded()) {
-      this._hooks.cleanup();
-      return;
-    }
-    const scopeHost = terminal.spawnsWithNodePty() ? await resolveSessionScopeHost() : null;
-    if (isStartSuperseded()) {
-      this._hooks.cleanup();
-      return;
-    }
-    const agentCommand = this._launch.spawnCommandFor({ settingsArgs, agentArgs });
-    const sandboxedCommand = await this._launch.sandboxedCommand(agentCommand, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
-    if (sandboxedCommand === null) return;
-    const { file, args } = sandboxedCommand;
-    const scopeUnit = scopeHost === null ? null : sessionScopeUnitName(this.id, randomBytes(4).toString("hex"));
-    const sandboxedEnv = sandboxedCommand.env;
-    const launch = scopeUnit === null ? { file, args, env: sandboxedEnv } : scopedLaunch({ unitName: scopeUnit, serverUnit: scopeHost?.serverUnit ?? null, file, args, env: sandboxedEnv });
-
-    const ptySize = terminal.ptySize();
-    try {
-      terminal.start({ file: launch.file, args: launch.args, cwd: this.effectiveCwd(), env: launch.env, scopeUnit, resumeAgentSessionId: null });
-    } catch (err) {
-      this._abandonSpawn(err);
-      return;
-    }
-
-    const spawnCwdExists = fs.existsSync(this.effectiveCwd());
-    if (spawnCwdExists) this._hooks.confirmSaneYoloActive();
-    if (!this.transition("spawn_success", { spawnCwdExists })) {
-      this._hooks.deactivateSaneYolo();
-      this._hooks.cleanup();
-      this.transition("spawn_fail", { reason: "spawn_cwd_missing" });
-      this.kill();
-      return;
-    }
-
-    this._watchSandboxLogin();
-
-    const initialPrompt = this._initialPrompt;
-    const argsForLog = initialPrompt
-      ? args.map((a) => a.replace(initialPrompt, `<prompt:${initialPrompt.length}c>`)).join(" ")
-      : args.join(" ");
-    console.log(
-      `[session ${this.id}] spawn: ${file} ${argsForLog} (cwd=${this.effectiveCwd()}${scopeUnit === null ? "" : `, scope=${scopeUnit}`})`,
-    );
-
-    if (this._recorder) {
-      this._recorder.writeHeader({
-        agent: this.agentId,
-        hooksInjected: this._hooks.hasInjection(),
-        cols: ptySize.cols,
-        rows: ptySize.rows,
-      });
-    }
-
-    terminal.streamOutput();
-    this._deliverPtyInitialPrompt(launchPrompt);
-    this._armResumeNoteFallback();
-    this._armPromptSupervisionLine();
-  }
-
-  async _startAcpAgent({ isStartSuperseded, resumePrompt = null, launchPlan, launchSecretEnv, packMcpLaunch }: {
-    isStartSuperseded: () => boolean;
-    resumePrompt?: string | null;
-    launchPlan: LaunchPlan;
-    launchSecretEnv: Record<string, string>;
-    packMcpLaunch: PackMcpLaunch;
-  }): Promise<void> {
-    this._cancelDriverAsks();
-    this._approvals.releaseAll();
-    if (this._acpLaunch === null) return;
-    if (this.worktreeDir) {
-      this.worktreeLifecycle.startWatching();
-      if (this.mergeStatus === "pending-review") this.worktreeLifecycle.scheduleCheck();
-    }
-    this._startupSignals.clear();
-    this._promptPhase = "awaiting-first-prompt";
-    this._clearDetectionTracking();
-    this._acpTurn = { ...ACP_TURN_AT_START, turnNumber: this._acpTurn.turnNumber + 1 };
-    this._resumeCapture = "active";
-    this._emitRebaseline();
-    const accountRefusal = await this._launch.prepareAccountAndPacks(this._isCleanHome, packMcpLaunch, isStartSuperseded);
-    if (isStartSuperseded()) return;
-    if (accountRefusal !== null) {
-      this._abandonSpawn(new Error(accountRefusal));
-      return;
-    }
-    const acpHomeRefusal = this._launch.prepareAcpAgentHome(this._isCleanHome);
-    if (acpHomeRefusal !== null) {
-      this._abandonSpawn(new Error(acpHomeRefusal));
-      return;
-    }
-    const mcpServers = mergeAcpMcpServers(
-      this._acpLaunch.mcpServers,
-      acpMcpServersFor({
-        listenerPort: this._hooks.listenerPort(),
-        sessionId: this.id,
-        agentToken: this._agentToken,
-        packServers: this._launch.packMcpServers,
-        packEnv: this._launch.packMcpEnv,
-      }),
-    );
-    const agentApiEnv = this._launch.agentApiEnv();
-    const gitEnv = this._launch.gitEnv();
-    const acpMcpEnv = acpMcpEnvFor({ agentId: this.agentId, listenerPort: this._hooks.listenerPort(), agentToken: this._agentToken });
-    const injectedEnv = { ...agentApiEnv, ...gitEnv, ...acpMcpEnv, ...launchPlan.env, ...launchSecretEnv };
-    const baseLaunchEnv = this._launch.launchSpawnEnv();
-    const spawnExtraEnv = Object.keys(injectedEnv).length > 0
-      ? { ...(baseLaunchEnv || {}), ...injectedEnv }
-      : baseLaunchEnv;
-    const env = this._launch.buildEnv({ prependPathDirs: this._prependPathDirs, extraEnv: spawnExtraEnv });
-    if (await this._launch.shouldDetachDesktopBus()) env.DBUS_SESSION_BUS_ADDRESS = DETACHED_DESKTOP_BUS_ADDRESS;
-    if (isStartSuperseded()) {
-      this._launch.releaseAcpAgentHome();
-      return;
-    }
-    const scopeHost = await resolveSessionScopeHost();
-    if (isStartSuperseded()) {
-      this._launch.releaseAcpAgentHome();
-      return;
-    }
-    const sandboxedCommand = await this._launch.sandboxedCommand(this._acpLaunch.command, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
-    if (sandboxedCommand === null) return;
-    const scopeUnit = scopeHost === null ? null : sessionScopeUnitName(this.id, randomBytes(4).toString("hex"));
-    const launch = scopeUnit === null
-      ? { file: sandboxedCommand.file, args: sandboxedCommand.args, env: sandboxedCommand.env }
-      : scopedLaunch({ unitName: scopeUnit, serverUnit: scopeHost?.serverUnit ?? null, file: sandboxedCommand.file, args: sandboxedCommand.args, env: sandboxedCommand.env });
-    const sessionEnv = pickAcpSessionEnv(sandboxedCommand.env, [...Object.keys(agentApiEnv), ...Object.keys(gitEnv)]);
-    const resumeAgentSessionId = validResumeSessionId(this._resumeSessionId);
-    const allowFreshFallbackOnLoadFailure = this._acpLoadFallback !== "none" && resumeAgentSessionId !== null;
-    if (allowFreshFallbackOnLoadFailure) this._acpLoadFallback = "pending";
-    if (!allowFreshFallbackOnLoadFailure && this._acpLoadFallback === "pending") this._acpLoadFallback = "armed";
-    try {
-      this._driver.start({
-        file: launch.file,
-        args: launch.args,
-        cwd: this.effectiveCwd(),
-        env: launch.env,
-        scopeUnit,
-        resumeAgentSessionId,
-        allowFreshFallbackOnLoadFailure,
-        mcpServers,
-        sessionEnv,
-        modelSelection: this._agentSetup,
-        isCleanHome: this._isCleanHome,
-        claudePluginDirs: this._launch.packLaunch?.claudePluginDirs ?? [],
-        packContextLines: this._launch.packLaunch?.contextLines ?? [],
-      });
-    } catch (error) {
-      this._abandonSpawn(error);
-      return;
-    }
-    if (!this.transition("spawn_success", { spawnCwdExists: fs.existsSync(this.effectiveCwd()) })) {
-      this.transition("spawn_fail", { reason: "spawn_cwd_missing" });
-      this.kill();
-      return;
-    }
-    this._watchSandboxLogin();
-    console.log(
-      `[session ${this.id}] spawn over ACP: ${sandboxedCommand.file} ${sandboxedCommand.args.join(" ")} (cwd=${this.effectiveCwd()}${scopeUnit === null ? "" : `, scope=${scopeUnit}`})`,
-    );
-    const launchPrompt = resumeAgentSessionId !== null ? resumePrompt : this._initialPrompt;
-    this._pendingAcpLaunchPrompt = launchPrompt ? { text: launchPrompt, isResumePrompt: resumeAgentSessionId !== null } : null;
+    return { resumeSessionId: spawnResumeSessionId, launchPrompt };
   }
 
   _emitRebaseline(): void {

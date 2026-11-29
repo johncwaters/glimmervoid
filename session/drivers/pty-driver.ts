@@ -1,7 +1,11 @@
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
 import pty from "node-pty";
+import { mcpLaunchFor } from "../../mcp/core/agent-config.ts";
 import { assertLaunchable } from "../../server/child-process-safe.ts";
 import { requireExecutableSpawnHelper } from "../../server/node-pty-preflight.ts";
 import { requireRelayExecutable } from "../../server/runtime-paths.ts";
+import { cleanHomeArgs } from "../../shared/agent-models-core.ts";
 import { STATES } from "../../shared/states.ts";
 import type { SessionState } from "../../shared/states.ts";
 import { errorMessage } from "../../shared/text.ts";
@@ -9,13 +13,19 @@ import { unrefTimer } from "../../shared/timer-deps.ts";
 import { NO_INPUT_READY_SCAN, scanInputReady } from "../core/input-ready-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import { isBenignPtySocketError } from "../core/pty-socket-error-core.ts";
+import { claudePluginArgs } from "../core/pack-session-core.ts";
+import { scopedLaunch, sessionScopeUnitName } from "../core/session-scope-core.ts";
+import { DETACHED_DESKTOP_BUS_ADDRESS } from "../core/spawn-env.ts";
+import type { SpawnEnv } from "../core/spawn-env.ts";
 import { scanTerminalColorQueries } from "../core/terminal-color-query.ts";
 import type { TerminalColors } from "../core/terminal-color-query.ts";
 import { isComposerSubmit, LONE_ESCAPE } from "../core/waiting-input-core.ts";
+import type { AgentAdapter } from "../adapters/index.ts";
 import { createSessionOutput } from "../session-output.ts";
 import type { SessionOutputOptions } from "../session-output.ts";
+import { resolveSessionScopeHost } from "../systemd-user.ts";
 import { signalWindowChangeBelow } from "../window-change-signal.ts";
-import type { DriverEvent, DriverLaunch, DriverListener, InputReadySessionDriver } from "./driver.ts";
+import type { AgentStart, AgentStartPort, DriverEvent, DriverLaunch, DriverListener, InputReadySessionDriver } from "./driver.ts";
 
 interface SessionPty {
   readonly pid: number;
@@ -35,6 +45,17 @@ type PtySpawn = (
 
 type PtyLifecycle = "idle" | "live" | "exited";
 
+interface PtyStartPort extends AgentStartPort {
+  adapter: () => AgentAdapter;
+  dangerouslySkipPermissions: () => boolean;
+  extraArgs: () => string[];
+  armTitleGate: () => void;
+  noteLaunchEnv: (env: SpawnEnv) => void;
+  planLaunchPrompt: (env: SpawnEnv, resumePrompt: string | null) => { resumeSessionId: string | null; launchPrompt: string | null };
+  writeRecordingHeader: (size: { cols: number; rows: number }) => void;
+  superviseLaunchPrompt: (launchPrompt: string | null) => void;
+}
+
 interface PtyDriverOptions extends Omit<SessionOutputOptions, "hasLivePty"> {
   sessionId: string;
   spawn: PtySpawn | null;
@@ -51,6 +72,8 @@ interface PtyDriverOptions extends Omit<SessionOutputOptions, "hasLivePty"> {
   signalsWindowChange: () => boolean;
   killTree: (pid: number) => void;
   onSocketFailure: () => void;
+  startPort: PtyStartPort;
+  reopenDetection: () => void;
 }
 
 interface PtyDriver extends InputReadySessionDriver {
@@ -89,6 +112,10 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
 
   function isLive(): boolean {
     return ptyProcess !== null && lifecycle === "live";
+  }
+
+  function spawnsWithNodePty(): boolean {
+    return spawnFunction === spawnWithNodePty;
   }
 
   const output = createSessionOutput({
@@ -141,6 +168,97 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     guardInputSocket();
     guardUnixSocket();
     spawned.onExit(({ exitCode, signal }) => emit({ kind: "exit", exitCode, signal }));
+  }
+
+  async function startAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv }: AgentStart): Promise<void> {
+    const port = options.startPort;
+    const hooks = port.hooks();
+    const launcher = port.launcher();
+    const adapter = port.adapter();
+    await hooks.prepare();
+    if (adapter.trustFolder) {
+      await adapter.trustFolder(port.cwd(), launcher.buildEnv({ prependPathDirs: port.prependPathDirs() }))
+        .catch((error: unknown) => console.warn(`[session:${options.sessionName()}] ${errorMessage(error)}`));
+    }
+    if (isStartSuperseded()) return;
+    const hookInjection = hooks.inject();
+    if (hookInjection.refusal) {
+      port.abandonSpawn(new Error(hookInjection.refusal));
+      return;
+    }
+    const mcpLaunch = mcpLaunchFor({ agentId: port.agentId(), listenerPort: hooks.listenerPort(), sessionId: options.sessionId, agentToken: port.agentToken(), packServers: launcher.packMcpServers });
+    const settingsArgs = [...hookInjection.args, ...mcpLaunch.args];
+
+    port.armTitleGate();
+    const injectedEnv = { ...hookInjection.env, ...launcher.agentApiEnv(), ...launcher.packMcpEnv, ...mcpLaunch.env, ...launcher.gitEnv(), ...launchPlan.env, ...launchSecretEnv };
+    const baseLaunchEnv = launcher.launchSpawnEnv();
+    const spawnExtraEnv = Object.keys(injectedEnv).length > 0
+      ? { ...(baseLaunchEnv || {}), ...injectedEnv }
+      : baseLaunchEnv;
+
+    const env = launcher.buildEnv({
+      prependPathDirs: port.prependPathDirs(),
+      extraEnv: spawnExtraEnv,
+    });
+    port.noteLaunchEnv(env);
+    if (await launcher.shouldDetachDesktopBus()) env.DBUS_SESSION_BUS_ADDRESS = DETACHED_DESKTOP_BUS_ADDRESS;
+
+    const { resumeSessionId, launchPrompt } = port.planLaunchPrompt(env, resumePrompt);
+    const agentArgs = adapter.buildArgs({
+      dangerouslySkipPermissions: port.dangerouslySkipPermissions(),
+      resumeSessionId,
+      extraArgs: [...port.extraArgs(), ...launchPlan.args, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
+      initialPrompt: launchPrompt,
+    });
+
+    if (isStartSuperseded()) {
+      hooks.cleanup();
+      return;
+    }
+    const scopeHost = spawnsWithNodePty() ? await resolveSessionScopeHost() : null;
+    if (isStartSuperseded()) {
+      hooks.cleanup();
+      return;
+    }
+    const agentCommand = launcher.spawnCommandFor({ settingsArgs, agentArgs });
+    const sandboxedCommand = await launcher.sandboxedCommand(agentCommand, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
+    if (sandboxedCommand === null) return;
+    const { file, args } = sandboxedCommand;
+    const spawnScopeUnit = scopeHost === null ? null : sessionScopeUnitName(options.sessionId, randomBytes(4).toString("hex"));
+    const sandboxedEnv = sandboxedCommand.env;
+    const launch = spawnScopeUnit === null ? { file, args, env: sandboxedEnv } : scopedLaunch({ unitName: spawnScopeUnit, serverUnit: scopeHost?.serverUnit ?? null, file, args, env: sandboxedEnv });
+
+    const size = output.ptySize();
+    try {
+      start({ file: launch.file, args: launch.args, cwd: port.cwd(), env: launch.env, scopeUnit: spawnScopeUnit, resumeAgentSessionId: null });
+    } catch (err) {
+      port.abandonSpawn(err);
+      return;
+    }
+
+    const spawnCwdExists = fs.existsSync(port.cwd());
+    if (spawnCwdExists) hooks.confirmSaneYoloActive();
+    if (!port.transitionToSpawned(spawnCwdExists)) {
+      hooks.deactivateSaneYolo();
+      hooks.cleanup();
+      port.failSpawn();
+      return;
+    }
+
+    port.watchSandboxLogin();
+
+    const initialPrompt = port.initialPrompt();
+    const argsForLog = initialPrompt
+      ? args.map((a) => a.replace(initialPrompt, `<prompt:${initialPrompt.length}c>`)).join(" ")
+      : args.join(" ");
+    console.log(
+      `[session ${options.sessionId}] spawn: ${file} ${argsForLog} (cwd=${port.cwd()}${spawnScopeUnit === null ? "" : `, scope=${spawnScopeUnit}`})`,
+    );
+
+    port.writeRecordingHeader(size);
+
+    streamOutput();
+    port.superviseLaunchPrompt(launchPrompt);
   }
 
   function streamOutput(): void {
@@ -248,6 +366,8 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     get terminal() { return driver; },
     output,
     start,
+    startAgent,
+    releaseOpenAsks() {},
     send: (text, deliverOptions) => output.deliver(text, deliverOptions),
     interrupt: () => { write(LONE_ESCAPE); },
     stop,
@@ -287,7 +407,8 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     },
     spawnFunction: () => spawnFunction,
     useSpawnFunction(spawn) { spawnFunction = spawn; },
-    spawnsWithNodePty: () => spawnFunction === spawnWithNodePty,
+    spawnsWithNodePty,
+    reopenDetection: options.reopenDetection,
   };
   return driver;
 }

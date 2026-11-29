@@ -1,5 +1,5 @@
 {
-  "lines": 2890,
-  "driverKindBranchesOutsideConstructor": 3,
+  "lines": 2692,
+  "driverKindBranchesOutsideConstructor": 0,
   "inputReadyFallbackReferences": 0
 }
