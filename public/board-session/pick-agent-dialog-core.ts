@@ -10,9 +10,9 @@ export const PICK_AGENT_DIALOG_CHROME = {
   closeOnConfirm: false,
   defaultAction: 'autofocus',
 } as const;
-export const PICK_AGENT_LOADING_TEXT = 'Loading ACP agents.';
-export const PICK_AGENT_STARTING_TEXT = 'Starting the Orchestrator.';
-export const PICK_AGENT_LIST_LOAD_ERROR = 'The agent list did not load.';
+const PICK_AGENT_LOADING_TEXT = 'Loading ACP agents.';
+const PICK_AGENT_STARTING_TEXT = 'Starting the Orchestrator.';
+const PICK_AGENT_LIST_LOAD_ERROR = 'The agent list did not load.';
 const PICK_AGENT_NONE_AVAILABLE_ERROR = 'No ACP agent is available.';
 export const PICK_AGENT_RADIO_GROUP_NAME = 'studio-orchestrator-agent';
 

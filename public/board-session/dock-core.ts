@@ -525,7 +525,7 @@ function progressAnswerRowsList(answers: readonly SessionProgressAnswer[]): read
   return unique;
 }
 
-export function insertProgressAnswersByTime<Row extends { at: number | null }>(
+function insertProgressAnswersByTime<Row extends { at: number | null }>(
   partRows: readonly Row[],
   progressRows: readonly { askedAt: number; row: Row }[],
 ): Row[] {

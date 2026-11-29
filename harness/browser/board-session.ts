@@ -7,6 +7,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { readableFloorScale } from '../../public/board-session/board-session-core.ts';
 import { boardElementsOf, boxBoardRectsOf, boxScreenRectsOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, hoverBoardBoxWhere, showBoardInFocus } from './boards.ts';
+import type { ControlFaultController } from './continuity.ts';
 import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_PR_STATE } from './fake-pr.ts';
 import type { Element as BoardElement } from '../../shared/contracts/whiteboard.ts';
 import { commitFile, pollFor } from './review-changes.ts';
@@ -20,6 +21,16 @@ const MERGE_POLL_MS = 250;
 const DIRECTOR_TIMEOUT_MS = 60000;
 const RAIL_REPAINT_WAIT_MS = 35000;
 const DIRECTOR_AWAY_MS = 15000;
+const HELD_REPLY_MS = 3000;
+const POSITION_TOLERANCE_PX = 1.5;
+const FACE_CORNER_REACH_PX = 24;
+const STOPPED_ORCHESTRATOR_REASON = 'The harness stopped the Orchestrator to pick its agent.';
+const REFUSED_AGENT_LIST_TEXT = 'The harness refused the agent list.';
+const REFUSED_AGENT_SWITCH_TEXT = 'The harness refused the agent switch.';
+const REFUSED_ANSWER_TEXT = 'The harness refused the answer.';
+const STALE_REFUSED_ANSWER_TEXT = 'The harness refused an answer sent before Studio closed.';
+
+type StudioControlFaults = Pick<ControlFaultController, 'setPushDelayMs' | 'setReplyDelayMs' | 'failRequestType' | 'clearFailedRequestTypes' | 'stubRequestReply' | 'clearStubbedReplies'>;
 
 interface Box {
   x: number;
@@ -413,7 +424,9 @@ async function clearAddress(page: Page): Promise<void> {
 async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   const root = page.locator('.board-session-view');
   const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  await verifyMentionKeys(root);
   await addressCardBox(page, pillBefore);
+  await recordUnfoldedBranchPhases(page);
   await pillInput.fill('Add refunds');
   await pillInput.press('Enter');
   const branchReply = root.locator('.bs-row-agent.bs-row-branch', { hasText: 'Committed refunds' }).first();
@@ -423,11 +436,38 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   const branchFace = root.locator('.bs-card-shrunk:not([hidden]) .bs-card-shrunk-face').first();
   await branchFace.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.equal(await root.locator('.bs-card[data-branch]:not([hidden])').count(), 0, 'an idle branch shows only its face');
+  const unfoldedPhases = await unfoldedBranchPhasesOf(page);
+  assert.ok(unfoldedPhases.includes('starting'), `a new branch shows its whole card while it starts (${unfoldedPhases.join(', ')})`);
+  const branchWires = root.locator('.bs-card-wire[data-branch]');
+  assert.equal(await branchWires.count(), 1, 'the one branch has one wire');
+  assert.equal(await root.locator('.bs-card-wire:not([data-branch])').getAttribute('data-hidden'), '', 'the Orchestrator card, beside no box, draws no wire');
+  assert.equal(await branchWires.getAttribute('data-hidden'), '', 'a folded branch draws no wire to its box');
+  const steadyBoardId = await studioMapBoardIdOf(page, root);
+  assert.ok(steadyBoardId, 'the Studio map board is known');
+  const faceBounds = await branchFace.boundingBox();
+  assert.ok(faceBounds, 'the branch face is laid out');
+  const faceCenter = { x: faceBounds.x + faceBounds.width / 2, y: faceBounds.y + faceBounds.height / 2 };
+  const faceBoxRects = [...(await boxScreenRectsOf(page, root, steadyBoardId)).values()];
+  const isFaceOnABoxCorner = faceBoxRects.some((rect) => Math.hypot(rect.x + rect.width - faceCenter.x, rect.y - faceCenter.y) <= FACE_CORNER_REACH_PX);
+  assert.equal(isFaceOnABoxCorner, true, `a folded branch's face sits on its box's top right corner (face center ${JSON.stringify(faceCenter)}, boxes ${JSON.stringify(faceBoxRects)})`);
   await root.locator('.bs-card-shrunk[data-flagged]:not([hidden])').first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
   await branchFace.click();
   const branchCard = root.locator('.bs-card[data-branch]:not([hidden])').first();
   await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.equal(await branchCard.locator('.bs-card-misfit:not([hidden])').textContent(), DIRECTOR_MISFIT_TEXT, 'a branch turn the Director judges off its task flags the card with the reason');
+  const wireEnds = await pollFor('the opened branch card to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
+  const branchCardBounds = await branchCard.boundingBox();
+  assert.ok(branchCardBounds, 'the opened branch card is laid out');
+  const isWireFromNearABox = [...(await boxScreenRectsOf(page, root, steadyBoardId)).values()].some((rect) => Math.hypot(Math.max(0, rect.x - wireEnds.start.x, wireEnds.start.x - rect.x - rect.width), Math.max(0, rect.y - wireEnds.start.y, wireEnds.start.y - rect.y - rect.height)) <= FACE_CORNER_REACH_PX);
+  assert.equal(isWireFromNearABox, true, `the branch wire starts at its box (start ${JSON.stringify(wireEnds.start)})`);
+  const coveredBoxRects = [...(await boxScreenRectsOf(page, root, steadyBoardId)).values()].filter((rect) => rectsOverlap(rect, branchCardBounds));
+  assert.deepEqual(coveredBoxRects, [], `the opened branch card, placed by its measured size, covers no map box (card ${JSON.stringify(branchCardBounds)})`);
+  assert.equal(isPointOnRectEdge(wireEnds.end, branchCardBounds), true, `the branch wire ends on the card's edge (end ${JSON.stringify(wireEnds.end)}, card ${JSON.stringify(branchCardBounds)})`);
+  const branchMenu = branchCard.locator('.bs-card-menu');
+  await branchCard.locator('[data-action="board-session-agent-menu"]').click();
+  await branchMenu.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await page.keyboard.press('Escape');
+  await branchMenu.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
   await branchCard.locator('[data-action="board-session-agent-menu"]').click();
   await branchCard.locator('[data-action="board-session-agent-close"]').click();
   const closeRefusal = branchCard.locator('.bs-card-refusal:not([hidden])');
@@ -436,14 +476,23 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
 
   await clearAddress(page);
   await addressBranch(page);
+  assert.equal(await pillInput.inputValue(), '', 'the message bar is empty before Backspace');
+  await pillInput.press('Backspace');
+  await root.locator('.bs-pill-address').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await addressBranch(page);
   await pillInput.fill('branch-follow-up');
   await pillInput.press('Enter');
   await root.locator('.bs-row-agent.bs-row-branch', { hasText: 'Refunds reuse' }).first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
   await root.locator('.bs-card[data-branch][data-flagged], .bs-card-shrunk[data-flagged]').first().waitFor({ state: 'detached', timeout: DIRECTOR_TIMEOUT_MS }).catch(() => undefined);
   assert.equal(await root.locator('.bs-card[data-branch][data-flagged], .bs-card-shrunk[data-flagged]').count(), 0, 'the flag leaves once a later turn fits the task');
+  const hasOpenedBranchFolded = await root.locator('.bs-card[data-branch]:not([hidden])').first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(hasOpenedBranchFolded, true, 'a branch opened by its face folds again once it has worked');
+  await recordUnfoldedBranchPhases(page);
   await pillInput.fill('edit-shop');
   await pillInput.press('Enter');
   await root.locator('.bs-presence-glow[data-tier="edited"]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const workingPhases = await unfoldedBranchPhasesOf(page);
+  assert.ok(workingPhases.includes('working'), `a folded branch shows its whole card while it works (${workingPhases.join(', ')})`);
   assertSameBox(pillBefore, await boxOf(page, '.board-session-view .bs-pill'), 'the pill after the branch agent edits');
 }
 
@@ -649,10 +698,251 @@ async function verifyStudioModelSwitch(page: Page, root: Locator): Promise<void>
   await modelPanel.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
+async function stopOrchestratorInPage(page: Page, orchestratorId: string): Promise<void> {
+  await page.evaluate(async ({ sessionId, reason }) => {
+    const sessionsUrl = '/state/collections/sessions.ts';
+    const collectionUrl = '/state/define-collection.ts';
+    const { default: sessionsCollection } = await import(sessionsUrl);
+    const { addCollectionOptimisticOverlay } = await import(collectionUrl);
+    const releaseStoppedOrchestrator = addCollectionOptimisticOverlay(sessionsCollection, (draft: { byId: Record<string, { state: string; failureReason?: string | null } | undefined> }) => {
+      const sessionRecord = draft.byId[sessionId];
+      if (!sessionRecord) return;
+      sessionRecord.state = 'DORMANT';
+      sessionRecord.failureReason = reason;
+    });
+    Reflect.set(window, '__releaseStoppedOrchestrator', releaseStoppedOrchestrator);
+  }, { sessionId: orchestratorId, reason: STOPPED_ORCHESTRATOR_REASON });
+}
+
+async function releaseStoppedOrchestratorInPage(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const releaseStoppedOrchestrator: unknown = Reflect.get(window, '__releaseStoppedOrchestrator');
+    if (typeof releaseStoppedOrchestrator === 'function') releaseStoppedOrchestrator();
+  });
+}
+
+async function verifyPickAgentDialog(page: Page, root: Locator, controlFaults: StudioControlFaults): Promise<void> {
+  const mainCard = root.locator('.bs-card[data-main]').first();
+  const orchestratorId = await mainCard.getAttribute('data-session-id');
+  assert.ok(orchestratorId, 'the Orchestrator card names its session');
+  await stopOrchestratorInPage(page, orchestratorId);
+  const pickAgentButton = mainCard.locator('[data-action="board-session-pick-agent"]:not([hidden])');
+  await pickAgentButton.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const dialog = page.getByRole('dialog', { name: 'Pick Orchestrator agent', exact: true });
+  const dialogStatus = dialog.locator('[role="status"]');
+  const startButton = dialog.getByRole('button', { name: 'Start', exact: true });
+  const agentRadios = dialog.locator('input[type="radio"]');
+  const closeDialog = async () => {
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  };
+
+  controlFaults.setReplyDelayMs(HELD_REPLY_MS);
+  controlFaults.failRequestType('list-agents', REFUSED_AGENT_LIST_TEXT);
+  try {
+    await pickAgentButton.click();
+    await dialogStatus.filter({ hasText: 'Loading ACP agents.' }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    assert.equal(await startButton.isDisabled(), true, 'Start waits while the agent list loads');
+    await dialogStatus.filter({ hasText: 'The agent list did not load.' }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    assert.equal(await agentRadios.count(), 0, 'an agent list the server refused offers no agent');
+    assert.equal(await startButton.isDisabled(), true, 'Start stays off when the agent list did not load');
+  } finally {
+    controlFaults.setReplyDelayMs(0);
+    controlFaults.clearFailedRequestTypes();
+  }
+  await closeDialog();
+
+  controlFaults.stubRequestReply('list-agents', () => ({ reply: { type: 'agents-listed', agents: REFUSED_AGENT_LIST_TEXT } }));
+  try {
+    await pickAgentButton.click();
+    await dialogStatus.filter({ hasText: /^Could not load the agent list \(.+\)\.$/ }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    assert.equal(await startButton.isDisabled(), true, 'Start stays off when the agent list could not be read');
+  } finally {
+    controlFaults.clearStubbedReplies();
+  }
+  await closeDialog();
+  await dismissOrdinaryNotice(page);
+
+  await pickAgentButton.click();
+  const chosenRadio = dialog.locator('input[type="radio"]:checked');
+  await chosenRadio.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await dialogStatus.count(), 0, 'a loaded agent list shows no status line');
+  assert.equal(await chosenRadio.evaluate((input) => input === document.activeElement), true, 'the chosen agent takes the focus once the list loads');
+  assert.equal(await startButton.isEnabled(), true, 'Start turns on once an agent is chosen');
+  const agentCount = await agentRadios.count();
+  assert.ok(agentCount >= 2, `the agent list offers more than one ACP agent (${agentCount})`);
+  const otherAgentId = await dialog.locator('input[type="radio"]:not(:checked)').first().getAttribute('value');
+  assert.ok(otherAgentId, 'another agent names its id');
+  const otherRadio = dialog.locator(`input[type="radio"][value="${otherAgentId}"]`);
+  await dialog.locator('label').filter({ has: page.locator(`input[type="radio"][value="${otherAgentId}"]`) }).click();
+  await dialog.locator(`input[type="radio"][value="${otherAgentId}"]:checked`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+
+  controlFaults.setReplyDelayMs(HELD_REPLY_MS);
+  controlFaults.failRequestType('switch-session-agent', REFUSED_AGENT_SWITCH_TEXT);
+  try {
+    await startButton.click();
+    await dialogStatus.filter({ hasText: 'Starting the Orchestrator.' }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    assert.equal(await startButton.isDisabled(), true, 'Start stays off while the Orchestrator starts');
+    assert.equal(await dialog.locator('input[type="radio"]:disabled').count(), agentCount, 'no agent can be picked while the Orchestrator starts');
+    await dialogStatus.filter({ hasText: REFUSED_AGENT_SWITCH_TEXT }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    assert.equal(await startButton.isEnabled(), true, 'Start turns back on once the start failed');
+    assert.equal(await otherRadio.isChecked(), true, 'the picked agent stays chosen after the start failed');
+  } finally {
+    controlFaults.setReplyDelayMs(0);
+    controlFaults.clearFailedRequestTypes();
+  }
+  await closeDialog();
+  await dismissOrdinaryNotice(page);
+  await releaseStoppedOrchestratorInPage(page);
+  await pickAgentButton.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
+async function visibleNoticeTextsOf(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.notice:not([hidden])')].map((notice) => notice.innerText));
+}
+
+async function recordStudioNoticeTexts(root: Locator): Promise<void> {
+  await root.locator('.bs-notice').evaluate((notice) => {
+    const shownTexts: string[] = [];
+    const noteShownText = () => {
+      if (notice instanceof HTMLElement && !notice.hidden) shownTexts.push(notice.textContent ?? '');
+    };
+    const observer = new MutationObserver(noteShownText);
+    observer.observe(notice, { attributes: true, childList: true, characterData: true, subtree: true });
+    Reflect.set(window, '__stopRecordingStudioNotice', () => {
+      observer.disconnect();
+      return shownTexts;
+    });
+  });
+}
+
+async function shownStudioNoticeTextsOf(page: Page): Promise<string[]> {
+  return z.array(z.string()).parse(await page.evaluate(() => {
+    const stopRecording: unknown = Reflect.get(window, '__stopRecordingStudioNotice');
+    return typeof stopRecording === 'function' ? stopRecording() : [];
+  }));
+}
+
+async function verifyRefusedAnswerRollsBack(page: Page, root: Locator, heldQuestion: Locator, controlFaults: StudioControlFaults): Promise<void> {
+  await recordStudioNoticeTexts(root);
+  controlFaults.failRequestType('answer-approval', REFUSED_ANSWER_TEXT);
+  try {
+    await heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click();
+    await page.locator('#header-error-notice', { hasText: REFUSED_ANSWER_TEXT }).waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
+  } finally {
+    controlFaults.clearFailedRequestTypes();
+  }
+  await heldQuestion.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await heldQuestion.count(), 1, 'a refused answer shows its question again, unanswered, once');
+  const noticesNamingTheRefusal = (await visibleNoticeTextsOf(page)).filter((text) => text.includes(REFUSED_ANSWER_TEXT));
+  assert.equal(noticesNamingTheRefusal.length, 1, `a refused answer raises exactly one notice (${JSON.stringify(noticesNamingTheRefusal)})`);
+  const studioNoticeTexts = await shownStudioNoticeTextsOf(page);
+  assert.equal(studioNoticeTexts.some((text) => text.includes(REFUSED_ANSWER_TEXT)), true, `Studio keeps the refusal inline too (${JSON.stringify(studioNoticeTexts)})`);
+  await dismissOrdinaryNotice(page);
+}
+
+async function verifyStaleRefusedAnswerIgnored(page: Page, root: Locator, heldQuestion: Locator, controlFaults: StudioControlFaults): Promise<void> {
+  await recordStudioNoticeTexts(root);
+  controlFaults.setReplyDelayMs(HELD_REPLY_MS);
+  controlFaults.failRequestType('answer-approval', STALE_REFUSED_ANSWER_TEXT);
+  try {
+    await heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click();
+    await page.locator('#tab-focus').click();
+    await page.locator('.focus-view').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    await page.locator('#tab-board-session').click();
+    await root.locator('.bs-pill.chat-composer').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    await page.locator('#header-error-notice', { hasText: STALE_REFUSED_ANSWER_TEXT }).waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
+  } finally {
+    controlFaults.setReplyDelayMs(0);
+    controlFaults.clearFailedRequestTypes();
+  }
+  await heldQuestion.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await delay(ADDRESS_SETTLE_MS);
+  const studioNoticeTexts = await shownStudioNoticeTextsOf(page);
+  assert.equal(studioNoticeTexts.some((text) => text.includes(STALE_REFUSED_ANSWER_TEXT)), false, `an answer refused after Studio closed and reopened shows no failure in Studio (${JSON.stringify(studioNoticeTexts)})`);
+  await dismissOrdinaryNotice(page);
+}
+
+async function verifyMentionKeys(root: Locator): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  const mentionOptions = root.getByRole('option');
+  await pillInput.fill('@');
+  await mentionOptions.first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const choiceCount = await mentionOptions.count();
+  assert.ok(choiceCount >= 2, `an empty @ mention offers more than one box (${choiceCount})`);
+  assert.equal(await root.locator('.bs-mention-group').count(), 1, 'boxes of one repo sit under one repo heading');
+  assert.equal(await pillInput.getAttribute('aria-activedescendant'), 'bs-mention-0', 'the box picker starts on its first box');
+  await pillInput.press('ArrowUp');
+  assert.equal(await pillInput.getAttribute('aria-activedescendant'), `bs-mention-${choiceCount - 1}`, 'ArrowUp from the first box wraps to the last');
+  await pillInput.press('ArrowDown');
+  assert.equal(await pillInput.getAttribute('aria-activedescendant'), 'bs-mention-0', 'ArrowDown from the last box wraps to the first');
+  await pillInput.fill('');
+  await mentionOptions.first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
+async function recordUnfoldedBranchPhases(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seenPhases = new Set<string>();
+    const noteUnfoldedBranches = () => {
+      for (const card of document.querySelectorAll<HTMLElement>('.board-session-view .bs-card[data-branch]:not([hidden])')) seenPhases.add(card.dataset.phase ?? '');
+    };
+    const observer = new MutationObserver(noteUnfoldedBranches);
+    observer.observe(document.querySelector('.board-session-view') ?? document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-phase'] });
+    Reflect.set(window, '__stopRecordingUnfoldedBranches', () => {
+      observer.disconnect();
+      return [...seenPhases];
+    });
+  });
+}
+
+async function unfoldedBranchPhasesOf(page: Page): Promise<string[]> {
+  return z.array(z.string()).parse(await page.evaluate(() => {
+    const stopRecording: unknown = Reflect.get(window, '__stopRecordingUnfoldedBranches');
+    return typeof stopRecording === 'function' ? stopRecording() : [];
+  }));
+}
+
+function isPointOnRectEdge(point: { x: number; y: number }, rect: Box): boolean {
+  const isWithinAcross = point.x >= rect.x - POSITION_TOLERANCE_PX && point.x <= rect.x + rect.width + POSITION_TOLERANCE_PX;
+  const isWithinAlong = point.y >= rect.y - POSITION_TOLERANCE_PX && point.y <= rect.y + rect.height + POSITION_TOLERANCE_PX;
+  const isOnSide = Math.abs(point.x - rect.x) <= POSITION_TOLERANCE_PX || Math.abs(point.x - rect.x - rect.width) <= POSITION_TOLERANCE_PX;
+  const isOnTopOrBottom = Math.abs(point.y - rect.y) <= POSITION_TOLERANCE_PX || Math.abs(point.y - rect.y - rect.height) <= POSITION_TOLERANCE_PX;
+  return (isOnSide && isWithinAlong) || (isOnTopOrBottom && isWithinAcross);
+}
+
+async function branchWireEndsOf(page: Page): Promise<{ start: { x: number; y: number }; end: { x: number; y: number } } | null> {
+  return page.evaluate(() => {
+    const wire = document.querySelector<SVGPathElement>('.board-session-view .bs-card-wire[data-branch]:not([data-hidden])');
+    const screenMatrix = wire?.getScreenCTM();
+    if (!wire || !screenMatrix) return null;
+    const start = wire.getPointAtLength(0).matrixTransform(screenMatrix);
+    const end = wire.getPointAtLength(wire.getTotalLength()).matrixTransform(screenMatrix);
+    return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+  });
+}
+
+async function verifyClosedBranchReturnsAddressToMain(page: Page, root: Locator): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  await addressBranch(page);
+  const branchId = await root.locator('.bs-row-agent.bs-row-branch').last().getAttribute('data-session-id');
+  assert.ok(branchId, 'the addressed branch names its session');
+  await pillInput.fill('stall-fail');
+  await pillInput.press('Enter');
+  const failedBranchCard = root.locator(`.bs-card[data-branch][data-failed][data-session-id="${branchId}"]:not([hidden])`);
+  await failedBranchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await delay(ADDRESS_SETTLE_MS);
+  assert.equal(await failedBranchCard.isVisible(), true, 'a failed branch keeps its whole card, never just its face');
+  assert.match(String(await root.locator('.bs-pill-address-text').textContent()), /^To /, 'the message bar stays on the failed branch until it closes');
+  const closeBranch = () => controlReplyOf(page, 'remove-session', { id: branchId, discardWork: true });
+  await closeBranch().catch(closeBranch);
+  await root.locator(`.bs-card[data-session-id="${branchId}"]`).waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await root.locator('.bs-pill-address').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
 export async function verifyBoardSession(
   page: Page,
   projectDirectory: string,
-  controlFaults: { setPushDelayMs(delayMs: number): void },
+  controlFaults: StudioControlFaults,
 ): Promise<void> {
   const openedTerminalSessionIds: string[] = [];
   const recordTerminalSocket = (socket: { url(): string }) => {
@@ -717,7 +1007,7 @@ async function verifyStudioRestoresAfterDelayedSnapshot(
 async function verifyBoardSessionBody(
   page: Page,
   projectDirectory: string,
-  controlFaults: { setPushDelayMs(delayMs: number): void },
+  controlFaults: StudioControlFaults,
   collectStudioSessionIds: (root: Locator) => Promise<void>,
   assertNoStudioTerminalAttach: (stage: string) => void,
 ): Promise<void> {
@@ -739,6 +1029,7 @@ async function verifyBoardSessionBody(
   await collectStudioSessionIds(root);
   assertNoStudioTerminalAttach('after Orchestrator start');
   assert.equal(await chip.isHidden(), true, 'the Orchestrator card holds the menu, so the repo pill hides');
+  assert.equal(await root.locator('.bs-card[data-main] .bs-card-name').isHidden(), true, 'the Orchestrator card names itself once, on its repo button');
   await root.locator('.bs-guide:not([hidden])').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await page.waitForFunction(() => {
     const notice = document.querySelector<HTMLElement>('.board-session-view .bs-notice');
@@ -803,6 +1094,7 @@ async function verifyBoardSessionBody(
   assertSameBox(pillBefore, await boxOf(page, '.board-session-view .bs-pill'), 'the pill after the Orchestrator replies');
   await verifyStudioReopenKeepsState(page, orchestratorFace);
   await verifyStudioModelSwitch(page, root);
+  await verifyPickAgentDialog(page, root, controlFaults);
 
   const mapViewport = root.locator('.wb-viewport');
   const panAwayFrom = await mapViewport.boundingBox();
@@ -818,6 +1110,8 @@ async function verifyBoardSessionBody(
   const askingMainCard = root.locator('.bs-card[data-main][data-asking]');
   const heldQuestion = askingMainCard.locator('.chat-card[data-card-type="question"][data-resolved="false"]');
   await heldQuestion.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await verifyRefusedAnswerRollsBack(page, root, heldQuestion, controlFaults);
+  await verifyStaleRefusedAnswerIgnored(page, root, heldQuestion, controlFaults);
   await heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click();
   await root.locator('.bs-row-agent', { hasText: RESUMED_AFTER_QUESTION_TEXT }).first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await askingMainCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
@@ -852,6 +1146,10 @@ async function verifyBoardSessionBody(
   await pillInput.fill('Where does tax get added?');
   await pillInput.press('Enter');
   await root.locator('.bs-row-you[data-part-id]', { hasText: 'Where does tax get added?' }).first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  const logRowTexts = await root.locator('.bs-log .bs-row:not(.bs-row-queued)').evaluateAll((rows) => rows.map((row) => row.textContent ?? ''));
+  const progressAnswerIndex = logRowTexts.findIndex((text) => text.includes(STUDIO_PROGRESS_ANSWER));
+  const laterQuestionIndex = logRowTexts.findIndex((text) => text.includes('Where does tax get added?'));
+  assert.ok(progressAnswerIndex >= 0 && progressAnswerIndex < laterQuestionIndex, `Glimmervoid's progress answer sits in the log before a message sent after it (answer at ${progressAnswerIndex}, later message at ${laterQuestionIndex})`);
 
   await verifyBranch(page, pillBefore);
 
@@ -1003,6 +1301,7 @@ async function verifyBoardSessionBody(
   await root.locator('.bs-pill-address').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
   await verifyShownPageOnMap(page);
   await verifyPrCardOnMap(page);
+  await verifyClosedBranchReturnsAddressToMain(page, root);
   await verifyStalledAgentShowsFailureWithoutTerminal(root);
   await collectStudioSessionIds(root);
   assertNoStudioTerminalAttach('across model switch, branch, reload, restart, and stall');

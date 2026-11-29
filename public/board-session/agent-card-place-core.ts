@@ -49,9 +49,9 @@ interface ComputedCardLayout {
   wirePath: string | null;
 }
 
-export const FACE_SIZE_PX = 28;
-export const UNPLACED_MAIN_LEFT_PX = 16;
-export const UNPLACED_MAIN_TOP_PX = 64;
+const FACE_SIZE_PX = 28;
+const UNPLACED_MAIN_LEFT_PX = 16;
+const UNPLACED_MAIN_TOP_PX = 64;
 
 const SIDE_OFFSET_PX = 48;
 const STACK_GAP_PX = 10;

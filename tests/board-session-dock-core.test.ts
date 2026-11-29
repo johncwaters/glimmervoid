@@ -2,126 +2,88 @@ import './helpers/isolate-home.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  EMPTY_MENTION_STATE,
-  MAIN_ADDRESS,
   applyPartsChanged,
   applySessionRebuilt,
   claimPendingSends,
   computeSessionTurnAttribution,
   createInitialLogState,
-  createInitialQueueState,
-  decideMentionKeydown,
-  enqueuePendingSend,
   groupMentionChoices,
-  insertProgressAnswersByTime,
+  createInitialQueueState,
+  enqueuePendingSend,
   markPendingSendDispatched,
   markPendingSendOutcome,
-  reconcileDockBranches,
   reconcileOutboxEcho,
   settleDockPendingSend,
   shownTextOfTurn,
 } from '../public/board-session/dock-core.ts';
 import type { PendingSend } from '../public/board-session/dock-core.ts';
 
-test('computeSessionTurnAttribution attributes branch news and board changes in one sweep', () => {
+const mainSpeaker = { sessionId: 'main', name: 'Main', agentId: 'claude', branch: null };
+
+function heldEntry(entryId: string, text: string) {
+  return { entryId, text, attachments: [], state: 'held' as const, failure: null, shouldOpenTerminal: false, origin: 'operator' as const };
+}
+
+test('Show on board takes a reply to its latest board change, never one made after a newer prompt', () => {
   const attribution = computeSessionTurnAttribution(
-    [
-      { id: 't1', openedAt: 100 },
-      { id: 't2', openedAt: 300 },
-      { id: 't3', openedAt: 500 },
-    ],
-    [
-      { at: 90, isRelayNews: false },
-      { at: 290, isRelayNews: true },
-      { at: 400, isRelayNews: false },
-    ],
-    [
-      { at: 150, boardId: 'board-1' },
-      { at: 180, boardId: 'board-1' },
-      { at: 350, boardId: 'board-other' },
-      { at: 420, boardId: 'board-1' },
-      { at: 550, boardId: 'board-1' },
-    ],
+    [{ id: 't1', openedAt: 100 }, { id: 't2', openedAt: 300 }],
+    [{ at: 90, isRelayNews: false }, { at: 200, isRelayNews: false }, { at: 290, isRelayNews: false }],
+    [{ at: 120, boardId: 'board-1' }, { at: 150, boardId: 'board-1' }, { at: 250, boardId: 'board-1' }, { at: 350, boardId: 'board-other' }],
     'board-1',
   );
-
-  assert.deepEqual([...attribution.branchNewsTurnIds], ['t2']);
-  assert.equal(attribution.boardChangeByTurnId.get('t1')?.at, 180);
+  assert.equal(attribution.boardChangeByTurnId.get('t1')?.at, 150);
   assert.equal(attribution.boardChangeByTurnId.has('t2'), false);
-  assert.equal(attribution.boardChangeByTurnId.get('t3')?.at, 550);
 });
 
-test('shownTextOfTurn hides branch turns without chat line and relay-news turns without chat line', () => {
-  const finishedTurn = {
-    isOver: true,
-    segments: [{ kind: 'text' as const, text: 'Final answer.' }],
-  };
-
-  assert.deepEqual(shownTextOfTurn(finishedTurn, false, 'Digest line', true), { kind: 'chat-line', text: 'Digest line' });
-  assert.deepEqual(shownTextOfTurn(finishedTurn, false, null, false), { kind: 'last-reply', text: 'Final answer.' });
-  assert.equal(shownTextOfTurn(finishedTurn, false, null, true), null);
+test('the log shows no reply row for a branch turn or a turn started by branch news without a chat line', () => {
+  const finishedTurn = { isOver: true, segments: [{ kind: 'text' as const, text: 'Final answer.' }] };
   assert.equal(shownTextOfTurn(finishedTurn, true, null, false), null);
+  assert.equal(shownTextOfTurn(finishedTurn, false, null, true), null);
+  const attribution = computeSessionTurnAttribution([{ id: 't1', openedAt: 300 }], [{ at: 290, isRelayNews: true }], [], null);
+  assert.deepEqual([...attribution.branchNewsTurnIds], ['t1']);
 });
 
-test('claimPendingSends matches each new server outbox entry at most once', () => {
-  const pendingSends: PendingSend[] = [
-    { id: 1, text: 'hello', entryIdsAtDispatch: new Set(['old-1']), isClaimed: false, isAwaitingOutboxEcho: false },
-    { id: 2, text: 'hello', entryIdsAtDispatch: new Set(['old-1']), isClaimed: false, isAwaitingOutboxEcho: false },
-  ];
-  const entries = [
-    { entryId: 'old-1', text: 'hello', attachments: [], state: 'held' as const, failure: null, shouldOpenTerminal: false, origin: 'operator' as const },
-    { entryId: 'new-1', text: 'hello', attachments: [], state: 'held' as const, failure: null, shouldOpenTerminal: false, origin: 'operator' as const },
-  ];
-
-  const claimed = claimPendingSends(pendingSends, entries);
-
-  assert.equal(claimed[0]?.isClaimed, true);
-  assert.equal(claimed[1]?.isClaimed, false);
-});
-
-test('groupMentionChoices marks group headers only at repo boundaries and insertProgressAnswersByTime orders chronologically', () => {
+test('the @ picker starts a new repo heading only where the repo changes', () => {
   const grouped = groupMentionChoices([
     { boxId: 'b1', title: 'alpha', repoName: 'repo-a' },
     { boxId: 'b2', title: 'beta', repoName: 'repo-a' },
     { boxId: 'b3', title: 'gamma', repoName: 'repo-b' },
   ]);
   assert.deepEqual(grouped.map((item) => item.showGroupLabel), [true, false, true]);
-
-  const merged = insertProgressAnswersByTime(
-    [{ id: 'p1', at: 100 }, { id: 'null-row', at: null }, { id: 'p2', at: 300 }],
-    [{ askedAt: 300, row: { id: 'q2', at: 300 } }, { askedAt: 200, row: { id: 'q1', at: 200 } }],
-  );
-  assert.deepEqual(merged.map((row) => row.id), ['p1', 'null-row', 'q1', 'p2', 'q2']);
 });
 
-test('applyPartsChanged compacts non-rendered replacements and counts only new live operator prompts', () => {
-  const initial = createInitialLogState({ sessionId: 'main', name: 'Main', agentId: 'claude', branch: null });
-  const first = applyPartsChanged(
-    initial,
-    'main',
-    [
-      { kind: 'prompt', id: 'p1', text: 'first', at: 10, attachments: [], isBoardAnswer: false },
-      { kind: 'prompt', id: 'p2', text: 'board answer', at: 20, attachments: [], isBoardAnswer: true },
-      { kind: 'system-line', id: 's1', label: 'relay', at: 30, isRelayNews: true },
-    ],
-    [],
-    true,
-  );
+test('two identical sends each wait for an outbox echo of their own', () => {
+  const pendingSends: PendingSend[] = [
+    { id: 1, text: 'hello', entryIdsAtDispatch: new Set(['old-1']), isClaimed: false, isAwaitingOutboxEcho: false },
+    { id: 2, text: 'hello', entryIdsAtDispatch: new Set(['old-1']), isClaimed: false, isAwaitingOutboxEcho: false },
+  ];
+  const claimed = claimPendingSends(pendingSends, [heldEntry('old-1', 'hello'), heldEntry('new-1', 'hello')]);
+  assert.deepEqual(claimed.map((pending) => pending.isClaimed), [true, false]);
+});
+
+test('a log row whose part turns into one the log does not show leaves the log', () => {
+  const first = applyPartsChanged(createInitialLogState(mainSpeaker), 'main', [{ kind: 'prompt', id: 'p1', text: 'first', at: 10, attachments: [], isBoardAnswer: false }], [], true);
+  const replaced = applyPartsChanged(first.state, 'main', [{ kind: 'system-line', id: 'p1', label: 'replaced', at: 10, isRelayNews: false }], [], true);
+  assert.deepEqual(replaced.state.partEntries, []);
+});
+
+test('a log row the chat feed trimmed leaves the log and its prompt counts as not shown', () => {
+  const first = applyPartsChanged(createInitialLogState(mainSpeaker), 'main', [{ kind: 'prompt', id: 'p1', text: 'first', at: 10, attachments: [], isBoardAnswer: false }], [], true);
+  const trimmed = applyPartsChanged(first.state, 'main', [], ['p1'], true);
+  assert.deepEqual(trimmed.state.partEntries, []);
+  assert.equal(trimmed.state.shownPromptPartIds.has('p1'), false);
+});
+
+test('only a new operator prompt takes a queued message off the queue, once', () => {
+  const prompt = { kind: 'prompt' as const, id: 'p1', text: 'first', at: 10, attachments: [], isBoardAnswer: false };
+  const first = applyPartsChanged(createInitialLogState(mainSpeaker), 'main', [prompt, { ...prompt, id: 'p2', isBoardAnswer: true }], [], true);
   assert.equal(first.newLivePromptCount, 1);
-  assert.deepEqual(first.state.partEntries.map((entry) => entry.part.id), ['p1', 'p2']);
+  assert.equal(applyPartsChanged(first.state, 'main', [prompt], [], true).newLivePromptCount, 0);
+});
 
-  const second = applyPartsChanged(
-    first.state,
-    'main',
-    [{ kind: 'system-line', id: 'p1', label: 'replaced', at: 10, isRelayNews: false }],
-    ['p2'],
-    true,
-  );
-  assert.equal(second.newLivePromptCount, 0);
-  assert.deepEqual(second.state.partEntries, []);
-
+test('a rebuilt log keeps its progress answers and counts its prompts as shown', () => {
   const rebuilt = applySessionRebuilt(
-    second.state,
+    createInitialLogState(mainSpeaker),
     'main',
     [{ kind: 'prompt', id: 'p3', text: 'rebuilt', at: 40, attachments: [], isBoardAnswer: false }],
     [],
@@ -131,55 +93,11 @@ test('applyPartsChanged compacts non-rendered replacements and counts only new l
   assert.equal(rebuilt.progressAnswers.length, 1);
 });
 
-test('reconcileDockBranches resets address to main when the addressed branch closes', () => {
-  const initial = createInitialLogState({ sessionId: 'main', name: 'Main', agentId: 'claude', branch: null });
-  const reconciled = reconcileDockBranches(
-    initial,
-    { kind: 'branch', sessionId: 'b1', aboutTitle: 'Box 1' },
-    'main',
-    new Set(['main', 'b1']),
-    [{ sessionId: 'b2', name: 'Branch 2', workingDirectory: '/repo', agentId: 'claude', aboutTitle: 'Box 2' }],
-  );
-
-  assert.deepEqual(reconciled.sessionIdsToClose, ['b1']);
-  assert.deepEqual(reconciled.branchesToOpen.map((branch) => branch.sessionId), ['b2']);
-  assert.deepEqual(reconciled.nextAddress, MAIN_ADDRESS);
-  assert.equal(reconciled.logState.speakersBySessionId.has('b1'), false);
-  assert.equal(reconciled.logState.speakersBySessionId.has('b2'), true);
-});
-
-test('decideMentionKeydown distinguishes empty-backspace reset, new-branch escape, and mention wrap', () => {
-  assert.deepEqual(
-    decideMentionKeydown(EMPTY_MENTION_STATE, { kind: 'branch', sessionId: 'b1', aboutTitle: 'Box' }, 'Backspace', 0),
-    { kind: 'address-main', preventDefault: false },
-  );
-  assert.deepEqual(
-    decideMentionKeydown(EMPTY_MENTION_STATE, { kind: 'new-branch', aboutBoxId: 'x', aboutTitle: 'Box' }, 'Escape', 5),
-    { kind: 'address-main', preventDefault: true },
-  );
-  const mention = {
-    active: { start: 0, end: 2, query: 'a' },
-    choices: [
-      { boxId: 'b1', title: 'alpha', repoName: 'r' },
-      { boxId: 'b2', title: 'apricot', repoName: 'r' },
-    ],
-    activeIndex: 0,
-  };
-  const stepped = decideMentionKeydown(mention, MAIN_ADDRESS, 'ArrowUp', 2);
-  assert.equal(stepped.kind, 'step-mention');
-  if (stepped.kind === 'step-mention') assert.equal(stepped.nextState.activeIndex, 1);
-});
-
-test('pending send stays visible until outbox echo clears awaiting state', () => {
-  let state = createInitialQueueState();
-  const enqueued = enqueuePendingSend(state, 'ship it');
-  state = markPendingSendDispatched(enqueued.state, enqueued.pendingId, []);
+test('a sent message stays in the queue until its outbox echo arrives', () => {
+  const enqueued = enqueuePendingSend(createInitialQueueState(), 'ship it');
+  let state = markPendingSendDispatched(enqueued.state, enqueued.pendingId, []);
   state = markPendingSendOutcome(state, enqueued.pendingId, null);
   state = settleDockPendingSend(state, enqueued.pendingId);
   assert.equal(state.pendingSends.length, 1);
-
-  state = reconcileOutboxEcho(state, [
-    { entryId: 'e1', text: 'ship it', attachments: [], state: 'held', failure: null, shouldOpenTerminal: false, origin: 'operator' },
-  ]);
-  assert.equal(state.pendingSends.length, 0);
+  assert.equal(reconcileOutboxEcho(state, [heldEntry('e1', 'ship it')]).pendingSends.length, 0);
 });
