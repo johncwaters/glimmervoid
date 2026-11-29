@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Board, BOARD_DOC_CAP_BYTES, BoardHead, BoardReview, BoardSummary, BoxMedia, Element, Op, WHITEBOARD_LIMITS } from '../whiteboard.ts';
+import { Board, BOARD_DOC_CAP_BYTES, BoardHead, BoardReview, BoardSummary, BoxMedia, Element, OperatorOp, RestoreRun, WHITEBOARD_LIMITS } from '../whiteboard.ts';
 import { BoardBackdrop, BoardChrome, LayoutRect, Tile, TileDiff, TILE_LODS } from '../whiteboard-tiles.ts';
 import { requestId, loose, looseCollection, looseMutatingReply, optionalError } from './control-fields.ts';
 
@@ -30,6 +30,7 @@ export const WhiteboardPatch = z.object({
   updatedAt: z.number(),
   diff: BoardDiff,
   before: DiffBefore,
+  places: z.array(RestoreRun),
 });
 
 export const SlideChain = z.object({
@@ -53,7 +54,7 @@ export type SlideChain = z.infer<typeof SlideChain>;
 
 export const whiteboardClientVariants = [
   loose('whiteboard-create', { title: Board.shape.title, requestId }),
-  loose('whiteboard-op', { boardId: Board.shape.id, ops: z.array(Op).min(1).max(WHITEBOARD_LIMITS.opsPerPut), expected: DiffBefore.optional(), requestId }),
+  loose('whiteboard-op', { boardId: Board.shape.id, ops: z.array(OperatorOp).min(1).max(WHITEBOARD_LIMITS.opsPerPut), expected: DiffBefore.optional(), requestId }),
   loose('whiteboard-delete', { boardId: Board.shape.id, requestId }),
   loose('whiteboard-get', { boardId: Board.shape.id, requestId }),
   loose('whiteboard-review', { boardId: Board.shape.id, requestId }),
@@ -76,6 +77,7 @@ const whiteboardResultShape = {
   patch: WhiteboardPatch.optional(),
   isConflict: z.boolean().optional(),
   savedMedia: BoxMedia.optional(),
+  warnings: z.array(z.string()).optional(),
 };
 
 export const whiteboardServerVariants = [

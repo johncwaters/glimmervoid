@@ -423,6 +423,12 @@ export const Op = z.discriminatedUnion('op', [
   z.object({ op: z.literal('order'), ids: z.array(ElementId).min(1).max(WHITEBOARD_LIMITS.opsPerPut), to: z.enum(['front', 'back', 'forward', 'backward']) }).strict(),
 ], { error: 'an op is add, set, remove, board, align or order' });
 
+export const RestoreRun = z.object({ after: ElementId.nullable(), ids: z.array(ElementId).min(1).max(WHITEBOARD_LIMITS.opsPerPut) }).strict();
+
+const RestoreOp = z.object({ op: z.literal('restore'), runs: z.array(RestoreRun).min(1) }).strict();
+
+export const OperatorOp = z.discriminatedUnion('op', [...Op.options, RestoreOp], { error: 'an op is add, set, remove, board, align, order or restore' });
+
 export const BoardChange = z.object({
   version: z.number().int(),
   author: z.string(),
@@ -736,6 +742,8 @@ export type ElementInput = z.infer<typeof ElementInput>;
 export type BoxInput = z.infer<typeof BoxInput>;
 export type Board = z.infer<typeof Board>;
 export type Op = z.infer<typeof Op>;
+export type RestoreRun = z.infer<typeof RestoreRun>;
+export type OperatorOp = z.infer<typeof OperatorOp>;
 export type BoardChange = z.infer<typeof BoardChange>;
 export type BoardReview = z.infer<typeof BoardReview>;
 export type WorthALookPath = z.infer<typeof WorthALookPath>;

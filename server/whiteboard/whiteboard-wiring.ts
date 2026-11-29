@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { BOARD_WORKBOOK_MIME, BoardAttachments, BoardRecord, BoxInput, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
-import type { Board, BoardChange, BoardRegion, BoardReview, BoardSummary, BoxMedia, Element, MediaLink, Near, LinkStateOfBox, Op, ReadElement, WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
+import type { Board, BoardChange, BoardRegion, BoardReview, BoardSummary, BoxMedia, Element, MediaLink, Near, LinkStateOfBox, Op, OperatorOp, ReadElement, WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { isCodeMapBoardTitle } from '../../shared/contracts/control/board-session-messages.ts';
 import type { OpenBoardAsk } from '../../shared/contracts/control/board-session-messages.ts';
 import type { TelemetryEventProperties } from '../../shared/contracts/telemetry.ts';
@@ -109,9 +109,10 @@ interface WhiteboardReply {
   status: number;
   body: AgentReplyBodyOf<'whiteboard'>;
   patch?: WhiteboardPatch;
+  restoreWarnings?: string[];
 }
 
-type StagedWrite = StagedElements & { commit: () => void };
+type StagedWrite = StagedElements & { restoreWarnings: string[]; commit: () => void };
 type CommittedReply = { reply: WhiteboardReply };
 type StoredBoardsRead = { state: 'unread' } | { state: 'rereading'; done: Promise<void> } | { state: 'read' };
 type LinkedCardFollow = WatchedFolder & { watcher: WatchDebounce; boxIdsByBoardId: Map<string, Set<string>> };
@@ -131,6 +132,7 @@ type OperatorReply = {
   patch?: WhiteboardPatch;
   isConflict?: boolean;
   savedMedia?: BoxMedia;
+  warnings?: string[];
 };
 
 const RENDERS_FOLDER_NAME = 'renders';
@@ -222,7 +224,7 @@ interface WhiteboardPort {
   readPlanBoard(caller: WhiteboardCaller, boardRef: string): Promise<{ ok: true; board: Board; summary: BoardSummary } | { ok: false; reply: WhiteboardReply }>;
   handleOperator: {
     create(title: string): Promise<OperatorReply>;
-    put(boardId: string, ops: readonly Op[], expected?: DiffBefore): Promise<OperatorReply>;
+    put(boardId: string, ops: readonly OperatorOp[], expected?: DiffBefore): Promise<OperatorReply>;
     remove(boardId: string): Promise<OperatorReply>;
     get(boardId: string): Promise<OperatorReply>;
     review(boardId: string): Promise<OperatorReply>;
@@ -330,7 +332,7 @@ function pageReplyOf(board: Board, elementIds: readonly string[], offset: number
 
 function operatorReplyOf(reply: WhiteboardReply): OperatorReply {
   if (!reply.body.ok) return { ok: false, error: reply.body.error };
-  const patch = reply.patch ? { patch: reply.patch } : {};
+  const patch = { ...(reply.patch ? { patch: reply.patch } : {}), ...(reply.restoreWarnings ? { warnings: reply.restoreWarnings } : {}) };
   if ('board' in reply.body && 'changes' in reply.body && !('outline' in reply.body)) return { ok: true, error: null, board: reply.body.board, ...patch };
   if ('board' in reply.body) return { ok: true, error: null, summary: reply.body.board, ...patch };
   return { ok: true, error: null, ...patch };
@@ -771,7 +773,8 @@ function createWhiteboardWiring({
     recordsByBoardId.set(boardId, isLoadedMeanwhile ? { ...next, board: { ...next.board, elements: latest.board.elements } } : next);
     return true;
   }
-  function elementChangesOf(staged: StagedWrite): ChangedElement[] {
+  function elementChangesOf(staged: StagedWrite): ChangedElement[] | null {
+    if (staged.reslottedFollowers.length > 0) return null;
     return Object.entries(staged.diff.elements).map(([id, change]) => ({ id, after: staged.afterById.get(id) ?? null, isAppended: change[0] === 'put' }));
   }
 
@@ -846,21 +849,21 @@ function createWhiteboardWiring({
     return { status: 200, body: { ok: true, board: summaryOf(record, now()), note } };
   }
 
-  function putOps(boardId: string, ops: readonly Op[], author: Author, refusalOf: PutRefusalCheck = noPutRefusal): Promise<WhiteboardReply> {
+  function putOps(boardId: string, ops: readonly OperatorOp[], author: Author, refusalOf: PutRefusalCheck = noPutRefusal): Promise<WhiteboardReply> {
     if (Buffer.byteLength(JSON.stringify(ops)) > WHITEBOARD_LIMITS.putBytes) {
       return Promise.resolve(refusal(413, `one put carries at most ${WHITEBOARD_LIMITS.putBytes} bytes of ops, so nothing changed`));
     }
     return applyPut(boardId, () => ops, author, { refusalOf });
   }
 
-  function applyPut(boardId: string, opsOf: (board: Board) => readonly Op[], author: Author, { confirmsRefs = true, isAuthoring, refusalOf = noPutRefusal }: { confirmsRefs?: boolean; isAuthoring?: boolean; refusalOf?: PutRefusalCheck } = {}): Promise<WhiteboardReply> {
+  function applyPut(boardId: string, opsOf: (board: Board) => readonly OperatorOp[], author: Author, { confirmsRefs = true, isAuthoring, refusalOf = noPutRefusal }: { confirmsRefs?: boolean; isAuthoring?: boolean; refusalOf?: PutRefusalCheck } = {}): Promise<WhiteboardReply> {
     return changeRecord(boardId, async (record) => {
       const ops = opsOf(record.board);
       const linkProblem = ops.flatMap((op) => (op.op === 'board' && typeof op.link === 'string' ? [linkPathProblem(op.link)] : [])).find((problemText) => problemText !== null);
       if (linkProblem) return { ok: false, reply: refusal(400, `${linkProblem}, so nothing changed`) };
       if (ops.length === 0) return { ok: true, record, reply: { status: 200, body: { ok: true, version: record.board.version } } };
       const linkOf = (boxId: string) => mediaOfBoxIn(record.board, boxId)?.link ?? null;
-      const applied = await applyOpsToRecord(record, ops.map((op) => withServerSyncedHash(op, linkOf)), author, { confirmsRefs, ...(isAuthoring === undefined ? {} : { isAuthoring }) });
+      const applied = await applyOpsToRecord(record, ops.map((op) => (op.op === 'restore' ? op : withServerSyncedHash(op, linkOf))), author, { confirmsRefs, ...(isAuthoring === undefined ? {} : { isAuthoring }) });
       if (!applied.ok) return { ok: false, reply: refusal(400, `${applied.error}, so nothing changed`) };
       const putRefusal = refusalOf(record, applied.staged.afterById);
       if (putRefusal) return { ok: false, reply: refusal(409, `${putRefusal}, so nothing changed`) };
@@ -869,7 +872,7 @@ function createWhiteboardWiring({
       const replyAfterCommit = (saved: BoardRecord, layout: LayoutSummary | null): CommittedReply => {
         const warnings = layout?.warnings ?? [UNREADABLE_LAYOUT_WARNING];
         const body = { ok: true as const, version: saved.board.version, ...(warnings.length > 0 ? { warnings } : {}) };
-        return { reply: { status: 200, body } };
+        return { reply: { status: 200, body, ...(applied.staged.restoreWarnings.length > 0 ? { restoreWarnings: applied.staged.restoreWarnings } : {}) } };
       };
       return { ok: true, record: applied.record, reply: { status: 200, body: { ok: true, version: applied.record.board.version } }, patch: applied.patch, staged: applied.staged, replyAfterCommit };
     });
@@ -1005,7 +1008,7 @@ function createWhiteboardWiring({
     }
   }
 
-  async function basePinPositionsFor(board: Board, ops: readonly Op[]): Promise<{ ok: true; pins: PinPositions | null } | { ok: false; error: string }> {
+  async function basePinPositionsFor(board: Board, ops: readonly OperatorOp[]): Promise<{ ok: true; pins: PinPositions | null } | { ok: false; error: string }> {
     const nearTargetIds = unplacedNearTargetIdsOf(board, ops);
     if (nearTargetIds.length === 0) return { ok: true, pins: null };
     try {
@@ -1016,7 +1019,7 @@ function createWhiteboardWiring({
     }
   }
 
-  async function applyOpsToRecord(record: BoardRecord, unstampedOps: readonly Op[], author: Author, { confirmsRefs = false, isAuthoring = author.id !== GLIMMERVOID_AUTHOR.id, sessionActedForOf = noSessionActedFor }: { confirmsRefs?: boolean; isAuthoring?: boolean; sessionActedForOf?: SessionActedForOf } = {}): Promise<AppliedOps> {
+  async function applyOpsToRecord(record: BoardRecord, unstampedOps: readonly OperatorOp[], author: Author, { confirmsRefs = false, isAuthoring = author.id !== GLIMMERVOID_AUTHOR.id, sessionActedForOf = noSessionActedFor }: { confirmsRefs?: boolean; isAuthoring?: boolean; sessionActedForOf?: SessionActedForOf } = {}): Promise<AppliedOps> {
     const ops = await withRefHashesStamped(record.board, unstampedOps, confirmsRefs);
     const pinned = await basePinPositionsFor(record.board, ops);
     if (!pinned.ok) return pinned;
@@ -1029,13 +1032,13 @@ function createWhiteboardWiring({
     const next = recordPut(record, { ...result, changes: result.changes.map((change) => changeActedFor(change, sessionActedForOf(change.elementId))) });
     const patch: WhiteboardPatch = {
       boardId: record.board.id, fromVersion: record.board.version, toVersion: next.board.version,
-      author: { id: author.id, name: author.name }, updatedAt: next.board.updatedAt, diff: result.diff, before: result.before,
+      author: { id: author.id, name: author.name }, updatedAt: next.board.updatedAt, diff: result.diff, before: result.before, places: result.places,
     };
     const commit = (): void => {
       result.commit();
       holdReleasedAssets(record.board, releasedAssetIds);
     };
-    return { ok: true, record: next, patch, staged: { diff: result.diff, afterById: result.afterById, writtenBy: isAuthoring ? author.id : null, commit } };
+    return { ok: true, record: next, patch, staged: { diff: result.diff, afterById: result.afterById, reslottedFollowers: result.reslottedFollowers, restoreWarnings: result.warnings, writtenBy: isAuthoring ? author.id : null, writerOf: (elementId) => writerByElementIdByBoardId.get(record.board.id)?.get(elementId) ?? null, commit } };
   }
 
   async function refRootOf(board: Board): Promise<string | null> {
@@ -1055,7 +1058,7 @@ function createWhiteboardWiring({
     return reviewBoard(board, { ...anchorFileFacts, changes }, elementIds);
   }
 
-  async function withRefHashesStamped(board: Board, ops: readonly Op[], confirmsRefs: boolean): Promise<Op[]> {
+  async function withRefHashesStamped(board: Board, ops: readonly OperatorOp[], confirmsRefs: boolean): Promise<OperatorOp[]> {
     const addedBoxIds = new Set<string>();
     const stampedRefsByOpIndex = new Map<number, string[]>();
     ops.forEach((op, opIndex) => {
@@ -1073,7 +1076,7 @@ function createWhiteboardWiring({
       const hash = hashByRef.get(ref);
       return hash ? [[ref, hash]] : [];
     }));
-    return ops.map((op, opIndex): Op => {
+    return ops.map((op, opIndex): OperatorOp => {
       const stampedRefsOfOp = stampedRefsByOpIndex.get(opIndex);
       if (op.op === 'add' && op.element.kind === 'box') return { ...op, element: { ...op.element, refHashes: hashesOf(stampedRefsOfOp ?? []) } };
       if (op.op !== 'set') return op;

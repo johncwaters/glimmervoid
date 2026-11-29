@@ -8,7 +8,7 @@ import type { ElementTable, StoredElementRow } from '../../shared/contracts/whit
 import type { StagedOps } from '../../shared/contracts/whiteboard-ops-core.ts';
 import { assetIdOf } from '../../shared/whiteboard-board-index.ts';
 
-type StagedElements = Pick<Extract<StagedOps, { ok: true }>, 'diff' | 'afterById'> & { writtenBy: string | null };
+type StagedElements = Pick<Extract<StagedOps, { ok: true }>, 'diff' | 'afterById' | 'reslottedFollowers'> & { writtenBy: string | null; writerOf: (elementId: string) => string | null };
 type ElementDelta = { writes: z.infer<typeof ElementWrite>[]; removedElementIds: string[]; reslottedElementIds: string[] };
 
 const BOARD_STORE_FILENAME = 'boards.sqlite';
@@ -142,9 +142,9 @@ function elementWriteOf(element: Element, body: string, writtenBy: string | null
   return { elementId: element.id, kind: element.kind, body, assetId: assetIdOf(element), text: searchableTextOf(element), writtenBy };
 }
 
-function elementWritesOf(elements: readonly Element[], writtenBy: string | null): z.infer<typeof ElementWrite>[] {
+function elementWritesOf(elements: readonly Element[], writerOf: (element: Element) => string | null): z.infer<typeof ElementWrite>[] {
   const encoded = elementTableOf(elements);
-  return elements.map((element) => elementWriteOf(element, encoded.bodyOf(element.id) ?? EMPTY_BODY, writtenBy));
+  return elements.map((element) => elementWriteOf(element, encoded.bodyOf(element.id) ?? EMPTY_BODY, writerOf(element)));
 }
 
 function reorderedElementIdsOf(elementsBefore: Board['elements'], elementsAfter: Board['elements']): Set<string> {
@@ -165,16 +165,23 @@ function reorderedElementIdsOf(elementsBefore: Board['elements'], elementsAfter:
 function stagedElementDeltaOf(staged: StagedElements): ElementDelta {
   const delta: ElementDelta = { writes: [], removedElementIds: [], reslottedElementIds: [] };
   const writtenElements: Element[] = [];
+  const followerIds = new Set(staged.reslottedFollowers.map((follower) => follower.id));
   for (const [elementId, change] of Object.entries(staged.diff.elements)) {
     const element = staged.afterById.get(elementId);
     if (change[0] === 'remove' || !element) {
       delta.removedElementIds.push(elementId);
       continue;
     }
+    if (followerIds.has(elementId)) continue;
     if (change[0] === 'put') delta.reslottedElementIds.push(elementId);
     writtenElements.push(element);
   }
-  delta.writes = elementWritesOf(writtenElements, staged.writtenBy);
+  for (const follower of staged.reslottedFollowers) {
+    delta.reslottedElementIds.push(follower.id);
+    writtenElements.push(follower);
+  }
+  const writerOf = (element: Element) => (Object.hasOwn(staged.diff.elements, element.id) ? staged.writtenBy : staged.writerOf(element.id));
+  delta.writes = elementWritesOf(writtenElements, writerOf);
   return delta;
 }
 

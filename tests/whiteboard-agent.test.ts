@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { createBackend } from '../server/backend/backend.ts';
 import { AGENT_REPLY_SCHEMAS, AGENT_URL_ENV } from '../shared/contracts/session.ts';
 import { runAgentApiCli } from '../server/agent-api-cli.ts';
-import { Board, BOARD_DECK_MIME, BOARD_WORKBOOK_UNPACKED_CAP_BYTES, boardMediaOriginalFilename, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_FILE_VERSION, BOARD_PAGE_PARAMS_MESSAGE, BoardOutline, BoardRegion, BoxMedia, BOARD_SHEET_CAP_BYTES, Element, Op, pointOfBox, sparseElement, WHITEBOARD_LIMITS } from '../shared/contracts/whiteboard.ts';
+import { Board, BOARD_DECK_MIME, BOARD_WORKBOOK_UNPACKED_CAP_BYTES, boardMediaOriginalFilename, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_FILE_VERSION, BOARD_PAGE_PARAMS_MESSAGE, BoardOutline, BoardRegion, BoxMedia, BOARD_SHEET_CAP_BYTES, Element, Op, OperatorOp, pointOfBox, sparseElement, WHITEBOARD_LIMITS } from '../shared/contracts/whiteboard.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { closeSocket, dashboardClient, openRecordingSocket, waitForMessage } from './helpers/dashboard-ws.ts';
 import type { Backend } from './helpers/lanes.ts';
@@ -1528,6 +1528,172 @@ test('the operator undo of an edit an agent changed since is refused and keeps t
 
     const elements = (await boardOf(PLANNER_ID, boardId)).board.elements;
     assert.deepEqual(['shared', 'own', 'anchor', 'builder-wire'].map((id) => elements[id]?.title ?? elements[id]?.kind), ['builder title', 'first', 'anchor', 'wire']);
+  } finally {
+    await closeSocket(control.ws);
+  }
+});
+
+async function restoreBoardOf(title: string, elements: readonly unknown[]) {
+  const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'restore-'));
+  let wiring = openWhiteboardWiring({ boardsRoot });
+  const boardId = ((await wiring.handleOperator.create(title)) as { summary: { id: string } }).summary.id;
+  const operatorPut = async (ops: unknown[], expected?: DiffBefore) => wiring.handleOperator.put(boardId, z.array(OperatorOp).parse(ops), expected);
+  const removedBy = async (ops: unknown[]) => {
+    const reply = await operatorPut(ops);
+    assert.equal(reply.ok, true, String(reply.error));
+    assert.ok(reply.patch);
+    return reply.patch;
+  };
+  const undoOf = async (patch: WhiteboardPatch) => {
+    const step = undoStepOf(patch.before, patch.diff);
+    return operatorPut([...step.ops, { op: 'restore', runs: patch.places }], step.expected);
+  };
+  const elementIds = async () => [...((await wiring.handleOperator.get(boardId)).board?.elements.keys() ?? [])];
+  const restart = async () => {
+    wiring = await restartWhiteboardWiring(wiring, { boardsRoot });
+  };
+  assert.equal((await operatorPut(elements.map((element) => ({ op: 'add', element })))).ok, true);
+  return { boardId, operatorPut, removedBy, undoOf, elementIds, restart, wiring: () => wiring };
+}
+
+const restoreBox = (id: string, x = 40) => ({ kind: 'box', id, title: id, place: { at: { x, y: 40 } } });
+
+test('an operator restore built from the places of a removal puts one box, two adjacent boxes, a box with its wires, a box out of its frame, and two removals undone in reverse order back where they were, in memory and in the store', async () => {
+  const board = await restoreBoardOf('restored places', [...['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map((id, index) => restoreBox(id, index * 200)), { kind: 'wire', id: 'w1', from: 'b5', to: 'b6' }, { kind: 'wire', id: 'w2', from: 'b2', to: 'b5' }, restoreBox('b7', 1400), { kind: 'frame', id: 'f1', title: 'frame', contains: ['b6', 'b7'] }, restoreBox('b8', 1600)]);
+  const original = await board.elementIds();
+
+  const single = await board.removedBy([{ op: 'remove', id: 'b3' }]);
+  assert.deepEqual(single.places, [{ after: 'b2', ids: ['b3'] }]);
+  assert.equal((await board.undoOf(single)).ok, true);
+  assert.deepEqual(await board.elementIds(), original);
+
+  const adjacentPair = await board.removedBy([{ op: 'remove', id: 'b4' }, { op: 'remove', id: 'b3' }]);
+  assert.equal((await board.undoOf(adjacentPair)).ok, true);
+  assert.deepEqual(await board.elementIds(), original);
+
+  const boxWithWires = await board.removedBy([{ op: 'remove', id: 'b5' }]);
+  assert.deepEqual(boxWithWires.places, [{ after: 'b4', ids: ['b5'] }, { after: 'b6', ids: ['w1', 'w2'] }]);
+  assert.equal((await board.undoOf(boxWithWires)).ok, true);
+  assert.deepEqual(await board.elementIds(), original);
+
+  const firstRemoval = await board.removedBy([{ op: 'remove', id: 'b4' }]);
+  const secondRemoval = await board.removedBy([{ op: 'remove', id: 'b3' }]);
+  assert.equal((await board.undoOf(secondRemoval)).ok, true);
+  assert.equal((await board.undoOf(firstRemoval)).ok, true);
+  assert.deepEqual(await board.elementIds(), original);
+  const firstElement = await board.removedBy([{ op: 'remove', id: 'b1' }]);
+  assert.deepEqual(firstElement.places, [{ after: null, ids: ['b1'] }]);
+  assert.equal((await board.undoOf(firstElement)).ok, true);
+  assert.deepEqual(await board.elementIds(), original);
+
+  const framedBox = await board.removedBy([{ op: 'remove', id: 'b6' }]);
+  assert.equal((await board.undoOf(framedBox)).ok, true);
+  assert.deepEqual(await board.elementIds(), original, 'the frame the removal edited keeps its place in memory');
+  await board.restart();
+  assert.deepEqual(await board.elementIds(), original, 'the frame the removal edited keeps its place in the store');
+});
+
+test('a restore keeps an agent addition at the end, undoes a reorder from its places, and a put that removes or reslots nothing records no places', async () => {
+  const board = await restoreBoardOf('restored around others', ['ba', 'bb', 'bc', 'bd'].map((id, index) => restoreBox(id, index * 200)));
+  const original = await board.elementIds();
+  const edited = await board.operatorPut([{ op: 'set', id: 'ba', fields: { title: 'renamed' } }]);
+  assert.deepEqual(edited.patch?.places, []);
+
+  const removal = await board.removedBy([{ op: 'remove', id: 'bb' }]);
+  const agent = { id: 'restore-agent', name: 'agent', project: fixture.tmpDir };
+  const boardId = board.boardId;
+  assert.equal((await board.wiring().putWithoutReadCheck(agent, boardId, z.array(Op).parse([{ op: 'add', element: restoreBox('agent-box', 900) }]))).status, 200);
+  assert.equal((await board.undoOf(removal)).ok, true);
+  assert.deepEqual(await board.elementIds(), [...original, 'agent-box']);
+  assert.equal((await board.operatorPut([{ op: 'remove', id: 'agent-box' }])).ok, true);
+
+  const deletion = await board.removedBy([{ op: 'remove', id: 'bc' }]);
+  const reorder = await board.removedBy([{ op: 'order', ids: ['ba'], to: 'front' }]);
+  assert.deepEqual(await board.elementIds(), ['bb', 'bd', 'ba']);
+  assert.equal((await board.operatorPut([{ op: 'restore', runs: reorder.places }])).ok, true);
+  assert.deepEqual(await board.elementIds(), ['ba', 'bb', 'bd']);
+  assert.equal((await board.undoOf(deletion)).ok, true);
+  assert.deepEqual(await board.elementIds(), original);
+});
+
+test('a restore survives a restart on either side of it, and the order read back from the store is the order the server held', async () => {
+  const board = await restoreBoardOf('restored across restarts', ['r1', 'r2', 'r3', 'r4', 'r5'].map((id, index) => restoreBox(id, index * 200)));
+  const original = await board.elementIds();
+  const removal = await board.removedBy([{ op: 'remove', id: 'r2' }, { op: 'remove', id: 'r4' }]);
+  await board.restart();
+  assert.equal((await board.undoOf(removal)).ok, true);
+  const heldInMemory = await board.elementIds();
+  assert.deepEqual(heldInMemory, original);
+  await board.restart();
+  assert.deepEqual(await board.elementIds(), heldInMemory);
+});
+
+test('a restore sent beside a set, a remove, an order or an align, or beside a set on the restored element, leaves the store in the order the server holds', async () => {
+  const board = await restoreBoardOf('restored beside other ops', ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id, index) => restoreBox(id, index * 200)));
+  const restoredBeside = async (otherOps: unknown[]) => {
+    const removal = await board.removedBy([{ op: 'remove', id: 'm2' }]);
+    const reply = await board.operatorPut([...undoStepOf(removal.before, removal.diff).ops, ...otherOps, { op: 'restore', runs: removal.places }]);
+    assert.equal(reply.ok, true, String(reply.error));
+    const heldInMemory = await board.elementIds();
+    await board.restart();
+    assert.deepEqual(await board.elementIds(), heldInMemory);
+    return heldInMemory;
+  };
+  assert.deepEqual(await restoredBeside([{ op: 'set', id: 'm5', fields: { title: 'retitled' } }]), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+  assert.deepEqual(await restoredBeside([{ op: 'remove', id: 'm6' }]), ['m1', 'm2', 'm3', 'm4', 'm5']);
+  assert.deepEqual(await restoredBeside([{ op: 'align', ids: ['m3', 'm4'], as: 'row' }]), ['m1', 'm2', 'm3', 'm4', 'm5']);
+  assert.deepEqual(await restoredBeside([{ op: 'set', id: 'm2', fields: { title: 'retitled' } }]), ['m1', 'm2', 'm3', 'm4', 'm5']);
+  assert.deepEqual(await restoredBeside([{ op: 'order', ids: ['m3'], to: 'front' }]), ['m1', 'm2', 'm4', 'm5', 'm3']);
+});
+
+test('a restore whose anchor has gone puts its run at the end with a warning, and a restore naming a missing element, an id of only digits, an anchor inside a run or an id twice is refused', async () => {
+  const board = await restoreBoardOf('restored without anchor', [...['ka', 'kb', 'kc'].map((id, index) => restoreBox(id, index * 200)), restoreBox('7', 800)]);
+  const removal = await board.removedBy([{ op: 'remove', id: 'kb' }]);
+  assert.equal((await board.operatorPut([{ op: 'remove', id: 'ka' }])).ok, true);
+  const fallback = await board.undoOf(removal);
+  assert.equal(fallback.ok, true, String(fallback.error));
+  assert.deepEqual(fallback.warnings, ['restore puts kb after ka, which is no longer on the board, so they went to the end']);
+  assert.deepEqual(await board.elementIds(), ['7', 'kc', 'kb']);
+
+  const refusals = await Promise.all([
+    [{ op: 'restore', runs: [{ after: null, ids: ['gone'] }] }],
+    [{ op: 'restore', runs: [{ after: null, ids: ['7'] }] }],
+    [{ op: 'restore', runs: [{ after: 'kc', ids: ['kb'] }, { after: 'kb', ids: ['kc'] }] }],
+    [{ op: 'restore', runs: [{ after: null, ids: ['kb'] }, { after: 'kc', ids: ['kb'] }] }],
+  ].map((ops) => board.operatorPut(ops)));
+  assert.deepEqual(refusals.map((reply) => reply.error), [
+    'op 1: restore names gone, which is not on the board, so nothing changed',
+    'op 1: restore names 7, an id of only digits, which always draws first among its kind and cannot be put back in place, so nothing changed',
+    'op 1: restore puts a run after kc, which is itself restored, so nothing changed',
+    'op 1: restore names kb in two runs, so nothing changed',
+  ]);
+  assert.deepEqual(await board.elementIds(), ['7', 'kc', 'kb']);
+});
+
+test('an agent put carrying a restore is refused, and after an operator restore a viewer is sent tiles that paint a box added later above the restored one', async () => {
+  const boardId = await newBoard('restored paint');
+  assert.equal((await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: ['pa', 'pb', 'pc'].map((id) => ({ op: 'add', element: restoreBox(id) })) })).status, 200);
+  const agentRestore = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'restore', runs: [{ after: null, ids: ['pb'] }] }] });
+  assert.equal(agentRestore.status, 400);
+  type PaintFrame = { type: string; requestId?: string; ok?: boolean; error?: string; patch?: WhiteboardPatch; boardId?: string; version?: number; tiles?: { elements: { paintOrder: number; element: { id: string } }[] }[] };
+  const control = await openRecordingSocket<PaintFrame>(await dashboardClient(boundPort(running().server)));
+  try {
+    const command = async (message: Record<string, unknown> & { requestId: string }) => {
+      control.ws.send(JSON.stringify(message));
+      return waitForMessage(control.received, (frame) => frame.requestId === message.requestId, `the ${message.type} reply`);
+    };
+    control.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: { x: 0, y: 0, width: 1200, height: 800 }, lod: 'full', knownVersion: null }));
+    await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles');
+    const removal = await command({ type: 'whiteboard-op', boardId, ops: [{ op: 'remove', id: 'pa' }], requestId: 'remove-pa' });
+    assert.ok(removal.patch);
+    assert.equal((await command({ type: 'whiteboard-op', boardId, ops: [{ op: 'add', element: restoreBox('later') }], requestId: 'add-later' })).ok, true);
+    const step = undoStepOf(removal.patch.before, removal.patch.diff);
+    const restored = await command({ type: 'whiteboard-op', boardId, ops: [...step.ops, { op: 'restore', runs: removal.patch.places }], expected: step.expected, requestId: 'restore-pa' });
+    assert.equal(restored.ok, true, String(restored.error));
+    const tiles = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tiles' && frame.version === restored.patch?.toVersion, 'the tiles after the restore');
+    const paintOrderById = new Map(tiles.tiles?.flatMap((tile) => tile.elements.map((painted) => [painted.element.id, painted.paintOrder] as const)));
+    assert.deepEqual(['pa', 'pb', 'pc', 'later'].map((id) => paintOrderById.has(id)), [true, true, true, true]);
+    assert.ok((paintOrderById.get('pa') ?? 0) < (paintOrderById.get('pb') ?? 0) && (paintOrderById.get('pc') ?? 0) < (paintOrderById.get('later') ?? 0));
   } finally {
     await closeSocket(control.ws);
   }

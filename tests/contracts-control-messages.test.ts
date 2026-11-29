@@ -284,6 +284,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
       boardId: 'board-1', fromVersion: 0, toVersion: 1, author: { id: 'operator', name: 'operator' }, updatedAt: NOW,
       diff: { fields: { title: 'Ingest plan' }, elements: { parse: ['patch', { place: { at: { x: 40, y: 40 } } }], old: ['remove'] } },
       before: { fields: { title: 'Ingest' }, elements: { parse: { kind: 'box', id: 'parse', title: 'Parse feed', icon: null, lines: [], refs: [], change: 'none', was: null, order: 0, place: { at: { x: 0, y: 0 } }, shape: 'box', borderless: null, tone: null, textSize: 'M', titleGradient: false, fullBleed: false, autoplay: false, backdrop: false, feeds: [], angle: 0, ask: null, pullRequest: null, author: null, refHashes: {}, device: null, fit: 'fill', media: null, params: {}, width: null, height: null, step: null }, old: null } },
+      places: [{ after: null, ids: ['old'] }],
     },
   },
   { type: 'session-worktree-warning', id: 'session-1', session: 'Session 1', branch: 'glimmervoid/session/session-1', notice: 'offline', timestamp: NOW },

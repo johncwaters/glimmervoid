@@ -1,5 +1,5 @@
 import { Box, BoxInput, Frame, Stroke, Wire, WHITEBOARD_LIMITS, dialParamsProblemOf, pointOfBox } from './whiteboard.ts';
-import type { Board, BoardChange, Element, ElementInput, Op, WireEnd } from './whiteboard.ts';
+import type { Board, BoardChange, Element, ElementInput, Op, OperatorOp, RestoreRun, WireEnd } from './whiteboard.ts';
 import { isRecord } from '../coerce.ts';
 import { BOX_SHAPES, SHAPE_TRAITS } from '../whiteboard-shapes.ts';
 import { fittedBoxWidthOf, isAsideBox, laidOutBox, laidOutNearBox, layoutBoard } from '../whiteboard-layout-core.ts';
@@ -17,10 +17,15 @@ type StagedOps = {
   diff: BoardDiff;
   before: DiffBefore;
   afterById: ReadonlyMap<string, Element | null>;
+  places: RestoreRun[];
+  reslottedFollowers: Element[];
+  warnings: string[];
   commit: () => void;
 } | { ok: false; error: string; opIndex: number };
 type AlignOp = Extract<Op, { op: 'align' }>;
 type OrderOp = Extract<Op, { op: 'order' }>;
+type RestoreOp = Extract<OperatorOp, { op: 'restore' }>;
+type PlacedOrder = { ids: string[]; firstRestoredIndex: number; endedRuns: RestoreRun[] };
 type ElementOp = Exclude<Op, AlignOp | OrderOp>;
 type OrderedKindIds = { kind: Element['kind']; ids: string[] };
 type OpOutcome = { ok: true } | { ok: false; error: string };
@@ -31,6 +36,7 @@ type Draft = {
   head: Board;
   afterById: Map<string, Element | null>;
   erasedIds: Set<string>;
+  restoreRuns: RestoreRun[];
   overlayDependentIdsByBoxId: Map<string, Set<string>>;
   elementCount: number;
   strokeCount: number;
@@ -377,14 +383,65 @@ function orderedKindIdsOf(draft: Draft, order: OrderOp): { ok: true; restacks: O
 
 function restackElements(draft: Draft, restacks: readonly OrderedKindIds[]): string[] {
   const restackedIds = restacks.flatMap((restack) => restack.ids);
-  for (const id of restackedIds) {
+  reslotElements(draft, restackedIds);
+  return restackedIds;
+}
+
+function reslotElements(draft: Draft, ids: readonly string[]): void {
+  for (const id of ids) {
     const element = elementOf(draft, id);
     if (!element) continue;
     draft.afterById.delete(id);
     draft.afterById.set(id, element);
     if (draft.base.elements.has(id)) draft.erasedIds.add(id);
   }
-  return restackedIds;
+}
+
+function restoreProblemOf(draft: Draft, restore: RestoreOp, author: Author): string | null {
+  if (!isOperatorAuthor(author)) return 'restore is sent only by the operator undo';
+  for (const id of restore.runs.flatMap((run) => run.ids)) {
+    if (isArrayIndexKey(id)) return `restore names ${id}, an id of only digits, which always draws first among its kind and cannot be put back in place`;
+    if (!elementOf(draft, id)) return `restore names ${id}, which is not on the board`;
+  }
+  const runs = [...draft.restoreRuns, ...restore.runs];
+  const restoredIds = new Set<string>();
+  for (const id of runs.flatMap((run) => run.ids)) {
+    if (restoredIds.has(id)) return `restore names ${id} in two runs`;
+    restoredIds.add(id);
+  }
+  const anchoredInRun = runs.find((run) => run.after !== null && restoredIds.has(run.after));
+  return anchoredInRun ? `restore puts a run after ${anchoredInRun.after}, which is itself restored` : null;
+}
+
+function reslottedIdsOf(draft: Draft, restore: RestoreOp): string[] {
+  return restore.runs.flatMap((run) => run.ids).filter((id) => draft.base.elements.has(id) && !draft.erasedIds.has(id));
+}
+
+function placedOrderOf(draft: Draft, diff: BoardDiff): PlacedOrder {
+  const movedToEndIds = Object.entries(diff.elements).flatMap(([id, change]) => (change[0] === 'put' && !isArrayIndexKey(id) ? [id] : []));
+  const isListedInPlace = (id: string) => !isArrayIndexKey(id) && diff.elements[id]?.[0] !== 'put' && diff.elements[id]?.[0] !== 'remove';
+  const listedIds = [...[...draft.base.elements.keys()].filter(isListedInPlace), ...movedToEndIds];
+  const listedIdSet = new Set(listedIds);
+  const runs = draft.restoreRuns.map((run) => ({ after: run.after, ids: run.ids.filter((id) => listedIdSet.has(id)) })).filter((run) => run.ids.length > 0);
+  const restoredIds = new Set(runs.flatMap((run) => run.ids));
+  const runsByAnchor = new Map<string | null, RestoreRun[]>();
+  for (const run of runs) runsByAnchor.set(run.after, [...(runsByAnchor.get(run.after) ?? []), run]);
+  const placed: PlacedOrder = { ids: [], firstRestoredIndex: -1, endedRuns: [] };
+  const placeRunsAfter = (anchor: string | null) => {
+    const anchoredRuns = runsByAnchor.get(anchor) ?? [];
+    runsByAnchor.delete(anchor);
+    if (anchoredRuns.length > 0 && placed.firstRestoredIndex === -1) placed.firstRestoredIndex = placed.ids.length;
+    for (const run of anchoredRuns) placed.ids.push(...run.ids);
+  };
+  placeRunsAfter(null);
+  for (const id of listedIds) {
+    if (restoredIds.has(id)) continue;
+    placed.ids.push(id);
+    placeRunsAfter(id);
+  }
+  placed.endedRuns = [...runsByAnchor.values()].flat();
+  for (const run of placed.endedRuns) placeRunsAfter(run.after);
+  return placed;
 }
 
 function describeOrder(order: OrderOp, after: ElementLookup): string {
@@ -409,9 +466,9 @@ function applyOne(draft: Draft, op: ElementOp, author: Author): OpOutcome {
   }
 }
 
-function stageOps(board: Board, ops: readonly Op[], author: Author, nowMs: number, basePinPositions: PinPositions | null): StagedOps {
+function stageOps(board: Board, ops: readonly OperatorOp[], author: Author, nowMs: number, basePinPositions: PinPositions | null): StagedOps {
   const draft: Draft = {
-    base: board, head: { ...board }, afterById: new Map(), erasedIds: new Set(), overlayDependentIdsByBoxId: new Map(),
+    base: board, head: { ...board }, afterById: new Map(), erasedIds: new Set(), restoreRuns: [], overlayDependentIdsByBoxId: new Map(),
     elementCount: boardIndexOf(board.elements).elementCount, strokeCount: boardIndexOf(board.elements).strokeCount, basePinPositions,
   };
   const lookup: ElementLookup = (id) => elementOf(draft, id);
@@ -431,6 +488,17 @@ function stageOps(board: Board, ops: readonly Op[], author: Author, nowMs: numbe
       changes.push(...restackedIds.map((elementId) => ({ version, author: author.id, elementId, summary })));
       continue;
     }
+    if (op.op === 'restore') {
+      const problem = restoreProblemOf(draft, op, author);
+      if (problem) return { ok: false, error: `op ${opIndex + 1}: ${problem}`, opIndex };
+      const reslottedIds = reslottedIdsOf(draft, op);
+      if (changes.length + reslottedIds.length > WHITEBOARD_LIMITS.opsPerPut) return { ok: false, error: `op ${opIndex + 1}: the put changes more than ${WHITEBOARD_LIMITS.opsPerPut} elements once its restore op is counted element by element`, opIndex };
+      draft.restoreRuns.push(...op.runs);
+      reslotElements(draft, reslottedIds);
+      const summary = `${author.name} put ${reslottedIds.slice(0, 3).map((id) => nameOf(lookup, id)).join(', ')}${reslottedIds.length > 3 ? ` and ${reslottedIds.length - 3} more` : ''} back in place`;
+      changes.push(...reslottedIds.map((elementId) => ({ version, author: author.id, elementId, summary })));
+      continue;
+    }
     const expanded = op.op === 'align' ? alignedSetOpsOf(draft, op) : { ok: true as const, ops: [op] };
     if (!expanded.ok) return { ok: false, error: `op ${opIndex + 1}: ${expanded.error}`, opIndex };
     if (changes.length + expanded.ops.length > WHITEBOARD_LIMITS.opsPerPut) return { ok: false, error: `op ${opIndex + 1}: the put changes more than ${WHITEBOARD_LIMITS.opsPerPut} elements once its align ops are counted box by box`, opIndex };
@@ -445,6 +513,11 @@ function stageOps(board: Board, ops: readonly Op[], author: Author, nowMs: numbe
   const diff = diffOf(draft);
   const before = beforeOf(board, diff);
   const elements = board.elements;
+  const movedIds = new Set(Object.entries(diff.elements).flatMap(([id, change]) => (change[0] === 'remove' || (change[0] === 'put' && elements.has(id)) ? [id] : [])));
+  const places = movedIds.size === 0 ? [] : elements.placesOf(movedIds);
+  const placedOrder = draft.restoreRuns.length === 0 ? null : placedOrderOf(draft, diff);
+  const reslottedFollowers = placedOrder === null || placedOrder.firstRestoredIndex === -1 ? [] : placedOrder.ids.slice(placedOrder.firstRestoredIndex).flatMap((id) => elementOf(draft, id) ?? []);
+  const warnings = (placedOrder?.endedRuns ?? []).map((run) => `restore puts ${run.ids.join(', ')} after ${run.after}, which is no longer on the board, so they went to the end`);
   const commit = (): void => {
     for (const [id, change] of Object.entries(diff.elements)) {
       const element = draft.afterById.get(id);
@@ -458,8 +531,9 @@ function stageOps(board: Board, ops: readonly Op[], author: Author, nowMs: numbe
       }
       storeElement(elements, element);
     }
+    if (placedOrder) elements.arrangeInOrder(placedOrder.ids);
   };
-  return { ok: true, board: { ...draft.head, elements, version, updatedAt: nowMs }, changes, diff, before, afterById: draft.afterById, commit };
+  return { ok: true, board: { ...draft.head, elements, version, updatedAt: nowMs }, changes, diff, before, afterById: draft.afterById, places, reslottedFollowers, warnings, commit };
 }
 
 function nearTargetIdOfPlace(place: unknown): string | null {
@@ -467,12 +541,12 @@ function nearTargetIdOfPlace(place: unknown): string | null {
   return typeof place.near.of === 'string' ? place.near.of : null;
 }
 
-function nearTargetIdOf(op: Op): string | null {
+function nearTargetIdOf(op: OperatorOp): string | null {
   if (op.op === 'add') return op.element.kind === 'box' ? nearTargetIdOfPlace(op.element.place) : null;
   return op.op === 'set' ? nearTargetIdOfPlace(op.fields.place) : null;
 }
 
-function unplacedNearTargetIdsOf(board: Board, ops: readonly Op[]): string[] {
+function unplacedNearTargetIdsOf(board: Board, ops: readonly OperatorOp[]): string[] {
   return ops.flatMap((op) => {
     const targetId = nearTargetIdOf(op);
     const target = targetId === null ? undefined : board.elements.get(targetId);

@@ -13,8 +13,15 @@ interface ElementTable extends ReadonlyMap<string, Element> {
   storedIdOf(id: string): string | undefined;
   put(element: Element): void;
   remove(id: string): boolean;
+  placesOf(movedIds: ReadonlySet<string>): ElementPlace[];
+  arrangeInOrder(orderedIds: readonly string[]): void;
   copy(): ElementTable;
   toJSON(): Record<string, Element>;
+}
+
+interface ElementPlace {
+  after: string | null;
+  ids: string[];
 }
 
 interface StoredElementRow {
@@ -216,6 +223,49 @@ function tableOfRows(initialRows: TableRows): ElementTable {
     if (rows.holeCount >= MIN_HOLES_BEFORE_COMPACTING && rows.holeCount > rows.slotById.size) rows = compacted(rows);
     return true;
   }
+  function liveIdBefore(slot: number, stopSlot: number, movedIds: ReadonlySet<string>): string | null | undefined {
+    for (let earlier = slot - 1; earlier > stopSlot; earlier -= 1) {
+      const id = rows.ids[earlier];
+      if (id === null || id === undefined || isArrayIndexKey(id) || movedIds.has(id)) continue;
+      return id;
+    }
+    return stopSlot < 0 ? null : undefined;
+  }
+  function placesOf(movedIds: ReadonlySet<string>): ElementPlace[] {
+    const movedSlots = [...movedIds].flatMap((id) => {
+      const slot = rows.slotById.get(id);
+      return slot === undefined || isArrayIndexKey(id) ? [] : [slot];
+    }).sort((left, right) => left - right);
+    const places: ElementPlace[] = [];
+    let previousSlot = -1;
+    for (const slot of movedSlots) {
+      const id = rows.ids[slot] ?? '';
+      const after = liveIdBefore(slot, previousSlot, movedIds);
+      const currentPlace = places.at(-1);
+      previousSlot = slot;
+      if (after === undefined && currentPlace) {
+        currentPlace.ids.push(id);
+        continue;
+      }
+      places.push({ after: after ?? null, ids: [id] });
+    }
+    return places;
+  }
+  function arrangeInOrder(orderedIds: readonly string[]): void {
+    const arranged = emptyRows();
+    const appendFrom = (slot: number) => appendRow(arranged, rows.ids[slot] ?? '', rows.kindCodes[slot] ?? 0, rows.bodies[slot] ?? EMPTY_BODY);
+    for (const slot of rows.indexKeySlots) {
+      if (rows.ids[slot] !== null) appendFrom(slot);
+    }
+    for (const id of orderedIds) {
+      const slot = rows.slotById.get(id);
+      if (slot !== undefined && !arranged.slotById.has(id)) appendFrom(slot);
+    }
+    for (const slot of orderedSlotsOf(rows)) {
+      if (!arranged.slotById.has(rows.ids[slot] ?? '')) appendFrom(slot);
+    }
+    rows = arranged;
+  }
   function copy(): ElementTable {
     return tableOfRows({ ids: [...rows.ids], bodies: [...rows.bodies], kindCodes: rows.kindCodes.slice(), slotById: new Map(rows.slotById), indexKeySlots: [...rows.indexKeySlots], indexKeyOrders: [...rows.indexKeyOrders], holeCount: rows.holeCount });
   }
@@ -238,6 +288,8 @@ function tableOfRows(initialRows: TableRows): ElementTable {
     forEach,
     put,
     remove,
+    placesOf,
+    arrangeInOrder,
     copy,
     toJSON: () => Object.fromEntries(entries()),
     [Symbol.iterator]: entries,
