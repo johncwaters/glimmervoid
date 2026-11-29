@@ -14,6 +14,7 @@ interface ListboxProps<Option> {
   renderOption: (option: Option) => JSX.Element;
   pickedKeys: readonly string[];
   onPick: (option: Option) => void;
+  onEscape?: () => void;
   ref?: (element: HTMLElement) => void;
 }
 
@@ -30,6 +31,9 @@ export function Listbox<Option>(props: ListboxProps<Option>): JSX.Element {
       ref={(element) => props.ref?.(element)}
       class={props.class}
       aria-label={props.label}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key === 'Escape') props.onEscape?.();
+      }}
       options={descriptor().entries}
       optionValue="key"
       optionTextValue="text"

@@ -17,7 +17,7 @@ import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts'
 import { findFreeHighPort, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
-import { needsDoneMeansChecks, needsEveryPhonePanel, needsGitOrigin, needsSessionChat, needsTeamReview, selectCases } from './cases-core.ts';
+import { needsDoneMeansChecks, needsEveryPhonePanel, needsGitOrigin, needsRepoScan, needsSessionChat, needsTeamReview, selectCases } from './cases-core.ts';
 import { DONE_MEANS_UNTRACKED_FILE } from './chat-page.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
@@ -183,7 +183,7 @@ function readPlaywrightVersion(): string {
   }
 }
 
-function writeConfigDocument(configPath: string, port: number, cases: HarnessCase[], sessionIds: string[], projectDirs: string[], lanOrigin: string | null): void {
+function writeConfigDocument(configPath: string, port: number, cases: HarnessCase[], sessionIds: string[], projectDirs: string[], repoRoots: string[], lanOrigin: string | null): void {
   const projects = cases.map((harnessCase, index) => ({
     id: sessionIds[index],
     name: `${harnessCase.viewport.name}-${harnessCase.scenario.name}`,
@@ -201,7 +201,7 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
     teams: [],
     teamReview: { enabled: isEveryPhonePanelNeeded || cases.some((harnessCase) => needsTeamReview(harnessCase.scenario)) },
     sessionChat: { enabled: cases.some((harnessCase) => needsSessionChat(harnessCase.scenario)) },
-    repoRoots: [],
+    repoRoots,
     autoResume: false,
     sessionMemoryReserveMB: 0,
     worktree: { autoRebase: false, syncOnStart: false },
@@ -482,12 +482,14 @@ async function main(): Promise<number> {
       const seedDirectory = harnessCase.scenario.projectSeed === undefined ? undefined : path.join(REPO_ROOT, 'harness', 'site-capture', 'fixtures', 'demo', harnessCase.scenario.projectSeed);
       await createProject(tempDirectory, `case-${index}`, seedDirectory);
     }
+    const repoRoots = cases.some((harnessCase) => needsRepoScan(harnessCase.scenario)) ? [path.join(tempDirectory, 'projects')] : [];
+    for (const scannedRepoName of repoRoots.length > 0 ? ['scan-alpha', 'scan-beta'] : []) await createProject(tempDirectory, scannedRepoName);
     const sessionIds = cases.map(() => crypto.randomUUID());
     const port = await findFreeHighPort();
     const configPath = path.join(tempDirectory, 'config.json');
     const servedHost = options.lanAddress ?? '127.0.0.1';
     const baseUrl = `http://${servedHost}:${port}/`;
-    writeConfigDocument(configPath, port, cases, sessionIds, projectDirs, isLanRun ? baseUrl.slice(0, -1) : null);
+    writeConfigDocument(configPath, port, cases, sessionIds, projectDirs, repoRoots, isLanRun ? baseUrl.slice(0, -1) : null);
 
     fs.mkdirSync(glimmervoidHome, { recursive: true });
     process.env.GLIMMERVOID_HOME = glimmervoidHome;

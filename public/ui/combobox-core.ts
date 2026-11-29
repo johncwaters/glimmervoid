@@ -21,11 +21,13 @@ type ComboboxOptions<Option> = {
   readonly optionKey: (option: Option) => string;
   readonly optionText: (option: Option) => string;
   readonly picked: Option | null;
+  readonly pickedMany?: readonly Option[];
 };
 
 type ComboboxDescriptor<Option> = {
   readonly entrySections: EntrySection<Option>[];
   readonly pickedEntry: OptionEntry<Option> | null;
+  readonly pickedKeys: ReadonlySet<string>;
 };
 
 const SELECTOR_BREAKING_CHARACTERS = /[%"\\\n\r\f]/g;
@@ -46,6 +48,7 @@ export function comboboxDescriptor<Option>(options: ComboboxOptions<Option>): Co
       entries: section.options.map((option) => entryOf(option, options.optionKey, options.optionText)),
     })),
     pickedEntry: options.picked === null ? null : entryOf(options.picked, options.optionKey, options.optionText),
+    pickedKeys: new Set([...(options.picked === null ? [] : [options.picked]), ...(options.pickedMany ?? [])].map((option) => selectorSafeKeyOf(options.optionKey(option)))),
   };
 }
 

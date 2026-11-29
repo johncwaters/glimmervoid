@@ -38,7 +38,7 @@ interface ModelPickerDisplay {
   readonly isEffortExpanded: 'true' | 'false';
 }
 
-export type ModelPickerRow =
+type ModelPickerRow =
   | {
     readonly kind: 'model';
     readonly key: string;
@@ -187,7 +187,7 @@ export function modelPickerDisplayOf(state: OpenModelPickerState): ModelPickerDi
   };
 }
 
-export function modelListRowsOf(
+function modelListRowsOf(
   catalog: AgentModelCatalog,
   agent: string,
   setup: AgentSetup,
@@ -218,7 +218,7 @@ export function modelListRowsOf(
 
 const ALL_MODELS_BACK_ROW = { kind: 'back', key: 'back:All models', label: 'All models' } as const satisfies ModelPickerRow;
 
-export function effortListRowsOf(catalog: AgentModelCatalog, setup: AgentSetup): ModelPickerRow[] {
+function effortListRowsOf(catalog: AgentModelCatalog, setup: AgentSetup): ModelPickerRow[] {
   const defaultEffort = agentDefaultEffort(catalog, setup);
   const defaultRow: ModelPickerRow = {
     kind: 'effort',
@@ -246,8 +246,8 @@ interface ModelPickerSection {
   readonly options: readonly ModelPickerOption[];
 }
 
-export function modelPickerSectionsOf(state: OpenModelPickerState): ModelPickerSection[] {
-  const rows = modelListRowsOf(state.catalog, state.pendingSetup.agent, state.pendingSetup, state.query);
+export function modelPickerSectionsOf(catalog: AgentModelCatalog, agent: string, setup: AgentSetup, query: string): ModelPickerSection[] {
+  const rows = modelListRowsOf(catalog, agent, setup, query);
   const sections: { key: string; label: string | null; options: ModelPickerOption[] }[] = [{ key: 'section:models', label: null, options: [] }];
   for (const row of rows) {
     if (row.kind === 'group-label') {
@@ -265,13 +265,13 @@ export function modelPickerSectionsOf(state: OpenModelPickerState): ModelPickerS
   return sections.filter((section) => section.options.length > 0);
 }
 
-export function pickedModelOptionOf(state: OpenModelPickerState): ModelPickerOption | null {
-  const unfilteredRows = modelListRowsOf(state.catalog, state.pendingSetup.agent, state.pendingSetup, '');
+export function pickedModelOptionOf(catalog: AgentModelCatalog, agent: string, setup: AgentSetup): ModelPickerOption | null {
+  const unfilteredRows = modelListRowsOf(catalog, agent, setup, '');
   return unfilteredRows.find((row): row is ModelPickerOption => row.kind === 'model' && row.isPicked) ?? null;
 }
 
-export function effortPickerOptionsOf(state: OpenModelPickerState): { backRow: typeof ALL_MODELS_BACK_ROW; options: ModelPickerEffortOption[]; pickedKeys: string[] } {
-  const options = effortListRowsOf(state.catalog, state.pendingSetup).filter((row): row is ModelPickerEffortOption => row.kind === 'effort');
+export function effortPickerOptionsOf(catalog: AgentModelCatalog, setup: AgentSetup): { backRow: typeof ALL_MODELS_BACK_ROW; options: ModelPickerEffortOption[]; pickedKeys: string[] } {
+  const options = effortListRowsOf(catalog, setup).filter((row): row is ModelPickerEffortOption => row.kind === 'effort');
   return {
     backRow: ALL_MODELS_BACK_ROW,
     options,

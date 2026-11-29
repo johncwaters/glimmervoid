@@ -129,7 +129,7 @@ test('model-picker-core steps through models and efforts, filters queries, and s
   assert.equal(pickedWithEfforts.state.isOpen, true);
   if (pickedWithEfforts.state.isOpen) {
     assert.equal(modelPickerDisplayOf(pickedWithEfforts.state).slot, 'effort');
-    const effortPick = effortPickerOptionsOf(pickedWithEfforts.state);
+    const effortPick = effortPickerOptionsOf(pickedWithEfforts.state.catalog, pickedWithEfforts.state.pendingSetup);
     assert.equal(effortPick.backRow.label, 'All models');
     assert.equal(effortPick.options[0]?.key, 'default');
 

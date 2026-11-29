@@ -4,6 +4,7 @@ import { markAsNotCredential } from '../dom-helpers.ts';
 import { switchSessionModel, switchableSetupOf } from '../session-card/card-model.ts';
 import { Combobox } from '../ui/Combobox.tsx';
 import { Listbox } from '../ui/Listbox.tsx';
+import { ModelOptionContent } from './ModelOptionContent.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import {
@@ -156,9 +157,9 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
     <Show when={openState()}>
       {(activeState) => {
         const display = createMemo(() => modelPickerDisplayOf(activeState()));
-        const sections = createMemo(() => modelPickerSectionsOf(activeState()));
-        const effortPick = createMemo(() => effortPickerOptionsOf(activeState()));
-        const pickedModelOption = createMemo(() => pickedModelOptionOf(activeState()));
+        const sections = createMemo(() => modelPickerSectionsOf(activeState().catalog, activeState().pendingSetup.agent, activeState().pendingSetup, activeState().query));
+        const effortPick = createMemo(() => effortPickerOptionsOf(activeState().catalog, activeState().pendingSetup));
+        const pickedModelOption = createMemo(() => pickedModelOptionOf(activeState().catalog, activeState().pendingSetup.agent, activeState().pendingSetup));
 
         return (
           <div
@@ -204,17 +205,7 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
                 optionKey={(option) => option.key}
                 optionText={(option) => option.label}
                 optionClass={modelOptionClassOf}
-                renderOption={(option) => (
-                  <>
-                    <span class="add-session-row-name">{option.label}</span>
-                    <Show when={option.kind === 'model' ? option.meta : null}>
-                      {(meta) => <span class="add-session-row-meta">{meta()}</span>}
-                    </Show>
-                    <Show when={option.kind === 'typed'}>
-                      <span class="add-session-row-chevron" />
-                    </Show>
-                  </>
-                )}
+                renderOption={(option) => <ModelOptionContent option={option} />}
                 picked={pickedModelOption()}
                 query={activeState().query}
                 onQueryChange={(query) => {

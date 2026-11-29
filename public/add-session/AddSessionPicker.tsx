@@ -1,11 +1,10 @@
-import { For, Match, Show, Switch, createEffect, createMemo, flush, onSettled } from 'solid-js';
+import { For, Show, createEffect, createMemo, flush, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
-import type { ModelProvider } from '#shared/contracts/agent-models.ts';
 import type { ApprovedPackLauncher } from '#shared/contracts/control/pack-messages.ts';
 import { STATES } from '#shared/states.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, paintActionStatus, requestFailureText } from '../action-status.ts';
-import type { LiveSession, RecentRow, ScannedProject } from '../add-session-core.ts';
+import type { LiveSession, ScannedProject } from '../add-session-core.ts';
 import { agentAccountSummary, agentAccountsOf, onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
 import { needsAttention } from '../attention-core.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
@@ -28,14 +27,15 @@ import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.
 import { hasPendingLaunch, watchPendingLaunches } from '../state/collections/sessions.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { Button } from '../ui/Button.tsx';
+import { Combobox } from '../ui/Combobox.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { AddSessionSlotList } from './AddSessionSlotList.tsx';
 import {
-  accountSlotRowsOf,
+  accountSlotListboxOf,
   addSessionDisplayOf,
-  agentSlotRowsOf,
+  agentSlotListboxOf,
   applyAccountsChanged,
   applyAgentsLoadError,
   applyAgentsListed,
@@ -49,12 +49,8 @@ import {
   applyPickAccount,
   applyPickAgent,
   applyPickEffort,
-  applyPickFolder,
-  applyPickGithub,
-  applyPickListedModel,
-  applyPickProject,
-  applyPickTypedModel,
-  applyPickWorkspace,
+  applyPickModelOption,
+  applyPickProjectOption,
   applyReopenSlot,
   applyRepoScanError,
   applyRepoScanReply,
@@ -76,11 +72,12 @@ import {
   decideCloneJobProgress,
   decideFocusTarget,
   decidePathKeydown,
-  modelSlotRowsOf,
-  projectSlotRowsOf,
-  workspacePanelRowsOf,
+  effortSlotListboxOf,
+  modelSlotComboboxOf,
+  projectSlotComboboxOf,
+  workspaceComboboxOf,
 } from './add-session-picker-core.ts';
-import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, GithubRepo } from './add-session-picker-core.ts';
+import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, GithubRepo, WorkspaceRepoOption } from './add-session-picker-core.ts';
 
 interface AddSessionPickerOptions {
   onStarted: () => void;
@@ -128,7 +125,7 @@ function focusElementByTarget(
   refs: {
     dialog: HTMLElement;
     findInput?: HTMLInputElement;
-    listEl?: HTMLDivElement;
+    listEl?: HTMLElement;
     workspaceFindInput?: HTMLInputElement;
     pathInput?: HTMLInputElement;
     confirmBtn?: HTMLButtonElement;
@@ -156,7 +153,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
 
   let pickEl: HTMLDivElement | undefined;
   let findInputEl: HTMLInputElement | undefined;
-  let listEl: HTMLDivElement | undefined;
+  let listEl: HTMLElement | undefined;
   let workspacePanelEl: HTMLDivElement | undefined;
   let workspaceFindInputEl: HTMLInputElement | undefined;
   let folderPanelEl: HTMLDivElement | undefined;
@@ -181,7 +178,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
 
   const applyTransition = (transition: AddSessionTransition, shouldFlush: boolean): void => {
     pickerState.update(transition.state);
-    if (transition.syncFindValue !== null && findInputEl) findInputEl.value = transition.syncFindValue;
     if (shouldFlush) flush();
     switch (transition.postAction) {
       case 'none':
@@ -284,7 +280,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
       accounts: agentAccountsOf(state.selectedAgentId),
       hasPendingLaunch: hasPendingLaunch(),
     });
-    if (decision.kind !== 'noop' && findInputEl) findInputEl.value = '';
     executeSubmission(decision);
   };
 
@@ -356,18 +351,26 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     const state = pickerState.read();
     return addSessionDisplayOf(state, agentAccountsOf(state.selectedAgentId), agentAccountSummary, hasPendingLaunch());
   });
-  const agentRows = createMemo(() => agentSlotRowsOf(pickerState.read()));
-  const accountRows = createMemo(() => {
+  const agentListbox = createMemo(() => agentSlotListboxOf(pickerState.read()));
+  const accountListbox = createMemo(() => {
     externalVersion.read();
     const state = pickerState.read();
-    return accountSlotRowsOf(state, agentAccountsOf(state.selectedAgentId));
+    return accountSlotListboxOf(state, agentAccountsOf(state.selectedAgentId));
   });
-  const modelRows = createMemo(() => modelSlotRowsOf(pickerState.read()));
-  const projectRows = createMemo(() => {
+  const modelCombobox = createMemo(() => modelSlotComboboxOf(pickerState.read()));
+  const effortListbox = createMemo(() => effortSlotListboxOf(pickerState.read()));
+  const projectCombobox = createMemo(() => {
     externalVersion.read();
-    return projectSlotRowsOf(pickerState.read(), cloneJobOf, cloneJobStatusText, clock.nowMs());
+    return projectSlotComboboxOf(pickerState.read(), cloneJobOf, cloneJobStatusText, clock.nowMs());
   });
-  const workspaceRows = createMemo(() => workspacePanelRowsOf(pickerState.read()));
+  const workspaceCombobox = createMemo(() => workspaceComboboxOf(pickerState.read()));
+  const applyPickOutcome = (outcome: ReturnType<typeof applyPickProjectOption>): void => {
+    if (outcome.kind === 'start-issue') {
+      startIssueSession(outcome.project, outcome.issueNumber);
+      return;
+    }
+    applyTransition(outcome.transition, true);
+  };
   const launchers = createMemo<readonly ApprovedPackLauncher[]>(() => {
     externalVersion.read();
     return packsSnapshot()?.launchers ?? [];
@@ -513,57 +516,35 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         hidden={display().pickHidden}
         data-slot={display().pickDataSlot}
       >
-        <div class="add-session-top">
-          <p class="add-session-slot-title" id="add-session-slot-title">{display().slotTitle}</p>
-          <input
-            ref={(element) => { findInputEl = markAsNotCredential(element); }}
-            type="text"
-            class="dialog-input add-session-find"
-            id="add-session-find"
-            placeholder={display().findPlaceholder}
-            autocomplete="off"
-            spellcheck={false}
-            aria-label={display().findPlaceholder}
-            onInput={(event) => {
-              pickerState.update((current) => applyFindInput(current, event.currentTarget.value));
-            }}
-            onKeyDown={(event) => {
-              const keyAction = applyFindKeydown(pickerState.peek(), event.key, event.isComposing);
-              if (keyAction.kind === 'none') return;
-              event.preventDefault();
-              if (keyAction.kind === 'start-issue') {
-                startIssueSession(keyAction.project, keyAction.issueNumber);
-                return;
-              }
-              applyTransition(keyAction.transition, true);
-            }}
-          />
-        </div>
-        <div
-          ref={(element) => { listEl = element; }}
-          class="add-session-list"
-          id="add-session-list"
-          role="listbox"
-          aria-label={display().listAriaLabel}
-        >
-          <AddSessionSlotList
-            openSlot={pickerState.read().openSlot}
-            agentRows={agentRows()}
-            accountRows={accountRows()}
-            modelRows={modelRows()}
-            projectRows={projectRows()}
-            onPickAgent={(agentId) => applyTransition(applyPickAgent(pickerState.peek(), agentId, agentAccountsOf(agentId)), true)}
-            onPickAccount={(accountValue) => applyTransition(applyPickAccount(pickerState.peek(), accountValue, agentAccountsOf(pickerState.peek().selectedAgentId)), true)}
-            onPickModel={(provider: ModelProvider, modelId: string) => applyTransition(applyPickListedModel(pickerState.peek(), provider, modelId), true)}
-            onPickTypedModel={(provider: ModelProvider, modelId: string) => applyTransition(applyPickTypedModel(pickerState.peek(), provider, modelId), true)}
-            onPickEffort={(effort) => applyTransition(applyPickEffort(pickerState.peek(), effort), true)}
-            onBackToModels={() => applyTransition(applyBackToModels(pickerState.peek()), true)}
-            onPickIssue={startIssueSession}
-            onPickProject={(row: RecentRow) => applyTransition(applyPickProject(pickerState.peek(), row), true)}
-            onPickGithub={(repo: GithubRepo) => applyTransition(applyPickGithub(pickerState.peek(), repo), true)}
-            onPickChoice={(choice) => applyTransition(choice === 'workspace' ? applyPickWorkspace(pickerState.peek()) : applyPickFolder(pickerState.peek()), true)}
-          />
-        </div>
+        <AddSessionSlotList
+          slot={display().pickDataSlot}
+          slotTitle={display().slotTitle}
+          findPlaceholder={display().findPlaceholder}
+          listLabel={display().listAriaLabel}
+          projectQuery={pickerState.read().queryBySlot.project}
+          modelQuery={pickerState.read().queryBySlot.model}
+          agents={agentListbox()}
+          accounts={accountListbox()}
+          models={modelCombobox()}
+          efforts={effortListbox()}
+          projects={projectCombobox()}
+          onFindInput={(query) => pickerState.update((current) => applyFindInput(current, query))}
+          onFindKeyDown={(event, hasHighlightedOption) => {
+            const keyAction = applyFindKeydown(pickerState.peek(), event.key, event.isComposing, hasHighlightedOption);
+            if (keyAction.kind === 'none') return;
+            event.preventDefault();
+            applyPickOutcome(keyAction);
+          }}
+          onPickAgent={(option) => applyTransition(applyPickAgent(pickerState.peek(), option.id, agentAccountsOf(option.id)), true)}
+          onPickAccount={(option) => applyTransition(applyPickAccount(pickerState.peek(), option.value, agentAccountsOf(pickerState.peek().selectedAgentId)), true)}
+          onPickModel={(option) => applyTransition(applyPickModelOption(pickerState.peek(), option), true)}
+          onPickEffort={(option) => applyTransition(applyPickEffort(pickerState.peek(), option.effort), true)}
+          onBackToModels={() => applyTransition(applyBackToModels(pickerState.peek()), true)}
+          onPickProject={(option) => applyPickOutcome(applyPickProjectOption(pickerState.peek(), option))}
+          onEscape={props.onCancel}
+          findInputRef={(element) => { findInputEl = element; }}
+          listRef={(element) => { listEl = element; }}
+        />
         <div class="add-session-scan flex items-center gap-2">
           <p
             ref={(element) => {
@@ -597,61 +578,43 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         id="add-session-workspace"
         hidden={display().workspaceHidden}
       >
-        <div class="add-session-top">
-          <input
-            ref={(element) => { workspaceFindInputEl = markAsNotCredential(element); }}
-            type="text"
-            class="dialog-input add-session-find"
-            id="add-session-workspace-find"
-            placeholder="Find a repository"
-            autocomplete="off"
-            spellcheck={false}
-            aria-label="Find a repository"
-            onInput={(event) => {
-              pickerState.update((current) => applyWorkspaceFindInput(current, event.currentTarget.value));
-            }}
-          />
-        </div>
-        <div class="add-session-list" id="add-session-workspace-list" role="listbox" aria-multiselectable="true" aria-label="Workspace repositories">
-          <For each={workspaceRows()} keyed={(row) => row.key}>
-            {(row) => (
-              <Switch>
-                <Match when={row().kind === 'back'}>
-                  <Pressable
-                    class="add-session-row add-session-row-back"
-                    data-key={row().key}
-                    onClick={() => applyTransition(applyBackToProjects(pickerState.peek()), true)}
-                  >
-                    <span class="add-session-row-chevron" />
-                    <span class="add-session-row-name">All projects</span>
-                  </Pressable>
-                </Match>
-                <Match when={row().kind === 'group-label'}>
-                  <div class="add-session-list-label" role="presentation">
-                    {(row() as { kind: 'group-label'; text: string }).text}
-                  </div>
-                </Match>
-                <Match when={row().kind === 'repo'}>
-                  <Pressable
-                    class="add-session-row"
-                    role="option"
-                    aria-selected={(row() as { kind: 'repo'; isPicked: boolean }).isPicked ? 'true' : 'false'}
-                    data-key={row().key}
-                    onClick={(event) => {
-                      const clickedRow = event.currentTarget;
-                      pickerState.update((current) => applyToggleWorkspaceRepo(current, (row() as { kind: 'repo'; path: string }).path));
-                      flush();
-                      if (clickedRow.isConnected) clickedRow.focus();
-                    }}
-                  >
-                    <span class="add-session-row-tick" />
-                    <span class="add-session-row-name">{(row() as { kind: 'repo'; name: string }).name}</span>
-                  </Pressable>
-                </Match>
-              </Switch>
-            )}
-          </For>
-        </div>
+        <Combobox<WorkspaceRepoOption>
+          class="add-session-combobox"
+          topClass="add-session-top"
+          title={null}
+          controlClass="add-session-find-control"
+          inputClass="dialog-input add-session-find"
+          placeholder="Find a repository"
+          listClass="add-session-list"
+          listLabel="Workspace repositories"
+          listStart={{
+            content: (
+              <Pressable class="add-session-row add-session-row-back" data-key="back:All projects" onClick={() => applyTransition(applyBackToProjects(pickerState.peek()), true)}>
+                <span class="add-session-row-chevron" />
+                <span class="add-session-row-name">All projects</span>
+              </Pressable>
+            ),
+            optionsClass: 'add-session-list-options',
+          }}
+          sectionClass="add-session-list-label"
+          sections={workspaceCombobox().sections}
+          optionKey={(option) => option.key}
+          optionText={(option) => option.name}
+          optionClass={() => 'add-session-row'}
+          renderOption={(option) => (
+            <>
+              <span class="add-session-row-tick" />
+              <span class="add-session-row-name">{option.name}</span>
+            </>
+          )}
+          picked={null}
+          pickedMany={workspaceCombobox().picked}
+          query={pickerState.read().workspaceQuery}
+          onQueryChange={(query) => pickerState.update((current) => applyWorkspaceFindInput(current, query))}
+          onPick={(option) => pickerState.update((current) => applyToggleWorkspaceRepo(current, option.path))}
+          onEscape={props.onCancel}
+          inputRef={(element) => { workspaceFindInputEl = markAsNotCredential(element); }}
+        />
       </div>
       <div
         ref={(element) => { folderPanelEl = element; }}

@@ -15,6 +15,7 @@ export type Step =
   | { kind: 'assert-hooks'; viewer?: ViewerId }
   | { kind: 'assert-ui-primitives-parity'; viewer?: ViewerId }
   | { kind: 'assert-confirm-dialog'; viewer?: ViewerId }
+  | { kind: 'assert-add-session-picker'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
   | { kind: 'assert-boards'; viewer?: ViewerId }
   | { kind: 'assert-board-pane'; viewer?: ViewerId }
@@ -826,6 +827,11 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [{ kind: 'open' }, { kind: 'assert-confirm-dialog' }],
   },
   {
+    name: 'add-session-picker',
+    viewports: ['phone-393', 'desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-add-session-picker' }],
+  },
+  {
     name: 'self-check-must-fail',
     proveFailure: true,
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-grid', tickOffset: 1 }],
@@ -892,6 +898,10 @@ export function needsEveryPhonePanel(scenario: Scenario): boolean {
 
 export function needsSessionChat(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-chat-approvals' || step.kind === 'assert-chat-done-means' || step.kind === 'assert-chat-terminal' || step.kind === 'assert-chat-plan' || step.kind === 'assert-chat-elicitation' || step.kind === 'assert-chat-sign-in' || step.kind === 'assert-chat-usage-limit' || step.kind === 'assert-chat-away-reply' || step.kind === 'assert-chat-default' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'assert-continuity' || step.kind === 'assert-key-strip-contexts');
+}
+
+export function needsRepoScan(scenario: Scenario): boolean {
+  return scenario.steps.some((step) => step.kind === 'assert-add-session-picker');
 }
 
 export function needsGitOrigin(scenario: Scenario): boolean {

@@ -156,6 +156,10 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
   display: grid;
 }
 
+.add-session-combobox {
+  display: contents;
+}
+
 .add-session-slot-title {
   display: flex;
   align-items: center;

@@ -5,9 +5,9 @@ import { AgentModelCatalog } from '#shared/contracts/agent-models.ts';
 import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import {
-  accountSlotRowsOf,
+  accountSlotListboxOf,
   addSessionDisplayOf,
-  agentSlotRowsOf,
+  agentSlotListboxOf,
   applyAccountsChanged,
   applyAgentsLoadError,
   applyAgentsListed,
@@ -47,9 +47,10 @@ import {
   decideActionOutcome,
   decideFocusTarget,
   decidePathKeydown,
-  modelSlotRowsOf,
-  projectSlotRowsOf,
-  workspacePanelRowsOf,
+  effortSlotListboxOf,
+  modelSlotComboboxOf,
+  projectSlotComboboxOf,
+  workspaceComboboxOf,
 } from '../public/add-session/add-session-picker-core.ts';
 
 const CATALOG = AgentModelCatalog.parse({
@@ -96,7 +97,7 @@ test('add-session-picker-core steps through agent, model/effort, account, and pr
     ],
   } as ServerMessage;
   state = applyAgentsListed(agentsLoad.state, agentsLoad.loadNumber, agentsReply, [], () => ACCOUNTS, false, true).state;
-  assert.equal(agentSlotRowsOf(state).length, 2);
+  assert.equal(agentSlotListboxOf(state).options.length, 2);
 
   const settingsLoad = beginSettingsLoad(state);
   state = applySettingsMessage(settingsLoad.state, settingsLoad.loadNumber, {
@@ -116,23 +117,23 @@ test('add-session-picker-core steps through agent, model/effort, account, and pr
   assert.equal(afterAgent.postAction, 'focus');
 
   state = applyReopenSlot(state, 'model').state;
-  assert.equal(modelSlotRowsOf(state).some((row) => row.kind === 'model' && row.modelId === 'claude-sonnet-4-6'), true);
+  assert.equal(modelSlotComboboxOf(state).sections.some((section) => section.options.some((option) => option.kind === 'model' && option.modelId === 'claude-sonnet-4-6')), true);
   const afterModel = applyPickListedModel(state, 'native', 'claude-sonnet-4-6');
   assert.equal(afterModel.state.effortStepModelId, 'claude-sonnet-4-6');
-  assert.equal(modelSlotRowsOf(afterModel.state)[0]?.kind, 'back');
+  assert.equal(effortSlotListboxOf(afterModel.state).backRow.label, 'All models');
   assert.equal(applyBackToModels(afterModel.state).state.effortStepModelId, null);
 
   state = applyPickEffort(afterModel.state, 'high').state;
   assert.equal(state.openSlot, 'project');
 
   state = applyReopenSlot(state, 'account').state;
-  assert.equal(accountSlotRowsOf(state, ACCOUNTS)[1]?.metaText, 'signed out');
+  assert.equal(accountSlotListboxOf(state, ACCOUNTS).options[1]?.metaText, 'signed out');
   state = applyPickAccount(state, 'work', ACCOUNTS).state;
   const display = addSessionDisplayOf(state, ACCOUNTS, () => 'Work is signed out.', false);
   assert.equal(display.signInHintHidden, false);
   assert.equal(display.modelWordText, 'Sonnet 4.6 high');
 
-  const projectRows = projectSlotRowsOf(state, () => null, () => '', 5000);
+  const projectRows = projectSlotComboboxOf(state, () => null, () => '', 5000).sections.flatMap((section) => section.options);
   const betaRow = projectRows.find((row) => row.kind === 'project' && row.name === 'beta');
   assert.ok(betaRow && betaRow.kind === 'project');
   const afterProject = applyPickProject(state, betaRow.row);
@@ -181,11 +182,11 @@ test('add-session-picker-core handles workspace multi-repo O(R+P) partitioning, 
 
   state = applyPickWorkspace(state).state;
   state = applyToggleWorkspaceRepo(state, '/repos/one');
-  assert.equal(workspacePanelRowsOf(state).some((row) => row.kind === 'group-label' && row.text === 'Picked'), true);
+  assert.equal(workspaceComboboxOf(state).sections.some((section) => section.label === 'Picked'), true);
   assert.equal(buildStartSubmission(state, { accounts: [], readCloneJob: () => null, suggestName: (base) => base, defaultTimeoutMs: 15_000, hasPendingLaunch: false }).kind, 'error');
 
   state = applyWorkspaceFindInput(state, 'two');
-  assert.equal(workspacePanelRowsOf(state).filter((row) => row.kind === 'repo' && !row.isPicked).length, 1);
+  assert.equal(workspaceComboboxOf(state).sections.find((section) => section.label === 'Repositories')?.options.length, 1);
   state = applyToggleWorkspaceRepo(state, '/repos/two');
   const workspaceSub = buildStartSubmission(state, { accounts: [], readCloneJob: () => null, suggestName: (base) => base, defaultTimeoutMs: 15_000, hasPendingLaunch: false });
   assert.equal(workspaceSub.kind, 'request');
@@ -202,11 +203,11 @@ test('add-session-picker-core handles workspace multi-repo O(R+P) partitioning, 
   const pickedOne = applyPickProject(readyForSubmit, firstRow).state;
   const reopenedForFind = applyReopenSlot(pickedOne, 'project').state;
   const filteredMatch = applyFindInput(reopenedForFind, 'one');
-  const visibleEnter = applyFindKeydown(filteredMatch, 'Enter', false);
+  const visibleEnter = applyFindKeydown(filteredMatch, 'Enter', false, false);
   assert.equal(visibleEnter.kind, 'transition');
   if (visibleEnter.kind === 'transition') assert.equal(visibleEnter.transition.postAction, 'submit');
   const filteredMiss = applyFindInput(filteredMatch, 'zzzz-no-match');
-  const hiddenEnter = applyFindKeydown(filteredMiss, 'Enter', false);
+  const hiddenEnter = applyFindKeydown(filteredMiss, 'Enter', false, false);
   assert.equal(hiddenEnter.kind, 'transition');
   if (hiddenEnter.kind === 'transition') assert.equal(hiddenEnter.transition.postAction, 'focus');
 
@@ -234,8 +235,8 @@ test('add-session-picker-core handles workspace multi-repo O(R+P) partitioning, 
   assert.ok(afterErrSettings.settingsWarning?.includes('Invalid get-settings payload'));
 
   state = applyFindInput(state, '#128');
-  assert.equal(applyFindKeydown(state, 'Enter', true).kind, 'none');
-  const issueKey = applyFindKeydown(state, 'Enter', false);
+  assert.equal(applyFindKeydown(state, 'Enter', true, false).kind, 'none');
+  const issueKey = applyFindKeydown(state, 'Enter', false, false);
   assert.equal(issueKey.kind, 'start-issue');
   if (issueKey.kind === 'start-issue') {
     const issueSub = buildIssueStartSubmission(state, issueKey.project, issueKey.issueNumber, { accounts: [], hasPendingLaunch: false });
