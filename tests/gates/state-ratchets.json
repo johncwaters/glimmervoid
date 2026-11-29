@@ -98,7 +98,7 @@
       },
       "public/review/review-reader.ts": {
         "sendControlMsg": 0,
-        "sendControlRequest": 3,
+        "sendControlRequest": 2,
         "onControlMessage": 0
       },
       "public/review/review-store.ts": {
@@ -311,7 +311,6 @@
       "client-trust",
       "health",
       "secrets",
-      "session-docs",
       "session-previews",
       "session-review",
       "session-wakes",
@@ -345,8 +344,6 @@
       "cancel-wake",
       "secret-decision",
       "secret-revoke",
-      "session-doc-open",
-      "session-doc-save",
       "sign-in-start",
       "start-remote-setup",
       "wake-at-limit-reset"

@@ -9,6 +9,8 @@ import { announceSessionPageChange } from '../page-registry.ts';
 import { getJSON, setJSON } from '../local-store.ts';
 import { sendControlRequest } from '../control-ws.ts';
 import { openDocEditor } from '../doc-editor/doc-editor.ts';
+import sessionDocOpenAction from '../state/actions/session-doc-open.ts';
+import type { ActionFailure } from '../state/define-action.ts';
 import { CHANGES_ICON_PATH } from '../svg-dom.ts';
 import { renderChangeTour, renderFileHints, renderWorthALook } from './change-map-view.ts';
 import type { ReviewComment } from '#shared/contracts/review-state.ts';
@@ -622,24 +624,24 @@ function mountShownDiff(diff: HTMLElement, shown: { sessionId: string; file: Rea
   diff.scrollTop = scrollTop;
 }
 
-function editFileButton(sessionId: string, filePath: string, notice: HTMLElement) {
+export function editFileButton(sessionId: string, filePath: string, notice: HTMLElement) {
   const editButton = createPressable('review-edit-file', 'Edit');
   editButton.addEventListener('click', () => {
     editButton.disabled = true;
-    void sendControlRequest('session-doc-open', { id: sessionId, path: filePath }).then(
-      (reply) => {
-        if (reply.type === 'session-doc-open-result' && reply.ok) {
-          openDocEditor(sessionId);
-          return;
-        }
-        notice.textContent = `Could not open ${filePath}: ${reply.type === 'session-doc-open-result' ? reply.error ?? 'unknown error' : 'unexpected reply'}`;
-        notice.hidden = false;
-      },
-      (error: unknown) => {
-        notice.textContent = `Could not open ${filePath}: ${error instanceof Error ? error.message : String(error)}`;
-        notice.hidden = false;
-      },
-    ).finally(() => { editButton.disabled = false; });
+    const describeFailure = (failure: ActionFailure): string => {
+      const reply = failure.refusedReply;
+      if (reply === null) return `Could not open ${filePath}: ${failure.cause}`;
+      return `Could not open ${filePath}: ${reply.type === 'session-doc-open-result' ? reply.error ?? 'unknown error' : 'unexpected reply'}`;
+    };
+    void sessionDocOpenAction({ id: sessionId, path: filePath, describeFailure }).then((outcome) => {
+      editButton.disabled = false;
+      if (outcome.ok) {
+        openDocEditor(sessionId);
+        return;
+      }
+      notice.textContent = describeFailure(outcome);
+      notice.hidden = false;
+    });
   });
   return editButton;
 }

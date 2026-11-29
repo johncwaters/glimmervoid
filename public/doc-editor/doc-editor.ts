@@ -1,16 +1,16 @@
-import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
 import { findSessionUi } from '../session-card/card-registry.ts';
+import { onSessionDocsApplied, sessionDocsOf, sessionIdsWithDocs } from '../state/collections/session-docs.ts';
 
 type DocEditorUi = typeof import('./doc-editor-ui.ts');
 export type DocSource = import('./doc-editor-ui.ts').DocSource;
 
-const docsBySessionId = new Map<string, SessionDoc[]>();
+let paintedSessionIds = new Set<string>();
 
-export function docsOf(sessionId: string): SessionDoc[] {
-  return docsBySessionId.get(sessionId) ?? [];
+export function docsOf(sessionId: string): readonly SessionDoc[] {
+  return sessionDocsOf(sessionId);
 }
 
 export function hasSessionDocs(sessionId: string): boolean {
@@ -52,19 +52,16 @@ export function applyDocsToOpenEditor(sourceKey: string) {
   loadedEditorUi?.applyDocsToOpenEditor(sourceKey);
 }
 
-export function applySessionDocsChanged(message: ServerMessageOf<'session-docs-changed'>) {
-  docsBySessionId.set(message.id, message.docs);
-  if (message.docs.length === 0) docsBySessionId.delete(message.id);
-  paintDocsButton(message.id);
-  applyDocsToOpenEditor(message.id);
-}
-
-export function applySessionDocsSnapshot(message: ServerMessageOf<'session-docs-snapshot'>) {
-  const previousSessionIds = [...docsBySessionId.keys()];
-  docsBySessionId.clear();
-  for (const [sessionId, docs] of Object.entries(message.sessions)) docsBySessionId.set(sessionId, docs);
-  for (const sessionId of new Set([...previousSessionIds, ...docsBySessionId.keys()])) {
+function repaintSessionDocs(sessionIds: Iterable<string>) {
+  for (const sessionId of sessionIds) {
     paintDocsButton(sessionId);
     applyDocsToOpenEditor(sessionId);
   }
 }
+
+onSessionDocsApplied((message) => {
+  const currentSessionIds = new Set(sessionIdsWithDocs());
+  const touchedSessionIds = message.type === 'session-docs-changed' ? [message.id] : [...new Set([...paintedSessionIds, ...currentSessionIds])];
+  paintedSessionIds = currentSessionIds;
+  repaintSessionDocs(touchedSessionIds);
+});

@@ -2,6 +2,8 @@ import './doc-editor.css';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
 import { docsOf } from './doc-editor.ts';
+import sessionDocSaveAction from '../state/actions/session-doc-save.ts';
+import type { ActionFailure } from '../state/define-action.ts';
 import { el } from '../dom-helpers.ts';
 import { applyDialogAria, createModalOverlay, openConfirmDialog } from '../session-card/modal.ts';
 import { button } from '../ui/button.ts';
@@ -10,6 +12,9 @@ import { sheetWidthHandle, wireSheetWidth } from '../sheet-width.ts';
 import { buildMarkupPane, disposeMarkupPane, forgetBlockPreviews, forgetDocHistory, forgetPreviewImages, isMarkupTextField, paintMarkupTools, previewEveryBlockOf, retryMissingImages, renderMarkup, stepDocEdit, wireMarkupPane } from './markup-pane.ts';
 import type { DocFormat, MarkupHost } from './markup-pane.ts';
 import { isFountainPath } from './fountain-style-core.ts';
+
+const SESSION_DOC_CONFLICT_TEXT = 'The agent changed this file since you opened it. Reload to see its version.';
+const SAVE_FAILED_TEXT = 'Save failed';
 
 type DocReadOutcome = { ok: true; text: string; hash: string; format: DocFormat } | { ok: false; error: string | null };
 type DocSaveOutcome = { ok: true; hash: string } | { ok: false; isConflict: boolean; error: string | null };
@@ -116,7 +121,7 @@ async function whenChangesAreSaved(editor: OpenEditor, title: string, proceed: (
 
 type DocRequestOutcome = { reply: Awaited<ReturnType<typeof sendControlRequest>> | null; failureText: string | null };
 
-async function requestDoc(type: 'session-doc-read' | 'session-doc-save' | 'session-doc-asset-read', payload: Record<string, unknown>): Promise<DocRequestOutcome> {
+async function requestDoc(type: 'session-doc-read' | 'session-doc-asset-read', payload: Record<string, unknown>): Promise<DocRequestOutcome> {
   try {
     return { reply: await sendControlRequest(type, payload, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS }), failureText: null };
   } catch (reason) {
@@ -131,11 +136,25 @@ async function readSessionDoc(sessionId: string, docPath: string): Promise<DocRe
   return { ok: true, text: response.text, hash: response.hash, format: isFountainPath(docPath) ? 'fountain' : 'markdown' };
 }
 
+function saveFailureOf(failure: ActionFailure): { isConflict: boolean; error: string | null } {
+  const reply = failure.refusedReply;
+  if (reply === null) return { isConflict: false, error: requestFailureText(new Error(failure.cause), DEFAULT_REPLY_TIMEOUT_MS) };
+  const response = reply.type === 'session-doc-save-result' ? reply : null;
+  return { isConflict: response?.conflict === true, error: response?.error || null };
+}
+
+function saveFailureText(failure: ActionFailure): string {
+  const { isConflict, error } = saveFailureOf(failure);
+  if (isConflict) return SESSION_DOC_CONFLICT_TEXT;
+  return error ?? SAVE_FAILED_TEXT;
+}
+
 async function saveSessionDoc(sessionId: string, docPath: string, text: string, baseHash: string): Promise<DocSaveOutcome> {
-  const { reply, failureText } = await requestDoc('session-doc-save', { id: sessionId, path: docPath, text, baseHash });
-  const response = reply?.type === 'session-doc-save-result' ? reply : null;
-  if (!response?.ok || response.hash === undefined) return { ok: false, isConflict: response?.conflict === true, error: response?.error || failureText };
-  return { ok: true, hash: response.hash };
+  const outcome = await sessionDocSaveAction({ id: sessionId, path: docPath, text, baseHash, describeFailure: saveFailureText });
+  if (!outcome.ok) return { ok: false, ...saveFailureOf(outcome) };
+  const reply = outcome.reply;
+  if (reply.type !== 'session-doc-save-result' || reply.hash === undefined) return { ok: false, isConflict: false, error: null };
+  return { ok: true, hash: reply.hash };
 }
 
 function blobOfBase64(base64: string, mime: string): Blob {
@@ -165,7 +184,7 @@ function sessionDocSource(sessionId: string): DocSource {
     key: sessionId,
     docs: () => docsOf(sessionId),
     isSaveable: (docPath) => docsOf(sessionId).some((doc) => doc.path === docPath),
-    conflictText: 'The agent changed this file since you opened it. Reload to see its version.',
+    conflictText: SESSION_DOC_CONFLICT_TEXT,
     unsaveableText: 'This doc is no longer surfaced, so it cannot be saved.',
     read: (docPath) => readSessionDoc(sessionId, docPath),
     save: (docPath, text, baseHash) => saveSessionDoc(sessionId, docPath, text, baseHash),

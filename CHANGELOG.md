@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A refused account, model, repository or conversation change also shows at the top of the page.** When the server refuses Switch account, Change model, a workspace's repositories or the conversation a restart picks up, the reason still shows in that dialog and now also shows in the notice at the top of the page, with the same words. Unlinking a pull request works the same way, with the reason on the session's card.
 - **A clone that cannot start or cancel also shows at the top of the page.** When starting or cancelling a repository clone fails, the header now shows why, with the same words as the clone's own line, and a new clone shows as queued the moment you ask for it.
 - **A Studio guide step or board question answer that fails also shows at the top of the page.** A guide step you finish shows as done at once, and when saving it or sending a board question's answer fails, the header now says why, with the same words as the card; a guide that cannot load says so too, where before nothing showed.
+- **A doc that cannot open or save also shows at the top of the page.** When opening a changed file from the review reader or saving a session doc fails, the header now says why, with the same words as the reader or the editor.
 - **A refused review run now says so.** When the server cannot start a review of a session's changes, the notice at the top of the page gives the reason; before, nothing showed.
 
 ### Fixed

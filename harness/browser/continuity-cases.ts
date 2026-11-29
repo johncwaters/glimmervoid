@@ -65,6 +65,9 @@ const MODULE_URLS = {
   packBridgeHost: '/packs/pack-bridge-host.ts',
   repoRootsAdder: '/onboarding/repo-roots-adder.ts',
   studioGuide: '/board-session/studio-guide.ts',
+  reviewReader: '/review/review-reader.ts',
+  docEditor: '/doc-editor/doc-editor.ts',
+  sessionDocsCollection: '/state/collections/session-docs.ts',
   askCard: '/board-session/ask-card.ts',
   boardAskAnswer: '/state/actions/board-ask-answer.ts',
   repositoryClonesCollection: '/state/collections/repository-clones.ts',
@@ -1031,6 +1034,87 @@ async function unmountContinuityStudioCase(page: Page): Promise<void> {
   await page.evaluate((containerId) => { document.getElementById(containerId)?.remove(); }, STUDIO_CASE_CONTAINER_ID);
 }
 
+
+const DOC_CASE_CONTAINER_ID = 'continuity-doc-case';
+const DOC_CASE_PATH = 'docs/continuity.md';
+const DOC_EDITOR_CLOSE_TIMEOUT_MS = 20000;
+
+async function seedContinuitySessionDoc(page: Page, sessionId: string): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionDocsCollection, MODULE_URLS.docEditor, MODULE_URLS.reviewReader]);
+  await page.evaluate(({ defineCollectionUrl, targetSessionId, docPath }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('session-docs', { type: 'session-docs-changed', id: targetSessionId, docs: [{ path: docPath, name: 'continuity.md', surfacedAt: 1 }] });
+  }, { defineCollectionUrl: MODULE_URLS.defineCollection, targetSessionId: sessionId, docPath: DOC_CASE_PATH });
+}
+
+function registerDocInFlightAction(page: Page, listName: 'docOpensInFlight' | 'docSavesInFlight', sessionId: string, fireScript: 'open' | 'save'): Promise<void> {
+  return page.evaluate(({ collectionUrl, list, targetSessionId, docPath, containerId, fireKind }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    const sessionDocs = cache[collectionUrl].default as { state: Record<string, string[]> };
+    const keyOf = cache[collectionUrl].sessionDocKey as (id: string, path: string) => string;
+    const key = keyOf(targetSessionId, docPath);
+    const readValue = (): string => (sessionDocs.state[list].includes(key) ? 'in-flight' : 'idle');
+    Reflect.set(window, '__continuityActiveAction', {
+      readValue,
+      isOptimisticShown: () => readValue() === 'in-flight',
+      fire: () => {
+        if (fireKind === 'open') document.querySelector<HTMLButtonElement>(`#${containerId} .review-edit-file`)?.click();
+        if (fireKind === 'save') {
+          const paper = document.querySelector<HTMLElement>('.doc-editor [contenteditable="true"]');
+          const walker = paper ? document.createTreeWalker(paper, NodeFilter.SHOW_TEXT) : null;
+          let lastText: Text | null = null;
+          while (walker?.nextNode()) lastText = walker.currentNode as Text;
+          if (paper && lastText) {
+            paper.focus();
+            const caret = document.createRange();
+            caret.setStart(lastText, lastText.length);
+            caret.collapse(true);
+            window.getSelection()?.removeAllRanges();
+            window.getSelection()?.addRange(caret);
+            paper.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: '!', bubbles: true, cancelable: true }));
+            paper.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
+          }
+        }
+        Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
+          const deadline = performance.now() + 20000;
+          const poll = (): void => {
+            if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
+            setTimeout(poll, 20);
+          };
+          setTimeout(poll, 20);
+        }));
+      },
+    });
+  }, { collectionUrl: MODULE_URLS.sessionDocsCollection, list: listName, targetSessionId: sessionId, docPath: DOC_CASE_PATH, containerId: DOC_CASE_CONTAINER_ID, fireKind: fireScript });
+}
+
+function stubSessionDocRead(faults: ControlFaultController, sessionId: string): void {
+  faults.stubRequestReply('session-doc-read', () => ({
+    reply: { type: 'session-doc-response', id: sessionId, path: DOC_CASE_PATH, ok: true, text: 'Continuity doc', hash: 'continuity-hash' },
+  }));
+}
+
+function stubSessionDocSave(faults: ControlFaultController, sessionId: string): void {
+  faults.stubRequestReply('session-doc-save', (_frame, nextSeq) => ({
+    reply: { type: 'session-doc-save-result', id: sessionId, path: DOC_CASE_PATH, ok: true, hash: `continuity-hash-${nextSeq}`, appliedSeq: nextSeq },
+    push: { type: 'hooks-updated', count: 0 },
+  }));
+}
+
+async function closeContinuityDocEditor(page: Page, faults: ControlFaultController, sessionId: string): Promise<void> {
+  faults.clearFailedRequestTypes();
+  stubSessionDocSave(faults, sessionId);
+  const closeButton = page.locator('.doc-editor [data-action="close-doc-editor"]');
+  if (await closeButton.count() === 0) return;
+  await closeButton.click();
+  const discardButton = page.getByRole('button', { name: 'Discard' });
+  await Promise.race([
+    page.locator('.doc-editor').waitFor({ state: 'detached', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS }),
+    discardButton.waitFor({ state: 'visible', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS }).then(() => discardButton.click()),
+  ]).catch(() => {});
+  await page.locator('.doc-editor').waitFor({ state: 'detached', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS });
+}
+
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
     name: 'add-repo-roots',
@@ -1834,6 +1918,56 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     },
   },
   {
+    name: 'session-doc-open',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, sessionId, faults } = ctx;
+      await seedContinuitySessionDoc(page, sessionId);
+      stubSessionDocRead(faults, sessionId);
+      if (check === 'C1' || check === 'C5') {
+        faults.stubRequestReply('session-doc-open', (_frame, nextSeq) => ({
+          reply: { type: 'session-doc-open-result', id: sessionId, path: DOC_CASE_PATH, ok: true, appliedSeq: nextSeq },
+          push: { type: 'hooks-updated', count: 0 },
+        }));
+      }
+      await page.evaluate(({ readerUrl, containerId, targetSessionId, docPath }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        document.getElementById(containerId)?.remove();
+        const container = document.createElement('div');
+        container.id = containerId;
+        const notice = document.createElement('p');
+        const editFileButton = cache[readerUrl].editFileButton as (id: string, path: string, noticeElement: HTMLElement) => HTMLElement;
+        container.append(editFileButton(targetSessionId, docPath, notice), notice);
+        document.body.append(container);
+      }, { readerUrl: MODULE_URLS.reviewReader, containerId: DOC_CASE_CONTAINER_ID, targetSessionId: sessionId, docPath: DOC_CASE_PATH });
+      await registerDocInFlightAction(page, 'docOpensInFlight', sessionId, 'open');
+      return {
+        cleanup: async () => {
+          await closeContinuityDocEditor(page, faults, sessionId);
+          await page.evaluate((containerId) => { document.getElementById(containerId)?.remove(); }, DOC_CASE_CONTAINER_ID);
+        },
+      };
+    },
+  },
+  {
+    name: 'session-doc-save',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, sessionId, faults } = ctx;
+      await seedContinuitySessionDoc(page, sessionId);
+      stubSessionDocRead(faults, sessionId);
+      if (check === 'C1' || check === 'C5') stubSessionDocSave(faults, sessionId);
+      await page.evaluate(({ docEditorUrl, targetSessionId }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        (cache[docEditorUrl].openDocEditor as (id: string) => void)(targetSessionId);
+      }, { docEditorUrl: MODULE_URLS.docEditor, targetSessionId: sessionId });
+      await page.locator('.doc-editor .doc-editor-status-text').waitFor({ state: 'attached', timeout: 10000 });
+      await page.locator('.doc-editor [contenteditable="true"]', { hasText: 'Continuity doc' }).waitFor({ state: 'visible', timeout: 10000 });
+      await registerDocInFlightAction(page, 'docSavesInFlight', sessionId, 'save');
+      return { cleanup: () => closeContinuityDocEditor(page, faults, sessionId) };
+    },
+  },
+  {
     name: 'remove-session',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx) {
@@ -2354,6 +2488,33 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           return status.endsWith(': Starting') ? null : `the clone status read ${JSON.stringify(status)} after view return`;
         }, statusSelector),
         cleanup: () => unmountContinuityCloneAdder(page),
+      };
+    },
+  },
+  {
+    name: 'session-docs',
+    checks: ['C3', 'C4'],
+    async prepare(ctx) {
+      const { page, layout, sessionId } = ctx;
+      await openFocusBoard(page, layout);
+      await seedContinuitySessionDoc(page, sessionId);
+      return {
+        listSelector: 'body',
+        scrollSelector: 'body',
+        focusSelector: null,
+        switchAwayAndBack: async () => {
+          await openPacksScreen(page, layout);
+          await openFocusBoard(page, layout);
+        },
+        verifyAfterReturn: () => page.evaluate(({ collectionUrl, targetSessionId, docPath }) => {
+          const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+          const sessionDocsOf = cache[collectionUrl].sessionDocsOf as (id: string) => readonly { path: string }[];
+          return sessionDocsOf(targetSessionId).some((doc) => doc.path === docPath) ? null : 'the session doc was gone after view return';
+        }, { collectionUrl: MODULE_URLS.sessionDocsCollection, targetSessionId: sessionId, docPath: DOC_CASE_PATH }),
+        cleanup: () => page.evaluate(({ defineCollectionUrl, targetSessionId }) => {
+          const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+          (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('session-docs', { type: 'session-docs-changed', id: targetSessionId, docs: [] });
+        }, { defineCollectionUrl: MODULE_URLS.defineCollection, targetSessionId: sessionId }),
       };
     },
   },
