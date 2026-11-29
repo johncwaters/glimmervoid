@@ -1,0 +1,16 @@
+{
+  "claude-code": {
+    "name": "claude-agent-acp",
+    "version": "0.112.0",
+    "urlPrefix": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.112.0/",
+    "executable": "claude-agent-acp",
+    "assetByHost": {
+      "darwin-arm64": { "asset": "claude-agent-acp-darwin-arm64.zip", "sha256": "ada7afbea165c20e5ec50a190653309bfba528ed9f74ef86a24f2734329ec59c", "bytes": 211560311 },
+      "darwin-x64": { "asset": "claude-agent-acp-darwin-x64.zip", "sha256": "6be80ad3f2c7487829ff17c58d51b09043d19419c2b206657aad9a7affeb5ead", "bytes": 222849928 },
+      "linux-arm64": { "asset": "claude-agent-acp-linux-arm64.tar.gz", "sha256": "44b251fe102f2ba5c50fd458be4a8f980afe34dafac393368f51d129e0ae2a65", "bytes": 233927600 },
+      "linux-x64": { "asset": "claude-agent-acp-linux-x64.tar.gz", "sha256": "5ba71f9005177f11b231bf15d464d2444d3cb8bc0f9bb7094d88dc051da7a8c5", "bytes": 234631507 },
+      "win32-arm64": { "asset": "claude-agent-acp-windows-arm64.zip", "sha256": "1a2e8266b766fc0dce7ab92bdf51a2f3b3dae8ef1d47e53201f4f50bdc55d829", "bytes": 233929123 },
+      "win32-x64": { "asset": "claude-agent-acp-windows-x64.zip", "sha256": "f8790f79d5b2fe70a33fd832854a9ed3e35d0638bcee3381a3d6de14782a80fc", "bytes": 245649885 }
+    }
+  }
+}

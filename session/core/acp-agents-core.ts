@@ -4,6 +4,7 @@ import {
   BUILTIN_ACP_AGENT_IDS,
   configIssueMessage,
 } from '../../shared/contracts/config.ts';
+import type { PinnedArchive } from '../../shared/contracts/pinned-archive.ts';
 
 const CLAUDE_ACP_PACKAGE_VERSION = '0.112.0';
 const CODEX_ACP_PACKAGE_VERSION = '2.12.0';
@@ -19,6 +20,18 @@ interface AcpAgentEntry {
 type AcpAgentTableResult =
   | { ok: true; entries: readonly AcpAgentEntry[]; entriesById: ReadonlyMap<string, AcpAgentEntry> }
   | { ok: false; error: string };
+
+type AcpLaunchPlan =
+  | { kind: 'declared'; file: string; args: string[]; resolvedPath: string }
+  | { kind: 'adapter-binary'; file: string; args: string[] }
+  | { kind: 'adapter-download'; archive: PinnedArchive }
+  | { kind: 'unresolved'; file: string; args: string[] };
+
+interface AcpLaunchHost {
+  resolvedCommandPath: string | null;
+  adapterArchive: PinnedArchive | null;
+  readyAdapterPath: string | null;
+}
 
 type AcpAgentLaunchResult =
   | { ok: true; entry: AcpAgentEntry; file: string; args: string[] }
@@ -83,17 +96,27 @@ function displayedCommandWordOf(commandWord: string): string {
   return isReadAsOneWord ? commandWord : `"${commandWord.replaceAll('"', '\\"')}"`;
 }
 
-function formatAcpAgentDoctorValue(entry: AcpAgentEntry, resolvedPath: string | null): string {
+function planAcpLaunch(command: { file: string; args: readonly string[] }, host: AcpLaunchHost): AcpLaunchPlan {
+  if (host.resolvedCommandPath !== null) return { kind: 'declared', file: command.file, args: [...command.args], resolvedPath: host.resolvedCommandPath };
+  if (host.adapterArchive === null) return { kind: 'unresolved', file: command.file, args: [...command.args] };
+  if (host.readyAdapterPath !== null) return { kind: 'adapter-binary', file: host.readyAdapterPath, args: [] };
+  return { kind: 'adapter-download', archive: host.adapterArchive };
+}
+
+function formatAcpAgentDoctorValue(entry: AcpAgentEntry, plan: AcpLaunchPlan): string {
   const commandLine = [entry.command, ...entry.args].map(displayedCommandWordOf).join(' ');
-  if (resolvedPath === null) return `${commandLine}: not found on PATH`;
-  if (isNpxCommand(entry.command)) return `${commandLine}: ${resolvedPath}, npx fetches the package on first use`;
-  return `${commandLine}: ${resolvedPath}`;
+  if (plan.kind === 'unresolved') return `${commandLine}: not found on PATH`;
+  if (plan.kind === 'adapter-binary') return `${commandLine}: not found on PATH, runs the fetched release ${plan.file}`;
+  if (plan.kind === 'adapter-download') return `${commandLine}: not found on PATH, Glimmervoid fetches the ${plan.archive.name} ${plan.archive.version} release on first use`;
+  if (isNpxCommand(entry.command)) return `${commandLine}: ${plan.resolvedPath}, npx fetches the package on first use`;
+  return `${commandLine}: ${plan.resolvedPath}`;
 }
 
 export {
   BUILT_IN_ACP_AGENTS,
   buildAcpAgentTable,
   formatAcpAgentDoctorValue,
+  planAcpLaunch,
   resolveAcpAgentLaunch,
 };
-export type { AcpAgentEntry, AcpAgentLaunchResult, AcpAgentTableResult };
+export type { AcpAgentEntry, AcpAgentLaunchResult, AcpAgentTableResult, AcpLaunchPlan };

@@ -43,6 +43,7 @@ import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-cor
 import { scopedLaunch, sessionScopeUnitName } from "../core/session-scope-core.ts";
 import { DETACHED_DESKTOP_BUS_ADDRESS } from "../core/spawn-env.ts";
 import { resolveSessionScopeHost } from "../systemd-user.ts";
+import { ADAPTER_DOWNLOAD_DEADLINE_MS, adapterArchiveStore, adapterDownloadNoticeOf, planAdapterLaunch } from "./acp-agents.ts";
 import { NO_TERMINAL_MEMBERS } from "./driver.ts";
 import type { AgentStart, AgentStartPort, DriverEvent, DriverFailureStage, DriverLaunch, DriverListener, SessionDriver } from "./driver.ts";
 
@@ -57,7 +58,12 @@ interface AcpStartPort extends AgentStartPort {
   setLoadFallback: (loadFallback: AcpLoadFallback) => void;
   modelSelection: () => DriverLaunch["modelSelection"];
   holdLaunchPrompt: (launchPrompt: { text: string; isResumePrompt: boolean } | null) => void;
+  noteAdapterDownload: (noticeText: string) => void;
 }
+
+type AdapterCommandOutcome = { ok: true; command: { file: string; args: string[] } } | { ok: false; reason: string };
+
+const SUPERSESSION_CHECK_INTERVAL_MS = 250;
 
 interface AcpDriverOptions {
   clientName: string;
@@ -89,6 +95,34 @@ function ensureAcpSpawnCwd(): string {
   const spawnCwd = path.join(glimmervoidHomeDir(os.homedir(), process.env), "acp");
   fs.mkdirSync(spawnCwd, { recursive: true, mode: ACP_SPAWN_DIR_MODE });
   return spawnCwd;
+}
+
+async function settledUnlessSuperseded<Settled>(pending: Promise<Settled>, isStartSuperseded: () => boolean): Promise<Settled | null> {
+  let supersessionCheck: NodeJS.Timeout | undefined;
+  const superseded = new Promise<null>((resolve) => {
+    supersessionCheck = setInterval(() => {
+      if (isStartSuperseded()) resolve(null);
+    }, SUPERSESSION_CHECK_INTERVAL_MS);
+    supersessionCheck.unref();
+  });
+  try {
+    return await Promise.race([pending, superseded]);
+  } finally {
+    clearInterval(supersessionCheck);
+  }
+}
+
+async function adapterCommandFor(port: AcpStartPort, env: NodeJS.ProcessEnv, isStartSuperseded: () => boolean): Promise<AdapterCommandOutcome | null> {
+  const plan = await planAdapterLaunch(port.agentId(), port.command, env);
+  if (plan === null || plan.kind === "declared" || plan.kind === "unresolved") return { ok: true, command: port.command };
+  if (plan.kind === "adapter-binary") return { ok: true, command: { file: plan.file, args: plan.args } };
+  port.noteAdapterDownload(adapterDownloadNoticeOf(plan.archive));
+  const store = adapterArchiveStore();
+  const fetched = await settledUnlessSuperseded(store.ensure(plan.archive, { deadlineMs: ADAPTER_DOWNLOAD_DEADLINE_MS }), isStartSuperseded);
+  if (fetched === null) return null;
+  if (!fetched.ok) return { ok: false, reason: `could not fetch the ${plan.archive.name} adapter: ${fetched.reason}` };
+  await store.removeOtherInstalls(plan.archive);
+  return { ok: true, command: { file: fetched.executablePath, args: [] } };
 }
 
 function createAcpDriver(options: AcpDriverOptions): SessionDriver {
@@ -411,7 +445,16 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
       launcher.releaseAcpAgentHome();
       return;
     }
-    const sandboxedCommand = await launcher.sandboxedCommand(port.command, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
+    const adapterCommand = await adapterCommandFor(port, env, isStartSuperseded);
+    if (adapterCommand === null || isStartSuperseded()) {
+      launcher.releaseAcpAgentHome();
+      return;
+    }
+    if (!adapterCommand.ok) {
+      port.abandonSpawn(new Error(adapterCommand.reason));
+      return;
+    }
+    const sandboxedCommand = await launcher.sandboxedCommand(adapterCommand.command, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
     if (sandboxedCommand === null) return;
     const spawnScopeUnit = scopeHost === null ? null : sessionScopeUnitName(port.sessionId, randomBytes(4).toString("hex"));
     const launch = spawnScopeUnit === null

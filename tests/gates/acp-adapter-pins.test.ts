@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILT_IN_ACP_AGENTS } from '../../session/core/acp-agents-core.ts';
 import type { AcpAgentEntry } from '../../session/core/acp-agents-core.ts';
+import { hostKey } from '../../server/pinned-archive.ts';
+import { PinnedArchive } from '../../shared/contracts/pinned-archive.ts';
+import adapterArchivesJson from '../../session/acp-adapter-archives.json' with { type: 'json' };
 import { readTracked } from '../helpers/tracked-files.ts';
 
 const SPIKE_DOCUMENT = 'docs/acp-spike-2026-11.md';
@@ -20,6 +23,12 @@ const BINARY_LAUNCH_REASON_BY_AGENT_ID: Readonly<Record<string, string>> = {
   antigravity: "its version is the agy CLI on the operator's PATH, so its command names no version",
 };
 
+const STORE_HOST_KEYS: readonly string[] = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'];
+
+const UNPINNED_HOST_REASON_BY_KEY: Readonly<Record<string, string>> = {};
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
 type AcpLaunch = Pick<AcpAgentEntry, 'id' | 'command' | 'args'>;
 
 function documentedLaunchByRowName(documentText: string): Map<string, string | null> {
@@ -32,6 +41,10 @@ function documentedLaunchByRowName(documentText: string): Map<string, string | n
   return launchByRowName;
 }
 
+function npxPackageArgumentOf(launch: AcpLaunch): string {
+  return launch.args.find((argument) => argument.length > 0 && !argument.startsWith('-')) ?? '';
+}
+
 function launchViolationsOf(launch: AcpLaunch, documentedLaunch: string | null, launchRowByAgentId: Readonly<Record<string, string>>, binaryLaunchReasonByAgentId: Readonly<Record<string, string>>): string[] {
   const codeLaunch = [launch.command, ...launch.args].join(' ');
   const documentedPart = documentedLaunch === null ? `${SPIKE_DOCUMENT} records no launch for it` : `${SPIKE_DOCUMENT} records \`${documentedLaunch}\``;
@@ -42,7 +55,7 @@ function launchViolationsOf(launch: AcpLaunch, documentedLaunch: string | null, 
   if (rowName !== undefined && documentedLaunch === null) violations.push(describe(`the spike document has no "${rowName}" row with a backticked command`));
   if (documentedLaunch !== null && codeLaunch !== documentedLaunch) violations.push(describe('the launch in code differs from the tested launch in the spike document'));
   if (launch.command === 'npx') {
-    const packageArgument = launch.args.find((argument) => argument.length > 0 && !argument.startsWith('-')) ?? '';
+    const packageArgument = npxPackageArgumentOf(launch);
     if (!EXACT_PACKAGE_VERSION.test(packageArgument)) violations.push(describe(`the npx package "${packageArgument}" is not pinned to an exact name@x.y.z version`));
     return violations;
   }
@@ -68,6 +81,54 @@ function adapterPinViolationsIn({
     return launchViolationsOf(launch, documentedLaunch, launchRowByAgentId, binaryLaunchReasonByAgentId);
   });
 }
+
+function npxPackageVersionOf(launch: AcpLaunch): string | null {
+  if (launch.command !== 'npx') return null;
+  const packageArgument = npxPackageArgumentOf(launch);
+  return packageArgument.slice(packageArgument.lastIndexOf('@') + 1) || null;
+}
+
+function adapterArchiveViolationsIn(archivesByAgentId: unknown, launches: readonly AcpLaunch[], unpinnedHostReasonByKey: Readonly<Record<string, string>>): string[] {
+  if (archivesByAgentId === null || typeof archivesByAgentId !== 'object') return ['session/acp-adapter-archives.json is not an object of archives by agent id'];
+  return Object.entries(archivesByAgentId).flatMap(([agentId, candidate]) => {
+    const parsed = PinnedArchive.safeParse(candidate);
+    if (!parsed.success) return [`${agentId}: the archive is not a pinned archive: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`];
+    const archive = parsed.data;
+    const launch = launches.find((builtInLaunch) => builtInLaunch.id === agentId);
+    if (launch === undefined) return [`${agentId}: no built-in ACP agent has this id`];
+    const launchVersion = npxPackageVersionOf(launch);
+    const violations: string[] = [];
+    if (launchVersion !== archive.version) violations.push(`${agentId}: the archive pins ${archive.version}, the built-in launch \`${[launch.command, ...launch.args].join(' ')}\` pins ${launchVersion}`);
+    if (!archive.urlPrefix.endsWith(`/v${archive.version}/`)) violations.push(`${agentId}: the url prefix ${archive.urlPrefix} is not the v${archive.version} release`);
+    for (const [hostKey, pinned] of Object.entries(archive.assetByHost)) {
+      if (!STORE_HOST_KEYS.includes(hostKey)) violations.push(`${agentId}: ${hostKey} is not a host key the archive store asks for`);
+      if (!SHA256_HEX.test(pinned.sha256)) violations.push(`${agentId}: ${hostKey} has no 64-hex sha256`);
+    }
+    for (const hostKey of STORE_HOST_KEYS) {
+      if (archive.assetByHost[hostKey] === undefined && !(hostKey in unpinnedHostReasonByKey)) violations.push(`${agentId}: ${hostKey} is neither pinned nor on UNPINNED_HOST_REASON_BY_KEY`);
+    }
+    return violations;
+  });
+}
+
+test('every pinned adapter archive matches its built-in launch version and covers every host the store asks for', () => {
+  assert.ok(STORE_HOST_KEYS.includes(hostKey()), `the archive store asks for host key ${hostKey()}, which STORE_HOST_KEYS does not list`);
+  assert.deepEqual(adapterArchiveViolationsIn(adapterArchivesJson, BUILT_IN_ACP_AGENTS, UNPINNED_HOST_REASON_BY_KEY), []);
+});
+
+test('acp-adapter-pins gate fails an archive with a bumped version, a stray host, a missing host and an unknown agent', () => {
+  const launches: AcpLaunch[] = [{ id: 'pinned', command: 'npx', args: ['-y', '@scope/pinned-acp@1.2.3'] }];
+  const asset = { asset: 'pinned.tar.gz', sha256: 'a'.repeat(64) };
+  const fullHosts = Object.fromEntries(STORE_HOST_KEYS.map((hostKey) => [hostKey, asset]));
+  const archiveOf = (version: string, assetByHost: Record<string, typeof asset>) => ({ name: 'pinned-acp', version, urlPrefix: `https://github.com/scope/pinned-acp/releases/download/v${version}/`, executable: 'pinned-acp', assetByHost });
+  assert.deepEqual(adapterArchiveViolationsIn({ pinned: archiveOf('1.2.3', fullHosts) }, launches, {}), []);
+  assert.match(adapterArchiveViolationsIn({ pinned: archiveOf('1.2.4', fullHosts) }, launches, {}).join('\n'), /pins 1\.2\.4, the built-in launch .* pins 1\.2\.3/);
+  assert.match(adapterArchiveViolationsIn({ pinned: archiveOf('1.2.3', { ...fullHosts, 'windows-x64': asset }) }, launches, {}).join('\n'), /windows-x64 is not a host key/);
+  const { 'linux-x64': _droppedHost, ...hostsWithoutLinux } = fullHosts;
+  assert.match(adapterArchiveViolationsIn({ pinned: archiveOf('1.2.3', hostsWithoutLinux) }, launches, {}).join('\n'), /linux-x64 is neither pinned/);
+  assert.deepEqual(adapterArchiveViolationsIn({ pinned: archiveOf('1.2.3', hostsWithoutLinux) }, launches, { 'linux-x64': 'no build' }), []);
+  assert.match(adapterArchiveViolationsIn({ stray: archiveOf('1.2.3', fullHosts) }, launches, {}).join('\n'), /stray: no built-in ACP agent/);
+});
 
 test('every built-in ACP agent launches the adapter the spike document records as tested', () => {
   assert.deepEqual(

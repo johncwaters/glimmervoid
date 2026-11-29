@@ -23,7 +23,7 @@ const DEFAULT_ALLOWED_HOSTS: readonly string[] = Object.freeze([
 const PRIVATE_NETWORK_RANGES: readonly string[] = Object.freeze(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fc00::/7']);
 
 const GLIMMERVOID_HOME_READABLE_FOLDERS: readonly string[] = Object.freeze([
-  'acp', 'bin', 'runtime', 'sane-yolo', path.join('scratch', 'glimmervoid-hooks'), 'packs', 'pack-session-files', 'uploads', 'agent-homes',
+  'acp', 'adapters', 'bin', 'runtime', 'sane-yolo', path.join('scratch', 'glimmervoid-hooks'), 'packs', 'pack-session-files', 'uploads', 'agent-homes',
 ]);
 
 const GLIMMERVOID_HOME_WRITABLE_FOLDERS: readonly string[] = Object.freeze(['agent-homes']);

@@ -1,4 +1,6 @@
 import { saneYoloHomeDir } from "../../server/hook-tools.ts";
+import { ADAPTER_DOWNLOAD_NOTICE_EVENT } from "../../shared/contracts/trace.ts";
+import type { AdapterDownloadNotice } from "../../shared/contracts/trace.ts";
 import { ACP_TURN_AT_START } from "../core/acp-status-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { ScreenKeeperFactory } from "../screen-keeper.ts";
@@ -62,6 +64,7 @@ type DriverSession = Pick<
   | "transition"
   | "on"
   | "off"
+  | "emit"
 >;
 
 interface TerminalDriverOptions {
@@ -201,6 +204,10 @@ function createConversationDriver(launch: Extract<SessionDriverChoice, { kind: "
       setLoadFallback: (loadFallback) => { session._acpLoadFallback = loadFallback; },
       modelSelection: () => session._agentSetup,
       holdLaunchPrompt: (launchPrompt) => { session._pendingAcpLaunchPrompt = launchPrompt; },
+      noteAdapterDownload: (noticeText) => {
+        const notice: AdapterDownloadNotice = { text: noticeText };
+        session.emit(ADAPTER_DOWNLOAD_NOTICE_EVENT, notice);
+      },
     },
   });
 }

@@ -7,7 +7,7 @@ import { createJsonStateWriter } from '../json-file.ts';
 import { watchPath } from '../path-watch.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { MANAGER_DECISION_EVENT, ManagerDecision } from '../../shared/contracts/question-manager.ts';
-import { BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, MAX_RAW_LINE_CHARS, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal } from '../../shared/contracts/trace.ts';
+import { ADAPTER_DOWNLOAD_NOTICE_EVENT, AdapterDownloadNotice, BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, MAX_RAW_LINE_CHARS, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal } from '../../shared/contracts/trace.ts';
 import { MAX_REMEMBERED_CLOSED_SESSIONS, stopFollowingBinding, trimOldest } from './trace-wiring-context.ts';
 import { SESSION_DRIVER_EVENTS } from '../../session/drivers/driver.ts';
 import type { DriverEvent, DriverListener, SessionDriverEventPayloads } from '../../session/drivers/driver.ts';
@@ -45,6 +45,7 @@ interface TraceSessionBindingDeps {
 
 const TRANSCRIPT_WATCH_DEBOUNCE_MS = 50;
 const MAX_PENDING_PRE_BIND_RECORDS = 64;
+const UNBOUND_NOTICE_VENDOR_SESSION_ID = 'glimmervoid';
 
 function detachDriverListener<EventName extends keyof SessionDriverEventPayloads>(
   session: TraceSession,
@@ -494,6 +495,21 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     });
   }
 
+  function appendStartNotice(glimmervoidSessionId: string, payload: Record<string, unknown>): void {
+    const parsed = AdapterDownloadNotice.safeParse(payload);
+    if (!parsed.success || isStopped() || closedSessionIds.has(glimmervoidSessionId)) return;
+    const vendorSessionId = knownVendorSessionId(glimmervoidSessionId);
+    queueRecord(glimmervoidSessionId, {
+      ts: nowFn(),
+      uuid: null,
+      parentUuid: null,
+      vendorSessionId: typeof vendorSessionId === 'string' && vendorSessionId.length > 0 ? vendorSessionId : UNBOUND_NOTICE_VENDOR_SESSION_ID,
+      kind: 'notice',
+      text: parsed.data.text.slice(0, MAX_RAW_LINE_CHARS),
+    });
+    chain(async () => { await flushSession(glimmervoidSessionId); }, 'start notice append failed');
+  }
+
   function attachSession(session: TraceSession): void {
     if (attachedSessions.has(session)) return;
     attachedSessions.add(session);
@@ -511,6 +527,7 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     }
     session.on('conversation-records', ({ records }) => { appendConversationRecords(session.id, records); });
     session.on(MANAGER_DECISION_EVENT, (payload) => { appendManagerDecisionNotice(session.id, payload); });
+    session.on(ADAPTER_DOWNLOAD_NOTICE_EVENT, (payload) => { appendStartNotice(session.id, payload); });
     session.on('chat-attachments-sent', (payload) => { appendSentAttachments(session.id, payload); });
     session.on('chat-board-answer-sent', (payload) => { appendSentBoardAnswer(session.id, payload); });
     session.on(REBASELINE_EVENT, (payload) => {

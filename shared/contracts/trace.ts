@@ -42,6 +42,9 @@ export const SUBAGENT_SIGNAL_EVENT = 'subagent-signal';
 export const REBASELINE_EVENT = 'rebaseline';
 export const RebaselineSignal = z.strictObject({ startsNewConversation: z.boolean() });
 export type RebaselineSignal = z.infer<typeof RebaselineSignal>;
+export const ADAPTER_DOWNLOAD_NOTICE_EVENT = 'adapter-download-notice';
+export const AdapterDownloadNotice = z.strictObject({ text: z.string().min(1) });
+export type AdapterDownloadNotice = z.infer<typeof AdapterDownloadNotice>;
 
 const SubagentSignalFields = {
   phase: z.enum(['start', 'stop']),

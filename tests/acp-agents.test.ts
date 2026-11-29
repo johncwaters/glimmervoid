@@ -1,12 +1,18 @@
 import './helpers/isolate-home.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { glimmervoidHomeDir } from '../server/core/config-path-core.ts';
 import { Config } from '../shared/contracts/config.ts';
+import adapterArchivesJson from '../session/acp-adapter-archives.json' with { type: 'json' };
 import {
   BUILT_IN_ACP_AGENTS,
   buildAcpAgentTable,
   describeAcpAgentResolvability,
+  planAdapterLaunch,
   resolveAcpAgentLaunch,
 } from '../session/drivers/acp-agents.ts';
 import type { AcpAgentEntry, AcpAgentLaunchResult, AcpAgentResolvability, AcpAgentTableResult, AcpCommandProbeOptions } from '../session/drivers/acp-agents.ts';
@@ -47,11 +53,8 @@ test('ACP agent table resolves built-in and config rows to launch commands and f
 
   const probeOptions: AcpCommandProbeOptions = {
     platform: 'linux',
-    execFile: (file, args) => {
-      if (file === 'which' && args[1] === 'npx') return '/usr/bin/npx\n';
-      throw new Error('not found');
-    },
-    pathExists: () => false,
+    env: { PATH: '/usr/local/bin:/usr/bin' },
+    pathExists: (candidate) => candidate === '/usr/bin/npx',
   };
   const claudeProbe: AcpAgentResolvability = describeAcpAgentResolvability(table.entries[0], probeOptions);
   assert.equal(claudeProbe.resolvable, true);
@@ -78,4 +81,31 @@ test('ACP agent table resolves built-in and config rows to launch commands and f
     assert.equal(Config.safeParse({ projects: [], acpAgents: invalidRows }).success, false);
     assert.equal(resolveAcpAgentLaunch('claude-code', invalidRows).ok, false);
   }
+});
+
+test('the Claude Code launch keeps npx when npx is on PATH and runs the fetched release when it is not', async (context) => {
+  const archive = adapterArchivesJson['claude-code'];
+  const pinned = (archive.assetByHost as Record<string, { sha256: string } | undefined>)[`${process.platform}-${process.arch}`];
+  if (pinned === undefined) {
+    context.skip(`no pinned build for ${process.platform}-${process.arch}`);
+    return;
+  }
+  const claudeEntry = BUILT_IN_ACP_AGENTS[0];
+  const declaredCommand = { file: claudeEntry.command, args: [...claudeEntry.args] };
+  const isWindows = process.platform === 'win32';
+  const npxFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-npx-'));
+  const emptyFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-no-npx-'));
+  const npxPath = path.join(npxFolder, isWindows ? 'npx.CMD' : 'npx');
+  fs.writeFileSync(npxPath, '', { mode: 0o755 });
+
+  assert.deepEqual(await planAdapterLaunch('claude-code', declaredCommand, { PATH: npxFolder, PATHEXT: '.CMD' }), { kind: 'declared', ...declaredCommand, resolvedPath: npxPath });
+  assert.equal((await planAdapterLaunch('claude-code', declaredCommand, { PATH: emptyFolder }))?.kind, 'adapter-download');
+
+  const installFolder = path.join(glimmervoidHomeDir(os.homedir(), process.env), 'adapters', archive.name, `${archive.version}-${pinned.sha256.slice(0, 12)}`);
+  const executablePath = path.join(installFolder, isWindows ? `${archive.executable}.exe` : archive.executable);
+  fs.mkdirSync(installFolder, { recursive: true });
+  fs.writeFileSync(executablePath, '', { mode: 0o755 });
+  fs.writeFileSync(path.join(installFolder, '.glimmervoid-ready'), '');
+  assert.deepEqual(await planAdapterLaunch('claude-code', declaredCommand, { PATH: emptyFolder }), { kind: 'adapter-binary', file: executablePath, args: [] });
+  assert.equal(await planAdapterLaunch('codex', { file: 'npx', args: ['-y', '@agentclientprotocol/codex-acp@2.12.0'] }, { PATH: emptyFolder }), null);
 });
