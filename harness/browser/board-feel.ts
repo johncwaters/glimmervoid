@@ -4,6 +4,7 @@ import type { Viewport } from './cases-core.ts';
 import {
   BOARD_FEEL_ELEMENT_COUNT,
   GESTURE_P95_FRAME_BUDGET_MS,
+  SELECTION_OUTLINE_BUDGET_MS,
   TRACKING_FRAME_BUDGET,
   ZOOM_ANCHOR_DRIFT_BUDGET_PX,
 } from './board-budgets.ts';
@@ -12,6 +13,7 @@ import {
   boardOf,
   cameraOf,
   centerOf,
+  clipboardEventText,
   controlReplyOf,
   createBoardOverControl,
   openBoardTitle,
@@ -25,6 +27,7 @@ import {
 } from './boards.ts';
 import { pollFor } from './review-changes.ts';
 import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
+import { pointsOfPath } from '../../shared/whiteboard-route-core.ts';
 
 type BoardFeelRowId = 'B1' | 'B2' | 'B3' | 'B4' | 'B5' | 'B6' | 'B7' | 'B8' | 'B9';
 type MeasurementUnit = 'px' | 'ms' | 'frames';
@@ -61,6 +64,25 @@ interface TrackingResult {
   framesToTrack: number[];
 }
 
+interface ScreenRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface ScreenBox {
+  id: string;
+  title: string;
+  rect: ScreenRect;
+  angle: number;
+}
+
+interface ScreenFrame {
+  id: string;
+  rect: ScreenRect;
+}
+
 const MAX_TRACKING_FRAMES = 10;
 const GESTURE_FRAME_COUNT = 75;
 const MIN_FRAMES_FOR_P95 = 60;
@@ -73,6 +95,10 @@ const STACKED_BOX_EVERY = 10;
 const PAN_STEP_PX = 3;
 const MIN_WHEEL_ZOOM_FACTOR = 1.05;
 const MIN_PINCH_ZOOM_FACTOR = 1.5;
+const SELECTION_TIMEOUT_MS = 1000;
+const FEEL_FRAME_ID = 'feel-frame';
+const WIRE_CLEARANCE_PX = 12;
+const TURNED_BOX_IDS = { upright: 'feel-turned-upright', slanted: 'feel-turned-slanted' };
 
 function formatMeasured(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -92,6 +118,12 @@ function assertWithinBudget(feel: FeelBoard, measurement: BoardFeelMeasurement):
 
 function reportNotOffered(feel: FeelBoard, row: BoardFeelRowId, what: string, shownBy: string): string {
   const line = `${row} ${what} not offered on ${feel.viewportName} (${shownBy})`;
+  console.log(line);
+  return line;
+}
+
+function reportFact(feel: FeelBoard, row: BoardFeelRowId, fact: string): string {
+  const line = `${row} ${feel.viewportName} ${fact}`;
   console.log(line);
   return line;
 }
@@ -189,11 +221,32 @@ async function isUncoveredAt(feel: FeelBoard, points: readonly ScreenPoint[]): P
   }), { selector: feel.panelSelector, candidates: [...points] });
 }
 
-async function emptyPointNear(feel: FeelBoard, preferred: ScreenPoint): Promise<ScreenPoint> {
+function distanceToSegment(point: ScreenPoint, from: ScreenPoint, to: ScreenPoint): number {
+  const deltaX = to.x - from.x;
+  const deltaY = to.y - from.y;
+  const lengthSquared = deltaX * deltaX + deltaY * deltaY;
+  const along = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - from.x) * deltaX + (point.y - from.y) * deltaY) / lengthSquared));
+  return Math.hypot(point.x - (from.x + along * deltaX), point.y - (from.y + along * deltaY));
+}
+
+async function wireClearanceOf(feel: FeelBoard): Promise<(point: ScreenPoint) => boolean> {
+  const board = await shownBoardOf(openOf(feel));
+  const camera = await cameraOf(openOf(feel));
+  const toScreen = (point: ScreenPoint) => ({ x: camera.left + camera.translateX + point.x * camera.scale, y: camera.top + camera.translateY + point.y * camera.scale });
+  const wireSegments = layoutBoard(board).elements.flatMap((laidOut) => {
+    if (laidOut.kind !== 'wire') return [];
+    const points = pointsOfPath(laidOut.path).map(toScreen);
+    return points.slice(1).map((to, index) => ({ from: points[index] ?? to, to }));
+  });
+  return (point) => wireSegments.every((segment) => distanceToSegment(point, segment.from, segment.to) > WIRE_CLEARANCE_PX);
+}
+
+async function emptyPointNear(feel: FeelBoard, preferred: ScreenPoint, isWanted: (point: ScreenPoint) => boolean = () => true): Promise<ScreenPoint> {
   const board = await shownBoardOf(openOf(feel));
   const camera = await cameraOf(openOf(feel));
   const viewportBox = await viewportBoxOf(feel);
   const boxRects = layoutBoard(board).elements.flatMap((laidOut) => (laidOut.kind === 'box' || laidOut.kind === 'frame' ? [screenRectOn(camera, laidOut)] : []));
+  const isClearOfWires = await wireClearanceOf(feel);
   const isClearOfBoxes = (point: ScreenPoint) => boxRects.every((rect) => point.x < rect.x - 6 || point.x > rect.x + rect.width + 6 || point.y < rect.y - 6 || point.y > rect.y + rect.height + 6);
   const isInViewport = (point: ScreenPoint) => point.x > viewportBox.x + VIEWPORT_MARGIN_PX && point.y > viewportBox.y + VIEWPORT_MARGIN_PX && point.x < viewportBox.x + viewportBox.width - VIEWPORT_MARGIN_PX && point.y < viewportBox.y + viewportBox.height - VIEWPORT_MARGIN_PX;
   const candidates: ScreenPoint[] = [];
@@ -201,7 +254,7 @@ async function emptyPointNear(feel: FeelBoard, preferred: ScreenPoint): Promise<
     for (let turn = 0; turn < 16; turn += 1) {
       const angle = (turn / 16) * Math.PI * 2;
       const point = { x: preferred.x + Math.cos(angle) * radius, y: preferred.y + Math.sin(angle) * radius };
-      if (isInViewport(point) && isClearOfBoxes(point)) candidates.push(point);
+      if (isWanted(point) && isInViewport(point) && isClearOfBoxes(point) && isClearOfWires(point)) candidates.push(point);
     }
   }
   const isUncovered = await isUncoveredAt(feel, candidates);
@@ -427,9 +480,321 @@ async function measurePan(feel: FeelBoard): Promise<string[]> {
   return lines;
 }
 
+async function observeDecorationPosts(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    if (Reflect.get(window, 'harnessDecorationPosts')) return;
+    const observed = { postedAt: [] as number[] };
+    Reflect.set(window, 'harnessDecorationPosts', observed);
+    const post = Worker.prototype.postMessage;
+    Reflect.set(Worker.prototype, 'postMessage', function postObserved(this: Worker, ...posted: unknown[]): void {
+      const message: unknown = posted[0];
+      const isDecorations = typeof message === 'object' && message !== null && 'kind' in message && message.kind === 'decorations';
+      if (isDecorations) observed.postedAt.push(performance.now());
+      Reflect.apply(post, this, posted);
+    });
+  });
+}
+
+async function boxesOnScreen(feel: FeelBoard): Promise<ScreenBox[]> {
+  const board = await shownBoardOf(openOf(feel));
+  const camera = await cameraOf(openOf(feel));
+  const viewportBox = await viewportBoxOf(feel);
+  const viewportCenter = centerOf(viewportBox);
+  const onScreen = layoutBoard(board).elements.flatMap((laidOut) => {
+    if (laidOut.kind !== 'box' || isStackedBoxId(laidOut.id)) return [];
+    const rect = screenRectOn(camera, laidOut);
+    const isInside = rect.x > viewportBox.x + VIEWPORT_MARGIN_PX && rect.y > viewportBox.y + VIEWPORT_MARGIN_PX
+      && rect.x + rect.width < viewportBox.x + viewportBox.width - VIEWPORT_MARGIN_PX && rect.y + rect.height < viewportBox.y + viewportBox.height - VIEWPORT_MARGIN_PX;
+    const stored = board.elements.get(laidOut.id);
+    return isInside && stored?.kind === 'box' ? [{ id: laidOut.id, title: stored.title, rect, angle: stored.angle ?? 0 }] : [];
+  });
+  const distanceToCenter = (box: ScreenBox) => Math.hypot(centerOf(box.rect).x - viewportCenter.x, centerOf(box.rect).y - viewportCenter.y);
+  const byDistance = onScreen.sort((first, second) => distanceToCenter(first) - distanceToCenter(second));
+  const isUncovered = await isUncoveredAt(feel, byDistance.map((box) => centerOf(box.rect)));
+  return byDistance.filter((_box, index) => isUncovered[index]);
+}
+
+async function wiredBoxIdsOf(feel: FeelBoard): Promise<Set<string>> {
+  const board = await shownBoardOf(openOf(feel));
+  return new Set([...board.elements.values()].flatMap((element) => (element.kind === 'wire' ? [element.from, element.to].filter((end) => typeof end === 'string') : [])));
+}
+
+function rightNeighbourOf(boxes: readonly ScreenBox[], box: ScreenBox): ScreenBox | undefined {
+  const isSameRow = (other: ScreenBox) => Math.abs(other.rect.y - box.rect.y) < box.rect.height / 2;
+  return boxes.filter((other) => other.id !== box.id && isSameRow(other) && other.rect.x > box.rect.x + box.rect.width).sort((left, right) => left.rect.x - right.rect.x)[0];
+}
+
+function threeSideBySide(boxes: readonly ScreenBox[], isEligible: (left: ScreenBox, middle: ScreenBox) => boolean): [ScreenBox, ScreenBox, ScreenBox] | null {
+  for (const left of boxes) {
+    const middle = rightNeighbourOf(boxes, left);
+    const right = middle ? rightNeighbourOf(boxes, middle) : undefined;
+    if (middle && right && isEligible(left, middle)) return [left, middle, right];
+  }
+  return null;
+}
+
+function isOverlapping(first: ScreenRect, second: ScreenRect): boolean {
+  return first.x < second.x + second.width && second.x < first.x + first.width && first.y < second.y + second.height && second.y < first.y + first.height;
+}
+
+function cornersOf(rect: ScreenRect): ScreenPoint[] {
+  return [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y }, { x: rect.x + rect.width, y: rect.y + rect.height }, { x: rect.x, y: rect.y + rect.height }];
+}
+
+function turnedCornersOf(box: ScreenBox): ScreenPoint[] {
+  const center = centerOf(box.rect);
+  const radians = (box.angle * Math.PI) / 180;
+  return cornersOf(box.rect).map((corner) => ({
+    x: center.x + (corner.x - center.x) * Math.cos(radians) - (corner.y - center.y) * Math.sin(radians),
+    y: center.y + (corner.x - center.x) * Math.sin(radians) + (corner.y - center.y) * Math.cos(radians),
+  }));
+}
+
+function isDrawnBoxTouching(box: ScreenBox, area: ScreenRect): boolean {
+  const radians = (box.angle * Math.PI) / 180;
+  const axes = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: Math.cos(radians), y: Math.sin(radians) }, { x: -Math.sin(radians), y: Math.cos(radians) }];
+  const boxCorners = turnedCornersOf(box);
+  const areaCorners = cornersOf(area);
+  return axes.every((axis) => {
+    const boxProjections = boxCorners.map((corner) => corner.x * axis.x + corner.y * axis.y);
+    const areaProjections = areaCorners.map((corner) => corner.x * axis.x + corner.y * axis.y);
+    return Math.min(...boxProjections) < Math.max(...areaProjections) && Math.min(...areaProjections) < Math.max(...boxProjections);
+  });
+}
+
+function isContaining(outer: ScreenRect, inner: ScreenRect): boolean {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+}
+
+function rectBetween(start: ScreenPoint, end: ScreenPoint): ScreenRect {
+  return { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) };
+}
+
+async function clearSelection(feel: FeelBoard): Promise<void> {
+  await feel.panel.locator('.wb-viewport').focus();
+  await feel.page.keyboard.press('Escape');
+  await feel.panel.locator('.wb-inspect').waitFor({ state: 'hidden' });
+}
+
+async function selectedIdsOf(feel: FeelBoard): Promise<string[]> {
+  await feel.panel.locator('.wb-viewport').focus();
+  const copied = await clipboardEventText(feel.page, 'copy');
+  if (!copied) return [];
+  const { elements } = JSON.parse(copied) as { elements: { kind: string; id: string }[] };
+  return elements.filter((element) => element.kind === 'box' || element.kind === 'frame').map((element) => element.id).sort();
+}
+
+async function startSelectionTiming(feel: FeelBoard, expectedHeading: string | null): Promise<void> {
+  await feel.page.evaluate(({ selector, heading, timeoutMs }) => {
+    const observed = Reflect.get(window, 'harnessDecorationPosts') as { postedAt: number[] };
+    const timing = { downAt: 0, upAt: 0, shownAt: 0 };
+    Reflect.set(window, 'harnessSelectionTiming', timing);
+    const isShown = () => {
+      const inspect = document.querySelector<HTMLElement>(`${selector} .wb-inspect`);
+      const shownHeading = inspect && !inspect.hidden ? inspect.querySelector('.wb-inspect-heading')?.textContent?.trim() ?? null : null;
+      const isHeadingRight = shownHeading !== null && (heading === null || shownHeading === heading);
+      return isHeadingRight && observed.postedAt.some((postedAt) => postedAt >= timing.downAt);
+    };
+    const watch = () => requestAnimationFrame(() => {
+      if (isShown()) {
+        timing.shownAt = performance.now();
+        return;
+      }
+      if (performance.now() - timing.upAt > timeoutMs) {
+        timing.shownAt = -1;
+        return;
+      }
+      watch();
+    });
+    window.addEventListener('pointerdown', () => {
+      timing.downAt = performance.now();
+    }, { capture: true, once: true });
+    window.addEventListener('pointerup', () => {
+      timing.upAt = performance.now();
+      watch();
+    }, { capture: true, once: true });
+  }, { selector: feel.panelSelector, heading: expectedHeading, timeoutMs: SELECTION_TIMEOUT_MS });
+}
+
+async function selectionShownMs(feel: FeelBoard, what: string): Promise<number> {
+  const timing = await pollFor(`B4 ${what} outline`, SELECTION_TIMEOUT_MS * 3, async () => {
+    const read = await feel.page.evaluate(() => Reflect.get(window, 'harnessSelectionTiming') as { upAt: number; shownAt: number });
+    return read.shownAt !== 0 ? read : null;
+  });
+  assert.ok(timing.shownAt > 0, `B4 ${feel.viewportName} ${what}: the selection never reached the page within ${SELECTION_TIMEOUT_MS} ms`);
+  return timing.shownAt - timing.upAt;
+}
+
+async function dragMarquee(feel: FeelBoard, start: ScreenPoint, end: ScreenPoint): Promise<void> {
+  const { page } = feel;
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 10 });
+  await page.mouse.up();
+}
+
+interface MarqueeOutcome {
+  what: string;
+  line: string;
+  selectedIds: string[];
+  expectedIds: string[];
+}
+
+function assertMarqueeExact(feel: FeelBoard, outcome: MarqueeOutcome): void {
+  assert.deepEqual(outcome.selectedIds, outcome.expectedIds, `B4 ${feel.viewportName} marquee ${outcome.what} selects exactly the boxes it touches and the frames it contains`);
+}
+
+async function assertMarqueeSelects(feel: FeelBoard, what: string, start: ScreenPoint, end: ScreenPoint, frames: readonly ScreenFrame[]): Promise<MarqueeOutcome> {
+  const outcome = await marqueeOutcomeOf(feel, what, start, end, frames);
+  assertMarqueeExact(feel, outcome);
+  return outcome;
+}
+
+async function marqueeOutcomeOf(feel: FeelBoard, what: string, start: ScreenPoint, end: ScreenPoint, frames: readonly ScreenFrame[]): Promise<MarqueeOutcome> {
+  const marqueeRect = rectBetween(start, end);
+  const touchedBoxIds = (await boxesOnScreen(feel)).filter((box) => isDrawnBoxTouching(box, marqueeRect)).map((box) => box.id);
+  const containedFrameIds = frames.filter((frame) => isContaining(marqueeRect, frame.rect)).map((frame) => frame.id);
+  const expectedIds = [...touchedBoxIds, ...containedFrameIds].sort();
+  await clearSelection(feel);
+  await dragMarquee(feel, start, end);
+  await nextFrame(feel.page);
+  const selectedIds = await selectedIdsOf(feel);
+  const missedIds = expectedIds.filter((elementId) => !selectedIds.includes(elementId));
+  const extraIds = selectedIds.filter((elementId) => !expectedIds.includes(elementId));
+  const line = reportFact(feel, 'B4', `marquee ${what}: expected ${expectedIds.join(' ')}, selected ${selectedIds.join(' ')}, missed ${missedIds.length}, extra ${extraIds.length} (must be exactly the touched boxes and the contained frames)`);
+  return { what, line, selectedIds, expectedIds };
+}
+
+async function addFeelFrame(feel: FeelBoard, boxIds: readonly string[]): Promise<ScreenFrame> {
+  await controlReplyOf(feel.page, 'whiteboard-op', { boardId: feel.boardId, ops: [{ op: 'add', element: { kind: 'frame', id: FEEL_FRAME_ID, title: 'Feel frame', contains: [...boxIds] } }] });
+  await pollFor('the board feel frame lands', SETTLE_TIMEOUT_MS, async () => ((await shownBoardOf(openOf(feel))).elements.has(FEEL_FRAME_ID) ? true : null));
+  await waitForSceneToSettle(feel);
+  const laidOutFrame = layoutBoard(await shownBoardOf(openOf(feel))).elements.find((laidOut) => laidOut.kind === 'frame' && laidOut.id === FEEL_FRAME_ID);
+  assert.ok(laidOutFrame?.kind === 'frame', 'the board feel frame is laid out');
+  return { id: FEEL_FRAME_ID, rect: screenRectOn(await cameraOf(openOf(feel)), laidOutFrame) };
+}
+
+async function removeFeelFrame(feel: FeelBoard): Promise<void> {
+  await controlReplyOf(feel.page, 'whiteboard-op', { boardId: feel.boardId, ops: [{ op: 'remove', id: FEEL_FRAME_ID }] });
+  await pollFor('the board feel frame is removed', SETTLE_TIMEOUT_MS, async () => ((await shownBoardOf(openOf(feel))).elements.has(FEEL_FRAME_ID) ? null : true));
+  await waitForSceneToSettle(feel);
+}
+
+async function panBoardPointToCenter(feel: FeelBoard, boardPoint: ScreenPoint): Promise<void> {
+  const camera = await cameraOf(openOf(feel));
+  const viewportCenter = centerOf(await viewportBoxOf(feel));
+  const shownAt = screenRectOn(camera, { ...boardPoint, width: 0, height: 0 });
+  await feel.page.mouse.move(viewportCenter.x, viewportCenter.y);
+  await feel.page.mouse.wheel(shownAt.x - viewportCenter.x, shownAt.y - viewportCenter.y);
+  await waitForSceneToSettle(feel);
+}
+
+async function measureTurnedSelect(feel: FeelBoard): Promise<string[]> {
+  const turnedBoxes = [
+    { kind: 'box', id: TURNED_BOX_IDS.upright, title: 'Feel upright', width: 400, height: 80, angle: 90, place: { at: { x: 2400, y: -700 } } },
+    { kind: 'box', id: TURNED_BOX_IDS.slanted, title: 'Feel slanted', width: 400, height: 80, angle: 45, place: { at: { x: 3000, y: -700 } } },
+  ];
+  await controlReplyOf(feel.page, 'whiteboard-op', { boardId: feel.boardId, ops: turnedBoxes.map((element) => ({ op: 'add', element })) });
+  await pollFor('the turned boxes land', SETTLE_TIMEOUT_MS, async () => ((await shownBoardOf(openOf(feel))).elements.has(TURNED_BOX_IDS.slanted) ? true : null));
+  await panBoardPointToCenter(feel, { x: 3000, y: -660 });
+  const boxes = await boxesOnScreen(feel);
+  const upright = boxes.find((box) => box.id === TURNED_BOX_IDS.upright);
+  const slanted = boxes.find((box) => box.id === TURNED_BOX_IDS.slanted);
+  assert.ok(upright && slanted, `B4 ${feel.viewportName}: both turned boxes on screen`);
+  const uprightCenter = centerOf(upright.rect);
+  const uprightHalfLength = upright.rect.width / 2;
+  const uprightHalfThickness = upright.rect.height / 2;
+  const acrossTipStart = { x: uprightCenter.x - uprightHalfThickness / 2, y: uprightCenter.y - uprightHalfLength - 30 };
+  const acrossTipEnd = { x: uprightCenter.x + uprightHalfThickness / 2, y: uprightCenter.y - (uprightHalfLength + uprightHalfThickness) / 2 };
+  const acrossTip = rectBetween(acrossTipStart, acrossTipEnd);
+  assert.ok(isDrawnBoxTouching(upright, acrossTip) && !isOverlapping(upright.rect, acrossTip), `B4 ${feel.viewportName}: the marquee over the upright box tip crosses its drawn part and not its unturned rect`);
+  const cornerStart = { x: slanted.rect.x + slanted.rect.width * 0.0125, y: slanted.rect.y + slanted.rect.height * 0.0625 };
+  const cornerEnd = { x: slanted.rect.x + slanted.rect.width * 0.125, y: slanted.rect.y + slanted.rect.height * 0.4375 };
+  const emptyCorner = rectBetween(cornerStart, cornerEnd);
+  assert.ok(!isDrawnBoxTouching(slanted, emptyCorner) && isOverlapping(slanted.rect, emptyCorner), `B4 ${feel.viewportName}: the marquee in the slanted box corner lies inside its unturned rect and off its drawn part`);
+  const tip = await marqueeOutcomeOf(feel, 'across only the drawn tip of a box turned 90 degrees', acrossTipStart, acrossTipEnd, []);
+  const corner = await marqueeOutcomeOf(feel, 'in the empty corner of a box turned 45 degrees', cornerStart, cornerEnd, []);
+  assertMarqueeExact(feel, tip);
+  assertMarqueeExact(feel, corner);
+  assert.ok(tip.selectedIds.includes(TURNED_BOX_IDS.upright), `B4 ${feel.viewportName}: a marquee across the drawn part of a turned box selects it`);
+  assert.ok(!corner.selectedIds.includes(TURNED_BOX_IDS.slanted), `B4 ${feel.viewportName}: a marquee off the drawn part of a turned box does not select it`);
+  await clearSelection(feel);
+  await controlReplyOf(feel.page, 'whiteboard-op', { boardId: feel.boardId, ops: Object.values(TURNED_BOX_IDS).map((id) => ({ op: 'remove', id })) });
+  await pollFor('the turned boxes are removed', SETTLE_TIMEOUT_MS, async () => ((await shownBoardOf(openOf(feel))).elements.has(TURNED_BOX_IDS.slanted) ? null : true));
+  return [tip.line, corner.line];
+}
+
+async function measureSelectTiming(feel: FeelBoard, first: ScreenBox, second: ScreenBox): Promise<string[]> {
+  const { page } = feel;
+  await clearSelection(feel);
+  await startSelectionTiming(feel, first.title);
+  await page.mouse.click(centerOf(first.rect).x, centerOf(first.rect).y);
+  const clickMs = await selectionShownMs(feel, 'click select');
+  await startSelectionTiming(feel, '2 selected');
+  await page.keyboard.down('Shift');
+  await page.mouse.click(centerOf(second.rect).x, centerOf(second.rect).y);
+  await page.keyboard.up('Shift');
+  const shiftClickMs = await selectionShownMs(feel, 'shift-click select');
+  await clearSelection(feel);
+  const marqueeStart = await emptyPointNear(feel, { x: first.rect.x - 8, y: first.rect.y - 8 });
+  await startSelectionTiming(feel, null);
+  await dragMarquee(feel, marqueeStart, { x: first.rect.x + first.rect.width + 4, y: first.rect.y + first.rect.height + 4 });
+  const marqueeMs = await selectionShownMs(feel, 'marquee select');
+  await clearSelection(feel);
+  return [
+    assertWithinBudget(feel, { row: 'B4', what: 'click select to outline handed to the painter', measured: clickMs, budget: SELECTION_OUTLINE_BUDGET_MS, unit: 'ms' }),
+    assertWithinBudget(feel, { row: 'B4', what: 'shift-click select to outline handed to the painter', measured: shiftClickMs, budget: SELECTION_OUTLINE_BUDGET_MS, unit: 'ms' }),
+    assertWithinBudget(feel, { row: 'B4', what: 'marquee select to outline handed to the painter', measured: marqueeMs, budget: SELECTION_OUTLINE_BUDGET_MS, unit: 'ms' }),
+  ];
+}
+
+async function measureSelect(feel: FeelBoard): Promise<string[]> {
+  if (feel.isPhone) {
+    return [
+      reportNotOffered(feel, 'B4', 'click and shift-click select', 'a press on a box pans on phone, public/whiteboard/board-edit.ts:737 and :744'),
+      reportNotOffered(feel, 'B4', 'marquee select', 'mouse on desktop only, public/whiteboard/board-edit.ts:748'),
+    ];
+  }
+  await showWorkingView(feel, 'B4');
+  await observeDecorationPosts(feel.page);
+  const everyBox = await boxesOnScreen(feel);
+  const wiredBoxIds = await wiredBoxIdsOf(feel);
+  const sideBySide = threeSideBySide(everyBox, () => true);
+  assert.ok(sideBySide, `B4 ${feel.viewportName}: three boxes side by side on screen`);
+  const [covered, halfCovered, untouched] = sideBySide;
+  const lines = await measureSelectTiming(feel, covered, halfCovered);
+  const halfwayStart = await emptyPointNear(feel, { x: covered.rect.x - 8, y: covered.rect.y - 8 });
+  const halfwayEnd = { x: centerOf(halfCovered.rect).x, y: Math.max(covered.rect.y + covered.rect.height, centerOf(halfCovered.rect).y) + 4 };
+  const halfway = await assertMarqueeSelects(feel, 'over one box and half its neighbour', halfwayStart, halfwayEnd, []);
+  lines.push(halfway.line);
+  assert.ok(halfway.selectedIds.includes(covered.id) && halfway.selectedIds.includes(halfCovered.id), `B4 ${feel.viewportName}: the covered box ${covered.id} and the half covered box ${halfCovered.id} are both selected`);
+  assert.ok(!halfway.selectedIds.includes(untouched.id), `B4 ${feel.viewportName}: the untouched box ${untouched.id} is not selected`);
+  const isClearOfWires = await wireClearanceOf(feel);
+  const gapStartOf = (left: ScreenBox, middle: ScreenBox) => ({ x: (left.rect.x + left.rect.width + middle.rect.x) / 2, y: left.rect.y + left.rect.height / 4 });
+  const framedRow = threeSideBySide(everyBox, (left, middle) => !wiredBoxIds.has(left.id) && !wiredBoxIds.has(middle.id) && isClearOfWires(gapStartOf(left, middle)));
+  assert.ok(framedRow, `B4 ${feel.viewportName}: three boxes side by side on screen, the first two unwired with no wire in their gap, to frame`);
+  const [framedLeft, framedMiddle, framedRight] = framedRow;
+  const frame = await addFeelFrame(feel, framedRow.map((box) => box.id));
+  const insideStart = gapStartOf(framedLeft, framedMiddle);
+  assert.ok((await wireClearanceOf(feel))(insideStart), `B4 ${feel.viewportName}: no wire runs through ${JSON.stringify(insideStart)} inside the frame`);
+  const inside = await assertMarqueeSelects(feel, 'drawn inside a frame', insideStart, centerOf(framedRight.rect), [frame]);
+  lines.push(inside.line);
+  assert.ok(inside.selectedIds.includes(framedMiddle.id) && inside.selectedIds.includes(framedRight.id), `B4 ${feel.viewportName}: a marquee drawn inside a frame selects the framed boxes ${framedMiddle.id} and ${framedRight.id} it touches`);
+  assert.ok(!inside.selectedIds.includes(FEEL_FRAME_ID), `B4 ${feel.viewportName}: a marquee drawn inside a frame does not select the frame`);
+  const aroundStart = await emptyPointNear(feel, { x: frame.rect.x - 12, y: frame.rect.y - 12 }, (point) => point.x < frame.rect.x && point.y < frame.rect.y);
+  const aroundEnd = { x: frame.rect.x + frame.rect.width + 12, y: frame.rect.y + frame.rect.height + 12 };
+  const around = await assertMarqueeSelects(feel, 'around a frame', aroundStart, aroundEnd, [frame]);
+  lines.push(around.line);
+  assert.ok(around.selectedIds.includes(FEEL_FRAME_ID), `B4 ${feel.viewportName}: a marquee around a frame selects the frame`);
+  await clearSelection(feel);
+  await removeFeelFrame(feel);
+  lines.push(...await measureTurnedSelect(feel));
+  return lines;
+}
+
 export async function assertBoardFeel(page: Page, viewport: Viewport): Promise<string> {
   const feel = await openFeelBoard(page, viewport);
-  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan];
+  const rowMeasures = [measureWheelZoom, measureTouchPinch, measurePan, measureSelect];
   const lines: string[] = [];
   for (const measureRow of rowMeasures) lines.push(...await measureRow(feel));
   return lines.join('; ');

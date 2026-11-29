@@ -255,7 +255,7 @@ async function verifyDragPlacement(open: OpenBoard): Promise<void> {
   await boardWithout(open, 'Delete removes the dragged note', (element) => element.id === draggedOut.id);
 }
 
-async function clipboardEventText(page: Page, eventType: 'copy' | 'cut' | 'paste', pastedText = ''): Promise<string> {
+export async function clipboardEventText(page: Page, eventType: 'copy' | 'cut' | 'paste', pastedText = ''): Promise<string> {
   return page.evaluate(({ type, text }) => {
     const clipboardData = new DataTransfer();
     if (text) clipboardData.setData('text/plain', text);

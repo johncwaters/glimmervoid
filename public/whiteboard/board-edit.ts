@@ -976,7 +976,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
     marquee.outline.setAttribute('width', String(area.width));
     marquee.outline.setAttribute('height', String(area.height));
     if (marquee.placementTool) return;
-    const nextSelectedIds = new Set([...marquee.baseSelection, ...renderer.elementsInRect(area)]);
+    const nextSelectedIds = new Set([...marquee.baseSelection, ...renderer.elementsMarqueeSelects(area)]);
     if (nextSelectedIds.size === selectedIds.size && [...nextSelectedIds].every((elementId) => selectedIds.has(elementId))) return;
     setSelection(nextSelectedIds);
   }

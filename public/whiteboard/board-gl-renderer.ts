@@ -55,6 +55,7 @@ interface BoardRenderer {
   boundsOf(elementId: string): Rect | null;
   boxTextRectsOf(boxId: string): BoxTextRects | null;
   elementsInRect(area: Rect): string[];
+  elementsMarqueeSelects(area: Rect): string[];
   boxIdsAt(point: Point): string[];
   setSelection(selectedIds: ReadonlySet<string>): void;
   setReviewMarks(marks: ReviewMarks): void;
@@ -133,6 +134,39 @@ function isInside(point: Point, rect: Rect, slop = 0): boolean {
 
 function isRectInside(inner: Rect, outer: Rect): boolean {
   return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+}
+
+function isRectOverlapping(first: Rect, second: Rect): boolean {
+  return first.x < second.x + second.width && second.x < first.x + first.width && first.y < second.y + second.height && second.y < first.y + first.height;
+}
+
+function isInsideArea(element: LaidOutElement, area: Rect): boolean {
+  return element.kind !== 'wire' && isRectInside(element, area);
+}
+
+function cornersOf(rect: Rect): Point[] {
+  return [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y }, { x: rect.x + rect.width, y: rect.y + rect.height }, { x: rect.x, y: rect.y + rect.height }];
+}
+
+function isProjectionOverlapping(first: readonly Point[], second: readonly Point[], axis: Point): boolean {
+  const firstProjections = first.map((corner) => corner.x * axis.x + corner.y * axis.y);
+  const secondProjections = second.map((corner) => corner.x * axis.x + corner.y * axis.y);
+  return Math.min(...firstProjections) < Math.max(...secondProjections) && Math.min(...secondProjections) < Math.max(...firstProjections);
+}
+
+function isDrawnBoxOverlapping(box: LaidOutBox, area: Rect): boolean {
+  if (box.angle === 0) return isRectOverlapping(box, area);
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const radians = (box.angle * Math.PI) / 180;
+  const axes = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: Math.cos(radians), y: Math.sin(radians) }, { x: -Math.sin(radians), y: Math.cos(radians) }];
+  const boxCorners = cornersOf(box).map((corner) => rotatedAbout(corner, center, box.angle));
+  const areaCorners = cornersOf(area);
+  return axes.every((axis) => isProjectionOverlapping(boxCorners, areaCorners, axis));
+}
+
+function isMarqueeSelecting(element: LaidOutElement, area: Rect): boolean {
+  if (element.kind === 'box') return isDrawnBoxOverlapping(element, area);
+  return isInsideArea(element, area);
 }
 
 function createColorReader(host: HTMLElement): { colorOf: (expression: string) => Rgba; sizeOf: (expression: string) => number; dispose: () => void } {
@@ -865,19 +899,19 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
     return boxIds;
   }
 
-  function elementsInRect(area: Rect): string[] {
+  function elementIdsWhere(area: Rect, isMatch: (element: LaidOutElement, area: Rect) => boolean): string[] {
     const current = scene;
     if (!current) return [];
-    const inside: string[] = [];
+    const matched: string[] = [];
     forEachSlotTouching(current.grid, area, (slot) => {
       const elementId = current.geometries[slot]?.id ?? '';
       const element = preview?.hiddenIds.has(elementId) ? undefined : current.elementById.get(elementId);
-      if (element && element.kind !== 'wire' && isRectInside(element, area)) inside.push(element.id);
+      if (element && isMatch(element, area)) matched.push(element.id);
     });
     for (const element of preview?.elementById.values() ?? []) {
-      if (element.kind !== 'wire' && isRectInside(element, area)) inside.push(element.id);
+      if (isMatch(element, area)) matched.push(element.id);
     }
-    return inside;
+    return matched;
   }
 
   function clear(): void {
@@ -945,7 +979,8 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
     hitTest,
     boundsOf,
     boxTextRectsOf,
-    elementsInRect,
+    elementsInRect: (area) => elementIdsWhere(area, isInsideArea),
+    elementsMarqueeSelects: (area) => elementIdsWhere(area, isMarqueeSelecting),
     boxIdsAt,
     setSelection: (nextSelectedIds) => {
       selectedIds = nextSelectedIds;

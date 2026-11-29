@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A button with a keyboard shortcut no longer looks like a button inside a button.** Show on board, Allow, Deny, Send and every other button that shows its key now draw no outline of their own and keep the key cap's. On the phone, where no key shows, buttons keep their outline.
 - **`glimmervoid doctor` shows the exact command each ACP agent launches.** Each ACP agent line now starts with the full command Studio runs, such as `npx -y @agentclientprotocol/claude-agent-acp@0.112.0`, then where it resolves on PATH, or that it is not found on PATH.
 - **Studio runs Claude Code on a machine with no Node tools.** When `npx` is not on PATH, the first Claude Code session in Studio downloads the pinned Claude Code adapter release once (about 230 MB, checked against its pinned checksum) and says so in its chat while it downloads; later sessions start it straight away. A failed download fails the session start with the reason. Where `npx` is on PATH, nothing changes, and `glimmervoid doctor` says which of the two will happen.
+- **Dragging a selection box on a board selects every box it touches.** Before, a box was selected only when the selection box covered all of it. A frame is still selected only when the selection box covers the whole frame, so dragging inside a frame picks its boxes and not the frame; wires and code map cards are still never picked by a drag.
 
 ## [0.67.1] - 2026-11-28
 
