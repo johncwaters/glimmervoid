@@ -1,4 +1,4 @@
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 import type { CLIENT_MESSAGE_CLASS, CollectionName } from '#shared/contracts/control/message-classes.ts';
 import type { Layout } from './cases-core.ts';
 import { ACTION_CONTINUITY_STUBS, COLLECTION_CONTINUITY_STUBS } from './continuity-stubs.ts';
@@ -154,6 +154,87 @@ async function openSettingsSection(page: Page, layout: Layout, sectionName: stri
   const navItem = page.locator('button.settings-view-nav-item', { hasText: new RegExp(`^${sectionName}$`) }).first();
   await navItem.waitFor({ state: 'visible', timeout: 5000 });
   await navItem.click();
+}
+
+const SETTINGS_TEXT_FIELD_SELECTOR = 'input[aria-labelledby="team-review-org"]';
+const SETTINGS_LIST_FIELD_SELECTOR = 'textarea[aria-labelledby="github-teams"]';
+const SETTINGS_KEY_SETTLE_MS = 300;
+
+async function countSettingsUpdatesDuring(page: Page, faults: ControlFaultController, keyActions: () => Promise<void>): Promise<number> {
+  faults.startCountingClientFrames();
+  await keyActions();
+  await page.waitForTimeout(SETTINGS_KEY_SETTLE_MS);
+  return faults.stopCountingClientFrames().filter((frameType) => frameType === 'update-settings').length;
+}
+
+interface DraftKeydown {
+  key: string;
+  keyCode: number;
+  isComposing: boolean;
+}
+
+async function checkKeydownKeepsDraft(page: Page, faults: ControlFaultController, field: Locator, draftText: string, keydown: DraftKeydown, keydownName: string): Promise<string | null> {
+  const updatesDuringKeydown = await countSettingsUpdatesDuring(page, faults, async () => {
+    await field.fill(draftText);
+    await field.evaluate((element, keydownInit) => {
+      const keydownEvent = new KeyboardEvent('keydown', { key: keydownInit.key, isComposing: keydownInit.isComposing, bubbles: true, cancelable: true });
+      Object.defineProperty(keydownEvent, 'keyCode', { value: keydownInit.keyCode });
+      element.dispatchEvent(keydownEvent);
+    }, keydown);
+  });
+  const textAfterKeydown = await field.inputValue();
+  if (textAfterKeydown !== draftText) return `${keydownName} changed the text setting to ${JSON.stringify(textAfterKeydown)}`;
+  if (updatesDuringKeydown !== 0) return `${keydownName} sent ${updatesDuringKeydown} settings update(s)`;
+  return null;
+}
+
+async function verifySettingsFieldKeys(page: Page, layout: Layout, faults: ControlFaultController): Promise<string | null> {
+  await openSettingsSection(page, layout, 'Reviews');
+  const textField = page.locator(SETTINGS_TEXT_FIELD_SELECTOR).first();
+  await textField.waitFor({ state: 'visible', timeout: 5000 });
+  const savedText = await textField.inputValue();
+  const draftText = `${savedText}harness-draft`;
+  const compositionFailure = await checkKeydownKeepsDraft(page, faults, textField, draftText, { key: 'Enter', keyCode: 13, isComposing: true }, 'Enter during text composition');
+  if (compositionFailure) return compositionFailure;
+  const imeKeyCodeFailure = await checkKeydownKeepsDraft(page, faults, textField, draftText, { key: 'Enter', keyCode: 229, isComposing: false }, 'Enter with IME key code 229');
+  if (imeKeyCodeFailure) return imeKeyCodeFailure;
+  const processKeyFailure = await checkKeydownKeepsDraft(page, faults, textField, draftText, { key: 'Process', keyCode: 13, isComposing: false }, 'The IME Process key');
+  if (processKeyFailure) return processKeyFailure;
+  const updatesDuringEscape = await countSettingsUpdatesDuring(page, faults, () => textField.press('Escape'));
+  const textAfterEscape = await textField.inputValue();
+  if (textAfterEscape !== savedText) return `Escape left the text setting at ${JSON.stringify(textAfterEscape)} instead of its saved value ${JSON.stringify(savedText)}`;
+  if (updatesDuringEscape !== 0) return `Escape in a text setting sent ${updatesDuringEscape} settings update(s)`;
+  const listField = page.locator(SETTINGS_LIST_FIELD_SELECTOR).first();
+  await listField.waitFor({ state: 'visible', timeout: 5000 });
+  const savedListText = await listField.inputValue();
+  const listDraftText = 'harness-org/harness-team';
+  const updatesDuringShiftEnter = await countSettingsUpdatesDuring(page, faults, async () => {
+    await listField.fill(listDraftText);
+    await listField.press('Shift+Enter');
+  });
+  const listTextAfterShiftEnter = await listField.inputValue();
+  if (listTextAfterShiftEnter !== `${listDraftText}\n`) return `Shift+Enter in a list setting left ${JSON.stringify(listTextAfterShiftEnter)} instead of starting a new line`;
+  if (updatesDuringShiftEnter !== 0) return `Shift+Enter in a list setting sent ${updatesDuringShiftEnter} settings update(s)`;
+  await listField.press('Escape');
+  const listTextAfterEscape = await listField.inputValue();
+  if (listTextAfterEscape !== savedListText) return `Escape left the list setting at ${JSON.stringify(listTextAfterEscape)} instead of its saved value ${JSON.stringify(savedListText)}`;
+  faults.failRequestType('update-settings', 'Harness holds this save');
+  const updatesDuringTextEnter = await countSettingsUpdatesDuring(page, faults, async () => {
+    await textField.fill(draftText);
+    await textField.press('Enter');
+  });
+  const updatesDuringListEnter = await countSettingsUpdatesDuring(page, faults, async () => {
+    await listField.fill(listDraftText);
+    await listField.press('Enter');
+  });
+  faults.clearFailedRequestTypes();
+  await textField.press('Escape');
+  await listField.press('Escape');
+  if (updatesDuringTextEnter !== 1) return `Enter in a text setting sent ${updatesDuringTextEnter} settings update(s) instead of one`;
+  if (updatesDuringListEnter !== 1) return `Enter in a list setting sent ${updatesDuringListEnter} settings update(s) instead of one`;
+  const listTextAfterRestore = await listField.inputValue();
+  if (listTextAfterRestore !== savedListText) return `the list setting stayed at ${JSON.stringify(listTextAfterRestore)} instead of its saved value ${JSON.stringify(savedListText)} after its held save`;
+  return null;
 }
 
 async function openPacksScreen(page: Page, layout: Layout): Promise<void> {
@@ -1632,6 +1713,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           await openPacksScreen(page, layout);
           await openSettingsSection(page, layout, null);
         },
+        verifyAfterReturn: () => verifySettingsFieldKeys(page, layout, ctx.faults),
         cleanup: async () => {},
       };
     },
