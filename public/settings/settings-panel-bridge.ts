@@ -11,16 +11,16 @@ import { LANE_TITLES, laneChoiceOf } from './settings-accounts-core.ts';
 import { accountPlanLimitsOf, usageStatusLines } from '../usage/usage-store.ts';
 import updateSettingsAction, { requestTelegramTest, requestTelemetryDeletion } from '../state/actions/update-settings.ts';
 import { patchSettingsPayload } from '../state/collections/settings.ts';
+import { latestUpdateJournal, latestUpdateStatus, onUpdateApplied } from '../state/collections/update.ts';
 import { refreshSettingsStatus as refreshSettingsRowsStatus, setSettingsPayload } from './settings-panel-state.ts';
 import { INITIAL_WORKFLOW_RULES_UI_STATE, SAVED_STATUS_MS, clearWorkflowRuleSaved, decideTelegramTestOutcome, decideTelemetryDeletionOutcome, markWorkflowRuleFailed, markWorkflowRulePending, markWorkflowRuleSaved } from './settings-view-core.ts';
 import type { WorkflowRuleToggleRow } from './settings-view-core.ts';
 import type { PlanLimits, PlanLimitsVendor } from '../usage/usage-store-core.ts';
-import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import updateApplyAction from '../state/actions/update-apply.ts';
 import updateCheckAction from '../state/actions/update-check.ts';
 import { IDLE_UPDATE_REQUEST, reduceUpdateRequest, shouldAutoCheckUpdates, updateErrorText } from '../updates-view-core.ts';
-import type { UpdateRequestEvent, UpdateRequestState, UpdateStatusView } from '../updates-view-core.ts';
+import type { UpdateRequestEvent, UpdateRequestState } from '../updates-view-core.ts';
 import type { PrimaryViewDefinition } from '../view-registry-core.ts';
 
 export type SettingsUiEvent =
@@ -38,8 +38,6 @@ interface SectionActivation {
   isLink: boolean;
 }
 
-let updateStatus: UpdateStatusView | null = null;
-let updateJournal: UpdateJournal | null = null;
 let updateRequest: UpdateRequestState = IDLE_UPDATE_REQUEST;
 let lastAutoUpdateCheckAt: number | null = null;
 let isUpdateCheckInFlight = false;
@@ -65,8 +63,8 @@ export function onSettingsUiEvent(listener: (event: SettingsUiEvent) => void): (
 
 export function settingsUpdateState() {
   return {
-    status: updateStatus,
-    journal: updateJournal,
+    status: latestUpdateStatus(),
+    journal: latestUpdateJournal(),
     request: updateRequest,
     lastAutoCheckAt: lastAutoUpdateCheckAt,
     isCheckInFlight: isUpdateCheckInFlight,
@@ -106,28 +104,32 @@ export function isAwaitingUpdateStatusForAutoCheck(): boolean {
 }
 
 export function checkUpdatesIfStale(checkForUpdates: unknown): void {
-  if (!updateStatus) {
+  const status = latestUpdateStatus();
+  if (!status) {
     isAutoUpdateCheckAwaitingStatus = true;
     return;
   }
   isAutoUpdateCheckAwaitingStatus = false;
-  const isStale = shouldAutoCheckUpdates({ status: updateStatus, checkForUpdates, now: clock.nowMs(), lastAutoCheckAt: lastAutoUpdateCheckAt });
+  const isStale = shouldAutoCheckUpdates({ status, checkForUpdates, now: clock.nowMs(), lastAutoCheckAt: lastAutoUpdateCheckAt });
   if (isStale) void requestUpdateCheck();
 }
 
-export function applySettingsUpdateStatus(status: unknown): void {
-  updateStatus = status as UpdateStatusView;
+function noteUpdateStatusApplied(): void {
   isUpdateCheckInFlight = false;
   updateCheckSendFailure = null;
   updateRequest = reduceUpdateRequest(updateRequest, 'status-frame');
   notifyUiEvent({ kind: 'update', frame: 'status' });
 }
 
-export function applySettingsUpdateProgress(journal: unknown): void {
-  updateJournal = journal as UpdateJournal;
+function noteUpdateProgressApplied(): void {
   updateRequest = reduceUpdateRequest(updateRequest, 'progress-frame');
   notifyUiEvent({ kind: 'update', frame: 'progress' });
 }
+
+onUpdateApplied((message) => {
+  if (message.type === 'update-status') noteUpdateStatusApplied();
+  if (message.type === 'update-progress') noteUpdateProgressApplied();
+});
 
 export function applySettingsUpdateError(message: { scope?: string; message: string }): boolean {
   if (message.scope !== 'update') return false;

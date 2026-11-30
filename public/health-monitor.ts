@@ -3,6 +3,7 @@ import { sendControlMsg } from './control-ws.ts';
 import { escapeMarkup } from '#shared/escape-markup.ts';
 import { el } from './dom-helpers.ts';
 import { createPressable } from './ui/pressable.ts';
+import { latestHealthSnapshot, onHealthSnapshot } from './state/collections/health.ts';
 import { anomalyCount, shouldShowHealthMonitor } from './health-monitor-core.ts';
 import type { HealthAnomalies } from './health-monitor-core.ts';
 import { clock } from '#shared/clock.ts';
@@ -48,7 +49,6 @@ export interface HealthSnapshot {
   anomalies: HealthAnomalies;
 }
 
-let _latest: HealthSnapshot | null = null;
 let _debugModeEnabled = false;
 let _expanded = false;
 let _root: HTMLDivElement | null = null;
@@ -111,8 +111,8 @@ function buildPanel() {
 }
 
 function renderSummary() {
-  if (!_statsEl || !_latest) return;
-  const s = _latest;
+  const s = latestHealthSnapshot();
+  if (!_statsEl || !s) return;
   const anomalies = anomalyCount(s.anomalies);
   _statsEl.innerHTML = `
     <span class="health-stat"><span class="health-stat-label">Heap</span> ${formatBytes(s.process.heapUsed)}</span>
@@ -128,8 +128,8 @@ function renderSummary() {
 }
 
 function renderDetail() {
-  if (!_detailEl || !_latest) return;
-  const s = _latest;
+  const s = latestHealthSnapshot();
+  if (!_detailEl || !s) return;
   const p = s.process;
   const w = s.websockets;
   const sess = s.sessions;
@@ -218,10 +218,11 @@ function renderDetail() {
 
 function updateHealthMonitorVisibility() {
   if (!_root) return;
-  const isVisible = shouldShowHealthMonitor(_debugModeEnabled, _latest?.anomalies);
+  const latest = latestHealthSnapshot();
+  const isVisible = shouldShowHealthMonitor(_debugModeEnabled, latest?.anomalies);
   const wasHidden = _root.hidden;
   _root.hidden = !isVisible;
-  if (isVisible && wasHidden && _latest) {
+  if (isVisible && wasHidden && latest) {
     renderSummary();
     if (_expanded) renderDetail();
   }
@@ -240,10 +241,11 @@ export function mountHealthMonitor(parent: HTMLElement) {
   return panel;
 }
 
-export function applyHealthSnapshot(stats: HealthSnapshot) {
-  _latest = stats;
+function paintHealthSnapshot() {
   updateHealthMonitorVisibility();
   if (!_root || _root.hidden) return;
   renderSummary();
   if (_expanded) renderDetail();
 }
+
+onHealthSnapshot(paintHealthSnapshot);

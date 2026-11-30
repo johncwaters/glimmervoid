@@ -75,6 +75,9 @@ const MODULE_URLS = {
   settingsBridge: '/settings/settings-panel-bridge.ts',
   agentLogins: '/agent-logins.ts',
   secretsSettings: '/secrets/secrets-settings.ts',
+  serverPower: '/server-power.ts',
+  healthMonitor: '/health-monitor.ts',
+  reviewStore: '/review/review-store.ts',
   secretApprovalsCollection: '/state/collections/secret-approvals.ts',
   dialogs: '/dialogs.ts',
   agentAccountsCollection: '/state/collections/agent-accounts.ts',
@@ -1278,6 +1281,150 @@ function secretsActionCase(name: 'secret-revoke' | 'age-file-remove', rowTitle: 
     },
   };
 }
+
+async function ingestStoreMessage(page: Page, message: Record<string, unknown>): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.ingest]);
+  await page.evaluate(({ ingestUrl, storeMessage }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    const route = (cache[ingestUrl].ingestControlMessage as (message: Record<string, unknown>) => string)(storeMessage);
+    if (route !== 'collection') throw new Error(`${String(storeMessage.type)} was not handled by the store`);
+  }, { ingestUrl: MODULE_URLS.ingest, storeMessage: message });
+}
+
+function currentUpdateStatus(): Record<string, unknown> {
+  return { type: 'update-status', current: '0.66.0', latest: '0.66.0', updateAvailable: false, flavor: 'npm', checkedAt: Date.now() };
+}
+
+interface StoreReaderCaseSpec {
+  name: CollectionName;
+  show: (ctx: ContinuityCaseContext) => Promise<void>;
+  problem: (ctx: ContinuityCaseContext) => Promise<string | null>;
+  restore: (ctx: ContinuityCaseContext) => Promise<void>;
+}
+
+function storeReaderCase({ name, show, problem, restore }: StoreReaderCaseSpec): CollectionContinuityCase {
+  return {
+    name,
+    checks: ['C3', 'C4'],
+    async prepare(ctx) {
+      const { page, layout } = ctx;
+      await openFocusBoard(page, layout);
+      await show(ctx);
+      const problemWhenShown = await problem(ctx);
+      if (problemWhenShown !== null) throw new Error(problemWhenShown);
+      return {
+        listSelector: 'body',
+        scrollSelector: 'body',
+        focusSelector: null,
+        switchAwayAndBack: async () => {
+          await openPacksScreen(page, layout);
+          await openFocusBoard(page, layout);
+        },
+        verifyAfterReturn: () => problem(ctx),
+        cleanup: () => restore(ctx),
+      };
+    },
+  };
+}
+
+async function isShutdownOffered(page: Page): Promise<boolean> {
+  await preloadModules(page, [MODULE_URLS.serverPower]);
+  return page.evaluate((serverPowerUrl) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    return (cache[serverPowerUrl].isShutdownShown as () => boolean)();
+  }, MODULE_URLS.serverPower);
+}
+
+const CONTINUITY_HEALTH_SNAPSHOT = {
+  uptimeSeconds: 60,
+  process: { rss: 1, heapUsed: 1, heapTotal: 1, external: 1, arrayBuffers: 1, activeResources: 1 },
+  sessions: { total: 0, alivePty: 0, totalDataListeners: 0, totalOutputBufferBytes: 0, list: [] },
+  websockets: { control: 1, data: 0, dataPerSessionTotal: 0 },
+  anomalies: { listenerMismatch: false, orphanPty: false, destroyedReachable: false },
+};
+
+async function setHealthFooterShown(page: Page, isShown: boolean): Promise<void> {
+  await preloadModules(page, [MODULE_URLS.healthMonitor]);
+  await page.evaluate(({ healthUrl, isDebugMode }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    (cache[healthUrl].setHealthMonitorDebugMode as (on: boolean) => void)(isDebugMode);
+  }, { healthUrl: MODULE_URLS.healthMonitor, isDebugMode: isShown });
+}
+
+const CONTINUITY_UPDATE_VERSION = '99.1.0';
+
+const CONTINUITY_JOURNAL = { state: 'running', fromSha: null, toSha: null, toVersion: CONTINUITY_UPDATE_VERSION, channel: 'release', steps: [], activeStep: null, reason: null, startedAt: 1, finishedAt: null };
+
+const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
+  storeReaderCase({
+    name: 'client-trust',
+    show: async ({ page }) => {
+      await ingestStoreMessage(page, { type: 'client-trust', trust: 'local' });
+      if (!(await isShutdownOffered(page))) throw new Error('a local dashboard was not offered Shut down');
+      await ingestStoreMessage(page, { type: 'client-trust', trust: 'remote' });
+    },
+    problem: async ({ page }) => (await isShutdownOffered(page) ? 'a remote dashboard was offered Shut down' : null),
+    restore: ({ page }) => ingestStoreMessage(page, { type: 'client-trust', trust: 'local' }),
+  }),
+  storeReaderCase({
+    name: 'health',
+    show: async ({ page }) => {
+      await setHealthFooterShown(page, true);
+      await page.evaluate(() => document.querySelector('.health-stats')?.replaceChildren());
+      await ingestStoreMessage(page, { type: 'health-snapshot', stats: CONTINUITY_HEALTH_SNAPSHOT });
+    },
+    problem: ({ page }) => page.evaluate(() => {
+      const footerText = document.querySelector('.health-footer:not([hidden]) .health-stats')?.textContent ?? '';
+      return footerText.includes('Uptime') ? null : `the health footer showed no snapshot: ${footerText}`;
+    }),
+    restore: ({ page }) => setHealthFooterShown(page, false),
+  }),
+  storeReaderCase({
+    name: 'update',
+    show: async ({ page }) => {
+      await preloadModules(page, [MODULE_URLS.settingsBridge]);
+      await ingestStoreMessage(page, { ...currentUpdateStatus(), latest: CONTINUITY_UPDATE_VERSION, updateAvailable: true });
+      await ingestStoreMessage(page, { type: 'update-progress', journal: CONTINUITY_JOURNAL });
+    },
+    problem: ({ page }) => page.evaluate(({ bridgeUrl, version }) => {
+      const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+      const { status, journal } = (cache[bridgeUrl].settingsUpdateState as () => { status: { latest?: string } | null; journal: { toVersion?: string } | null })();
+      if (status?.latest !== version) return `Settings read latest ${String(status?.latest)}`;
+      if (journal?.toVersion !== version) return `Settings read journal ${String(journal?.toVersion)}`;
+      const noticeText = document.getElementById('update-notice')?.textContent ?? '';
+      return noticeText.includes(version) ? null : `the update notice read "${noticeText}"`;
+    }, { bridgeUrl: MODULE_URLS.settingsBridge, version: CONTINUITY_UPDATE_VERSION }),
+    restore: async ({ page }) => {
+      await ingestStoreMessage(page, currentUpdateStatus());
+      await ingestStoreMessage(page, { type: 'update-progress', journal: { ...CONTINUITY_JOURNAL, state: 'idle' } });
+    },
+  }),
+  storeReaderCase({
+    name: 'verification',
+    show: async ({ page, sessionId }) => {
+      await preloadModules(page, [MODULE_URLS.reviewStore]);
+      await page.evaluate(({ reviewUrl, targetSessionId }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        Reflect.set(window, '__continuityReviewChanges', 0);
+        const unsubscribe = (cache[reviewUrl].onReviewChange as (listener: (id: string) => void) => () => void)((id) => {
+          if (id === targetSessionId) Reflect.set(window, '__continuityReviewChanges', Number(Reflect.get(window, '__continuityReviewChanges')) + 1);
+        });
+        Reflect.set(window, '__continuityReviewUnsubscribe', unsubscribe);
+      }, { reviewUrl: MODULE_URLS.reviewStore, targetSessionId: sessionId });
+      await ingestStoreMessage(page, { type: 'verification-run', id: sessionId, run: { sessionId, sig: 'continuity', status: 'running', checks: [], finishedAt: null } });
+    },
+    problem: ({ page, sessionId }) => page.evaluate(({ reviewUrl, targetSessionId }) => {
+      const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+      const review = (cache[reviewUrl].reviewOf as (id: string) => { verification: { status: string } | null } | null)(targetSessionId);
+      if (review?.verification?.status !== 'running') return `the review read checks ${String(review?.verification?.status)}`;
+      return Number(Reflect.get(window, '__continuityReviewChanges')) > 0 ? null : 'the review was not told its checks changed';
+    }, { reviewUrl: MODULE_URLS.reviewStore, targetSessionId: sessionId }),
+    restore: async ({ page, sessionId }) => {
+      await page.evaluate(() => (Reflect.get(window, '__continuityReviewUnsubscribe') as () => void)());
+      await ingestStoreMessage(page, { type: 'verification-run', id: sessionId, run: null });
+    },
+  }),
+];
 
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
   {
@@ -2642,9 +2789,11 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await page.evaluate((bridgeUrl) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
         const applyError = cache[bridgeUrl].applySettingsUpdateError as (msg: { scope: string; message: string }) => boolean;
-        const applyStatus = cache[bridgeUrl].applySettingsUpdateStatus as (status: Record<string, unknown>) => void;
         applyError({ scope: 'update', message: '' });
-        applyStatus({ current: '0.66.0', latest: '0.67.0', updateAvailable: true, flavor: 'npm', checkedAt: Date.now() });
+      }, MODULE_URLS.settingsBridge);
+      await ingestStoreMessage(page, { ...currentUpdateStatus(), latest: '0.67.0', updateAvailable: true });
+      await page.evaluate((bridgeUrl) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
         const readState = cache[bridgeUrl].settingsUpdateState as () => { request: { requested: boolean } };
         const readRequested = (): string => String(readState().request.requested);
         Reflect.set(window, '__continuityActiveAction', {
@@ -2667,10 +2816,9 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           await page.evaluate((bridgeUrl) => {
             const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
             const applyError = cache[bridgeUrl].applySettingsUpdateError as (msg: { scope: string; message: string }) => boolean;
-            const applyStatus = cache[bridgeUrl].applySettingsUpdateStatus as (status: Record<string, unknown>) => void;
             applyError({ scope: 'update', message: '' });
-            applyStatus({ current: '0.66.0', latest: '0.66.0', updateAvailable: false, flavor: 'npm', checkedAt: Date.now() });
           }, MODULE_URLS.settingsBridge);
+          await ingestStoreMessage(page, currentUpdateStatus());
         },
       };
     },
@@ -2681,10 +2829,9 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     async prepare(ctx, check) {
       const { page, faults } = ctx;
       await preloadModules(page, [MODULE_URLS.settingsBridge, MODULE_URLS.updateCheck]);
+      await ingestStoreMessage(page, currentUpdateStatus());
       await page.evaluate(({ bridgeUrl, trackCompletion }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const applyStatus = cache[bridgeUrl].applySettingsUpdateStatus as (status: Record<string, unknown>) => void;
-        applyStatus({ current: '0.66.0', latest: '0.66.0', updateAvailable: false, flavor: 'npm', checkedAt: Date.now() });
         const readState = cache[bridgeUrl].settingsUpdateState as () => {
           isCheckInFlight: boolean;
           lastAutoCheckAt: number | null;
@@ -2716,10 +2863,9 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           await page.evaluate((bridgeUrl) => {
             const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
             const applyError = cache[bridgeUrl].applySettingsUpdateError as (msg: { scope: string; message: string }) => boolean;
-            const applyStatus = cache[bridgeUrl].applySettingsUpdateStatus as (status: Record<string, unknown>) => void;
             applyError({ scope: 'update', message: '' });
-            applyStatus({ current: '0.66.0', latest: '0.66.0', updateAvailable: false, flavor: 'npm', checkedAt: Date.now() });
           }, MODULE_URLS.settingsBridge);
+          await ingestStoreMessage(page, currentUpdateStatus());
         },
       };
     },
@@ -3080,5 +3226,6 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
       };
     },
   },
+  ...STORE_READER_CASES,
   ...COLLECTION_CONTINUITY_STUBS,
 ];

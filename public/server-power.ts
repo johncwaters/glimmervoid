@@ -1,8 +1,8 @@
-import { createSignal } from 'solid-js';
 import { shouldShowServerAction } from '#shared/client-trust.ts';
 import { sendControlMsg } from './control-ws.ts';
 import { getSessionCount } from './session-card/lifecycle.ts';
 import { openConfirmDialog } from './session-card/modal.ts';
+import clientTrustCollection from './state/collections/client-trust.ts';
 
 interface ServerPowerAction {
   type: 'restart-server' | 'shutdown';
@@ -12,8 +12,6 @@ interface ServerPowerAction {
   idleMessage: string;
   actionAfterKillingSessions: string;
 }
-
-const [isShutdownShown, setIsShutdownShown] = createSignal(false);
 
 function confirmServerPowerAction({ type, title, confirmLabel, danger, idleMessage, actionAfterKillingSessions }: ServerPowerAction) {
   const count = getSessionCount();
@@ -30,8 +28,9 @@ function confirmServerShutdown() {
   confirmServerPowerAction({ type: 'shutdown', title: 'Shut Down Server', confirmLabel: 'Shut Down', danger: true, idleMessage: 'Shut down the server?', actionAfterKillingSessions: 'shut down the server' });
 }
 
-function applyClientTrust(trust: unknown) {
-  setIsShutdownShown(shouldShowServerAction('shutdown', trust));
+function isShutdownShown(): boolean {
+  const { trust } = clientTrustCollection.state;
+  return trust !== null && shouldShowServerAction('shutdown', trust);
 }
 
-export { applyClientTrust, confirmServerRestart, confirmServerShutdown, isShutdownShown };
+export { confirmServerRestart, confirmServerShutdown, isShutdownShown };

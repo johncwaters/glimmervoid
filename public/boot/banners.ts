@@ -14,6 +14,7 @@ import { shouldShowTelemetryNotice } from '../telemetry-notice-core.ts';
 import { claimStarRequest, getDismissedUpdate, isStarRequestClaimed, isTelemetryNoticeDismissed, setDismissedUpdate, setTelemetryNoticeDismissed } from '../ui-prefs.ts';
 import { updateBanner } from '../updates-view-core.ts';
 import { confirmServerRestart } from '../server-power.ts';
+import { onUpdateApplied } from '../state/collections/update.ts';
 
 const UPDATES_SECTION_HREF = createSettingsLink(UPDATES_SECTION_ID, UPDATES_ACTIONS_SETTING_ID, 'Update').href;
 
@@ -98,6 +99,10 @@ function showUpdateBanner(msg: ServerMessageOf<'update-status'>) {
     setDismissedUpdate(identity);
   };
 }
+
+onUpdateApplied((message) => {
+  if (message.type === 'update-status') showUpdateBanner(message);
+});
 
 function showPostTurnLeftoversBanner({ repositories, command }: ServerMessageOf<'post-turn-leftovers'>) {
   if (repositories.length === 0) {
@@ -209,4 +214,4 @@ function showStarNotice() {
   });
 }
 
-export { isTipNoticeShown, showPostTurnLeftoversBanner, showStarNotice, showUpdateBanner, showYourDayNotice, syncTelemetryBanner };
+export { isTipNoticeShown, showPostTurnLeftoversBanner, showStarNotice, showYourDayNotice, syncTelemetryBanner };

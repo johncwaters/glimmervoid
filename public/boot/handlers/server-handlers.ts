@@ -1,25 +1,21 @@
-import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { reportHeaderError } from '../../action-status.ts';
 import '../../state/collections/agent-accounts.ts';
-import type { HealthSnapshot } from '../../health-monitor.ts';
-import { applyHealthSnapshot } from '../../health-monitor.ts';
+import '../../state/collections/client-trust.ts';
+import '../../state/collections/health.ts';
 import { applyHooksReport, applyLateHookResult } from '../../state/collections/hooks.ts';
 import '../../state/collections/repository-clones.ts';
 import { reportSessionProblem } from '../../session-card/card-problems.ts';
-import { applySettingsUpdateError, applySettingsUpdateProgress, applySettingsUpdateStatus } from '../../settings/settings-panel-bridge.ts';
+import { applySettingsUpdateError } from '../../settings/settings-panel-bridge.ts';
 import { applyTraceError } from '../../trace-store.ts';
-import { showPostTurnLeftoversBanner, showStarNotice, showUpdateBanner } from '../banners.ts';
+import { showPostTurnLeftoversBanner, showStarNotice } from '../banners.ts';
 import { SERVER_ERROR_SOURCE, showServerGoingDown } from '../connection-screen.ts';
 import type { DashboardHandlerTable } from '../core/message-dispatch-core.ts';
-import { applyClientTrust } from '../../server-power.ts';
 
 const messageHandlers = {
   'hooks-report':       (msg) => applyHooksReport(msg),
   'save-hook-result':   () => applyLateHookResult(),
   'delete-hook-result': () => applyLateHookResult(),
 
-  'update-status':      (msg) => { showUpdateBanner(msg); applySettingsUpdateStatus(msg); },
-  'update-progress':    (msg) => applySettingsUpdateProgress(msg.journal),
   'post-turn-leftovers': (msg) => showPostTurnLeftoversBanner(msg),
   'star-hint':          () => showStarNotice(),
   'error':              (msg) => {
@@ -29,9 +25,6 @@ const messageHandlers = {
     if (msg.id) { reportSessionProblem(msg.id, msg.message); return; }
     reportHeaderError({ source: SERVER_ERROR_SOURCE, message: msg.message });
   },
-  'health-snapshot':    (msg) => { if (msg.stats) applyHealthSnapshot(msg.stats as HealthSnapshot & ServerMessageOf<'health-snapshot'>['stats']); },
-
-  'client-trust':       (msg) => applyClientTrust(msg.trust),
   'shutting-down':      () => showServerGoingDown('Shutting down...', 'Shutting down sessions...'),
   'restarting':         () => showServerGoingDown('Restarting...', 'Restarting server...'),
 } satisfies DashboardHandlerTable;

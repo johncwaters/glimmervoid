@@ -1,12 +1,13 @@
 import { CHANGES_POLL_INTERVAL_MS } from '#shared/contracts/control-messages.ts';
 import { ChangeMap } from '#shared/contracts/change-map.ts';
 import { ReviewState } from '#shared/contracts/review-state.ts';
-import { VerificationRun } from '#shared/contracts/verification.ts';
+import type { VerificationRun } from '#shared/contracts/verification.ts';
 import { SessionReviewResult } from '#shared/contracts/session-review.ts';
 import type { ChangeMapView } from '#shared/change-map-view-core.ts';
 import { buildChangeMapView } from '#shared/change-map-view-core.ts';
 import { sendControlMsg } from '../control-ws.ts';
 import runSessionReviewAction from '../state/actions/run-session-review.ts';
+import { onVerificationRun, verificationRunOf } from '../state/collections/verification.ts';
 import { sessionIdOf, sessionUIs } from '../session-card/card-registry.ts';
 import { shouldDropDiffCache } from './diff-core.ts';
 import type { SessionDiffPayload } from './review-copy-core.ts';
@@ -32,7 +33,6 @@ const diffById = new Map<string, SessionDiffPayload | null>();
 const diffErrorById = new Map<string, string>();
 const mapById = new Map<string, ChangeMap | null>();
 const reviewStateById = new Map<string, ReviewState>();
-const verificationById = new Map<string, VerificationRun>();
 const reviewerResultById = new Map<string, SessionReviewResult>();
 const filesByPayload = new WeakMap<SessionDiffPayload, ReaderFile[]>();
 const changeMapViewByMap = new WeakMap<ChangeMap, ChangeMapView>();
@@ -98,7 +98,7 @@ export function reviewOf(sessionId: string): SessionReview | null {
     changeMapView: changeMapViewOf(mapById.get(sessionId)),
     isWorkspace: isWorkspaceSession(sessionId),
     reviewState: reviewStateById.get(sessionId) ?? null,
-    verification: verificationById.get(sessionId) ?? null,
+    verification: verificationRunOf(sessionId),
     reviewerResult: reviewerResultById.get(sessionId) ?? null,
   };
 }
@@ -185,19 +185,7 @@ export function setChangeMap(id: unknown, map: unknown) {
   announce(sessionId);
 }
 
-export function setVerificationRun(id: unknown, run: unknown) {
-  const sessionId = sessionIdOf(id);
-  if (!sessionId) return;
-  const parsed = VerificationRun.nullable().safeParse(run);
-  if (!parsed.success) return;
-  if (parsed.data === null || parsed.data.sessionId !== sessionId) {
-    verificationById.delete(sessionId);
-    announce(sessionId);
-    return;
-  }
-  verificationById.set(sessionId, parsed.data);
-  announce(sessionId);
-}
+onVerificationRun(announce);
 
 export function setSessionReviewResult(id: unknown, result: unknown) {
   const sessionId = sessionIdOf(id);

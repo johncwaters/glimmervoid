@@ -292,14 +292,10 @@
   },
   "legacyCollections": {
     "pending": [
-      "client-trust",
-      "health",
       "secrets",
       "session-previews",
       "session-review",
-      "session-wakes",
-      "update",
-      "verification"
+      "session-wakes"
     ],
     "frozen": [
       "community",
