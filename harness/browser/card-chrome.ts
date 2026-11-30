@@ -370,14 +370,19 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
     sentDecisions.push(frame);
     return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
   });
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: { ...SECRET_CARD, from: 'a vault whose name takes the row to a second line on a phone' } });
+  const readStatusRow = () => request.locator('.secret-request-status').evaluate((row) => ({ text: row instanceof HTMLElement ? row.innerText.replace(/\s+/g, ' ').trim() : '', height: row.getBoundingClientRect().height, cardHeight: row.closest('.secret-request')?.getBoundingClientRect().height }));
+  const statusRowBefore = await readStatusRow();
   await allowOnce.focus();
   await page.keyboard.press('Enter');
   await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(await readStatusRow(), { ...statusRowBefore, text: 'Waiting for the server' }, 'a pending choice says so in the status row and moves nothing');
   assert.deepEqual(await choices.evaluateAll((buttons) => buttons.map((choice) => (choice as HTMLButtonElement).disabled)), [true, true, true], 'the three choices stay disabled while a value is saved');
   await page.screenshot({ path: `${shotPrefix}--secret-saving.png` });
   await page.getByText('The server did not answer within 600 s.').first().waitFor({ timeout: SHORTENED_SAVE_TIMEOUT_MS + CHROME_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--secret-timeout.png` });
+  assert.deepEqual(await readStatusRow(), statusRowBefore, 'a save that timed out brings the row text back');
   assert.deepEqual(await choices.evaluateAll((buttons) => buttons.map((choice) => (choice as HTMLButtonElement).disabled)), [false, false, false], 'a save that timed out enables the choices');
   assert.equal(await field.inputValue(), SECRET_MARKER, 'a save that timed out keeps the typed value');
   assert.ok(await allowOnce.evaluate((choice) => choice === document.activeElement), 'a save that timed out returns focus to the pressed choice');
@@ -423,6 +428,10 @@ export async function verifyCardChrome(options: CardChromeOptions): Promise<stri
   await verifyCardLines(options);
   await verifyWakes(options);
   await verifyPullRequests(options);
-  await verifySecretRequest(options);
+  try {
+    await verifySecretRequest(options);
+  } finally {
+    options.faults.reset();
+  }
   return 'account, model, wakes and pull request dialogs, debug overlay, card lines and secret request keep their content, keys and focus';
 }

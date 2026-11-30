@@ -1,6 +1,7 @@
 import type { SecretRequestCard } from '#shared/contracts/secrets.ts';
 
 const WAITING_TEXT = 'Waiting on your password manager. Confirm there if it asks.';
+const DECISION_PENDING_TEXT = 'Waiting for the server';
 export const NEEDS_SOURCE_TEXT = 'Nothing is shared until you allow it. First, pick where Glimmervoid reads secrets from.';
 export const ALWAYS_ALLOW_HINT = 'Always allow skips this card for these names in this project. Your password manager may still ask you to confirm. Revoke it in Settings > Vault.';
 export const MISSING_VALUE_TEXT = 'Type the value to save it to the age file, then allow. Surrounding spaces and line breaks are dropped.';
@@ -8,7 +9,6 @@ export const SECRET_DESTINATION_TEXT = '.env.local in this worktree';
 
 interface SecretRequestDisplay {
   namesText: string;
-  status: 'needs-source' | 'reading' | 'route';
   readingText: string;
   fromText: string;
   needsSource: boolean;
@@ -18,17 +18,11 @@ interface SecretRequestDisplay {
   fieldNames: readonly string[];
 }
 
-function statusOf(card: SecretRequestCard): SecretRequestDisplay['status'] {
-  if (card.phase === 'needs-source') return 'needs-source';
-  return card.phase === 'reading' ? 'reading' : 'route';
-}
-
 export function secretRequestDisplayOf(card: SecretRequestCard): SecretRequestDisplay {
   const failure = card.phase === 'failed' ? card.failure : null;
   const isReading = card.phase === 'reading';
   return {
     namesText: namesText(card.names),
-    status: statusOf(card),
     readingText: `${card.readingName === null ? '' : `Reading ${card.readingName}. `}${WAITING_TEXT}`,
     fromText: card.from ?? '',
     needsSource: card.phase === 'needs-source',
@@ -37,6 +31,11 @@ export function secretRequestDisplayOf(card: SecretRequestCard): SecretRequestDi
     reason: failure === null ? card.reason : null,
     fieldNames: card.missingNames,
   };
+}
+
+export function statusTextOf({ isReading, readingText }: SecretRequestDisplay, isDecisionPending: boolean): string {
+  if (isReading) return readingText;
+  return isDecisionPending ? DECISION_PENDING_TEXT : '';
 }
 
 function namesText(names: readonly string[]): string {
