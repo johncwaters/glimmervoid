@@ -22,7 +22,7 @@ export interface FocusRailGroup<RowNode> extends RosterGroupHeaderModel {
 
 export type DropSide = 'before' | 'after';
 
-export type RowDrop =
+type RowDrop =
   | { kind: 'attach-shell'; shellId: string }
   | { kind: 'split-board' }
   | { kind: 'reorder' }

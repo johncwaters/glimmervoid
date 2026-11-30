@@ -5,7 +5,7 @@ import { ARCHIVED_BOARDS_ITEM, UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
 import { mountIsland } from '../ui/island.ts';
 import { RosterGroupHeader } from './RosterGroupHeader.tsx';
 
-export interface FocusRailEvents {
+interface FocusRailEvents {
   onAdd: (path: string | undefined, label: string | undefined) => void;
   onStatusKeyToggle: (isOpen: boolean) => void;
   onMouseDown: (event: MouseEvent) => void;
