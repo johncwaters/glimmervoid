@@ -170,7 +170,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     spawned.onExit(({ exitCode, signal }) => emit({ kind: "exit", exitCode, signal }));
   }
 
-  async function startAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv }: AgentStart): Promise<void> {
+  async function startAgent({ isStartSuperseded, resumePrompt, launchArgs }: AgentStart): Promise<void> {
     const port = options.startPort;
     const hooks = port.hooks();
     const launcher = port.launcher();
@@ -190,7 +190,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     const settingsArgs = [...hookInjection.args, ...mcpLaunch.args];
 
     port.armTitleGate();
-    const injectedEnv = { ...hookInjection.env, ...launcher.agentApiEnv(), ...launcher.packMcpEnv, ...mcpLaunch.env, ...launcher.gitEnv(), ...launchPlan.env, ...launchSecretEnv };
+    const injectedEnv = { ...hookInjection.env, ...launcher.agentApiEnv(), ...launcher.packMcpEnv, ...mcpLaunch.env, ...launcher.gitEnv() };
     const baseLaunchEnv = launcher.launchSpawnEnv();
     const spawnExtraEnv = Object.keys(injectedEnv).length > 0
       ? { ...(baseLaunchEnv || {}), ...injectedEnv }
@@ -207,7 +207,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     const agentArgs = adapter.buildArgs({
       dangerouslySkipPermissions: port.dangerouslySkipPermissions(),
       resumeSessionId,
-      extraArgs: [...port.extraArgs(), ...launchPlan.args, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
+      extraArgs: [...port.extraArgs(), ...launchArgs, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
       initialPrompt: launchPrompt,
     });
 

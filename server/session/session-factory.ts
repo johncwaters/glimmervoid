@@ -59,7 +59,6 @@ interface SessionFactoryDependencies {
   sharedPackMcpServers?: ((agentId: string) => PackMcpServer[]) | null;
 }
 
-const OPENROUTER_LAUNCH_REASON = 'the agent starts on OpenRouter with this key';
 const PACK_SERVER_LAUNCH_REASON = 'a pack MCP server sends it as a bearer token';
 
 type NeedingProject = Parameters<SecretsBroker['holdForLaunch']>[0];
@@ -203,11 +202,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       questionManager: isMachineShell ? null : dependencies.questionManager?.forSession({ projectPath: project.path, isOn: project.questionManagerOn === true }) ?? null,
       resolveAccountHome,
       getPackAgentLaunch: isMachineShell ? null : dependencies.getPackAgentLaunch ?? null,
-      resolveLaunchSecrets: async ({ names, cwd }) => {
-        const broker = dependencies.getSecretsBroker?.() ?? null;
-        if (broker === null) return { refusal: `${names.join(', ')} cannot be read: the vault is not ready` };
-        return broker.holdForLaunch({ id: project.id, project: project.path, cwd }, names, OPENROUTER_LAUNCH_REASON);
-      },
       prepareSandbox,
       privateHomeKey: isolation?.privateHomeKey ?? null,
       ...overrides,

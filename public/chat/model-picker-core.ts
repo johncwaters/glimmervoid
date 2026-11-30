@@ -1,15 +1,11 @@
 import { EFFORT_OPTION_ID } from '#shared/contracts/agent-models.ts';
-import type { AgentModelCatalog, AgentSetup, CatalogModel, ModelProvider } from '#shared/contracts/agent-models.ts';
+import type { AgentModelCatalog, AgentSetup, CatalogModel } from '#shared/contracts/agent-models.ts';
 import {
-  canRunOnOpenRouter,
   effortOf,
   effortsOf,
   modelsOf,
-  providerOf,
-  setupModelsOf,
   withEffortChoice,
   withModel,
-  withProvider,
   withTypedModel,
 } from '../arena/lineup-core.ts';
 
@@ -45,19 +41,12 @@ type ModelPickerRow =
     readonly label: string;
     readonly meta: string | null;
     readonly isPicked: boolean;
-    readonly provider: ModelProvider;
     readonly modelId: string;
-  }
-  | {
-    readonly kind: 'group-label';
-    readonly key: string;
-    readonly text: string;
   }
   | {
     readonly kind: 'typed';
     readonly key: string;
     readonly label: string;
-    readonly provider: ModelProvider;
     readonly modelId: string;
   }
   | {
@@ -79,7 +68,7 @@ type ModelPickerActionResult =
 
 type ModelFindKeydownDecision =
   | { readonly kind: 'none' }
-  | { readonly kind: 'pick-listed' | 'pick-typed'; readonly provider: ModelProvider; readonly modelId: string };
+  | { readonly kind: 'pick-listed' | 'pick-typed'; readonly modelId: string };
 
 type ModelPickerPanelKeydownDecision =
   | { readonly kind: 'close-with-focus' | 'none' }
@@ -93,7 +82,7 @@ interface PanelKeydown {
 }
 
 function isSameAgentSetup(left: AgentSetup, right: AgentSetup): boolean {
-  return providerOf(left) === providerOf(right) && left.model === right.model && effortOf(left) === effortOf(right);
+  return left.model === right.model && effortOf(left) === effortOf(right);
 }
 
 export function openModelPickerState(catalog: AgentModelCatalog, setup: AgentSetup): OpenModelPickerState {
@@ -123,23 +112,20 @@ export function selectModelPickerStep(
 }
 
 export function modelLabelOf(catalog: AgentModelCatalog, setup: AgentSetup): string {
-  const model = setupModelsOf(catalog, setup).find((candidate) => candidate.id === setup.model);
-  const modelText = model?.label ?? setup.model ?? 'its default model';
-  return providerOf(setup) === 'openrouter' ? `${modelText} via OpenRouter` : modelText;
+  const model = modelsOf(catalog, setup.agent).find((candidate) => candidate.id === setup.model);
+  return model?.label ?? setup.model ?? 'its default model';
 }
 
 export function hasModelEfforts(catalog: AgentModelCatalog, setup: AgentSetup): boolean {
   return effortsOf(catalog, setup).length > 0;
 }
 
-export function setupAfterModelPick(catalog: AgentModelCatalog, current: AgentSetup, provider: ModelProvider, modelId: string): AgentSetup {
-  const onProvider = providerOf(current) === provider ? current : withProvider(catalog, current, provider);
-  return withModel(catalog, onProvider, modelId);
+export function setupAfterModelPick(catalog: AgentModelCatalog, current: AgentSetup, modelId: string): AgentSetup {
+  return withModel(catalog, current, modelId);
 }
 
-export function setupAfterTypedPick(catalog: AgentModelCatalog, current: AgentSetup, provider: ModelProvider, modelId: string): AgentSetup {
-  const onProvider = providerOf(current) === provider ? current : withProvider(catalog, current, provider);
-  return withEffortChoice(withTypedModel(onProvider, modelId), null);
+export function setupAfterTypedPick(current: AgentSetup, modelId: string): AgentSetup {
+  return withEffortChoice(withTypedModel(current, modelId), null);
 }
 
 function matchesModelSearch(model: CatalogModel, query: string): boolean {
@@ -147,28 +133,20 @@ function matchesModelSearch(model: CatalogModel, query: string): boolean {
   return needle === '' || model.label.toLowerCase().includes(needle) || model.id.toLowerCase().includes(needle);
 }
 
-function visibleModelsByProvider(catalog: AgentModelCatalog, agent: string, query: string): readonly { provider: ModelProvider; models: CatalogModel[] }[] {
-  const nativeModels = modelsOf(catalog, agent).filter((model) => matchesModelSearch(model, query));
-  const openRouterModels = canRunOnOpenRouter(agent) ? catalog.openrouter.models.filter((model) => matchesModelSearch(model, query)) : [];
-  return [
-    { provider: 'native', models: nativeModels },
-    { provider: 'openrouter', models: openRouterModels },
-  ];
+function visibleModelsOf(catalog: AgentModelCatalog, agent: string, query: string): CatalogModel[] {
+  return modelsOf(catalog, agent).filter((model) => matchesModelSearch(model, query));
 }
 
 function typedModelIdOf(catalog: AgentModelCatalog, agent: string, query: string): string | null {
   const typed = query.trim();
-  const listedModels = canRunOnOpenRouter(agent)
-    ? [...modelsOf(catalog, agent), ...catalog.openrouter.models]
-    : modelsOf(catalog, agent);
-  const isListed = listedModels.some((model) => model.id === typed);
+  const isListed = modelsOf(catalog, agent).some((model) => model.id === typed);
   return typed === '' || isListed ? null : typed;
 }
 
 function agentDefaultEffort(catalog: AgentModelCatalog, setup: AgentSetup): string | null {
   const configured = catalog.agents.find((agentModels) => agentModels.agent === setup.agent)?.configuredDefault?.effort ?? null;
-  if (providerOf(setup) === 'native' && configured !== null && effortsOf(catalog, setup).includes(configured)) return configured;
-  const model = setupModelsOf(catalog, setup).find((candidate) => candidate.id === setup.model);
+  if (configured !== null && effortsOf(catalog, setup).includes(configured)) return configured;
+  const model = modelsOf(catalog, setup.agent).find((candidate) => candidate.id === setup.model);
   return model?.options.find((option) => option.id === EFFORT_OPTION_ID)?.defaultChoice ?? null;
 }
 
@@ -193,27 +171,17 @@ function modelListRowsOf(
   setup: AgentSetup,
   query: string,
 ): ModelPickerRow[] {
-  const toModelRow = (provider: ModelProvider, model: CatalogModel): ModelPickerRow => ({
+  const modelRows = visibleModelsOf(catalog, agent, query).map((model): ModelPickerRow => ({
     kind: 'model',
-    key: `${provider}:${model.id}`,
+    key: `native:${model.id}`,
     label: model.label,
     meta: model.label !== model.id ? model.id : null,
-    isPicked: providerOf(setup) === provider && model.id === setup.model,
-    provider,
+    isPicked: model.id === setup.model,
     modelId: model.id,
-  });
-  const [nativeGroup, openRouterGroup] = visibleModelsByProvider(catalog, agent, query);
+  }));
   const typed = typedModelIdOf(catalog, agent, query);
-  const openRouterRows: ModelPickerRow[] = openRouterGroup.models.length === 0
-    ? []
-    : [{ kind: 'group-label', key: 'group:OpenRouter', text: 'OpenRouter' }, ...openRouterGroup.models.map((model) => toModelRow('openrouter', model))];
-  const typedOpenRouterRows: ModelPickerRow[] = typed !== null && canRunOnOpenRouter(agent)
-    ? [{ kind: 'typed', key: `Use "${typed}" on OpenRouter`, label: `Use "${typed}" on OpenRouter`, provider: 'openrouter', modelId: typed }]
-    : [];
-  const typedRows: ModelPickerRow[] = typed === null
-    ? []
-    : [{ kind: 'typed', key: `Use "${typed}" as typed`, label: `Use "${typed}" as typed`, provider: 'native', modelId: typed }, ...typedOpenRouterRows];
-  return [...nativeGroup.models.map((model) => toModelRow('native', model)), ...openRouterRows, ...typedRows];
+  if (typed === null) return modelRows;
+  return [...modelRows, { kind: 'typed', key: `Use "${typed}" as typed`, label: `Use "${typed}" as typed`, modelId: typed }];
 }
 
 const ALL_MODELS_BACK_ROW = { kind: 'back', key: 'back:All models', label: 'All models' } as const satisfies ModelPickerRow;
@@ -247,22 +215,8 @@ interface ModelPickerSection {
 }
 
 export function modelPickerSectionsOf(catalog: AgentModelCatalog, agent: string, setup: AgentSetup, query: string): ModelPickerSection[] {
-  const rows = modelListRowsOf(catalog, agent, setup, query);
-  const sections: { key: string; label: string | null; options: ModelPickerOption[] }[] = [{ key: 'section:models', label: null, options: [] }];
-  for (const row of rows) {
-    if (row.kind === 'group-label') {
-      sections.push({ key: row.key, label: row.text, options: [] });
-      continue;
-    }
-    if (row.kind !== 'model' && row.kind !== 'typed') continue;
-    const current = sections[sections.length - 1];
-    if (row.kind === 'typed' && current.label !== null) {
-      sections.push({ key: 'section:typed', label: null, options: [row] });
-      continue;
-    }
-    current.options.push(row);
-  }
-  return sections.filter((section) => section.options.length > 0);
+  const options = modelListRowsOf(catalog, agent, setup, query).filter((row): row is ModelPickerOption => row.kind === 'model' || row.kind === 'typed');
+  return options.length === 0 ? [] : [{ key: 'section:models', label: null, options }];
 }
 
 export function pickedModelOptionOf(catalog: AgentModelCatalog, agent: string, setup: AgentSetup): ModelPickerOption | null {
@@ -284,8 +238,8 @@ export function modelOptionClassOf(option: ModelPickerOption): string {
 }
 
 export function pickModelOption(state: OpenModelPickerState, option: ModelPickerOption): ModelPickerActionResult {
-  if (option.kind === 'typed') return pickTypedModel(state, option.provider, option.modelId);
-  return pickListedModel(state, option.provider, option.modelId);
+  if (option.kind === 'typed') return pickTypedModel(state, option.modelId);
+  return pickListedModel(state, option.modelId);
 }
 
 
@@ -299,10 +253,9 @@ function commitModelSetup(runningSetup: AgentSetup, nextSetup: AgentSetup): Mode
 
 export function pickListedModel(
   state: OpenModelPickerState,
-  provider: ModelProvider,
   modelId: string,
 ): ModelPickerActionResult {
-  const nextSetup = setupAfterModelPick(state.catalog, state.pendingSetup, provider, modelId);
+  const nextSetup = setupAfterModelPick(state.catalog, state.pendingSetup, modelId);
   if (!hasModelEfforts(state.catalog, nextSetup)) {
     return commitModelSetup(state.runningSetup, nextSetup);
   }
@@ -315,10 +268,9 @@ export function pickListedModel(
 
 export function pickTypedModel(
   state: OpenModelPickerState,
-  provider: ModelProvider,
   modelId: string,
 ): ModelPickerActionResult {
-  const nextSetup = setupAfterTypedPick(state.catalog, state.pendingSetup, provider, modelId);
+  const nextSetup = setupAfterTypedPick(state.pendingSetup, modelId);
   return commitModelSetup(state.runningSetup, nextSetup);
 }
 
@@ -328,13 +280,11 @@ export function pickEffortChoice(state: OpenModelPickerState, effort: string | n
 }
 
 export function firstModelPickOf(catalog: AgentModelCatalog, agent: string, query: string): ModelFindKeydownDecision {
-  const firstGroup = visibleModelsByProvider(catalog, agent, query).find((group) => group.models.length > 0);
-  if (firstGroup) {
-    return { kind: 'pick-listed', provider: firstGroup.provider, modelId: firstGroup.models[0].id };
-  }
+  const [firstModel] = visibleModelsOf(catalog, agent, query);
+  if (firstModel) return { kind: 'pick-listed', modelId: firstModel.id };
   const typed = typedModelIdOf(catalog, agent, query);
   if (typed === null) return { kind: 'none' };
-  return { kind: 'pick-typed', provider: 'native', modelId: typed };
+  return { kind: 'pick-typed', modelId: typed };
 }
 
 export function decideModelFindKeydown(state: OpenModelPickerState, key: string, hasHighlightedOption: boolean): ModelFindKeydownDecision {

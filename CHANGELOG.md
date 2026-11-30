@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A secret request keeps your place when it changes.** A value you are typing keeps its field and cursor when the request's text changes while you type.
 - **Editing a task or a session name keeps your place.** Enter or Escape in a task leaves focus on the task. A rename the server refuses shows the old name again, and a name pushed from elsewhere no longer closes the field you are typing in.
 
+### Removed
+
+- **OpenRouter is gone.** Glimmervoid no longer lists OpenRouter models, starts an agent on them or reads `OPENROUTER_API_KEY` to start one. A session, remembered pick or Studio repository saved on an OpenRouter model opens and starts on its agent's default model; a Codex conversation that ran on OpenRouter cannot be reopened, so its session starts a new one. Past races and Wargames matches still show the model they ran, and a race or match file that names OpenRouter is refused when you start it.
+
 ### Security
 
 - **A failed secret read no longer shows what the reader printed.** The secret request on a session's card showed the reader's own error text to every connected dashboard, and nothing kept a secret's value out of that text. No real reader was seen to print a value.

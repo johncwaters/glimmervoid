@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentHomeKind, AgentSetup } from './agent-models.ts';
+import { AgentHomeKind, RecordedAgentSetup } from './agent-models.ts';
 import { ReviewCaseId, ReviewReference, repoSlug } from './review-case.ts';
 import { CommitSha } from './team-review.ts';
 
@@ -21,7 +21,7 @@ export type RaceId = z.infer<typeof RaceId>;
 export const RaceContestant = z.strictObject({
   id: RaceId,
   label: z.string().trim().min(1).max(60),
-  setup: AgentSetup,
+  setup: RecordedAgentSetup,
   home: AgentHomeKind.default('operator'),
   doneMeans: z.literal('off').optional(),
 });
@@ -34,7 +34,7 @@ export const RaceCheck = z.strictObject({
 });
 export type RaceCheck = z.infer<typeof RaceCheck>;
 
-export const RaceJudge = z.strictObject({ setup: AgentSetup });
+export const RaceJudge = z.strictObject({ setup: RecordedAgentSetup });
 export type RaceJudge = z.infer<typeof RaceJudge>;
 
 export const RaceReviewCase = z.strictObject({

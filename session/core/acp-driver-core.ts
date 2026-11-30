@@ -1,6 +1,6 @@
 import type { ClientCapabilities, CreateElicitationRequest, InitializeRequest, InitializeResponse, McpServer, NewSessionRequest, RequestPermissionRequest, SessionModeState, SessionUpdate, ToolKind } from "@agentclientprotocol/sdk";
 import { z } from "zod";
-import { EFFORT_OPTION_ID, OPENROUTER_KEY_NAME } from "../../shared/agent-models-core.ts";
+import { EFFORT_OPTION_ID } from "../../shared/agent-models-core.ts";
 import { isRecord } from "../../shared/coerce.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 import { AGENT_URL_ENV, GIT_CREDENTIAL_URL_ENV, SIGN_URL_ENV } from "../../shared/contracts/session.ts";
@@ -105,7 +105,6 @@ type AcpOpeningModePlan =
 interface CodexSaneYoloEnv {
   env: Record<string, string | undefined>;
   hookCommand: string | null;
-  warning?: string;
 }
 
 interface MatchedCodexSaneYoloHook {
@@ -148,8 +147,6 @@ function existingCodexConfigValue(env: Record<string, string | undefined>): { ok
   return { ok: true, value: env[keys[0]], keys };
 }
 
-const CODEX_OPENROUTER_PROVIDER_ID = "glimmervoid-openrouter";
-const CODEX_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const CLAUDE_CLEAN_HOME_SETTING_SOURCES: readonly string[] = Object.freeze(["project", "local"]);
 
 const acpSelectOptionEntrySchema = z.object({
@@ -176,8 +173,7 @@ function offeredValuesOf(options: readonly (z.infer<typeof acpSelectOptionEntryS
 function wantedAcpConfigValues(agentId: string, setup: ModelSelection | null | undefined): { model: string | null; effort: string | null } {
   if (!setup || setup.agent !== agentId) return { model: null, effort: null };
   const effort = setup.options.find((option) => option.id === EFFORT_OPTION_ID)?.value ?? null;
-  const model = agentId === CLAUDE_AGENT_ID && setup.provider === "openrouter" ? null : setup.model;
-  return { model, effort };
+  return { model: setup.model, effort };
 }
 
 function planAcpConfigOption(
@@ -207,95 +203,33 @@ function planAcpConfigOption(
   return { kind: "warn", message: `ACP agent did not advertise a "${category}" config option; ignoring configured value "${wantedValue}"` };
 }
 
-function acpCodexProviderConfigFor(
-  agentId: string,
-  setup: ModelSelection | null | undefined,
-  platform: NodeJS.Platform,
-): Record<string, unknown> | null {
-  if (agentId !== CODEX_AGENT_ID || setup?.agent !== CODEX_AGENT_ID || setup.provider !== "openrouter") return null;
-  const auth = platform === "win32"
-    ? { command: "powershell", args: ["-NoProfile", "-Command", `Write-Output $env:${OPENROUTER_KEY_NAME}`] }
-    : { command: "sh", args: ["-c", `echo $${OPENROUTER_KEY_NAME}`] };
-  return {
-    model_provider: CODEX_OPENROUTER_PROVIDER_ID,
-    model_providers: {
-      [CODEX_OPENROUTER_PROVIDER_ID]: {
-        name: "OpenRouter",
-        base_url: CODEX_OPENROUTER_BASE_URL,
-        auth,
-      },
-    },
-  };
-}
-
-function mergeCodexProviderConfig(
-  baseConfig: Record<string, unknown>,
-  providerConfig: Record<string, unknown> | null,
-): Record<string, unknown> {
-  if (providerConfig === null) return baseConfig;
-  const existingProviders = isRecord(baseConfig.model_providers) ? baseConfig.model_providers : {};
-  const addedProviders = isRecord(providerConfig.model_providers) ? providerConfig.model_providers : {};
-  return {
-    ...baseConfig,
-    ...providerConfig,
-    model_providers: { ...existingProviders, ...addedProviders },
-  };
-}
-
 function acpCodexSaneYoloEnvFor(
   env: Record<string, string | undefined>,
   agentId: string,
   tool: ResolvedHookTool | undefined,
   homeDir: string,
-  providerConfig: Record<string, unknown> | null = null,
 ): CodexSaneYoloEnv {
-  if (agentId !== CODEX_AGENT_ID) return { env, hookCommand: null };
-  const entry = tool === undefined ? null : HOOK_TOOLS.saneYolo.codexEntry(tool);
-  if (entry === null && providerConfig === null) return { env, hookCommand: null };
+  if (agentId !== CODEX_AGENT_ID || tool === undefined) return { env, hookCommand: null };
+  const entry = HOOK_TOOLS.saneYolo.codexEntry(tool);
+  if (entry === null) return { env, hookCommand: null };
   const existingEntry = existingCodexConfigValue(env);
-  if (!existingEntry.ok) {
-    return providerConfig === null
-      ? { env, hookCommand: null }
-      : { env, hookCommand: null, warning: "inherited CODEX_CONFIG has duplicate case-variant keys; Codex provider config was not applied" };
-  }
+  if (!existingEntry.ok) return { env, hookCommand: null };
   const existingConfig = parseExistingCodexConfig(existingEntry.value);
-  if (existingConfig === null) {
-    return providerConfig === null
-      ? { env, hookCommand: null }
-      : { env, hookCommand: null, warning: "inherited CODEX_CONFIG is not a JSON object; Codex provider config was not applied" };
-  }
-  let mergedConfig = mergeCodexProviderConfig(existingConfig, providerConfig);
-  let hookCommand: string | null = null;
-  if (entry !== null) {
-    const existingHooks = mergedConfig.hooks;
-    const isHooksValid = existingHooks === undefined || isRecord(existingHooks);
-    const existingPreToolUse = isHooksValid && isRecord(existingHooks) ? existingHooks.PreToolUse : undefined;
-    const isPreToolUseValid = existingPreToolUse === undefined || Array.isArray(existingPreToolUse);
-    if (isHooksValid && isPreToolUseValid) {
-      mergedConfig = {
-        ...mergedConfig,
-        hooks: {
-          ...(isRecord(existingHooks) ? existingHooks : {}),
-          PreToolUse: [...(Array.isArray(existingPreToolUse) ? existingPreToolUse : []), entry],
-        },
-      };
-      hookCommand = entry.hooks[0].command;
-    }
-    if ((!isHooksValid || !isPreToolUseValid) && providerConfig === null) {
-      return { env, hookCommand: null };
-    }
-  }
+  if (existingConfig === null) return { env, hookCommand: null };
+  const existingHooks = existingConfig.hooks === undefined ? {} : existingConfig.hooks;
+  if (!isRecord(existingHooks)) return { env, hookCommand: null };
+  const existingPreToolUse = existingHooks.PreToolUse === undefined ? [] : existingHooks.PreToolUse;
+  if (!Array.isArray(existingPreToolUse)) return { env, hookCommand: null };
+  const mergedConfig = { ...existingConfig, hooks: { ...existingHooks, PreToolUse: [...existingPreToolUse, entry] } };
   const nextEnv: Record<string, string | undefined> = { ...env };
   for (const key of existingEntry.keys) delete nextEnv[key];
-  if (hookCommand !== null) {
-    for (const key of Object.keys(nextEnv)) {
-      const upperKey = key.toUpperCase();
-      if (SAFETY_NET_ENV_PREFIXES.some((prefix) => upperKey.startsWith(prefix))) delete nextEnv[key];
-    }
-    Object.assign(nextEnv, saneYoloEnv(homeDir));
+  for (const key of Object.keys(nextEnv)) {
+    const upperKey = key.toUpperCase();
+    if (SAFETY_NET_ENV_PREFIXES.some((prefix) => upperKey.startsWith(prefix))) delete nextEnv[key];
   }
+  Object.assign(nextEnv, saneYoloEnv(homeDir));
   nextEnv[CODEX_CONFIG_ENV] = JSON.stringify(mergedConfig);
-  return { env: nextEnv, hookCommand };
+  return { env: nextEnv, hookCommand: entry.hooks[0].command };
 }
 
 function findCodexSaneYoloHook(listResult: unknown, expectedCommand: string): MatchedCodexSaneYoloHook | null {
@@ -491,7 +425,6 @@ function mergeAcpMcpServers(staticServers: readonly McpServer[], dynamicServers:
 export {
   CODEX_HOOKS_LIST_METHOD,
   CODEX_HOOKS_TRUST_METHOD,
-  acpCodexProviderConfigFor,
   acpCodexSaneYoloEnvFor,
   acpPackSystemPromptFor,
   acpSaneYoloMetaFor,

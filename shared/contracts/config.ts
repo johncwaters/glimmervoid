@@ -9,7 +9,8 @@ import { BranchGcControlSettings, GithubSettings,
 } from './browser-config.ts';
 import { WorkflowsSettingsUpdate } from './workflows.ts';
 import { isLinkUrlSafe } from './watcher-link.ts';
-import { AgentHomeKind, AgentSetup } from './agent-models.ts';
+import { AgentHomeKind, AgentSetup, runsOnRetiredProvider } from './agent-models.ts';
+import { isRecord } from '../coerce.ts';
 import { AgentAccountDefaults, AgentAccountId, AgentAccounts, LaneAccounts } from './agent-accounts.ts';
 import { GitObjectSha, RaceId } from './race.ts';
 import type { BranchGcFileSettings as BranchGcFileSettingsSchema, WorktreeFileSettings } from './browser-config.ts';
@@ -155,7 +156,13 @@ export const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 const ResumeSessionId = z.string({ error: 'projects[].resumeSessionId must be a string' })
   .regex(RESUME_ID_RE, { error: 'projects[].resumeSessionId must be a valid conversation id' });
 
-export const ProjectConfig = z.preprocess(legacyParentLinkOf, z.object({
+function withoutUnresumableConversation(raw: unknown): unknown {
+  if (!isRecord(raw) || raw.agent !== 'codex' || !runsOnRetiredProvider(raw.agentSetup)) return raw;
+  const { resumeSessionId: _unresumableConversation, ...project } = raw;
+  return project;
+}
+
+export const ProjectConfig = z.preprocess((raw) => withoutUnresumableConversation(legacyParentLinkOf(raw)), z.object({
   id: z.string().optional(),
   name: z.string().optional(),
   customTitle: TaskTitle.optional(),

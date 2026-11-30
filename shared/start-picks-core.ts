@@ -37,7 +37,6 @@ export function rememberedAgentFor(picks: StartPicks, path: string): string | nu
 }
 
 function listedModelsOf(catalog: AgentModelCatalog, selection: ModelSelection) {
-  if (selection.provider === 'openrouter') return catalog.openrouter.models;
   return catalog.agents.find((agentModels) => agentModels.agent === selection.agent)?.models ?? [];
 }
 
@@ -45,8 +44,7 @@ function listedModelOf(catalog: AgentModelCatalog, selection: ModelSelection) {
   return listedModelsOf(catalog, selection).find((model) => model.id === selection.model || model.aliases.includes(selection.model ?? ''));
 }
 
-function isNativeModelUnconfirmed(catalog: AgentModelCatalog, selection: ModelSelection): boolean {
-  if (selection.provider === 'openrouter') return false;
+function isModelUnconfirmed(catalog: AgentModelCatalog, selection: ModelSelection): boolean {
   if (listedModelsOf(catalog, selection).length === 0) return true;
   return selection.model !== null && !listedModelOf(catalog, selection);
 }
@@ -78,6 +76,6 @@ export function rememberedSelectionFor(picks: StartPicks, agentId: string, catal
   if (!remembered || remembered.selection.agent !== agentId) return null;
   if (hasConfiguredDefaultChanged(remembered.configuredAtPick, configuredDefaultOf(catalog, agentId))) return null;
   const { selection } = remembered;
-  if (isNativeModelUnconfirmed(catalog, selection)) return null;
+  if (isModelUnconfirmed(catalog, selection)) return null;
   return withListedEffort(catalog, selection);
 }

@@ -50,7 +50,6 @@ function catalogFromSettings(): AgentModelCatalog | null {
 function modelChoicesOf(choices: AgentModelCatalog): string {
   return JSON.stringify({
     agents: choices.agents.map(({ checkedAt: _checkedAt, ...agentModels }) => agentModels),
-    openrouter: choices.openrouter.models,
   });
 }
 
@@ -185,7 +184,7 @@ function buildJudgesEditor(onChanged: () => void): HTMLElement {
     row.append(setupControls(catalog, judge, (next) => {
       draft.judges = draft.judges.map((existing, position) => (position === index ? next : existing));
       onChanged();
-    }, { allowedAgents: RACE_JUDGE_AGENTS, allowsOpenRouter: false }));
+    }, { allowedAgents: RACE_JUDGE_AGENTS }));
     row.append(button({ variant: 'quiet', size: 'small', label: 'Remove', onClick: () => {
       draft.judges = draft.judges.filter((_existing, position) => position !== index);
       onChanged();

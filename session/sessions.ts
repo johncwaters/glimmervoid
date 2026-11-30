@@ -96,12 +96,12 @@ import type { DriverAsks } from "./session-driver-asks.ts";
 import type { QuestionManagerPort, SessionApprovalHolds } from "./session-approval-holds.ts";
 import { createSessionBackgroundTracking } from "./session-background-tracking.ts";
 import { createSessionLaunch } from "./session-launch.ts";
-import type { LaunchSecretsOutcome, PrepareSandbox, ResolveLaunchSecrets, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
+import type { PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
 import { createSessionProcessReaper } from "./session-process-reaper.ts";
 import type { KillProc, SessionProcessReaper, SignalProc } from "./session-process-reaper.ts";
 import type { HookPayload } from "../shared/contracts/index.ts";
 import { REBASELINE_EVENT, type RebaselineSignal, SUBAGENT_SIGNAL_EVENT, type SubagentSignal } from "../shared/contracts/trace.ts";
-import { launchPlanFor } from "../shared/agent-models-core.ts";
+import { launchArgsFor } from "../shared/agent-models-core.ts";
 import type { PackAgentLaunch } from "./core/pack-session-core.ts";
 import type { AgentSetup } from "../shared/contracts/agent-models.ts";
 import { clock } from '../shared/clock.ts';
@@ -251,7 +251,6 @@ interface SessionOptions {
   ensureGhShim?: (() => string | null) | null;
   resolveGitCredentialHelper?: ((cwd: string) => Promise<string | null>) | null;
   resolveHostSigningEnv?: ((cwd: string) => Promise<Record<string, string>>) | null;
-  resolveLaunchSecrets?: ResolveLaunchSecrets | null;
   prepareSandbox?: PrepareSandbox | null;
   privateHomeKey?: string | null;
   driver?: SessionDriverChoice;
@@ -486,7 +485,6 @@ class Session extends EventEmitter {
     ensureGhShim = null,
     resolveGitCredentialHelper = null,
     resolveHostSigningEnv = null,
-    resolveLaunchSecrets = null,
     prepareSandbox = null,
     privateHomeKey = null,
     driver = { kind: "pty" },
@@ -728,7 +726,6 @@ class Session extends EventEmitter {
         gitCredentialToken: () => this._gitCredentialToken,
         resolveGitCredentialHelper,
         resolveHostSigningEnv: commitSigningProgram === null ? null : resolveHostSigningEnv,
-        resolveLaunchSecrets,
         resolveAccountHome,
         getPackAgentLaunch: getPackAgentLaunch ?? (() => null),
         getPackMcpServers: () => this._packMcpServers,
@@ -1904,20 +1901,6 @@ class Session extends EventEmitter {
       return;
     }
 
-    const launchPlan = launchPlanFor(this._adapter.id, this._agentSetup, this._platform);
-    const launchSecretEnv = await this._launch.resolveLaunchSecretEnv(launchPlan, this.effectiveCwd());
-    if (isStartSuperseded()) {
-      this._launch.clearApprovedLaunches();
-      return;
-    }
-    if ("refusal" in launchSecretEnv) {
-      this._abandonSpawn(new Error(launchSecretEnv.refusal));
-      return;
-    }
-    if ("held" in launchSecretEnv) {
-      void launchSecretEnv.held.then((outcome) => this._resumeHeldLaunch(outcome, preparingState, startGeneration));
-      return;
-    }
     const packMcpLaunch = await this._launch.resolvePackMcpLaunch(this.effectiveCwd());
     if (isStartSuperseded()) {
       this._launch.clearApprovedLaunches();
@@ -1951,7 +1934,7 @@ class Session extends EventEmitter {
       this._abandonSpawn(new Error(accountRefusal));
       return;
     }
-    await this._driver.startAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv: launchSecretEnv.env });
+    await this._driver.startAgent({ isStartSuperseded, resumePrompt, launchArgs: launchArgsFor(this._adapter.id, this._agentSetup) });
   }
 
   _armTitleGateForStart(): void {
@@ -2054,30 +2037,12 @@ class Session extends EventEmitter {
     this.deliver(prompt, { when: "ready", submit: true });
   }
 
-  _resumeAfterStartSettles(heldState: string, generation: number, accept: () => boolean): void {
+  _resumeHeldPackMcpLaunch(launch: PackMcpLaunch, heldState: string, generation: number): void {
     const settle = this._startPending ?? Promise.resolve();
     void settle.finally(() => {
       if (this._destroyed || this.state !== heldState || this._startGeneration !== generation) return;
-      if (!accept()) return;
-      void this.start();
-    });
-  }
-
-  _resumeHeldPackMcpLaunch(launch: PackMcpLaunch, heldState: string, generation: number): void {
-    this._resumeAfterStartSettles(heldState, generation, () => {
       this._launch.acceptApprovedPackMcpLaunch(launch);
-      return true;
-    });
-  }
-
-  _resumeHeldLaunch(outcome: LaunchSecretsOutcome, heldState: string, generation: number): void {
-    this._resumeAfterStartSettles(heldState, generation, () => {
-      if ("refusal" in outcome) {
-        this._abandonSpawn(new Error(outcome.refusal));
-        return false;
-      }
-      this._launch.acceptApprovedLaunchSecrets(outcome.valuesByName);
-      return true;
+      void this.start();
     });
   }
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentSetup } from './agent-models.ts';
+import { RecordedAgentSetup } from './agent-models.ts';
 
 export const WARGAMES_RULES_ID = 'r5' as const;
 const WargamesRulesId = z.literal(WARGAMES_RULES_ID);
@@ -101,7 +101,7 @@ export const SeatConfig = z.strictObject({
   seatId: SeatId,
   label: z.string().trim().min(1).max(60),
   controllerKind: SeatControllerKind.default('local-agent'),
-  setup: AgentSetup,
+  setup: RecordedAgentSetup,
   modelDisplay: z.string().trim().min(1).max(120),
 });
 export type SeatConfig = z.infer<typeof SeatConfig>;
