@@ -12,7 +12,7 @@ import { railAriaKeyShortcuts } from '../shortcuts-core.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionIdOf, sessionUIs } from '../session-card/card-registry.ts';
 import { queryCardPart } from '../session-card/card-dom.ts';
-import { placeRowsInOrder, writeAttributeIfChanged, writeDataIfChanged, writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
+import { writeAttributeIfChanged, writeDataIfChanged, writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
@@ -20,11 +20,14 @@ import { getRailFoldedProjectKeys, getRailWidth, getSessionView, getSplitBoardBy
 import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
-import type { ProjectBoards, RosterGroup, SplitBoardBySession } from './roster-groups-core.ts';
+import type { ProjectBoards, SplitBoardBySession } from './roster-groups-core.ts';
 import { boardsByProject, closeSplit, connectionKeysOf, groupRoster, liveShellSplits, liveSplits, openBoardSplit, openSplit, splitNewConnections, splitsOfBoards, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
 import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
-import type { SessionGroupHeader } from './roster-group-header.ts';
-import { buildSessionGroupHeader, paintSessionGroupHeader } from './roster-group-header.ts';
+import type { FocusRailGroup } from './focus-rail-core.ts';
+import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
+import { flush } from 'solid-js';
+import { mountFocusRail } from './FocusRail.tsx';
+import { createSyncedSignal } from '../ui/store-signal.ts';
 import { buildAttentionBanner, buildAttentionLedger, paintAttentionBanner, paintAttentionLedger, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
 import { buildSessionRow, paintBoardRow, paintSessionRow, paintSessionRowSplit, wrapSessionRow } from '../session-row.ts';
 import { describeFailure } from '../client-error-core.ts';
@@ -53,12 +56,14 @@ type FocusPill = ReturnType<typeof buildPill>;
 
 type BoardRow = ReturnType<typeof buildBoardRow>;
 
-type ArchivedFold = ReturnType<typeof buildArchivedFold>;
-
 const BOARD_ROW_MIME = 'application/x-glimmervoid-board-row';
 const SESSION_ROW_MIME = 'application/x-glimmervoid-session-row';
 
-type GroupList = HTMLDivElement & { _lastOrderKey?: string };
+interface PlacedRailGroup {
+  header: ReturnType<typeof rosterGroupHeaderModel>;
+  sessionNodes: HTMLElement[];
+  boardNodes: { active: HTMLElement[]; archived: HTMLElement[] };
+}
 
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
@@ -78,9 +83,12 @@ let splitBoardBySession: SplitBoardBySession = getSplitBoardBySession();
 let splitShellBySession: SplitBoardBySession = getSplitShellBySession();
 let knownConnectionKeys: ReadonlySet<string> | null = null;
 let activePane: Pane = 'terminal';
-let unsplitSlotEl: HTMLElement | null = null;
+let placedRailGroups: PlacedRailGroup[] = [];
+let pressedPane: Pane = 'terminal';
+const railGroups = createSyncedSignal<readonly FocusRailGroup<HTMLElement>[]>([]);
+const isUnsplitOver = createSyncedSignal(false);
+let unsplitAfterRow: HTMLElement | null = null;
 const boardRowById = new Map<string, BoardRow>();
-const archivedFoldByProject = new Map<string, ArchivedFold>();
 let emptyEl: HTMLElement | null = null;
 let emptyTitleEl: HTMLElement | null = null;
 let emptyDescEl: HTMLElement | null = null;
@@ -91,11 +99,7 @@ let attentionJumpTargetId: string | null = null;
 const mergeStatusById = new Map<string, string>();
 const pillById = new Map<string, FocusPill>();
 
-const groupListById = new Map<string, GroupList>();
-const groupHeaderById = new Map<string, SessionGroupHeader>();
-
 let railTabStopId: string | null = null;
-let lastGroupOrderKey = '';
 let lastRailOrder: string[] = [];
 let draggedSessionId: string | null = null;
 let rosterRowById = new Map<string, RosterRow>();
@@ -116,12 +120,10 @@ function markFoldMotion() {
 
 function toggleProjectFold(projectKey: string) {
   markFoldMotion();
-  const shouldFold = !foldedProjectKeys.has(projectKey);
+  const nextKeys = foldedKeysAfterToggle(getRailFoldedProjectKeys(), projectKey, foldedProjectKeys.has(projectKey));
   foldedProjectKeys.clear();
-  for (const storedKey of getRailFoldedProjectKeys()) foldedProjectKeys.add(storedKey);
-  if (shouldFold) foldedProjectKeys.add(projectKey);
-  if (!shouldFold) foldedProjectKeys.delete(projectKey);
-  setRailFoldedProjectKeys([...foldedProjectKeys]);
+  for (const key of nextKeys) foldedProjectKeys.add(key);
+  setRailFoldedProjectKeys(nextKeys);
   const visibleIds = railVisibleIds();
   if (railTabStopId && !visibleIds.includes(railTabStopId)) setRailTabStop(visibleIds[0] ?? null);
   refreshFocusRoster();
@@ -144,24 +146,13 @@ function groupsOf(order: RosterRow[]) {
   return groupRoster(order, projectPathOf, raceGroupOf);
 }
 
-function ensureGroup(group: RosterGroup<RosterRow>) {
-  let groupHeader = groupHeaderById.get(group.key);
-  let list = groupListById.get(group.key);
-  if (!groupHeader || !list) {
-    groupHeader = buildSessionGroupHeader({
-      onAdd: quickAddSession,
-      onToggleFold: toggleProjectFold,
-    });
-    list = el('div', 'focus-rail-list');
-    list.setAttribute('role', 'listbox');
-    groupHeaderById.set(group.key, groupHeader);
-    groupListById.set(group.key, list);
-  }
-  const isFolded = foldedProjectKeys.has(group.key);
-  paintSessionGroupHeader(groupHeader, group, { isFolded, hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0 });
-  writeDataIfChanged(list, 'folded', String(isFolded));
-  writeAttributeIfChanged(list, 'aria-label', `${group.label} sessions`);
-  return { header: groupHeader.header, list };
+function publishRail() {
+  railGroups.update(placedRailGroups.map(({ header, sessionNodes, boardNodes }) => ({
+    ...header,
+    items: railItemsOf(sessionNodes, boardNodes.active, boardNodes.archived.length > 0, unsplitAfterRow),
+    archivedNodes: boardNodes.archived,
+  })));
+  flush();
 }
 
 export function isFocusActive() { return active; }
@@ -185,11 +176,25 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
     rowFor: pillOfSession,
   }, buildNextAttentionKeys());
 
-  const statusKey = el('details', 'rail-section rail-status-key');
-  statusKey.append(el('summary', 'rail-section-summary', 'Status key'), renderStatusLegend());
-  rememberOpenState(statusKey, isRailStatusKeyOpen(), setRailStatusKeyOpen);
   railLedgerEl = buildAttentionLedger(focusSession);
-  mountedRail.append(railHeadEl, railLedgerEl, statusKey);
+  mountFocusRail(mountedRail, {
+    head: railHeadEl,
+    ledger: railLedgerEl,
+    statusLegend: renderStatusLegend(),
+    isStatusKeyInitiallyOpen: isRailStatusKeyOpen(),
+    events: {
+      onAdd: quickAddSession,
+      onStatusKeyToggle: setRailStatusKeyOpen,
+      onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
+      onPointerOver: (event) => tetherRowOf(event.target, event.relatedTarget, true),
+      onPointerOut: (event) => tetherRowOf(event.target, event.relatedTarget, false),
+      onDragStart: onRowDragStart,
+      onDragEnd: onRowDragEnd,
+      onDragOver: onRowDragOver,
+      onDragLeave: onRowDragLeave,
+      onDrop: onRowDrop,
+    },
+  }, railGroups.read, isUnsplitOver.read);
 
   emptyEl = el('div', 'focus-empty');
   emptyEl.innerHTML = '<p class="focus-empty-title"></p>'
@@ -202,7 +207,6 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
   paneLayout.windowOf('board').body.tabIndex = -1;
   paneLayout.onPaneDrag(paintUnsplitSlot);
   paneLayout.acceptOutsideDrops({ paneOfDrag: shellPaneOfDrag, onDrop: dropDraggedShellOnFocused });
-  unsplitSlotEl = el('div', 'rail-unsplit-slot', 'Drop here to unsplit');
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
@@ -218,6 +222,7 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
     if (wasBoardCentered && centeredBoardId === null) restoreFocusedSession();
   });
 
+  mountedRail.addEventListener('click', onRailClick);
   mountedRail.addEventListener('keydown', onRailKeydown);
   mountedRail.addEventListener('dragover', onRailDragOver);
   mountedRail.addEventListener('drop', onRailDrop);
@@ -305,25 +310,23 @@ function detachablePaneDragged(): 'board' | 'shell' | null {
 }
 
 function paintUnsplitSlot() {
-  if (!unsplitSlotEl) return;
   const focusedId = getFocusedSessionId();
   const focusedRow = focusedId ? pillById.get(focusedId)?._row : undefined;
-  if (!detachablePaneDragged() || !focusedRow) {
-    unsplitSlotEl.removeAttribute('data-over');
-    unsplitSlotEl.remove();
-    return;
-  }
-  if (focusedRow.nextElementSibling !== unsplitSlotEl) focusedRow.after(unsplitSlotEl);
+  const nextAfterRow = detachablePaneDragged() ? focusedRow ?? null : null;
+  if (!nextAfterRow) isUnsplitOver.update(false);
+  if (nextAfterRow === unsplitAfterRow) return;
+  unsplitAfterRow = nextAfterRow;
+  publishRail();
 }
 
 function isUnsplitDrag() {
-  return detachablePaneDragged() !== null && unsplitSlotEl?.isConnected === true;
+  return detachablePaneDragged() !== null && unsplitAfterRow !== null;
 }
 
 function onRailDragOver(event: DragEvent) {
   if (!isUnsplitDrag()) return;
   event.preventDefault();
-  unsplitSlotEl?.toggleAttribute('data-over', true);
+  isUnsplitOver.update(true);
 }
 
 function onRailDrop(event: DragEvent) {
@@ -431,6 +434,12 @@ function wireRailResizer(resizer: HTMLElement | null) {
   });
 }
 
+function onRailClick(event: MouseEvent) {
+  const pressedGroupKey = foldPressedGroupKey(event.target);
+  if (pressedGroupKey) toggleProjectFold(pressedGroupKey);
+  if (!pressedGroupKey) onRowClick(event);
+}
+
 function onRailKeydown(e: KeyboardEvent) {
   if (e.key === 'Delete' || e.key === 'Backspace') {
     const target = e.target instanceof HTMLElement ? e.target : null;
@@ -440,13 +449,13 @@ function onRailKeydown(e: KeyboardEvent) {
     requestSessionRemoval(id);
     return;
   }
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const step = arrowStep(e);
+  if (!step) return;
 
   const rows = railRowsInOrder();
   const currentRow = rows.find((row) => row === e.target) ?? (railTabStopId ? pillById.get(railTabStopId) : null);
   const currentIndex = currentRow ? rows.indexOf(currentRow) : -1;
-  const nextIndex = pickAdjacent(rows.map((_, index) => String(index)), currentIndex === -1 ? null : String(currentIndex), e.key === 'ArrowDown' ? 1 : -1);
+  const nextIndex = pickAdjacent(rows.map((_, index) => String(index)), currentIndex === -1 ? null : String(currentIndex), step);
   const nextRow = nextIndex == null ? null : rows[Number(nextIndex)];
   if (!nextRow) return;
   e.preventDefault();
@@ -501,22 +510,38 @@ function buildPill(id: string) {
   const { row: pill, refs } = buildSessionRow();
   pill.dataset.id = id;
   pill.setAttribute('role', 'option');
-  pill.addEventListener('click', (event) => onPillPick(id, memberPaneOf(event.target)));
-  pill.addEventListener('pointerenter', () => { if (railHeadEl) tetherAttentionTile(railHeadEl, id); });
-  pill.addEventListener('pointerleave', () => { if (railHeadEl) tetherAttentionTile(railHeadEl, null); });
+  pill.draggable = true;
 
   const { item, removeButton } = wrapSessionRow(pill, 'Remove session', () => requestSessionRemoval(id), () => undoPendingClose(id));
   item.setAttribute('role', 'presentation');
   removeButton.tabIndex = -1;
-  wireSplitDropTarget(item, id);
-  wireSessionRowDrag(pill, item, id);
   return Object.assign(pill, { _refs: refs, _row: item });
 }
 
 function memberPaneOf(target: EventTarget | null): Pane {
-  const member = target instanceof Element ? target.closest<HTMLElement>('[data-member]')?.dataset.member : undefined;
-  if (member === 'board' || member === 'shell') return member;
-  return 'terminal';
+  return memberPaneNamed(target instanceof Element ? target.closest<HTMLElement>('[data-member]')?.dataset.member : undefined);
+}
+
+function rowPartsOf(target: EventTarget | null) {
+  if (!(target instanceof Element)) return null;
+  const item = target.closest<HTMLElement>('.session-row-item');
+  const row = item?.querySelector<HTMLElement>(':scope > .session-row');
+  if (!item || !row) return null;
+  return { item, row, isInRow: row.contains(target), sessionId: row.dataset.id ?? null, boardId: row.dataset.boardId ?? null };
+}
+
+function onRowClick(event: MouseEvent) {
+  const parts = rowPartsOf(event.target);
+  if (!parts?.isInRow) return;
+  if (parts.boardId) centerBoard(parts.boardId);
+  if (parts.sessionId) onPillPick(parts.sessionId, memberPaneOf(event.target));
+}
+
+function tetherRowOf(target: EventTarget | null, relatedTarget: EventTarget | null, isEntering: boolean) {
+  const parts = rowPartsOf(target);
+  if (!railHeadEl || !parts?.isInRow || !parts.sessionId) return;
+  if (relatedTarget instanceof Node && parts.row.contains(relatedTarget)) return;
+  tetherAttentionTile(railHeadEl, isEntering ? parts.sessionId : null);
 }
 
 function startBoardRowDrag(event: DragEvent, boardId: string) {
@@ -530,32 +555,6 @@ function isBoardRowDrag(event: DragEvent) {
 
 function isShellAttachDrag(event: DragEvent, hostId: string | null) {
   return isSessionRowDrag(event) && canAttachShell(draggedSessionId, hostId);
-}
-
-function wireSplitDropTarget(item: HTMLElement, sessionId: string) {
-  item.addEventListener('dragover', (event) => {
-    if (!isBoardRowDrag(event) && !isShellAttachDrag(event, sessionId)) return;
-    event.preventDefault();
-    item.toggleAttribute('data-split-drop', true);
-  });
-  item.addEventListener('dragleave', (event) => {
-    if (event.relatedTarget instanceof Node && item.contains(event.relatedTarget)) return;
-    item.removeAttribute('data-split-drop');
-  });
-  item.addEventListener('drop', (event) => {
-    item.removeAttribute('data-split-drop');
-    const shellId = draggedSessionId;
-    if (isShellAttachDrag(event, sessionId) && shellId) {
-      event.preventDefault();
-      draggedSessionId = null;
-      splitSessionWithShell(sessionId, shellId);
-      return;
-    }
-    const boardId = event.dataTransfer?.getData(BOARD_ROW_MIME);
-    if (!boardId) return;
-    event.preventDefault();
-    splitSessionWithBoard(sessionId, boardId);
-  });
 }
 
 function splitSessionWithShell(sessionId: string, shellId: string) {
@@ -591,11 +590,6 @@ function canDropSessionOn(targetId: string) {
   return canDropRow(draggedRow, targetRow, (row) => rosterGroupKeyBySessionId.get(row.id) ?? '', new Set(rosterRowById.keys()));
 }
 
-function dropSideAt(item: HTMLElement, event: DragEvent): 'before' | 'after' {
-  const rect = item.getBoundingClientRect();
-  return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-}
-
 function railRowsInRailOrder() {
   return lastRailOrder.flatMap((id) => rosterRowById.get(id) ?? []);
 }
@@ -611,41 +605,75 @@ function markSessionDrop(targetId: string, side: 'before' | 'after') {
   if (anchorItem) anchorItem.dataset.dropTarget = side;
 }
 
-function wireSessionRowDrag(pill: HTMLElement, item: HTMLElement, sessionId: string) {
-  pill.draggable = true;
-  let pressedPane: Pane = 'terminal';
-  pill.addEventListener('mousedown', (event) => { pressedPane = memberPaneOf(event.target); });
-  pill.addEventListener('dragstart', (event) => {
-    const splitBoardId = pressedPane === 'board' ? splitBoardIdOf(sessionId) : null;
-    if (splitBoardId) {
-      startBoardRowDrag(event, splitBoardId);
-      return;
-    }
-    const draggedId = (pressedPane === 'shell' ? splitShellIdOf(sessionId) : null) ?? sessionId;
-    draggedSessionId = draggedId;
-    event.dataTransfer?.setData(SESSION_ROW_MIME, draggedId);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+function onRowDragStart(event: DragEvent) {
+  const parts = rowPartsOf(event.target);
+  if (!parts?.isInRow) return;
+  if (parts.boardId) startBoardRowDrag(event, parts.boardId);
+  if (!parts.sessionId) return;
+  const splitBoardId = pressedPane === 'board' ? splitBoardIdOf(parts.sessionId) : null;
+  if (splitBoardId) {
+    startBoardRowDrag(event, splitBoardId);
+    return;
+  }
+  const draggedId = (pressedPane === 'shell' ? splitShellIdOf(parts.sessionId) : null) ?? parts.sessionId;
+  draggedSessionId = draggedId;
+  event.dataTransfer?.setData(SESSION_ROW_MIME, draggedId);
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+}
+
+function onRowDragEnd() {
+  draggedSessionId = null;
+  clearSessionDropMarker();
+}
+
+function rowDropOf(event: DragEvent, sessionId: string) {
+  return decideRowDrop({
+    isBoardDrag: isBoardRowDrag(event),
+    draggedSessionId: isSessionRowDrag(event) ? draggedSessionId : null,
+    canAttachShell: isShellAttachDrag(event, sessionId),
+    canReorder: canDropSessionOn(sessionId),
   });
-  pill.addEventListener('dragend', () => {
-    draggedSessionId = null;
-    clearSessionDropMarker();
-  });
-  item.addEventListener('dragover', (event) => {
-    if (!isSessionRowDrag(event) || isShellAttachDrag(event, sessionId) || !canDropSessionOn(sessionId)) return;
-    event.preventDefault();
-    markSessionDrop(sessionId, dropSideAt(item, event));
-  });
-  item.addEventListener('dragleave', (event) => {
-    if (event.relatedTarget instanceof Node && railEl?.contains(event.relatedTarget)) return;
-    clearSessionDropMarker();
-  });
-  item.addEventListener('drop', (event) => {
-    clearSessionDropMarker();
-    if (!isSessionRowDrag(event) || isShellAttachDrag(event, sessionId) || !canDropSessionOn(sessionId) || !draggedSessionId) return;
-    event.preventDefault();
-    saveSessionOrder(sessionOrderAfterDrop(railRowsInRailOrder(), savedSessionOrder(), draggedSessionId, sessionId, dropSideAt(item, event)), refreshFocusRoster);
-    draggedSessionId = null;
-  });
+}
+
+function onRowDragOver(event: DragEvent) {
+  const parts = rowPartsOf(event.target);
+  if (!parts?.sessionId) return;
+  const drop = rowDropOf(event, parts.sessionId);
+  if (drop.kind === 'none') return;
+  event.preventDefault();
+  if (drop.kind === 'reorder') {
+    markSessionDrop(parts.sessionId, dropSideOf(parts.item.getBoundingClientRect(), event.clientY));
+    return;
+  }
+  parts.item.toggleAttribute('data-split-drop', true);
+}
+
+function onRowDragLeave(event: DragEvent) {
+  const parts = rowPartsOf(event.target);
+  if (!parts?.sessionId) return;
+  const isStillInside = (element: HTMLElement | null) => event.relatedTarget instanceof Node && element?.contains(event.relatedTarget) === true;
+  if (!isStillInside(parts.item)) parts.item.removeAttribute('data-split-drop');
+  if (!isStillInside(railEl)) clearSessionDropMarker();
+}
+
+function onRowDrop(event: DragEvent) {
+  const parts = rowPartsOf(event.target);
+  if (!parts?.sessionId) return;
+  const { item, sessionId } = parts;
+  item.removeAttribute('data-split-drop');
+  clearSessionDropMarker();
+  const drop = rowDropOf(event, sessionId);
+  const boardId = event.dataTransfer?.getData(BOARD_ROW_MIME);
+  if (drop.kind === 'none' || (drop.kind === 'split-board' && !boardId)) return;
+  event.preventDefault();
+  if (drop.kind === 'split-board' && boardId) {
+    splitSessionWithBoard(sessionId, boardId);
+    return;
+  }
+  const droppedId = draggedSessionId;
+  draggedSessionId = null;
+  if (drop.kind === 'attach-shell') splitSessionWithShell(sessionId, drop.shellId);
+  if (drop.kind === 'reorder' && droppedId) saveSessionOrder(sessionOrderAfterDrop(railRowsInRailOrder(), savedSessionOrder(), droppedId, sessionId, dropSideOf(item.getBoundingClientRect(), event.clientY)), refreshFocusRoster);
 }
 
 function onPillPick(id: string, pane: Pane = 'terminal') {
@@ -736,17 +764,15 @@ const paintedAttentionPositionById = new Map<string, number | null>();
 
 export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   if (!active) return;
-  const mountedRail = railEl;
-  if (!mountedRail) return;
+  if (!railEl) return;
   const order = orderedSessions();
   const groups = groupsOf(order);
   rosterRowById = new Map(order.map((row) => [row.id, row]));
   rosterGroupKeyBySessionId = new Map(groups.groups.flatMap((group) => group.rows.map((row) => [row.id, group.key] as const)));
   const boardSummaries = boardSummariesOf();
   if (centeredBoardId && !boardSummaries.some((summary) => summary.id === centeredBoardId)) centeredBoardId = null;
-  const groupKeyBySessionId = new Map(groups.groups.flatMap((group) => group.rows.map((row) => [row.id, group.key] as const)));
-  const boardsOfProject = boardsByProject(boardSummaries.filter((board) => !isBoardDeleting(board.id) && !isCodeMapBoardTitle(board.title)), currentLiveSplits(), groupKeyBySessionId);
-  const railGroups = withBoardProjects(groups, boardsOfProject.keys());
+  const boardsOfProject = boardsByProject(boardSummaries.filter((board) => !isBoardDeleting(board.id) && !isCodeMapBoardTitle(board.title)), currentLiveSplits(), rosterGroupKeyBySessionId);
+  const groupsWithBoards = withBoardProjects(groups, boardsOfProject.keys());
   const boardTitleById = new Map(boardSummaries.map((board) => [board.id, board.title]));
   const placedBoardIds = new Set<string>();
   const seen = new Set<string>();
@@ -754,19 +780,14 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   const attentionTiles = orderAttentionLine(attentionRows, getFocusedSessionId());
   const attentionPositionById = new Map(attentionTiles.map(({ id }, index) => [id, index + 1]));
 
-  const placeList = (rows: RosterRow[], listEl: GroupList, boardNodes: HTMLElement[]) => {
-    const newKey = `${rows.map((r) => r.id).join(',')}|${boardNodes.map((node) => node.dataset.boardNode).join(',')}`;
-    const orderUnchanged = listEl._lastOrderKey === newKey && listEl.childElementCount === rows.length + boardNodes.length;
+  const paintRows = (rows: RosterRow[]) => {
     const newIds = new Set<string>();
-    for (const row of rows) {
-      const { id } = row;
+    for (const { id } of rows) {
       seen.add(id);
-      if (!pillById.has(id)) {
-        pillById.set(id, buildPill(id));
-        newIds.add(id);
-      }
+      if (pillById.has(id)) continue;
+      pillById.set(id, buildPill(id));
+      newIds.add(id);
     }
-    if (!orderUnchanged) placeRowsInOrder(listEl, [...rows.flatMap(({ id }) => pillById.get(id)?._row ?? []), ...boardNodes]);
     for (const row of rows) {
       const { id } = row;
       const pill = pillById.get(id);
@@ -778,33 +799,20 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
       paintPillSplit(pill, id, boardTitleById);
       paintedAttentionPositionById.set(id, attentionPosition);
     }
-    listEl._lastOrderKey = newKey;
+    return rows.flatMap(({ id }) => pillById.get(id)?._row ?? []);
   };
 
-  const presentKeys = new Set(railGroups.order);
-  const groupOrderKey = railGroups.groups.map((group) => group.key).join('\n');
-  const groupsAlreadyInPlace = groupOrderKey === lastGroupOrderKey;
-  lastGroupOrderKey = groupOrderKey;
-  for (const group of railGroups.groups) {
-    const { header, list } = ensureGroup(group);
-    if (!groupsAlreadyInPlace) mountedRail.append(header, list);
-    const projectBoards = boardsOfProject.get(group.key);
-    placeList(group.rows, list, projectBoards ? boardNodesOf(group.key, projectBoards, placedBoardIds) : []);
-  }
-  removeUnplacedBoardRows(placedBoardIds, presentKeys);
-
-  for (const [key, groupHeader] of [...groupHeaderById]) {
-    if (!presentKeys.has(key)) {
-      groupHeader.header.remove();
-      groupListById.get(key)?.remove();
-      groupHeaderById.delete(key);
-      groupListById.delete(key);
-    }
+  placedRailGroups = groupsWithBoards.groups.map((group) => ({
+    header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0 }),
+    sessionNodes: paintRows(group.rows),
+    boardNodes: boardNodesOf(boardsOfProject.get(group.key), placedBoardIds),
+  }));
+  for (const boardId of boardRowById.keys()) {
+    if (!placedBoardIds.has(boardId)) boardRowById.delete(boardId);
   }
 
-  for (const [id, pill] of pillById) {
+  for (const id of pillById.keys()) {
     if (!seen.has(id)) {
-      pill._row.remove();
       pillById.delete(id);
       paintedAttentionPositionById.delete(id);
       if (id === railTabStopId) railTabStopId = null;
@@ -814,6 +822,8 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   for (const id of [...mergeStatusById.keys()]) {
     if (!sessionUIs.has(id)) mergeStatusById.delete(id);
   }
+
+  publishRail();
 
   const previousRailOrder = lastRailOrder;
   lastRailOrder = visibleOrder(groups);
@@ -848,29 +858,14 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   updateRailHead(attentionRows, attentionTiles);
 }
 
-function rememberOpenState(details: HTMLDetailsElement, isOpen: boolean, saveOpen: (isOpen: boolean) => void) {
-  details.open = isOpen;
-  details.addEventListener('toggle', () => saveOpen(details.open));
-}
-
 function buildBoardRow(boardId: string) {
   const { row: boardRow, refs } = buildSessionRow();
   boardRow.dataset.boardId = boardId;
   boardRow.draggable = true;
-  boardRow.addEventListener('click', () => centerBoard(boardId));
-  boardRow.addEventListener('dragstart', (event) => startBoardRowDrag(event, boardId));
   const { item, removeButton } = wrapSessionRow(boardRow, 'Remove board', () => beginPendingBoardDelete(boardId), () => undoPendingBoardDelete(boardId));
   removeButton.tabIndex = -1;
   item.dataset.boardNode = boardId;
   return Object.assign(boardRow, { _refs: refs, _row: item });
-}
-
-function buildArchivedFold(projectKey: string) {
-  const details = el('details', 'focus-board-archive');
-  details.dataset.boardNode = `archive:${projectKey}`;
-  const list = el('div', 'focus-board-archive-list');
-  details.append(el('summary', 'focus-board-archive-summary', 'Archived'), list);
-  return { details, list };
 }
 
 function connectedSessionNameOf(board: BoardSummary) {
@@ -888,26 +883,11 @@ function paintedBoardRowOf(board: BoardSummary, placedBoardIds: Set<string>) {
   return row._row;
 }
 
-function boardNodesOf(projectKey: string, projectBoards: ProjectBoards<BoardSummary>, placedBoardIds: Set<string>): HTMLElement[] {
-  const activeRows = projectBoards.active.map((board) => paintedBoardRowOf(board, placedBoardIds));
-  if (projectBoards.archived.length === 0) return activeRows;
-  const fold = archivedFoldByProject.get(projectKey) ?? buildArchivedFold(projectKey);
-  archivedFoldByProject.set(projectKey, fold);
-  placeRowsInOrder(fold.list, projectBoards.archived.map((board) => paintedBoardRowOf(board, placedBoardIds)));
-  return [...activeRows, fold.details];
-}
-
-function removeUnplacedBoardRows(placedBoardIds: ReadonlySet<string>, presentGroupKeys: ReadonlySet<string>) {
-  for (const [boardId, row] of boardRowById) {
-    if (placedBoardIds.has(boardId)) continue;
-    row._row.remove();
-    boardRowById.delete(boardId);
-  }
-  for (const [projectKey, fold] of archivedFoldByProject) {
-    if (presentGroupKeys.has(projectKey) && fold.list.childElementCount > 0) continue;
-    fold.details.remove();
-    archivedFoldByProject.delete(projectKey);
-  }
+function boardNodesOf(projectBoards: ProjectBoards<BoardSummary> | undefined, placedBoardIds: Set<string>) {
+  return {
+    active: projectBoards?.active.map((board) => paintedBoardRowOf(board, placedBoardIds)) ?? [],
+    archived: projectBoards?.archived.map((board) => paintedBoardRowOf(board, placedBoardIds)) ?? [],
+  };
 }
 
 function centerBoard(boardId: string) {

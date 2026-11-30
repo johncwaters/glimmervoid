@@ -23,7 +23,6 @@
   "public/focus-view/focus-view.ts",
   "public/focus-view/pane-layout.ts",
   "public/focus-view/pane-window.ts",
-  "public/focus-view/roster-group-header.ts",
   "public/github/lane-read-token-step.ts",
   "public/github/my-prs-panel.ts",
   "public/github/pr-status-icon.ts",

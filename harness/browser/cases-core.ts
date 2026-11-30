@@ -50,6 +50,8 @@ export type Step =
   | { kind: 'probe-card-dialog-behavior'; viewer?: ViewerId }
   | { kind: 'probe-card-dialog-parity'; viewer?: ViewerId }
   | { kind: 'probe-overlay-focus'; viewer?: ViewerId }
+  | { kind: 'probe-rail-parity'; viewer?: ViewerId }
+  | { kind: 'assert-rail-focus-kept'; viewer?: ViewerId }
   | { kind: 'probe-second-enter'; viewer?: ViewerId }
   | { kind: 'probe-second-viewer'; dialog: CardDialogName; act: SecondViewerAct; viewer?: ViewerId }
   | { kind: 'assert-link-repaint'; viewer?: ViewerId }
@@ -431,6 +433,17 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'card-dialogs-parity',
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-card-dialog-parity' }],
+  },
+  {
+    name: 'rail-parity',
+    viewports: ['desktop-1280', 'desktop-1920', 'phone-393'],
+    runsOnlyWhenNamed: true,
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-rail-parity' }],
+  },
+  {
+    name: 'rail-focus-kept',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-rail-focus-kept' }],
   },
   {
     name: 'overlay-focus',

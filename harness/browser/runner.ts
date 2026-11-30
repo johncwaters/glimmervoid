@@ -7,7 +7,7 @@ import { safeTextTail } from '../support/backend-harness.ts';
 import { heightWithKeyboardUp, layoutFor, needsSocketRoute } from './cases-core.ts';
 import type { HarnessCase, Layout, ResolvedStep, Step, ViewerId, Viewport } from './cases-core.ts';
 import { DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LINK_URL, LINK_ROW_LINK_TEXT, LINK_ROW_NUMBER, LINK_ROW_PLAIN_TEXT, MOTION_REPORT_PREFIX, expectedRows, parseStatusRow } from './frame-core.ts';
-import { verifyBoardPane, verifyRailDrag, verifyBoardScale, verifyBoards } from './boards.ts';
+import { controlReplyOf, createBoardOverControl, verifyBoardPane, verifyRailDrag, verifyBoardScale, verifyBoards } from './boards.ts';
 import { verifyFullScreenAppRow, verifyTerminalTyping, verifyTouchSelectCopy, verifyKeyStripContexts } from './key-strip.ts';
 import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
@@ -26,6 +26,7 @@ import { SCREEN_KEEPER_ATTACH_SCROLLBACK } from '../../session/core/screen-keepe
 import { verifyPacks } from './packs.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
 import { writeCardDialogParity, writeOverlayFocus, writeSecondEnter, writeSecondViewerParity } from './card-dialog-parity.ts';
+import { assertRailFocusKept, writeRailParity } from './rail-parity.ts';
 import { closeCardDialog, openCardDialog, writeCardDialogBehavior } from './card-dialogs.ts';
 import { verifyHooks } from './hooks.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
@@ -1677,6 +1678,14 @@ export async function runCase({
     }
     if (step.kind === 'open-card-dialog') return passedOutcome('card-dialog', await openCardDialog(viewer.page, viewer.controlFaults, sessionId, step.dialog, step.isLive === true));
     if (step.kind === 'probe-card-dialog-parity') return passedOutcome('card-dialog-parity', await writeCardDialogParity(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--parity.json`)));
+    if (step.kind === 'assert-rail-focus-kept') return passedOutcome('rail-focus-kept', await assertRailFocusKept({ page: viewer.page, sessionId }));
+    if (step.kind === 'probe-rail-parity') {
+      const connectBoard = async () => {
+        const boardId = await createBoardOverControl(viewer.page, 'Rail parity board');
+        await controlReplyOf(viewer.page, 'whiteboard-connect', { boardId, sessionId });
+      };
+      return passedOutcome('rail-parity', await writeRailParity({ page: viewer.page, sessionId, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key), connectBoard }));
+    }
     if (step.kind === 'probe-overlay-focus') return passedOutcome('overlay-focus', await writeOverlayFocus(viewer.page, path.join(artifacts.shotsDir, `${key}--overlay-focus.json`)));
     if (step.kind === 'probe-second-enter') return passedOutcome('second-enter', await writeSecondEnter(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--second-enter.json`)));
     if (step.kind === 'probe-second-viewer') {

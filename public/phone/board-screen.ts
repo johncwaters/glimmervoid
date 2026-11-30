@@ -9,8 +9,9 @@ import { buildAttentionBanner, buildAttentionLedger, paintAttentionBanner, paint
 import type { RosterGroup } from '../focus-view/roster-groups-core.ts';
 import { groupRoster, visibleOrder } from '../focus-view/roster-groups-core.ts';
 import { raceGroupOf } from '../arena/race-store.ts';
-import type { SessionGroupHeader } from '../focus-view/roster-group-header.ts';
-import { buildSessionGroupHeader, paintSessionGroupHeader } from '../focus-view/roster-group-header.ts';
+import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
+import { rosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
+import { mountRosterGroupHeader } from '../focus-view/RosterGroupHeader.tsx';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
 import { quickAddSession, readSessionRows, requestSessionRemoval, undoPendingClose } from '../session-actions.ts';
 import type { ActivityRenderKind } from '../session-card/activity.ts';
@@ -24,7 +25,8 @@ type BoardRow = SessionRow<SessionUi>;
 
 const projectPathOf = (row: BoardRow) => row.ui.path;
 
-interface GroupRefs extends SessionGroupHeader {
+interface GroupRefs {
+  updateHeader: (group: RosterGroupHeaderModel) => void;
   rows: HTMLDivElement;
 }
 
@@ -89,15 +91,13 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     return row;
   }
 
-  function buildGroup() {
+  function buildGroup(group: RosterGroup<BoardRow>) {
     const section = el('section', 'phone-board-group');
-    const groupHeader = buildSessionGroupHeader({
-      onAdd: quickAddSession,
-    });
+    const updateHeader = mountRosterGroupHeader(section, rosterGroupHeaderModel(group), quickAddSession);
     const rows = el('div', 'phone-board-group-rows');
     rows.setAttribute('role', 'list');
-    section.append(groupHeader.header, rows);
-    groupRefs.set(section, { ...groupHeader, rows });
+    section.append(rows);
+    groupRefs.set(section, { updateHeader, rows });
     return section;
   }
 
@@ -112,7 +112,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
   function paintGroup(section: HTMLElement, group: RosterGroup<BoardRow>) {
     const refs = groupRefs.get(section);
     if (!refs) return;
-    paintSessionGroupHeader(refs, group);
+    refs.updateHeader(rosterGroupHeaderModel(group));
     refs.rows.setAttribute('aria-label', `${group.label} sessions`);
   }
 
@@ -139,7 +139,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     for (const group of boardGroups.groups) {
       let section = groupSectionByKey.get(group.key);
       if (!section) {
-        section = buildGroup();
+        section = buildGroup(group);
         groupSectionByKey.set(group.key, section);
       }
       paintGroup(section, group);
