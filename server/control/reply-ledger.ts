@@ -1,10 +1,10 @@
 import type { ControlSocket } from '../backend/backend-websockets.ts';
 
 type LedgerEntry =
-  | { state: 'in-flight'; answeringSocket: ControlSocket; askedOnSocket: ControlSocket; expiresAtMs: number; admittedAtMonotonicMs: number }
-  | { state: 'settled'; frame: string; expiresAtMs: number; admittedAtMonotonicMs: number };
+  | { state: 'in-flight'; answeringSocket: ControlSocket; askedOnSocket: ControlSocket; expiresAtMs: number; admittedAtMonotonicMs: number; resentOnWatchNumber: number | null }
+  | { state: 'settled'; frame: string; expiresAtMs: number; admittedAtMonotonicMs: number; resentOnWatchNumber: number | null };
 
-type Admission = 'run' | 'replayed' | 'rerouted' | 'forgotten';
+type Admission = 'run' | 'replayed' | 'rerouted' | 'forgotten' | 'late-original';
 
 interface Resend {
   madeAgoMs: number;
@@ -27,7 +27,8 @@ function requestIdNeedleOf(requestId: string): string {
 function createReplyLedger({ nowMs, monotonicNowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
   const entryByRequestId = new Map<string, LedgerEntry>();
   const inFlightRequestIdsBySocket = new Map<ControlSocket, Set<string>>();
-  const realSendBySocket = new WeakMap<ControlSocket, ControlSocket['send']>();
+  const watchedBySocket = new WeakMap<ControlSocket, { realSend: ControlSocket['send']; watchNumber: number }>();
+  let watchedSocketCount = 0;
   let memoryCompleteSinceMs: number | null = null;
 
   function forgetInFlight(requestId: string, askedOnSocket: ControlSocket): void {
@@ -68,7 +69,7 @@ function createReplyLedger({ nowMs, monotonicNowMs, keepMs, maxEntries }: ReplyL
   }
 
   function sendThroughRealSend(socket: ControlSocket, frame: string | Buffer, callback?: (error?: Error) => void): void {
-    const realSend = realSendBySocket.get(socket) ?? socket.send.bind(socket);
+    const realSend = watchedBySocket.get(socket)?.realSend ?? socket.send.bind(socket);
     realSend(frame, callback);
   }
 
@@ -90,15 +91,16 @@ function createReplyLedger({ nowMs, monotonicNowMs, keepMs, maxEntries }: ReplyL
     }
     forgetInFlight(requestId, askedOnSocket);
     entryByRequestId.delete(requestId);
-    entryByRequestId.set(requestId, { state: 'settled', frame, expiresAtMs: nowMs() + keepMs, admittedAtMonotonicMs: entry.admittedAtMonotonicMs });
+    entryByRequestId.set(requestId, { state: 'settled', frame, expiresAtMs: nowMs() + keepMs, admittedAtMonotonicMs: entry.admittedAtMonotonicMs, resentOnWatchNumber: entry.resentOnWatchNumber });
     const answeringSocket = entry.answeringSocket.readyState === OPEN_READY_STATE ? entry.answeringSocket : askedOnSocket;
     sendThroughRealSend(answeringSocket, frame, callback);
   }
 
   function watch(socket: ControlSocket): void {
     memoryCompleteSinceMs ??= monotonicNowMs();
-    if (realSendBySocket.has(socket)) return;
-    realSendBySocket.set(socket, socket.send.bind(socket));
+    if (watchedBySocket.has(socket)) return;
+    watchedSocketCount += 1;
+    watchedBySocket.set(socket, { realSend: socket.send.bind(socket), watchNumber: watchedSocketCount });
     socket.send = (outgoingFrame, callback) => {
       if (typeof outgoingFrame !== 'string' || !inFlightRequestIdsBySocket.has(socket)) {
         sendThroughRealSend(socket, outgoingFrame, callback);
@@ -108,9 +110,20 @@ function createReplyLedger({ nowMs, monotonicNowMs, keepMs, maxEntries }: ReplyL
     };
   }
 
+  function watchNumberOf(socket: ControlSocket): number | null {
+    return watchedBySocket.get(socket)?.watchNumber ?? null;
+  }
+
+  function isLateOriginal(requestId: string, socket: ControlSocket): boolean {
+    const resentOnWatchNumber = entryByRequestId.get(requestId)?.resentOnWatchNumber ?? null;
+    const watchNumber = watchNumberOf(socket);
+    return resentOnWatchNumber !== null && watchNumber !== null && watchNumber < resentOnWatchNumber;
+  }
+
   function admit(requestId: string, socket: ControlSocket, resend: Resend | null): Admission {
     if (requestId.length === 0) return 'run';
     sweepExpired();
+    if (resend === null && isLateOriginal(requestId, socket)) return 'late-original';
     if (resend === null) dropEntry(requestId);
     const entry = entryByRequestId.get(requestId);
     if (entry?.state === 'settled') {
@@ -123,7 +136,7 @@ function createReplyLedger({ nowMs, monotonicNowMs, keepMs, maxEntries }: ReplyL
     }
     if (resend !== null && !resend.canRunTwice && resend.madeAgoMs >= rememberedForMs()) return 'forgotten';
     trimToCapacity();
-    entryByRequestId.set(requestId, { state: 'in-flight', answeringSocket: socket, askedOnSocket: socket, expiresAtMs: Number.POSITIVE_INFINITY, admittedAtMonotonicMs: monotonicNowMs() });
+    entryByRequestId.set(requestId, { state: 'in-flight', answeringSocket: socket, askedOnSocket: socket, expiresAtMs: Number.POSITIVE_INFINITY, admittedAtMonotonicMs: monotonicNowMs(), resentOnWatchNumber: resend === null ? null : watchNumberOf(socket) });
     const inFlightRequestIds = inFlightRequestIdsBySocket.get(socket) ?? new Set<string>();
     inFlightRequestIds.add(requestId);
     inFlightRequestIdsBySocket.set(socket, inFlightRequestIds);

@@ -184,6 +184,36 @@ test('a request resent under the same requestId on a new control socket gets the
   assert.equal(resentAnswer.appliedSeq, firstAnswer.appliedSeq, 'replayed reply preserves the original appliedSeq');
 }));
 
+interface BoardCreateFrame extends ControlFrame {
+  summary?: { id: string };
+}
+
+test('a late original is dropped only on an older socket than its resend, and a reused request id still runs', withBackend(async (client) => {
+  const older = await openRecordingSocket<BoardCreateFrame>(client, '/control');
+  const newer = await openRecordingSocket<BoardCreateFrame>(client, '/control');
+  await waitForMessage(newer.received, (frame) => frame.type === 'client-trust', 'newer socket connect frames');
+  const createBoard = async (socket: typeof older, requestId: string, marks: object = {}) => {
+    const alreadyReceived = socket.received.length;
+    socket.ws.send(JSON.stringify({ type: 'whiteboard-create', requestId, title: 'Made once', ...marks }));
+    const isAnswer = (frame: BoardCreateFrame) => frame.type === 'whiteboard-result' && frame.requestId === requestId && socket.received.indexOf(frame) >= alreadyReceived;
+    return (await waitForMessage(socket.received, isAnswer, `the answer to ${requestId}`)).summary?.id;
+  };
+
+  const resentBoardId = await createBoard(newer, 'reused', { resent: true, madeAgoMs: 0 });
+  older.ws.send(JSON.stringify({ type: 'whiteboard-create', requestId: 'reused', title: 'Made once' }));
+  await createBoard(older, 'sent-after-late-original');
+  const answersTo = (requestId: string) => [...older.received, ...newer.received].filter((frame) => frame.type === 'whiteboard-result' && frame.requestId === requestId);
+  assert.deepEqual(answersTo('reused').map((frame) => frame.summary?.id), [resentBoardId], 'a late original makes no second board');
+
+  const reusedOnNewerId = await createBoard(newer, 'reused');
+  assert.notEqual(reusedOnNewerId, resentBoardId, 'a reused id on the newer socket runs');
+  const reusedOnOlderId = await createBoard(older, 'reused');
+  assert.notEqual(reusedOnOlderId, reusedOnNewerId, 'a reused id on an older socket runs when its entry was created unmarked');
+
+  await closeSocket(older.ws);
+  await closeSocket(newer.ws);
+}));
+
 type HandshakeDropPoint = 'after-snapshot' | 'after-client-trust' | 'during-replay';
 
 const HANDSHAKE_DROP_POINTS: readonly HandshakeDropPoint[] = ['after-snapshot', 'after-client-trust', 'during-replay'];
