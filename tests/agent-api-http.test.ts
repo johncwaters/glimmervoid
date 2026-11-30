@@ -1454,7 +1454,7 @@ test('non-terminal ACP sessions stay awake while a dashboard viewer is connected
     isStudioMain: true,
     driver: {
       kind: 'acp',
-      command: { file: process.execPath, args: [path.resolve('harness/browser/fake-acp-agent.ts')] },
+      command: { file: stableLauncherPath(), args: [path.resolve('harness/browser/fake-acp-agent.ts')] },
       mcpServers: [],
       clientVersion: 'test',
     },
