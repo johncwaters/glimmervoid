@@ -25,7 +25,7 @@ Backend runtime: the Express + WebSocket server factory and its control plane, p
 | `git/git-workspace.ts` | THE ONLY module allowed to run `git worktree` |
 | `config-store.ts` | Runtime config load/save/defaults |
 | `child-process-safe.ts` | THE ONLY importer of `node:child_process` |
-| `update-check.ts` | Startup release-tag check, advisory only |
+| `update-check.ts` | Release check at startup and every 15 minutes |
 | `github/core/team-review-core.ts` | Pure team review decisions |
 | `core/branch-sync-core.ts` | Pure ahead/behind decisions for the branch-sync indicator |
 | `core/restart-strategy.ts` | Pure restart strategy, keyed on systemd's `INVOCATION_ID` or `GLIMMERVOID_SUPERVISOR=launchd` |
@@ -35,7 +35,7 @@ Backend runtime: the Express + WebSocket server factory and its control plane, p
 - The published package ships `dist/` only and runs built `.js`, because Node refuses type stripping inside `node_modules`. Resolve a shipped asset only through `runtime-paths.ts`, never `import.meta.dirname` or a `..` offset: the same module runs from a source checkout and from `dist/`.
 - Environment-provided secrets resolve in the config loader and are stripped from every write, so a dashboard save cannot re-persist them; the bound variables live in `server/core/config-secrets-core.ts`.
 - Session worktrees use the configured integration branch, or each repo's default branch when unset. Origin is the source of truth, as pinned by the git-workspace tests.
-- Before saying no newer build exists, read the install's channel in `~/.glimmervoid/update-check.json` (experimental takes the newer of npm `next` and `latest`, so `npm view glimmervoid version` alone misleads) and the `[update]` lines in `~/.glimmervoid/logs/server.log`, which name a staged build and a rollback.
+- Before saying no newer build exists, read GitHub `releases/latest` (npm stopped at 0.54.0, so `npm view glimmervoid version` misleads) and the `[update]` lines in `~/.glimmervoid/logs/server.log`, which name a staged build and a rollback.
 - One backend holds a Glimmervoid home at a time via an exclusive kernel lock on `server.lock` plus `server.lock.json` metadata (`server/home-lock.ts`), acquired before log/config writes so a second server cannot clobber shims, scratch folders, or state files unless `GLIMMERVOID_ALLOW_SHARED_HOME=1` is explicitly set (scrubbed from all child envs in `session/core/spawn-env.ts`).
 - Only the backend that owns its home (holds `server.lock`, or the sole one where native locks cannot load) writes the CLI shims; a shared-mode backend never writes one, because every session's push and signing run whatever launch line the shims hold. Every session start re-verifies and repairs all three (`server/session/session-factory.ts`), also when the repository has its own credential helper.
 - A backend start from a process carrying a session marker (`GLIMMERVOID_AGENT_URL` and siblings, `server/core/home-lock-core.ts`) refuses the operator's default home, as its home or as its config folder (the shims sit beside the config), inside the lock acquirers before any write, and `GLIMMERVOID_ALLOW_SHARED_HOME` does not lift it: reviewer subagents and their tools inherit the session's env but not its prompt rules (incident 2026-11-27). Client subcommands never take the lock, so they keep working there.

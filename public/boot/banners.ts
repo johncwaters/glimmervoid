@@ -73,11 +73,12 @@ function updateNoticeActions(msg: ServerMessageOf<'update-status'>, mode: string
 function showUpdateBanner(msg: ServerMessageOf<'update-status'>) {
   const { mode, tone, text } = updateBanner(msg);
   const isSecurityNotice = tone === 'security';
-  if (!msg.updateAvailable && !isSecurityNotice) {
+  const readyVersion = msg.journalSummary?.readyVersion;
+  if (!msg.updateAvailable && !readyVersion && !isSecurityNotice) {
     updateNotice.hide();
     return;
   }
-  const updateId = updateIdentity(msg);
+  const updateId = readyVersion || updateIdentity(msg);
   const identity = updateId && mode === 'restart' ? `${updateId}:ready` : updateId;
   if (isSecurityNotice && text === dismissedSecurityNoticeText) return;
   if (!isSecurityNotice && dismissedUpdateBannerIdentity !== undefined && identity === dismissedUpdateBannerIdentity) return;

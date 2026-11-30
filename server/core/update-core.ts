@@ -209,14 +209,5 @@ function decideUpdateStatus({ installedSha, latestSha: remoteSha, currentVersion
   };
 }
 
-function isCheckFresh(lastCheckAt: unknown, nowMs: unknown, ttlMs: unknown): boolean {
-  if (!Number.isFinite(lastCheckAt)) return false;
-  if (!Number.isFinite(nowMs)) return false;
-  if (!Number.isFinite(ttlMs)) return false;
-  const age = Number(nowMs) - Number(lastCheckAt);
-  if (age < 0) return false;
-  return age < Number(ttlMs);
-}
-
 export type { InstallFlavor };
-export { BINARY_UPDATER_NAME, HOMEBREW_COMMAND, isBinarySwitchFlavor, installerFileName, installerUrl, normalizeManagedBy, normalizeSha, normalizeUpdateChannel, shortSha, parseResolvedSha, parseRemoteTagSha, decideInstallFlavor, buildUpdateCommand, compareSemver, parseLatestRelease, decideUpdateStatus, isCheckFresh };
+export { BINARY_UPDATER_NAME, HOMEBREW_COMMAND, isBinarySwitchFlavor, installerFileName, installerUrl, normalizeManagedBy, normalizeSha, normalizeUpdateChannel, shortSha, parseResolvedSha, parseRemoteTagSha, decideInstallFlavor, buildUpdateCommand, compareSemver, parseLatestRelease, decideUpdateStatus };

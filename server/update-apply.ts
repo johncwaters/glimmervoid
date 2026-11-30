@@ -16,6 +16,7 @@ import {
   decideFastForward,
   decideNpmGlobalLayout,
   decidePreflight,
+  isTargetAlreadyStaged,
   failRun,
   finishStep,
   markDiscarded,
@@ -108,11 +109,13 @@ interface CloneStagedDescriptor {
   targetSha: string;
   lockfileChanged: boolean;
   stagingPath: string;
+  journal: UpdateJournal;
 }
 
 interface BinaryStagedDescriptor {
   state: 'staged';
   kind: 'binary';
+  journal: UpdateJournal;
 }
 
 type StagedDescriptor = BinaryStagedDescriptor | CloneStagedDescriptor;
@@ -177,6 +180,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
   const clock = dependencies.clock || (() => timeClock.nowMs());
   const updatePath = path.join(dependencies.packageRoot, '.glimmervoid', 'update');
   const stagingPath = path.join(updatePath, 'next');
+  const newerStagingPath = path.join(updatePath, 'next-newer');
   const npmGlobalLayout = decideNpmGlobalLayout(dependencies.packageRoot);
   const standaloneExecutablePath = dependencies.standaloneExecutablePath === undefined
     ? standaloneExecutableRealpath()
@@ -190,7 +194,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
 
   let journal = idleJournal(dependencies.getUpdateChannel());
   let stagedDescriptor: StagedDescriptor | null = null;
-  let inFlight = false;
+  let runPhase: 'idle' | 'downloading' | 'handing-off' = 'idle';
   let restartRequested = false;
   let activeRun: Promise<unknown> = Promise.resolve();
   let bootRun: Promise<void> = Promise.resolve();
@@ -240,11 +244,12 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     stepId: UpdateStepId,
     run: () => Promise<{ ok: boolean; out: string; err?: string }>,
   ): Promise<void> {
-    await publish(beginStep(journal, { stepId, now: clock() }));
+    await publishRun((current) => beginStep(current, { stepId, now: clock() }));
     const outcome = await run();
+    assertStillDownloading();
     journal = appendStepOutput(journal, stepId, [outcome.out, outcome.err].filter(Boolean).join('\n'));
     if (!outcome.ok) throw new Error(outcome.err || `${stepId} failed`);
-    await publish(finishStep(journal, { stepId, now: clock() }));
+    await publishRun((current) => finishStep(current, { stepId, now: clock() }));
   }
 
   async function runCommandStep(
@@ -254,12 +259,13 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     cwd: string,
     timeout: number,
   ): Promise<void> {
-    await publish(beginStep(journal, { stepId, now: clock() }));
+    await publishRun((current) => beginStep(current, { stepId, now: clock() }));
     const throttled = lowPriorityCommand({ file, args, platform: dependencies.platform || process.platform });
     const outcome = await command(throttled.file, throttled.args, cwd, timeout);
+    assertStillDownloading();
     journal = appendStepOutput(journal, stepId, outcome.output);
     if (!outcome.ok) throw new Error(outcome.reason || `${stepId} failed`);
-    await publish(finishStep(journal, { stepId, now: clock() }));
+    await publishRun((current) => finishStep(current, { stepId, now: clock() }));
   }
 
   function replaceRemainingStepPlan(lockfileChanged: boolean): UpdateJournal {
@@ -276,15 +282,60 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     };
   }
 
-  async function failAndClean(reason: string, message = reason): Promise<UpdateApplyOutcome> {
-    stagedDescriptor = null;
-    await dependencies.gitWorkspace.removeWorktreeByPath({
-      projectPath: dependencies.packageRoot,
-      cause: 'update-apply',
-      cwd: stagingPath,
-    });
-    await publish(failRun(journal, { reason, now: clock() }), false);
+  async function endFailedRun(reason: string, message = reason): Promise<UpdateApplyOutcome> {
+    if (runPhase !== 'downloading') return refusal(reason, message);
+    if (!stagedDescriptor) {
+      await publish(failRun(journal, { reason, now: clock() }), false);
+      return refusal(reason, message);
+    }
+    dependencies.logger.warn(`[update] the newer update did not download (${reason}); ${stagedDescriptor.journal.toVersion} is still ready`);
+    await publish(stagedDescriptor.journal, false);
     return refusal(reason, message);
+  }
+
+  async function publishStaged(descriptor: StagedDescriptor): Promise<void> {
+    assertStillDownloading();
+    const replaced = stagedDescriptor;
+    stagedDescriptor = descriptor;
+    try {
+      await publish(descriptor.journal);
+    } catch (error) {
+      if (runPhase === 'downloading') stagedDescriptor = replaced;
+      throw error;
+    }
+  }
+
+  async function failAndClean(runStagingPath: string, reason: string, message = reason): Promise<UpdateApplyOutcome> {
+    if (runPhase === 'downloading') {
+      await dependencies.gitWorkspace.removeWorktreeByPath({ projectPath: dependencies.packageRoot, cause: 'update-apply', cwd: runStagingPath });
+    }
+    return endFailedRun(reason, message);
+  }
+
+  async function removeReplacedStaging(replacedStagingPath: string): Promise<void> {
+    try {
+      await dependencies.gitWorkspace.removeWorktreeByPath({ projectPath: dependencies.packageRoot, cause: 'update-apply', cwd: replacedStagingPath });
+    } catch (error) {
+      dependencies.logger.warn(`[update] could not remove the replaced download at ${replacedStagingPath}: ${errorText(error)}`);
+    }
+  }
+
+  function assertStillDownloading(): void {
+    if (runPhase !== 'downloading') throw new Error('the restart began before this update finished downloading');
+  }
+
+  async function publishRun(advance: (current: UpdateJournal) => UpdateJournal): Promise<void> {
+    assertStillDownloading();
+    await publish(advance(journal));
+  }
+
+  async function removeStagingFolders(options: { admissionTimeoutMs?: number } = {}): Promise<{ admissionRefused: boolean }> {
+    const removals: { admissionRefused?: boolean }[] = [];
+    for (const folder of [stagingPath, newerStagingPath]) {
+      if (folder === newerStagingPath && !await isFolderPresent(folder)) continue;
+      removals.push(await dependencies.gitWorkspace.removeWorktreeByPath({ projectPath: dependencies.packageRoot, cause: 'update-apply', cwd: folder, ...options }));
+    }
+    return { admissionRefused: removals.some((removal) => removal?.admissionRefused === true) };
   }
 
   async function probeCheckoutAgainstTarget(headSha: string, targetSha: string): Promise<CheckoutTargetProbe> {
@@ -310,10 +361,10 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     const status = dependencies.getUpdateStatus();
     const channel = dependencies.getUpdateChannel();
     if (!status) return refusal('missing-update-status', 'Check for updates before applying one.');
-    if (journal.state === 'staged' || stagedDescriptor?.state === 'staged') {
+    if (restartRequested) return refusal('restart-requested', 'Wait for the requested restart to finish.');
+    if (isTargetAlreadyStaged({ journalState: journal.state, stagedVersion: journal.toVersion, targetVersion: status.latest })) {
       return refusal('already-staged', 'Restart to apply the staged update.');
     }
-    if (restartRequested) return refusal('restart-requested', 'Wait for the requested restart to finish.');
     if (isBinarySwitchFlavor(status.flavor)) return installStandaloneBinary(status, channel);
     if (standaloneExecutablePath) return stageBinaryUpdate(status, channel, standaloneExecutablePath);
     const tree = await dependencies.gitWorkspace.probeWorktreeDirty({
@@ -339,13 +390,17 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       targetSha: status.latestSha,
       journalState: journal.state,
       restartRequested,
+      targetVersion: status.latest,
+      stagedVersion: journal.toVersion,
     });
     if (!decision.ok) return refusal(decision.reason, decision.message);
     if (!tree.headSha || !status.latestSha) return refusal('missing-target-sha', 'The target sha is unknown. Check for updates again.');
 
+    const replacedStagingPath = stagedDescriptor?.kind === 'clone' ? stagedDescriptor.stagingPath : null;
+    const runStagingPath = replacedStagingPath === stagingPath ? newerStagingPath : stagingPath;
     try {
       await fsPromises.mkdir(updatePath, { recursive: true });
-      await publish(beginRun(journal, {
+      await publishRun((current) => beginRun(current, {
         stepIds: ['fetch', 'stage'],
         fromSha: status.currentSha,
         toSha: status.latestSha,
@@ -358,46 +413,47 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         timeoutMs: FETCH_TIMEOUT_MS,
       }));
       const checkoutProbe = await probeCheckoutAgainstTarget(tree.headSha, status.latestSha);
-      if (!checkoutProbe.fastForward.ok) return failAndClean(checkoutProbe.fastForward.reason, checkoutProbe.fastForward.message);
+      if (!checkoutProbe.fastForward.ok) return failAndClean(runStagingPath, checkoutProbe.fastForward.reason, checkoutProbe.fastForward.message);
       const lockfileChanged = checkoutProbe.lockfileChanged;
       await runWorkspaceStep('stage', () => dependencies.gitWorkspace.stageDetachedWorktree({
         projectPath: dependencies.packageRoot,
-        worktreePath: stagingPath,
+        worktreePath: runStagingPath,
         sha: status.latestSha || undefined,
         owner: 'lane:update-apply',
       }));
-      await publish(replaceRemainingStepPlan(lockfileChanged));
+      await publishRun(() => replaceRemainingStepPlan(lockfileChanged));
       if (lockfileChanged) {
-        await runCommandStep('install', 'npm', ['ci'], stagingPath, INSTALL_TIMEOUT_MS);
-        await publish(beginStep(journal, { stepId: 'build', now: clock() }));
-        await publish(finishStep(journal, { stepId: 'build', now: clock() }));
+        await runCommandStep('install', 'npm', ['ci'], runStagingPath, INSTALL_TIMEOUT_MS);
+        await publishRun((current) => beginStep(current, { stepId: 'build', now: clock() }));
+        await publishRun((current) => finishStep(current, { stepId: 'build', now: clock() }));
       }
       if (!lockfileChanged) {
-        await publish(beginStep(journal, { stepId: 'link-deps', now: clock() }));
-        await fsPromises.symlink(path.join(dependencies.packageRoot, 'node_modules'), path.join(stagingPath, 'node_modules'), 'dir');
-        await publish(finishStep(journal, { stepId: 'link-deps', now: clock() }));
-        await runCommandStep('build', 'npm', ['run', 'build'], stagingPath, BUILD_TIMEOUT_MS);
+        await publishRun((current) => beginStep(current, { stepId: 'link-deps', now: clock() }));
+        await fsPromises.symlink(path.join(dependencies.packageRoot, 'node_modules'), path.join(runStagingPath, 'node_modules'), 'dir');
+        await publishRun((current) => finishStep(current, { stepId: 'link-deps', now: clock() }));
+        await runCommandStep('build', 'npm', ['run', 'build'], runStagingPath, BUILD_TIMEOUT_MS);
       }
-      await publish(markStaged(journal, { now: clock() }));
-      stagedDescriptor = {
+      await publishStaged({
         state: 'staged',
         kind: 'clone',
         fromSha: tree.headSha,
         targetSha: status.latestSha,
         lockfileChanged,
-        stagingPath,
-      };
+        stagingPath: runStagingPath,
+        journal: markStaged(journal, { now: clock() }),
+      });
+      if (replacedStagingPath) await removeReplacedStaging(replacedStagingPath);
       dependencies.logger.log(`[update] staged ${status.latestSha}`);
       return { ok: true, reason: null, message: 'Update staged. Restart to apply it.' };
     } catch (error) {
-      return failAndClean(errorText(error));
+      return failAndClean(runStagingPath, errorText(error));
     }
   }
 
   function applyUpdate(): Promise<UpdateApplyOutcome> {
-    if (inFlight) return Promise.resolve(refusal('already-running', 'Wait for the current update to finish.'));
-    inFlight = true;
-    const run = bootRun.then(() => stageUpdate()).finally(() => { inFlight = false; });
+    if (runPhase !== 'idle') return Promise.resolve(refusal('already-running', 'Wait for the current update to finish.'));
+    runPhase = 'downloading';
+    const run = bootRun.then(() => stageUpdate()).finally(() => { if (runPhase === 'downloading') runPhase = 'idle'; });
     activeRun = run;
     return run;
   }
@@ -440,6 +496,8 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       journalState: journal.state,
       restartRequested,
       isSupervised: isSupervised(),
+      targetVersion: status.latest,
+      stagedVersion: journal.toVersion,
     });
     if (!decision.ok) return refusal(decision.reason, decision.message);
     if (!status.latest) return refusal('missing-target-version', 'The target version is unknown. Check for updates again.');
@@ -505,13 +563,14 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       restartRequested,
       binaryUpdaterPath: updaterPath,
       targetVersion: status.latest,
+      stagedVersion: journal.toVersion,
     });
     if (!decision.ok) return refusal(decision.reason, decision.message);
     if (!updaterPath || !status.latest) return refusal('missing-target-version', 'The target version is unknown. Check for updates again.');
     const targetVersion = status.latest;
     const executableDirectory = path.dirname(executablePath);
     try {
-      await publish(beginRun(journal, {
+      await publishRun((current) => beginRun(current, {
         stepIds: ['install'],
         fromSha: status.currentSha,
         toSha: status.latestSha,
@@ -519,27 +578,25 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         channel,
         now: clock(),
       }));
-      await publish(beginStep(journal, { stepId: 'install', now: clock() }));
+      await publishRun((current) => beginStep(current, { stepId: 'install', now: clock() }));
       await runInstallCommand(updaterPath, [], executableDirectory, INSTALL_TIMEOUT_MS);
       const versionOutput = await runInstallCommand(executablePath, ['--version'], executableDirectory, VERIFY_TIMEOUT_MS);
       const installedVersion = versionOutput.split(/\r?\n/).map((line) => line.trim()).find((line) => RELEASE_VERSION_LINE.test(line)) ?? '';
       if (!installedVersion || compareReleaseVersions(installedVersion, targetVersion) < 0) {
         throw new Error(`release-binaries-pending: ${BINARY_UPDATER_NAME} left ${installedVersion || 'an unknown version'} in place because the ${targetVersion} binaries are not published yet; try again in a few minutes`);
       }
-      await publish(finishStep(journal, { stepId: 'install', now: clock() }));
-      await publish(markStaged(journal, { now: clock() }));
-      stagedDescriptor = { state: 'staged', kind: 'binary' };
+      await publishRun((current) => finishStep(current, { stepId: 'install', now: clock() }));
+      await publishStaged({ state: 'staged', kind: 'binary', journal: markStaged(journal, { now: clock() }) });
       dependencies.logger.log(`[update] ${BINARY_UPDATER_NAME} installed ${installedVersion} at ${executablePath}`);
       return { ok: true, reason: null, message: 'Update installed. Restart to apply it.' };
     } catch (error) {
-      stagedDescriptor = null;
-      await publish(failRun(journal, { reason: errorText(error), now: clock() }), false);
-      return refusal(errorText(error), errorText(error));
+      return endFailedRun(errorText(error));
     }
   }
 
   async function runInstallCommand(file: string, args: string[], cwd: string, timeout: number): Promise<string> {
     const outcome = await command(file, args, cwd, timeout);
+    assertStillDownloading();
     journal = appendStepOutput(journal, 'install', outcome.output);
     if (!outcome.ok) throw new Error(outcome.reason || `${path.basename(file)} failed`);
     return outcome.output;
@@ -587,12 +644,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       });
       if (restored.admissionRefused) refusedCleanupSteps.push('head reset');
     }
-    const removed = await dependencies.gitWorkspace.removeWorktreeByPath({
-      projectPath: dependencies.packageRoot,
-      cause: 'update-apply',
-      cwd: stagingPath,
-      admissionTimeoutMs: HANDOFF_QUEUE_ADMISSION_TIMEOUT_MS,
-    });
+    const removed = await removeStagingFolders({ admissionTimeoutMs: HANDOFF_QUEUE_ADMISSION_TIMEOUT_MS });
     if (removed.admissionRefused) refusedCleanupSteps.push('staging worktree removal');
     const cleanupNote = refusedCleanupSteps.length === 0
       ? ''
@@ -624,7 +676,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     return command(throttled.file, throttled.args, cwd, remainingMs);
   }
 
-  async function performHandOff(descriptor: CloneStagedDescriptor, rebuildDeadline: number): Promise<void> {
+  async function performHandOff(descriptor: CloneStagedDescriptor, rebuildDeadline: number, firstAdmissionTimeoutMs: number): Promise<void> {
     let mergeMovedHead = false;
     let sampledHead: string | null = null;
     try {
@@ -636,7 +688,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       const tree = await dependencies.gitWorkspace.probeWorktreeDirty({
         projectPath: dependencies.packageRoot,
         cwd: dependencies.packageRoot,
-        admissionTimeoutMs: HANDOFF_QUEUE_ADMISSION_TIMEOUT_MS,
+        admissionTimeoutMs: firstAdmissionTimeoutMs,
       });
       if (tree.admissionRefused) {
         await failHandOff('handoff-queue-admission-timed-out', false, null, null);
@@ -714,30 +766,27 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     const rebuildDeadline = clock() + HANDOFF_REBUILD_BUDGET_MS;
     await bootRun;
     const descriptor = stagedDescriptor;
-    if (standaloneExecutablePath) {
-      await handOffBinaryUpdate(descriptor);
+    if (descriptor?.kind === 'binary') {
+      takeOverFromRun(descriptor);
+      stagedDescriptor = null;
+      await publish(markSucceeded(journal, { now: clock() }), false);
       return;
     }
-    if (npmGlobalLayout) return;
-    if (descriptor?.kind !== 'clone' || inFlight) {
-      await dependencies.gitWorkspace.removeWorktreeByPath({
-        projectPath: dependencies.packageRoot,
-        cause: 'update-apply',
-        cwd: stagingPath,
-        admissionTimeoutMs: HANDOFF_QUEUE_ADMISSION_TIMEOUT_MS,
-      });
+    if (standaloneExecutablePath || npmGlobalLayout) return;
+    if (!descriptor) {
+      await removeStagingFolders({ admissionTimeoutMs: HANDOFF_QUEUE_ADMISSION_TIMEOUT_MS });
       return;
     }
-    inFlight = true;
-    const run = performHandOff(descriptor, rebuildDeadline).finally(() => { inFlight = false; });
+    const interruptedGitMs = runPhase === 'downloading' ? FETCH_TIMEOUT_MS : 0;
+    takeOverFromRun(descriptor);
+    const run = performHandOff(descriptor, rebuildDeadline, HANDOFF_QUEUE_ADMISSION_TIMEOUT_MS + interruptedGitMs).finally(() => { runPhase = 'idle'; });
     activeRun = run;
     await run;
   }
 
-  async function handOffBinaryUpdate(descriptor: StagedDescriptor | null): Promise<void> {
-    if (descriptor?.kind !== 'binary' || inFlight) return;
-    stagedDescriptor = null;
-    await publish(markSucceeded(journal, { now: clock() }), false);
+  function takeOverFromRun(descriptor: StagedDescriptor): void {
+    runPhase = 'handing-off';
+    journal = descriptor.journal;
   }
 
   function isRestartRequested(): boolean {
@@ -764,13 +813,17 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     }
   }
 
-  async function isStagingCheckoutPresent(): Promise<boolean> {
+  async function isFolderPresent(folder: string): Promise<boolean> {
     try {
-      await fsPromises.access(stagingPath);
+      await fsPromises.access(folder);
       return true;
     } catch {
       return false;
     }
+  }
+
+  async function isStagingCheckoutPresent(): Promise<boolean> {
+    return await isFolderPresent(stagingPath) || await isFolderPresent(newerStagingPath);
   }
 
   async function hasRestoreMarker(): Promise<boolean> {
@@ -801,13 +854,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       await fsPromises.rm(npmGlobalLayout.quarantinedPackagePath, { recursive: true, force: true });
       return;
     }
-    if (wasRunInFlight || await isStagingCheckoutPresent()) {
-      await dependencies.gitWorkspace.removeWorktreeByPath({
-        projectPath: dependencies.packageRoot,
-        cause: 'update-apply',
-        cwd: stagingPath,
-      });
-    }
+    if (wasRunInFlight || await isStagingCheckoutPresent()) await removeStagingFolders();
     await fsPromises.rm(path.join(updatePath, QUARANTINED_DIST_NAME), { recursive: true, force: true });
     await fsPromises.rm(path.join(updatePath, QUARANTINED_DEPENDENCIES_NAME), { recursive: true, force: true });
     if (await hasRestoreMarker()) return;

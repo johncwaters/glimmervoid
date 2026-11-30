@@ -283,7 +283,7 @@ export const MACHINE_UPDATES: SettingsSection = {
     },
     {
       id: 'check-updates', path: 'checkForUpdates', title: 'Check for updates automatically',
-      description: 'Check for a newer version at launch and while the dashboard is open.',
+      description: 'Check for a newer version at launch and every 15 minutes.',
       control: 'toggle', keywords: ['release', 'github'], defaultValue: true, ...MACHINE_NOW,
     },
   ],

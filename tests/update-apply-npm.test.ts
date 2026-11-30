@@ -237,7 +237,6 @@ test('a standalone binary whose updater is written after the server started offe
       getUpdateJournal: () => lane.getJournal(),
       getBinaryUpdaterPath: () => lane.getBinaryUpdaterPath(),
       probeBinaryUpdater: () => lane.probeBinaryUpdater(),
-      getControlClientCount: () => 0,
       broadcastControl: () => {},
       logger: { log: () => {} },
     });

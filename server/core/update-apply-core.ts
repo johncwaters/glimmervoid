@@ -8,6 +8,7 @@ import type {
 import { parseRemoteFromUpstream } from './branch-sync-core.ts';
 import { BINARY_UPDATER_NAME, HOMEBREW_COMMAND, isBinarySwitchFlavor, normalizeSha } from './update-core.ts';
 import { STANDALONE_BINARY_PATH } from '../../shared/contracts/control-messages.ts';
+import { compareReleaseVersions } from '../../shared/build-channel.ts';
 
 const OUTPUT_TAIL_LINE_CAP = 200;
 const PREVIOUS_DIST_BACKUP_NAME = 'prev-dist';
@@ -59,6 +60,7 @@ interface PreflightFacts {
   isSupervised?: boolean;
   binaryUpdaterPath?: string | null;
   targetVersion?: string | null;
+  stagedVersion?: string | null;
 }
 
 type PreflightDecision =
@@ -89,7 +91,7 @@ type UpdateTransitionName =
 const TRANSITIONS_ALLOWED_BY_STATE: Readonly<Record<UpdateRunState, readonly UpdateTransitionName[]>> = Object.freeze({
   idle: Object.freeze<UpdateTransitionName[]>(['begin-run']),
   running: Object.freeze<UpdateTransitionName[]>(['begin-step', 'finish-step', 'fail-run', 'mark-staged', 'mark-succeeded', 'mark-interrupted']),
-  staged: Object.freeze<UpdateTransitionName[]>(['fail-run', 'mark-succeeded', 'mark-discarded']),
+  staged: Object.freeze<UpdateTransitionName[]>(['begin-run', 'fail-run', 'mark-succeeded', 'mark-discarded']),
   succeeded: Object.freeze<UpdateTransitionName[]>(['begin-run', 'fail-run']),
   failed: Object.freeze<UpdateTransitionName[]>(['begin-run']),
   discarded: Object.freeze<UpdateTransitionName[]>(['begin-run']),
@@ -183,13 +185,21 @@ function decideRunPreflight(facts: PreflightFacts): PreflightDecision {
   if (facts.journalState === 'running') {
     return { ok: false, reason: 'already-running', message: 'Wait for the current update to finish.' };
   }
-  if (facts.journalState === 'staged') {
+  if (isTargetAlreadyStaged(facts)) {
     return { ok: false, reason: 'already-staged', message: 'Restart to apply the staged update.' };
   }
   if (facts.restartRequested) {
     return { ok: false, reason: 'restart-requested', message: 'Wait for the requested restart to finish.' };
   }
   return { ok: true, lockfileCheckNeeded: true };
+}
+
+function isTargetAlreadyStaged({ journalState, stagedVersion, targetVersion }: {
+  journalState: UpdateRunState;
+  stagedVersion?: string | null;
+  targetVersion?: string | null;
+}): boolean {
+  return journalState === 'staged' && compareReleaseVersions(targetVersion, stagedVersion) <= 0;
 }
 
 function decideBinarySwitchPreflight(facts: PreflightFacts): PreflightDecision {
@@ -349,8 +359,17 @@ function failActiveStep(journal: UpdateJournal, now: number): UpdateJournalStep[
   return replaceStep(journal, activeStep, (step) => ({ ...step, status: 'failed', finishedAt: step.finishedAt ?? now }));
 }
 
+function waitingUpdateOf({ fromSha, toSha, toVersion, steps, startedAt, finishedAt }: UpdateJournal): UpdateJournal['waiting'] {
+  return { fromSha, toSha, toVersion, steps, startedAt, finishedAt };
+}
+
+function readyVersionOf(journal: UpdateJournal): string | null {
+  if (journal.state === 'staged') return journal.toVersion;
+  return journal.waiting?.toVersion ?? null;
+}
+
 function beginRun(journal: UpdateJournal, { stepIds, fromSha, toSha, toVersion, channel, now }: RunStartFacts): UpdateJournal {
-  return applyTransition(journal, 'begin-run', () => ({
+  return applyTransition(journal, 'begin-run', (current) => ({
     state: 'running',
     fromSha,
     toSha,
@@ -361,6 +380,7 @@ function beginRun(journal: UpdateJournal, { stepIds, fromSha, toSha, toVersion, 
     reason: null,
     startedAt: now,
     finishedAt: null,
+    ...(current.state === 'staged' ? { waiting: waitingUpdateOf(current) } : {}),
   }));
 }
 
@@ -395,7 +415,7 @@ function failRun(journal: UpdateJournal, { reason, now, atHandOff }: RunFailureM
 }
 
 function markStaged(journal: UpdateJournal, { now }: { now: number }): UpdateJournal {
-  return applyTransition(journal, 'mark-staged', (current) => ({
+  return applyTransition(journal, 'mark-staged', ({ waiting: _replaced, ...current }) => ({
     ...current,
     state: 'staged',
     activeStep: null,
@@ -425,7 +445,7 @@ function markDiscarded(journal: UpdateJournal, { reason, now }: EndingMoment): U
 }
 
 function markInterrupted(journal: UpdateJournal, { reason, now }: EndingMoment): UpdateJournal {
-  return applyTransition(journal, 'mark-interrupted', (current) => ({
+  return applyTransition(journal, 'mark-interrupted', ({ waiting: _lost, ...current }) => ({
     ...current,
     state: 'interrupted',
     steps: failActiveStep(current, now),
@@ -442,6 +462,7 @@ export {
   decideFastForward,
   decideNpmGlobalLayout,
   decidePreflight,
+  isTargetAlreadyStaged,
   failRun,
   finishStep,
   idleJournal,
@@ -453,6 +474,7 @@ export {
   markSucceeded,
   planHandOffRenames,
   planSteps,
+  readyVersionOf,
   PREVIOUS_DEPENDENCIES_BACKUP_NAME,
   PREVIOUS_DIST_BACKUP_NAME,
   QUARANTINED_DEPENDENCIES_NAME,

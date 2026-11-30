@@ -74,7 +74,7 @@ import { pruneOrphanedWargamesProjects } from '../wargames/wargames-launch.ts';
 import type { WargamesLauncher } from '../wargames/wargames-launch.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
 import { normalizeManagedBy, normalizeUpdateChannel } from '../core/update-core.ts';
-import { detectInstallFlavor } from '../update-check.ts';
+import { detectInstallFlavor, removeRetiredCheckCache } from '../update-check.ts';
 import type { CheckForUpdate } from './backend-update.ts';
 import { createBackendSessionRuntime } from './backend-session-runtime.ts';
 import { deleteLeftoverWorktreeTrash } from '../git/git-workspace.ts';
@@ -861,7 +861,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     managedBy: normalizeManagedBy(process.env.GLIMMERVOID_MANAGED_BY),
     getBinaryUpdaterPath: () => updateApply.getBinaryUpdaterPath(),
     probeBinaryUpdater: () => updateApply.probeBinaryUpdater(),
-    getControlClientCount: viewerControlClientCount,
     broadcastControl,
     logger: console,
     ...(options.downloadUpdatesInBackground ? { downloadUpdate: downloadUpdateOnceListening } : {}),
@@ -1192,6 +1191,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     stopFollowingTeamReviewEnvironment();
   };
   updateCheck.start();
+  void removeRetiredCheckCache();
 
   return {
     shutdown,

@@ -122,7 +122,7 @@ Which version is running, and updating to the newest.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `checkForUpdates` | Check for updates automatically | `true` | Check for a newer version at launch and while the dashboard is open. |
+| `checkForUpdates` | Check for updates automatically | `true` | Check for a newer version at launch and every 15 minutes. |
 
 ### Usage
 

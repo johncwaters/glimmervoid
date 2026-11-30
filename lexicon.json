@@ -1891,6 +1891,10 @@
     {
       "name": "revoke",
       "definition": "The Settings > Secrets action that withdraws a project's saved Allow or Deny for one secret, so the next request for it asks on the session card again"
+    },
+    {
+      "name": "machine",
+      "definition": "The computer one Glimmervoid server runs on; machine settings, such as Updates, apply to that install and not to a project"
     }
   ],
   "retired": [

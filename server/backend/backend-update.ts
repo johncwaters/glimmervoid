@@ -2,19 +2,19 @@ import type { UpdateApplyRefusal, UpdateStatus } from '../../shared/contracts/co
 import type { UpdateChannel, UpdateJournal, UpdateJournalSummary } from '../../shared/contracts/update-journal.ts';
 import type { ControlBroadcast } from './backend-websockets.ts';
 import type { UpdateApplyOutcome } from '../update-apply.ts';
-import { decideFastForward, decidePreflight } from '../core/update-apply-core.ts';
+import { decideFastForward, decidePreflight, readyVersionOf } from '../core/update-apply-core.ts';
 import { decideUpdateStatus, isBinarySwitchFlavor, normalizeUpdateChannel, shortSha } from '../core/update-core.ts';
 import { checkForUpdate as defaultCheckForUpdate } from '../update-check.ts';
 import type { UpdateCheckStatus } from '../update-check.ts';
 import { clock } from '../../shared/clock.ts';
 
-const UPDATE_RECHECK_MS = 24 * 60 * 60 * 1000;
+const UPDATE_RECHECK_MS = 15 * 60 * 1000;
+const DOWNLOAD_RETRY_MAX_MS = 24 * 60 * 60 * 1000;
 
 type CheckForUpdate = (options: {
   currentVersion: string;
   updateChannel: UpdateChannel;
   abortController: AbortController;
-  ttlMs?: number;
 }) => Promise<UpdateCheckStatus | null>;
 
 interface BackendUpdateDependencies {
@@ -27,7 +27,6 @@ interface BackendUpdateDependencies {
   isSupervised?: () => boolean;
   getBinaryUpdaterPath?: () => string | null;
   probeBinaryUpdater?: () => Promise<unknown>;
-  getControlClientCount: () => number;
   broadcastControl: ControlBroadcast;
   logger: Pick<Console, 'log'>;
   now?: () => number;
@@ -54,6 +53,7 @@ function journalSummary(journal: UpdateJournal | null | undefined): UpdateJourna
     reason: journal.reason,
     startedAt: journal.startedAt,
     finishedAt: journal.finishedAt,
+    readyVersion: readyVersionOf(journal),
   };
 }
 
@@ -68,6 +68,7 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
   let lastSurfacedIdentity: string | null = null;
   let lastSurfacedDeprecation: string | null = null;
   let lastDownloadedIdentity: string | null = null;
+  let downloadFailures: { identity: string; count: number; retryAtMs: number } | null = null;
   let pendingChannelRefresh = false;
   let stopped = false;
   const now = dependencies.now || (() => clock.nowMs());
@@ -102,6 +103,7 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
       isSupervised: dependencies.isSupervised?.() === true,
       binaryUpdaterPath: dependencies.getBinaryUpdaterPath?.() ?? null,
       targetVersion: recorded.latest,
+      stagedVersion: journal?.toVersion ?? null,
     });
     if (!decision.ok) return { reason: decision.reason, message: decision.message };
     return null;
@@ -117,7 +119,7 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
   }
 
   function laneSignature(status: UpdateStatus): string {
-    return `${status.journalSummary?.state || 'none'}|${status.applyRefusal?.reason || 'none'}`;
+    return `${status.journalSummary?.state || 'none'}|${status.journalSummary?.readyVersion || 'none'}|${status.applyRefusal?.reason || 'none'}`;
   }
 
   function broadcastStatus(status: UpdateStatus): void {
@@ -189,25 +191,30 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
     if (!status.updateAvailable || status.applyRefusal || isBinarySwitchFlavor(status.flavor)) return;
     const identity = status.latestSha || status.latest;
     if (!identity || identity === lastDownloadedIdentity) return;
+    const priorFailures = downloadFailures?.identity === identity ? downloadFailures : null;
+    if (priorFailures && status.lastCheckAt < priorFailures.retryAtMs) return;
     lastDownloadedIdentity = identity;
     dependencies.logger.log(`[update] downloading ${status.latest || shortSha(status.latestSha)} in the background`);
-    const allowRetryAtNextCheck = (): void => {
+    const allowLaterRetry = (): void => {
       if (lastDownloadedIdentity === identity) lastDownloadedIdentity = null;
+      const count = (priorFailures?.count ?? 0) + 1;
+      const retryDelayMs = Math.min(UPDATE_RECHECK_MS * 2 ** (count - 1), DOWNLOAD_RETRY_MAX_MS);
+      downloadFailures = { identity, count, retryAtMs: status.lastCheckAt + retryDelayMs };
     };
     void downloadUpdate().then(
       (outcome) => {
         if (outcome.ok) return;
-        allowRetryAtNextCheck();
+        allowLaterRetry();
         dependencies.logger.log(`[update] background download stopped: ${outcome.message}`);
       },
       (error: unknown) => {
-        allowRetryAtNextCheck();
+        allowLaterRetry();
         dependencies.logger.log(`[update] background download failed: ${String(error)}`);
       },
     );
   }
 
-  function runCheck(ttlMs?: number): Promise<UpdateStatus> {
+  function runCheck(): Promise<UpdateStatus> {
     if (inFlight) return inFlight;
     const channel = normalizeUpdateChannel(dependencies.config.updateChannel);
     const checkedAt = now();
@@ -219,7 +226,6 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
       currentVersion: dependencies.currentVersion,
       updateChannel: channel,
       abortController: updateAbort,
-      ...(ttlMs === undefined ? {} : { ttlMs }),
     })
       .catch(() => null)
       .then(async (updateResult) => {
@@ -239,14 +245,10 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
         if (!pendingChannelRefresh) return;
         pendingChannelRefresh = false;
         if (stopped) return;
-        void runCheck(0);
+        void runCheck();
       });
     inFlight = run;
     return run;
-  }
-
-  function checkNow(): Promise<UpdateStatus> {
-    return runCheck(0);
   }
 
   function resetRecordedStateOnChannelChange(): boolean {
@@ -266,7 +268,7 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
       pendingChannelRefresh = true;
       return;
     }
-    void checkNow();
+    void runCheck();
   }
 
   function applySettings(): void {
@@ -295,7 +297,6 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
     void runCheck();
     updateRecheckInterval = setInterval(() => {
       if (stopped || dependencies.config.checkForUpdates === false) return;
-      if (dependencies.getControlClientCount() === 0) return;
       void runCheck();
     }, UPDATE_RECHECK_MS);
     updateRecheckInterval.unref();
@@ -313,7 +314,7 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
     cancelAutomaticChecks();
   }
 
-  return { applySettings, checkNow, getStatus, refreshApplyAvailability, start, stop };
+  return { applySettings, checkNow: runCheck, getStatus, refreshApplyAvailability, start, stop };
 }
 
 export { createBackendUpdateCheck };

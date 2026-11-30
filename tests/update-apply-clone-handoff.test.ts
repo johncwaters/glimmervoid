@@ -142,3 +142,100 @@ for (const scenario of [
     }
   });
 }
+
+const FAILING_NPM = '#!/bin/sh\necho "newer build failed" >&2\nexit 1\n';
+
+function startSupersedingLane(install: ReturnType<typeof createCloneInstall>, { onGitCall, isJournalWriteFailing = () => false }: {
+  onGitCall: (call: 'probe' | 'remove') => Promise<void>;
+  isJournalWriteFailing?: (contents: string) => boolean;
+}) {
+  const workspace = createGitWorkspace({ log: { warn() {} } });
+  const release = { status: availableUpdate(install) };
+  const lane = createUpdateApplyLane({
+    gitWorkspace: {
+      ...workspace,
+      probeWorktreeDirty: async (request) => { await onGitCall('probe'); return workspace.probeWorktreeDirty(request); },
+      removeWorktreeByPath: async (request) => { await onGitCall('remove'); return workspace.removeWorktreeByPath(request); },
+    },
+    fsPromises: {
+      ...fs.promises,
+      writeFile: (async (...writeArguments: Parameters<typeof fs.promises.writeFile>) => {
+        if (isJournalWriteFailing(String(writeArguments[1]))) throw new Error('ENOSPC: no space left on device');
+        return fs.promises.writeFile(...writeArguments);
+      }) as typeof fs.promises.writeFile,
+    },
+    packageRoot: install.packageRoot,
+    journalPath: path.join(install.root, 'update-journal.json'),
+    getUpdateStatus: () => release.status,
+    getUpdateChannel: () => 'release',
+    broadcastControl: () => {},
+    logger: { log: () => {}, warn: () => {} },
+    platform: 'darwin',
+  });
+  lane.startAfterListening({ listening: true, once: () => {}, removeListener: () => {} });
+  const publishNewer = () => { release.status = { ...release.status, latest: '1.0.2', latestSha: install.pastTargetSha }; };
+  return { lane, publishNewer };
+}
+
+async function waitForFile(filePath: string): Promise<void> {
+  const deadlineMs = Date.now() + 20_000;
+  while (!fs.existsSync(filePath) && Date.now() < deadlineMs) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(fs.existsSync(filePath), `${path.basename(filePath)} never appeared`);
+}
+
+type RestartMoment = 'build-failed' | 'building' | 'fetching' | 'preflight' | 'removing-replaced' | 'staged-write-failed';
+
+for (const { moment, installs } of [
+  { moment: 'build-failed', installs: '1.0.1' },
+  { moment: 'building', installs: '1.0.1' },
+  { moment: 'fetching', installs: '1.0.1' },
+  { moment: 'preflight', installs: '1.0.1' },
+  { moment: 'removing-replaced', installs: '1.0.2' },
+  { moment: 'staged-write-failed', installs: '1.0.1' },
+] satisfies { moment: RestartMoment; installs: string }[] as { moment: RestartMoment; installs: string }[]) {
+  test(`with a clone update ready and a newer one at ${moment}, a restart installs ${installs}`, { skip: !GIT }, async () => {
+    const install = createCloneInstall();
+    const startedFile = path.join(install.root, 'newer-started');
+    const restart: { isNewerRunning: boolean; handOff: Promise<void> | null } = { isNewerRunning: false, handOff: null };
+    const npmPath = path.join(install.fakeBinPath, 'npm');
+    try {
+      await withFakeNpmOnPath(install.fakeBinPath, async () => {
+        const { lane, publishNewer } = startSupersedingLane(install, {
+          onGitCall: async (call) => {
+            const restartCall = moment === 'preflight' ? 'probe' : moment === 'removing-replaced' ? 'remove' : null;
+            if (!restart.isNewerRunning || restart.handOff || call !== restartCall) return;
+            restart.handOff = lane.handOffStagedUpdate();
+            await new Promise((resolve) => setTimeout(resolve, 300));
+          },
+          isJournalWriteFailing: (contents) => moment === 'staged-write-failed' && restart.isNewerRunning && contents.includes('"state": "staged"') && contents.includes('"toVersion": "1.0.2"'),
+        });
+        const staged = await lane.applyUpdate();
+        assert.equal(staged.ok, true, staged.message);
+
+        if (moment === 'build-failed') fs.writeFileSync(npmPath, FAILING_NPM, { mode: 0o755 });
+        if (moment === 'building') fs.writeFileSync(npmPath, `#!/bin/sh\ntouch ${startedFile}\nsleep 3\n`, { mode: 0o755 });
+        if (moment === 'fetching') {
+          const realGit = (process.env.PATH ?? '').split(path.delimiter).map((folder) => path.join(folder, 'git')).find((candidate) => fs.existsSync(candidate));
+          fs.writeFileSync(path.join(install.fakeBinPath, 'git'), `#!/bin/sh\ncase " $* " in *" fetch "*) touch ${startedFile}; sleep 35 ;; esac\nexec ${realGit} "$@"\n`, { mode: 0o755 });
+        }
+        publishNewer();
+        restart.isNewerRunning = true;
+        const newerRun = lane.applyUpdate();
+        if (moment === 'building' || moment === 'fetching') await waitForFile(startedFile);
+        if (moment === 'build-failed') assert.match((await newerRun).message, /newer build failed|Command failed/);
+        if (moment === 'staged-write-failed') assert.match((await newerRun).message, /ENOSPC/);
+        if (moment === 'preflight' || moment === 'removing-replaced') await newerRun;
+        await (restart.handOff ?? lane.handOffStagedUpdate());
+        await newerRun;
+        await lane.stop();
+        assert.equal(lane.getJournal().state, 'succeeded', lane.getJournal().reason ?? '');
+        assert.equal(lane.getJournal().toVersion, installs);
+      });
+      const installedSha = installs === '1.0.1' ? install.targetSha : install.pastTargetSha;
+      assert.equal(git(['rev-parse', 'HEAD'], install.packageRoot).trim(), installedSha);
+      assert.equal(fs.readFileSync(path.join(install.packageRoot, 'dist', 'built-from'), 'utf8').trim(), installedSha);
+    } finally {
+      fs.rmSync(install.root, { recursive: true, force: true });
+    }
+  });
+}

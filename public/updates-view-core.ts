@@ -139,6 +139,7 @@ function managedVersionText(status: UpdateStatusView): string {
 
 function statusControls(runState: unknown, status: UpdateStatusView | null | undefined, isRequestInFlight: boolean): UpdateControls {
   if (isVersionManaged(status)) return controls([]);
+  if (runState === 'running' && status?.journalSummary?.readyVersion) return controls(['restart']);
   if (runState === 'running' || isRequestInFlight) return controls([]);
   if (runState === 'succeeded' && isBinarySwitch(status)) return controls([], switchedToBinaryText(status));
   if (runState === 'staged') return controls(['restart']);
@@ -155,7 +156,7 @@ function isTargetCheckedOut(status: UpdateStatusView | null | undefined): boolea
 }
 
 function isUpdateReady(status: UpdateStatusView | null | undefined): boolean {
-  return status?.journalSummary?.state === 'staged' || isTargetCheckedOut(status);
+  return status?.journalSummary?.state === 'staged' || Boolean(status?.journalSummary?.readyVersion) || isTargetCheckedOut(status);
 }
 
 function checkFailureText(reason: string): string {
@@ -181,7 +182,8 @@ function binarySwitchBanner(status: UpdateStatusView): Omit<UpdateBanner, 'tone'
 function plainUpdateBanner(status: UpdateStatusView | null | undefined): Omit<UpdateBanner, 'tone'> {
   if (status && isBinarySwitch(status)) return binarySwitchBanner(status);
   const latest = versionLabel(status?.latest, status?.latestSha) || 'A new version';
-  if (isUpdateReady(status)) return { mode: 'restart', text: `${latest} is ready. Restart to update, or it installs on the next start.` };
+  const ready = versionLabel(status?.journalSummary?.readyVersion ?? null, null) || latest;
+  if (isUpdateReady(status)) return { mode: 'restart', text: `${ready} is ready. Restart to update, or it installs on the next start.` };
   if (status?.journalSummary?.state === 'running') return { mode: 'link', text: `Downloading ${latest} in the background.` };
   const text = updateBannerText(status);
   if (!status || status.applyRefusal === undefined || isInstallShapeRefusal(status)) return { mode: 'command', text };

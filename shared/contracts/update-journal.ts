@@ -14,6 +14,15 @@ export const UpdateJournalStep = z.object({
   outputTail: z.array(z.string()),
 }).strict();
 
+const UpdateJournalWaiting = z.object({
+  fromSha: z.string().nullable(),
+  toSha: z.string().nullable(),
+  toVersion: z.string().nullable(),
+  steps: z.array(UpdateJournalStep),
+  startedAt: z.number().finite().nullable(),
+  finishedAt: z.number().finite().nullable(),
+}).strict();
+
 export const UpdateJournal = z.object({
   state: UpdateRunState,
   fromSha: z.string().nullable(),
@@ -26,6 +35,7 @@ export const UpdateJournal = z.object({
   startedAt: z.number().finite().nullable(),
   finishedAt: z.number().finite().nullable(),
   failedAtHandOff: z.boolean().optional(),
+  waiting: UpdateJournalWaiting.optional(),
 }).strict();
 
 export const UpdateJournalSummary = UpdateJournal.pick({
@@ -34,7 +44,7 @@ export const UpdateJournalSummary = UpdateJournal.pick({
   reason: true,
   startedAt: true,
   finishedAt: true,
-});
+}).extend({ readyVersion: z.string().nullable().optional() });
 
 export type UpdateChannel = z.infer<typeof UpdateChannel>;
 export type UpdateJournal = z.infer<typeof UpdateJournal>;
