@@ -79,7 +79,8 @@ function createSessionProcessReaper({ platform, killProc, signalProc, stopScope,
       signalProc(-target, signal);
     } catch (err) {
       const code = err && typeof err === "object" && "code" in err ? (err as { code: unknown }).code : undefined;
-      if (err && code !== "ESRCH") port.emitError(err);
+      const isGroupGone = code === "ESRCH" || code === "EPERM";
+      if (err && !isGroupGone) port.emitError(err);
     }
   }
 

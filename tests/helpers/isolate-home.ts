@@ -31,7 +31,7 @@ function removeFolderOutlastingLateWriters(folder: string): void {
 }
 
 function mintFolderRemovedOnExit(prefix: string): string {
-  const mintedFolder = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const mintedFolder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   process.on('exit', () => removeFolderOutlastingLateWriters(mintedFolder));
   return mintedFolder;
 }
