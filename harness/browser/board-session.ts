@@ -13,6 +13,7 @@ import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_PR_STATE } from './fake-pr.ts';
 import type { Element as BoardElement } from '../../shared/contracts/whiteboard.ts';
+import { doesFocusSettleOn } from './menu-record.ts';
 import { commitFile, pollFor } from './review-changes.ts';
 import { toggleChatView } from './chat-page.ts';
 import { createProject, git } from '../site-capture/isolated-glimmervoid.ts';
@@ -713,7 +714,7 @@ async function verifyCardMenuItemsOpenTheirDialogs(page: Page, branchCard: Locat
     if (how === 'Enter') {
       await menuButton.focus();
       await page.keyboard.press('Enter');
-      await menuItem.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+      assert.equal(await doesFocusSettleOn(page, 'board-session-agent-restart', CARD_MENU_TIMEOUT_MS), true, `the card menu opened by Enter for ${item} gives its first item the focus`);
       await menuItem.focus();
       await page.keyboard.press('Enter');
     }
@@ -1203,6 +1204,13 @@ async function verifyMentionKeys(root: Locator): Promise<void> {
   assert.equal(await pillInput.getAttribute('aria-activedescendant'), `bs-mention-${choiceCount - 1}`, 'ArrowUp from the first box wraps to the last');
   await pillInput.press('ArrowDown');
   assert.equal(await pillInput.getAttribute('aria-activedescendant'), 'bs-mention-0', 'ArrowDown from the last box wraps to the first');
+  const mentionList = root.locator('.bs-mentions');
+  const heading = root.locator('.bs-mention-group').first();
+  for (const [pressedPart, part, position] of [['padding', mentionList, { x: 20, y: 2 }], ['repo heading', heading, { x: 20, y: 8 }]] as const) {
+    await part.click({ position });
+    assert.equal(await mentionList.isVisible(), true, `a press on the box picker's ${pressedPart} keeps it open`);
+    assert.equal(await pillInput.evaluate((element) => element === document.activeElement), true, `a press on the box picker's ${pressedPart} keeps the focus in the message bar`);
+  }
   await pillInput.fill('');
   await mentionOptions.first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }

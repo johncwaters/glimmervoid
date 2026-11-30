@@ -967,6 +967,7 @@ function Dock(props: DockProps): JSX.Element {
         role="listbox"
         aria-label="Boxes"
         hidden={mentionItems().length === 0}
+        onPointerDown={(event) => event.preventDefault()}
       >
         <For each={mentionItems()}>
           {(entry) => (
@@ -981,7 +982,6 @@ function Dock(props: DockProps): JSX.Element {
                 role="option"
                 aria-selected={entry.index === mentionState.read().activeIndex ? 'true' : 'false'}
                 data-box-id={entry.choice.boxId}
-                onPointerDown={(event) => event.preventDefault()}
                 onClick={() => pickChoice(entry.choice)}
               />
             </>
