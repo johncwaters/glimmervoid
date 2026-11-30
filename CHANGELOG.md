@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Closing a dialog opened from a Studio agent card's menu returns the focus to the menu button.** After Restart or Model and account, Escape in the dialog left the focus on the page.
 - **Chat no longer shows the terminal while an agent waits on a Glimmervoid card.** When an agent asked for a secret, or raised a question for you, Chat showed its terminal as if the agent waited there, and Studio called it stalled. Chat now leaves the terminal on its session card and lets you answer the card itself.
 - **An open menu's button stays highlighted.** In Settings and on a Studio agent card the button of the open menu could look like every other one. In menus, the ring around the focused item now stays inside the menu.
+- **Chat says when an Antigravity session runs out of quota.** A turn that failed because the account's quota was used up showed your message and then nothing; only the terminal said why. Chat now shows the usage limit card with when it resets, and any other error that ends an Antigravity turn shows as an error line.
+- **Stopping a macOS session whose agent just died no longer logs a kill error.** macOS refuses a signal to a process group whose processes have all exited but are not yet collected, and Glimmervoid reported that as a failed kill; it now reads it as the group being gone.
 
 ## [0.68.1] - 2026-11-30
 
@@ -38,8 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Agents can see the HTML pages they put on a board.** Board pictures from whiteboard view, whiteboard render and the board picture export showed a page card as a labelled placeholder, so an agent could not check a page it made, such as a chart with overlapping labels. They now show the page as it looks, after its scripts run, when Chrome, Edge, Brave or Chromium is installed on the machine. Without one, the card is still a placeholder. The picture is drawn with no network, so the page shows its dial values but not a library it loads from the web; a page that should look right in a board picture keeps its scripts in its own files.
-- **Chat says when an Antigravity session runs out of quota.** A turn that failed because the account's quota was used up showed your message and then nothing; only the terminal said why. Chat now shows the usage limit card with when it resets, and any other error that ends an Antigravity turn shows as an error line.
-- **Stopping a macOS session whose agent just died no longer logs a kill error.** macOS refuses a signal to a process group whose processes have all exited but are not yet collected, and Glimmervoid reported that as a failed kill; it now reads it as the group being gone.
 - **A focused session in the Focus list keeps the focus.** When its row moved, or rows were added around it, focus could fall to the page. It now stays when rows are added around it, and, in browsers that can move a row without detaching it, when its row moves.
 - **A second Enter after Cancel wake no longer cancels another wake.** When the session's wakes changed while the Wakes dialog was open, the keyboard moved to the first Cancel wake in the list, so pressing Enter again cancelled that one, which cannot be undone. The keyboard now stays on your wake, or goes to the list when that wake is gone.
 
