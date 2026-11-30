@@ -454,7 +454,7 @@ export const BoardFileImportReply = z.object({ ok: z.literal(true), board: Board
 export const BoardAttachments = z.record(z.string(), z.string());
 export const BoardSessionAreas = z.object({
   areaLeftByRootSessionIdByBoardId: z.record(z.string(), z.record(z.string(), z.number())).default({}),
-  sharedBoardIds: z.array(z.string()).default([]),
+  rootIdBySessionId: z.record(z.string(), z.string()).default({}),
   ownBoardProjectKeysBySessionId: z.record(z.string(), z.array(z.string())).default({}),
 });
 
