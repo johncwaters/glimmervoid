@@ -2,11 +2,12 @@ import { CHANGES_POLL_INTERVAL_MS } from '#shared/contracts/control-messages.ts'
 import { ChangeMap } from '#shared/contracts/change-map.ts';
 import { ReviewState } from '#shared/contracts/review-state.ts';
 import type { VerificationRun } from '#shared/contracts/verification.ts';
-import { SessionReviewResult } from '#shared/contracts/session-review.ts';
+import type { SessionReviewResult } from '#shared/contracts/session-review.ts';
 import type { ChangeMapView } from '#shared/change-map-view-core.ts';
 import { buildChangeMapView } from '#shared/change-map-view-core.ts';
 import { sendControlMsg } from '../control-ws.ts';
 import runSessionReviewAction from '../state/actions/run-session-review.ts';
+import { onSessionReviewResult, sessionReviewResultOf } from '../state/collections/session-review.ts';
 import { onVerificationRun, verificationRunOf } from '../state/collections/verification.ts';
 import { sessionIdOf, sessionUIs } from '../session-card/card-registry.ts';
 import { shouldDropDiffCache } from './diff-core.ts';
@@ -33,7 +34,6 @@ const diffById = new Map<string, SessionDiffPayload | null>();
 const diffErrorById = new Map<string, string>();
 const mapById = new Map<string, ChangeMap | null>();
 const reviewStateById = new Map<string, ReviewState>();
-const reviewerResultById = new Map<string, SessionReviewResult>();
 const filesByPayload = new WeakMap<SessionDiffPayload, ReaderFile[]>();
 const changeMapViewByMap = new WeakMap<ChangeMap, ChangeMapView>();
 const listeners = new Set<(sessionId: string) => void>();
@@ -99,7 +99,7 @@ export function reviewOf(sessionId: string): SessionReview | null {
     isWorkspace: isWorkspaceSession(sessionId),
     reviewState: reviewStateById.get(sessionId) ?? null,
     verification: verificationRunOf(sessionId),
-    reviewerResult: reviewerResultById.get(sessionId) ?? null,
+    reviewerResult: sessionReviewResultOf(sessionId),
   };
 }
 
@@ -187,19 +187,7 @@ export function setChangeMap(id: unknown, map: unknown) {
 
 onVerificationRun(announce);
 
-export function setSessionReviewResult(id: unknown, result: unknown) {
-  const sessionId = sessionIdOf(id);
-  if (!sessionId) return;
-  const parsed = SessionReviewResult.nullable().safeParse(result);
-  if (!parsed.success) return;
-  if (parsed.data === null || parsed.data.sessionId !== sessionId) {
-    reviewerResultById.delete(sessionId);
-    announce(sessionId);
-    return;
-  }
-  reviewerResultById.set(sessionId, parsed.data);
-  announce(sessionId);
-}
+onSessionReviewResult(announce);
 
 export function runSessionReview(sessionId: string) {
   void runSessionReviewAction({ id: sessionId });

@@ -25,7 +25,7 @@ const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketM
   unconvertedMutatingHandlers: { pending: { entries: 0, total: 0 }, frozen: { entries: 5, total: 16 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingWithoutRequestId: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingRepliesWithoutAppliedSeq: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 15 }, excluded: { entries: 0, total: 0 } },
-  legacyCollections: { pending: { entries: 4, total: 4 }, frozen: { entries: 10, total: 10 }, excluded: { entries: 2, total: 2 } },
+  legacyCollections: { pending: { entries: 2, total: 2 }, frozen: { entries: 10, total: 10 }, excluded: { entries: 2, total: 2 } },
   legacyMutatingActions: { pending: { entries: 2, total: 2 }, frozen: { entries: 26, total: 26 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
 };
 

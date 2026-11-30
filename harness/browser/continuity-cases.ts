@@ -78,6 +78,8 @@ const MODULE_URLS = {
   serverPower: '/server-power.ts',
   healthMonitor: '/health-monitor.ts',
   reviewStore: '/review/review-store.ts',
+  previewPage: '/preview/preview-page.ts',
+  pageRegistry: '/page-registry.ts',
   secretApprovalsCollection: '/state/collections/secret-approvals.ts',
   dialogs: '/dialogs.ts',
   agentAccountsCollection: '/state/collections/agent-accounts.ts',
@@ -1355,6 +1357,59 @@ const CONTINUITY_UPDATE_VERSION = '99.1.0';
 
 const CONTINUITY_JOURNAL = { state: 'running', fromSha: null, toSha: null, toVersion: CONTINUITY_UPDATE_VERSION, channel: 'release', steps: [], activeStep: null, reason: null, startedAt: 1, finishedAt: null };
 
+interface ReviewReaderCaseSpec {
+  name: 'verification' | 'session-review';
+  messageType: string;
+  payloadName: 'run' | 'result';
+  readerName: 'verification' | 'reviewerResult';
+  payload: Record<string, unknown>;
+}
+
+function reviewReaderCase({ name, messageType, payloadName, readerName, payload }: ReviewReaderCaseSpec): CollectionContinuityCase {
+  return storeReaderCase({
+    name,
+    show: async ({ page, sessionId }) => {
+      await preloadModules(page, [MODULE_URLS.reviewStore]);
+      await page.evaluate(({ reviewUrl, targetSessionId }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        Reflect.set(window, '__continuityReviewChanges', 0);
+        const unsubscribe = (cache[reviewUrl].onReviewChange as (listener: (id: string) => void) => () => void)((id) => {
+          if (id === targetSessionId) Reflect.set(window, '__continuityReviewChanges', Number(Reflect.get(window, '__continuityReviewChanges')) + 1);
+        });
+        Reflect.set(window, '__continuityReviewUnsubscribe', unsubscribe);
+      }, { reviewUrl: MODULE_URLS.reviewStore, targetSessionId: sessionId });
+      await ingestStoreMessage(page, { type: messageType, id: sessionId, [payloadName]: { sessionId, ...payload } });
+    },
+    problem: ({ page, sessionId }) => page.evaluate(({ reviewUrl, targetSessionId, reader }) => {
+      const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+      const review = (cache[reviewUrl].reviewOf as (id: string) => Record<string, { status: string } | null> | null)(targetSessionId);
+      const status = review?.[reader]?.status;
+      if (status !== 'running') return `the review read ${reader} ${String(status)}`;
+      return Number(Reflect.get(window, '__continuityReviewChanges')) > 0 ? null : `the review was not told its ${reader} changed`;
+    }, { reviewUrl: MODULE_URLS.reviewStore, targetSessionId: sessionId, reader: readerName }),
+    restore: async ({ page, sessionId }) => {
+      await page.evaluate(() => (Reflect.get(window, '__continuityReviewUnsubscribe') as () => void)());
+      await ingestStoreMessage(page, { type: messageType, id: sessionId, [payloadName]: null });
+    },
+  });
+}
+
+function isPreviewOffered(page: Page, sessionId: string): Promise<boolean> {
+  return page.evaluate(({ previewUrl, targetSessionId }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    return (cache[previewUrl].previewPage as { isAvailableFor(id: string): boolean }).isAvailableFor(targetSessionId);
+  }, { previewUrl: MODULE_URLS.previewPage, targetSessionId: sessionId });
+}
+
+async function expectPreview(page: Page, sessionId: string, message: Record<string, unknown>, isExpected: boolean): Promise<void> {
+  await page.evaluate(() => Reflect.set(window, '__continuityPreviewTold', false));
+  await ingestStoreMessage(page, message);
+  const wasTold = await page.evaluate(() => Reflect.get(window, '__continuityPreviewTold') === true);
+  const isOffered = await isPreviewOffered(page, sessionId);
+  if (isOffered !== isExpected) throw new Error(`after ${JSON.stringify(message)} the preview was ${isOffered ? 'offered' : 'not offered'}`);
+  if (!wasTold) throw new Error(`the session pages were not told of ${JSON.stringify(message)}`);
+}
+
 const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
   storeReaderCase({
     name: 'client-trust',
@@ -1399,29 +1454,29 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
       await ingestStoreMessage(page, { type: 'update-progress', journal: { ...CONTINUITY_JOURNAL, state: 'idle' } });
     },
   }),
+  reviewReaderCase({ name: 'verification', messageType: 'verification-run', payloadName: 'run', readerName: 'verification', payload: { sig: 'continuity', status: 'running', checks: [], finishedAt: null } }),
+  reviewReaderCase({ name: 'session-review', messageType: 'session-review', payloadName: 'result', readerName: 'reviewerResult', payload: { sig: 'continuity', reviewer: { agent: 'codex', model: null }, status: 'running', verdict: null, summary: '', findings: [], error: null, startedAt: 1, finishedAt: null } }),
   storeReaderCase({
-    name: 'verification',
+    name: 'session-previews',
     show: async ({ page, sessionId }) => {
-      await preloadModules(page, [MODULE_URLS.reviewStore]);
-      await page.evaluate(({ reviewUrl, targetSessionId }) => {
+      await preloadModules(page, [MODULE_URLS.previewPage, MODULE_URLS.pageRegistry]);
+      await page.evaluate(({ registryUrl, targetSessionId }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        Reflect.set(window, '__continuityReviewChanges', 0);
-        const unsubscribe = (cache[reviewUrl].onReviewChange as (listener: (id: string) => void) => () => void)((id) => {
-          if (id === targetSessionId) Reflect.set(window, '__continuityReviewChanges', Number(Reflect.get(window, '__continuityReviewChanges')) + 1);
+        const unsubscribe = (cache[registryUrl].onSessionPageChange as (listener: (pageId: string, id: string | null) => void) => () => void)((pageId, id) => {
+          if (pageId === 'preview' && id === targetSessionId) Reflect.set(window, '__continuityPreviewTold', true);
         });
-        Reflect.set(window, '__continuityReviewUnsubscribe', unsubscribe);
-      }, { reviewUrl: MODULE_URLS.reviewStore, targetSessionId: sessionId });
-      await ingestStoreMessage(page, { type: 'verification-run', id: sessionId, run: { sessionId, sig: 'continuity', status: 'running', checks: [], finishedAt: null } });
+        Reflect.set(window, '__continuityPreviewUnsubscribe', unsubscribe);
+      }, { registryUrl: MODULE_URLS.pageRegistry, targetSessionId: sessionId });
+      await expectPreview(page, sessionId, { type: 'session-preview-changed', id: sessionId, port: 5173 }, true);
+      await expectPreview(page, sessionId, { type: 'session-preview-changed', id: sessionId, port: null }, false);
+      await expectPreview(page, sessionId, { type: 'session-previews-snapshot', ports: { [sessionId]: 5173 } }, true);
+      await expectPreview(page, sessionId, { type: 'session-previews-snapshot', ports: {} }, false);
+      await expectPreview(page, sessionId, { type: 'session-preview-changed', id: sessionId, port: 5173 }, true);
     },
-    problem: ({ page, sessionId }) => page.evaluate(({ reviewUrl, targetSessionId }) => {
-      const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-      const review = (cache[reviewUrl].reviewOf as (id: string) => { verification: { status: string } | null } | null)(targetSessionId);
-      if (review?.verification?.status !== 'running') return `the review read checks ${String(review?.verification?.status)}`;
-      return Number(Reflect.get(window, '__continuityReviewChanges')) > 0 ? null : 'the review was not told its checks changed';
-    }, { reviewUrl: MODULE_URLS.reviewStore, targetSessionId: sessionId }),
+    problem: async ({ page, sessionId }) => (await isPreviewOffered(page, sessionId) ? null : 'the preview was no longer offered'),
     restore: async ({ page, sessionId }) => {
-      await page.evaluate(() => (Reflect.get(window, '__continuityReviewUnsubscribe') as () => void)());
-      await ingestStoreMessage(page, { type: 'verification-run', id: sessionId, run: null });
+      await page.evaluate(() => (Reflect.get(window, '__continuityPreviewUnsubscribe') as () => void)());
+      await ingestStoreMessage(page, { type: 'session-preview-changed', id: sessionId, port: null });
     },
   }),
 ];

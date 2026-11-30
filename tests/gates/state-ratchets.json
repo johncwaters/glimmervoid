@@ -293,8 +293,6 @@
   "legacyCollections": {
     "pending": [
       "secrets",
-      "session-previews",
-      "session-review",
       "session-wakes"
     ],
     "frozen": [

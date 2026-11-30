@@ -20,7 +20,8 @@ import { STATE_RATCHETS_RELATIVE_PATH, readCommittedStateRatchets } from '../scr
 import type { StateRatchetData } from '../scripts/state-inventory.ts';
 
 const committedRatchets = readCommittedStateRatchets();
-const SAMPLE_PENDING_TYPE = committedRatchets.legacyMutatingActions.pending[0] as Parameters<typeof renderActionTemplate>[0];
+const FROZEN_TYPE = 'community-action';
+const SAMPLE_PENDING_TYPE = committedRatchets.legacyMutatingActions.frozen.find((entry) => entry !== FROZEN_TYPE) as Parameters<typeof renderActionTemplate>[0];
 const SAMPLE_PENDING_COLLECTION = committedRatchets.legacyCollections.frozen[0] as Parameters<typeof renderCollectionTemplate>[0];
 const UNSENT_TYPE = committedRatchets.legacyMutatingActions.unsent[0] ?? '';
 
@@ -29,6 +30,8 @@ function createTempRepoRoot(): string {
   const targetRatchets = path.join(scratchRoot, STATE_RATCHETS_RELATIVE_PATH);
   fs.mkdirSync(path.dirname(targetRatchets), { recursive: true });
   const ratchets = readCommittedStateRatchets();
+  ratchets.legacyMutatingActions.frozen = ratchets.legacyMutatingActions.frozen.filter((entry) => entry !== SAMPLE_PENDING_TYPE);
+  ratchets.legacyMutatingActions.pending.push(SAMPLE_PENDING_TYPE);
   ratchets.legacyCollections.frozen = ratchets.legacyCollections.frozen.filter((entry) => entry !== SAMPLE_PENDING_COLLECTION);
   ratchets.legacyCollections.pending.push(SAMPLE_PENDING_COLLECTION);
   fs.writeFileSync(targetRatchets, `${JSON.stringify(ratchets, null, 2)}\n`);
@@ -70,7 +73,7 @@ test('state:new-action generates deterministic module, updates ratchets, writes 
   assert.throws(() => generateStateAction('whiteboard-op', firstRoot), /legacyMutatingActions\.excluded/);
   assert.throws(() => generateStateAction(UNSENT_TYPE, firstRoot), /legacyMutatingActions\.unsent/);
   assert.equal(fs.existsSync(path.join(firstRoot, 'public/state/actions/whiteboard-op.ts')), false);
-  assert.throws(() => generateStateAction('community-action', firstRoot), /legacyMutatingActions\.frozen/);
+  assert.throws(() => generateStateAction(FROZEN_TYPE, firstRoot), /legacyMutatingActions\.frozen/);
   assert.throws(() => generateStateAction('ping', firstRoot), /classified as "signal", not "mutating"/);
   assert.throws(() => generateStateAction('get-settings', firstRoot), /classified as "read", not "mutating"/);
   assert.throws(() => generateStateAction('does-not-exist', firstRoot), /Unknown client message type/);

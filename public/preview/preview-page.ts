@@ -1,15 +1,15 @@
-import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { el } from '../dom-helpers.ts';
 import { announceSessionPageChange } from '../page-registry.ts';
 import type { SessionPage } from '../page-registry.ts';
 import { createPressable } from '../ui/pressable.ts';
+import { onSessionPreviewsApplied, previewPortOf, sessionIdsWithPreview } from '../state/collections/session-previews.ts';
 import { createSandboxedFrame } from '../sandboxed-frame.ts';
 import { PREVIEW_ICON_PATH } from '../svg-dom.ts';
 import { PREVIEW_ROUTE } from '#shared/contracts/session-previews.ts';
 
 const PREVIEW_PAGE_ID = 'preview';
 
-const previewPortBySessionId = new Map<string, number>();
+let previewedSessionIds: string[] = [];
 let mountedRoot: HTMLElement | null = null;
 
 function previewPathOf(sessionId: string): string {
@@ -36,18 +36,13 @@ function announcePreview(sessionId: string) {
   announceSessionPageChange(PREVIEW_PAGE_ID, sessionId);
 }
 
-export function applySessionPreviewChanged(message: ServerMessageOf<'session-preview-changed'>) {
-  if (message.port === null) previewPortBySessionId.delete(message.id);
-  if (message.port !== null) previewPortBySessionId.set(message.id, message.port);
-  announcePreview(message.id);
-}
-
-export function applySessionPreviewsSnapshot(message: ServerMessageOf<'session-previews-snapshot'>) {
-  const announcedIds = new Set([...previewPortBySessionId.keys(), ...Object.keys(message.ports)]);
-  previewPortBySessionId.clear();
-  for (const [sessionId, port] of Object.entries(message.ports)) previewPortBySessionId.set(sessionId, port);
-  for (const sessionId of announcedIds) announcePreview(sessionId);
-}
+onSessionPreviewsApplied((message) => {
+  const previousSessionIds = previewedSessionIds;
+  previewedSessionIds = sessionIdsWithPreview();
+  if (message.type === 'session-preview-changed') announcePreview(message.id);
+  if (message.type !== 'session-previews-snapshot') return;
+  for (const sessionId of new Set([...previousSessionIds, ...previewedSessionIds])) announcePreview(sessionId);
+});
 
 function unmountPreview() {
   mountedRoot?.remove();
@@ -58,12 +53,12 @@ export const previewPage: SessionPage = {
   id: PREVIEW_PAGE_ID,
   label: 'Preview',
   iconPath: PREVIEW_ICON_PATH,
-  isAvailableFor: (sessionId) => previewPortBySessionId.has(sessionId),
+  isAvailableFor: (sessionId) => previewPortOf(sessionId) !== null,
   hasUnreadFor: () => false,
   mount(host, sessionId) {
     unmountPreview();
-    const port = previewPortBySessionId.get(sessionId);
-    if (port === undefined) return;
+    const port = previewPortOf(sessionId);
+    if (port === null) return;
     mountedRoot = buildPreview(sessionId, port);
     host.append(mountedRoot);
   },

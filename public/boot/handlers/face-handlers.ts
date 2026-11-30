@@ -1,7 +1,7 @@
 import { noteBoardSessionTraceChanged } from '../../board-session/board-session-signals.ts';
 import { applyChatTraceChanged } from '../../chat/chat-page.ts';
 import '../../doc-editor/doc-editor.ts';
-import { applySessionPreviewChanged, applySessionPreviewsSnapshot } from '../../preview/preview-page.ts';
+import '../../preview/preview-page.ts';
 import '../../state/collections/secret-approvals.ts';
 import { applySecretRequest, applySecretRequestsSnapshot } from '../../session-card/secret-request-face.ts';
 import { applyTraceChanged, applyTraceResponse } from '../../trace-store.ts';
@@ -10,8 +10,6 @@ import type { DashboardHandlerTable } from '../core/message-dispatch-core.ts';
 const messageHandlers = {
   'session-trace-response': (msg) => applyTraceResponse(msg),
   'session-trace-changed': (msg) => { applyTraceChanged(msg); applyChatTraceChanged(msg.id); noteBoardSessionTraceChanged(msg.id); },
-  'session-preview-changed': (msg) => applySessionPreviewChanged(msg),
-  'session-previews-snapshot': (msg) => applySessionPreviewsSnapshot(msg),
   'session-secret-request': (msg) => applySecretRequest(msg),
   'secret-requests-snapshot': (msg) => applySecretRequestsSnapshot(msg),
 } satisfies DashboardHandlerTable;
