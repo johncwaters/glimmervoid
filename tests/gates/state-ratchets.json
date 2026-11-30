@@ -2,7 +2,7 @@
   "socketCalls": {
     "pending": {
       "public/action-status.ts": {
-        "sendControlMsg": 1,
+        "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
@@ -122,7 +122,7 @@
         "onControlMessage": 0
       },
       "public/session-actions.ts": {
-        "sendControlMsg": 1,
+        "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
@@ -292,8 +292,7 @@
   },
   "legacyCollections": {
     "pending": [
-      "secrets",
-      "session-wakes"
+      "secrets"
     ],
     "frozen": [
       "community",
@@ -314,7 +313,6 @@
   },
   "legacyMutatingActions": {
     "pending": [
-      "cancel-wake",
       "secret-decision"
     ],
     "frozen": [

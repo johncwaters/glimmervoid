@@ -245,6 +245,7 @@ export async function writeSecondViewerParity(page: Page, faults: ControlFaultCo
 
 const OVERLAY_MODULE_URL = '/session-card/modal.ts';
 const WAKES_MODULE_URL = '/session-card/session-wakes.ts';
+const INGEST_MODULE_URL = '/state/ingest.ts';
 
 async function focusedIdAfter(page: Page, act: () => Promise<void>): Promise<string> {
   await act();
@@ -276,12 +277,13 @@ async function framesAfterTwoEnters(page: Page, faults: ControlFaultController, 
 }
 
 async function countWakeCancels(page: Page, faults: ControlFaultController, sessionId: string): Promise<SecondEnter> {
-  await page.evaluate(async ({ id, moduleUrl }) => {
-    const wakes = await import(moduleUrl) as { setSessionWakes: (id: string, wakes: unknown[]) => void; openSessionWakes: (id: string) => void };
-    const wake = (wakeId: string) => ({ id: wakeId, kind: 'once', pattern: null, text: wakeId, nextFireAt: Date.now() + 3_600_000, nextFire: '' });
-    wakes.setSessionWakes(id, [wake('w1'), wake('w2')]);
+  await page.evaluate(async ({ id, moduleUrl, ingestUrl }) => {
+    const wakes = await import(moduleUrl) as { openSessionWakes: (id: string) => void };
+    const { ingestControlMessage } = await import(ingestUrl) as { ingestControlMessage: (message: Record<string, unknown>) => string };
+    const wake = (wakeId: string) => ({ id: wakeId, kind: 'in', pattern: null, text: wakeId, nextFireAt: Date.now() + 3_600_000, nextFire: '' });
+    ingestControlMessage({ type: 'session-wakes', id, wakes: [wake('w1'), wake('w2')] });
     wakes.openSessionWakes(id);
-  }, { id: sessionId, moduleUrl: WAKES_MODULE_URL });
+  }, { id: sessionId, moduleUrl: WAKES_MODULE_URL, ingestUrl: INGEST_MODULE_URL });
   await paintTwice(page);
   await page.getByRole('button', { name: 'Cancel wake w1' }).focus();
   const cancelFrames = await framesAfterTwoEnters(page, faults, 'cancel-wake');

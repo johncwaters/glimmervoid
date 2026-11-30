@@ -11,7 +11,6 @@ import { refreshFavicon } from '../favicon.ts';
 import { forgetSessionInSavedOrder, refreshFocusRoster, restoreFocusedSession, setFocusMergeStatus } from '../focus-view/focus-view.ts';
 import { refreshMyPrsSessionState } from '../github/my-prs-store.ts';
 import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/session-pr-chips.ts';
-import { forgetSessionWakes, setSessionWakes } from '../session-card/session-wakes.ts';
 import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
 import { sessionQuestionManagerOf, setSessionQuestionManager, setSessionSaneYolo } from '../session-card/card-dom.ts';
@@ -71,7 +70,6 @@ function forgetSession(sessionId: string) {
   removeSessionCard(sessionId);
   forgetReview(sessionId);
   forgetSessionLinkedPrs(sessionId);
-  forgetSessionWakes(sessionId);
   forgetManagerDecisions(sessionId);
   forgetAttentionNotes(sessionId);
 }
@@ -90,7 +88,6 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
     if (hasSession(s.id)) catchUpExistingCard(s);
     if (!hasSession(s.id)) createSessionCard(s.id, s.name, s.state, buildSessionCardOptions(s));
     setSessionLinkedPrs(s.id, s.linkedPrs);
-    setSessionWakes(s.id, []);
     setSessionFailureReason(s.id, s.failureReason);
     setSessionAttentionNotes(s.id, s.attentionNotes);
     setSessionPlanGate(s.id, s.planGate);

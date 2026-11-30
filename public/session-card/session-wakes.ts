@@ -1,15 +1,20 @@
 import { clock, shiftDayKey } from '#shared/clock.ts';
 import type { WakeView } from '#shared/contracts/wakes.ts';
 import { el } from '../dom-helpers.ts';
-import { sendForSession } from '../session-actions.ts';
 import { createSignal } from '../signal.ts';
 import { SIGNAL_TIER } from '../signal-core.ts';
+import cancelWakeAction from '../state/actions/cancel-wake.ts';
+import sessionsCollection from '../state/collections/sessions.ts';
+import { hasAnyWakes, onSessionWakesApplied, wakesOf } from '../state/collections/session-wakes.ts';
+import { watchCollection } from '../state/define-collection.ts';
+import { sessionPendingRequestKey } from '../state/sessions-core.ts';
 import { button } from '../ui/button.ts';
+import { runSessionAction } from './card-actions.ts';
 import { buildDialogShell } from './modal.ts';
 import { describeWakeTime } from './wake-time-core.ts';
 
-const wakesBySessionId = new Map<string, readonly WakeView[]>();
 let openWakeList: { sessionId: string; list: HTMLElement } | null = null;
+let lastPressedCancelWakeKey = '';
 let dayTurnTimer: ReturnType<typeof setTimeout> | null = null;
 const DAY_TURN_SETTLE_MS = 1000;
 
@@ -24,17 +29,13 @@ function wakeTimeText(wake: WakeView): string {
   return describeWakeTime(wake.nextFireAt, clock.nowMs(), WAKE_TIME_FORMAT);
 }
 
-function chipSlotsFor(sessionId: string): NodeListOf<HTMLElement> {
-  return document.querySelectorAll<HTMLElement>(`[data-wake-chip-for="${CSS.escape(sessionId)}"]`);
-}
-
 export function hasPendingWakes(sessionId: string): boolean {
-  return (wakesBySessionId.get(sessionId)?.length ?? 0) > 0;
+  return wakesOf(sessionId).length > 0;
 }
 
 export function paintWakeChip(slot: HTMLElement, sessionId: string): void {
   slot.dataset.wakeChipFor = sessionId;
-  const nextWake = wakesBySessionId.get(sessionId)?.[0];
+  const nextWake = wakesOf(sessionId).at(0);
   slot.hidden = nextWake === undefined;
   if (!nextWake) {
     slot.replaceChildren();
@@ -47,6 +48,18 @@ export function paintWakeChip(slot: HTMLElement, sessionId: string): void {
   slot.replaceChildren(chip);
 }
 
+function paintCancelWakeButton(btnCancelWake: HTMLButtonElement): void {
+  const cancelWakeKey = btnCancelWake.dataset.cancelWakeKey ?? '';
+  const wasDisabled = btnCancelWake.disabled;
+  btnCancelWake.disabled = sessionsCollection.state.pendingRequests.includes(cancelWakeKey);
+  const isPressedButtonEnabledAgain = wasDisabled && !btnCancelWake.disabled && cancelWakeKey === lastPressedCancelWakeKey;
+  if (isPressedButtonEnabledAgain && document.activeElement?.contains(btnCancelWake)) btnCancelWake.focus();
+}
+
+function paintCancelWakeButtons(): void {
+  for (const btnCancelWake of openWakeList?.list.querySelectorAll<HTMLButtonElement>('button[data-cancel-wake-key]') ?? []) paintCancelWakeButton(btnCancelWake);
+}
+
 function buildWakeRow(sessionId: string, wake: WakeView): HTMLElement {
   const row = el('li', 'session-wake-row');
   const details = el('span', 'session-wake-row-details');
@@ -57,16 +70,18 @@ function buildWakeRow(sessionId: string, wake: WakeView): HTMLElement {
   );
   const btnCancelWake = button({ variant: 'quiet', size: 'small', label: 'Cancel wake' });
   btnCancelWake.setAttribute('aria-label', `Cancel wake ${wake.id}`);
+  btnCancelWake.dataset.cancelWakeKey = sessionPendingRequestKey('cancel-wake', sessionId, wake.id);
+  paintCancelWakeButton(btnCancelWake);
   btnCancelWake.addEventListener('click', () => {
-    btnCancelWake.disabled = true;
-    if (!sendForSession(sessionId, { type: 'cancel-wake', id: sessionId, wake: wake.id })) btnCancelWake.disabled = false;
+    lastPressedCancelWakeKey = sessionPendingRequestKey('cancel-wake', sessionId, wake.id);
+    void runSessionAction(sessionId, cancelWakeAction({ id: sessionId, wake: wake.id }));
   });
   row.append(details, btnCancelWake);
   return row;
 }
 
 function paintWakeList(list: HTMLElement, sessionId: string): void {
-  const sessionWakes = wakesBySessionId.get(sessionId) ?? [];
+  const sessionWakes = wakesOf(sessionId);
   if (sessionWakes.length === 0) {
     list.replaceChildren(el('li', 'session-wake-row-empty', 'No wakes are set for this session.'));
     return;
@@ -88,30 +103,37 @@ export function openSessionWakes(sessionId: string): void {
   });
 }
 
-function repaint(sessionId: string): void {
-  for (const slot of chipSlotsFor(sessionId)) paintWakeChip(slot, sessionId);
-  if (openWakeList?.sessionId === sessionId && openWakeList.list.isConnected) paintWakeList(openWakeList.list, sessionId);
+function chipSlots(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('[data-wake-chip-for]')];
+}
+
+function repaint(isRepainted: (sessionId: string) => boolean): void {
+  for (const slot of chipSlots()) {
+    const sessionId = slot.dataset.wakeChipFor ?? '';
+    if (isRepainted(sessionId)) paintWakeChip(slot, sessionId);
+  }
+  if (openWakeList?.list.isConnected && isRepainted(openWakeList.sessionId)) paintWakeList(openWakeList.list, openWakeList.sessionId);
 }
 
 function repaintAtNextDayTurn(): void {
   if (dayTurnTimer !== null) clearTimeout(dayTurnTimer);
   dayTurnTimer = null;
-  if (![...wakesBySessionId.values()].some((sessionWakes) => sessionWakes.length > 0)) return;
+  if (!hasAnyWakes()) return;
   const nowMs = clock.nowMs();
   dayTurnTimer = setTimeout(() => {
-    for (const sessionId of wakesBySessionId.keys()) repaint(sessionId);
+    repaint(() => true);
     repaintAtNextDayTurn();
   }, clock.startOfDay(nowMs, -1) - nowMs + DAY_TURN_SETTLE_MS);
 }
 
-export function setSessionWakes(sessionId: string, sessionWakes: readonly WakeView[]): void {
-  wakesBySessionId.set(sessionId, sessionWakes);
-  repaint(sessionId);
+onSessionWakesApplied((message) => {
+  if (message.type === 'snapshot') repaint(() => true);
+  if (message.type === 'session-wakes' || message.type === 'session-removed') repaint((sessionId) => sessionId === message.id);
   repaintAtNextDayTurn();
-}
+});
 
-export function forgetSessionWakes(sessionId: string): void {
-  wakesBySessionId.delete(sessionId);
-  repaint(sessionId);
-  repaintAtNextDayTurn();
-}
+watchCollection(
+  sessionsCollection,
+  (state) => state.pendingRequests.join('\0'),
+  paintCancelWakeButtons,
+);

@@ -1,10 +1,10 @@
 import { clearHeaderError, DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from './action-status.ts';
-import { sendControlMsg, sendControlRequest } from './control-ws.ts';
+import { sendControlRequest } from './control-ws.ts';
 import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
 import type { SessionOpenStatePolicy } from './session-actions-core.ts';
 import { addSessionRefusalText, decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
-import { runSessionAction, sendSessionAction } from './session-card/card-actions.ts';
+import { runSessionAction } from './session-card/card-actions.ts';
 import { removeActionLabel } from './session-card/agent-core.ts';
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
@@ -19,7 +19,6 @@ import startSessionAction from './state/actions/start-session.ts';
 import { hasSessionInCollection } from './state/collections/sessions.ts';
 import { markStatusDirty } from './status-paint.ts';
 import { getLastFocusedSessionId, setLastFocusedSessionId } from './ui-prefs.ts';
-import { NOT_CONNECTED_TEXT } from './updates-view-core.ts';
 
 const SESSION_OPEN_ACTIONS = { 'start-session': startSessionAction, 'dismiss': dismissAction } as const;
 
@@ -49,14 +48,6 @@ export function readSessionRows(nameOf: (ui: SessionUi) => string | null = sessi
     if (pendingCloseById.has(row.id)) return { ...row, state: CLOSING_ROW_STATE, unseenOutcome: null };
     return row;
   });
-}
-
-export function sendForSession(id: string, message: Record<string, unknown>): boolean {
-  const ui = sessionUIs.get(id);
-  if (ui) return sendSessionAction(ui, message);
-  if (sendControlMsg(message)) return true;
-  reportHeaderError({ source: 'Session action', sessionId: id, message: `${NOT_CONNECTED_TEXT} Try the action again once the header shows Connected.` });
-  return false;
 }
 
 const ADD_SESSION_ERROR_SOURCE = 'Add session';

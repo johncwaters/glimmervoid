@@ -1,4 +1,4 @@
-import { createActionStatus, sendOrReport } from '../action-status.ts';
+import { createActionStatus } from '../action-status.ts';
 import type { ActionStatus } from '../action-status.ts';
 import forceRestartAction from '../state/actions/force-restart.ts';
 import restartAction from '../state/actions/restart.ts';
@@ -15,13 +15,6 @@ export function sessionActionStatus(ui: SessionUi): ActionStatus {
   ui.termWrap.before(status.element);
   actionStatusBySessionUi.set(ui, status);
   return status;
-}
-
-export function sendSessionAction(ui: SessionUi, message: Record<string, unknown>): boolean {
-  const status = sessionActionStatus(ui);
-  if (!sendOrReport(message, status)) return false;
-  status.clear();
-  return true;
 }
 
 export function showSessionActionFailure(sessionId: string, pendingAction: Promise<ActionResult>): Promise<ActionResult> {

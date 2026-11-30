@@ -1,7 +1,7 @@
 import type { HeaderNoticeTone, InstallFailureKind, ServerMessage } from '#shared/contracts/control-messages.ts';
 import { COMPACT_FLOORED_AGO, elapsedText } from '#shared/display-text.ts';
 import type { StatusIcon } from '#shared/state-icons.ts';
-import { sendControlMsg, sendControlRequest } from './control-ws.ts';
+import { sendControlRequest } from './control-ws.ts';
 import { el } from './dom-helpers.ts';
 import { button } from './ui/button.ts';
 import { createNotice, noticeStack } from './ui/notice.ts';
@@ -78,12 +78,6 @@ export function createActionStatus(className = 'action-status'): ActionStatus {
     element.hidden = !text;
   };
   return { element, show, clear };
-}
-
-export function sendOrReport(message: Record<string, unknown>, status: ActionStatus): boolean {
-  if (sendControlMsg(message)) return true;
-  status.show('error', NOT_CONNECTED_TEXT);
-  return false;
 }
 
 export function requestFailureText(reason: unknown, timeoutMs: number): string {

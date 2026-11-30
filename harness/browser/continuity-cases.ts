@@ -72,6 +72,8 @@ const MODULE_URLS = {
   askCard: '/board-session/ask-card.ts',
   boardAskAnswer: '/state/actions/board-ask-answer.ts',
   repositoryClonesCollection: '/state/collections/repository-clones.ts',
+  sessionWakes: '/session-card/session-wakes.ts',
+  sessionWakesCollection: '/state/collections/session-wakes.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
   agentLogins: '/agent-logins.ts',
   secretsSettings: '/secrets/secrets-settings.ts',
@@ -1410,6 +1412,65 @@ async function expectPreview(page: Page, sessionId: string, message: Record<stri
   if (!wasTold) throw new Error(`the session pages were not told of ${JSON.stringify(message)}`);
 }
 
+const CONTINUITY_GONE_SESSION_ID = 'continuity-gone-session';
+
+function wakesMessage(sessionId: string, wakeIds: readonly string[]): Record<string, unknown> {
+  const wakes = wakeIds.map((wakeId) => ({ id: wakeId, kind: 'in', pattern: null, text: wakeId, nextFireAt: Date.now() + 3_600_000, nextFire: '' }));
+  return { type: 'session-wakes', id: sessionId, wakes };
+}
+
+function shownWakeChips(page: Page, sessionId: string): Promise<number> {
+  return page.evaluate((id) => document.querySelectorAll(`[data-wake-chip-for="${CSS.escape(id)}"]:not([hidden]) .session-wake-chip`).length, sessionId);
+}
+
+function storedWakeCount(page: Page, sessionId: string): Promise<number> {
+  return page.evaluate(({ wakesUrl, id }) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    return (cache[wakesUrl].wakesOf as (wakesSessionId: string) => readonly unknown[])(id).length;
+  }, { wakesUrl: MODULE_URLS.sessionWakesCollection, id: sessionId });
+}
+
+async function assertWakeChip(page: Page, sessionId: string, isExpected: boolean, when: string): Promise<void> {
+  const chipCount = await shownWakeChips(page, sessionId);
+  const storedCount = await storedWakeCount(page, sessionId);
+  if ((chipCount > 0) !== isExpected || (storedCount > 0) !== isExpected) throw new Error(`${when} the session showed ${chipCount} wake chips and the store held ${storedCount} wakes`);
+}
+
+const sessionWakesReaderCase = storeReaderCase({
+  name: 'session-wakes',
+  show: async ({ page, sessionId }) => {
+    await preloadModules(page, [MODULE_URLS.sessionWakesCollection]);
+    await ingestStoreMessage(page, wakesMessage(CONTINUITY_GONE_SESSION_ID, ['w1']));
+    await ingestStoreMessage(page, { type: 'session-removed', id: CONTINUITY_GONE_SESSION_ID, session: CONTINUITY_GONE_SESSION_ID });
+    await assertWakeChip(page, CONTINUITY_GONE_SESSION_ID, false, 'after its removal');
+    await ingestStoreMessage(page, wakesMessage(sessionId, []));
+    await assertWakeChip(page, sessionId, false, 'after a push with no wakes');
+    await ingestStoreMessage(page, wakesMessage(sessionId, ['w1']));
+  },
+  problem: async ({ page, sessionId }) => ((await shownWakeChips(page, sessionId)) > 0 ? null : 'the wake chip was not shown'),
+  restore: ({ page, sessionId }) => ingestStoreMessage(page, wakesMessage(sessionId, [])),
+});
+
+const SESSION_WAKES_CASE: CollectionContinuityCase = {
+  ...sessionWakesReaderCase,
+  async prepare(ctx, check) {
+    const handle = await sessionWakesReaderCase.prepare(ctx, check);
+    if (check !== 'C3') return handle;
+    return {
+      ...handle,
+      cleanup: async () => {
+        try {
+          await assertWakeChip(ctx.page, ctx.sessionId, false, 'after a reconnect to a server with no wakes');
+        } finally {
+          await handle.cleanup();
+        }
+      },
+    };
+  },
+};
+
+const CANCEL_WAKE_REFUSED_TEXT = 'Continuity C2 injected failure for cancel-wake';
+
 const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
   storeReaderCase({
     name: 'client-trust',
@@ -1479,9 +1540,65 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
       await ingestStoreMessage(page, { type: 'session-preview-changed', id: sessionId, port: null });
     },
   }),
+  SESSION_WAKES_CASE,
 ];
 
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
+  {
+    name: 'cancel-wake',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, layout, sessionId, faults } = ctx;
+      await openFocusBoard(page, layout);
+      await preloadModules(page, [MODULE_URLS.sessionWakes, MODULE_URLS.sessionWakesCollection]);
+      await ingestStoreMessage(page, wakesMessage(sessionId, ['w1', 'w2']));
+      if (check !== 'C2') {
+        faults.stubRequestReply('cancel-wake', (_frame, nextSeq) => ({
+          reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
+          push: wakesMessage(sessionId, ['w1']),
+        }));
+      }
+      await page.evaluate(({ wakesUrl, id, settleMs, refusedText }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        (cache[wakesUrl].openSessionWakes as (wakesSessionId: string) => void)(id);
+        const cancelButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.session-wake-rows button[aria-label="Cancel wake w2"]');
+        const pressedButton = cancelButton();
+        const readValue = (): string => {
+          const shownButton = cancelButton();
+          if (!shownButton) return 'gone';
+          if ((document.getElementById('header-error-notice')?.textContent ?? '').includes(refusedText)) Reflect.set(window, '__continuityWakeNoticeSaid', true);
+          Reflect.set(window, '__continuityWakeFocus', document.activeElement?.getAttribute('aria-label') ?? 'none');
+          return shownButton.disabled ? 'busy' : 'idle';
+        };
+        Reflect.set(window, '__continuityWakeNoticeSaid', false);
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === 'busy' && cancelButton() === pressedButton,
+          fire: () => {
+            pressedButton?.focus();
+            pressedButton?.click();
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }));
+          },
+        });
+      }, { wakesUrl: MODULE_URLS.sessionWakes, id: sessionId, settleMs: SECRETS_ACTION_SETTLE_MS, refusedText: CANCEL_WAKE_REFUSED_TEXT });
+      return {
+        cleanup: async () => {
+          const said = await page.evaluate((refusedText) => ({
+            notice: Reflect.get(window, '__continuityWakeNoticeSaid') === true,
+            focus: String(Reflect.get(window, '__continuityWakeFocus')),
+            card: [...document.querySelectorAll('.session-action-status:not([hidden])')].some((status) => status.textContent?.trim().endsWith(refusedText)),
+          }), CANCEL_WAKE_REFUSED_TEXT);
+          const rowCount = await page.locator('.session-wake-rows .session-wake-row').count();
+          await page.locator('.dialog').getByRole('button', { name: 'Close', exact: true }).click();
+          await ingestStoreMessage(page, wakesMessage(sessionId, []));
+          if (check === 'C2' && !(said.notice && said.card)) throw new Error(`the refusal was shown ${JSON.stringify(said)}, expected the same words in both`);
+          if (check === 'C2' && said.focus !== 'Cancel wake w2') throw new Error(`a refused Cancel wake w2 left focus on ${said.focus}`);
+          const expectedRowCount = check === 'C2' ? 2 : 1;
+          if (rowCount !== expectedRowCount) throw new Error(`after ${check} the list showed ${rowCount} wakes, expected ${expectedRowCount}`);
+        },
+      };
+    },
+  },
   {
     name: 'sign-in-start',
     checks: ['C1', 'C2', 'C5'],
