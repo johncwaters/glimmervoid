@@ -4,15 +4,15 @@ import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { Camera } from '../whiteboard/board-gl-renderer.ts';
-import { AgentCard } from './AgentCard.tsx';
+import { AgentCard, stopBoardGestures } from './AgentCard.tsx';
 import type { AgentCardActions, AgentCardModel } from './AgentCard.tsx';
 import {
   INITIAL_AGENT_CARDS_STATE,
   closeCardMenu,
+  openCardMenu,
   pruneAgentCardsState,
   resolvePaintedCards,
   setCardRefusal,
-  toggleCardMenu,
   updateCardSize,
 } from './agent-card-core.ts';
 import type { PaintedAgentCard } from './agent-card-core.ts';
@@ -30,6 +30,7 @@ export interface AgentCards {
     fixedAreasOf: () => readonly Rect[],
   ): void;
   place(camera: Camera): void;
+  closeMenu(): void;
 }
 
 interface AgentCardsProps {
@@ -98,6 +99,7 @@ function AgentCards(props: AgentCardsProps): JSX.Element {
 
   onSettled(() => {
     sizeObserver.observe(props.host);
+    stopBoardGestures(props.host);
     return () => sizeObserver.disconnect();
   });
 
@@ -129,7 +131,7 @@ function AgentCards(props: AgentCardsProps): JSX.Element {
         wireElementBySessionId.delete(sessionId);
       }
       coreStateSignal.update((previous) => ({
-        ...pruneAgentCardsState(previous, visibleIds),
+        ...pruneAgentCardsState(previous, painted),
         mapBoundsRevision: areRectListsEqual(prevMapBounds, mapBounds)
           ? previous.mapBoundsRevision
           : previous.mapBoundsRevision + 1,
@@ -139,6 +141,7 @@ function AgentCards(props: AgentCardsProps): JSX.Element {
       applyLayouts(camera);
     },
     place: applyLayouts,
+    closeMenu: () => coreStateSignal.update((previous) => closeCardMenu(previous)),
   };
 
   props.onReady(handle);
@@ -164,8 +167,7 @@ function AgentCards(props: AgentCardsProps): JSX.Element {
             isMenuOpen={coreStateSignal.read().openMenuSessionId === entry().sessionId}
             refusalText={coreStateSignal.read().refusalBySessionId[entry().sessionId] ?? null}
             actions={props.actions}
-            onToggleMenu={(sessionId) => coreStateSignal.update((previous) => toggleCardMenu(previous, sessionId))}
-            onCloseMenu={(sessionId) => coreStateSignal.update((previous) => closeCardMenu(previous, sessionId))}
+            onMenuOpenChange={(sessionId, isOpen) => coreStateSignal.update((previous) => (isOpen ? openCardMenu(previous, sessionId) : closeCardMenu(previous, sessionId)))}
             onRefusalChange={(sessionId, text) => coreStateSignal.update((previous) => setCardRefusal(
               previous,
               sessionId,
@@ -204,5 +206,6 @@ export function mountAgentCardsIsland(
     element: host,
     paint: (...args) => activeHandle?.paint(...args),
     place: (camera) => activeHandle?.place(camera),
+    closeMenu: () => activeHandle?.closeMenu(),
   };
 }

@@ -29,6 +29,8 @@ const HELD_REPLY_MS = 3000;
 const POSITION_TOLERANCE_PX = 1.5;
 const FACE_CORNER_REACH_PX = 24;
 const WORKING_CARD_HOLD_MS = 3000;
+const CARD_MENU_TIMEOUT_MS = 1000;
+const AGENT_CARDS_MODULE_URL = '/board-session/AgentCards.tsx';
 const REPLY_ROW_HOLD_MS = 3000;
 const SHORT_VIEWPORT = { width: 1280, height: 480 };
 const STOPPED_ORCHESTRATOR_REASON = 'The harness stopped the Orchestrator to pick its agent.';
@@ -556,6 +558,8 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   await branchMenu.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await page.keyboard.press('Escape');
   await branchMenu.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await verifyLeavingStudioClosesCardMenu(page, branchCard);
+  await verifyOnePressSwitchesCardMenu(page, root);
   await branchCard.locator('[data-action="board-session-agent-menu"]').click();
   await branchCard.locator('[data-action="board-session-agent-close"]').click();
   const closeRefusal = branchCard.locator('.bs-card-refusal:not([hidden])');
@@ -612,8 +616,68 @@ async function verifyWorkingBranchKeepsWholeCard(page: Page, root: Locator, bran
   const hasFoldedWhileWorking = await foldedFace.waitFor({ timeout: WORKING_CARD_HOLD_MS }).then(() => true, () => false);
   assert.equal(hasFoldedWhileWorking, false, 'a working branch keeps its whole card, never just its face');
   assert.equal(await workingCard.isVisible(), true, 'a working branch still shows its whole card after a hold');
+  await workingCard.locator('[data-action="board-session-agent-menu"]').click();
+  await workingCard.locator('.bs-card-menu').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await stopAgentTurn(page, branchId);
   await foldedFace.waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  await assertCardMenuGone(page, 'a branch that folds with its menu open');
+}
+
+async function assertCardMenuGone(page: Page, reason: string): Promise<void> {
+  const isGone = await page.waitForFunction(() => {
+    const hasShownMenu = [...document.querySelectorAll('.bs-card-menu')].some((menu) => menu.checkVisibility());
+    return !hasShownMenu && getComputedStyle(document.body).pointerEvents !== 'none';
+  }, undefined, { timeout: CARD_MENU_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(isGone, true, `${reason} leaves no menu and a page that takes presses`);
+}
+
+async function verifyLeavingStudioClosesCardMenu(page: Page, branchCard: Locator): Promise<void> {
+  await branchCard.locator('[data-action="board-session-agent-menu"]').click();
+  await branchCard.locator('.bs-card-menu').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await page.keyboard.press('Alt+PageUp');
+  await page.locator('.focus-view').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await assertCardMenuGone(page, 'leaving Studio with a card menu open');
+  await page.locator('#tab-board-session').click();
+  await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await assertCardMenuGone(page, 'coming back to Studio');
+}
+
+async function verifyOnePressSwitchesCardMenu(page: Page, root: Locator): Promise<void> {
+  await root.evaluate(async (view, moduleUrl) => {
+    const { mountAgentCardsIsland } = await import(moduleUrl);
+    const stage = document.createElement('div');
+    stage.id = 'card-menu-stage';
+    stage.style.cssText = 'position:fixed;inset:0;z-index:1000;background:var(--bg)';
+    const host = document.createElement('div');
+    host.className = 'bs-cards';
+    stage.append(host);
+    view.append(stage);
+    const ignore = () => undefined;
+    const waits = { elements: () => [], sync: ignore, isAsking: () => false, answer: ignore, close: ignore };
+    const cards = mountAgentCardsIsland(host, stage, { address: ignore, restart: ignore, switchAccount: ignore, pickAgent: ignore, close: async () => null, toggleOpened: ignore, toggleRepoMenu: ignore, answer: ignore });
+    const boxes = [{ x: 60, y: 60, width: 160, height: 60 }, { x: 660, y: 60, width: 160, height: 60 }];
+    const models = ['first', 'second'].map((sessionId) => ({ sessionId, name: sessionId, agentId: 'claude-code', isMain: false, repoLabel: null, isBranch: true, boxIds: [sessionId], phase: 'working', beat: null, digest: null, misfit: null, failure: null, canPickAgent: false, waits, isAsking: false, isOpened: true }));
+    cards.paint(models, (boxId: string) => boxes[boxId === 'first' ? 0 : 1], boxes, { x: 0, y: 0, scale: 1 }, () => []);
+  }, AGENT_CARDS_MODULE_URL);
+  try {
+    const menuButtonOf = (sessionId: string) => page.locator(`#card-menu-stage .bs-card[data-session-id="${sessionId}"] [data-action="board-session-agent-menu"]`);
+    const secondButton = menuButtonOf('second');
+    await secondButton.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    const secondBounds = await secondButton.boundingBox();
+    assert.ok(secondBounds, 'the second menu button is laid out');
+    await menuButtonOf('first').click();
+    await page.locator('#card-menu-stage .bs-card[data-session-id="first"] .bs-card-menu').waitFor({ timeout: CARD_MENU_TIMEOUT_MS });
+    await page.mouse.click(secondBounds.x + secondBounds.width / 2, secondBounds.y + secondBounds.height / 2);
+    const hasSwitched = await page.waitForFunction(() => {
+      const shownMenus = [...document.querySelectorAll('#card-menu-stage .bs-card-menu')].filter((menu) => menu.checkVisibility());
+      return shownMenus.length === 1 && shownMenus[0].closest<HTMLElement>('.bs-card')?.dataset.sessionId === 'second';
+    }, undefined, { timeout: CARD_MENU_TIMEOUT_MS }).then(() => true, () => false);
+    assert.equal(hasSwitched, true, "one press on another card's menu button closes the open menu and opens that one");
+    await page.keyboard.press('Escape');
+    await assertCardMenuGone(page, 'Escape in a card menu');
+  } finally {
+    await page.evaluate(() => document.getElementById('card-menu-stage')?.remove());
+  }
 }
 
 async function verifyBranchTurnWithoutChatLineShowsNoReply(root: Locator, branchId: string): Promise<void> {

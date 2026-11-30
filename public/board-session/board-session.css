@@ -252,8 +252,11 @@
   .bs-card-approvals { display: flex; flex-direction: column; gap: 6px; }
   .bs-card-approvals-slot:has(> .bs-card-approvals:empty) { display: none; }
   .bs-card .chat-card { margin: 0; width: auto; }
-  .bs-card:has(> .bs-card-menu:not([hidden])) { z-index: 1; }
+  .bs-card:has(.bs-card-menu:not([hidden])) { z-index: 1; }
   .bs-card-menu { top: 40px; right: 8px; left: auto; min-width: 180px; }
+  .bs-card-menu[data-expanded] { top: 0; right: 0; }
+  .board-session-view:has(.bs-card-menu[data-expanded]) :is(.bs-card, .bs-card-shrunk, .bs-ask, .bs-guide, .bs-repo-agent, .bs-changes, .bs-diff-panel, .wb-top-left > *, .wb-bottom-left > *, .wb-top-right, .wb-top-right > *, .wb-media, .wb-media-page) { pointer-events: none; }
+  .board-session-view:has(.bs-card-menu[data-expanded]) [data-action='board-session-agent-menu'] { pointer-events: auto; }
   .bs-repo-menu { right: auto; left: 40px; min-width: 240px; }
   .bs-top-left > .bs-repo-menu { top: 38px; left: 0; }
   .bs-card-repo { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px; margin-left: -4px; border: 0; border-radius: 6px; background: none; color: var(--text-head); font: inherit; font-weight: 700; cursor: pointer; }

@@ -101,7 +101,7 @@ async function verifyAgentListboxKeys(page: Page, dialog: Locator): Promise<void
   const agentOptions = agentList.getByRole('option');
   await agentOptions.first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   const optionKeys = await agentOptions.evaluateAll((options) => options.map((option) => option.getAttribute('data-key')));
-  assert.ok(optionKeys.length > 1, `the agent list has more than one agent to move through (${optionKeys.join(', ')})`);
+  assert.ok(optionKeys.length >= 3, `the agent list has at least three rows, so End lands past the second (${optionKeys.join(', ')})`);
   await agentOptions.first().focus();
   await expectHighlightedKey(agentList, optionKeys[0], 'the first agent takes the highlight');
   await page.keyboard.press('ArrowDown');
@@ -291,6 +291,7 @@ async function verifyProjectFindEnter(page: Page, dialog: Locator, faults: Contr
   await word(dialog, 3).click();
   await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
   await projectFind.fill('scan-alpha');
+  assert.equal(((await word(dialog, 0).textContent()) ?? '').trim(), 'Claude Code', 'the session Enter starts runs Claude Code');
   const startFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
   assert.equal(startFrames.includes('add-session'), true, 'Enter on a matching project starts the session');
   await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });

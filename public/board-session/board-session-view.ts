@@ -1088,6 +1088,7 @@ function deactivateBoardSessionView(): void {
   for (const watch of watchBySessionId.values()) watch.waits.close();
   ensuredAnchorId = null;
   closeMenu();
+  parts?.agentCards.closeMenu();
   if (parts) leaveBoardHost(parts.guest);
 }
 

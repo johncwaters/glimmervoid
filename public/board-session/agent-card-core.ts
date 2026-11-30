@@ -67,7 +67,6 @@ interface CardDisplayFlags {
   isFlagged: boolean;
   isFailed: boolean;
   isAsking: boolean;
-  isMenuOpen: boolean;
   refusalText: string;
 }
 
@@ -104,7 +103,6 @@ export function shrunkAriaLabelOf(name: string): string {
 
 export function cardDisplayOf(
   model: AgentCardCoreModel,
-  isMenuOpen: boolean,
   refusalText: string | null,
 ): CardDisplayFlags {
   return {
@@ -120,13 +118,8 @@ export function cardDisplayOf(
     isFlagged: model.misfit !== null,
     isFailed: model.failure !== null,
     isAsking: model.isAsking,
-    isMenuOpen,
     refusalText: refusalText ?? '',
   };
-}
-
-export function shouldCloseMenuOnEscape(key: string, isMenuOpen: boolean): boolean {
-  return key === 'Escape' && isMenuOpen;
 }
 
 export function parseChatCardAnswer(
@@ -172,12 +165,12 @@ function pruneRecordByKeys<Value>(
 
 export function pruneAgentCardsState(
   state: AgentCardsCoreState,
-  visibleSessionIds: ReadonlySet<string>,
+  painted: readonly PaintedAgentCard<AgentCardCoreModel>[],
 ): AgentCardsCoreState {
+  const visibleSessionIds = new Set(painted.map((entry) => entry.sessionId));
+  const hasOpenMenuItsButton = painted.some((entry) => entry.sessionId === state.openMenuSessionId && !entry.isCardShrunk && entry.model.repoLabel === null);
   return {
-    openMenuSessionId: state.openMenuSessionId !== null && visibleSessionIds.has(state.openMenuSessionId)
-      ? state.openMenuSessionId
-      : null,
+    openMenuSessionId: hasOpenMenuItsButton ? state.openMenuSessionId : null,
     refusalBySessionId: pruneRecordByKeys(state.refusalBySessionId, visibleSessionIds),
     placementBySessionId: pruneRecordByKeys(state.placementBySessionId, visibleSessionIds),
     cardSizeBySessionId: pruneRecordByKeys(state.cardSizeBySessionId, visibleSessionIds),
@@ -185,11 +178,8 @@ export function pruneAgentCardsState(
   };
 }
 
-export function toggleCardMenu(state: AgentCardsCoreState, sessionId: string): AgentCardsCoreState {
-  return {
-    ...state,
-    openMenuSessionId: state.openMenuSessionId === sessionId ? null : sessionId,
-  };
+export function openCardMenu(state: AgentCardsCoreState, sessionId: string): AgentCardsCoreState {
+  return { ...state, openMenuSessionId: sessionId };
 }
 
 export function closeCardMenu(state: AgentCardsCoreState, sessionId?: string): AgentCardsCoreState {

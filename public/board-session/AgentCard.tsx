@@ -4,7 +4,8 @@ import { createChatActivity } from '../chat/chat-activity.ts';
 import type { ActivityBeat, ChatPhase } from '../chat/chat-activity-core.ts';
 import { stringDetailOf } from '../chat/chat-page.ts';
 import { paintAgentMark } from '../session-card/agent-mark.ts';
-import { MENU_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { createLineIcon } from '../svg-dom.ts';
+import { ActionMenu } from '../ui/ActionMenu.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -20,7 +21,6 @@ import {
   faceAriaLabelOf,
   faceClassNamesOf,
   parseChatCardAnswer,
-  shouldCloseMenuOnEscape,
   shrunkAriaLabelOf,
 } from './agent-card-core.ts';
 import type { AgentCardCoreModel, PaintedAgentCard } from './agent-card-core.ts';
@@ -47,16 +47,15 @@ interface AgentCardProps {
   isMenuOpen: boolean;
   refusalText: string | null;
   actions: AgentCardActions;
-  onToggleMenu: (sessionId: string) => void;
-  onCloseMenu: (sessionId: string) => void;
+  onMenuOpenChange: (sessionId: string, isOpen: boolean) => void;
   onRefusalChange: (sessionId: string, refusalText: string | null) => void;
   onBindCardElement: (sessionId: string, element: HTMLElement) => void;
   onBindShrunkElement: (sessionId: string, element: HTMLElement) => void;
 }
 
-function stopBoardGestures(element: HTMLElement): void {
-  element.addEventListener('pointerdown', (event) => event.stopPropagation());
-  element.addEventListener('wheel', (event) => event.stopPropagation(), { passive: true });
+export function stopBoardGestures(host: HTMLElement): void {
+  host.addEventListener('pointerdown', (event) => event.stopPropagation());
+  host.addEventListener('wheel', (event) => event.stopPropagation(), { passive: true });
 }
 
 function bindAgentFaceMark(
@@ -73,21 +72,6 @@ function bindAgentFaceMark(
     faceElement = element;
     const { agentId, name } = readMark();
     paintAgentMark(element, agentId, name);
-  };
-}
-
-function bindMenuButtonAria(readIsOpen: () => boolean): (element: HTMLButtonElement) => void {
-  let buttonElement: HTMLButtonElement | undefined;
-  createEffect(
-    () => readIsOpen(),
-    (isOpen) => {
-      buttonElement?.setAttribute('aria-expanded', String(isOpen));
-    },
-  );
-  return (element) => {
-    buttonElement = element;
-    element.setAttribute('aria-haspopup', 'menu');
-    element.setAttribute('aria-expanded', String(readIsOpen()));
   };
 }
 
@@ -109,13 +93,10 @@ function createBoundCardActivity(
 
 function bindCardShell(
   readSessionId: () => string,
-  readIsMenuOpen: () => boolean,
   onAnswer: (sessionId: string, cardId: string, action: string, value: string) => void,
-  onCloseMenu: (sessionId: string) => void,
   onBindElement: (sessionId: string, element: HTMLElement) => void,
 ): (element: HTMLElement) => void {
   return (element) => {
-    stopBoardGestures(element);
     element.addEventListener('chat-card', (event) => {
       const detail = parseChatCardAnswer(
         stringDetailOf(event, 'cardId'),
@@ -123,13 +104,6 @@ function bindCardShell(
         stringDetailOf(event, 'value'),
       );
       if (detail !== null) onAnswer(readSessionId(), detail.cardId, detail.action, detail.value);
-    });
-    element.addEventListener('keydown', (event) => {
-      if (shouldCloseMenuOnEscape(event.key, readIsMenuOpen())) onCloseMenu(readSessionId());
-    });
-    element.addEventListener('focusout', (event) => {
-      if (event.relatedTarget instanceof Node && element.contains(event.relatedTarget)) return;
-      onCloseMenu(readSessionId());
     });
     onBindElement(readSessionId(), element);
   };
@@ -139,16 +113,13 @@ export function AgentCard(props: AgentCardProps): JSX.Element {
   let cardElement: HTMLElement | undefined;
   let repoButtonElement: HTMLButtonElement | undefined;
 
-  const display = createMemo(() => cardDisplayOf(props.entry.model, props.isMenuOpen, props.refusalText));
+  const display = createMemo(() => cardDisplayOf(props.entry.model, props.refusalText));
   const faceRef = bindAgentFaceMark(() => ({ agentId: props.entry.model.agentId, name: props.entry.model.name }));
   const shrunkFaceRef = bindAgentFaceMark(() => ({ agentId: props.entry.model.agentId, name: props.entry.model.name }));
-  const menuButtonRef = bindMenuButtonAria(() => display().isMenuOpen);
   const activityElement = createBoundCardActivity(() => ({ phase: props.entry.model.phase, beat: props.entry.model.beat }));
   const cardRef = bindCardShell(
     () => props.entry.sessionId,
-    () => display().isMenuOpen,
     (sessionId, cardId, action, value) => props.actions.answer(sessionId, cardId, action, value),
-    (sessionId) => props.onCloseMenu(sessionId),
     (sessionId, element) => {
       cardElement = element;
       props.onBindCardElement(sessionId, element);
@@ -157,12 +128,18 @@ export function AgentCard(props: AgentCardProps): JSX.Element {
 
   const handleCloseBranch = () => {
     const sessionId = props.entry.sessionId;
-    props.onCloseMenu(sessionId);
     props.onRefusalChange(sessionId, null);
     void props.actions.close(sessionId).then((errorText) => {
       props.onRefusalChange(sessionId, errorText);
     });
   };
+
+  const isCloseItemHidden = createMemo(() => display().isCloseItemHidden);
+  const menuItems = createMemo(() => [
+    { label: RESTART_TEXT, action: 'board-session-agent-restart', onSelect: () => props.actions.restart(props.entry.sessionId) },
+    { label: ACCOUNT_TEXT, action: 'board-session-agent-account', onSelect: () => props.actions.switchAccount(props.entry.sessionId) },
+    ...(isCloseItemHidden() ? [] : [{ label: CLOSE_TEXT, action: 'board-session-agent-close', onSelect: handleCloseBranch }]),
+  ]);
 
   return (
     <>
@@ -208,15 +185,16 @@ export function AgentCard(props: AgentCardProps): JSX.Element {
             <span class="bs-card-repo-name">{props.entry.model.repoLabel ?? ''}</span>
             {createLineIcon(CARET_ICON_PATH, '1.5')}
           </Pressable>
-          <Button
-            ref={menuButtonRef}
-            variant="icon"
-            size="small"
+          <ActionMenu
             label={MENU_TEXT}
-            icon={createLineIcon(MENU_ICON_PATH, '1.5')}
             action="board-session-agent-menu"
             hidden={display().isMoreButtonHidden}
-            onClick={() => props.onToggleMenu(props.entry.sessionId)}
+            menuClass="bs-menu bs-card-menu"
+            itemClass="bs-menu-item"
+            itemTextClass="bs-menu-name"
+            items={menuItems()}
+            open={props.isMenuOpen}
+            onOpenChange={(isOpen) => props.onMenuOpenChange(props.entry.sessionId, isOpen)}
           />
         </div>
         {activityElement}
@@ -244,45 +222,9 @@ export function AgentCard(props: AgentCardProps): JSX.Element {
         <div class="bs-card-approvals-slot">
           <AgentWaits waits={props.entry.model.waits} />
         </div>
-        <div class="bs-menu bs-card-menu" role="menu" hidden={!display().isMenuOpen}>
-          <Pressable
-            class="bs-menu-item"
-            role="menuitem"
-            data-action="board-session-agent-restart"
-            onClick={() => {
-              props.onCloseMenu(props.entry.sessionId);
-              props.actions.restart(props.entry.sessionId);
-            }}
-          >
-            <span class="bs-menu-name">{RESTART_TEXT}</span>
-          </Pressable>
-          <Pressable
-            class="bs-menu-item"
-            role="menuitem"
-            data-action="board-session-agent-account"
-            onClick={() => {
-              props.onCloseMenu(props.entry.sessionId);
-              props.actions.switchAccount(props.entry.sessionId);
-            }}
-          >
-            <span class="bs-menu-name">{ACCOUNT_TEXT}</span>
-          </Pressable>
-          <Pressable
-            class="bs-menu-item"
-            role="menuitem"
-            data-action="board-session-agent-close"
-            hidden={display().isCloseItemHidden}
-            onClick={handleCloseBranch}
-          >
-            <span class="bs-menu-name">{CLOSE_TEXT}</span>
-          </Pressable>
-        </div>
       </section>
       <div
-        ref={(element) => {
-          stopBoardGestures(element);
-          props.onBindShrunkElement(props.entry.sessionId, element);
-        }}
+        ref={(element) => props.onBindShrunkElement(props.entry.sessionId, element)}
         class="bs-card-shrunk"
         data-session-id={props.entry.sessionId}
         data-flagged={display().isFlagged ? '' : undefined}
