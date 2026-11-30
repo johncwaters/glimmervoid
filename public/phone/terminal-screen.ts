@@ -7,7 +7,7 @@ import { emptyState } from '../ui/empty-state.ts';
 import { isRenameInProgress, makeTitleEditable, paintTaskTitle, startInlineRename, startInlineTitleEdit } from '../session-card/card-titles.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
-import { openSelectSheet } from '../session-card/select-sheet.ts';
+import { openSelectSheet } from '../session-card/SelectSheet.tsx';
 import { copyLastOutput, copyScreen } from '../session-card/touch-select.ts';
 import { paintAgentMark } from '../session-card/agent-mark.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';

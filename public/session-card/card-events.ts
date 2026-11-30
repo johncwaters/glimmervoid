@@ -6,7 +6,7 @@ import { closeDebugOverlay, openDebugOverlay } from './card-debug.ts';
 import type { SessionUi } from './card-registry.ts';
 import { sessionUIs } from './card-registry.ts';
 import { requestSessionRemoval } from '../session-actions.ts';
-import { openWorkspaceReposDialog } from './workspace-repos-dialog.ts';
+import { openWorkspaceReposDialog } from './WorkspaceReposDialog.tsx';
 import { popupMenu } from '../ui/popup-menu.ts';
 import type { PopupMenu } from '../ui/popup-menu.ts';
 import { loadResumeDialog } from './deferred-loads.ts';

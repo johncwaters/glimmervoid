@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A pack panel no longer hears success for a session action the server refused with an error.** When a pack panel started a session or typed into one and the server answered with an error, the panel was told the action worked; it now gets the error.
+- **Tab and Shift+Tab stay inside an open confirmation or dialog again.** Since 0.67.0 they could move focus out of a confirmation prompt and the rename account dialog onto the page behind it.
 - **A refused restart or rename shows on the session's card again.** When the server refuses to restart or rename a session, the reason shows on its card again, as well as in the notice at the top of the page.
 
 ## [0.67.2] - 2026-11-29

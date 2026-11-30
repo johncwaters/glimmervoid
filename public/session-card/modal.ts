@@ -3,43 +3,12 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { button } from '../ui/button.ts';
 import { confirmDialogProps } from '../ui/dialog-core.ts';
 import { mountIsland } from '../ui/island.ts';
-import { isModalOpen, openModals, syncModalInert } from '../ui/modal-state.ts';
-
-const FOCUSABLE_SELECTOR = 'a[href], button, input, select, textarea, [tabindex]';
+import { focusableWithin, isModalOpen, openModals, syncModalInert, trapTabWithin } from '../ui/modal-state.ts';
 
 export { isModalOpen };
 
 function isTopmostOverlay(overlay: HTMLElement) {
   return openModals.at(-1)?.overlay === overlay;
-}
-
-function focusableWithin(container: HTMLElement) {
-  return [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)]
-    .filter((candidate) => candidate.tabIndex >= 0
-      && !candidate.matches(':disabled')
-      && !candidate.closest('[inert]')
-      && candidate.getClientRects().length > 0);
-}
-
-export function trapTabWithin(container: HTMLElement, event: KeyboardEvent) {
-  if (event.key !== 'Tab') return;
-  const focusable = focusableWithin(container);
-  if (focusable.length === 0) {
-    event.preventDefault();
-    return;
-  }
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  const isFocusInside = container.contains(document.activeElement);
-  if (event.shiftKey && (document.activeElement === first || !isFocusInside)) {
-    event.preventDefault();
-    last.focus();
-    return;
-  }
-  if (!event.shiftKey && (document.activeElement === last || !isFocusInside)) {
-    event.preventDefault();
-    first.focus();
-  }
 }
 
 function focusFirstWithin(container: HTMLElement) {

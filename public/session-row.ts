@@ -9,7 +9,7 @@ import { button } from './ui/button.ts';
 import { createPressable } from './ui/pressable.ts';
 import { describeOwnership } from './attention-core.ts';
 import { paintCardOwnership } from './session-card/card-dom.ts';
-import { trapTabWithin } from './session-card/modal.ts';
+import { trapTabWithin } from './ui/modal-state.ts';
 import { attentionTally, sessionName, sessionUIs } from './session-card/card-registry.ts';
 import { CLOSING_ROW_STATE, CONFIRM_REMOVE_ROW_STATE, SESSION_CLOSE_UNDO_WINDOW_MS, armedRemovalReason, confirmArmedRemoval, keepArmedSession, pendingCloseStartedAt } from './session-actions.ts';
 import { paintStatusIcon } from './status-icon.ts';

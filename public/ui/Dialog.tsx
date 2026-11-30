@@ -3,13 +3,14 @@ import type { JSX } from '@solidjs/web';
 import { Button } from './Button.tsx';
 import { dialogCloseOutcome, dialogConfirmPressOutcome, dialogDescriptor, isDialogBackdropClick } from './dialog-core.ts';
 import type { DialogCloseReason, DialogCoreOptions } from './dialog-core.ts';
-import { openModals, syncModalInert } from './modal-state.ts';
+import { openModals, syncModalInert, trapTabWithin } from './modal-state.ts';
 
 interface DialogProps extends DialogCoreOptions {
   open?: boolean;
   onConfirm?: () => void;
   onClose?: (reason: DialogCloseReason) => void;
   children?: JSX.Element;
+  actionsStart?: JSX.Element;
 }
 
 function canRestoreFocusTo(opener: Element | null): opener is HTMLElement {
@@ -74,6 +75,7 @@ export function Dialog(props: DialogProps): JSX.Element {
   };
 
   const handleKeydown = (event: KeyboardEvent) => {
+    trapTabWithin(event.currentTarget as HTMLDialogElement, event);
     if (event.key !== 'Escape') return;
     event.stopPropagation();
     if (!descriptor().closeOnEscape) event.preventDefault();
@@ -162,6 +164,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       </Show>
       {props.children}
       <div class="dialog-actions">
+        {props.actionsStart}
         <Button
           ref={(element) => { cancelButtonElement = element; }}
           variant="secondary"

@@ -209,6 +209,10 @@ html[data-layout="phone"] dialog.dialog {
   height: calc(5 * 46px + 4 * 2px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .resume-item {

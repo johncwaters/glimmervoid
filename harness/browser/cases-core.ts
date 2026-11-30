@@ -1,3 +1,4 @@
+import type { CardDialogName } from './card-dialogs.ts';
 import { PHONE_MAX_WIDTH_PX, decideLayout } from '../../public/form-factor-core.ts';
 
 export type ViewerId = 'a' | 'b';
@@ -42,6 +43,9 @@ export type Step =
   | { kind: 'assert-terminal-typing'; viewer?: ViewerId }
   | { kind: 'search-terminal-typing'; viewer?: ViewerId }
   | { kind: 'assert-touch-select-copy'; viewer?: ViewerId }
+  | { kind: 'open-card-dialog'; dialog: CardDialogName; isLive?: boolean; viewer?: ViewerId }
+  | { kind: 'close-card-dialog'; dialog: CardDialogName; viewer?: ViewerId }
+  | { kind: 'probe-card-dialog-behavior'; viewer?: ViewerId }
   | { kind: 'assert-link-repaint'; viewer?: ViewerId }
   | { kind: 'open'; viewer?: ViewerId }
   | { kind: 'back'; viewer?: ViewerId }
@@ -416,6 +420,20 @@ export const SCENARIOS: readonly Scenario[] = [
     phoneOnly: true,
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-touch-select-copy' }, { kind: 'shot', name: 'select-sheet' }],
+  },
+  {
+    name: 'card-dialogs',
+    viewports: ['desktop-1280', 'phone-393'],
+    runsOnlyWhenNamed: true,
+    steps: [
+      { kind: 'open' }, { kind: 'settle' },
+      { kind: 'open-card-dialog', dialog: 'resume' }, { kind: 'shot', name: 'resume-dialog' }, { kind: 'close-card-dialog', dialog: 'resume' },
+      { kind: 'open-card-dialog', dialog: 'workspace-repos' }, { kind: 'shot', name: 'workspace-repos-dialog' }, { kind: 'close-card-dialog', dialog: 'workspace-repos' },
+      { kind: 'open-card-dialog', dialog: 'select-sheet' }, { kind: 'shot', name: 'select-sheet' }, { kind: 'close-card-dialog', dialog: 'select-sheet' },
+      { kind: 'open-card-dialog', dialog: 'workspace-repos', isLive: true }, { kind: 'shot', name: 'workspace-repos-not-workspace' }, { kind: 'close-card-dialog', dialog: 'workspace-repos' },
+      { kind: 'open-card-dialog', dialog: 'resume', isLive: true }, { kind: 'shot', name: 'resume-dialog-live' }, { kind: 'close-card-dialog', dialog: 'resume' },
+      { kind: 'probe-card-dialog-behavior' },
+    ],
   },
   {
     name: 'phone-changes-back',
@@ -891,7 +909,7 @@ function needsSoftKeyboard(scenario: Scenario): boolean {
 }
 
 export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
-  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session');
+  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior');
 }
 
 export function needsTeamReview(scenario: Scenario): boolean {

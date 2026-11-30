@@ -60,6 +60,18 @@ export function requestSessionTracePage(
   return sendControlRequest('session-trace', payload, { timeoutMs });
 }
 
+export function requestWorkspaceRepos(sessionId: string): Promise<ServerMessage> {
+  return sendControlRequest('get-workspace-repos', { id: sessionId });
+}
+
+export function requestRepoRootsScan(): Promise<ServerMessage | null> {
+  return sendControlRequest('scan-repo-roots', {}).catch(() => null);
+}
+
+export function requestConversations(sessionId: string, timeoutMs: number): Promise<ServerMessage> {
+  return sendControlRequest('list-conversations', { id: sessionId }, { timeoutMs });
+}
+
 export function applyChatStopReply(reply: ServerMessage, sessionId: string): void {
   activeApplyContext = { confirmedChatStopSessionId: sessionId };
   try {

@@ -136,19 +136,9 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/session-card/resume-dialog.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
       "public/session-card/secret-request-face.ts": {
         "sendControlMsg": 2,
         "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/session-card/workspace-repos-dialog.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 2,
         "onControlMessage": 0
       },
       "public/wake-timeline.ts": {

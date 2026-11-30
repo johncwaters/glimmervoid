@@ -25,6 +25,7 @@ import { controlServerFrameDelayMs } from './control-faults-core.ts';
 import { SCREEN_KEEPER_ATTACH_SCROLLBACK } from '../../session/core/screen-keeper-core.ts';
 import { verifyPacks } from './packs.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
+import { closeCardDialog, openCardDialog, writeCardDialogBehavior } from './card-dialogs.ts';
 import { verifyHooks } from './hooks.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
 import { verifyAddSessionPicker } from './add-session-picker.ts';
@@ -1643,6 +1644,9 @@ export async function runCase({
     if (step.kind === 'assert-touch-select-copy') {
       return passedOutcome('touch-select-copy', await verifyTouchSelectCopy(viewer.page, async (command) => { await runType(viewer, command); }));
     }
+    if (step.kind === 'open-card-dialog') return passedOutcome('card-dialog', await openCardDialog(viewer.page, viewer.controlFaults, sessionId, step.dialog, step.isLive === true));
+    if (step.kind === 'probe-card-dialog-behavior') return passedOutcome('card-dialog-behavior', await writeCardDialogBehavior(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--card-dialog-behavior.json`)));
+    if (step.kind === 'close-card-dialog') return passedOutcome('card-dialog', await closeCardDialog(viewer.page, viewer.controlFaults, step.dialog));
     if (step.kind === 'assert-link-repaint') return runAssertLinkRepaint(viewer, sessionId, deadlines);
     if (step.kind === 'open') return runOpen(viewer, sessionId, deadlines);
     if (step.kind === 'back') return runBack(viewer, sessionId, deadlines);
