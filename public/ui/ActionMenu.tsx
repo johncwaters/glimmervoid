@@ -34,7 +34,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
   };
   return (
     <DropdownMenu open={props.open} onOpenChange={(isOpen) => { if (isOpen) chosenItem = null; props.onOpenChange(isOpen); }} preventScroll={false} placement="bottom-end" gutter={2} shift={-4}>
-      <DropdownMenu.Trigger class={trigger().className} data-variant={trigger().variant} data-size={trigger().size} data-action={trigger().action} aria-label={trigger().ariaLabel} hidden={trigger().hidden}>
+      <DropdownMenu.Trigger class={`${trigger().className} action-menu-trigger`} data-variant={trigger().variant} data-size={trigger().size} data-action={trigger().action} aria-label={trigger().ariaLabel} hidden={trigger().hidden}>
         {createLineIcon(MENU_ICON_PATH, '1.5')}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content class={props.menuClass} onCloseAutoFocus={() => { if (!props.open) queueMicrotask(runChosenItem); }}>

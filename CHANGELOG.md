@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An agent account's menu in Settings opens where it fits.** The lowest account menus could open partly below the view; they now open upward. The menu's first item has the focus as it opens, Tab stays in the menu, and a press outside only closes it.
 - **Closing a dialog opened from a Studio agent card's menu returns the focus to the menu button.** After Restart or Model and account, Escape in the dialog left the focus on the page.
 - **Chat no longer shows the terminal while an agent waits on a Glimmervoid card.** When an agent asked for a secret, or raised a question for you, Chat showed its terminal as if the agent waited there, and Studio called it stalled. Chat now leaves the terminal on its session card and lets you answer the card itself.
+- **An open menu's button stays highlighted.** In Settings and on a Studio agent card the button of the open menu could look like every other one. In menus, the ring around the focused item now stays inside the menu.
 
 ## [0.68.1] - 2026-11-30
 
