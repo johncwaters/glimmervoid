@@ -117,7 +117,8 @@ function createFnoxRunner({ fnoxPath, runsRoot, ageFile, environment, readTimeou
       return await runInNewRunFolder(configText, argumentsFor, isStdoutKept);
     } catch (error) {
       const failureCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'ERUNFOLDER';
-      return { ok: false, stdout: '', stderr: error instanceof Error ? error.message : String(error), failureCode, wasKilled: false };
+      const runFolderProblem = error instanceof Error ? error.message : String(error);
+      return { ok: false, stdout: '', stderr: runFolderProblem, failureCode, wasKilled: false, runFolderProblem };
     }
   }
 
@@ -154,7 +155,7 @@ function createFnoxRunner({ fnoxPath, runsRoot, ageFile, environment, readTimeou
 
   async function readFromAgeFile(source: SecretSource, name: SecretName): Promise<ReadOutcome> {
     const storeProblem = await fs.stat(ageFile.storePath).then(() => null, (error: NodeJS.ErrnoException) => error);
-    if (storeProblem?.code === 'ENOENT') return { failure: missingFromAgeFile(name, '') };
+    if (storeProblem?.code === 'ENOENT') return { failure: missingFromAgeFile(name) };
     if (storeProblem !== null) return { failure: { kind: 'unavailable', message: `Glimmervoid could not open the age file to read ${name}`, detail: storeProblem.code ?? storeProblem.message } };
     const result = await runAgainstAgeFile(fnoxReadArguments(ageFile.storePath, name), '', true);
     return readOutcomeOf(result, source, name);

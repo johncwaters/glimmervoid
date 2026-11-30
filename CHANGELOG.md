@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The question manager's line on a card opens from the keyboard.** Tab to its text and press Enter to show all of it. In Switch account, Sign in now sits left of Cancel.
 - **A secret request keeps your place when it changes.** A value you are typing keeps its field and cursor when the request's text changes while you type.
 
+### Security
+
+- **A failed secret read no longer shows what the reader printed.** The secret request on a session's card showed the reader's own error text to every connected dashboard, and nothing kept a secret's value out of that text. No real reader was seen to print a value.
+
 ### Fixed
 
 - **Opening a folder on the code map, or showing an overlay, is answered only once the board shows it.** Two checks of the same repo at once could answer before the board was drawn, and a commit mapped during a draw could stay off the board until the next change.

@@ -23,6 +23,7 @@ interface FnoxRunResult {
   stderr: string;
   failureCode: string | null;
   wasKilled: boolean;
+  runFolderProblem?: string;
 }
 
 const FNOX_PROVIDER_NAME = 'source';
@@ -93,6 +94,10 @@ function cleanDetail(stderr: string): string {
   return stderr.replace(TERMINAL_ESCAPES, '').trim().slice(0, MAX_DETAIL_LENGTH);
 }
 
+function searchableText(stderr: string): string {
+  return cleanDetail(stderr).replace(/[\s\u2502]+/g, ' ').toLowerCase();
+}
+
 function withoutTrailingNewline(stdout: string): string {
   if (stdout.endsWith('\r\n')) return stdout.slice(0, -2);
   if (stdout.endsWith('\n')) return stdout.slice(0, -1);
@@ -104,52 +109,50 @@ function includesAny(text: string, markers: readonly string[]): boolean {
 }
 
 function ageFailureOf(result: FnoxRunResult, name: SecretName): ReadFailure {
-  const detail = cleanDetail(result.stderr);
-  const lowerDetail = detail.replace(/[\s\u2502]+/g, ' ').toLowerCase();
-  if (result.wasKilled) return { kind: 'timed-out', message: `Reading ${name} from the age file did not finish in time`, detail };
-  if (result.failureCode !== null) return { kind: 'unavailable', message: `Glimmervoid could not start its age file reader (${result.failureCode})`, detail };
-  if (includesAny(lowerDetail, AGE_KEY_MISSING_MARKERS)) return { kind: 'unavailable', message: `The age key is missing or unreadable, so Glimmervoid cannot read ${name}`, detail };
-  if (lowerDetail.includes('fnox::secret::not_found')) return missingFromAgeFile(name, detail);
-  return { kind: 'unavailable', message: `Glimmervoid could not read ${name} from the age file`, detail };
+  const printedText = searchableText(result.stderr);
+  if (result.wasKilled) return { kind: 'timed-out', message: `Reading ${name} from the age file did not finish in time`, detail: '' };
+  if (result.failureCode !== null) return { kind: 'unavailable', message: `Glimmervoid could not start its age file reader (${result.failureCode})`, detail: '' };
+  if (includesAny(printedText, AGE_KEY_MISSING_MARKERS)) return { kind: 'unavailable', message: `The age key is missing or unreadable, so Glimmervoid cannot read ${name}`, detail: '' };
+  if (printedText.includes('fnox::secret::not_found')) return missingFromAgeFile(name);
+  return { kind: 'unavailable', message: `Glimmervoid could not read ${name} from the age file`, detail: '' };
 }
 
-function missingFromAgeFile(name: SecretName, detail: string): ReadFailure {
-  return { kind: 'not-found', message: `The age file has no ${name}`, detail };
+function missingFromAgeFile(name: SecretName): ReadFailure {
+  return { kind: 'not-found', message: `The age file has no ${name}`, detail: '' };
 }
 
 function failureOf(result: FnoxRunResult, source: SecretSource, name: SecretName): ReadFailure {
   if (source.manager === 'age') return ageFailureOf(result, name);
   const label = SECRET_MANAGER_LABELS[source.manager];
-  const detail = cleanDetail(result.stderr);
-  const lowerDetail = detail.replace(/[\s\u2502]+/g, ' ').toLowerCase();
-  if (result.wasKilled) return { kind: 'timed-out', message: `${label} was not confirmed in time`, detail };
-  if (result.failureCode !== null) return { kind: 'unavailable', message: `Glimmervoid could not start its ${label} reader (${result.failureCode})`, detail };
-  if (lowerDetail.includes('fnox::provider::cli_not_found')) return { kind: 'unavailable', message: `${label} is not installed where Glimmervoid can run it`, detail };
-  if (includesAny(lowerDetail, MISSING_VAULT_MARKERS)) return { kind: 'not-found', message: `${label} has no vault ${source.lookIn}. Check Look in under Settings > Vault`, detail };
-  if (includesAny(lowerDetail, NOT_FOUND_MARKERS)) return { kind: 'not-found', message: `${label} has no item ${name} in ${source.lookIn}`, detail };
-  if (includesAny(lowerDetail, REFUSED_MARKERS)) return { kind: 'refused', message: `${label} refused to read ${name}`, detail };
-  return { kind: 'unavailable', message: `${label} could not read ${name}`, detail };
+  const printedText = searchableText(result.stderr);
+  if (result.wasKilled) return { kind: 'timed-out', message: `${label} was not confirmed in time`, detail: '' };
+  if (result.failureCode !== null) return { kind: 'unavailable', message: `Glimmervoid could not start its ${label} reader (${result.failureCode})`, detail: result.runFolderProblem ?? '' };
+  if (printedText.includes('fnox::provider::cli_not_found')) return { kind: 'unavailable', message: `${label} is not installed where Glimmervoid can run it`, detail: '' };
+  if (includesAny(printedText, MISSING_VAULT_MARKERS)) return { kind: 'not-found', message: `${label} has no vault ${source.lookIn}. Check Look in under Settings > Vault`, detail: '' };
+  if (includesAny(printedText, NOT_FOUND_MARKERS)) return { kind: 'not-found', message: `${label} has no item ${name} in ${source.lookIn}`, detail: '' };
+  if (includesAny(printedText, REFUSED_MARKERS)) return { kind: 'refused', message: `${label} refused to read ${name}`, detail: '' };
+  return { kind: 'unavailable', message: `${label} could not read ${name}`, detail: '' };
 }
 
 function readOutcomeOf(result: FnoxRunResult, source: SecretSource, name: SecretName): ReadOutcome {
   if (!result.ok) return { failure: failureOf(result, source, name) };
   const value = withoutTrailingNewline(result.stdout);
   if (value.length > 0) return { value };
-  if (source.manager === 'age') return { failure: { kind: 'not-found', message: `The age file holds an empty ${name}`, detail: cleanDetail(result.stderr) } };
+  if (source.manager === 'age') return { failure: { kind: 'not-found', message: `The age file holds an empty ${name}`, detail: '' } };
   const label = SECRET_MANAGER_LABELS[source.manager];
-  return { failure: { kind: 'not-found', message: `${label} holds an empty ${name} in ${source.lookIn}`, detail: cleanDetail(result.stderr) } };
+  return { failure: { kind: 'not-found', message: `${label} holds an empty ${name} in ${source.lookIn}`, detail: '' } };
 }
 
 function testOutcomeOf(result: FnoxRunResult, source: OnePasswordSource): SecretSourceTestResult {
   const label = SECRET_MANAGER_LABELS[source.manager];
   const detail = cleanDetail(result.stderr);
-  const lowerDetail = detail.replace(/[\s\u2502]+/g, ' ').toLowerCase();
+  const printedText = searchableText(result.stderr);
   if (result.ok) return { ok: true, message: `${label} opened the vault ${source.lookIn}`, detail: '' };
   if (result.wasKilled) return { ok: false, message: `${label} did not answer in time`, detail };
   if (result.failureCode !== null) return { ok: false, message: `Glimmervoid could not start its ${label} reader (${result.failureCode})`, detail };
-  if (lowerDetail.includes('fnox::provider::cli_not_found')) return { ok: false, message: `${label} is not installed where Glimmervoid can run it`, detail };
-  if (includesAny(lowerDetail, MISSING_VAULT_MARKERS)) return { ok: false, message: `${label} has no vault ${source.lookIn}. Check Look in`, detail };
-  if (includesAny(lowerDetail, REFUSED_MARKERS)) return { ok: false, message: `${label} was not confirmed`, detail };
+  if (printedText.includes('fnox::provider::cli_not_found')) return { ok: false, message: `${label} is not installed where Glimmervoid can run it`, detail };
+  if (includesAny(printedText, MISSING_VAULT_MARKERS)) return { ok: false, message: `${label} has no vault ${source.lookIn}. Check Look in`, detail };
+  if (includesAny(printedText, REFUSED_MARKERS)) return { ok: false, message: `${label} was not confirmed`, detail };
   return { ok: false, message: `${label} did not sign in`, detail };
 }
 

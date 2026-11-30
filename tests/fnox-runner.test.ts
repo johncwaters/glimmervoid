@@ -69,7 +69,7 @@ test('a read takes only the vault and name Glimmervoid wrote, whatever fnox.toml
   }
 });
 
-test('reads from many sessions run one at a time, and a missing item or vault fails with its own message, the helper output as detail and no value', { skip: cannotRunFakeOp }, async () => {
+test('reads from many sessions run one at a time, and a missing item or vault fails with its own message, none of the helper output and no value', { skip: cannotRunFakeOp }, async () => {
   const { world, runner, opCalls, leftoverRunFolders } = makeFakeOpWorld();
   try {
     const source = { manager: '1password', lookIn: 'Shelf' } as const;
@@ -78,7 +78,7 @@ test('reads from many sessions run one at a time, and a missing item or vault fa
     assert.deepEqual(found, { value: 'value-of-op://Shelf/GH_TOKEN/password' });
     assert.ok('failure' in missing);
     assert.equal(missing.failure.kind, 'not-found');
-    assert.match(missing.failure.detail, /isn't an item in the "Shelf"/);
+    assert.equal(missing.failure.detail, '');
     assert.match(missing.failure.message, /has no item MISSING in Shelf/);
     assert.ok('failure' in missingVault);
     assert.match(missingVault.failure.message, /has no vault Shelf/);

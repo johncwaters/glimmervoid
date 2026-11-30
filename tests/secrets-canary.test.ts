@@ -1,10 +1,12 @@
 import './helpers/isolate-home.ts';
+import childProcess from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { format } from 'node:util';
 import type { Server } from 'node:http';
 
 import { createBackend } from '../server/backend/backend.ts';
@@ -14,7 +16,8 @@ import { resolveFnoxPath, selfLaunch } from '../server/runtime-paths.ts';
 import { mcpCredentialFor } from '../mcp/core/credentials.ts';
 import { maskSecrets } from '../shared/secret-patterns.ts';
 import { hasGit, git } from './helpers/git-fixture.ts';
-import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
+import { dashboardClient, openDataRecordingSocket, openRecordingSocket, waitForMessage } from './helpers/dashboard-ws.ts';
+import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import { waitFor } from './helpers/wait-for.ts';
@@ -37,7 +40,7 @@ interface CanaryBackend {
   base: string;
 }
 
-async function bootCanaryBackend(): Promise<CanaryBackend> {
+async function bootCanaryBackend(vault: Record<string, string> = { manager: '1password', lookIn: 'Agents' }): Promise<CanaryBackend> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-canary-'));
   const projectDir = path.join(tmpDir, 'project');
   fs.mkdirSync(projectDir);
@@ -50,7 +53,7 @@ async function bootCanaryBackend(): Promise<CanaryBackend> {
     projects: [{ id: SESSION_ID, name: 'secrets canary', path: projectDir }],
     repoRoots: [],
     autoResume: false,
-    vault: { manager: '1password', lookIn: 'Agents' },
+    vault,
     secrets: { byProject: { [projectDir]: { CANARY_KEY: { isAllowed: true }, REFUSED_KEY: { isAllowed: false } } } },
   }, null, 2), 'utf8');
   process.env.GLIMMERVOID_CONFIG = configPath;
@@ -169,6 +172,123 @@ test('a delivered canary reaches the env file only, never a trace, recording, MC
     await closeServer(context.server);
     fs.rmSync(context.tmpDir, { recursive: true, force: true });
     fs.rmSync(context.fakeBin, { recursive: true, force: true });
+    if (previousConfigPath === undefined) delete process.env.GLIMMERVOID_CONFIG;
+    if (previousConfigPath !== undefined) process.env.GLIMMERVOID_CONFIG = previousConfigPath;
+    process.env.PATH = previousPath;
+  }
+});
+
+const TYPED_VALUE = 'zq97-typed-made-up-marker';
+const FAKE_FNOX_SCRIPT = `#!/bin/sh
+folder="$(dirname "$0")"
+case " $* " in
+  *" set "*)
+    value="$(cat)"
+    printf '%s\n' "$value" >> "$folder/received"
+    if [ -e "$folder/refuses" ]; then printf 'could not keep %s' "$value" >&2; exit 1; fi
+    printf '%s' "$value" > "$folder/kept" ;;
+  *" get "*)
+    if [ ! -e "$folder/kept" ]; then printf 'fnox::secret::not_found' >&2; exit 1; fi
+    if [ -e "$folder/echoes" ]; then printf 'cannot decode %s' "$(cat "$folder/kept")" >&2; : > "$folder/echoed"; exit 1; fi
+    cat "$folder/kept" ;;
+esac
+`;
+
+interface SentFrame {
+  type: string;
+  requestId?: string | null;
+  ok?: boolean;
+  error?: string | null;
+  card?: { phase: string; missingNames: string[]; failure: { message: string; detail: string } | null } | null;
+  requests?: Record<string, { phase: string }>;
+}
+
+const withoutEnvFileStaging = (file: string) => !/\.env\.local\.[0-9a-f]+\.tmp$/.test(file);
+
+test('a value typed into a secret request reaches the saver and the env file only, never a frame, the log, a trace or a recording', { skip: !hasGit() || process.platform === 'win32' }, async (t) => {
+  const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
+  const previousPath = process.env.PATH;
+  const logLines: string[] = [];
+  for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) t.mock.method(console, level, (...parts: unknown[]) => { logLines.push(format(...parts)); });
+  const fakeFnoxFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-canary-fnox-'));
+  const fakeFnox = path.join(fakeFnoxFolder, 'fnox');
+  fs.writeFileSync(fakeFnox, FAKE_FNOX_SCRIPT, { mode: 0o755 });
+  const spawnedArguments: string[] = [];
+  const realSpawn = childProcess.spawn;
+  t.mock.method(childProcess, 'spawn', (file: string, launchArguments: readonly string[], options: object) => {
+    spawnedArguments.push(format(launchArguments, 'env' in options ? options.env : null));
+    return realSpawn(file === resolveFnoxPath() ? fakeFnox : file, launchArguments, options);
+  });
+  const context = await bootCanaryBackend({ manager: 'age', lookIn: '' });
+  try {
+    const session = context.backend.getSession(SESSION_ID);
+    assert.ok(session, 'the boot loop created the configured session');
+    session._hooks.inject();
+    const client = await dashboardClient(boundPort(context.server));
+    const asking = await openRecordingSocket<SentFrame>(client);
+    const terminal = await openDataRecordingSocket(client, `/terminals/${SESSION_ID}`);
+    const decide = (requestId: string, value?: string) => asking.ws.send(JSON.stringify({ type: 'secret-decision', requestId, id: SESSION_ID, choice: 'allow-once', names: ['TYPED_KEY'], ...(value === undefined ? {} : { newValuesByName: { TYPED_KEY: value } }) }));
+    const replyTo = (requestId: string) => waitForMessage(asking.received, (frame) => frame.requestId === requestId, `the reply to ${requestId}`);
+    const cardShown = (matches: (card: SentFrame['card']) => boolean, label: string) => waitForMessage(asking.received, (frame) => frame.type === 'session-secret-request' && matches(frame.card), label);
+
+    assert.match(await askNeedOverMcp(context, ['TYPED_KEY']), /pending/);
+    decide('allow-without-a-value');
+    assert.equal((await replyTo('allow-without-a-value')).ok, true);
+    await cardShown((card) => card?.missingNames.includes('TYPED_KEY') === true, 'the card that asks for the value');
+
+    decide('too-long', TYPED_VALUE.repeat(4000));
+    assert.equal((await replyTo('too-long')).ok, false);
+    await waitFor(() => logLines.some((line) => line.includes('Dropped invalid client message type="secret-decision"')), 'the log holds a line about the unreadable decision');
+
+    fs.writeFileSync(path.join(fakeFnoxFolder, 'refuses'), '');
+    decide('refused-save', TYPED_VALUE);
+    const refusedSave = await replyTo('refused-save');
+    assert.deepEqual([refusedSave.ok, refusedSave.error], [false, 'Glimmervoid could not save TYPED_KEY to the age file.']);
+    assert.ok(fs.readFileSync(path.join(fakeFnoxFolder, 'received'), 'utf8').includes(TYPED_VALUE), 'the saver was handed the value it echoed');
+    fs.rmSync(path.join(fakeFnoxFolder, 'refuses'));
+
+    fs.writeFileSync(path.join(fakeFnoxFolder, 'echoes'), '');
+    decide('kept-save', TYPED_VALUE);
+    assert.equal((await replyTo('kept-save')).ok, true);
+    const failedCard = (await cardShown((card) => card?.failure?.message.includes('could not read TYPED_KEY from the age file') === true, 'the card of the failed read')).card;
+    assert.ok(fs.existsSync(path.join(fakeFnoxFolder, 'echoed')), 'the reader printed the value');
+    const later = await openRecordingSocket<SentFrame>(client);
+    const snapshot = await waitForMessage(later.received, (frame) => frame.type === 'secret-requests-snapshot', 'the snapshot a later socket gets');
+    assert.equal(snapshot.requests?.[SESSION_ID]?.phase, 'failed', 'the snapshot holds the failed card');
+    const needReply = await askNeedOverMcp(context, ['TYPED_KEY']);
+    assert.deepEqual([failedCard, snapshot, needReply].map((shown) => JSON.stringify(shown).includes(TYPED_VALUE)), [false, false, false], 'the failed read shows the value on no card, in no snapshot and in no MCP reply');
+    fs.rmSync(path.join(fakeFnoxFolder, 'echoes'));
+    decide('read-again');
+    assert.equal((await replyTo('read-again')).ok, true);
+    const envFile = path.join(session.effectiveCwd(), '.env.local');
+    await waitFor(() => fs.existsSync(envFile) && fs.readFileSync(envFile, 'utf8').includes(TYPED_VALUE), 'the typed value reached the env file', 10_000);
+    await waitForMessage(later.received, (frame) => frame.type === 'session-secret-request' && frame.card === null, 'the card leaving after the delivery');
+
+    const savesBeforeTheResend = fs.readFileSync(path.join(fakeFnoxFolder, 'received'), 'utf8');
+    later.ws.send(JSON.stringify({ type: 'secret-decision', requestId: 'kept-save', resent: true, madeAgoMs: 0, id: SESSION_ID, choice: 'allow-once', names: ['TYPED_KEY'], newValuesByName: { TYPED_KEY: TYPED_VALUE } }));
+    assert.equal((await waitForMessage(later.received, (frame) => frame.requestId === 'kept-save', 'the replayed reply')).ok, true);
+    assert.equal(fs.readFileSync(path.join(fakeFnoxFolder, 'received'), 'utf8'), savesBeforeTheResend, 'the resend was answered from the ledger');
+
+    session._recorder?.writeHeader({ agent: 'claude', cols: 80, rows: 24 });
+    session._recorder?.writeHook('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: `${CANARY_MARKER} ${TYPED_VALUE}` } });
+    session.emit('conversation-records', { records: [{ ts: Date.now(), uuid: 'typed-prompt', parentUuid: null, vendorSessionId: 'typed-vendor', kind: 'prompt', text: `${CANARY_MARKER} ${TYPED_VALUE}` }] });
+    const sinkDirectories = [context.tmpDir, glimmervoidHomeDir()];
+    const markedFiles = () => filesHoldingText(sinkDirectories, CANARY_MARKER, envFile).map((file) => path.relative(context.tmpDir, file).split(path.sep)[0]);
+    await waitFor(() => new Set(markedFiles()).size >= 2, 'the trace and the recording both wrote the printed line', 10_000);
+
+    const ageStoreFile = filesUnder(glimmervoidHomeDir()).find((file) => fs.readFileSync(file, 'utf8').includes('[providers'));
+    assert.ok(ageStoreFile, 'the save created the age store');
+    assert.deepEqual(filesHoldingText(sinkDirectories, TYPED_VALUE, envFile).filter(withoutEnvFileStaging), [], 'no glimmervoid file holds the typed value');
+    assert.equal(JSON.stringify([asking.received, later.received, terminal.frames]).includes(TYPED_VALUE), false, 'no frame any socket received holds the typed value');
+    assert.equal(logLines.some((line) => line.includes(TYPED_VALUE)), false, 'no log line holds the typed value');
+    assert.equal(spawnedArguments.some((line) => line.includes(TYPED_VALUE)), false, 'no child was handed the typed value in its arguments or environment');
+  } finally {
+    await settleBackendShutdown(context.backend);
+    context.server.closeAllConnections();
+    await closeServer(context.server);
+    fs.rmSync(context.tmpDir, { recursive: true, force: true });
+    fs.rmSync(context.fakeBin, { recursive: true, force: true });
+    fs.rmSync(fakeFnoxFolder, { recursive: true, force: true });
     if (previousConfigPath === undefined) delete process.env.GLIMMERVOID_CONFIG;
     if (previousConfigPath !== undefined) process.env.GLIMMERVOID_CONFIG = previousConfigPath;
     process.env.PATH = previousPath;
