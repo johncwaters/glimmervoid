@@ -246,7 +246,7 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
     expectedFinalState: STATES.COMPLETE,
     expectedCompleteNotifications: 1,
     waitingNotification: 'allowed',
-    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-mcp-servers.jsonl', codex: 'v2-codex-pack-mcp-servers.jsonl', kimi: 'v2-kimi-pack-mcp-servers.jsonl', opencode: 'v2-opencode-pack-mcp-servers.jsonl', pi: { unproducible: 'no pi model provider is available on the capture host: OpenCode Zen free models refuse pi with 429 FreeUsageLimitError and there is no OpenRouter key, so the pi path is covered by the generated-extension and secret-leak tests only' }, antigravity: 'v2-antigravity-pack-mcp-servers.jsonl' },
+    fixtureByAgent: { 'claude-code': 'v2-claude-code-pack-mcp-servers.jsonl', codex: 'v2-codex-pack-mcp-servers.jsonl', kimi: 'v2-kimi-pack-mcp-servers.jsonl', opencode: 'v2-opencode-pack-mcp-servers.jsonl', pi: { unproducible: 'no pi model provider is available on the capture host: OpenCode Zen free models refuse pi with 429 FreeUsageLimitError and no other pi login exists, so the pi path is covered by the generated-extension and secret-leak tests only' }, antigravity: 'v2-antigravity-pack-mcp-servers.jsonl' },
   },
   {
     name: 'resume-continue',

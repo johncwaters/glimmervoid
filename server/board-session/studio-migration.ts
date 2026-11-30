@@ -38,7 +38,7 @@ function isUnmarkedStudioMain(project: ProjectEntry): boolean {
 
 function branchAgentOfMain(main: ProjectEntry): StudioRepo['branchAgent'] {
   if (!main.agent) return null;
-  const setup = main.agentSetup ? { agent: main.agentSetup.agent, ...(main.agentSetup.provider ? { provider: main.agentSetup.provider } : {}), model: main.agentSetup.model, options: main.agentSetup.options } : null;
+  const setup = main.agentSetup ? { agent: main.agentSetup.agent, model: main.agentSetup.model, options: main.agentSetup.options } : null;
   return { agentId: main.agent, accountId: main.accountId ?? null, setup };
 }
 

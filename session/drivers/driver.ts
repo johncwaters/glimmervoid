@@ -1,5 +1,4 @@
 import type { McpServer, PermissionOption, SessionUpdate, StopReason, ToolKind } from "@agentclientprotocol/sdk";
-import type { LaunchPlan } from "../../shared/agent-models-core.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 import type { SessionState } from "../../shared/states.ts";
 import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-core.ts";
@@ -28,8 +27,7 @@ interface DriverLaunch {
 interface AgentStart {
   isStartSuperseded: () => boolean;
   resumePrompt: string | null;
-  launchPlan: LaunchPlan;
-  launchSecretEnv: Record<string, string>;
+  launchArgs: string[];
 }
 
 interface AgentStartPort {

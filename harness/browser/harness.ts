@@ -19,7 +19,7 @@ import { findFreeHighPort, removeHarnessTempDirectory, safeTextTail } from '../s
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
 import { needsDoneMeansChecks, needsEveryPhonePanel, needsGitOrigin, needsRepoScan, needsSessionChat, needsTeamReview, selectCases } from './cases-core.ts';
-import { DONE_MEANS_UNTRACKED_FILE, assertKimiHomesInsideRun, stubOpenRouterModels } from './chat-page.ts';
+import { DONE_MEANS_UNTRACKED_FILE, assertKimiHomesInsideRun } from './chat-page.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
 import {
@@ -439,7 +439,6 @@ async function main(): Promise<number> {
   let browser: Browser | null = null;
   let vite: { close: () => Promise<void> } | null = null;
   let cleanUpRun: Promise<void> | null = null;
-  let restoreNetworkFetch: () => void = () => {};
   let fakeAgentScan: FakeAgentScan = {
     available: false,
     leftoverPids: [],
@@ -461,7 +460,6 @@ async function main(): Promise<number> {
       }
       fakeAgentScan = await waitForFakeAgentsToExit(glimmervoidHome);
       setDefaultHeadroomReader(null);
-      restoreNetworkFetch();
       removeHarnessTempDirectory(tempDirectory);
       restoreTranscriptHomes();
       for (const [name, value] of Object.entries(previousEnvironment)) {
@@ -513,7 +511,6 @@ async function main(): Promise<number> {
     process.env[FAKE_PR_STATE_ENV] = fakePrStatePathIn(shimDirectory);
     process.env.PATH = `${shimDirectory}${path.delimiter}${previousEnvironment.PATH ?? ''}`;
     seedKimiModelList(tempDirectory);
-    restoreNetworkFetch = stubOpenRouterModels();
 
     setDefaultHeadroomReader(async () => ({ ok: true, headroomBytes: HARNESS_FIXED_HEADROOM_BYTES }));
     const { createServer } = await import('vite');

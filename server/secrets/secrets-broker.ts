@@ -552,4 +552,4 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
 type SecretsBroker = ReturnType<typeof createSecretsBroker>;
 
 export { createSecretsBroker };
-export type { LaunchSecretsOutcome, SecretsBroker };
+export type { SecretsBroker };

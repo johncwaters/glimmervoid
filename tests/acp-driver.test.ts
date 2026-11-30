@@ -765,12 +765,11 @@ test("an ACP Session passes Glimmervoid and pack MCP servers into session/new wi
   }
 });
 
-test("an ACP Session passes allowlisted session URLs, launch secrets, and account env while keeping Glimmervoid secrets scrubbed", { timeout: 30_000 }, async () => {
+test("an ACP Session passes allowlisted session URLs and account env while keeping Glimmervoid secrets scrubbed", { timeout: 30_000 }, async () => {
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "glimmervoid-acp-env-start-"));
   const reportFile = path.join(scratchDir, "env-report.json");
   const accountDir = path.join(scratchDir, "added-account");
   fs.mkdirSync(accountDir, { recursive: true });
-  const openRouterKey = "or-secret-3c8e";
   const packSecret = "pack-secret-8d1b";
   const probeScript = `
 import fs from "node:fs";
@@ -792,8 +791,6 @@ input.on("line", (line) => {
       gitCredentialUrl: process.env.GLIMMERVOID_GIT_CREDENTIAL_URL ?? null,
       mcpToken: process.env.GLIMMERVOID_MCP_TOKEN ?? null,
       packSecretEnv: process.env.GLIMMERVOID_PACK_PACK_API_TOKEN ?? null,
-      anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null,
-      anthropicAuthToken: process.env.ANTHROPIC_AUTH_TOKEN ?? null,
       claudeConfigDir: process.env.CLAUDE_CONFIG_DIR ?? null,
       dbusAddress: process.env.DBUS_SESSION_BUS_ADDRESS ?? null,
     }), "utf8");
@@ -811,12 +808,10 @@ input.on("line", (line) => {
     name: "acp-env-start",
     path: ROOT,
     agent: "claude-code",
-    agentSetup: { agent: "claude-code", provider: "openrouter", model: "anthropic/claude-sonnet-4", options: [], instructions: "" },
     getHookPort: () => 43211,
     commitSigningProgram: "/bin/true",
     resolveGitCredentialHelper: async () => "/bin/true",
     resolveAccountHome: () => ({ kind: "account", account: { id: "acct-1", agent: "claude-code", label: "Work", folder: accountDir } }),
-    resolveLaunchSecrets: async () => ({ held: Promise.resolve({ valuesByName: { OPENROUTER_API_KEY: openRouterKey } }) }),
     packMcpServers: async () => ({
       servers: [{ name: "pack-auth", url: "https://api.example.test/mcp", secret: "PACK_API_TOKEN" }],
       env: { GLIMMERVOID_PACK_PACK_API_TOKEN: packSecret },
@@ -840,8 +835,6 @@ input.on("line", (line) => {
       gitCredentialUrl: string | null;
       mcpToken: string | null;
       packSecretEnv: string | null;
-      anthropicBaseUrl: string | null;
-      anthropicAuthToken: string | null;
       claudeConfigDir: string | null;
       dbusAddress: string | null;
     };
@@ -850,8 +843,6 @@ input.on("line", (line) => {
     assert.ok(report.gitCredentialUrl?.startsWith("http://127.0.0.1:43211/git-credential/acp-env-start?t="));
     assert.equal(report.mcpToken, null);
     assert.equal(report.packSecretEnv, null);
-    assert.equal(report.anthropicBaseUrl, "https://openrouter.ai/api");
-    assert.equal(report.anthropicAuthToken, openRouterKey);
     assert.equal(report.claudeConfigDir, accountDir);
     if (process.platform === "linux") assert.equal(report.dbusAddress, "disabled:");
 
@@ -864,7 +855,6 @@ input.on("line", (line) => {
     await exited;
 
     const logged = consoleCapture.text();
-    assert.equal(logged.includes(openRouterKey), false, "launch secret must never appear in console logs");
     assert.equal(logged.includes(packSecret), false, "pack secret must never appear in console logs");
   } finally {
     consoleCapture.restore();

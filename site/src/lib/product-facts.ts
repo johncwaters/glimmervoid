@@ -1,6 +1,5 @@
 import { getAdapter, isFirstClassAgent, listAgentIds } from '../../../session/adapters/index.ts';
 import type { AgentAdapter } from '../../../session/adapters/index.ts';
-import { OPENROUTER_AGENT_IDS } from '../../../shared/contracts/agent-models.ts';
 import { SETTINGS_INDEX } from '../../../shared/settings/registry-core.ts';
 import rootPackage from '../../../package.json';
 
@@ -43,10 +42,6 @@ function settingNamed(settingPath: string) {
 }
 
 export const AGENT_CARDS: readonly AgentCard[] = builtInAdapters.map((adapter) => ({ id: adapter.id, monogram: monogramOf(adapter), label: adapter.label, support: supportLevelOf(adapter) }));
-
-export const OPENROUTER_AGENT_CARDS: readonly AgentCard[] = AGENT_CARDS.filter(({ id }) => OPENROUTER_AGENT_IDS.includes(id));
-
-export const OPENROUTER_AGENT_LABELS = labelsOfAdaptersWhere((adapter) => OPENROUTER_AGENT_IDS.includes(adapter.id));
 
 export const SANE_YOLO_AGENT_LABELS = labelsOfAdaptersWhere((adapter) => adapter.capabilities.saneYolo);
 

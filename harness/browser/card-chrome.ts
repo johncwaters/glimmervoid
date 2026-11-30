@@ -50,7 +50,7 @@ async function seedCardChrome(page: Page, sessionId: string): Promise<void> {
     settings.patchSettingsPayload({ agentModels: { agents: [{ agent: 'claude-code', error: null, checkedAt: null, models: [
       { id: 'model-one', label: 'Model One', aliases: [], isDefault: true, options: [effort] },
       { id: 'model-two', label: 'Model Two', aliases: [], isDefault: false, options: [effort] },
-    ] }], openrouter: { models: [], error: null, checkedAt: null } } });
+    ] }] } });
     const model = await import(urls.model) as { setSessionModelSelection: (sessionId: string, selection: object) => void };
     model.setSessionModelSelection(id, { agent: 'claude-code', model: 'model-gone', options: [] });
   }, { id: sessionId, urls: MODULE_URLS });

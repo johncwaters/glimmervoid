@@ -2,8 +2,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { projectDirCandidates } from '../server/core/claude-config-paths-core.ts';
 import { resolveHostResourceProfile } from '../server/core/memory-admission-core.ts';
-import { launchSecretNames } from '../shared/agent-models-core.ts';
-import type { LaunchPlan } from '../shared/agent-models-core.ts';
 import { canonicalizePath } from '../shared/canonical-paths.ts';
 import { clock } from '../shared/clock.ts';
 import type { PackMcpLaunch, PackMcpLaunchHold, PackMcpServer } from '../shared/contracts/pack.ts';
@@ -28,9 +26,6 @@ interface SpawnCommand {
   file: string;
   args: string[];
 }
-
-type LaunchSecretsOutcome = { valuesByName: Record<string, string> } | { refusal: string };
-type ResolveLaunchSecrets = (request: { names: string[]; cwd: string }) => Promise<LaunchSecretsOutcome | { held: Promise<LaunchSecretsOutcome> }>;
 
 interface SandboxLaunchFacts {
   agent: string;
@@ -79,7 +74,6 @@ interface LaunchPort {
   gitCredentialToken: () => string | null;
   resolveGitCredentialHelper: ((cwd: string) => Promise<string | null>) | null;
   resolveHostSigningEnv: ((cwd: string) => Promise<Record<string, string>>) | null;
-  resolveLaunchSecrets: ResolveLaunchSecrets | null;
   resolveAccountHome: (() => SessionAccountHome) | null;
   getPackAgentLaunch: () => PackAgentLaunch | null;
   getPackMcpServers: () => ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
@@ -117,9 +111,7 @@ interface SessionLaunch {
   spawnCwdSpellings(): string[];
   spawnCommandFor(input: { settingsArgs: string[]; agentArgs: string[] }): SpawnCommand;
   resolveGitAndSigning(cwd: string, isSuperseded: () => boolean): Promise<boolean>;
-  resolveLaunchSecretEnv(plan: LaunchPlan, cwd: string): Promise<{ env: Record<string, string> } | { refusal: string } | { held: Promise<LaunchSecretsOutcome> }>;
   resolvePackMcpLaunch(cwd: string): Promise<PackMcpLaunchHold>;
-  acceptApprovedLaunchSecrets(valuesByName: Record<string, string>): void;
   acceptApprovedPackMcpLaunch(launch: PackMcpLaunch): void;
   clearApprovedLaunches(): void;
   prepareAccountAndPacks(isCleanHome: boolean, packMcpLaunch: PackMcpLaunch, isSuperseded: () => boolean): Promise<string | null>;
@@ -154,10 +146,6 @@ function releaseAcpTrustedFolder(generatedHome: string, folder: string): void {
   if (counts.size === 0) liveAcpTrustedFoldersByHome.delete(generatedHome);
 }
 
-function launchSecretEnvOf(plan: LaunchPlan, valuesByName: Readonly<Record<string, string>>): Record<string, string> {
-  return Object.fromEntries(Object.entries(plan.secretEnv).map(([envName, secretName]) => [envName, valuesByName[secretName] ?? '']));
-}
-
 function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionLaunchOptions): SessionLaunch {
   let accountEnv: Record<string, string> = {};
   let accountFolder: string | null = null;
@@ -167,7 +155,6 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
   let packMcpServers: readonly PackMcpServer[] = [];
   let sharedPackMcpServers: readonly PackMcpServer[] = [];
   let packMcpEnv: Readonly<Record<string, string>> = {};
-  let approvedLaunchSecrets: Record<string, string> | null = null;
   let approvedPackMcpLaunch: PackMcpLaunch | null = null;
   let resolvedCommitSigningProgram: string | null = null;
   let hasResolvedCommitSigningProgram = false;
@@ -263,16 +250,6 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     return true;
   }
 
-  async function resolveLaunchSecretEnv(plan: LaunchPlan, cwd: string): Promise<{ env: Record<string, string> } | { refusal: string } | { held: Promise<LaunchSecretsOutcome> }> {
-    const names = launchSecretNames(plan);
-    if (names.length === 0) return { env: {} };
-    if (approvedLaunchSecrets !== null) return { env: launchSecretEnvOf(plan, approvedLaunchSecrets) };
-    if (!port.resolveLaunchSecrets) return { refusal: `${names.join(', ')} cannot be read: no vault is wired to this session` };
-    const resolved = await port.resolveLaunchSecrets({ names, cwd });
-    if ('valuesByName' in resolved) return { env: launchSecretEnvOf(plan, resolved.valuesByName) };
-    return resolved;
-  }
-
   async function resolvePackMcpLaunch(cwd: string): Promise<PackMcpLaunchHold> {
     if (approvedPackMcpLaunch !== null) return approvedPackMcpLaunch;
     const packMcpServersProvider = port.getPackMcpServers();
@@ -281,7 +258,6 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
   }
 
   function clearApprovedLaunches(): void {
-    approvedLaunchSecrets = null;
     approvedPackMcpLaunch = null;
   }
 
@@ -466,9 +442,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     spawnCwdSpellings,
     spawnCommandFor,
     resolveGitAndSigning,
-    resolveLaunchSecretEnv,
     resolvePackMcpLaunch,
-    acceptApprovedLaunchSecrets: (valuesByName) => { approvedLaunchSecrets = valuesByName; },
     acceptApprovedPackMcpLaunch: (launch) => { approvedPackMcpLaunch = launch; },
     clearApprovedLaunches,
     prepareAccountAndPacks,
@@ -484,4 +458,4 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
 }
 
 export { createSessionLaunch };
-export type { LaunchSecretsOutcome, PrepareSandbox, ResolveLaunchSecrets, SandboxLaunchFacts, SandboxRefusalCode, SessionLaunch };
+export type { PrepareSandbox, SandboxLaunchFacts, SandboxRefusalCode, SessionLaunch };

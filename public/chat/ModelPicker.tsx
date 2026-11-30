@@ -223,10 +223,10 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
                   if (decision.kind === 'none') return;
                   event.preventDefault();
                   if (decision.kind === 'pick-listed') {
-                    applyActionOutcome(pickListedModel(current, decision.provider, decision.modelId));
+                    applyActionOutcome(pickListedModel(current, decision.modelId));
                     return;
                   }
-                  applyActionOutcome(pickTypedModel(current, decision.provider, decision.modelId));
+                  applyActionOutcome(pickTypedModel(current, decision.modelId));
                 }}
                 inputRef={(element) => { findInputElement = markAsNotCredential(element); }}
                 listRef={(element) => { listElement = element; }}

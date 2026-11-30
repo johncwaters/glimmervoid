@@ -1,5 +1,5 @@
 import type { AgentModelCatalog, AgentSetup } from '#shared/contracts/agent-models.ts';
-import { setupModelsOf } from '../arena/lineup-core.ts';
+import { modelsOf } from '../arena/lineup-core.ts';
 
 interface SwitchModelState {
   isSwitching: boolean;
@@ -25,7 +25,7 @@ export function switchModelDisplayOf(state: SwitchModelState) {
 }
 
 export function unlistedModelChoice(catalog: AgentModelCatalog, setup: AgentSetup): { label: string; value: string } | null {
-  const isListed = setup.model !== null && setupModelsOf(catalog, setup).some((model) => model.id === setup.model);
+  const isListed = setup.model !== null && modelsOf(catalog, setup.agent).some((model) => model.id === setup.model);
   if (isListed) return null;
   return { label: `${setup.model ?? AGENT_DEFAULT_MODEL_LABEL} (current)`, value: setup.model ?? '' };
 }

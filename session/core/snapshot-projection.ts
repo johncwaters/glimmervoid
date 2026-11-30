@@ -39,8 +39,8 @@ interface SessionCardIdentity {
 
 function modelSelectionOf(agentSetup: AgentSetup | null | undefined): ModelSelection | null {
   if (!agentSetup) return null;
-  const { agent, provider, model, options } = agentSetup;
-  return { agent, model, options, ...(provider ? { provider } : {}) };
+  const { agent, model, options } = agentSetup;
+  return { agent, model, options };
 }
 
 function projectSessionCard(

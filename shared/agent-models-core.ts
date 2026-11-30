@@ -1,9 +1,8 @@
-import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection } from './contracts/agent-models.ts';
+import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection, RecordedAgentSetup } from './contracts/agent-models.ts';
+import { runsOnRetiredProvider } from './contracts/agent-models.ts';
 
 export const EFFORT_OPTION_ID = 'effort';
 export const SAFE_LAUNCH_ARGUMENT_PATTERN = /^[A-Za-z0-9._:/[\]-]+$/;
-export const OPENROUTER_KEY_NAME = 'OPENROUTER_API_KEY';
-export const OPENROUTER_AGENT_IDS: readonly string[] = ['claude-code', 'codex', 'opencode', 'pi'];
 
 const CLAUDE_DEFAULT_POINTER = 'default';
 const CODEX_HIDDEN_VISIBILITY = 'hide';
@@ -217,24 +216,6 @@ function parseAntigravityModels(modelsOutput: string): CatalogModel[] | null {
   return models;
 }
 
-const OPENROUTER_AGENT_ENDPOINTS = ['/api/v1/messages', '/api/v1/responses', '/api/v1/chat/completions'];
-
-function isAgentReadyOpenRouterModel(entry: Record<string, unknown>): boolean {
-  const supportedParameters = textList(entry.supported_parameters);
-  const endpoints = textList(entry.endpoints);
-  return supportedParameters.includes('tools') && OPENROUTER_AGENT_ENDPOINTS.every((endpoint) => endpoints.includes(endpoint));
-}
-
-function parseOpenRouterModels(modelsBody: string): CatalogModel[] | null {
-  const body = parseJsonLine(modelsBody);
-  if (!isRecord(body) || !Array.isArray(body.data)) return null;
-  return body.data.filter(isRecord).filter(isAgentReadyOpenRouterModel).flatMap((entry) => {
-    const id = trimmedText(entry.id);
-    if (id === null || !SAFE_LAUNCH_ARGUMENT_PATTERN.test(id)) return [];
-    return [{ id, label: trimmedText(entry.name) ?? id, aliases: [], isDefault: false, options: [] }];
-  });
-}
-
 function optionValue(selection: ModelSelection, optionId: string): string | null {
   return selection.options.find((option) => option.id === optionId)?.value ?? null;
 }
@@ -258,72 +239,18 @@ function selectionArgs(selection: ModelSelection | null): string[] {
 }
 
 function unsafeLaunchValueOf(selections: readonly ModelSelection[]): string | null {
-  const commandLineSelections = selections.filter((selection) => selection.agent in FLAGS_BY_AGENT || isOpenRouter(selection));
+  const commandLineSelections = selections.filter((selection) => selection.agent in FLAGS_BY_AGENT);
   const launchValues = commandLineSelections.flatMap((selection) => [...(selection.model === null ? [] : [selection.model]), ...selection.options.map((option) => option.value)]);
   return launchValues.find((value) => !SAFE_LAUNCH_ARGUMENT_PATTERN.test(value)) ?? null;
 }
 
-interface LaunchPlan {
-  args: string[];
-  env: Record<string, string>;
-  secretEnv: Record<string, string>;
+function launchArgsFor(agent: string, setup: ModelSelection | null): string[] {
+  return setup?.agent === agent ? selectionArgs(setup) : [];
 }
 
-const NATIVE_LAUNCH_PLAN: LaunchPlan = Object.freeze({ args: [], env: {}, secretEnv: {} });
-const OPENROUTER_ANTHROPIC_BASE_URL = 'https://openrouter.ai/api';
-const OPENROUTER_OPENAI_BASE_URL = 'https://openrouter.ai/api/v1';
-const CODEX_OPENROUTER_PROVIDER_ID = 'glimmervoid-openrouter';
-const CLAUDE_MODEL_ENV_NAMES = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_FABLE_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL'];
-
-function isOpenRouter(selection: ModelSelection | null): boolean {
-  return selection?.provider === 'openrouter';
-}
-
-function codexOpenRouterAuth(platform: string): string {
-  if (platform === 'win32') return `{command="powershell",args=["-NoProfile","-Command","Write-Output $env:${OPENROUTER_KEY_NAME}"]}`;
-  return `{command="sh",args=["-c","echo $${OPENROUTER_KEY_NAME}"]}`;
-}
-
-type OpenRouterPlanBuilder = (model: string | null, effort: string | null, platform: string) => LaunchPlan;
-
-const OPENROUTER_PLAN_BY_AGENT: Readonly<Record<string, OpenRouterPlanBuilder>> = Object.freeze({
-  'claude-code': (model, effort) => ({
-    args: effort ? ['--effort', effort] : [],
-    env: { ANTHROPIC_BASE_URL: OPENROUTER_ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY: '', ...(model ? Object.fromEntries(CLAUDE_MODEL_ENV_NAMES.map((name) => [name, model])) : {}) },
-    secretEnv: { ANTHROPIC_AUTH_TOKEN: OPENROUTER_KEY_NAME },
-  }),
-  codex: (model, effort, platform) => ({
-    args: ['-c', `model_provider="${CODEX_OPENROUTER_PROVIDER_ID}"`, '-c', `model_providers.${CODEX_OPENROUTER_PROVIDER_ID}={name="OpenRouter",base_url="${OPENROUTER_OPENAI_BASE_URL}",auth=${codexOpenRouterAuth(platform)}}`, ...FLAGS_BY_AGENT.codex(model, effort)],
-    env: {},
-    secretEnv: { [OPENROUTER_KEY_NAME]: OPENROUTER_KEY_NAME },
-  }),
-  opencode: () => ({ args: [], env: {}, secretEnv: { [OPENROUTER_KEY_NAME]: OPENROUTER_KEY_NAME } }),
-  pi: (model, effort) => ({ args: ['--provider', 'openrouter', ...FLAGS_BY_AGENT.pi(model, effort)], env: {}, secretEnv: { [OPENROUTER_KEY_NAME]: OPENROUTER_KEY_NAME } }),
-});
-
-function launchPlanFor(agent: string, setup: ModelSelection | null, platform: string): LaunchPlan {
-  if (setup === null || setup.agent !== agent) return NATIVE_LAUNCH_PLAN;
-  const effort = optionValue(setup, EFFORT_OPTION_ID);
-  const buildOpenRouterPlan = OPENROUTER_PLAN_BY_AGENT[agent];
-  if (isOpenRouter(setup) && buildOpenRouterPlan) return buildOpenRouterPlan(setup.model, effort, platform);
-  return { args: selectionArgs(setup), env: {}, secretEnv: {} };
-}
-
-function launchSecretNames(plan: LaunchPlan): string[] {
-  return [...new Set(Object.values(plan.secretEnv))];
-}
-
-function configModelOf(selection: ModelSelection | null): string | null {
-  if (selection === null || selection.model === null) return null;
-  return isOpenRouter(selection) ? `openrouter/${selection.model}` : selection.model;
-}
-
-function providerRefusalOf(selections: readonly ModelSelection[]): string | null {
-  const unsupported = selections.find((selection) => isOpenRouter(selection) && !OPENROUTER_AGENT_IDS.includes(selection.agent));
-  if (unsupported) return `${unsupported.agent} cannot run on OpenRouter`;
-  const modelless = selections.find((selection) => isOpenRouter(selection) && selection.model === null);
-  if (modelless) return `pick an OpenRouter model for ${modelless.agent}`;
-  return null;
+function providerRefusalOf(setups: readonly RecordedAgentSetup[]): string | null {
+  const retired = setups.find(runsOnRetiredProvider);
+  return retired ? `${retired.agent} was set to run on OpenRouter, which Glimmervoid no longer offers: pick one of its own models` : null;
 }
 
 function cleanHomeArgs(agent: string, isCleanHome: boolean): string[] {
@@ -338,5 +265,4 @@ function choiceSelection(agent: string, choice: { model?: string | null; effort?
   return { agent, model, options: effort === null ? [] : [{ id: EFFORT_OPTION_ID, value: effort }] };
 }
 
-export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, configModelOf, launchPlanFor, launchSecretNames, providerRefusalOf, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, parseOpenCodeModels, parseOpenRouterModels, parsePiModels, selectionArgs, unsafeLaunchValueOf };
-export type { LaunchPlan };
+export { choiceSelection, claudeConfiguredDefault, codexConfiguredDefault, cleanHomeArgs, launchArgsFor, providerRefusalOf, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, parseOpenCodeModels, parsePiModels, selectionArgs, unsafeLaunchValueOf };

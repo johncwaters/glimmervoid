@@ -16,7 +16,6 @@ import { errorMessage } from "../../shared/text.ts";
 import {
   CODEX_HOOKS_LIST_METHOD,
   CODEX_HOOKS_TRUST_METHOD,
-  acpCodexProviderConfigFor,
   acpCodexSaneYoloEnvFor,
   acpPackSystemPromptFor,
   acpSaneYoloMetaFor,
@@ -375,9 +374,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     dropActivePrompt();
     const saneYoloConfig = options.saneYolo?.() ?? null;
     const baseEnv = acpSpawnEnvFor(launch.env, launch.sessionEnv);
-    const codexProviderConfig = acpCodexProviderConfigFor(options.agentId ?? "", launch.modelSelection, process.platform);
-    const codexSaneYolo = acpCodexSaneYoloEnvFor(baseEnv, options.agentId ?? "", saneYoloConfig?.tool, saneYoloConfig?.homeDir ?? "", codexProviderConfig);
-    if (codexSaneYolo.warning) console.warn(`[acp-driver] ${codexSaneYolo.warning}`);
+    const codexSaneYolo = acpCodexSaneYoloEnvFor(baseEnv, options.agentId ?? "", saneYoloConfig?.tool, saneYoloConfig?.homeDir ?? "");
     const agentProcess = spawn(launch.file, launch.args, {
       cwd: spawnCwd,
       env: codexSaneYolo.env,
@@ -417,7 +414,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     });
   }
 
-  async function startAgent({ isStartSuperseded, resumePrompt, launchPlan, launchSecretEnv }: AgentStart): Promise<void> {
+  async function startAgent({ isStartSuperseded, resumePrompt }: AgentStart): Promise<void> {
     const port = options.startPort;
     if (port === undefined) return;
     const launcher = port.launcher();
@@ -439,7 +436,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     const agentApiEnv = launcher.agentApiEnv();
     const gitEnv = launcher.gitEnv();
     const acpMcpEnv = acpMcpEnvFor({ agentId: port.agentId(), listenerPort: port.hooks().listenerPort(), agentToken: port.agentToken() });
-    const injectedEnv = { ...agentApiEnv, ...gitEnv, ...acpMcpEnv, ...launchPlan.env, ...launchSecretEnv };
+    const injectedEnv = { ...agentApiEnv, ...gitEnv, ...acpMcpEnv };
     const baseLaunchEnv = launcher.launchSpawnEnv();
     const spawnExtraEnv = Object.keys(injectedEnv).length > 0
       ? { ...(baseLaunchEnv || {}), ...injectedEnv }

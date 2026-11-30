@@ -48,7 +48,7 @@ const FRAME_SETTLE_MS = 300;
 const UPLOAD_SETTLE_MS = 1000;
 const SEEN_SETTLE_MS = 1500;
 const ChatSendFrame = z.object({ type: z.literal('chat-send'), text: z.string(), attachments: z.array(z.string()) });
-const SwitchModelFrame = z.object({ type: z.literal('switch-session-model'), setup: z.object({ provider: z.enum(['native', 'openrouter']).optional(), model: z.string().nullable(), options: z.array(z.object({ id: z.string(), value: z.string() })) }) });
+const SwitchModelFrame = z.object({ type: z.literal('switch-session-model'), setup: z.object({ model: z.string().nullable(), options: z.array(z.object({ id: z.string(), value: z.string() })) }) });
 
 async function startRecordingControlFrames(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -321,37 +321,7 @@ async function verifyModelPickerKeyboard(page: Page, modelPanel: Locator): Promi
   await findInput.focus();
 }
 
-const OPENROUTER_HOST = 'openrouter.ai';
-const OPENROUTER_MODELS_PATH = '/api/v1/models';
-const OPENROUTER_AGENT_ENDPOINTS = ['/api/v1/messages', '/api/v1/responses', '/api/v1/chat/completions'];
-const STUBBED_OPENROUTER_MODELS = [
-  { id: 'stub-vendor/agent-ready-model', name: 'Stub agent ready model' },
-  { id: 'stub-vendor/second-agent-ready-model', name: 'Second stub agent ready model' },
-];
 const KIMI_SESSION_NAME = 'kimi-typed-model';
-let stubbedOpenRouterListCount = 0;
-
-function isOpenRouterHost(hostname: string): boolean {
-  return hostname === OPENROUTER_HOST || hostname.endsWith(`.${OPENROUTER_HOST}`);
-}
-
-function requestUrlOf(input: Parameters<typeof fetch>[0]): URL | null {
-  const href = input instanceof Request ? input.url : String(input);
-  return URL.canParse(href) ? new URL(href) : null;
-}
-
-export function stubOpenRouterModels(): () => void {
-  const networkFetch = globalThis.fetch;
-  const stubbedListBody = JSON.stringify({ data: STUBBED_OPENROUTER_MODELS.map((model) => ({ ...model, supported_parameters: ['tools'], endpoints: OPENROUTER_AGENT_ENDPOINTS })) });
-  globalThis.fetch = async (input, init) => {
-    const requestUrl = requestUrlOf(input);
-    if (requestUrl === null || !isOpenRouterHost(requestUrl.hostname)) return networkFetch(input, init);
-    if (requestUrl.pathname !== OPENROUTER_MODELS_PATH) throw new Error(`the browser harness lets no request reach OpenRouter: ${requestUrl.href}`);
-    stubbedOpenRouterListCount += 1;
-    return new Response(stubbedListBody, { status: 200, headers: { 'content-type': 'application/json' } });
-  };
-  return () => { globalThis.fetch = networkFetch; };
-}
 
 function isInsideFolder(folder: string, candidate: string): boolean {
   const relativePath = path.relative(path.resolve(folder), path.resolve(candidate));
@@ -381,15 +351,6 @@ async function focusSession(page: Page, sessionId: string): Promise<void> {
   await openChat(page);
 }
 
-async function openRouterModelIdsInDashboard(page: Page): Promise<string[]> {
-  return z.array(z.string()).parse(await page.evaluate(async () => {
-    const settingsCollectionUrl = '/state/collections/settings.ts';
-    const { settingsPayloadSnapshot } = await import(settingsCollectionUrl);
-    const models: { id: string }[] = settingsPayloadSnapshot()?.agentModels?.openrouter?.models ?? [];
-    return models.map((model) => model.id);
-  }));
-}
-
 async function optionKeysOf(modelPanel: Locator): Promise<(string | null)[]> {
   const encodedKeys = await modelPanel.locator('[role="option"]').evaluateAll((options) => options.map((option) => option.getAttribute('data-key')));
   return encodedKeys.map((key) => (key === null ? null : decodeURIComponent(key)));
@@ -407,13 +368,11 @@ async function startKimiSession(page: Page, projectDirectory: string): Promise<s
     const reply = await sendControlRequest('add-session', { name, path: folder, agent: 'kimi' });
     return typeof reply?.sessionId === 'string' ? reply.sessionId : null;
   }, { name: KIMI_SESSION_NAME, folder: projectDirectory });
-  assert.ok(kimiSessionId, 'a Kimi session starts for the typed OpenRouter id check');
+  assert.ok(kimiSessionId, 'a Kimi session starts for the typed model id check');
   return kimiSessionId;
 }
 
-async function verifyTypedOpenRouterIdStaysNative(page: Page, projectDirectory: string): Promise<void> {
-  assert.ok(stubbedOpenRouterListCount > 0, 'the server read the OpenRouter model list from the harness stub');
-  assert.deepEqual(await openRouterModelIdsInDashboard(page), STUBBED_OPENROUTER_MODELS.map((model) => model.id), 'the dashboard holds the stubbed OpenRouter list');
+async function verifyTypedModelOnKimi(page: Page, projectDirectory: string): Promise<void> {
   const shownSessionId = await focusedSessionIdOf(page);
   await focusSession(page, await startKimiSession(page, projectDirectory));
   const railModelButton = page.locator('.session-chat .chat-rail').getByRole('button', { name: 'Change model' });
@@ -421,17 +380,15 @@ async function verifyTypedOpenRouterIdStaysNative(page: Page, projectDirectory: 
   await railModelButton.click();
   const modelPanel = page.locator('.session-chat .chat-model-pick');
   await modelPanel.waitFor({ timeout: CARD_TIMEOUT_MS });
-  assert.equal(await modelPanel.locator('.add-session-list-label', { hasText: 'OpenRouter' }).count(), 0, 'the picker of an agent that cannot run on OpenRouter shows no OpenRouter group');
-  assert.equal((await optionKeysOf(modelPanel)).some((key) => key?.startsWith('openrouter:') === true), false, 'the picker of an agent that cannot run on OpenRouter lists no OpenRouter model');
-  const typedModelId = STUBBED_OPENROUTER_MODELS[0].id;
+  const typedModelId = 'unlisted-vendor/unlisted-model';
   const findInput = modelPanel.getByRole('combobox', { name: 'Find or type a model' });
   await findInput.fill(typedModelId);
-  assert.deepEqual(await optionKeysOf(modelPanel), [`Use "${typedModelId}" as typed`], 'an OpenRouter id typed for an agent that cannot run on OpenRouter is offered only as typed');
-  assert.equal(await activeOptionKeyOf(findInput), null, 'typing the OpenRouter id highlights no row');
+  assert.deepEqual(await optionKeysOf(modelPanel), [`Use "${typedModelId}" as typed`], 'an unlisted model id is offered only as typed');
+  assert.equal(await activeOptionKeyOf(findInput), null, 'typing an unlisted model id highlights no row');
   await startRecordingControlFrames(page);
   await findInput.press('Enter');
-  const typedSwitches = await framesSentAfterSettle(page, SwitchModelFrame, 'the switch to the typed OpenRouter id');
-  assert.deepEqual(typedSwitches.map((frame) => ({ provider: frame.setup.provider ?? 'native', model: frame.setup.model })), [{ provider: 'native', model: typedModelId }], 'Enter on an OpenRouter id typed for an agent that cannot run on OpenRouter switches to it as a native typed id');
+  const typedSwitches = await framesSentAfterSettle(page, SwitchModelFrame, 'the switch to the typed model id');
+  assert.deepEqual(typedSwitches.map((frame) => frame.setup.model), [typedModelId], 'Enter on an unlisted model id switches to it as typed');
   await focusSession(page, shownSessionId);
 }
 
@@ -605,7 +562,7 @@ export async function verifyChatApprovals(page: Page, projectDirectory: string):
   await verifyMultiSelectAnswer(page);
   await verifyComposerAttachesImage(page);
   await verifyRailReadings(page);
-  await verifyTypedOpenRouterIdStaysNative(page, projectDirectory);
+  await verifyTypedModelOnKimi(page, projectDirectory);
 }
 
 async function verifyRailReadings(page: Page): Promise<void> {

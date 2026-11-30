@@ -3,19 +3,18 @@ import fs from 'node:fs/promises';
 import { execFileAsync } from '../child-process-safe.ts';
 import { commandFor, getAdapter } from '../../session/adapters/index.ts';
 import kimi from '../../session/adapters/kimi.ts';
-import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, parseOpenCodeModels, parseOpenRouterModels, parsePiModels } from '../../shared/agent-models-core.ts';
-import { CATALOG_AGENT_IDS, NO_PROVIDER_MODELS } from '../../shared/contracts/agent-models.ts';
+import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, parseOpenCodeModels, parsePiModels } from '../../shared/agent-models-core.ts';
+import { CATALOG_AGENT_IDS } from '../../shared/contracts/agent-models.ts';
 import path from 'node:path';
 import { realAgentHome } from '../../session/agent-home.ts';
 import { CLAUDE_HOME_PROFILE, CODEX_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
-import type { ConfiguredDefault, AgentModelCatalog, AgentModels, CatalogAgentId, CatalogModel, ProviderModels } from '../../shared/contracts/agent-models.ts';
+import type { ConfiguredDefault, AgentModelCatalog, AgentModels, CatalogAgentId, CatalogModel } from '../../shared/contracts/agent-models.ts';
 import { clock } from '../../shared/clock.ts';
 import { watchPath } from '../path-watch.ts';
 
 const CHANGE_DEBOUNCE_MS = 500;
 const WINDOWS_COMMAND_EXTENSIONS = ['.exe', '.cmd', '.bat', '.ps1'];
 const NOTHING_CONFIGURED: ConfiguredDefault = Object.freeze({ model: null, effort: null });
-const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const PROBE_TIMEOUT_MS = 20_000;
 const PROBE_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 const CLAUDE_INITIALIZE_REQUEST = `${JSON.stringify({ type: 'control_request', request_id: 'glimmervoid-models', request: { subtype: 'initialize' } })}\n`;
@@ -86,26 +85,10 @@ async function probeAgent(agent: CatalogAgentId, nowMs: number): Promise<AgentMo
   return { agent, models: listedModels, ...(configuredDefault ? { configuredDefault } : {}), error, checkedAt: nowMs };
 }
 
-async function fetchOpenRouterModels(): Promise<CatalogModel[] | null> {
-  const response = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`OpenRouter answered ${response.status} ${response.statusText}`);
-  return parseOpenRouterModels(await response.text());
-}
-
-async function openRouterModels(previous: ProviderModels, nowMs: number): Promise<ProviderModels> {
-  try {
-    const models = await fetchOpenRouterModels();
-    if (models === null) return { models: previous.models, error: 'OpenRouter sent a model list Glimmervoid cannot read', checkedAt: nowMs };
-    return { models, error: null, checkedAt: nowMs };
-  } catch (error) {
-    return { models: previous.models, error: firstLine(error), checkedAt: nowMs };
-  }
-}
-
 type ListingState = 'idle' | 'listing' | 'listingThenAgain';
 type CatalogSubscriber = { onChange: () => void; log: Pick<Console, 'warn'> };
 
-let lastCatalog: AgentModelCatalog = { agents: CATALOG_AGENT_IDS.map((agent) => ({ agent, models: [], error: null, checkedAt: null })), openrouter: NO_PROVIDER_MODELS };
+let lastCatalog: AgentModelCatalog = { agents: CATALOG_AGENT_IDS.map((agent) => ({ agent, models: [], error: null, checkedAt: null })) };
 let probeQueue: Promise<void> = Promise.resolve();
 const subscribers = new Set<CatalogSubscriber>();
 const listingStateByAgent = new Map<CatalogAgentId, ListingState>();
@@ -120,7 +103,7 @@ function warnSubscribers(message: string): void {
 }
 
 function replaceAgentModels(next: AgentModels): void {
-  lastCatalog = { ...lastCatalog, agents: lastCatalog.agents.map((current) => (current.agent === next.agent ? next : current)) };
+  lastCatalog = { agents: lastCatalog.agents.map((current) => (current.agent === next.agent ? next : current)) };
   notifySubscribers();
 }
 
@@ -190,10 +173,6 @@ function watchAgent(agent: CatalogAgentId): void {
 
 function startCatalog(): void {
   for (const agent of CATALOG_AGENT_IDS) listAgent(agent);
-  probeQueue = probeQueue.then(async () => {
-    lastCatalog = { ...lastCatalog, openrouter: await openRouterModels(lastCatalog.openrouter, clock.nowMs()) };
-    notifySubscribers();
-  });
 }
 
 function stopCatalog(): void {

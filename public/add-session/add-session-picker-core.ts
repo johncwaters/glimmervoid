@@ -1,6 +1,6 @@
 import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
 import { AgentModelCatalog } from '#shared/contracts/agent-models.ts';
-import type { AgentSetup, ModelProvider, ModelSelection } from '#shared/contracts/agent-models.ts';
+import type { AgentSetup, ModelSelection } from '#shared/contracts/agent-models.ts';
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { RepositoryCloneJob } from '#shared/contracts/control/settings-messages.ts';
 import type { StartPicks } from '#shared/contracts/start-picks.ts';
@@ -9,7 +9,7 @@ import { decidePermissions } from '#shared/session-permissions.ts';
 import { emptyStartPicks, rememberedSelectionFor } from '#shared/start-picks-core.ts';
 import { filterRows, lastPathSegment, orderRecentRows, sessionNameBase } from '../add-session-core.ts';
 import type { LiveSession, RecentRow, ScannedProject } from '../add-session-core.ts';
-import { canRunOnOpenRouter, configuredSetup, defaultSetup, effortOf, effortsOf, modelsOf, withEffortChoice } from '../arena/lineup-core.ts';
+import { configuredSetup, defaultSetup, effortOf, effortsOf, modelsOf, withEffortChoice } from '../arena/lineup-core.ts';
 import {
   effortPickerOptionsOf,
   firstModelPickOf,
@@ -197,8 +197,8 @@ type StartSubmissionDecision =
 
 type FindKeydownDecision =
   | { readonly kind: 'none' }
-  | { readonly kind: 'pick-listed-model'; readonly provider: ModelProvider; readonly modelId: string }
-  | { readonly kind: 'pick-typed-model'; readonly provider: ModelProvider; readonly modelId: string }
+  | { readonly kind: 'pick-listed-model'; readonly modelId: string }
+  | { readonly kind: 'pick-typed-model'; readonly modelId: string }
   | { readonly kind: 'start-issue'; readonly project: ScannedProject; readonly issueNumber: number }
   | { readonly kind: 'advance-project'; readonly isTargetVisible: boolean };
 
@@ -277,7 +277,7 @@ function firstEmptySlotOf(state: AddSessionPickerState): AddSessionSlot | null {
 
 function isModelPickable(catalog: AgentModelCatalog, agentId: string): boolean {
   if (agentId === NO_AGENT_ID || agentId === SHELL_AGENT_ID) return false;
-  return modelsOf(catalog, agentId).length > 0 || canRunOnOpenRouter(agentId);
+  return modelsOf(catalog, agentId).length > 0;
 }
 
 function shownSetupOf(state: AddSessionPickerState): AgentSetup {
@@ -799,11 +799,10 @@ function finishModelPickTransition(state: AddSessionPickerState): AddSessionTran
 
 function applyPickListedModel(
   state: AddSessionPickerState,
-  provider: ModelProvider,
   modelId: string,
 ): AddSessionTransition {
   const acted = markOperatorActed(state);
-  const picked = setupAfterModelPick(acted.agentModelCatalog, shownSetupOf(acted), provider, modelId);
+  const picked = setupAfterModelPick(acted.agentModelCatalog, shownSetupOf(acted), modelId);
   const withSetup: AddSessionPickerState = { ...acted, operatorSetup: picked, errorText: '' };
   if (!hasModelEfforts(withSetup.agentModelCatalog, picked)) {
     return finishModelPickTransition(withSetup);
@@ -816,11 +815,10 @@ function applyPickListedModel(
 
 function applyPickTypedModel(
   state: AddSessionPickerState,
-  provider: ModelProvider,
   modelId: string,
 ): AddSessionTransition {
   const acted = markOperatorActed(state);
-  const picked = setupAfterTypedPick(acted.agentModelCatalog, shownSetupOf(acted), provider, modelId);
+  const picked = setupAfterTypedPick(shownSetupOf(acted), modelId);
   return finishModelPickTransition({ ...acted, operatorSetup: picked, errorText: '' });
 }
 
@@ -831,8 +829,8 @@ export function applyPickEffort(state: AddSessionPickerState, effort: string | n
 }
 
 export function applyPickModelOption(state: AddSessionPickerState, option: ModelPickerOption): AddSessionTransition {
-  if (option.kind === 'typed') return applyPickTypedModel(state, option.provider, option.modelId);
-  return applyPickListedModel(state, option.provider, option.modelId);
+  if (option.kind === 'typed') return applyPickTypedModel(state, option.modelId);
+  return applyPickListedModel(state, option.modelId);
 }
 
 export function applyPickProjectOption(
@@ -908,10 +906,10 @@ function decideFindKeydown(
   if (state.openSlot === 'model') {
     const firstPick = firstModelPickOf(state.agentModelCatalog, state.selectedAgentId, state.queryBySlot.model);
     if (firstPick.kind === 'pick-listed') {
-      return { kind: 'pick-listed-model', provider: firstPick.provider, modelId: firstPick.modelId };
+      return { kind: 'pick-listed-model', modelId: firstPick.modelId };
     }
     if (firstPick.kind === 'pick-typed') {
-      return { kind: 'pick-typed-model', provider: firstPick.provider, modelId: firstPick.modelId };
+      return { kind: 'pick-typed-model', modelId: firstPick.modelId };
     }
     return { kind: 'none' };
   }
@@ -933,10 +931,10 @@ export function applyFindKeydown(
   const decision = decideFindKeydown(state, key, isComposing, hasHighlightedOption);
   if (decision.kind === 'none') return { kind: 'none' };
   if (decision.kind === 'pick-listed-model') {
-    return { kind: 'transition', transition: applyPickListedModel(state, decision.provider, decision.modelId) };
+    return { kind: 'transition', transition: applyPickListedModel(state, decision.modelId) };
   }
   if (decision.kind === 'pick-typed-model') {
-    return { kind: 'transition', transition: applyPickTypedModel(state, decision.provider, decision.modelId) };
+    return { kind: 'transition', transition: applyPickTypedModel(state, decision.modelId) };
   }
   if (decision.kind === 'start-issue') return decision;
   return { kind: 'transition', transition: applyAdvanceFromPick(state, decision.isTargetVisible) };
