@@ -43,6 +43,7 @@ async function sendFromComposer(page: Page, text: string): Promise<void> {
 
 const FRAME_SETTLE_MS = 300;
 const UPLOAD_SETTLE_MS = 1000;
+const SEEN_SETTLE_MS = 1500;
 const ChatSendFrame = z.object({ type: z.literal('chat-send'), text: z.string(), attachments: z.array(z.string()) });
 const SwitchModelFrame = z.object({ type: z.literal('switch-session-model'), setup: z.object({ model: z.string().nullable(), options: z.array(z.object({ id: z.string(), value: z.string() })) }) });
 
@@ -1023,6 +1024,16 @@ export async function verifyChatSignIn(page: Page): Promise<void> {
   assert.equal(await signInCard.locator('.chat-card-heading').textContent(), 'Claude Code needs you to sign in');
   assert.equal(await page.locator('.session-chat .chat-card[data-card-type="live-terminal"]').count(), 0, 'a failed login offers sign-in instead of the bare terminal');
   assert.equal(await page.locator('.session-chat .terminal-wrap').count(), 0, 'the terminal stays home until Sign in is pressed');
+  await page.locator('#tab-packs').click();
+  await page.locator('.packs-body').waitFor({ timeout: CARD_TIMEOUT_MS });
+  await page.locator('#tab-focus').click();
+  await page.waitForTimeout(SEEN_SETTLE_MS);
+  const signInWaitAfterReturn = {
+    isRowAtNeedsSignIn: (await page.locator('button.session-row[data-prompt="sign-in"]').count()) > 0,
+    offeredCards: await page.locator('.session-chat .chat-card[data-card-type="sign-in"][data-keys-ready]:not([data-resolved="true"])').count(),
+  };
+  assert.deepEqual(signInWaitAfterReturn, { isRowAtNeedsSignIn: true, offeredCards: 1 }, 'returning to a session that needs sign-in keeps its row at Needs sign-in and its card offered');
+  await page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' }).focus();
   const signInPlacementOf = () => page.evaluate(() => {
     const scroller = document.querySelector<HTMLElement>('.session-chat .chat-scroller');
     const scrollContent = document.querySelector<HTMLElement>('.session-chat .chat-scroll-content');

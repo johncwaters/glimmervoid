@@ -3,7 +3,7 @@ import { parseJsonOrNull } from '#shared/coerce.ts';
 import type { PlanGate } from '#shared/contracts/plan-gate.ts';
 import { API_KEY_PROMPT_KIND, LOGIN_COMMAND_BY_AGENT, LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND, STATES } from '#shared/states.ts';
 import { agentLabel } from '../arena/lineup-core.ts';
-import { type sendControlMsg, sendControlRequest } from '../control-ws.ts';
+import type { sendControlMsg } from '../control-ws.ts';
 import { adoptElement, el, isRealInputOwningKey, releaseElement } from '../dom-helpers.ts';
 import { openSwitchAccountDialog } from '../session-card/card-account.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
@@ -12,6 +12,7 @@ import { setSessionView } from '../ui-prefs.ts';
 import { holdCardKeys, keyTargetOf } from './chat-cards.ts';
 import type { ChatCard, ChatPart, PlanVerdict, SignInStage } from './chat-part.ts';
 import { NO_ARRIVING_PARTS, type createChatView } from './chat-view.ts';
+import signInStartAction from '../state/actions/sign-in-start.ts';
 import wakeAtLimitResetAction from '../state/actions/wake-at-limit-reset.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 
@@ -281,17 +282,20 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     if (!signInCard || signInCard.data.stage !== 'offered' || !ui || !loginCommand || isSignInRequestPending) return;
     const offeredCard = signInCard;
     isSignInRequestPending = true;
-    sendControlRequest('sign-in-start', { id: sessionId }, { timeoutMs: SIGN_IN_REQUEST_TIMEOUT_MS })
-      .finally(() => { isSignInRequestPending = false; })
-      .then((reply) => {
-        if (reply.type !== 'sign-in-start-result' || !reply.ok) {
-          showFailure(reply.type === 'sign-in-start-result' ? reply.error ?? NOT_SENT_TEXT : NOT_SENT_TEXT);
-          return;
-        }
-        if (signInCard !== offeredCard) return;
-        showSigningInCard(offeredCard);
-      })
-      .catch(() => showFailure(NOT_SENT_TEXT));
+    const describeFailure = (failure: ActionFailure): string => {
+      const reply = failure.refusedReply;
+      if (reply?.type !== 'sign-in-start-result') return NOT_SENT_TEXT;
+      return reply.error ?? NOT_SENT_TEXT;
+    };
+    void signInStartAction({ id: sessionId, timeoutMs: SIGN_IN_REQUEST_TIMEOUT_MS, describeFailure }).then((outcome) => {
+      isSignInRequestPending = false;
+      if (!outcome.ok) {
+        showFailure(describeFailure(outcome));
+        return;
+      }
+      if (signInCard !== offeredCard) return;
+      showSigningInCard(offeredCard);
+    });
   };
 
   const showSigningInCard = (offeredCard: SignInCard) => {

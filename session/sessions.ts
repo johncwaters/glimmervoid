@@ -66,7 +66,7 @@ import {
   nextStateClock,
 } from "./core/state-machine.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
-import { decideWaitingInput, isOperatorKeystroke, isPromptSubmit, isWaitingOnHookRaisedPrompt, LONE_ESCAPE } from "./core/waiting-input-core.ts";
+import { decideWaitingInput, isOperatorKeystroke, isPromptSubmit, isWaitKeptOnDismiss, LONE_ESCAPE } from "./core/waiting-input-core.ts";
 import { decideExitTransition } from "./core/exit-transition.ts";
 import { decideTeardown, NO_TEARDOWN } from "./core/session-teardown.ts";
 import type { Teardown, TeardownAction } from "./core/session-teardown.ts";
@@ -2494,7 +2494,7 @@ class Session extends EventEmitter {
     this._setUnseenOutcome(null);
     this._dispatchAttention({ type: "dismiss" });
     if (!DISMISSIBLE_STATES.has(this.state)) return hadUnseenOutcome || hadAttentionNotes;
-    if (this.state === STATES.WAITING && isWaitingOnHookRaisedPrompt(this._can("hooks") && this._can("awaitingInput"), this._pendingPromptKind)) {
+    if (this.state === STATES.WAITING && isWaitKeptOnDismiss({ hasHookAwaitingInput: this._can("hooks") && this._can("awaitingInput"), pendingPromptKind: this._pendingPromptKind, usageLimitResetsAtMs: this._usageLimit?.resetsAtMs ?? null, nowMs: clock.nowMs() })) {
       this.emit("waiting-input-acknowledged");
       return true;
     }

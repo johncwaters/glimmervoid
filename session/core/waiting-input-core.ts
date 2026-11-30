@@ -1,6 +1,6 @@
 import { STATES } from "../../shared/states.ts";
 import type { SessionState } from "../../shared/states.ts";
-import { LOGIN_PROMPT_KINDS } from "../../shared/states.ts";
+import { LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND } from "../../shared/states.ts";
 
 type WaitingInputDecision = "ignore" | "acknowledge" | "end-waiting";
 
@@ -48,6 +48,19 @@ function isWaitingOnHookRaisedPrompt(hasHookAwaitingInput: boolean, pendingPromp
   return hasHookAwaitingInput && pendingPromptKind !== null && HOOK_RAISED_PROMPT_KINDS.has(pendingPromptKind);
 }
 
+interface DismissedWait {
+  hasHookAwaitingInput: boolean;
+  pendingPromptKind: string | null;
+  usageLimitResetsAtMs: number | null;
+  nowMs: number;
+}
+
+function isWaitKeptOnDismiss({ hasHookAwaitingInput, pendingPromptKind, usageLimitResetsAtMs, nowMs }: DismissedWait): boolean {
+  if (pendingPromptKind !== null && LOGIN_PROMPT_KINDS.has(pendingPromptKind)) return true;
+  if (pendingPromptKind === RATE_LIMIT_PROMPT_KIND) return usageLimitResetsAtMs !== null && usageLimitResetsAtMs > nowMs;
+  return isWaitingOnHookRaisedPrompt(hasHookAwaitingInput, pendingPromptKind);
+}
+
 function decideWaitingInput({ state, hasHookAwaitingInput, pendingPromptKind, isQuestionPrompt, input }: WaitingInputContext): WaitingInputDecision {
   if (state !== STATES.WAITING) return "ignore";
   if (!isOperatorKeystroke(input)) return "ignore";
@@ -57,4 +70,4 @@ function decideWaitingInput({ state, hasHookAwaitingInput, pendingPromptKind, is
   return "acknowledge";
 }
 
-export { decideWaitingInput, isComposerSubmit, isOperatorKeystroke, isPromptSubmit, isWaitingOnHookRaisedPrompt, LONE_ESCAPE };
+export { decideWaitingInput, isComposerSubmit, isOperatorKeystroke, isPromptSubmit, isWaitKeptOnDismiss, isWaitingOnHookRaisedPrompt, LONE_ESCAPE };

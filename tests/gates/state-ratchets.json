@@ -26,11 +26,6 @@
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
-      "public/chat/chat-waits.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
       "public/dialogs.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,
@@ -326,8 +321,7 @@
   "legacyMutatingActions": {
     "pending": [
       "cancel-wake",
-      "secret-decision",
-      "sign-in-start"
+      "secret-decision"
     ],
     "frozen": [
       "community-action",

@@ -23,6 +23,8 @@ const LOGIN_MENU_TEXT = 'Select login method';
 const LOGIN_SUCCESS_DELAY_MS = 1500;
 const USAGE_LIMIT_DELAY_MS = 500;
 const USAGE_LIMIT_RESET_IN_SECONDS = 9 * 3600 + 12 * 60;
+const SOON_USAGE_LIMIT_RESET_IN_SECONDS = 60;
+const LIMIT_RESET_WAKE_TEXT = 'the operator chose Continue at reset';
 const WRITE_CHUNK_CAP_CHARS = 64 * 1024;
 const ANY_MOTION_SGR_TRACKING = `${ESC}[?1003h${ESC}[?1006h`;
 const SGR_MOUSE_REPORT = /\x1b\[<(\d+);\d+;\d+([Mm])/g;
@@ -318,8 +320,8 @@ function spawnDoneChild(): void {
   postAgentVerb('spawn', { prompt: 'commit done-means.txt', name: DONE_CHILD_NAME, done: DONE_CHILD_LINES });
 }
 
-function hitUsageLimit(): void {
-  const resetsAt = Math.floor(Date.now() / 1000) + USAGE_LIMIT_RESET_IN_SECONDS;
+function hitUsageLimit(resetInSeconds = USAGE_LIMIT_RESET_IN_SECONDS): void {
+  const resetsAt = Math.floor(Date.now() / 1000) + resetInSeconds;
   appendTranscriptLine({
     type: 'assistant',
     apiError: 'usage_limit_reached',
@@ -438,13 +440,24 @@ function dispatch(command: string): void {
     return;
   }
   if (command === 'login-expired') {
-    postHook('stopfailure', { hook_event_name: 'StopFailure', error: 'authentication_failed', last_assistant_message: 'OAuth token has expired' });
+    dispatch('work');
+    setTimeout(() => postHook('stopfailure', { hook_event_name: 'StopFailure', error: 'authentication_failed', last_assistant_message: 'OAuth token has expired' }), USAGE_LIMIT_DELAY_MS);
     return;
   }
   if (command === 'limit') {
     dispatch('work');
     appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
     setTimeout(hitUsageLimit, USAGE_LIMIT_DELAY_MS);
+    return;
+  }
+  if (command === 'limit-soon') {
+    dispatch('work');
+    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
+    setTimeout(() => hitUsageLimit(SOON_USAGE_LIMIT_RESET_IN_SECONDS), USAGE_LIMIT_DELAY_MS);
+    return;
+  }
+  if (command.includes(LIMIT_RESET_WAKE_TEXT)) {
+    dispatch('work');
     return;
   }
   if (command === '/login') {
