@@ -1,20 +1,19 @@
 import { clock, shiftDayKey } from '#shared/clock.ts';
 import type { WakeView } from '#shared/contracts/wakes.ts';
-import { el } from '../dom-helpers.ts';
 import { createSignal } from '../signal.ts';
 import { SIGNAL_TIER } from '../signal-core.ts';
 import cancelWakeAction from '../state/actions/cancel-wake.ts';
 import sessionsCollection from '../state/collections/sessions.ts';
 import { hasAnyWakes, onSessionWakesApplied, wakesOf } from '../state/collections/session-wakes.ts';
-import { watchCollection } from '../state/define-collection.ts';
 import { sessionPendingRequestKey } from '../state/sessions-core.ts';
-import { button } from '../ui/button.ts';
+import { createSyncedSignal } from '../ui/store-signal.ts';
 import { runSessionAction } from './card-actions.ts';
-import { buildDialogShell } from './modal.ts';
+import { showWakesDialog } from './WakesDialog.tsx';
+import { wakeFocusTarget, wakeRowOf } from './session-wakes-core.ts';
+import type { WakeRow } from './session-wakes-core.ts';
 import { describeWakeTime } from './wake-time-core.ts';
 
-let openWakeList: { sessionId: string; list: HTMLElement } | null = null;
-let lastPressedCancelWakeKey = '';
+const wakeTimesVersion = createSyncedSignal(0);
 let dayTurnTimer: ReturnType<typeof setTimeout> | null = null;
 const DAY_TURN_SETTLE_MS = 1000;
 
@@ -48,90 +47,61 @@ export function paintWakeChip(slot: HTMLElement, sessionId: string): void {
   slot.replaceChildren(chip);
 }
 
-function paintCancelWakeButton(btnCancelWake: HTMLButtonElement): void {
-  const cancelWakeKey = btnCancelWake.dataset.cancelWakeKey ?? '';
-  const wasDisabled = btnCancelWake.disabled;
-  btnCancelWake.disabled = sessionsCollection.state.pendingRequests.includes(cancelWakeKey);
-  const isPressedButtonEnabledAgain = wasDisabled && !btnCancelWake.disabled && cancelWakeKey === lastPressedCancelWakeKey;
-  if (isPressedButtonEnabledAgain && document.activeElement?.contains(btnCancelWake)) btnCancelWake.focus();
+function cancelWakeKeyOf(sessionId: string, wakeId: string): string {
+  return sessionPendingRequestKey('cancel-wake', sessionId, wakeId);
 }
 
-function paintCancelWakeButtons(): void {
-  if (openWakeList) cancelWakeButtonsIn(openWakeList.list).forEach(paintCancelWakeButton);
+function wakeRowsOf(sessionId: string): WakeRow[] {
+  wakeTimesVersion.read();
+  return wakesOf(sessionId).map((wake) => wakeRowOf(wake, wakeTimeText(wake)));
 }
 
-function buildWakeDetails(wake: WakeView): HTMLElement {
-  const details = el('span', 'session-wake-row-details');
-  details.append(
-    el('span', 'session-wake-row-time', wakeTimeText(wake)),
-    el('span', 'session-wake-row-schedule', wake.kind === 'cron' ? `cron ${wake.pattern ?? ''}` : wake.id),
-    el('span', 'session-wake-row-text', wake.text),
-  );
-  return details;
+function rowOfWake(list: HTMLElement, wakeId: string): HTMLElement | null {
+  return list.querySelector<HTMLElement>(`[data-wake-id="${CSS.escape(wakeId)}"]`);
 }
 
-function cancelWakeKeyOf(sessionId: string, wake: WakeView): string {
-  return sessionPendingRequestKey('cancel-wake', sessionId, wake.id);
-}
-
-function buildWakeRow(sessionId: string, wake: WakeView): HTMLElement {
-  const row = el('li', 'session-wake-row');
-  const btnCancelWake = button({ variant: 'quiet', size: 'small', label: 'Cancel wake' });
-  btnCancelWake.setAttribute('aria-label', `Cancel wake ${wake.id}`);
-  btnCancelWake.dataset.cancelWakeKey = cancelWakeKeyOf(sessionId, wake);
-  paintCancelWakeButton(btnCancelWake);
-  btnCancelWake.addEventListener('click', () => {
-    lastPressedCancelWakeKey = cancelWakeKeyOf(sessionId, wake);
-    void runSessionAction(sessionId, cancelWakeAction({ id: sessionId, wake: wake.id }));
-  });
-  row.append(buildWakeDetails(wake), btnCancelWake);
-  return row;
-}
-
-function cancelWakeButtonsIn(list: HTMLElement): HTMLButtonElement[] {
-  return [...list.querySelectorAll<HTMLButtonElement>('button[data-cancel-wake-key]')];
-}
-
-function keepFocusOffOtherWakes(list: HTMLElement, changeRows: () => void): void {
-  const focused = document.activeElement;
-  const isFocusInList = list.contains(focused);
-  const pressedButton = cancelWakeButtonsIn(list).find((btnCancelWake) => btnCancelWake.dataset.cancelWakeKey === lastPressedCancelWakeKey);
-  changeRows();
-  if (isFocusInList && focused instanceof HTMLElement && focused.isConnected) {
-    focused.focus({ preventScroll: true });
-    return;
-  }
-  const isFocusHeldForGoneButton = pressedButton?.isConnected === false && focused?.contains(list) === true;
-  if (!isFocusInList && !isFocusHeldForGoneButton) return;
+function focusList(list: HTMLElement): void {
   list.tabIndex = 0;
   list.focus({ preventScroll: true });
 }
 
-function paintWakeList(list: HTMLElement, sessionId: string): void {
-  const rowsByCancelWakeKey = new Map(cancelWakeButtonsIn(list).map((btnCancelWake) => [btnCancelWake.dataset.cancelWakeKey, btnCancelWake.parentElement]));
-  const rows = wakesOf(sessionId).map((wake) => {
-    const shownRow = rowsByCancelWakeKey.get(cancelWakeKeyOf(sessionId, wake));
-    if (!shownRow) return buildWakeRow(sessionId, wake);
-    shownRow.firstElementChild?.replaceWith(buildWakeDetails(wake));
-    return shownRow;
+interface PressedWake {
+  id: string;
+  wasCancelPending: boolean;
+}
+
+const NO_PRESSED_WAKE: PressedWake = { id: '', wasCancelPending: false };
+
+function keepFocusOffOtherWakes(list: HTMLElement, focusedBefore: Element | null, pressedWake: PressedWake): PressedWake {
+  const pressedButton = rowOfWake(list, pressedWake.id)?.querySelector('button') ?? null;
+  const isPressedCancelPending = pressedButton?.disabled === true;
+  const target = wakeFocusTarget({
+    isFocusOnRow: focusedBefore !== list && focusedBefore !== null && (list.contains(focusedBefore) || isDetachedRowControl(focusedBefore)),
+    isFocusHeldForPressedWake: pressedWake.wasCancelPending && focusedBefore?.contains(list) === true,
+    isFocusedRowShown: focusedBefore?.isConnected === true,
+    isPressedRowShown: pressedButton !== null,
+    isPressedCancelPending,
   });
-  keepFocusOffOtherWakes(list, () => {
-    if (rows.length > 0) list.replaceChildren(...rows);
-    if (rows.length === 0) list.replaceChildren(el('li', 'session-wake-row-empty', 'No wakes are set for this session.'));
-  });
+  if (target === 'list') focusList(list);
+  if (target === 'pressed-button') pressedButton?.focus();
+  if (target === 'focused-control' && focusedBefore instanceof HTMLElement && document.activeElement !== focusedBefore) focusedBefore.focus({ preventScroll: true });
+  return pressedWake.wasCancelPending && !isPressedCancelPending ? NO_PRESSED_WAKE : { id: pressedWake.id, wasCancelPending: isPressedCancelPending };
+}
+
+function isDetachedRowControl(element: Element | null): boolean {
+  return element?.isConnected === false && element.closest('.session-wake-row') !== null;
 }
 
 export function openSessionWakes(sessionId: string): void {
-  const { dialog, close, actions, btnCancel } = buildDialogShell({ title: 'Wakes', cancelLabel: 'Close' });
-  const hint = el('p', 'dialog-message', 'The session set these with glimmervoid wake. Each one is typed into the session when it comes due.');
-  const list = el('ul', 'session-wake-rows');
-  list.setAttribute('aria-label', 'Wakes set for this session');
-  paintWakeList(list, sessionId);
-  dialog.append(hint, list, actions);
-  openWakeList = { sessionId, list };
-  btnCancel.addEventListener('click', () => {
-    openWakeList = null;
-    close();
+  let pressedWake = NO_PRESSED_WAKE;
+  showWakesDialog({
+    readRows: () => wakeRowsOf(sessionId),
+    isCancelPending: (wakeId) => sessionsCollection.state.pendingRequests.includes(cancelWakeKeyOf(sessionId, wakeId)),
+    cancelWake: (wakeId) => {
+      pressedWake = { id: wakeId, wasCancelPending: false };
+      void runSessionAction(sessionId, cancelWakeAction({ id: sessionId, wake: wakeId }));
+    },
+    keepFocus: (list, focusedBefore) => { pressedWake = keepFocusOffOtherWakes(list, focusedBefore, pressedWake); },
   });
 }
 
@@ -144,7 +114,6 @@ function repaint(isRepainted: (sessionId: string) => boolean): void {
     const sessionId = slot.dataset.wakeChipFor ?? '';
     if (isRepainted(sessionId)) paintWakeChip(slot, sessionId);
   }
-  if (openWakeList?.list.isConnected && isRepainted(openWakeList.sessionId)) paintWakeList(openWakeList.list, openWakeList.sessionId);
 }
 
 function repaintAtNextDayTurn(): void {
@@ -154,6 +123,7 @@ function repaintAtNextDayTurn(): void {
   const nowMs = clock.nowMs();
   dayTurnTimer = setTimeout(() => {
     repaint(() => true);
+    wakeTimesVersion.update((count) => count + 1);
     repaintAtNextDayTurn();
   }, clock.startOfDay(nowMs, -1) - nowMs + DAY_TURN_SETTLE_MS);
 }
@@ -163,9 +133,3 @@ onSessionWakesApplied((message) => {
   if (message.type === 'session-wakes' || message.type === 'session-removed') repaint((sessionId) => sessionId === message.id);
   repaintAtNextDayTurn();
 });
-
-watchCollection(
-  sessionsCollection,
-  (state) => state.pendingRequests.join('\0'),
-  paintCancelWakeButtons,
-);

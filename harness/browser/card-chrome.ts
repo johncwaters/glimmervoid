@@ -17,6 +17,10 @@ const MODULE_URLS = {
   collections: '/state/define-collection.ts',
   settings: '/state/collections/settings.ts',
   accounts: '/state/collections/agent-accounts.ts',
+  wakes: '/session-card/session-wakes.ts',
+  ingest: '/state/ingest.ts',
+  lifecycle: '/session-card/lifecycle.ts',
+  traceStore: '/trace-store.ts',
 };
 
 interface CardChromeOptions {
@@ -229,6 +233,186 @@ async function verifyCardLines({ page, sessionId, shotPrefix }: CardChromeOption
   assert.equal(await card.locator('> .session-failure-reason').count(), 0, 'the failure line leaves with its reason');
 }
 
+async function ingestFrame(page: Page, message: Record<string, unknown>): Promise<void> {
+  await page.evaluate(async ({ url, frame }) => {
+    const { ingestControlMessage } = await import(url) as { ingestControlMessage: (message: object) => void };
+    ingestControlMessage(frame);
+  }, { url: MODULE_URLS.ingest, frame: message });
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function verifyWakes({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+  const nextFireAt = await page.evaluate(() => new Date().setHours(23, 59, 0, 0));
+  const wake = { kind: 'in', pattern: null, text: 'check the build', nextFireAt, nextFire: '' };
+  await ingestFrame(page, { type: 'session-wakes', id: sessionId, wakes: [{ ...wake, id: 'w1' }, { ...wake, id: 'w2', kind: 'cron', pattern: '0 9 * * 1', text: 'weekly report' }] });
+  await callOnCard(page, sessionId, MODULE_URLS.wakes, 'openSessionWakes');
+  const dialog = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: /^Wakes$/ }) });
+  await dialog.waitFor({ timeout: CHROME_TIMEOUT_MS });
+  assert.ok(!(await focusedText(page)).startsWith('outside'), 'the wakes dialog takes focus');
+  assert.equal(await dialog.getByRole('list', { name: 'Wakes set for this session' }).locator('.session-wake-row').count(), 2);
+  assert.match(await dialog.innerText(), /w1\s+check the build[\s\S]*cron 0 9 \* \* 1\s+weekly report/);
+  await page.screenshot({ path: `${shotPrefix}--wakes.png` });
+  faults.failRequestType('cancel-wake', REFUSAL_TEXT);
+  await dialog.getByRole('button', { name: 'Cancel wake w2' }).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(await focusedText(page), 'Cancel wake w2', 'a refused cancel returns focus to the pressed button');
+  await dialog.evaluate((element) => { (element as HTMLElement).focus(); });
+  await ingestFrame(page, { type: 'session-wakes', id: sessionId, wakes: [{ ...wake, id: 'w1' }, { ...wake, id: 'w2' }, { ...wake, id: 'w3' }] });
+  assert.ok(!(await focusedText(page)).startsWith('Cancel wake'), 'a later push moves no focus onto a refused cancel');
+  faults.clearFailedRequestTypes();
+  await ingestFrame(page, { type: 'session-wakes', id: sessionId, wakes: [] });
+  assert.match(await dialog.innerText(), /No wakes are set for this session\./);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+}
+
+async function verifyPullRequests({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+  await page.evaluate(() => { document.querySelector<HTMLButtonElement>('.overflow-link-pr')?.click(); });
+  const dialog = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: /^Pull requests$/ }) });
+  await dialog.waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(await focusedText(page), 'Pull request URL or owner/repo#number', 'the Pull requests dialog opens in its field');
+  await page.screenshot({ path: `${shotPrefix}--pull-requests.png` });
+  const sentLinks: unknown[] = [];
+  faults.stubRequestReply('link-session-pr', (request, nextSeq) => {
+    sentLinks.push(request);
+    return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
+  });
+  await page.keyboard.type('not a pull request');
+  await page.keyboard.press('Enter');
+  await dialog.locator('.dialog-error', { hasText: 'Enter a github.com pull request URL or owner/repo#number.' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  assert.equal(await focusedText(page), 'Pull request URL or owner/repo#number', 'a refused reference keeps focus in the field');
+  await page.screenshot({ path: `${shotPrefix}--pull-requests-refused.png` });
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('acme/widgets#12');
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(sentLinks.length, 1, 'Enter sends one link');
+  assert.match(JSON.stringify(sentLinks), /acme\/widgets#12/);
+}
+
+const SECRET_MARKER = 'made-up-marker-5b-not-a-secret';
+const SECOND_CARD_ID = 'card-chrome-second';
+const SAVE_TIMEOUT_MS = 600_000;
+const SHORTENED_SAVE_TIMEOUT_MS = 4000;
+const SECRET_CARD = { names: ['HARNESS_KEY'], reason: 'to run the smoke check', phase: 'asking', readingName: null, missingNames: ['HARNESS_KEY'], from: 'the age file', failure: null };
+
+async function shortenSaveTimeout(page: Page): Promise<void> {
+  await page.evaluate(({ saveTimeoutMs, shortenedMs }) => {
+    const nativeSetTimeout = window.setTimeout.bind(window);
+    Reflect.set(window, 'setTimeout', (handler: TimerHandler, delayMs?: number, ...args: unknown[]) => nativeSetTimeout(handler, delayMs === saveTimeoutMs ? shortenedMs : delayMs, ...args));
+  }, { saveTimeoutMs: SAVE_TIMEOUT_MS, shortenedMs: SHORTENED_SAVE_TIMEOUT_MS });
+}
+
+function placesHoldingMarker(page: Page, sessionId: string): Promise<string[]> {
+  return page.evaluate(async ({ marker, id, urls }) => {
+    const { traceSnapshot } = await import(urls.traceStore) as { traceSnapshot: () => unknown };
+    const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { term: { selectAll: () => void; getSelection: () => string; clearSelection: () => void } | null }> };
+    const term = sessionUIs.get(id)?.term;
+    term?.selectAll();
+    const terminalText = term?.getSelection() ?? '';
+    term?.clearSelection();
+    const textByPlace: Record<string, string> = {
+      page: document.documentElement.outerHTML,
+      notice: document.getElementById('header-error-notice')?.textContent ?? '',
+      storage: JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+      address: location.href,
+      trace: JSON.stringify(traceSnapshot()),
+      terminal: terminalText,
+    };
+    for (const name of ['sessions', 'secrets', 'secret-approvals', 'session-wakes', 'agent-accounts', 'settings']) {
+      const { default: collection } = await import(`/state/collections/${name}.ts`) as { default: { state: unknown } };
+      textByPlace[name] = JSON.stringify(collection.state);
+    }
+    return Object.entries(textByPlace).filter(([, text]) => text.includes(marker)).map(([place]) => place);
+  }, { marker: SECRET_MARKER, id: sessionId, urls: MODULE_URLS });
+}
+
+async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+  const consoleTexts: string[] = [];
+  const recordConsole = (message: { text: () => string }): void => { consoleTexts.push(message.text()); };
+  page.on('console', recordConsole);
+  await shortenSaveTimeout(page);
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: SECRET_CARD });
+  const request = page.locator(`.session-card[data-id="${sessionId}"] .secret-request`);
+  const field = request.locator('.secret-request-field-input');
+  const allowOnce = request.getByRole('button', { name: 'Allow once' });
+  const choices = request.locator('.secret-request-actions button');
+  await page.screenshot({ path: `${shotPrefix}--secret-idle.png` });
+  assert.match(await request.innerText(), /Agent wants HARNESS_KEY[\s\S]*the age file[\s\S]*to run the smoke check/);
+  assert.equal(await field.getAttribute('type'), 'password');
+  await allowOnce.click();
+  await request.locator('.secret-request-field-error', { hasText: 'Type a value for HARNESS_KEY first.' }).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  await field.click();
+  await page.keyboard.type(SECRET_MARKER);
+  assert.equal(await request.locator('.secret-request-field-error').isVisible(), false, 'typing clears the field error');
+  await page.screenshot({ path: `${shotPrefix}--secret-typed.png` });
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: { ...SECRET_CARD, reason: 'a new reason' } });
+  assert.equal(await field.inputValue(), SECRET_MARKER, 'a repainted card keeps the typed value');
+  assert.ok(await field.evaluate((input) => input === document.activeElement), 'a repainted card leaves focus in the field being typed in');
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: { ...SECRET_CARD, phase: 'reading', readingName: 'HARNESS_KEY' } });
+  assert.equal(await field.isVisible(), false, 'a card being read shows no field');
+  await page.screenshot({ path: `${shotPrefix}--secret-reading.png` });
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: { ...SECRET_CARD, phase: 'failed', failure: { message: 'The age file refused', detail: 'exit 1' } } });
+  assert.equal(await field.inputValue(), SECRET_MARKER, 'a failed read keeps the typed value');
+  await page.screenshot({ path: `${shotPrefix}--secret-failed.png` });
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: SECRET_CARD });
+  await page.evaluate(async ({ id, url }) => {
+    const lifecycle = await import(url) as Record<string, (...given: unknown[]) => void>;
+    lifecycle.createSessionCard?.(id, 'second', 'DORMANT', {});
+  }, { id: SECOND_CARD_ID, url: MODULE_URLS.lifecycle });
+  await ingestFrame(page, { type: 'session-secret-request', id: SECOND_CARD_ID, card: SECRET_CARD });
+  const sentDecisions: Record<string, unknown>[] = [];
+  faults.setRequestTypeReplyDelayMs('secret-decision', SAVE_TIMEOUT_MS);
+  faults.stubRequestReply('secret-decision', (frame, nextSeq) => {
+    sentDecisions.push(frame);
+    return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
+  });
+  await allowOnce.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(await choices.evaluateAll((buttons) => buttons.map((choice) => (choice as HTMLButtonElement).disabled)), [true, true, true], 'the three choices stay disabled while a value is saved');
+  await page.screenshot({ path: `${shotPrefix}--secret-saving.png` });
+  await page.getByText('The server did not answer within 600 s.').first().waitFor({ timeout: SHORTENED_SAVE_TIMEOUT_MS + CHROME_TIMEOUT_MS });
+  await page.waitForTimeout(SETTLE_MS);
+  await page.screenshot({ path: `${shotPrefix}--secret-timeout.png` });
+  assert.deepEqual(await choices.evaluateAll((buttons) => buttons.map((choice) => (choice as HTMLButtonElement).disabled)), [false, false, false], 'a save that timed out enables the choices');
+  assert.equal(await field.inputValue(), SECRET_MARKER, 'a save that timed out keeps the typed value');
+  assert.ok(await allowOnce.evaluate((choice) => choice === document.activeElement), 'a save that timed out returns focus to the pressed choice');
+  assert.equal(sentDecisions.length, 1, 'a value is sent once');
+  assert.deepEqual(sentDecisions[0]?.newValuesByName, { HARNESS_KEY: SECRET_MARKER });
+  assert.deepEqual(await placesHoldingMarker(page, sessionId), [], 'the typed value is only in its field');
+  assert.deepEqual(consoleTexts.filter((text) => text.includes(SECRET_MARKER)), [], 'the typed value is in no console line');
+  await page.evaluate(async ({ id, url }) => {
+    const lifecycle = await import(url) as Record<string, (...given: unknown[]) => void>;
+    lifecycle.removeSessionCard?.(id);
+  }, { id: SECOND_CARD_ID, url: MODULE_URLS.lifecycle });
+  await ingestFrame(page, { type: 'session-secret-request', id: SECOND_CARD_ID, card: null });
+  faults.reset();
+  await page.evaluate(async ({ id, urls }) => {
+    const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { name?: string; currentState: string; agent: string }> };
+    const lifecycle = await import(urls.lifecycle) as Record<string, (...given: unknown[]) => void>;
+    const ui = sessionUIs.get(id);
+    lifecycle.removeSessionCard?.(id);
+    lifecycle.createSessionCard?.(id, 'rebuilt', ui?.currentState, {});
+  }, { id: sessionId, urls: MODULE_URLS });
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(await page.evaluate(async ({ id, urls }) => {
+    const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { card: HTMLElement }> };
+    return [...sessionUIs.get(id)?.card.querySelectorAll<HTMLInputElement>('.secret-request-field-input') ?? []].map((input) => input.value);
+  }, { id: sessionId, urls: MODULE_URLS }), [SECRET_MARKER], 'a rebuilt session card keeps the typed value');
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: null });
+  assert.equal(await page.locator('.secret-request').count(), 0, 'the card leaves with its request');
+  await ingestFrame(page, { type: 'session-secret-request', id: sessionId, card: SECRET_CARD });
+  assert.equal(await page.evaluate(async ({ id, urls }) => {
+    const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { card: HTMLElement }> };
+    return sessionUIs.get(id)?.card.querySelector<HTMLInputElement>('.secret-request-field-input')?.value;
+  }, { id: sessionId, urls: MODULE_URLS }), '', 'a later request starts with an empty field');
+  page.off('console', recordConsole);
+}
+
 export async function verifyCardChrome(options: CardChromeOptions): Promise<string> {
   await options.page.addStyleTag({ content: FROZEN_MOTION_STYLE });
   await seedCardChrome(options.page, options.sessionId);
@@ -237,5 +421,8 @@ export async function verifyCardChrome(options: CardChromeOptions): Promise<stri
   options.faults.clearStubbedReplies();
   await verifyDebugOverlay(options);
   await verifyCardLines(options);
-  return 'account and model dialogs, debug overlay and card lines keep their content, keys and focus';
+  await verifyWakes(options);
+  await verifyPullRequests(options);
+  await verifySecretRequest(options);
+  return 'account, model, wakes and pull request dialogs, debug overlay, card lines and secret request keep their content, keys and focus';
 }

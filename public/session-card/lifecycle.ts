@@ -1,4 +1,4 @@
-import { paintSecretRequest } from './secret-request-face.ts';
+import { closeSecretRequestUnlessRebuilt, paintSecretRequest } from './secret-request-face.ts';
 import { ownerIdOf } from '#shared/parent-link.ts';
 import type { UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
@@ -241,6 +241,7 @@ export function removeSessionCard(sessionId: unknown) {
 
   closeDebugOverlay(ui);
   closeCardLines(sessionIdOf(sessionId));
+  closeSecretRequestUnlessRebuilt(sessionIdOf(sessionId));
   tallyRemove(attentionTally, tallyRowOf(ui));
   sessionUIs.delete(sessionIdOf(sessionId));
   syncLiveSession(sessionIdOf(sessionId), undefined);

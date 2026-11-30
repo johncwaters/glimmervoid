@@ -1,18 +1,16 @@
 import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
-import { pullRequestKeyFromReference } from '#shared/contracts/control-messages.ts';
 import { STATES } from '#shared/states.ts';
-import linkSessionPrAction from '../state/actions/link-session-pr.ts';
 import setSessionQuestionManagerAction from '../state/actions/set-session-question-manager.ts';
 import snoozeSessionAction from '../state/actions/snooze-session.ts';
 import { showSessionActionFailure } from './card-actions.ts';
 import { el } from '../dom-helpers.ts';
-import { textInput } from '../ui/text-input.ts';
 import { buildMenuItem } from '../ui/popup-menu.ts';
 import { CLOSE_ICON_PATH, SWITCH_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { openSwitchAccountDialog } from './card-account.ts';
 import { canSwitchSessionModel, openSwitchModelDialog } from './card-model.ts';
 import type { CardOptions } from './card-options-core.ts';
-import { buildDialogShell, openConfirmDialog } from './modal.ts';
+import { showLinkPullRequestDialog } from './LinkPullRequestDialog.tsx';
+import { openConfirmDialog } from './modal.ts';
 import { findSessionUi } from './card-registry.ts';
 import { paintTaskTitle } from './card-titles.ts';
 import { hasPendingWakes, openSessionWakes, paintWakeChip } from './session-wakes.ts';
@@ -114,7 +112,7 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   const btnWorkspaceRepos = buildMenuItem('Edit repositories', 'overflow-workspace-repos');
   const btnLinkPr = buildMenuItem('Pull requests', 'overflow-link-pr visible');
   btnLinkPr.setAttribute('aria-haspopup', 'dialog');
-  btnLinkPr.onclick = () => openLinkPullRequestDialog(sessionId);
+  btnLinkPr.onclick = () => showLinkPullRequestDialog({ sessionId, paintLinkedPrs: (list) => paintLinkedPrs?.(list, sessionId) });
   const btnWakes = buildMenuItem('Wakes', 'overflow-wakes');
   btnWakes.setAttribute('aria-haspopup', 'dialog');
   btnWakes.onclick = () => openSessionWakes(sessionId);
@@ -176,40 +174,6 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   headerByCard.set(card, header);
 
   return { card, header, nameEl, taskTitleEl, btnRestart, btnSessionMenu, btnWorkspaceRepos, tags, btnTrace, btnRemove, btnDocs, btnDebug, sessionMenu, termWrap };
-}
-
-function openLinkPullRequestDialog(sessionId: string) {
-  const { dialog, close, actions, btnCancel } = buildDialogShell({ title: 'Pull requests', cancelLabel: 'Done' });
-  const hint = el('p', 'dialog-message', 'Link one by pasting a GitHub pull request URL or owner/repo#number.');
-  const input = textInput({ placeholder: 'owner/repo#123', label: 'Pull request URL or owner/repo#number' });
-  const errorEl = el('div', 'dialog-error');
-  errorEl.setAttribute('role', 'alert');
-  const linkedPrsEl = el('ul', 'linked-pr-rows');
-  linkedPrsEl.setAttribute('aria-label', 'Linked pull requests');
-  linkedPrsEl.hidden = true;
-  paintLinkedPrs?.(linkedPrsEl, sessionId);
-  const btnLink = button({ variant: 'primary', label: 'Link' });
-  actions.append(btnLink);
-  dialog.append(linkedPrsEl, hint, input, errorEl, actions);
-
-  function submitLink() {
-    const pullRequestKey = pullRequestKeyFromReference(input.value);
-    if (!pullRequestKey) {
-      errorEl.textContent = 'Enter a github.com pull request URL or owner/repo#number.';
-      return;
-    }
-    void showSessionActionFailure(sessionId, linkSessionPrAction({ id: sessionId, key: pullRequestKey }));
-    close();
-  }
-
-  btnCancel.addEventListener('click', close);
-  btnLink.addEventListener('click', submitLink);
-  input.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    submitLink();
-  });
-  requestAnimationFrame(() => input.focus());
 }
 
 export function paintCardOwnership(card: HTMLElement, ownershipText: string | null) {

@@ -1,0 +1,37 @@
+import type { WakeView } from '#shared/contracts/wakes.ts';
+
+export const WAKES_HINT = 'The session set these with glimmervoid wake. Each one is typed into the session when it comes due.';
+export const WAKES_LIST_LABEL = 'Wakes set for this session';
+
+export interface WakeRow {
+  id: string;
+  timeText: string;
+  scheduleText: string;
+  text: string;
+  cancelLabel: string;
+}
+
+export function wakeRowOf(wake: WakeView, timeText: string): WakeRow {
+  return {
+    id: wake.id,
+    timeText,
+    scheduleText: wake.kind === 'cron' ? `cron ${wake.pattern ?? ''}` : wake.id,
+    text: wake.text,
+    cancelLabel: `Cancel wake ${wake.id}`,
+  };
+}
+
+interface WakeFocusFacts {
+  isFocusOnRow: boolean;
+  isFocusHeldForPressedWake: boolean;
+  isFocusedRowShown: boolean;
+  isPressedRowShown: boolean;
+  isPressedCancelPending: boolean;
+}
+
+export function wakeFocusTarget(facts: WakeFocusFacts): 'focused-control' | 'pressed-button' | 'list' | null {
+  if (facts.isFocusOnRow) return facts.isFocusedRowShown ? 'focused-control' : 'list';
+  if (!facts.isFocusHeldForPressedWake) return null;
+  if (!facts.isPressedRowShown) return 'list';
+  return facts.isPressedCancelPending ? null : 'pressed-button';
+}
