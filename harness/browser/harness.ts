@@ -14,13 +14,14 @@ import type { Plugin } from 'vite';
 import { stopLocalDoorman } from '../../cloud/doorman/ensure-doorman.ts';
 import { resolveWorktreeGitDir } from '../../detection/worktree-watch.ts';
 import { setDefaultHeadroomReader } from '../../server/backend/backend-health.ts';
-import { getAdapter, listAgentIds } from '../../session/adapters/index.ts';
+import { BUILT_IN_AGENTS, getAdapter, listAgentIds } from '../../session/adapters/index.ts';
 import { generatedAgentHomePath, realAgentHome } from '../../session/agent-home.ts';
 import kimi from '../../session/adapters/kimi.ts';
 import { KIMI_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { listen, removeHarnessTempDirectory, reserveListeningPort, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
+import { listAgentCommandsOnPath, pathWithoutAgentCommands } from '../support/host-isolation.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
 import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
@@ -539,7 +540,11 @@ async function main(): Promise<number> {
     const shimDirectory = path.join(tempDirectory, 'shim');
     writeAgentShim(shimDirectory);
     process.env[FAKE_PR_STATE_ENV] = fakePrStatePathIn(shimDirectory);
-    process.env.PATH = `${shimDirectory}${path.delimiter}${previousEnvironment.PATH ?? ''}`;
+    const agentCommandNames = new Set(BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName));
+    const makeFolderInRunTemp = (prefix: string): string => fs.mkdtempSync(path.join(tempDirectory, prefix));
+    process.env.PATH = `${shimDirectory}${path.delimiter}${pathWithoutAgentCommands(previousEnvironment.PATH ?? '', agentCommandNames, makeFolderInRunTemp)}`;
+    const reachableAgentCommands = listAgentCommandsOnPath(process.env.PATH, agentCommandNames, shimDirectory);
+    if (reachableAgentCommands.length > 0) throw new Error(`the harness PATH still reaches a real agent command: ${reachableAgentCommands.join(', ')}`);
     seedKimiModelList(tempDirectory);
 
     setDefaultHeadroomReader(async () => ({ ok: true, headroomBytes: HARNESS_FIXED_HEADROOM_BYTES }));

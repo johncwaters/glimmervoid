@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
+import { pathWithoutAgentCommands } from '../../harness/support/host-isolation.ts';
 import { ENV_SECRET_BINDINGS } from '../../server/core/config-secrets-core.ts';
 import { GIT_CREDENTIAL_URL_ENV } from '../../shared/contracts/session.ts';
 import { TRANSCRIPT_LOCATION_VARIABLES } from './transcript-homes.ts';
@@ -75,40 +76,10 @@ process.env.GIT_CONFIG_GLOBAL = isolatedGitConfig;
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 process.env.GIT_TERMINAL_PROMPT = '0';
 
-function commandNameOf(entryName: string): string {
-  return process.platform === 'win32' ? path.parse(entryName).name : entryName;
-}
-
-function listFolderEntries(folder: string): string[] {
-  try {
-    return fs.readdirSync(folder);
-  } catch {
-    return [];
-  }
-}
-
-function linkEntry(target: string, linkPath: string): void {
-  try {
-    fs.symlinkSync(target, linkPath);
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'EPERM') || !fs.statSync(target).isFile()) throw error;
-    fs.copyFileSync(target, linkPath);
-  }
-}
-
-function agentFreeCopyOf(folder: string, agentCommandNames: ReadonlySet<string>): string {
-  const entries = listFolderEntries(folder);
-  if (!entries.some((entryName) => agentCommandNames.has(commandNameOf(entryName)))) return folder;
-  const agentFreeFolder = mintFolderRemovedOnExit('glimmervoid-test-bin-');
-  for (const entryName of entries.filter((candidate) => !agentCommandNames.has(commandNameOf(candidate)))) linkEntry(path.join(folder, entryName), path.join(agentFreeFolder, entryName));
-  return agentFreeFolder;
-}
-
 if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
   const { BUILT_IN_AGENTS } = await import('../../session/adapters/index.ts');
   const agentCommandNames = new Set(BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName));
-  const pathFolders = (process.env.PATH ?? '').split(path.delimiter).filter((folder) => folder !== '');
-  process.env.PATH = pathFolders.map((folder) => agentFreeCopyOf(folder, agentCommandNames)).join(path.delimiter);
+  process.env.PATH = pathWithoutAgentCommands(process.env.PATH ?? '', agentCommandNames, mintFolderRemovedOnExit);
   process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS = '1';
 }
 

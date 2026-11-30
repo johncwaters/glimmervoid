@@ -1,0 +1,52 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+function commandNameOf(entryName: string): string {
+  return process.platform === 'win32' ? path.parse(entryName).name : entryName;
+}
+
+function listFolderEntries(folder: string): string[] {
+  try {
+    return fs.readdirSync(folder);
+  } catch {
+    return [];
+  }
+}
+
+function linkEntry(target: string, linkPath: string): void {
+  try {
+    fs.symlinkSync(target, linkPath);
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'EPERM') || !fs.statSync(target).isFile()) throw error;
+    fs.copyFileSync(target, linkPath);
+  }
+}
+
+function agentFreeCopyOf(folder: string, agentCommandNames: ReadonlySet<string>, makeFolder: (prefix: string) => string): string {
+  const entries = listFolderEntries(folder);
+  if (!entries.some((entryName) => agentCommandNames.has(commandNameOf(entryName)))) return folder;
+  const agentFreeFolder = makeFolder('glimmervoid-test-bin-');
+  for (const entryName of entries.filter((candidate) => !agentCommandNames.has(commandNameOf(candidate)))) linkEntry(path.join(folder, entryName), path.join(agentFreeFolder, entryName));
+  return agentFreeFolder;
+}
+
+function pathFoldersOf(pathValue: string): string[] {
+  return pathValue.split(path.delimiter).filter((folder) => folder !== '');
+}
+
+export function pathWithoutAgentCommands(pathValue: string, agentCommandNames: ReadonlySet<string>, makeFolder: (prefix: string) => string): string {
+  return pathFoldersOf(pathValue).map((folder) => agentFreeCopyOf(folder, agentCommandNames, makeFolder)).join(path.delimiter);
+}
+
+function agentCommandsIn(folder: string, agentCommandNames: ReadonlySet<string>): string[] {
+  const commandsListed = listFolderEntries(folder).filter((entryName) => agentCommandNames.has(commandNameOf(entryName)));
+  const commandsRunnableFromAnUnlistableFolder = [...agentCommandNames].filter((commandName) => fs.existsSync(path.join(folder, commandName)));
+  return [...new Set([...commandsListed, ...commandsRunnableFromAnUnlistableFolder])].map((entryName) => path.join(folder, entryName));
+}
+
+export function listAgentCommandsOnPath(pathValue: string, agentCommandNames: ReadonlySet<string>, allowedFolder: string): string[] {
+  const allowedFolderResolved = path.resolve(allowedFolder);
+  return pathFoldersOf(pathValue)
+    .filter((folder) => path.resolve(folder) !== allowedFolderResolved)
+    .flatMap((folder) => agentCommandsIn(folder, agentCommandNames));
+}
