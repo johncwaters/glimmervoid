@@ -134,7 +134,7 @@ async function isDialogOpen(page: Page, dialogName: CardDialogName): Promise<boo
   return (await page.locator(DIALOG_ROOT_SELECTOR_BY_DIALOG[dialogName]).count()) > 0;
 }
 
-async function focusTerminal(page: Page): Promise<string> {
+export async function focusTerminal(page: Page): Promise<string> {
   const terminalInput = page.locator('.xterm-helper-textarea').first();
   if ((await terminalInput.count()) === 0) return 'no terminal input';
   await terminalInput.focus();
@@ -149,7 +149,7 @@ async function readHeaderNotice(page: Page): Promise<Record<string, unknown>> {
     const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
     return {
       isShown: bounds.height > 0,
-      text: (notice.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      text: (notice.querySelector('span')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
       isTopmostAtCenter: hit !== null && notice.contains(hit),
       isInert: notice.closest('[inert]') !== null,
       opacity: getComputedStyle(notice).opacity,
@@ -314,7 +314,7 @@ export async function writeCardDialogBehavior(page: Page, faults: ControlFaultCo
   return `behavior matches main, written to ${outputPath}`;
 }
 
-function readPath(record: unknown, keys: readonly string[]): unknown {
+export function readPath(record: unknown, keys: readonly string[]): unknown {
   return keys.reduce<unknown>((value, key) => (value && typeof value === 'object' ? Reflect.get(value, key) : undefined), record);
 }
 
@@ -336,12 +336,20 @@ const EXPECTED_CARD_DIALOG_BEHAVIOR: readonly [string, unknown][] = [
   ['workspace-repos.saveRefused.isOpen', true],
   ['workspace-repos.saveRefused.inlineError', 'Could not update the workspace.'],
   ['workspace-repos.saveRefused.notice.isShown', true],
+  ['workspace-repos.saveRefused.notice.text', 'Workspace repositories Could not update the workspace.'],
+  ['workspace-repos.saveRefused.notice.isTopmostAtCenter', false],
+];
+
+const EXPECTED_PHONE_BACK_GESTURES: readonly [string, unknown][] = [
+  ['resume.backGesture', { isOpen: true, didUrlChange: false }],
+  ['workspace-repos.backGesture', { isOpen: false, didUrlChange: true }],
+  ['select-sheet.backGesture', { isOpen: false, didUrlChange: true }],
 ];
 
 const WORKSPACE_FOCUS_AFTER_CLOSE_ON_MAIN = { desktop: 'textarea.xterm-helper-textarea "Terminal input"', phone: 'body' };
 
 function cardDialogBehaviorFailures(behaviorByDialog: Record<string, unknown>, isPhone: boolean): string[] {
-  const viewportRows: [string, unknown][] = [['workspace-repos.focusAfterClose.description', isPhone ? WORKSPACE_FOCUS_AFTER_CLOSE_ON_MAIN.phone : WORKSPACE_FOCUS_AFTER_CLOSE_ON_MAIN.desktop]];
+  const viewportRows: [string, unknown][] = [['workspace-repos.focusAfterClose.description', isPhone ? WORKSPACE_FOCUS_AFTER_CLOSE_ON_MAIN.phone : WORKSPACE_FOCUS_AFTER_CLOSE_ON_MAIN.desktop], ...(isPhone ? EXPECTED_PHONE_BACK_GESTURES : [])];
   return [...EXPECTED_CARD_DIALOG_BEHAVIOR, ...viewportRows]
     .filter(([dottedPath, expected]) => JSON.stringify(readPath(behaviorByDialog, dottedPath.split('.'))) !== JSON.stringify(expected))
     .map(([dottedPath, expected]) => `${dottedPath} is ${JSON.stringify(readPath(behaviorByDialog, dottedPath.split('.')))}, main gives ${JSON.stringify(expected)}`);

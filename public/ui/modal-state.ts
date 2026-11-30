@@ -37,13 +37,74 @@ function isRadioGroupTabStop(candidate: HTMLElement, reachable: readonly HTMLEle
   return candidate === (checkedRadio ?? group[0]);
 }
 
-export function focusableWithin(container: HTMLElement): HTMLElement[] {
+function focusableWithin(container: HTMLElement): HTMLElement[] {
   const reachable = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)]
     .filter((candidate) => candidate.tabIndex >= 0
       && !candidate.matches(':disabled')
       && !candidate.closest('[inert]')
       && candidate.getClientRects().length > 0);
   return reachable.filter((candidate) => isRadioGroupTabStop(candidate, reachable));
+}
+
+function hasUsableFocusInside(dialog: HTMLElement): boolean {
+  const active = document.activeElement;
+  return active !== null && dialog.contains(active) && !active.matches(':disabled');
+}
+
+function isFocusOnPage(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
+function focusedDisabledControlIn(dialog: HTMLElement): Element | null {
+  const active = document.activeElement;
+  return active && dialog.contains(active) && active.matches(':disabled') ? active : null;
+}
+
+function isStillDisabledIn(dialog: HTMLElement, control: Element): boolean {
+  return dialog.contains(control) && control.matches(':disabled');
+}
+
+function holdFocusOn(dialog: HTMLElement): void {
+  if (!dialog.hasAttribute('tabindex')) dialog.tabIndex = -1;
+  dialog.focus();
+}
+
+export function focusFirstWithin(container: HTMLElement): void {
+  const firstFocusable = focusableWithin(container)[0];
+  if (firstFocusable) {
+    firstFocusable.focus();
+    return;
+  }
+  container.focus();
+}
+
+export function keepFocusInside(dialog: HTMLElement): void {
+  if (!dialog.isConnected || openModals.at(-1)?.dialog !== dialog) return;
+  if (hasUsableFocusInside(dialog)) return;
+  focusFirstWithin(dialog);
+}
+
+export function returnLostFocusTo(dialog: HTMLElement): () => void {
+  let controlAwaitingFocus: Element | null = null;
+  const focusLossWatcher = new MutationObserver(() => {
+    if (openModals.at(-1)?.dialog !== dialog) return;
+    const focusedDisabledControl = focusedDisabledControlIn(dialog);
+    if (focusedDisabledControl) {
+      controlAwaitingFocus = focusedDisabledControl;
+      holdFocusOn(dialog);
+      return;
+    }
+    if (controlAwaitingFocus && isStillDisabledIn(dialog, controlAwaitingFocus)) return;
+    const isFocusHeldOnDialog = controlAwaitingFocus !== null && document.activeElement === dialog;
+    controlAwaitingFocus = null;
+    if (isFocusHeldOnDialog) {
+      focusFirstWithin(dialog);
+      return;
+    }
+    if (isFocusOnPage()) keepFocusInside(dialog);
+  });
+  focusLossWatcher.observe(dialog, { childList: true, subtree: true, attributeFilter: ['disabled'] });
+  return () => focusLossWatcher.disconnect();
 }
 
 export function trapTabWithin(container: HTMLElement, event: KeyboardEvent): void {
@@ -55,7 +116,7 @@ export function trapTabWithin(container: HTMLElement, event: KeyboardEvent): voi
   }
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
-  const isFocusInside = container.contains(document.activeElement);
+  const isFocusInside = document.activeElement !== container && container.contains(document.activeElement);
   if (event.shiftKey && (document.activeElement === first || !isFocusInside)) {
     event.preventDefault();
     last.focus();

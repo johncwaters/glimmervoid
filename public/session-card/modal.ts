@@ -3,21 +3,12 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { button } from '../ui/button.ts';
 import { confirmDialogProps } from '../ui/dialog-core.ts';
 import { mountIsland } from '../ui/island.ts';
-import { focusableWithin, isModalOpen, openModals, syncModalInert, trapTabWithin } from '../ui/modal-state.ts';
+import { focusFirstWithin, isModalOpen, keepFocusInside, openModals, returnLostFocusTo, syncModalInert, trapTabWithin } from '../ui/modal-state.ts';
 
 export { isModalOpen };
 
 function isTopmostOverlay(overlay: HTMLElement) {
   return openModals.at(-1)?.overlay === overlay;
-}
-
-function focusFirstWithin(container: HTMLElement) {
-  const firstFocusable = focusableWithin(container)[0];
-  if (firstFocusable) {
-    firstFocusable.focus();
-    return;
-  }
-  container.focus();
 }
 
 function canReturnFocusTo(opener: Element | null): opener is HTMLElement {
@@ -70,24 +61,14 @@ export function createModalOverlay({ dialogClass = 'dialog', closeOnBackdrop = t
   }
   document.addEventListener('keydown', onKeydown);
 
-  function keepFocusInside() {
-    if (!overlay.isConnected || !isTopmostOverlay(overlay)) return;
-    if (dialog.contains(document.activeElement)) return;
-    focusFirstWithin(dialog);
-  }
-
-  requestAnimationFrame(keepFocusInside);
-  const focusLossWatcher = new MutationObserver(() => {
-    if (document.activeElement !== document.body && document.activeElement !== null) return;
-    keepFocusInside();
-  });
-  focusLossWatcher.observe(dialog, { childList: true, subtree: true });
+  requestAnimationFrame(() => keepFocusInside(dialog));
+  const stopReturningLostFocus = returnLostFocusTo(dialog);
 
   function close() {
     const modalIndex = openModals.indexOf(modal);
     if (modalIndex < 0) return;
     openModals.splice(modalIndex, 1);
-    focusLossWatcher.disconnect();
+    stopReturningLostFocus();
     overlay.remove();
     document.removeEventListener('keydown', onKeydown);
     syncModalInert();

@@ -25,6 +25,7 @@ import { controlServerFrameDelayMs } from './control-faults-core.ts';
 import { SCREEN_KEEPER_ATTACH_SCROLLBACK } from '../../session/core/screen-keeper-core.ts';
 import { verifyPacks } from './packs.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
+import { writeCardDialogParity, writeOverlayFocus, writeSecondEnter, writeSecondViewerParity } from './card-dialog-parity.ts';
 import { closeCardDialog, openCardDialog, writeCardDialogBehavior } from './card-dialogs.ts';
 import { verifyHooks } from './hooks.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
@@ -1646,6 +1647,16 @@ export async function runCase({
       return passedOutcome('touch-select-copy', await verifyTouchSelectCopy(viewer.page, async (command) => { await runType(viewer, command); }));
     }
     if (step.kind === 'open-card-dialog') return passedOutcome('card-dialog', await openCardDialog(viewer.page, viewer.controlFaults, sessionId, step.dialog, step.isLive === true));
+    if (step.kind === 'probe-card-dialog-parity') return passedOutcome('card-dialog-parity', await writeCardDialogParity(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--parity.json`)));
+    if (step.kind === 'probe-overlay-focus') return passedOutcome('overlay-focus', await writeOverlayFocus(viewer.page, path.join(artifacts.shotsDir, `${key}--overlay-focus.json`)));
+    if (step.kind === 'probe-second-enter') return passedOutcome('second-enter', await writeSecondEnter(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--second-enter.json`)));
+    if (step.kind === 'probe-second-viewer') {
+      const secondViewer = await viewerFor('b');
+      const act = () => sendControlMessage(secondViewer, step.act === 'remove'
+        ? { type: 'remove-session', id: sessionId, discardWork: true, requestId: 'parity-remove' }
+        : { type: 'force-restart', id: sessionId, requestId: 'parity-restart' });
+      return passedOutcome('second-viewer', await writeSecondViewerParity(viewer.page, viewer.controlFaults, sessionId, step.dialog, step.act, act, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--second-viewer.json`)));
+    }
     if (step.kind === 'probe-card-dialog-behavior') return passedOutcome('card-dialog-behavior', await writeCardDialogBehavior(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--card-dialog-behavior.json`)));
     if (step.kind === 'close-card-dialog') return passedOutcome('card-dialog', await closeCardDialog(viewer.page, viewer.controlFaults, step.dialog));
     if (step.kind === 'assert-link-repaint') return runAssertLinkRepaint(viewer, sessionId, deadlines);

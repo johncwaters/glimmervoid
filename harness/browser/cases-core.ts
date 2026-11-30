@@ -1,3 +1,4 @@
+import type { SecondViewerAct } from './card-dialog-parity.ts';
 import type { CardDialogName } from './card-dialogs.ts';
 import { PHONE_MAX_WIDTH_PX, decideLayout } from '../../public/form-factor-core.ts';
 
@@ -47,6 +48,10 @@ export type Step =
   | { kind: 'open-card-dialog'; dialog: CardDialogName; isLive?: boolean; viewer?: ViewerId }
   | { kind: 'close-card-dialog'; dialog: CardDialogName; viewer?: ViewerId }
   | { kind: 'probe-card-dialog-behavior'; viewer?: ViewerId }
+  | { kind: 'probe-card-dialog-parity'; viewer?: ViewerId }
+  | { kind: 'probe-overlay-focus'; viewer?: ViewerId }
+  | { kind: 'probe-second-enter'; viewer?: ViewerId }
+  | { kind: 'probe-second-viewer'; dialog: CardDialogName; act: SecondViewerAct; viewer?: ViewerId }
   | { kind: 'assert-link-repaint'; viewer?: ViewerId }
   | { kind: 'open'; viewer?: ViewerId }
   | { kind: 'back'; viewer?: ViewerId }
@@ -422,6 +427,28 @@ export const SCENARIOS: readonly Scenario[] = [
     viewports: ['phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-touch-select-copy' }, { kind: 'shot', name: 'select-sheet' }],
   },
+  {
+    name: 'card-dialogs-parity',
+    viewports: ['desktop-1280', 'phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-card-dialog-parity' }],
+  },
+  {
+    name: 'overlay-focus',
+    viewports: ['desktop-1280', 'phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-overlay-focus' }],
+  },
+  {
+    name: 'dialog-second-enter',
+    viewports: ['desktop-1280', 'phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'probe-second-enter' }],
+  },
+  ...(['resume', 'workspace-repos', 'select-sheet'] as const).flatMap((dialog) => (['remove', 'restart'] as const).map((act): Scenario => ({
+    name: `card-dialogs-second-viewer-${dialog}-${act}`,
+    companionViewport: 'desktop-800',
+    viewports: ['desktop-1280', 'phone-393'],
+    runsOnlyWhenNamed: true,
+    steps: [{ kind: 'open', viewer: 'a' }, { kind: 'settle', viewer: 'a' }, { kind: 'probe-second-viewer', dialog, act, viewer: 'a' }],
+  }))),
   {
     name: 'card-dialogs',
     viewports: ['desktop-1280', 'phone-393'],
@@ -915,7 +942,7 @@ function needsSoftKeyboard(scenario: Scenario): boolean {
 }
 
 export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
-  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior');
+  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter');
 }
 
 export function needsTeamReview(scenario: Scenario): boolean {

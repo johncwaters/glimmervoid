@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { Button } from './Button.tsx';
 import { dialogCloseOutcome, dialogConfirmPressOutcome, dialogDescriptor, isDialogBackdropClick } from './dialog-core.ts';
 import type { DialogCloseReason, DialogCoreOptions } from './dialog-core.ts';
-import { openModals, syncModalInert, trapTabWithin } from './modal-state.ts';
+import { openModals, returnLostFocusTo, syncModalInert, trapTabWithin } from './modal-state.ts';
 
 interface DialogProps extends DialogCoreOptions {
   open?: boolean;
@@ -47,13 +47,14 @@ export function Dialog(props: DialogProps): JSX.Element {
   let dialogElement: HTMLDialogElement | undefined;
   let cancelButtonElement: HTMLButtonElement | undefined;
   let confirmButtonElement: HTMLButtonElement | undefined;
-  let activeModalEntry: { overlay: HTMLElement; dialog: HTMLElement } | null = null;
+  let activeModalEntry: { overlay: HTMLElement; dialog: HTMLElement; stopReturningLostFocus: () => void } | null = null;
   let openerElement: Element | null = null;
   let isSessionOpen = false;
   let isBackdropPress = false;
 
   const unregisterModal = () => {
     if (!activeModalEntry) return;
+    activeModalEntry.stopReturningLostFocus();
     const modalIndex = openModals.indexOf(activeModalEntry);
     if (modalIndex >= 0) openModals.splice(modalIndex, 1);
     activeModalEntry = null;
@@ -137,7 +138,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       if (isSessionOpen) return;
       openerElement = document.activeElement;
       isSessionOpen = true;
-      activeModalEntry = { overlay: dialogElement, dialog: dialogElement };
+      activeModalEntry = { overlay: dialogElement, dialog: dialogElement, stopReturningLostFocus: returnLostFocusTo(dialogElement) };
       openModals.push(activeModalEntry);
       syncModalInert();
       if (!dialogElement.open) dialogElement.showModal();
