@@ -315,6 +315,27 @@ async function handlePrompt(id: JsonRpcId, command: string): Promise<void> {
     send({ id, result: { stopReason: 'end_turn' } });
     return;
   }
+  if (command === 'ask-permission') {
+    const permissionReply = await requestClient('session/request_permission', {
+      sessionId,
+      toolCall: {
+        toolCallId: `toolu_${randomUUID().replaceAll('-', '')}`,
+        title: 'Fetch the rollout notes',
+        kind: 'fetch',
+        status: 'pending',
+        rawInput: { url: 'https://example.invalid/rollout-notes' },
+      },
+      options: [
+        { optionId: 'allow-once', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+    });
+    const outcome = typeof permissionReply === 'object' && permissionReply !== null ? Reflect.get(permissionReply, 'outcome') : null;
+    const pickedOptionId = typeof outcome === 'object' && outcome !== null ? Reflect.get(outcome, 'optionId') : null;
+    sendAssistantText(typeof pickedOptionId === 'string' ? `The operator picked ${pickedOptionId}.` : 'The operator picked no option.');
+    send({ id, result: { stopReason: 'end_turn' } });
+    return;
+  }
   if (command === 'open-pr') {
     sendToolCall('Bash', { command: 'gh pr create --draft --fill' }, { stdout: FAKE_PR_URL, gitOperation: { pr: { action: 'created', url: FAKE_PR_URL } } });
     sendAssistantText(`Opened ${FAKE_PR_URL}`);

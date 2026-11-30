@@ -114,7 +114,7 @@ export function decideWaitsDispatchSettled(
   return { rollback, shouldShowFailure: true, failureText };
 }
 
-export function classifyWaitsOutgoingMessage(message: Record<string, unknown>): WaitsActionDispatch | null {
+function classifyWaitsOutgoingMessage(message: Record<string, unknown>): WaitsActionDispatch | null {
   const id = typeof message.id === 'string' && message.id.length > 0 ? message.id : null;
   if (id === null) return null;
 

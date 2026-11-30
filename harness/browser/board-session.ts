@@ -4,9 +4,10 @@ import type { Locator, Page } from 'playwright-core';
 import { BOARD_ASK_QUESTION, DIRECTOR_DIGEST_TEXT, DIRECTOR_MISFIT_TEXT, RESUMED_AFTER_QUESTION_TEXT, SHOWN_PAGE_REPLY, SHOWN_PAGE_TICKED_TEXT, SHOW_CARD_BELOW_COMMAND, STUDIO_PROGRESS_ANSWER } from './cases-core.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readableFloorScale } from '../../public/board-session/board-session-core.ts';
-import { boardElementsOf, boardOf, boxBoardRectsOf, boxScreenRectsOf, cameraOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, hoverBoardBoxWhere, screenRectOn, showBoardInFocus } from './boards.ts';
+import { boardElementsOf, boardOf, boxBoardRectsOf, boxScreenRectsOf, cameraOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, hoverBoardBoxWhere, screenRectOn, showBoardInFocus, shownBoardOf } from './boards.ts';
 import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_PR_STATE } from './fake-pr.ts';
@@ -34,6 +35,7 @@ const REFUSED_AGENT_LIST_TEXT = 'The harness refused the agent list.';
 const REFUSED_AGENT_SWITCH_TEXT = 'The harness refused the agent switch.';
 const REFUSED_ANSWER_TEXT = 'The harness refused the answer.';
 const STALE_REFUSED_ANSWER_TEXT = 'The harness refused an answer sent before Studio closed.';
+const ALLOWED_PERMISSION_REPLY = 'The operator picked allow-once.';
 
 type StudioControlFaults = Pick<ControlFaultController, 'setPushDelayMs' | 'setReplyDelayMs' | 'failRequestType' | 'clearFailedRequestTypes' | 'stubRequestReply' | 'clearStubbedReplies'>;
 
@@ -532,6 +534,7 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   const isFaceOnABoxCorner = faceBoxRects.some((rect) => Math.hypot(rect.x + rect.width - faceCenter.x, rect.y - faceCenter.y) <= FACE_CORNER_REACH_PX);
   assert.equal(isFaceOnABoxCorner, true, `a folded branch's face sits on its box's top right corner (face center ${JSON.stringify(faceCenter)}, boxes ${JSON.stringify(faceBoxRects)})`);
   await root.locator('.bs-card-shrunk[data-flagged]:not([hidden])').first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  await clearFoldedFaceOfMessageBar(page, branchFace);
   await branchFace.click();
   const branchCard = root.locator('.bs-card[data-branch]:not([hidden])').first();
   await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
@@ -579,6 +582,21 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   await root.locator('.bs-presence-glow[data-tier="edited"]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await verifyBranchTurnWithoutChatLineShowsNoReply(root, foldedBranchId);
   assertSameBox(pillBefore, await boxOf(page, '.board-session-view .bs-pill'), 'the pill after the branch agent edits');
+}
+
+async function clearFoldedFaceOfMessageBar(page: Page, face: Locator): Promise<void> {
+  const root = page.locator('.board-session-view');
+  if (await root.locator('.bs-log').isVisible()) {
+    await root.locator('.bs-card[data-main] .bs-card-repo').click();
+    await root.locator('.bs-log').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+    const menu = root.getByRole('menu');
+    await menu.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+  }
+  const faceBounds = await face.boundingBox();
+  const barBounds = await boxOf(page, '.board-session-view .bs-dock-slot');
+  assert.ok(faceBounds && !rectsOverlap(faceBounds, barBounds), `the folded branch face sits clear of the message bar before it is clicked (face ${JSON.stringify(faceBounds)}, bar ${JSON.stringify(barBounds)})`);
 }
 
 async function verifyWorkingBranchKeepsWholeCard(page: Page, root: Locator, branchId: string): Promise<void> {
@@ -931,6 +949,20 @@ async function shownStudioNoticeTextsOf(page: Page): Promise<string[]> {
   }));
 }
 
+async function verifyAllowedPermissionReachesAgent(root: Locator): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  await pillInput.fill('ask-permission');
+  await pillInput.press('Enter');
+  const askingMainCard = root.locator('.bs-card[data-main][data-asking]');
+  const heldPermission = askingMainCard.locator('.chat-card[data-card-type="permission"][data-resolved="false"]');
+  await heldPermission.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await heldPermission.getByRole('button', { name: /^Allow/ }).click();
+  const allowedReply = root.locator('.bs-row-agent', { hasText: ALLOWED_PERMISSION_REPLY }).first();
+  const hasAgentNamedAllowedOption = await allowedReply.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(hasAgentNamedAllowedOption, true, 'Allow on a permission card reaches the agent as the allow option');
+  await askingMainCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
 async function verifyRefusedAnswerRollsBack(page: Page, root: Locator, heldQuestion: Locator, controlFaults: StudioControlFaults): Promise<void> {
   await recordStudioNoticeTexts(root);
   controlFaults.failRequestType('answer-approval', REFUSED_ANSWER_TEXT);
@@ -1086,6 +1118,69 @@ async function verifyWireStartWithCardBesideBox(page: Page, root: Locator, board
     await page.setViewportSize(originalViewport);
   }
   await pollFor('the opened branch card to move back below its box', BOARD_SESSION_TIMEOUT_MS, async () => await isCardBesideBox() ? null : true);
+}
+
+async function verifyBranchCardFollowsNextBoxWhenItsBoxLeaves(page: Page, root: Locator, projectDirectory: string): Promise<void> {
+  const foldedBranchFace = root.locator('.bs-card-shrunk:not([hidden])').first();
+  await foldedBranchFace.waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  const branchSessionId = await foldedBranchFace.getAttribute('data-session-id');
+  assert.ok(branchSessionId, 'the folded branch names its session');
+  const branchBoxId = await branchBoxIdOf(page, branchSessionId);
+  const boardId = await studioMapBoardIdOf(page, root);
+  assert.ok(boardId, 'the Studio map board is known');
+  const stampBox = (await boardElementsOf(page, root, boardId)).find((element) => element.kind === 'box' && element.title.startsWith('Map at'));
+  assert.ok(stampBox && stampBox.id !== branchBoxId, 'the map stamp is a box apart from the branch box');
+  await assertRepoOutsideGlimmervoidCheckout(projectDirectory);
+  const trackedFileCountBefore = await trackedFileCountOf(projectDirectory);
+  await git(projectDirectory, ['rm', '-r', '-q', '.']);
+  await git(projectDirectory, ['commit', '-q', '-m', 'Remove every file']);
+  try {
+    await git(projectDirectory, ['push', '-q', 'origin', 'HEAD:main']);
+    const releaseMapBoxesReplies = await holdStudioMapBoxesReplies(page);
+    try {
+      await page.reload();
+      await page.locator('#tab-board-session').click();
+      await pollFor('the branch box to leave the map once mainline holds no file', BOARD_SESSION_TIMEOUT_MS, async () => (await boardElementsOf(page, root, boardId)).some((element) => element.id === branchBoxId) ? null : true);
+      await shownBoardOf({ page, panel: root, boardId });
+      await nextFrames(page);
+      assert.equal(await root.locator('.bs-card[data-main]').isVisible(), true, 'the Orchestrator card shows while its map boxes are held');
+      assert.equal(await root.locator(`.bs-card[data-session-id="${branchSessionId}"], .bs-card-shrunk[data-session-id="${branchSessionId}"]`).count(), 0, 'a branch whose box is not on the map gets no card');
+    } finally {
+      await releaseMapBoxesReplies();
+    }
+    const branchFace = root.locator(`.bs-card-shrunk[data-session-id="${branchSessionId}"]:not([hidden])`);
+    const hasFaceShown = await branchFace.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
+    assert.equal(hasFaceShown, true, 'a branch whose box left the map keeps its card on its next box');
+    await clearFoldedFaceOfMessageBar(page, branchFace);
+    await branchFace.click();
+    const branchCard = root.locator(`.bs-card[data-branch][data-session-id="${branchSessionId}"]:not([hidden])`);
+    await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    const wireEnds = await pollFor('the branch card on its next box to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
+    const cardBounds = await branchCard.boundingBox();
+    const stampRect = await shownScreenRectOfBox(page, root, boardId, stampBox.id);
+    assert.ok(cardBounds && stampRect, 'the branch card and the map stamp are laid out');
+    const expectedStart = wireStartFacingCard(stampRect, cardBounds);
+    const startMissPx = Math.hypot(wireEnds.start.x - expectedStart.x, wireEnds.start.y - expectedStart.y);
+    assert.ok(startMissPx <= POSITION_TOLERANCE_PX, `a branch whose box left the map wires its card from its next box, the map stamp (start ${JSON.stringify(wireEnds.start)}, expected ${JSON.stringify(expectedStart)}, stamp ${JSON.stringify(stampRect)})`);
+  } finally {
+    await git(projectDirectory, ['revert', '--no-edit', 'HEAD']);
+    await git(projectDirectory, ['push', '-q', 'origin', 'HEAD:main']);
+  }
+  assert.equal(await trackedFileCountOf(projectDirectory), trackedFileCountBefore, 'mainline has every file back after the step restores it');
+}
+
+async function trackedFileCountOf(repoDirectory: string): Promise<number> {
+  return (await git(repoDirectory, ['ls-files'])).split('\n').filter((line) => line.length > 0).length;
+}
+
+async function assertRepoOutsideGlimmervoidCheckout(projectDirectory: string): Promise<void> {
+  const glimmervoidWorktree = fs.realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
+  const glimmervoidCommonDir = fs.realpathSync((await git(glimmervoidWorktree, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim());
+  const glimmervoidCheckouts = [glimmervoidWorktree, path.dirname(glimmervoidCommonDir)];
+  const repoToEmpty = fs.realpathSync((await git(projectDirectory, ['rev-parse', '--show-toplevel'])).trim());
+  const isInsideCheckout = [repoToEmpty, fs.realpathSync(projectDirectory)].some((candidate) => glimmervoidCheckouts.some((checkout) => candidate === checkout || candidate.startsWith(`${checkout}${path.sep}`)));
+  const holdsHarness = fs.existsSync(path.join(repoToEmpty, 'harness', 'browser'));
+  assert.ok(!isInsideCheckout && !holdsHarness, `the step empties only the case's own repo, never a Glimmervoid checkout (repo ${repoToEmpty}, checkouts ${glimmervoidCheckouts.join(', ')})`);
 }
 
 async function verifyClosedBranchReturnsAddressToMain(page: Page, root: Locator): Promise<void> {
@@ -1282,6 +1377,7 @@ async function verifyBoardSessionBody(
   await heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click();
   await root.locator('.bs-row-agent', { hasText: RESUMED_AFTER_QUESTION_TEXT }).first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await askingMainCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await verifyAllowedPermissionReachesAgent(root);
 
   await pillInput.fill('long-shop');
   await pillInput.press('Enter');
@@ -1470,6 +1566,7 @@ async function verifyBoardSessionBody(
   await verifyShowOnBoardFramesLatestMapChange(page);
   await verifyPrCardOnMap(page);
   await verifyBranchNewsTurnShowsNoReply(page, studioMainId);
+  await verifyBranchCardFollowsNextBoxWhenItsBoxLeaves(page, root, projectDirectory);
   await verifyClosedBranchReturnsAddressToMain(page, root);
   await verifyStalledAgentShowsFailureWithoutTerminal(root);
   await collectStudioSessionIds(root);
