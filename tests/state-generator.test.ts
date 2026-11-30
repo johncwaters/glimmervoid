@@ -26,10 +26,9 @@ const UNSENT_TYPE = committedRatchets.legacyMutatingActions.unsent[0] ?? '';
 
 function createTempRepoRoot(): string {
   const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-state-gen-'));
-  const sourceRatchets = path.join(import.meta.dirname, '..', STATE_RATCHETS_RELATIVE_PATH);
   const targetRatchets = path.join(scratchRoot, STATE_RATCHETS_RELATIVE_PATH);
   fs.mkdirSync(path.dirname(targetRatchets), { recursive: true });
-  const ratchets = JSON.parse(fs.readFileSync(sourceRatchets, 'utf8')) as StateRatchetData;
+  const ratchets = readCommittedStateRatchets();
   ratchets.legacyCollections.frozen = ratchets.legacyCollections.frozen.filter((entry) => entry !== SAMPLE_PENDING_COLLECTION);
   ratchets.legacyCollections.pending.push(SAMPLE_PENDING_COLLECTION);
   fs.writeFileSync(targetRatchets, `${JSON.stringify(ratchets, null, 2)}\n`);
