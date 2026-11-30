@@ -20,6 +20,11 @@ export function listboxDescriptor<Option>(options: ListboxOptions<Option>): List
   };
 }
 
+export function unchangedEntriesOr<Option>(previousEntries: OptionEntry<Option>[] | undefined, nextEntries: OptionEntry<Option>[]): OptionEntry<Option>[] {
+  if (previousEntries === undefined) return nextEntries;
+  return JSON.stringify(previousEntries) === JSON.stringify(nextEntries) ? previousEntries : nextEntries;
+}
+
 export function pickedEntryOf<Option>(entries: readonly OptionEntry<Option>[], pickedKeys: Iterable<string>): OptionEntry<Option> | undefined {
   const pickedKey = [...pickedKeys][0];
   return entries.find((entry) => entry.key === pickedKey);

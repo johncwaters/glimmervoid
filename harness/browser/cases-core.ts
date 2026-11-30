@@ -942,7 +942,7 @@ function needsSoftKeyboard(scenario: Scenario): boolean {
 }
 
 export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
-  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter');
+  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-add-session-picker');
 }
 
 export function needsTeamReview(scenario: Scenario): boolean {

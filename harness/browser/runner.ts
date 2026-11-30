@@ -1188,6 +1188,9 @@ function createNoopControlFaults(): ControlFaultController {
   return {
     setReplyDelayMs() {},
     setPushDelayMs() {},
+    setRequestTypeReplyDelayMs() {},
+    overrideServerFrames() {},
+    clearServerFrameOverrides() {},
     failRequestType() {},
     clearFailedRequestTypes() {},
     stubRequestReply() {},
@@ -1242,6 +1245,10 @@ async function routeDashboardSockets(page: Page): Promise<{
   const routedSockets: RoutedSocket[] = [];
   let replyDelayMs = 0;
   let pushDelayMs = 0;
+  const replyDelayMsByRequestType = new Map<string, number>();
+  const heldRequestTypeByRequestId = new Map<string, string>();
+  const overriddenFieldsByServerFrameType = new Map<string, Record<string, unknown>>();
+  const replyDelayMsFor = (requestType: string) => replyDelayMsByRequestType.get(requestType) ?? replyDelayMs;
   const failedRequestTypes = new Map<string, string>();
   const stubbedRequestResponders = new Map<string, (frame: Record<string, unknown>, nextSeq: number) => { reply: Record<string, unknown>; push?: Record<string, unknown> }>();
   let lastObservedServerSeq = 0;
@@ -1282,7 +1289,7 @@ async function routeDashboardSockets(page: Page): Promise<{
         if (frameType !== null && requestId !== null && failedRequestTypes.has(frameType)) {
           const errorMessage = failedRequestTypes.get(frameType) ?? `Injected failure for ${frameType}`;
           const errorFrame = JSON.stringify({ type: 'error', requestId, message: errorMessage });
-          scheduleSocketSend(routed, pageSide, errorFrame, replyDelayMs);
+          scheduleSocketSend(routed, pageSide, errorFrame, replyDelayMsFor(frameType));
           return;
         }
         if (frameType !== null && requestId !== null && frame !== null && stubbedRequestResponders.has(frameType)) {
@@ -1292,13 +1299,14 @@ async function routeDashboardSockets(page: Page): Promise<{
             lastObservedServerSeq += 1;
             const nextSeq = lastObservedServerSeq;
             const synthetic = responder(frame, nextSeq);
-            scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.reply, requestId }), replyDelayMs);
+            scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.reply, requestId }), replyDelayMsFor(frameType));
             if (synthetic.push) {
               scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.push, seq: nextSeq }), pushDelayMs);
             }
             return;
           }
         }
+        if (frameType !== null && requestId !== null && replyDelayMsByRequestType.has(frameType)) heldRequestTypeByRequestId.set(requestId, frameType);
       }
       serverSide.send(message);
     });
@@ -1334,13 +1342,18 @@ async function routeDashboardSockets(page: Page): Promise<{
           lastObservedServerSeq = frame.seq;
         }
       }
+      const overriddenFields = frameType === null ? undefined : overriddenFieldsByServerFrameType.get(frameType);
+      if (frame !== null && overriddenFields !== undefined) outboundPayload = JSON.stringify({ ...frame, ...overriddenFields });
       if (frameType === 'snapshot' && snapshotWaiters.size > 0) {
         for (const resolve of [...snapshotWaiters]) {
           snapshotWaiters.delete(resolve);
           resolve();
         }
       }
-      const frameDelayMs = controlServerFrameDelayMs(frame, { replyDelayMs, pushDelayMs });
+      const repliedRequestId = typeof frame?.requestId === 'string' ? frame.requestId : null;
+      const heldRequestType = repliedRequestId === null ? undefined : heldRequestTypeByRequestId.get(repliedRequestId);
+      if (repliedRequestId !== null) heldRequestTypeByRequestId.delete(repliedRequestId);
+      const frameDelayMs = heldRequestType === undefined ? controlServerFrameDelayMs(frame, { replyDelayMs, pushDelayMs }) : replyDelayMsFor(heldRequestType);
       if (frameDelayMs > 0) {
         scheduleSocketSend(routed, pageSide, outboundPayload, frameDelayMs);
         return;
@@ -1366,6 +1379,19 @@ async function routeDashboardSockets(page: Page): Promise<{
     },
     setPushDelayMs(delayMs: number) {
       pushDelayMs = Math.max(0, delayMs);
+    },
+    setRequestTypeReplyDelayMs(requestType: string, delayMs: number) {
+      if (delayMs <= 0) {
+        replyDelayMsByRequestType.delete(requestType);
+        return;
+      }
+      replyDelayMsByRequestType.set(requestType, delayMs);
+    },
+    overrideServerFrames(frameType: string, fields: Record<string, unknown>) {
+      overriddenFieldsByServerFrameType.set(frameType, fields);
+    },
+    clearServerFrameOverrides() {
+      overriddenFieldsByServerFrameType.clear();
     },
     failRequestType(requestType: string, errorMessage?: string) {
       failedRequestTypes.set(requestType, errorMessage ?? `Injected failure for ${requestType}`);
@@ -1422,6 +1448,9 @@ async function routeDashboardSockets(page: Page): Promise<{
       for (const routed of routedSockets) clearSocketTimers(routed);
       replyDelayMs = 0;
       pushDelayMs = 0;
+      replyDelayMsByRequestType.clear();
+      heldRequestTypeByRequestId.clear();
+      overriddenFieldsByServerFrameType.clear();
       failedRequestTypes.clear();
       stubbedRequestResponders.clear();
       reconnectBlockedUntilMs = 0;
@@ -1781,7 +1810,7 @@ export async function runCase({
       return passedOutcome('lazy-views', check.detail);
     }
     if (step.kind === 'assert-add-session-picker') {
-      const check = await verifyAddSessionPicker(viewer.page);
+      const check = await verifyAddSessionPicker(viewer.page, viewer.controlFaults);
       if (!check.ok) return failedOutcome('add-session-picker', check.detail);
       return passedOutcome('add-session-picker', check.detail);
     }

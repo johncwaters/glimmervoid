@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { verifyComboboxArrows, verifyListThemes, verifyTabStaysInside } from './combobox-checks.ts';
+import type { ControlFaultController } from './continuity.ts';
 
 const DIALOG_TIMEOUT_MS = 20_000;
 const FIND_MODEL_NAME = 'Find or type a model';
+const FIND_PROJECT_NAME = 'Find a project, or #128 for an issue';
+const HELD_REPLY_MS = 1_500;
+const PRESS_HOLD_MS = 100;
+const NO_FRAME_WAIT_MS = 600;
+const SETTINGS_FAILURE_TEXT = 'Invalid get-settings payload';
+const REFUSED_TEXT = 'refused by the harness';
+const SIGNED_OUT_ACCOUNT_ID = 'harness-signed-out';
+const SIGNED_OUT_ACCOUNT_LABEL = 'Harness Work';
+const STARTING_TEXT = 'Starting the session';
+const LAUNCHER_LABEL = 'Harness launcher';
+const HARNESS_LAUNCHER = { pack: 'harness-pack', id: 'harness-launcher', label: LAUNCHER_LABEL, agent: 'claude-code', model: null, effort: null, project: 'scan-alpha', disabledReason: null };
+const PACKS_COLLECTION_URL = '/state/collections/packs.ts';
+const DEFINE_COLLECTION_URL = '/state/define-collection.ts';
+
+interface PickedSetup {
+  wordText: string;
+  modelId: string;
+  effort: string;
+}
 
 export interface AddSessionPickerCheckResult {
   ok: boolean;
@@ -24,7 +44,59 @@ async function expectHighlightedKey(list: Locator, expectedKey: string | null, m
   assert.equal(highlightedKey, expectedKey, message);
 }
 
+async function expectFocusInside(locator: Locator, message: string): Promise<void> {
+  const deadline = Date.now() + HIGHLIGHT_TIMEOUT_MS;
+  let isInside = false;
+  while (Date.now() < deadline && !isInside) {
+    isInside = await locator.evaluate((element) => element.contains(document.activeElement));
+    if (!isInside) await new Promise((resolve) => setTimeout(resolve, HIGHLIGHT_POLL_MS));
+  }
+  assert.equal(isInside, true, message);
+}
+
+function word(dialog: Locator, index: number): Locator {
+  return dialog.locator('.add-session-word').nth(index);
+}
+
+async function framesSentDuring(faults: ControlFaultController, action: () => Promise<void>): Promise<string[]> {
+  faults.startCountingClientFrames();
+  await action().finally(() => new Promise((resolve) => setTimeout(resolve, NO_FRAME_WAIT_MS)));
+  return faults.stopCountingClientFrames();
+}
+
+async function pressComposingEnter(field: Locator): Promise<void> {
+  await field.evaluate((element) => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+  });
+}
+
+async function openPicker(page: Page, trigger: Locator, dialog: Locator): Promise<void> {
+  if (await trigger.count() === 0) await page.locator('button[data-action="back-to-board"]:visible').first().click();
+  await trigger.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+}
+
+async function pickClaudeCodeWhenAsked(dialog: Locator): Promise<void> {
+  const pick = dialog.locator('#add-session-pick');
+  await pick.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  if (await pick.getAttribute('data-slot') !== 'agent') return;
+  await pick.locator('[role="option"]', { hasText: 'Claude Code' }).click({ timeout: DIALOG_TIMEOUT_MS });
+  await dialog.locator('#add-session-pick:not([data-slot="agent"])').waitFor({ state: 'attached', timeout: DIALOG_TIMEOUT_MS });
+}
+
+async function closePicker(dialog: Locator): Promise<void> {
+  if (await dialog.count() === 0) return;
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+}
+
 async function verifyAgentListboxKeys(page: Page, dialog: Locator): Promise<void> {
+  const pick = dialog.locator('#add-session-pick');
+  assert.equal(await pick.getAttribute('data-slot'), 'agent', 'the picker opens on the agent slot');
+  const isPhoneLayout = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
+  const focusHome = isPhoneLayout ? dialog : pick;
   const agentList = dialog.getByRole('listbox', { name: 'Agents' });
   const agentOptions = agentList.getByRole('option');
   await agentOptions.first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
@@ -41,6 +113,286 @@ async function verifyAgentListboxKeys(page: Page, dialog: Locator): Promise<void
   await agentOptions.filter({ hasText: 'Claude Code' }).focus();
   await page.keyboard.press('Enter');
   await dialog.locator('#add-session-pick:not([data-slot="agent"])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(await pick.getAttribute('data-slot'), 'project', 'picking an agent with a remembered model goes on to the project slot');
+  await expectFocusInside(focusHome, 'focus moves into the next slot after the agent pick (stays in the dialog on phone)');
+}
+
+async function verifyAgentPress(page: Page, dialog: Locator, faults: ControlFaultController): Promise<void> {
+  const pick = dialog.locator('#add-session-pick');
+  await word(dialog, 0).click();
+  await dialog.locator('#add-session-pick[data-slot="agent"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const claudeCodeRow = pick.locator('[role="option"]', { hasText: 'Claude Code' });
+  await claudeCodeRow.hover({ timeout: DIALOG_TIMEOUT_MS });
+  const pressFrames = await framesSentDuring(faults, async () => {
+    await page.mouse.down();
+    await new Promise((resolve) => setTimeout(resolve, PRESS_HOLD_MS));
+    const slotWhilePressed = await pick.getAttribute('data-slot');
+    await page.mouse.up();
+    assert.equal(slotWhilePressed, 'agent', 'pressing an agent row keeps its list under the pointer until the press ends');
+    await dialog.locator('#add-session-pick:not([data-slot="agent"])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  });
+  assert.equal(pressFrames.includes('add-session'), false, 'a click on an agent row starts no session');
+  await word(dialog, 0).click();
+  await dialog.locator('#add-session-pick[data-slot="agent"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await claudeCodeRow.focus();
+  for (const _repeat of [0, 1, 2]) await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await dialog.locator('#add-session-pick:not([data-slot="agent"])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(await dialog.getByRole('combobox', { name: FIND_PROJECT_NAME }).inputValue(), '', 'Space held on an agent row types nothing into the find field that opens next');
+}
+
+async function verifyPressOutlastsReply(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
+  const pick = dialog.locator('#add-session-pick');
+  await closePicker(dialog);
+  faults.setRequestTypeReplyDelayMs('list-start-picks', HELD_REPLY_MS);
+  faults.startCountingClientFrames();
+  await openPicker(page, trigger, dialog);
+  await pick.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  if (await pick.getAttribute('data-slot') !== 'agent') await word(dialog, 0).click();
+  await pick.locator('[role="option"]', { hasText: 'Claude Code' }).hover({ timeout: DIALOG_TIMEOUT_MS });
+  await page.mouse.down();
+  await new Promise((resolve) => setTimeout(resolve, HELD_REPLY_MS + NO_FRAME_WAIT_MS));
+  await page.mouse.up();
+  assert.ok(faults.stopCountingClientFrames().includes('list-start-picks'), 'the reply held through the press answers a request the dialog sent');
+  faults.setRequestTypeReplyDelayMs('list-start-picks', 0);
+  await dialog.locator('#add-session-pick:not([data-slot="agent"])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+}
+
+async function verifyAgentPickCarriesNothingOver(page: Page, dialog: Locator, faults: ControlFaultController): Promise<void> {
+  const claudeCodeRow = dialog.locator('#add-session-pick [role="option"]', { hasText: 'Claude Code' });
+  const projectWordText = await word(dialog, 3).textContent();
+  const pickTwiceBy: Record<string, () => Promise<void>> = {
+    'double-clicking an agent row': () => claudeCodeRow.dblclick({ delay: 40 }),
+    'holding Enter on an agent row': async () => {
+      await claudeCodeRow.focus();
+      for (const _repeat of [0, 1, 2]) await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+    },
+  };
+  for (const [actionName, pickTwice] of Object.entries(pickTwiceBy)) {
+    await word(dialog, 0).click();
+    await dialog.locator('#add-session-pick[data-slot="agent"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+    const frames = await framesSentDuring(faults, pickTwice);
+    assert.equal(frames.includes('add-session'), false, `${actionName} starts no session`);
+    assert.equal(await word(dialog, 3).textContent(), projectWordText, `${actionName} picks no project`);
+  }
+}
+
+async function verifyEffortStep(page: Page, dialog: Locator): Promise<PickedSetup> {
+  const pick = dialog.locator('#add-session-pick');
+  await word(dialog, 2).click();
+  await dialog.locator('#add-session-pick[data-slot="model"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const modelKeys = await pick.locator('[role="option"][data-key^="native:"]').evaluateAll((options) => options.map((option) => option.getAttribute('data-key') ?? ''));
+  let effortModelKey: string | null = null;
+  for (const modelKey of modelKeys) {
+    if (await pick.getAttribute('data-slot') !== 'model') {
+      await word(dialog, 2).click();
+      await dialog.locator('#add-session-pick[data-slot="model"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+    }
+    await pick.locator(`[role="option"][data-key="${modelKey}"]`).click();
+    await dialog.locator('#add-session-pick:not([data-slot="model"])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+    if (await pick.getAttribute('data-slot') === 'effort') {
+      effortModelKey = modelKey;
+      break;
+    }
+  }
+  assert.ok(effortModelKey, `one listed model opens an effort step (${modelKeys.join(', ')})`);
+  const backRow = pick.locator('.add-session-row-back');
+  assert.equal((await backRow.textContent())?.trim(), 'All models', 'the effort step has an All models back row');
+  await backRow.click();
+  await dialog.locator('#add-session-pick[data-slot="model"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const wordBeforeDoubleClick = await word(dialog, 2).textContent();
+  await pick.locator(`[role="option"][data-key="${effortModelKey}"]`).click();
+  await dialog.locator('#add-session-pick[data-slot="effort"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await pick.locator('[role="option"]').last().scrollIntoViewIfNeeded();
+  const lastEffortBox = await pick.locator('[role="option"]').last().boundingBox();
+  assert.ok(lastEffortBox, 'the effort step lists an effort');
+  await page.mouse.move(lastEffortBox.x + lastEffortBox.width / 2, lastEffortBox.y + lastEffortBox.height / 2);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  assert.equal(await pick.getAttribute('data-slot'), 'effort', 'the second click of a double-click on a model leaves the effort step open');
+  assert.equal(await word(dialog, 2).textContent(), wordBeforeDoubleClick, 'double-clicking a model picks no effort');
+  await backRow.click();
+  await dialog.locator('#add-session-pick[data-slot="model"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await pick.locator(`[role="option"][data-key="${effortModelKey}"]`).click();
+  await dialog.locator('#add-session-pick[data-slot="effort"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const effortRow = pick.locator('[role="option"]:not(.add-session-row-back)').last();
+  const effortName = ((await effortRow.locator('.add-session-row-name').textContent()) ?? '').trim();
+  await effortRow.click();
+  await dialog.locator('#add-session-pick:not([data-slot="effort"])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const modelWordText = ((await word(dialog, 2).textContent()) ?? '').trim();
+  assert.ok(modelWordText.endsWith(` ${effortName}`), `the model word names the picked effort (${modelWordText}, effort ${effortName})`);
+  return { wordText: modelWordText, modelId: effortModelKey.slice('native:'.length), effort: effortName };
+}
+
+function showSignedOutAccount(faults: ControlFaultController): void {
+  const signedIn = { state: 'signed-in', reason: null, verificationUrl: null, userCode: null, needsPastedCode: false };
+  faults.overrideServerFrames('agent-accounts', {
+    accounts: [
+      { agent: 'claude-code', accountId: null, label: 'Personal', plan: null, usedBy: [], lanes: [], isDefault: true, isPending: false, detail: null, login: signedIn },
+      { agent: 'claude-code', accountId: SIGNED_OUT_ACCOUNT_ID, label: SIGNED_OUT_ACCOUNT_LABEL, plan: null, usedBy: [], lanes: [], isDefault: false, isPending: false, detail: null, login: { ...signedIn, state: 'signed-out' } },
+    ],
+  });
+}
+
+async function verifySignedOutStart(dialog: Locator, faults: ControlFaultController, pickedSetup: PickedSetup): Promise<void> {
+  const pick = dialog.locator('#add-session-pick');
+  const signInHint = dialog.locator('#add-session-sign-in');
+  const startRequests: Record<string, unknown>[] = [];
+  faults.stubRequestReply('add-session', (frame) => {
+    startRequests.push(frame);
+    return { reply: { type: 'error', message: REFUSED_TEXT } };
+  });
+  await word(dialog, 1).click();
+  await dialog.locator('#add-session-pick[data-slot="account"]').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const signedOutRow = pick.locator('[role="option"]', { hasText: SIGNED_OUT_ACCOUNT_LABEL });
+  await signedOutRow.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(((await signedOutRow.locator('.add-session-row-meta').textContent()) ?? '').trim(), 'signed out', 'a signed-out account row says so');
+  await signedOutRow.click();
+  await signInHint.waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS });
+  await word(dialog, 3).click();
+  await pick.locator('[role="option"]', { hasText: 'scan-alpha' }).first().click({ timeout: DIALOG_TIMEOUT_MS });
+  await dialog.getByText(REFUSED_TEXT).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.deepEqual(
+    startRequests.map(({ agent, accountId, setup }) => ({ agent, accountId, setup })),
+    [{ agent: 'claude-code', accountId: SIGNED_OUT_ACCOUNT_ID, setup: { agent: 'claude-code', model: pickedSetup.modelId, options: [{ id: 'effort', value: pickedSetup.effort }] } }],
+    'clicking a project starts at once with the picked agent, account, model and effort',
+  );
+  await word(dialog, 1).click();
+  await pick.locator('[role="option"]').first().click();
+  await signInHint.waitFor({ state: 'hidden', timeout: DIALOG_TIMEOUT_MS });
+}
+
+async function verifyStartPending(dialog: Locator, panel: Locator, startedBy: string): Promise<void> {
+  const startStatus = dialog.locator('#add-session-actions p[role="status"]');
+  await startStatus.filter({ hasText: STARTING_TEXT }).waitFor({ state: 'visible', timeout: HELD_REPLY_MS });
+  assert.equal(await dialog.getByRole('button', { name: 'Start session' }).isDisabled(), true, `Start session is disabled while a start by ${startedBy} is in flight`);
+  assert.equal(await panel.evaluate((element: HTMLElement) => element.inert), true, `picking is locked while a start by ${startedBy} is in flight`);
+}
+
+async function verifyProjectFindEnter(page: Page, dialog: Locator, faults: ControlFaultController): Promise<void> {
+  await word(dialog, 3).click();
+  const projectFind = dialog.getByRole('combobox', { name: FIND_PROJECT_NAME });
+  await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await projectFind.fill('zzzz-no-match');
+  const missFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
+  assert.equal(missFrames.includes('add-session'), false, 'Enter on a find with no match starts nothing');
+  await expectFocusInside(dialog.getByRole('button', { name: 'Start session' }), 'Enter on a find with no match keeps the picked project and moves focus to Start session');
+  await word(dialog, 3).click();
+  await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await projectFind.fill('#128');
+  await dialog.locator('#add-session-pick [role="option"]', { hasText: 'Issue #128' }).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  faults.failRequestType('open-issue-session', REFUSED_TEXT);
+  const composingFrames = await framesSentDuring(faults, () => pressComposingEnter(projectFind));
+  assert.equal(composingFrames.includes('open-issue-session'), false, 'Enter while an IME composes in the find field starts no issue session');
+  const issueFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
+  assert.equal(issueFrames.includes('open-issue-session'), true, 'Enter on #128 starts an issue session');
+  faults.clearFailedRequestTypes();
+  await word(dialog, 3).click();
+  await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await projectFind.fill('scan-alpha');
+  const startFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
+  assert.equal(startFrames.includes('add-session'), true, 'Enter on a matching project starts the session');
+  await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+}
+
+async function sentenceWordsOf(dialog: Locator): Promise<{ model: string; firstProject: string }> {
+  const projectNames = await dialog.locator('#add-session-pick[data-slot="project"] [role="option"] .add-session-row-name').allTextContents();
+  return { model: ((await word(dialog, 2).textContent()) ?? '').trim(), firstProject: (projectNames[0] ?? '').trim() };
+}
+
+async function settledSentenceWords(dialog: Locator, expected: { model: string; firstProject: string }): Promise<{ model: string; firstProject: string }> {
+  const deadline = Date.now() + HELD_REPLY_MS + DIALOG_TIMEOUT_MS / 4;
+  let words = await sentenceWordsOf(dialog);
+  while (Date.now() < deadline && (words.model !== expected.model || words.firstProject !== expected.firstProject)) {
+    await new Promise((resolve) => setTimeout(resolve, HIGHLIGHT_POLL_MS));
+    words = await sentenceWordsOf(dialog);
+  }
+  return words;
+}
+
+async function verifyRememberedPicksWhateverReplyOrder(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController, modelWordText: string): Promise<void> {
+  const remembered = { model: modelWordText, firstProject: 'scan-alpha' };
+  for (const heldRequestType of ['get-settings', 'list-start-picks'] as const) {
+    faults.setRequestTypeReplyDelayMs(heldRequestType, HELD_REPLY_MS);
+    const openFrames = await framesSentDuring(faults, () => openPicker(page, trigger, dialog));
+    assert.ok(openFrames.includes(heldRequestType), `opening the picker sends ${heldRequestType}`);
+    await pickClaudeCodeWhenAsked(dialog);
+    const words = await settledSentenceWords(dialog, remembered);
+    faults.setRequestTypeReplyDelayMs(heldRequestType, 0);
+    assert.deepEqual(words, remembered, `the remembered model shows and the last started project lists first when ${heldRequestType} answers last`);
+    await closePicker(dialog);
+  }
+}
+
+async function verifyLoadErrors(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
+  faults.failRequestType('get-settings', SETTINGS_FAILURE_TEXT);
+  await openPicker(page, trigger, dialog);
+  await dialog.locator('.dialog-hint-warning', { hasText: SETTINGS_FAILURE_TEXT }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  faults.clearFailedRequestTypes();
+  faults.failRequestType('add-session', REFUSED_TEXT);
+  await pickClaudeCodeWhenAsked(dialog);
+  faults.failRequestType('list-agents');
+  const reloadFrames = await framesSentDuring(faults, () => faults.dropControlSocketFor(300));
+  assert.ok(reloadFrames.includes('list-agents'), 'a reconnect reloads the agent list');
+  faults.clearFailedRequestTypes();
+  faults.failRequestType('add-session', REFUSED_TEXT);
+  assert.equal(((await word(dialog, 0).textContent()) ?? '').trim(), 'Claude Code', 'a failed agent reload keeps the picked agent');
+  await word(dialog, 0).click();
+  assert.ok(await dialog.getByRole('listbox', { name: 'Agents' }).getByRole('option').count() > 1, 'a failed agent reload keeps the earlier agent list');
+  await closePicker(dialog);
+}
+
+async function setPackLaunchers(page: Page, launchers: readonly Record<string, unknown>[]): Promise<void> {
+  await page.evaluate(async ({ packsUrl, defineCollectionUrl, packLaunchers }) => {
+    const { packsSnapshot } = await import(packsUrl);
+    const { applyCollectionServerMessage } = await import(defineCollectionUrl);
+    const emptyStatus = { type: 'packs-status', packs: [], sources: [], themes: [], panels: [], providers: [], warnings: [] };
+    applyCollectionServerMessage('packs', JSON.parse(JSON.stringify({ ...(packsSnapshot() ?? emptyStatus), launchers: packLaunchers })));
+  }, { packsUrl: PACKS_COLLECTION_URL, defineCollectionUrl: DEFINE_COLLECTION_URL, packLaunchers: launchers });
+}
+
+async function clickWhileInert(button: Locator): Promise<void> {
+  await button.evaluate((element: HTMLButtonElement) => element.click());
+}
+
+async function verifyPackLauncher(dialog: Locator, launcher: Locator, faults: ControlFaultController): Promise<void> {
+  faults.failRequestType('pack-launch', REFUSED_TEXT);
+  faults.setRequestTypeReplyDelayMs('pack-launch', HELD_REPLY_MS);
+  const launchFrames = await framesSentDuring(faults, async () => {
+    await launcher.click();
+    await verifyStartPending(dialog, dialog.locator('#add-session-launchers'), 'a pack launcher');
+    await clickWhileInert(launcher);
+  });
+  assert.deepEqual(launchFrames.filter((frameType) => frameType === 'pack-launch'), ['pack-launch'], 'an idle picker launches the pack, and a second click while it is in flight launches nothing');
+  await dialog.locator('#add-session-launchers:not([inert])').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  faults.setRequestTypeReplyDelayMs('pack-launch', 0);
+}
+
+async function verifyPathBoxEnter(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
+  await openPicker(page, trigger, dialog);
+  await pickClaudeCodeWhenAsked(dialog);
+  await word(dialog, 3).click();
+  await dialog.locator('#add-session-pick [role="option"]', { hasText: 'Any folder' }).click({ timeout: DIALOG_TIMEOUT_MS });
+  const pathBox = dialog.locator('#add-session-path');
+  await pathBox.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await pathBox.fill('/tmp/harness-add-session-path');
+  const composingFrames = await framesSentDuring(faults, () => pressComposingEnter(pathBox));
+  assert.equal(composingFrames.includes('add-session'), false, 'Enter while an IME composes in the path box starts nothing');
+  await setPackLaunchers(page, [HARNESS_LAUNCHER]);
+  const launcher = dialog.locator('#add-session-launchers').getByRole('button', { name: LAUNCHER_LABEL, includeHidden: true });
+  await launcher.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  faults.setRequestTypeReplyDelayMs('add-session', HELD_REPLY_MS);
+  const enterFrames = await framesSentDuring(faults, async () => {
+    await pathBox.press('Enter');
+    await clickWhileInert(launcher);
+  });
+  assert.equal(enterFrames.includes('pack-launch'), false, 'a pack launcher starts nothing while a session start is in flight');
+  assert.equal(enterFrames.includes('add-session'), true, 'Enter in the path box starts the session');
+  await dialog.getByText(REFUSED_TEXT).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  faults.setRequestTypeReplyDelayMs('add-session', 0);
+  await verifyPackLauncher(dialog, launcher, faults);
+  await closePicker(dialog);
 }
 
 async function verifyModelFind(page: Page, dialog: Locator): Promise<void> {
@@ -65,6 +417,8 @@ async function verifyModelFind(page: Page, dialog: Locator): Promise<void> {
 }
 
 async function verifyEscapeReturnsFocus(page: Page, dialog: Locator, trigger: Locator): Promise<void> {
+  await openPicker(page, trigger, dialog);
+  await pickClaudeCodeWhenAsked(dialog);
   await dialog.locator('.add-session-word').nth(3).click();
   const projectFind = dialog.getByRole('combobox', { name: 'Find a project, or #128 for an issue' });
   await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
@@ -75,13 +429,28 @@ async function verifyEscapeReturnsFocus(page: Page, dialog: Locator, trigger: Lo
   assert.equal(await trigger.evaluate((element) => element === document.activeElement), true, 'Escape from the find field closes the dialog and returns focus to its trigger');
 }
 
-async function verifyWorkspacePicks(page: Page, dialog: Locator, trigger: Locator): Promise<void> {
-  await trigger.focus();
-  await page.keyboard.press('Enter');
-  await dialog.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+async function verifyWorkspaceStart(dialog: Locator, workspace: Locator, findRepository: Locator, faults: ControlFaultController): Promise<void> {
+  await findRepository.fill('');
+  const startButton = dialog.getByRole('button', { name: 'Start session' });
+  const oneRepoFrames = await framesSentDuring(faults, () => startButton.click());
+  assert.equal(oneRepoFrames.includes('add-session'), false, 'Start with one picked repo sends nothing');
+  assert.notEqual(((await dialog.locator('#add-session-error').textContent()) ?? '').trim(), '', 'Start with one picked repo shows an error');
+  assert.equal(await workspace.locator('.add-session-list-label', { hasText: 'Picked' }).count(), 1, 'the picked repo sits under a Picked label');
+  await findRepository.fill('scan-beta');
+  const unpickedRepos = workspace.locator('[role="option"][aria-selected="false"]:not(.add-session-row-back)');
+  await unpickedRepos.first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(await unpickedRepos.count(), 1, 'the find field filters the repositories to the one match');
+  await unpickedRepos.first().click();
+  const twoRepoFrames = await framesSentDuring(faults, () => startButton.click());
+  assert.equal(twoRepoFrames.includes('add-session'), true, 'Start with two picked repos sends the request');
+  await dialog.getByText(REFUSED_TEXT).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+}
+
+async function verifyWorkspacePicks(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
+  await openPicker(page, trigger, dialog);
   await dialog.locator('.add-session-word').nth(3).click();
   await dialog.locator('#add-session-pick [role="option"]', { hasText: 'Several repos' }).click({ timeout: DIALOG_TIMEOUT_MS });
-  await dialog.locator('#add-session-pick[data-slot="agent"] [role="option"]', { hasText: 'Claude Code' }).click({ timeout: DIALOG_TIMEOUT_MS });
+  await pickClaudeCodeWhenAsked(dialog);
   const workspace = dialog.locator('#add-session-workspace');
   const findRepository = workspace.getByRole('combobox', { name: 'Find a repository' });
   await findRepository.waitFor({ timeout: DIALOG_TIMEOUT_MS });
@@ -99,27 +468,40 @@ async function verifyWorkspacePicks(page: Page, dialog: Locator, trigger: Locato
   assert.equal(await pickedRepos.count(), 1, 'Ctrl+A in the find field picks no repo');
   await page.keyboard.press('Shift+ArrowDown');
   assert.equal(await pickedRepos.count(), 1, 'Shift+ArrowDown in the find field picks no repo');
+  await verifyWorkspaceStart(dialog, workspace, findRepository, faults);
+  await findRepository.focus();
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
   assert.equal(await trigger.evaluate((element) => element === document.activeElement), true, 'Escape from the workspace find field closes the dialog and returns focus to its trigger');
 }
 
-export async function verifyAddSessionPicker(page: Page): Promise<AddSessionPickerCheckResult> {
+export async function verifyAddSessionPicker(page: Page, faults: ControlFaultController): Promise<AddSessionPickerCheckResult> {
   const trigger = page.locator('[data-action="add-session"]:visible').first();
-  if (await trigger.count() === 0) await page.locator('button[data-action="back-to-board"]').first().click();
-  await trigger.waitFor({ timeout: DIALOG_TIMEOUT_MS });
-  await trigger.focus();
-  await page.keyboard.press('Enter');
   const dialog = page.locator('.add-session-dialog');
-  await dialog.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  showSignedOutAccount(faults);
+  await openPicker(page, trigger, dialog);
   try {
     await verifyAgentListboxKeys(page, dialog);
+    await verifyAgentPress(page, dialog, faults);
+    await verifyAgentPickCarriesNothingOver(page, dialog, faults);
+    await verifyPressOutlastsReply(page, dialog, trigger, faults);
     await verifyModelFind(page, dialog);
+    const pickedSetup = await verifyEffortStep(page, dialog);
+    await verifySignedOutStart(dialog, faults, pickedSetup);
+    faults.clearStubbedReplies();
+    faults.clearServerFrameOverrides();
     await verifyTabStaysInside(page, dialog, 'Add Session dialog');
+    await verifyProjectFindEnter(page, dialog, faults);
+    faults.failRequestType('add-session', REFUSED_TEXT);
     await verifyEscapeReturnsFocus(page, dialog, trigger);
-    await verifyWorkspacePicks(page, dialog, trigger);
-    return { ok: true, detail: 'agent list arrows, model find arrows and Enter, every theme, Tab inside, Escape returns focus, workspace Backspace and Ctrl+A keep picks' };
+    await verifyWorkspacePicks(page, dialog, trigger, faults);
+    await verifyRememberedPicksWhateverReplyOrder(page, dialog, trigger, faults, pickedSetup.wordText);
+    await verifyLoadErrors(page, dialog, trigger, faults);
+    await verifyPathBoxEnter(page, dialog, trigger, faults);
+    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, settings and agent load errors, path box IME and Enter, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+  } finally {
+    faults.reset();
   }
 }

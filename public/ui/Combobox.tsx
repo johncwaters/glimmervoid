@@ -1,7 +1,7 @@
 import { Combobox as KobalteCombobox } from '@kobalte/core/combobox';
 import { Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { comboboxDescriptor, isSameEntry } from './combobox-core.ts';
+import { comboboxDescriptor, createCarriedClickGuard, isSameEntry } from './combobox-core.ts';
 import type { EntrySection, OptionEntry, OptionSection } from './combobox-core.ts';
 
 interface ComboboxListStart {
@@ -46,11 +46,13 @@ export function Combobox<Option>(props: ComboboxProps<Option>): JSX.Element {
     pickedMany: props.pickedMany,
   }));
   const pickedEntry = createMemo(() => descriptor().pickedEntry, { equals: isSameEntry });
+  const carriedClickGuard = createCarriedClickGuard();
   const listbox = () => (
     <KobalteCombobox.Listbox
       ref={(element) => props.listRef?.(element)}
       class={props.listStart === undefined ? props.listClass : props.listStart.optionsClass}
       aria-label={props.listLabel}
+      onMouseDown={(event: MouseEvent) => carriedClickGuard.onMouseDown(event)}
       aria-multiselectable={props.pickedMany === undefined ? undefined : 'true'}
     />
   );
@@ -67,7 +69,7 @@ export function Combobox<Option>(props: ComboboxProps<Option>): JSX.Element {
       optionGroupChildren="entries"
       value={pickedEntry()}
       onChange={(pickedEntry) => {
-        if (pickedEntry !== null) props.onPick(pickedEntry.option);
+        if (pickedEntry !== null && !carriedClickGuard.isClickCarriedOver()) props.onPick(pickedEntry.option);
       }}
       defaultFilter={() => true}
       allowsEmptyCollection
@@ -100,6 +102,7 @@ export function Combobox<Option>(props: ComboboxProps<Option>): JSX.Element {
             value={props.query}
             onInput={(event) => props.onQueryChange(event.currentTarget.value)}
             onKeyDown={(event) => {
+              carriedClickGuard.release();
               if (event.key === 'Escape' && props.onEscape !== undefined) {
                 props.onEscape();
                 return;

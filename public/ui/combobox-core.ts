@@ -52,6 +52,21 @@ export function comboboxDescriptor<Option>(options: ComboboxOptions<Option>): Co
   };
 }
 
+export function createCarriedClickGuard(): { onMouseDown: (event: { detail: number }) => void; release: () => void; isClickCarriedOver: () => boolean } {
+  let hasPressStartedInList = false;
+  let isCarriedOver = false;
+  return {
+    onMouseDown(event) {
+      isCarriedOver = event.detail > 1 && !hasPressStartedInList;
+      hasPressStartedInList = !isCarriedOver;
+    },
+    release() {
+      isCarriedOver = false;
+    },
+    isClickCarriedOver: () => isCarriedOver,
+  };
+}
+
 export function isSameEntry<Option>(left: OptionEntry<Option> | null, right: OptionEntry<Option> | null): boolean {
   return left?.key === right?.key;
 }

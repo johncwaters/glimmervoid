@@ -26,6 +26,9 @@ export type StubReplyResponder = (
 export interface ControlFaultController {
   setReplyDelayMs(delayMs: number): void;
   setPushDelayMs(delayMs: number): void;
+  setRequestTypeReplyDelayMs(requestType: keyof typeof CLIENT_MESSAGE_CLASS, delayMs: number): void;
+  overrideServerFrames(frameType: string, fields: Record<string, unknown>): void;
+  clearServerFrameOverrides(): void;
   failRequestType(requestType: string, errorMessage?: string): void;
   clearFailedRequestTypes(): void;
   stubRequestReply(requestType: string, responder: StubReplyResponder): void;
