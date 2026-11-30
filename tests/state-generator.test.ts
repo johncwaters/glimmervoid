@@ -21,6 +21,7 @@ import type { StateRatchetData } from '../scripts/state-inventory.ts';
 
 const committedRatchets = readCommittedStateRatchets();
 const SAMPLE_PENDING_TYPE = committedRatchets.legacyMutatingActions.pending[0] as Parameters<typeof renderActionTemplate>[0];
+const SAMPLE_PENDING_COLLECTION = committedRatchets.legacyCollections.frozen[0] as Parameters<typeof renderCollectionTemplate>[0];
 const UNSENT_TYPE = committedRatchets.legacyMutatingActions.unsent[0] ?? '';
 
 function createTempRepoRoot(): string {
@@ -28,7 +29,10 @@ function createTempRepoRoot(): string {
   const sourceRatchets = path.join(import.meta.dirname, '..', STATE_RATCHETS_RELATIVE_PATH);
   const targetRatchets = path.join(scratchRoot, STATE_RATCHETS_RELATIVE_PATH);
   fs.mkdirSync(path.dirname(targetRatchets), { recursive: true });
-  fs.copyFileSync(sourceRatchets, targetRatchets);
+  const ratchets = JSON.parse(fs.readFileSync(sourceRatchets, 'utf8')) as StateRatchetData;
+  ratchets.legacyCollections.frozen = ratchets.legacyCollections.frozen.filter((entry) => entry !== SAMPLE_PENDING_COLLECTION);
+  ratchets.legacyCollections.pending.push(SAMPLE_PENDING_COLLECTION);
+  fs.writeFileSync(targetRatchets, `${JSON.stringify(ratchets, null, 2)}\n`);
   const sourceCases = path.join(import.meta.dirname, '..', CONTINUITY_CASES_RELATIVE_PATH);
   const targetCases = path.join(scratchRoot, CONTINUITY_CASES_RELATIVE_PATH);
   fs.mkdirSync(path.dirname(targetCases), { recursive: true });
@@ -82,25 +86,25 @@ test('state:new-collection generates deterministic module, updates ratchets, wri
     fs.rmSync(secondRoot, { recursive: true, force: true });
   });
 
-  const firstRun = generateStateCollection('health', firstRoot);
-  const secondRun = generateStateCollection('health', secondRoot);
+  const firstRun = generateStateCollection(SAMPLE_PENDING_COLLECTION, firstRoot);
+  const secondRun = generateStateCollection(SAMPLE_PENDING_COLLECTION, secondRoot);
   assert.equal(firstRun.content, secondRun.content);
-  assert.equal(firstRun.content, renderCollectionTemplate('health'));
+  assert.equal(firstRun.content, renderCollectionTemplate(SAMPLE_PENDING_COLLECTION));
   assert.equal(fs.readFileSync(firstRun.filePath, 'utf8'), firstRun.content);
 
   const firstCases = fs.readFileSync(path.join(firstRoot, CONTINUITY_CASES_RELATIVE_PATH), 'utf8');
   const secondCases = fs.readFileSync(path.join(secondRoot, CONTINUITY_CASES_RELATIVE_PATH), 'utf8');
   assert.equal(firstCases, secondCases);
-  assert.equal(firstCases.includes(renderCollectionStubContinuityCase('health')), true);
+  assert.equal(firstCases.includes(renderCollectionStubContinuityCase(SAMPLE_PENDING_COLLECTION)), true);
   assert.equal(firstCases.includes("    checks: ['C3', 'C4'],"), true);
   assert.equal(firstCases.includes('    stub: true,'), true);
 
   const updatedRatchets = JSON.parse(
     fs.readFileSync(path.join(firstRoot, STATE_RATCHETS_RELATIVE_PATH), 'utf8'),
   ) as StateRatchetData;
-  assert.equal(updatedRatchets.legacyCollections.pending.includes('health'), false);
+  assert.equal(updatedRatchets.legacyCollections.pending.includes(SAMPLE_PENDING_COLLECTION), false);
 
-  assert.throws(() => generateStateCollection('health', firstRoot), /already exists/);
+  assert.throws(() => generateStateCollection(SAMPLE_PENDING_COLLECTION, firstRoot), /already exists/);
   assert.throws(() => generateStateCollection('sessions', firstRoot), /Continuity case "sessions" already exists/);
   assert.throws(() => generateStateCollection('not-a-collection', firstRoot), /Unknown collection/);
   assert.throws(() => generateStateCollection('whiteboards', firstRoot), /legacyCollections\.excluded/);
@@ -121,8 +125,8 @@ test('generator emits no unused named exports and leaves no orphan module on inv
 
   assert.throws(() => generateStateAction(SAMPLE_PENDING_TYPE, malformedRoot), /missing legacyMutatingActions/);
   assert.equal(fs.existsSync(path.join(malformedRoot, `public/state/actions/${SAMPLE_PENDING_TYPE}.ts`)), false);
-  assert.throws(() => generateStateCollection('health', malformedRoot), /missing legacyMutatingActions/);
-  assert.equal(fs.existsSync(path.join(malformedRoot, 'public/state/collections/health.ts')), false);
+  assert.throws(() => generateStateCollection(SAMPLE_PENDING_COLLECTION, malformedRoot), /missing legacyMutatingActions/);
+  assert.equal(fs.existsSync(path.join(malformedRoot, `public/state/collections/${SAMPLE_PENDING_COLLECTION}.ts`)), false);
 });
 
 test('insertContinuityCaseStub preserves CRLF, handles reordered properties, and detects named constant duplicates', () => {
@@ -179,7 +183,7 @@ test('state:new-action and state:new-collection insert stubs inside empty single
   fs.writeFileSync(stubsPath, emptySingleLineStubs, 'utf8');
 
   generateStateAction(SAMPLE_PENDING_TYPE, scratchRoot);
-  generateStateCollection('health', scratchRoot);
+  generateStateCollection(SAMPLE_PENDING_COLLECTION, scratchRoot);
 
   const generated = fs.readFileSync(stubsPath, 'utf8');
   assert.equal(
@@ -192,7 +196,7 @@ test('state:new-action and state:new-collection insert stubs inside empty single
       '];',
       '',
       'export const COLLECTION_CONTINUITY_STUBS: readonly CollectionContinuityCase[] = [',
-      renderCollectionStubContinuityCase('health'),
+      renderCollectionStubContinuityCase(SAMPLE_PENDING_COLLECTION),
       '];',
       '',
     ].join('\n'),
