@@ -16,7 +16,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 | `package.json`, `biome.json`, `socket.yml` | Runtime/dev config; package, lint and scan policy |
 | `brand-bible/`, `DESIGN.md` | Brand source of truth, validated by the auditing-brand skill; component and state rationale |
 | `docs/`, `bin/` | Design records and npm CLI |
-| `Glimmervoid.spec.md`, `*.spec.md`, `coherence.config.json`, `lexicon.json` | Coherence: the entry spec at the root, a component spec beside each unit's code, its config and vocabulary; `npm test` fails on a spec or lexicon problem |
+| `Glimmervoid.spec.md`, `*.spec.md`, `coherence.config.json`, `lexicon.json` | Coherence's files, kept so one revert turns it back on. It is off: its hooks cost each session up to 1.5 GB at every turn end, so nothing runs or checks these |
 | `mcp/` | Agent MCP endpoint; all MCP code (`mcp/AGENTS.md`) |
 | `cloud/` | The watcher and the server's link to it (`cloud/AGENTS.md`) |
 | `server/` | Backend runtime and lanes (`server/AGENTS.md`) |
@@ -44,7 +44,6 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 - Inter-module communication via Node `EventEmitter`, not globals or direct coupling.
 - Sessions are keyed by stable UUID `id`; `name` is display-only.
 - Wire and persisted shapes are Zod schemas in `shared/contracts/`; boundaries parse and fail closed, and types come from `z.infer`, never hand-duplicated.
-- Coherence reports are work, not backlog: anything a Coherence hook or `coherence query status` reports open (a requirement, an undefined recurring term, an entrance, a failing check) an operator session hands at once to one child session (`glimmervoid spawn`); a spawned child or subagent settles it itself, and a lane leaves it.
 
 ### Product scope
 
