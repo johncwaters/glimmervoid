@@ -521,7 +521,7 @@ const AGENT_ERROR_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | Unprod
   kimi: { unproducible: 'No Kimi Code session exists on the capture host; kimi-code 2.7.3 declares turn.failed and turn.step.retrying wire records whose fields stay unknown until one is captured' },
   opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed session error event exists to capture' },
   pi: { unproducible: 'No pi session on the capture host has hit an API error, so no error message entry exists to capture' },
-  antigravity: { unproducible: 'None of the 141 Antigravity transcripts on the capture host records an API error or retry step' },
+  antigravity: { unproducible: 'Antigravity transcripts never record an API error or retry step; a turn that fails reports its error only in the Stop hook payload, which tests/trace-wiring.test.ts replays' },
 };
 
 for (const agent of MATRIX_AGENTS) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 import { MAX_RAW_LINE_CHARS, TraceCheckpoint, TraceRecord } from '../shared/contracts/trace.ts';
@@ -1545,4 +1546,43 @@ test('an ACP-backed Session traces tool call, tool result, and assistant records
 
   await harness.wiring.stop();
   fs.rmSync(configDirectory, { recursive: true, force: true });
+});
+
+test('an Antigravity turn that ends on a used-up quota lands in the trace as a usage limit', async (t) => {
+  const antigravityHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-antigravity-home-')));
+  const homeBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = antigravityHome;
+  process.env.USERPROFILE = antigravityHome;
+  t.after(() => {
+    for (const [name, value] of Object.entries(homeBefore)) {
+      if (value === undefined) delete process.env[name];
+      if (value !== undefined) process.env[name] = value;
+    }
+    fs.rmSync(antigravityHome, { recursive: true, force: true });
+  });
+  const conversationId = randomUUID();
+  const transcriptPath = path.join(antigravityHome, '.gemini', 'antigravity-cli', 'brain', conversationId, '.system_generated', 'logs', 'transcript_full.jsonl');
+  fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
+  fs.writeFileSync(transcriptPath, '', 'utf8');
+  const { configDirectory } = makeWorkspace('antigravity-quota');
+  const hookTimeMs = 1_796_053_603_264;
+  const harness = createHarness(configDirectory, hookTimeMs);
+  await harness.wiring.start();
+  const session = new TestTraceSession('antigravity-quota-session', 'antigravity');
+  harness.wiring.attachSession(session);
+  session.emit('claude-session-id', { id: conversationId, vendor: 'antigravity', transcriptPath });
+  await harness.wiring.whenIdle();
+
+  const quotaError = 'generating and executing: transport error (ResourceExhausted, HTTP 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 64h45m35s.: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 64h45m35s.';
+  session.emit('hook-event', { event: 'stop', payload: { conversationId, error: '', fullyIdle: true, hookEventName: 'Stop', terminationReason: '' } });
+  session.emit('hook-event', { event: 'stop', payload: { conversationId, error: quotaError, fullyIdle: true, hookEventName: 'Stop', terminationReason: 'ERROR' } });
+  session.emit('hook-event', { event: 'stop', payload: { conversationId, error: 'generating and executing: stream closed', fullyIdle: true, hookEventName: 'Stop', terminationReason: 'ERROR' } });
+  await harness.wiring.whenIdle();
+
+  const records = readTrace(harness.tracePath('antigravity-quota-session')).filter((record) => record.kind !== 'session');
+  assert.deepEqual(records.map((record) => record.kind), ['usage_limit', 'agent-error']);
+  const [usageLimit, agentError] = records;
+  assert.equal(usageLimit.kind === 'usage_limit' ? usageLimit.resetsAtMs : null, hookTimeMs + ((64 * 60 + 45) * 60 + 35) * 1000);
+  assert.equal(usageLimit.vendorSessionId, conversationId);
+  assert.equal(agentError.kind === 'agent-error' ? agentError.text : null, 'generating and executing: stream closed');
 });

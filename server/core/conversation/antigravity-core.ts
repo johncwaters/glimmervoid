@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MAX_RAW_LINE_CHARS } from '../../../shared/contracts/trace.ts';
 import type { TraceRecord } from '../../../shared/contracts/trace.ts';
 import { boundedToolCallInput, parseTimestamp } from '../trace-core.ts';
 import type { TraceLineContext } from '../trace-core.ts';
@@ -101,4 +102,31 @@ function antigravityRecordsFromLine(rawLine: string, context: TraceLineContext):
   return recordsOfStep(base, stepNamespace, step.data);
 }
 
-export { antigravityRecordsFromLine };
+const StopPayload = z.object({ error: z.string().default('') });
+const QUOTA_ERROR = /RESOURCE_EXHAUSTED|quota/i;
+const RESETS_IN = /Resets in ((?:\d+[dhms])+)/;
+const DURATION_PART = /(\d+)([dhms])/g;
+const MS_PER_DURATION_UNIT: Readonly<Record<string, number>> = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 };
+
+function resetsInMsOf(error: string): number | null {
+  if (!QUOTA_ERROR.test(error)) return null;
+  const resetsIn = RESETS_IN.exec(error)?.[1];
+  if (resetsIn === undefined) return null;
+  let totalMs = 0;
+  for (const [, amount, unit] of resetsIn.matchAll(DURATION_PART)) totalMs += Number(amount) * MS_PER_DURATION_UNIT[unit];
+  return totalMs;
+}
+
+function antigravityRecordsFromStopHook(payload: unknown, now: number): Record<string, unknown>[] {
+  const stop = StopPayload.safeParse(payload);
+  if (!stop.success) return [];
+  const error = stop.data.error.trim();
+  if (error.length === 0) return [];
+  const text = error.slice(0, MAX_RAW_LINE_CHARS);
+  const base = { ts: now, uuid: null, parentUuid: null };
+  const resetsInMs = resetsInMsOf(error);
+  if (resetsInMs !== null) return [{ ...base, kind: 'usage_limit', text, resetsAtMs: now + resetsInMs, window: 'usage' }];
+  return [{ ...base, kind: 'agent-error', text, retryInMs: null, attempt: null, maxAttempts: null }];
+}
+
+export { antigravityRecordsFromLine, antigravityRecordsFromStopHook };

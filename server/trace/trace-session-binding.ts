@@ -11,6 +11,7 @@ import { ADAPTER_DOWNLOAD_NOTICE_EVENT, AdapterDownloadNotice, BACKGROUND_TASK_S
 import { MAX_REMEMBERED_CLOSED_SESSIONS, stopFollowingBinding, trimOldest } from './trace-wiring-context.ts';
 import { SESSION_DRIVER_EVENTS } from '../../session/drivers/driver.ts';
 import type { DriverEvent, DriverListener, SessionDriverEventPayloads } from '../../session/drivers/driver.ts';
+import { antigravityRecordsFromStopHook } from '../core/conversation/antigravity-core.ts';
 import { containmentRootFor, driverSource, relaySourceOf, transcriptSourceOf } from './conversation-sources.ts';
 import type { SubscribeDriverEvents, TranscriptConversationSource } from './conversation-sources.ts';
 import type { TraceBinding, TraceWiringContext } from './trace-wiring-context.ts';
@@ -351,6 +352,8 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     const payloadRecord = payload as Record<string, unknown>;
     const isSubagentStop = hookEvent === 'subagentstop'
       || (hookEvent === 'stop' && typeof payloadRecord.agent_id === 'string' && payloadRecord.agent_id.length > 0);
+    const isAntigravityStop = hookEvent === 'stop' && !isSubagentStop && agentIdBySessionId.get(glimmervoidSessionId) === 'antigravity';
+    if (isAntigravityStop) for (const record of antigravityRecordsFromStopHook(payloadRecord, nowFn())) appendSessionRecord(glimmervoidSessionId, record);
     if (!isSubagentStop) return;
     chain(
       () => readSubagentTranscript(glimmervoidSessionId, payloadRecord),
