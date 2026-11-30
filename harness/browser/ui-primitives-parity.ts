@@ -1,4 +1,5 @@
 import type { ConsoleMessage, Page } from 'playwright-core';
+import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 import type { mountIsland } from '../../public/ui/island.ts';
 
 const SOLID_DIAGNOSTIC_PATTERN = /^\[[A-Z][A-Z0-9_]+\]/;
@@ -1016,6 +1017,7 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
 }
 
 async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityResult> {
+  const explainFailure = await startMenuRecord(page);
   await page.evaluate(async (urls: { island: string; actionMenu: string; storeSignal: string }) => {
     const [islandMod, actionMenuMod, storeSignalMod] = await Promise.all([
       import(urls.island),
@@ -1067,51 +1069,51 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
     await push({});
     await trigger.focus();
     await page.keyboard.press('Enter');
-    return isFocusOn('parity-chat');
+    return doesFocusSettleOn(page, 'parity-chat', 1000);
   };
   const isClosedByEscape = async () => {
     await page.keyboard.press('Escape');
     await host.getByRole('menu').waitFor({ state: 'detached' });
     return isFocusOn('parity-action-menu');
   };
-  const failure = (detail: string): UiPrimitivesParityResult => ({ ok: false, detail: `ActionMenu ${detail}` });
+  const failure = async (detail: string): Promise<UiPrimitivesParityResult> => ({ ok: false, detail: await explainFailure(`ActionMenu ${detail}`) });
 
   try {
-    if (!await open()) return failure(`opens with the focus on ${await focusedAction()}`);
+    if (!await open()) return await failure(`opens with the focus on ${await focusedAction()}`);
     const marks = await host.getByRole('menu').evaluate((menu) => [...menu.querySelectorAll('[role^="menuitem"], [role="separator"]')].map((row) => [row.getAttribute('role'), row.getAttribute('aria-checked'), row.getAttribute('aria-haspopup')].join(' ')));
     const expectedMarks = ['menuitemcheckbox true ', 'menuitemcheckbox false ', 'menuitem  dialog', 'separator  ', 'menuitem  '];
-    if (marks.join('|') !== expectedMarks.join('|')) return failure(`rows carry ${JSON.stringify(marks)}`);
+    if (marks.join('|') !== expectedMarks.join('|')) return await failure(`rows carry ${JSON.stringify(marks)}`);
 
     await rowOf('parity-prs').focus();
     await page.keyboard.press('ArrowDown');
-    if (!await isFocusOn('parity-remove')) return failure(`ArrowDown does not skip the separator: ${await focusedAction()}`);
+    if (!await isFocusOn('parity-remove')) return await failure(`ArrowDown does not skip the separator: ${await focusedAction()}`);
     await page.keyboard.press('ArrowUp');
-    if (!await isFocusOn('parity-prs')) return failure(`ArrowUp does not skip the separator: ${await focusedAction()}`);
+    if (!await isFocusOn('parity-prs')) return await failure(`ArrowUp does not skip the separator: ${await focusedAction()}`);
 
     await rowOf('parity-manager').focus();
     await push({ 'parity-manager': { label: 'Manager on', checked: true, tone: 'warning' } });
     const isRowRepainted = await isWithinASecond(() => rowOf('parity-manager').evaluate((row) => row.textContent === 'Manager on' && row.getAttribute('aria-checked') === 'true' && row.dataset.tone === 'warning'));
-    if (!isRowRepainted) return failure('does not show a pushed label, tone and checked state');
-    if (await focusedAction() !== 'parity-manager') return failure(`loses the focused row to a push: ${await focusedAction()}`);
-    if (!await isClosedByEscape()) return failure(`Escape after a push left the focus on ${await focusedAction()}`);
+    if (!isRowRepainted) return await failure('does not show a pushed label, tone and checked state');
+    if (await focusedAction() !== 'parity-manager') return await failure(`loses the focused row to a push: ${await focusedAction()}`);
+    if (!await isClosedByEscape()) return await failure(`Escape after a push left the focus on ${await focusedAction()}`);
 
     for (const [removedAction, reachableActions] of [['parity-chat', ['parity-manager', 'parity-prs', 'parity-remove']], ['parity-prs', ['parity-chat', 'parity-manager', 'parity-remove']], ['parity-remove', ['parity-chat', 'parity-manager', 'parity-prs']]] as const) {
-      if (!await open()) return failure(`reopens with the focus on ${await focusedAction()}`);
+      if (!await open()) return await failure(`reopens with the focus on ${await focusedAction()}`);
       await rowOf(removedAction).focus();
       await push({ [removedAction]: null });
       await rowOf(removedAction).waitFor({ state: 'detached' });
       const isFocusInMenu = await isWithinASecond(() => host.getByRole('menu').evaluate((menu) => menu.contains(document.activeElement)));
-      if (!isFocusInMenu) return failure(`loses the focus when ${removedAction} leaves under it: ${await focusedAction()}`);
+      if (!isFocusInMenu) return await failure(`loses the focus when ${removedAction} leaves under it: ${await focusedAction()}`);
       const actionBeforeArrow = await focusedAction();
       await page.keyboard.press('ArrowDown');
       const isArrowAlive = await isWithinASecond(async () => { const focused = await focusedAction(); return reachableActions.some((action) => action === focused && action !== actionBeforeArrow); });
-      if (!isArrowAlive) return failure(`arrows are dead after ${removedAction} leaves: ${await focusedAction()}`);
-      if (!await isClosedByEscape()) return failure(`Escape after ${removedAction} left put the focus on ${await focusedAction()}`);
+      if (!isArrowAlive) return await failure(`arrows are dead after ${removedAction} leaves: ${await focusedAction()}`);
+      if (!await isClosedByEscape()) return await failure(`Escape after ${removedAction} left put the focus on ${await focusedAction()}`);
     }
 
     for (const action of ['parity-chat', 'parity-manager']) {
       for (const press of ['click', 'Enter', ' ']) {
-        if (!await open()) return failure(`reopens with the focus on ${await focusedAction()}`);
+        if (!await open()) return await failure(`reopens with the focus on ${await focusedAction()}`);
         if (press === 'click') await rowOf(action).click();
         if (press !== 'click') {
           await rowOf(action).focus();
@@ -1122,12 +1124,14 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
           const chosen: unknown = Reflect.get(element, 'chosenActions');
           return Array.isArray(chosen) && chosen.join() === expected;
         }, action));
-        if (!isChosenOnce) return failure(`${action} by ${press} did not run its action once`);
-        if (!await isWithinASecond(async () => await focusedAction() === 'parity-action-menu')) return failure(`${action} by ${press} left the focus on ${await focusedAction()}`);
+        if (!isChosenOnce) return await failure(`${action} by ${press} did not run its action once`);
+        if (!await isWithinASecond(async () => await focusedAction() === 'parity-action-menu')) return await failure(`${action} by ${press} left the focus on ${await focusedAction()}`);
         await host.evaluate((element) => { const chosen: unknown = Reflect.get(element, 'chosenActions'); if (Array.isArray(chosen)) chosen.length = 0; });
       }
     }
     return { ok: true, detail: 'ActionMenu rows, pushes while open, focus and presses passed' };
+  } catch (error) {
+    throw new Error(await explainFailure(error), { cause: error });
   } finally {
     await host.dispatchEvent('action-menu-cleanup');
   }

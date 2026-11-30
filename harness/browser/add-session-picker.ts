@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { verifyComboboxArrows, verifyListThemes, verifyTabStaysInside } from './combobox-checks.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 
 const DIALOG_TIMEOUT_MS = 20_000;
 const FIND_MODEL_NAME = 'Find or type a model';
@@ -521,12 +522,14 @@ async function verifyAccountMenu(page: Page, faults: ControlFaultController): Pr
     await menuButton.focus();
     await page.keyboard.press('Enter');
     const item = page.getByRole('menuitem', { name: itemName, exact: true });
-    await item.waitFor({ timeout: ACCOUNT_MENU_TIMEOUT_MS });
+    assert.equal(await doesFocusSettleOn(page, 'rename-account', ACCOUNT_MENU_TIMEOUT_MS), true, `opening the account menu for ${itemName} puts the focus on its first item`);
     await item.focus();
     await page.keyboard.press('Enter');
     const dialog = page.locator('dialog[open]');
     await dialog.waitFor({ timeout: ACCOUNT_MENU_TIMEOUT_MS });
     assert.equal(await dialog.count(), 1, `${itemName} by Enter leaves its dialog open`);
+    const dialogName = await dialog.locator('.dialog-title').textContent();
+    assert.equal(dialogName?.startsWith(`${itemName} `), true, `${itemName} by Enter opens its own dialog, not ${dialogName}`);
     await expectFocusInside(dialog, `${itemName} puts the focus in its dialog`);
     if (cancelWith === 'Enter') await dialog.getByRole('button', { name: 'Cancel' }).focus();
     await page.keyboard.press(cancelWith);
@@ -564,7 +567,8 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyRememberedPicksWhateverReplyOrder(page, dialog, trigger, faults, pickedSetup.wordText);
     await verifyLoadErrors(page, dialog, trigger, faults);
     await verifyPathBoxEnter(page, dialog, trigger, faults);
-    await verifyAccountMenu(page, faults);
+    const explainFailure = await startMenuRecord(page);
+    await verifyAccountMenu(page, faults).catch(async (error: unknown) => { throw new Error(await explainFailure(error), { cause: error }); });
     return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, settings and agent load errors, path box IME and Enter, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
