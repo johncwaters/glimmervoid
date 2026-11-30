@@ -50,6 +50,7 @@ export type Step =
   | { kind: 'probe-card-dialog-behavior'; viewer?: ViewerId }
   | { kind: 'probe-card-dialog-parity'; viewer?: ViewerId }
   | { kind: 'probe-overlay-focus'; viewer?: ViewerId }
+  | { kind: 'assert-card-chrome'; viewer?: ViewerId }
   | { kind: 'probe-rail-parity'; viewer?: ViewerId }
   | { kind: 'assert-rail-focus-kept'; viewer?: ViewerId }
   | { kind: 'probe-second-enter'; viewer?: ViewerId }
@@ -444,6 +445,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'rail-focus-kept',
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-rail-focus-kept' }],
+  },
+  {
+    name: 'card-chrome',
+    viewports: ['desktop-1280', 'phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-card-chrome' }],
   },
   {
     name: 'overlay-focus',
@@ -955,7 +961,7 @@ function needsSoftKeyboard(scenario: Scenario): boolean {
 }
 
 export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
-  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-add-session-picker');
+  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-card-chrome' || step.kind === 'assert-add-session-picker');
 }
 
 export function needsTeamReview(scenario: Scenario): boolean {

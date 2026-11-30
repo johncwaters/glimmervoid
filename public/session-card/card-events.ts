@@ -101,7 +101,7 @@ function wireCardEvents(ui: SessionUi, sessionId: string) {
 
   document.addEventListener('click', (e) => {
     const clicked = e.target instanceof Node ? e.target : null;
-    if (ui.debugOpen && !ui.card.contains(clicked)) {
+    if (ui.debugOverlay && !ui.card.contains(clicked)) {
       closeDebugOverlay(ui);
     }
   }, { signal: ui.abortController.signal });

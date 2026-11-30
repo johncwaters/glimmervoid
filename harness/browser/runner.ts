@@ -27,6 +27,7 @@ import { verifyPacks } from './packs.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
 import { writeCardDialogParity, writeOverlayFocus, writeSecondEnter, writeSecondViewerParity } from './card-dialog-parity.ts';
 import { assertRailFocusKept, writeRailParity } from './rail-parity.ts';
+import { verifyCardChrome } from './card-chrome.ts';
 import { closeCardDialog, openCardDialog, writeCardDialogBehavior } from './card-dialogs.ts';
 import { verifyHooks } from './hooks.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
@@ -1686,6 +1687,7 @@ export async function runCase({
       };
       return passedOutcome('rail-parity', await writeRailParity({ page: viewer.page, sessionId, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key), connectBoard }));
     }
+    if (step.kind === 'assert-card-chrome') return passedOutcome('card-chrome', await verifyCardChrome({ page: viewer.page, faults: viewer.controlFaults, sessionId, shotPrefix: path.join(artifacts.shotsDir, key) }));
     if (step.kind === 'probe-overlay-focus') return passedOutcome('overlay-focus', await writeOverlayFocus(viewer.page, path.join(artifacts.shotsDir, `${key}--overlay-focus.json`)));
     if (step.kind === 'probe-second-enter') return passedOutcome('second-enter', await writeSecondEnter(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--second-enter.json`)));
     if (step.kind === 'probe-second-viewer') {

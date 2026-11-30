@@ -3,6 +3,7 @@ import type { WebglAddon } from '@xterm/addon-webgl';
 import type { Terminal } from '@xterm/xterm';
 import type { AttentionOwner, ParentLink, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import type { TerminalGrid } from './grid-core.ts';
+import type { DebugOverlayHandle } from './DebugOverlay.tsx';
 import { createAttentionTally } from '../attention-core.ts';
 
 type SessionCardElement = HTMLDivElement & { _cardHostClass?: string };
@@ -36,8 +37,7 @@ export interface SessionUi {
   btnTrace: HTMLButtonElement;
   btnDocs: HTMLButtonElement;
   btnRemove: HTMLButtonElement;
-  debugOverlay: HTMLDivElement | null;
-  debugOpen: boolean;
+  debugOverlay: DebugOverlayHandle | null;
   abortController: AbortController;
   currentState: string;
   agent?: string | null;

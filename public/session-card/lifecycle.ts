@@ -26,7 +26,7 @@ import { setLinkPreviewsEnabled } from './terminal-link-popup.ts';
 import { releaseWebgl } from './webgl-pool.ts';
 import { currentTerminalFontFamily } from '../mono-font.ts';
 import { applyTerminalFontFamily } from '../mono-font-core.ts';
-import { openManagerDecisionLine } from './card-problems.ts';
+import { closeCardLines, openManagerDecisionLine } from './card-problems.ts';
 import { updateButtonVisibility } from './card-faces.ts';
 import { wireCardEvents } from './card-events.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
@@ -122,7 +122,6 @@ export function createSessionCard(sessionId: unknown, sessionName: unknown, init
     btnDocs: dom.btnDocs,
     btnRemove: dom.btnRemove,
     debugOverlay: null,
-    debugOpen: false,
     abortController,
     currentState: state,
     isBorrowed: false,
@@ -241,6 +240,7 @@ export function removeSessionCard(sessionId: unknown) {
   if (!ui) return;
 
   closeDebugOverlay(ui);
+  closeCardLines(sessionIdOf(sessionId));
   tallyRemove(attentionTally, tallyRowOf(ui));
   sessionUIs.delete(sessionIdOf(sessionId));
   syncLiveSession(sessionIdOf(sessionId), undefined);
