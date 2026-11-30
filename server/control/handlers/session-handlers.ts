@@ -44,6 +44,7 @@ import { clock } from '../../../shared/clock.ts';
 import { buildIssuePrompt, deriveIssueSessionName } from '../../github/core/github-issue-prompt-core.ts';
 
 const STUDIO_WORKSPACE_TEXT = 'Studio opens one repo at a time; pick a single repo folder.';
+const UNREADABLE_SECRET_DECISION_TEXT = 'The server could not read this answer. A value may be too long to save.';
 
 type AddSessionRefusal = { error: string };
 type AddSessionOutcome = { ok: true; sessionId: string } | { ok: false; error: string };
@@ -1202,6 +1203,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'switch-session-account': (msg, requestId, message) => ({ type: 'switch-session-account-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
     'switch-session-agent': (msg, requestId, message) => ({ type: 'switch-session-agent-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
     'switch-session-model': (msg, requestId, message) => ({ type: 'switch-session-model-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
+    'secret-decision': (msg, requestId) => ({ type: 'session-action-result', requestId, ...(typeof msg?.id === 'string' ? { id: msg.id } : {}), ok: false, error: UNREADABLE_SECRET_DECISION_TEXT }),
     'secret-source-test': (_msg, requestId, message) => ({ type: 'secret-source-test-result', requestId, ok: false, message, detail: '' }),
   } satisfies InvalidReplyTable;
 

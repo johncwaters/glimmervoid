@@ -65,7 +65,7 @@ const AGE_FILE_CHANGE_WORDING: Readonly<Record<AgeFileChange, { doing: string; v
 
 function ageFileChangeFailureOf(result: FnoxRunResult, change: AgeFileChange, name: SecretName): SaveFailure | null {
   if (result.ok) return null;
-  const detail = cleanDetail(result.stderr);
+  const detail = change === 'save' ? '' : cleanDetail(result.stderr);
   const { doing, verb, preposition } = AGE_FILE_CHANGE_WORDING[change];
   if (result.wasKilled) return { message: `${doing} ${name} ${preposition} the age file did not finish in time`, detail };
   if (result.failureCode !== null) return { message: `Glimmervoid could not start its age file writer (${result.failureCode})`, detail };

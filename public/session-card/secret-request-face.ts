@@ -1,16 +1,19 @@
-import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import type { SecretRequestCard } from '#shared/contracts/secrets.ts';
-import { sendControlMsg } from '../control-ws.ts';
+import type { SecretDecision, SecretRequestCard } from '#shared/contracts/secrets.ts';
 import { el } from '../dom-helpers.ts';
 import { settingsHash } from '../settings-link.ts';
 import { paintStatusIcon } from '../status-icon.ts';
+import secretDecisionAction from '../state/actions/secret-decision.ts';
+import { onSecretsApplied, secretCardOf } from '../state/collections/secrets.ts';
+import sessionsCollection from '../state/collections/sessions.ts';
+import { watchCollection } from '../state/define-collection.ts';
+import { sessionPendingRequestKey } from '../state/sessions-core.ts';
 import { createLineIcon, KEY_ICON_PATH } from '../svg-dom.ts';
 import { button, linkButton } from '../ui/button.ts';
 import { detailsBlock } from '../ui/disclosure.ts';
+import { runSessionAction } from './card-actions.ts';
 import { sessionUIs } from './card-registry.ts';
 import './secret-request-face.css';
 
-const cardBySessionId = new Map<string, SecretRequestCard>();
 const requestElementBySessionId = new Map<string, HTMLElement>();
 const typedValuesBySessionId = new Map<string, Map<string, string>>();
 const fieldErrorBySessionId = new Map<string, HTMLElement>();
@@ -20,7 +23,32 @@ const WAITING_TEXT = 'Waiting on your password manager. Confirm there if it asks
 const NEEDS_SOURCE_TEXT = 'Nothing is shared until you allow it. First, pick where Glimmervoid reads secrets from.';
 const ALWAYS_ALLOW_HINT = 'Always allow skips this card for these names in this project. Your password manager may still ask you to confirm. Revoke it in Settings > Vault.';
 
-type Choice = 'deny' | 'allow-once' | 'allow-always';
+type Choice = SecretDecision['choice'];
+
+let choiceButtonDisabledInFocus: HTMLButtonElement | null = null;
+
+function isDecisionPending(sessionId: string): boolean {
+  return sessionsCollection.state.pendingRequests.includes(sessionPendingRequestKey('secret-decision', sessionId));
+}
+
+function areChoicesDisabled(sessionId: string): boolean {
+  return secretCardOf(sessionId)?.phase === 'reading' || isDecisionPending(sessionId);
+}
+
+function paintChoiceButtons(sessionId: string, request: HTMLElement): void {
+  const isDisabled = areChoicesDisabled(sessionId);
+  for (const btnChoice of request.querySelectorAll<HTMLButtonElement>('.secret-request-actions button')) {
+    if (isDisabled && document.activeElement === btnChoice) choiceButtonDisabledInFocus = btnChoice;
+    btnChoice.disabled = isDisabled;
+    if (isDisabled || btnChoice !== choiceButtonDisabledInFocus) continue;
+    choiceButtonDisabledInFocus = null;
+    if (document.activeElement === document.body || document.activeElement === btnChoice) btnChoice.focus({ preventScroll: true });
+  }
+}
+
+function decide(decision: SecretDecision): void {
+  void runSessionAction(decision.id, secretDecisionAction(decision));
+}
 
 function typedValuesOf(sessionId: string): Map<string, string> {
   const typedValues = typedValuesBySessionId.get(sessionId) ?? new Map<string, string>();
@@ -36,10 +64,10 @@ function showFieldError(sessionId: string, message: string): void {
 }
 
 function sendChoice(sessionId: string, choice: Choice): void {
-  const card = cardBySessionId.get(sessionId);
-  const names = card?.names ?? [];
+  const card = secretCardOf(sessionId);
+  const names = [...(card?.names ?? [])];
   if (choice === 'deny' || !card || card.missingNames.length === 0) {
-    sendControlMsg({ type: 'secret-decision', id: sessionId, choice, names });
+    decide({ id: sessionId, choice, names });
     return;
   }
   const typedValues = typedValuesOf(sessionId);
@@ -50,7 +78,7 @@ function sendChoice(sessionId: string, choice: Choice): void {
   }
   const newValuesByName = Object.fromEntries(card.missingNames.map((name) => [name, typedValues.get(name) ?? '']));
   showFieldError(sessionId, '');
-  sendControlMsg({ type: 'secret-decision', id: sessionId, choice, names, newValuesByName });
+  decide({ id: sessionId, choice, names, newValuesByName });
 }
 
 function namesText(names: readonly string[]): string {
@@ -70,7 +98,7 @@ function choiceButtons(sessionId: string, isDisabled: boolean): HTMLElement {
 function sourceActions(sessionId: string): HTMLElement {
   const actions = el('div', 'secret-request-actions');
   actions.append(
-    button({ variant: 'secondary', label: 'Deny', onClick: () => sendChoice(sessionId, 'deny') }),
+    button({ variant: 'secondary', label: 'Deny', disabled: isDecisionPending(sessionId), onClick: () => sendChoice(sessionId, 'deny') }),
     linkButton({ variant: 'primary', label: 'Choose source', href: settingsHash(VAULT_SETTINGS_SECTION_ID) }),
   );
   return actions;
@@ -162,7 +190,7 @@ function buildRequest(sessionId: string, card: SecretRequestCard): HTMLElement {
   icon.append(createLineIcon(KEY_ICON_PATH, '1.5'));
   const title = el('div', 'secret-request-title');
   title.append('Agent wants ', el('code', 'secret-request-names', namesText(card.names)));
-  const actions = card.phase === 'needs-source' ? sourceActions(sessionId) : choiceButtons(sessionId, card.phase === 'reading');
+  const actions = card.phase === 'needs-source' ? sourceActions(sessionId) : choiceButtons(sessionId, areChoicesDisabled(sessionId));
   const detail = detailLine(card);
   const hint = card.phase === 'needs-source' ? [] : [el('div', 'secret-request-hint', ALWAYS_ALLOW_HINT)];
   layout.append(icon, title, actions, statusLine(card), ...(detail === null ? [] : [detail]), ...missingValueFields(sessionId, card), ...hint);
@@ -176,8 +204,8 @@ function cardKey(card: SecretRequestCard): string {
 
 function isPaintedCurrent(sessionId: string, cardElement: HTMLElement): boolean {
   const painted = requestElementBySessionId.get(sessionId);
-  const card = cardBySessionId.get(sessionId);
-  return painted !== undefined && card !== undefined && painted.dataset.card === cardKey(card) && painted.parentElement === cardElement;
+  const card = secretCardOf(sessionId);
+  return painted !== undefined && card !== null && painted.dataset.card === cardKey(card) && painted.parentElement === cardElement;
 }
 
 function paintSecretRequest(sessionId: string) {
@@ -185,7 +213,7 @@ function paintSecretRequest(sessionId: string) {
   if (ui && isPaintedCurrent(sessionId, ui.card)) return;
   requestElementBySessionId.get(sessionId)?.remove();
   requestElementBySessionId.delete(sessionId);
-  const card = cardBySessionId.get(sessionId);
+  const card = secretCardOf(sessionId);
   if (!card) typedValuesBySessionId.delete(sessionId);
   if (!card) fieldErrorBySessionId.delete(sessionId);
   if (!card || !ui) return;
@@ -203,21 +231,23 @@ function keepTypedValuesStillMissing(sessionId: string, card: SecretRequestCard 
   }
 }
 
-function applySecretRequest(message: ServerMessageOf<'session-secret-request'>) {
-  keepTypedValuesStillMissing(message.id, message.card);
-  if (message.card === null) cardBySessionId.delete(message.id);
-  if (message.card !== null) cardBySessionId.set(message.id, message.card);
-  paintSecretRequest(message.id);
+function repaintSecretRequest(sessionId: string): void {
+  keepTypedValuesStillMissing(sessionId, secretCardOf(sessionId));
+  paintSecretRequest(sessionId);
 }
 
-function applySecretRequestsSnapshot(message: ServerMessageOf<'secret-requests-snapshot'>) {
-  const previousSessionIds = [...cardBySessionId.keys()];
-  cardBySessionId.clear();
-  for (const [sessionId, card] of Object.entries(message.requests)) cardBySessionId.set(sessionId, card);
-  for (const sessionId of new Set([...previousSessionIds, ...cardBySessionId.keys()])) {
-    keepTypedValuesStillMissing(sessionId, cardBySessionId.get(sessionId) ?? null);
-    paintSecretRequest(sessionId);
-  }
-}
+onSecretsApplied((message) => {
+  if (message.type === 'session-secret-request') repaintSecretRequest(message.id);
+  if (message.type !== 'secret-requests-snapshot') return;
+  for (const sessionId of new Set([...requestElementBySessionId.keys(), ...typedValuesBySessionId.keys(), ...Object.keys(message.requests)])) repaintSecretRequest(sessionId);
+});
 
-export { applySecretRequest, applySecretRequestsSnapshot, paintSecretRequest };
+watchCollection(
+  sessionsCollection,
+  (state) => state.pendingRequests.join('\0'),
+  () => {
+    for (const [sessionId, request] of requestElementBySessionId) paintChoiceButtons(sessionId, request);
+  },
+);
+
+export { paintSecretRequest };

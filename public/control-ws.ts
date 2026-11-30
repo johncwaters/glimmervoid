@@ -1,3 +1,4 @@
+import { clock } from '#shared/clock.ts';
 import { nextReconnectDelayMs } from './reconnect-backoff.ts';
 import { createHandshakeRace } from './handshake-race-core.ts';
 import { buildWebSocketUrl } from './ws-url-core.ts';
@@ -15,6 +16,7 @@ type ControlSocketChange = 'connecting' | 'opened' | 'closed';
 type ControlSocketChangeListener = (change: ControlSocketChange) => void;
 type UnreadableServerMessageListener = () => void;
 
+export const ANSWER_UNKNOWN_TEXT = 'The connection dropped before the server answered, so this may or may not have gone through. Look at the card again.';
 export const UNREADABLE_SERVER_MESSAGE_TEXT = 'The server sent a message this dashboard could not read. Reload the page to pick up the current version.';
 
 interface PendingRequest {
@@ -24,10 +26,18 @@ interface PendingRequest {
   timeoutMs: number;
   socketWaitLeftMs: number;
   socketWaitStartedAtMs: number | null;
+  madeAtMonotonicMs: number;
+  madeAtWallMs: number;
+  carryWindowMs: number;
   delivery: 'unsent' | 'sent';
   resolve: (message: ServerMessage) => void;
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout> | null;
+}
+
+interface ControlRequestOptions {
+  timeoutMs?: number;
+  carryWindowMs?: number;
 }
 
 interface ControlClientOptions {
@@ -44,7 +54,7 @@ interface ControlClient {
   reconnectNow(): void;
   raceHandshake(): void;
   send(msg: Record<string, unknown>): boolean;
-  request(type: string, payload?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<ServerMessage>;
+  request(type: string, payload?: Record<string, unknown>, options?: ControlRequestOptions): Promise<ServerMessage>;
 }
 
 let requestSequence = 0;
@@ -87,8 +97,20 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     pending.reject(new Error(reasonText));
   }
 
+  function carryTimeLeftMs(pending: PendingRequest): number {
+    const awakeMs = performance.now() - pending.madeAtMonotonicMs;
+    const wallMsWithSleep = clock.nowMs() - pending.madeAtWallMs;
+    return pending.carryWindowMs - Math.max(awakeMs, wallMsWithSleep);
+  }
+
+  function failUncarriedRequest(pending: PendingRequest) {
+    const isOutcomeUnknown = pending.delivery === 'sent' && Number.isFinite(pending.carryWindowMs);
+    failRequest(pending.requestId, isOutcomeUnknown ? ANSWER_UNKNOWN_TEXT : NOT_CONNECTED_TEXT);
+  }
+
   function carryRequest(pending: PendingRequest, socket: WebSocket) {
     clearRequestTimer(pending);
+    if (carryTimeLeftMs(pending) <= 0) return failUncarriedRequest(pending);
     const resentMarker = pending.delivery === 'sent' ? { resent: true } : {};
     socket.send(JSON.stringify({ type: pending.type, requestId: pending.requestId, ...pending.payload, ...resentMarker }));
     pending.delivery = 'sent';
@@ -98,7 +120,8 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   function awaitSocketFor(pending: PendingRequest) {
     clearRequestTimer(pending);
     pending.socketWaitStartedAtMs = performance.now();
-    pending.timer = setTimeout(() => failRequest(pending.requestId, NOT_CONNECTED_TEXT), pending.socketWaitLeftMs);
+    const waitMs = Math.min(pending.socketWaitLeftMs, carryTimeLeftMs(pending));
+    pending.timer = setTimeout(() => failUncarriedRequest(pending), Math.max(0, waitMs));
   }
 
   function holdPendingRequests() {
@@ -109,10 +132,10 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     for (const pending of pendingRequests.values()) carryRequest(pending, socket);
   }
 
-  function request(type: string, payload?: Record<string, unknown>, { timeoutMs = 5000 }: { timeoutMs?: number } = {}): Promise<ServerMessage> {
+  function request(type: string, payload?: Record<string, unknown>, { timeoutMs = 5000, carryWindowMs = Number.POSITIVE_INFINITY }: ControlRequestOptions = {}): Promise<ServerMessage> {
     const requestId = nextRequestId(type);
     return new Promise<ServerMessage>((resolve, reject) => {
-      const pending: PendingRequest = { type, requestId, payload, timeoutMs, socketWaitLeftMs: timeoutMs, socketWaitStartedAtMs: null, delivery: 'unsent', resolve, reject, timer: null };
+      const pending: PendingRequest = { type, requestId, payload, timeoutMs, socketWaitLeftMs: timeoutMs, socketWaitStartedAtMs: null, madeAtMonotonicMs: performance.now(), madeAtWallMs: clock.nowMs(), carryWindowMs, delivery: 'unsent', resolve, reject, timer: null };
       pendingRequests.set(requestId, pending);
       if (controlWs?.readyState === WebSocket.OPEN) {
         carryRequest(pending, controlWs);
@@ -311,7 +334,7 @@ export function reportNoticeShown(report: NoticeShownReport): void {
   noticeTelemetryReporter.report(report);
 }
 
-export function sendControlRequest(type: string, payload?: Record<string, unknown>, options: { timeoutMs?: number } = {}): Promise<ServerMessage> {
+export function sendControlRequest(type: string, payload?: Record<string, unknown>, options: ControlRequestOptions = {}): Promise<ServerMessage> {
   return localClient.request(type, payload, options);
 }
 

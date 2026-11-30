@@ -19,14 +19,14 @@ import type { StateRatchetData } from '../../scripts/state-inventory.ts';
 const GATE_FILE = 'tests/gates/state-ratchet-buckets.test.ts';
 
 const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> & { unsent?: BucketMeasure } } = {
-  socketCalls: { pending: { entries: 28, total: 57 }, frozen: { entries: 10, total: 20 }, excluded: { entries: 5, total: 5 } },
+  socketCalls: { pending: { entries: 27, total: 55 }, frozen: { entries: 10, total: 20 }, excluded: { entries: 5, total: 5 } },
   localStoreImports: { pending: { entries: 7, total: 7 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   subscribeModules: { pending: { entries: 2, total: 2 }, frozen: { entries: 7, total: 7 }, excluded: { entries: 1, total: 1 } },
   unconvertedMutatingHandlers: { pending: { entries: 0, total: 0 }, frozen: { entries: 5, total: 16 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingWithoutRequestId: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingRepliesWithoutAppliedSeq: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 15 }, excluded: { entries: 0, total: 0 } },
-  legacyCollections: { pending: { entries: 1, total: 1 }, frozen: { entries: 10, total: 10 }, excluded: { entries: 2, total: 2 } },
-  legacyMutatingActions: { pending: { entries: 1, total: 1 }, frozen: { entries: 26, total: 26 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
+  legacyCollections: { pending: { entries: 0, total: 0 }, frozen: { entries: 10, total: 10 }, excluded: { entries: 2, total: 2 } },
+  legacyMutatingActions: { pending: { entries: 0, total: 0 }, frozen: { entries: 26, total: 26 }, excluded: { entries: 7, total: 7 }, unsent: { entries: 1, total: 1 } },
 };
 
 type BucketValue = readonly string[] | Readonly<Record<string, number | Readonly<Record<string, number>>>>;
@@ -136,14 +136,15 @@ test('no pending entry joins or grows against the mainline merge base, so a swap
 test('state-ratchet-buckets gate fails on planted pending growth, a pending drop left unrecorded, and a moved frozen entry', () => {
   const planted = structuredClone(buildStateRatchetData(collectStateInventory()));
   planted.legacyMutatingActions.pending.push('planted-new-action');
-  planted.legacyCollections.pending.pop();
+  const recorded = structuredClone(RECORDED_MEASURES);
+  recorded.legacyCollections.pending = { entries: planted.legacyCollections.pending.length + 1, total: planted.legacyCollections.pending.length + 1 };
   const movedFrozenPath = Object.keys(planted.socketCalls.frozen)[0] ?? '';
   const movedEntry = planted.socketCalls.frozen[movedFrozenPath];
   assert.ok(movedEntry, 'expected a frozen socket-call file to move');
   planted.socketCalls.pending[movedFrozenPath] = movedEntry;
   delete planted.socketCalls.frozen[movedFrozenPath];
 
-  const violations = measureViolationsIn(planted, RECORDED_MEASURES);
+  const violations = measureViolationsIn(planted, recorded);
   assert.ok(violations.some((entry) => entry.startsWith('legacyMutatingActions.pending grew') && entry.includes('only shrinks')), violations.join(' | '));
   assert.ok(violations.some((entry) => entry.startsWith('legacyCollections.pending is now') && entry.includes('lower its recorded measure')), violations.join(' | '));
   assert.ok(violations.some((entry) => entry.startsWith('socketCalls.pending grew')), violations.join(' | '));

@@ -131,11 +131,6 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/session-card/secret-request-face.ts": {
-        "sendControlMsg": 2,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
       "public/wake-timeline.ts": {
         "sendControlMsg": 1,
         "sendControlRequest": 0,
@@ -291,9 +286,7 @@
     "excluded": []
   },
   "legacyCollections": {
-    "pending": [
-      "secrets"
-    ],
+    "pending": [],
     "frozen": [
       "community",
       "github-prs",
@@ -312,9 +305,7 @@
     ]
   },
   "legacyMutatingActions": {
-    "pending": [
-      "secret-decision"
-    ],
+    "pending": [],
     "frozen": [
       "community-action",
       "github-polling-refresh",

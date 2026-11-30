@@ -51,6 +51,7 @@ export interface CollectionContinuityCase {
 
 const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';
 const PHONE_BOARD_TAB_SELECTOR = 'button.phone-nav-item[data-screen="board"]';
+const PHONE_SESSION_TAB_SELECTOR = 'button.phone-nav-item[data-screen="terminal"]';
 const PHONE_BACK_SELECTOR = 'button[data-action="back-to-board"]';
 
 const MODULE_URLS = {
@@ -72,6 +73,7 @@ const MODULE_URLS = {
   askCard: '/board-session/ask-card.ts',
   boardAskAnswer: '/state/actions/board-ask-answer.ts',
   repositoryClonesCollection: '/state/collections/repository-clones.ts',
+  secretsCollection: '/state/collections/secrets.ts',
   sessionWakes: '/session-card/session-wakes.ts',
   sessionWakesCollection: '/state/collections/session-wakes.ts',
   settingsBridge: '/settings/settings-panel-bridge.ts',
@@ -1471,6 +1473,64 @@ const SESSION_WAKES_CASE: CollectionContinuityCase = {
 
 const CANCEL_WAKE_REFUSED_TEXT = 'Continuity C2 injected failure for cancel-wake';
 
+const SECRET_DECISION_REFUSED_TEXT = 'Continuity C2 injected failure for secret-decision';
+const CONTINUITY_SECRET_NAME = 'CONTINUITY_KEY';
+const CONTINUITY_SECRET_VALUE = 'zq81-continuity-typed-value';
+
+function secretCardMessage(sessionId: string, missingNames: readonly string[] | null): Record<string, unknown> {
+  const card = missingNames === null ? null : { names: [CONTINUITY_SECRET_NAME], reason: null, phase: 'asking', readingName: null, missingNames, from: 'the age file', failure: null };
+  return { type: 'session-secret-request', id: sessionId, card };
+}
+
+function shownSecretCards(page: Page): Promise<number> {
+  return page.locator('.secret-request').count();
+}
+
+function storedSecretCards(page: Page): Promise<string> {
+  return page.evaluate((secretsUrl) => {
+    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+    return JSON.stringify((cache[secretsUrl].default as { state: unknown }).state);
+  }, MODULE_URLS.secretsCollection);
+}
+
+const secretsReaderCase = storeReaderCase({
+  name: 'secrets',
+  show: async ({ page, sessionId }) => {
+    await preloadModules(page, [MODULE_URLS.secretsCollection]);
+    await ingestStoreMessage(page, secretCardMessage(sessionId, []));
+    if ((await shownSecretCards(page)) !== 1) throw new Error('a pushed secret request was not shown');
+    await ingestStoreMessage(page, secretCardMessage(sessionId, null));
+    if ((await shownSecretCards(page)) !== 0) throw new Error('a closed secret request stayed shown');
+    await ingestStoreMessage(page, { type: 'secret-requests-snapshot', requests: { [sessionId]: secretCardMessage(sessionId, []).card } });
+  },
+  problem: async ({ page, sessionId }) => {
+    const shownCount = await shownSecretCards(page);
+    const isStored = (await storedSecretCards(page)).includes(sessionId);
+    return shownCount === 1 && isStored ? null : `the secret request was shown ${shownCount} times, stored ${isStored}`;
+  },
+  restore: ({ page, sessionId }) => ingestStoreMessage(page, secretCardMessage(sessionId, null)),
+});
+
+const SECRETS_CASE: CollectionContinuityCase = {
+  ...secretsReaderCase,
+  async prepare(ctx, check) {
+    const handle = await secretsReaderCase.prepare(ctx, check);
+    if (check !== 'C3') return handle;
+    return {
+      ...handle,
+      cleanup: async () => {
+        try {
+          const shownCount = await shownSecretCards(ctx.page);
+          const isStored = (await storedSecretCards(ctx.page)).includes(ctx.sessionId);
+          if (shownCount !== 0 || isStored) throw new Error(`after a reconnect to a server with no secret request it was shown ${shownCount} times, stored ${isStored}`);
+        } finally {
+          await handle.cleanup();
+        }
+      },
+    };
+  },
+};
+
 const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
   storeReaderCase({
     name: 'client-trust',
@@ -1541,9 +1601,81 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
     },
   }),
   SESSION_WAKES_CASE,
+  SECRETS_CASE,
 ];
 
 export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
+  {
+    name: 'secret-decision',
+    checks: ['C1', 'C2', 'C5'],
+    async prepare(ctx, check) {
+      const { page, layout, sessionId, faults } = ctx;
+      let sentValue = '';
+      await openFocusBoard(page, layout);
+      await preloadModules(page, [MODULE_URLS.secretsCollection, MODULE_URLS.sessionsCollection]);
+      await ingestStoreMessage(page, secretCardMessage(sessionId, [CONTINUITY_SECRET_NAME]));
+      if (check !== 'C2') {
+        faults.stubRequestReply('secret-decision', (frame, nextSeq) => {
+          sentValue = (frame.newValuesByName as Record<string, string> | undefined)?.[CONTINUITY_SECRET_NAME] ?? '';
+          return {
+            reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
+            push: secretCardMessage(sessionId, null),
+          };
+        });
+      }
+      if (layout === 'phone') await page.locator(PHONE_SESSION_TAB_SELECTOR).first().click();
+      await page.locator('.secret-request-field-input').fill(CONTINUITY_SECRET_VALUE);
+      await page.evaluate(({ sessionsUrl, settleMs, refusedText, typedValue }) => {
+        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+        const choiceButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('.secret-request-actions button')];
+        const pressedButton = choiceButtons().find((choice) => choice.textContent === 'Allow once');
+        const said = { notice: false, card: false, leak: '', typed: '', focus: '' };
+        const readValue = (): string => {
+          const shownButtons = choiceButtons();
+          const noticeText = document.getElementById('header-error-notice')?.textContent ?? '';
+          said.notice ||= noticeText.includes(refusedText);
+          said.card ||= [...document.querySelectorAll('.session-action-status:not([hidden])')].some((status) => status.textContent?.trim().endsWith(refusedText));
+          if (document.documentElement.outerHTML.includes(typedValue)) said.leak = 'the page text';
+          if (JSON.stringify((cache[sessionsUrl].default as { state: unknown }).state).includes(typedValue)) said.leak = 'the sessions store';
+          said.typed = document.querySelector<HTMLInputElement>('.secret-request-field-input')?.value ?? '';
+          said.focus = document.activeElement?.textContent ?? '';
+          if (shownButtons.length === 0) return 'gone';
+          const disabledCount = shownButtons.filter((choice) => choice.disabled).length;
+          if (disabledCount === shownButtons.length) return 'busy';
+          return disabledCount === 0 ? 'idle' : `${disabledCount} of ${shownButtons.length} disabled`;
+        };
+        Reflect.set(window, '__continuitySecretSaid', said);
+        Reflect.set(window, '__continuityActiveAction', {
+          readValue,
+          isOptimisticShown: () => readValue() === 'busy' && pressedButton?.isConnected === true,
+          fire: () => {
+            pressedButton?.focus();
+            pressedButton?.click();
+            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }));
+          },
+        });
+      }, { sessionsUrl: MODULE_URLS.sessionsCollection, settleMs: SECRETS_ACTION_SETTLE_MS, refusedText: SECRET_DECISION_REFUSED_TEXT, typedValue: CONTINUITY_SECRET_VALUE });
+      return {
+        cleanup: async () => {
+          const said = await page.evaluate(() => {
+            (Reflect.get(window, '__continuityActiveAction') as { readValue: () => string }).readValue();
+            return Reflect.get(window, '__continuitySecretSaid') as { notice: boolean; card: boolean; leak: string; typed: string; focus: string };
+          });
+          const storedText = await storedSecretCards(page);
+          const cardCount = await shownSecretCards(page);
+          await ingestStoreMessage(page, secretCardMessage(sessionId, null));
+          await openFocusBoard(page, layout);
+          if (said.leak !== '' || storedText.includes(CONTINUITY_SECRET_VALUE)) throw new Error(`the typed value reached ${said.leak === '' ? 'the secrets store' : said.leak}`);
+          if (check !== 'C2' && sentValue !== CONTINUITY_SECRET_VALUE) throw new Error('the request did not carry the typed value');
+          if (check === 'C2' && !(said.notice && said.card)) throw new Error(`the refusal was shown ${JSON.stringify({ notice: said.notice, card: said.card })}, expected the same words in both`);
+          if (check === 'C2' && said.typed !== CONTINUITY_SECRET_VALUE) throw new Error('a refused answer lost the typed value');
+          if (check === 'C2' && layout === 'desktop' && said.focus !== 'Allow once') throw new Error(`a refused Allow once left focus on ${JSON.stringify(said.focus.slice(0, 40))}`);
+          const expectedCardCount = check === 'C2' ? 1 : 0;
+          if (cardCount !== expectedCardCount) throw new Error(`after ${check} the secret request was shown ${cardCount} times, expected ${expectedCardCount}`);
+        },
+      };
+    },
+  },
   {
     name: 'cancel-wake',
     checks: ['C1', 'C2', 'C5'],

@@ -164,3 +164,21 @@ test('an age file Glimmervoid created reads back an allowed name through the pin
     fs.rmSync(world, { recursive: true, force: true });
   }
 });
+
+test('a failed save names the step and never repeats what the age file writer printed', { skip: process.platform === 'win32' }, async () => {
+  const world = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-age-echo-'));
+  try {
+    const fnoxPath = path.join(world, 'fnox');
+    const callsPath = path.join(world, 'calls.log');
+    fs.writeFileSync(fnoxPath, `#!/bin/sh\nvalue="$(cat)"\nprintf 'bad value %s' "$value" >&2\nprintf '%s' "$value" > '${callsPath}'\nexit 1\n`, { mode: 0o755 });
+    const ageFile = { storePath: path.join(world, 'store.toml'), keyPath: path.join(world, 'key.txt'), ensureCreated: async () => undefined, storedNames: async () => [] };
+    const runner = createFnoxRunner({ fnoxPath, runsRoot: path.join(world, 'runs'), ageFile, environment: { PATH: '/usr/bin:/bin', HOME: world } });
+
+    const failure = await runner.saveToAgeFile('GH_TOKEN', 'zq81-typed-value');
+
+    assert.equal(fs.readFileSync(callsPath, 'utf8'), 'zq81-typed-value', 'the writer was given the value');
+    assert.deepEqual(failure, { message: 'Glimmervoid could not save GH_TOKEN to the age file', detail: '' });
+  } finally {
+    fs.rmSync(world, { recursive: true, force: true });
+  }
+});

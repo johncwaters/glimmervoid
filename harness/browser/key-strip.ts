@@ -263,14 +263,14 @@ const SECRET_FIELD_MARKER = 'marker-typed-in-a-card-field';
 
 async function showSecretRequest(page: Page, isShown: boolean) {
   await page.evaluate(async (isCardShown) => {
-    const faceUrl = '/session-card/secret-request-face.ts';
+    const ingestUrl = '/state/ingest.ts';
     const registryUrl = '/session-card/card-registry.ts';
-    const { applySecretRequest } = await import(faceUrl);
+    const { ingestControlMessage } = await import(ingestUrl);
     const { sessionUIs } = await import(registryUrl) as { sessionUIs: Map<string, { card: HTMLElement }> };
     const shown = [...sessionUIs].find(([, ui]) => ui.card.closest('.phone-card-slot') !== null);
     if (!shown) throw new Error('no session is on the phone Terminal screen');
     const card = { names: ['HARNESS_KEY'], reason: null, phase: 'asking', readingName: null, missingNames: ['HARNESS_KEY'], from: 'the age file', failure: null };
-    applySecretRequest({ type: 'session-secret-request', id: shown[0], card: isCardShown ? card : null });
+    ingestControlMessage({ type: 'session-secret-request', id: shown[0], card: isCardShown ? card : null });
   }, isShown);
 }
 

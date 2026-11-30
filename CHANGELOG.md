@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Answering a secret request takes effect at once.** Deny, Allow once and Always allow disable while the answer is on its way. A refusal shows on the session's card and in the header notice, and the value you typed stays in its field. An answer given while the connection is down is sent again for up to 15 seconds; after that the card says the outcome is unknown. A save to the age file that takes longer than that still reports how it ended.
 - **Sessions of a project share one board.** A session that shows a file or asks for a new board now joins a board its project already has, so each run no longer leaves another board in the rail. It joins the oldest board another session is on, or else the idle board changed last; a board linked to a folder, the Code map and archived boards are never joined this way. Each session draws in its own area, clear of the others, and an agent that disconnects from the board can still make one of its own. An agent cannot delete a board once another session has joined it this way; you still can. Boards already left behind stay until you remove them.
+
+### Fixed
+
+- **A failed save to the age file no longer repeats what the age file writer printed.** The writer is given the typed value, so its output could hold it. The message now says only which step failed and, when the writer ran, for which secret.
 
 ## [0.68.1] - 2026-11-30
 
