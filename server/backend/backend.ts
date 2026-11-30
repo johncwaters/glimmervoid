@@ -14,7 +14,7 @@ import { reconcileOwnedPaths } from '../owned-paths-ledger.ts';
 import type { GlimmervoidConfig } from '../config-store.ts';
 import { createLifecycle } from '../server-lifecycle.ts';
 import { execFileAsync, spawn } from '../child-process-safe.ts';
-import { createAgentIngressApp, createBackendHttpApp } from './backend-http.ts';
+import { createAgentIngressApp, createBackendHttpApp, serveBoardPageFile } from './backend-http.ts';
 import { isPlanGateEnabled } from '../../session/core/plan-gate-core.ts';
 import { createLinkPreviewFetcher } from '../link-preview-fetcher.ts';
 import { createHostUrlOpener } from '../host-url-opener.ts';
@@ -24,6 +24,7 @@ import { STATES } from '../../shared/states.ts';
 import { createWhiteboardWiring, WHITEBOARDS_FOLDER_NAME } from '../whiteboard/whiteboard-wiring.ts';
 import { createReviewWiring, REVIEWS_FOLDER_NAME } from '../review/review-wiring.ts';
 import type { ProvisionalBoardNaming } from '../whiteboard/whiteboard-wiring.ts';
+import { createPageDrawer } from '../whiteboard/page-drawing.ts';
 import { createChangeMapService, joinSessionRegistries } from '../change-map/change-map-wiring.ts';
 import { createRemoteSetupWiring } from '../remote-setup-wiring.ts';
 import type { AgentApiPort } from '../agent-api-wiring.ts';
@@ -404,6 +405,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     codemapNoticeOf: (project) => codemap.noticeOf(project),
     studioBoardIdOf: studioMapBoardIdOf,
     reachesCodeMap: isInStudio,
+    drawPage: createPageDrawer({ servePageFile: (request, response, assetId, memberPath) => serveBoardPageFile(request, response, whiteboards.assets, assetId, memberPath) }),
   });
   const studioRepos = createStudioReposStore({ filePath: path.join(glimmervoidHomeDir(), 'studio-repos.json'), logger: console });
   const codemap = createCodemapService({ detectDefaultBranch: (probe) => assembledGitWorkspace.detectDefaultBranch(probe), whiteboards, mapBoardFilePath: configSiblingPath(configStore.configPath, 'codemap-board.json'), perRepoMapBoardsFilePath: configSiblingPath(configStore.configPath, 'codemap-boards.json'), areas: studioRepos, isMappedDir: (repoDir) => repoDir !== studioHomeDir(), isAreaIdle: (repoDir) => !allLiveSessions().some((session) => branchParentIdOf(session.parent) !== null && session.path === repoDir && !session._destroyed), configuredMainlineBranch: () => configuredIntegrationBranch(configStore.config), homeDir: glimmervoidHomeDir(),

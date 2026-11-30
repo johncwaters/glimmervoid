@@ -101,6 +101,11 @@ function appWindowCandidatesFor({ platform, env, homeDir }: { platform: string; 
   return [];
 }
 
+function headlessBrowserPathsFor(host: { platform: string; env: Readonly<Record<string, string | undefined>>; homeDir: string }): string[] {
+  if (host.platform !== 'darwin') return appWindowCandidatesFor(host).map((candidate) => candidate.installedPath);
+  return macAppWindowCandidates(host.homeDir).map((candidate) => path.posix.join(candidate.installedPath, 'Contents', 'MacOS', path.posix.basename(candidate.installedPath, '.app')));
+}
+
 function appWindowArgv(candidate: AppWindowCandidate, dashboardUrl: string): string[] {
   return [candidate.command, ...candidate.leadingArgs, `--app=${dashboardUrl}`];
 }
@@ -160,6 +165,7 @@ export {
   LAUNCH_STARTING_TEXT,
   appWindowArgv,
   appWindowCandidatesFor,
+  headlessBrowserPathsFor,
   notificationCommandsFor,
   OPEN_LINK_REFUSAL_TEXT,
   openRequestFor,

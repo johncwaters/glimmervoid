@@ -37,6 +37,7 @@ import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
 import { execFileAsync } from '../server/child-process-safe.ts';
 import { resolveFfmpegPath, stableLauncherPath } from '../server/runtime-paths.ts';
 import { waitFor } from './helpers/wait-for.ts';
+import { headlessBrowserPathsFor } from '../server/core/open-launch-core.ts';
 import { fitsOneUndoPut, undoPutOf, undoStepOf } from '../shared/contracts/whiteboard-undo-core.ts';
 import type { DiffBefore } from '../shared/contracts/control/whiteboard-messages.ts';
 import { ClientMessage } from '../shared/contracts/control-messages.ts';
@@ -809,6 +810,30 @@ test('an agent attaches media once by content at full fidelity, a box shows it f
   const huge = await whiteboard(PLANNER_ID, { sub: 'attach', path: 'huge.png' });
   assert.equal(huge.status, 413);
   assert.match(String(huge.body.error), /huge\.png is larger than the 200 MB/);
+});
+
+test('a board picture draws an HTML page card as the page looks, scripts run, instead of a placeholder', async (context) => {
+  const installedBrowsers = headlessBrowserPathsFor({ platform: process.platform, env: process.env, homeDir: os.homedir() }).filter((browserPath) => fs.existsSync(browserPath));
+  if (installedBrowsers.length === 0) {
+    context.skip('no Chromium browser is installed on this machine');
+    return;
+  }
+  const { default: sharp } = await import('sharp');
+  const plannerDir = path.join(fixture.tmpDir, PLANNER_ID);
+  fs.writeFileSync(path.join(plannerDir, 'drawn.html'), '<!doctype html><html><body style="margin:0;height:100vh;background:#f00"><script type="module">document.body.style.background = "#00ff00";</script></body></html>');
+  const page = await whiteboard(PLANNER_ID, { sub: 'attach', path: 'drawn.html' });
+  assert.equal(page.status, 200, JSON.stringify(page.body));
+  const boardId = await newBoard('drawn page');
+  const put = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [
+    { op: 'add', element: { kind: 'box', id: 'drawn', title: 'Drawn page', place: { at: { x: 40, y: 40 } }, media: { ...(page.body.media as Record<string, unknown>), alt: 'drawn page' } } },
+  ] });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  const pictureMarkup = await (await fetch(`${running().base}/whiteboards/pictures/${boardId}/picture.svg`)).text();
+  const embeddedPngs = [...pictureMarkup.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map((match) => Buffer.from(match[1] ?? '', 'base64'));
+  assert.equal(embeddedPngs.length, 1, 'the page card is drawn from a picture of the page, not a placeholder rect');
+  const { data: centerPixel } = await sharp(embeddedPngs[0]).extract({ left: 100, top: 100, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+  const [red = 0, green = 0, blue = 0] = centerPixel;
+  assert.ok(green > 200 && red < 40 && blue < 40, `the picture shows the page after its module script ran, green not red or the board backdrop: ${[red, green, blue].join(',')}`);
 });
 
 test('a board file carries its board id, so importing it overwrites that board in place like a saved game, a file of a board not here opens as that board, copies number plainly, and a damaged file is refused whole', async (context) => {

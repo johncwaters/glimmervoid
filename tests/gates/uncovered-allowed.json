@@ -28,7 +28,6 @@
   "server/core/command-line-core.ts": "imported only by bin/glimmervoid.ts and server/main.ts, which nothing covers",
   "server/core/desktop-shortcut-core.ts": "imported only by server/desktop-shortcut.ts, which nothing covers",
   "server/core/import-resolvers/use-trees.ts": "imported only by server/import-scan/grammar-scan.ts, which nothing covers",
-  "server/core/open-launch-core.ts": "imported only by server/open-cli.ts, which nothing covers",
   "server/core/terminal-title.ts": "imported only by server/main.ts, which nothing covers",
   "server/desktop-shortcut.ts": "imported only by bin/glimmervoid.ts and server/main.ts, which nothing covers",
   "server/git-credential-cli.ts": "imported only by bin/glimmervoid.ts, which nothing covers",

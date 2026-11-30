@@ -1156,5 +1156,5 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   return app;
 }
 
-export { createAgentIngressApp, createBackendHttpApp, listenAgentIngressSocket };
+export { createAgentIngressApp, createBackendHttpApp, listenAgentIngressSocket, serveBoardPageFile };
 export type { AgentIngressDependencies, BackendHttpDependencies };

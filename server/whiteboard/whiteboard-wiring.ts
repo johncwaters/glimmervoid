@@ -20,6 +20,7 @@ import type { Author, PinPositions } from '../../shared/contracts/whiteboard-ops
 import type { Rect } from '../../shared/whiteboard-layout-core.ts';
 import { createBoardTileService } from './board-tile-service.ts';
 import { forgetBoardRenders } from './board-picture.ts';
+import type { PageDrawer } from './page-drawing.ts';
 import type { PictureOptions } from '../../mcp/core/board-reading.ts';
 import { LAYOUT_CACHE_FILENAME } from './layout-cache.ts';
 import type { BoardPictureRead, BoardTileService, LayoutSummary, OpenStepLog, PictureImage } from './board-tile-service.ts';
@@ -83,7 +84,7 @@ const PUT_GUIDE = [
   'Pick the layout that fits what you draw; the example shows op syntax, not a preferred shape.',
   'Draw in the board language: each card is one idea in a few words (24 at most, title and lines together, or the put is refused) with an icon; a relation is a wire with a one to three word label; a longer explanation is a Markdown document shown on the board; a tone means what the legend says.',
   `Element kinds: box (title, icon, place, lines, refs, change none|added|removed|relabeled, was, order, shape ${BOX_SHAPES.join('|')}, tone ${NOTE_TONES.join('|')} as a fill tint on a box, decision, ellipse or note, textSize ${TEXT_SIZES.join('|')} for the title, titleGradient to draw the title in a gradient, fullBleed on a box with media to drop its title and padding so the media fills it, autoplay on a box showing a video to play it muted and looping while on screen, backdrop on a box showing a page, video or image to fill the board view behind everything with it, feeds ["sessions"] on a box showing a page to send it each session name, agent and state as window.glimmervoidFeed and a glimmervoid:feed event, width up to ${WHITEBOARD_LIMITS.boxWidthMax}, height, device, fit, borderless, params, step {status planned|building|landed} to make it a plan step), wire (from and to each a box id or a free point {"x","y"}, dashed, flow to animate a glow and particles along it, tone plain|fail|join, width thin|bold, arrows none|end|both, route elbow|sharp|curved where elbow routes around boxes and sharp or curved runs straight or bowed, label, fromSide and toSide left|right|top|bottom), frame (title, contains, collapsed).`,
-  'To show a picture, video, HTML page, Markdown document, Fountain screenplay, CSV, TSV or XLSX sheet or PowerPoint deck, run glimmervoid whiteboard attach <path> (PNG, JPEG, WebP, GIF, SVG, MP4, WebM, HTML, Markdown, Fountain, CSV, TSV, XLSX or PPTX) and set the media it returns on a box unchanged except alt, as in "media":{"kind":"image","asset":"<id>","mime":"image/png","width":800,"height":600,"alt":"login screen","hasPreview":false}; a picture or video first frame draws under the box lines, a page or a video without a first frame shows as a labelled placeholder, a Markdown document shows the operator its rendered text, a Fountain screenplay shows laid out as a script, which they can edit and save on the board, and a CSV, TSV or XLSX sheet shows its rows as a grid, which the operator can edit for CSV and TSV and only read for XLSX, and a PowerPoint deck shows as a labelled card the operator opens to read slide by slide; whiteboard doc reads a document or sheet back as its text.',
+  'To show a picture, video, HTML page, Markdown document, Fountain screenplay, CSV, TSV or XLSX sheet or PowerPoint deck, run glimmervoid whiteboard attach <path> (PNG, JPEG, WebP, GIF, SVG, MP4, WebM, HTML, Markdown, Fountain, CSV, TSV, XLSX or PPTX) and set the media it returns on a box unchanged except alt, as in "media":{"kind":"image","asset":"<id>","mime":"image/png","width":800,"height":600,"alt":"login screen","hasPreview":false}; a picture or video first frame draws under the box lines, a page runs live for the operator and draws as the page looks in whiteboard view and render when this machine has Chrome, Edge, Brave or Chromium installed (drawn with no network, so keep its scripts in its own files rather than loading them from the web), a video without a first frame shows as a labelled placeholder, a Markdown document shows the operator its rendered text, a Fountain screenplay shows laid out as a script, which they can edit and save on the board, and a CSV, TSV or XLSX sheet shows its rows as a grid, which the operator can edit for CSV and TSV and only read for XLSX, and a PowerPoint deck shows as a labelled card the operator opens to read slide by slide; whiteboard doc reads a document or sheet back as its text.',
   `An icon draws before a box title in the text color, as in "icon":"database"; a box with shape icon holds no lines or media and draws its required icon large with the title under it. The icons are ${ICON_NAMES.join(', ')}.`,
   `A box with shape device draws a ${DEVICE_NAMES.join(', ')} with its media on the screen, as in "shape":"device","device":"phone","fit":"fill" plus media from attach; fill covers the screen and crops, fit shows all of the media letterboxed, a device box holds no lines, and without media it draws an empty screen with its title for a wireframe. A device or icon box draws with no card fill or outline, standing alone with its title, and "borderless":false gives it the card; "borderless":true on a box or decision drops its card the same way, so a picture or plain text stands alone; a note always draws its card.`,
   'A line takes style text|code|item|kv; kv needs a key, as in {"style":"kv","key":"timeout","text":"30s"}.',
@@ -186,6 +187,7 @@ interface WhiteboardWiringOptions {
   studioBoardIdOf?: (sessionId: string) => Promise<string | null>;
   reachesCodeMap?: (sessionId: string) => boolean;
   reportBoardOpened?: (report: TelemetryEventProperties<'board_opened'>) => void;
+  drawPage?: PageDrawer | null;
 }
 
 interface ProvisionalBoardNaming {
@@ -298,6 +300,7 @@ function attachedMediaUse(media: BoxMedia): string {
   if (media.kind === 'sheet') return 'to show the operator the sheet as a table, which they can open in a grid, edit and save on the board';
   if (media.kind === 'deck') return 'to show the operator the deck, which they open on the board to read slide by slide and download';
   if (media.kind === 'image' || media.hasPreview) return 'to draw it';
+  if (media.kind === 'page') return 'to show the operator the live page; whiteboard view and render draw it as the page looks, with no network so keep its scripts in its own files, when this machine has Chrome, Edge, Brave or Chromium installed, else as a labelled placeholder';
   return 'to show it as a labelled placeholder until live playback ships';
 }
 
@@ -344,7 +347,7 @@ function operatorReplyOf(reply: WhiteboardReply): OperatorReply {
 }
 
 function createWhiteboardWiring({
-  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {},
+  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null,
 }: WhiteboardWiringOptions): WhiteboardPort {
   const recordsByBoardId = new Map<string, BoardRecord>();
   const linkedFolderKeeperIdByKey = new Map<string, string>();
@@ -379,7 +382,7 @@ function createWhiteboardWiring({
     warn: (message, fields) => logger.warn(`[whiteboard] ${message} ${JSON.stringify(fields)}`),
   });
   const sessionAreaWriteQueue = createSerialQueue();
-  const assets = createWhiteboardAssetStore({ boardsRoot, logger, now });
+  const assets = createWhiteboardAssetStore({ boardsRoot, logger, now, drawPage });
   const store = createBoardStore(boardsRoot);
   const unloadedBoardIds = new Set<string>();
   const loadingByBoardId = new Map<string, Promise<RecordLoad>>();

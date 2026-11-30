@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Agents can see the HTML pages they put on a board.** Board pictures from whiteboard view, whiteboard render and the board picture export showed a page card as a labelled placeholder, so an agent could not check a page it made, such as a chart with overlapping labels. They now show the page as it looks, after its scripts run, when Chrome, Edge, Brave or Chromium is installed on the machine. Without one, the card is still a placeholder. The picture is drawn with no network, so the page shows its dial values but not a library it loads from the web; a page that should look right in a board picture keeps its scripts in its own files.
 - **A focused session in the Focus list keeps the focus.** When its row moved, or rows were added around it, focus could fall to the page. It now stays when rows are added around it, and, in browsers that can move a row without detaching it, when its row moves.
 - **A second Enter after Cancel wake no longer cancels another wake.** When the session's wakes changed while the Wakes dialog was open, the keyboard moved to the first Cancel wake in the list, so pressing Enter again cancelled that one, which cannot be undone. The keyboard now stays on your wake, or goes to the list when that wake is gone.
 

@@ -9,13 +9,14 @@ import { decideShownKind, SHOWN_SNIFF_BYTES } from '../core/shown-files-core.ts'
 import { resolveFfmpegPath } from '../runtime-paths.ts';
 import { SHOWN_FILE_CAP_BYTES } from '../../shared/contracts/session.ts';
 import { BOARD_DECK_MIME, BOARD_DOC_CAP_BYTES, BOARD_MEDIA_EXTENSION_BY_MIME, BOARD_MEDIA_MAX_EDGE_PX, BOARD_SHEET_CAP_BYTES, BOARD_WORKBOOK_CAP_BYTES, BOARD_WORKBOOK_MIME, BOARD_WORKBOOK_UNPACKED_CAP_BYTES, BOARD_WORKBOOK_SHEETS_MAX, WHITEBOARD_LIMITS, boardWorkbookSheetFilename } from '../../shared/contracts/whiteboard.ts';
-import type { BoxMedia, Dial } from '../../shared/contracts/whiteboard.ts';
+import type { BoxMedia, Dial, DialValue } from '../../shared/contracts/whiteboard.ts';
 import { DIAL_MANIFEST_SCAN_BYTES, dialManifestOf } from '../core/dial-manifest-core.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { clock } from '../../shared/clock.ts';
 import { packFileMime } from '../packs/core/pack-core.ts';
 import { bundleIdOf, collectPageBundle, manifestOf } from './page-bundle.ts';
 import { readWorkbookSheets } from './workbook-reader.ts';
+import type { PageDrawer } from './page-drawing.ts';
 import type { BundleMember, StoredMember, UnloadedReference } from './page-bundle.ts';
 
 const ASSETS_FOLDER_NAME = 'assets';
@@ -24,6 +25,7 @@ const PREVIEW_MAX_EDGE_PX = 1024;
 const PREVIEW_WEBP_QUALITY = 85;
 const MAX_INPUT_PIXELS = 16384 * 16384;
 const PAGE_WIDTH_PX = 1280;
+const MAX_REMEMBERED_PAGE_DRAWINGS = 16;
 const PAGE_HEIGHT_PX = 800;
 const DOC_WIDTH_PX = 800;
 const DOC_HEIGHT_PX = 1000;
@@ -96,6 +98,8 @@ type MemberHashByPath = ReadonlyMap<string, string>;
 type Refusal = Extract<IngestOutcome, { ok: false }>;
 type MediaSize = { width: number; height: number; hasPreview: boolean };
 
+type PictureMedia = Pick<BoxMedia, 'kind' | 'asset' | 'mime'> & { dialValues?: Readonly<Record<string, DialValue>> };
+
 interface WhiteboardAssetStore {
   loaded: Promise<void>;
   has(assetId: string): boolean;
@@ -110,7 +114,7 @@ interface WhiteboardAssetStore {
   servableMemberOf(assetId: string, memberPath: string): ServableAsset | null;
   memberPathsOf(assetId: string): string[];
   mismatchOf(media: BoxMedia): string | null;
-  dataUriOf(media: Pick<BoxMedia, 'kind' | 'asset' | 'mime'>, drawnWidth: number, drawnHeight: number): Promise<string | null>;
+  dataUriOf(media: PictureMedia, drawnWidth: number, drawnHeight: number): Promise<string | null>;
   readDocText(media: Pick<BoxMedia, 'kind' | 'asset' | 'mime'>): Promise<string | null>;
   readDocTextStart(media: Pick<BoxMedia, 'kind' | 'asset' | 'mime'>): Promise<string | null>;
 }
@@ -356,7 +360,8 @@ async function dialsOf(pagePath: string, format: MediaFormat, name: string): Pro
   return manifest.ok ? manifest.dials : refusal(422, `${name} declares dials a board cannot take: ${manifest.error}`);
 }
 
-function createWhiteboardAssetStore({ boardsRoot, logger = console, now = clock.nowMs }: { boardsRoot: string; logger?: Pick<Console, 'warn'>; now?: () => number }): WhiteboardAssetStore {
+function createWhiteboardAssetStore({ boardsRoot, logger = console, now = clock.nowMs, drawPage = null }: { boardsRoot: string; logger?: Pick<Console, 'warn'>; now?: () => number; drawPage?: PageDrawer | null }): WhiteboardAssetStore {
+  const pageDrawingByKey = new Map<string, Promise<Buffer | null>>();
   const assetsRoot = path.join(boardsRoot, ASSETS_FOLDER_NAME);
   const storedByExtensionByAssetId = new Map<string, Map<string, StoredAsset>>();
   const heldUntilByAssetId = new Map<string, number>();
@@ -772,11 +777,40 @@ function createWhiteboardAssetStore({ boardsRoot, logger = console, now = clock.
     return firstChunk ? firstChunk.toString('utf8') : null;
   }
 
-  async function dataUriOf(media: Pick<BoxMedia, 'kind' | 'asset' | 'mime'>, drawnWidth: number, drawnHeight: number): Promise<string | null> {
-    const sourcePath = pictureSourceOf(media);
-    if (!sourcePath) return null;
+  function pageDrawingKeyOf(assetId: string, dialValues: Readonly<Record<string, DialValue>>): string {
+    const sortedDialValues = Object.entries(dialValues).sort(([leftName], [rightName]) => leftName.localeCompare(rightName));
+    return `${assetId}\n${JSON.stringify(sortedDialValues)}`;
+  }
+
+  async function drawStoredPage(assetId: string, dialValues: Readonly<Record<string, DialValue>>): Promise<Buffer | null> {
+    if (!drawPage) return null;
+    const screenshotPath = path.join(assetsRoot, `${INCOMING_PREFIX}${crypto.randomUUID()}.png`);
+    const isDrawn = await drawPage({ assetId, dialValues, screenshotPath, widthPx: PAGE_WIDTH_PX, heightPx: PAGE_HEIGHT_PX }).catch(() => false);
+    const screenshot = isDrawn ? await fsp.readFile(screenshotPath).catch(() => null) : null;
+    await fsp.rm(screenshotPath, { force: true }).catch(() => {});
+    return screenshot;
+  }
+
+  function rememberPageDrawing(drawingKey: string, drawing: Promise<Buffer | null>): void {
+    pageDrawingByKey.delete(drawingKey);
+    pageDrawingByKey.set(drawingKey, drawing);
+    const oldestKey = pageDrawingByKey.keys().next().value;
+    if (pageDrawingByKey.size > MAX_REMEMBERED_PAGE_DRAWINGS && oldestKey !== undefined) pageDrawingByKey.delete(oldestKey);
+  }
+
+  async function pageDrawingOf(media: Pick<BoxMedia, 'kind' | 'asset' | 'mime'>, dialValues: Readonly<Record<string, DialValue>>): Promise<Buffer | null> {
+    if (media.kind !== 'page' || !storedAs(media)) return null;
+    const drawingKey = pageDrawingKeyOf(media.asset, dialValues);
+    const drawing = pageDrawingByKey.get(drawingKey) ?? drawStoredPage(media.asset, dialValues);
+    rememberPageDrawing(drawingKey, drawing);
+    return drawing;
+  }
+
+  async function dataUriOf(media: PictureMedia, drawnWidth: number, drawnHeight: number): Promise<string | null> {
+    const pictureSource = pictureSourceOf(media) ?? await pageDrawingOf(media, media.dialValues ?? {});
+    if (!pictureSource) return null;
     const { default: sharp } = await import('sharp');
-    const drawn = await sharp(sourcePath, { animated: false, autoOrient: true, limitInputPixels: MAX_INPUT_PIXELS })
+    const drawn = await sharp(pictureSource, { animated: false, autoOrient: true, limitInputPixels: MAX_INPUT_PIXELS })
       .resize(Math.max(1, Math.round(drawnWidth)), Math.max(1, Math.round(drawnHeight)), { fit: 'inside', withoutEnlargement: true })
       .png()
       .toBuffer()
