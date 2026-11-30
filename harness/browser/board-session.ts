@@ -17,6 +17,7 @@ import { commitFile, pollFor } from './review-changes.ts';
 import { toggleChatView } from './chat-page.ts';
 import { createProject, git } from '../site-capture/isolated-glimmervoid.ts';
 
+const CARD_MENU_DIALOG_MS = 1_000;
 const BOARD_SESSION_TIMEOUT_MS = 20000;
 const ADDRESS_SETTLE_MS = 1500;
 const MESSAGE_BAR_SELECTOR = '.bs-pill textarea.chat-composer-input';
@@ -560,6 +561,7 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   await branchMenu.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
   await verifyLeavingStudioClosesCardMenu(page, branchCard);
   await verifyOnePressSwitchesCardMenu(page, root);
+  await verifyCardMenuItemsOpenTheirDialogs(page, branchCard);
   await branchCard.locator('[data-action="board-session-agent-menu"]').click();
   await branchCard.locator('[data-action="board-session-agent-close"]').click();
   const closeRefusal = branchCard.locator('.bs-card-refusal:not([hidden])');
@@ -640,6 +642,47 @@ async function verifyLeavingStudioClosesCardMenu(page: Page, branchCard: Locator
   await page.locator('#tab-board-session').click();
   await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await assertCardMenuGone(page, 'coming back to Studio');
+}
+
+async function verifyCardMenuItemsOpenTheirDialogs(page: Page, branchCard: Locator): Promise<void> {
+  const menuButton = branchCard.locator('[data-action="board-session-agent-menu"]');
+  const choices = [
+    { item: 'account', title: /^Switch account$/, how: 'Enter' },
+    { item: 'account', title: /^Switch account$/, how: 'click' },
+    { item: 'restart', title: /^Restart/, how: 'Enter' },
+    { item: 'restart', title: /^Restart/, how: 'click' },
+  ] as const;
+  for (const { item, title, how } of choices) {
+    const menuItem = branchCard.locator(`[data-action="board-session-agent-${item}"]`);
+    if (how === 'Enter') {
+      await menuButton.focus();
+      await page.keyboard.press('Enter');
+      await menuItem.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+      await menuItem.focus();
+      await page.keyboard.press('Enter');
+    }
+    if (how === 'click') {
+      await menuButton.click();
+      await menuItem.click();
+    }
+    const dialog = page.getByRole('dialog', { name: title });
+    await dialog.waitFor({ timeout: CARD_MENU_DIALOG_MS });
+    const dialogHeld = await dialog.evaluate((shownDialog, holdMs) => new Promise<{ isOpen: boolean; isFocusInside: boolean }>((resolve) => {
+      const startedAt = performance.now();
+      const look = () => {
+        if (shownDialog.checkVisibility() && performance.now() - startedAt < holdMs) {
+          requestAnimationFrame(look);
+          return;
+        }
+        resolve({ isOpen: shownDialog.checkVisibility(), isFocusInside: shownDialog.contains(document.activeElement) });
+      };
+      look();
+    }), CARD_MENU_DIALOG_MS);
+    assert.deepEqual(dialogHeld, { isOpen: true, isFocusInside: true }, `choosing ${item} by ${how} leaves its dialog open with the focus inside`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+    assert.equal(await menuButton.evaluate((element) => element === document.activeElement), true, `after Escape in the dialog ${item} opened by ${how}, the focus is on the card's menu button`);
+  }
 }
 
 async function verifyOnePressSwitchesCardMenu(page: Page, root: Locator): Promise<void> {

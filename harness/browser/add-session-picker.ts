@@ -16,6 +16,8 @@ const SIGNED_OUT_ACCOUNT_LABEL = 'Harness Work';
 const STARTING_TEXT = 'Starting the session';
 const LAUNCHER_LABEL = 'Harness launcher';
 const HARNESS_LAUNCHER = { pack: 'harness-pack', id: 'harness-launcher', label: LAUNCHER_LABEL, agent: 'claude-code', model: null, effort: null, project: 'scan-alpha', disabledReason: null };
+const ACCOUNT_MENU_TIMEOUT_MS = 1_000;
+const MENU_ACCOUNT_IDS = ['harness-one', 'harness-two', 'harness-three', 'harness-four', 'harness-five'];
 const PACKS_COLLECTION_URL = '/state/collections/packs.ts';
 const DEFINE_COLLECTION_URL = '/state/define-collection.ts';
 
@@ -484,6 +486,61 @@ async function verifyWorkspacePicks(page: Page, dialog: Locator, trigger: Locato
   assert.equal(await trigger.evaluate((element) => element === document.activeElement), true, 'Escape from the workspace find field closes the dialog and returns focus to its trigger');
 }
 
+async function openLowestAccountMenu(page: Page): Promise<Locator> {
+  const menuButton = page.locator('.settings-accounts-card').first().locator('[data-action="agent-account-menu"]').last();
+  await menuButton.evaluate((element) => element.closest('.settings-accounts-row')?.scrollIntoView({ block: 'end' }));
+  await menuButton.click();
+  await page.locator('.settings-accounts-menu-panel:visible').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  return menuButton;
+}
+
+async function verifyAccountMenu(page: Page, faults: ControlFaultController): Promise<void> {
+  const signedIn = { state: 'signed-in', reason: null, verificationUrl: null, userCode: null, needsPastedCode: false };
+  faults.overrideServerFrames('agent-accounts', {
+    accounts: [null, ...MENU_ACCOUNT_IDS].map((accountId) => ({ agent: 'claude-code', accountId, label: accountId ?? 'Personal', plan: null, usedBy: [], lanes: [], isDefault: accountId === null, isPending: false, detail: null, login: signedIn })),
+  });
+  const isPhoneLayout = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
+  if (isPhoneLayout) {
+    await page.locator('button.phone-nav-item[aria-expanded]').first().click();
+    await page.locator('button.phone-nav-menu-item[data-screen="settings"]').first().click();
+  }
+  if (!isPhoneLayout) await page.locator('#tab-settings').click();
+  await page.locator('[data-settings-section="machine-accounts"]').first().click();
+  await page.locator('[data-action="agent-account-menu"]').nth(MENU_ACCOUNT_IDS.length - 1).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const menuButton = await openLowestAccountMenu(page);
+  const isWholeMenuShown = await page.waitForFunction(() => [...document.querySelectorAll('.settings-accounts-menu-panel [role="menuitem"]')].filter((item) => item.checkVisibility()).length === 3
+    && [...document.querySelectorAll('.settings-accounts-menu-panel [role="menuitem"]')].filter((item) => item.checkVisibility()).every((item) => {
+      const bounds = item.getBoundingClientRect();
+      const corners = [[bounds.left + 4, bounds.top + 2], [bounds.right - 4, bounds.bottom - 2]];
+      return corners.every(([x, y]) => item.contains(document.elementFromPoint(x, y)));
+    }), undefined, { timeout: ACCOUNT_MENU_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(isWholeMenuShown, true, 'the menu of the lowest account shows every item on the screen');
+  await page.keyboard.press('Escape');
+  await expectFocusInside(menuButton, 'Escape returns focus to the account menu button');
+  for (const [itemName, cancelWith] of [['Rename', 'Enter'], ['Remove', 'Escape']]) {
+    await menuButton.focus();
+    await page.keyboard.press('Enter');
+    const item = page.getByRole('menuitem', { name: itemName, exact: true });
+    await item.waitFor({ timeout: ACCOUNT_MENU_TIMEOUT_MS });
+    await item.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.locator('dialog[open]');
+    await dialog.waitFor({ timeout: ACCOUNT_MENU_TIMEOUT_MS });
+    assert.equal(await dialog.count(), 1, `${itemName} by Enter leaves its dialog open`);
+    await expectFocusInside(dialog, `${itemName} puts the focus in its dialog`);
+    if (cancelWith === 'Enter') await dialog.getByRole('button', { name: 'Cancel' }).focus();
+    await page.keyboard.press(cancelWith);
+    await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+    await expectFocusInside(menuButton, `cancelling ${itemName} returns focus to the account menu button`);
+  }
+  await openLowestAccountMenu(page);
+  if (isPhoneLayout) await page.evaluate(() => history.back());
+  if (!isPhoneLayout) await page.keyboard.press('Alt+PageUp');
+  const isPageFree = await page.waitForFunction(() => !document.querySelector('.settings-accounts-menu-panel')?.checkVisibility()
+    && getComputedStyle(document.body).pointerEvents !== 'none', undefined, { timeout: ACCOUNT_MENU_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(isPageFree, true, 'leaving Settings with an account menu open leaves no menu and a page that takes presses');
+}
+
 export async function verifyAddSessionPicker(page: Page, faults: ControlFaultController): Promise<AddSessionPickerCheckResult> {
   const trigger = page.locator('[data-action="add-session"]:visible').first();
   const dialog = page.locator('.add-session-dialog');
@@ -507,7 +564,8 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyRememberedPicksWhateverReplyOrder(page, dialog, trigger, faults, pickedSetup.wordText);
     await verifyLoadErrors(page, dialog, trigger, faults);
     await verifyPathBoxEnter(page, dialog, trigger, faults);
-    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, settings and agent load errors, path box IME and Enter, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus' };
+    await verifyAccountMenu(page, faults);
+    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, settings and agent load errors, path box IME and Enter, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {

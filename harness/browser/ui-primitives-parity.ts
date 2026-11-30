@@ -46,25 +46,19 @@ const MODULE_URLS = {
   notice: '/ui/notice.ts',
   noticeSolid: '/ui/Notice.tsx',
   popupMenu: '/ui/popup-menu.ts',
-  popupMenuSolid: '/ui/PopupMenu.tsx',
 } as const;
 
 interface LoadedParityModules {
   mountIsland: typeof mountIsland;
   createLineIcon: (path: string, strokeWidth?: string) => SVGElement;
   CLOSE_ICON_PATH: string;
-  MENU_ICON_PATH: string;
-  popupMenu: (options: Record<string, unknown>) => unknown;
-  PopupMenu: SolidComponentFn;
   createPressable: (className: string, text?: string) => HTMLButtonElement;
   Pressable: SolidComponentFn;
   button: (options: Record<string, unknown>) => HTMLButtonElement;
   linkButton: (options: Record<string, unknown>) => HTMLAnchorElement;
-  menuButton: (options: Record<string, unknown>) => HTMLButtonElement;
   outlineIconButton: (options: Record<string, unknown>) => { element: HTMLButtonElement; setState: (state: string) => void };
   Button: SolidComponentFn;
   LinkButton: SolidComponentFn;
-  MenuButton: SolidComponentFn;
   OutlineIconButton: SolidComponentFn;
   textInput: (options?: Record<string, unknown>) => HTMLInputElement;
   textArea: (options?: Record<string, unknown>) => HTMLTextAreaElement;
@@ -103,8 +97,6 @@ interface LoadedParityModules {
   createNotice: (options: Record<string, unknown>) => { element: HTMLDivElement; show: (content: Record<string, unknown>) => void; hide: () => void };
   Notice: SolidComponentFn;
 }
-
-const TYPEAHEAD_PAUSE_PAST_RESET_MS = 650;
 
 export async function verifyUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResult> {
   const solidDiagnostics: string[] = [];
@@ -164,8 +156,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       copyButtonSolidMod,
       noticeMod,
       noticeSolidMod,
-      popupMenuMod,
-      popupMenuSolidMod,
     ] = await Promise.all([
       import(urls.island),
       import(urls.svgDom),
@@ -201,26 +191,19 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.copyButtonSolid),
       import(urls.notice),
       import(urls.noticeSolid),
-      import(urls.popupMenu),
-      import(urls.popupMenuSolid),
     ]);
 
     const modules: LoadedParityModules = {
       mountIsland: islandMod.mountIsland,
       createLineIcon: svgDomMod.createLineIcon,
       CLOSE_ICON_PATH: svgDomMod.CLOSE_ICON_PATH,
-      MENU_ICON_PATH: svgDomMod.MENU_ICON_PATH,
-      popupMenu: popupMenuMod.popupMenu,
-      PopupMenu: popupMenuSolidMod.PopupMenu,
       createPressable: pressableMod.createPressable,
       Pressable: pressableSolidMod.Pressable,
       button: buttonMod.button,
       linkButton: buttonMod.linkButton,
-      menuButton: buttonMod.menuButton,
       outlineIconButton: buttonMod.outlineIconButton,
       Button: buttonSolidMod.Button,
       LinkButton: buttonSolidMod.LinkButton,
-      MenuButton: buttonSolidMod.MenuButton,
       OutlineIconButton: buttonSolidMod.OutlineIconButton,
       textInput: textInputMod.textInput,
       textArea: textInputMod.textArea,
@@ -391,11 +374,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'button/link',
         buildImperative: () => modules.linkButton({ variant: 'secondary', label: 'Docs', href: 'https://example.com', size: 'small' }),
         renderSolid: () => modules.LinkButton({ variant: 'secondary', label: 'Docs', href: 'https://example.com', size: 'small' }),
-      },
-      {
-        name: 'button/menu',
-        buildImperative: () => modules.menuButton({ label: 'More', action: 'open-menu' }),
-        renderSolid: () => modules.MenuButton({ label: 'More', action: 'open-menu' }),
       },
       {
         name: 'button/outline-icon-toggle',
@@ -830,24 +808,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
     })();
     if (tipReportFailure) return { ok: false, detail: tipReportFailure };
 
-    const menuButtonRefFailure = (() => {
-      const referencedElements: HTMLButtonElement[] = [];
-      const failure = assertParity(
-        'button/menu-ref',
-        () => modules.menuButton({ label: 'Account actions', action: 'agent-account-menu' }),
-        () => modules.MenuButton({
-          label: 'Account actions',
-          action: 'agent-account-menu',
-          ref: (element: HTMLButtonElement) => { referencedElements.push(element); },
-        }),
-      );
-      if (failure) return failure;
-      if (referencedElements.length !== 1) return `button/menu-ref: MenuButton ref ran ${referencedElements.length} times`;
-      if (referencedElements[0].dataset.action !== 'agent-account-menu') return 'button/menu-ref: MenuButton ref received a different element than it rendered';
-      return null;
-    })();
-    if (menuButtonRefFailure) return { ok: false, detail: menuButtonRefFailure };
-
     const pressKeysOn = (field: HTMLInputElement | HTMLTextAreaElement, entries: string[]): string[] => {
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
@@ -899,44 +859,7 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       }
     }
 
-    const popoverOnlyAttributes = ['popovertarget', 'popovertargetaction', 'aria-controls'];
-    const triggerCases = [
-      {
-        name: 'popup-menu/icon-trigger',
-        buildImperativeTrigger: () => modules.menuButton({ label: 'Board actions', action: 'open-board-menu' }),
-        renderSolid: () => modules.PopupMenu({
-          triggerLabel: 'Board actions',
-          triggerAction: 'open-board-menu',
-          triggerIcon: modules.createLineIcon(modules.MENU_ICON_PATH, '1.5'),
-          items: [],
-        }),
-      },
-    ];
-    for (const triggerCase of triggerCases) {
-      const imperativeHost = document.createElement('div');
-      const solidHost = document.createElement('div');
-      document.body.append(imperativeHost, solidHost);
-      const imperativeTrigger = triggerCase.buildImperativeTrigger();
-      const imperativeMenu = document.createElement('div');
-      const imperativeController = new AbortController();
-      imperativeHost.append(imperativeTrigger, imperativeMenu);
-      modules.popupMenu({ trigger: imperativeTrigger, menu: imperativeMenu, signal: imperativeController.signal });
-      const dispose = modules.mountIsland(solidHost, () => triggerCase.renderSolid() as never);
-      const solidTrigger = solidHost.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
-      const solidTriggerCopy = solidTrigger?.cloneNode(true) as HTMLButtonElement | undefined;
-      for (const attributeName of popoverOnlyAttributes) solidTriggerCopy?.removeAttribute(attributeName);
-      const expected = JSON.stringify(snapshotNode(imperativeTrigger));
-      const actual = solidTriggerCopy ? JSON.stringify(snapshotNode(solidTriggerCopy)) : 'no Solid trigger';
-      dispose();
-      imperativeController.abort();
-      imperativeHost.remove();
-      solidHost.remove();
-      if (expected !== actual) {
-        return { ok: false, detail: `${triggerCase.name}: DOM mismatch\n  expected: ${expected}\n  actual:   ${actual}` };
-      }
-    }
-
-    return { ok: true, detail: `${cases.length} UI primitive parity cases, MenuButton ref, ${textFieldKeydownCases.length} keydown and ${triggerCases.length} PopupMenu trigger checks matched` };
+    return { ok: true, detail: `${cases.length} UI primitive parity cases and ${textFieldKeydownCases.length} keydown checks matched` };
   }, MODULE_URLS);
 
   if (!staticResult.ok) return staticResult;
@@ -946,12 +869,10 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
 }
 
 async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityResult> {
-  const setupError = await page.evaluate(async (urls: { island: string; pressable: string; popupMenu: string; popupMenuSolid: string }) => {
-    const [islandMod, pressableMod, popupMenuMod, popupMenuSolidMod] = await Promise.all([
-      import(urls.island),
+  const setupError = await page.evaluate(async (urls: { pressable: string; popupMenu: string }) => {
+    const [pressableMod, popupMenuMod] = await Promise.all([
       import(urls.pressable),
       import(urls.popupMenu),
-      import(urls.popupMenuSolid),
     ]);
 
     const mountRoot = document.createElement('div');
@@ -974,40 +895,7 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
     outsideButton.style.zIndex = '9999';
     mountRoot.append(outsideButton);
 
-    const solidHost = document.createElement('div');
-    solidHost.id = 'popup-menu-solid-host';
-    mountRoot.append(solidHost);
-
-    const selectedItems: string[] = [];
-    const recordSelection = (entry: string) => {
-      selectedItems.push(entry);
-      mountRoot.dataset.selected = selectedItems.join(',');
-    };
     const labels = ['Alpha', 'Beta', 'Restart', 'Remove', 'Snooze'];
-    let docEscapeCount = 0;
-    const onDocEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      docEscapeCount += 1;
-      mountRoot.dataset.docEscapes = String(docEscapeCount);
-    };
-    document.addEventListener('keydown', onDocEscape);
-
-    const disposeSolid = islandMod.mountIsland(solidHost, () => popupMenuSolidMod.PopupMenu({
-      id: 'solid-popup-menu-panel',
-      triggerLabel: 'Solid menu',
-      triggerAction: 'solid-popup-trigger',
-      menuLabel: 'Solid actions',
-      items: labels.map((label) => ({
-        id: label.toLowerCase(),
-        label,
-        tone: label === 'Remove' ? 'danger' : label === 'Restart' ? 'warning' : 'neutral',
-        onSelect: () => {
-          recordSelection(label);
-          if (label === 'Alpha') outsideButton.focus();
-        },
-      })),
-    }));
-
     const imperativeHost = document.createElement('div');
     imperativeHost.id = 'popup-menu-imperative-host';
     imperativeHost.className = 'session-overflow';
@@ -1023,7 +911,6 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
       const item = popupMenuMod.buildMenuItem(label, 'visible', {
         tone: label === 'Remove' ? 'danger' : label === 'Restart' ? 'warning' : 'neutral',
       });
-      item.addEventListener('click', () => recordSelection(`imp:${label}`), { signal: imperativeController.signal });
       imperativeMenu.append(item);
     }
     imperativeHost.append(imperativeTrigger, imperativeMenu);
@@ -1035,17 +922,13 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
     });
 
     mountRoot.addEventListener('popup-menu-cleanup', () => {
-      document.removeEventListener('keydown', onDocEscape);
-      disposeSolid();
       imperativeController.abort();
       mountRoot.remove();
     }, { once: true });
     return null;
   }, {
-    island: MODULE_URLS.island,
     pressable: MODULE_URLS.pressable,
     popupMenu: MODULE_URLS.popupMenu,
-    popupMenuSolid: MODULE_URLS.popupMenuSolid,
   });
 
   if (setupError) return { ok: false, detail: setupError };
@@ -1066,97 +949,12 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
       };
     }, [triggerSelector, menuSelector]);
 
-    const solidTrigger = 'button[data-action="solid-popup-trigger"]';
-    const solidMenu = '#solid-popup-menu-panel';
     const impTrigger = 'button[data-action="imperative-popup-trigger"]';
     const impMenu = '#imperative-popup-menu-panel';
 
-    await page.locator(solidTrigger).click();
-    let snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (!snap.popoverOpen || snap.hidden || snap.expanded !== 'true' || snap.dataState !== 'open') {
-      return { ok: false, detail: `PopupMenu click open failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.locator(solidTrigger).click();
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.popoverOpen || !snap.hidden || snap.expanded !== 'false' || snap.dataState !== 'closed') {
-      return { ok: false, detail: `PopupMenu trigger click toggle close failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.locator(solidTrigger).focus();
-    await page.keyboard.press('ArrowDown');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (!snap.popoverOpen || snap.activeText !== 'Alpha') {
-      return { ok: false, detail: `PopupMenu ArrowDown open failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.keyboard.press('ArrowDown');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.activeText !== 'Beta') return { ok: false, detail: `PopupMenu ArrowDown next failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('End');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.activeText !== 'Snooze') return { ok: false, detail: `PopupMenu End failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('Home');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.activeText !== 'Alpha') return { ok: false, detail: `PopupMenu Home failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('ArrowUp');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.activeText !== 'Snooze') return { ok: false, detail: `PopupMenu ArrowUp wrap failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('r');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.activeText !== 'Restart') return { ok: false, detail: `PopupMenu typeahead r failed: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('r');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.activeText !== 'Remove') return { ok: false, detail: `PopupMenu typeahead repeat r failed: ${JSON.stringify(snap)}` };
-
-    await page.waitForTimeout(TYPEAHEAD_PAUSE_PAST_RESET_MS);
-    await page.keyboard.press('s');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.activeText !== 'Snooze') return { ok: false, detail: `PopupMenu typeahead after a pause starts a new search: ${JSON.stringify(snap)}` };
-
-    await page.keyboard.press('Escape');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    const docEscapes = await page.evaluate(() => Number(document.getElementById('popup-menu-parity-host')?.dataset.docEscapes ?? '0'));
-    if (snap.popoverOpen || !snap.hidden || !snap.activeIsTrigger || docEscapes !== 0) {
-      return { ok: false, detail: `PopupMenu Escape dismiss + focus return + stopPropagation failed: ${JSON.stringify({ snap, docEscapes })}` };
-    }
-
-    await page.locator(solidTrigger).click();
-    await page.keyboard.press('r');
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (!snap.popoverOpen || snap.activeText !== 'Restart') {
-      return { ok: false, detail: `PopupMenu click-open trigger typeahead failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.locator('#popup-menu-outside').click();
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.popoverOpen || !snap.hidden || snap.activeIsTrigger) {
-      return { ok: false, detail: `PopupMenu light dismiss failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.locator(solidTrigger).click();
-    await page.locator(`${solidMenu} [data-menu-item="alpha"]`).click();
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    if (snap.popoverOpen || !snap.hidden || snap.activeId !== 'popup-menu-outside') {
-      return { ok: false, detail: `PopupMenu onSelect focus handoff failed: ${JSON.stringify(snap)}` };
-    }
-
-    await page.locator(solidTrigger).click();
-    await page.locator(`${solidMenu} [data-menu-item="beta"]`).click();
-    snap = await readMenuSnapshot(solidTrigger, solidMenu);
-    const selectedAfterSolid = await page.evaluate(() => (document.getElementById('popup-menu-parity-host')?.dataset.selected ?? '').split(',').filter(Boolean));
-    if (snap.popoverOpen || !snap.hidden || !snap.activeIsTrigger || !selectedAfterSolid.includes('Beta')) {
-      return { ok: false, detail: `PopupMenu item select failed: ${JSON.stringify({ snap, selectedAfterSolid })}` };
-    }
-
     await page.locator(impTrigger).click();
     await page.keyboard.press('r');
-    snap = await readMenuSnapshot(impTrigger, impMenu);
+    let snap = await readMenuSnapshot(impTrigger, impMenu);
     if (snap.hidden || snap.activeText !== 'Restart') {
       return { ok: false, detail: `popupMenu click-open trigger typeahead (skipping disabled Readonly) failed: ${JSON.stringify(snap)}` };
     }
@@ -1198,7 +996,7 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
       return { ok: false, detail: `popupMenu light dismiss failed: ${JSON.stringify(snap)}` };
     }
 
-    return { ok: true, detail: 'PopupMenu (Popover API) + popupMenu (imperative) keyboard, typeahead, Escape, and light dismiss passed' };
+    return { ok: true, detail: 'popupMenu keyboard, typeahead, Escape, and light dismiss passed' };
   } finally {
     await page.evaluate(() => {
       document.getElementById('popup-menu-parity-host')?.dispatchEvent(new Event('popup-menu-cleanup'));

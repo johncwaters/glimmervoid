@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A failed save to the age file no longer repeats what the age file writer printed.** The writer is given the typed value, so its output could hold it. The message now says only which step failed and, when the writer ran, for which secret.
+- **An agent account's menu in Settings opens where it fits.** The lowest account menus could open partly below the view; they now open upward. The menu's first item has the focus as it opens, Tab stays in the menu, and a press outside only closes it.
+- **Closing a dialog opened from a Studio agent card's menu returns the focus to the menu button.** After Restart or Model and account, Escape in the dialog left the focus on the page.
 
 ## [0.68.1] - 2026-11-30
 

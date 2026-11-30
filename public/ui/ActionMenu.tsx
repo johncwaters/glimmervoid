@@ -3,10 +3,12 @@ import { For, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { MENU_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { buttonDescriptor } from './button-core.ts';
+import type { MenuItemTone } from './popup-menu-core.ts';
 
 interface ActionMenuItem {
   label: string;
   action: string;
+  tone?: MenuItemTone;
   onSelect: () => void;
 }
 
@@ -16,7 +18,7 @@ interface ActionMenuProps {
   hidden?: boolean;
   menuClass: string;
   itemClass: string;
-  itemTextClass: string;
+  itemTextClass?: string;
   items: readonly ActionMenuItem[];
   open: boolean;
   onOpenChange: (isOpen: boolean) => void;
@@ -24,15 +26,21 @@ interface ActionMenuProps {
 
 export function ActionMenu(props: ActionMenuProps): JSX.Element {
   const trigger = createMemo(() => buttonDescriptor({ variant: 'icon', size: 'small', label: props.label, action: props.action, hidden: props.hidden }));
+  let chosenItem: ActionMenuItem | null = null;
+  const runChosenItem = (): void => {
+    const item = chosenItem;
+    chosenItem = null;
+    item?.onSelect();
+  };
   return (
-    <DropdownMenu open={props.open} onOpenChange={(isOpen) => props.onOpenChange(isOpen)} preventScroll={false} placement="bottom-end" gutter={2} shift={-4}>
+    <DropdownMenu open={props.open} onOpenChange={(isOpen) => { if (isOpen) chosenItem = null; props.onOpenChange(isOpen); }} preventScroll={false} placement="bottom-end" gutter={2} shift={-4}>
       <DropdownMenu.Trigger class={trigger().className} data-variant={trigger().variant} data-size={trigger().size} data-action={trigger().action} aria-label={trigger().ariaLabel} hidden={trigger().hidden}>
         {createLineIcon(MENU_ICON_PATH, '1.5')}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content class={props.menuClass}>
+      <DropdownMenu.Content class={props.menuClass} onCloseAutoFocus={() => { if (!props.open) queueMicrotask(runChosenItem); }}>
         <For each={props.items}>
           {(item) => (
-            <DropdownMenu.Item as="button" class={props.itemClass} data-action={item.action} onSelect={() => item.onSelect()}>
+            <DropdownMenu.Item as="button" class={props.itemClass} data-action={item.action} data-tone={item.tone} onSelect={() => { chosenItem = item; }}>
               <span class={props.itemTextClass}>{item.label}</span>
             </DropdownMenu.Item>
           )}

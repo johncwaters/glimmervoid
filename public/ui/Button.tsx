@@ -1,6 +1,5 @@
 import { Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { createLineIcon, MENU_ICON_PATH } from '../svg-dom.ts';
 import {
   buttonDescriptor,
   linkButtonDescriptor,
@@ -50,13 +49,6 @@ type LinkButtonProps = {
   label: string;
   href: string;
   size?: ButtonSize;
-};
-
-type MenuButtonProps = {
-  label: string;
-  action: string;
-  onClick?: (event: MouseEvent) => void;
-  ref?: (element: HTMLButtonElement) => void;
 };
 
 type OutlineIconButtonProps<State extends Exclude<OutlineState, 'idle'>> = Omit<CommonButtonProps, 'shortcutKey'> & {
@@ -132,20 +124,6 @@ export function LinkButton(props: LinkButtonProps): JSX.Element {
     >
       {descriptor().label}
     </a>
-  );
-}
-
-export function MenuButton(props: MenuButtonProps): JSX.Element {
-  return (
-    <Button
-      ref={props.ref}
-      variant="icon"
-      size="small"
-      label={props.label}
-      icon={createLineIcon(MENU_ICON_PATH, '1.5')}
-      action={props.action}
-      onClick={(event) => props.onClick?.(event)}
-    />
   );
 }
 

@@ -13,6 +13,7 @@ import type { SettingsSection, SettingsSetting } from '#shared/settings/registry
 import { SETTINGS_MOVED_SETTINGS, SETTINGS_REGISTRY, SETTINGS_SECTION_ALIASES } from '#shared/settings/registry.ts';
 import type { SettingsSearchResult } from '#shared/settings/registry-core.ts';
 import { parseSettingsHash, scoreSettingsSearch } from '#shared/settings/registry-core.ts';
+import { closeSettingsAccountMenu } from './SettingsAccountMenu.tsx';
 import { checkUpdatesIfStale, isAwaitingUpdateStatusForAutoCheck, notifyPhoneSettingsScreenChanged, onSettingsUiEvent, setPhoneSettingsScreenProbe, takePendingSettingsActivation } from './settings-panel-bridge.ts';
 import type { SettingsUiEvent } from './settings-panel-bridge.ts';
 import {
@@ -65,6 +66,7 @@ function currentPhoneSettingsScreen(): string {
 function commitPanelState(nextState: SettingsPanelState) {
   const previousScreen = currentPhoneSettingsScreen();
   setPanelState(nextState);
+  closeSettingsAccountMenu();
   if (currentPhoneSettingsScreen() === previousScreen) return;
   flush();
   notifyPhoneSettingsScreenChanged();
@@ -332,7 +334,11 @@ export function showMountedSettingsPanel(root: HTMLElement) {
   reloadCustomSounds();
   settingsViewVisibilityObserver?.disconnect();
   settingsViewVisibilityObserver = new IntersectionObserver((entries) => {
-    if (entries.some((entry) => entry.isIntersecting)) reloadCustomSounds();
+    if (entries.some((entry) => entry.isIntersecting)) {
+      reloadCustomSounds();
+      return;
+    }
+    closeSettingsAccountMenu();
   });
   settingsViewVisibilityObserver.observe(root);
   activatePendingSection();

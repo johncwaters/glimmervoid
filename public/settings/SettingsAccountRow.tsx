@@ -60,6 +60,7 @@ export function SettingsAccountRow(props: SettingsAccountRowProps): JSX.Element 
       <Show when={props.row.menuAccountId} fallback={<span />}>
         {(accountId) => (
           <SettingsAccountMenu
+            accountId={accountId()}
             label={props.row.menuLabel}
             onRename={() => openRenameAccountDialog(accountId(), account.label)}
             onSignInAgain={() => openAgentAccountDialog(props.agent, accountId())}

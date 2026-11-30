@@ -18,6 +18,10 @@ const SOLID_ONLY_CORES = new Set([
   'tabs',
 ]);
 
+const IMPERATIVE_ONLY_CORES = new Set([
+  'popup-menu',
+]);
+
 const ALLOWED_OMITTED_INPUTS = new Map<string, string>([
   ['public/ui/Button.tsx|OutlineIconButton|buttonDescriptor|shortcutKey', 'matches button.ts Omit<CommonButtonOptions, shortcutKey>'],
   ['public/ui/Checkbox.tsx|Checkbox|choiceDescriptor|name', 'matches checkbox.ts where only Radio accepts name'],
@@ -578,7 +582,7 @@ test('every public/ui core option and descriptor field is consumed by both imper
 
     const solidFile = `${kebabToPascal(baseName)}.tsx`;
     const solidFullPath = path.join(UI_DIR, solidFile);
-    if (!fs.existsSync(solidFullPath)) {
+    if (!fs.existsSync(solidFullPath) && !IMPERATIVE_ONLY_CORES.has(baseName)) {
       allViolations.push(`${coreRelPath}: missing Solid shell public/ui/${solidFile}`);
     }
     if (fs.existsSync(solidFullPath)) {
