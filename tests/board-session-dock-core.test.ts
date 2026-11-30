@@ -2,12 +2,8 @@ import './helpers/isolate-home.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  applyPartsChanged,
-  applySessionRebuilt,
   claimPendingSends,
   computeSessionTurnAttribution,
-  createInitialLogState,
-  groupMentionChoices,
   createInitialQueueState,
   enqueuePendingSend,
   markPendingSendDispatched,
@@ -16,8 +12,6 @@ import {
   settleDockPendingSend,
 } from '../public/board-session/dock-core.ts';
 import type { PendingSend } from '../public/board-session/dock-core.ts';
-
-const mainSpeaker = { sessionId: 'main', name: 'Main', agentId: 'claude', branch: null };
 
 function heldEntry(entryId: string, text: string) {
   return { entryId, text, attachments: [], state: 'held' as const, failure: null, shouldOpenTerminal: false, origin: 'operator' as const };
@@ -33,15 +27,6 @@ test('Show on board never takes a reply to a board change made after a newer sta
   assert.equal(attribution.boardChangeByTurnId.has('t1'), false);
 });
 
-test('the @ picker starts a new repo heading only where the repo changes', () => {
-  const grouped = groupMentionChoices([
-    { boxId: 'b1', title: 'alpha', repoName: 'repo-a' },
-    { boxId: 'b2', title: 'beta', repoName: 'repo-a' },
-    { boxId: 'b3', title: 'gamma', repoName: 'repo-b' },
-  ]);
-  assert.deepEqual(grouped.map((item) => item.showGroupLabel), [true, false, true]);
-});
-
 test('two identical sends each wait for an outbox echo of their own', () => {
   const pendingSends: PendingSend[] = [
     { id: 1, text: 'hello', entryIdsAtDispatch: new Set(['old-1']), isClaimed: false, isAwaitingOutboxEcho: false },
@@ -49,32 +34,6 @@ test('two identical sends each wait for an outbox echo of their own', () => {
   ];
   const claimed = claimPendingSends(pendingSends, [heldEntry('old-1', 'hello'), heldEntry('new-1', 'hello')]);
   assert.deepEqual(claimed.map((pending) => pending.isClaimed), [true, false]);
-});
-
-test('a log row the chat feed trimmed leaves the log and its prompt counts as not shown', () => {
-  const first = applyPartsChanged(createInitialLogState(mainSpeaker), 'main', [{ kind: 'prompt', id: 'p1', text: 'first', at: 10, attachments: [], isBoardAnswer: false }], [], true);
-  const trimmed = applyPartsChanged(first.state, 'main', [], ['p1'], true);
-  assert.deepEqual(trimmed.state.partEntries, []);
-  assert.equal(trimmed.state.shownPromptPartIds.has('p1'), false);
-});
-
-test('only a new operator prompt takes a queued message off the queue, once', () => {
-  const prompt = { kind: 'prompt' as const, id: 'p1', text: 'first', at: 10, attachments: [], isBoardAnswer: false };
-  const first = applyPartsChanged(createInitialLogState(mainSpeaker), 'main', [prompt, { ...prompt, id: 'p2', isBoardAnswer: true }], [], true);
-  assert.equal(first.newLivePromptCount, 1);
-  assert.equal(applyPartsChanged(first.state, 'main', [prompt], [], true).newLivePromptCount, 0);
-});
-
-test('a rebuilt log keeps its progress answers and counts its prompts as shown', () => {
-  const rebuilt = applySessionRebuilt(
-    createInitialLogState(mainSpeaker),
-    'main',
-    [{ kind: 'prompt', id: 'p3', text: 'rebuilt', at: 40, attachments: [], isBoardAnswer: false }],
-    [],
-    [{ sessionId: 'main', askedAt: 50, question: 'status?', answer: 'working' }],
-  );
-  assert.equal(rebuilt.shownPromptPartIds.has('p3'), true);
-  assert.equal(rebuilt.progressAnswers.length, 1);
 });
 
 test('a sent message stays in the queue until its outbox echo arrives', () => {

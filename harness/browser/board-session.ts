@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Locator, Page } from 'playwright-core';
+import type { Locator, Page, WebSocket as PageWebSocket } from 'playwright-core';
 import { BOARD_ASK_QUESTION, DIRECTOR_DIGEST_TEXT, DIRECTOR_MISFIT_TEXT, RESUMED_AFTER_QUESTION_TEXT, SHOWN_PAGE_REPLY, SHOWN_PAGE_TICKED_TEXT, SHOW_CARD_BELOW_COMMAND, STUDIO_PROGRESS_ANSWER } from './cases-core.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readableFloorScale } from '../../public/board-session/board-session-core.ts';
+import { PROGRESS_QUESTION_MAX_CHARS } from '../../shared/contracts/control/board-session-messages.ts';
 import { boardElementsOf, boardOf, boxBoardRectsOf, boxScreenRectsOf, cameraOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, hoverBoardBoxWhere, screenRectOn, showBoardInFocus, shownBoardOf } from './boards.ts';
 import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
 import type { ControlFaultController } from './continuity.ts';
@@ -14,7 +15,7 @@ import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_P
 import type { Element as BoardElement } from '../../shared/contracts/whiteboard.ts';
 import { commitFile, pollFor } from './review-changes.ts';
 import { toggleChatView } from './chat-page.ts';
-import { git } from '../site-capture/isolated-glimmervoid.ts';
+import { createProject, git } from '../site-capture/isolated-glimmervoid.ts';
 
 const BOARD_SESSION_TIMEOUT_MS = 20000;
 const ADDRESS_SETTLE_MS = 1500;
@@ -635,17 +636,18 @@ async function waitForLogAtNewest(page: Page, reason: string): Promise<void> {
   assert.equal(reachedNewest, true, reason);
 }
 
-async function holdStudioMapBoxesReplies(page: Page): Promise<() => Promise<void>> {
-  const heldReplies: (() => void)[] = [];
-  let isHolding = true;
+type HeldControlFrames = { startHolding: () => void; heldFrameCount: () => number; releaseHeldFrames: () => void };
+
+async function routeHeldControlFrames(page: Page, isHeldFrame: (frameText: string) => boolean): Promise<HeldControlFrames> {
+  const heldFrames: (() => void)[] = [];
+  let isHolding = false;
   await page.routeWebSocket((url) => url.pathname === '/control', (pageSide) => {
     const serverSide = pageSide.connectToServer();
     pageSide.onMessage((message) => serverSide.send(message));
     serverSide.onMessage((message) => {
-      const text = typeof message === 'string' ? message : message.toString('utf8');
-      const isStudioBoxesReply = text.includes('"codemap-boxes-of-response"') && !text.includes('harness-boxes-');
-      if (isHolding && isStudioBoxesReply) {
-        heldReplies.push(() => pageSide.send(message));
+      const frameText = typeof message === 'string' ? message : message.toString('utf8');
+      if (isHolding && isHeldFrame(frameText)) {
+        heldFrames.push(() => pageSide.send(message));
         return;
       }
       pageSide.send(message);
@@ -653,12 +655,27 @@ async function holdStudioMapBoxesReplies(page: Page): Promise<() => Promise<void
     pageSide.onClose(() => serverSide.close());
     serverSide.onClose(() => pageSide.close());
   });
+  return {
+    startHolding: () => {
+      isHolding = true;
+    },
+    heldFrameCount: () => heldFrames.length,
+    releaseHeldFrames: () => {
+      isHolding = false;
+      for (const sendHeldFrame of heldFrames.splice(0)) sendHeldFrame();
+    },
+  };
+}
+
+async function holdStudioMapBoxesReplies(page: Page): Promise<() => Promise<void>> {
+  const isStudioBoxesReply = (frameText: string) => frameText.includes('"codemap-boxes-of-response"') && !frameText.includes('harness-boxes-');
+  const heldReplies = await routeHeldControlFrames(page, isStudioBoxesReply);
+  heldReplies.startHolding();
   return async () => {
-    await pollFor('Studio to be sent its map boxes while the harness holds the replies', BOARD_SESSION_TIMEOUT_MS, async () => heldReplies.length > 0 ? true : null).catch(() => undefined);
-    isHolding = false;
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-    for (const sendHeldReply of heldReplies) sendHeldReply();
-    assert.ok(heldReplies.length > 0, 'Studio asked for its map boxes while the harness held the replies');
+    await pollFor('Studio to be sent its map boxes while the harness holds the replies', BOARD_SESSION_TIMEOUT_MS, async () => heldReplies.heldFrameCount() > 0 ? true : null).catch(() => undefined);
+    const heldReplyCount = heldReplies.heldFrameCount();
+    heldReplies.releaseHeldFrames();
+    assert.ok(heldReplyCount > 0, 'Studio asked for its map boxes while the harness held the replies');
   };
 }
 
@@ -1201,6 +1218,166 @@ async function verifyClosedBranchReturnsAddressToMain(page: Page, root: Locator)
   await root.locator('.bs-pill-address').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
+const SECOND_REPO_NAME = 'ledger';
+const SHOP_SEED_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'site-capture', 'fixtures', 'demo', 'shop');
+const KEEP_WORKING_OPTION = 'Keep working';
+const SENT_AFTER_BOARD_ANSWER_TEXT = 'after-board-answer';
+
+async function verifyBoardAnswerLeavesSentMessageShown(page: Page, root: Locator, studioMainId: string): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  const [studioArea] = (await studioMapBoxesOf(page, root)).areas;
+  assert.ok(studioArea, 'Studio has a repo area');
+  const heldControlFrames = await routeHeldControlFrames(page, () => true);
+  try {
+    await page.reload();
+    await page.locator('#tab-board-session').click();
+    await root.locator('.bs-card[data-main]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    await pillInput.click();
+    await root.locator('.bs-log').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    await pillInput.fill(`ask-to-keep-working ${studioArea.repoName}/src/payments/card.js`);
+    await pillInput.press('Enter');
+    const askCard = root.locator('.bs-ask', { has: page.getByRole('button', { name: new RegExp(`^${KEEP_WORKING_OPTION}`) }) });
+    await askCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    await root.locator('.bs-card[data-main][data-phase="working"]').waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+    await root.locator('.bs-dock').evaluate((dock, watchedText) => {
+      if (!(dock instanceof HTMLElement)) return;
+      let hasShown = false;
+      const noteSentRow = () => {
+        const showsWatchedText = (selector: string) => [...dock.querySelectorAll<HTMLElement>(selector)].some((row) => (row.textContent ?? '').includes(watchedText));
+        const isShownAsSent = showsWatchedText('.bs-row-you:not([hidden]):not(.bs-row-queued)');
+        if (isShownAsSent) hasShown = true;
+        if (hasShown && (!isShownAsSent || showsWatchedText('.bs-row-queued'))) dock.dataset.sentRowVanished = 'true';
+      };
+      new MutationObserver(noteSentRow).observe(dock, { childList: true, subtree: true });
+    }, SENT_AFTER_BOARD_ANSWER_TEXT);
+    heldControlFrames.startHolding();
+    await askCard.locator('.chat-card-option').first().click();
+    await pillInput.fill(`${SENT_AFTER_BOARD_ANSWER_TEXT} ${'Keep the refund rules as they are. '.repeat(Math.ceil(PROGRESS_QUESTION_MAX_CHARS / 30))}`);
+    await pillInput.press('Enter');
+    await root.locator('.bs-log-queue .bs-row-you:not(.bs-row-queued)', { hasText: SENT_AFTER_BOARD_ANSWER_TEXT }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    const hasHeldFrames = await pollFor('the server to send Studio a frame while the harness holds them', BOARD_SESSION_TIMEOUT_MS, async () => heldControlFrames.heldFrameCount() > 0 ? true : null).then(() => true, () => false);
+    assert.equal(hasHeldFrames, true, 'the harness held the server frames that answer a board answer and a message sent after it');
+  } finally {
+    heldControlFrames.releaseHeldFrames();
+  }
+  await root.locator('.bs-log .bs-row-you[hidden][data-part-id]', { hasText: KEEP_WORKING_OPTION }).first().waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await delay(REPLY_ROW_HOLD_MS);
+  assert.equal(await root.locator('.bs-dock').getAttribute('data-sent-row-vanished'), null, 'a board answer the agent takes leaves a message sent after it shown as sent, never back in the queue, until that message reaches the agent');
+  await stopAgentTurn(page, studioMainId);
+  const deliveredRow = root.locator('.bs-log .bs-row-you[data-part-id]:not([hidden])', { hasText: SENT_AFTER_BOARD_ANSWER_TEXT });
+  await deliveredRow.first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  await root.locator('.bs-card[data-main][data-phase="working"]').waitFor({ state: 'detached', timeout: DIRECTOR_TIMEOUT_MS });
+  assert.equal(await deliveredRow.count(), 1, 'the message sent after a board answer reaches the agent once');
+}
+
+async function mentionOptionCountOf(root: Locator, query: string): Promise<number> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  await pillInput.fill('');
+  await pillInput.fill(query);
+  await root.getByRole('option').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  return root.getByRole('option').count();
+}
+
+async function verifyMentionHeadingPerRepo(page: Page, root: Locator, projectDirectory: string): Promise<void> {
+  const [firstArea] = (await studioMapBoxesOf(page, root)).areas;
+  assert.ok(firstArea, 'Studio has a repo area');
+  const oneRepoCardCount = await mentionOptionCountOf(root, '@card');
+  await root.locator(MESSAGE_BAR_SELECTOR).fill('');
+  const secondRepoDirectory = await createProject(path.dirname(path.dirname(projectDirectory)), SECOND_REPO_NAME, SHOP_SEED_DIRECTORY);
+  await root.locator('.bs-card[data-main] .bs-card-repo').click();
+  await root.locator('[data-action="board-session-open-repo"]').click();
+  const picker = page.locator('.add-session-dialog');
+  await picker.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await picker.locator('.add-session-row', { hasText: 'Claude Code' }).click();
+  await picker.locator('.add-session-row', { hasText: 'Any folder' }).click();
+  await picker.locator('#add-session-path').fill(secondRepoDirectory);
+  await picker.getByRole('button', { name: 'Start session', exact: true }).click();
+  await picker.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await pollFor('the box picker to offer the card boxes of the second repo', DIRECTOR_TIMEOUT_MS, async () => await mentionOptionCountOf(root, '@card') > oneRepoCardCount ? true : null);
+  assert.deepEqual((await root.locator('.bs-mention-group').allTextContents()).toSorted(), [firstArea.repoName, SECOND_REPO_NAME].toSorted(), 'the box picker starts a new repo heading where the repo changes');
+  await root.locator(MESSAGE_BAR_SELECTOR).fill('');
+  await root.getByRole('option').first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
+function watchEarlierTraceReplies(page: Page, sessionId: string): { earlierReplyCount: () => number; stopWatching: () => void } {
+  const earlierRequestIds = new Set<string>();
+  let earlierReplyCount = 0;
+  const frameOf = (payload: string | Buffer) => {
+    const parsed: unknown = JSON.parse(typeof payload === 'string' ? payload : payload.toString('utf8'));
+    return typeof parsed === 'object' && parsed !== null ? parsed : {};
+  };
+  const watchSocket = (socket: PageWebSocket) => {
+    if (!socket.url().includes('/control')) return;
+    socket.on('framesent', ({ payload }) => {
+      const frame = frameOf(payload);
+      const requestId = Reflect.get(frame, 'requestId');
+      const isEarlierRead = Reflect.get(frame, 'type') === 'session-trace' && Reflect.get(frame, 'id') === sessionId && typeof Reflect.get(frame, 'endingAt') === 'number';
+      if (isEarlierRead && typeof requestId === 'string') earlierRequestIds.add(requestId);
+    });
+    socket.on('framereceived', ({ payload }) => {
+      const requestId = Reflect.get(frameOf(payload), 'requestId');
+      if (typeof requestId === 'string' && earlierRequestIds.has(requestId)) earlierReplyCount += 1;
+    });
+  };
+  page.on('websocket', watchSocket);
+  return { earlierReplyCount: () => earlierReplyCount, stopWatching: () => page.off('websocket', watchSocket) };
+}
+
+async function sendPromptsUntilLogScrolls(root: Locator): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  const workingMainCard = root.locator('.bs-card[data-main][data-phase="working"]');
+  let promptNumber = 0;
+  await pollFor('the Studio log to grow taller than its view', DIRECTOR_TIMEOUT_MS, async () => {
+    await workingMainCard.waitFor({ state: 'detached', timeout: DIRECTOR_TIMEOUT_MS });
+    const doesLogScroll = await root.locator('.bs-log').evaluate((log) => log.scrollHeight > log.clientHeight);
+    if (doesLogScroll) return true;
+    promptNumber += 1;
+    await pillInput.fill(`Check refund ${promptNumber}`);
+    await pillInput.press('Enter');
+    await root.locator('.bs-log .bs-row-you[data-part-id]', { hasText: `Check refund ${promptNumber}` }).first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+    return null;
+  });
+}
+
+async function verifyFloodedHistoryTrimsAndRebuilds(page: Page, root: Locator, studioMainId: string): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  const progressRow = root.locator('.bs-log .bs-row-glimmervoid', { hasText: STUDIO_PROGRESS_ANSWER });
+  await pillInput.fill('How is it going?');
+  await pillInput.press('Enter');
+  await progressRow.first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  await root.locator(`.bs-log .bs-row[data-part-id][data-session-id="${studioMainId}"]`).first().evaluate((row) => {
+    if (row instanceof HTMLElement) row.dataset.harnessEarliestRow = 'true';
+  });
+  await pillInput.fill('flood');
+  await pillInput.press('Enter');
+  const hasEarliestRowLeft = await root.locator('[data-harness-earliest-row]').waitFor({ state: 'detached', timeout: DIRECTOR_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(hasEarliestRowLeft, true, 'a log row the chat trimmed from a flooded history leaves the log');
+  await sendPromptsUntilLogScrolls(root);
+  const earlierTraceReplies = watchEarlierTraceReplies(page, studioMainId);
+  try {
+    await page.reload();
+    await page.locator('#tab-board-session').click();
+    await pillInput.click();
+    await root.locator('.bs-log').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+    await waitForLogAtNewest(page, 'a flooded Studio chat opens on its newest message');
+    await progressRow.first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+    await root.locator('.bs-log').evaluate((log) => {
+      if (!(log instanceof HTMLElement)) return;
+      new MutationObserver(() => {
+        if (log.querySelector('.bs-row-glimmervoid') === null) log.dataset.progressRowLeft = 'true';
+      }).observe(log, { childList: true, subtree: true });
+      log.scrollTop = 0;
+    });
+    await pollFor('Studio to read the earlier history of a flooded chat', DIRECTOR_TIMEOUT_MS, async () => earlierTraceReplies.earlierReplyCount() > 0 ? true : null);
+    await nextFrames(page);
+    await delay(ADDRESS_SETTLE_MS);
+  } finally {
+    earlierTraceReplies.stopWatching();
+  }
+  assert.equal(await root.locator('.bs-log').getAttribute('data-progress-row-left'), null, 'a log rebuilt from earlier history keeps its progress answers');
+  assert.ok(await progressRow.count() > 0, 'the progress answer still shows after the log is rebuilt');
+}
+
 export async function verifyBoardSession(
   page: Page,
   projectDirectory: string,
@@ -1568,6 +1745,9 @@ async function verifyBoardSessionBody(
   await verifyBranchNewsTurnShowsNoReply(page, studioMainId);
   await verifyBranchCardFollowsNextBoxWhenItsBoxLeaves(page, root, projectDirectory);
   await verifyClosedBranchReturnsAddressToMain(page, root);
+  await verifyBoardAnswerLeavesSentMessageShown(page, root, studioMainId);
+  await verifyMentionHeadingPerRepo(page, root, projectDirectory);
+  await verifyFloodedHistoryTrimsAndRebuilds(page, root, studioMainId);
   await verifyStalledAgentShowsFailureWithoutTerminal(root);
   await collectStudioSessionIds(root);
   assertNoStudioTerminalAttach('across model switch, branch, reload, restart, and stall');

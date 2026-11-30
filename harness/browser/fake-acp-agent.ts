@@ -36,6 +36,13 @@ const BRANCH_FOLLOW_UP = 'branch-follow-up';
 const BRANCH_DRAFT_REQUEST = 'Draft refunds';
 const SHOW_TWICE_THEN_ELSEWHERE_COMMAND = 'show-twice-then-elsewhere ';
 const RELAYED_BRANCH_NEWS_REPLY = 'The branch has news, and its own line already reached you.';
+const ASK_TO_KEEP_WORKING_COMMAND = 'ask-to-keep-working ';
+const KEEP_WORKING_QUESTION = 'Keep working on the refunds?';
+const KEEP_WORKING_OPTION = 'Keep working';
+const FLOOD_COMMAND = 'flood';
+const FLOOD_COMPACTION_COUNT = 2600;
+const FLOOD_THOUGHT_COUNT = 300;
+const FLOOD_THOUGHT_TEXT = 'Weighing the refund ledger against the charge history once more. '.repeat(30);
 const GIT_IDENTITY_ARGS = ['-c', 'user.name=Fake Agent', '-c', 'user.email=fake-agent@localhost', '-c', 'commit.gpgsign=false'];
 
 let sessionId: string = randomUUID();
@@ -226,6 +233,12 @@ async function handlePrompt(id: JsonRpcId, command: string): Promise<void> {
     send({ id, result: { stopReason: 'end_turn' } });
     return;
   }
+  if (command.startsWith(BOARD_ANSWER_PREFIX) && command.endsWith(`: ${KEEP_WORKING_OPTION}`)) {
+    sendAssistantText('Working on it.');
+    openPromptId = id;
+    openPromptWasNarrating = false;
+    return;
+  }
   if (command.startsWith(BOARD_ANSWER_PREFIX)) {
     sendAssistantText('Noted.');
     send({ id, result: { stopReason: 'end_turn' } });
@@ -257,6 +270,29 @@ async function handlePrompt(id: JsonRpcId, command: string): Promise<void> {
       options: ['Yes, reuse it', 'No, keep them apart'],
     });
     sendAssistantText('Asked on the board.');
+    send({ id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (command.startsWith(ASK_TO_KEEP_WORKING_COMMAND)) {
+    await postAgentVerb('whiteboard', {
+      sub: 'ask',
+      about: command.slice(ASK_TO_KEEP_WORKING_COMMAND.length).trim(),
+      question: KEEP_WORKING_QUESTION,
+      options: [KEEP_WORKING_OPTION, 'Stop there'],
+    });
+    sendAssistantText('Asked on the board whether to keep working.');
+    send({ id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (command === FLOOD_COMMAND) {
+    for (let compactionNumber = 1; compactionNumber <= FLOOD_COMPACTION_COUNT; compactionNumber += 1) {
+      sendUpdate({ sessionUpdate: 'compaction_update', compactionId: `flood-${compactionNumber}`, status: 'completed' });
+    }
+    for (let thoughtNumber = 1; thoughtNumber <= FLOOD_THOUGHT_COUNT; thoughtNumber += 1) {
+      sendUpdate({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: FLOOD_THOUGHT_TEXT } });
+      sendUpdate({ sessionUpdate: 'compaction_update', compactionId: `flood-thought-${thoughtNumber}`, status: 'completed' });
+    }
+    sendAssistantText('Flooded the history.');
     send({ id, result: { stopReason: 'end_turn' } });
     return;
   }
