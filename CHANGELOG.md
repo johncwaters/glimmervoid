@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opening a session that needs sign-in, or that is at its usage limit, no longer clears that wait.** Opening the session, or returning to it, made the dashboard show it as no longer waiting, and a limit reset wake was then refused. It now stays Needs sign-in with its sign-in card (cleared since 0.62.9), or Limit until with its wake at the limit reset, until that reset passes (cleared since 0.62.11).
 - **A pack panel no longer hears success for a session action the server refused with an error.** When a pack panel started a session or typed into one and the server answered with an error, the panel was told the action worked; it now gets the error.
 - **Tab and Shift+Tab stay inside an open confirmation or dialog again.** Since 0.67.0 they could move focus out of a confirmation prompt and the rename account dialog onto the page behind it.
+- **The keyboard stays in a dialog when the button you pressed goes busy.** While that button could not be pressed, focus moved to the page behind the dialog and stayed there. It now stays in the dialog, and goes to the dialog's first control once the button can be pressed again.
 - **A refused restart or rename shows on the session's card again.** When the server refuses to restart or rename a session, the reason shows on its card again, as well as in the notice at the top of the page.
 
 ## [0.67.2] - 2026-11-29
