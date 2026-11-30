@@ -57,36 +57,68 @@ function paintCancelWakeButton(btnCancelWake: HTMLButtonElement): void {
 }
 
 function paintCancelWakeButtons(): void {
-  for (const btnCancelWake of openWakeList?.list.querySelectorAll<HTMLButtonElement>('button[data-cancel-wake-key]') ?? []) paintCancelWakeButton(btnCancelWake);
+  if (openWakeList) cancelWakeButtonsIn(openWakeList.list).forEach(paintCancelWakeButton);
 }
 
-function buildWakeRow(sessionId: string, wake: WakeView): HTMLElement {
-  const row = el('li', 'session-wake-row');
+function buildWakeDetails(wake: WakeView): HTMLElement {
   const details = el('span', 'session-wake-row-details');
   details.append(
     el('span', 'session-wake-row-time', wakeTimeText(wake)),
     el('span', 'session-wake-row-schedule', wake.kind === 'cron' ? `cron ${wake.pattern ?? ''}` : wake.id),
     el('span', 'session-wake-row-text', wake.text),
   );
+  return details;
+}
+
+function cancelWakeKeyOf(sessionId: string, wake: WakeView): string {
+  return sessionPendingRequestKey('cancel-wake', sessionId, wake.id);
+}
+
+function buildWakeRow(sessionId: string, wake: WakeView): HTMLElement {
+  const row = el('li', 'session-wake-row');
   const btnCancelWake = button({ variant: 'quiet', size: 'small', label: 'Cancel wake' });
   btnCancelWake.setAttribute('aria-label', `Cancel wake ${wake.id}`);
-  btnCancelWake.dataset.cancelWakeKey = sessionPendingRequestKey('cancel-wake', sessionId, wake.id);
+  btnCancelWake.dataset.cancelWakeKey = cancelWakeKeyOf(sessionId, wake);
   paintCancelWakeButton(btnCancelWake);
   btnCancelWake.addEventListener('click', () => {
-    lastPressedCancelWakeKey = sessionPendingRequestKey('cancel-wake', sessionId, wake.id);
+    lastPressedCancelWakeKey = cancelWakeKeyOf(sessionId, wake);
     void runSessionAction(sessionId, cancelWakeAction({ id: sessionId, wake: wake.id }));
   });
-  row.append(details, btnCancelWake);
+  row.append(buildWakeDetails(wake), btnCancelWake);
   return row;
 }
 
-function paintWakeList(list: HTMLElement, sessionId: string): void {
-  const sessionWakes = wakesOf(sessionId);
-  if (sessionWakes.length === 0) {
-    list.replaceChildren(el('li', 'session-wake-row-empty', 'No wakes are set for this session.'));
+function cancelWakeButtonsIn(list: HTMLElement): HTMLButtonElement[] {
+  return [...list.querySelectorAll<HTMLButtonElement>('button[data-cancel-wake-key]')];
+}
+
+function keepFocusOffOtherWakes(list: HTMLElement, changeRows: () => void): void {
+  const focused = document.activeElement;
+  const isFocusInList = list.contains(focused);
+  const pressedButton = cancelWakeButtonsIn(list).find((btnCancelWake) => btnCancelWake.dataset.cancelWakeKey === lastPressedCancelWakeKey);
+  changeRows();
+  if (isFocusInList && focused instanceof HTMLElement && focused.isConnected) {
+    focused.focus({ preventScroll: true });
     return;
   }
-  list.replaceChildren(...sessionWakes.map((wake) => buildWakeRow(sessionId, wake)));
+  const isFocusHeldForGoneButton = pressedButton?.isConnected === false && focused?.contains(list) === true;
+  if (!isFocusInList && !isFocusHeldForGoneButton) return;
+  list.tabIndex = 0;
+  list.focus({ preventScroll: true });
+}
+
+function paintWakeList(list: HTMLElement, sessionId: string): void {
+  const rowsByCancelWakeKey = new Map(cancelWakeButtonsIn(list).map((btnCancelWake) => [btnCancelWake.dataset.cancelWakeKey, btnCancelWake.parentElement]));
+  const rows = wakesOf(sessionId).map((wake) => {
+    const shownRow = rowsByCancelWakeKey.get(cancelWakeKeyOf(sessionId, wake));
+    if (!shownRow) return buildWakeRow(sessionId, wake);
+    shownRow.firstElementChild?.replaceWith(buildWakeDetails(wake));
+    return shownRow;
+  });
+  keepFocusOffOtherWakes(list, () => {
+    if (rows.length > 0) list.replaceChildren(...rows);
+    if (rows.length === 0) list.replaceChildren(el('li', 'session-wake-row-empty', 'No wakes are set for this session.'));
+  });
 }
 
 export function openSessionWakes(sessionId: string): void {

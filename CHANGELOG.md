@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A second Enter after Cancel wake no longer cancels another wake.** When the session's wakes changed while the Wakes dialog was open, the keyboard moved to the first Cancel wake in the list, so pressing Enter again cancelled that one, which cannot be undone. The keyboard now stays on your wake, or goes to the list when that wake is gone.
+
 ## [0.68.0] - 2026-11-30
 
 ### Changed

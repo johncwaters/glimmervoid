@@ -276,6 +276,81 @@ async function framesAfterTwoEnters(page: Page, faults: ControlFaultController, 
   return { frames: faults.stopCountingClientFrames().filter((type) => type === frameType).length, isPressedControlStillDisabled };
 }
 
+interface WakePush {
+  shownWakeIds: readonly string[];
+  focusedWakeId: string;
+  pushedWakeIds: readonly string[];
+  isPressedFirst: boolean;
+}
+
+const WAKE_PUSHES: Readonly<Record<'kept' | 'gone' | 'unpressedGone' | 'unpressedMoved', WakePush>> = {
+  kept: { shownWakeIds: ['w11', 'w12'], focusedWakeId: 'w12', pushedWakeIds: ['w12', 'w11'], isPressedFirst: true },
+  gone: { shownWakeIds: ['w21', 'w22'], focusedWakeId: 'w22', pushedWakeIds: ['w21'], isPressedFirst: true },
+  unpressedGone: { shownWakeIds: ['w31', 'w32'], focusedWakeId: 'w31', pushedWakeIds: ['w32'], isPressedFirst: false },
+  unpressedMoved: { shownWakeIds: ['w41', 'w42', 'w43'], focusedWakeId: 'w42', pushedWakeIds: ['w43', 'w42', 'w41'], isPressedFirst: false },
+};
+
+const WAKE_LIST_LABEL = 'Wakes set for this session';
+
+const WAKE_PUSH_PROMISES: readonly Promised[] = [
+  ['a push that keeps the waiting wake: the second Enter cancels no other wake', 'wakePushes.kept.cancelled', 'w12'],
+  ['a push that keeps the waiting wake leaves focus waiting on the dialog', 'wakePushes.kept.focus', 'dialog'],
+  ['a push that drops the waiting wake: the second Enter cancels no other wake', 'wakePushes.gone.cancelled', 'w22'],
+  ['a push that drops the waiting wake puts focus on the list', 'wakePushes.gone.focus', WAKE_LIST_LABEL],
+  ['a push that drops the focused wake: Enter cancels no other wake', 'wakePushes.unpressedGone.cancelled', ''],
+  ['a push that drops the focused wake puts focus on the list', 'wakePushes.unpressedGone.focus', WAKE_LIST_LABEL],
+  ['after a push that drops the waiting wake Shift+Tab stays in the dialog', 'wakePushes.gone.shiftTab', 'Close'],
+  ['after a push that drops the focused wake Shift+Tab stays in the dialog', 'wakePushes.unpressedGone.shiftTab', 'Close'],
+  ['a push that moves the focused wake keeps its focus', 'wakePushes.unpressedMoved.focus', 'Cancel wake w42'],
+];
+
+async function pushWakes(page: Page, sessionId: string, wakeIds: readonly string[], shouldOpen: boolean): Promise<void> {
+  await page.evaluate(async ({ id, ids, isOpening, moduleUrl, ingestUrl }) => {
+    const { ingestControlMessage } = await import(ingestUrl) as { ingestControlMessage: (message: Record<string, unknown>) => string };
+    ingestControlMessage({ type: 'session-wakes', id, wakes: ids.map((wakeId) => ({ id: wakeId, kind: 'in', pattern: null, text: wakeId, nextFireAt: Date.now() + 3_600_000, nextFire: '' })) });
+    if (!isOpening) return;
+    const { openSessionWakes } = await import(moduleUrl) as { openSessionWakes: (sessionId: string) => void };
+    openSessionWakes(id);
+  }, { id: sessionId, ids: [...wakeIds], isOpening: shouldOpen, moduleUrl: WAKES_MODULE_URL, ingestUrl: INGEST_MODULE_URL });
+  await paintTwice(page);
+}
+
+async function enterAfterWakePush(page: Page, faults: ControlFaultController, sessionId: string, { shownWakeIds, focusedWakeId, pushedWakeIds, isPressedFirst }: WakePush): Promise<{ cancelled: string; focus: string; shiftTab: string }> {
+  const cancelledWakeIds: string[] = [];
+  faults.setReplyDelayMs(HELD_REPLY_MS);
+  faults.stubRequestReply('cancel-wake', (frame, nextSeq) => {
+    cancelledWakeIds.push(String(frame.wake));
+    return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
+  });
+  await pushWakes(page, sessionId, shownWakeIds, true);
+  await page.getByRole('button', { name: `Cancel wake ${focusedWakeId}` }).focus();
+  if (isPressedFirst) await page.keyboard.press('Enter');
+  await paintTwice(page);
+  await pushWakes(page, sessionId, pushedWakeIds, false);
+  const focus = await page.evaluate(() => {
+    const active = document.activeElement;
+    return active?.getAttribute('aria-label') ?? (active?.classList.contains('dialog') ? 'dialog' : active?.tagName.toLowerCase() ?? 'none');
+  });
+  const wakeRows = page.locator('.session-wake-rows');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(SETTLE_MS);
+  await page.keyboard.press('Shift+Tab');
+  const shiftTab = await page.evaluate(() => (document.activeElement === document.body ? 'page' : document.activeElement?.textContent ?? 'none'));
+  if (await wakeRows.count() > 0) await page.keyboard.press('Escape');
+  await wakeRows.waitFor({ state: 'detached', timeout: 5000 });
+  faults.clearStubbedReplies();
+  faults.setReplyDelayMs(0);
+  return { cancelled: cancelledWakeIds.join(' '), focus, shiftTab };
+}
+
+async function enterAfterEveryWakePush(page: Page, faults: ControlFaultController, sessionId: string): Promise<Record<string, unknown>> {
+  const outcomes: Record<string, unknown> = {};
+  for (const [name, wakePush] of Object.entries(WAKE_PUSHES)) {
+    outcomes[name] = await enterAfterWakePush(page, faults, sessionId, wakePush);
+  }
+  return outcomes;
+}
+
 async function countWakeCancels(page: Page, faults: ControlFaultController, sessionId: string): Promise<SecondEnter> {
   await page.evaluate(async ({ id, moduleUrl, ingestUrl }) => {
     const wakes = await import(moduleUrl) as { openSessionWakes: (id: string) => void };
@@ -310,12 +385,14 @@ const BOARD_CREATE_PROMISES: readonly Promised[] = [
 
 export async function writeSecondEnter(page: Page, faults: ControlFaultController, sessionId: string, isPhone: boolean, outputPath: string): Promise<string> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
+  const wakePushes = await enterAfterEveryWakePush(page, faults, sessionId);
   const wakeCancels = await countWakeCancels(page, faults, sessionId);
   const boardCreates = isPhone ? await countBoardCreates(page, faults) : null;
   faults.reset();
-  return assertPromises({ wakeCancels, boardCreates }, [
+  return assertPromises({ wakeCancels, wakePushes, boardCreates }, [
     ['two Enter presses on a wake cancel one wake', 'wakeCancels.frames', 1],
     ['the pressed wake was still waiting at the second Enter', 'wakeCancels.isPressedControlStillDisabled', true],
+    ...WAKE_PUSH_PROMISES,
     ...(isPhone ? BOARD_CREATE_PROMISES : []),
   ], outputPath);
 }
