@@ -70,8 +70,8 @@ function selfRelaunch(runningArgv: readonly string[]): string[] {
   return [stableLauncherPath(), ...runningArgv.slice(keptArgumentsFrom)];
 }
 
-function scriptLaunch(scriptPath: string, runEntry: string, launcherPath = hookLauncherPath()): string[] {
-  if (mode === 'binary') return [relayRunnerFor(launcherPath).path, BINARY_RUN_SUBCOMMAND, runEntry];
+function scriptLaunch(scriptPath: string, runEntry: string, launcherPath = hookLauncherPath(), entryArguments: readonly string[] = []): string[] {
+  if (mode === 'binary') return [relayRunnerFor(launcherPath).path, BINARY_RUN_SUBCOMMAND, runEntry, ...entryArguments];
   return [launcherPath, scriptPath];
 }
 

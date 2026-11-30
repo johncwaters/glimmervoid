@@ -9,6 +9,9 @@ import type { ChildProcess } from "node:child_process";
 import { acpMcpEnvFor, acpMcpServersFor } from "../../mcp/core/agent-config.ts";
 import { spawn } from "../../server/child-process-safe.ts";
 import { glimmervoidHomeDir } from "../../server/core/config-path-core.ts";
+import { ADAPTER_SCRIPT_RUN_ENTRY } from "../../server/core/runtime-paths.ts";
+import { scriptLaunch } from "../../server/runtime-paths.ts";
+import { isScriptFileName } from "../../shared/contracts/pinned-archive.ts";
 import { errorMessage } from "../../shared/text.ts";
 import {
   CODEX_HOOKS_LIST_METHOD,
@@ -61,7 +64,7 @@ interface AcpStartPort extends AgentStartPort {
   noteAdapterDownload: (noticeText: string) => void;
 }
 
-type AdapterCommandOutcome = { ok: true; command: { file: string; args: string[] } } | { ok: false; reason: string };
+type AdapterCommandOutcome = { ok: true; command: { file: string; args: string[] }; env: Record<string, string> } | { ok: false; reason: string };
 
 const SUPERSESSION_CHECK_INTERVAL_MS = 250;
 
@@ -112,17 +115,24 @@ async function settledUnlessSuperseded<Settled>(pending: Promise<Settled>, isSta
   }
 }
 
+function fetchedAdapterCommandOf(executablePath: string): { file: string; args: string[] } {
+  if (!isScriptFileName(executablePath)) return { file: executablePath, args: [] };
+  const [file = process.execPath, ...args] = scriptLaunch(executablePath, ADAPTER_SCRIPT_RUN_ENTRY, process.execPath, [executablePath]);
+  return { file, args };
+}
+
 async function adapterCommandFor(port: AcpStartPort, env: NodeJS.ProcessEnv, isStartSuperseded: () => boolean): Promise<AdapterCommandOutcome | null> {
   const plan = await planAdapterLaunch(port.agentId(), port.command, env);
-  if (plan === null || plan.kind === "declared" || plan.kind === "unresolved") return { ok: true, command: port.command };
-  if (plan.kind === "adapter-binary") return { ok: true, command: { file: plan.file, args: plan.args } };
+  if (plan?.kind === "unresolved" && plan.reason !== undefined) return { ok: false, reason: plan.reason };
+  if (plan === null || plan.kind === "declared" || plan.kind === "unresolved") return { ok: true, command: port.command, env: {} };
+  if (plan.kind === "adapter-binary") return { ok: true, command: fetchedAdapterCommandOf(plan.file), env: plan.env ?? {} };
   port.noteAdapterDownload(adapterDownloadNoticeOf(plan.archive));
   const store = adapterArchiveStore();
   const fetched = await settledUnlessSuperseded(store.ensure(plan.archive, { deadlineMs: ADAPTER_DOWNLOAD_DEADLINE_MS }), isStartSuperseded);
   if (fetched === null) return null;
   if (!fetched.ok) return { ok: false, reason: `could not fetch the ${plan.archive.name} adapter: ${fetched.reason}` };
   await store.removeOtherInstalls(plan.archive);
-  return { ok: true, command: { file: fetched.executablePath, args: [] } };
+  return { ok: true, command: fetchedAdapterCommandOf(fetched.executablePath), env: plan.env ?? {} };
 }
 
 function createAcpDriver(options: AcpDriverOptions): SessionDriver {
@@ -454,7 +464,8 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
       port.abandonSpawn(new Error(adapterCommand.reason));
       return;
     }
-    const sandboxedCommand = await launcher.sandboxedCommand(adapterCommand.command, env, Object.keys(spawnExtraEnv ?? {}), isStartSuperseded);
+    const adapterEnv = { ...env, ...adapterCommand.env };
+    const sandboxedCommand = await launcher.sandboxedCommand(adapterCommand.command, adapterEnv, [...Object.keys(spawnExtraEnv ?? {}), ...Object.keys(adapterCommand.env)], isStartSuperseded);
     if (sandboxedCommand === null) return;
     const spawnScopeUnit = scopeHost === null ? null : sessionScopeUnitName(port.sessionId, randomBytes(4).toString("hex"));
     const launch = spawnScopeUnit === null

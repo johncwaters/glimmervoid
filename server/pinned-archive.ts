@@ -8,7 +8,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import zlib from 'node:zlib';
 
 import { clock } from '../shared/clock.ts';
-import { PinnedArchive } from '../shared/contracts/pinned-archive.ts';
+import { PinnedArchive, isScriptFileName } from '../shared/contracts/pinned-archive.ts';
 import type { PinnedAsset } from '../shared/contracts/pinned-archive.ts';
 import { errorMessage } from '../shared/text.ts';
 import { runCommand } from './git/git-exec.ts';
@@ -52,7 +52,8 @@ function hasReadyMarker(installDir: string): Promise<boolean> {
 }
 
 function executableNameOf(archive: PinnedArchive): string {
-  return process.platform === 'win32' ? `${archive.executable}.exe` : archive.executable;
+  if (process.platform !== 'win32' || isScriptFileName(archive.executable)) return archive.executable;
+  return `${archive.executable}.exe`;
 }
 
 function installDirOf(rootDir: string, archive: PinnedArchive, pinned: PinnedAsset): string {
@@ -70,7 +71,7 @@ function resolvedArchiveOf(rootDir: string, candidate: unknown): ResolvedArchive
 }
 
 function isTarOrZip(asset: string): boolean {
-  return asset.endsWith('.tar.gz') || asset.endsWith('.zip');
+  return asset.endsWith('.tar.gz') || asset.endsWith('.tgz') || asset.endsWith('.zip');
 }
 
 async function sweepStaleFolders(parentDir: string, olderThanMs: number): Promise<void> {

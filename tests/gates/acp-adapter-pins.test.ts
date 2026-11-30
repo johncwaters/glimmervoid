@@ -99,7 +99,9 @@ function adapterArchiveViolationsIn(archivesByAgentId: unknown, launches: readon
     const launchVersion = npxPackageVersionOf(launch);
     const violations: string[] = [];
     if (launchVersion !== archive.version) violations.push(`${agentId}: the archive pins ${archive.version}, the built-in launch \`${[launch.command, ...launch.args].join(' ')}\` pins ${launchVersion}`);
-    if (!archive.urlPrefix.endsWith(`/v${archive.version}/`)) violations.push(`${agentId}: the url prefix ${archive.urlPrefix} is not the v${archive.version} release`);
+    const isVersionedRelease = archive.urlPrefix.endsWith(`/v${archive.version}/`);
+    const isVersionedPackage = Object.values(archive.assetByHost).every((pinned) => pinned.asset === `${archive.name}-${archive.version}.tgz`);
+    if (!isVersionedRelease && !isVersionedPackage) violations.push(`${agentId}: the url prefix ${archive.urlPrefix} is not the v${archive.version} release, and not every asset is named ${archive.name}-${archive.version}.tgz`);
     for (const [hostKey, pinned] of Object.entries(archive.assetByHost)) {
       if (!STORE_HOST_KEYS.includes(hostKey)) violations.push(`${agentId}: ${hostKey} is not a host key the archive store asks for`);
       if (!SHA256_HEX.test(pinned.sha256)) violations.push(`${agentId}: ${hostKey} has no 64-hex sha256`);
@@ -128,6 +130,9 @@ test('acp-adapter-pins gate fails an archive with a bumped version, a stray host
   assert.match(adapterArchiveViolationsIn({ pinned: archiveOf('1.2.3', hostsWithoutLinux) }, launches, {}).join('\n'), /linux-x64 is neither pinned/);
   assert.deepEqual(adapterArchiveViolationsIn({ pinned: archiveOf('1.2.3', hostsWithoutLinux) }, launches, { 'linux-x64': 'no build' }), []);
   assert.match(adapterArchiveViolationsIn({ stray: archiveOf('1.2.3', fullHosts) }, launches, {}).join('\n'), /stray: no built-in ACP agent/);
+  const registryArchiveOf = (assetName: string) => ({ ...archiveOf('1.2.3', {}), urlPrefix: 'https://registry.npmjs.org/@scope/pinned-acp/-/', executable: 'package/dist/index.js', assetByHost: Object.fromEntries(STORE_HOST_KEYS.map((hostKey) => [hostKey, { ...asset, asset: assetName }])) });
+  assert.deepEqual(adapterArchiveViolationsIn({ pinned: registryArchiveOf('pinned-acp-1.2.3.tgz') }, launches, {}), []);
+  assert.match(adapterArchiveViolationsIn({ pinned: registryArchiveOf('pinned-acp-1.2.4.tgz') }, launches, {}).join('\n'), /not the v1\.2\.3 release, and not every asset is named pinned-acp-1\.2\.3\.tgz/);
 });
 
 test('every built-in ACP agent launches the adapter the spike document records as tested', () => {

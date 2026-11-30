@@ -1,4 +1,5 @@
-import { BINARY_RUN_SUBCOMMAND } from '../server/core/runtime-paths.ts';
+import { pathToFileURL } from 'node:url';
+import { ADAPTER_SCRIPT_RUN_ENTRY, BINARY_RUN_SUBCOMMAND } from '../server/core/runtime-paths.ts';
 
 const UNKNOWN_RUN_ENTRY_EXIT_CODE = 2;
 
@@ -19,7 +20,18 @@ const relayModuleLoaders: Record<string, () => Promise<RelayModule>> = {
 const selfRunningEntryLoaders: Record<string, () => Promise<unknown>> = {
   'posthog-read-gate': () => import('../session/posthog-read-gate.ts'),
   'cc-safety-net': () => import('cc-safety-net-cli'),
+  [ADAPTER_SCRIPT_RUN_ENTRY]: runAdapterScript,
 };
+
+function runAdapterScript(): Promise<unknown> {
+  const [, , scriptPath = '', ...scriptArguments] = process.argv;
+  if (scriptPath === '') {
+    process.stderr.write(`glimmervoid-relay: the ${ADAPTER_SCRIPT_RUN_ENTRY} run entry needs a script path\n`);
+    process.exit(UNKNOWN_RUN_ENTRY_EXIT_CODE);
+  }
+  process.argv = [process.execPath, scriptPath, ...scriptArguments];
+  return import(pathToFileURL(scriptPath).href);
+}
 
 function exitCodeOf(relayExitCode: RelayExitCode): number {
   return typeof relayExitCode === 'number' ? relayExitCode : relayExitCode.code;

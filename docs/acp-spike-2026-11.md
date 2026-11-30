@@ -148,7 +148,7 @@ Run on Linux x64, against commit c38e67eed plus the e2e case below.
 
 **Still open:**
 
-- Codex has no adapter binary, so it still needs npx. This waits on an operator decision.
+- Codex has no adapter binary. Decided 2026-11-30: when npx is not on PATH, the driver fetches the pinned codex-acp package (2.12.0) from the npm registry once, checks its sha256, and runs its script on Glimmervoid's own runtime with `CODEX_PATH` naming the operator's `codex`. An npm-installed `codex` is itself a Node script and still needs Node. Not run yet: a real native `codex` behind the fetched adapter, which drives it over `codex app-server`, an interface Codex marks experimental.
 - The session sandbox in binary mode needs a node on the host.
 - The standalone Glimmervoid binary on a host with no Node installed was not run.
 - The archive layout for Linux arm64 and Windows arm64 was not checked.

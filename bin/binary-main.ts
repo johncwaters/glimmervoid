@@ -1,24 +1,33 @@
 import fs from 'node:fs';
-import { BINARY_RUN_SUBCOMMAND, relayExecutableBeside } from '../server/core/runtime-paths.ts';
+import { ADAPTER_SCRIPT_RUN_ENTRY, BINARY_RUN_SUBCOMMAND, relayExecutableBeside } from '../server/core/runtime-paths.ts';
 
 const UNKNOWN_RUN_ENTRY_EXIT_CODE = 2;
 const SESSION_RUN_ENTRY_NAMES = new Set(['hook-relay', 'command-hook-relay', 'statusline-relay', 'hook-tool-relay', 'mcp-bridge', 'posthog-read-gate']);
 const PACKAGE_BIN_RUN_ENTRY_NAMES = new Set(['cc-safety-net']);
 
-async function entryFileOf(entryName: string): Promise<string | null> {
+interface EntryRun {
+  entryFile: string | null;
+  scriptArguments: readonly string[];
+}
+
+async function entryRunOf(entryName: string, entryArguments: readonly string[]): Promise<EntryRun> {
+  if (entryName === ADAPTER_SCRIPT_RUN_ENTRY) {
+    const [scriptPath = '', ...scriptArguments] = entryArguments;
+    return { entryFile: scriptPath === '' ? null : scriptPath, scriptArguments };
+  }
   const { relayPath, resolvePackageBin } = await import('../server/runtime-paths.ts');
-  if (SESSION_RUN_ENTRY_NAMES.has(entryName)) return relayPath(entryName);
-  if (PACKAGE_BIN_RUN_ENTRY_NAMES.has(entryName)) return resolvePackageBin(entryName, entryName);
-  return null;
+  if (SESSION_RUN_ENTRY_NAMES.has(entryName)) return { entryFile: relayPath(entryName), scriptArguments: entryArguments };
+  if (PACKAGE_BIN_RUN_ENTRY_NAMES.has(entryName)) return { entryFile: resolvePackageBin(entryName, entryName), scriptArguments: entryArguments };
+  return { entryFile: null, scriptArguments: entryArguments };
 }
 
 async function runEntryInProcess(entryName: string, entryArguments: readonly string[]): Promise<void> {
-  const entryFile = await entryFileOf(entryName);
+  const { entryFile, scriptArguments } = await entryRunOf(entryName, entryArguments);
   if (!entryFile) {
-    process.stderr.write(`glimmervoid: no run entry named ${entryName}\n`);
+    process.stderr.write(`glimmervoid: no run entry named ${entryName}, or it was given no script path\n`);
     process.exit(UNKNOWN_RUN_ENTRY_EXIT_CODE);
   }
-  process.argv = [process.execPath, entryFile, ...entryArguments];
+  process.argv = [process.execPath, entryFile, ...scriptArguments];
   const { pathToFileURL } = await import('node:url');
   await import(pathToFileURL(entryFile).href);
 }

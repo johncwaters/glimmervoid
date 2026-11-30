@@ -55,6 +55,7 @@ function withExecutableSuffix(name: string, platform: NodeJS.Platform): string {
 
 const SHIPPED_RELAY_NAME = 'glimmervoid-relay';
 const BINARY_RUN_SUBCOMMAND = '__run';
+const ADAPTER_SCRIPT_RUN_ENTRY = 'acp-adapter-script';
 const WINDOWS_EXECUTABLE_EXTENSION = '.exe';
 
 function relayExecutableBeside(launcherPath: string): string {
@@ -126,5 +127,5 @@ function computeRuntimePaths({ moduleFile, hasPackageJson, isBinary }: RuntimePa
   };
 }
 
-export { BINARY_RUN_SUBCOMMAND, computeRuntimePaths, relayExecutableBeside, relayExecutableProblemOf, relayRunnerOf };
+export { ADAPTER_SCRIPT_RUN_ENTRY, BINARY_RUN_SUBCOMMAND, computeRuntimePaths, relayExecutableBeside, relayExecutableProblemOf, relayRunnerOf };
 export type { RelayRunner, SelfEntry };

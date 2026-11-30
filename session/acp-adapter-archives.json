@@ -12,5 +12,20 @@
       "win32-arm64": { "asset": "claude-agent-acp-windows-arm64.zip", "sha256": "1a2e8266b766fc0dce7ab92bdf51a2f3b3dae8ef1d47e53201f4f50bdc55d829", "bytes": 233929123 },
       "win32-x64": { "asset": "claude-agent-acp-windows-x64.zip", "sha256": "f8790f79d5b2fe70a33fd832854a9ed3e35d0638bcee3381a3d6de14782a80fc", "bytes": 245649885 }
     }
+  },
+  "codex": {
+    "name": "codex-acp",
+    "version": "2.12.0",
+    "urlPrefix": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/",
+    "executable": "package/dist/index.js",
+    "hostCommand": { "name": "codex", "envName": "CODEX_PATH" },
+    "assetByHost": {
+      "darwin-arm64": { "asset": "codex-acp-2.12.0.tgz", "sha256": "2c6be361e2c1f313cb1391a9b38f64338addfe58b99f3e620fa85521112770af" },
+      "darwin-x64": { "asset": "codex-acp-2.12.0.tgz", "sha256": "2c6be361e2c1f313cb1391a9b38f64338addfe58b99f3e620fa85521112770af" },
+      "linux-arm64": { "asset": "codex-acp-2.12.0.tgz", "sha256": "2c6be361e2c1f313cb1391a9b38f64338addfe58b99f3e620fa85521112770af" },
+      "linux-x64": { "asset": "codex-acp-2.12.0.tgz", "sha256": "2c6be361e2c1f313cb1391a9b38f64338addfe58b99f3e620fa85521112770af" },
+      "win32-arm64": { "asset": "codex-acp-2.12.0.tgz", "sha256": "2c6be361e2c1f313cb1391a9b38f64338addfe58b99f3e620fa85521112770af" },
+      "win32-x64": { "asset": "codex-acp-2.12.0.tgz", "sha256": "2c6be361e2c1f313cb1391a9b38f64338addfe58b99f3e620fa85521112770af" }
+    }
   }
 }
