@@ -4,8 +4,7 @@ import { panelActionDecision, panelActionLogText } from '#shared/contracts/pack-
 import type { z } from 'zod';
 import { clock } from '#shared/clock.ts';
 import { errorMessage } from '#shared/text.ts';
-import { sendControlMsg, sendControlRequest } from '../control-ws.ts';
-import { REQUEST_TIMED_OUT_TEXT } from '../updates-view-core.ts';
+import { didServerMaybeRun, sendControlMsg, sendControlRequest } from '../control-ws.ts';
 import { countAttentionByKind } from '../attention-core.ts';
 import { onReviewQueueRebuilt, reviewsSnapshot } from '../github/review-queue-store.ts';
 import { onSessionCardsChanged, sessionName, sessionUIs } from '../session-card/card-registry.ts';
@@ -233,7 +232,7 @@ function isPanelSessionActionType(type: string): type is keyof typeof PANEL_SESS
 }
 
 function panelActionTimedOutText(type: string): string {
-  return `${type} got no answer within ${PANEL_ACTION_TIMEOUT_MS / 1000} s; it may still run, so check before sending it again`;
+  return `${type} got no answer in time; it may still run, so check before sending it again`;
 }
 
 function panelSessionFailureText(type: string, failure: ActionFailure): string {
@@ -269,7 +268,7 @@ async function runPanelAction(bridged: BridgedFrame, actionId: string, request: 
     return;
   }
   const reply = await sendControlRequest(decision.type, decision.payload, { timeoutMs: PANEL_ACTION_TIMEOUT_MS }).catch((error: unknown) => errorMessage(error));
-  if (reply === REQUEST_TIMED_OUT_TEXT) {
+  if (typeof reply === 'string' && didServerMaybeRun(reply)) {
     postActionResult(bridged, actionId, null, panelActionTimedOutText(decision.type), true);
     return;
   }

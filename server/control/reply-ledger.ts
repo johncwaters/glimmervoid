@@ -4,7 +4,12 @@ type LedgerEntry =
   | { state: 'in-flight'; answeringSocket: ControlSocket; askedOnSocket: ControlSocket; expiresAtMs: number }
   | { state: 'settled'; frame: string; expiresAtMs: number };
 
-type Admission = 'run' | 'replayed' | 'rerouted';
+type Admission = 'run' | 'replayed' | 'rerouted' | 'forgotten';
+
+interface Resend {
+  madeAgoMs: number;
+  canRunTwice: boolean;
+}
 
 interface ReplyLedgerOptions {
   nowMs: () => number;
@@ -90,10 +95,10 @@ function createReplyLedger({ nowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
     };
   }
 
-  function admit(requestId: string, socket: ControlSocket, isResent: boolean): Admission {
+  function admit(requestId: string, socket: ControlSocket, resend: Resend | null): Admission {
     if (requestId.length === 0) return 'run';
     sweepExpired();
-    if (!isResent) dropEntry(requestId);
+    if (resend === null) dropEntry(requestId);
     const entry = entryByRequestId.get(requestId);
     if (entry?.state === 'settled') {
       sendThroughRealSend(socket, entry.frame);
@@ -103,6 +108,7 @@ function createReplyLedger({ nowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
       entry.answeringSocket = socket;
       return 'rerouted';
     }
+    if (resend !== null && !resend.canRunTwice && resend.madeAgoMs >= keepMs) return 'forgotten';
     trimToCapacity();
     entryByRequestId.set(requestId, { state: 'in-flight', answeringSocket: socket, askedOnSocket: socket, expiresAtMs: Number.POSITIVE_INFINITY });
     const inFlightRequestIds = inFlightRequestIdsBySocket.get(socket) ?? new Set<string>();

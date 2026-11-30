@@ -13,6 +13,7 @@ import { settleBackendShutdown } from './helpers/lanes.ts';
 
 const TYPED_VALUE = 'zq87-typed-value';
 const PAST_RESEND_BOUND_MS = 16_000;
+const PAST_LEDGER_MS = 3_600_000;
 const NO_ANSWER_MS = 3000;
 
 function waitUntil(isDone: () => boolean): Promise<void> {
@@ -25,7 +26,7 @@ function waitUntil(isDone: () => boolean): Promise<void> {
   });
 }
 
-test('a secret answer is refused in fixed words when unreadable and never sent again past its bound, a sleep included', { timeout: 20_000 }, async (testContext) => {
+test('a secret answer is refused in fixed words when unreadable, and no request is sent again past its bound, a sleep included', { timeout: 20_000 }, async (testContext) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-secret-decision-'));
   const configPath = path.join(tmpDir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify({ projects: [], teams: [], repoRoots: [] }), 'utf8');
@@ -40,7 +41,11 @@ test('a secret answer is refused in fixed words when unreadable and never sent a
   const realNow = Date.now;
   const sentDecisions: string[] = [];
   let isServerSilent = false;
+  const sentBoardCreates: string[] = [];
   let clockOffsetMs = 0;
+  let isClientDeaf = false;
+  let hasServerCreatedBoard = false;
+  let beforeResendArrives = () => {};
   const previousGlobals = { location: Reflect.get(globalThis, 'location'), fetch: globalThis.fetch, WebSocket: globalThis.WebSocket };
   Object.assign(globalThis, {
     location: new URL(`${dashboardOrigin}/`),
@@ -51,9 +56,17 @@ test('a secret answer is refused in fixed words when unreadable and never sent a
       }
 
       override send(frame: string): void {
+        if (JSON.parse(frame).type === 'whiteboard-create') sentBoardCreates.push(frame);
+        if (sentBoardCreates.length === 2) beforeResendArrives();
         const isDecision = JSON.parse(frame).type === 'secret-decision';
         if (isDecision) sentDecisions.push(frame);
         if (!isDecision || !isServerSilent) super.send(frame);
+      }
+
+      override emit(eventName: string | symbol, ...details: unknown[]): boolean {
+        if (eventName !== 'message' || !isClientDeaf) return super.emit(eventName, ...details);
+        if (String(details[0]).includes('whiteboard-result')) hasServerCreatedBoard = true;
+        return true;
       }
     },
   });
@@ -97,4 +110,18 @@ test('a secret answer is refused in fixed words when unreadable and never sent a
   const dropped = await slowSave;
   assert.equal(dropped instanceof Error ? dropped.message : 'answered', control.ANSWER_UNKNOWN_TEXT);
   assert.equal(sentDecisions.length, 1);
+
+  for (const sleepPoint of ['before the resend', 'before the resend arrives'] as const) {
+    sentBoardCreates.length = 0;
+    hasServerCreatedBoard = false;
+    isClientDeaf = true;
+    const boardCreate = control.sendControlRequest('whiteboard-create', { title: `Made once, ${sleepPoint}` }).then(() => 'answered', (error: Error) => error.message);
+    await waitUntil(() => hasServerCreatedBoard);
+    isClientDeaf = false;
+    if (sleepPoint === 'before the resend') clockOffsetMs += PAST_LEDGER_MS;
+    if (sleepPoint === 'before the resend arrives') beforeResendArrives = () => { clockOffsetMs += PAST_LEDGER_MS; };
+    control.replaceControlSocket();
+    await waitUntil(() => sentBoardCreates.length === 2);
+    assert.equal(await boardCreate, control.ANSWER_UNKNOWN_TEXT, `sleep ${sleepPoint}`);
+  }
 });

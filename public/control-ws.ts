@@ -1,4 +1,5 @@
 import { clock } from '#shared/clock.ts';
+import { FORGOTTEN_RESEND_SCOPE } from '#shared/contracts/control/control-fields.ts';
 import { nextReconnectDelayMs } from './reconnect-backoff.ts';
 import { createHandshakeRace } from './handshake-race-core.ts';
 import { buildWebSocketUrl } from './ws-url-core.ts';
@@ -16,7 +17,8 @@ type ControlSocketChange = 'connecting' | 'opened' | 'closed';
 type ControlSocketChangeListener = (change: ControlSocketChange) => void;
 type UnreadableServerMessageListener = () => void;
 
-export const ANSWER_UNKNOWN_TEXT = 'The connection dropped before the server answered, so this may or may not have gone through. Look at the card again.';
+export const ANSWER_UNKNOWN_TEXT = 'The connection dropped before the server answered, so this may or may not have gone through. Check before you try again.';
+const UNKNOWN_OUTCOME_CAUSES: readonly string[] = [ANSWER_UNKNOWN_TEXT, REQUEST_TIMED_OUT_TEXT];
 export const UNREADABLE_SERVER_MESSAGE_TEXT = 'The server sent a message this dashboard could not read. Reload the page to pick up the current version.';
 
 interface PendingRequest {
@@ -55,6 +57,10 @@ interface ControlClient {
   raceHandshake(): void;
   send(msg: Record<string, unknown>): boolean;
   request(type: string, payload?: Record<string, unknown>, options?: ControlRequestOptions): Promise<ServerMessage>;
+}
+
+export function didServerMaybeRun(failureCause: string): boolean {
+  return UNKNOWN_OUTCOME_CAUSES.includes(failureCause);
 }
 
 let requestSequence = 0;
@@ -97,10 +103,14 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     pending.reject(new Error(reasonText));
   }
 
-  function carryTimeLeftMs(pending: PendingRequest): number {
+  function madeAgoMsOf(pending: PendingRequest): number {
     const awakeMs = performance.now() - pending.madeAtMonotonicMs;
     const wallMsWithSleep = clock.nowMs() - pending.madeAtWallMs;
-    return pending.carryWindowMs - Math.max(awakeMs, wallMsWithSleep);
+    return Math.max(awakeMs, wallMsWithSleep);
+  }
+
+  function carryTimeLeftMs(pending: PendingRequest): number {
+    return pending.carryWindowMs - madeAgoMsOf(pending);
   }
 
   function failUncarriedRequest(pending: PendingRequest) {
@@ -111,7 +121,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   function carryRequest(pending: PendingRequest, socket: WebSocket) {
     clearRequestTimer(pending);
     if (carryTimeLeftMs(pending) <= 0) return failUncarriedRequest(pending);
-    const resentMarker = pending.delivery === 'sent' ? { resent: true } : {};
+    const resentMarker = pending.delivery === 'sent' ? { resent: true, madeAgoMs: madeAgoMsOf(pending) } : {};
     socket.send(JSON.stringify({ type: pending.type, requestId: pending.requestId, ...pending.payload, ...resentMarker }));
     pending.delivery = 'sent';
     pending.timer = setTimeout(() => failRequest(pending.requestId, REQUEST_TIMED_OUT_TEXT), pending.timeoutMs);
@@ -206,6 +216,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
 
     const requestId = typeof msg.requestId === 'string' ? msg.requestId : '';
     const pending = requestId ? pendingRequests.get(requestId) : undefined;
+    if (pending && msg.type === 'error' && msg.scope === FORGOTTEN_RESEND_SCOPE) return failRequest(requestId, ANSWER_UNKNOWN_TEXT);
     if (pending) {
       clearRequestTimer(pending);
       pendingRequests.delete(requestId);

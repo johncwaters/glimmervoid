@@ -3,7 +3,7 @@ import type { AgentChange, SlideChain, WhiteboardPatch } from '#shared/contracts
 import type { BoardReview, BoardSummary, BoxMedia, OperatorOp } from '#shared/contracts/whiteboard.ts';
 import type { DiffBefore } from '#shared/contracts/control/whiteboard-messages.ts';
 import { BoardFileImportReply, BoardMediaUploadReply, WHITEBOARD_ASSET_ROUTE, WHITEBOARD_FILE_ROUTE } from '#shared/contracts/whiteboard.ts';
-import { sendControlRequest } from '../control-ws.ts';
+import { ANSWER_UNKNOWN_TEXT, sendControlRequest } from '../control-ws.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from '../action-status.ts';
 import { SESSION_CLOSE_UNDO_WINDOW_MS } from '../session-actions.ts';
 
@@ -126,7 +126,7 @@ async function finishPendingBoardDelete(boardId: string): Promise<void> {
   if (outcome.ok) return forgetBoard(boardId);
   deletingBoardIds.delete(boardId);
   notifyList();
-  reportHeaderError({ source: 'Delete board', message: `${boardName} was not deleted: ${outcome.error}` });
+  reportHeaderError({ source: 'Delete board', message: outcome.error === ANSWER_UNKNOWN_TEXT ? outcome.error : `${boardName} was not deleted: ${outcome.error}` });
 }
 
 export async function createBoard(title: string): Promise<{ ok: true; boardId: string } | { ok: false; error: string }> {

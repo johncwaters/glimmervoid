@@ -26,11 +26,11 @@ import type { ConfigStore, GlimmervoidConfig, ProjectEntry } from './config-stor
 import { createReplayLog } from './core/control-replay-core.ts';
 import type { ControlMessageRecord, ReplayLog } from './core/control-replay-core.ts';
 import { attachControlSeq, lastSentSeqOf } from './control/control-seq.ts';
-import { MUTATION_COLLECTIONS, type CollectionName } from '../shared/contracts/control/message-classes.ts';
+import { CLIENT_MESSAGE_CLASS, MUTATION_COLLECTIONS, type CollectionName } from '../shared/contracts/control/message-classes.ts';
 import type { TelegramDeliveryControl } from './core/telegram-delivery-core.ts';
 import { normalizeClientTrust } from './core/request-trust.ts';
 import { createReplyLedger } from './control/reply-ledger.ts';
-import { ResentRequest } from '../shared/contracts/control/control-fields.ts';
+import { FORGOTTEN_RESEND_SCOPE, ResentRequest } from '../shared/contracts/control/control-fields.ts';
 import { clock } from '../shared/clock.ts';
 import type * as radarLaneCore from './radar/core/radar-lane-core.ts';
 import type { PrSessionCheckout } from './github/team-review-wiring.ts';
@@ -286,6 +286,7 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     const ws = socket as ControlSocket;
     attachControlSeq(ws, seqLog);
     replyLedger.watch(ws);
+    const connectedAtMs = clock.nowMs();
 
     const since = parseSinceParam(req?.url);
     const replay = controlReplayLog && since !== null ? controlReplayLog.entriesSince(since) : null;
@@ -343,7 +344,14 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
       const request: ControlRequest = parsedMessage.data;
       if (!Object.hasOwn(merged.handlers, request.type)) return;
       const ledgerRequestId = typeof request.requestId === 'string' && request.requestId.length > 0 ? request.requestId : null;
-      if (ledgerRequestId !== null && replyLedger.admit(ledgerRequestId, ws, ResentRequest.safeParse(request).success) !== 'run') return;
+      if (ledgerRequestId !== null) {
+        const resentRequest = ResentRequest.safeParse(msg);
+        const admission = replyLedger.admit(ledgerRequestId, ws, resentRequest.success
+          ? { madeAgoMs: (resentRequest.data.madeAgoMs ?? Number.POSITIVE_INFINITY) + clock.nowMs() - connectedAtMs, canRunTwice: CLIENT_MESSAGE_CLASS[request.type] === 'read' || request.type === 'ping' }
+          : null);
+        if (admission === 'forgotten') ws.send(JSON.stringify({ type: 'error', requestId: ledgerRequestId, scope: FORGOTTEN_RESEND_SCOPE, message: 'The server no longer knows whether this request ran.' }));
+        if (admission !== 'run') return;
+      }
       const result = dispatchControlRequest(request, ws);
       if (!(result instanceof Promise)) {
         if (ledgerRequestId !== null) replyLedger.noteHandlerReturned(ledgerRequestId);

@@ -4,7 +4,7 @@ import { errorMessage } from '#shared/text.ts';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { CLIENT_MESSAGE_CLASS } from '#shared/contracts/control/message-classes.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from '../action-status.ts';
-import { sendControlRequest } from '../control-ws.ts';
+import { ANSWER_UNKNOWN_TEXT, didServerMaybeRun, sendControlRequest } from '../control-ws.ts';
 import { REQUEST_TIMED_OUT_TEXT } from '../updates-view-core.ts';
 import { addCollectionOptimisticOverlay } from './define-collection.ts';
 import type { CollectionHandle, OptimisticDraftUpdater } from './define-collection.ts';
@@ -130,7 +130,7 @@ export function defineAction<Input = Record<string, unknown>>(
       const cause = errorMessage(reason);
       const failure: ActionFailure = {
         refusedReply: reason instanceof Error ? (refusedReplyByError.get(reason) ?? null) : null,
-        isTimedOut: cause === REQUEST_TIMED_OUT_TEXT,
+        isTimedOut: didServerMaybeRun(cause),
         cause,
       };
       const noticeMessage = typeof options.rollbackNotice === 'function'
@@ -138,7 +138,7 @@ export function defineAction<Input = Record<string, unknown>>(
         : options.rollbackNotice;
       reportHeaderError({
         source: options.noticeSource ?? 'Action',
-        message: noticeMessage,
+        message: cause === ANSWER_UNKNOWN_TEXT ? cause : noticeMessage,
         ...(options.noticeSessionId ? { sessionId: options.noticeSessionId(input) } : {}),
       });
       return { ok: false, error, ...failure };

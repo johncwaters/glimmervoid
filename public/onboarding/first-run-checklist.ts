@@ -1,5 +1,5 @@
 import { createActionStatus, requestFailureText, DEFAULT_REPLY_TIMEOUT_MS } from '../action-status.ts';
-import { sendControlMsg, sendControlRequest } from '../control-ws.ts';
+import { ANSWER_UNKNOWN_TEXT, sendControlMsg, sendControlRequest } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { currentNotificationChoice, ensureNotificationPermission } from '../notifications.ts';
@@ -271,7 +271,10 @@ function startFirstSession(prompt: string) {
       }
       startStatus.show('error', addSessionRefusalText(reply));
     })
-    .catch((reason: unknown) => { startStatus.show('error', `The session was not added: ${requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)}`); })
+    .catch((reason: unknown) => {
+      const failureText = requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS);
+      startStatus.show('error', failureText === ANSWER_UNKNOWN_TEXT ? failureText : `The session was not added: ${failureText}`);
+    })
     .finally(() => {
       pendingStart = null;
       setStartControlsDisabled(false);

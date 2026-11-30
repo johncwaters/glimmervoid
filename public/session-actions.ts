@@ -1,5 +1,5 @@
 import { clearHeaderError, DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from './action-status.ts';
-import { sendControlRequest } from './control-ws.ts';
+import { ANSWER_UNKNOWN_TEXT, sendControlRequest } from './control-ws.ts';
 import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
 import type { SessionOpenStatePolicy } from './session-actions-core.ts';
@@ -103,7 +103,9 @@ async function requestQuickAdd(path: string, label: string | null | undefined) {
     }
     reportHeaderError({ source: ADD_SESSION_ERROR_SOURCE, message: addSessionRefusalText(reply) });
   } catch (reason) {
-    reportHeaderError({ source: ADD_SESSION_ERROR_SOURCE, message: `The session was not added: ${requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)} Add it again once the server answers.` });
+    const failureText = requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS);
+    const message = failureText === ANSWER_UNKNOWN_TEXT ? failureText : `The session was not added: ${failureText} Add it again once the server answers.`;
+    reportHeaderError({ source: ADD_SESSION_ERROR_SOURCE, message });
   }
 }
 

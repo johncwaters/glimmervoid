@@ -1,5 +1,6 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { errorMessage } from '#shared/text.ts';
+import { ANSWER_UNKNOWN_TEXT } from '../../control-ws.ts';
 import { defineAction } from '../define-action.ts';
 import sessionsCollection from '../collections/sessions.ts';
 import { applyOptimisticPendingRequest, sessionPendingRequestKey } from '../sessions-core.ts';
@@ -12,6 +13,7 @@ interface SwitchSessionModelInput {
 }
 
 export function switchModelFailureText(errorText: string, refusedReply: ServerMessage | null): string {
+  if (errorText === ANSWER_UNKNOWN_TEXT) return errorText;
   if (!refusedReply) return `The model was not switched: ${errorText}`;
   if (refusedReply.type !== 'switch-session-model-result') return 'Unexpected reply';
   return refusedReply.error ?? 'The model was not switched.';
