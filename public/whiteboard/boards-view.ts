@@ -185,6 +185,7 @@ function openTextDialog(options: TextDialogOptions): void {
   dialog.append(inputField.element, actions);
 
   async function submit(): Promise<void> {
+    if (btnConfirm.disabled) return;
     const value = input.value.trim();
     if (!value) {
       inputField.setError(`${options.label} is empty.`);

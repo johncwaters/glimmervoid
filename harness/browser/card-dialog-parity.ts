@@ -369,18 +369,24 @@ async function countWakeCancels(page: Page, faults: ControlFaultController, sess
   return cancelFrames;
 }
 
-async function countBoardCreates(page: Page, faults: ControlFaultController): Promise<SecondEnter> {
+async function countBoardCreates(page: Page, faults: ControlFaultController): Promise<{ fromField: SecondEnter; fromButton: SecondEnter }> {
   await page.locator('.phone-nav > .phone-nav-item[data-screen="boards"]').click();
   await page.locator('.boards-view .wb-empty').getByRole('button', { name: 'new board', exact: true }).click();
   await page.getByRole('textbox', { name: 'Board title', exact: true }).fill('One board');
   await paintTwice(page);
+  faults.failRequestType('whiteboard-create', 'Refused by the harness');
+  const fromField = await framesAfterTwoEnters(page, faults, 'whiteboard-create');
+  faults.clearFailedRequestTypes();
+  await page.locator('.dialog button:enabled', { hasText: 'Create board' }).waitFor({ timeout: HELD_REPLY_MS });
   await page.getByRole('button', { name: 'Create board', exact: true }).focus();
-  return framesAfterTwoEnters(page, faults, 'whiteboard-create');
+  return { fromField, fromButton: await framesAfterTwoEnters(page, faults, 'whiteboard-create') };
 }
 
 const BOARD_CREATE_PROMISES: readonly Promised[] = [
-  ['two Enter presses on Create board create one board', 'boardCreates.frames', 1],
-  ['Create board was still waiting at the second Enter', 'boardCreates.isPressedControlStillDisabled', true],
+  ['two Enter presses in the name field send one create', 'boardCreates.fromField.frames', 1],
+  ['Create board was still waiting at the second Enter in the name field', 'boardCreates.fromField.isPressedControlStillDisabled', true],
+  ['after a refusal, two Enter presses on Create board create one board', 'boardCreates.fromButton.frames', 1],
+  ['Create board was still waiting at the second Enter', 'boardCreates.fromButton.isPressedControlStillDisabled', true],
 ];
 
 export async function writeSecondEnter(page: Page, faults: ControlFaultController, sessionId: string, isPhone: boolean, outputPath: string): Promise<string> {
