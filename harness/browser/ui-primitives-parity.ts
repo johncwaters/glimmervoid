@@ -48,6 +48,7 @@ const MODULE_URLS = {
   noticeSolid: '/ui/Notice.tsx',
   popupMenu: '/ui/popup-menu.ts',
   actionMenu: '/ui/ActionMenu.tsx',
+  pressableSpan: '/ui/PressableSpan.tsx',
   storeSignal: '/ui/store-signal.ts',
 } as const;
 
@@ -115,13 +116,15 @@ export async function verifyUiPrimitivesParity(page: Page): Promise<UiPrimitives
   try {
     const parityOutcome = await runUiPrimitivesParity(page);
     if (!parityOutcome.ok) return parityOutcome;
+    const pressableSpanOutcome = await verifyPressableSpanBehavior(page);
+    if (!pressableSpanOutcome.ok) return pressableSpanOutcome;
     isDrivingActionMenu = true;
     const actionMenuOutcome = await verifyActionMenuBehavior(page);
     if (!actionMenuOutcome.ok) return actionMenuOutcome;
     if (solidDiagnostics.length > 0) {
       return { ok: false, detail: `unexpected Solid 2 diagnostic in ui-primitives-parity: ${solidDiagnostics[0]}` };
     }
-    return { ok: true, detail: `${parityOutcome.detail}; ${actionMenuOutcome.detail}` };
+    return { ok: true, detail: `${parityOutcome.detail}; ${pressableSpanOutcome.detail}; ${actionMenuOutcome.detail}` };
   } finally {
     page.off('console', onConsole);
   }
@@ -1066,6 +1069,11 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
     await page.keyboard.press('Enter');
     return isFocusOn('parity-chat');
   };
+  const isClosedByEscape = async () => {
+    await page.keyboard.press('Escape');
+    await host.getByRole('menu').waitFor({ state: 'detached' });
+    return isFocusOn('parity-action-menu');
+  };
   const failure = (detail: string): UiPrimitivesParityResult => ({ ok: false, detail: `ActionMenu ${detail}` });
 
   try {
@@ -1085,8 +1093,7 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
     const isRowRepainted = await isWithinASecond(() => rowOf('parity-manager').evaluate((row) => row.textContent === 'Manager on' && row.getAttribute('aria-checked') === 'true' && row.dataset.tone === 'warning'));
     if (!isRowRepainted) return failure('does not show a pushed label, tone and checked state');
     if (await focusedAction() !== 'parity-manager') return failure(`loses the focused row to a push: ${await focusedAction()}`);
-    await page.keyboard.press('Escape');
-    await rowOf('parity-chat').waitFor({ state: 'detached' });
+    if (!await isClosedByEscape()) return failure(`Escape after a push left the focus on ${await focusedAction()}`);
 
     for (const [removedAction, reachableActions] of [['parity-chat', ['parity-manager', 'parity-prs', 'parity-remove']], ['parity-prs', ['parity-chat', 'parity-manager', 'parity-remove']], ['parity-remove', ['parity-chat', 'parity-manager', 'parity-prs']]] as const) {
       if (!await open()) return failure(`reopens with the focus on ${await focusedAction()}`);
@@ -1099,8 +1106,7 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
       await page.keyboard.press('ArrowDown');
       const isArrowAlive = await isWithinASecond(async () => { const focused = await focusedAction(); return reachableActions.some((action) => action === focused && action !== actionBeforeArrow); });
       if (!isArrowAlive) return failure(`arrows are dead after ${removedAction} leaves: ${await focusedAction()}`);
-      await page.keyboard.press('Escape');
-      await host.getByRole('menu').waitFor({ state: 'detached' });
+      if (!await isClosedByEscape()) return failure(`Escape after ${removedAction} left put the focus on ${await focusedAction()}`);
     }
 
     for (const action of ['parity-chat', 'parity-manager']) {
@@ -1124,5 +1130,110 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
     return { ok: true, detail: 'ActionMenu rows, pushes while open, focus and presses passed' };
   } finally {
     await host.dispatchEvent('action-menu-cleanup');
+  }
+}
+
+async function verifyPressableSpanBehavior(page: Page): Promise<UiPrimitivesParityResult> {
+  await page.evaluate(async (urls: { island: string; pressableSpan: string }) => {
+    const [islandMod, pressableSpanMod] = await Promise.all([import(urls.island), import(urls.pressableSpan)]);
+    const host = document.createElement('div');
+    host.id = 'pressable-span-parity-host';
+    host.draggable = true;
+    host.style.cssText = 'position: fixed; top: 120px; left: 40px; z-index: 9999; display: flex; gap: 16px; padding: 16px;';
+    const before = document.createElement('button');
+    before.textContent = 'Before';
+    const dropTarget = document.createElement('div');
+    dropTarget.dataset.part = 'drop';
+    dropTarget.style.cssText = 'position: fixed; top: 260px; left: 40px; width: 120px; height: 60px; z-index: 9999;';
+    const child = document.createElement('input');
+    child.style.width = '60px';
+    const seen: string[] = [];
+    let spanRef: HTMLElement | null = null;
+    host.addEventListener('dragstart', (event) => {
+      seen.push('dragstart');
+      event.dataTransfer?.setData('text/plain', 'parity');
+    });
+    host.append(before);
+    document.body.append(host, dropTarget);
+    const mountPart = (part: string, props: Record<string, unknown>): (() => void) => {
+      const slot = document.createElement('div');
+      host.append(slot);
+      const dispose = islandMod.mountIsland(slot, () => pressableSpanMod.PressableSpan({ 'data-part': part, class: 'parity-span', onClick: () => { seen.push(part); }, ...props }));
+      return () => { dispose(); slot.remove(); };
+    };
+    const disposals: Record<string, () => void> = {
+      plain: mountPart('plain', { children: 'Session name', 'aria-label': 'Rename', ref: (element: HTMLElement) => { spanRef = element; } }),
+      taken: mountPart('taken', { children: 'Taken', onKeyDown: (event: KeyboardEvent) => { if (event.key === 'Enter') event.preventDefault(); } }),
+      parent: mountPart('parent', { children: child }),
+      empty: mountPart('empty', {}),
+    };
+    Reflect.set(host, 'takeSeen', () => seen.splice(0).join());
+    Reflect.set(host, 'isRefTheSpan', () => spanRef === host.querySelector('[data-part="plain"]'));
+    Reflect.set(host, 'unmountPart', (part: string) => disposals[part]());
+    host.addEventListener('pressable-span-cleanup', () => {
+      for (const dispose of [disposals.taken, disposals.parent, disposals.empty]) dispose();
+      host.remove();
+      dropTarget.remove();
+    }, { once: true });
+  }, { island: MODULE_URLS.island, pressableSpan: MODULE_URLS.pressableSpan });
+
+  const host = page.locator('#pressable-span-parity-host');
+  const partOf = (part: string) => page.locator(`[data-part="${part}"]`);
+  const call = (method: string, argument?: string) => host.evaluate((element, request) => {
+    const member: unknown = Reflect.get(element, request.method);
+    return typeof member === 'function' ? String(member(request.argument)) : 'missing';
+  }, { method, argument });
+  const failure = (detail: string): UiPrimitivesParityResult => ({ ok: false, detail: `PressableSpan ${detail}` });
+  const pageErrors: string[] = [];
+  const onPageError = (error: Error): void => { pageErrors.push(error.message); };
+  page.on('pageerror', onPageError);
+
+  try {
+    const marks = await partOf('plain').evaluate((span) => [span.tagName, span.getAttribute('role'), span.getAttribute('tabindex'), span.getAttribute('class'), span.getAttribute('style'), span.getAttribute('type'), span.getAttribute('draggable'), span.getAttribute('aria-label'), span.innerHTML].join('|'));
+    if (marks !== 'SPAN|button|0|parity-span||||Rename|Session name') return failure(`renders ${marks}`);
+    if (await call('isRefTheSpan') !== 'true') return failure('does not hand its element to the ref');
+    if (!await partOf('empty').evaluate((span) => span.matches(':empty'))) return failure('is not empty without children');
+
+    await host.locator('button').focus();
+    await page.keyboard.press('Tab');
+    if (!await partOf('plain').evaluate((span) => span === document.activeElement)) return failure('is not reached by Tab');
+    for (const key of ['Enter', ' ']) {
+      await page.keyboard.down(key);
+      await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      const presses = await call('takeSeen');
+      if (presses !== 'plain') return failure(`held ${JSON.stringify(key)} pressed ${JSON.stringify(presses)}`);
+    }
+    await partOf('plain').click();
+    const pointerPresses = await call('takeSeen');
+    if (pointerPresses !== 'plain') return failure(`one pointer press pressed ${JSON.stringify(pointerPresses)}`);
+
+    await partOf('taken').focus();
+    await page.keyboard.press('Enter');
+    const takenPresses = await call('takeSeen');
+    if (takenPresses !== '') return failure('presses on a key its caller took');
+    await page.keyboard.press(' ');
+    const spacePresses = await call('takeSeen');
+    if (spacePresses !== 'taken') return failure(`Space its caller left pressed ${JSON.stringify(spacePresses)}`);
+
+    const childInput = partOf('parent').locator('input');
+    await childInput.focus();
+    await page.keyboard.type('a b');
+    await page.keyboard.press('Enter');
+    const typed = await childInput.inputValue();
+    const childPresses = await call('takeSeen');
+    if (typed !== 'a b' || childPresses !== '') return failure(`took keys from a child input: ${JSON.stringify({ typed, childPresses })}`);
+
+    await partOf('plain').dragTo(partOf('drop'));
+    const dragEvents = await call('takeSeen');
+    if (dragEvents !== 'dragstart') return failure(`a drag started on it gave ${JSON.stringify(dragEvents)}`);
+
+    await partOf('plain').focus();
+    await call('unmountPart', 'plain');
+    if (await partOf('plain').count() !== 0 || pageErrors.length > 0) return failure(`unmounting it while focused failed: ${pageErrors.join('; ')}`);
+    return { ok: true, detail: 'PressableSpan keys, press, child keys, drag and unmount passed' };
+  } finally {
+    page.off('pageerror', onPageError);
+    await host.dispatchEvent('pressable-span-cleanup');
   }
 }
