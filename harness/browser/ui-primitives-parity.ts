@@ -2,6 +2,7 @@ import type { ConsoleMessage, Page } from 'playwright-core';
 import type { mountIsland } from '../../public/ui/island.ts';
 
 const SOLID_DIAGNOSTIC_PATTERN = /^\[[A-Z][A-Z0-9_]+\]/;
+const MENU_PACKAGE_DIAGNOSTIC_PATTERN = /^\[(?:EFFECT_WRITES_OWN_SOURCE|EFFECT_RELAY_TEAR)\][\s\S]*^\s*at \S*\/node_modules\//m;
 
 export interface UiPrimitivesParityResult {
   ok: boolean;
@@ -46,6 +47,8 @@ const MODULE_URLS = {
   notice: '/ui/notice.ts',
   noticeSolid: '/ui/Notice.tsx',
   popupMenu: '/ui/popup-menu.ts',
+  actionMenu: '/ui/ActionMenu.tsx',
+  storeSignal: '/ui/store-signal.ts',
 } as const;
 
 interface LoadedParityModules {
@@ -100,20 +103,25 @@ interface LoadedParityModules {
 
 export async function verifyUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResult> {
   const solidDiagnostics: string[] = [];
+  let isDrivingActionMenu = false;
   const onConsole = (message: ConsoleMessage): void => {
     const type = message.type();
     if (type !== 'warning' && type !== 'error') return;
     const text = message.text().trim();
+    if (isDrivingActionMenu && MENU_PACKAGE_DIAGNOSTIC_PATTERN.test(text)) return;
     if (SOLID_DIAGNOSTIC_PATTERN.test(text)) solidDiagnostics.push(text);
   };
   page.on('console', onConsole);
   try {
     const parityOutcome = await runUiPrimitivesParity(page);
     if (!parityOutcome.ok) return parityOutcome;
+    isDrivingActionMenu = true;
+    const actionMenuOutcome = await verifyActionMenuBehavior(page);
+    if (!actionMenuOutcome.ok) return actionMenuOutcome;
     if (solidDiagnostics.length > 0) {
       return { ok: false, detail: `unexpected Solid 2 diagnostic in ui-primitives-parity: ${solidDiagnostics[0]}` };
     }
-    return parityOutcome;
+    return { ok: true, detail: `${parityOutcome.detail}; ${actionMenuOutcome.detail}` };
   } finally {
     page.off('console', onConsole);
   }
@@ -1001,5 +1009,120 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
     await page.evaluate(() => {
       document.getElementById('popup-menu-parity-host')?.dispatchEvent(new Event('popup-menu-cleanup'));
     });
+  }
+}
+
+async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityResult> {
+  await page.evaluate(async (urls: { island: string; actionMenu: string; storeSignal: string }) => {
+    const [islandMod, actionMenuMod, storeSignalMod] = await Promise.all([
+      import(urls.island),
+      import(urls.actionMenu),
+      import(urls.storeSignal),
+    ]);
+    const host = document.createElement('div');
+    host.id = 'action-menu-parity-host';
+    host.style.cssText = 'position: fixed; top: 120px; left: 240px; z-index: 9999;';
+    document.body.append(host);
+    const chosenActions: string[] = [];
+    const rowsOf = (edit: Record<string, Record<string, unknown> | null>) => [
+      { label: 'Chat view', action: 'parity-chat', checked: true },
+      { label: 'Question manager', action: 'parity-manager', checked: false },
+      { label: 'Pull requests', action: 'parity-prs', opensDialog: true },
+      { label: 'Remove session', action: 'parity-remove', tone: 'danger', separatorBefore: true },
+    ].flatMap((row) => (edit[row.action] === null ? [] : [{ ...row, ...edit[row.action], onSelect: () => { chosenActions.push(row.action); } }]));
+    const items = storeSignalMod.createSyncedSignal(rowsOf({}));
+    const isOpen = storeSignalMod.createSyncedSignal(false);
+    const dispose = islandMod.mountIsland(host, () => actionMenuMod.ActionMenu({
+      label: 'Parity actions',
+      action: 'parity-action-menu',
+      menuClass: 'popup-menu',
+      itemClass: 'popup-menu-item',
+      get items() { return items.read(); },
+      get open() { return isOpen.read(); },
+      onOpenChange: (shouldOpen: boolean) => isOpen.update(shouldOpen),
+    }));
+    host.addEventListener('action-menu-push', (event) => items.update(rowsOf(event instanceof CustomEvent ? event.detail : {})));
+    host.addEventListener('action-menu-cleanup', () => { dispose(); host.remove(); }, { once: true });
+    Reflect.set(host, 'chosenActions', chosenActions);
+  }, { island: MODULE_URLS.island, actionMenu: MODULE_URLS.actionMenu, storeSignal: MODULE_URLS.storeSignal });
+
+  const host = page.locator('#action-menu-parity-host');
+  const trigger = host.locator('[data-action="parity-action-menu"]');
+  const rowOf = (action: string) => host.locator(`[data-action="${action}"]`);
+  const focusedAction = () => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.dataset.action ?? document.activeElement.getAttribute('role') ?? document.activeElement.tagName : 'none'));
+  const push = (edit: Record<string, Record<string, unknown> | null>) => host.evaluate((element, detail) => { element.dispatchEvent(new CustomEvent('action-menu-push', { detail })); }, edit);
+  const isWithinASecond = async (read: () => Promise<boolean>) => {
+    const deadline = Date.now() + 1000;
+    while (Date.now() < deadline) {
+      if (await read()) return true;
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    return read();
+  };
+  const isFocusOn = (action: string) => isWithinASecond(async () => await focusedAction() === action);
+  const open = async () => {
+    await push({});
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    return isFocusOn('parity-chat');
+  };
+  const failure = (detail: string): UiPrimitivesParityResult => ({ ok: false, detail: `ActionMenu ${detail}` });
+
+  try {
+    if (!await open()) return failure(`opens with the focus on ${await focusedAction()}`);
+    const marks = await host.getByRole('menu').evaluate((menu) => [...menu.querySelectorAll('[role^="menuitem"], [role="separator"]')].map((row) => [row.getAttribute('role'), row.getAttribute('aria-checked'), row.getAttribute('aria-haspopup')].join(' ')));
+    const expectedMarks = ['menuitemcheckbox true ', 'menuitemcheckbox false ', 'menuitem  dialog', 'separator  ', 'menuitem  '];
+    if (marks.join('|') !== expectedMarks.join('|')) return failure(`rows carry ${JSON.stringify(marks)}`);
+
+    await rowOf('parity-prs').focus();
+    await page.keyboard.press('ArrowDown');
+    if (!await isFocusOn('parity-remove')) return failure(`ArrowDown does not skip the separator: ${await focusedAction()}`);
+    await page.keyboard.press('ArrowUp');
+    if (!await isFocusOn('parity-prs')) return failure(`ArrowUp does not skip the separator: ${await focusedAction()}`);
+
+    await rowOf('parity-manager').focus();
+    await push({ 'parity-manager': { label: 'Manager on', checked: true, tone: 'warning' } });
+    const isRowRepainted = await isWithinASecond(() => rowOf('parity-manager').evaluate((row) => row.textContent === 'Manager on' && row.getAttribute('aria-checked') === 'true' && row.dataset.tone === 'warning'));
+    if (!isRowRepainted) return failure('does not show a pushed label, tone and checked state');
+    if (await focusedAction() !== 'parity-manager') return failure(`loses the focused row to a push: ${await focusedAction()}`);
+    await page.keyboard.press('Escape');
+    await rowOf('parity-chat').waitFor({ state: 'detached' });
+
+    for (const [removedAction, reachableActions] of [['parity-chat', ['parity-manager', 'parity-prs', 'parity-remove']], ['parity-prs', ['parity-chat', 'parity-manager', 'parity-remove']], ['parity-remove', ['parity-chat', 'parity-manager', 'parity-prs']]] as const) {
+      if (!await open()) return failure(`reopens with the focus on ${await focusedAction()}`);
+      await rowOf(removedAction).focus();
+      await push({ [removedAction]: null });
+      await rowOf(removedAction).waitFor({ state: 'detached' });
+      const isFocusInMenu = await isWithinASecond(() => host.getByRole('menu').evaluate((menu) => menu.contains(document.activeElement)));
+      if (!isFocusInMenu) return failure(`loses the focus when ${removedAction} leaves under it: ${await focusedAction()}`);
+      const actionBeforeArrow = await focusedAction();
+      await page.keyboard.press('ArrowDown');
+      const isArrowAlive = await isWithinASecond(async () => { const focused = await focusedAction(); return reachableActions.some((action) => action === focused && action !== actionBeforeArrow); });
+      if (!isArrowAlive) return failure(`arrows are dead after ${removedAction} leaves: ${await focusedAction()}`);
+      await page.keyboard.press('Escape');
+      await host.getByRole('menu').waitFor({ state: 'detached' });
+    }
+
+    for (const action of ['parity-chat', 'parity-manager']) {
+      for (const press of ['click', 'Enter', ' ']) {
+        if (!await open()) return failure(`reopens with the focus on ${await focusedAction()}`);
+        if (press === 'click') await rowOf(action).click();
+        if (press !== 'click') {
+          await rowOf(action).focus();
+          await page.keyboard.press(press);
+        }
+        await host.getByRole('menu').waitFor({ state: 'detached' });
+        const isChosenOnce = await isWithinASecond(() => host.evaluate((element, expected) => {
+          const chosen: unknown = Reflect.get(element, 'chosenActions');
+          return Array.isArray(chosen) && chosen.join() === expected;
+        }, action));
+        if (!isChosenOnce) return failure(`${action} by ${press} did not run its action once`);
+        if (!await isWithinASecond(async () => await focusedAction() === 'parity-action-menu')) return failure(`${action} by ${press} left the focus on ${await focusedAction()}`);
+        await host.evaluate((element) => { const chosen: unknown = Reflect.get(element, 'chosenActions'); if (Array.isArray(chosen)) chosen.length = 0; });
+      }
+    }
+    return { ok: true, detail: 'ActionMenu rows, pushes while open, focus and presses passed' };
+  } finally {
+    await host.dispatchEvent('action-menu-cleanup');
   }
 }

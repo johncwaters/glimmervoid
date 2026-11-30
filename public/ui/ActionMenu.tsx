@@ -1,14 +1,18 @@
 import { DropdownMenu } from '@kobalte/core/dropdown-menu';
-import { For, createMemo } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { MENU_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { buttonDescriptor } from './button-core.ts';
+import { menuItemDescriptor } from './popup-menu-core.ts';
 import type { MenuItemTone } from './popup-menu-core.ts';
 
 interface ActionMenuItem {
   label: string;
   action: string;
   tone?: MenuItemTone;
+  checked?: boolean;
+  opensDialog?: boolean;
+  separatorBefore?: boolean;
   onSelect: () => void;
 }
 
@@ -38,12 +42,27 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
         {createLineIcon(MENU_ICON_PATH, '1.5')}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content class={props.menuClass} onCloseAutoFocus={() => { if (!props.open) queueMicrotask(runChosenItem); }}>
-        <For each={props.items}>
-          {(item) => (
-            <DropdownMenu.Item as="button" class={props.itemClass} data-action={item.action} data-tone={item.tone} onSelect={() => { chosenItem = item; }}>
-              <span class={props.itemTextClass}>{item.label}</span>
-            </DropdownMenu.Item>
-          )}
+        <For each={props.items} keyed={(item) => item.action}>
+          {(item) => {
+            const row = createMemo(() => menuItemDescriptor({ label: item().label, role: item().checked === undefined ? 'menuitem' : 'menuitemcheckbox', checked: item().checked }));
+            return (
+              <>
+                <Show when={item().separatorBefore}><DropdownMenu.Separator as="div" class="menu-divider" /></Show>
+                <DropdownMenu.Item
+                  as="button"
+                  class={props.itemClass}
+                  role={row().role}
+                  aria-checked={row().ariaChecked}
+                  aria-haspopup={item().opensDialog ? 'dialog' : undefined}
+                  data-action={item().action}
+                  data-tone={item().tone}
+                  onSelect={() => { chosenItem = item(); }}
+                >
+                  <span class={props.itemTextClass}>{item().label}</span>
+                </DropdownMenu.Item>
+              </>
+            );
+          }}
         </For>
       </DropdownMenu.Content>
     </DropdownMenu>
