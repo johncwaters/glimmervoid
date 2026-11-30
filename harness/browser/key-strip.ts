@@ -5,6 +5,7 @@ import { WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts
 import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './board-session.ts';
 import { heightWithKeyboardUp, VIEWPORTS } from './cases-core.ts';
 import { PHONE_MAX_WIDTH_PX } from '../../public/form-factor-core.ts';
+import { toggleChatView } from './chat-page.ts';
 
 const CONTEXT_TIMEOUT_MS = 10_000;
 
@@ -219,10 +220,10 @@ async function verifyPhoneNoticesMoveNothing(page: Page) {
   await assertNoticesMoveNothingAtEveryPhoneSize(page, TERMINAL_STEADY_SELECTORS, 'the phone Terminal screen');
   await assertTipWaitsWithKeyboardOpen(page, keyboardHeightPx);
 
-  await page.locator('.phone-terminal-bar button[data-action="show-chat"]').click();
+  await toggleChatView(page);
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
   await assertNoticesMoveNothingAtEveryPhoneSize(page, CHAT_STEADY_SELECTORS, 'the phone Chat screen');
-  await page.locator('.phone-terminal-bar button[data-action="show-terminal"]').click();
+  await toggleChatView(page);
   await page.locator('.phone-card-slot .terminal-wrap').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
 }
 

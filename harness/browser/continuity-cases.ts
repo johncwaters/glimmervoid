@@ -1,6 +1,7 @@
 import type { Locator, Page } from 'playwright-core';
 import type { CLIENT_MESSAGE_CLASS, CollectionName } from '#shared/contracts/control/message-classes.ts';
 import type { Layout } from './cases-core.ts';
+import { toggleChatView } from './chat-page.ts';
 import { ACTION_CONTINUITY_STUBS, COLLECTION_CONTINUITY_STUBS } from './continuity-stubs.ts';
 import type { ControlFaultController } from './continuity.ts';
 
@@ -1295,10 +1296,9 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           push: { type: 'hooks-updated', count: 0 },
         }));
       }
-      const chatButton = page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true });
       const openLimitCards = page.locator('.session-chat .chat-card[data-card-type="usage-limit"][data-keys-ready]:not([data-resolved="true"])');
       const anyLimitCards = page.locator('.session-chat .chat-card[data-card-type="usage-limit"]');
-      if ((await page.locator('.session-chat').count()) === 0) await chatButton.click();
+      if ((await page.locator('.session-chat').count()) === 0) await toggleChatView(page);
       const composer = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
       await composer.waitFor({ timeout: 10000 });
       if ((await anyLimitCards.count()) === 0) {

@@ -760,6 +760,7 @@ export const chatPage: SessionPage = {
   label: 'Chat',
   iconPath: CHAT_ICON_PATH,
   isAvailableFor: isChatAvailableFor,
+  isInSessionMenu: true,
   hasUnreadFor: () => false,
   mount(host, sessionId) {
     unmountChat();

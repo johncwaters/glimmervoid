@@ -10,7 +10,7 @@ import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPage, SessionPageHost } from '../page-registry.ts';
 import { getSessionView } from '../ui-prefs.ts';
-import { canStepBackInSessionPage, closeSessionPage, closeSessionPageAsOperator, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
+import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
 import { createLineIcon, FOCUS_ICON_PATH, MORE_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
 import { uiState } from '../ui-state-core.ts';
 import { createBoardScreen } from './board-screen.ts';
@@ -203,7 +203,7 @@ function build() {
   boardScreen = createBoardScreen({ onSelectSession: openSession, shownSessionId: () => terminalScreen?.getSessionId() ?? null });
   addActivityRenderer((ui, kind) => { if (active) boardScreen?.renderActivity(ui, kind); });
   registerSessionPages();
-  terminalScreen = createTerminalScreen({ onBack: goBackFromSession, onShowTerminal: showTerminalView });
+  terminalScreen = createTerminalScreen({ onBack: goBackFromSession });
   onSessionPageChange(syncPhoneHistory);
 
   const screens = el('div', 'phone-screens');
@@ -267,11 +267,6 @@ function chosenSessionScreen() {
   return getSessionView() === 'chat' && isPageScreen('chat') ? 'chat' : TERMINAL;
 }
 
-function showTerminalView() {
-  closeSessionPageAsOperator();
-  showScreen(TERMINAL);
-}
-
 function placeSessionBar(screenId: string) {
   if (!terminalScreen) return;
   const pageBarSlot = pageBarSlotById.get(screenId);
@@ -280,7 +275,6 @@ function placeSessionBar(screenId: string) {
     adoptElement(terminalScreen.topBarEl, pageBarSlot);
   }
   if (!pageBarSlot) releaseElement(terminalScreen.topBarEl);
-  terminalScreen.setTerminalViewShown(screenId === TERMINAL);
 }
 
 function isPageScreen(screenId: string) {

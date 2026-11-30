@@ -2,6 +2,7 @@ import { el, isRealInputOwningKey } from './dom-helpers.ts';
 import { isModalOpen } from './ui/modal-state.ts';
 import { createLineIcon } from './svg-dom.ts';
 import { button } from './ui/button.ts';
+import { getSessionView } from './ui-prefs.ts';
 
 export type SessionPagePlacement = 'overlay' | 'screen';
 
@@ -18,6 +19,7 @@ export interface SessionPage {
   didCloseByOperator?(): void;
   focusInput?(): void;
   attachButton?(button: HTMLElement, style: ButtonStyle): void;
+  isInSessionMenu?: boolean;
 }
 
 export interface SessionPageHost {
@@ -83,9 +85,22 @@ export function isSessionPageOpen(pageId: string, sessionId: string) {
   return openPage?.page.id === pageId && openPage.sessionId === sessionId;
 }
 
+export function canOpenSessionPage(pageId: string, sessionId: string) {
+  const page = pages.find((registered) => registered.id === pageId);
+  return !!page && host?.sessionId() === sessionId && page.isAvailableFor(sessionId);
+}
+
+export function toggleSessionPage(pageId: string, sessionId: string) {
+  if (isSessionPageOpen(pageId, sessionId)) {
+    closeSessionPageAsOperator();
+    return;
+  }
+  openSessionPage(pageId, sessionId);
+}
+
 export function openSessionPage(pageId: string, sessionId: string, target: string | null = null) {
   const page = pages.find((registered) => registered.id === pageId);
-  if (!page || !host || host.sessionId() !== sessionId || !page.isAvailableFor(sessionId)) return;
+  if (!page || !host || !canOpenSessionPage(pageId, sessionId)) return;
   if (isSessionPageOpen(pageId, sessionId) && target === null) return;
   closeSessionPage();
   const pageHost = host;
@@ -112,9 +127,15 @@ export function closeSessionPage() {
   announceSessionPageChange(page.id, sessionId);
 }
 
-export function closeSessionPageAsOperator() {
+function closeSessionPageAsOperator() {
   openPage?.page.didCloseByOperator?.();
+  closePageToChosenView();
+}
+
+function closePageToChosenView() {
+  const isClosingMenuPage = openPage?.page.isInSessionMenu === true;
   closeSessionPage();
+  if (!isClosingMenuPage && getSessionView() === 'chat') openSessionPageOnShownSession('chat');
 }
 
 export function canStepBackInSessionPage() {
@@ -127,7 +148,7 @@ export function stepBackInSessionPage() {
     openPage.page.stepBack();
     return true;
   }
-  closeSessionPage();
+  closePageToChosenView();
   return true;
 }
 
@@ -161,8 +182,8 @@ export function createSessionPageButtons({ style }: { style: ButtonStyle }) {
     const control = button({ variant: 'icon', size: isHeader ? 'small' : undefined, label: page.label, icon, action });
     control.addEventListener('click', () => {
       if (!shownSessionId) return;
-      if (isHeader && isSessionPageOpen(page.id, shownSessionId)) {
-        closeSessionPageAsOperator();
+      if (isHeader) {
+        toggleSessionPage(page.id, shownSessionId);
         return;
       }
       openSessionPage(page.id, shownSessionId);
@@ -187,13 +208,15 @@ export function createSessionPageButtons({ style }: { style: ButtonStyle }) {
   }
 
   function paintAll() {
-    for (const page of pages) paint(page);
+    for (const page of pages) {
+      if (!page.isInSessionMenu) paint(page);
+    }
   }
 
   onSessionPageChange((pageId, sessionId) => {
     if (sessionId !== null && sessionId !== shownSessionId) return;
     const page = pages.find((registered) => registered.id === pageId);
-    if (page) paint(page);
+    if (page && !page.isInSessionMenu) paint(page);
   });
   paintAll();
 

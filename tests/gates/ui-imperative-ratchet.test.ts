@@ -68,7 +68,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/phone/board-screen.ts': { el: 8, addEventListener: 1 },
     'public/phone/mobile-key-strip.ts': { el: 4, addEventListener: 18 },
     'public/phone/phone-shell.ts': { el: 13, addEventListener: 9 },
-    'public/phone/terminal-screen.ts': { el: 10, addEventListener: 6 },
+    'public/phone/terminal-screen.ts': { el: 9, addEventListener: 6 },
     'public/plan/plan-gate-panel.ts': { el: 7, addEventListener: 0 },
     'public/plan/plan-render.ts': { el: 23, addEventListener: 1 },
     'public/preview/preview-page.ts': { el: 4, addEventListener: 1 },

@@ -12,6 +12,7 @@ import type { ControlFaultController } from './continuity.ts';
 import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_PR_STATE } from './fake-pr.ts';
 import type { Element as BoardElement } from '../../shared/contracts/whiteboard.ts';
 import { commitFile, pollFor } from './review-changes.ts';
+import { toggleChatView } from './chat-page.ts';
 import { git } from '../site-capture/isolated-glimmervoid.ts';
 
 const BOARD_SESSION_TIMEOUT_MS = 20000;
@@ -1610,14 +1611,14 @@ async function openFocusChat(page: Page): Promise<void> {
   await page.locator('#tab-focus').click();
   await page.locator('.focus-view').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   if (await page.locator('.session-chat .chat-composer').count() === 0) {
-    await page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true }).click();
+    await toggleChatView(page);
   }
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
 async function openFocusTerminal(page: Page): Promise<void> {
   await openFocusChat(page);
-  await page.locator('.session-page-bar').getByRole('button', { name: 'Chat', exact: true }).click();
+  await toggleChatView(page);
   await page.locator('.session-chat .chat-composer').waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
   await page.locator('#focus-pane-terminal .xterm').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
 }

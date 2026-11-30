@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Revoking a secret or removing an age file name answers at once.** In Settings > Secrets the row goes away as soon as you press Revoke or Remove, and comes back with the reason at the top of the page if the server refuses.
 - **A wake at the usage limit reset that fails also shows at the top of the page.** When a usage limit card cannot set the wake for the reset, the header now says why, with the same words as the card.
 - **A refused review run now says so.** When the server cannot start a review of a session's changes, the notice at the top of the page gives the reason; before, nothing showed.
+- **Chat view moved into the session menu.** The Chat button in the session header and the Terminal button in the phone session bar are gone, which leaves the header more room, most of all on the phone. To switch, open the session menu and tick or untick Chat view. Sessions open in whichever view you used last, and closing Changes or Preview returns to it.
 
 ### Fixed
 
