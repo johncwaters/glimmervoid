@@ -127,9 +127,20 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     ui?.term?.blur();
   }
 
+  function focusedCardTextField() {
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement) || !cardSlot.contains(focused) || isShownTerminalFocused()) return null;
+    return focused.isContentEditable || focused.matches('input, textarea') ? focused : null;
+  }
+
   function toggleTerminalKeyboard() {
     if (isShownTerminalFocused()) {
       blurShownTerminal();
+      return;
+    }
+    const cardTextField = focusedCardTextField();
+    if (cardTextField) {
+      cardTextField.blur();
       return;
     }
     focusShownTerminal();
@@ -139,7 +150,20 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     setKeyboardOpen(isShownTerminalFocused());
   }
 
-  cardSlot.addEventListener('click', focusShownTerminal);
+  function isTerminalTap(target: EventTarget | null) {
+    const ui = shownId ? sessionUIs.get(shownId) : null;
+    if (!ui || !(target instanceof Element)) return false;
+    return target === ui.termWrap || ui.term?.element?.contains(target) === true;
+  }
+
+  function isTypedIntoTerminal(event: Event) {
+    const textarea = (shownId ? sessionUIs.get(shownId) : null)?.term?.textarea;
+    return !!textarea && event.target === textarea;
+  }
+
+  cardSlot.addEventListener('click', (event) => {
+    if (isTerminalTap(event.target)) focusShownTerminal();
+  });
   cardSlot.addEventListener('focusin', syncKeyboardOpen);
   cardSlot.addEventListener('focusout', () => queueMicrotask(syncKeyboardOpen));
 
@@ -152,14 +176,14 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   }
 
   cardSlot.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || !isTypedIntoTerminal(event)) return;
     if (!sendHeldControlChord(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
   }, true);
 
   cardSlot.addEventListener('input', (event) => {
-    if (!(event instanceof InputEvent) || !event.data) return;
+    if (!(event instanceof InputEvent) || !event.data || !isTypedIntoTerminal(event)) return;
     if (!sendHeldControlChord(event.data.slice(-1))) return;
     event.stopPropagation();
     const ui = shownId ? sessionUIs.get(shownId) : null;

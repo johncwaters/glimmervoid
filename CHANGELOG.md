@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The menu on a Studio agent card opens where it fits.** It opens upward when there is no room below, where on a phone it could run off the bottom of the screen. Its first item has the focus as it opens, Tab stays in the menu, and a press outside only closes it, except on another card's menu button, which opens that card's menu.
 
+### Security
+
+- **On a phone, text typed in a field on a session's card could go to the agent instead.** The session's terminal could take the keyboard from a field on the card, such as the value field of a secret request. Update if you use the dashboard on a phone. If you typed a secret on a phone's secret request card, look for it in that session's terminal, and replace it if it is there, because the agent and the session recording may hold it. The terminal now takes the keyboard only when you tap it or ask for it, and the Keyboard key hides the keyboard while you type in a field on the card.
+
 ### Fixed
 
 - **A focused session in the Focus list keeps the focus.** When its row moved, or rows were added around it, focus could fall to the page. It now stays when rows are added around it, and, in browsers that can move a row without detaching it, when its row moves.
