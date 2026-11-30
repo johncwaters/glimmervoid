@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-11-30
+
 ### Changed
 
 - **Codex runs in Studio on a host with no Node.** When `npx` is not on PATH, Glimmervoid fetches the Codex ACP adapter (codex-acp 2.12.0) once from the npm registry, checks it against a pinned sha256, and runs it on its own runtime with your installed `codex`. An npm-installed `codex` is a Node script and still needs Node; `glimmervoid doctor` says so. A host with `npx` keeps the `npx` launch.
