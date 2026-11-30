@@ -332,14 +332,22 @@ async function verifyLoadErrors(page: Page, dialog: Locator, trigger: Locator, f
   faults.clearFailedRequestTypes();
   faults.failRequestType('add-session', REFUSED_TEXT);
   await pickClaudeCodeWhenAsked(dialog);
-  faults.failRequestType('list-agents');
-  const reloadFrames = await framesSentDuring(faults, () => faults.dropControlSocketFor(300));
-  assert.ok(reloadFrames.includes('list-agents'), 'a reconnect reloads the agent list');
-  faults.clearFailedRequestTypes();
-  faults.failRequestType('add-session', REFUSED_TEXT);
-  assert.equal(((await word(dialog, 0).textContent()) ?? '').trim(), 'Claude Code', 'a failed agent reload keeps the picked agent');
-  await word(dialog, 0).click();
-  assert.ok(await dialog.getByRole('listbox', { name: 'Agents' }).getByRole('option').count() > 1, 'a failed agent reload keeps the earlier agent list');
+  const refuseAgentListBy: Record<string, () => void> = {
+    'an error reply': () => faults.failRequestType('list-agents'),
+    'an agents-listed reply carrying an error': () => faults.stubRequestReply('list-agents', () => ({ reply: { type: 'agents-listed', agents: [], error: REFUSED_TEXT } })),
+  };
+  for (const [refusalName, refuseAgentList] of Object.entries(refuseAgentListBy)) {
+    refuseAgentList();
+    const reloadFrames = await framesSentDuring(faults, () => faults.dropControlSocketFor(300));
+    assert.ok(reloadFrames.includes('list-agents'), 'a reconnect reloads the agent list');
+    faults.clearFailedRequestTypes();
+    faults.clearStubbedReplies();
+    faults.failRequestType('add-session', REFUSED_TEXT);
+    assert.equal(((await word(dialog, 0).textContent()) ?? '').trim(), 'Claude Code', `${refusalName} keeps the picked agent`);
+    await word(dialog, 0).click();
+    assert.ok(await dialog.getByRole('listbox', { name: 'Agents' }).getByRole('option').count() > 1, `${refusalName} keeps the earlier agent list`);
+    await pickClaudeCodeWhenAsked(dialog);
+  }
   await closePicker(dialog);
 }
 

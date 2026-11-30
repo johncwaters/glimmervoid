@@ -715,7 +715,7 @@ export function applyReopenSlot(state: AddSessionPickerState, slot: AddSessionSl
   return openSlotTransition({ ...state, operatorTouch: 'reopened' }, slot);
 }
 
-export function applyPickProject(state: AddSessionPickerState, row: RecentRow): AddSessionTransition {
+function applyPickProject(state: AddSessionPickerState, row: RecentRow): AddSessionTransition {
   const target: AddSessionTarget = { kind: 'project', row };
   const nextState: AddSessionPickerState = { ...markOperatorActed(state), target, lastProjectTarget: target, errorText: '' };
   return advanceFromPickTransition(nextState, true);
@@ -731,11 +731,11 @@ export function applyPickGithub(state: AddSessionPickerState, repo: GithubRepo):
   return advanceFromPickTransition(nextState, true);
 }
 
-export function applyPickWorkspace(state: AddSessionPickerState): AddSessionTransition {
+function applyPickWorkspace(state: AddSessionPickerState): AddSessionTransition {
   return advanceTransition({ ...markOperatorActed(state), target: { kind: 'workspace' }, errorText: '' });
 }
 
-export function applyPickFolder(state: AddSessionPickerState): AddSessionTransition {
+function applyPickFolder(state: AddSessionPickerState): AddSessionTransition {
   return advanceTransition({ ...markOperatorActed(state), target: { kind: 'folder' }, errorText: '' });
 }
 
@@ -797,7 +797,7 @@ function finishModelPickTransition(state: AddSessionPickerState): AddSessionTran
   return openSlotTransition(cleared, 'project');
 }
 
-export function applyPickListedModel(
+function applyPickListedModel(
   state: AddSessionPickerState,
   provider: ModelProvider,
   modelId: string,
@@ -814,7 +814,7 @@ export function applyPickListedModel(
   };
 }
 
-export function applyPickTypedModel(
+function applyPickTypedModel(
   state: AddSessionPickerState,
   provider: ModelProvider,
   modelId: string,
