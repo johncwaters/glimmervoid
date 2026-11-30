@@ -5,7 +5,7 @@ import { WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts
 import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './board-session.ts';
 import { heightWithKeyboardUp, VIEWPORTS } from './cases-core.ts';
 import { PHONE_MAX_WIDTH_PX } from '../../public/form-factor-core.ts';
-import { toggleChatView } from './chat-page.ts';
+import { sendFromComposer, toggleChatView } from './chat-page.ts';
 
 const CONTEXT_TIMEOUT_MS = 10_000;
 
@@ -163,7 +163,16 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   await page.locator(starNotice).waitFor({ state: 'hidden', timeout: CONTEXT_TIMEOUT_MS });
   assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'dismissing the star request moves nothing on the phone Terminal screen');
 
-  return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and Chat and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key';
+  await toggleChatView(page);
+  await sendFromComposer(page, 'ask-chat');
+  const permissionCard = page.locator('.session-chat .chat-card[data-card-type="permission"][data-resolved="false"]');
+  await permissionCard.waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await permissionCard.getByRole('button', { name: /^Allow/ }).first().click();
+  await permissionCard.waitFor({ state: 'detached', timeout: CONTEXT_TIMEOUT_MS });
+  await toggleChatView(page);
+  await page.locator('.phone-card-slot .terminal-wrap').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+
+  return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and Chat and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key; a Chat send after strip keys reaches the agent';
 }
 
 async function showTipAndOrdinaryNotice(page: Page) {

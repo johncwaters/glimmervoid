@@ -32,6 +32,8 @@ const BRACKETED_PASTE_SPLIT = /(\x1b\[20[01]~)/;
 const BRACKETED_PASTE_START = '\x1b[200~';
 const BRACKETED_PASTE_END = '\x1b[201~';
 const PARTIAL_PASTE_MARKER_AT_END = /\x1b(?:\[(?:2(?:0[01]?)?)?)?$/;
+const KEY_SEQUENCE = /\x1b(?:\[[0-9;?]*[A-Za-z~]|O[A-Za-z]|[^\x00-\x1f[\]O])/g;
+const PASTED_LINE_MARK = '\ue000';
 const OUT_OF_BAND_COMMAND = /\x1b\]7777;([^\x07]*)\x07/g;
 const MODE_SEQUENCE_BY_COMMAND = new Map([
   ['mouse-on', `${ESC}[?1000h${ESC}[?1006h`],
@@ -301,7 +303,6 @@ function osc8Link(url: string, text: string): string {
   return `${ESC}]8;;${url}${BEL}${text}${ESC}]8;;${BEL}`;
 }
 
-let isTakingAnyPrompt = false;
 let isNarrating = false;
 
 function postAgentVerb(verb: string, body: unknown): Promise<void> {
@@ -332,7 +333,7 @@ function hitUsageLimit(resetInSeconds = USAGE_LIMIT_RESET_IN_SECONDS): void {
   setTitle(IDLE_GLYPH, 'idle');
 }
 
-function dispatch(command: string): void {
+function dispatch(command: string, isPasted = false): void {
   const modeSequence = MODE_SEQUENCE_BY_COMMAND.get(command);
   if (modeSequence) {
     process.stdout.write(modeSequence);
@@ -593,8 +594,7 @@ function dispatch(command: string): void {
     });
     return;
   }
-  if (command === 'take-any-prompt') isTakingAnyPrompt = true;
-  if (!isTakingAnyPrompt) return;
+  if (!isPasted) return;
   postHook('userpromptsubmit', { hook_event_name: 'UserPromptSubmit', prompt: command });
   setTitle(WORKING_GLYPH, 'working');
 }
@@ -610,8 +610,9 @@ function pasteAsOneLine(chunk: string): string {
   return complete.split(BRACKETED_PASTE_SPLIT).map((part) => {
     if (part === BRACKETED_PASTE_START) isInBracketedPaste = true;
     if (part === BRACKETED_PASTE_END) isInBracketedPaste = false;
-    if (part === BRACKETED_PASTE_START || part === BRACKETED_PASTE_END) return '';
-    return isInBracketedPaste ? part.replace(/[\r\n]+/g, ' ') : part;
+    if (part === BRACKETED_PASTE_START) return PASTED_LINE_MARK;
+    if (part === BRACKETED_PASTE_END) return '';
+    return isInBracketedPaste ? part.replace(/[\r\n]+/g, ' ') : part.replace(KEY_SEQUENCE, '');
   }).join('');
 }
 
@@ -636,9 +637,9 @@ function onInput(chunk: string): void {
   const lines = pending.split(/[\r\n]/);
   pending = lines.pop() ?? '';
   for (const line of lines) {
-    const command = line.trim();
+    const command = line.replaceAll(PASTED_LINE_MARK, '').trim();
     if (command.length === 0) continue;
-    dispatch(command);
+    dispatch(command, line.includes(PASTED_LINE_MARK));
   }
 }
 

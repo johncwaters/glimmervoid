@@ -38,7 +38,7 @@ async function openChat(page: Page): Promise<void> {
   await page.locator('.session-chat .chat-composer').waitFor({ timeout: CARD_TIMEOUT_MS });
 }
 
-async function sendFromComposer(page: Page, text: string): Promise<void> {
+export async function sendFromComposer(page: Page, text: string): Promise<void> {
   const input = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
   await input.fill(text);
   await input.press('Enter');
@@ -1382,6 +1382,7 @@ export async function verifyChatDoneMeans(page: Page, projectDirectory: string):
   await page.locator('.session-chat').getByRole('button', { name: 'Stop', exact: true }).click();
   await waitForTurnRunning(page, false);
   assert.equal(await page.locator('.session-chat .chat-done-pill').count(), 0, 'a turn below the panel line threshold shows no check result');
+  await verifyQueuedLineRunsAfterStop(page);
   await sendFromComposer(page, 'take-any-prompt');
   await waitForTurnRunning(page, true);
   await waitForOutboxEmpty(page);
@@ -1426,6 +1427,21 @@ async function verifyAttachmentRidesSend(page: Page): Promise<void> {
   await waitForTurnRunning(page, true);
   await waitForOutboxEmpty(page);
   await page.locator('.session-chat').getByRole('button', { name: 'Stop', exact: true }).click();
+  await waitForTurnRunning(page, false);
+}
+
+async function verifyQueuedLineRunsAfterStop(page: Page): Promise<void> {
+  const chat = page.locator('.session-chat');
+  const stopButton = chat.getByRole('button', { name: 'Stop', exact: true });
+  await sendFromComposer(page, 'work');
+  await waitForTurnRunning(page, true);
+  await waitForOutboxEmpty(page);
+  await sendFromComposer(page, 'queued behind the running turn');
+  await chat.locator('.chat-queued-row').filter({ hasText: 'Queued' }).waitFor({ timeout: CARD_TIMEOUT_MS });
+  await stopButton.click();
+  await waitForOutboxEmpty(page);
+  await waitForTurnRunning(page, true);
+  await stopButton.click();
   await waitForTurnRunning(page, false);
 }
 
