@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-11-30
+
 ### Changed
 
 - **The menu on a Studio agent card opens where it fits.** It opens upward when there is no room below, where on a phone it could run off the bottom of the screen. Its first item has the focus as it opens, Tab stays in the menu, and a press outside only closes it, except on another card's menu button, which opens that card's menu.
