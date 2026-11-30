@@ -69,7 +69,7 @@ function selfServiceFixture() {
   const newPackSources = () => createPackSources({
     homeDir, env: process.env, examplePacksDir: bundledExamplesDir, log: { warn: () => {} },
     packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint),
-    onChange: () => {}, runGitFn: gitServedFrom(path.join(homeDir, 'remotes')),
+    onChange: () => packStore.rescanHomePacks(), runGitFn: gitServedFrom(path.join(homeDir, 'remotes')),
   });
   const packSources = newPackSources();
   const wiring = createAgentApiWiring({
