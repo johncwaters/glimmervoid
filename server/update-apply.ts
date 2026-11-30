@@ -2,13 +2,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { UpdateJournal as UpdateJournalSchema } from '../shared/contracts/update-journal.ts';
+import { UpdateDownloadReport, UpdateJournal as UpdateJournalSchema } from '../shared/contracts/update-journal.ts';
 import type {
   UpdateChannel,
   UpdateJournal,
   UpdateStepId,
 } from '../shared/contracts/update-journal.ts';
 import { execFileAsync } from './child-process-safe.ts';
+import { saveInstallRecord } from './install-report.ts';
+import type { InstallRecord } from './install-report.ts';
+import type { UpdateFailureKind } from './core/update-apply-core.ts';
+import crypto from 'node:crypto';
 import {
   appendTail,
   beginRun,
@@ -33,6 +37,9 @@ import {
   QUARANTINED_DEPENDENCIES_NAME,
   QUARANTINED_DIST_NAME,
   retireAtBoot,
+  FAILURE_KIND_BY_MERGE_OUTCOME,
+  updateFailureKind,
+  withFailureKind,
 } from './core/update-apply-core.ts';
 import { STANDALONE_BINARY_PATH } from '../shared/contracts/control-messages.ts';
 import type { PreflightDecision, RenameOperation } from './core/update-apply-core.ts';
@@ -73,6 +80,8 @@ type UpdateGitWorkspace = Pick<
 >;
 
 interface UpdateApplyDependencies {
+  installRecordPath?: string;
+  reportDownload?: (report: UpdateDownloadReport) => void;
   gitWorkspace: UpdateGitWorkspace;
   runCommand?: RunCommand;
   fsPromises?: UpdateFileSystem;
@@ -195,6 +204,8 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
   let journal = idleJournal(dependencies.getUpdateChannel());
   let stagedDescriptor: StagedDescriptor | null = null;
   let runPhase: 'idle' | 'downloading' | 'handing-off' = 'idle';
+  let download: { startedAtMs: number; targetVersion: string | null; hadWaiting: boolean; failureKind: UpdateFailureKind } | null = null;
+  const downloadAttemptsByVersion = new Map<string, number>();
   let restartRequested = false;
   let activeRun: Promise<unknown> = Promise.resolve();
   let bootRun: Promise<void> = Promise.resolve();
@@ -282,6 +293,56 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     };
   }
 
+  async function publishBegunRun(facts: Parameters<typeof beginRun>[1]): Promise<void> {
+    assertStillDownloading();
+    download = { startedAtMs: facts.now, targetVersion: facts.toVersion, hadWaiting: stagedDescriptor !== null, failureKind: 'other' };
+    await publish(beginRun(journal, facts));
+  }
+
+  function reportDownloadEnd(outcome: UpdateApplyOutcome): void {
+    const ended = download;
+    download = null;
+    if (!ended?.targetVersion || runPhase !== 'downloading') return;
+    const attempt = (downloadAttemptsByVersion.get(ended.targetVersion) ?? 0) + 1;
+    downloadAttemptsByVersion.set(ended.targetVersion, attempt);
+    const report = UpdateDownloadReport.safeParse({
+      target_version: ended.targetVersion,
+      outcome: outcome.ok ? 'ready' : 'failed',
+      failure_kind: outcome.ok ? 'none' : ended.failureKind,
+      duration_ms: Math.max(0, Math.round(clock() - ended.startedAtMs)),
+      attempt,
+      replaced_waiting: outcome.ok && ended.hadWaiting,
+      kept_waiting: !outcome.ok && ended.hadWaiting,
+    });
+    if (report.success) dependencies.reportDownload?.(report.data);
+  }
+
+  let installRecord: InstallRecord | null = null;
+
+  async function recordInstall(record: InstallRecord): Promise<void> {
+    installRecord = record;
+    if (!dependencies.installRecordPath) return;
+    try {
+      await saveInstallRecord(dependencies.installRecordPath, record);
+    } catch (error) {
+      dependencies.logger.warn(`[update] could not record the install for reporting: ${errorText(error)}`);
+    }
+  }
+
+  async function recordReady(staged: UpdateJournal): Promise<void> {
+    if (!staged.toVersion) return;
+    await recordInstall({ v: 1, id: crypto.randomUUID(), targetVersion: staged.toVersion, readyAtMs: staged.finishedAt ?? clock() });
+  }
+
+  async function recordHandedOff(failureKind?: UpdateFailureKind): Promise<void> {
+    if (!installRecord) return;
+    await recordInstall({ ...installRecord, handedOffAtMs: clock(), ...(failureKind ? { failureKind } : {}) });
+  }
+
+  function noteDownloadFailure(error: unknown): void {
+    if (download) download.failureKind = updateFailureKind(error, journal.activeStep);
+  }
+
   async function endFailedRun(reason: string, message = reason): Promise<UpdateApplyOutcome> {
     if (runPhase !== 'downloading') return refusal(reason, message);
     if (!stagedDescriptor) {
@@ -299,6 +360,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     stagedDescriptor = descriptor;
     try {
       await publish(descriptor.journal);
+      await recordReady(descriptor.journal);
     } catch (error) {
       if (runPhase === 'downloading') stagedDescriptor = replaced;
       throw error;
@@ -399,21 +461,24 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     const replacedStagingPath = stagedDescriptor?.kind === 'clone' ? stagedDescriptor.stagingPath : null;
     const runStagingPath = replacedStagingPath === stagingPath ? newerStagingPath : stagingPath;
     try {
-      await fsPromises.mkdir(updatePath, { recursive: true });
-      await publishRun((current) => beginRun(current, {
+      await publishBegunRun({
         stepIds: ['fetch', 'stage'],
         fromSha: status.currentSha,
         toSha: status.latestSha,
         toVersion: status.latest,
         channel,
         now: clock(),
-      }));
+      });
+      await fsPromises.mkdir(updatePath, { recursive: true });
       await runWorkspaceStep('fetch', () => dependencies.gitWorkspace.fetchOrigin({
         projectPath: dependencies.packageRoot,
         timeoutMs: FETCH_TIMEOUT_MS,
       }));
       const checkoutProbe = await probeCheckoutAgainstTarget(tree.headSha, status.latestSha);
-      if (!checkoutProbe.fastForward.ok) return failAndClean(runStagingPath, checkoutProbe.fastForward.reason, checkoutProbe.fastForward.message);
+      if (!checkoutProbe.fastForward.ok) {
+        noteDownloadFailure(withFailureKind('checkout-changed', checkoutProbe.fastForward.reason));
+        return failAndClean(runStagingPath, checkoutProbe.fastForward.reason, checkoutProbe.fastForward.message);
+      }
       const lockfileChanged = checkoutProbe.lockfileChanged;
       await runWorkspaceStep('stage', () => dependencies.gitWorkspace.stageDetachedWorktree({
         projectPath: dependencies.packageRoot,
@@ -446,6 +511,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       dependencies.logger.log(`[update] staged ${status.latestSha}`);
       return { ok: true, reason: null, message: 'Update staged. Restart to apply it.' };
     } catch (error) {
+      noteDownloadFailure(error);
       return failAndClean(runStagingPath, errorText(error));
     }
   }
@@ -453,14 +519,17 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
   function applyUpdate(): Promise<UpdateApplyOutcome> {
     if (runPhase !== 'idle') return Promise.resolve(refusal('already-running', 'Wait for the current update to finish.'));
     runPhase = 'downloading';
-    const run = bootRun.then(() => stageUpdate()).finally(() => { if (runPhase === 'downloading') runPhase = 'idle'; });
+    const run = bootRun.then(() => stageUpdate()).then((outcome) => {
+      reportDownloadEnd(outcome);
+      return outcome;
+    }).finally(() => { if (runPhase === 'downloading') runPhase = 'idle'; });
     activeRun = run;
     return run;
   }
 
   async function downloadInstaller(url: string, installerPath: string): Promise<void> {
     const response = await (dependencies.fetchFn ?? fetch)(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!response.ok) throw new Error(`installer-download-failed: ${url} answered HTTP ${response.status}`);
+    if (!response.ok) throw withFailureKind(response.status < 500 ? 'release-missing' : 'network', `installer-download-failed: ${url} answered HTTP ${response.status}`);
     await fsPromises.writeFile(installerPath, await response.text(), { mode: 0o700 });
   }
 
@@ -503,14 +572,14 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     if (!status.latest) return refusal('missing-target-version', 'The target version is unknown. Check for updates again.');
     const targetVersion = status.latest;
     try {
-      await publish(beginRun(journal, {
+      await publishBegunRun({
         stepIds: ['install'],
         fromSha: status.currentSha,
         toSha: null,
         toVersion: targetVersion,
         channel,
         now: clock(),
-      }));
+      });
       await publish(beginStep(journal, { stepId: 'install', now: clock() }));
       await runInstaller(targetVersion, platform);
       await publish(finishStep(journal, { stepId: 'install', now: clock() }));
@@ -518,6 +587,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       dependencies.logger.log(`[update] installed the standalone ${targetVersion} binary at ${STANDALONE_BINARY_PATH}`);
       return { ok: true, reason: null, message: `Installed at ${STANDALONE_BINARY_PATH}.` };
     } catch (error) {
+      noteDownloadFailure(error);
       await publish(failRun(journal, { reason: errorText(error), now: clock() }), false);
       return refusal(errorText(error), errorText(error));
     }
@@ -570,26 +640,27 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     const targetVersion = status.latest;
     const executableDirectory = path.dirname(executablePath);
     try {
-      await publishRun((current) => beginRun(current, {
+      await publishBegunRun({
         stepIds: ['install'],
         fromSha: status.currentSha,
         toSha: status.latestSha,
         toVersion: targetVersion,
         channel,
         now: clock(),
-      }));
+      });
       await publishRun((current) => beginStep(current, { stepId: 'install', now: clock() }));
       await runInstallCommand(updaterPath, [], executableDirectory, INSTALL_TIMEOUT_MS);
       const versionOutput = await runInstallCommand(executablePath, ['--version'], executableDirectory, VERIFY_TIMEOUT_MS);
       const installedVersion = versionOutput.split(/\r?\n/).map((line) => line.trim()).find((line) => RELEASE_VERSION_LINE.test(line)) ?? '';
       if (!installedVersion || compareReleaseVersions(installedVersion, targetVersion) < 0) {
-        throw new Error(`release-binaries-pending: ${BINARY_UPDATER_NAME} left ${installedVersion || 'an unknown version'} in place because the ${targetVersion} binaries are not published yet; try again in a few minutes`);
+        throw withFailureKind('binaries-pending', `release-binaries-pending: ${BINARY_UPDATER_NAME} left ${installedVersion || 'an unknown version'} in place because the ${targetVersion} binaries are not published yet; try again in a few minutes`);
       }
       await publishRun((current) => finishStep(current, { stepId: 'install', now: clock() }));
       await publishStaged({ state: 'staged', kind: 'binary', journal: markStaged(journal, { now: clock() }) });
       dependencies.logger.log(`[update] ${BINARY_UPDATER_NAME} installed ${installedVersion} at ${executablePath}`);
       return { ok: true, reason: null, message: 'Update installed. Restart to apply it.' };
     } catch (error) {
+      noteDownloadFailure(error);
       return endFailedRun(errorText(error));
     }
   }
@@ -632,7 +703,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     return failed;
   }
 
-  async function failHandOff(reason: string, mergeMovedHead: boolean, mergedTo: string | null, sampledHead: string | null): Promise<void> {
+  async function failHandOff(failureKind: UpdateFailureKind, reason: string, mergeMovedHead: boolean, mergedTo: string | null, sampledHead: string | null): Promise<void> {
     const refusedCleanupSteps: string[] = [];
     if (mergeMovedHead && mergedTo && sampledHead) {
       const restored = await dependencies.gitWorkspace.resetKeepTo({
@@ -650,6 +721,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       ? ''
       : `; the git queue refused ${refusedCleanupSteps.join(' and ')}`;
     await publish(failRun(journal, { reason: `${reason}${cleanupNote}`, now: clock(), atHandOff: true }), false);
+    await recordHandedOff(failureKind);
   }
 
   async function rebuildStagingAt(descriptor: CloneStagedDescriptor, headSha: string, rebuildDeadline: number): Promise<StagingRebuild> {
@@ -682,7 +754,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     try {
       const stagedHead = await gitCommand(['rev-parse', 'HEAD'], descriptor.stagingPath);
       if (!stagedHead.ok || stagedHead.output.trim() !== descriptor.targetSha) {
-        await failHandOff('staging-head-mismatch', false, null, null);
+        await failHandOff('checkout-changed', 'staging-head-mismatch', false, null, null);
         return;
       }
       const tree = await dependencies.gitWorkspace.probeWorktreeDirty({
@@ -691,11 +763,11 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         admissionTimeoutMs: firstAdmissionTimeoutMs,
       });
       if (tree.admissionRefused) {
-        await failHandOff('handoff-queue-admission-timed-out', false, null, null);
+        await failHandOff('git-busy', 'handoff-queue-admission-timed-out', false, null, null);
         return;
       }
       if (!tree.ok || tree.dirty || !tree.headSha) {
-        await failHandOff('handoff-preflight-failed', false, null, tree.headSha);
+        await failHandOff('checkout-changed', 'handoff-preflight-failed', false, null, tree.headSha);
         return;
       }
       const handOffHead = tree.headSha;
@@ -705,7 +777,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         isCheckoutPastTarget = checkoutProbe.fastForward.ok === false && checkoutProbe.fastForward.reason === 'target-already-checked-out';
         const isBorrowedDependencyMismatch = !descriptor.lockfileChanged && checkoutProbe.lockfileChanged;
         if (!isCheckoutPastTarget && (!checkoutProbe.fastForward.ok || isBorrowedDependencyMismatch)) {
-          await failHandOff('handoff-preflight-failed', false, null, handOffHead);
+          await failHandOff('checkout-changed', 'handoff-preflight-failed', false, null, handOffHead);
           return;
         }
       }
@@ -713,7 +785,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       if (isCheckoutPastTarget) {
         const rebuild = await rebuildStagingAt(descriptor, handOffHead, rebuildDeadline);
         if (rebuild.failure) {
-          await failHandOff(rebuild.failure, false, null, handOffHead);
+          await failHandOff('build', rebuild.failure, false, null, handOffHead);
           return;
         }
         stagingOwnsDependencies = rebuild.hasOwnDependencies;
@@ -727,7 +799,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
           timeoutMs: MERGE_COMMAND_TIMEOUT_MS,
         });
         if (!merged.ok) {
-          await failHandOff(merged.err || merged.out || merged.outcome, false, null, merged.sampledHead);
+          await failHandOff(FAILURE_KIND_BY_MERGE_OUTCOME[merged.outcome] ?? 'other', merged.err || merged.out || merged.outcome, false, null, merged.sampledHead);
           return;
         }
         mergeMovedHead = merged.sampledHead !== descriptor.targetSha;
@@ -745,7 +817,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         } catch (error) {
           const failedReversals = await reverseRenames(plan.reversalsByFailureIndex[renameIndex] || []);
           const markerNote = await noteRestoreMarker(failedReversals);
-          await failHandOff(`handoff-rename-failed: ${errorText(error)}${markerNote}`, mergeMovedHead, descriptor.targetSha, sampledHead);
+          await failHandOff('files', `handoff-rename-failed: ${errorText(error)}${markerNote}`, mergeMovedHead, descriptor.targetSha, sampledHead);
           return;
         }
       }
@@ -756,9 +828,10 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         admissionTimeoutMs: HANDOFF_QUEUE_ADMISSION_TIMEOUT_MS,
       });
       await publish(markSucceeded(journal, { now: clock() }), false);
+      await recordHandedOff();
       stagedDescriptor = null;
     } catch (error) {
-      await failHandOff(errorText(error), mergeMovedHead, descriptor.targetSha, sampledHead);
+      await failHandOff(updateFailureKind(error, null), errorText(error), mergeMovedHead, descriptor.targetSha, sampledHead);
     }
   }
 
@@ -770,6 +843,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       takeOverFromRun(descriptor);
       stagedDescriptor = null;
       await publish(markSucceeded(journal, { now: clock() }), false);
+      await recordHandedOff();
       return;
     }
     if (standaloneExecutablePath || npmGlobalLayout) return;

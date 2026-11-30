@@ -14,6 +14,27 @@ export const UpdateJournalStep = z.object({
   outputTail: z.array(z.string()),
 }).strict();
 
+const UPDATE_FAILURE_KINDS = Object.freeze(['none', 'binaries-pending', 'network', 'disk-full', 'git-busy', 'checkout-changed', 'fetch', 'stage', 'install', 'build', 'files', 'release-missing', 'old-version-running', 'not-handed-off', 'other'] as const);
+const UpdateFailureKind = z.enum(UPDATE_FAILURE_KINDS);
+const releaseVersion = z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/);
+
+export const UpdateInstallReport = z.object({
+  target_version: releaseVersion,
+  outcome: z.enum(['succeeded', 'failed']),
+  failure_kind: UpdateFailureKind,
+  ready_seconds: z.number().int().nonnegative(),
+}).strict();
+
+export const UpdateDownloadReport = z.object({
+  target_version: releaseVersion,
+  outcome: z.enum(['ready', 'failed']),
+  failure_kind: UpdateFailureKind,
+  duration_ms: z.number().int().nonnegative(),
+  attempt: z.number().int().positive(),
+  replaced_waiting: z.boolean(),
+  kept_waiting: z.boolean(),
+}).strict();
+
 const UpdateJournalWaiting = z.object({
   fromSha: z.string().nullable(),
   toSha: z.string().nullable(),
@@ -46,6 +67,8 @@ export const UpdateJournalSummary = UpdateJournal.pick({
   finishedAt: true,
 }).extend({ readyVersion: z.string().nullable().optional() });
 
+export type UpdateInstallReport = z.infer<typeof UpdateInstallReport>;
+export type UpdateDownloadReport = z.infer<typeof UpdateDownloadReport>;
 export type UpdateChannel = z.infer<typeof UpdateChannel>;
 export type UpdateJournal = z.infer<typeof UpdateJournal>;
 export type UpdateJournalStep = z.infer<typeof UpdateJournalStep>;

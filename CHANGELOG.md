@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chat view moved into the session menu.** The Chat button in the session header and the Terminal button in the phone session bar are gone, which leaves the header more room, most of all on the phone. To switch, open the session menu and tick or untick Chat view. Sessions open in whichever view you used last, and closing Changes or Preview returns to it.
 - **New releases show up within 15 minutes.** Glimmervoid now checks for a newer release every 15 minutes instead of once a day, whether or not the dashboard is open. After a restart, the first check asks GitHub again instead of trusting the answer it saved before the update, so a release that came out in the meantime shows up straight away.
 - **One restart lands the newest release.** When a release comes out while an earlier one is downloaded and waiting for a restart, Glimmervoid now downloads the newer one in the background and replaces the waiting one. Before, the newer release was not downloaded until after the restart, so two releases took two restarts.
+- **Usage data now covers updates.** Glimmervoid reports when an update download ends and, on the next start, whether the update installed, with the release, a failure kind from a fixed list and timings. It never sends error text, paths or branches, and Settings > Privacy turns it off with the rest. The new events are listed in docs/configuration.md.
 
 ### Fixed
 

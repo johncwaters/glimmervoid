@@ -1,4 +1,5 @@
 import type {
+  UpdateInstallReport,
   UpdateChannel,
   UpdateJournal,
   UpdateJournalStep,
@@ -455,6 +456,26 @@ function markInterrupted(journal: UpdateJournal, { reason, now }: EndingMoment):
   }));
 }
 
+type UpdateFailureKind = UpdateInstallReport['failure_kind'];
+
+const FAILURE_KIND_BY_STEP: Readonly<Record<UpdateStepId, UpdateFailureKind>> = { fetch: 'fetch', stage: 'stage', install: 'install', 'link-deps': 'install', build: 'build' };
+const FAILURE_KIND_BY_MERGE_OUTCOME: Readonly<Record<string, UpdateFailureKind>> = { 'head-mismatch': 'checkout-changed', 'head-unreadable': 'checkout-changed', 'merge-failed': 'checkout-changed', 'queue-admission-timed-out': 'git-busy' };
+const NETWORK_FAILURE = /ENOTFOUND|ECONNRE|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|could ?n[o']t (?:resolve|connect)|could not (?:resolve|connect)|failed to connect|connection (?:refused|timed out|reset)|network is unreachable/i;
+const DISK_FULL_FAILURE = /ENOSPC|no space left/i;
+
+function withFailureKind(kind: UpdateFailureKind, message: string): Error {
+  return Object.assign(new Error(message), { failureKind: kind });
+}
+
+function updateFailureKind(error: unknown, step: UpdateStepId | null): UpdateFailureKind {
+  const failure = error as { failureKind?: UpdateFailureKind; name?: string; code?: string; message?: string; stderr?: unknown; cause?: { code?: string } } | null;
+  if (failure?.failureKind) return failure.failureKind;
+  const evidence = [failure?.code, failure?.cause?.code, failure?.message, failure?.stderr].filter(Boolean).join('\n');
+  if (DISK_FULL_FAILURE.test(evidence)) return 'disk-full';
+  if (failure?.name === 'TimeoutError' || NETWORK_FAILURE.test(evidence)) return 'network';
+  return step ? FAILURE_KIND_BY_STEP[step] : 'other';
+}
+
 export {
   appendTail,
   beginRun,
@@ -480,5 +501,8 @@ export {
   QUARANTINED_DEPENDENCIES_NAME,
   QUARANTINED_DIST_NAME,
   retireAtBoot,
+  FAILURE_KIND_BY_MERGE_OUTCOME,
+  updateFailureKind,
+  withFailureKind,
 };
-export type { PreflightDecision, RenameOperation };
+export type { PreflightDecision, RenameOperation, UpdateFailureKind };

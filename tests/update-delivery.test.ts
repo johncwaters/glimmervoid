@@ -8,8 +8,10 @@ import path from 'node:path';
 import { createBackendUpdateCheck } from '../server/backend/backend-update.ts';
 import { createUpdateApplyLane } from '../server/update-apply.ts';
 import { glimmervoidHomeDir } from '../server/config-store.ts';
+import { sendInstallReport } from '../server/install-report.ts';
 import { checkForUpdate } from '../server/update-check.ts';
 import type { UpdateCheckStatus } from '../server/update-check.ts';
+import type { UpdateDownloadReport, UpdateInstallReport } from '../shared/contracts/update-journal.ts';
 import type { UpdateStatus } from '../shared/contracts/control-messages.ts';
 
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
@@ -102,6 +104,8 @@ test('a release published while 2.0.0 waits for a restart replaces it, so one re
   const executablePath = path.join(installDirectory, 'glimmervoid');
   fs.writeFileSync(executablePath, `#!/bin/sh\ncat ${JSON.stringify(versionFile)}\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(installDirectory, 'glimmervoid-update'), `#!/bin/sh\ncp ${JSON.stringify(publishedVersionFile)} ${JSON.stringify(versionFile)}\n`, { mode: 0o755 });
+  const installRecordPath = path.join(root, 'update-install.json');
+  const downloadReports: UpdateDownloadReport[] = [];
   let latestRelease = '2.0.0';
   const statusFor = (): UpdateStatus => ({ ...checkedStatus(latestRelease), platform: 'darwin', managedBy: null, journalSummary: null, applyRefusal: null });
   const lane = createUpdateApplyLane({
@@ -110,6 +114,8 @@ test('a release published while 2.0.0 waits for a restart replaces it, so one re
     journalPath: path.join(root, 'update-journal.json'),
     getUpdateStatus: statusFor,
     getUpdateChannel: () => 'release',
+    installRecordPath,
+    reportDownload: (report) => downloadReports.push(report),
     broadcastControl: () => {},
     logger: { log: () => {}, warn: () => {} },
     platform: 'darwin',
@@ -139,6 +145,36 @@ test('a release published while 2.0.0 waits for a restart replaces it, so one re
 
     await lane.handOffStagedUpdate();
     assert.equal(lane.getJournal().state, 'succeeded');
+    assert.deepEqual(downloadReports.map(({ duration_ms: _durationMs, ...report }) => report), [
+      { target_version: '2.0.0', outcome: 'ready', failure_kind: 'none', attempt: 1, replaced_waiting: false, kept_waiting: false },
+      { target_version: '3.0.0', outcome: 'ready', failure_kind: 'none', attempt: 1, replaced_waiting: true, kept_waiting: false },
+      { target_version: '4.0.0', outcome: 'failed', failure_kind: 'binaries-pending', attempt: 1, replaced_waiting: false, kept_waiting: true },
+    ]);
+    await lane.stop();
+
+    const delivered: { report: UpdateInstallReport; eventId: string }[] = [];
+    const startNext = (runningVersion: string, isReceived: boolean) => sendInstallReport({
+      filePath: installRecordPath,
+      runningVersion,
+      deliver: async (report, eventId) => {
+        delivered.push({ report, eventId });
+        return isReceived;
+      },
+    });
+    await startNext('2.0.0', false);
+    await startNext('3.0.0', true);
+    await startNext('3.0.0', true);
+    assert.deepEqual(delivered.map(({ report }) => [report.outcome, report.failure_kind]), [['failed', 'old-version-running'], ['succeeded', 'none']]);
+    assert.equal(delivered[0].eventId, delivered[1].eventId);
+
+    for (const { contents, expected } of [
+      { contents: { v: 1, id: delivered[0].eventId, targetVersion: '3.0.0', readyAtMs: 0, fieldFromALaterRelease: true }, expected: 'none' },
+      { contents: { v: 1, id: delivered[0].eventId, targetVersion: '3.0.0', readyAtMs: 0, failureKind: 'kind-from-a-later-release' }, expected: 'other' },
+    ]) {
+      fs.writeFileSync(installRecordPath, JSON.stringify(contents));
+      await startNext('3.0.0', true);
+      assert.equal(delivered.at(-1)?.report.failure_kind, expected);
+    }
   } finally {
     await lane.stop();
     fs.rmSync(root, { recursive: true, force: true });

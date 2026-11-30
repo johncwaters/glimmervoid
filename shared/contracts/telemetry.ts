@@ -3,6 +3,7 @@ import { BUILTIN_AGENT_IDS } from './config.ts';
 import { DASHBOARD_VIEWS, InstallFailureKind, NoticeId, NoticeTone, ONBOARDING_STEP_STATES, ONBOARDING_STEPS, OPERATOR_ACTIONS_BY_SURFACE, OPERATOR_SURFACES, TELEMETRY_TEXT_MAX_CHARS } from './control-messages.ts';
 import type { OperatorAction, OperatorSurface } from './control-messages.ts';
 import { DashboardReconnectedProperties } from './control/control-fields.ts';
+import { UpdateDownloadReport, UpdateInstallReport } from './update-journal.ts';
 import { SESSION_COMMANDS } from './session.ts';
 import { PROBE_CREDENTIALS, WATCHER_LANE_IDS, WorkosUserId } from './watcher-link.ts';
 
@@ -279,6 +280,8 @@ export const TELEMETRY_EVENT_SCHEMAS = Object.freeze({
   background_work_outlived_limit: BackgroundWorkOutlivedLimitProperties,
   dependency_install_failed: DependencyInstallFailedProperties,
   idle_stop_requested: IdleStopRequestedProperties,
+  update_download_finished: UpdateDownloadReport,
+  update_install_finished: UpdateInstallReport,
 });
 
 export type TelemetryEventName = keyof typeof TELEMETRY_EVENT_SCHEMAS;
@@ -313,6 +316,8 @@ export const TELEMETRY_EVENTS: readonly { name: TelemetryEventName; description:
   { name: 'background_work_outlived_limit', description: 'A subagent or background shell finished after the 30 or 60 minute limit past which Glimmervoid stops counting it as working, with which kind of agent, which kind of work and how many whole minutes past the limit. Never the task or its output.' },
   { name: 'dependency_install_failed', description: 'Installing a new worktree\'s dependencies failed in one folder: which tool (npm or pnpm), its major version when Glimmervoid could read it, and the cause, one of tool-missing, timed-out, refused-argument, trust-downgrade, outdated-lockfile, unreadable-lockfile, registry-refused (the registry answered 4xx, such as a missing package or refused login), network or other. Never the folder, the repository, package names or the install output.' },
   { name: 'idle_stop_requested', description: 'The server asked to put its host to sleep after 20 awake minutes with no agent working, with the answer (stopping, no host to stop, or failed) and how many sessions, subagents and background shells were still unfinished past their limit at that moment.' },
+  { name: 'update_download_finished', description: 'Downloading a Glimmervoid update ended: the release, whether it became ready, a failure kind from a fixed list, how long it took, which attempt this server run made at that release, and whether it replaced, or left in place, an earlier update waiting for a restart. Never the error text, paths or branches.' },
+  { name: 'update_install_finished', description: 'On the first start after a restart that installed a downloaded Glimmervoid update: the release, whether it is now running, a failure kind from a fixed list, and how many whole seconds it was ready before the restart. Never the error text, paths or branches.' },
 ]);
 
 export const TELEMETRY_BASE_PROPERTY_KEYS = Object.freeze([

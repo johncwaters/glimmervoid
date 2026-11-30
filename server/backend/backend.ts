@@ -74,6 +74,7 @@ import { pruneOrphanedWargamesProjects } from '../wargames/wargames-launch.ts';
 import type { WargamesLauncher } from '../wargames/wargames-launch.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
 import { normalizeManagedBy, normalizeUpdateChannel } from '../core/update-core.ts';
+import { sendInstallReport } from '../install-report.ts';
 import { detectInstallFlavor, removeRetiredCheckCache } from '../update-check.ts';
 import type { CheckForUpdate } from './backend-update.ts';
 import { createBackendSessionRuntime } from './backend-session-runtime.ts';
@@ -865,6 +866,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     logger: console,
     ...(options.downloadUpdatesInBackground ? { downloadUpdate: downloadUpdateOnceListening } : {}),
   });
+  const installRecordPath = path.join(glimmervoidHomeDir(), 'update-install.json');
   const updateApply = createUpdateApplyLane({
     gitWorkspace: assembledGitWorkspace,
     runCommand: execFileAsync,
@@ -872,6 +874,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     packageRoot,
     journalPath: path.join(glimmervoidHomeDir(), 'update-journal.json'),
     getUpdateStatus: updateCheck.getStatus,
+    installRecordPath,
+    reportDownload: (report) => telemetry.capture('update_download_finished', report),
     getUpdateChannel: () => normalizeUpdateChannel(config.updateChannel),
     broadcastControl: (message) => {
       broadcastControl(message);
@@ -1192,6 +1196,11 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   updateCheck.start();
   void removeRetiredCheckCache();
+  sendInstallReport({
+    filePath: installRecordPath,
+    runningVersion: packageJson.version,
+    deliver: (report, eventId) => telemetry.captureConfirmed('update_install_finished', report, eventId),
+  }).catch((error: unknown) => console.warn(`[update] the install report was not sent: ${errorMessage(error)}`));
 
   return {
     shutdown,

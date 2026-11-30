@@ -33,6 +33,7 @@ interface QueuedEvent {
   event: TelemetryEventName;
   timestamp: string;
   properties: Record<string, unknown>;
+  uuid?: string;
 }
 
 interface CrashEventSource {
@@ -74,6 +75,7 @@ interface TelemetryOptions {
 
 interface Telemetry {
   capture<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>): void;
+  captureConfirmed<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>, eventId: string): Promise<boolean>;
   captureException(error: unknown, options: { handled: boolean }): void;
   captureClientError(report: ClientErrorReport): void;
   recordFatalCrash(error: unknown): void;
@@ -196,6 +198,14 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
       return;
     }
     enqueue(event, parsed.data);
+  }
+
+  async function captureConfirmed<EventName extends TelemetryEventName>(event: EventName, properties: TelemetryEventProperties<EventName>, eventId: string): Promise<boolean> {
+    await stateStore.load();
+    await firstRemoteSwitchCheck;
+    const parsed = TELEMETRY_EVENT_SCHEMAS[event].safeParse(properties);
+    if (!parsed.success || !isEnabled()) return true;
+    return send([{ event, timestamp: now().toISOString(), properties: parsed.data, uuid: eventId }], SEND_TIMEOUT_MS);
   }
 
   async function readSetupSnapshotOrNone(maxWaitMs: number): Promise<Partial<SetupSnapshot>> {
@@ -324,6 +334,7 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
           api_key: resolveProjectToken(options.env),
           batch: outgoing.map((queued) => ({
             event: queued.event,
+            ...(queued.uuid ? { uuid: queued.uuid } : {}),
             distinct_id: installId,
             timestamp: queued.timestamp,
             properties: { ...queued.properties, ...baseProperties },
@@ -477,7 +488,8 @@ function createTelemetry(options: TelemetryOptions): Telemetry {
   }
 
   return {
-    capture, captureException, captureClientError, captureAiGenerations, recordFatalCrash, watchForCrashes, sendPendingCrash,
+    capture,
+    captureConfirmed, captureException, captureClientError, captureAiGenerations, recordFatalCrash, watchForCrashes, sendPendingCrash,
     checkRemoteSwitch, startRemoteSwitchChecks, flush, stop, consumeFirstRunNotice, applyConfig, isEnabled, currentInstallId, requestDataDeletion, linkOwner,
   };
 }
