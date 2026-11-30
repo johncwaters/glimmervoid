@@ -1102,6 +1102,10 @@ export async function verifyChatElicitation(page: Page): Promise<void> {
   await replies.nth(1).waitFor({ timeout: CARD_TIMEOUT_MS });
   assert.match(await replies.nth(1).innerText(), /"action":"accept"/, 'Done accepts the sign-in link');
   assert.deepEqual(await page.locator('.session-chat .chat-card[data-card-type="elicitation"] .chat-card-receipt').allInnerTexts(), ['Sent', 'Sent'], 'each settled card keeps its receipt');
+  await sendFromComposer(page, 'ask-attention');
+  await page.locator('button.session-row[data-prompt="agent"]').first().waitFor({ timeout: CARD_TIMEOUT_MS });
+  await page.waitForTimeout(INLINE_TERMINAL_STEADY_WATCH_MS);
+  assert.equal(await page.locator('.session-chat .chat-card[data-card-type="live-terminal"]').count(), 0, 'an agent waiting on a Glimmervoid card never lends the terminal to Chat');
 }
 
 export async function verifyChatPlan(page: Page): Promise<void> {

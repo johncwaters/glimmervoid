@@ -1639,7 +1639,7 @@ export async function runCase({
     }
     if (step.kind === 'assert-chat-elicitation') {
       await verifyChatElicitation(viewer.page);
-      return passedOutcome('chat-elicitation', 'an MCP form shows as a Chat form card with no inline terminal and Submit sends typed values; an MCP sign-in link shows Open link and Done sends accept');
+      return passedOutcome('chat-elicitation', 'an MCP form shows as a Chat form card with no inline terminal and Submit sends typed values; an MCP sign-in link shows Open link and Done sends accept; an agent waiting on a Glimmervoid card leaves the terminal home');
     }
     if (step.kind === 'assert-board-session') {
       await verifyBoardSession(viewer.page, projectDirectory, viewer.controlFaults);

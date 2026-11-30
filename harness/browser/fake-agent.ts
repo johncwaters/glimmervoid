@@ -429,6 +429,10 @@ function dispatch(command: string): void {
     });
     return;
   }
+  if (command === 'ask-attention') {
+    void postAgentVerb('attention', { note: 'needs FIGMA_ACCESS_TOKEN approved on the vault card' });
+    return;
+  }
   if (command === 'ask-question-resume') {
     appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
     postHook('permissionrequest', ROLLOUT_QUESTION_REQUEST);
