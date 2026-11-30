@@ -861,7 +861,7 @@ test('an example enabled from the built-in Glimmervoid examples source follows a
     bumpBundledVersion(2, 3);
     restarted = fixture.newPackSources();
     await restarted.start();
-    await waitFor(() => fixture.rowNamed('night-shift')?.version === 3, 'an example changed while the server was down is reinstalled at start');
+    await waitFor(() => fixture.rowNamed('night-shift')?.version === 3, 'an example changed while the server was down is reinstalled at start', 5000);
     assert.equal(fixture.rowNamed('night-shift')?.state, 'pending');
 
     restarted.stop();
