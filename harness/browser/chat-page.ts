@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { activeOptionKeyOf, verifyComboboxArrows, verifyListThemes, verifyTabStaysInside } from './combobox-checks.ts';
@@ -9,6 +10,8 @@ import { AGENT_DONE_LINE, AWAY_REPLY_TEXT, DONE_CHILD_NAME, ELICITATION_LINK_URL
 import { PANEL_MIN_CHANGED_LINES } from '../../shared/contracts/verification.ts';
 import { DataClientMessage } from '../../shared/contracts/data-messages.ts';
 import { parseJsonOrNull } from '../../shared/coerce.ts';
+import { generatedAgentHomePath, realAgentHome } from '../../session/agent-home.ts';
+import { KIMI_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
 
 const CARD_TIMEOUT_MS = 20000;
 const MIN_INLINE_TERMINAL_HEIGHT_PX = 200;
@@ -45,7 +48,7 @@ const FRAME_SETTLE_MS = 300;
 const UPLOAD_SETTLE_MS = 1000;
 const SEEN_SETTLE_MS = 1500;
 const ChatSendFrame = z.object({ type: z.literal('chat-send'), text: z.string(), attachments: z.array(z.string()) });
-const SwitchModelFrame = z.object({ type: z.literal('switch-session-model'), setup: z.object({ model: z.string().nullable(), options: z.array(z.object({ id: z.string(), value: z.string() })) }) });
+const SwitchModelFrame = z.object({ type: z.literal('switch-session-model'), setup: z.object({ provider: z.enum(['native', 'openrouter']).optional(), model: z.string().nullable(), options: z.array(z.object({ id: z.string(), value: z.string() })) }) });
 
 async function startRecordingControlFrames(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -318,6 +321,120 @@ async function verifyModelPickerKeyboard(page: Page, modelPanel: Locator): Promi
   await findInput.focus();
 }
 
+const OPENROUTER_HOST = 'openrouter.ai';
+const OPENROUTER_MODELS_PATH = '/api/v1/models';
+const OPENROUTER_AGENT_ENDPOINTS = ['/api/v1/messages', '/api/v1/responses', '/api/v1/chat/completions'];
+const STUBBED_OPENROUTER_MODELS = [
+  { id: 'stub-vendor/agent-ready-model', name: 'Stub agent ready model' },
+  { id: 'stub-vendor/second-agent-ready-model', name: 'Second stub agent ready model' },
+];
+const KIMI_SESSION_NAME = 'kimi-typed-model';
+let stubbedOpenRouterListCount = 0;
+
+function isOpenRouterHost(hostname: string): boolean {
+  return hostname === OPENROUTER_HOST || hostname.endsWith(`.${OPENROUTER_HOST}`);
+}
+
+function requestUrlOf(input: Parameters<typeof fetch>[0]): URL | null {
+  const href = input instanceof Request ? input.url : String(input);
+  return URL.canParse(href) ? new URL(href) : null;
+}
+
+export function stubOpenRouterModels(): () => void {
+  const networkFetch = globalThis.fetch;
+  const stubbedListBody = JSON.stringify({ data: STUBBED_OPENROUTER_MODELS.map((model) => ({ ...model, supported_parameters: ['tools'], endpoints: OPENROUTER_AGENT_ENDPOINTS })) });
+  globalThis.fetch = async (input, init) => {
+    const requestUrl = requestUrlOf(input);
+    if (requestUrl === null || !isOpenRouterHost(requestUrl.hostname)) return networkFetch(input, init);
+    if (requestUrl.pathname !== OPENROUTER_MODELS_PATH) throw new Error(`the browser harness lets no request reach OpenRouter: ${requestUrl.href}`);
+    stubbedOpenRouterListCount += 1;
+    return new Response(stubbedListBody, { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  return () => { globalThis.fetch = networkFetch; };
+}
+
+function isInsideFolder(folder: string, candidate: string): boolean {
+  const relativePath = path.relative(path.resolve(folder), path.resolve(candidate));
+  return relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
+}
+
+export function assertKimiHomesInsideRun(runTempRoot: string): void {
+  assert.ok(process.env.KIMI_CODE_HOME, 'the harness sets KIMI_CODE_HOME before a Kimi session can start');
+  assert.notEqual(path.resolve(runTempRoot), path.resolve(os.homedir()), 'the run\'s temp folder is not the operator\'s home');
+  const operatorKimiHome = realAgentHome(KIMI_HOME_PROFILE, {}, os.homedir());
+  const kimiHomesTheServerUses = [realAgentHome(KIMI_HOME_PROFILE, process.env), generatedAgentHomePath(KIMI_HOME_PROFILE, process.env)];
+  for (const kimiHome of kimiHomesTheServerUses) {
+    assert.ok(isInsideFolder(runTempRoot, kimiHome), `the Kimi home ${kimiHome} lies inside the run's temp folder ${runTempRoot}`);
+    assert.ok(!isInsideFolder(operatorKimiHome, kimiHome), `the Kimi home ${kimiHome} is not inside the operator's own Kimi home ${operatorKimiHome}`);
+  }
+}
+
+async function focusedSessionIdOf(page: Page): Promise<string> {
+  const sessionId = await page.evaluate(() => document.querySelector<HTMLElement>('#focus-pane-terminal .session-card')?.dataset.id ?? null);
+  assert.ok(sessionId, 'a session is focused');
+  return sessionId;
+}
+
+async function focusSession(page: Page, sessionId: string): Promise<void> {
+  await page.locator(`.focus-rail button.session-row[data-id="${sessionId}"]`).click();
+  await page.waitForFunction((id) => document.querySelector<HTMLElement>('#focus-pane-terminal .session-card')?.dataset.id === id, sessionId, { timeout: CARD_TIMEOUT_MS });
+  await openChat(page);
+}
+
+async function openRouterModelIdsInDashboard(page: Page): Promise<string[]> {
+  return z.array(z.string()).parse(await page.evaluate(async () => {
+    const settingsCollectionUrl = '/state/collections/settings.ts';
+    const { settingsPayloadSnapshot } = await import(settingsCollectionUrl);
+    const models: { id: string }[] = settingsPayloadSnapshot()?.agentModels?.openrouter?.models ?? [];
+    return models.map((model) => model.id);
+  }));
+}
+
+async function optionKeysOf(modelPanel: Locator): Promise<(string | null)[]> {
+  const encodedKeys = await modelPanel.locator('[role="option"]').evaluateAll((options) => options.map((option) => option.getAttribute('data-key')));
+  return encodedKeys.map((key) => (key === null ? null : decodeURIComponent(key)));
+}
+
+async function startKimiSession(page: Page, projectDirectory: string): Promise<string> {
+  const harnessGlimmervoidHome = process.env.GLIMMERVOID_HOME;
+  assert.ok(harnessGlimmervoidHome, 'the harness sets GLIMMERVOID_HOME');
+  const runTempRoot = path.dirname(harnessGlimmervoidHome);
+  assertKimiHomesInsideRun(runTempRoot);
+  assert.ok(isInsideFolder(runTempRoot, projectDirectory), `the Kimi session's folder ${projectDirectory} lies inside the run's temp folder ${runTempRoot}`);
+  const kimiSessionId = await page.evaluate(async ({ name, folder }) => {
+    const controlWsUrl = '/control-ws.ts';
+    const { sendControlRequest } = await import(controlWsUrl);
+    const reply = await sendControlRequest('add-session', { name, path: folder, agent: 'kimi' });
+    return typeof reply?.sessionId === 'string' ? reply.sessionId : null;
+  }, { name: KIMI_SESSION_NAME, folder: projectDirectory });
+  assert.ok(kimiSessionId, 'a Kimi session starts for the typed OpenRouter id check');
+  return kimiSessionId;
+}
+
+async function verifyTypedOpenRouterIdStaysNative(page: Page, projectDirectory: string): Promise<void> {
+  assert.ok(stubbedOpenRouterListCount > 0, 'the server read the OpenRouter model list from the harness stub');
+  assert.deepEqual(await openRouterModelIdsInDashboard(page), STUBBED_OPENROUTER_MODELS.map((model) => model.id), 'the dashboard holds the stubbed OpenRouter list');
+  const shownSessionId = await focusedSessionIdOf(page);
+  await focusSession(page, await startKimiSession(page, projectDirectory));
+  const railModelButton = page.locator('.session-chat .chat-rail').getByRole('button', { name: 'Change model' });
+  await railModelButton.waitFor({ timeout: CARD_TIMEOUT_MS });
+  await railModelButton.click();
+  const modelPanel = page.locator('.session-chat .chat-model-pick');
+  await modelPanel.waitFor({ timeout: CARD_TIMEOUT_MS });
+  assert.equal(await modelPanel.locator('.add-session-list-label', { hasText: 'OpenRouter' }).count(), 0, 'the picker of an agent that cannot run on OpenRouter shows no OpenRouter group');
+  assert.equal((await optionKeysOf(modelPanel)).some((key) => key?.startsWith('openrouter:') === true), false, 'the picker of an agent that cannot run on OpenRouter lists no OpenRouter model');
+  const typedModelId = STUBBED_OPENROUTER_MODELS[0].id;
+  const findInput = modelPanel.getByRole('combobox', { name: 'Find or type a model' });
+  await findInput.fill(typedModelId);
+  assert.deepEqual(await optionKeysOf(modelPanel), [`Use "${typedModelId}" as typed`], 'an OpenRouter id typed for an agent that cannot run on OpenRouter is offered only as typed');
+  assert.equal(await activeOptionKeyOf(findInput), null, 'typing the OpenRouter id highlights no row');
+  await startRecordingControlFrames(page);
+  await findInput.press('Enter');
+  const typedSwitches = await framesSentAfterSettle(page, SwitchModelFrame, 'the switch to the typed OpenRouter id');
+  assert.deepEqual(typedSwitches.map((frame) => ({ provider: frame.setup.provider ?? 'native', model: frame.setup.model })), [{ provider: 'native', model: typedModelId }], 'Enter on an OpenRouter id typed for an agent that cannot run on OpenRouter switches to it as a native typed id');
+  await focusSession(page, shownSessionId);
+}
+
 async function verifyComposerHeightSteady(page: Page): Promise<void> {
   const composerInput = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
   const emptyComposerHeight = await composerInput.evaluate((input) => input.getBoundingClientRect().height);
@@ -444,7 +561,7 @@ async function verifyOpenCardStaysLastAcrossRemount(page: Page): Promise<void> {
   assert.ok(isOpenCardInView, 'the open card is in view without scrolling');
 }
 
-export async function verifyChatApprovals(page: Page): Promise<void> {
+export async function verifyChatApprovals(page: Page, projectDirectory: string): Promise<void> {
   await openChat(page);
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('chat-composer-input') ?? false), true, 'opening Chat on a desktop layout leaves the caret in the message input');
   assert.equal(await page.locator('.session-chat .chat-done-pill').count(), 0, 'a session with no checks and no done lines shows no check result');
@@ -488,6 +605,7 @@ export async function verifyChatApprovals(page: Page): Promise<void> {
   await verifyMultiSelectAnswer(page);
   await verifyComposerAttachesImage(page);
   await verifyRailReadings(page);
+  await verifyTypedOpenRouterIdStaysNative(page, projectDirectory);
 }
 
 async function verifyRailReadings(page: Page): Promise<void> {

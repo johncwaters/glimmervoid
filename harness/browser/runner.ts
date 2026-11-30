@@ -1613,7 +1613,7 @@ export async function runCase({
       return passedOutcome('review-changes', 'the change reader opens with no Merge or Discard, j steps files, and the Changes button and Escape both close it');
     }
     if (step.kind === 'assert-chat-approvals') {
-      await verifyChatApprovals(viewer.page);
+      await verifyChatApprovals(viewer.page, projectDirectory);
       return passedOutcome('chat-approvals', 'a prompt sent from the Chat composer reaches the agent, its permission prompt shows as a card with key caps, and pressing 1 in the empty composer allows it');
     }
     if (step.kind === 'assert-chat-done-means') {

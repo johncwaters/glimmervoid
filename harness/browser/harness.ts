@@ -13,12 +13,13 @@ import type { Plugin } from 'vite';
 import { resolveWorktreeGitDir } from '../../detection/worktree-watch.ts';
 import { setDefaultHeadroomReader } from '../../server/backend/backend-health.ts';
 import { getAdapter, listAgentIds } from '../../session/adapters/index.ts';
+import kimi from '../../session/adapters/kimi.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { findFreeHighPort, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
 import { needsDoneMeansChecks, needsEveryPhonePanel, needsGitOrigin, needsRepoScan, needsSessionChat, needsTeamReview, selectCases } from './cases-core.ts';
-import { DONE_MEANS_UNTRACKED_FILE } from './chat-page.ts';
+import { DONE_MEANS_UNTRACKED_FILE, assertKimiHomesInsideRun, stubOpenRouterModels } from './chat-page.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
 import {
@@ -38,6 +39,8 @@ const DEFAULT_ARTIFACTS_DIR = path.join(REPO_ROOT, 'harness', 'browser', 'artifa
 const FAKE_AGENT_PATH = path.join(import.meta.dirname, 'fake-agent.ts');
 const FAKE_ACP_AGENT_PATH = path.join(import.meta.dirname, 'fake-acp-agent.ts');
 const FAKE_GH_PATH = path.join(import.meta.dirname, 'fake-gh.ts');
+const KIMI_CONFIG_FIXTURE_PATH = path.join(REPO_ROOT, 'tests', 'fixtures', 'agent-models', 'kimi-config.toml');
+const FAKE_AGENT_COMMAND_NAMES = ['claude', 'kimi'];
 const REFUSED_LIFECYCLE_EVENTS = new Set(['build', 'start', 'prepare', 'postinstall']);
 const LEFTOVER_SCAN_ATTEMPTS = 25;
 const LEFTOVER_SCAN_INTERVAL_MS = 200;
@@ -219,12 +222,14 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
   fs.writeFileSync(configPath, `${JSON.stringify(configDocument, null, 2)}\n`, 'utf8');
 }
 
-function writeAgentShim(shimDirectory: string): string {
+function writeAgentShim(shimDirectory: string): void {
   fs.mkdirSync(shimDirectory, { recursive: true });
-  const shimPath = path.join(shimDirectory, 'claude');
   const body = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_AGENT_PATH)} "$@"\n`;
-  fs.writeFileSync(shimPath, body, 'utf8');
-  fs.chmodSync(shimPath, 0o755);
+  for (const commandName of FAKE_AGENT_COMMAND_NAMES) {
+    const shimPath = path.join(shimDirectory, commandName);
+    fs.writeFileSync(shimPath, body, 'utf8');
+    fs.chmodSync(shimPath, 0o755);
+  }
   const ghShimPath = path.join(shimDirectory, 'gh');
   const ghBody = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_GH_PATH)} ${JSON.stringify(fakePrStatePathIn(shimDirectory))} "$@"\n`;
   fs.writeFileSync(ghShimPath, ghBody, 'utf8');
@@ -233,7 +238,13 @@ function writeAgentShim(shimDirectory: string): string {
   const npxBody = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_ACP_AGENT_PATH)} "$@"\n`;
   fs.writeFileSync(npxShimPath, npxBody, 'utf8');
   fs.chmodSync(npxShimPath, 0o755);
-  return shimPath;
+}
+
+function seedKimiModelList(runTempRoot: string): void {
+  assertKimiHomesInsideRun(runTempRoot);
+  const kimiConfigPath = kimi.configFilePath();
+  fs.mkdirSync(path.dirname(kimiConfigPath), { recursive: true });
+  fs.copyFileSync(KIMI_CONFIG_FIXTURE_PATH, kimiConfigPath);
 }
 
 interface FakeAgentScan extends SurvivorCheck {
@@ -428,6 +439,7 @@ async function main(): Promise<number> {
   let browser: Browser | null = null;
   let vite: { close: () => Promise<void> } | null = null;
   let cleanUpRun: Promise<void> | null = null;
+  let restoreNetworkFetch: () => void = () => {};
   let fakeAgentScan: FakeAgentScan = {
     available: false,
     leftoverPids: [],
@@ -449,6 +461,7 @@ async function main(): Promise<number> {
       }
       fakeAgentScan = await waitForFakeAgentsToExit(glimmervoidHome);
       setDefaultHeadroomReader(null);
+      restoreNetworkFetch();
       removeHarnessTempDirectory(tempDirectory);
       restoreTranscriptHomes();
       for (const [name, value] of Object.entries(previousEnvironment)) {
@@ -499,6 +512,8 @@ async function main(): Promise<number> {
     writeAgentShim(shimDirectory);
     process.env[FAKE_PR_STATE_ENV] = fakePrStatePathIn(shimDirectory);
     process.env.PATH = `${shimDirectory}${path.delimiter}${previousEnvironment.PATH ?? ''}`;
+    seedKimiModelList(tempDirectory);
+    restoreNetworkFetch = stubOpenRouterModels();
 
     setDefaultHeadroomReader(async () => ({ ok: true, headroomBytes: HARNESS_FIXED_HEADROOM_BYTES }));
     const { createServer } = await import('vite');
