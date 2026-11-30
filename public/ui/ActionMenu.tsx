@@ -50,6 +50,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
                 <Show when={item().separatorBefore}><DropdownMenu.Separator as="div" class="menu-divider" /></Show>
                 <DropdownMenu.Item
                   as="button"
+                  textValue={item().label}
                   class={props.itemClass}
                   role={row().role}
                   aria-checked={row().ariaChecked}

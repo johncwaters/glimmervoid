@@ -1016,8 +1016,7 @@ async function verifyPopupMenuBehavior(page: Page): Promise<UiPrimitivesParityRe
   }
 }
 
-async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityResult> {
-  const explainFailure = await startMenuRecord(page);
+async function mountActionMenu(page: Page): Promise<void> {
   await page.evaluate(async (urls: { island: string; actionMenu: string; storeSignal: string }) => {
     const [islandMod, actionMenuMod, storeSignalMod] = await Promise.all([
       import(urls.island),
@@ -1050,6 +1049,11 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
     host.addEventListener('action-menu-cleanup', () => { dispose(); host.remove(); }, { once: true });
     Reflect.set(host, 'chosenActions', chosenActions);
   }, { island: MODULE_URLS.island, actionMenu: MODULE_URLS.actionMenu, storeSignal: MODULE_URLS.storeSignal });
+}
+
+async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityResult> {
+  const explainFailure = await startMenuRecord(page);
+  await mountActionMenu(page);
 
   const host = page.locator('#action-menu-parity-host');
   const trigger = host.locator('[data-action="parity-action-menu"]');
@@ -1129,7 +1133,16 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
         await host.evaluate((element) => { const chosen: unknown = Reflect.get(element, 'chosenActions'); if (Array.isArray(chosen)) chosen.length = 0; });
       }
     }
-    return { ok: true, detail: 'ActionMenu rows, pushes while open, focus and presses passed' };
+    await host.dispatchEvent('action-menu-cleanup');
+    await mountActionMenu(page);
+    if (!await open()) return await failure(`opens after a remount with the focus on ${await focusedAction()}`);
+    await push({ 'parity-prs': { label: 'Rename session' } });
+    const isRenamed = await isWithinASecond(() => rowOf('parity-prs').evaluate((row) => row.textContent === 'Rename session'));
+    if (!isRenamed) return await failure('does not show a pushed label before typing');
+    await page.keyboard.type('ren');
+    if (!await isFocusOn('parity-prs')) return await failure(`typing ren left the focus on ${await focusedAction()}`);
+    if (!await isClosedByEscape()) return await failure(`Escape after typing left the focus on ${await focusedAction()}`);
+    return { ok: true, detail: 'ActionMenu rows, pushes while open, focus, presses and typing passed' };
   } catch (error) {
     throw new Error(await explainFailure(error), { cause: error });
   } finally {
