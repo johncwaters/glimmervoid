@@ -9,8 +9,10 @@ import path from 'node:path';
 import { Session } from '../session/sessions.ts';
 import { createCustomAdapter } from '../session/adapters/custom.ts';
 import { HookRouter } from '../detection/hook-source.ts';
+import { parseRecording } from '../detection/replay.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import type { GlimmervoidConfig } from '../server/config-store.ts';
+import type { HookPayload } from '../shared/contracts/index.ts';
 import { SUBMIT_DELAY_MS } from '../session/core/input-delivery-core.ts';
 import { capturingPty, exitablePty } from './helpers/fake-pty.ts';
 import { permissionRequestDecisionOf } from './helpers/permission-reply.ts';
@@ -305,6 +307,49 @@ test('a Chat message waits for the Claude startup hook instead of typing into a 
   session.transition('new_output');
   session.noteChatPromptRecorded();
   assert.deepEqual(outboxOf(), []);
+});
+
+test('a composed order of recorded Stops, one before a Chat delivery and one after it, leaves the message sent and then fails it with its text', async (t) => {
+  const { records } = parseRecording(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'v2-late-stop-permission-answered.jsonl'), 'utf8'));
+  const [finishedTurnStop, stopOfNoTurn] = records.filter((record) => record.type === 'hook' && record.event === 'Stop');
+  assert.ok(finishedTurnStop?.payload && stopOfNoTurn?.payload);
+  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-chat-late-stop-'));
+  const writes: string[] = [];
+  const session = new Session({ id: 'late-stop', name: 'late-stop', path: projectPath, hookRouter: new HookRouter(), getHookPort: () => 41234, ptySpawn: () => capturingPty(writes) });
+  t.after(() => {
+    session.destroy();
+    fs.rmSync(projectPath, { recursive: true, force: true });
+  });
+  await session.start();
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const outboxOf = () => session.toSnapshot().chatOutbox.map((entry) => `${entry.text}:${entry.state}`);
+  const advance = async (waitMs: number) => {
+    for (let elapsedMs = 0; elapsedMs < waitMs; elapsedMs += 250) {
+      t.mock.timers.tick(250);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const playStop = (payload: HookPayload) => {
+    session.ingestHookSignal({ event: 'Stop', signal: 'ready', source: 'hook', ts: Date.now(), payload });
+    assert.equal(session.state, 'COMPLETE');
+    session.settleUnrecordedChatPrompts(session.takenChatEntryIds());
+  };
+
+  session._handlePtyData('ready');
+  session.ingestHookSignal({ event: 'SessionStart', signal: 'session-start', source: 'hook', ts: 1, payload: { source: 'startup' } });
+  session.transition('new_output');
+  playStop(finishedTurnStop.payload);
+  session.dismiss();
+  session.queueChatMessage('Eaten before any turn');
+  await advance(1_000);
+  assert.ok(writes.join('').includes('Eaten before any turn'));
+  assert.deepEqual(outboxOf(), ['Eaten before any turn:submitted']);
+
+  playStop(stopOfNoTurn.payload);
+  assert.deepEqual(outboxOf(), ['Eaten before any turn:submitted']);
+  await advance(16_000);
+  assert.deepEqual(outboxOf(), ['Eaten before any turn:failed']);
+  assert.match(session.toSnapshot().chatOutbox[0]?.failure ?? '', /did not start a turn/);
 });
 
 test('a Chat message reaches Claude once its turn ends with a background shell still running, Send now moves a queued message first and stops the turn, and Stop then asks it to end that work', async (testContext) => {

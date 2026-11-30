@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Chat message no longer vanishes when the agent reports a late stop.** A message no turn had started for could leave Chat with nothing shown when the agent reported a stop it had not earned. It now stays and, if no turn starts in 15 seconds, fails with its text.
 - **Opening a folder on the code map, or showing an overlay, is answered only once the board shows it.** Two checks of the same repo at once could answer before the board was drawn, and a commit mapped during a draw could stay off the board until the next change.
 - **A request delivered late no longer runs a second time.** On a stalled connection the first copy of a request could reach the server after the dashboard had sent it again on a new connection and got its answer: one click on Create board could make two boards. The server now drops that late copy.
 - **A fast second Enter in the board name dialog no longer makes two boards.** Every text dialog on the Boards screen now sends once until the answer arrives, from the field as from the button.

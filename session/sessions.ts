@@ -146,10 +146,10 @@ function nextPendingPromptToolName(
 const DISMISSIBLE_STATES: Set<SessionState> = new Set([STATES.WAITING, STATES.COMPLETE]);
 const BETWEEN_PROMPT_STATES: ReadonlySet<SessionState> = new Set([STATES.IDLE, STATES.COMPLETE]);
 const STOP_BACKGROUND_WORK_TEXT = "Stop every background task and subagent you started, then end your turn.";
-const TURN_REACHED_STATES: ReadonlySet<SessionState> = new Set([STATES.RUNNING, STATES.WAITING, STATES.COMPLETE]);
+const TURN_REACHED_STATES: ReadonlySet<SessionState> = new Set([STATES.RUNNING, STATES.WAITING]);
 
 function startsTurn(from: SessionState, to: SessionState): boolean {
-  return BETWEEN_PROMPT_STATES.has(from) && TURN_REACHED_STATES.has(to) && from !== to;
+  return BETWEEN_PROMPT_STATES.has(from) && TURN_REACHED_STATES.has(to);
 }
 
 type StartupSignal = "output" | "ready";

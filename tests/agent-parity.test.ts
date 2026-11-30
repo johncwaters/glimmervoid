@@ -266,6 +266,17 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
       antigravity: 'v2-antigravity-mid-turn-notice.jsonl',
     },
   },
+  {
+    name: 'late-stop-after-chat-delivery',
+    expectedFinalState: STATES.COMPLETE,
+    expectedCompleteNotifications: 1,
+    waitingNotification: 'forbidden',
+    fixtureByAgent: {
+      'claude-code': { unproducible: 'no Claude Code capture holds a Chat delivery followed by a Stop with no turn of its own; tests/control-chat.test.ts composes that order from recorded Stops' },
+      codex: { unproducible: 'no Codex capture holds a Chat delivery followed by a Stop with no turn of its own' },
+      antigravity: { unproducible: 'no Antigravity capture holds a Chat delivery followed by a Stop with no turn of its own' },
+    },
+  },
 ];
 
 const FIXTURES_PINNED_ELSEWHERE: ReadonlySet<string> = new Set([
