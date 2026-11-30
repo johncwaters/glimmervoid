@@ -33,7 +33,7 @@ import { probeGraphicalSession, stopSessionScope } from "./systemd-user.ts";
 import { readProcessTreeResidentBytes } from "./process-tree-memory.ts";
 import type { SessionAccountHome } from "./core/agent-account-core.ts";
 import type { GraphicalSessionState, SpawnEnv } from "./core/spawn-env.ts";
-import { STATES, KILLABLE_STATES, RESTARTABLE_STATES, SIGN_IN_PROMPT_KIND, API_KEY_PROMPT_KIND, LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND, CHECK_TERMINAL_PROMPT_KIND, SIGNED_IN_SIGNAL, LOGIN_COMMAND_BY_AGENT } from "../shared/states.ts";
+import { STATES, KILLABLE_STATES, RESTARTABLE_STATES, SIGN_IN_PROMPT_KIND, API_KEY_PROMPT_KIND, LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND, CHECK_TERMINAL_PROMPT_KIND, AGENT_ATTENTION_PROMPT_KIND, SIGNED_IN_SIGNAL, LOGIN_COMMAND_BY_AGENT } from "../shared/states.ts";
 import type { SessionState } from "../shared/states.ts";
 import { unrefTimer } from "../shared/timer-deps.ts";
 import { permitsHelpCommand } from "./core/session-routes.ts";
@@ -1516,7 +1516,7 @@ class Session extends EventEmitter {
   }
 
   _askOperator(note: string, ts: number): void {
-    this._setPendingPromptKind("agent");
+    this._setPendingPromptKind(AGENT_ATTENTION_PROMPT_KIND);
     this.emit("agent-attention", { note, ts });
     this._statusSource.ingest({
       signal: "awaiting-input",

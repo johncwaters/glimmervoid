@@ -44,7 +44,7 @@ import { openSwitchAccountDialog } from '../session-card/card-account.ts';
 import { sessionRailFieldsOf } from '../chat/chat-page.ts';
 import { chatOutboxEntriesOf, watchChatOutbox } from '../state/collections/chat-outbox.ts';
 import { studioQueuedStatusOf } from '../chat/chat-view.ts';
-import { RATE_LIMIT_PROMPT_KIND, STATES } from '#shared/states.ts';
+import { WAIT_ELSEWHERE_PROMPT_KINDS, STATES } from '#shared/states.ts';
 import { createAgentWaitsHandle } from './AgentWaits.tsx';
 import type { AgentWaits } from './AgentWaits.tsx';
 import { opensOperatorTurn } from '#shared/trace-turn.ts';
@@ -509,8 +509,8 @@ function agentFailureOf(sessionId: string, isAsking: boolean): string | null {
   }
   const failedOutbox = chatOutboxEntriesOf(sessionId).find((entry) => entry.state === 'failed');
   if (failedOutbox !== undefined) return studioQueuedStatusOf(failedOutbox);
-  const isWaitingOnLimit = ui?.pendingPromptKind === RATE_LIMIT_PROMPT_KIND;
-  if (state === STATES.WAITING && !isAsking && !isWaitingOnLimit) return AGENT_STALLED_TEXT;
+  const isWaitingElsewhere = WAIT_ELSEWHERE_PROMPT_KINDS.has(ui?.pendingPromptKind ?? '');
+  if (state === STATES.WAITING && !isAsking && !isWaitingElsewhere) return AGENT_STALLED_TEXT;
   return null;
 }
 

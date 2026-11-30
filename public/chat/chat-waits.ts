@@ -1,7 +1,7 @@
 import { ConversationAnswers, UsageLimit, type ConversationApproval } from '#shared/contracts/session.ts';
 import { parseJsonOrNull } from '#shared/coerce.ts';
 import type { PlanGate } from '#shared/contracts/plan-gate.ts';
-import { API_KEY_PROMPT_KIND, LOGIN_COMMAND_BY_AGENT, LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND, STATES } from '#shared/states.ts';
+import { API_KEY_PROMPT_KIND, LOGIN_COMMAND_BY_AGENT, LOGIN_PROMPT_KINDS, WAIT_ELSEWHERE_PROMPT_KINDS, STATES } from '#shared/states.ts';
 import { agentLabel } from '../arena/lineup-core.ts';
 import type { sendControlMsg } from '../control-ws.ts';
 import { adoptElement, el, isRealInputOwningKey, releaseElement } from '../dom-helpers.ts';
@@ -374,8 +374,8 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
       return;
     }
     const ui = sessionUIs.get(sessionId);
-    const isWaitingOnLimit = ui?.pendingPromptKind === RATE_LIMIT_PROMPT_KIND;
-    const isWaitingOnTerminal = ui?.hasTerminal !== false && ui?.currentState === STATES.WAITING && !isAnswerableFromChat && !isWaitingOnLimit;
+    const isWaitingElsewhere = WAIT_ELSEWHERE_PROMPT_KINDS.has(ui?.pendingPromptKind ?? '');
+    const isWaitingOnTerminal = ui?.hasTerminal !== false && ui?.currentState === STATES.WAITING && !isAnswerableFromChat && !isWaitingElsewhere;
     if (isWaitingOnTerminal) {
       borrowTerminal();
       return;
