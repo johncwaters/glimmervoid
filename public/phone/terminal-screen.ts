@@ -4,7 +4,9 @@ import { borrowCard, getBorrowedCardId, releaseCard } from '../card-host.ts';
 import { adoptElement, el, queryTag, releaseElement } from '../dom-helpers.ts';
 import { button } from '../ui/button.ts';
 import { emptyState } from '../ui/empty-state.ts';
-import { isRenameInProgress, makeTitleEditable, paintTaskTitle, startInlineRename, startInlineTitleEdit } from '../session-card/card-titles.ts';
+import { beginRename, beginTitleEdit } from '../session-card/card-titles.ts';
+import { mountSessionName } from '../session-card/SessionName.tsx';
+import { mountTaskTitle } from '../session-card/TaskTitle.tsx';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
 import { openSelectSheet } from '../session-card/SelectSheet.tsx';
@@ -29,10 +31,10 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   const backBtn = button({ variant: 'icon', label: 'Back to board', icon: createLineIcon(BACK_ICON_PATH), action: 'back-to-board', onClick: () => onBack?.() });
 
   const identity = el('div', 'phone-terminal-identity');
-  const nameEl = el('span', 'phone-terminal-name');
-  nameEl.addEventListener('dblclick', () => renameShownSession());
-  const taskTitleEl = el('span', 'session-task-title phone-terminal-title');
-  makeTitleEditable(taskTitleEl, () => editShownTitle());
+  const nameHost = el('span', 'session-title-host');
+  const nameField = mountSessionName(nameHost, '', { className: 'phone-terminal-name', beginEdit: () => (shownId ? beginRename(shownId, { returnsFocusToTerminal: false }) : null) });
+  const titleHost = el('span', 'session-title-host');
+  const titleField = mountTaskTitle(titleHost, null, { className: 'session-task-title phone-terminal-title', beginEdit: () => (shownId ? beginTitleEdit(shownId) : null) });
   const badgeEl = el('span', 'phone-terminal-badge');
   badgeEl.innerHTML = '<span class="phone-terminal-glyph" aria-hidden="true"></span>'
     + '<span class="phone-terminal-label"></span>'
@@ -43,8 +45,8 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   const agentMarkEl = el('span', 'agent-mark');
   agentMarkEl.setAttribute('aria-hidden', 'true');
   agentMarkEl.hidden = true;
-  labelEl.before(agentMarkEl, nameEl);
-  identity.append(taskTitleEl, badgeEl);
+  labelEl.before(agentMarkEl, nameHost);
+  identity.append(titleHost, badgeEl);
 
   const pageButtons = createSessionPageButtons({ style: 'phone' });
 
@@ -71,7 +73,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
 
   let adoptedActions: HTMLDivElement | null = null;
   let adoptedTags: HTMLDivElement | null = null;
-  let renameTargetUi: SessionUi | null = null;
+  let fieldBorrowerUi: SessionUi | null = null;
   let bufferChangeSubscription: { dispose: () => void } | null = null;
   let bufferWatchedTerminal: SessionUi['term'] | null = null;
 
@@ -190,18 +192,6 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     ui?._resetSoftKeyboardBuffer?.();
   }, true);
 
-  function renameShownSession() {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    if (!ui || !shownId) return;
-    startInlineRename(ui, shownId, { returnsFocusToTerminal: false });
-  }
-
-  function editShownTitle() {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    if (!ui || !shownId) return;
-    startInlineTitleEdit(ui, shownId);
-  }
-
   function paint() {
     const ui = shownId ? sessionUIs.get(shownId) : null;
     const hasSession = !!ui;
@@ -225,9 +215,8 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
 
     paintAgentMark(agentMarkEl, ui.agent ?? null);
     const sessionName = ui.card?.dataset.session || shownId;
-    if (!isRenameInProgress(nameEl)) nameEl.textContent = sessionName;
-    taskTitleEl.dataset.sessionName = sessionName ?? '';
-    paintTaskTitle(taskTitleEl, ui.taskTitle);
+    nameField.show(sessionName ?? '');
+    titleField.show(ui.taskTitle, sessionName ?? '');
     elapsedEl.textContent = sessionElapsedText(ui);
   }
 
@@ -246,13 +235,10 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
 
   function releaseBorrowedChrome() {
     stopWatchingBuffer();
-    if (renameTargetUi) {
-      delete renameTargetUi.renameTargetEl;
-      delete renameTargetUi.titleTargetEl;
-      renameTargetUi = null;
-    }
-
-    nameEl.replaceChildren();
+    nameField.commit();
+    titleField.save();
+    if (fieldBorrowerUi) delete fieldBorrowerUi.lentFields;
+    fieldBorrowerUi = null;
     returnToCard(adoptedTags, badgeEl);
     adoptedTags = null;
     returnToCard(adoptedActions, actionSlot);
@@ -283,9 +269,8 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     adoptedTags = ui.tags;
     adoptElement(adoptedTags, badgeEl);
 
-    ui.renameTargetEl = nameEl;
-    ui.titleTargetEl = taskTitleEl;
-    renameTargetUi = ui;
+    ui.lentFields = { name: nameField, title: titleField };
+    fieldBorrowerUi = ui;
     paint();
   }
 

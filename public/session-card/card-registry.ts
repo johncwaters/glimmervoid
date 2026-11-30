@@ -4,6 +4,8 @@ import type { Terminal } from '@xterm/xterm';
 import type { AttentionOwner, ParentLink, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import type { TerminalGrid } from './grid-core.ts';
 import type { DebugOverlayHandle } from './DebugOverlay.tsx';
+import type { SessionNameField } from './SessionName.tsx';
+import type { TaskTitleField } from './TaskTitle.tsx';
 import { createAttentionTally } from '../attention-core.ts';
 
 type SessionCardElement = HTMLDivElement & { _cardHostClass?: string };
@@ -17,11 +19,12 @@ export interface SessionUi {
   webglAttachedWithoutLayout: boolean;
   dataWs: WebSocket | null;
   card: SessionCardElement;
-  nameEl: HTMLSpanElement;
-  taskTitleEl: HTMLSpanElement;
+  nameEl: HTMLElement;
+  nameField: SessionNameField;
+  titleField: TaskTitleField;
   taskTitle: string | null;
   taskTitleIsCustom: boolean;
-  titleTargetEl?: HTMLElement | null;
+  lentFields?: { name: SessionNameField; title: TaskTitleField };
   path: string;
   parent: ParentLink | null;
   isStudioMain: boolean;
@@ -35,7 +38,6 @@ export interface SessionUi {
   btnWorkspaceRepos: HTMLButtonElement;
   tags: HTMLDivElement;
   btnTrace: HTMLButtonElement;
-  btnDocs: HTMLButtonElement;
   btnRemove: HTMLButtonElement;
   debugOverlay: DebugOverlayHandle | null;
   abortController: AbortController;
@@ -51,8 +53,6 @@ export interface SessionUi {
   unseenOutcome?: UnseenOutcome | null;
   resizeObserver?: ResizeObserver;
   ptySize?: TerminalGrid | null;
-
-  renameTargetEl?: HTMLElement | null;
 
   _activity?: 'active' | 'quiet' | undefined;
   _activityGate?: number;

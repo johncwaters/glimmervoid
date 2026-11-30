@@ -2,7 +2,6 @@ import { closeSecretRequestUnlessRebuilt, paintSecretRequest } from './secret-re
 import { ownerIdOf } from '#shared/parent-link.ts';
 import type { UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
-import { hasSessionDocs } from '../doc-editor/doc-editor.ts';
 import dismissAction from '../state/actions/dismiss.ts';
 import { showSessionActionFailure } from './card-actions.ts';
 import { isMonitoringState } from '../dom-helpers.ts';
@@ -12,11 +11,10 @@ import { seedMergeStatus, setMergeStatus } from '../review/review-store.ts';
 import { setRunningActivity } from './activity.ts';
 import type { CardOptions } from './card-dom.ts';
 import { buildCardDOM, queryCardPart } from './card-dom.ts';
-import { paintTaskTitle } from './card-titles.ts';
 import { closeDebugOverlay, setDebugMode } from './card-debug.ts';
 import type { SessionUi } from './card-registry.ts';
 import { syncLiveSession } from './session-tick.ts';
-import { attentionTally, container, findSessionUi, noteSessionCardsChanged, sessionIdOf, sessionUIs } from './card-registry.ts';
+import { attentionTally, container, findSessionUi, noteSessionCardsChanged, sessionIdOf, sessionName, sessionUIs } from './card-registry.ts';
 import { needsAttention, sessionAttentionTier, tallyAdd, tallyRemove, titleAlertCount } from '../attention-core.ts';
 import { isStudioSession } from '../board-session/studio-target.ts';
 import { closeSessionNotifications } from '../notifications.ts';
@@ -41,10 +39,8 @@ export function setSessionTaskTitle(id: unknown, title: unknown, isCustom: unkno
   if (!ui) return;
   ui.taskTitle = typeof title === 'string' ? title : null;
   ui.taskTitleIsCustom = isCustom === true;
-  for (const target of [ui.taskTitleEl, ui.titleTargetEl]) {
-    if (!target) continue;
-    paintTaskTitle(target, ui.taskTitle);
-  }
+  ui.titleField.show(ui.taskTitle);
+  ui.lentFields?.title.show(ui.taskTitle, sessionName(ui));
   noteSessionCardsChanged();
 }
 
@@ -79,11 +75,11 @@ export function updateAttentionTitle() {
   if (document.title !== title) document.title = title;
 }
 
-export function createSessionCard(sessionId: unknown, sessionName: unknown, initialState: unknown, options: CardOptions = {}) {
+export function createSessionCard(sessionId: unknown, cardName: unknown, initialState: unknown, options: CardOptions = {}) {
   if (!container) return;
   const id = sessionIdOf(sessionId);
   const state = asText(initialState) || STATES.DORMANT;
-  const dom = buildCardDOM(id, asText(sessionName), state, options);
+  const dom = buildCardDOM(id, asText(cardName), state, options);
 
   const isDormant = state === STATES.DORMANT;
 
@@ -91,6 +87,7 @@ export function createSessionCard(sessionId: unknown, sessionName: unknown, init
 
   let sessionUi: SessionUi;
   const abortController = new AbortController();
+  abortController.signal.onabort = dom.closeHeaderIslands;
   sessionUi = {
     term: null,
     fitAddon: null,
@@ -100,7 +97,8 @@ export function createSessionCard(sessionId: unknown, sessionName: unknown, init
     dataWs: null,
     card: dom.card,
     nameEl: dom.nameEl,
-    taskTitleEl: dom.taskTitleEl,
+    nameField: dom.nameField,
+    titleField: dom.titleField,
     taskTitle: options.taskTitle ?? null,
     taskTitleIsCustom: options.taskTitleIsCustom ?? false,
 
@@ -119,7 +117,6 @@ export function createSessionCard(sessionId: unknown, sessionName: unknown, init
     btnWorkspaceRepos: dom.btnWorkspaceRepos,
     tags: dom.tags,
     btnTrace: dom.btnTrace,
-    btnDocs: dom.btnDocs,
     btnRemove: dom.btnRemove,
     debugOverlay: null,
     abortController,
@@ -141,7 +138,6 @@ export function createSessionCard(sessionId: unknown, sessionName: unknown, init
 
   wireCardEvents(sessionUi, id);
   updateButtonVisibility(sessionUi);
-  sessionUi.btnDocs.hidden = !hasSessionDocs(id);
   paintSecretRequest(id);
 
   if (state === STATES.RUNNING) setRunningActivity(sessionUi, true);
@@ -231,7 +227,7 @@ export function renameSessionCard(sessionId: unknown, newName: unknown) {
 
   const name = asText(newName);
   ui.card.dataset.session = name;
-  ui.nameEl.textContent = name;
+  ui.nameField.show(name);
   noteSessionCardsChanged();
 }
 

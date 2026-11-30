@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { FORGOTTEN_RESEND_SCOPE } from '../../shared/contracts/control/control-fields.ts';
+import { TASK_TITLE_MAX_LENGTH } from '../../shared/contracts/session.ts';
 import type { ControlFaultController } from './continuity.ts';
 
 const CHROME_TIMEOUT_MS = 5000;
 const SETTLE_MS = 400;
 const UNKNOWN_OUTCOME_PATTERN = /^The connection dropped before the server answered/;
 const REFUSAL_TEXT = 'Refused by the card-chrome case';
-const FROZEN_MOTION_STYLE = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .xterm, .session-row-elapsed, #server-health, .health-footer { visibility: hidden !important; }';
+const FROZEN_MOTION_STYLE = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .xterm, .session-row-elapsed, #server-health, .health-footer { visibility: hidden !important; } .xterm-helper-textarea { visibility: visible !important; }';
 const MODULE_URLS = {
   registry: '/session-card/card-registry.ts',
   account: '/session-card/card-account.ts',
@@ -418,9 +419,249 @@ async function verifySecretRequest({ page, faults, sessionId, shotPrefix }: Card
   page.off('console', recordConsole);
 }
 
+const PHONE_TITLE_SELECTOR = '.phone-terminal-title';
+const HELD_REFUSAL_MS = 3000;
+const PHONE_NAME_SELECTOR = '.phone-terminal-name';
+
+function watchTerminalInput(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    const sentInputs: string[] = [];
+    Reflect.set(window, '__cardChromeTerminalInput', sentInputs);
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function recordAndSend(frame) {
+      const input = typeof frame === 'string' ? /^\{"type":"input","data":(".*")\}$/.exec(frame)?.[1] : undefined;
+      if (input) sentInputs.push(String(JSON.parse(input)));
+      send.call(this, frame);
+    };
+  });
+}
+
+function terminalInput(page: Page): Promise<string[]> {
+  return page.evaluate(() => Reflect.get(window, '__cardChromeTerminalInput') as string[]);
+}
+
+async function typedTerminalInput(page: Page): Promise<string[]> {
+  return (await terminalInput(page)).filter((data) => /^[\x20-\x7e\r]+$/.test(data));
+}
+
+function isTerminalFocused(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea') === true);
+}
+
+async function showCardName(page: Page, sessionId: string, name: string): Promise<void> {
+  await page.evaluate(async ({ id, shownName, url }) => {
+    const lifecycle = await import(url) as Record<string, (...given: unknown[]) => void>;
+    lifecycle.renameSessionCard?.(id, shownName);
+  }, { id: sessionId, shownName: name, url: MODULE_URLS.lifecycle });
+}
+
+async function showCardTitle(page: Page, sessionId: string, title: string | null): Promise<void> {
+  await page.evaluate(async ({ id, shownTitle, url }) => {
+    const lifecycle = await import(url) as Record<string, (...given: unknown[]) => void>;
+    lifecycle.setSessionTaskTitle?.(id, shownTitle, true);
+  }, { id: sessionId, shownTitle: title, url: MODULE_URLS.lifecycle });
+}
+
+async function verifyNameEditor({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+  const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
+  await showCardTitle(page, sessionId, null);
+  await showCardName(page, sessionId, 'before-edit');
+  const name = isPhone ? page.locator(PHONE_NAME_SELECTOR) : page.locator('.pane-header .session-name').first();
+  const field = name.locator('input');
+  const sentNames: unknown[] = [];
+  faults.stubRequestReply('rename-session', (frame, nextSeq) => {
+    sentNames.push(frame.newName);
+    return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
+  });
+  await watchTerminalInput(page);
+  await name.dblclick();
+  assert.equal(await field.inputValue(), 'before-edit');
+  await page.keyboard.type('refused name/');
+  await page.screenshot({ path: `${shotPrefix}--name-editing.png` });
+  await showCardName(page, sessionId, 'before-edit');
+  assert.equal(await field.inputValue(), 'refused name/', 'a pushed name leaves the name being typed');
+  await page.keyboard.press('Enter');
+  await page.locator(`.session-card[data-id="${sessionId}"] .session-action-status`).getByText(/\S/).first().waitFor({ timeout: CHROME_TIMEOUT_MS });
+  assert.equal(await field.inputValue(), 'refused name/', 'a refused rename keeps the typed name');
+  assert.ok(await field.evaluate((input) => input === document.activeElement), 'a refused rename keeps focus in its field');
+  await page.screenshot({ path: `${shotPrefix}--name-refused.png` });
+  await page.keyboard.press('Escape');
+  assert.equal(await field.count(), 0, 'Escape closes the name field');
+  assert.equal(await name.textContent(), 'before-edit', 'Escape restores the name');
+  assert.equal(await isTerminalFocused(page), !isPhone, 'a finished rename returns focus to the terminal, except on the phone');
+  await name.dblclick();
+  await page.keyboard.type('after-enter');
+  await page.keyboard.press('Enter');
+  assert.equal(await name.textContent(), 'after-enter', 'Enter shows the new name');
+  await showCardName(page, sessionId, 'after-enter');
+  if (!isPhone) {
+    for (const key of ['F2', 'Enter']) {
+      await name.focus();
+      await page.keyboard.press(key);
+      assert.equal(await field.inputValue(), 'after-enter', `${key} on the name opens its field`);
+      await page.keyboard.press('Escape');
+    }
+  }
+  await name.dblclick();
+  await page.keyboard.type('after-blur');
+  await field.evaluate((input) => input.blur());
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(sentNames, ['after-enter', 'after-blur'], 'each accepted name is sent once');
+  await showCardName(page, sessionId, 'after-blur');
+  faults.clearStubbedReplies();
+  assert.deepEqual(await typedTerminalInput(page), [], 'no typed character of a name reaches the terminal');
+}
+
+async function verifyKeyStripAfterTitle(page: Page, title: Locator): Promise<void> {
+  await title.click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Send Escape', exact: true }).first().click();
+  assert.equal((await terminalInput(page)).at(-1), '\x1b', 'a strip key reaches the terminal after a title edit');
+  await page.getByRole('button', { name: 'Keyboard', exact: true }).click();
+  assert.ok(await isTerminalFocused(page), 'the strip keyboard key focuses the terminal after a title edit');
+  await page.keyboard.type('k');
+  assert.deepEqual(await typedTerminalInput(page), ['k'], 'typing after a title edit reaches the terminal');
+  await page.keyboard.press('Backspace');
+  await page.getByRole('button', { name: 'Keyboard', exact: true }).click();
+}
+
+async function verifyRefusedNameAfterSwitch({ page, faults, sessionId }: CardChromeOptions): Promise<void> {
+  const name = page.locator(PHONE_NAME_SELECTOR);
+  if (!await name.isVisible()) return;
+  const otherId = 'card-chrome-other';
+  await ingestFrame(page, { type: 'session-added', id: otherId, session: 'other-session', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', agentDrawsAlternateScreen: false, hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
+  let refusals = 0;
+  faults.setRequestTypeReplyDelayMs('rename-session', HELD_REFUSAL_MS);
+  faults.stubRequestReply('rename-session', (_frame, nextSeq) => {
+    refusals += 1;
+    return { reply: { type: 'session-action-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } };
+  });
+  try {
+    await name.dispatchEvent('dblclick');
+    await page.keyboard.type('refused-after-switch');
+    await page.locator('[data-action="back-to-board"]').dispatchEvent('click');
+    await page.locator(`.phone-board .session-row[data-id="${otherId}"]`).click();
+    assert.equal(await name.textContent(), 'other-session', 'the phone shows the other session before the refusal arrives');
+    await page.waitForTimeout(HELD_REFUSAL_MS + SETTLE_MS);
+    assert.equal(refusals, 1, 'leaving the session sends the name being typed once');
+    assert.equal(await name.textContent(), 'other-session', 'a refused rename of another session leaves the shown name alone');
+  } finally {
+    faults.reset();
+  }
+  await page.locator('[data-action="back-to-board"]').dispatchEvent('click');
+  await page.locator(`.phone-board .session-row[data-id="${sessionId}"]`).click();
+  await ingestFrame(page, { type: 'session-removed', id: otherId });
+}
+
+async function verifyPaneDragFromName(page: Page): Promise<void> {
+  const nameBox = await page.locator('.pane-header .session-name').first().boundingBox();
+  assert.ok(nameBox, 'the name is drawn in the pane header');
+  const readDragStart = await page.evaluateHandle(() => {
+    const dragStart = { isSeen: false, isPrevented: false };
+    document.addEventListener('dragstart', (event) => {
+      dragStart.isSeen = event.target instanceof Element && event.target.closest('.pane-header') !== null;
+      dragStart.isPrevented = event.defaultPrevented;
+    }, { once: true });
+    return dragStart;
+  });
+  await page.mouse.move(nameBox.x + nameBox.width / 2, nameBox.y + nameBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(nameBox.x + nameBox.width / 2 + 30, nameBox.y + 60, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.deepEqual(await readDragStart.jsonValue(), { isSeen: true, isPrevented: false }, 'a drag that starts on the name starts the pane drag');
+}
+
+async function verifyTitleEditor({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+  const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
+  const title = isPhone ? page.locator(PHONE_TITLE_SELECTOR) : page.locator('.pane-header .session-task-title').first();
+  const field = title.locator('input');
+  await showCardTitle(page, sessionId, 'A task');
+  const sentTitles: unknown[] = [];
+  faults.stubRequestReply('set-session-title', (frame, nextSeq) => {
+    sentTitles.push(frame.title);
+    return { reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq } };
+  });
+  await title.click();
+  assert.equal(await field.inputValue(), 'A task');
+  await page.keyboard.type('Being typed');
+  await page.screenshot({ path: `${shotPrefix}--title-editing.png` });
+  await showCardTitle(page, sessionId, 'Pushed while typing');
+  assert.equal(await field.inputValue(), 'Being typed', 'a pushed title leaves the title being typed');
+  await page.keyboard.press('Escape');
+  assert.equal(await title.textContent(), 'Pushed while typing', 'Escape shows the latest title');
+  for (const key of ['Enter', ' ']) {
+    await title.focus();
+    await page.keyboard.press(key);
+    assert.ok(await field.evaluate((input) => input === document.activeElement), `"${key}" on the title opens its field`);
+    await page.keyboard.press('Escape');
+  }
+  await title.click();
+  await page.keyboard.insertText('\u{1F600}'.repeat(TASK_TITLE_MAX_LENGTH + 5));
+  assert.equal([...await field.inputValue()].length, TASK_TITLE_MAX_LENGTH, 'a title is cut at whole characters');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Sent by Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert.equal(await field.count(), 0, 'a held Enter does not reopen the title');
+  assert.ok(await title.evaluate((element) => element === document.activeElement), 'Enter leaves focus on the title');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(sentTitles, ['Sent by Enter'], 'a title opened and closed without a change sends nothing');
+  await title.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Sent by blur');
+  await field.evaluate((input) => input.blur());
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(sentTitles, ['Sent by Enter', 'Sent by blur'], 'each title is sent once');
+  faults.clearStubbedReplies();
+  await showCardTitle(page, sessionId, null);
+  assert.deepEqual(await typedTerminalInput(page), [], 'no typed character of a title reaches the terminal');
+  if (isPhone) await verifyKeyStripAfterTitle(page, title);
+}
+
+async function verifyWakeChip({ page, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
+  const chip = page.locator(`[data-wake-chip-for="${sessionId}"] .session-wake-chip`);
+  assert.equal(await chip.count(), 0, 'a session with no wake shows no chip');
+  const nextFireAt = await page.evaluate(() => new Date().setHours(23, 59, 0, 0));
+  const wake = { id: 'w1', kind: 'in', pattern: null, text: 'check the build', nextFireAt, nextFire: '' };
+  await ingestFrame(page, { type: 'session-wakes', id: sessionId, wakes: [wake] });
+  assert.match(await chip.innerText(), /wake 23:59/);
+  await page.screenshot({ path: `${shotPrefix}--wake-chip.png` });
+  const dialog = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: 'Wakes' }) });
+  for (const open of [() => chip.click(), () => chip.press('Enter')]) {
+    await open();
+    await dialog.waitFor({ timeout: CHROME_TIMEOUT_MS });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+    assert.ok(await chip.evaluate((element) => element === document.activeElement), 'the closed Wakes dialog returns focus to the chip');
+  }
+  await ingestFrame(page, { type: 'session-wakes', id: sessionId, wakes: [] });
+  assert.equal(await chip.count(), 0, 'the chip leaves with the last wake');
+}
+
+async function verifyServerRefusedName({ page, faults, sessionId }: CardChromeOptions): Promise<void> {
+  const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
+  const name = isPhone ? page.locator(PHONE_NAME_SELECTOR) : page.locator('.pane-header .session-name').first();
+  const nameBefore = await name.textContent();
+  faults.stubRequestReply('rename-session', (_frame, nextSeq) => ({ reply: { type: 'session-action-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } }));
+  await name.dispatchEvent('dblclick');
+  await page.keyboard.type('refused-by-server');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(await name.textContent(), nameBefore, 'a rename the server refuses shows the stored name again');
+  faults.clearStubbedReplies();
+}
+
 export async function verifyCardChrome(options: CardChromeOptions): Promise<string> {
   await options.page.addStyleTag({ content: FROZEN_MOTION_STYLE });
   await seedCardChrome(options.page, options.sessionId);
+  await verifyNameEditor(options);
+  await verifyTitleEditor(options);
+  if (!await options.page.locator(PHONE_NAME_SELECTOR).isVisible()) await verifyPaneDragFromName(options.page);
+  await verifyWakeChip(options);
   await verifySwitchAccount(options);
   await verifySwitchModel(options);
   options.faults.clearStubbedReplies();
@@ -428,6 +669,8 @@ export async function verifyCardChrome(options: CardChromeOptions): Promise<stri
   await verifyCardLines(options);
   await verifyWakes(options);
   await verifyPullRequests(options);
+  await verifyServerRefusedName(options);
+  await verifyRefusedNameAfterSwitch(options);
   await verifySecretRequest(options);
-  return 'account, model, wakes and pull request dialogs, debug overlay, card lines and secret request keep their content, keys and focus';
+  return 'name and title editors, wake chip, account, model, wakes and pull request dialogs, debug overlay, card lines and secret request keep their content, keys and focus';
 }

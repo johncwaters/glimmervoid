@@ -1,7 +1,5 @@
 import { clock, shiftDayKey } from '#shared/clock.ts';
 import type { WakeView } from '#shared/contracts/wakes.ts';
-import { createSignal } from '../signal.ts';
-import { SIGNAL_TIER } from '../signal-core.ts';
 import cancelWakeAction from '../state/actions/cancel-wake.ts';
 import sessionsCollection from '../state/collections/sessions.ts';
 import { hasAnyWakes, onSessionWakesApplied, wakesOf } from '../state/collections/session-wakes.ts';
@@ -32,19 +30,10 @@ export function hasPendingWakes(sessionId: string): boolean {
   return wakesOf(sessionId).length > 0;
 }
 
-export function paintWakeChip(slot: HTMLElement, sessionId: string): void {
-  slot.dataset.wakeChipFor = sessionId;
+export function nextWakeTextOf(sessionId: string): string | null {
+  wakeTimesVersion.read();
   const nextWake = wakesOf(sessionId).at(0);
-  slot.hidden = nextWake === undefined;
-  if (!nextWake) {
-    slot.replaceChildren();
-    return;
-  }
-  const chip = createSignal(
-    { key: 'wake', text: `wake ${wakeTimeText(nextWake)}`, look: null, tier: SIGNAL_TIER.settled },
-    { className: 'session-wake-chip', ariaLabel: 'Show the wakes set for this session', onActivate: () => openSessionWakes(sessionId) },
-  );
-  slot.replaceChildren(chip);
+  return nextWake ? wakeTimeText(nextWake) : null;
 }
 
 function cancelWakeKeyOf(sessionId: string, wakeId: string): string {
@@ -105,31 +94,15 @@ export function openSessionWakes(sessionId: string): void {
   });
 }
 
-function chipSlots(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('[data-wake-chip-for]')];
-}
-
-function repaint(isRepainted: (sessionId: string) => boolean): void {
-  for (const slot of chipSlots()) {
-    const sessionId = slot.dataset.wakeChipFor ?? '';
-    if (isRepainted(sessionId)) paintWakeChip(slot, sessionId);
-  }
-}
-
 function repaintAtNextDayTurn(): void {
   if (dayTurnTimer !== null) clearTimeout(dayTurnTimer);
   dayTurnTimer = null;
   if (!hasAnyWakes()) return;
   const nowMs = clock.nowMs();
   dayTurnTimer = setTimeout(() => {
-    repaint(() => true);
     wakeTimesVersion.update((count) => count + 1);
     repaintAtNextDayTurn();
   }, clock.startOfDay(nowMs, -1) - nowMs + DAY_TURN_SETTLE_MS);
 }
 
-onSessionWakesApplied((message) => {
-  if (message.type === 'snapshot') repaint(() => true);
-  if (message.type === 'session-wakes' || message.type === 'session-removed') repaint((sessionId) => sessionId === message.id);
-  repaintAtNextDayTurn();
-});
+onSessionWakesApplied(() => repaintAtNextDayTurn());

@@ -1,7 +1,6 @@
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
-import { findSessionUi } from '../session-card/card-registry.ts';
 import { onSessionDocsApplied, sessionDocsOf, sessionIdsWithDocs } from '../state/collections/session-docs.ts';
 
 type DocEditorUi = typeof import('./doc-editor-ui.ts');
@@ -11,15 +10,6 @@ let paintedSessionIds = new Set<string>();
 
 export function docsOf(sessionId: string): readonly SessionDoc[] {
   return sessionDocsOf(sessionId);
-}
-
-export function hasSessionDocs(sessionId: string): boolean {
-  return docsOf(sessionId).length > 0;
-}
-
-function paintDocsButton(sessionId: string) {
-  const docsButton = findSessionUi(sessionId)?.btnDocs;
-  if (docsButton) docsButton.hidden = !hasSessionDocs(sessionId);
 }
 
 let loadedEditorUi: DocEditorUi | null = null;
@@ -53,10 +43,7 @@ export function applyDocsToOpenEditor(sourceKey: string) {
 }
 
 function repaintSessionDocs(sessionIds: Iterable<string>) {
-  for (const sessionId of sessionIds) {
-    paintDocsButton(sessionId);
-    applyDocsToOpenEditor(sessionId);
-  }
+  for (const sessionId of sessionIds) applyDocsToOpenEditor(sessionId);
 }
 
 onSessionDocsApplied((message) => {

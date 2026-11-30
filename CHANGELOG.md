@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sessions of a project share one board.** A session that shows a file or asks for a new board now joins a board its project already has, so each run no longer leaves another board in the rail. It joins the oldest board another session is on, or else the idle board changed last; a board linked to a folder, the Code map and archived boards are never joined this way. Each session draws in its own area, clear of the others, and an agent that disconnects from the board can still make one of its own. An agent cannot delete a board once another session has joined it this way; you still can. Boards already left behind stay until you remove them.
 - **The question manager's line on a card opens from the keyboard.** Tab to its text and press Enter to show all of it. In Switch account, Sign in now sits left of Cancel.
 - **A secret request keeps your place when it changes.** A value you are typing keeps its field and cursor when the request's text changes while you type.
+- **Editing a task or a session name keeps your place.** Enter or Escape in a task leaves focus on the task. A rename the server refuses shows the old name again, and a name pushed from elsewhere no longer closes the field you are typing in.
 
 ### Security
 

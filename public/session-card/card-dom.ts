@@ -11,9 +11,13 @@ import { canSwitchSessionModel, openSwitchModelDialog } from './card-model.ts';
 import type { CardOptions } from './card-options-core.ts';
 import { showLinkPullRequestDialog } from './LinkPullRequestDialog.tsx';
 import { openConfirmDialog } from './modal.ts';
+import { mountSessionName } from './SessionName.tsx';
+import { mountTaskTitle } from './TaskTitle.tsx';
+import { mountWakeChip } from './WakeChip.tsx';
+import { setSelectedId } from '../review/selection.ts';
 import { findSessionUi } from './card-registry.ts';
-import { paintTaskTitle } from './card-titles.ts';
-import { hasPendingWakes, openSessionWakes, paintWakeChip } from './session-wakes.ts';
+import { beginRename, beginTitleEdit } from './card-titles.ts';
+import { hasPendingWakes, nextWakeTextOf, openSessionWakes } from './session-wakes.ts';
 import { button, menuButton } from '../ui/button.ts';
 import { canOpenSessionPage, isSessionPageOpen, toggleSessionPage } from '../page-registry.ts';
 
@@ -93,10 +97,14 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   const agentMarkEl = el('span', 'agent-mark session-agent-mark');
   agentMarkEl.setAttribute('aria-hidden', 'true');
   agentMarkEl.hidden = true;
-  const nameEl = el('span', 'session-name', sessionName);
-  nameEl.tabIndex = 0;
-  const taskTitleEl = el('span', 'session-task-title');
-  paintTaskTitle(taskTitleEl, options.taskTitle);
+  const nameHost = el('span', 'session-title-host');
+  const nameField = mountSessionName(nameHost, sessionName, {
+    className: 'session-name',
+    onSelect: () => setSelectedId(sessionId),
+    beginEdit: () => beginRename(sessionId, { returnsFocusToTerminal: true }),
+  });
+  const titleHost = el('span', 'session-title-host');
+  const titleField = mountTaskTitle(titleHost, options.taskTitle ?? null, { className: 'session-task-title', beginEdit: () => beginTitleEdit(sessionId) });
 
   const actions = el('div', 'session-actions');
 
@@ -150,13 +158,11 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   removeDivider.setAttribute('role', 'separator');
   sessionMenu.append(removeDivider, btnRemoveMenuItem);
 
-  const btnDocs = button({ variant: 'quiet', size: 'small', label: 'Docs', action: 'open-docs', hidden: true });
-
-
   actions.append(sessionMenuWrap);
   const tags = el('div', 'session-card-tags');
   const wakeChipSlot = el('span', 'session-wake-chip-slot');
-  paintWakeChip(wakeChipSlot, sessionId);
+  wakeChipSlot.dataset.wakeChipFor = sessionId;
+  const closeWakeChip = mountWakeChip(wakeChipSlot, { readNextWakeText: () => nextWakeTextOf(sessionId), openWakes: () => openSessionWakes(sessionId) });
   const accountChip = el('span', 'session-account');
   accountChip.hidden = true;
   const btnSwitchAccount = button({ variant: 'icon', size: 'small', label: 'Switch account', icon: createLineIcon(SWITCH_ICON_PATH), action: 'switch-account', hidden: true });
@@ -166,14 +172,20 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   tags.append(wakeChipSlot, accountChip, btnSwitchAccount);
   const ownershipEl = el('span', 'session-ownership');
   ownershipEl.hidden = true;
-  header.append(agentMarkEl, nameEl, taskTitleEl, ownershipEl, tags, actions);
+  header.append(agentMarkEl, nameHost, titleHost, ownershipEl, tags, actions);
 
   const termWrap = el('div', 'terminal-wrap');
 
   card.append(header, termWrap);
   headerByCard.set(card, header);
 
-  return { card, header, nameEl, taskTitleEl, btnRestart, btnSessionMenu, btnWorkspaceRepos, tags, btnTrace, btnRemove, btnDocs, btnDebug, sessionMenu, termWrap };
+  const closeHeaderIslands = () => {
+    nameField.close();
+    titleField.close();
+    closeWakeChip();
+  };
+
+  return { card, header, nameEl: nameHost, nameField, titleField, closeHeaderIslands, btnRestart, btnSessionMenu, btnWorkspaceRepos, tags, btnTrace, btnRemove, btnDebug, sessionMenu, termWrap };
 }
 
 export function paintCardOwnership(card: HTMLElement, ownershipText: string | null) {

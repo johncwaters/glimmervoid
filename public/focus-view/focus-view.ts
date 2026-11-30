@@ -10,7 +10,7 @@ import { addActivityRenderer, pulseActivityGlyph } from '../session-card/activit
 import { buildNextAttentionKeys, setKeyClaimTest, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { railAriaKeyShortcuts } from '../shortcuts-core.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
-import { sessionIdOf, sessionUIs } from '../session-card/card-registry.ts';
+import { sessionIdOf, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import { queryCardPart } from '../session-card/card-dom.ts';
 import { writeAttributeIfChanged, writeDataIfChanged, writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
@@ -502,10 +502,6 @@ onSettingsPayloadChanged(() => {
   refreshFocusRoster();
 });
 
-function sessionName(ui: SessionUi): string | null {
-  return ui.nameEl ? ui.nameEl.textContent : (ui.card ? (ui.card.dataset.session || ui.card.dataset.id || '') : '');
-}
-
 function buildPill(id: string) {
   const { row: pill, refs } = buildSessionRow();
   pill.dataset.id = id;
@@ -727,7 +723,7 @@ function paintPillSplit(pill: FocusPill, id: string, boardTitleById: ReadonlyMap
   const board = boardId && boardTitle !== null ? { id: boardId, title: boardTitle } : null;
   const shellId = splitShellIdOf(id);
   const shellUi = shellId ? sessionUIs.get(shellId) : undefined;
-  const shell = shellId && shellUi ? { id: shellId, title: sessionName(shellUi) ?? '' } : null;
+  const shell = shellId && shellUi ? { id: shellId, title: sessionName(shellUi) } : null;
   const isSplit = board !== null || shell !== null;
   paintSessionRowSplit(pill, { board, shell }, id === getFocusedSessionId() && isSplit ? activePane : null);
 }

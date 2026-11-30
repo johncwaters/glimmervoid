@@ -245,6 +245,8 @@
   font-size: var(--type-meta);
 }
 
+.session-title-host { display: contents; }
+
 .session-name {
   font-family: var(--font-mono);
   font-size: inherit;
@@ -390,7 +392,7 @@
 .linked-pr-row .session-pr-chip-unlink { height: auto; padding: 0 10px; }
 
 .session-wake-chip-slot { display: inline-flex; }
-.session-wake-chip-slot[hidden] { display: none; }
+.session-wake-chip-slot:empty { display: none; }
 .session-wake-chip { color: var(--text-muted); cursor: pointer; }
 .session-account { padding: 0 6px; font-size: var(--type-meta); color: var(--text-muted); white-space: nowrap; }
 .session-account[hidden], .session-account-switch[hidden] { display: none; }
