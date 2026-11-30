@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Opening a folder on the code map, or showing an overlay, is answered only once the board shows it.** Two checks of the same repo at once could answer before the board was drawn, and a commit mapped during a draw could stay off the board until the next change.
 - **A request delivered late no longer runs a second time.** On a stalled connection the first copy of a request could reach the server after the dashboard had sent it again on a new connection and got its answer: one click on Create board could make two boards. The server now drops that late copy.
 - **A fast second Enter in the board name dialog no longer makes two boards.** Every text dialog on the Boards screen now sends once until the answer arrives, from the field as from the button.
 - **A request is no longer run twice across a server restart.** If the server restarted or updated after a request reached it and before the answer arrived, the dashboard sent the request again and the new server ran it a second time. The new server now refuses it, and the dashboard says it may or may not have gone through. The same holds when the server has dropped the request because more than 512 came after it.

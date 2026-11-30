@@ -1,12 +1,14 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
+import { setImmediate as nextEventLoopTurn } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { createCodemapService } from '../server/codemap/codemap-wiring.ts';
+import { createCodemapClient } from '../server/codemap/codemap-client.ts';
 import { createStudioReposStore } from '../server/board-session/studio-repos-store.ts';
 import { execFileAsync } from '../server/child-process-safe.ts';
 import type { Board } from '../shared/contracts/whiteboard.ts';
@@ -226,4 +228,167 @@ test('an area the board keeps refusing stays where it is while the others still 
   assert.ok(first.right <= second.left && second.right <= third.left, 'no area covers another');
   assert.ok(second.left < thirdWhileOpen.left - 1000, 'the area between them moved left');
   assert.equal(third.left, thirdWhileOpen.left, 'the refused area stays where it was');
+});
+
+function createGate(): { passed: Promise<void>; open: () => void } {
+  let open = () => {};
+  const passed = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { passed, open: () => open() };
+}
+
+test('a map check overtaken by a newer one answers only after its area is on the board', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codemap-overtaken-'));
+  const packagesRepoDir = await createRepo(tmpDir, 'packages', ['web', 'api']);
+  const [webDir, apiDir] = [path.join(packagesRepoDir, 'web'), path.join(packagesRepoDir, 'api')];
+  const wiring = openWhiteboardWiring({ boardsRoot: path.join(tmpDir, 'boards') });
+  const [backgroundWebScan, askedWebScan, backgroundApiScan, webWrite] = [createGate(), createGate(), createGate(), createGate()];
+  const [backgroundWebScanStarted, askedWebScanStarted, backgroundApiScanStarted, webWriteStarted] = [createGate(), createGate(), createGate(), createGate()];
+  const heldScans = { [webDir]: [{ started: backgroundWebScanStarted, gate: backgroundWebScan }, { started: askedWebScanStarted, gate: askedWebScan }], [apiDir]: [{ started: backgroundApiScanStarted, gate: backgroundApiScan }] };
+  const client = createCodemapClient();
+  const heldClient: typeof client = { ...client, extract: async (repoDir, sha, base) => {
+    const held = heldScans[repoDir]?.shift();
+    held?.started.open();
+    await held?.gate.passed;
+    return client.extract(repoDir, sha, base);
+  } };
+  const heldWiring: typeof wiring = { ...wiring, putWithoutReadCheck: async (caller, boardId, ops) => {
+    if (caller.project === webDir) webWriteStarted.open();
+    if (caller.project === webDir) await webWrite.passed;
+    return wiring.putWithoutReadCheck(caller, boardId, ops);
+  } };
+  const store = createStudioReposStore({ filePath: path.join(tmpDir, 'studio-repos.json'), logger: console });
+  let reposRead = createGate();
+  const areas: typeof store = { ...store, repos: () => {
+    reposRead.open();
+    return store.repos();
+  } };
+  const codemap = createCodemapService({ client: heldClient, whiteboards: heldWiring, areas, specsRoot: path.join(tmpDir, 'specs') });
+  const areaTitlesOnBoard = async () => {
+    const read = await wiring.readPlanBoard({ id: 'overtaken-reader', name: 'reader', project: webDir }, await codemap.mapBoardIdOfRepo(webDir) ?? '');
+    assert.ok(read.ok);
+    return [...read.board.elements.values()].flatMap((element) => (element.kind === 'frame' && ['web', 'api'].includes(element.title) ? [element.title] : [])).sort();
+  };
+
+  assert.ok(await codemap.openArea(webDir));
+  assert.ok(await codemap.openArea(apiDir));
+  await Promise.all([backgroundWebScanStarted.passed, backgroundApiScanStarted.passed]);
+  const overtakenAnswer = codemap.handle({ repoDir: webDir }, { sub: 'map' });
+  await askedWebScanStarted.passed;
+  backgroundApiScan.open();
+  await webWriteStarted.passed;
+  reposRead = createGate();
+  const areaTitlesAtAnswer = overtakenAnswer.then(areaTitlesOnBoard);
+  askedWebScan.open();
+  await Promise.race([areaTitlesAtAnswer, reposRead.passed]);
+  webWrite.open();
+
+  assert.deepEqual(await areaTitlesAtAnswer, ['api', 'web'], 'the overtaken answer waits for the area it answers for');
+  backgroundWebScan.open();
+});
+
+test('a commit mapped while an older map is being drawn is on the board once its own check answers', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codemap-moved-'));
+  const repoDir = await createRepo(tmpDir, 'moved', ['.']);
+  const wiring = openWhiteboardWiring({ boardsRoot: path.join(tmpDir, 'boards') });
+  let heldWrite: { started: ReturnType<typeof createGate>; gate: ReturnType<typeof createGate> } | null = null;
+  const heldWiring: typeof wiring = { ...wiring, putWithoutReadCheck: async (caller, boardId, ops) => {
+    heldWrite?.started.open();
+    await heldWrite?.gate.passed;
+    return wiring.putWithoutReadCheck(caller, boardId, ops);
+  } };
+  const store = createStudioReposStore({ filePath: path.join(tmpDir, 'studio-repos.json'), logger: console });
+  let heldRepos: { started: ReturnType<typeof createGate>; gate: ReturnType<typeof createGate> } | null = null;
+  const areas: typeof store = { ...store, repos: async () => {
+    heldRepos?.started.open();
+    await heldRepos?.gate.passed;
+    return store.repos();
+  } };
+  const codemap = createCodemapService({ whiteboards: heldWiring, areas, specsRoot: path.join(tmpDir, 'specs') });
+  const commitLibFile = async (fileName: string) => {
+    fs.writeFileSync(path.join(repoDir, 'lib', fileName), 'export const added = 1;');
+    await execFileAsync('git', ['add', '-A'], { cwd: repoDir });
+    await execFileAsync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'add a file'], { cwd: repoDir });
+  };
+  const libLinesOnBoard = async () => {
+    const read = await wiring.readPlanBoard({ id: 'moved-reader', name: 'reader', project: repoDir }, 'Code map');
+    assert.ok(read.ok);
+    return [...read.board.elements.values()].flatMap((element) => (element.kind === 'box' && element.title === 'lib' ? element.lines.map((line) => line.text) : [])).join('; ');
+  };
+
+  assert.ok(await codemap.openArea(repoDir));
+  assert.equal((await codemap.handle({ repoDir }, { sub: 'map' })).ok, true);
+  assert.match(await libLinesOnBoard(), /21 files/);
+
+  await commitLibFile('second.ts');
+  const write = { started: createGate(), gate: createGate() };
+  heldWrite = write;
+  const olderAnswer = codemap.handle({ repoDir }, { sub: 'map' });
+  await write.started.passed;
+  await commitLibFile('third.ts');
+  const repos = { started: createGate(), gate: createGate() };
+  heldRepos = repos;
+  const newerAnswer = codemap.handle({ repoDir }, { sub: 'map' });
+  await repos.started.passed;
+  heldWrite = null;
+  write.gate.open();
+  await olderAnswer;
+  heldRepos = null;
+  repos.gate.open();
+
+  assert.equal((await newerAnswer).ok, true);
+  assert.match(await libLinesOnBoard(), /23 files/, 'the newer map is drawn, not taken for the one that was being written');
+});
+
+test('an overlay asked back while its removal is being drawn is on the board once the ask is answered', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codemap-toggled-'));
+  const repoDir = await createRepo(tmpDir, 'toggled', ['.']);
+  const wiring = openWhiteboardWiring({ boardsRoot: path.join(tmpDir, 'boards') });
+  const [removalStarted, removalWrite] = [createGate(), createGate()];
+  let isRemovalHeld = false;
+  const heldWiring: typeof wiring = { ...wiring, putWithoutReadCheck: async (caller, boardId, ops) => {
+    if (isRemovalHeld) removalStarted.open();
+    if (isRemovalHeld) await removalWrite.passed;
+    return wiring.putWithoutReadCheck(caller, boardId, ops);
+  } };
+  const store = createStudioReposStore({ filePath: path.join(tmpDir, 'studio-repos.json'), logger: console });
+  let reposReads = 0;
+  let reposRead = createGate();
+  const areas: typeof store = { ...store, repos: () => {
+    reposReads += 1;
+    reposRead.open();
+    return store.repos();
+  } };
+  const changesOfSession = () => Promise.resolve({ name: 'toggler', repos: [{ root: repoDir, paths: ['lib/part0.ts'] }] });
+  const codemap = createCodemapService({ whiteboards: heldWiring, areas, changesOfSession, specsRoot: path.join(tmpDir, 'specs') });
+  const isOverlayOnBoard = async () => {
+    const read = await wiring.readPlanBoard({ id: 'toggled-reader', name: 'reader', project: repoDir }, 'Code map');
+    assert.ok(read.ok);
+    return [...read.board.elements.values()].some((element) => element.kind === 'box' && element.title === 'Session toggler');
+  };
+  const showOverlay = () => codemap.handle({ repoDir }, { sub: 'overlay', layer: 'session', id: 'toggler' });
+
+  assert.ok(await codemap.openArea(repoDir));
+  assert.equal((await showOverlay()).ok, true);
+  assert.equal(await isOverlayOnBoard(), true);
+
+  isRemovalHeld = true;
+  const removal = codemap.handle({ repoDir }, { sub: 'overlay', layer: 'none' });
+  await removalStarted.passed;
+  reposRead = createGate();
+  let isAnswered = false;
+  const shownAgain = showOverlay().finally(() => {
+    isAnswered = true;
+  });
+  await reposRead.passed;
+  await nextEventLoopTurn();
+  const reposReadsAtRelease = reposReads;
+  assert.equal(isAnswered, false, 'the ask is not answered while the removal is still being drawn');
+  isRemovalHeld = false;
+  removalWrite.open();
+
+  assert.deepEqual([(await removal).ok, (await shownAgain).ok], [true, true]);
+  assert.equal(reposReads, reposReadsAtRelease, 'the ask had read the repo list for the last time before the removal was released');
+  assert.equal(await isOverlayOnBoard(), true, 'the overlay asked last is the one on the board');
 });

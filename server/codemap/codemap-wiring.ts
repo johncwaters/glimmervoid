@@ -507,14 +507,15 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
     const status = state.latestStatus;
     if (!status) return false;
     const overlay = overlayDrawingOf(state, repoDir);
-    await drawMapBoard(boards, repoDir, state.model, status, overlay, place);
+    const { model } = state;
+    await drawMapBoard(boards, repoDir, model, status, overlay, place);
     shownPlaceByRepoDir.set(repoDir, place);
-    markAreaDrawn(state, status, overlay);
+    markAreaDrawn(state, model, status, overlay);
     return true;
   }
 
-  function markAreaDrawn(state: RepoMapState, status: CodemapStatus, overlay: OverlayDrawing): void {
-    state.drawnModel = state.model ?? state.drawnModel;
+  function markAreaDrawn(state: RepoMapState, drawnModel: CodemapModel | null, status: CodemapStatus, overlay: OverlayDrawing): void {
+    state.drawnModel = drawnModel ?? state.drawnModel;
     state.drawnStatusKey = JSON.stringify(status);
     state.drawnOverlayKey = overlay.key;
   }
@@ -570,14 +571,26 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
     return media;
   }
 
-  function redrawMapBoard(repoDir: string, changedModel: CodemapModel | null, status: CodemapStatus, overlay: OverlayDrawing): Promise<boolean> {
+  async function drawWhatChanged(boards: MapBoards, repoDir: string, state: RepoMapState): Promise<boolean> {
+    const status = state.latestStatus;
+    if (!status) return false;
+    const overlay = overlayDrawingOf(state, repoDir);
+    const isOverlayChanged = state.drawnOverlayKey !== overlay.key;
+    const changedModel = state.model && (state.drawnModel !== state.model || isOverlayChanged) ? state.model : null;
+    if (!changedModel && state.drawnStatusKey === JSON.stringify(status) && !isOverlayChanged) return true;
+    if (clock.nowMs() < state.drawRetryAtMs) return false;
+    const place = shownPlaceByRepoDir.get(repoDir);
+    if (place) await drawMapBoard(boards, repoDir, changedModel, status, overlay, place);
+    markAreaDrawn(state, changedModel, status, overlay);
+    return true;
+  }
+
+  function redrawMapBoard(repoDir: string, state: RepoMapState): Promise<boolean> {
     if (!whiteboards) return Promise.resolve(true);
     const boards = whiteboards;
-    const drawing = boardDrawing.then(async () => {
-      const place = shownPlaceByRepoDir.get(repoDir);
-      if (place) await drawMapBoard(boards, repoDir, changedModel, status, overlay, place);
-    }).then(() => true, (error: unknown) => {
+    const drawing = boardDrawing.then(() => drawWhatChanged(boards, repoDir, state)).catch((error: unknown) => {
       logger.warn(`[codemap] the map area of ${repoDir} was not redrawn: ${errorMessage(error)}`);
+      state.drawRetryAtMs = clock.nowMs() + CODEMAP_TUNABLES.failureRetryMs;
       return false;
     });
     boardDrawing = drawing;
@@ -595,22 +608,11 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
     return { key: JSON.stringify([stamp, overlaidModules, specKey, folderChoices]), specPlan, decorations: { churnByModule: state.churnByModule, overlaidModules: new Set(overlaidModules), folderChoices: new Map(folderChoices), matrixMedia: null }, stamp };
   }
 
-  async function keepMapBoardDrawn(state: RepoMapState, repoDir: string, status: CodemapStatus): Promise<boolean> {
-    const statusKey = JSON.stringify(status);
-    const overlay = overlayDrawingOf(state, repoDir);
-    const isOverlayChanged = state.drawnOverlayKey !== overlay.key;
+  async function keepMapBoardDrawn(state: RepoMapState, repoDir: string): Promise<boolean> {
     if (!(await isStudioListed(repoDir))) return true;
     if (state.model) await keepAreaWidth(repoDir, state.model);
     if (!(await isRowCurrentFor(repoDir, state))) return false;
-    const changedModel = state.model && (state.drawnModel !== state.model || isOverlayChanged) ? state.model : null;
-    if (!changedModel && state.drawnStatusKey === statusKey && !isOverlayChanged) return true;
-    if (clock.nowMs() < state.drawRetryAtMs) return false;
-    if (await redrawMapBoard(repoDir, changedModel, status, overlay)) {
-      markAreaDrawn(state, status, overlay);
-      return true;
-    }
-    state.drawRetryAtMs = clock.nowMs() + CODEMAP_TUNABLES.failureRetryMs;
-    return false;
+    return redrawMapBoard(repoDir, state);
   }
 
   async function repoMainlineShaOf(repoDir: string): Promise<string | null> {
@@ -659,11 +661,11 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
     const isFailureFresh = state.failure?.sha === mainlineSha && clock.nowMs() < state.failure.retryAtMs;
     const isModelCurrent = state.model?.sha === mainlineSha && state.modelLayoutKey === layoutKey;
     if (!isModelCurrent && !isFailureFresh) await advanceMap(state, repo.repoDir, mainlineSha, checkNumber, moduleLayout);
-    if (checkNumber < state.appliedCheckNumber && state.latestStatus) return { model: state.model, status: state.latestStatus, isBoardDrawn: true };
+    if (checkNumber < state.appliedCheckNumber && state.latestStatus) return { model: state.model, status: state.latestStatus, isBoardDrawn: await keepMapBoardDrawn(state, repo.repoDir) };
     state.appliedCheckNumber = checkNumber;
     const status = statusOf(state, mainlineSha);
     state.latestStatus = status;
-    const isBoardDrawn = await keepMapBoardDrawn(state, repo.repoDir, status);
+    const isBoardDrawn = await keepMapBoardDrawn(state, repo.repoDir);
     return { model: state.model, status, isBoardDrawn };
   }
 
