@@ -411,7 +411,7 @@ const PLAN_SUBCOMMANDS: readonly CommandSpec[] = [
 ];
 
 const WHITEBOARD_SUBCOMMANDS: readonly CommandSpec[] = [
-  { name: 'new', summary: 'Create a board; this session is its creator and is told when others change it', positionals: requiredText('<title>'), missingArgumentHint: 'a new board needs a title, for example "glimmervoid whiteboard new release plan"' },
+  { name: 'new', summary: 'Join the board the sessions of this project share, or create it when there is none; this session is told when others change it', positionals: requiredText('<title>'), missingArgumentHint: 'a new board needs a title, for example "glimmervoid whiteboard new release plan"' },
   {
     name: 'list',
     summary: "List this project's boards in use with their connected sessions; --all lists every board, archived ones too",

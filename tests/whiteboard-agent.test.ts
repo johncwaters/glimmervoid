@@ -2205,6 +2205,60 @@ test('a Studio session shows onto its repo code map board, beside a map box with
   assert.notEqual((focusShown.body as { board: { id: string } }).board.id, mapBoardId);
 });
 
+test('sessions of a project share one board, each in an area of its own, even when they first show at once, and a session that disconnects makes its own', async () => {
+  const { default: sharp } = await import('sharp');
+  const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-board-'));
+  const project = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-shared-'));
+  const callerOf = (id: string) => {
+    const cwd = path.join(project, id);
+    fs.mkdirSync(cwd);
+    return { id, name: id, project, cwd };
+  };
+  const wiring = openWhiteboardWiring({ boardsRoot });
+  const showFrom = async (caller: ReturnType<typeof callerOf>, fileName: string) => {
+    fs.writeFileSync(path.join(caller.cwd, fileName), await sharp({ create: { width: 64, height: 32, channels: 3, background: '#38bdf8' } }).png().toBuffer());
+    const shown = await wiring.handleAgent(caller, { sub: 'show', path: fileName });
+    assert.equal(shown.status, 200, JSON.stringify(shown.body));
+    return (shown.body as { board: { id: string } }).board.id;
+  };
+  const [first, second, third, fourth] = [callerOf('area-first'), callerOf('area-second'), callerOf('area-third'), callerOf('area-fourth')];
+
+  const folderLinkedId = ((await wiring.handleAgent(first, { sub: 'new', title: 'folder linked' })).body as { board: { id: string } }).board.id;
+  await wiring.handleAgent(first, { sub: 'put', board: folderLinkedId, ops: [{ op: 'board', link: 'design/board' }] });
+  const hasLink = (await wiring.handleOperator.get(folderLinkedId)).board?.link === 'design/board';
+  assert.ok(hasLink, 'the first board is linked to a folder');
+  await wiring.forgetSession(first.id);
+
+  const [sharedId, secondBoardId] = await Promise.all([showFrom(first, 'a.png'), showFrom(second, 'a.png')]);
+  assert.equal(secondBoardId, sharedId);
+  assert.notEqual(sharedId, folderLinkedId);
+  for (const caller of [second, first, second]) assert.equal(await showFrom(caller, `${caller.id}-${crypto.randomUUID()}.png`), sharedId);
+  await wiring.forgetSession(first.id);
+  await wiring.forgetSession(second.id);
+  const asked = await wiring.handleAgent(third, { sub: 'new', title: 'a board of its own' });
+  assert.equal((asked.body as { board: { id: string } }).board.id, sharedId);
+  assert.match(String((asked.body as { note: string }).note), /"at":\{"x":\d+,"y":-?\d+\}/);
+  const askedOrigin = JSON.parse(/\{"x":[^}]+\}/.exec(String((asked.body as { note: string }).note))?.[0] ?? '{}') as { x: number; y: number };
+  await showFrom(fourth, 'fourth.png');
+  await wiring.handleAgent(third, { sub: 'put', board: sharedId, ops: z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'third-box', title: 'Third', width: 220, place: { at: askedOrigin } } }]) });
+
+  const board = await wiring.boardOf(sharedId);
+  assert.ok(board);
+  const areaOf = (sessionId: string) => {
+    const lefts = [...board.elements.values()].flatMap((element) => (element.kind === 'box' && element.media?.source?.from === 'file' && element.media.source.sessionId === sessionId && typeof element.place === 'object' ? [element.place.at.x] : []));
+    assert.ok(lefts.length > 0, `${sessionId} has a card`);
+    return { left: Math.min(...lefts), right: Math.max(...lefts) + 480 };
+  };
+  const areas = [areaOf(first.id), areaOf(second.id), { left: askedOrigin.x, right: askedOrigin.x + 220 }, areaOf(fourth.id)].sort((left, right) => left.left - right.left);
+  for (const [index, area] of areas.slice(1).entries()) assert.ok(area.left >= (areas[index]?.right ?? Infinity), `areas do not overlap: ${JSON.stringify(areas)}`);
+
+  assert.equal((await wiring.handleAgent(third, { sub: 'delete', board: sharedId })).status, 409, 'a session on a shared board cannot delete the work of the others');
+  await wiring.handleAgent(third, { sub: 'disconnect', board: sharedId });
+  const own = await wiring.handleAgent(third, { sub: 'new', title: 'third alone' });
+  assert.notEqual((own.body as { board: { id: string } }).board.id, sharedId);
+  assert.equal(await showFrom(callerOf('area-fifth'), 'fifth.png'), sharedId, 'a newer board of one session does not draw the next session off the board in use');
+});
+
 test('show puts each file on a board the session is connected to, creating one named after the first file title, placing a later card below the content with no operator view and in a free spot of the operator view lined up with a neighbour when one is open, updating the card of a file shown again in place, refusing an agent second card of that file, warning on wordy boxes, and numbering past an oversized shown id', async () => {
   const { default: sharp } = await import('sharp');
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'show-'));
@@ -2397,7 +2451,7 @@ test('a spawned session shows and draws on the board of the session above it, wh
   const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf, parentIdOf: (sessionId) => parentIdBySessionId.get(sessionId) ?? null });
   const grandchild = { id: 'grandchild', name: 'grandchild', project: childDir, cwd: childDir };
   const child = { id: 'child', name: 'child', project: childDir, cwd: childDir };
-  const orphan = { id: 'orphan', name: 'orphan', project: childDir, cwd: childDir };
+  const orphan = { id: 'orphan', name: 'orphan', project: parentDir, cwd: childDir };
 
   const firstShow = await wiring.handleAgent(grandchild, { sub: 'show', path: 'login.png' });
   assert.equal(firstShow.status, 200, JSON.stringify(firstShow.body));
@@ -2427,7 +2481,7 @@ test('a spawned session shows and draws on the board of the session above it, wh
 
   const orphanShow = await wiring.handleAgent(orphan, { sub: 'show', path: 'login.png' });
   const orphanBoardId = (orphanShow.body as { board: { id: string } }).board.id;
-  assert.notEqual(orphanBoardId, familyBoardId, 'a session with no parent keeps a board of its own');
+  assert.notEqual(orphanBoardId, familyBoardId, 'a session of another project keeps off this board');
   assert.equal(wiring.snapshotMessage().boards.length, 2);
 
   const loner = { id: 'loner', name: 'loner', project: childDir, cwd: childDir };

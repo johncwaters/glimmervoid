@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
-import { BOARD_WORKBOOK_MIME, BoardAttachments, BoardRecord, BoxInput, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
+import { BOARD_WORKBOOK_MIME, BoardAttachments, BoardSessionAreas, BoardRecord, BoxInput, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
+import { caseFoldedPathKey } from '../../shared/paths.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import type { Board, BoardChange, BoardRegion, BoardReview, BoardSummary, BoxMedia, Element, MediaLink, Near, LinkStateOfBox, Op, OperatorOp, ReadElement, WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { isCodeMapBoardTitle } from '../../shared/contracts/control/board-session-messages.ts';
@@ -34,7 +35,7 @@ import type { PlanStep } from '../../shared/whiteboard-plan-core.ts';
 import { DEVICE_NAMES } from '../../shared/whiteboard-devices.ts';
 import { ICON_NAMES } from '../../shared/whiteboard-icons.ts';
 import {
-  attachedBoardNoticeLineFor, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, markRead, agentPutRefusalOf, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, projectBoardsNoticeFor, recordPut, resolveBoardRef, serverCardPoint, shownBoxOp, SHOWN_BOX_WIDTH, summarizeBoard, isFiledFor, isListedFor, isSameProject,
+  attachedBoardNoticeLineFor, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, markRead, agentPutRefusalOf, habitWarningsOf, EMPTY_BOARD_ORIGIN, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, projectBoardsNoticeFor, recordPut, resolveBoardRef, serverCardPoint, shownBoxOp, SHOWN_BOX_WIDTH, summarizeBoard, isFiledFor, isListedFor, isSameProject,
 } from '../core/whiteboard-store-core.ts';
 import type { ShownCard } from '../core/whiteboard-store-core.ts';
 import type { PrCardFields } from '../core/studio-pr-card-core.ts';
@@ -66,6 +67,10 @@ const WHITEBOARDS_FOLDER_NAME = 'whiteboards';
 const BOARD_FILE_EXTENSION = '.json';
 const BOARD_LAYOUT_BUILT_IN_COMMAND = 'board layout (built in)';
 const OWN_CARD_REACH = 1200;
+const SESSION_AREA_WIDTH = 2400;
+const SESSION_AREA_GAP = 160;
+const SESSION_AREA_REACH = 1_000_000;
+const SESSION_AREAS_FILENAME = 'session-areas.state';
 const MIGRATED_JSON_FOLDER_NAME = 'migrated-json';
 const OLDER_READER_PICTURE_GUARD = `boards${BOARD_FILE_EXTENSION}.corrupt-moved-to-boards-sqlite`;
 
@@ -359,6 +364,21 @@ function createWhiteboardWiring({
   const announcedAttachedBoardIdBySessionId = new Map<string, string>();
   const deletedBoardIds = new Set<string>();
   const writeQueue = createKeyedSerialQueue();
+  const projectJoinQueue = createKeyedSerialQueue();
+  const areaLeftByRootSessionIdByBoardId = new Map<string, Map<string, number>>();
+  let sharedBoardIds: Set<string> | null = null;
+  const ownBoardProjectKeysBySessionId = new Map<string, Set<string>>();
+  const sessionAreaStore = createJsonStateStore({
+    name: 'board session areas', filePath: path.join(boardsRoot, SESSION_AREAS_FILENAME),
+    parse: (raw) => BoardSessionAreas.safeParse(raw).data ?? null,
+    adopt: (loadedAreas) => {
+      for (const [boardId, areaLefts] of Object.entries(loadedAreas?.areaLeftByRootSessionIdByBoardId ?? {})) areaLeftByRootSessionIdByBoardId.set(boardId, new Map(Object.entries(areaLefts)));
+      sharedBoardIds = new Set(loadedAreas?.sharedBoardIds ?? []);
+      for (const [sessionId, projectKeys] of Object.entries(loadedAreas?.ownBoardProjectKeysBySessionId ?? {})) ownBoardProjectKeysBySessionId.set(sessionId, new Set(projectKeys));
+    },
+    warn: (message, fields) => logger.warn(`[whiteboard] ${message} ${JSON.stringify(fields)}`),
+  });
+  const sessionAreaWriteQueue = createSerialQueue();
   const assets = createWhiteboardAssetStore({ boardsRoot, logger, now });
   const store = createBoardStore(boardsRoot);
   const unloadedBoardIds = new Set<string>();
@@ -385,7 +405,7 @@ function createWhiteboardWiring({
   const pagedFocusBySessionId = new Map<string, Map<string, BoardRegion>>();
   let isEveryBoardLoaded = true;
   let storedBoardsRead: StoredBoardsRead = { state: 'unread' };
-  const loaded = Promise.all([loadBoards(), assets.loaded, attachmentStore.load()]).then(sweepUnusedAssets).then(() => {});
+  const loaded = Promise.all([loadBoards(), assets.loaded, attachmentStore.load(), sessionAreaStore.load()]).then(sweepUnusedAssets).then(() => {});
 
   async function sweepUnusedAssets(): Promise<number> {
     if (!isEveryBoardLoaded) return 0;
@@ -1101,7 +1121,7 @@ function createWhiteboardWiring({
   }
 
   async function reviewedPut(boardId: string, ops: readonly Op[], author: Author, { isAgentWritten }: { isAgentWritten: boolean }): Promise<WhiteboardReply> {
-    const agentRefusalOf: PutRefusalCheck = (recordBefore, afterById) => unreadChangeRefusalOf(recordBefore, author.id, afterById) ?? agentPutRefusalOf(recordBefore.board, afterById);
+    const agentRefusalOf: PutRefusalCheck = (recordBefore, afterById) => unreadChangeRefusalOf(recordBefore, author.id, afterById) ?? agentPutRefusalOf(recordBefore.board, afterById, isFamilyOf(author.id));
     const reply = await putOps(boardId, ops, author, isAgentWritten ? agentRefusalOf : noPutRefusal);
     const board = recordsByBoardId.get(boardId)?.board;
     if (!reply.body.ok || !('version' in reply.body) || 'elements' in reply.body || !board) return reply;
@@ -1191,11 +1211,16 @@ function createWhiteboardWiring({
     return { ...record, board: { ...record.board, project } };
   }
 
-  function connectBoard(boardId: string, sessionId: string, project: string | null): Promise<WhiteboardReply> {
+  function hasCardLinkedToCodeSession(board: Board): boolean {
+    return [...board.elements.values()].some((element) => element.kind === 'box' && element.media?.link?.sessionId === null);
+  }
+
+  function connectBoard(boardId: string, sessionId: string, project: string | null, { isAutoJoin = false }: { isAutoJoin?: boolean } = {}): Promise<WhiteboardReply> {
     return changeRecord(boardId, async (record) => {
       const isCodeSessionGone = record.board.codeSessionId === null || codeContextOf(record.board.codeSessionId) === null;
       const isOfBoardProject = record.board.project === null || isSameProject(record.board.project, project);
-      const claimed = isCodeSessionGone && isOfBoardProject ? await applyOpsToRecord(record, [{ op: 'board', codeSessionId: sessionId }], GLIMMERVOID_AUTHOR, { sessionActedForOf: () => sessionId }) : null;
+      const mayClaim = !isAutoJoin || !hasCardLinkedToCodeSession(record.board);
+      const claimed = isCodeSessionGone && isOfBoardProject && mayClaim ? await applyOpsToRecord(record, [{ op: 'board', codeSessionId: sessionId }], GLIMMERVOID_AUTHOR, { sessionActedForOf: () => sessionId }) : null;
       if (!claimed?.ok) {
         const next = filedUnder(connectSession(record, sessionId), project);
         return { ok: true, record: next, reply: connectionReply(next, PUT_GUIDE) };
@@ -1218,6 +1243,21 @@ function createWhiteboardWiring({
     attachmentTicketCount += 1;
     latestAttachmentTicketBySessionId.set(sessionId, attachmentTicketCount);
     return attachmentTicketCount;
+  }
+
+  function projectKeyOf(project: string): string {
+    return caseFoldedPathKey(path.resolve(project));
+  }
+
+  function persistSessionAreas(): Promise<boolean> {
+    return sessionAreaWriteQueue.run(() => {
+      const areas = {
+        areaLeftByRootSessionIdByBoardId: Object.fromEntries([...areaLeftByRootSessionIdByBoardId].map(([boardId, areaLefts]) => [boardId, Object.fromEntries(areaLefts)])),
+        sharedBoardIds: [...sharedBoardIds ?? []],
+        ownBoardProjectKeysBySessionId: Object.fromEntries([...ownBoardProjectKeysBySessionId].map(([sessionId, projectKeys]) => [sessionId, [...projectKeys]])),
+      };
+      return sessionAreaStore.write(areas, () => `${JSON.stringify(areas, null, 2)}\n`);
+    });
   }
 
   function persistAttachments(): Promise<boolean> {
@@ -1276,11 +1316,21 @@ function createWhiteboardWiring({
   async function disconnectBoard(boardId: string, sessionId: string): Promise<WhiteboardReply> {
     await attachmentStore.load();
     takeAttachmentTicket(sessionId);
+    const wasConnected = sessionId in (recordsByBoardId.get(boardId)?.cursorBySessionId ?? {});
     const reply = await changeRecord(boardId, (record) => {
       const next = disconnectSession(record, sessionId);
       return { ok: true, record: next, reply: connectionReply(next, 'this session is no longer told when this board changes') };
     });
     if (reply.status !== 200) return reply;
+    const left = recordsByBoardId.get(boardId);
+    const isProjectBoard = left !== undefined && left.createdBy !== null && left.board.project !== null && !isCodeMapBoardTitle(left.board.title);
+    if (wasConnected && isProjectBoard && left.board.project !== null) {
+      await sessionAreaStore.load();
+      const projectKey = projectKeyOf(left.board.project);
+      ownBoardProjectKeysBySessionId.set(sessionId, new Set([...ownBoardProjectKeysBySessionId.get(sessionId) ?? [], projectKey]));
+      const isLeaveSaved = await persistSessionAreas();
+      if (!isLeaveSaved) return refusal(500, 'this session is no longer told when this board changes, but saving that failed, so it may join the board again after a restart; try again');
+    }
     const isSaved = await clearAttachment(boardId, sessionId);
     if (!isSaved) return refusal(500, 'this session is no longer told when this board changes, but saving that failed, so the board comes back beside it after a restart; try again');
     return reply;
@@ -1306,6 +1356,8 @@ function createWhiteboardWiring({
     }
     recordsByBoardId.delete(boardId);
     unloadedBoardIds.delete(boardId);
+    areaLeftByRootSessionIdByBoardId.delete(boardId);
+    sharedBoardIds?.delete(boardId);
     deletedBoardIds.add(boardId);
     forgetBoardWriters(boardId);
     if (isLinkedFolderKeeper) await linkedBoards.removeFolder(current.board, linkRootOf(current.board)).catch((error: unknown) => logger.warn(`[whiteboard] the linked folder of board ${boardId} could not be removed: ${errorMessage(error)}`));
@@ -1320,10 +1372,14 @@ function createWhiteboardWiring({
     return { status: 200, body: { ok: true, version: current.board.version } };
   }
 
-  function deleteProjectBoard(boardId: string, callerProject: string): Promise<WhiteboardReply> {
+  async function deleteProjectBoard(boardId: string, caller: WhiteboardCaller): Promise<WhiteboardReply> {
+    const callerProject = caller.project;
     if (!isSameProject(recordsByBoardId.get(boardId)?.board.project ?? null, callerProject)) {
-      return Promise.resolve(refusal(403, 'a session deletes only a board of its own project, so this board is still here; the operator can delete it from the dashboard'));
+      return refusal(403, 'a session deletes only a board of its own project, so this board is still here; the operator can delete it from the dashboard');
     }
+    await sessionAreaStore.load();
+    if (!sharedBoardIds) return refusal(503, 'whether other sessions share this board could not be read, so it is still here; try again');
+    if (sharedBoardIds.has(boardId)) return refusal(409, 'sessions of this project share this board, so it is still here; remove the boxes of this session instead, and the operator can delete the board from the dashboard');
     return removeBoard(boardId);
   }
 
@@ -1387,12 +1443,23 @@ function createWhiteboardWiring({
     return changeHead(boardId, (current) => closedSessionIds.reduce(disconnectSession, current));
   }
 
+  async function forgetSessionAreas(isClosedSession: (sessionId: string) => boolean): Promise<void> {
+    const boardIdsBefore = [...areaLeftByRootSessionIdByBoardId.keys()].filter((boardId) => !recordsByBoardId.has(boardId) && !unloadedBoardIds.has(boardId));
+    for (const boardId of boardIdsBefore) areaLeftByRootSessionIdByBoardId.delete(boardId);
+    const areaMaps = [...areaLeftByRootSessionIdByBoardId.values(), ownBoardProjectKeysBySessionId];
+    const closedIdsPerMap = areaMaps.map((areaMap) => ({ areaMap, closedIds: [...areaMap.keys()].filter(isClosedSession) }));
+    for (const { areaMap, closedIds } of closedIdsPerMap) for (const sessionId of closedIds) areaMap.delete(sessionId);
+    const hasChanged = boardIdsBefore.length > 0 || closedIdsPerMap.some(({ closedIds }) => closedIds.length > 0);
+    if (hasChanged) await persistSessionAreas();
+  }
+
   async function forgetClosedSessions(isClosedSession: (sessionId: string) => boolean): Promise<void> {
     await loaded;
     for (const sessionId of [...announcedVersionByBoardIdBySessionId.keys()].filter(isClosedSession)) announcedVersionByBoardIdBySessionId.delete(sessionId);
     const closedAttachedSessionIds = [...attachedBoardIdBySessionId.keys()].filter(isClosedSession);
     for (const sessionId of closedAttachedSessionIds) attachedBoardIdBySessionId.delete(sessionId);
     if (closedAttachedSessionIds.length > 0) await persistAttachments();
+    await forgetSessionAreas(isClosedSession);
     for (const sessionId of [...latestAttachmentTicketBySessionId.keys()].filter(isClosedSession)) latestAttachmentTicketBySessionId.delete(sessionId);
     for (const sessionId of [...announcedAttachedBoardIdBySessionId.keys()].filter(isClosedSession)) announcedAttachedBoardIdBySessionId.delete(sessionId);
     const closedConnectionsPerBoard = [...recordsByBoardId].map(([boardId, record]) => ({ boardId, closedSessionIds: Object.keys(record.cursorBySessionId).filter(isClosedSession) }));
@@ -1525,13 +1592,13 @@ function createWhiteboardWiring({
     }
     const sessionBoard = sessionBoardOf(caller.id);
     const isCallerOnSessionBoard = sessionBoard !== null && caller.id in sessionBoard.cursorBySessionId;
-    const connected = sessionBoard && !isCallerOnSessionBoard ? await connectBoard(sessionBoard.board.id, caller.id, caller.project) : null;
+    const connected = sessionBoard && !isCallerOnSessionBoard ? await connectBoard(sessionBoard.board.id, caller.id, caller.project, { isAutoJoin: true }) : null;
     if (connected && connected.status !== 200) return { ok: false, reply: connected };
     if (sessionBoard) return { ok: true, boardId: sessionBoard.board.id, provisionalTitle: null };
     const provisionalTitle = newBoardTitle.slice(0, WHITEBOARD_LIMITS.title);
-    const created = await createFamilyBoardFor(caller, provisionalTitle);
-    if (!created.body.ok || !('board' in created.body)) return { ok: false, reply: created };
-    return { ok: true, boardId: created.body.board.id, provisionalTitle };
+    const { reply, isCreated } = await joinOrCreateBoardFor(caller, provisionalTitle);
+    if (!reply.body.ok || !('board' in reply.body)) return { ok: false, reply };
+    return { ok: true, boardId: reply.body.board.id, provisionalTitle: isCreated ? provisionalTitle : null };
   }
 
   async function retitleProvisionalBoard(boardId: string, provisionalTitle: string, title: string, namedForSessionId: string): Promise<boolean> {
@@ -1662,6 +1729,53 @@ function createWhiteboardWiring({
     return boxNear(board, newestOwnCardId, pinnedOffsetY);
   }
 
+  function newestWrittenBoxIdOf(board: Board, sessionId: string): string | null {
+    const writtenIds = [...writtenIdsByBoardIdBySessionId.get(sessionId)?.get(board.id) ?? []];
+    return writtenIds.findLast((elementId) => board.elements.get(elementId)?.kind === 'box') ?? null;
+  }
+
+  function rootSessionIdOf(sessionId: string): string {
+    return ancestorIdsOf(sessionId).at(-1) ?? sessionId;
+  }
+
+  function isSharedWithOtherSessions(record: BoardRecord, sessionId: string): boolean {
+    const ownRootId = rootSessionIdOf(sessionId);
+    const isOther = (otherId: string | null | undefined) => typeof otherId === 'string' && rootSessionIdOf(otherId) !== ownRootId;
+    if (isOther(record.createdBy) || Object.keys(record.cursorBySessionId).some(isOther)) return true;
+    return [...record.board.elements.values()].some((element) => element.kind === 'box' && element.media?.source?.from === 'file' && isOther(element.media.source.sessionId));
+  }
+
+  function isFamilyOf(sessionId: string): (otherId: string) => boolean {
+    const rootId = rootSessionIdOf(sessionId);
+    return (otherId) => rootSessionIdOf(otherId) === rootId;
+  }
+
+  async function reserveArea(boardId: string, sessionId: string, areaLeftWhenFirst: number): Promise<number> {
+    const areaLeftByRootId = areaLeftByRootSessionIdByBoardId.get(boardId) ?? new Map<string, number>();
+    areaLeftByRootSessionIdByBoardId.set(boardId, areaLeftByRootId);
+    const rootId = rootSessionIdOf(sessionId);
+    const reserved = areaLeftByRootId.get(rootId);
+    if (reserved !== undefined) return reserved;
+    const areaLeft = Math.round(Math.max(areaLeftWhenFirst, ...[...areaLeftByRootId.values()].map((otherLeft) => otherLeft + SESSION_AREA_WIDTH)));
+    areaLeftByRootId.set(rootId, areaLeft);
+    await persistSessionAreas();
+    return areaLeft;
+  }
+
+  function otherAreaRectsOf(boardId: string, sessionId: string): Rect[] {
+    const rootId = rootSessionIdOf(sessionId);
+    return [...areaLeftByRootSessionIdByBoardId.get(boardId) ?? []].flatMap(([otherRootId, areaLeft]) => (otherRootId === rootId ? [] : [{ x: areaLeft, y: -SESSION_AREA_REACH, width: SESSION_AREA_WIDTH, height: 2 * SESSION_AREA_REACH }]));
+  }
+
+  async function areaOriginFor(board: Board, sessionId: string, { bounds, pinnedOffsetY }: LayoutSummary['chrome']): Promise<{ x: number; y: number }> {
+    const contentRight = board.elements.size === 0 ? EMPTY_BOARD_ORIGIN.x : bounds.x + bounds.width + SESSION_AREA_GAP;
+    const areaLeft = await reserveArea(board.id, sessionId, contentRight);
+    const top = { x: areaLeft, y: Math.round(EMPTY_BOARD_ORIGIN.y + pinnedOffsetY) };
+    const boxesAtTop = await drawnRectsIn(board, { ...top, width: SESSION_AREA_WIDTH, height: OWN_CARD_REACH }, pinnedOffsetY);
+    if (boxesAtTop?.length === 0) return top;
+    return { x: areaLeft, y: Math.round(bounds.y + bounds.height + SESSION_AREA_GAP) };
+  }
+
   async function boxNear(board: Board, boxId: string, pinnedOffsetY: number): Promise<{ rect: Rect; boxesNear: Rect[] } | null> {
     const rect = await tiles.pinPositionsOf(board, [boxId]).then((pins) => pins.laidOutBoxOf(boxId) ?? null, () => null);
     if (!rect) return null;
@@ -1681,8 +1795,13 @@ function createWhiteboardWiring({
       const lastOperatorView = tiles.operatorViewOf(record.board.id)?.view ?? null;
       const drawnInView = lastOperatorView ? await drawnRectsIn(record.board, lastOperatorView, pinnedOffsetY) : null;
       const operatorView = drawnInView ? lastOperatorView : null;
-      const ownCard = card.near === null ? await ownCardNear(record.board, author.id, pinnedOffsetY) : null;
-      const shownBox = shownBoxOp(record.board, { contentBounds, pinnedOffsetY, operatorView, boxesInView: drawnInView ?? [], ownCard }, card, author);
+      const shownCardNear = card.near === null ? await ownCardNear(record.board, author.id, pinnedOffsetY) : null;
+      const isInOwnArea = card.near === null && isSharedWithOtherSessions(record, author.id);
+      const writtenBoxId = isInOwnArea && !shownCardNear ? newestWrittenBoxIdOf(record.board, author.id) : null;
+      const anchorCard = writtenBoxId ? await boxNear(record.board, writtenBoxId, pinnedOffsetY) : shownCardNear;
+      const ownAreaOrigin = isInOwnArea ? await areaOriginFor(record.board, author.id, layout.chrome) : null;
+      const ownCard = anchorCard && isInOwnArea ? { ...anchorCard, boxesNear: [...anchorCard.boxesNear, ...otherAreaRectsOf(record.board.id, author.id)] } : anchorCard;
+      const shownBox = shownBoxOp(record.board, { contentBounds, pinnedOffsetY, operatorView, boxesInView: drawnInView ?? [], ownCard, ownAreaOrigin, isFamily: isFamilyOf(author.id) }, card, author);
       if (!shownBox.ok) return { ok: false, reply: refusal(400, `${shownBox.error}, so nothing changed`) };
       const { op, frameOp, boxId, isUpdate } = shownBox;
       const framed = frameOp ? await applyOpsToRecord(record, [op, frameOp], author) : null;
@@ -1746,6 +1865,60 @@ function createWhiteboardWiring({
     return createBoardFor(rootAncestor, title, [caller.id]);
   }
 
+  async function isStudioBoardOfAnyone(record: BoardRecord): Promise<boolean> {
+    const studioBoardIds = await Promise.all(Object.keys(record.cursorBySessionId).map(studioBoardIdOf));
+    return studioBoardIds.includes(record.board.id);
+  }
+
+  async function joinProjectBoard(caller: WhiteboardCaller, project: string): Promise<WhiteboardReply | null> {
+    const rootId = rootSessionIdOf(caller.id);
+    await sessionAreaStore.load();
+    const wantsOwnBoard = [caller.id, rootId].some((sessionId) => ownBoardProjectKeysBySessionId.get(sessionId)?.has(projectKeyOf(project)));
+    if (wantsOwnBoard) return null;
+    const boardIds = projectBoardIdsInJoinOrder(recordsByBoardId.values(), project, now());
+    for (const boardId of boardIds) {
+      const loading = await loadedRecordOf(boardId);
+      if (!loading.ok) continue;
+      const studioLookup = await isStudioBoardOfAnyone(loading.record).then((isStudioBoard) => ({ isStudioBoard, error: null }), (error: unknown) => ({ isStudioBoard: false, error: errorMessage(error) }));
+      if (studioLookup.error !== null) return refusal(503, `whether board "${loading.record.board.title}" is a code map could not be read (${studioLookup.error}), so nothing changed; try again`);
+      if (studioLookup.isStudioBoard) continue;
+      sharedBoardIds?.add(boardId);
+      if (!await persistSessionAreas()) return refusal(503, `that board "${loading.record.board.title}" is shared could not be saved, so nothing changed; try again`);
+      if (rootId !== caller.id) await connectBoard(boardId, rootId, project, { isAutoJoin: true });
+      const joined = await connectBoard(boardId, caller.id, project, { isAutoJoin: true });
+      if (joined.status === 200) return joined;
+    }
+    return null;
+  }
+
+  function joinOrCreateBoardFor(caller: WhiteboardCaller, title: string): Promise<{ reply: WhiteboardReply; isCreated: boolean }> {
+    const project = projectOf(rootSessionIdOf(caller.id)) ?? caller.project;
+    return projectJoinQueue.run(projectKeyOf(project), async () => {
+      const sessionBoard = sessionBoardOf(caller.id);
+      const isOnHealthyBoard = sessionBoard !== null && (await loadedRecordOf(sessionBoard.board.id)).ok;
+      const joined = isOnHealthyBoard ? await connectBoard(sessionBoard.board.id, caller.id, caller.project, { isAutoJoin: true }) : await joinProjectBoard(caller, project);
+      if (joined) return { reply: joined, isCreated: false };
+      const reply = await createFamilyBoardFor(caller, title);
+      if (reply.body.ok && 'board' in reply.body) await reserveArea(reply.body.board.id, caller.id, EMPTY_BOARD_ORIGIN.x);
+      return { reply, isCreated: true };
+    });
+  }
+
+  async function joinOrCreateForNew(caller: WhiteboardCaller, title: string): Promise<WhiteboardReply> {
+    const { reply, isCreated } = await joinOrCreateBoardFor(caller, title);
+    if (isCreated || !reply.body.ok || !('board' in reply.body)) return reply;
+    const boardId = reply.body.board.id;
+    const loading = await loadedRecordOf(boardId);
+    if (!loading.ok) return reply;
+    const { board } = loading.record;
+    const layout = await tiles.summaryOf(board).catch(() => null);
+    if (!layout) return reply;
+    const origin = await areaOriginFor(board, caller.id, layout.chrome);
+    const at = `{"x":${origin.x},"y":${Math.round(origin.y - layout.chrome.pinnedOffsetY)}}`;
+    const note = `the sessions of this project share board "${board.title}" (${boardId}), so no new board was made and this session is now on it; draw in an area of its own from place {"at":${at}} rightward, put a frame titled for this work around it, and leave other sessions' areas alone. ${PUT_GUIDE}`;
+    return { ...reply, body: { ...reply.body, note } };
+  }
+
   function whyNoNewBoardFor(caller: WhiteboardCaller, sessionBoard: BoardRecord): string {
     const { title: boardTitle, id } = sessionBoard.board;
     const boardNamed = `board "${boardTitle}" (${id})`;
@@ -1761,7 +1934,7 @@ function createWhiteboardWiring({
     const studioBoard = studioLookup.record?.board;
     if (studioBoard) return refusal(409, `a Studio session shows and draws on its repo's code map, board "${studioBoard.title}" (${studioBoard.id}), where the operator watches it, so no new board was made; draw on it with whiteboard get ${studioBoard.id} and whiteboard put`);
     const sessionBoard = sessionBoardOf(caller.id);
-    if (!sessionBoard) return createFamilyBoardFor(caller, title);
+    if (!sessionBoard) return joinOrCreateForNew(caller, title);
     const loading = await loadedRecordOf(sessionBoard.board.id);
     const isSessionBoardDamaged = !loading.ok && loading.reply.body.ok === false && loading.reply.body.error === DAMAGED_BOARD_TEXT;
     if (isSessionBoardDamaged) return createFamilyBoardFor(caller, title);
@@ -1866,7 +2039,7 @@ function createWhiteboardWiring({
       case 'query': return queryBoard(found.boardId, request);
       case 'put': return reviewedPut(found.boardId, request.ops, author, { isAgentWritten: true });
       case 'doc': return readDocOf(found.boardId, request.box);
-      case 'delete': return deleteProjectBoard(found.boardId, caller.project);
+      case 'delete': return deleteProjectBoard(found.boardId, caller);
       case 'export': return exportBoardForAgent(found.boardId);
     }
   }

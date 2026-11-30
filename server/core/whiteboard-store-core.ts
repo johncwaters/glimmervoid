@@ -514,6 +514,14 @@ function pickShowBoardId(records: readonly BoardRecord[], sessionId: string): st
   return newestBoardId(createdBySession, (record) => record.board.createdAt) ?? newestBoardId(connectedRecords, (record) => record.board.updatedAt);
 }
 
+function projectBoardIdsInJoinOrder(records: Iterable<BoardRecord>, project: string, nowMs: number): string[] {
+  const joinable = [...records].filter((record) => isSameProject(record.board.project, project) && record.board.link === null && !isCodeMapBoardTitle(record.board.title) && !isBoardArchived(record, nowMs));
+  const isInUse = (record: BoardRecord) => Object.keys(record.cursorBySessionId).length > 0;
+  const inUse = joinable.filter(isInUse).sort((left, right) => left.board.createdAt - right.board.createdAt);
+  const idle = joinable.filter((record) => !isInUse(record) && record.createdBy !== null).sort((left, right) => right.board.updatedAt - left.board.updatedAt);
+  return [...inUse, ...idle].map((record) => record.board.id);
+}
+
 function shownBoxNumbers(board: Board): number[] {
   return [...board.elements.keys()].flatMap((elementId) => {
     const shownNumber = SHOWN_BOX_ID_RE.exec(elementId)?.[1];
@@ -541,10 +549,20 @@ function shownCardFields(card: ShownCard): { title: string; caption: string | nu
   return { title, caption, media: { ...card.media, alt: caption ?? card.title.slice(0, WHITEBOARD_LIMITS.line) } };
 }
 
-function boxShowingSameFile(board: Board, card: ShownCard): string | null {
+function showingSessionIdOf(element: Element | undefined): string | null {
+  return element?.kind === 'box' && element.media?.source?.from === 'file' ? element.media.source.sessionId : null;
+}
+
+function isFamilyCard(element: Element | undefined, isFamily: (sessionId: string) => boolean): boolean {
+  const showingSessionId = showingSessionIdOf(element);
+  return showingSessionId !== null && isFamily(showingSessionId);
+}
+
+function familyBoxShowingSameFile(board: Board, card: ShownCard, ownerId: string, isFamily: (sessionId: string) => boolean): string | null {
   const source = card.media.source;
   if (source?.from !== 'file') return null;
-  return boxIdsShowingFile(board.elements, source.path)[0] ?? null;
+  const familyBoxIds = boxIdsShowingFile(board.elements, source.path).filter((boxId) => isFamilyCard(board.elements.get(boxId), isFamily));
+  return familyBoxIds.find((boxId) => showingSessionIdOf(board.elements.get(boxId)) === ownerId) ?? familyBoxIds[0] ?? null;
 }
 
 interface ShowPlacementContext {
@@ -553,6 +571,8 @@ interface ShowPlacementContext {
   operatorView: BoardBounds | null;
   boxesInView: readonly BoardBounds[];
   ownCard: { rect: BoardBounds; boxesNear: readonly BoardBounds[] } | null;
+  ownAreaOrigin: { x: number; y: number } | null;
+  isFamily: (sessionId: string) => boolean;
 }
 
 const SHOWN_CARD_CHROME_HEIGHT = 80;
@@ -603,21 +623,24 @@ function storedLeftOf(element: Element | undefined): number | null {
 }
 
 function drawnShownCardPoint(context: ShowPlacementContext, media: BoxMedia, newestShownLeft: number | null): { x: number; y: number } {
-  const inView = context.operatorView ? freeSpotIn(context.operatorView, context.boxesInView, shownCardHeight(media)) : null;
+  const isInOwnArea = context.ownAreaOrigin !== null;
+  if (context.ownAreaOrigin && !context.ownCard) return context.ownAreaOrigin;
+  const inView = !isInOwnArea && context.operatorView ? freeSpotIn(context.operatorView, context.boxesInView, shownCardHeight(media)) : null;
   if (inView) return inView;
   const besideOwnCard = context.ownCard ? freeSpotBesideOwnCard(context.ownCard, shownCardHeight(media)) : null;
   if (besideOwnCard) return besideOwnCard;
+  if (context.ownAreaOrigin) return context.ownAreaOrigin;
   const { contentBounds } = context;
   return { x: newestShownLeft ?? contentBounds.x + BOARD_MARGIN, y: contentBounds.y + contentBounds.height + SHOWN_BOX_GAP };
 }
 
 function newShownCardPoint(board: Board, context: ShowPlacementContext, media: BoxMedia, lastShownNumber: number): { x: number; y: number } {
-  if (board.elements.size === 0) return EMPTY_BOARD_ORIGIN;
+  if (board.elements.size === 0 && !context.ownAreaOrigin) return EMPTY_BOARD_ORIGIN;
   const drawnPoint = drawnShownCardPoint(context, media, storedLeftOf(board.elements.get(`shown-${lastShownNumber}`)));
   return { x: drawnPoint.x, y: drawnPoint.y - context.pinnedOffsetY };
 }
 
-function serverCardPoint(board: Board, context: ShowPlacementContext, cardHeight: number): { x: number; y: number } {
+function serverCardPoint(board: Board, context: Omit<ShowPlacementContext, 'ownAreaOrigin' | 'isFamily'>, cardHeight: number): { x: number; y: number } {
   if (board.elements.size === 0) return EMPTY_BOARD_ORIGIN;
   const besideAnchor = context.ownCard ? freeSpotBesideOwnCard(context.ownCard, cardHeight) : null;
   const inView = besideAnchor ?? (context.operatorView ? freeSpotIn(context.operatorView, context.boxesInView, cardHeight) : null);
@@ -651,7 +674,7 @@ function sessionFrameOp(board: Board, owner: CardOwner, newBoxId: string): Op | 
 }
 
 function shownBoxOp(board: Board, context: ShowPlacementContext, card: ShownCard, owner: CardOwner): ShownBoxOp {
-  const sameFileBoxId = boxShowingSameFile(board, card);
+  const sameFileBoxId = familyBoxShowingSameFile(board, card, owner.id, context.isFamily);
   if (sameFileBoxId !== null) {
     const { title, caption, media } = shownCardFields(card);
     const captionFields = caption === null ? {} : { lines: [{ text: caption }] };
@@ -697,12 +720,12 @@ function stagedBoxIdsByFile(afterById: ReadonlyMap<string, Element | null>): Map
   return boxIdsByFile;
 }
 
-function duplicateSourceRefusalOf(boardBefore: Board, afterById: ReadonlyMap<string, Element | null>): string | null {
+function duplicateSourceRefusalOf(boardBefore: Board, afterById: ReadonlyMap<string, Element | null>, isFamily: (sessionId: string) => boolean): string | null {
   const stagedShowing = stagedBoxIdsByFile(afterById);
   for (const [boxId, element] of afterById) {
     const sourcePath = fileSourcePathOf(element);
     if (sourcePath === null || sourcePath === fileSourcePathOf(boardBefore.elements.get(boxId))) continue;
-    const unchangedShowing = boxIdsShowingFile(boardBefore.elements, sourcePath).filter((otherBoxId) => !afterById.has(otherBoxId));
+    const unchangedShowing = boxIdsShowingFile(boardBefore.elements, sourcePath).filter((otherBoxId) => !afterById.has(otherBoxId) && isFamilyCard(boardBefore.elements.get(otherBoxId), isFamily));
     const sameFileBoxId = [...unchangedShowing, ...stagedShowing.get(sourcePath) ?? []].find((otherBoxId) => otherBoxId !== boxId);
     if (sameFileBoxId === undefined) continue;
     return `box ${boxId} shows ${path.basename(sourcePath)}, which box ${sameFileBoxId} already shows; set the media of ${sameFileBoxId} or show the file again to update that card instead of adding a second one`;
@@ -746,8 +769,8 @@ function wordyCardRefusalOf(boardBefore: Board, afterById: ReadonlyMap<string, E
   return null;
 }
 
-function agentPutRefusalOf(boardBefore: Board, afterById: ReadonlyMap<string, Element | null>): string | null {
-  return duplicateSourceRefusalOf(boardBefore, afterById) ?? wordyCardRefusalOf(boardBefore, afterById);
+function agentPutRefusalOf(boardBefore: Board, afterById: ReadonlyMap<string, Element | null>, isFamily: (sessionId: string) => boolean): string | null {
+  return duplicateSourceRefusalOf(boardBefore, afterById, isFamily) ?? wordyCardRefusalOf(boardBefore, afterById);
 }
 
 function isPictorial(box: BoxInput): boolean {
@@ -766,6 +789,6 @@ function habitWarningsOf(boardAfter: Board, ops: readonly Op[]): string[] {
   return [...likeTitledWarnings(boardAfter, addedBoxes), ...allWordsWarnings(ops, addedBoxes)];
 }
 
-export { agentPutRefusalOf, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, serverCardPoint, shownBoxOp, wordCountOf, SHOWN_BOX_WIDTH };
+export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, serverCardPoint, shownBoxOp, wordCountOf, SHOWN_BOX_WIDTH };
 export type { ShownCard };
 export { ATTACHED_BOARD_NOTE, attachedBoardNoticeLineFor, BOARD_CONTEXT_NOTE, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, isFiledFor, isListedFor, isSameProject, markRead, projectBoardsNoticeFor, recordPut, resolveBoardRef, summarizeBoard };
