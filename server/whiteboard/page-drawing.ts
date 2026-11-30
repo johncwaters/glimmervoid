@@ -147,4 +147,4 @@ function createPageDrawer({ servePageFile, logger = console }: { servePageFile: 
 }
 
 export { createPageDrawer };
-export type { PageDrawer, PageFileServer };
+export type { PageDrawer };
