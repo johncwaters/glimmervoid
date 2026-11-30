@@ -18,6 +18,7 @@ export type Step =
   | { kind: 'assert-confirm-dialog'; viewer?: ViewerId }
   | { kind: 'assert-add-session-picker'; viewer?: ViewerId }
   | { kind: 'assert-header-tabs'; viewer?: ViewerId }
+  | { kind: 'assert-lazy-views'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
   | { kind: 'assert-boards'; viewer?: ViewerId }
   | { kind: 'assert-board-pane'; viewer?: ViewerId }
@@ -849,6 +850,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'header-tabs',
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-header-tabs' }],
+  },
+  {
+    name: 'lazy-views',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-lazy-views' }],
   },
   {
     name: 'add-session-picker',

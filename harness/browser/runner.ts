@@ -30,6 +30,7 @@ import { verifyHooks } from './hooks.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
 import { verifyAddSessionPicker } from './add-session-picker.ts';
 import { verifyHeaderTabs } from './header-tabs.ts';
+import { verifyLazyViews } from './lazy-views.ts';
 import { verifyConfirmDialog } from './confirm-dialog.ts';
 import { verifyTeamReviewRows } from './team-review.ts';
 import { CARD_REGISTRY_URL, boardRowIds, sessionCardIds, dispatchWindowBlur, dropDataSocket, holdConfirmedSessionRemovals, pillIds, readDocumentEngagement, readGrid, readLayout, readSettingsHistory, readTerminalFocus, readTerminalWatch, scrollTerminalToTop, setDocumentEngagement, setFitMeasurement, watchTerminal } from './probe.ts';
@@ -1762,6 +1763,11 @@ export async function runCase({
       const check = await verifyHeaderTabs(viewer.page);
       if (!check.ok) return failedOutcome('header-tabs', check.detail);
       return passedOutcome('header-tabs', check.detail);
+    }
+    if (step.kind === 'assert-lazy-views') {
+      const check = await verifyLazyViews(viewer.page);
+      if (!check.ok) return failedOutcome('lazy-views', check.detail);
+      return passedOutcome('lazy-views', check.detail);
     }
     if (step.kind === 'assert-add-session-picker') {
       const check = await verifyAddSessionPicker(viewer.page);
