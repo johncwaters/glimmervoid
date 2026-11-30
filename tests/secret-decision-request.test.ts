@@ -26,17 +26,28 @@ function waitUntil(isDone: () => boolean): Promise<void> {
   });
 }
 
-test('a secret answer is refused in fixed words when unreadable, and no request is sent again past its bound, a sleep included', { timeout: 20_000 }, async (testContext) => {
+async function startServer() {
+  const server = http.createServer();
+  const backend = createBackend(server, { staticDir: null });
+  server.on('request', backend.app);
+  await listenOnLoopback(server);
+  return { server, backend };
+}
+
+async function stopServer({ server, backend }: Awaited<ReturnType<typeof startServer>>): Promise<void> {
+  await settleBackendShutdown(backend);
+  server.closeAllConnections();
+  await closeServer(server);
+}
+
+test('a secret answer is refused in fixed words when unreadable, and no request is run again after a sleep or a server restart', { timeout: 20_000 }, async (testContext) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-secret-decision-'));
   const configPath = path.join(tmpDir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify({ projects: [], teams: [], repoRoots: [] }), 'utf8');
   const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
   process.env.GLIMMERVOID_CONFIG = configPath;
-  const server = http.createServer();
-  const backend = createBackend(server, { staticDir: null });
-  server.on('request', backend.app);
-  await listenOnLoopback(server);
-  const dashboardOrigin = `http://127.0.0.1:${boundPort(server)}`;
+  let running = await startServer();
+  let dashboardOrigin = `http://127.0.0.1:${boundPort(running.server)}`;
   const realFetch = globalThis.fetch;
   const realNow = Date.now;
   const sentDecisions: string[] = [];
@@ -53,6 +64,7 @@ test('a secret answer is refused in fixed words when unreadable, and no request 
     WebSocket: class extends NodeWebSocket {
       constructor(url: string) {
         super(url, { origin: dashboardOrigin });
+        this.on('error', () => {});
       }
 
       override send(frame: string): void {
@@ -77,9 +89,7 @@ test('a secret answer is refused in fixed words when unreadable, and no request 
     control.abandonControlSocket();
     Date.now = realNow;
     Object.assign(globalThis, previousGlobals);
-    await settleBackendShutdown(backend);
-    server.closeAllConnections();
-    await closeServer(server);
+    await stopServer(running);
     if (previousConfigPath == null) delete process.env.GLIMMERVOID_CONFIG;
     if (previousConfigPath != null) process.env.GLIMMERVOID_CONFIG = previousConfigPath;
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -124,4 +134,19 @@ test('a secret answer is refused in fixed words when unreadable, and no request 
     await waitUntil(() => sentBoardCreates.length === 2);
     assert.equal(await boardCreate, control.ANSWER_UNKNOWN_TEXT, `sleep ${sleepPoint}`);
   }
+
+  sentBoardCreates.length = 0;
+  hasServerCreatedBoard = false;
+  beforeResendArrives = () => {};
+  isClientDeaf = true;
+  const boardCreate = control.sendControlRequest('whiteboard-create', { title: 'Made once, restart' }).then(() => 'answered', (error: Error) => error.message);
+  await waitUntil(() => hasServerCreatedBoard);
+  await stopServer(running);
+  running = await startServer();
+  isClientDeaf = false;
+  dashboardOrigin = `http://127.0.0.1:${boundPort(running.server)}`;
+  Object.assign(globalThis, { location: new URL(`${dashboardOrigin}/`) });
+  control.replaceControlSocket();
+  await waitUntil(() => sentBoardCreates.length === 2);
+  assert.equal(await boardCreate, control.ANSWER_UNKNOWN_TEXT, 'server restart');
 });

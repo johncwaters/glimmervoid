@@ -229,7 +229,7 @@ const REPLY_LEDGER_MAX_ENTRIES = 512;
 function registerControlHandlers(onControlConnection: (handleConnection: ControlConnectionHandler) => void, deps: ControlHandlerDeps) {
   const { serverBuild = () => null, controlReplayLog = null } = deps;
   const seqLog = controlReplayLog ?? createReplayLog();
-  const replyLedger = createReplyLedger({ nowMs: () => clock.nowMs(), keepMs: REPLY_LEDGER_KEEP_MS, maxEntries: REPLY_LEDGER_MAX_ENTRIES });
+  const replyLedger = createReplyLedger({ nowMs: () => clock.nowMs(), monotonicNowMs: () => performance.now(), keepMs: REPLY_LEDGER_KEEP_MS, maxEntries: REPLY_LEDGER_MAX_ENTRIES });
   const context = createControlContext(deps, replyLedger.answeringSocketOf);
   const session = createSessionHandlers(context, deps);
   const branches = createBranchWiring({
@@ -287,6 +287,8 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     attachControlSeq(ws, seqLog);
     replyLedger.watch(ws);
     const connectedAtMs = clock.nowMs();
+    const connectedAtMonotonicMs = performance.now();
+    const connectedForMs = () => Math.max(performance.now() - connectedAtMonotonicMs, clock.nowMs() - connectedAtMs);
 
     const since = parseSinceParam(req?.url);
     const replay = controlReplayLog && since !== null ? controlReplayLog.entriesSince(since) : null;
@@ -347,7 +349,7 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
       if (ledgerRequestId !== null) {
         const resentRequest = ResentRequest.safeParse(msg);
         const admission = replyLedger.admit(ledgerRequestId, ws, resentRequest.success
-          ? { madeAgoMs: (resentRequest.data.madeAgoMs ?? Number.POSITIVE_INFINITY) + clock.nowMs() - connectedAtMs, canRunTwice: CLIENT_MESSAGE_CLASS[request.type] === 'read' || request.type === 'ping' }
+          ? { madeAgoMs: (resentRequest.data.madeAgoMs ?? Number.POSITIVE_INFINITY) + connectedForMs(), canRunTwice: CLIENT_MESSAGE_CLASS[request.type] === 'read' || request.type === 'ping' }
           : null);
         if (admission === 'forgotten') ws.send(JSON.stringify({ type: 'error', requestId: ledgerRequestId, scope: FORGOTTEN_RESEND_SCOPE, message: 'The server no longer knows whether this request ran.' }));
         if (admission !== 'run') return;

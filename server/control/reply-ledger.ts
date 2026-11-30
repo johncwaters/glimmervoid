@@ -1,8 +1,8 @@
 import type { ControlSocket } from '../backend/backend-websockets.ts';
 
 type LedgerEntry =
-  | { state: 'in-flight'; answeringSocket: ControlSocket; askedOnSocket: ControlSocket; expiresAtMs: number }
-  | { state: 'settled'; frame: string; expiresAtMs: number };
+  | { state: 'in-flight'; answeringSocket: ControlSocket; askedOnSocket: ControlSocket; expiresAtMs: number; admittedAtMonotonicMs: number }
+  | { state: 'settled'; frame: string; expiresAtMs: number; admittedAtMonotonicMs: number };
 
 type Admission = 'run' | 'replayed' | 'rerouted' | 'forgotten';
 
@@ -13,6 +13,7 @@ interface Resend {
 
 interface ReplyLedgerOptions {
   nowMs: () => number;
+  monotonicNowMs: () => number;
   keepMs: number;
   maxEntries: number;
 }
@@ -23,10 +24,11 @@ function requestIdNeedleOf(requestId: string): string {
   return `"requestId":${JSON.stringify(requestId)}`;
 }
 
-function createReplyLedger({ nowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
+function createReplyLedger({ nowMs, monotonicNowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
   const entryByRequestId = new Map<string, LedgerEntry>();
   const inFlightRequestIdsBySocket = new Map<ControlSocket, Set<string>>();
   const realSendBySocket = new WeakMap<ControlSocket, ControlSocket['send']>();
+  let memoryCompleteSinceMs: number | null = null;
 
   function forgetInFlight(requestId: string, askedOnSocket: ControlSocket): void {
     const inFlightRequestIds = inFlightRequestIdsBySocket.get(askedOnSocket);
@@ -41,17 +43,27 @@ function createReplyLedger({ nowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
     entryByRequestId.delete(requestId);
   }
 
+  function loseEntry(requestId: string, { admittedAtMonotonicMs }: LedgerEntry): void {
+    memoryCompleteSinceMs = Math.max(memoryCompleteSinceMs ?? 0, admittedAtMonotonicMs);
+    dropEntry(requestId);
+  }
+
+  function rememberedForMs(): number {
+    if (memoryCompleteSinceMs === null) return 0;
+    return Math.min(keepMs, monotonicNowMs() - memoryCompleteSinceMs);
+  }
+
   function sweepExpired(): void {
     const sweptAtMs = nowMs();
     for (const [requestId, entry] of entryByRequestId) {
-      if (entry.expiresAtMs <= sweptAtMs) dropEntry(requestId);
+      if (entry.expiresAtMs <= sweptAtMs) loseEntry(requestId, entry);
     }
   }
 
   function trimToCapacity(): void {
-    for (const requestId of entryByRequestId.keys()) {
+    for (const [requestId, entry] of entryByRequestId) {
       if (entryByRequestId.size < maxEntries) return;
-      dropEntry(requestId);
+      loseEntry(requestId, entry);
     }
   }
 
@@ -78,12 +90,13 @@ function createReplyLedger({ nowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
     }
     forgetInFlight(requestId, askedOnSocket);
     entryByRequestId.delete(requestId);
-    entryByRequestId.set(requestId, { state: 'settled', frame, expiresAtMs: nowMs() + keepMs });
+    entryByRequestId.set(requestId, { state: 'settled', frame, expiresAtMs: nowMs() + keepMs, admittedAtMonotonicMs: entry.admittedAtMonotonicMs });
     const answeringSocket = entry.answeringSocket.readyState === OPEN_READY_STATE ? entry.answeringSocket : askedOnSocket;
     sendThroughRealSend(answeringSocket, frame, callback);
   }
 
   function watch(socket: ControlSocket): void {
+    memoryCompleteSinceMs ??= monotonicNowMs();
     if (realSendBySocket.has(socket)) return;
     realSendBySocket.set(socket, socket.send.bind(socket));
     socket.send = (outgoingFrame, callback) => {
@@ -108,9 +121,9 @@ function createReplyLedger({ nowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
       entry.answeringSocket = socket;
       return 'rerouted';
     }
-    if (resend !== null && !resend.canRunTwice && resend.madeAgoMs >= keepMs) return 'forgotten';
+    if (resend !== null && !resend.canRunTwice && resend.madeAgoMs >= rememberedForMs()) return 'forgotten';
     trimToCapacity();
-    entryByRequestId.set(requestId, { state: 'in-flight', answeringSocket: socket, askedOnSocket: socket, expiresAtMs: Number.POSITIVE_INFINITY });
+    entryByRequestId.set(requestId, { state: 'in-flight', answeringSocket: socket, askedOnSocket: socket, expiresAtMs: Number.POSITIVE_INFINITY, admittedAtMonotonicMs: monotonicNowMs() });
     const inFlightRequestIds = inFlightRequestIdsBySocket.get(socket) ?? new Set<string>();
     inFlightRequestIds.add(requestId);
     inFlightRequestIdsBySocket.set(socket, inFlightRequestIds);
@@ -118,7 +131,8 @@ function createReplyLedger({ nowMs, keepMs, maxEntries }: ReplyLedgerOptions) {
   }
 
   function release(requestId: string): void {
-    if (entryByRequestId.get(requestId)?.state === 'in-flight') dropEntry(requestId);
+    const entry = entryByRequestId.get(requestId);
+    if (entry?.state === 'in-flight') loseEntry(requestId, entry);
   }
 
   function noteHandlerReturned(requestId: string): void {
