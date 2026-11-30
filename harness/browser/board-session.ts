@@ -559,6 +559,7 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   await branchMenu.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await page.keyboard.press('Escape');
   await branchMenu.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await verifyOpenCardMenuLocksStudio(page, branchCard);
   await verifyLeavingStudioClosesCardMenu(page, branchCard);
   await verifyOnePressSwitchesCardMenu(page, root);
   await verifyCardMenuItemsOpenTheirDialogs(page, branchCard);
@@ -633,6 +634,61 @@ async function assertCardMenuGone(page: Page, reason: string): Promise<void> {
   assert.equal(isGone, true, `${reason} leaves no menu and a page that takes presses`);
 }
 
+async function verifyOpenCardMenuLocksStudio(page: Page, branchCard: Locator): Promise<void> {
+  const readPage = () => page.evaluate(() => ({
+    body: document.body.getAttribute('style') ?? '',
+    html: document.documentElement.getAttribute('style') ?? '',
+    focus: document.activeElement?.closest('[data-session-id]')?.getAttribute('data-session-id') ?? null,
+    focusedAction: document.activeElement?.getAttribute('data-action') ?? null,
+  }));
+  const assertFocusOnMenuButton = async (reason: string) => {
+    const isOnButton = await page.waitForFunction((sessionId) => {
+      const focused = document.activeElement;
+      return focused?.getAttribute('data-action') === 'board-session-agent-menu' && focused.closest('[data-session-id]')?.getAttribute('data-session-id') === sessionId;
+    }, await branchCard.getAttribute('data-session-id'), { timeout: CARD_MENU_TIMEOUT_MS }).then(() => true, () => false);
+    assert.equal(isOnButton, true, `${reason} leaves the focus on the card's menu button`);
+  };
+  await assertFocusOnMenuButton('Escape in a card menu before the lock step');
+  const pageBefore = await readPage();
+  await branchCard.locator('[data-action="board-session-agent-menu"]').click();
+  await branchCard.locator('.bs-card-menu').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const lock = await page.locator('.board-session-view').evaluate((view) => {
+    const OPEN_CONTROLS = '.bs-card-menu, [data-action="board-session-agent-menu"]';
+    const describe = (element: Element) => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')}`;
+    const takesPress = (element: Element) => !element.closest(OPEN_CONTROLS) && getComputedStyle(element).pointerEvents !== 'none';
+    const pressRulesIn = (rules: CSSRuleList, outerSelector: string): string[] => [...rules].flatMap((rule) => {
+      const { selectorText = '', style, cssRules } = rule as CSSStyleRule;
+      const selector = `${outerSelector} ${selectorText}`.trim();
+      const innerRules = rule instanceof CSSImportRule ? rule.styleSheet?.cssRules : cssRules;
+      const nested = innerRules ? pressRulesIn(innerRules, selector) : [];
+      return ['', 'none'].includes(style?.pointerEvents ?? '') ? nested : [selector, ...nested];
+    });
+    const lockSelectorIn = (rules: CSSRuleList): string[] => [...rules].flatMap((rule) => {
+      const { selectorText = '', cssRules } = rule as CSSStyleRule;
+      const inner = cssRules ? lockSelectorIn(cssRules) : [];
+      return selectorText.startsWith('.board-session-view:has(.bs-card-menu[data-expanded]) :is(') ? [selectorText, ...inner] : inner;
+    });
+    const drawn = [...document.body.querySelectorAll('*')].filter((element) => (view.contains(element) || element.checkVisibility()) && takesPress(element)).map(describe);
+    const sheets = [...document.styleSheets];
+    const lockSelectors = sheets.flatMap((sheet) => lockSelectorIn(sheet.cssRules));
+    const lockedSurfaces = lockSelectors.flatMap((selector) => selector.slice(selector.indexOf(':is(') + ':is('.length, -1).split(', '));
+    const pressSelectors = sheets.flatMap((sheet) => pressRulesIn(sheet.cssRules, '')).filter((selector) => /\.(bs|wb)-|board-session/.test(selector)).flatMap((selector) => selector.split(', '));
+    const isLocked = (selector: string) => lockedSurfaces.some((surface) => ` ${selector.replace(/\.is-[\w-]+$/, '')}`.endsWith(` ${surface}`));
+    const unlisted = pressSelectors.filter((selector) => !selector.endsWith('[data-action="board-session-agent-menu"]') && !isLocked(selector));
+    return { bodyPointerEvents: document.body.style.pointerEvents, menuTakesPress: getComputedStyle(view.querySelector('.bs-card-menu[data-expanded]') ?? view).pointerEvents, lockRuleCount: lockSelectors.length, drawn, unlisted };
+  });
+  assert.equal(lock.bodyPointerEvents, 'none', 'an open card menu locks the page');
+  assert.equal(lock.menuTakesPress, 'auto', 'the open card menu takes presses');
+  assert.equal(lock.lockRuleCount, 1, 'the rule that locks Studio under an open card menu is found');
+  assert.equal(lock.unlisted.length, 0, `the lock rule names every Studio surface a stylesheet gives its presses, and misses ${lock.unlisted.length}: ${lock.unlisted.join('; ')}`);
+  assert.deepEqual(lock.drawn, [], 'no Studio surface takes a press under an open card menu');
+  await page.keyboard.press('Escape');
+  await branchCard.locator('.bs-card-menu').waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await assertCardMenuGone(page, 'the lock step');
+  await assertFocusOnMenuButton('the lock step');
+  assert.deepEqual(await readPage(), pageBefore, 'the lock step leaves the page as it found it');
+}
+
 async function verifyLeavingStudioClosesCardMenu(page: Page, branchCard: Locator): Promise<void> {
   await branchCard.locator('[data-action="board-session-agent-menu"]').click();
   await branchCard.locator('.bs-card-menu').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
@@ -701,15 +757,22 @@ async function verifyOnePressSwitchesCardMenu(page: Page, root: Locator): Promis
     const boxes = [{ x: 60, y: 60, width: 160, height: 60 }, { x: 660, y: 60, width: 160, height: 60 }];
     const models = ['first', 'second'].map((sessionId) => ({ sessionId, name: sessionId, agentId: 'claude-code', isMain: false, repoLabel: null, isBranch: true, boxIds: [sessionId], phase: 'working', beat: null, digest: null, misfit: null, failure: null, canPickAgent: false, waits, isAsking: false, isOpened: true }));
     cards.paint(models, (boxId: string) => boxes[boxId === 'first' ? 0 : 1], boxes, { x: 0, y: 0, scale: 1 }, () => []);
+    await new Promise<void>((resolve) => {
+      const placedAfterCards = new ResizeObserver(() => {
+        placedAfterCards.disconnect();
+        resolve();
+      });
+      for (const card of host.querySelectorAll('.bs-card')) placedAfterCards.observe(card);
+    });
   }, AGENT_CARDS_MODULE_URL);
   try {
     const menuButtonOf = (sessionId: string) => page.locator(`#card-menu-stage .bs-card[data-session-id="${sessionId}"] [data-action="board-session-agent-menu"]`);
     const secondButton = menuButtonOf('second');
     await secondButton.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-    const secondBounds = await secondButton.boundingBox();
-    assert.ok(secondBounds, 'the second menu button is laid out');
     await menuButtonOf('first').click();
     await page.locator('#card-menu-stage .bs-card[data-session-id="first"] .bs-card-menu').waitFor({ timeout: CARD_MENU_TIMEOUT_MS });
+    const secondBounds = await secondButton.boundingBox();
+    assert.ok(secondBounds, 'the second menu button is laid out');
     await page.mouse.click(secondBounds.x + secondBounds.width / 2, secondBounds.y + secondBounds.height / 2);
     const hasSwitched = await page.waitForFunction(() => {
       const shownMenus = [...document.querySelectorAll('#card-menu-stage .bs-card-menu')].filter((menu) => menu.checkVisibility());
@@ -1204,14 +1267,18 @@ function wireStartFacingCard(box: Box, card: Box): { side: string; x: number; y:
   return { side: 'above', x: box.x + box.width / 2, y: box.y };
 }
 
-async function shownScreenRectOfBox(page: Page, root: Locator, boardId: string, boxId: string): Promise<Box | null> {
-  const open = { page, panel: root, boardId };
-  const board = await boardOf(open);
+async function shownBoardRectOfBox(page: Page, root: Locator, boardId: string, boxId: string): Promise<Box | null> {
+  const board = await boardOf({ page, panel: root, boardId });
   const foldedStack = [...board.elements.values()].find((element) => element.kind === 'frame' && element.collapsed && element.contains.includes(boxId));
   const shownElementId = foldedStack?.id ?? boxId;
   const shownElement = layoutBoard(board).elements.find((element) => element.id === shownElementId && (element.kind === 'box' || element.kind === 'frame'));
   if (!shownElement || (shownElement.kind !== 'box' && shownElement.kind !== 'frame')) return null;
-  return screenRectOn(await cameraOf(open), shownElement);
+  return { x: shownElement.x, y: shownElement.y, width: shownElement.width, height: shownElement.height };
+}
+
+async function shownScreenRectOfBox(page: Page, root: Locator, boardId: string, boxId: string): Promise<Box | null> {
+  const boardRect = await shownBoardRectOfBox(page, root, boardId, boxId);
+  return boardRect === null ? null : screenRectOn(await cameraOf({ page, panel: root, boardId }), boardRect);
 }
 
 async function verifyWireStartsMidEdgeFacingCard(page: Page, root: Locator, boardId: string, branchBoxId: string, wireStart: { x: number; y: number }, cardBounds: Box, expectedSide: string): Promise<void> {
@@ -1279,13 +1346,30 @@ async function verifyBranchCardFollowsNextBoxWhenItsBoxLeaves(page: Page, root: 
     await branchFace.click();
     const branchCard = root.locator(`.bs-card[data-branch][data-session-id="${branchSessionId}"]:not([hidden])`);
     await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-    const wireEnds = await pollFor('the branch card on its next box to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
-    const cardBounds = await branchCard.boundingBox();
-    const stampRect = await shownScreenRectOfBox(page, root, boardId, stampBox.id);
-    assert.ok(cardBounds && stampRect, 'the branch card and the map stamp are laid out');
-    const expectedStart = wireStartFacingCard(stampRect, cardBounds);
-    const startMissPx = Math.hypot(wireEnds.start.x - expectedStart.x, wireEnds.start.y - expectedStart.y);
-    assert.ok(startMissPx <= POSITION_TOLERANCE_PX, `a branch whose box left the map wires its card from its next box, the map stamp (start ${JSON.stringify(wireEnds.start)}, expected ${JSON.stringify(expectedStart)}, stamp ${JSON.stringify(stampRect)})`);
+    const stampBoardRect = await shownBoardRectOfBox(page, root, boardId, stampBox.id);
+    assert.ok(stampBoardRect, 'the map stamp is laid out');
+    await pollFor('the branch card on its next box to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
+    const drawn = await root.evaluate((view, sessionId) => {
+      const wire = view.querySelector<SVGPathElement>('.bs-card-wire[data-branch]:not([data-hidden])');
+      const screenMatrix = wire?.getScreenCTM();
+      const card = view.querySelector(`.bs-card[data-branch][data-session-id="${sessionId}"]:not([hidden])`)?.getBoundingClientRect();
+      const viewport = view.querySelector('.wb-viewport');
+      const world = view.querySelector<HTMLElement>('.wb-world');
+      if (!wire || !screenMatrix || !card || !viewport || !world) return null;
+      const start = wire.getPointAtLength(0).matrixTransform(screenMatrix);
+      const viewportRect = viewport.getBoundingClientRect();
+      const camera = new DOMMatrix(world.style.transform);
+      return {
+        start: { x: start.x, y: start.y },
+        card: { x: card.x, y: card.y, width: card.width, height: card.height },
+        camera: { left: viewportRect.left + viewport.clientLeft, top: viewportRect.top + viewport.clientTop, translateX: camera.e, translateY: camera.f, scale: camera.a },
+      };
+    }, branchSessionId);
+    assert.ok(drawn, 'the branch card and its wire are drawn');
+    const stampRect = screenRectOn(drawn.camera, stampBoardRect);
+    const expectedStart = wireStartFacingCard(stampRect, drawn.card);
+    const startMissPx = Math.hypot(drawn.start.x - expectedStart.x, drawn.start.y - expectedStart.y);
+    assert.ok(startMissPx <= POSITION_TOLERANCE_PX, `a branch whose box left the map wires its card from its next box, the map stamp (start ${JSON.stringify(drawn.start)}, expected ${JSON.stringify(expectedStart)}, stamp ${JSON.stringify(stampRect)})`);
   } finally {
     await git(projectDirectory, ['revert', '--no-edit', 'HEAD']);
     await git(projectDirectory, ['push', '-q', 'origin', 'HEAD:main']);
