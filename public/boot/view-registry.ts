@@ -1,7 +1,6 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
 import { el, queryTag } from '../dom-helpers.ts';
-import { createPressable } from '../ui/pressable.ts';
 import { FEATURE_SURFACE_RULES } from '../feature-surfaces-core.ts';
 import { activateFocusView, deactivateFocusView, mountFocusView, reopenFocusBoard } from '../focus-view/focus-view.ts';
 import { setArenaNavigation } from '../arena/race-store.ts';
@@ -14,12 +13,12 @@ import { setSettingsRestartHandler } from '../settings/settings-panel-bridge.ts'
 import { applyTeamReviewConnectionState } from '../github/team-review-store.ts';
 import { applyTraceConnectionState, openTraceForSession } from '../trace-store.ts';
 import { setOpenInReview } from '../whiteboard/board-store.ts';
-import { ARENA_ICON_PATH, BOARDS_ICON_PATH, COMMUNITY_ICON_PATH, createLineIcon, FOCUS_ICON_PATH, PACKS_ICON_PATH, RADAR_ICON_PATH, REVIEWS_ICON_PATH, SETTINGS_ICON_PATH, STUDIO_ICON_PATH, TRACE_ICON_PATH, USAGE_ICON_PATH, WARGAMES_ICON_PATH } from '../svg-dom.ts';
+import { ARENA_ICON_PATH, BOARDS_ICON_PATH, COMMUNITY_ICON_PATH, FOCUS_ICON_PATH, PACKS_ICON_PATH, RADAR_ICON_PATH, REVIEWS_ICON_PATH, SETTINGS_ICON_PATH, STUDIO_ICON_PATH, TRACE_ICON_PATH, USAGE_ICON_PATH, WARGAMES_ICON_PATH } from '../svg-dom.ts';
 import { acknowledgeUsageAttention, applyUsageConnectionState, setUsageActivityCallback, setUsageNavigation } from '../usage/usage-store.ts';
-import { packPanelModule, packTabIcon } from '../packs/pack-views.ts';
+import { packPanelModule } from '../packs/pack-views.ts';
 import type { PackPanelView } from '../packs/pack-views.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
-import { createViewLoader, shouldReloadAfterPreloadError, viewAttentionState } from '../view-registry-core.ts';
+import { createViewLoader, shouldReloadAfterPreloadError } from '../view-registry-core.ts';
 import type { PrimaryView, PrimaryViewDefinition, ViewAttention, ViewModule } from '../view-registry-core.ts';
 import { clock } from '#shared/clock.ts';
 
@@ -28,10 +27,10 @@ interface ViewRegistryActions {
   openTerminal: (id: string) => void;
   openReviewFile: (id: string, openPath: string) => void;
   openReviews: () => boolean;
-  setPhoneAttention: (view: string, attention: ViewAttention) => void;
+  setViewAttention: (view: string, attention: ViewAttention) => void;
 }
 
-export type DashboardView = PrimaryView<HTMLElement> & { tab: HTMLButtonElement };
+export type DashboardView = PrimaryView<HTMLElement> & { tab: { hidden: boolean } };
 
 const PRELOAD_RELOAD_KEY = 'glimmervoid:preload-error-reload-at';
 const PRELOAD_RELOAD_WINDOW_MS = 30_000;
@@ -90,53 +89,23 @@ export function reloadOnceIfBundleRetired(entryChunkUrl: string, readStorage: ()
     .catch(() => {});
 }
 
-function buildDashboardView(definition: PrimaryViewDefinition<HTMLElement>, icon: Element, setPhoneAttention: ViewRegistryActions['setPhoneAttention']): DashboardView {
+function buildDashboardView(definition: PrimaryViewDefinition<HTMLElement>, setViewAttention: ViewRegistryActions['setViewAttention']): DashboardView {
   const main = queryTag(document, '#app-main', 'main');
-  const tab = createPressable('header-tab', definition.label);
-  tab.prepend(icon);
-  tab.id = `tab-${definition.view}`;
-  tab.draggable = true;
   const panelId = `view-${definition.view}`;
-  tab.setAttribute('role', 'tab');
-  tab.setAttribute('aria-controls', panelId);
-  const isSelected = definition.view === 'focus';
-  tab.setAttribute('aria-selected', String(isSelected));
-  tab.tabIndex = isSelected ? 0 : -1;
   const panel = document.getElementById(panelId) ?? el('section');
   panel.classList.add(definition.panelClass);
   panel.id = panelId;
   panel.setAttribute('role', 'tabpanel');
-  panel.setAttribute('aria-labelledby', tab.id);
+  panel.setAttribute('aria-labelledby', `tab-${definition.view}`);
   panel.hidden = true;
   if (!panel.parentElement) main.append(panel);
-  tab.hidden = definition.gate !== undefined || definition.isPhoneOnly === true;
   panel.classList.toggle('view-panel', definition.hasPanelChrome !== false);
-  if (definition.attention) {
-    const dot = el('span', 'tab-activity');
-    dot.id = `tab-${definition.view}-activity`;
-    dot.setAttribute('aria-hidden', 'true');
-    tab.append(dot);
-    definition.attention.subscribe((attention) => {
-      const { isActive, level } = viewAttentionState(attention);
-      dot.classList.toggle('active', isActive);
-      if (level === null) dot.removeAttribute('data-attention');
-      if (level !== null) dot.setAttribute('data-attention', level);
-      setPhoneAttention(definition.view, attention);
-    });
-  }
-  return { ...definition, tab, el: panel };
-}
-
-function packViewIcon(panel: PackPanelView): Element {
-  return panel.iconUrl ? packTabIcon(panel.iconUrl) : createLineIcon(BOARDS_ICON_PATH);
+  if (definition.attention) definition.attention.subscribe((attention) => setViewAttention(definition.view, attention));
+  return { ...definition, tab: { hidden: definition.gate !== undefined || definition.isPhoneOnly === true }, el: panel };
 }
 
 export function createPackView(panel: PackPanelView): DashboardView {
-  return buildDashboardView({ view: panel.viewId, label: panel.label, iconPath: '', panelClass: 'pack-panel-view', hasPanelChrome: false, module: packPanelModule(panel) }, packViewIcon(panel), () => {});
-}
-
-export function relabelPackView(viewTab: DashboardView, panel: PackPanelView): void {
-  viewTab.tab.replaceChildren(packViewIcon(panel), panel.label);
+  return buildDashboardView({ view: panel.viewId, label: panel.label, iconPath: '', panelClass: 'pack-panel-view', hasPanelChrome: false, module: packPanelModule(panel) }, () => {});
 }
 
 function subscribePackApprovals(notify: (attention: ViewAttention) => void): void {
@@ -169,7 +138,5 @@ export function createDashboardViews(actions: ViewRegistryActions): DashboardVie
     { view: 'settings', label: 'Settings', iconPath: SETTINGS_ICON_PATH, panelClass: 'settings-view', hasPanelChrome: false, load: () => import('../settings/SettingsPanel.tsx').then((panel) => panel.view), refreshOn: ['shown', 'connected', 'hooks-updated'] },
   ];
 
-  const views = definitions.map((definition) => buildDashboardView(definition, createLineIcon(definition.iconPath), actions.setPhoneAttention));
-  queryTag(document, '#header-tabs', 'div').replaceChildren(...views.map((view) => view.tab));
-  return views;
+  return definitions.map((definition) => buildDashboardView(definition, actions.setViewAttention));
 }
