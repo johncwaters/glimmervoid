@@ -428,10 +428,6 @@ export async function verifyCardChrome(options: CardChromeOptions): Promise<stri
   await verifyCardLines(options);
   await verifyWakes(options);
   await verifyPullRequests(options);
-  try {
-    await verifySecretRequest(options);
-  } finally {
-    options.faults.reset();
-  }
+  await verifySecretRequest(options);
   return 'account, model, wakes and pull request dialogs, debug overlay, card lines and secret request keep their content, keys and focus';
 }

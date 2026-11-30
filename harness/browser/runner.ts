@@ -1531,6 +1531,7 @@ async function createViewer(
 
 async function closeViewer(viewer: Viewer | null): Promise<void> {
   if (!viewer) return;
+  viewer.silenceOpenSockets();
   try {
     await viewer.context.close();
   } catch {}
