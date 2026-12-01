@@ -159,13 +159,17 @@ test('secrets run hands the command only the allowed values in the env file, and
   }
 });
 
-test('one Ctrl-C to the terminal reaches a command under secrets run once, so it can stop cleanly', { skip: process.platform === 'win32' }, async () => {
+test('one Ctrl-C to the terminal reaches a command under secrets run once, so it can stop cleanly', { skip: process.platform === 'win32' }, async (testContext) => {
   const { base, token } = enabledBackend();
   const countInterrupts = "let interrupts = 0; process.on('SIGINT', () => { interrupts += 1; if (interrupts > 1) process.exit(130); setTimeout(() => process.exit(0), 300); }); console.log('ready'); setInterval(() => {}, 1000);";
   const wrapper = spawn(stableLauncherPath(), [path.join(import.meta.dirname, '..', 'bin', 'glimmervoid.ts'), 'secrets', 'run', '--', stableLauncherPath(), '-e', countInterrupts], {
     detached: true,
     stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, [AGENT_URL_ENV]: `${base}/agent/${SESSION_ID}?t=${token}` },
+  });
+  testContext.after(() => {
+    if (!wrapper.pid) return;
+    try { process.kill(-wrapper.pid, 'SIGKILL'); } catch (error) { assert.match(String(error), /ESRCH/); }
   });
   const [readyChunk] = await once(wrapper.stdout, 'data');
   assert.match(String(readyChunk), /ready/);
