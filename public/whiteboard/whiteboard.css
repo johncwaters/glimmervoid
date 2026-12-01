@@ -530,6 +530,15 @@
 .wb-screenplay-emphasis[data-bold="true"] { font-weight: 700; }
 .wb-screenplay-emphasis[data-underlined="true"] { text-decoration: underline; }
 
+.wb-media-doc { --pen-ink: var(--state-failed); }
+.wb-doc-mark-deletion { color: inherit; text-decoration: line-through 2px var(--pen-ink); }
+.wb-doc-mark-insertion, .wb-doc-mark-pilcrow, .wb-doc-mark-note { color: var(--pen-ink); font-family: 'ComicMono', var(--font-mono); text-decoration: none; }
+.wb-doc-mark-deletion + .wb-doc-mark-insertion { margin-inline-start: 0.3em; }
+.wb-doc-mark-pilcrow { font-weight: 700; }
+.wb-doc-mark-highlight { text-decoration: underline wavy 1.5px var(--pen-ink); text-underline-offset: 4px; }
+.wb-doc-mark-note { margin-inline-start: 0.4em; font-size: var(--type-meta); }
+.wb-doc-mark-code { margin-inline-end: 0.3em; padding: 0 6px; border: 1.5px solid currentColor; border-radius: 50% / 60%; font-weight: 700; }
+
 .wb-media-doc-unread {
   margin: 0;
   color: var(--text-muted);

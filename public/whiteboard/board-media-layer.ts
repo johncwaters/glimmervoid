@@ -17,6 +17,9 @@ import { routeWheel, settleReply } from './page-wheel-latch-core.ts';
 import type { WheelLatch } from './page-wheel-latch-core.ts';
 import { parseSheetText, sheetDelimiterOfMime } from '#shared/sheet-csv-core.ts';
 import { emphasisSegmentsOf, screenplayLinesOf, screenplayPagesOf } from '../doc-editor/fountain-style-core.ts';
+import { holdsPlaceholder, placeheldPartsOf, placeholdMarks } from './pen-mark-core.ts';
+import type { PlaceheldMark } from './pen-mark-core.ts';
+import { penMarkHostOf } from './PenMark.tsx';
 
 const VIEWPORT_WIDTH_PX_BY_KIND = { page: 1280, doc: 800, sheet: 960 } as const;
 const SHEET_CARD_HEAD_BYTES = 32 * 1024;
@@ -132,7 +135,7 @@ function openingOf(docText: string): string {
 }
 
 function renderedDocOpening(docText: string): HTMLElement {
-  const rendered = renderPlanBlocks(parsePlanMarkdown(openingOf(docText)));
+  const rendered = renderPlanBlocks(parsePlanMarkdown(docText));
   for (const identified of rendered.querySelectorAll('[id]')) identified.removeAttribute('id');
   return rendered;
 }
@@ -156,7 +159,7 @@ function emphasizedLineOf(text: string): HTMLElement {
 
 function renderedScreenplayOpening(docText: string): HTMLElement {
   const script = el('div', 'wb-screenplay');
-  for (const page of screenplayPagesOf(screenplayLinesOf(openingOf(docText)))) {
+  for (const page of screenplayPagesOf(screenplayLinesOf(docText))) {
     const pageElement = el('div', 'wb-screenplay-page');
     pageElement.dataset.page = String(page.number);
     if (page.number >= 2) pageElement.append(el('div', 'wb-screenplay-page-number', `${page.number}.`));
@@ -171,6 +174,22 @@ function renderedScreenplayOpening(docText: string): HTMLElement {
   return script;
 }
 
+function drawPenMarksIn(rendered: HTMLElement, marks: readonly PlaceheldMark[]): HTMLElement {
+  const walker = document.createTreeWalker(rendered, NodeFilter.SHOW_TEXT);
+  const placeheldTextNodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Text && holdsPlaceholder(node.data)) placeheldTextNodes.push(node);
+  }
+  for (const textNode of placeheldTextNodes) {
+    const isLiteral = textNode.parentElement?.closest('code, pre') !== null;
+    textNode.replaceWith(...placeheldPartsOf(textNode.data, marks).map((part): Node | string => {
+      if (part.kind === 'text') return part.text;
+      return isLiteral ? part.mark.rawSource : penMarkHostOf(part.mark.view);
+    }));
+  }
+  return rendered;
+}
+
 function docCardOf(media: PageMedia): HTMLElement {
   const isScreenplay = media.mime === 'text/x-fountain';
   const card = el('div', isScreenplay ? 'wb-media-doc wb-media-screenplay' : 'wb-media-doc');
@@ -180,7 +199,8 @@ function docCardOf(media: PageMedia): HTMLElement {
       card.replaceChildren(el('p', 'wb-media-doc-unread', DOC_UNREAD_TEXT));
       return;
     }
-    card.replaceChildren(isScreenplay ? renderedScreenplayOpening(docText) : renderedDocOpening(docText));
+    const { placeheldSource, marks } = placeholdMarks(openingOf(docText));
+    card.replaceChildren(drawPenMarksIn(isScreenplay ? renderedScreenplayOpening(placeheldSource) : renderedDocOpening(placeheldSource), marks));
   });
   return card;
 }

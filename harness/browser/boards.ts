@@ -26,6 +26,8 @@ const BOARD_DOC_BOX_ID = 'abstract';
 const BOARD_DOC_BOX_TITLE = 'docs/';
 const WIDE_TABLE_DOC_BOX_ID = 'wide-table';
 const SCREENPLAY_BOX_ID = 'pilot';
+const PEN_MARKED_DOC_BOX_ID = 'pen-marked';
+const PEN_MARKED_DOC = 'Make this {~~loud~>**loud**~~} and {--**cut**--} now.\n\n`{++literal++}`\n';
 const SCREENPLAY_FILLER_SCENES = Array.from({ length: 6 }, (_, sceneIndex) => `INT. ROOM ${sceneIndex} - NIGHT\n\nThe wait goes on.\n\nSTEEL\nThirty years. Not one night off. Not one. And now you tell me it was for nothing. Say it again.\n\n`).join('');
 const SCREENPLAY_DOC = `Title: Pilot\n\nEXT. PATIO - DAY #1#\n\nA gorgeous day.\n\nSTEEL\n(beer raised)\nTo retirement.\n\n[[cut the beer?]]\n\nCUT TO:\n\n${SCREENPLAY_FILLER_SCENES}`;
 const WIDE_TABLE_CELL = 'Open docs-PR list up to 20x100, comments read per writer PR, `posthog/egress/github/README.md:44` and `VIDEO_EXPORT_TASK_QUEUE` stay readable';
@@ -1112,7 +1114,8 @@ async function verifyBoardDoc(open: OpenBoard): Promise<void> {
   await paper.locator('.doc-markup-insertion').waitFor();
   assert.equal(await paper.locator('.doc-markup-line > .doc-markup-insertion:last-child').count(), 1, 'typing at the end of a styled line marks the end of its source');
   await editor.locator('.doc-editor-status-text', { hasText: /^Saved$/ }).waitFor();
-  await docCard.locator('.plan-paragraph', { hasText: 'Again.' }).waitFor();
+  await docCard.locator('.plan-paragraph ins.wb-doc-mark-insertion', { hasText: 'Again.' }).waitFor();
+  assert.equal(await docCard.getByText('{++').count(), 0, 'a document card draws an insertion in red pen, not as CriticMarkup');
   await page.keyboard.type(' Twice.');
   await page.keyboard.press('Escape');
   await editor.waitFor({ state: 'detached' });
@@ -1133,6 +1136,19 @@ async function verifyBoardDoc(open: OpenBoard): Promise<void> {
 
 async function untilAnimationsSettle(target: Locator): Promise<void> {
   await target.evaluate((node) => Promise.all(document.getAnimations().filter((animation) => animation.effect instanceof KeyframeEffect && animation.effect.target instanceof Node && animation.effect.getComputedTiming().endTime !== Infinity && (animation.effect.target.contains(node) || node.contains(animation.effect.target))).map((animation) => animation.finished)));
+}
+
+async function verifyPenMarkedDoc(open: OpenBoard): Promise<void> {
+  const { page, panel, boardId } = open;
+  const markedMedia = await uploadBoardDoc(page, PEN_MARKED_DOC, 'marked.md');
+  await controlReplyOf(page, 'whiteboard-op', { boardId, ops: [{ op: 'add', element: { kind: 'box', id: PEN_MARKED_DOC_BOX_ID, title: 'Marked', place: { at: { x: 40, y: 160 } }, media: markedMedia } }] });
+  const card = panel.locator('.wb-media[data-media-kind="doc"] .wb-media-doc');
+  await card.locator('ins.wb-doc-mark-insertion', { hasText: '**loud**' }).waitFor();
+  assert.equal(await card.locator('del.wb-doc-mark-deletion', { hasText: '**cut**' }).count(), 1, 'a cut over bold text draws as one red strike');
+  assert.equal(await card.locator('code', { hasText: '{++literal++}' }).count(), 1, 'CriticMarkup in inline code stays literal');
+  assert.equal(await card.locator('.plan-paragraph', { hasText: /\{(~~|--)/ }).count(), 0, 'no CriticMarkup delimiter shows outside code');
+  await controlReplyOf(page, 'whiteboard-op', { boardId, ops: [{ op: 'remove', id: PEN_MARKED_DOC_BOX_ID }] });
+  await panel.locator('.wb-media[data-media-kind="doc"]').waitFor({ state: 'detached' });
 }
 
 async function verifyWideTableDoc(open: OpenBoard): Promise<void> {
@@ -1186,6 +1202,7 @@ async function verifyScreenplayDoc(open: OpenBoard): Promise<void> {
   await page.keyboard.type(' Cheers.');
   await paper.locator('.doc-markup-insertion').waitFor();
   await editor.locator('.doc-editor-status-text', { hasText: /^Saved$/ }).waitFor();
+  await card.locator('ins.wb-doc-mark-insertion', { hasText: 'Cheers.' }).waitFor();
   await page.keyboard.press('Escape');
   await editor.waitFor({ state: 'detached' });
   const savedBox = (await boardOf(open)).elements.get(SCREENPLAY_BOX_ID);
@@ -2306,6 +2323,7 @@ export async function verifyBoards(page: Page, layout: Layout, sessionId: string
     await verifyLiveMedia(open);
     if (desktopBoard) await verifyBoardDoc(open);
     if (desktopBoard) await verifyWideTableDoc(open);
+    if (desktopBoard) await verifyPenMarkedDoc(open);
     if (desktopBoard) await verifyScreenplayDoc(open);
     const isComicMonoLoaded = await page.evaluate(async () => {
       await document.fonts.ready;
