@@ -7,6 +7,7 @@ interface PlanDecisionInput {
   id: string;
   decision: PlanDecision;
   feedback?: string;
+  failureWords?: 'card';
 }
 
 const planDecisionAction = defineAction<PlanDecisionInput>({
@@ -29,8 +30,9 @@ const planDecisionAction = defineAction<PlanDecisionInput>({
     }
   },
   noticeSource: 'Plan',
-  rollbackNotice: (error) => {
+  rollbackNotice: (error, input, failure) => {
     const detail = error instanceof Error ? error.message : String(error);
+    if (input.failureWords === 'card' && failure.refusedReply) return detail;
     return `Could not send plan decision: ${detail}`;
   },
 });

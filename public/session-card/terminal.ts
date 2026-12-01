@@ -1,6 +1,8 @@
 import type { SessionUi } from './card-registry.ts';
 import { sessionUIs } from './card-registry.ts';
-import { sendControlMsg } from '../control-ws.ts';
+import sessionsCollection from '../state/collections/sessions.ts';
+import dismissAction from '../state/actions/dismiss.ts';
+import { showSessionActionFailure } from './card-actions.ts';
 import { reacquireWebglIfStale } from './webgl-pool.ts';
 import { loadXtermRuntime, readLoadedXtermRuntime } from './xterm-runtime.ts';
 import type { XtermRuntime } from './xterm-runtime.ts';
@@ -28,7 +30,8 @@ function wireTerminalIO(ui: SessionUi, sessionId: string) {
   if (!term) return;
   term.onData((data) => {
     sendTerminalInput(ui, data);
-    if (ui.unseenOutcome) sendControlMsg({ type: 'dismiss', id: sessionId, expectedState: ui.currentState });
+    if (!sessionsCollection.state.byId[sessionId]?.unseenOutcome) return;
+    void showSessionActionFailure(sessionId, dismissAction({ id: sessionId, expectedState: ui.currentState }));
   });
   term.onScroll((viewportTopLine) => { requestDeepHistoryAtTop(ui, sessionId, viewportTopLine); });
 

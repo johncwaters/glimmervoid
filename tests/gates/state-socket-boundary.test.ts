@@ -44,7 +44,7 @@ function socketBoundaryViolationsIn(
       if (symbolMatches.length > recordedCount) {
         for (const excessMatch of symbolMatches.slice(recordedCount)) {
           violations.push(
-            `${sourceFile.path}:${excessMatch.line}: forbidden control-socket reference "${excessMatch.form}" (${symbolMatches.length} found, ${recordedCount} recorded) -> use ${replacement}`,
+            `${sourceFile.path}:${excessMatch.line}: forbidden control-socket reference "${excessMatch.form}" sending ${excessMatch.messageType ?? 'a type this gate cannot read'} (${symbolMatches.length} found, ${recordedCount} recorded) -> use ${replacement}`,
           );
         }
       }

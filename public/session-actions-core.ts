@@ -7,6 +7,16 @@ export function addSessionRefusalText(reply: ServerMessage): string {
   return 'The session was not added.';
 }
 
+export function addSessionFailureText(errorText: string, refusedReply: ServerMessage | null): string {
+  if (refusedReply) return addSessionRefusalText(refusedReply);
+  return `The session was not added: ${errorText}`;
+}
+
+export function addSessionAgainFailureText(errorText: string, refusedReply: ServerMessage | null): string {
+  if (refusedReply) return addSessionRefusalText(refusedReply);
+  return `The session was not added: ${errorText} Add it again once the server answers.`;
+}
+
 export interface SessionStateSource {
   currentState?: string | null;
 }

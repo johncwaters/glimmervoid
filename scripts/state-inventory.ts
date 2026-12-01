@@ -17,9 +17,9 @@ import type {
   CollectionServerMessageType,
   ServerMessageClass,
 } from '../shared/contracts/control/message-classes.ts';
-import { FROZEN_MESSAGE_CONTRACT_FILES, readFrozenPathPrefixesByFeature } from '../tests/helpers/frozen-paths.ts';
-import { bucketOfPath, bucketedActionList, bucketedList, bucketedRecord } from '../tests/helpers/ratchet-buckets.ts';
-import type { ActionBuckets, ActionRatchetBucket, Buckets, RatchetBucket } from '../tests/helpers/ratchet-buckets.ts';
+import { FROZEN_MESSAGE_CONTRACT_FILES, frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../tests/helpers/frozen-paths.ts';
+import { bucketOfLocalStoreImport, bucketOfPath, bucketOfStoreModule, bucketedActionList, bucketedList, bucketedRecord } from '../tests/helpers/ratchet-buckets.ts';
+import type { ActionBuckets, ActionRatchetBucket, Buckets, RatchetBucket, SocketBuckets, SocketRatchetBucket } from '../tests/helpers/ratchet-buckets.ts';
 import { readTracked, trackedFiles } from '../tests/helpers/tracked-files.ts';
 
 export interface TrackedSourceFile {
@@ -32,10 +32,14 @@ export interface SourceMatch {
   form: string;
 }
 
+export interface SocketCallMatch extends SourceMatch {
+  messageType: string | null;
+}
+
 export interface SocketCallMatches {
-  sendControlMsg: SourceMatch[];
-  sendControlRequest: SourceMatch[];
-  onControlMessage: SourceMatch[];
+  sendControlMsg: SocketCallMatch[];
+  sendControlRequest: SocketCallMatch[];
+  onControlMessage: SocketCallMatch[];
 }
 
 export interface StorageCallMatches {
@@ -53,6 +57,7 @@ export interface SubscribeExportMatch {
 
 export interface SocketCallCount {
   path: string;
+  bucket: SocketRatchetBucket;
   sendControlMsg: number;
   sendControlRequest: number;
   onControlMessage: number;
@@ -136,8 +141,8 @@ export interface StateRatchetLists {
 }
 
 export type StateRatchetData = {
-  [ListName in Exclude<keyof StateRatchetLists, 'legacyMutatingActions'>]: Buckets<StateRatchetLists[ListName]>;
-} & { legacyMutatingActions: ActionBuckets<string[]> };
+  [ListName in Exclude<keyof StateRatchetLists, 'legacyMutatingActions' | 'socketCalls'>]: Buckets<StateRatchetLists[ListName]>;
+} & { socketCalls: SocketBuckets<StateRatchetLists['socketCalls']>; legacyMutatingActions: ActionBuckets<string[]> };
 
 const REPO_ROOT = path.join(import.meta.dirname, '..');
 export const STATE_RATCHETS_RELATIVE_PATH = 'tests/gates/state-ratchets.json';
@@ -154,6 +159,11 @@ const IMPORT_STATEMENT_PATTERN = /^\s*import\s+(?:type\s+)?[^;]*?\bfrom\s+['"][^
 const NAMED_CONTROL_WS_IMPORT_PATTERN = /\bimport\s+(?!type\b)(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]+)\}\s*from\s*['"][^'"]*\/control-ws(?:\.[cm]?[jt]s)?['"]/g;
 const SEND_CONTROL_MSG_PATTERN = /(?<!\b(?:function|typeof)\s+)\bsendControlMsg\b/g;
 const SEND_CONTROL_REQUEST_PATTERN = /(?<!\b(?:function|typeof)\s+)\bsendControlRequest\b/g;
+const REQUEST_TYPE_PATTERN = /^\s*\(\s*['"]([a-z-]+)['"]\s*[,)]/;
+const MESSAGE_TYPE_PATTERN = /^\s*\(\s*\{\s*type:\s*['"]([a-z-]+)['"]\s*[,}]/;
+const LEADING_TYPE_PATTERN = /^\s*type:\s*['"][a-z-]+['"]/;
+const REWRITABLE_TYPE_PATTERN = /\.\.\.|\btype['\"]?\s*:|[{,]\s*type\s*[,}]|\[[^\]]*\]\s*:/;
+const STRING_OR_COMMENT_PATTERN = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 const ON_CONTROL_MESSAGE_PATTERN = /(?<!\b(?:function|typeof)\s+)\bonControlMessage\b/g;
 const LOCAL_STORAGE_PATTERN = /\blocalStorage\b/g;
 const SESSION_STORAGE_PATTERN = /\bsessionStorage\b/g;
@@ -243,14 +253,43 @@ function matchesForSocketSymbol(
   bodyWithoutImports: string,
   basePattern: RegExp,
   aliases: ReadonlySet<string>,
-): SourceMatch[] {
-  const matches = findMatchesWithLines(bodyWithoutImports, basePattern);
+): SocketCallMatch[] {
+  const matches = socketCallMatchesOf(bodyWithoutImports, basePattern);
   if (aliases.size === 0) return matches;
   for (const alias of aliases) {
     const aliasPattern = new RegExp(`(?<!\\b(?:function|typeof)\\s+)\\b${escapeRegExp(alias)}\\b`, 'g');
-    matches.push(...findMatchesWithLines(bodyWithoutImports, aliasPattern));
+    matches.push(...socketCallMatchesOf(bodyWithoutImports, aliasPattern));
   }
   return matches.sort((left, right) => left.line - right.line);
+}
+
+function socketCallMatchesOf(bodyWithoutImports: string, pattern: RegExp): SocketCallMatch[] {
+  const callMatches = [...bodyWithoutImports.matchAll(pattern)];
+  return findMatchesWithLines(bodyWithoutImports, pattern).map((match, matchIndex) => {
+    const callMatch = callMatches[matchIndex];
+    const textAfterName = bodyWithoutImports.slice((callMatch?.index ?? 0) + match.form.length);
+    return { ...match, messageType: literalMessageTypeOf(textAfterName) };
+  });
+}
+
+function literalMessageTypeOf(textAfterName: string): string | null {
+  const requestType = REQUEST_TYPE_PATTERN.exec(textAfterName)?.[1];
+  if (requestType !== undefined) return requestType;
+  const messageMatch = MESSAGE_TYPE_PATTERN.exec(textAfterName);
+  if (!messageMatch) return null;
+  const objectText = objectTextOf(textAfterName.slice(textAfterName.indexOf('{')).replace(STRING_OR_COMMENT_PATTERN, (span) => span.replace(/[{}]/g, '')));
+  const isTypeRewritable = objectText === null || REWRITABLE_TYPE_PATTERN.test(objectText.slice(1).replace(LEADING_TYPE_PATTERN, ''));
+  return isTypeRewritable ? null : (messageMatch[1] ?? null);
+}
+
+function objectTextOf(textFromBrace: string): string | null {
+  let depth = 0;
+  for (let index = 0; index < textFromBrace.length; index += 1) {
+    if (textFromBrace[index] === '{') depth += 1;
+    if (textFromBrace[index] === '}') depth -= 1;
+    if (depth === 0) return textFromBrace.slice(0, index + 1);
+  }
+  return null;
 }
 
 export function findSocketCallsInSource(sourceText: string): SocketCallMatches {
@@ -316,18 +355,19 @@ export function findSubscribeExportsInSource(sourceText: string): SubscribeExpor
 
 function collectSocketCalls(sourceFiles: readonly TrackedSourceFile[]): SocketCallCount[] {
   const counts: SocketCallCount[] = [];
+  const prefixesByFeature = readFrozenPathPrefixesByFeature();
   for (const sourceFile of sourceFiles) {
     const found = findSocketCallsInSource(sourceFile.content);
-    const sendControlMsg = found.sendControlMsg.length;
-    const sendControlRequest = found.sendControlRequest.length;
-    const onControlMessage = found.onControlMessage.length;
-    if (sendControlMsg === 0 && sendControlRequest === 0 && onControlMessage === 0) continue;
-    counts.push({
-      path: sourceFile.path,
-      sendControlMsg,
-      sendControlRequest,
-      onControlMessage,
-    });
+    const countByBucket = new Map<SocketRatchetBucket, SocketCallCount>();
+    for (const symbol of ['sendControlMsg', 'sendControlRequest', 'onControlMessage'] as const) {
+      for (const { messageType } of found[symbol]) {
+        const bucket = symbol === 'onControlMessage' ? bucketOfPath(sourceFile.path, prefixesByFeature) : bucketOfSocketCall(sourceFile.path, messageType, prefixesByFeature);
+        const count = countByBucket.get(bucket) ?? { path: sourceFile.path, bucket, sendControlMsg: 0, sendControlRequest: 0, onControlMessage: 0 };
+        count[symbol] += 1;
+        countByBucket.set(bucket, count);
+      }
+    }
+    counts.push(...countByBucket.values());
   }
   return counts.sort((left, right) => compareText(left.path, right.path));
 }
@@ -1060,6 +1100,17 @@ export function bucketOfMessageType(type: string): RatchetBucket {
   return 'pending';
 }
 
+function isClientMessageType(type: string): type is ClientMessage['type'] {
+  return Object.hasOwn(CLIENT_MESSAGE_CLASS, type);
+}
+
+function bucketOfSocketCall(repoPath: string, messageType: string | null, prefixesByFeature: ReturnType<typeof readFrozenPathPrefixesByFeature>): SocketRatchetBucket {
+  if (frozenFeatureOfPath(repoPath, prefixesByFeature) !== null) return 'frozen';
+  if (messageType === null || !isClientMessageType(messageType)) return 'unread';
+  if (FROZEN_MESSAGE_TYPES.has(messageType)) return 'frozen';
+  return CLIENT_MESSAGE_CLASS[messageType] === 'mutating' ? 'pending' : 'excluded';
+}
+
 function serverTypesFeeding(collectionName: string): string[] {
   return (Object.entries(COLLECTION_OF) as [string, string | readonly string[]][])
     .filter(([, target]) => target === collectionName || (Array.isArray(target) && target.includes(collectionName)))
@@ -1097,7 +1148,7 @@ function bucketOfActionType(type: string, evidence: DashboardTypeEvidence): Acti
 
 function mergedRecord<Value>(buckets: Buckets<Record<string, Value>>, combine: (left: Value, right: Value) => Value): Record<string, Value> {
   const merged: Record<string, Value> = {};
-  for (const bucket of [buckets.pending, buckets.frozen, buckets.excluded]) {
+  for (const bucket of Object.values(buckets)) {
     for (const [key, value] of Object.entries(bucket)) {
       const existing = merged[key];
       merged[key] = existing === undefined ? value : combine(existing, value);
@@ -1106,13 +1157,21 @@ function mergedRecord<Value>(buckets: Buckets<Record<string, Value>>, combine: (
   return Object.fromEntries(Object.entries(merged).sort(([left], [right]) => compareText(left, right)));
 }
 
+function addSocketEntries(left: SocketCallRatchetEntry, right: SocketCallRatchetEntry): SocketCallRatchetEntry {
+  return {
+    sendControlMsg: left.sendControlMsg + right.sendControlMsg,
+    sendControlRequest: left.sendControlRequest + right.sendControlRequest,
+    onControlMessage: left.onControlMessage + right.onControlMessage,
+  };
+}
+
 function keepFirst<Value>(left: Value): Value {
   return left;
 }
 
 export function mergeStateRatchetBuckets(ratchets: StateRatchetData): StateRatchetLists {
   return {
-    socketCalls: mergedRecord(ratchets.socketCalls, keepFirst),
+    socketCalls: mergedRecord(ratchets.socketCalls, addSocketEntries),
     localStoreImports: mergedRecord(ratchets.localStoreImports, keepFirst),
     subscribeModules: mergedList(ratchets.subscribeModules),
     unconvertedMutatingHandlers: mergedRecord(ratchets.unconvertedMutatingHandlers, (left, right) => left + right),
@@ -1125,12 +1184,11 @@ export function mergeStateRatchetBuckets(ratchets: StateRatchetData): StateRatch
 
 export function buildStateRatchetData(inventory: StateInventory): StateRatchetData {
   const prefixesByFeature = readFrozenPathPrefixesByFeature();
-  const bucketOfFile = (repoPath: string): RatchetBucket => bucketOfPath(repoPath, prefixesByFeature);
 
-  const socketCalls: Record<string, SocketCallRatchetEntry> = {};
+  const socketCalls: SocketBuckets<Record<string, SocketCallRatchetEntry>> = { pending: {}, frozen: {}, excluded: {}, unread: {} };
   for (const entry of inventory.socketCalls) {
     if (isSocketBoundaryExempt(entry.path)) continue;
-    socketCalls[entry.path] = {
+    socketCalls[entry.bucket][entry.path] = {
       sendControlMsg: entry.sendControlMsg,
       sendControlRequest: entry.sendControlRequest,
       onControlMessage: entry.onControlMessage,
@@ -1161,9 +1219,9 @@ export function buildStateRatchetData(inventory: StateInventory): StateRatchetDa
     .sort(compareText);
 
   return {
-    socketCalls: bucketedRecord(socketCalls, bucketOfFile),
-    localStoreImports: bucketedRecord(localStoreImports, bucketOfFile),
-    subscribeModules: bucketedList(subscribeModules, bucketOfFile),
+    socketCalls,
+    localStoreImports: bucketedRecord(localStoreImports, (repoPath) => bucketOfLocalStoreImport(repoPath, prefixesByFeature)),
+    subscribeModules: bucketedList(subscribeModules, (repoPath) => bucketOfStoreModule(repoPath, prefixesByFeature)),
     unconvertedMutatingHandlers: bucketedHandlerCounts(inventory.unconvertedMutatingHandlerTypesByPath),
     legacyMutatingWithoutRequestId: bucketedList(inventory.legacyMutatingWithoutRequestId, bucketOfMessageType),
     legacyMutatingRepliesWithoutAppliedSeq: bucketedList(inventory.legacyMutatingRepliesWithoutAppliedSeq, bucketOfMessageType),

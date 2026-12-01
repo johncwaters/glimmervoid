@@ -122,7 +122,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     clearRequestTimer(pending);
     if (carryTimeLeftMs(pending) <= 0) return failUncarriedRequest(pending);
     const resentMarker = pending.delivery === 'sent' ? { resent: true, madeAgoMs: madeAgoMsOf(pending) } : {};
-    socket.send(JSON.stringify({ type: pending.type, requestId: pending.requestId, ...pending.payload, ...resentMarker }));
+    socket.send(JSON.stringify({ ...pending.payload, ...resentMarker, type: pending.type, requestId: pending.requestId }));
     pending.delivery = 'sent';
     pending.timer = setTimeout(() => failRequest(pending.requestId, REQUEST_TIMED_OUT_TEXT), pending.timeoutMs);
   }

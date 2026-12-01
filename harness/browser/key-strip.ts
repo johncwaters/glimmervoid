@@ -323,9 +323,33 @@ async function verifyCardFieldKeepsTyping(page: Page) {
   await page.locator(`${keyStrip} [data-key="ctrl"]`).tap();
 }
 
+async function waitForShownOutcome(page: Page, hasOutcome: boolean): Promise<void> {
+  const sessionUis = await page.evaluateHandle(async () => {
+    const registryUrl = '/session-card/card-registry.ts';
+    const { sessionUIs } = await import(registryUrl) as { sessionUIs: Map<string, { card: HTMLElement; unseenOutcome?: string | null }> };
+    return sessionUIs;
+  });
+  await page.waitForFunction(({ sessionUis, hasOutcome }) => {
+    const shown = [...sessionUis.values()].find((ui) => ui.card.closest('.phone-card-slot') !== null);
+    return shown !== undefined && Boolean(shown.unseenOutcome) === hasOutcome;
+  }, { sessionUis, hasOutcome }, { timeout: CONTEXT_TIMEOUT_MS });
+}
+
+async function verifyTypingClearsOutcome(page: Page, typeCommand: (command: string) => Promise<void>): Promise<void> {
+  await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+  await typeCommand('work');
+  await waitForContext(page, 'working');
+  await typeCommand('stop');
+  await waitForShownOutcome(page, true);
+  await typeCommand('');
+  await waitForShownOutcome(page, false);
+  await page.evaluate(() => Reflect.deleteProperty(document, 'visibilityState'));
+}
+
 export async function verifyTerminalTyping(page: Page, typeCommand: (command: string) => Promise<void>): Promise<string> {
   await typeCommand('stop');
   await waitForContext(page, 'ready');
+  await verifyTypingClearsOutcome(page, typeCommand);
   assert.equal(await page.locator('.phone-compose').count(), 0, 'the phone Terminal screen has no compose bar');
   await page.locator('.phone-key-more').click();
   assert.equal(await page.locator('.phone-key-more-sheet [data-key="raw"]').count(), 0, 'the More sheet has no Raw key');

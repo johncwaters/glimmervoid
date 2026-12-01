@@ -8,7 +8,9 @@ import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import { agentSummaryText, clampedBracketSides, installableAgentsText, decideFirstRunSteps, decideOnboardingStepReports, firstRunAgentChoices, foundReposText, gitRepoChoicesIn, lastActivityText, notificationChoiceSummary, onboardingStepReportKey, rootsToAutoSave, hasGitCheckoutIn, shownRepoChoices, UPCOMING_STEPS } from './first-run-checklist-core.ts';
 import type { FirstRunSteps, NotificationChoice, RepoChoice } from './first-run-checklist-core.ts';
 import { buildLockMark, playLockMarkThroughLight } from '../loading-unlock.ts';
-import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
+import { revealAddedSession } from '../session-actions.ts';
+import { addSessionFailureText } from '../session-actions-core.ts';
+import addSessionAction from '../state/actions/add-session.ts';
 import { suggestSessionName } from '../session-card/naming.ts';
 import { lastPathSegment, sessionNameBase } from '../add-session-core.ts';
 import { clock } from '#shared/clock.ts';
@@ -261,19 +263,18 @@ function startFirstSession(prompt: string) {
   startStatus.show('busy', 'Starting the session');
   const request = { name: suggestSessionName(sessionNameBase(repo.name)), path: repo.path, prompt, ...(chosenAgentId ? { agent: chosenAgentId } : {}) };
   pendingStart = (markEl ? playLockMarkThroughLight(markEl) : Promise.resolve())
-    .then(() => sendControlRequest('add-session', request, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS }))
-    .then((reply) => {
-      if (reply.type === 'add-session-result' && reply.ok) {
+    .then(() => addSessionAction({ ...request, failureWords: 'first-run' }))
+    .then((result) => {
+      if (result.ok) {
         startStatus.clear();
         reportFirstSessionStarted();
-        revealAddedSession(reply.sessionId);
+        if (result.reply.type === 'add-session-result' && result.reply.ok) revealAddedSession(result.reply.sessionId);
         return;
       }
-      startStatus.show('error', addSessionRefusalText(reply));
+      startStatus.show('error', result.cause === ANSWER_UNKNOWN_TEXT ? result.cause : addSessionFailureText(result.error.message, result.refusedReply));
     })
     .catch((reason: unknown) => {
-      const failureText = requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS);
-      startStatus.show('error', failureText === ANSWER_UNKNOWN_TEXT ? failureText : `The session was not added: ${failureText}`);
+      startStatus.show('error', addSessionFailureText(requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS), null));
     })
     .finally(() => {
       pendingStart = null;

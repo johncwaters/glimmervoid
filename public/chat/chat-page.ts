@@ -37,6 +37,7 @@ import { chatOutboxEntriesOf, watchChatOutbox } from '../state/collections/chat-
 import sessionsCollection from '../state/collections/sessions.ts';
 import chatCancelAction from '../state/actions/chat-cancel.ts';
 import chatSendAction from '../state/actions/chat-send.ts';
+import chatStopAction from '../state/actions/chat-stop.ts';
 import { cardPartOf, createChatWaits } from './chat-waits.ts';
 
 const CHAT_PAGE_ID = 'chat';
@@ -165,7 +166,7 @@ function attachChatListeners(targets: ChatListenerTargets): void {
     closeSessionPage();
   });
   root.addEventListener('chat-stop', () => {
-    sendControlMsg({ type: 'chat-stop', id: sessionId });
+    void chatStopAction({ id: sessionId, askedFrom: 'chat-page' });
   });
   root.addEventListener('chat-send-now', (event) => {
     const entryId = stringDetailOf(event, 'entryId');

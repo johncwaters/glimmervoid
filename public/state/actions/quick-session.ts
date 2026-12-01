@@ -1,5 +1,4 @@
-import type { ServerMessage } from '#shared/contracts/control-messages.ts';
-import { addSessionRefusalText } from '../../session-actions-core.ts';
+import { addSessionAgainFailureText } from '../../session-actions-core.ts';
 import { errorMessage } from '#shared/text.ts';
 import { defineAction } from '../define-action.ts';
 import sessionsCollection from '../collections/sessions.ts';
@@ -7,11 +6,6 @@ import { applyOptimisticPendingRequest, sessionPendingRequestKey } from '../sess
 
 interface QuickSessionInput {
   id: string;
-}
-
-function quickSessionFailureText(errorText: string, refusedReply: ServerMessage | null): string {
-  if (refusedReply) return addSessionRefusalText(refusedReply);
-  return `The session was not added: ${errorText} Add it again once the server answers.`;
 }
 
 const quickSessionAction = defineAction<QuickSessionInput>({
@@ -25,7 +19,7 @@ const quickSessionAction = defineAction<QuickSessionInput>({
   isReplyOk: (reply) => reply.type === 'add-session-result' && reply.ok,
   noticeSource: 'Add session',
   noticeSessionId: ({ id }) => id,
-  rollbackNotice: (error, _input, failure) => quickSessionFailureText(errorMessage(error), failure.refusedReply),
+  rollbackNotice: (error, _input, failure) => addSessionAgainFailureText(errorMessage(error), failure.refusedReply),
 });
 
 export default quickSessionAction;

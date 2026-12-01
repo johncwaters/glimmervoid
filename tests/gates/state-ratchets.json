@@ -1,137 +1,7 @@
 {
   "socketCalls": {
     "pending": {
-      "public/action-status.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/agent-logins.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/app.ts": {
-        "sendControlMsg": 2,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/board-session/board-session-view.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 4,
-        "onControlMessage": 0
-      },
       "public/chat/chat-page.ts": {
-        "sendControlMsg": 4,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/dialogs.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/github/lane-read-token-step.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/github/my-prs-panel.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 4,
-        "onControlMessage": 0
-      },
-      "public/health-monitor.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/host-ready/host-ready-rows.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 2,
-        "onControlMessage": 0
-      },
-      "public/notifications.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/onboarding/clone-jobs.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/onboarding/first-run-checklist.ts": {
-        "sendControlMsg": 3,
-        "sendControlRequest": 3,
-        "onControlMessage": 0
-      },
-      "public/onboarding/repo-roots-adder.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/packs/pack-approval-content.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/packs/pack-bridge-host.ts": {
-        "sendControlMsg": 2,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/packs/pack-settings-view.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/plan/plan-gate-panel.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/review/review-reader.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 2,
-        "onControlMessage": 0
-      },
-      "public/review/review-store.ts": {
-        "sendControlMsg": 7,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/secrets/commit-signing.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/secrets/github-connect.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/secrets/secrets-settings.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/server-power.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/session-actions.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/session-card/card-debug.ts": {
-        "sendControlMsg": 2,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/wake-timeline.ts": {
         "sendControlMsg": 1,
         "sendControlRequest": 0,
         "onControlMessage": 0
@@ -158,6 +28,11 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
+      "public/github/my-prs-panel.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 3,
+        "onControlMessage": 0
+      },
       "public/github/review-setup-card.ts": {
         "sendControlMsg": 1,
         "sendControlRequest": 1,
@@ -178,9 +53,29 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
+      "public/host-ready/host-ready-rows.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 2,
+        "onControlMessage": 0
+      },
       "public/radar/radar-panel.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 3,
+        "onControlMessage": 0
+      },
+      "public/review/review-store.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/secrets/commit-signing.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/secrets/github-connect.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/wargames/wargames-panel.ts": {
@@ -190,13 +85,83 @@
       }
     },
     "excluded": {
-      "public/doc-editor/doc-editor-ui.ts": {
+      "public/agent-logins.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
-      "public/session-card/terminal.ts": {
+      "public/board-session/board-session-view.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 4,
+        "onControlMessage": 0
+      },
+      "public/chat/chat-page.ts": {
         "sendControlMsg": 1,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/dialogs.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/github/lane-read-token-step.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/health-monitor.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/notifications.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/onboarding/clone-jobs.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/onboarding/first-run-checklist.ts": {
+        "sendControlMsg": 3,
+        "sendControlRequest": 2,
+        "onControlMessage": 0
+      },
+      "public/onboarding/repo-roots-adder.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/packs/pack-approval-content.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/packs/pack-bridge-host.ts": {
+        "sendControlMsg": 2,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/review/review-reader.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/review/review-store.ts": {
+        "sendControlMsg": 6,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/secrets/secrets-settings.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/session-card/card-debug.ts": {
+        "sendControlMsg": 2,
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
@@ -205,9 +170,9 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/whiteboard/board-store.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
+      "public/wake-timeline.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 0,
         "onControlMessage": 0
       },
       "public/whiteboard/board-tile-store.ts": {
@@ -215,10 +180,64 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       }
+    },
+    "unread": {
+      "public/action-status.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/app.ts": {
+        "sendControlMsg": 2,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/chat/chat-page.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/doc-editor/doc-editor-ui.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/github/my-prs-panel.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/packs/pack-bridge-host.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/packs/pack-settings-view.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/review/review-reader.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
+      "public/server-power.ts": {
+        "sendControlMsg": 1,
+        "sendControlRequest": 0,
+        "onControlMessage": 0
+      },
+      "public/whiteboard/board-store.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      }
     }
   },
   "localStoreImports": {
-    "pending": {
+    "pending": {},
+    "frozen": {},
+    "excluded": {
       "public/boot/client-errors.ts": 1,
       "public/boot/connection-screen.ts": 1,
       "public/notifications.ts": 1,
@@ -226,18 +245,15 @@
       "public/ui-prefs.ts": 1,
       "public/ui/store-signal.ts": 1,
       "public/your-day-tip.ts": 1
-    },
-    "frozen": {},
-    "excluded": {}
+    }
   },
   "subscribeModules": {
-    "pending": [
-      "public/github/github-prs-store.ts",
-      "public/github/my-prs-store.ts"
-    ],
+    "pending": [],
     "frozen": [
       "public/arena/race-store.ts",
       "public/community/community-store.ts",
+      "public/github/github-prs-store.ts",
+      "public/github/my-prs-store.ts",
       "public/github/review-queue-store.ts",
       "public/github/team-review-store.ts",
       "public/radar/radar-store.ts",

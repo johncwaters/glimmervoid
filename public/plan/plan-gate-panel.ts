@@ -1,7 +1,7 @@
 import type { PlanDecision, PlanGate } from '#shared/contracts/plan-gate.ts';
 import { PLAN_GATE_FEEDBACK_MAX_CHARS } from '#shared/contracts/plan-gate.ts';
-import { sendControlMsg } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
+import planDecisionAction from '../state/actions/plan-decision.ts';
 import { button } from '../ui/button.ts';
 import { findSessionUi } from '../session-card/card-registry.ts';
 import { parsePlanMarkdown } from './plan-markdown-core.ts';
@@ -15,7 +15,7 @@ const DECIDED_STATUS_TEXT: Readonly<Record<PlanGate['status'], string>> = {
 
 function sendPlanDecision(sessionId: string, decision: PlanDecision, feedback: string) {
   const trimmedFeedback = feedback.trim();
-  sendControlMsg({ type: 'plan-decision', id: sessionId, decision, ...(trimmedFeedback.length > 0 ? { feedback: trimmedFeedback } : {}) });
+  void planDecisionAction({ id: sessionId, decision, failureWords: 'card', ...(trimmedFeedback.length > 0 ? { feedback: trimmedFeedback } : {}) });
 }
 
 function buildPlanGatePanel(sessionId: string, planGate: PlanGate): HTMLElement {

@@ -4,7 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readTracked } from '../helpers/tracked-files.ts';
-import { ACTION_RATCHET_BUCKETS, RATCHET_BUCKETS, bucketMeasureViolations, measureOf } from '../helpers/ratchet-buckets.ts';
+import { ACTION_RATCHET_BUCKETS, FROZEN_STORE_REASONS, LOCAL_STORE_IMPORT_REASONS, RATCHET_BUCKETS, SOCKET_RATCHET_BUCKETS, bucketMeasureViolations, measureOf } from '../helpers/ratchet-buckets.ts';
+import { frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../helpers/frozen-paths.ts';
 import type { ActionBuckets, BucketMeasure, Buckets } from '../helpers/ratchet-buckets.ts';
 import {
   STATE_RATCHETS_RELATIVE_PATH,
@@ -18,10 +19,10 @@ import type { StateRatchetData } from '../../scripts/state-inventory.ts';
 
 const GATE_FILE = 'tests/gates/state-ratchet-buckets.test.ts';
 
-const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> & { unsent?: BucketMeasure } } = {
-  socketCalls: { pending: { entries: 27, total: 55 }, frozen: { entries: 10, total: 20 }, excluded: { entries: 5, total: 5 } },
-  localStoreImports: { pending: { entries: 7, total: 7 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
-  subscribeModules: { pending: { entries: 2, total: 2 }, frozen: { entries: 7, total: 7 }, excluded: { entries: 1, total: 1 } },
+const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> & { unsent?: BucketMeasure; unread?: BucketMeasure } } = {
+  socketCalls: { pending: { entries: 1, total: 1 }, frozen: { entries: 15, total: 29 }, excluded: { entries: 19, total: 34 }, unread: { entries: 10, total: 11 } },
+  localStoreImports: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 7, total: 7 } },
+  subscribeModules: { pending: { entries: 0, total: 0 }, frozen: { entries: 9, total: 9 }, excluded: { entries: 1, total: 1 } },
   unconvertedMutatingHandlers: { pending: { entries: 0, total: 0 }, frozen: { entries: 5, total: 16 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingWithoutRequestId: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 0, total: 0 } },
   legacyMutatingRepliesWithoutAppliedSeq: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 15 }, excluded: { entries: 0, total: 0 } },
@@ -43,14 +44,15 @@ function countsOf(value: BucketValue): readonly string[] | Readonly<Record<strin
   return countsByKey;
 }
 
-function measuredBucketsOf(buckets: Buckets<BucketValue> & { unsent?: BucketValue }): Buckets<BucketMeasure> & { unsent?: BucketMeasure } {
+function measuredBucketsOf(buckets: Buckets<BucketValue> & { unsent?: BucketValue; unread?: BucketValue }): Buckets<BucketMeasure> & { unsent?: BucketMeasure; unread?: BucketMeasure } {
   const measured = {
+    ...(buckets.unsent === undefined ? {} : { unsent: measureOf(countsOf(buckets.unsent)) }),
+    ...(buckets.unread === undefined ? {} : { unread: measureOf(countsOf(buckets.unread)) }),
     pending: measureOf(countsOf(buckets.pending)),
     frozen: measureOf(countsOf(buckets.frozen)),
     excluded: measureOf(countsOf(buckets.excluded)),
   };
-  if (buckets.unsent === undefined) return measured;
-  return { ...measured, unsent: measureOf(countsOf(buckets.unsent)) };
+  return measured;
 }
 
 function measureViolationsIn(ratchets: StateRatchetData, recorded: typeof RECORDED_MEASURES): string[] {
@@ -105,10 +107,12 @@ function pendingGrowthViolationsIn(ratchets: StateRatchetData, baseRatchets: Rea
   );
 }
 
+const EXTRA_BUCKETS_BY_LIST: Readonly<Record<string, readonly string[]>> = { legacyMutatingActions: ACTION_RATCHET_BUCKETS, socketCalls: SOCKET_RATCHET_BUCKETS };
+
 test('state-ratchets.json is exactly what scripts/state-inventory.ts computes, every list split into pending, frozen and excluded', () => {
   const freshRatchets = buildStateRatchetData(collectStateInventory());
   for (const [listName, buckets] of Object.entries(freshRatchets)) {
-    const expectedBuckets = listName === 'legacyMutatingActions' ? ACTION_RATCHET_BUCKETS : RATCHET_BUCKETS;
+    const expectedBuckets = EXTRA_BUCKETS_BY_LIST[listName] ?? RATCHET_BUCKETS;
     assert.deepEqual(Object.keys(buckets), [...expectedBuckets], `${listName} must hold exactly ${expectedBuckets.join(', ')}`);
   }
   assert.equal(
@@ -121,6 +125,17 @@ test('state-ratchets.json is exactly what scripts/state-inventory.ts computes, e
 test('pending only shrinks and frozen and excluded stay exact against the recorded measures', () => {
   const violations = measureViolationsIn(buildStateRatchetData(collectStateInventory()), RECORDED_MEASURES);
   assert.deepEqual(violations, [], `State ratchet bucket violations:\n  ${violations.join('\n  ')}`);
+});
+
+test('every reasoned exclusion names a file the inventory still holds, and each frozen store is imported by the frozen file its reason names', () => {
+  const ratchets = buildStateRatchetData(collectStateInventory());
+  assert.deepEqual(Object.keys(ratchets.localStoreImports.excluded).sort(), Object.keys(LOCAL_STORE_IMPORT_REASONS).sort());
+  for (const [storePath, reason] of Object.entries(FROZEN_STORE_REASONS)) {
+    assert.ok(ratchets.subscribeModules.frozen.includes(storePath), `${storePath} no longer exports subscribe*: remove its reason`);
+    const subscriberPath = /public\/\S+\.ts/.exec(reason)?.[0] ?? '';
+    assert.notEqual(frozenFeatureOfPath(subscriberPath, readFrozenPathPrefixesByFeature()), null, `${subscriberPath} is not frozen`);
+    assert.ok(readTracked(subscriberPath).includes(`/${path.posix.basename(storePath)}'`), `${subscriberPath} no longer imports ${storePath}`);
+  }
 });
 
 test('no pending entry joins or grows against the mainline merge base, so a swap inside a bucket fails too', (testContext) => {
@@ -190,5 +205,30 @@ test('a mutating type nothing on the dashboard path names is unsent, and any pla
     assert.ok(planted.pending.includes('kill') && !planted.unsent.includes('kill'), `${sender.name} must move kill back to pending`);
     const violations = measureViolationsIn({ ...committed, legacyMutatingActions: planted }, RECORDED_MEASURES);
     assert.ok(violations.some((entry) => entry.startsWith('legacyMutatingActions.pending grew')), `${sender.name}: ${violations.join(' | ')}`);
+  }
+});
+
+const PLANTED_DISMISS_SENDS: readonly { source: string; bucket: 'pending' | 'excluded' | 'unread' }[] = [
+  { source: "sendControlMsg({ type: 'dismiss', id });\n", bucket: 'pending' },
+  { source: "void sendControlRequest('dismiss', { id });\n", bucket: 'pending' },
+  { source: "sendControlMsg({ type: 'alert-seen', id });\n", bucket: 'excluded' },
+  { source: "sendControlMsg({ type: 'alert-seen', ...message });\n", bucket: 'unread' },
+  { source: "sendControlMsg({ type: 'alert-seen', type: 'dismiss' });\n", bucket: 'unread' },
+  { source: "sendControlMsg({ id, type: 'dismiss' });\n", bucket: 'unread' },
+  { source: "sendControlMsg({ type: 'alert-seen', text: '}', ...message });\n", bucket: 'unread' },
+  { source: "sendControlMsg({ type: 'whiteboard-delete', id });\n", bucket: 'pending' },
+  { source: "void sendControlRequest(type, { id });\n", bucket: 'unread' },
+  { source: "const send = sendControlMsg;\n", bucket: 'unread' },
+];
+
+test('a planted direct send is pending when its literal type is mutating, in the terminal files too, and unread when its type cannot be read', () => {
+  const { sourceFiles, handlerFiles, sharedFiles } = readStateInventorySources();
+  for (const { source, bucket } of PLANTED_DISMISS_SENDS) {
+    const plantedPath = 'public/session-card/terminal-planted.ts';
+    const planted = buildStateRatchetData(collectStateInventoryFromFiles([...sourceFiles, { path: plantedPath, content: source }], handlerFiles, sharedFiles));
+    const foundIn = SOCKET_RATCHET_BUCKETS.filter((bucketName) => Object.hasOwn(planted.socketCalls[bucketName], plantedPath));
+    assert.deepEqual(foundIn, [bucket], source);
+    const violations = measureViolationsIn(planted, RECORDED_MEASURES);
+    assert.ok(violations.some((entry) => entry.startsWith(`socketCalls.${bucket}`)), `${source}: ${violations.join(' | ')}`);
   }
 });

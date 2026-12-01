@@ -1,6 +1,7 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS } from '../../action-status.ts';
 import { sendControlRequest } from '../../control-ws.ts';
+import { addSessionAgainFailureText, addSessionFailureText } from '../../session-actions-core.ts';
 import { defineAction } from '../define-action.ts';
 import studioCollection, { applyStudioReply } from '../collections/studio.ts';
 import { applyOptimisticRepoBranchAgent } from '../studio-core.ts';
@@ -35,12 +36,13 @@ interface AddSessionInput {
   setup?: unknown;
   studio?: boolean;
   timeoutMs?: number;
+  failureWords?: 'quick-add' | 'first-run';
 }
 
 const addSessionAction = defineAction<AddSessionInput>({
   type: 'add-session',
   timeoutMs: (input) => input.timeoutMs ?? DEFAULT_REPLY_TIMEOUT_MS,
-  payload: ({ timeoutMs: _timeoutMs, ...wirePayload }) => wirePayload,
+  payload: ({ timeoutMs: _timeoutMs, failureWords: _failureWords, ...wirePayload }) => wirePayload,
   optimistic: (input, apply) => {
     if (input.studio !== true || !input.agent) return;
     apply(studioCollection, (draft) => {
@@ -57,8 +59,10 @@ const addSessionAction = defineAction<AddSessionInput>({
     }
   },
   noticeSource: 'Add session',
-  rollbackNotice: (error, input) => {
+  rollbackNotice: (error, input, failure) => {
     const detail = error instanceof Error ? error.message : String(error);
+    if (input.failureWords === 'quick-add') return addSessionAgainFailureText(detail, failure.refusedReply);
+    if (input.failureWords === 'first-run') return addSessionFailureText(detail, failure.refusedReply);
     if (input.studio === true) return `The Studio repo was not opened: ${detail}`;
     return `The session was not added: ${detail}`;
   },

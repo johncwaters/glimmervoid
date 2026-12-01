@@ -1,9 +1,8 @@
-import { clearHeaderError, DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from './action-status.ts';
-import { ANSWER_UNKNOWN_TEXT, sendControlRequest } from './control-ws.ts';
+import { clearHeaderError, reportHeaderError } from './action-status.ts';
 import type { SessionRow } from './attention-core.ts';
 import { buildSessionRows } from './attention-core.ts';
 import type { SessionOpenStatePolicy } from './session-actions-core.ts';
-import { addSessionRefusalText, decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
+import { decideSessionOpenAction, pickRestorableSessionId } from './session-actions-core.ts';
 import { runSessionAction } from './session-card/card-actions.ts';
 import { removeActionLabel } from './session-card/agent-core.ts';
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
@@ -12,6 +11,7 @@ import { sessionName, sessionUIs } from './session-card/card-registry.ts';
 import { suggestSessionName } from './session-card/naming.ts';
 import { isStudioSession } from './board-session/studio-target.ts';
 import { getSelectedId, setSelectedId } from './review/selection.ts';
+import addSessionAction from './state/actions/add-session.ts';
 import dismissAction from './state/actions/dismiss.ts';
 import removeSessionAction from './state/actions/remove-session.ts';
 import quickSessionAction from './state/actions/quick-session.ts';
@@ -94,19 +94,8 @@ export function revealAddedSession(sessionId: string | null | undefined) {
 }
 
 async function requestQuickAdd(path: string, label: string | null | undefined) {
-  try {
-    const name = suggestSessionName(label);
-    const reply = await sendControlRequest('add-session', { name, path }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
-    if (reply.type === 'add-session-result' && reply.ok) {
-      revealAddedSession(reply.sessionId);
-      return;
-    }
-    reportHeaderError({ source: ADD_SESSION_ERROR_SOURCE, message: addSessionRefusalText(reply) });
-  } catch (reason) {
-    const failureText = requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS);
-    const message = failureText === ANSWER_UNKNOWN_TEXT ? failureText : `The session was not added: ${failureText} Add it again once the server answers.`;
-    reportHeaderError({ source: ADD_SESSION_ERROR_SOURCE, message });
-  }
+  const result = await addSessionAction({ name: suggestSessionName(label), path, failureWords: 'quick-add' });
+  if (result.ok && result.reply.type === 'add-session-result' && result.reply.ok) revealAddedSession(result.reply.sessionId);
 }
 
 export function quickAddSession(path: string | null | undefined, label: string | null | undefined) {
@@ -236,4 +225,4 @@ export function requestSessionRemovalNow(id: string) {
   void requestCheckedSessionRemoval(ui, id, false);
 }
 
-export { addSessionRefusalText };
+export { addSessionRefusalText } from './session-actions-core.ts';

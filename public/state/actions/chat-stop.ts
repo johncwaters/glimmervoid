@@ -5,25 +5,29 @@ import { applyOptimisticChatStop } from '../sessions-core.ts';
 interface ChatStopInput {
   id: string;
   entryId?: string;
+  askedFrom?: 'chat-page';
 }
 
 const chatStopAction = defineAction<ChatStopInput>({
   type: 'chat-stop',
   payload: ({ id, entryId }) => (entryId === undefined ? { id } : { id, entryId }),
-  optimistic: ({ id }, apply) => {
+  optimistic: ({ id, askedFrom }, apply) => {
+    if (askedFrom === 'chat-page') return;
     apply(sessionsCollection, (draft) => {
       applyOptimisticChatStop(draft, id);
     });
   },
   isReplyOk: (reply) => reply.type === 'session-action-result' && reply.ok,
-  onReply: (reply, { id }) => {
+  onReply: (reply, { id, askedFrom }) => {
+    if (askedFrom === 'chat-page') return;
     if (reply.type === 'session-action-result' && reply.ok) {
       applyChatStopReply(reply, id);
     }
   },
   noticeSource: 'Chat',
-  rollbackNotice: (error) => {
+  rollbackNotice: (error, input, failure) => {
     const detail = error instanceof Error ? error.message : String(error);
+    if (input.askedFrom === 'chat-page' && failure.refusedReply) return detail;
     return `Could not stop turn: ${detail}`;
   },
 });
