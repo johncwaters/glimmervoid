@@ -274,6 +274,7 @@ body {
 
 .sr-only,
 .phone-topbar .connection-label,
+.phone-terminal-badge .session-account,
 html[data-layout="phone"] .add-session-actions .action-status-text,
 .header-connection:is([data-state="connected"], [data-state="connecting"]) .connection-label {
   position: absolute;

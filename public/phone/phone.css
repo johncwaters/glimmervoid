@@ -117,6 +117,7 @@ html[data-layout="phone"] .session-row-item:has(> .session-row.focused) { outlin
   font-variant-numeric: tabular-nums;
 }
 .phone-terminal-elapsed:empty { display: none; }
+.phone-terminal-badge .session-account-switch { display: none; }
 
 .phone-terminal-actions { flex: 0 0 auto; display: flex; align-items: center; }
 .phone-terminal-actions:empty { display: none; }

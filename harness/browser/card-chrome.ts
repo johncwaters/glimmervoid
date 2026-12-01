@@ -626,14 +626,50 @@ async function verifyTitleEditor({ page, faults, sessionId, shotPrefix }: CardCh
   if (isPhone) await verifyKeyStripAfterTitle(page, title);
 }
 
+function readPhoneBar(page: Page): Promise<{ accountWords: string; accountWidth: number; isSwitchShown: boolean; isNameWhole: boolean; nameWidth: number; nameLeft: number; nameTop: number; barHeight: number }> {
+  return page.evaluate((nameSelector) => {
+    const find = (selector: string): HTMLElement => {
+      const found = document.querySelector<HTMLElement>(selector);
+      if (!found) throw new Error(`no ${selector}`);
+      return found;
+    };
+    const name = find(nameSelector);
+    const account = find('.phone-terminal-badge .session-account');
+    const nameBox = name.getBoundingClientRect();
+    return {
+      accountWords: account.hidden ? '' : account.textContent ?? '',
+      accountWidth: account.getBoundingClientRect().width,
+      isSwitchShown: find('.phone-terminal-badge .session-account-switch').checkVisibility(),
+      isNameWhole: name.scrollWidth <= name.clientWidth,
+      nameWidth: nameBox.width,
+      nameLeft: nameBox.left,
+      nameTop: nameBox.top,
+      barHeight: find('.phone-terminal-bar').getBoundingClientRect().height,
+    };
+  }, PHONE_NAME_SELECTOR);
+}
+
 async function verifyWakeChip({ page, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
   const chip = page.locator(`[data-wake-chip-for="${sessionId}"] .session-wake-chip`);
   assert.equal(await chip.count(), 0, 'a session with no wake shows no chip');
+  const isPhone = await page.locator(PHONE_NAME_SELECTOR).isVisible();
+  const barBeforeChip = isPhone ? await readPhoneBar(page) : null;
+  if (barBeforeChip) {
+    await page.screenshot({ path: `${shotPrefix}--no-wake-chip.png` });
+    assert.equal(barBeforeChip.accountWords, 'This machine', 'the phone bar keeps the account words for assistive tech');
+    assert.ok(barBeforeChip.accountWidth <= 1 && !barBeforeChip.isSwitchShown, `the account gives its room to the name (${JSON.stringify(barBeforeChip)})`);
+    assert.ok(barBeforeChip.isNameWhole, `the phone bar shows the whole name with no wake set (${JSON.stringify(barBeforeChip)})`);
+  }
   const nextFireAt = await page.evaluate(() => new Date().setHours(23, 59, 0, 0));
   const wake = { id: 'w1', kind: 'in', pattern: null, text: 'check the build', nextFireAt, nextFire: '' };
   await ingestFrame(page, { type: 'session-wakes', id: sessionId, wakes: [wake] });
   assert.match(await chip.innerText(), /wake 23:59/);
   await page.screenshot({ path: `${shotPrefix}--wake-chip.png` });
+  if (barBeforeChip) {
+    const barWithChip = await readPhoneBar(page);
+    console.log(`phone bar without a chip ${JSON.stringify(barBeforeChip)}, with one ${JSON.stringify(barWithChip)}`);
+    assert.deepEqual({ height: barWithChip.barHeight, left: barWithChip.nameLeft, top: barWithChip.nameTop }, { height: barBeforeChip.barHeight, left: barBeforeChip.nameLeft, top: barBeforeChip.nameTop }, 'a wake chip moves neither the phone bar nor the name');
+  }
   const dialog = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: 'Wakes' }) });
   for (const open of [() => chip.click(), () => chip.press('Enter')]) {
     await open();
