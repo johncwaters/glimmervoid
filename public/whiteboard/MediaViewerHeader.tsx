@@ -7,7 +7,7 @@ interface MediaViewerHeaderActions {
   onClose: () => void;
 }
 
-export interface MediaViewerHeaderHandle {
+interface MediaViewerHeaderHandle {
   showTitle: (title: string) => void;
   showDownload: (isDownloadShown: boolean) => void;
 }

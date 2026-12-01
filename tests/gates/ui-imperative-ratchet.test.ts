@@ -106,6 +106,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/ui/switch.ts': { el: 1, addEventListener: 1 },
     'public/ui/tag.ts': { el: 1, addEventListener: 0 },
     'public/ui/text-input.ts': { el: 2, addEventListener: 2 },
+    'public/whiteboard/MediaViewerHeader.tsx': { el: 0, addEventListener: 1 },
     'public/whiteboard/board-context-menu.ts': { el: 3, addEventListener: 4 },
     'public/whiteboard/board-edit.ts': { el: 1, addEventListener: 22 },
     'public/whiteboard/board-inspect.ts': { el: 30, addEventListener: 6 },
