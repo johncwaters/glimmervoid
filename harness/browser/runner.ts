@@ -1196,6 +1196,7 @@ function createNoopControlFaults(): ControlFaultController {
     failRequestType() {},
     clearFailedRequestTypes() {},
     stubRequestReply() {},
+    async whenRequestSettled() {},
     clearStubbedReplies() {},
     syncSeqFloor() {},
     async dropControlSocketFor() {},
@@ -1226,18 +1227,24 @@ function scheduleSocketSend(
   target: WebSocketRoute,
   payload: string | Buffer,
   delayMs: number,
-): void {
-  if (routed.isSilenced || routed.isClosed) return;
-  if (delayMs <= 0) {
-    try { target.send(payload); } catch {}
-    return;
-  }
-  const timer = setTimeout(() => {
-    routed.timers.delete(timer);
+): Promise<void> {
+  return new Promise((resolve) => {
     if (routed.isSilenced || routed.isClosed) return;
-    try { target.send(payload); } catch {}
-  }, delayMs);
-  routed.timers.add(timer);
+    const send = () => {
+      try { target.send(payload); } catch {}
+      resolve();
+    };
+    if (delayMs <= 0) {
+      send();
+      return;
+    }
+    const timer = setTimeout(() => {
+      routed.timers.delete(timer);
+      if (routed.isSilenced || routed.isClosed) return;
+      send();
+    }, delayMs);
+    routed.timers.add(timer);
+  });
 }
 
 async function routeDashboardSockets(page: Page): Promise<{
@@ -1259,6 +1266,17 @@ async function routeDashboardSockets(page: Page): Promise<{
   let isCountingClientFrames = false;
   let countedClientFrames: string[] = [];
   const snapshotWaiters = new Set<() => void>();
+  let settledRequestTypes = new Set<string>();
+  const settleWaitersByRequestType = new Map<string, Set<() => void>>();
+  const markSettledOnceSent = (requestType: string, answerSends: readonly Promise<void>[]) => {
+    const settledSinceReset = settledRequestTypes;
+    void Promise.all(answerSends).then(() => {
+      settledSinceReset.add(requestType);
+      if (settledSinceReset !== settledRequestTypes) return;
+      for (const resolve of settleWaitersByRequestType.get(requestType) ?? []) resolve();
+      settleWaitersByRequestType.delete(requestType);
+    });
+  };
 
   await page.routeWebSocket(isDashboardSocketUrl, (pageSide) => {
     const socketUrl = new URL(pageSide.url());
@@ -1291,7 +1309,7 @@ async function routeDashboardSockets(page: Page): Promise<{
         if (frameType !== null && requestId !== null && failedRequestTypes.has(frameType)) {
           const errorMessage = failedRequestTypes.get(frameType) ?? `Injected failure for ${frameType}`;
           const errorFrame = JSON.stringify({ type: 'error', requestId, message: errorMessage });
-          scheduleSocketSend(routed, pageSide, errorFrame, replyDelayMsFor(frameType));
+          markSettledOnceSent(frameType, [scheduleSocketSend(routed, pageSide, errorFrame, replyDelayMsFor(frameType))]);
           return;
         }
         if (frameType !== null && requestId !== null && frame !== null && stubbedRequestResponders.has(frameType)) {
@@ -1301,10 +1319,11 @@ async function routeDashboardSockets(page: Page): Promise<{
             lastObservedServerSeq += 1;
             const nextSeq = lastObservedServerSeq;
             const synthetic = responder(frame, nextSeq);
-            scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.reply, requestId }), replyDelayMsFor(frameType));
+            const answerSends = [scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.reply, requestId }), replyDelayMsFor(frameType))];
             if (synthetic.push) {
-              scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.push, seq: nextSeq }), pushDelayMs);
+              answerSends.push(scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.push, seq: nextSeq }), pushDelayMs));
             }
+            markSettledOnceSent(frameType, answerSends);
             return;
           }
         }
@@ -1357,7 +1376,7 @@ async function routeDashboardSockets(page: Page): Promise<{
       if (repliedRequestId !== null) heldRequestTypeByRequestId.delete(repliedRequestId);
       const frameDelayMs = heldRequestType === undefined ? controlServerFrameDelayMs(frame, { replyDelayMs, pushDelayMs }) : replyDelayMsFor(heldRequestType);
       if (frameDelayMs > 0) {
-        scheduleSocketSend(routed, pageSide, outboundPayload, frameDelayMs);
+        void scheduleSocketSend(routed, pageSide, outboundPayload, frameDelayMs);
         return;
       }
       pageSide.send(outboundPayload);
@@ -1403,6 +1422,14 @@ async function routeDashboardSockets(page: Page): Promise<{
     },
     stubRequestReply(requestType, responder) {
       stubbedRequestResponders.set(requestType, responder);
+    },
+    whenRequestSettled(requestType) {
+      if (settledRequestTypes.has(requestType)) return Promise.resolve();
+      return new Promise((resolve) => {
+        const waiters = settleWaitersByRequestType.get(requestType) ?? new Set();
+        waiters.add(resolve);
+        settleWaitersByRequestType.set(requestType, waiters);
+      });
     },
     clearStubbedReplies() {
       stubbedRequestResponders.clear();
@@ -1455,6 +1482,8 @@ async function routeDashboardSockets(page: Page): Promise<{
       overriddenFieldsByServerFrameType.clear();
       failedRequestTypes.clear();
       stubbedRequestResponders.clear();
+      settledRequestTypes = new Set();
+      settleWaitersByRequestType.clear();
       reconnectBlockedUntilMs = 0;
       isCountingClientFrames = false;
       countedClientFrames = [];

@@ -962,11 +962,10 @@ async function clickPastedClone(page: Page, source: string): Promise<void> {
   }, { containerId: CLONE_ADDER_CONTAINER_ID, cloneSource: source });
 }
 
-function registerPastedCloneAction(page: Page, optimisticSuffix: string, fireSelector: string | null, source: string): Promise<void> {
-  return page.evaluate(({ containerId, suffix, buttonSelector, cloneSource }) => {
+function registerPastedCloneAction(page: Page, requestType: 'start-repository-clones' | 'cancel-repository-clone', optimisticSuffix: string, fireSelector: string | null, source: string): Promise<void> {
+  return page.evaluate(({ containerId, suffix, buttonSelector, cloneSource, requestType }) => {
     const container = document.getElementById(containerId);
     const readStatus = (): string => container?.querySelector<HTMLElement>('.repo-roots-adder-url-progress [role="status"]')?.textContent ?? '';
-    const before = readStatus();
     Reflect.set(window, '__continuityActiveAction', {
       readValue: readStatus,
       isOptimisticShown: () => readStatus().endsWith(suffix),
@@ -982,22 +981,10 @@ function registerPastedCloneAction(page: Page, optimisticSuffix: string, fireSel
             input.closest('.repo-roots-adder-row')?.querySelector<HTMLButtonElement>('button')?.click();
           }
         }
-        Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
-          const deadline = performance.now() + 4000;
-          let sawOptimistic = false;
-          const poll = (): void => {
-            const status = readStatus();
-            sawOptimistic ||= status.endsWith(suffix);
-            const isSettledBack = sawOptimistic && status === before;
-            const isServerShown = sawOptimistic && !status.endsWith(suffix) && status !== before;
-            if (isSettledBack || isServerShown || performance.now() > deadline) { resolve(); return; }
-            setTimeout(poll, 20);
-          };
-          poll();
-        }));
+        Reflect.set(window, '__continuityActionPromise', (Reflect.get(window, '__continuityRequestSettled') as (requestType: string) => Promise<void>)(requestType));
       },
     });
-  }, { containerId: CLONE_ADDER_CONTAINER_ID, suffix: optimisticSuffix, buttonSelector: fireSelector, cloneSource: source });
+  }, { containerId: CLONE_ADDER_CONTAINER_ID, suffix: optimisticSuffix, buttonSelector: fireSelector, cloneSource: source, requestType });
 }
 
 
@@ -1154,6 +1141,7 @@ function continuityAccountOf(login: SignInCaseLogin): Record<string, unknown> {
 async function openContinuitySignInDialog(page: Page, faults: ControlFaultController, login: SignInCaseLogin | null): Promise<void> {
   await preloadModules(page, [MODULE_URLS.dialogs, MODULE_URLS.agentAccountsCollection, MODULE_URLS.defineCollection]);
   const accounts = login === null ? [] : [continuityAccountOf(login)];
+  faults.overrideServerFrames('agent-accounts', { accounts });
   faults.stubRequestReply('get-agent-accounts', (_frame, nextSeq) => ({
     reply: { type: 'agent-accounts', accounts, seq: nextSeq },
   }));
@@ -1233,7 +1221,6 @@ const SECRETS_CASE_CONTAINER_ID = 'continuity-secrets-case';
 const SECRETS_CASE_PROJECT = 'continuity-project';
 const SECRETS_CASE_APPROVAL = 'CONTINUITY_TOKEN';
 const SECRETS_CASE_AGE_NAME = 'CONTINUITY_AGE';
-const SECRETS_ACTION_SETTLE_MS = 6000;
 
 async function mountContinuitySecretsPage(page: Page): Promise<void> {
   await preloadModules(page, [MODULE_URLS.secretsSettings, MODULE_URLS.secretApprovalsCollection, MODULE_URLS.defineCollection]);
@@ -1272,7 +1259,7 @@ function secretsActionCase(name: 'secret-revoke' | 'age-file-remove', rowTitle: 
           push: { type: 'secret-approvals', ...remaining },
         }));
       }
-      await page.evaluate(({ containerId, title, action, settleMs }) => {
+      await page.evaluate(({ containerId, title, action, requestType }) => {
         const rowOf = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>(`#${containerId} article`)].find((article) => article.querySelector('h2')?.textContent === title) ?? null;
         const readValue = (): string => (rowOf() ? 'shown' : 'gone');
         Reflect.set(window, '__continuityActiveAction', {
@@ -1280,10 +1267,10 @@ function secretsActionCase(name: 'secret-revoke' | 'age-file-remove', rowTitle: 
           isOptimisticShown: () => readValue() === 'gone',
           fire: () => {
             rowOf()?.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`)?.click();
-            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }));
+            Reflect.set(window, '__continuityActionPromise', (Reflect.get(window, '__continuityRequestSettled') as (requestType: string) => Promise<void>)(requestType));
           },
         });
-      }, { containerId: SECRETS_CASE_CONTAINER_ID, title: rowTitle, action: buttonAction, settleMs: SECRETS_ACTION_SETTLE_MS });
+      }, { containerId: SECRETS_CASE_CONTAINER_ID, title: rowTitle, action: buttonAction, requestType: name });
       return { cleanup: () => unmountContinuitySecretsPage(page) };
     },
   };
@@ -1626,7 +1613,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       }
       if (layout === 'phone') await page.locator(PHONE_SESSION_TAB_SELECTOR).first().click();
       await page.locator('.secret-request-field-input').fill(CONTINUITY_SECRET_VALUE);
-      await page.evaluate(({ sessionsUrl, settleMs, refusedText, typedValue }) => {
+      await page.evaluate(({ sessionsUrl, refusedText, typedValue }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
         const choiceButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('.secret-request-actions button')];
         const pressedButton = choiceButtons().find((choice) => choice.textContent === 'Allow once');
@@ -1652,10 +1639,10 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           fire: () => {
             pressedButton?.focus();
             pressedButton?.click();
-            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }));
+            Reflect.set(window, '__continuityActionPromise', (Reflect.get(window, '__continuityRequestSettled') as (requestType: string) => Promise<void>)('secret-decision'));
           },
         });
-      }, { sessionsUrl: MODULE_URLS.sessionsCollection, settleMs: SECRETS_ACTION_SETTLE_MS, refusedText: SECRET_DECISION_REFUSED_TEXT, typedValue: CONTINUITY_SECRET_VALUE });
+      }, { sessionsUrl: MODULE_URLS.sessionsCollection, refusedText: SECRET_DECISION_REFUSED_TEXT, typedValue: CONTINUITY_SECRET_VALUE });
       return {
         cleanup: async () => {
           const said = await page.evaluate(() => {
@@ -1691,7 +1678,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           push: wakesMessage(sessionId, ['w1']),
         }));
       }
-      await page.evaluate(({ wakesUrl, id, settleMs, refusedText }) => {
+      await page.evaluate(({ wakesUrl, id, refusedText }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
         (cache[wakesUrl].openSessionWakes as (wakesSessionId: string) => void)(id);
         const cancelButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.session-wake-rows button[aria-label="Cancel wake w2"]');
@@ -1710,10 +1697,10 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           fire: () => {
             pressedButton?.focus();
             pressedButton?.click();
-            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }));
+            Reflect.set(window, '__continuityActionPromise', (Reflect.get(window, '__continuityRequestSettled') as (requestType: string) => Promise<void>)('cancel-wake'));
           },
         });
-      }, { wakesUrl: MODULE_URLS.sessionWakes, id: sessionId, settleMs: SECRETS_ACTION_SETTLE_MS, refusedText: CANCEL_WAKE_REFUSED_TEXT });
+      }, { wakesUrl: MODULE_URLS.sessionWakes, id: sessionId, refusedText: CANCEL_WAKE_REFUSED_TEXT });
       return {
         cleanup: async () => {
           const said = await page.evaluate((refusedText) => ({
@@ -2627,7 +2614,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           isOptimisticShown: () => readShownStore() === JSON.stringify({ continuityKey: 'saved' }),
           fire: () => {
             panel.sendToHost({ v: 1, kind: 'store-set', key: 'continuityKey', value: 'saved' });
-            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => { setTimeout(resolve, 2500); }));
+            Reflect.set(window, '__continuityActionPromise', (Reflect.get(window, '__continuityRequestSettled') as (requestType: string) => Promise<void>)('pack-data-set'));
           },
         });
       });
@@ -2650,7 +2637,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'cloning')] },
         }));
       }
-      await registerPastedCloneAction(page, ': Queued', null, source);
+      await registerPastedCloneAction(page, 'start-repository-clones', ': Queued', null, source);
       return { cleanup: () => unmountContinuityCloneAdder(page) };
     },
   },
@@ -2673,7 +2660,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'cancelled')] },
         }));
       }
-      await registerPastedCloneAction(page, ': Cancelled', 'button[aria-label="Cancel the clone of the pasted URL"]', source);
+      await registerPastedCloneAction(page, 'cancel-repository-clone', ': Cancelled', 'button[aria-label="Cancel the clone of the pasted URL"]', source);
       return { cleanup: () => unmountContinuityCloneAdder(page) };
     },
   },
@@ -3396,6 +3383,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
       const { page, layout, faults } = ctx;
       await openFocusBoard(page, layout);
       await preloadModules(page, [MODULE_URLS.agentAccountsCollection, MODULE_URLS.defineCollection]);
+      faults.overrideServerFrames('agent-accounts', { accounts: [continuityAccountOf('signed-out')] });
       faults.stubRequestReply('get-agent-accounts', (_frame, nextSeq) => ({
         reply: { type: 'agent-accounts', accounts: [continuityAccountOf('signed-out')], seq: nextSeq },
       }));

@@ -32,6 +32,7 @@ export interface ControlFaultController {
   failRequestType(requestType: string, errorMessage?: string): void;
   clearFailedRequestTypes(): void;
   stubRequestReply(requestType: string, responder: StubReplyResponder): void;
+  whenRequestSettled(requestType: string): Promise<void>;
   clearStubbedReplies(): void;
   syncSeqFloor(seq: number): void;
   dropControlSocketFor(durationMs: number): Promise<void>;
@@ -122,17 +123,18 @@ async function clearActiveAction(page: Page): Promise<void> {
   });
 }
 
-async function waitPendingActionInPage(page: Page, timeoutMs: number): Promise<void> {
-  await page.evaluate(async (settleMs) => {
+async function waitPendingActionInPage(page: Page, timeoutMs: number): Promise<string | null> {
+  const isSettled = await page.evaluate(async (settleMs) => {
     const pending = Reflect.get(window, '__continuityActionPromise') as Promise<unknown> | undefined;
-    if (pending) {
-      await Promise.race([
-        pending.catch(() => {}),
-        new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }),
-      ]);
-    }
+    const isSettledInTime = pending === undefined || await Promise.race([
+      pending.then(() => true, () => true),
+      new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), settleMs); }),
+    ]);
     Reflect.deleteProperty(window, '__continuityActionPromise');
+    for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+    return isSettledInTime;
   }, timeoutMs);
+  return isSettled ? null : `the action was still pending ${timeoutMs}ms after it was fired`;
 }
 
 async function runC1InPage(
@@ -179,13 +181,12 @@ async function runC2InPage(
     const beforeValue = action.readValue();
     action.fire();
     const pending = Reflect.get(window, '__continuityActionPromise') as Promise<unknown> | undefined;
-    if (pending) {
-      await Promise.race([
-        pending.catch(() => {}),
-        new Promise<void>((resolve) => { setTimeout(resolve, settleMs); }),
-      ]);
-      Reflect.deleteProperty(window, '__continuityActionPromise');
-    }
+    const isSettledInTime = pending === undefined || await Promise.race([
+      pending.then(() => true, () => true),
+      new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), settleMs); }),
+    ]);
+    Reflect.deleteProperty(window, '__continuityActionPromise');
+    if (!isSettledInTime) return { matched: false, elapsedMs: settleMs, beforeValue, afterValue: action.readValue(), noticeCount: visibleNoticeCount() };
     const settledAt = performance.now();
     while (true) {
       const afterValue = action.readValue();
@@ -284,7 +285,11 @@ async function runActionContinuityCase(
     if (!c1Passed) {
       failures.push(`C1 optimistic state not shown within ${OPTIMISTIC_DOM_BUDGET_MS}ms (elapsed ${c1Ms}ms, replyDelay ${REPLY_DELAY_MS}ms)`);
     }
-    await waitPendingActionInPage(page, ACTION_SETTLE_TIMEOUT_MS);
+    const c1Unsettled = await waitPendingActionInPage(page, ACTION_SETTLE_TIMEOUT_MS);
+    if (c1Unsettled !== null) {
+      c1Passed = false;
+      failures.push(`C1 ${c1Unsettled}`);
+    }
   } finally {
     faults.reset();
     await clearAllHeaderNotices(page);
@@ -319,8 +324,9 @@ async function runActionContinuityCase(
     faults.setPushDelayMs(PUSH_DELAY_MS);
     const c5Result = await runC5InPage(page, OPTIMISTIC_DOM_BUDGET_MS, PUSH_DELAY_MS - 30);
     c5SampledFrames = c5Result.sampledFrames;
-    await waitPendingActionInPage(page, ACTION_SETTLE_TIMEOUT_MS);
-    c5Passed = c5Result.optimisticShown && !c5Result.revertedDuringHold && c5SampledFrames > 0;
+    const c5Unsettled = await waitPendingActionInPage(page, ACTION_SETTLE_TIMEOUT_MS);
+    if (c5Unsettled !== null) failures.push(`C5 ${c5Unsettled}`);
+    c5Passed = c5Unsettled === null && c5Result.optimisticShown && !c5Result.revertedDuringHold && c5SampledFrames > 0;
     if (!c5Passed) {
       failures.push(`C5 early drop check failed (optimisticShown=${String(c5Result.optimisticShown)}, optimisticMs=${c5Result.optimisticMs}ms, revertedDuringHold=${String(c5Result.revertedDuringHold)}, frames=${c5SampledFrames})`);
     }
@@ -539,6 +545,7 @@ export async function verifyContinuity(options: ContinuityRunOptions): Promise<C
     projectDirectory: options.projectDirectory,
     faults: options.faults,
   };
+  await options.page.exposeFunction('__continuityRequestSettled', (requestType: string) => options.faults.whenRequestSettled(requestType));
   const filter = selectedCaseFilter();
   const collectionCases = filter
     ? COLLECTION_CONTINUITY_CASES.filter((entry) => filter.has(entry.name))

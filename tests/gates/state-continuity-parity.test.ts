@@ -1,7 +1,7 @@
 import '../helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trackedFiles } from '../helpers/tracked-files.ts';
+import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 import {
   STATE_ACTIONS_DIR_PATTERN,
   STATE_ACTION_MODULE_PATTERN,
@@ -183,5 +183,14 @@ test('state-continuity-parity gate fails on planted missing, stub, orphaned, and
   assert.ok(
     violations.some((entry) => entry.includes('orphaned collection continuity case "retired-collection"')),
     `expected orphaned collection violation, got: ${violations.join(' | ')}`,
+  );
+});
+
+test('no continuity case waits a fixed time for its action to settle', () => {
+  const casesText = readTracked('harness/browser/continuity-cases.ts');
+  const fixedWaits = [...casesText.matchAll(/'__continuityActionPromise',\s*new Promise(?:<\w+>)?\(\s*\(?(\w+)\b[^;]{0,60}?=>\s*\{?\s*(?:(?:window|globalThis)\.)?setTimeout\(\s*(?:\(\)\s*=>\s*\{?\s*)?\1\b/g)];
+  assert.deepEqual(
+    fixedWaits.map((match) => `harness/browser/continuity-cases.ts:${casesText.slice(0, match.index).split('\n').length}: use __continuityRequestSettled(<request type>)`),
+    [],
   );
 });
