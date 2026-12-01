@@ -9,6 +9,8 @@
   gap: 24px;
 }
 
+.hooks-own { display: contents; }
+
 .hooks-section-head {
   display: flex;
   align-items: baseline;

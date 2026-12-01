@@ -8,7 +8,7 @@ import { MACHINE_HOME } from '#shared/settings/machine-sections.ts';
 import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-surfaces-core.ts';
 import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
-import { renderHooksPage } from '../hooks-panel.ts';
+import { renderOwnHooks } from '../hooks-panel.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
 import { renderGithubPage, renderSecretsPage } from '../secrets/secrets-settings.ts';
 import { PACKS_TAB_HASH } from '../state/packs-core.ts';
@@ -21,6 +21,7 @@ import { KeyChord } from '../ui/Keycap.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tag } from '../ui/Tag.tsx';
+import { HooksPage } from './HooksPage.tsx';
 import { SettingsFileOnlyDetails } from './SettingsSearchResults.tsx';
 import { SettingsRowArticle } from './SettingsRow.tsx';
 import { ExperimentalTag } from './SettingsRowHeading.tsx';
@@ -268,7 +269,7 @@ export function SettingsPage(props: { page: SettingsSection; panelState: PanelSt
         <Match when={kind === 'about'}><SettingsAbout /></Match>
         <Match when={kind === 'status-key'}>{[renderStatusLegend(), renderPrStatusLegend()]}</Match>
         <Match when={kind === 'features'}><SettingsFeatureList /></Match>
-        <Match when={kind === 'hooks'}><ImperativeNodes append={renderHooksPage} /></Match>
+        <Match when={kind === 'hooks'}><HooksPage><ImperativeNodes append={renderOwnHooks} /></HooksPage></Match>
         <Match when={kind === 'standard'}>
           {PageLead ? <PageLead /> : null}
           <SettingsStack page={props.page} panelState={props.panelState} />

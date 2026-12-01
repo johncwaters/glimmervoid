@@ -1,7 +1,6 @@
 import './hooks-panel.css';
 import { createActionStatus } from './action-status.ts';
-import { NOT_CONNECTED_TEXT } from './updates-view-core.ts';
-import { buildPanelSection, buildStatChip, el, isPanelHidden, projectsOf } from './dom-helpers.ts';
+import { buildPanelSection, el, isPanelHidden, projectsOf } from './dom-helpers.ts';
 import { textArea, textInput } from './ui/text-input.ts';
 import { openConfirmDialog } from './session-card/modal.ts';
 import { button } from './ui/button.ts';
@@ -13,8 +12,6 @@ import { field } from './ui/field.ts';
 import { createLineIcon, PLUS_ICON_PATH } from './svg-dom.ts';
 import {
   ALL_PROJECTS_LABEL,
-  BUILTIN_HINT,
-  BUILTIN_TITLE,
   DEFAULT_TIMEOUT_TEXT,
   DISCARD_TEXT,
   DISCARD_TITLE,
@@ -23,10 +20,7 @@ import {
   EDIT_HOOK_TITLE,
   FILTER_EMPTY_TEXT,
   FILTER_PLACEHOLDER,
-  HOOKS_APPLY_NOTE,
   HOOKS_EMPTY_TEXT,
-  HOOKS_HINT,
-  HOOKS_LOADING_TEXT,
   HOOK_TEMPLATES,
   HOOK_TYPE_OPTIONS,
   NEW_HOOK_TITLE,
@@ -35,14 +29,6 @@ import {
   SHORTCUT_HINT,
   TEMPLATES_LABEL,
   YOUR_HOOKS_TITLE,
-  AGENT_NOTES_HINT,
-  AGENT_NOTES_TITLE,
-  agentGroupTitle,
-  agentNoteMeta,
-  agentNotesOf,
-  builtinCountOf,
-  builtinGroupsOf,
-  builtinLine,
   deleteConfirmText,
   draftProblem,
   duplicateName,
@@ -52,7 +38,6 @@ import {
   filterHooks,
   fromDraft,
   groupHooksByEvent,
-  hooksErrorLine,
   hooksOf,
   isHooksUnavailable,
   matcherHint,
@@ -67,10 +52,8 @@ import {
   timeoutLabel,
   toDraft,
   toggledHook,
-  totalsChips,
   typeLabel,
 } from './hooks-view-core.ts';
-import type { AgentHookGroup, AgentNote, InstalledHookRow } from '#shared/contracts/hooks.ts';
 import type { HookDraft, HookEvent, HookProject, HookRecord } from './hooks-view-core.ts';
 import deleteHookAction from './state/actions/delete-hook.ts';
 import saveHookAction from './state/actions/save-hook.ts';
@@ -118,23 +101,16 @@ interface MountedHookGroup {
 
 interface MountedHooksShell {
   content: HTMLElement;
-  totalsSection: HTMLElement;
   yoursSection: HTMLElement;
   addButton: HTMLButtonElement;
   filterInput: HTMLInputElement | null;
   yoursListWrap: HTMLElement;
-  builtinSection: HTMLElement;
-  notesSection: HTMLElement;
-  totalsFingerprint: string;
-  builtinFingerprint: string;
-  notesFingerprint: string;
   emptyMode: 'none' | 'empty' | 'filter-empty';
   rowByHookId: Map<string, MountedHookRow>;
   groupByEvent: Map<string, MountedHookGroup>;
 }
 
 let _shell: MountedHooksShell | null = null;
-let _statusKey: string | null = null;
 
 const buildSection = (title: string | null | undefined, hint?: string | null) => buildPanelSection('hooks', title, hint);
 
@@ -452,22 +428,6 @@ function buildRow(hook: HookRecord, { grouped = false }: { grouped?: boolean } =
   return row;
 }
 
-function buildBuiltinRow(entry: InstalledHookRow) {
-  const row = el('article', 'hooks-row hooks-row-builtin');
-  const main = el('div', 'hooks-row-main');
-  main.append(el('span', 'hooks-row-event', builtinLine(entry)), el('p', 'hooks-row-meta', entry.purpose));
-  row.append(main);
-  return row;
-}
-
-function buildTotalsSection() {
-  const section = buildSection('Hooks', HOOKS_HINT);
-  const chips = el('div', 'hooks-stats');
-  for (const chip of totalsChips(_hooks.report)) chips.append(buildStatChip('hooks', chip.label, chip.value, chip.tone));
-  section.append(chips, buildLine('hooks-meta', HOOKS_APPLY_NOTE));
-  return section;
-}
-
 function buildFilter() {
   const input = textInput({ type: 'search', size: 'small', value: _filter, placeholder: FILTER_PLACEHOLDER, label: FILTER_PLACEHOLDER, onInput: (value) => {
     _filter = value;
@@ -575,69 +535,22 @@ function syncYoursList(shell: MountedHooksShell) {
   placeRowsInOrder(wrap, orderedGroupEls);
 }
 
-function buildAgentGroup(group: AgentHookGroup) {
-  const list = el('div', 'hooks-list');
-  if (group.unavailableReason !== null) list.append(el('p', 'hooks-row-meta', group.unavailableReason));
-  for (const entry of group.rows) list.append(buildBuiltinRow(entry));
-  const agentGroup = disclosure({ summary: agentGroupTitle(group), body: list });
-  agentGroup.summary.classList.add('hooks-agent-group-summary');
-  return agentGroup.element;
-}
-
-function buildBuiltinDisclosure(title: string, hint: string, content: HTMLElement) {
-  const section = disclosure({ summary: [el('span', 'hooks-section-title', title), el('span', 'hooks-section-hint', hint)], body: content });
-  section.element.classList.add('hooks-builtin');
-  section.summary.classList.add('hooks-builtin-summary');
-  return section.element;
-}
-
-function buildBuiltinSection() {
-  const groups = el('div', 'hooks-agent-groups');
-  for (const group of builtinGroupsOf(_hooks.report)) groups.append(buildAgentGroup(group));
-  return buildBuiltinDisclosure(`${BUILTIN_TITLE} (${builtinCountOf(_hooks.report)})`, BUILTIN_HINT, groups);
-}
-
-function buildAgentNoteRow(note: AgentNote) {
-  const row = el('article', 'hooks-row hooks-row-builtin');
-  const main = el('div', 'hooks-row-main');
-  main.append(el('span', 'hooks-row-event', note.name), el('p', 'hooks-row-meta', agentNoteMeta(note)), el('code', 'hooks-note-text', note.text));
-  row.append(main);
-  return row;
-}
-
-function buildAgentNotesSection() {
-  const notes = agentNotesOf(_hooks.report);
-  const list = el('div', 'hooks-list');
-  for (const note of notes) list.append(buildAgentNoteRow(note));
-  return buildBuiltinDisclosure(`${AGENT_NOTES_TITLE} (${notes.length})`, AGENT_NOTES_HINT, list);
-}
-
 function buildMountedShell(): MountedHooksShell {
-  const content = el('div', 'hooks-content');
-  const totalsSection = buildTotalsSection();
+  const content = el('div', 'hooks-own');
   const yoursSection = buildSection(YOUR_HOOKS_TITLE, null);
   const addButton = button({ variant: 'primary', size: 'small', label: NEW_HOOK_TITLE, icon: createLineIcon(PLUS_ICON_PATH), action: 'new-hook', disabled: !!_draft, onClick: () => openEditor(null) });
   const head = yoursSection.querySelector('.hooks-section-head');
   if (head) head.append(addButton);
   const yoursListWrap = el('div', 'hooks-list-yours');
   yoursSection.append(yoursListWrap);
-  const builtinSection = buildBuiltinSection();
-  const notesSection = buildAgentNotesSection();
-  content.append(totalsSection);
   if (_editorEl) content.append(_editorEl);
-  content.append(yoursSection, builtinSection, notesSection);
+  content.append(yoursSection);
   return {
     content,
-    totalsSection,
     yoursSection,
     addButton,
     filterInput: null,
     yoursListWrap,
-    builtinSection,
-    notesSection,
-    totalsFingerprint: JSON.stringify(totalsChips(_hooks.report)),
-    builtinFingerprint: JSON.stringify(builtinGroupsOf(_hooks.report)),
-    notesFingerprint: JSON.stringify(agentNotesOf(_hooks.report)),
     emptyMode: 'none',
     rowByHookId: new Map(),
     groupByEvent: new Map(),
@@ -648,7 +561,7 @@ function syncEditorSlot(shell: MountedHooksShell) {
   const existingEditor = shell.content.querySelector('.hooks-editor');
   if (_editorEl && existingEditor === _editorEl) return;
   if (existingEditor && existingEditor !== _editorEl) existingEditor.remove();
-  if (_editorEl) shell.totalsSection.after(_editorEl);
+  if (_editorEl) shell.content.prepend(_editorEl);
 }
 
 function syncFilterControl(shell: MountedHooksShell) {
@@ -665,48 +578,10 @@ function syncFilterControl(shell: MountedHooksShell) {
 }
 
 function syncMountedShell(shell: MountedHooksShell) {
-  const nextTotalsFingerprint = JSON.stringify(totalsChips(_hooks.report));
-  if (nextTotalsFingerprint !== shell.totalsFingerprint) {
-    const nextTotals = buildTotalsSection();
-    shell.totalsSection.replaceWith(nextTotals);
-    shell.totalsSection = nextTotals;
-    shell.totalsFingerprint = nextTotalsFingerprint;
-  }
   syncEditorSlot(shell);
   shell.addButton.disabled = !!_draft;
   syncFilterControl(shell);
   syncYoursList(shell);
-
-  const nextBuiltinFingerprint = JSON.stringify(builtinGroupsOf(_hooks.report));
-  if (nextBuiltinFingerprint !== shell.builtinFingerprint) {
-    const wasOpen = shell.builtinSection instanceof HTMLDetailsElement && shell.builtinSection.open;
-    const nextBuiltin = buildBuiltinSection();
-    if (nextBuiltin instanceof HTMLDetailsElement) nextBuiltin.open = wasOpen;
-    shell.builtinSection.replaceWith(nextBuiltin);
-    shell.builtinSection = nextBuiltin;
-    shell.builtinFingerprint = nextBuiltinFingerprint;
-  }
-
-  const nextNotesFingerprint = JSON.stringify(agentNotesOf(_hooks.report));
-  if (nextNotesFingerprint !== shell.notesFingerprint) {
-    const wasOpen = shell.notesSection instanceof HTMLDetailsElement && shell.notesSection.open;
-    const nextNotes = buildAgentNotesSection();
-    if (nextNotes instanceof HTMLDetailsElement) nextNotes.open = wasOpen;
-    shell.notesSection.replaceWith(nextNotes);
-    shell.notesSection = nextNotes;
-    shell.notesFingerprint = nextNotesFingerprint;
-  }
-}
-
-function renderStatusContent(className: string, text: string) {
-  if (!_root) return;
-  const nextKey = `${className}:${text}`;
-  if (_shell === null && _statusKey === nextKey && _root.firstElementChild) return;
-  _shell = null;
-  _statusKey = nextKey;
-  const content = el('div', 'hooks-content');
-  content.append(buildLine(className, text));
-  _root.replaceChildren(content);
 }
 
 function render({ force = false }: { force?: boolean } = {}) {
@@ -714,18 +589,7 @@ function render({ force = false }: { force?: boolean } = {}) {
   if (!force && isPanelHidden(_root)) return;
   _renderedRevision = _collectionRevision;
   _hooks = hooksSnapshot();
-  if (!_hooks.report) {
-    renderStatusContent(
-      _hooks.hasReportSendFailed ? 'hooks-warning' : 'hooks-empty',
-      _hooks.hasReportSendFailed ? NOT_CONNECTED_TEXT : HOOKS_LOADING_TEXT,
-    );
-    return;
-  }
-  if (isHooksUnavailable(_hooks.report)) {
-    renderStatusContent('hooks-warning', hooksErrorLine(_hooks.report));
-    return;
-  }
-  _statusKey = null;
+  if (isHooksUnavailable(_hooks.report)) return;
   if (!_shell || !_shell.content.isConnected) {
     _shell = buildMountedShell();
     _root.replaceChildren(_shell.content);
@@ -741,14 +605,12 @@ onHooksChanged(() => {
   render();
 });
 
-export function renderHooksPage(container: HTMLElement) {
+export function renderOwnHooks(container: HTMLElement) {
   _shell = null;
-  _statusKey = null;
   _renderedRevision = -1;
-  _root = el('div', 'hooks-panel');
+  _root = el('div', 'hooks-own');
   container.append(_root);
   render({ force: true });
-  requestHooksReport();
 }
 
 export function refreshHooksPage(reason: ViewRefreshReason) {

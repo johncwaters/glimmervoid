@@ -34,7 +34,6 @@ const DOM_HELPER_BUILDER_EXPORTS = new Set([
   'createReviewerStack',
   'externalLink',
   'buildPanelSection',
-  'buildStatChip',
 ]);
 
 const SVG_DOM_BUILDER_EXPORTS = new Set([

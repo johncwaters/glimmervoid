@@ -145,13 +145,6 @@ export function buildPanelSection(prefix: string, title: string | null | undefin
   return section;
 }
 
-export function buildStatChip(prefix: string, label: string, value: string, tone?: string | null) {
-  const wrap = el('span', `${prefix}-stat`);
-  if (tone) wrap.dataset.tone = tone;
-  wrap.append(el('span', `${prefix}-stat-value`, value), el('span', `${prefix}-stat-label`, label));
-  return wrap;
-}
-
 export function projectsOf<Project = Record<string, unknown>>(snapshot: { projects?: unknown } | null | undefined): Project[] {
   return Array.isArray(snapshot?.projects) ? (snapshot.projects as Project[]) : [];
 }

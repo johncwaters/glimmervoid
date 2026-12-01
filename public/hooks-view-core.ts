@@ -1,8 +1,10 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { MAX_TIMEOUT_SEC } from '#shared/contracts/hooks.ts';
 import type { AgentHookGroup, AgentNote, InstalledHookRow } from '#shared/contracts/hooks.ts';
+import { NOT_CONNECTED_TEXT } from './updates-view-core.ts';
+
 export const HOOKS_HINT = 'Claude Code hooks injected into every session Glimmervoid spawns.';
-export const HOOKS_LOADING_TEXT = 'Loading hooks';
+const HOOKS_LOADING_TEXT = 'Loading hooks';
 export const HOOKS_EMPTY_TEXT = 'No hooks yet. A hook runs a command, or calls a URL, when a Claude Code event fires in a Glimmervoid session. Start from one of these, or add your own.';
 export const TEMPLATES_LABEL = 'Start from';
 export const FILTER_PLACEHOLDER = 'Filter by name, event or command';
@@ -11,7 +13,7 @@ export const PREVIEW_LABEL = 'Preview';
 export const PREVIEW_HINT = 'The entry this becomes in the per-session settings file.';
 export const DUPLICATE_LABEL = 'Duplicate';
 export const DISCARD_TITLE = 'Discard changes';
-export const DISCARD_TEXT = 'Close the editor and lose the unsaved changes?';
+export const DISCARD_TEXT = 'Lose the unsaved changes?';
 export const SHORTCUT_HINT = 'Esc cancels. Ctrl+Enter saves.';
 
 const FILTER_MIN_COUNT = 4;
@@ -95,9 +97,16 @@ export function isHooksUnavailable(report: HooksReport | null | undefined) {
   return !report || typeof report.error === 'string';
 }
 
-export function hooksErrorLine(report: HooksReport | null | undefined) {
+function hooksErrorLine(report: HooksReport | null | undefined) {
   if (!report || typeof report.error !== 'string') return '';
   return report.error;
+}
+
+export function hooksNoticeOf({ report, hasReportSendFailed }: { report: HooksReport | null; hasReportSendFailed: boolean }): { className: string; text: string } | null {
+  if (report && !isHooksUnavailable(report)) return null;
+  if (report) return { className: 'hooks-warning', text: hooksErrorLine(report) };
+  if (hasReportSendFailed) return { className: 'hooks-warning', text: NOT_CONNECTED_TEXT };
+  return { className: 'hooks-empty', text: HOOKS_LOADING_TEXT };
 }
 
 function listOf(report: HooksReport | null | undefined, key: 'hooks' | 'builtinByAgent' | 'agentNotes' | 'events'): unknown[] {

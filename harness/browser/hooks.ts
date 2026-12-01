@@ -42,6 +42,38 @@ async function headerErrorText(page: Page): Promise<string | null> {
   });
 }
 
+const READ_ONLY_NODES_SELECTOR = '.hooks-stats, .hooks-stat, .hooks-builtin, .hooks-builtin .ui-disclosure, .hooks-row-builtin';
+
+async function openAndMarkReadOnlySections(page: Page): Promise<void> {
+  await page.locator('.hooks-row-builtin').first().waitFor({ state: 'attached', timeout: 10000 });
+  await page.evaluate((selector) => {
+    for (const details of document.querySelectorAll<HTMLDetailsElement>('details.hooks-builtin, .hooks-agent-groups > details:first-child')) details.open = true;
+    for (const node of document.querySelectorAll<HTMLElement>(selector)) node.dataset.harnessKept = 'yes';
+  }, READ_ONLY_NODES_SELECTOR);
+}
+
+async function readOnlySectionsProblem(page: Page): Promise<string | null> {
+  return page.evaluate((selector) => {
+    const nodes = [...document.querySelectorAll<HTMLElement>(selector)];
+    const redrawn = nodes.filter((node) => node.dataset.harnessKept !== 'yes');
+    if (redrawn.length > 0) return `a hook saved redraws ${redrawn.length} of ${nodes.length} read-only nodes, the first "${redrawn[0]?.className}"`;
+    if (!nodes.some((node) => node.classList.contains('hooks-row-builtin'))) return 'no built-in hook row is on the page';
+    const closed = document.querySelectorAll('details.hooks-builtin:not([open]), .hooks-agent-groups > details:first-child:not([open])').length;
+    return closed > 0 ? `a hook saved closes ${closed} sections the operator opened` : null;
+  }, READ_ONLY_NODES_SELECTOR);
+}
+
+async function unavailableLineProblem(page: Page): Promise<string | null> {
+  await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => hooks.applyHooksReport({ type: 'hooks-report', error: 'planted hooks error', hooks: [], builtinByAgent: [], agentNotes: [], events: [], projects: [] }))`);
+  const warning = page.locator('.hooks-content > p.hooks-warning');
+  await warning.waitFor({ state: 'visible', timeout: 5000 });
+  if (await warning.textContent() !== 'planted hooks error') return `the unavailable line reads "${await warning.textContent()}"`;
+  if (await page.locator('.hooks-panel [data-action="new-hook"]').count() > 0) return 'the hooks stay on the page under the unavailable line';
+  await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => hooks.requestHooksReport({ force: true }))`);
+  await page.locator('.hooks-panel [data-action="new-hook"]').waitFor({ state: 'visible', timeout: 5000 });
+  return null;
+}
+
 async function draftReplacementProblem(page: Page, row: Locator): Promise<string | null> {
   const editor = page.locator('.hooks-editor');
   const nameField = editor.locator('input[placeholder="Lint after edits"]');
@@ -95,6 +127,9 @@ export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
   const editedName = `Harness lint hook edited ${suffix}`;
   try {
     await openHooksPage(page);
+    const unavailableProblem = await unavailableLineProblem(page);
+    if (unavailableProblem) return { ok: false, detail: unavailableProblem };
+    await openAndMarkReadOnlySections(page);
 
     await page.locator('.hooks-panel [data-action="new-hook"]').click();
     const editor = page.locator('.hooks-editor');
@@ -107,6 +142,9 @@ export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
     await editor.waitFor({ state: 'detached', timeout: 10000 });
     const createdRow = page.locator(`article.hooks-row[aria-label="${createdName}"]`);
     await createdRow.waitFor({ state: 'visible', timeout: 10000 });
+
+    const sectionsProblem = await readOnlySectionsProblem(page);
+    if (sectionsProblem) return { ok: false, detail: sectionsProblem };
 
     const replacementProblem = await draftReplacementProblem(page, createdRow);
     if (replacementProblem) return { ok: false, detail: replacementProblem };
