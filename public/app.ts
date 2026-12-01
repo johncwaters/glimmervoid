@@ -10,7 +10,7 @@ import { initFormFactor } from './form-factor.ts';
 import { paintSessionPrRows, sessionRowPrSignals } from './github/session-pr-chips.ts';
 import { mountHealthMonitor } from './health-monitor.ts';
 import { whenBundledMonoFontLoads } from './mono-font.ts';
-import { setLinkedPrsPainter } from './session-card/card-dom.ts';
+import { setLinkedPrsPainter } from './session-card/session-menu.ts';
 import { setAccountSignIn } from './session-card/card-account.ts';
 import { openAgentAccountDialog } from './dialogs.ts';
 import { connectableAgentOf } from './agent-logins.ts';

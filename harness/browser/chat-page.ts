@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { activeOptionKeyOf, verifyComboboxArrows, verifyListThemes, verifyTabStaysInside } from './combobox-checks.ts';
+import { doesFocusSettleOn } from './menu-record.ts';
 import { findSessionWorktree, pollFor } from './review-changes.ts';
 import { AGENT_DONE_LINE, AWAY_REPLY_TEXT, DONE_CHILD_NAME, ELICITATION_LINK_URL, ELICITATION_REPLY_PREFIX, PLAN_REPLY_PREFIX, PROPOSED_PLAN_HEADING, STACKED_ANSWERS_PREFIX } from './cases-core.ts';
 import { PANEL_MIN_CHANGED_LINES } from '../../shared/contracts/verification.ts';
@@ -18,13 +19,30 @@ const MIN_INLINE_TERMINAL_HEIGHT_PX = 200;
 const INLINE_TERMINAL_STEADY_WATCH_MS = 2000;
 const MAX_GRID_CLAIMS_FOR_INLINE_TERMINAL = 2;
 
+async function waitOutDeferredFocus(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); }));
+}
+
+async function openSessionMenu(page: Page): Promise<void> {
+  await page.locator('.session-menu').waitFor({ state: 'detached', timeout: CARD_TIMEOUT_MS });
+  await waitOutDeferredFocus(page);
+  const trigger = page.locator('button[data-action="session-menu"]:visible');
+  await trigger.focus();
+  assert.ok(await doesFocusSettleOn(page, 'session-menu', CARD_TIMEOUT_MS), 'the session menu button keeps the focus');
+  await trigger.press('Enter');
+  const firstAction = await page.locator('.session-menu [data-action]').first().getAttribute('data-action', { timeout: CARD_TIMEOUT_MS });
+  assert.ok(await doesFocusSettleOn(page, firstAction ?? '', CARD_TIMEOUT_MS), 'the session menu opens on its first item');
+}
+
 export async function toggleChatView(page: Page): Promise<void> {
-  await page.locator('button[data-action="session-menu"]:visible').click();
+  const wasChatOpen = (await page.locator('.session-chat').count()) > 0;
+  await openSessionMenu(page);
   await page.getByRole('menuitemcheckbox', { name: 'Chat view' }).click();
+  await page.locator('.session-chat').first().waitFor({ state: wasChatOpen ? 'detached' : 'attached', timeout: CARD_TIMEOUT_MS });
 }
 
 async function readChatViewMenuItem(page: Page): Promise<{ isShown: boolean; isChecked: boolean }> {
-  await page.locator('button[data-action="session-menu"]:visible').click();
+  await openSessionMenu(page);
   const chatViewItem = page.getByRole('menuitemcheckbox', { name: 'Chat view' });
   const isShown = await chatViewItem.isVisible();
   const menuItemState = { isShown, isChecked: isShown && (await chatViewItem.getAttribute('aria-checked')) === 'true' };
@@ -150,7 +168,7 @@ async function verifyChatModelSwitch(page: Page): Promise<void> {
   await waitForModelCatalog(page);
   const composerInput = page.locator('.session-chat').getByRole('textbox', { name: 'Message the agent' });
   await composerInput.fill('draft kept across the switch');
-  await page.locator('button[data-action="session-menu"]:visible').click();
+  await openSessionMenu(page);
   await page.getByRole('menuitem', { name: 'Change model' }).click();
   const dialog = page.getByRole('dialog', { name: 'Change model' });
   const modelSelect = dialog.locator('select[aria-label="Model"]');

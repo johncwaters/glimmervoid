@@ -6,6 +6,7 @@ import { mountDebugOverlay } from './DebugOverlay.tsx';
 import type { DebugStatePayload } from './debug-overlay-core.ts';
 
 let _debugMode = false;
+const outsideClickByUi = new WeakMap<SessionUi, AbortController>();
 const debugModeListeners = new Set<(isEnabled: boolean) => void>();
 
 export function setDebugMode(on: boolean) {
@@ -22,10 +23,21 @@ export function onDebugModeChanged(listener: (isEnabled: boolean) => void) {
 export function openDebugOverlay(ui: SessionUi, sessionId: string) {
   if (ui.debugOverlay) { closeDebugOverlay(ui); return; }
   ui.debugOverlay = mountDebugOverlay(ui.card, () => closeDebugOverlay(ui));
+  closeOnOutsideClick(ui);
   sendControlMsg({ type: 'debug-state', id: sessionId });
 }
 
+function closeOnOutsideClick(ui: SessionUi) {
+  const listening = new AbortController();
+  outsideClickByUi.set(ui, listening);
+  document.addEventListener('click', (event) => {
+    if (event.composedPath().some((target) => target === ui.card || target === ui.menu.host)) return;
+    closeDebugOverlay(ui);
+  }, { signal: listening.signal });
+}
+
 export function closeDebugOverlay(ui: SessionUi) {
+  outsideClickByUi.get(ui)?.abort();
   ui.debugOverlay?.close();
   ui.debugOverlay = null;
 }
@@ -36,8 +48,7 @@ export function showsDebugItems(ui: SessionUi): boolean {
 
 function updateDebugVisibility() {
   for (const [, ui] of sessionUIs) {
-    ui.btnDebug.classList.toggle('visible', showsDebugItems(ui));
-    ui.btnTrace.classList.toggle('visible', showsDebugItems(ui));
+    ui.menu.refresh();
     if (_debugMode) continue;
     closeDebugOverlay(ui);
   }

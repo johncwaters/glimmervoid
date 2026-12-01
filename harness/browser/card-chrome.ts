@@ -3,6 +3,7 @@ import type { Locator, Page } from 'playwright-core';
 import { FORGOTTEN_RESEND_SCOPE } from '../../shared/contracts/control/control-fields.ts';
 import { TASK_TITLE_MAX_LENGTH } from '../../shared/contracts/session.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 
 const CHROME_TIMEOUT_MS = 5000;
 const SETTLE_MS = 400;
@@ -31,21 +32,24 @@ interface CardChromeOptions {
   shotPrefix: string;
 }
 
-async function seedCardChrome(page: Page, sessionId: string): Promise<void> {
-  await page.evaluate(async ({ id, urls }) => {
+const SIGNED_IN = { state: 'signed-in', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null };
+const SEEDED_ACCOUNT = { agent: 'claude-code', plan: null, detail: null, login: SIGNED_IN, usedBy: [], isPending: false, isDefault: false, lanes: [] };
+const SEEDED_ACCOUNTS = [
+  { ...SEEDED_ACCOUNT, accountId: null, label: 'This machine', isDefault: true },
+  { ...SEEDED_ACCOUNT, accountId: 'team', label: 'Team' },
+  { ...SEEDED_ACCOUNT, accountId: 'spare', label: 'Spare', login: { ...SIGNED_IN, state: 'signed-out' } },
+];
+
+async function seedCardChrome({ page, faults, sessionId }: CardChromeOptions): Promise<void> {
+  faults.overrideServerFrames('agent-accounts', { accounts: SEEDED_ACCOUNTS });
+  await page.evaluate(async ({ id, urls, accounts }) => {
     const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { agent: string }> };
     const ui = sessionUIs.get(id);
     if (!ui) throw new Error(`no card for ${id}`);
     ui.agent = 'claude-code';
     await import(urls.accounts);
     const collections = await import(urls.collections) as { applyCollectionServerMessage: (name: string, message: object) => void };
-    const signedIn = { state: 'signed-in', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null };
-    const account = { agent: 'claude-code', plan: null, detail: null, login: signedIn, usedBy: [], isPending: false, isDefault: false, lanes: [] };
-    collections.applyCollectionServerMessage('agent-accounts', { type: 'agent-accounts', accounts: [
-      { ...account, accountId: null, label: 'This machine', isDefault: true },
-      { ...account, accountId: 'team', label: 'Team' },
-      { ...account, accountId: 'spare', label: 'Spare', login: { ...signedIn, state: 'signed-out' } },
-    ] });
+    collections.applyCollectionServerMessage('agent-accounts', { type: 'agent-accounts', accounts });
     const settings = await import(urls.settings) as { patchSettingsPayload: (patch: object) => void };
     const effort = { id: 'effort', label: 'Effort', choices: ['low', 'high'], defaultChoice: 'high' };
     settings.patchSettingsPayload({ agentModels: { agents: [{ agent: 'claude-code', error: null, checkedAt: null, models: [
@@ -54,7 +58,7 @@ async function seedCardChrome(page: Page, sessionId: string): Promise<void> {
     ] }] } });
     const model = await import(urls.model) as { setSessionModelSelection: (sessionId: string, selection: object) => void };
     model.setSessionModelSelection(id, { agent: 'claude-code', model: 'model-gone', options: [] });
-  }, { id: sessionId, urls: MODULE_URLS });
+  }, { id: sessionId, urls: MODULE_URLS, accounts: SEEDED_ACCOUNTS });
 }
 
 async function callOnCard(page: Page, sessionId: string, moduleUrl: string, functionName: string, ...args: unknown[]): Promise<void> {
@@ -269,7 +273,7 @@ async function verifyWakes({ page, faults, sessionId, shotPrefix }: CardChromeOp
 }
 
 async function verifyPullRequests({ page, faults, sessionId, shotPrefix }: CardChromeOptions): Promise<void> {
-  await page.evaluate(() => { document.querySelector<HTMLButtonElement>('.overflow-link-pr')?.click(); });
+  await runMenuItem(page, 'session-pull-requests');
   const dialog = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: /^Pull requests$/ }) });
   await dialog.waitFor({ timeout: CHROME_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
@@ -655,9 +659,300 @@ async function verifyServerRefusedName({ page, faults, sessionId }: CardChromeOp
   faults.clearStubbedReplies();
 }
 
+interface MenuCardFields {
+  currentState: string;
+  agent: string;
+  parent: unknown;
+  card: HTMLElement;
+  menu: { refresh: () => void };
+}
+
+const MENU_TRIGGER = 'session-menu';
+const MOVED_CARD_SESSION_ID = 'card-chrome-menu-other';
+
+function sessionMenuOf(page: Page): Locator {
+  return page.locator('.session-menu');
+}
+
+function sessionMenuTrigger(page: Page): Locator {
+  return page.locator(`button[data-action="${MENU_TRIGGER}"]:visible`).first();
+}
+
+async function assertFocusOn(page: Page, action: string, reason: string): Promise<void> {
+  assert.ok(await doesFocusSettleOn(page, action, CHROME_TIMEOUT_MS), reason);
+}
+
+async function assertSessionMenuGone(page: Page, reason: string): Promise<void> {
+  const isGone = await page.waitForFunction(() => document.querySelector('.session-menu') === null && getComputedStyle(document.body).pointerEvents !== 'none', undefined, { timeout: CHROME_TIMEOUT_MS }).then(() => true, () => false);
+  assert.ok(isGone, `${reason} leaves no menu and a page that takes presses`);
+}
+
+async function openSessionMenu(page: Page): Promise<void> {
+  await sessionMenuTrigger(page).focus();
+  await page.keyboard.press('Enter');
+  await sessionMenuOf(page).waitFor({ timeout: CHROME_TIMEOUT_MS });
+  const firstAction = (await shownMenuActions(page))[0] ?? '';
+  await assertFocusOn(page, firstAction, 'a menu opened by key holds focus on its first item');
+}
+
+async function pressSessionMenuTrigger(page: Page): Promise<void> {
+  const dismissNotice = page.locator('#header-error-notice').getByRole('button', { name: 'Dismiss' });
+  if (await dismissNotice.isVisible()) await dismissNotice.click();
+  await sessionMenuTrigger(page).click();
+  await sessionMenuOf(page).waitFor({ timeout: CHROME_TIMEOUT_MS });
+}
+
+async function runMenuItem(page: Page, action: string): Promise<void> {
+  await openSessionMenu(page);
+  await page.locator(`.session-menu [data-action="${action}"]`).focus();
+  await assertFocusOn(page, action, `${action} takes focus`);
+  await page.keyboard.press('Enter');
+  await assertSessionMenuGone(page, `choosing ${action}`);
+}
+
+function shownMenuActions(page: Page): Promise<string[]> {
+  return page.locator('.session-menu [data-action]').evaluateAll((items) => items.map((item) => item instanceof HTMLElement ? item.dataset.action ?? '' : ''));
+}
+
+function changeMenuCard(page: Page, sessionId: string, change: { state?: string; agent?: string; parent?: unknown; isEphemeral?: boolean; isWorkspace?: boolean; questionManager?: 'on' | 'off' | null }): Promise<void> {
+  return page.evaluate(async ({ url, id, edit }) => {
+    const { sessionUIs } = await import(url) as { sessionUIs: Map<string, MenuCardFields> };
+    const ui = sessionUIs.get(id);
+    if (!ui) throw new Error(`no card for ${id}`);
+    const setFlag = (name: string, value: string | null | undefined): void => {
+      if (value === undefined) return;
+      delete ui.card.dataset[name];
+      if (value !== null) ui.card.dataset[name] = value;
+    };
+    if (edit.state !== undefined) ui.currentState = edit.state;
+    if (edit.agent !== undefined) ui.agent = edit.agent;
+    if (edit.parent !== undefined) ui.parent = edit.parent;
+    setFlag('ephemeral', edit.isEphemeral === undefined ? undefined : edit.isEphemeral ? '' : null);
+    setFlag('workspace', edit.isWorkspace === undefined ? undefined : edit.isWorkspace ? '' : null);
+    setFlag('questionManager', edit.questionManager);
+    ui.menu.refresh();
+  }, { url: MODULE_URLS.registry, id: sessionId, edit: change });
+}
+
+async function verifyMenuKeys(page: Page, shotPrefix: string): Promise<void> {
+  for (const key of ['Enter', 'ArrowDown']) {
+    await sessionMenuTrigger(page).focus();
+    await page.keyboard.press(key);
+    await sessionMenuOf(page).waitFor({ timeout: CHROME_TIMEOUT_MS });
+    const actions = await shownMenuActions(page);
+    await assertFocusOn(page, actions[0] ?? '', `${key} on the trigger focuses the first item`);
+    await page.keyboard.press('ArrowDown');
+    await assertFocusOn(page, actions[1] ?? '', 'the down arrow moves to the next item');
+    await page.keyboard.press('End');
+    await assertFocusOn(page, 'session-remove', 'End moves to the last item');
+    await page.keyboard.press('Home');
+    await assertFocusOn(page, actions[0] ?? '', 'Home moves to the first item');
+    await page.keyboard.press('Escape');
+    await assertSessionMenuGone(page, 'Escape in the session menu');
+    await assertFocusOn(page, MENU_TRIGGER, 'Escape returns focus to the trigger');
+  }
+  await pressSessionMenuTrigger(page);
+  await page.screenshot({ path: `${shotPrefix}--session-menu.png` });
+  const triggerBox = await sessionMenuTrigger(page).boundingBox();
+  const menuBox = await sessionMenuOf(page).boundingBox();
+  assert.ok(triggerBox && menuBox, 'the session menu and its trigger are laid out');
+  assert.ok(Math.abs(triggerBox.x + triggerBox.width - (menuBox.x + menuBox.width)) < 5, `the menu ends where its trigger ends: ${JSON.stringify({ triggerBox, menuBox })}`);
+  await page.mouse.click(5, 300);
+  await assertSessionMenuGone(page, 'a press outside the session menu');
+}
+
+async function verifyMenuTypeAhead(page: Page): Promise<void> {
+  const explainFailure = await startMenuRecord(page);
+  await openSessionMenu(page);
+  await page.keyboard.type('rest');
+  const isOnRestart = await doesFocusSettleOn(page, 'session-restart', CHROME_TIMEOUT_MS);
+  assert.ok(isOnRestart, await explainFailure('typed letters move to the matching item'));
+  await page.keyboard.press('Escape');
+  await assertSessionMenuGone(page, 'Escape after typed letters');
+}
+
+async function verifyMenuItems({ page, sessionId }: CardChromeOptions): Promise<void> {
+  const live = await page.evaluate(async ({ url, id }) => {
+    const { sessionUIs } = await import(url) as { sessionUIs: Map<string, MenuCardFields> };
+    const ui = sessionUIs.get(id);
+    return { state: ui?.currentState ?? '', agent: ui?.agent ?? '', parent: ui?.parent ?? null };
+  }, { url: MODULE_URLS.registry, id: sessionId });
+  const restore = { ...live, isEphemeral: false, isWorkspace: false };
+  const rows = [
+    { name: 'idle agent', change: { state: 'IDLE' }, shown: ['session-pull-requests', 'session-switch-account', 'session-change-model', 'session-snooze', 'session-restart', 'session-remove'], absent: ['session-workspace-repos', 'session-wakes'] },
+    { name: 'workspace', change: { isWorkspace: true }, shown: ['session-workspace-repos'], absent: [] },
+    { name: 'ephemeral', change: { isEphemeral: true }, shown: ['session-restart'], absent: ['session-snooze'] },
+    { name: 'dormant', change: { state: 'DORMANT' }, shown: ['session-restart'], absent: ['session-snooze'] },
+    { name: 'child', change: { parent: { id: 'owner', mode: 'supervised' } }, shown: ['session-restart', 'session-remove'], absent: [] },
+    { name: 'shell', change: { state: 'IDLE', agent: 'shell' }, shown: ['session-restart', 'session-remove'], absent: ['session-pull-requests', 'session-snooze', 'session-debug'] },
+  ];
+  try {
+    for (const { name, change, shown, absent } of rows) {
+      await changeMenuCard(page, sessionId, { ...restore, ...change });
+      await openSessionMenu(page);
+      const actions = await shownMenuActions(page);
+      for (const action of shown) assert.ok(actions.includes(action), `${name} menu offers ${action}: ${actions.join(' ')}`);
+      for (const action of absent) assert.ok(!actions.includes(action), `${name} menu leaves out ${action}: ${actions.join(' ')}`);
+      const removeLabel = await page.locator('.session-menu [data-action="session-remove"]').innerText();
+      assert.equal(removeLabel, name === 'shell' ? 'Remove terminal' : 'Remove session');
+      await page.keyboard.press('Escape');
+      await assertSessionMenuGone(page, `Escape in the ${name} menu`);
+    }
+  } finally {
+    await changeMenuCard(page, sessionId, restore);
+  }
+}
+
+async function verifyMenuPushes({ page, faults, sessionId }: CardChromeOptions): Promise<void> {
+  await changeMenuCard(page, sessionId, { questionManager: 'off' });
+  await openSessionMenu(page);
+  const manager = page.locator('.session-menu [data-action="session-question-manager"]');
+  assert.equal(await manager.getAttribute('aria-checked'), 'false');
+  await manager.focus();
+  await changeMenuCard(page, sessionId, { questionManager: 'on' });
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(await manager.getAttribute('aria-checked'), 'true', 'a push changes the checkbox in the open menu');
+  await assertFocusOn(page, 'session-question-manager', 'a push leaves focus on its item');
+  await changeMenuCard(page, sessionId, { isWorkspace: true });
+  await assertFocusOn(page, 'session-question-manager', 'an added item leaves focus on its item');
+  await changeMenuCard(page, sessionId, { isWorkspace: false, questionManager: 'off' });
+  await page.keyboard.press('Escape');
+  await assertSessionMenuGone(page, 'Escape after pushes');
+  const sentFrames: unknown[] = [];
+  for (const type of ['set-session-question-manager', 'snooze-session']) {
+    faults.stubRequestReply(type, (frame, nextSeq) => {
+      sentFrames.push(frame.type);
+      return { reply: { type: 'session-action-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } };
+    });
+  }
+  await changeMenuCard(page, sessionId, { state: 'IDLE' });
+  await runMenuItem(page, 'session-question-manager');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(sentFrames, ['set-session-question-manager'], 'Question manager sends its request once');
+  await changeMenuCard(page, sessionId, { state: 'IDLE' });
+  await runMenuItem(page, 'session-snooze');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(sentFrames, ['set-session-question-manager', 'snooze-session'], 'Snooze sends its request once');
+  faults.clearStubbedReplies();
+}
+
+async function verifyMenuDialogs({ page, sessionId }: CardChromeOptions): Promise<void> {
+  const dialogs = [
+    { action: 'session-pull-requests', title: 'Pull requests' },
+    { action: 'session-switch-account', title: 'Switch account' },
+    { action: 'session-change-model', title: 'Change model' },
+    { action: 'session-restart', title: 'Restart' },
+  ];
+  await changeMenuCard(page, sessionId, { state: 'IDLE' });
+  for (const { action, title } of dialogs) {
+    await runMenuItem(page, action);
+    const dialog = page.locator('.dialog', { has: page.locator('.dialog-title', { hasText: title }) });
+    await dialog.waitFor({ timeout: CHROME_TIMEOUT_MS });
+    await page.waitForTimeout(SETTLE_MS);
+    assert.ok(!(await focusedText(page)).startsWith('outside'), `${title} opened from the menu holds focus`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+    await assertFocusOn(page, MENU_TRIGGER, `the closed ${title} dialog returns focus to the menu trigger`);
+  }
+}
+
+async function verifyMenuDebugItem({ page, sessionId }: CardChromeOptions): Promise<void> {
+  const setDebugMode = (isOn: boolean) => page.evaluate(async ({ url, shouldShow }) => {
+    const debug = await import(url) as { setDebugMode: (on: boolean) => void };
+    debug.setDebugMode(shouldShow);
+  }, { url: MODULE_URLS.debug, shouldShow: isOn });
+  const overlay = page.locator(`.session-card[data-id="${sessionId}"] > .debug-overlay`);
+  await setDebugMode(true);
+  try {
+    await pressSessionMenuTrigger(page);
+    await page.locator('.session-menu [data-action="session-debug"]').click();
+    await assertSessionMenuGone(page, 'choosing Debug state');
+    await page.waitForTimeout(SETTLE_MS);
+    assert.ok(await overlay.isVisible(), 'the press that chose Debug state leaves the overlay open');
+    await page.evaluate(() => document.body.click());
+    await overlay.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
+  } finally {
+    await setDebugMode(false);
+  }
+}
+
+async function selectOtherSession(page: Page, id: string): Promise<void> {
+  await page.evaluate((rowId) => {
+    document.querySelector<HTMLElement>('[data-action="back-to-board"]')?.click();
+    document.querySelector<HTMLElement>(`.session-row[data-id="${rowId}"]`)?.click();
+  }, id);
+}
+
+function readFocusedElement(page: Page): Promise<{ cardId: string | null; isTextInput: boolean; isInMenu: boolean; name: string }> {
+  return page.evaluate(() => {
+    const focused = document.activeElement;
+    return {
+      cardId: focused?.closest<HTMLElement>('.session-card')?.dataset.id ?? null,
+      isTextInput: focused instanceof HTMLTextAreaElement,
+      isInMenu: focused !== null && focused.closest('.session-menu') !== null,
+      name: focused instanceof HTMLElement ? focused.dataset.action ?? focused.className : 'none',
+    };
+  });
+}
+
+async function verifyFocusAroundOpenMenu(page: Page, sessionId: string): Promise<void> {
+  await openSessionMenu(page);
+  await selectOtherSession(page, sessionId);
+  await page.waitForTimeout(SETTLE_MS);
+  await assertSessionMenuGone(page, 'showing the first session again with the menu open');
+  const afterShowing = await readFocusedElement(page);
+  assert.ok(afterShowing.isTextInput && afterShowing.cardId === sessionId, `another session shown with the menu open holds the focus in its own input (${JSON.stringify(afterShowing)})`);
+  await openSessionMenu(page);
+  const shownDigit = await page.locator('.session-row[data-id]:visible').evaluateAll((rows, id) => rows.findIndex((row) => row instanceof HTMLElement && row.dataset.id === id) + 1, sessionId);
+  assert.ok(shownDigit >= 1 && shownDigit <= 9, `the shown session has a shortcut digit (${shownDigit})`);
+  await page.keyboard.press(`Alt+Digit${shownDigit}`);
+  await page.waitForTimeout(SETTLE_MS);
+  const afterShortcut = await readFocusedElement(page);
+  assert.ok(await sessionMenuOf(page).isVisible() && afterShortcut.isInMenu, `the shortcut of the session already shown leaves the focus in its open menu (${JSON.stringify(afterShortcut)})`);
+  await page.keyboard.press('Escape');
+  await assertSessionMenuGone(page, 'Escape after the shortcut');
+  await selectOtherSession(page, MOVED_CARD_SESSION_ID);
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function verifyMenuOnMovedCard({ page, sessionId }: CardChromeOptions): Promise<void> {
+  const other = { type: 'session-added', id: MOVED_CARD_SESSION_ID, session: 'menu-other', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', agentDrawsAlternateScreen: false, hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false };
+  await ingestFrame(page, other);
+  await openSessionMenu(page);
+  await selectOtherSession(page, MOVED_CARD_SESSION_ID);
+  await page.waitForTimeout(SETTLE_MS);
+  await assertSessionMenuGone(page, 'showing another session with the menu open');
+  if (!await page.locator(PHONE_NAME_SELECTOR).isVisible()) await verifyFocusAroundOpenMenu(page, sessionId);
+  await openSessionMenu(page);
+  await ingestFrame(page, { type: 'session-removed', id: MOVED_CARD_SESSION_ID });
+  await assertSessionMenuGone(page, 'a session removed with its menu open');
+  await selectOtherSession(page, sessionId);
+  await page.waitForTimeout(SETTLE_MS);
+  await openSessionMenu(page);
+  await page.keyboard.press('Escape');
+  await assertSessionMenuGone(page, 'Escape after the card came back');
+}
+
+async function verifySessionMenu(options: CardChromeOptions): Promise<void> {
+  const { page, sessionId, shotPrefix } = options;
+  const live = await page.evaluate(async ({ url, id }) => {
+    const { sessionUIs } = await import(url) as { sessionUIs: Map<string, MenuCardFields> };
+    return sessionUIs.get(id)?.currentState ?? '';
+  }, { url: MODULE_URLS.registry, id: sessionId });
+  await changeMenuCard(page, sessionId, { state: 'IDLE' });
+  await verifyMenuKeys(page, shotPrefix);
+  await verifyMenuItems(options);
+  await verifyMenuPushes(options);
+  await verifyMenuDialogs(options);
+  await verifyMenuDebugItem(options);
+  await verifyMenuOnMovedCard(options);
+  await verifyMenuTypeAhead(page);
+  await changeMenuCard(page, sessionId, { state: live });
+}
+
 export async function verifyCardChrome(options: CardChromeOptions): Promise<string> {
   await options.page.addStyleTag({ content: FROZEN_MOTION_STYLE });
-  await seedCardChrome(options.page, options.sessionId);
+  await seedCardChrome(options);
   await verifyNameEditor(options);
   await verifyTitleEditor(options);
   if (!await options.page.locator(PHONE_NAME_SELECTOR).isVisible()) await verifyPaneDragFromName(options.page);
@@ -669,8 +964,9 @@ export async function verifyCardChrome(options: CardChromeOptions): Promise<stri
   await verifyCardLines(options);
   await verifyWakes(options);
   await verifyPullRequests(options);
+  await verifySessionMenu(options);
   await verifyServerRefusedName(options);
   await verifyRefusedNameAfterSwitch(options);
   await verifySecretRequest(options);
-  return 'name and title editors, wake chip, account, model, wakes and pull request dialogs, debug overlay, card lines and secret request keep their content, keys and focus';
+  return 'name and title editors, session menu, wake chip, account, model, wakes and pull request dialogs, debug overlay, card lines and secret request keep their content, keys and focus';
 }

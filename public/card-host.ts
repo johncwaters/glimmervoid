@@ -22,6 +22,7 @@ export function borrowCard(ui: SessionUi | null | undefined, sessionId: string, 
   if (getBorrowedCardId(OTHER_SLOT[slot]) === sessionId) releaseCard(OTHER_SLOT[slot]);
 
   const card = ui.card;
+  if (card.parentElement !== slotEl) ui.menu.close();
   if (card._cardHostClass && card._cardHostClass !== className) card.classList.remove(card._cardHostClass);
   card._cardHostClass = className || '';
   if (className) card.classList.add(className);
@@ -38,6 +39,7 @@ export function borrowCard(ui: SessionUi | null | undefined, sessionId: string, 
 
 export function releaseCard(slot: CardSlot = 'terminal') {
   const releasedId = getBorrowedCardId(slot);
+  if (releasedId) sessionUIs.get(releasedId)?.menu.close();
   const releaseHook = runOnReleaseBySlot.get(slot);
   runOnReleaseBySlot.delete(slot);
   releaseHook?.();

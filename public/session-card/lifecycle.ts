@@ -25,8 +25,6 @@ import { releaseWebgl } from './webgl-pool.ts';
 import { currentTerminalFontFamily } from '../mono-font.ts';
 import { applyTerminalFontFamily } from '../mono-font-core.ts';
 import { closeCardLines, openManagerDecisionLine } from './card-problems.ts';
-import { updateButtonVisibility } from './card-faces.ts';
-import { wireCardEvents } from './card-events.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
 import { paintAgentMark } from './agent-mark.ts';
 import { paintSessionAccount } from './card-account.ts';
@@ -109,15 +107,10 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
     attentionOwner: options.attentionOwner ?? 'operator',
 
     stateSince: typeof options.stateSince === 'number' && Number.isFinite(options.stateSince) ? options.stateSince : clock.nowMs(),
-    sessionMenu: dom.sessionMenu,
+    menu: dom.menu,
+    account: dom.account,
     termWrap: dom.termWrap,
-    btnDebug: dom.btnDebug,
-    btnRestart: dom.btnRestart,
-    btnSessionMenu: dom.btnSessionMenu,
-    btnWorkspaceRepos: dom.btnWorkspaceRepos,
     tags: dom.tags,
-    btnTrace: dom.btnTrace,
-    btnRemove: dom.btnRemove,
     debugOverlay: null,
     abortController,
     currentState: state,
@@ -128,7 +121,7 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
   sessionUi._setBorrowed = (isBorrowed) => {
     sessionUi.isBorrowed = isBorrowed;
     dom.card.toggleAttribute('data-borrowed', isBorrowed);
-    updateButtonVisibility(sessionUi);
+    sessionUi.menu.refresh();
   };
   const replacedUi = sessionUIs.get(id);
   if (replacedUi) tallyRemove(attentionTally, tallyRowOf(replacedUi));
@@ -136,8 +129,7 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
   tallyAdd(attentionTally, tallyRowOf(sessionUi));
   syncLiveSession(id, sessionUi);
 
-  wireCardEvents(sessionUi, id);
-  updateButtonVisibility(sessionUi);
+  sessionUi.menu.refresh();
   paintSecretRequest(id);
 
   if (state === STATES.RUNNING) setRunningActivity(sessionUi, true);
@@ -161,7 +153,7 @@ export function setSessionAgent(sessionId: unknown, agent: unknown, agentDrawsAl
   const agentMarkEl = queryCardPart(ui.card, '.session-agent-mark');
   if (agentMarkEl) paintAgentMark(agentMarkEl, ui.agent);
   paintSessionAccount(ui);
-  updateButtonVisibility(ui);
+  ui.menu.refresh();
   noteSessionCardsChanged();
 }
 
@@ -307,7 +299,7 @@ export function applyState(sessionId: unknown, nextState: unknown, stateSince: u
   ui.card.dataset.state = state;
   ui.card.toggleAttribute('data-monitoring', isMonitoringState(state, ui.awaitingBackgroundTasks));
 
-  updateButtonVisibility(ui);
+  ui.menu.refresh();
 
   if (isCompletionWatchedAt(ui, prevState, state)) holdThenDismissWatchedCompletion(ui, sessionIdOf(sessionId));
 

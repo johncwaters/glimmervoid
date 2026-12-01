@@ -1,8 +1,6 @@
 import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
 import { agentAccountsOf, onAgentAccountsChanged } from '../agent-logins.ts';
-import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { findSessionUi, sessionUIs } from './card-registry.ts';
-import { queryCardPart } from './card-dom.ts';
 import type { SessionUi } from './card-registry.ts';
 import { showSwitchAccountDialog } from './SwitchAccountDialog.tsx';
 
@@ -27,18 +25,13 @@ function sessionAccountLabelOf(ui: SessionUi, accounts: readonly AgentAccountSta
   return accounts.find((account) => account.accountId === accountId)?.label ?? accountId ?? 'This machine';
 }
 
+export function canSwitchSessionAccount(ui: SessionUi): boolean {
+  return sessionAccountIdOf(ui) !== null || switchableAccountsOf(ui).some((account) => account.accountId !== null);
+}
+
 export function paintSessionAccount(ui: SessionUi) {
-  const accounts = switchableAccountsOf(ui);
-  const isShown = accounts.some((account) => account.accountId !== null) || sessionAccountIdOf(ui) !== null;
-  const chip = queryCardPart(ui.card, '.session-account');
-  const switchButton = queryCardPart(ui.card, '.session-account-switch');
-  const menuItem = queryCardPart(ui.card, '.overflow-switch-account');
-  if (chip) {
-    writeTextIfChanged(chip, isShown ? sessionAccountLabelOf(ui, accounts) : '');
-    writeHiddenIfChanged(chip, !isShown);
-  }
-  if (switchButton) writeHiddenIfChanged(switchButton, !isShown);
-  menuItem?.classList.toggle('visible', isShown);
+  ui.account.show(canSwitchSessionAccount(ui) ? sessionAccountLabelOf(ui, switchableAccountsOf(ui)) : null);
+  ui.menu.refresh();
 }
 
 export function setSessionAccount(sessionId: unknown, accountId: string | null | undefined) {

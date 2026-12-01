@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The question manager's line on a card opens from the keyboard.** Tab to its text and press Enter to show all of it. In Switch account, Sign in now sits left of Cancel.
 - **A secret request keeps your place when it changes.** A value you are typing keeps its field and cursor when the request's text changes while you type.
 - **Editing a task or a session name keeps your place.** Enter or Escape in a task leaves focus on the task. A rename the server refuses shows the old name again, and a name pushed from elsewhere no longer closes the field you are typing in.
+- **The session menu keeps your place and is easier to use from the keyboard.** Opened by key, it starts on its first item, Tab stays in the menu, and an item you are on keeps the focus when the session changes. A press outside only closes it, and showing another session closes it.
 
 ### Removed
 
@@ -26,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The session menu keeps the keyboard focus while it is open.** The message box or the terminal could take it.
+- **The phone shows a session's account when it changes.** While a session was open on the phone, a new or changed account left its label and its Switch account menu item out until the session was opened again.
 - **A lost Stop or plan decision says so.** Stop in Chat, the plan buttons on a session card, and clearing a finished card by typing in its terminal now show in the header notice when the server does not answer, where nothing showed before. A refused plan decision now shows in the header notice instead of on the card, and a refused first session shows there too, both in the same words as before.
 - **A Chat message no longer vanishes when the agent reports a late stop.** A message no turn had started for could leave Chat with nothing shown when the agent reported a stop it had not earned. It now stays and, if no turn starts in 15 seconds, fails with its text.
 - **Opening a folder on the code map, or showing an overlay, is answered only once the board shows it.** Two checks of the same repo at once could answer before the board was drawn, and a commit mapped during a draw could stay off the board until the next change.

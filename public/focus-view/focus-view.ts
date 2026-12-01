@@ -927,10 +927,14 @@ function openAttentionSession(id: string) {
   focusSessionInputAfterSettle(sessionUIs.get(id), id);
 }
 
+function isMenuHoldingFocus(): boolean {
+  return Boolean(document.activeElement?.closest('[role="menu"], [aria-haspopup][aria-expanded="true"]'));
+}
+
 function focusSessionInputAfterSettle(ui: SessionUi | null | undefined, id: string) {
   if (!ui) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (!active || getFocusedSessionId() !== id) return;
+    if (!active || getFocusedSessionId() !== id || isMenuHoldingFocus()) return;
     if (ui === sessionUIs.get(id) && focusOpenSessionPageInput(id)) return;
     ui.term?.focus();
   }));

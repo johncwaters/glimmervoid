@@ -108,7 +108,7 @@ type PopupMenuOptions = {
   signal?: AbortSignal;
 };
 
-export type PopupMenu = {
+type PopupMenu = {
   open: () => void;
   close: () => void;
   toggle: () => void;

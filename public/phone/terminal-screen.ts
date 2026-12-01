@@ -235,6 +235,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
 
   function releaseBorrowedChrome() {
     stopWatchingBuffer();
+    fieldBorrowerUi?.menu.close();
     nameField.commit();
     titleField.save();
     if (fieldBorrowerUi) delete fieldBorrowerUi.lentFields;
@@ -302,6 +303,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   function unview() {
     const currentId = shownId;
     if (!currentId) return;
+    sessionUIs.get(currentId)?.menu.close();
     setTerminalActiveViewer(sessionUIs.get(currentId), currentId, false);
   }
 

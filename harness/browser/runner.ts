@@ -88,7 +88,7 @@ const DESKTOP_ENTER_FOCUS_SELECTOR = '#tab-focus';
 const PHONE_BACK_SELECTOR = 'button[data-action="back-to-board"]';
 const PHONE_TERMINAL_RUNNING_SELECTOR = '.phone-screen[data-screen="terminal"] .phone-terminal-bar[data-state="RUNNING"]';
 const PHONE_TERMINAL_MENU_SELECTOR = '.phone-screen[data-screen="terminal"] button[data-action="session-menu"]';
-const PHONE_TERMINAL_REMOVE_SELECTOR = '.phone-screen[data-screen="terminal"] button.overflow-remove';
+const PHONE_TERMINAL_REMOVE_SELECTOR = '.phone-screen[data-screen="terminal"] button[data-action="session-remove"]';
 const ARMED_ROW_REMOVE_SELECTOR = '.phone-board-list button[data-action="confirm-remove-session"]:visible';
 const PHONE_REMOVE_RETURN_MS = 4000;
 const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';

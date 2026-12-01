@@ -394,6 +394,7 @@
 .session-wake-chip-slot { display: inline-flex; }
 .session-wake-chip-slot:empty { display: none; }
 .session-wake-chip { color: var(--text-muted); cursor: pointer; }
+.session-account-slot { display: contents; }
 .session-account { padding: 0 6px; font-size: var(--type-meta); color: var(--text-muted); white-space: nowrap; }
 .session-account[hidden], .session-account-switch[hidden] { display: none; }
 .session-wake-rows { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
@@ -608,6 +609,12 @@
   position: relative;
   display: flex;
   align-items: stretch;
+}
+
+.session-menu {
+  position: relative;
+  z-index: 50;
+  top: 2px;
 }
 
 .session-overflow-menu {
