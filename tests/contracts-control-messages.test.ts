@@ -54,6 +54,8 @@ const SESSION = {
   hasTerminal: true,
   state: STATES.RUNNING,
   stateSince: NOW,
+  workElapsedMs: 0,
+  workSince: null,
   taskTitle: null,
   taskTitleIsCustom: false,
   dangerouslySkipPermissions: true,

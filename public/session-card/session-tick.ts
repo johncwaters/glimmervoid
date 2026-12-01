@@ -5,11 +5,19 @@ import type { SessionUi } from './card-registry.ts';
 import { sessionUIs } from './card-registry.ts';
 import { clock } from '#shared/clock.ts';
 
-const ELAPSED_STATES = new Set<string>([STATES.RUNNING, STATES.WAITING, STATES.STARTING, STATES.INITIALIZING]);
-const showsElapsed = (state: string) => ELAPSED_STATES.has(state);
+const WORKING_ELAPSED_STATES = new Set<string>([STATES.RUNNING, STATES.STARTING, STATES.INITIALIZING]);
+const isWorkingElapsedState = (state: string) => WORKING_ELAPSED_STATES.has(state);
+
+function sessionElapsedMs(ui: SessionUi, nowMs: number): number | null {
+  if (isWorkingElapsedState(ui.currentState) && ui.workSince !== null) return ui.workElapsedMs + Math.max(0, nowMs - ui.workSince);
+  if (ui.currentState === STATES.WAITING && ui.workElapsedMs > 0) return ui.workElapsedMs;
+  return null;
+}
 
 export function sessionElapsedText(ui: SessionUi) {
-  return showsElapsed(ui.currentState) ? clockDurationText(clock.nowMs() - (ui.stateSince || clock.nowMs()), { rounding: 'floor', showsHours: true }) : '';
+  const elapsedMs = sessionElapsedMs(ui, clock.nowMs());
+  if (elapsedMs === null) return '';
+  return clockDurationText(elapsedMs, { rounding: 'floor', showsHours: true });
 }
 
 const tickSubscribers = new Set<() => void>();
@@ -17,7 +25,7 @@ const liveTickVisitors = new Set<(id: string, ui: SessionUi) => void>();
 const liveSessionIds = new Set<string>();
 
 export function syncLiveSession(id: string, ui: SessionUi | undefined) {
-  if (ui && showsElapsed(ui.currentState)) {
+  if (ui && isWorkingElapsedState(ui.currentState) && ui.workSince !== null) {
     liveSessionIds.add(id);
     return;
   }

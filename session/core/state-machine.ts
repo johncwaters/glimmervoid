@@ -142,14 +142,39 @@ const EXIT_HOOKS: StateHookTable = {
   },
 };
 
-type StateClock = { stateSince: number; firstTurnSince: number | null };
+type StateClock = {
+  stateSince: number;
+  firstTurnSince: number | null;
+  workElapsedMs: number;
+  workSince: number | null;
+};
 
-function nextStateClock(from: SessionState, to: SessionState, enteredAt: number, previousStateSince: number, firstTurnSince: number | null): StateClock {
-  if (to === STATES.INITIALIZING) return { stateSince: enteredAt, firstTurnSince: enteredAt };
-  if (from === STATES.INITIALIZING && to === STATES.STARTING) return { stateSince: previousStateSince, firstTurnSince };
-  if (to === STATES.STARTING || to === STATES.IDLE) return { stateSince: enteredAt, firstTurnSince };
-  if (to === STATES.RUNNING) return { stateSince: firstTurnSince ?? enteredAt, firstTurnSince: null };
-  return { stateSince: enteredAt, firstTurnSince: null };
+function createStateClock(nowMs: number): StateClock {
+  return { stateSince: nowMs, firstTurnSince: null, workElapsedMs: 0, workSince: null };
 }
 
-export { TRANSITIONS, GUARDS, ENTRY_HOOKS, EXIT_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, nextStateClock };
+function accumulatedWorkMs(workElapsedMs: number, workSince: number | null, atMs: number): number {
+  if (workSince === null) return workElapsedMs;
+  return workElapsedMs + Math.max(0, atMs - workSince);
+}
+
+function nextStateClock(from: SessionState, to: SessionState, enteredAt: number, previous: StateClock): StateClock {
+  if (to === STATES.INITIALIZING) return { stateSince: enteredAt, firstTurnSince: enteredAt, workElapsedMs: 0, workSince: enteredAt };
+  if (from === STATES.INITIALIZING && to === STATES.STARTING) {
+    return { stateSince: previous.stateSince, firstTurnSince: previous.firstTurnSince, workElapsedMs: 0, workSince: previous.workSince ?? previous.stateSince };
+  }
+  if (to === STATES.STARTING) return { stateSince: enteredAt, firstTurnSince: previous.firstTurnSince, workElapsedMs: 0, workSince: enteredAt };
+  if (to === STATES.IDLE) return { stateSince: enteredAt, firstTurnSince: previous.firstTurnSince, workElapsedMs: 0, workSince: null };
+  if (to === STATES.RUNNING) {
+    if (from === STATES.WAITING) return { stateSince: enteredAt, firstTurnSince: null, workElapsedMs: previous.workElapsedMs, workSince: enteredAt };
+    const startedAt = previous.firstTurnSince ?? enteredAt;
+    return { stateSince: startedAt, firstTurnSince: null, workElapsedMs: 0, workSince: startedAt };
+  }
+  if (to === STATES.WAITING) {
+    return { stateSince: enteredAt, firstTurnSince: null, workElapsedMs: accumulatedWorkMs(previous.workElapsedMs, previous.workSince, enteredAt), workSince: null };
+  }
+  return { stateSince: enteredAt, firstTurnSince: null, workElapsedMs: 0, workSince: null };
+}
+
+export type { StateClock };
+export { TRANSITIONS, GUARDS, ENTRY_HOOKS, EXIT_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, createStateClock, nextStateClock };

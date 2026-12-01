@@ -308,6 +308,8 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       noteStatus({
         transition: { from: pendingStatus?.transition?.from ?? from, to, event },
         stateSince: session.stateSince,
+        workElapsedMs: session.workElapsedMs,
+        workSince: session.workSince,
         skipPerms: session.dangerouslySkipPermissions,
         saneYolo: session.saneYolo,
         ...(session.failureReason === null ? {} : { failureReason: session.failureReason }),

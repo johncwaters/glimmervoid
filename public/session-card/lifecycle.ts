@@ -107,6 +107,8 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
     attentionOwner: options.attentionOwner ?? 'operator',
 
     stateSince: typeof options.stateSince === 'number' && Number.isFinite(options.stateSince) ? options.stateSince : clock.nowMs(),
+    workElapsedMs: typeof options.workElapsedMs === 'number' && Number.isFinite(options.workElapsedMs) && options.workElapsedMs >= 0 ? options.workElapsedMs : 0,
+    workSince: typeof options.workSince === 'number' && Number.isFinite(options.workSince) ? options.workSince : null,
     menu: dom.menu,
     account: dom.account,
     termWrap: dom.termWrap,
@@ -272,21 +274,51 @@ export function markSessionSeen(sessionId: string) {
   void showSessionActionFailure(sessionId, dismissAction({ id: sessionId, expectedState: ui.currentState }));
 }
 
-export function applyState(sessionId: unknown, nextState: unknown, stateSince: unknown) {
+const WORKING_CLOCK_STATES = new Set<string>([STATES.INITIALIZING, STATES.STARTING, STATES.RUNNING]);
+
+function applyFallbackWorkClock(ui: SessionUi, prevState: string, nextState: string, resolvedStateSince: number) {
+  if (WORKING_CLOCK_STATES.has(nextState)) {
+    ui.workElapsedMs = prevState === STATES.WAITING ? ui.workElapsedMs : 0;
+    ui.workSince = resolvedStateSince;
+    return;
+  }
+  if (nextState === STATES.WAITING) {
+    ui.workElapsedMs = ui.workSince === null ? ui.workElapsedMs : ui.workElapsedMs + Math.max(0, resolvedStateSince - ui.workSince);
+    ui.workSince = null;
+    return;
+  }
+  ui.workElapsedMs = 0;
+  ui.workSince = null;
+}
+
+export function applyState(
+  sessionId: unknown,
+  nextState: unknown,
+  stateSince: unknown,
+  workClock?: { workElapsedMs?: unknown; workSince?: unknown },
+) {
   const ui = findSessionUi(sessionId);
   if (!ui) return;
 
   const state = asText(nextState);
   const prevState = ui.currentState;
+  const resolvedStateSince = typeof stateSince === 'number' && Number.isFinite(stateSince) ? stateSince : clock.nowMs();
   tallyRemove(attentionTally, tallyRowOf(ui));
   ui.currentState = state;
   tallyAdd(attentionTally, tallyRowOf(ui));
+  const hasWorkElapsed = workClock !== undefined && typeof workClock.workElapsedMs === 'number' && Number.isFinite(workClock.workElapsedMs) && workClock.workElapsedMs >= 0;
+  const hasWorkSince = workClock !== undefined && (workClock.workSince === null || (typeof workClock.workSince === 'number' && Number.isFinite(workClock.workSince)));
+  if (state !== prevState && (!hasWorkElapsed || !hasWorkSince)) {
+    applyFallbackWorkClock(ui, prevState, state, resolvedStateSince);
+  }
+  if (hasWorkElapsed) ui.workElapsedMs = workClock.workElapsedMs as number;
+  if (hasWorkSince) ui.workSince = workClock.workSince as number | null;
   syncLiveSession(sessionIdOf(sessionId), ui);
   if (state !== STATES.RUNNING) ui.awaitingBackgroundTasks = false;
 
   if (state !== prevState) {
     cancelWatchedCompletionDismiss(ui);
-    ui.stateSince = typeof stateSince === 'number' && Number.isFinite(stateSince) ? stateSince : clock.nowMs();
+    ui.stateSince = resolvedStateSince;
     setRunningActivity(ui, state === STATES.RUNNING);
   }
 

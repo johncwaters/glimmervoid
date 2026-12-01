@@ -24,13 +24,20 @@ test('the dashboard clock of a starting session runs on through its first workin
   });
   const session = makeSession(store.config.projects[0], store.config);
   const liveStateSinceByState = new Map<string, unknown>();
+  const liveWorkClockByState = new Map<string, { workElapsedMs: unknown; workSince: unknown }>();
   const replayLog = createReplayLog();
   createSessionEventWiring({
     configStore: store, config: store.config, recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: (message) => {
       const parsed = ServerMessage.safeParse(replayLog.stamp(message));
-      if (parsed.success && parsed.data.type === 'session-status' && parsed.data.transition) liveStateSinceByState.set(parsed.data.transition.to, parsed.data.stateSince);
+      if (parsed.success && parsed.data.type === 'session-status' && parsed.data.transition) {
+        liveStateSinceByState.set(parsed.data.transition.to, parsed.data.stateSince);
+        liveWorkClockByState.set(parsed.data.transition.to, {
+          workElapsedMs: parsed.data.workElapsedMs,
+          workSince: parsed.data.workSince,
+        });
+      }
     },
     telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
     notificationManager: { acknowledge: () => {}, trigger: () => {}, noteOperatorActivity: () => {} },
@@ -58,6 +65,47 @@ test('the dashboard clock of a starting session runs on through its first workin
 
   assert.equal(session.state, 'RUNNING');
   assert.equal(session.toSnapshot().stateSince, startedAt);
+  assert.equal(session.toSnapshot().workElapsedMs, 0);
+  assert.equal(session.toSnapshot().workSince, startedAt);
   assert.equal(liveStateSinceByState.get('STARTING'), startedAt);
   assert.equal(liveStateSinceByState.get('RUNNING'), startedAt);
+  assert.deepEqual(liveWorkClockByState.get('RUNNING'), { workElapsedMs: 0, workSince: startedAt });
+
+  t.mock.timers.tick(25_000);
+  session.transition('prompt_detected');
+  await flushStatus();
+  const waitingAt = session.stateSince;
+  assert.equal(session.state, 'WAITING');
+  assert.equal(waitingAt, startedAt + 40_000);
+  assert.equal(session.toSnapshot().workElapsedMs, 40_000);
+  assert.equal(session.toSnapshot().workSince, null);
+  assert.deepEqual(liveWorkClockByState.get('WAITING'), { workElapsedMs: 40_000, workSince: null });
+
+  t.mock.timers.tick(3_600_000);
+  session.transition('user_input');
+  await flushStatus();
+  const resumedAt = session.stateSince;
+  assert.equal(session.state, 'RUNNING');
+  assert.equal(resumedAt, waitingAt + 3_600_000);
+  assert.equal(session.toSnapshot().workElapsedMs, 40_000);
+  assert.equal(session.toSnapshot().workSince, resumedAt);
+  assert.deepEqual(liveWorkClockByState.get('RUNNING'), { workElapsedMs: 40_000, workSince: resumedAt });
+
+  t.mock.timers.tick(10_000);
+  session.transition('prompt_detected');
+  await flushStatus();
+  assert.equal(session.toSnapshot().workElapsedMs, 50_000);
+  assert.equal(session.toSnapshot().workSince, null);
+
+  t.mock.timers.tick(5_000);
+  session.transition('task_complete');
+  await flushStatus();
+  assert.equal(session.toSnapshot().workElapsedMs, 0);
+  assert.equal(session.toSnapshot().workSince, null);
+
+  t.mock.timers.tick(5_000);
+  session.transition('prompt_detected');
+  await flushStatus();
+  assert.equal(session.toSnapshot().workElapsedMs, 0);
+  assert.equal(session.toSnapshot().workSince, null);
 });

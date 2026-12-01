@@ -91,6 +91,8 @@ interface SnapshotSource {
   hasTerminal?: boolean;
   state: string;
   stateSince: number;
+  workElapsedMs?: number;
+  workSince?: number | null;
   dangerouslySkipPermissions: boolean;
   saneYolo?: boolean;
   ephemeral: boolean;
@@ -141,6 +143,8 @@ function projectSessionSnapshots(source: SnapshotSource) {
     hasTerminal: source.hasTerminal !== false,
     state: source.state,
     stateSince: source.stateSince,
+    workElapsedMs: source.workElapsedMs ?? 0,
+    workSince: source.workSince ?? null,
     dangerouslySkipPermissions: source.dangerouslySkipPermissions,
     saneYolo: !!source.saneYolo,
     ephemeral: source.ephemeral,

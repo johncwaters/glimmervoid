@@ -61,8 +61,7 @@ import {
   GUARDS,
   ENTRY_HOOKS,
   EXIT_HOOKS,
-  UNSEEN_OUTCOME_ON_ENTRY,
-  nextStateClock,
+  UNSEEN_OUTCOME_ON_ENTRY, createStateClock, nextStateClock, type StateClock,
 } from "./core/state-machine.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
 import { createTerminalComposer } from "./terminal-composer.ts";
@@ -286,7 +285,7 @@ class Session extends EventEmitter {
   path: string;
   dangerouslySkipPermissions: boolean;
   state: SessionState;
-  stateSince: number;
+  _clock: StateClock;
   failureReason: string | null;
   _stopReason: string | null;
   unseenOutcome: UnseenOutcome | null;
@@ -329,7 +328,6 @@ class Session extends EventEmitter {
   _hookPromptReporting: HookPromptReporting;
   _spawnCommand: ResolvedCommand | null;
   _initialPrompt: string | null;
-  _firstTurnSince: number | null;
   _extraClaudeArgs: string[];
   _agentSetup: AgentSetup | null;
   _isCleanHome: boolean;
@@ -525,7 +523,7 @@ class Session extends EventEmitter {
     this.path = projectPath;
     this.dangerouslySkipPermissions = dangerouslySkipPermissions === true;
     this.state = STATES.DORMANT;
-    this.stateSince = clock.nowMs();
+    this._clock = createStateClock(clock.nowMs());
     this.failureReason = null;
     this._stopReason = null;
     this.unseenOutcome = null;
@@ -649,7 +647,6 @@ class Session extends EventEmitter {
     this._spawnCommand = spawnCommand;
     this._requiresWorktree = requireWorktree === true;
     this._initialPrompt = promptWithDoneMeans(initialPrompt, doneMeans);
-    this._firstTurnSince = null;
     this._extraClaudeArgs = Array.isArray(extraClaudeArgs) ? extraClaudeArgs : [];
     this._agentSetup = agentSetup;
     this._isCleanHome = isCleanHome === true;
@@ -1702,6 +1699,11 @@ class Session extends EventEmitter {
     return this._projectSnapshots().debug;
   }
 
+  get stateSince(): number { return this._clock.stateSince; }
+  set stateSince(value: number) { this._clock.stateSince = value; }
+  get workElapsedMs(): number { return this._clock.workElapsedMs; }
+  get workSince(): number | null { return this._clock.workSince; }
+
   _projectSnapshots() {
     const active = this.backgroundTracking.activeAgentCount();
     const held = this.backgroundTracking.heldReady();
@@ -1716,7 +1718,7 @@ class Session extends EventEmitter {
       agentDrawsAlternateScreen: this.agentDrawsAlternateScreen,
       hasTerminal: this._driver.hasTerminal,
       state: this.state,
-      stateSince: this.stateSince,
+      stateSince: this.stateSince, workElapsedMs: this.workElapsedMs, workSince: this.workSince,
       dangerouslySkipPermissions: this.dangerouslySkipPermissions,
       saneYolo: this.saneYolo,
       ephemeral: this.ephemeral,
@@ -1819,9 +1821,7 @@ class Session extends EventEmitter {
     }
 
     const enteredAt = clock.nowMs();
-    const stateClock = nextStateClock(from, to, enteredAt, this.stateSince, this._firstTurnSince);
-    this.stateSince = stateClock.stateSince;
-    this._firstTurnSince = stateClock.firstTurnSince;
+    this._clock = nextStateClock(from, to, enteredAt, this._clock);
     this._pushAuditEntry({
       from,
       to,
@@ -1962,7 +1962,7 @@ class Session extends EventEmitter {
     this._promptNotes.armResumeNote(isResumeNoteByHook ? resumePrompt : null);
     const launchPrompt = isResumeNoteLaunch ? (isResumeNoteByHook ? null : resumePrompt) : this._initialPrompt;
     if (launchPrompt) this._driver.terminal?.output.noteInputText(launchPrompt);
-    if (!launchPrompt && !this._promptNotes.pendingResumeNote()) this._firstTurnSince = null;
+    if (!launchPrompt && !this._promptNotes.pendingResumeNote()) this._clock = { ...this._clock, firstTurnSince: null };
     if (isResumeNoteLaunch) this.emit("delivered-input");
     return { resumeSessionId: spawnResumeSessionId, launchPrompt };
   }

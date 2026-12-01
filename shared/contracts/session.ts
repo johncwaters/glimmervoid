@@ -173,6 +173,8 @@ export const SessionSnapshot = z.object({
   hasTerminal: z.boolean().default(true),
   state: SessionState,
   stateSince: z.number(),
+  workElapsedMs: z.number().nonnegative().default(0),
+  workSince: z.number().nullable().default(null),
   dangerouslySkipPermissions: z.boolean(),
   saneYolo: z.boolean().default(false),
   ephemeral: z.boolean(),

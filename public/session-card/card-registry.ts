@@ -32,6 +32,8 @@ export interface SessionUi {
   isStudioMain: boolean;
   attentionOwner: AttentionOwner;
   stateSince: number;
+  workElapsedMs: number;
+  workSince: number | null;
   menu: SessionMenuHandle;
   account: SessionAccountChip;
   termWrap: HTMLDivElement;

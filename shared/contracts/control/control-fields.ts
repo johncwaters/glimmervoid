@@ -137,6 +137,8 @@ export type NotifyAlertGroup = z.infer<typeof NotifyAlertGroup>;
 export const SessionStatusFields = z.object({
   transition: z.object({ from: SessionState, to: SessionState, event: z.string() }).optional(),
   stateSince: timestamp.optional(),
+  workElapsedMs: z.number().nonnegative().optional(),
+  workSince: timestamp.nullable().optional(),
   skipPerms: z.boolean().optional(),
   saneYolo: z.boolean().optional(),
   failureReason: z.string().optional(),
