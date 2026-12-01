@@ -1,7 +1,6 @@
 import { readImportsMap } from '../../server/change-map/core/change-map-core.ts';
 import { buildImportGraph, extractImportSpecifiers, extractTypeOnlySpecifiers, originByDependentPath } from '../../server/core/import-graph-core.ts';
 
-const FULL_SUITE_RATIO_CAP = 0.5;
 const ISOLATE_HOME_PATH = 'tests/helpers/isolate-home.ts';
 const FIXTURES_PREFIX = 'tests/fixtures/';
 const GATES_PREFIX = 'tests/gates/';
@@ -42,7 +41,6 @@ interface TestSelectionInput {
   gateTestFiles: readonly string[];
   dependentsByPath: ReadonlyMap<string, ReadonlySet<string>>;
   filesByFixtureKey?: ReadonlyMap<string, readonly string[]>;
-  fullSuiteRatioCap?: number;
   coveringRoots?: readonly string[];
 }
 
@@ -259,7 +257,6 @@ function selectCoveringTests({
   gateTestFiles,
   dependentsByPath,
   filesByFixtureKey = new Map(),
-  fullSuiteRatioCap = FULL_SUITE_RATIO_CAP,
   coveringRoots = testFiles,
 }: TestSelectionInput): TestSelectionResult {
   const uniqueChanged = [...new Set(changedPaths)].sort();
@@ -317,13 +314,6 @@ function selectCoveringTests({
   const potentiallyUncovered = uniqueChanged.filter((changedPath) => !coveredOrigins.has(changedPath));
   const reachedByCoveringRoot = potentiallyUncovered.length === 0 ? new Set<string>() : pathsReachedFrom(dependentsByPath, coveringRoots);
   const uncoveredPaths = potentiallyUncovered.filter((changedPath) => !reachedByCoveringRoot.has(changedPath));
-
-  if (testFiles.length > 0 && selected.length / testFiles.length >= fullSuiteRatioCap) {
-    const percent = Math.round((selected.length / testFiles.length) * 100);
-    const capPercent = Math.round(fullSuiteRatioCap * 100);
-    const reason = `${selected.length}/${testFiles.length} non-gate tests (${percent}%) reached by diff (cap ${capPercent}%)`;
-    return { ...fullSuiteSelection(testFiles, gateTestFiles, reason, changedPublicFolders), uncoveredPaths };
-  }
 
   return { selected, escalatedToFullSuite: false, escalationReason: null, uncoveredPaths, changedPublicFolders };
 }

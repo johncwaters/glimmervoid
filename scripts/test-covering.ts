@@ -20,6 +20,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SOURCE_GLOBS = ['*.ts', '*.tsx', '*.mjs', '*.js', '*.jsx', '*.json'];
 const UNIT_TESTS_ALLOWED_FILE = 'tests/gates/unit-tests-allowed.json';
 const UNCOVERED_ALLOWED_FILE = 'tests/gates/uncovered-allowed.json';
+const TEST_FILE_TIMEOUT_MS = 300_000;
 const PendingPureTests = z.object({ pending: z.array(z.string()) });
 const ReasonByExemptPath = z.record(z.string(), z.string());
 const USAGE = 'usage: node scripts/test-covering.ts [--since <ref> | --changed <path>... | --all] [--list] [--no-gates]';
@@ -214,7 +215,7 @@ function runTestFiles(testFiles: readonly string[]): number {
   const startedAt = clock.nowMs();
   const run = spawnSync(
     process.execPath,
-    ['--import', './tests/helpers/isolate-home.ts', '--test', ...testFiles],
+    ['--import', './tests/helpers/isolate-home.ts', '--test', `--test-timeout=${TEST_FILE_TIMEOUT_MS}`, '--test-force-exit', ...testFiles],
     { cwd: REPO_ROOT, stdio: 'inherit' },
   );
   console.log(`[test:covering] ran ${testFiles.length} test file(s) in ${clock.nowMs() - startedAt} ms`);

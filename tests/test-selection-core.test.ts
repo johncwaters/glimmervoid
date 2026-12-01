@@ -9,7 +9,7 @@ import {
   withoutVersionBumps,
 } from '../scripts/core/test-selection-core.ts';
 
-test('selectCoveringTests resolves transitive imports, direct test edits, fixtures, cap escalation, uncovered paths, and public folder notices', () => {
+test('selectCoveringTests resolves transitive imports, direct test edits, fixtures, diffs that reach most tests, uncovered paths, and public folder notices', () => {
   const sourcesByPath = new Map<string, string>([
     ['shared/leaf.ts', 'export const leaf = 1;'],
     ['server/mid.ts', "import { leaf } from '../shared/leaf.ts'; export const mid = leaf + 1;"],
@@ -56,7 +56,6 @@ test('selectCoveringTests resolves transitive imports, direct test edits, fixtur
     gateTestFiles,
     dependentsByPath,
     filesByFixtureKey,
-    fullSuiteRatioCap: 0.75,
   });
   assert.equal(directAndFixture.escalatedToFullSuite, false);
   assert.deepEqual(directAndFixture.selected.map((entry) => entry.testFile), ['tests/beta.test.ts', 'tests/delta.test.ts']);
@@ -71,16 +70,15 @@ test('selectCoveringTests resolves transitive imports, direct test edits, fixtur
   });
   assert.deepEqual(isolatedFromBootstrap.selected.map((entry) => entry.testFile), ['tests/gamma.test.ts']);
 
-  const escalatedByCap = selectCoveringTests({
+  const reachingMostTests = selectCoveringTests({
     changedPaths: ['shared/leaf.ts', 'server/other.ts'],
     testFiles,
     gateTestFiles,
     dependentsByPath,
     filesByFixtureKey,
-    fullSuiteRatioCap: 0.5,
   });
-  assert.equal(escalatedByCap.escalatedToFullSuite, true);
-  assert.equal(escalatedByCap.selected.length, testFiles.length + gateTestFiles.length);
+  assert.equal(reachingMostTests.escalatedToFullSuite, false);
+  assert.deepEqual(reachingMostTests.selected.map((entry) => entry.testFile), ['tests/alpha.test.ts', 'tests/gamma.test.ts']);
 
   const escalatedByInfra = selectCoveringTests({
     changedPaths: [ISOLATE_HOME_PATH],

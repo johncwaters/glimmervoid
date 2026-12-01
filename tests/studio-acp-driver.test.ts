@@ -27,7 +27,7 @@ function waitForEvent<T>(session: Session, eventName: string, timeoutMs = 15000)
   });
 }
 
-test('Studio spawns land on the ACP driver through the real session factory, refuse non-ACP agents, preserve persisted PTY Studio resume, and list only ACP rows for the Studio picker', async () => {
+test('Studio spawns land on the ACP driver through the real session factory, refuse non-ACP agents, preserve persisted PTY Studio resume, and list only ACP rows for the Studio picker', async (testContext) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-acp-driver-'));
   const studioHome = path.join(tmpDir, 'studio-home');
   const repoDir = path.join(tmpDir, 'repo');
@@ -56,6 +56,10 @@ test('Studio spawns land on the ACP driver through the real session factory, ref
     getUserHooks: () => [],
   });
   const sessions = new Map<string, Session>();
+  testContext.after(() => {
+    for (const session of sessions.values()) session.destroy();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
   let nextId = 1;
   const controlContext = createControlContext({
     sessions,
@@ -164,6 +168,4 @@ test('Studio spawns land on the ACP driver through the real session factory, ref
   const acpReply = sentFrames.at(-1) as { agents: { id: string; resolvable: boolean }[] };
   assert.deepEqual(acpReply.agents.map((agent) => agent.id), ['claude-code', 'codex', 'antigravity', 'replay-acp']);
   assert.equal(acpReply.agents.find((agent) => agent.id === 'replay-acp')?.resolvable, true);
-
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
