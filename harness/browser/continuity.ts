@@ -33,6 +33,7 @@ export interface ControlFaultController {
   clearFailedRequestTypes(): void;
   stubRequestReply(requestType: string, responder: StubReplyResponder): void;
   whenRequestSettled(requestType: string): Promise<void>;
+  holdReplyUntilReleased(requestType: keyof typeof CLIENT_MESSAGE_CLASS): () => void;
   clearStubbedReplies(): void;
   syncSeqFloor(seq: number): void;
   dropControlSocketFor(durationMs: number): Promise<void>;

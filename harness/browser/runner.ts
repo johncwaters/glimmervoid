@@ -16,6 +16,7 @@ import { assertBoardFeel } from './board-feel.ts';
 import { verifyChatApprovals, verifyChatAwayReply, verifyChatDoneMeans, verifyChatSignIn, verifyChatUsageLimit, verifyChatStaysDefault, verifyChatStaysDefaultOnPhone, verifyChatTerminal, verifyChatPlan, verifyChatElicitation } from './chat-page.ts';
 import { verifyPhoneChanges, verifyReviewChanges } from './review-changes.ts';
 import { verifySolidHello } from './solid-hello.ts';
+import { recordLayoutShifts } from './layout-shift.ts';
 import { verifySolidIsland } from './solid-island.ts';
 import { verifySolidStoreSignal } from './solid-store-signal.ts';
 import { verifyStateCore, verifyStateCoreEdges } from './state-core.ts';
@@ -1197,6 +1198,7 @@ function createNoopControlFaults(): ControlFaultController {
     clearFailedRequestTypes() {},
     stubRequestReply() {},
     async whenRequestSettled() {},
+    holdReplyUntilReleased() { return () => {}; },
     clearStubbedReplies() {},
     syncSeqFloor() {},
     async dropControlSocketFor() {},
@@ -1268,6 +1270,11 @@ async function routeDashboardSockets(page: Page): Promise<{
   const snapshotWaiters = new Set<() => void>();
   let settledRequestTypes = new Set<string>();
   const settleWaitersByRequestType = new Map<string, Set<() => void>>();
+  const releaseOfHeldReplyByRequestType = new Map<string, Promise<void>>();
+  const sendReply = (routed: RoutedSocket, payload: string | Buffer, requestType: string): Promise<void> => {
+    const send = () => scheduleSocketSend(routed, routed.pageSide, payload, replyDelayMsFor(requestType));
+    return releaseOfHeldReplyByRequestType.get(requestType)?.then(send) ?? send();
+  };
   const markSettledOnceSent = (requestType: string, answerSends: readonly Promise<void>[]) => {
     const settledSinceReset = settledRequestTypes;
     void Promise.all(answerSends).then(() => {
@@ -1309,7 +1316,7 @@ async function routeDashboardSockets(page: Page): Promise<{
         if (frameType !== null && requestId !== null && failedRequestTypes.has(frameType)) {
           const errorMessage = failedRequestTypes.get(frameType) ?? `Injected failure for ${frameType}`;
           const errorFrame = JSON.stringify({ type: 'error', requestId, message: errorMessage });
-          markSettledOnceSent(frameType, [scheduleSocketSend(routed, pageSide, errorFrame, replyDelayMsFor(frameType))]);
+          markSettledOnceSent(frameType, [sendReply(routed, errorFrame, frameType)]);
           return;
         }
         if (frameType !== null && requestId !== null && frame !== null && stubbedRequestResponders.has(frameType)) {
@@ -1319,7 +1326,7 @@ async function routeDashboardSockets(page: Page): Promise<{
             lastObservedServerSeq += 1;
             const nextSeq = lastObservedServerSeq;
             const synthetic = responder(frame, nextSeq);
-            const answerSends = [scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.reply, requestId }), replyDelayMsFor(frameType))];
+            const answerSends = [sendReply(routed, JSON.stringify({ ...synthetic.reply, requestId }), frameType)];
             if (synthetic.push) {
               answerSends.push(scheduleSocketSend(routed, pageSide, JSON.stringify({ ...synthetic.push, seq: nextSeq }), pushDelayMs));
             }
@@ -1327,7 +1334,7 @@ async function routeDashboardSockets(page: Page): Promise<{
             return;
           }
         }
-        if (frameType !== null && requestId !== null && replyDelayMsByRequestType.has(frameType)) heldRequestTypeByRequestId.set(requestId, frameType);
+        if (frameType !== null && requestId !== null && (replyDelayMsByRequestType.has(frameType) || releaseOfHeldReplyByRequestType.has(frameType))) heldRequestTypeByRequestId.set(requestId, frameType);
       }
       serverSide.send(message);
     });
@@ -1374,7 +1381,11 @@ async function routeDashboardSockets(page: Page): Promise<{
       const repliedRequestId = typeof frame?.requestId === 'string' ? frame.requestId : null;
       const heldRequestType = repliedRequestId === null ? undefined : heldRequestTypeByRequestId.get(repliedRequestId);
       if (repliedRequestId !== null) heldRequestTypeByRequestId.delete(repliedRequestId);
-      const frameDelayMs = heldRequestType === undefined ? controlServerFrameDelayMs(frame, { replyDelayMs, pushDelayMs }) : replyDelayMsFor(heldRequestType);
+      if (heldRequestType !== undefined) {
+        void sendReply(routed, outboundPayload, heldRequestType);
+        return;
+      }
+      const frameDelayMs = controlServerFrameDelayMs(frame, { replyDelayMs, pushDelayMs });
       if (frameDelayMs > 0) {
         void scheduleSocketSend(routed, pageSide, outboundPayload, frameDelayMs);
         return;
@@ -1431,6 +1442,14 @@ async function routeDashboardSockets(page: Page): Promise<{
         settleWaitersByRequestType.set(requestType, waiters);
       });
     },
+    holdReplyUntilReleased(requestType) {
+      let resolve = (): void => {};
+      releaseOfHeldReplyByRequestType.set(requestType, new Promise((settle) => { resolve = settle; }));
+      return () => {
+        releaseOfHeldReplyByRequestType.delete(requestType);
+        resolve();
+      };
+    },
     clearStubbedReplies() {
       stubbedRequestResponders.clear();
     },
@@ -1482,6 +1501,7 @@ async function routeDashboardSockets(page: Page): Promise<{
       overriddenFieldsByServerFrameType.clear();
       failedRequestTypes.clear();
       stubbedRequestResponders.clear();
+      releaseOfHeldReplyByRequestType.clear();
       settledRequestTypes = new Set();
       settleWaitersByRequestType.clear();
       reconnectBlockedUntilMs = 0;
@@ -1529,6 +1549,7 @@ async function createViewer(
     colorScheme: 'dark',
     reducedMotion: 'reduce',
   });
+  await context.addInitScript(recordLayoutShifts);
   const page = await context.newPage();
   page.on('console', (message: ConsoleMessage) => {
     const line = `[${viewerId}] ${message.type()}: ${safeTextTail(message.text(), 500)}`;

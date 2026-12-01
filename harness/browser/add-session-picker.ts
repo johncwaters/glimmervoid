@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { verifyComboboxArrows, verifyListThemes, verifyTabStaysInside } from './combobox-checks.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { expectNoLateShift } from './layout-shift.ts';
 import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 
 const DIALOG_TIMEOUT_MS = 20_000;
@@ -472,18 +473,19 @@ async function verifyPlainStartPending(page: Page, dialog: Locator, trigger: Loc
     await openProjects();
     const start = await prepare();
     const idleBoxes = await buttonBoxes();
-    faults.setRequestTypeReplyDelayMs('add-session', HELD_REPLY_MS);
-    await start();
-    const isBusyShown = await startStatus.filter({ hasText: STARTING_TEXT }).waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS / 40 }).then(() => true, () => false);
-    if (!isBusyShown) problems.push(`${startName} shows no busy text`);
-    if (!(await startButton.isDisabled())) problems.push(`${startName} leaves Start enabled`);
-    const busyBoxes = await buttonBoxes();
-    if (busyBoxes.join() !== idleBoxes.join()) problems.push(`${startName} moves the buttons: ${idleBoxes.join()} to ${busyBoxes.join()}`);
-    await page.keyboard.press('Tab');
-    if (!(await isFocusInside())) problems.push(`Tab while ${startName} is in flight leaves the dialog`);
-    await page.locator('#add-session-error', { hasText: REFUSED_TEXT }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+    const release = faults.holdReplyUntilReleased('add-session');
+    const startAndHold = async (): Promise<void> => {
+      await start();
+      const isBusyShown = await startStatus.filter({ hasText: STARTING_TEXT }).waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS / 40 }).then(() => true, () => false);
+      if (!isBusyShown) problems.push(`${startName} shows no busy text`);
+      if (!(await startButton.isDisabled())) problems.push(`${startName} leaves Start enabled`);
+      const busyBoxes = await buttonBoxes();
+      if (busyBoxes.join() !== idleBoxes.join()) problems.push(`${startName} moves the buttons: ${idleBoxes.join()} to ${busyBoxes.join()}`);
+      await page.keyboard.press('Tab');
+      if (!(await isFocusInside())) problems.push(`Tab while ${startName} is in flight leaves the dialog`);
+    };
+    await expectNoLateShift(page, `the refusal after ${startName}`, { act: startAndHold, release, selector: '#add-session-error', text: REFUSED_TEXT });
     await startStatus.waitFor({ state: 'hidden', timeout: DIALOG_TIMEOUT_MS });
-    faults.setRequestTypeReplyDelayMs('add-session', 0);
     if (!(await isFocusInside())) problems.push(`the focus is adrift after ${startName} is refused`);
     await closePicker(dialog);
   }
