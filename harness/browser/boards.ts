@@ -2688,7 +2688,9 @@ async function verifyShellJoinsSplit(page: Page, sessionId: string, projectDirec
   assert.ok(agentMenuBox, 'the terminal window has its own session menu');
   await page.mouse.click(agentMenuBox.x + agentMenuBox.width / 2, agentMenuBox.y + agentMenuBox.height / 2);
   await page.waitForTimeout(500);
-  assert.equal(await page.locator('.session-menu').count(), 1, 'one press on the other menu button closes the open menu and opens that one');
+  assert.equal(await page.locator('.session-menu').count(), 0, 'one press on the other menu button closes the open menu and opens nothing');
+  await agentMenuButton.click();
+  await page.locator('.session-menu [data-action="session-remove"]', { hasText: 'Remove session' }).waitFor();
   await page.keyboard.press('Escape');
   await page.locator('.session-menu').waitFor({ state: 'detached' });
   await controlReplyOf(page, 'remove-session', { id: shellId, discardWork: true });
