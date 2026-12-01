@@ -423,6 +423,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         <Pressable
           ref={registerWord}
           class="add-session-word"
+          data-slot="agent"
           data-placeholder={display().agentWordPlaceholder}
           disabled={display().agentWordDisabled}
           aria-expanded={display().expandedBySlot.agent}
@@ -438,21 +439,25 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           />
           <span>{display().agentWordText}</span>
         </Pressable>
-        {' as '}
-        <Pressable
-          ref={registerWord}
-          class="add-session-word"
-          data-placeholder={display().accountWordPlaceholder}
-          disabled={display().accountWordDisabled}
-          aria-expanded={display().expandedBySlot.account}
-          onClick={() => openSlotFromWord('account')}
-        >
-          {display().accountWordText}
-        </Pressable>
+        <Show when={display().accountWordShown}>
+          {' as '}
+          <Pressable
+            ref={registerWord}
+            class="add-session-word"
+            data-slot="account"
+            data-placeholder={display().accountWordPlaceholder}
+            disabled={display().accountWordDisabled}
+            aria-expanded={display().expandedBySlot.account}
+            onClick={() => openSlotFromWord('account')}
+          >
+            {display().accountWordText}
+          </Pressable>
+        </Show>
         {' on '}
         <Pressable
           ref={registerWord}
           class="add-session-word"
+          data-slot="model"
           data-placeholder={display().modelWordPlaceholder}
           disabled={display().modelWordDisabled}
           aria-expanded={display().expandedBySlot.model}
@@ -464,6 +469,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         <Pressable
           ref={registerWord}
           class="add-session-word add-session-repo-word"
+          data-slot="project"
           data-placeholder={display().repoWordPlaceholder}
           disabled={display().repoWordDisabled}
           aria-expanded={display().expandedBySlot.project}

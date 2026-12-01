@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import {
+  addSessionDisplayOf,
   applyAgentsListed,
   applyFindInput,
   applyFindKeydown,
@@ -101,4 +102,21 @@ test('add-session-picker-core guards loading agents, stale scans, and issue row 
   state = applyPickProjectOption(state, betaIssue).state;
   const afterOrder = projectSlotComboboxOf(state, () => null, () => '', 0).sections.flatMap((section) => section.options.map((option) => option.key));
   assert.deepEqual(afterOrder, beforeOrder);
+
+  const singleAccountDisplay = addSessionDisplayOf(state, [], () => '', false);
+  assert.equal(singleAccountDisplay.accountWordShown, false);
+  assert.equal(singleAccountDisplay.accountWordText, '');
+
+  const signedIn = { state: 'signed-in' as const, verificationUrl: null, userCode: null, needsPastedCode: false, reason: null };
+  const multiAccountDisplay = addSessionDisplayOf(
+    state,
+    [
+      { accountId: null, agent: 'claude-code', label: 'This machine', plan: null, detail: null, login: signedIn, usedBy: [], isPending: false, isDefault: true, lanes: [] },
+      { accountId: 'work', agent: 'claude-code', label: 'Work', plan: null, detail: null, login: signedIn, usedBy: [], isPending: false, isDefault: false, lanes: [] },
+    ],
+    () => '',
+    false,
+  );
+  assert.equal(multiAccountDisplay.accountWordShown, true);
+  assert.equal(multiAccountDisplay.accountWordText, 'This machine');
 });

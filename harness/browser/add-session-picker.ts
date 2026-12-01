@@ -58,8 +58,10 @@ async function expectFocusInside(locator: Locator, message: string): Promise<voi
   assert.equal(isInside, true, message);
 }
 
+const WORD_SLOTS = ['agent', 'account', 'model', 'project'] as const;
+
 function word(dialog: Locator, index: number): Locator {
-  return dialog.locator('.add-session-word').nth(index);
+  return dialog.locator(`.add-session-word[data-slot="${WORD_SLOTS[index]}"]`);
 }
 
 async function framesSentDuring(faults: ControlFaultController, action: () => Promise<void>): Promise<string[]> {
@@ -463,7 +465,7 @@ async function verifyPathBoxEnter(page: Page, dialog: Locator, trigger: Locator,
 }
 
 async function verifyModelFind(page: Page, dialog: Locator): Promise<void> {
-  await dialog.locator('.add-session-word').nth(2).click();
+  await word(dialog, 2).click();
   const modelPick = dialog.locator('#add-session-pick[data-slot="model"]');
   await modelPick.waitFor({ timeout: DIALOG_TIMEOUT_MS });
   await verifyComboboxArrows(page, modelPick, FIND_MODEL_NAME, 'model');
@@ -486,7 +488,7 @@ async function verifyModelFind(page: Page, dialog: Locator): Promise<void> {
 async function verifyEscapeReturnsFocus(page: Page, dialog: Locator, trigger: Locator): Promise<void> {
   await openPicker(page, trigger, dialog);
   await pickClaudeCodeWhenAsked(dialog);
-  await dialog.locator('.add-session-word').nth(3).click();
+  await word(dialog, 3).click();
   const projectFind = dialog.getByRole('combobox', { name: 'Find a project, or #128 for an issue' });
   await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
   await projectFind.focus();
@@ -515,7 +517,8 @@ async function verifyWorkspaceStart(dialog: Locator, workspace: Locator, findRep
 
 async function verifyWorkspacePicks(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
   await openPicker(page, trigger, dialog);
-  await dialog.locator('.add-session-word').nth(3).click();
+  assert.equal(await word(dialog, 1).count(), 0, 'the sentence hides the account word when there are no switchable accounts');
+  await word(dialog, 3).click();
   await dialog.locator('#add-session-pick [role="option"]', { hasText: 'Several repos' }).click({ timeout: DIALOG_TIMEOUT_MS });
   await pickClaudeCodeWhenAsked(dialog);
   const workspace = dialog.locator('#add-session-workspace');

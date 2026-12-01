@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Add Session returns to the fill-in-the-blank sentence picker.** The dialog shows "Start `<agent>` as `<account>` on `<model>` in `<project>`" with one active slot list instead of the tabbed form. Picks only fill in the sentence; only Start session, Enter in the folder path box, and pack launchers start a session.
+- **Add Session returns to the fill-in-the-blank sentence picker.** The dialog shows "Start `<agent>` on `<model>` in `<project>`" (and adds `as <account>` only when the agent has switchable accounts) with one active slot list instead of the tabbed form. Picks only fill in the sentence; only Start session, Enter in the folder path box, and pack launchers start a session.
 
 ### Fixed
 

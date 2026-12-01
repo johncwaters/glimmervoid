@@ -102,6 +102,7 @@ interface AddSessionDisplay {
   readonly agentWordDisabled: boolean;
   readonly agentMarkId: string | null;
   readonly agentMarkLabel: string | null;
+  readonly accountWordShown: boolean;
   readonly accountWordText: string;
   readonly accountWordPlaceholder: 'true' | 'false';
   readonly accountWordDisabled: boolean;
@@ -480,11 +481,9 @@ export function addSessionDisplayOf(
   const modelText = !modelPickable
     ? (state.selectedAgentId === NO_AGENT_ID ? 'a model' : 'no model')
     : (modelEffort === null ? modelLabelOf(state.agentModelCatalog, setup) : `${modelLabelOf(state.agentModelCatalog, setup)} ${modelEffort}`);
-  const accountText = state.selectedAgentId === NO_AGENT_ID
-    ? 'an account'
-    : isShell
-      ? 'no account'
-      : (pickableAccounts.find((account) => (account.accountId ?? '') === state.shownAccountValue)?.label ?? 'default');
+  const accountText = accountPickable
+    ? (pickableAccounts.find((account) => (account.accountId ?? '') === state.shownAccountValue)?.label ?? pickableAccounts[0]?.label ?? '')
+    : '';
   const repoWordByKind: Record<AddSessionTarget['kind'], string> = {
     none: 'a project',
     project: state.target.kind === 'project' ? state.target.row.name : '',
@@ -518,8 +517,9 @@ export function addSessionDisplayOf(
     agentWordDisabled: isBusy,
     agentMarkId: state.selectedAgentId === NO_AGENT_ID ? null : state.selectedAgentId,
     agentMarkLabel: agentLabel,
+    accountWordShown: accountPickable,
     accountWordText: accountText,
-    accountWordPlaceholder: state.selectedAgentId === NO_AGENT_ID || isShell ? 'true' : 'false',
+    accountWordPlaceholder: 'false',
     accountWordDisabled: isBusy || !accountPickable,
     modelWordText: modelText,
     modelWordPlaceholder: modelPickable ? 'false' : 'true',
