@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-11-30
+
 ### Changed
 
 - **Add Session starts only when you say so.** Picking an agent, account, model, project or issue fills in the sentence, and Start session starts it. The list stays open after a pick, so every word can still change. Typing in Find picks nothing until Enter, which picks the first match and moves the focus to Start session. The folder path box and pack launchers still start at once.
