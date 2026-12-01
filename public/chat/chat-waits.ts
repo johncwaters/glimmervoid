@@ -1,13 +1,10 @@
 import { ConversationAnswers, UsageLimit, type ConversationApproval } from '#shared/contracts/session.ts';
 import { parseJsonOrNull } from '#shared/coerce.ts';
-import type { PlanGate } from '#shared/contracts/plan-gate.ts';
-import { agentLabel } from '../arena/lineup-core.ts';
 import type { sendControlMsg } from '../control-ws.ts';
 import { openSwitchAccountDialog } from '../session-card/card-account.ts';
-import { sessionUIs } from '../session-card/card-registry.ts';
 import { readCardDraft, restoreCardDraft } from './chat-card-drafts.ts';
 import type { CardDraft } from './chat-card-drafts.ts';
-import type { ChatCard, ChatPart, PlanVerdict } from './chat-part.ts';
+import type { ChatCard, ChatPart } from './chat-part.ts';
 import wakeAtLimitResetAction from '../state/actions/wake-at-limit-reset.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 
@@ -16,8 +13,6 @@ export interface ChatWaitsView {
   upsert(parts: readonly ChatPart[], arrivingIds?: ReadonlySet<string>): void;
   remove(partIds: readonly string[]): void;
 }
-
-type PlanCard = Extract<ChatCard, { cardType: 'plan' }>;
 
 interface ShownApproval {
   approval: ConversationApproval;
@@ -35,7 +30,6 @@ interface ChatWaitsOptions {
   sessionId: string;
   view: () => ChatWaitsView;
   getApproval: () => ConversationApproval | null;
-  getPlanGate: () => PlanGate | null;
   showFailure: (failureText: string | null) => void;
   sendOrFail: (message: Parameters<typeof sendControlMsg>[0], takeBack: () => void) => boolean;
 }
@@ -47,10 +41,6 @@ interface ChatWaits {
 }
 
 const WAKE_NOT_SET_TEXT = 'The wake at reset was not set.';
-const NO_ARRIVING_PARTS: ReadonlySet<string> = new Set();
-
-const PLAN_VERDICT_BY_ACTION: Readonly<Record<string, PlanVerdict>> = { 'plan-approve': 'approve', 'plan-reject': 'reject' };
-const PLAN_VERDICT_BY_STATUS: Readonly<Record<PlanGate['status'], PlanVerdict | null>> = { pending: null, approved: 'approve', rejected: 'reject' };
 
 function cardPartOf(card: ChatCard): ChatPart {
   return { kind: 'card', id: card.cardId, card };
@@ -138,9 +128,8 @@ function usageLimitOfActionValue(value: string): UsageLimit | null {
 }
 
 export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
-  const { sessionId, view, getApproval, getPlanGate, showFailure, sendOrFail } = options;
+  const { sessionId, view, getApproval, showFailure, sendOrFail } = options;
   let shownApproval: ShownApproval | null = null;
-  let planCard: PlanCard | null = null;
   const cardIdsSettingLimitWake = new Set<string>();
 
   const settleShownApproval = () => {
@@ -150,47 +139,6 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     shownApproval = null;
   };
 
-  const showPlanCard = (card: PlanCard, arrivingIds: ReadonlySet<string>) => {
-    planCard = card;
-    view().upsert([cardPartOf(card)], arrivingIds);
-  };
-
-  const syncPlanCard = (planGate: PlanGate | null) => {
-    if (planCard !== null && planCard.cardId !== planGate?.planId) {
-      if (planCard.resolution === null) view().remove([planCard.cardId]);
-      planCard = null;
-    }
-    if (planGate === null) return;
-    const verdict = PLAN_VERDICT_BY_STATUS[planGate.status];
-    if (verdict !== null) {
-      if (planCard?.resolution !== null) return;
-      showPlanCard({ ...planCard, resolution: { decision: verdict, feedback: planGate.feedback } }, NO_ARRIVING_PARTS);
-      return;
-    }
-    if (planCard !== null) return;
-    const agent = sessionUIs.get(sessionId)?.agent ?? null;
-    const cardId = planGate.planId;
-    showPlanCard({ cardType: 'plan', cardId, data: { agentName: agent === null ? 'The agent' : agentLabel(agent), planText: planGate.planText, isPlanTruncated: planGate.isPlanTruncated }, resolution: null }, new Set([cardId]));
-  };
-
-  const decidePlan = (cardId: string, verdict: PlanVerdict, feedback: string) => {
-    if (planCard?.cardId !== cardId || planCard.resolution !== null) return;
-    const openCard = planCard;
-    const decidedCard: PlanCard = { ...openCard, resolution: { decision: verdict, feedback: feedback.length > 0 ? feedback : null } };
-    const draft = readCardDraft(view().element, cardId);
-    const takeBack = () => {
-      if (planCard?.cardId !== cardId) {
-        view().remove([cardId]);
-        return;
-      }
-      showPlanCard(openCard, NO_ARRIVING_PARTS);
-      syncPlanCard(getPlanGate());
-      restoreCardDraft(view().element, draft);
-    };
-    if (!sendOrFail({ type: 'plan-decision', id: sessionId, planId: cardId, decision: verdict, ...(feedback.length > 0 ? { feedback } : {}) }, takeBack)) return;
-    showPlanCard(decidedCard, NO_ARRIVING_PARTS);
-  };
-
   const sync = () => {
     const approval = getApproval();
     if (shownApproval && shownApproval.approval.requestId !== approval?.requestId) settleShownApproval();
@@ -198,8 +146,6 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
       shownApproval = shownApprovalOf(approval);
       view().upsert(shownApproval.cards.map(cardPartOf));
     }
-    const planGate = getPlanGate();
-    syncPlanCard(planGate);
   };
 
   const takeBackStep = (before: ShownApproval, after: ShownApproval, drafts: readonly CardDraft[]) => {
@@ -245,11 +191,6 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
   };
 
   const answerCard = (cardId: string, action: string, value: string) => {
-    const planVerdict = PLAN_VERDICT_BY_ACTION[action];
-    if (planVerdict !== undefined) {
-      decidePlan(cardId, planVerdict, value);
-      return;
-    }
     if (action === 'switch-account') {
       openSwitchAccountDialog(sessionId);
       return;

@@ -27,7 +27,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/chart-readout.ts': { el: 1, addEventListener: 2 },
     'public/chat/ModelPicker.tsx': { el: 0, addEventListener: 2 },
     'public/chat/chat-activity.ts': { el: 3, addEventListener: 0 },
-    'public/chat/chat-cards.ts': { el: 45, addEventListener: 5 },
+    'public/chat/chat-cards.ts': { el: 41, addEventListener: 5 },
     'public/chat/chat-session-state.ts': { el: 0, addEventListener: 1 },
     'public/column-resizer.ts': { el: 0, addEventListener: 6 },
     'public/connection-supervisor.ts': { el: 0, addEventListener: 8 },

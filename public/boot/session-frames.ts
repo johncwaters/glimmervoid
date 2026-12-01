@@ -2,7 +2,7 @@ import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-m
 import { setSessionPlanGate } from '../plan/plan-gate-panel.ts';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
-import { applyChatSnapshot, forgetChatDraft, noteChatApproval, noteChatPlanGate } from '../chat/chat-session-state.ts';
+import { applyChatSnapshot, forgetChatDraft, noteChatApproval } from '../chat/chat-session-state.ts';
 import { noteBoardSessionStatusChanged } from '../board-session/board-session-signals.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
 import { openInstallDetailsDialog } from '../dialogs.ts';
@@ -89,7 +89,6 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
     setSessionFailureReason(s.id, s.failureReason);
     setSessionAttentionNotes(s.id, s.attentionNotes);
     setSessionPlanGate(s.id, s.planGate);
-    noteChatPlanGate(s.id, s.planGate);
 
     setSessionTaskTitle(s.id, s.taskTitle, s.taskTitleIsCustom);
     setSessionAgent(s.id, s.agent, s.agentDrawsAlternateScreen, s.hasTerminal);
@@ -210,10 +209,7 @@ function handleSessionStatus(msg: SessionStatusMessage) {
   if (msg.pendingPromptKind !== undefined) setSessionPrompt(msg.id, msg.pendingPromptKind);
   if (msg.usageLimit !== undefined) setSessionUsageLimit(msg.id, msg.usageLimit);
   if (msg.attentionNotes !== undefined) setSessionAttentionNotes(msg.id, msg.attentionNotes);
-  if (msg.planGate !== undefined) {
-    setSessionPlanGate(msg.id, msg.planGate);
-    noteChatPlanGate(msg.id, msg.planGate);
-  }
+  if (msg.planGate !== undefined) setSessionPlanGate(msg.id, msg.planGate);
   if (msg.accountId !== undefined) setSessionAccount(msg.id, msg.accountId);
   if (msg.unseenOutcome !== undefined) updateAttentionTitle();
   refreshFavicon(attentionTally.counts);

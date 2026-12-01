@@ -1,12 +1,11 @@
 import { onFlush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { renderChatCard } from '../chat/chat-cards.ts';
-import { chatApprovalOf, chatPlanGateOf } from '../chat/chat-session-state.ts';
+import { chatApprovalOf } from '../chat/chat-session-state.ts';
 import { createChatWaits } from '../chat/chat-waits.ts';
 import type { ChatWaitsView } from '../chat/chat-waits.ts';
 import answerApprovalAction from '../state/actions/answer-approval.ts';
 import decideApprovalAction from '../state/actions/decide-approval.ts';
-import planDecisionAction from '../state/actions/plan-decision.ts';
 import type { ActionResult } from '../state/define-action.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import {
@@ -17,8 +16,6 @@ import {
   decideWaitsFailureDisplay,
   decideWaitsOutgoingDispatch,
   isWaitsDispatchCurrent,
-  shouldExposePlanGate,
-  withPlanGateReset,
 } from './agent-waits-core.ts';
 import { noteBoardSessionStatusChanged } from './board-session-signals.ts';
 import type { AgentWaitsState, WaitsActionDispatch } from './agent-waits-core.ts';
@@ -37,8 +34,7 @@ interface AgentWaitsProps {
 
 function runWaitsAction(dispatch: WaitsActionDispatch): Promise<ActionResult> {
   if (dispatch.kind === 'decide-approval') return decideApprovalAction(dispatch.input);
-  if (dispatch.kind === 'answer-approval') return answerApprovalAction(dispatch.input);
-  return planDecisionAction(dispatch.input);
+  return answerApprovalAction(dispatch.input);
 }
 
 function isRenderedCardOpen(element: HTMLElement): boolean {
@@ -89,7 +85,6 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
     sessionId,
     view: () => view,
     getApproval: () => chatApprovalOf(sessionId),
-    getPlanGate: () => (shouldExposePlanGate(stateSignal.peek()) ? chatPlanGateOf(sessionId) : null),
     showFailure: (failureText) => {
       const decision = decideWaitsFailureDisplay(stateSignal.peek(), failureText);
       if (decision.shouldShow && decision.message !== null) showFailure(decision.message);
@@ -121,12 +116,6 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
     view.remove([...partElementById.keys()]);
   };
 
-  const resetPlanCard = () => {
-    stateSignal.update((previous) => withPlanGateReset(previous, true));
-    waits.sync();
-    stateSignal.update((previous) => withPlanGateReset(previous, false));
-  };
-
   return {
     element: hostElement,
     sync,
@@ -134,7 +123,7 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
     answer: waits.answerCard,
     close: () => {
       stateSignal.update(closeWaitsState);
-      resetPlanCard();
+      waits.sync();
       waits.clearApproval();
       view.remove([...partElementById.keys()]);
     },

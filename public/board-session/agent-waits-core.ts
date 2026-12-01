@@ -1,4 +1,3 @@
-import { PlanDecision, PlanId } from '#shared/contracts/plan-gate.ts';
 import { ConversationAnswers, PermissionDecision } from '#shared/contracts/session.ts';
 
 export const NOT_SENT_TEXT = 'Not connected to the server, so the answer was not sent.';
@@ -12,22 +11,16 @@ export type WaitsActionDispatch =
   | {
       kind: 'answer-approval';
       input: { id: string; approvalRequestId: string; answers: ConversationAnswers };
-    }
-  | {
-      kind: 'plan-decision';
-      input: { id: string; planId: string; decision: PlanDecision; feedback?: string };
     };
 
 export interface AgentWaitsState {
   isClosed: boolean;
   generation: number;
-  isResettingPlan: boolean;
 }
 
 export const INITIAL_AGENT_WAITS_STATE: AgentWaitsState = {
   isClosed: false,
   generation: 0,
-  isResettingPlan: false,
 };
 
 interface WaitsFailureDecision {
@@ -50,16 +43,7 @@ export function closeWaitsState(state: AgentWaitsState): AgentWaitsState {
   return {
     isClosed: true,
     generation: state.generation + 1,
-    isResettingPlan: false,
   };
-}
-
-export function shouldExposePlanGate(state: AgentWaitsState): boolean {
-  return !state.isResettingPlan;
-}
-
-export function withPlanGateReset(state: AgentWaitsState, isResettingPlan: boolean): AgentWaitsState {
-  return { ...state, isResettingPlan };
 }
 
 export function decideWaitsFailureDisplay(
@@ -123,19 +107,6 @@ function classifyWaitsOutgoingMessage(message: Record<string, unknown>): WaitsAc
     return {
       kind: 'answer-approval',
       input: { id, approvalRequestId, answers: parsedAnswers.data },
-    };
-  }
-
-  if (message.type === 'plan-decision') {
-    const parsedPlanId = PlanId.safeParse(message.planId);
-    const parsedDecision = PlanDecision.safeParse(message.decision);
-    if (!parsedPlanId.success || !parsedDecision.success) return null;
-    const feedback = typeof message.feedback === 'string' ? message.feedback : undefined;
-    return {
-      kind: 'plan-decision',
-      input: feedback === undefined
-        ? { id, planId: parsedPlanId.data, decision: parsedDecision.data }
-        : { id, planId: parsedPlanId.data, decision: parsedDecision.data, feedback },
     };
   }
 

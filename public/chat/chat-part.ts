@@ -7,10 +7,7 @@ export type ChatCard =
   | { cardType: 'question'; cardId: string; data: { question: string; detail: string; step?: string; multiSelect?: true; options: { label: string; note: string; preview?: string }[] }; resolution: { answer: string; canChange?: true } | { isDismissed: true } | null }
   | { cardType: 'notice'; cardId: string; data: { text: string }; resolution: null }
   | { cardType: 'elicitation'; cardId: string; data: ElicitationRequest; resolution: { action: 'accept' | 'decline' } | null }
-  | { cardType: 'plan'; cardId: string; data: { agentName: string; planText: string; isPlanTruncated: boolean }; resolution: { decision: PlanVerdict; feedback: string | null } | null }
   | { cardType: 'usage-limit'; cardId: string; data: UsageLimit; resolution: { isContinuingAtReset: true } | { isPassed: true } | null };
-
-export type PlanVerdict = 'approve' | 'reject';
 
 export type ChatCardType = ChatCard['cardType'];
 

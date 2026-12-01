@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Locator, Page, WebSocket as PageWebSocket } from 'playwright-core';
 import { BOARD_ASK_QUESTION, DIRECTOR_DIGEST_TEXT, DIRECTOR_MISFIT_TEXT, RESUMED_AFTER_QUESTION_TEXT, SHOWN_PAGE_REPLY, SHOWN_PAGE_TICKED_TEXT, SHOW_CARD_BELOW_COMMAND, STUDIO_PROGRESS_ANSWER } from './cases-core.ts';
@@ -41,10 +40,8 @@ const REFUSED_AGENT_SWITCH_TEXT = 'The harness refused the agent switch.';
 const REFUSED_ANSWER_TEXT = 'The harness refused the answer.';
 const STALE_REFUSED_ANSWER_TEXT = 'The harness refused an answer sent before Studio closed.';
 const REFUSED_MESSAGE_TEXT = 'The harness refused the message.';
-const REFUSED_PLAN_TEXT = 'The harness refused the plan answer.';
 const REFUSED_SET_TEXT = 'The harness refused the set.';
 const TYPED_MESSAGE = 'Read the staging notes instead.';
-const TYPED_FEEDBACK = 'Split the second step.';
 const SOCKET_DOWN_MS = 4000;
 const CLOSED_SOCKET_TEXT = 'Not connected to the server';
 const ALLOWED_PERMISSION_REPLY = 'The operator picked allow-once.';
@@ -1164,10 +1161,11 @@ async function pressAndBeRefused(page: Page, root: Locator, requestType: string,
 
 async function verifyClosedSocketPressIsNeverSent(page: Page, requestType: string, heldCard: Locator, pressedControl: Locator, controlFaults: StudioControlFaults): Promise<void> {
   controlFaults.startCountingClientFrames();
-  const socketBack = controlFaults.dropControlSocketFor(SOCKET_DOWN_MS);
-  await page.locator('#connection-status:not([data-state="connected"])').waitFor({ state: 'attached', timeout: SOCKET_DOWN_MS });
-  await pressedControl.dispatchEvent('click');
-  await socketBack;
+  const pressWhileClosed = async () => {
+    await page.locator('#connection-status:not([data-state="connected"])').waitFor({ state: 'attached', timeout: SOCKET_DOWN_MS });
+    await pressedControl.dispatchEvent('click');
+  };
+  await Promise.all([controlFaults.dropControlSocketFor(SOCKET_DOWN_MS), pressWhileClosed()]);
   await delay(ADDRESS_SETTLE_MS);
   const sentAnswers = controlFaults.stopCountingClientFrames().filter((frameType) => frameType === requestType);
   assert.equal(sentAnswers.length, 0, `${requestType}: an answer pressed on a closed socket is never sent`);
@@ -1190,19 +1188,18 @@ async function verifyRefusedMessageKeepsItsText(page: Page, root: Locator, heldP
   await messageInput.fill('');
 }
 
-async function holdAskInPage(page: Page, sessionId: string, ask: { approval: Record<string, unknown> | null; planGate: Record<string, unknown> | null }): Promise<void> {
-  await page.evaluate(async ({ askedSessionId, heldAsk }) => {
+async function holdApprovalInPage(page: Page, sessionId: string, approval: Record<string, unknown> | null): Promise<void> {
+  await page.evaluate(async ({ askedSessionId, heldApproval }) => {
     const chatSessionStateUrl = '/chat/chat-session-state.ts';
     const studioUrl = '/board-session/board-session-signals.ts';
-    const { noteChatApproval, noteChatPlanGate } = await import(chatSessionStateUrl);
+    const { noteChatApproval } = await import(chatSessionStateUrl);
     const { noteBoardSessionStatusChanged } = await import(studioUrl);
-    noteChatApproval(askedSessionId, heldAsk.approval);
-    noteChatPlanGate(askedSessionId, heldAsk.planGate);
+    noteChatApproval(askedSessionId, heldApproval);
     noteBoardSessionStatusChanged(askedSessionId);
-  }, { askedSessionId: sessionId, heldAsk: ask });
+  }, { askedSessionId: sessionId, heldApproval: approval });
 }
 
-async function verifyRefusedPlanAndSetComeBackWhole(page: Page, root: Locator, controlFaults: StudioControlFaults): Promise<void> {
+async function verifyRefusedSetComesBackWhole(page: Page, root: Locator, controlFaults: StudioControlFaults): Promise<void> {
   const mainCard = root.locator('.bs-card[data-main]').first();
   const sessionId = await mainCard.getAttribute('data-session-id');
   assert.ok(sessionId, 'the Orchestrator card names its session');
@@ -1212,24 +1209,7 @@ async function verifyRefusedPlanAndSetComeBackWhole(page: Page, root: Locator, c
     { question: 'Which parts?', header: 'Parts', multiSelect: true, options: optionsOf(['Cart', 'Search', 'Login']) },
   ];
   const approval = { requestId: 'harness-set', kind: 'question', summary: '', isSummaryTruncated: false, questions };
-  const heldPlan = { planId: randomUUID(), planText: 'Move the shop in two steps.', isPlanTruncated: false, status: 'pending', feedback: null, decidedFromDashboard: false };
-  await holdAskInPage(page, sessionId, { approval, planGate: heldPlan });
-  const planCards = mainCard.locator('.chat-card[data-card-type="plan"]');
-  const feedbackInput = planCards.getByLabel('Feedback for the agent');
-  await feedbackInput.fill(TYPED_FEEDBACK);
-  await pressAndBeRefused(page, root, 'plan-decision', REFUSED_PLAN_TEXT, controlFaults, () => planCards.getByRole('button', { name: /^Keep planning/ }).click());
-  await feedbackInput.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  assert.equal(await planCards.count(), 1, 'a refused plan answer leaves one plan card, the open one, beside another ask');
-  assert.equal(await feedbackInput.inputValue(), TYPED_FEEDBACK, 'a refused plan answer keeps its feedback');
-  await assertOnlyTheHeaderNames(page, REFUSED_PLAN_TEXT);
-
-  const firstPlanInput = await feedbackInput.elementHandle();
-  await holdAskInPage(page, sessionId, { approval, planGate: { ...heldPlan, planId: randomUUID() } });
-  await page.waitForFunction((input) => !input?.isConnected, firstPlanInput, { timeout: BOARD_SESSION_TIMEOUT_MS });
-  await feedbackInput.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  assert.equal(await planCards.count(), 1, 'another plan of the same text takes the place of the first');
-  assert.equal(await feedbackInput.inputValue(), '', 'another plan of the same text starts without the feedback for the first');
-
+  await holdApprovalInPage(page, sessionId, approval);
   const questionCards = mainCard.locator('.chat-card[data-card-type="question"]');
   await questionCards.filter({ hasText: 'Which shop?' }).getByRole('button', { name: /^South/ }).click();
   const partsCard = questionCards.filter({ hasText: 'Which parts?' });
@@ -1241,7 +1221,7 @@ async function verifyRefusedPlanAndSetComeBackWhole(page: Page, root: Locator, c
   assert.deepEqual(await partsCard.getByRole('checkbox').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-checked'))), ['false', 'true', 'false'], 'a refused set keeps its picks');
   assert.equal(await partsCard.getByRole('button', { name: /^Send/ }).isEnabled(), true, 'a refused set can be sent again as it stands');
   await assertOnlyTheHeaderNames(page, REFUSED_SET_TEXT);
-  await holdAskInPage(page, sessionId, { approval: null, planGate: null });
+  await holdApprovalInPage(page, sessionId, null);
   await questionCards.first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
@@ -1856,7 +1836,7 @@ async function verifyBoardSessionBody(
   await root.locator('.bs-row-agent', { hasText: RESUMED_AFTER_QUESTION_TEXT }).first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await askingMainCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
   await verifyAllowedPermissionReachesAgent(page, root, controlFaults);
-  await verifyRefusedPlanAndSetComeBackWhole(page, root, controlFaults);
+  await verifyRefusedSetComesBackWhole(page, root, controlFaults);
 
   await pillInput.fill('long-shop');
   await pillInput.press('Enter');

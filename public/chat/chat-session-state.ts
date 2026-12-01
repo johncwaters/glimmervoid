@@ -1,10 +1,8 @@
 import type { ConversationApproval } from '#shared/contracts/session.ts';
-import type { PlanGate } from '#shared/contracts/plan-gate.ts';
 import { getChatDraft, pruneChatDrafts, setChatDraft } from '../ui-prefs.ts';
 
 interface ChatSessionState {
   approval: ConversationApproval | null;
-  planGate: PlanGate | null;
 }
 
 interface PendingDraftSave {
@@ -18,7 +16,7 @@ const pendingDraftBySessionId = new Map<string, PendingDraftSave>();
 let isPageHideListenerInstalled = false;
 
 function freshSessionState(): ChatSessionState {
-  return { approval: null, planGate: null };
+  return { approval: null };
 }
 
 function clearPendingDraftSave(sessionId: string): void {
@@ -88,7 +86,6 @@ function chatSessionStateOf(sessionId: string): ChatSessionState {
 function clearChatSnapshotState(): void {
   for (const state of stateBySessionId.values()) {
     state.approval = null;
-    state.planGate = null;
   }
 }
 
@@ -98,14 +95,6 @@ export function chatApprovalOf(sessionId: string): ConversationApproval | null {
 
 export function noteChatApproval(sessionId: string, approval: ConversationApproval | null): void {
   chatSessionStateOf(sessionId).approval = approval;
-}
-
-export function chatPlanGateOf(sessionId: string): PlanGate | null {
-  return chatSessionStateOf(sessionId).planGate;
-}
-
-export function noteChatPlanGate(sessionId: string, planGate: PlanGate | null): void {
-  chatSessionStateOf(sessionId).planGate = planGate;
 }
 
 export function applyChatSnapshot(rows: readonly { id: string; conversationApproval?: ConversationApproval | null }[]): void {

@@ -6,9 +6,6 @@ import { el } from '../dom-helpers.ts';
 import { resetClockText } from '../usage-limit-text.ts';
 import { createLineIcon } from '../svg-dom.ts';
 import { button } from '../ui/button.ts';
-import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
-import { renderPlanBlocks } from '../plan/plan-render.ts';
-import { PLAN_GATE_FEEDBACK_MAX_CHARS } from '#shared/contracts/plan-gate.ts';
 import { CONVERSATION_ANSWER_MAX_CHARS, type ElicitationField } from '#shared/contracts/session.ts';
 import { keycap } from '../ui/keycap.ts';
 import { createPressable } from '../ui/pressable.ts';
@@ -259,36 +256,6 @@ function renderNoticeCard(card: ChatCardByType['notice']): HTMLElement {
   return shell;
 }
 
-const PLAN_RECEIPT_BY_VERDICT = { approve: 'Approved', reject: 'Kept planning' } as const;
-
-function planReceiptOf(resolution: NonNullable<ChatCardByType['plan']['resolution']>): string {
-  const verdictText = PLAN_RECEIPT_BY_VERDICT[resolution.decision];
-  return resolution.feedback ? `${verdictText}: ${resolution.feedback}` : verdictText;
-}
-
-function renderPlanCard(card: ChatCardByType['plan']): HTMLElement {
-  const shell = cardShell(card, `${card.data.agentName} proposes a plan`);
-  const plan = el('div', 'chat-card-plan');
-  plan.append(renderPlanBlocks(parsePlanMarkdown(card.data.planText)));
-  shell.appendChild(plan);
-  if (card.data.isPlanTruncated) shell.appendChild(el('p', 'chat-card-text', 'The plan is longer than the card shows.'));
-  if (card.resolution) {
-    shell.appendChild(receipt(planReceiptOf(card.resolution)));
-    return shell;
-  }
-  const feedbackInput = el('textarea', 'chat-card-feedback');
-  feedbackInput.rows = 2;
-  feedbackInput.maxLength = PLAN_GATE_FEEDBACK_MAX_CHARS;
-  feedbackInput.placeholder = 'Feedback for the agent (optional)';
-  feedbackInput.setAttribute('aria-label', 'Feedback for the agent');
-  const approveButton = button({ variant: 'primary', textCase: 'sentence', label: 'Approve', shortcutKey: '1', onClick: () => dispatchCardAction(shell, card, 'plan-approve', feedbackInput.value.trim()) });
-  const keepPlanningButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Keep planning', shortcutKey: '2', onClick: () => dispatchCardAction(shell, card, 'plan-reject', feedbackInput.value.trim()) });
-  const actions = el('div', 'chat-card-actions');
-  actions.append(approveButton, keepPlanningButton);
-  shell.append(feedbackInput, actions);
-  return shell;
-}
-
 const ELICITATION_RECEIPT_BY_ACTION = { accept: 'Sent', decline: 'Declined' } as const;
 const ELICITATION_HEADING_BY_MODE = { form: 'needs a few details', url: 'asks you to open a link' } as const;
 const NUMBER_STEP_BY_FIELD_TYPE: Readonly<Record<string, string>> = { number: 'any', integer: '1' };
@@ -419,7 +386,6 @@ const RENDERER_BY_CARD_TYPE = {
   question: renderQuestionCard,
   notice: renderNoticeCard,
   'usage-limit': renderUsageLimitCard,
-  plan: renderPlanCard,
   elicitation: renderElicitationCard,
 } satisfies ChatCardRendererTable;
 
