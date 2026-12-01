@@ -506,26 +506,22 @@ test('a Chat message to an agent with no turn signal clears after the wait inste
   assert.deepEqual(session.toSnapshot().chatOutbox, []);
 });
 
-test('Sign in on the sign-in card has the server submit /login on its own, after a paste still waiting on its Enter', async (t) => {
-  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-sign-in-'));
+test('operator text sent while a paste still waits on its Enter is submitted on its own after it', async (t) => {
+  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-paste-then-text-'));
   const writes: string[] = [];
-  const session = new Session({ id: 'signed-out', name: 'signed-out', path: projectPath, ptySpawn: () => capturingPty(writes) });
-  const connection = connectControl<{ type: string; ok?: boolean; error?: string }>(createControlServer(controlDeps({ projects: [] }, { sessions: new Map([[session.id, session]]) })));
+  const session = new Session({ id: 'two-texts', name: 'two-texts', path: projectPath, ptySpawn: () => capturingPty(writes) });
   t.after(() => {
     session.destroy();
     fs.rmSync(projectPath, { recursive: true, force: true });
   });
   await session.start();
   session.transition('first_output');
-  const writesBeforeSignIn = writes.length;
+  const writesBeforeSend = writes.length;
 
   session.deliverOperatorText('hello');
-  connection.send({ type: 'sign-in-start', id: session.id, requestId: 'sign-in' });
+  session.deliverOperatorText('/login');
   await new Promise((resolve) => setTimeout(resolve, SUBMIT_DELAY_MS * 2 + 200));
-  assert.deepEqual(writes.slice(writesBeforeSignIn), ['\x1b[200~hello\x1b[201~', '\r', '\x1b[200~/login\x1b[201~', '\r']);
-  const signInReply = connection.sent.at(-1) as { type: string; requestId?: string; id?: string; ok?: boolean; appliedSeq?: number } | undefined;
-  assert.equal(typeof signInReply?.appliedSeq, 'number');
-  assert.deepEqual({ ...signInReply, appliedSeq: 0 }, { type: 'sign-in-start-result', requestId: 'sign-in', id: session.id, ok: true, appliedSeq: 0 });
+  assert.deepEqual(writes.slice(writesBeforeSend), ['\x1b[200~hello\x1b[201~', '\r', '\x1b[200~/login\x1b[201~', '\r']);
 });
 
 test('a Chat message whose prompt never reaches the trace leaves once its turn ends and the trace drains, and a turn end with nothing unrecorded settles nothing later', async (t) => {

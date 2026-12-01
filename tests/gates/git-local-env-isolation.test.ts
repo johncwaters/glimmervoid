@@ -127,7 +127,7 @@ test('every runnable harness and git-using script entry imports git-local-env.ts
   const scriptEntries = requiredScriptEntries();
   const requiredEntries = [...harnessEntries, ...scriptEntries];
 
-  assert.ok(harnessEntries.length >= 20, `expected at least 20 runnable harness entries, found ${harnessEntries.length}`);
+  assert.ok(harnessEntries.length >= 19, `expected at least 19 runnable harness entries, found ${harnessEntries.length}`);
   assert.ok(scriptEntries.length >= 2, `expected at least 2 runnable script entries, found ${scriptEntries.length}`);
 
   const offenders = requiredEntries

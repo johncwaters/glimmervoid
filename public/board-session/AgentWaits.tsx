@@ -1,6 +1,6 @@
 import { onFlush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { isStudioCardAction, renderStudioCard } from '../chat/chat-cards.ts';
+import { renderChatCard } from '../chat/chat-cards.ts';
 import { chatApprovalOf, chatPlanGateOf } from '../chat/chat-session-state.ts';
 import { createChatWaits } from '../chat/chat-waits.ts';
 import type { ChatWaitsView } from '../chat/chat-waits.ts';
@@ -73,8 +73,7 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
     upsert: (parts) => {
       for (const part of parts) {
         if (part.kind !== 'card') continue;
-        const rendered = renderStudioCard(part.card);
-        if (rendered === null) continue;
+        const rendered = renderChatCard(part.card);
         rendered.dataset.partId = part.id;
         partElementById.set(part.id, rendered);
       }
@@ -84,14 +83,10 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
       for (const partId of partIds) partElementById.delete(partId);
       showPartElements();
     },
-    keepLogInPlace: (change) => change(),
-    readDraft: () => '',
-    readAttachments: () => [],
   };
 
   const waits = createChatWaits({
     sessionId,
-    root: hostElement,
     view: () => view,
     getApproval: () => chatApprovalOf(sessionId),
     getPlanGate: () => (shouldExposePlanGate(stateSignal.peek()) ? chatPlanGateOf(sessionId) : null),
@@ -136,10 +131,7 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
     element: hostElement,
     sync,
     isAsking,
-    answer: (cardId, action, value) => {
-      if (!isStudioCardAction(action)) return;
-      waits.answerCard(cardId, action, value);
-    },
+    answer: waits.answerCard,
     close: () => {
       stateSignal.update(closeWaitsState);
       resetPlanCard();

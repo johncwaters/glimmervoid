@@ -6,7 +6,6 @@ import {
   getActiveView,
   getFocusLayout,
   getThemeId,
-  isChatBriefOff,
   isNotificationsEnabled,
   isSoundEnabled,
 } from '../ui-prefs.ts';
@@ -18,7 +17,6 @@ const CONNECTION_LABEL_SELECTOR = '.connection-label';
 const UI_PREF_READERS = {
   activeView: getActiveView,
   focusLayout: getFocusLayout,
-  isChatBriefOff,
   notificationsEnabled: isNotificationsEnabled,
   soundEnabled: isSoundEnabled,
   themeId: getThemeId,

@@ -1,15 +1,10 @@
-import type { SessionPermissionMode } from './status-rail-core.ts';
-import type { AgentDoneLine, ConversationApproval } from '#shared/contracts/session.ts';
+import type { ConversationApproval } from '#shared/contracts/session.ts';
 import type { PlanGate } from '#shared/contracts/plan-gate.ts';
 import { getChatDraft, pruneChatDrafts, setChatDraft } from '../ui-prefs.ts';
 
 interface ChatSessionState {
   approval: ConversationApproval | null;
   planGate: PlanGate | null;
-  draftAttachments: string[];
-  agentDoneLines: readonly AgentDoneLine[];
-  uploadingCount: number;
-  permissionMode: SessionPermissionMode | null;
 }
 
 interface PendingDraftSave {
@@ -23,7 +18,7 @@ const pendingDraftBySessionId = new Map<string, PendingDraftSave>();
 let isPageHideListenerInstalled = false;
 
 function freshSessionState(): ChatSessionState {
-  return { approval: null, planGate: null, draftAttachments: [], agentDoneLines: [], uploadingCount: 0, permissionMode: null };
+  return { approval: null, planGate: null };
 }
 
 function clearPendingDraftSave(sessionId: string): void {
@@ -82,7 +77,7 @@ function pruneChatDraftsForSessions(liveSessionIds: ReadonlySet<string>): void {
   pruneChatDrafts(liveSessionIds);
 }
 
-export function chatSessionStateOf(sessionId: string): ChatSessionState {
+function chatSessionStateOf(sessionId: string): ChatSessionState {
   const existing = stateBySessionId.get(sessionId);
   if (existing !== undefined) return existing;
   const created = freshSessionState();
@@ -94,7 +89,6 @@ function clearChatSnapshotState(): void {
   for (const state of stateBySessionId.values()) {
     state.approval = null;
     state.planGate = null;
-    state.agentDoneLines = [];
   }
 }
 
@@ -114,15 +108,10 @@ export function noteChatPlanGate(sessionId: string, planGate: PlanGate | null): 
   chatSessionStateOf(sessionId).planGate = planGate;
 }
 
-export function noteChatAgentDoneLines(sessionId: string, agentDoneLines: readonly AgentDoneLine[]): void {
-  chatSessionStateOf(sessionId).agentDoneLines = agentDoneLines;
-}
-
-export function applyChatSnapshot(rows: readonly { id: string; conversationApproval?: ConversationApproval | null; agentDoneLines?: readonly AgentDoneLine[] }[]): void {
+export function applyChatSnapshot(rows: readonly { id: string; conversationApproval?: ConversationApproval | null }[]): void {
   clearChatSnapshotState();
   pruneChatDraftsForSessions(new Set(rows.map((row) => row.id)));
   for (const row of rows) {
     noteChatApproval(row.id, row.conversationApproval ?? null);
-    noteChatAgentDoneLines(row.id, row.agentDoneLines ?? []);
   }
 }

@@ -4,7 +4,6 @@ import type { ActionResult } from '../define-action.ts';
 interface ChatStopInput {
   id: string;
   entryId?: string;
-  askedFrom?: 'chat-page';
 }
 
 const stopInFlightByTarget = new Map<string, Promise<ActionResult>>();
@@ -14,11 +13,7 @@ const chatStopAction = defineAction<ChatStopInput>({
   payload: ({ id, entryId }) => (entryId === undefined ? { id } : { id, entryId }),
   isReplyOk: (reply) => reply.type === 'session-action-result' && reply.ok,
   noticeSource: 'Chat',
-  rollbackNotice: (error, input, failure) => {
-    const detail = error instanceof Error ? error.message : String(error);
-    if (input.askedFrom === 'chat-page' && failure.refusedReply) return detail;
-    return `Could not stop turn: ${detail}`;
-  },
+  rollbackNotice: (error) => `Could not stop turn: ${error instanceof Error ? error.message : String(error)}`,
 });
 
 export function runChatStop(input: ChatStopInput): Promise<ActionResult> {

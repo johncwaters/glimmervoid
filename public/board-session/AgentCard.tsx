@@ -78,7 +78,7 @@ function bindAgentFaceMark(
 function createBoundCardActivity(
   readActivity: () => { phase: ChatPhase; beat: ActivityBeat | null },
 ): HTMLElement {
-  const activity = createChatActivity('plain');
+  const activity = createChatActivity();
   const shownBeatSignal = createSyncedSignal<ActivityBeat | null>(null);
   createEffect(
     () => readActivity(),

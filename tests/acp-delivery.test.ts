@@ -181,7 +181,6 @@ for (const { agent, folder } of AGENTS) {
 
       session.enterCheckTerminal();
       assert.equal(session.toSnapshot().pendingPromptKind, null);
-      assert.equal(session.startSignIn(() => {}), null);
 
       session.kill();
       await exited;

@@ -1,27 +1,7 @@
 import { el } from '../dom-helpers.ts';
-import { createPressable } from '../ui/pressable.ts';
 import type { PlanBlock, PlanInline, PlanListItem } from './plan-markdown-core.ts';
 
-export interface PlanFileRefs {
-  canOpen: (path: string) => boolean;
-  open: (path: string) => void;
-}
-
-interface PlanRenderOptions {
-  fileRefs?: PlanFileRefs;
-}
-
-function fileRefElement(node: Extract<PlanInline, { type: 'fileRef' }>, options: PlanRenderOptions): HTMLElement {
-  const { fileRefs } = options;
-  if (!fileRefs) return el('span', 'plan-file-ref', node.text);
-  const fileRef = createPressable('plan-file-ref', node.text);
-  fileRef.dataset.path = node.path;
-  fileRef.disabled = !fileRefs.canOpen(node.path);
-  fileRef.addEventListener('click', () => fileRefs.open(node.path));
-  return fileRef;
-}
-
-function appendInline(parent: HTMLElement, nodes: readonly PlanInline[], options: PlanRenderOptions) {
+function appendInline(parent: HTMLElement, nodes: readonly PlanInline[]) {
   for (const node of nodes) {
     if (node.type === 'text') {
       parent.append(document.createTextNode(node.text));
@@ -32,18 +12,18 @@ function appendInline(parent: HTMLElement, nodes: readonly PlanInline[], options
       continue;
     }
     if (node.type === 'fileRef') {
-      parent.append(fileRefElement(node, options));
+      parent.append(el('span', 'plan-file-ref', node.text));
       continue;
     }
     if (node.type === 'emphasis') {
       const emphasis = el('em');
-      appendInline(emphasis, node.children, options);
+      appendInline(emphasis, node.children);
       parent.append(emphasis);
       continue;
     }
     if (node.type === 'strong') {
       const strong = el('strong');
-      appendInline(strong, node.children, options);
+      appendInline(strong, node.children);
       parent.append(strong);
       continue;
     }
@@ -51,36 +31,36 @@ function appendInline(parent: HTMLElement, nodes: readonly PlanInline[], options
     link.href = node.href;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    appendInline(link, node.children, options);
+    appendInline(link, node.children);
     parent.append(link);
   }
 }
 
-function renderListItem(item: PlanListItem, options: PlanRenderOptions) {
+function renderListItem(item: PlanListItem) {
   const row = el('li');
-  appendBlocks(row, item.children, options);
+  appendBlocks(row, item.children);
   return row;
 }
 
-function appendBlocks(parent: HTMLElement, blocks: readonly PlanBlock[], options: PlanRenderOptions) {
+function appendBlocks(parent: HTMLElement, blocks: readonly PlanBlock[]) {
   for (const block of blocks) {
     if (block.type === 'heading') {
       const heading = el(`h${block.level}` as keyof HTMLElementTagNameMap, 'plan-heading');
       heading.id = block.id;
-      appendInline(heading, block.children, options);
+      appendInline(heading, block.children);
       parent.append(heading);
       continue;
     }
     if (block.type === 'paragraph') {
       const paragraph = el('p', 'plan-paragraph');
-      appendInline(paragraph, block.children, options);
+      appendInline(paragraph, block.children);
       parent.append(paragraph);
       continue;
     }
     if (block.type === 'list') {
       const list = block.ordered ? el('ol', 'plan-list') : el('ul', 'plan-list');
       if (block.ordered && block.start !== 1) list.setAttribute('start', String(block.start));
-      list.append(...block.items.map((item) => renderListItem(item, options)));
+      list.append(...block.items.map((item) => renderListItem(item)));
       parent.append(list);
       continue;
     }
@@ -98,7 +78,7 @@ function appendBlocks(parent: HTMLElement, blocks: readonly PlanBlock[], options
       const headRow = el('tr');
       for (const cell of block.header) {
         const headingCell = el('th');
-        appendInline(headingCell, cell, options);
+        appendInline(headingCell, cell);
         headRow.append(headingCell);
       }
       head.append(headRow);
@@ -107,7 +87,7 @@ function appendBlocks(parent: HTMLElement, blocks: readonly PlanBlock[], options
         const bodyRow = el('tr');
         for (const cell of row) {
           const bodyCell = el('td');
-          appendInline(bodyCell, cell, options);
+          appendInline(bodyCell, cell);
           bodyRow.append(bodyCell);
         }
         body.append(bodyRow);
@@ -119,7 +99,7 @@ function appendBlocks(parent: HTMLElement, blocks: readonly PlanBlock[], options
     }
     if (block.type === 'blockquote') {
       const quote = el('blockquote', 'plan-blockquote');
-      appendBlocks(quote, block.blocks, options);
+      appendBlocks(quote, block.blocks);
       parent.append(quote);
       continue;
     }
@@ -127,8 +107,8 @@ function appendBlocks(parent: HTMLElement, blocks: readonly PlanBlock[], options
   }
 }
 
-export function renderPlanBlocks(blocks: readonly PlanBlock[], options: PlanRenderOptions = {}): HTMLElement {
+export function renderPlanBlocks(blocks: readonly PlanBlock[]): HTMLElement {
   const root = el('div', 'plan-document');
-  appendBlocks(root, blocks, options);
+  appendBlocks(root, blocks);
   return root;
 }

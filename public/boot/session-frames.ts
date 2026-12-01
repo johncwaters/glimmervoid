@@ -2,7 +2,7 @@ import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-m
 import { setSessionPlanGate } from '../plan/plan-gate-panel.ts';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
-import { applyChatSnapshot, forgetChatDraft, noteChatAgentDoneLines, noteChatApproval, noteChatPlanGate } from '../chat/chat-session-state.ts';
+import { applyChatSnapshot, forgetChatDraft, noteChatApproval, noteChatPlanGate } from '../chat/chat-session-state.ts';
 import { noteBoardSessionStatusChanged } from '../board-session/board-session-signals.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
 import { openInstallDetailsDialog } from '../dialogs.ts';
@@ -250,7 +250,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
   }
   if (msg.type === 'session-added') {
     setSessionLinkedPrs(msg.id, msg.linkedPrs);
-    noteChatAgentDoneLines(msg.id, msg.agentDoneLines ?? []);
     if (!hasSession(msg.id)) {
       createSessionCard(msg.id, msg.session, msg.state, buildSessionCardOptions(msg));
       setSessionAgent(msg.id, msg.agent, msg.agentDrawsAlternateScreen, msg.hasTerminal);
@@ -279,10 +278,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
   }
   if (msg.type === 'session-prs') {
     setSessionLinkedPrs(msg.id, msg.linkedPrs);
-    return;
-  }
-  if (msg.type === 'session-done-lines') {
-    noteChatAgentDoneLines(msg.id, msg.agentDoneLines);
     return;
   }
   if (msg.type === 'session-renamed') {

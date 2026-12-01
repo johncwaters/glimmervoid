@@ -84,14 +84,13 @@ const UPLOAD_FAILURE_REPLIES = {
   aborted: { status: 400, error: 'upload failed' },
 } as const;
 
-function receiveUpload({ req, res, sess, dir, filename, savedPath, isStoreOnly, logger }: {
+function receiveUpload({ req, res, sess, dir, filename, savedPath, logger }: {
   req: Request;
   res: Response;
   sess: Session;
   dir: string;
   filename: string;
   savedPath: string;
-  isStoreOnly: boolean;
   logger: Pick<Console, 'warn'>;
 }): void {
   const answer = (status: number, body: Record<string, unknown>) => {
@@ -102,11 +101,6 @@ function receiveUpload({ req, res, sess, dir, filename, savedPath, isStoreOnly, 
       logger.warn(`[upload] session ${sess.id} refused: ${outcome.reason} after ${outcome.bytesReceived} bytes`);
       const failure = UPLOAD_FAILURE_REPLIES[outcome.reason];
       answer(failure.status, { error: failure.error });
-      return;
-    }
-    if (isStoreOnly) {
-      answer(200, { ok: true, path: savedPath, fileName: filename });
-      void sweepSessionUploads(dir, filename, sess);
       return;
     }
     if (!sess.deliver(`${savedPath} `, { when: 'now', submit: false }).ok) {

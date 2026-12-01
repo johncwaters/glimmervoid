@@ -3,6 +3,14 @@ import type { ChatOutboxEntry } from '#shared/contracts/session.ts';
 import type { ChatPart } from '../chat/chat-part.ts';
 import type { CollectionHelpers } from './define-collection.ts';
 
+const OUTBOX_FAILED_TEXT = 'The message was not sent. Cancel to get the text back.';
+const QUEUED_STATUS_TEXT: Record<Exclude<ChatOutboxEntry['state'], 'failed'>, string> = {
+  held: 'Queued',
+  next: 'Next step',
+  sending: 'Sending',
+  submitted: 'Sent',
+};
+
 export const OPTIMISTIC_OUTBOX_ENTRY_PREFIX = 'optimistic-chat-';
 
 const SENT_OUTBOX_STATES: ReadonlySet<ChatOutboxEntry['state']> = new Set(['sending', 'submitted']);
@@ -29,7 +37,6 @@ interface ChatOutboxProjection {
   standInByEntryId: Map<string, ChatPart>;
   entryIdsTakenByPrompt: Set<string>;
   isSentOutsideTurnByEntryId: Map<string, boolean>;
-  entryIdsAwaitingTurn: Set<string>;
 }
 
 interface ChatOutboxProjectionUpdate {
@@ -138,7 +145,6 @@ export function createChatOutboxProjection(): ChatOutboxProjection {
     standInByEntryId: new Map(),
     entryIdsTakenByPrompt: new Set(),
     isSentOutsideTurnByEntryId: new Map(),
-    entryIdsAwaitingTurn: new Set(),
   };
 }
 
@@ -182,9 +188,6 @@ function adoptOptimisticStandIns(
       projection.isSentOutsideTurnByEntryId.delete(optimisticId);
       projection.isSentOutsideTurnByEntryId.set(matchingServerEntry.entryId, wasSentOutsideTurn);
     }
-    if (projection.entryIdsAwaitingTurn.delete(optimisticId)) {
-      projection.entryIdsAwaitingTurn.add(matchingServerEntry.entryId);
-    }
   }
 }
 
@@ -198,12 +201,10 @@ function noteOutboxEntries(
   for (const entryId of projection.isSentOutsideTurnByEntryId.keys()) {
     if (activeEntryIds.has(entryId)) continue;
     projection.isSentOutsideTurnByEntryId.delete(entryId);
-    projection.entryIdsAwaitingTurn.delete(entryId);
   }
   for (const entry of entries) {
     if (projection.isSentOutsideTurnByEntryId.has(entry.entryId)) continue;
     projection.isSentOutsideTurnByEntryId.set(entry.entryId, !isTurnRunning);
-    if (!isTurnRunning) projection.entryIdsAwaitingTurn.add(entry.entryId);
   }
 }
 
@@ -255,4 +256,10 @@ export function takeStandInsForPrompts(projection: ChatOutboxProjection, newProm
   const takenEntryIds = [...projection.standInByEntryId.keys()].slice(0, newPromptCount);
   for (const entryId of takenEntryIds) projection.entryIdsTakenByPrompt.add(entryId);
   return takenEntryIds;
+}
+
+export function queuedStatusOf(entry: ChatOutboxEntry): string {
+  if (entry.state !== 'failed') return entry.failure ?? QUEUED_STATUS_TEXT[entry.state];
+  if (entry.shouldOpenTerminal) return OUTBOX_FAILED_TEXT;
+  return entry.failure ?? 'Not sent.';
 }

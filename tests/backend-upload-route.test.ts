@@ -11,6 +11,7 @@ import zlib from 'node:zlib';
 
 import { createBackend } from '../server/backend/backend.ts';
 import { MAX_UPLOAD_BYTES } from '../server/core/upload-core.ts';
+import { imageFileNameOf } from '../server/trace/core/trace-image-core.ts';
 import type { Session } from '../session/sessions.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
@@ -373,8 +374,8 @@ test('dashboard files are sent as their brotli sibling when br is accepted and h
   assert.match(await shell.text(), /<p>shell<\/p>/);
 });
 
-test('a store-only upload needs no live terminal, pastes nothing, and its sweep keeps files a held Chat message still names', async () => {
-  detachFakePty();
+test('the sweep after an upload keeps files a held message still names', async () => {
+  attachFakePty();
   fs.mkdirSync(uploadsDirFor(SESSION_ID), { recursive: true });
   const heldFileName = '2000-01-01T00-00-00-000Z-0a1b2c3d.png';
   fs.writeFileSync(path.join(uploadsDirFor(SESSION_ID), heldFileName), 'held');
@@ -386,39 +387,27 @@ test('a store-only upload needs no live terminal, pastes nothing, and its sweep 
   try {
     for (let uploadIndex = 0; uploadIndex < 21; uploadIndex += 1) {
       const res = await fetch(`${ctx().base}/upload/${SESSION_ID}`, {
-        method: 'POST', body: Buffer.from('gif87a'), headers: { 'content-type': 'image/gif', 'x-glimmervoid-upload-mode': 'store' },
+        method: 'POST', body: Buffer.from('gif87a'), headers: { 'content-type': 'image/gif' },
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.fileName, path.basename(body.path));
     }
     await waitForUploadCount(SESSION_ID, 21);
     assert.ok(listUploads(SESSION_ID).includes(heldFileName), 'the sweep spares a file a held message will paste');
-    assert.deepEqual(ptyWrites, []);
   } finally {
     ctx().session.cancelChatMessage(ctx().session.chatOutboxEntries[0]?.entryId ?? '');
   }
 });
 
-test('a file staged in the Chat composer survives bursts of terminal drops and other Chat uploads on the same session', async () => {
+test('a picture read from a transcript survives a burst of terminal drops on the same session', async () => {
   fs.rmSync(uploadsDirFor(SESSION_ID), { recursive: true, force: true });
-  detachFakePty();
-  const staged = await fetch(`${ctx().base}/upload/${SESSION_ID}`, {
-    method: 'POST', body: Buffer.from('gif87a'), headers: { 'content-type': 'image/gif', 'x-glimmervoid-upload-mode': 'store' },
-  });
-  assert.equal(staged.status, 200);
-  const { fileName: stagedFileName } = await staged.json();
+  fs.mkdirSync(uploadsDirFor(SESSION_ID), { recursive: true });
+  const transcriptPictureName = imageFileNameOf({ mimeType: 'image/png', base64: Buffer.from('picture').toString('base64') }, Date.now());
+  fs.writeFileSync(path.join(uploadsDirFor(SESSION_ID), transcriptPictureName), 'picture');
   attachFakePty();
   for (let dropIndex = 0; dropIndex < 21; dropIndex += 1) {
     const dropped = await fetch(`${ctx().base}/upload/${SESSION_ID}`, { method: 'POST', body: Buffer.from('gif87a'), headers: { 'content-type': 'image/gif' } });
     assert.equal(dropped.status, 200);
   }
   await waitForUploadCount(SESSION_ID, 21);
-  assert.ok(listUploads(SESSION_ID).includes(stagedFileName), 'the staged file is still there to send');
-  for (let attachIndex = 0; attachIndex < 21; attachIndex += 1) {
-    const attached = await fetch(`${ctx().base}/upload/${SESSION_ID}`, { method: 'POST', body: Buffer.from('gif87a'), headers: { 'content-type': 'image/gif', 'x-glimmervoid-upload-mode': 'store' } });
-    assert.equal(attached.status, 200);
-  }
-  await waitForUploadCount(SESSION_ID, 42);
-  assert.ok(listUploads(SESSION_ID).includes(stagedFileName), 'later Chat uploads from another tab leave it too');
+  assert.ok(listUploads(SESSION_ID).includes(transcriptPictureName));
 });

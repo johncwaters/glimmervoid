@@ -1,11 +1,9 @@
 import type { AnsweredQuestion } from '#shared/contracts/trace.ts';
 import { isShellTool } from './chat-activity-core.ts';
-import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
-import type { PlanInline } from '../plan/plan-markdown-core.ts';
 import { EDIT_LIST_FIELDS, OLD_NEW_FIELD_PAIRS, PATH_FIELDS, WHOLE_FILE_FIELDS, firstStringField, shownPathOf, stringField } from '#shared/file-edits-core.ts';
 import type { FileEdit } from '#shared/file-edits-core.ts';
 
-export type ToolCallState = 'running' | 'stopped' | 'done' | 'failed';
+type ToolCallState = 'running' | 'stopped' | 'done' | 'failed';
 
 export interface ToolCallEntry {
   toolUseId: string;
@@ -31,64 +29,10 @@ export interface FileEditTally {
   hasLineCounts: boolean;
 }
 
-interface TurnDigest {
-  asked: string | null;
-  isFoldable: boolean;
-}
-
 const ARGUMENT_FIELDS = ['description', 'command', 'CommandLine', 'cmd', 'pattern', 'query', 'url', 'Url', 'prompt'] as const;
 const LEADING_CD = /^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*)+/;
 const CUT_PATH_FIELD = /"(file_path|filePath|path|TargetFile)"\s*:\s*"((?:[^"\\]|\\.)+)"/;
 const CUT_CODEX_CHANGE_PATH = /"changes"\s*:\s*\{\s*"((?:[^"\\]|\\.)+)"/;
-
-function inlineText(inlines: readonly PlanInline[]): string {
-  return inlines.map((inline) => ('children' in inline ? inlineText(inline.children) : inline.text)).join('');
-}
-
-function normalizedSpace(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
-}
-
-function textsOf(segments: readonly TurnSegment[]): string[] {
-  return segments.flatMap((segment) => (segment.kind === 'text' && segment.text.trim().length > 0 ? [segment.text] : []));
-}
-
-function askedOf(finalText: string): string | null {
-  const lastBlock = parsePlanMarkdown(finalText).at(-1);
-  if (lastBlock?.type !== 'paragraph') return null;
-  const paragraph = normalizedSpace(inlineText(lastBlock.children));
-  return paragraph.endsWith('?') ? paragraph : null;
-}
-
-const MAX_INTERIM_REPLY_CHARS = 60;
-
-function hasLink(inlines: readonly PlanInline[]): boolean {
-  return inlines.some((inline) => inline.type === 'link' || inline.type === 'fileRef' || ('children' in inline && hasLink(inline.children)));
-}
-
-export function interimReplyText(text: string): string | null {
-  const trimmedText = text.trim();
-  if (trimmedText.length > MAX_INTERIM_REPLY_CHARS || trimmedText.includes('\n')) return null;
-  const blocks = parsePlanMarkdown(trimmedText);
-  const onlyBlock = blocks[0];
-  if (blocks.length !== 1 || onlyBlock?.type !== 'paragraph' || hasLink(onlyBlock.children)) return null;
-  return normalizedSpace(inlineText(onlyBlock.children));
-}
-
-export function currentCallOf(segments: readonly TurnSegment[]): string {
-  const lastRun = segments.findLast((segment) => segment.kind === 'tools');
-  return lastRun?.kind === 'tools' ? lastRun.calls.at(-1)?.label ?? '' : '';
-}
-
-export function isInterimReply(text: string): boolean {
-  return interimReplyText(text) !== null;
-}
-
-export function digestTurn(segments: readonly TurnSegment[], toolCount: number): TurnDigest {
-  const texts = textsOf(segments);
-  const finalText = texts.at(-1);
-  return { asked: finalText === undefined ? null : askedOf(finalText), isFoldable: toolCount > 0 || texts.length > 1 };
-}
 
 function baseNameOf(path: string): string {
   return path.split(/[\\/]/).filter((piece) => piece !== '').at(-1) ?? path;

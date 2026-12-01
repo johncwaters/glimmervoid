@@ -1,26 +1,23 @@
 import { ConversationAnswers, UsageLimit, type ConversationApproval } from '#shared/contracts/session.ts';
 import { parseJsonOrNull } from '#shared/coerce.ts';
 import type { PlanGate } from '#shared/contracts/plan-gate.ts';
-import { API_KEY_PROMPT_KIND, LOGIN_COMMAND_BY_AGENT, LOGIN_PROMPT_KINDS, WAIT_ELSEWHERE_PROMPT_KINDS, STATES } from '#shared/states.ts';
 import { agentLabel } from '../arena/lineup-core.ts';
 import type { sendControlMsg } from '../control-ws.ts';
-import { adoptElement, el, isRealInputOwningKey, releaseElement } from '../dom-helpers.ts';
 import { openSwitchAccountDialog } from '../session-card/card-account.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
-import { closeSessionPage } from '../page-registry.ts';
 import { readCardDraft, restoreCardDraft } from './chat-card-drafts.ts';
 import type { CardDraft } from './chat-card-drafts.ts';
-import { holdCardKeys, keyTargetOf } from './chat-cards.ts';
-import type { ChatCard, ChatPart, PlanVerdict, SignInStage } from './chat-part.ts';
-import { NO_ARRIVING_PARTS, type createChatView } from './chat-view.ts';
-import signInStartAction from '../state/actions/sign-in-start.ts';
+import type { ChatCard, ChatPart, PlanVerdict } from './chat-part.ts';
 import wakeAtLimitResetAction from '../state/actions/wake-at-limit-reset.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 
-export type ChatWaitsView = Pick<ReturnType<typeof createChatView>, 'element' | 'upsert' | 'remove' | 'keepLogInPlace' | 'readDraft' | 'readAttachments'>;
-type SignInCard = Extract<ChatCard, { cardType: 'sign-in' }>;
+export interface ChatWaitsView {
+  readonly element: HTMLElement;
+  upsert(parts: readonly ChatPart[], arrivingIds?: ReadonlySet<string>): void;
+  remove(partIds: readonly string[]): void;
+}
+
 type PlanCard = Extract<ChatCard, { cardType: 'plan' }>;
-type TerminalCardState = 'hidden' | 'borrowed' | 'released';
 
 interface ShownApproval {
   approval: ConversationApproval;
@@ -36,7 +33,6 @@ interface ApprovalStep {
 
 interface ChatWaitsOptions {
   sessionId: string;
-  root: HTMLElement;
   view: () => ChatWaitsView;
   getApproval: () => ConversationApproval | null;
   getPlanGate: () => PlanGate | null;
@@ -45,29 +41,16 @@ interface ChatWaitsOptions {
 }
 
 interface ChatWaits {
-  isTerminalBorrowed(): boolean;
-  pendingCardIds(): string[];
   sync(): void;
-  releaseTerminal(): void;
   clearApproval(): void;
-  restoreCards(): void;
   answerCard(cardId: string, action: string, value: string): void;
-  handleKeydown(event: KeyboardEvent): void;
 }
 
-const NOT_SENT_TEXT = 'Not connected to the server, so the message was not sent.';
 const WAKE_NOT_SET_TEXT = 'The wake at reset was not set.';
-const SIGN_IN_REQUEST_TIMEOUT_MS = 10000;
-const SIGNED_IN_STATES: ReadonlySet<string> = new Set([STATES.COMPLETE, STATES.IDLE]);
+const NO_ARRIVING_PARTS: ReadonlySet<string> = new Set();
 
-const ANSWERABLE_CARD_TYPES = ['question', 'permission', 'elicitation', 'plan', 'sign-in', 'usage-limit', 'live-terminal'] as const;
 const PLAN_VERDICT_BY_ACTION: Readonly<Record<string, PlanVerdict>> = { 'plan-approve': 'approve', 'plan-reject': 'reject' };
 const PLAN_VERDICT_BY_STATUS: Readonly<Record<PlanGate['status'], PlanVerdict | null>> = { pending: null, approved: 'approve', rejected: 'reject' };
-const ANSWERABLE_CARD_TYPE_MATCH = `:is(${ANSWERABLE_CARD_TYPES.map((cardType) => `[data-card-type="${cardType}"]`).join(', ')})`;
-const OPEN_ANSWERABLE_CARD_SELECTOR = `.chat-card[data-resolved="false"][data-keys-ready]${ANSWERABLE_CARD_TYPE_MATCH}`;
-const UNANSWERED_CARD_SELECTOR = `.chat-card[data-resolved="false"]${ANSWERABLE_CARD_TYPE_MATCH}`;
-const UNANSWERED_QUESTION_CARD_SELECTOR = '.chat-card[data-card-type="question"][data-resolved="false"]';
-const FOCUSABLE_CONTROL_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [tabindex]:not([tabindex="-1"])';
 
 function cardPartOf(card: ChatCard): ChatPart {
   return { kind: 'card', id: card.cardId, card };
@@ -154,166 +137,13 @@ function usageLimitOfActionValue(value: string): UsageLimit | null {
   return parsed.success ? parsed.data : null;
 }
 
-function isFocusOnOtherControl(): boolean {
-  const focused = document.activeElement;
-  if (!(focused instanceof HTMLElement)) return false;
-  if (focused.classList.contains('chat-composer-input')) return false;
-  if (focused.dataset.toggle === 'true') return false;
-  return focused.closest(FOCUSABLE_CONTROL_SELECTOR) !== null;
-}
-
-function isPlainEscapeKeydown(event: KeyboardEvent): boolean {
-  if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing) return false;
-  return !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey);
-}
-
-function isCardPickKeydown(event: KeyboardEvent): boolean {
-  if (event.defaultPrevented || event.repeat || event.isComposing) return false;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
-  if (isFocusOnOtherControl()) return false;
-  return !isRealInputOwningKey(event);
-}
-
-function chatKeyTargetOf(root: HTMLElement, key: string): HTMLElement | null {
-  const firstUnansweredCard = root.querySelector<HTMLElement>(UNANSWERED_CARD_SELECTOR);
-  if (!firstUnansweredCard?.matches(OPEN_ANSWERABLE_CARD_SELECTOR)) return null;
-  return keyTargetOf(firstUnansweredCard, key);
-}
-
 export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
-  const { sessionId, root, view, getApproval, getPlanGate, showFailure, sendOrFail } = options;
+  const { sessionId, view, getApproval, getPlanGate, showFailure, sendOrFail } = options;
   let shownApproval: ShownApproval | null = null;
-  let terminalCardState: TerminalCardState = 'hidden';
-  let terminalCardSerial = 0;
-  let terminalCardId: string | null = null;
-  let terminalHome: HTMLElement | null = null;
-  let strayChildWatcher: MutationObserver | null = null;
-  let signInCard: SignInCard | null = null;
   let planCard: PlanCard | null = null;
   let planCardSerial = 0;
   let isAwaitingPlanDecisionEcho = false;
-  let signInCardSerial = 0;
-  let isSignInRequestPending = false;
   const cardIdsSettingLimitWake = new Set<string>();
-
-  const releaseTerminal = () => {
-    if (terminalCardState !== 'borrowed') return;
-    terminalCardState = 'released';
-    strayChildWatcher?.disconnect();
-    strayChildWatcher = null;
-    const ui = sessionUIs.get(sessionId);
-    if (ui) releaseElement(ui.termWrap, ui.card);
-    terminalHome?.remove();
-    terminalHome = null;
-    if (terminalCardId) view().remove([terminalCardId]);
-    terminalCardId = null;
-  };
-
-  const sendStrayChildrenHome = (slot: HTMLElement, termWrap: HTMLElement) => {
-    for (const child of [...slot.children]) {
-      if (child !== termWrap) terminalHome?.before(child);
-    }
-  };
-
-  const lendTerminalToCard = (cardId: string): boolean => {
-    const ui = sessionUIs.get(sessionId);
-    const slot = [...view().element.querySelectorAll<HTMLElement>('.chat-terminal-slot')].find((candidate) => candidate.closest<HTMLElement>('[data-part-id]')?.dataset.partId === cardId);
-    if (!ui || !slot) return false;
-    terminalCardState = 'borrowed';
-    terminalHome = el('div', 'terminal-wrap-home');
-    terminalHome.hidden = true;
-    ui.termWrap.before(terminalHome);
-    adoptElement(ui.termWrap, slot);
-    strayChildWatcher = new MutationObserver(() => sendStrayChildrenHome(slot, ui.termWrap));
-    strayChildWatcher.observe(slot, { childList: true });
-    ui._ensureTerminalReady?.();
-    return true;
-  };
-
-  const borrowTerminal = () => {
-    if (terminalCardState === 'borrowed') return;
-    const agent = sessionUIs.get(sessionId)?.agent;
-    if (agent === undefined) return;
-    terminalCardSerial += 1;
-    const heading = `${agent === null ? 'The agent' : agentLabel(agent)} is waiting in its terminal`;
-    const card: ChatCard = { cardType: 'live-terminal', cardId: `live-terminal-${terminalCardSerial}`, data: { heading }, resolution: null };
-    view().upsert([cardPartOf(card)], new Set([card.cardId]));
-    if (lendTerminalToCard(card.cardId)) terminalCardId = card.cardId;
-  };
-
-  const showSignInCard = (card: SignInCard) => {
-    signInCard = card;
-    view().upsert([cardPartOf(card)], new Set([card.cardId]));
-  };
-
-  const settleSignInCard = () => {
-    const shownCard = signInCard;
-    if (!shownCard) return;
-    signInCard = null;
-    if (shownCard.data.stage === 'signing-in') releaseTerminal();
-    const sessionState = sessionUIs.get(sessionId)?.currentState;
-    const hasSignedIn = shownCard.data.stage !== 'refused-key' && sessionState !== undefined && SIGNED_IN_STATES.has(sessionState);
-    if (!hasSignedIn) {
-      view().remove([shownCard.cardId]);
-      return;
-    }
-    view().upsert([cardPartOf({ ...shownCard, resolution: { isSignedIn: true } })], NO_ARRIVING_PARTS);
-  };
-
-  const relendSignInTerminal = () => {
-    if (signInCard?.data.stage !== 'signing-in' || terminalCardState === 'borrowed') return;
-    lendTerminalToCard(signInCard.cardId);
-  };
-
-  const offerSignInCard = (loginKind: string) => {
-    if (signInCard) {
-      relendSignInTerminal();
-      return;
-    }
-    const agent = sessionUIs.get(sessionId)?.agent ?? '';
-    const stage: SignInStage = loginKind === API_KEY_PROMPT_KIND ? 'refused-key' : 'offered';
-    releaseTerminal();
-    signInCardSerial += 1;
-    showSignInCard({ cardType: 'sign-in', cardId: `sign-in-${signInCardSerial}`, data: { agentName: agentLabel(agent), stage }, resolution: null });
-  };
-
-  const startSignIn = () => {
-    const ui = sessionUIs.get(sessionId);
-    const loginCommand = LOGIN_COMMAND_BY_AGENT[ui?.agent ?? ''];
-    if (!signInCard || signInCard.data.stage !== 'offered' || !ui || !loginCommand || isSignInRequestPending) return;
-    const offeredCard = signInCard;
-    isSignInRequestPending = true;
-    const describeFailure = (failure: ActionFailure): string => {
-      const reply = failure.refusedReply;
-      if (reply?.type !== 'sign-in-start-result') return NOT_SENT_TEXT;
-      return reply.error ?? NOT_SENT_TEXT;
-    };
-    void signInStartAction({ id: sessionId, timeoutMs: SIGN_IN_REQUEST_TIMEOUT_MS, describeFailure }).then((outcome) => {
-      isSignInRequestPending = false;
-      if (!outcome.ok) {
-        showFailure(describeFailure(outcome));
-        return;
-      }
-      if (signInCard !== offeredCard) return;
-      showSigningInCard(offeredCard);
-    });
-  };
-
-  const showSigningInCard = (offeredCard: SignInCard) => {
-    const signingInCard: SignInCard = { ...offeredCard, data: { ...offeredCard.data, stage: 'signing-in' } };
-    view().keepLogInPlace(() => {
-      showSignInCard(signingInCard);
-      lendTerminalToCard(signingInCard.cardId);
-    });
-  };
-
-  const loginKindOfSession = (): string | null => {
-    const ui = sessionUIs.get(sessionId);
-    const kind = ui?.pendingPromptKind ?? null;
-    if (ui?.currentState !== STATES.WAITING || kind === null || !LOGIN_PROMPT_KINDS.has(kind)) return null;
-    if (kind !== API_KEY_PROMPT_KIND && !LOGIN_COMMAND_BY_AGENT[ui.agent ?? '']) return null;
-    return kind;
-  };
 
   const settleShownApproval = () => {
     if (!shownApproval) return;
@@ -382,26 +212,10 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     if (shownApproval && shownApproval.approval.requestId !== approval?.requestId) settleShownApproval();
     if (approval && !shownApproval) {
       shownApproval = shownApprovalOf(approval);
-      view().upsert(shownApproval.cards.map(cardPartOf), new Set(shownApproval.cards.map((card) => card.cardId)));
+      view().upsert(shownApproval.cards.map(cardPartOf));
     }
     const planGate = getPlanGate();
     syncPlanCard(planGate);
-    const isPlanPending = planGate?.status === 'pending';
-    const isAnswerableFromChat = isPlanPending || (shownApproval !== null && shownApproval.cards.length > 0);
-    const loginKind = isAnswerableFromChat ? null : loginKindOfSession();
-    if (loginKind === null) settleSignInCard();
-    if (loginKind !== null) {
-      offerSignInCard(loginKind);
-      return;
-    }
-    const ui = sessionUIs.get(sessionId);
-    const isWaitingElsewhere = WAIT_ELSEWHERE_PROMPT_KINDS.has(ui?.pendingPromptKind ?? '');
-    const isWaitingOnTerminal = ui?.hasTerminal !== false && ui?.currentState === STATES.WAITING && !isAnswerableFromChat && !isWaitingElsewhere;
-    if (isWaitingOnTerminal) {
-      borrowTerminal();
-      return;
-    }
-    releaseTerminal();
   };
 
   const takeBackStep = (before: ShownApproval, after: ShownApproval, drafts: readonly CardDraft[]) => {
@@ -412,7 +226,7 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     }
     if (shownApproval === after) {
       shownApproval = before;
-      view().upsert(before.cards.map(cardPartOf), NO_ARRIVING_PARTS);
+      view().upsert(before.cards.map(cardPartOf));
     }
     for (const draft of drafts) restoreCardDraft(view().element, draft);
   };
@@ -424,23 +238,7 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     const drafts = before.cards.map((card) => readCardDraft(view().element, card.cardId));
     if (step.message !== null && !sendOrFail(step.message, () => takeBackStep(before, after, drafts))) return;
     shownApproval = after;
-    view().upsert(step.resolvedCards.map(cardPartOf), NO_ARRIVING_PARTS);
-  };
-
-  const dismissShownQuestion = () => {
-    const shown = shownApproval;
-    if (shown?.approval.kind !== 'question') return;
-    applyStep(dismissedQuestionsStep(sessionId, shown));
-  };
-
-  const dismissQuestionOnEscape = (event: KeyboardEvent): boolean => {
-    if (!isPlainEscapeKeydown(event)) return false;
-    const openQuestionCard = root.querySelector<HTMLElement>(UNANSWERED_QUESTION_CARD_SELECTOR);
-    if (!openQuestionCard) return false;
-    event.preventDefault();
-    event.stopPropagation();
-    if (openQuestionCard.dataset.keysReady !== undefined) dismissShownQuestion();
-    return true;
+    view().upsert(step.resolvedCards.map(cardPartOf));
   };
 
   const continueAtLimitReset = (cardId: string, value: string) => {
@@ -458,22 +256,14 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
         showFailure(describeFailure(outcome));
         return;
       }
-      view().upsert([cardPartOf({ cardType: 'usage-limit', cardId, data: usageLimit, resolution: { isContinuingAtReset: true } })], NO_ARRIVING_PARTS);
+      view().upsert([cardPartOf({ cardType: 'usage-limit', cardId, data: usageLimit, resolution: { isContinuingAtReset: true } })]);
     });
   };
 
   const answerCard = (cardId: string, action: string, value: string) => {
-    if (signInCard?.cardId === cardId && action === 'sign-in') {
-      startSignIn();
-      return;
-    }
     const planVerdict = PLAN_VERDICT_BY_ACTION[action];
     if (planVerdict !== undefined) {
       decidePlan(cardId, planVerdict, value);
-      return;
-    }
-    if (action === 'open-terminal') {
-      closeSessionPage();
       return;
     }
     if (action === 'switch-account') {
@@ -488,40 +278,11 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     applyStep(approvalStepOf(sessionId, shownApproval, cardId, action, value));
   };
 
-  const handleKeydown = (event: KeyboardEvent) => {
-    if (dismissQuestionOnEscape(event)) return;
-    if (!isCardPickKeydown(event)) return;
-    if (view().readDraft() !== '' || view().readAttachments().length > 0) return;
-    const keyTarget = chatKeyTargetOf(root, event.key);
-    if (!keyTarget) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (keyTarget instanceof HTMLInputElement) {
-      keyTarget.focus();
-      return;
-    }
-    keyTarget.click();
-    if (keyTarget.dataset.toggle === 'true') return;
-    root.querySelectorAll<HTMLElement>(OPEN_ANSWERABLE_CARD_SELECTOR).forEach(holdCardKeys);
-  };
-
   return {
-    isTerminalBorrowed: () => terminalCardState === 'borrowed',
-    pendingCardIds: () => {
-      const openCardIds = shownApproval?.cards.filter((card) => card.resolution === null).map((card) => card.cardId) ?? [];
-      const terminalCardIds = [terminalCardId, signInCard?.cardId ?? null, planCard?.resolution === null ? planCard.cardId : null].filter((cardId): cardId is string => cardId !== null);
-      return [...openCardIds, ...terminalCardIds];
-    },
     sync,
-    releaseTerminal,
     clearApproval: () => {
       shownApproval = null;
     },
-    restoreCards: () => {
-      if (signInCard) showSignInCard(signInCard);
-      if (planCard) showPlanCard(planCard, NO_ARRIVING_PARTS);
-    },
     answerCard,
-    handleKeydown,
   };
 }

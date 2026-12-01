@@ -33,7 +33,7 @@ import { probeGraphicalSession, stopSessionScope } from "./systemd-user.ts";
 import { readProcessTreeResidentBytes } from "./process-tree-memory.ts";
 import type { SessionAccountHome } from "./core/agent-account-core.ts";
 import type { GraphicalSessionState, SpawnEnv } from "./core/spawn-env.ts";
-import { STATES, KILLABLE_STATES, RESTARTABLE_STATES, SIGN_IN_PROMPT_KIND, API_KEY_PROMPT_KIND, LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND, CHECK_TERMINAL_PROMPT_KIND, AGENT_ATTENTION_PROMPT_KIND, SIGNED_IN_SIGNAL, LOGIN_COMMAND_BY_AGENT } from "../shared/states.ts";
+import { STATES, KILLABLE_STATES, RESTARTABLE_STATES, SIGN_IN_PROMPT_KIND, API_KEY_PROMPT_KIND, LOGIN_PROMPT_KINDS, RATE_LIMIT_PROMPT_KIND, CHECK_TERMINAL_PROMPT_KIND, AGENT_ATTENTION_PROMPT_KIND, SIGNED_IN_SIGNAL } from "../shared/states.ts";
 import type { SessionState } from "../shared/states.ts";
 import { unrefTimer } from "../shared/timer-deps.ts";
 import { permitsHelpCommand } from "./core/session-routes.ts";
@@ -2360,14 +2360,6 @@ class Session extends EventEmitter {
     this._approvals.yieldManagerDecisions();
     this.emit("operator-input");
     return this.deliver(text, { when: "ready", submit: true, ...options });
-  }
-
-  startSignIn(onSettled: NonNullable<DeliverOptions["onSettled"]>): ReturnType<Session["deliver"]> | null {
-    if (!this._driver.hasTerminal) return null;
-    const loginCommand = LOGIN_COMMAND_BY_AGENT[this.agentId];
-    if (!loginCommand) return null;
-    this._applyWaitingInputDecision(loginCommand);
-    return this.deliverOperatorText(loginCommand, { onSettled });
   }
 
   get lastOperatorActivityAt(): number {

@@ -309,7 +309,6 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'wake-at-limit-reset-result', requestId: 'r8', id: 's1', ok: false, error: 'this session already holds 10 pending wakes (w1, w2); cancel one first', appliedSeq: 1 },
   { type: 'switch-session-model-result', requestId: 'r8', id: 's1', ok: false, error: 'The agent is mid-turn. Switch the model once it finishes.', appliedSeq: 1 },
   { type: 'chat-send-result', requestId: 'r9', id: 's1', ok: false, error: '20 messages are already waiting, so this one was not queued.', acceptedAt: 1794958999757, appliedSeq: 1 },
-  { type: 'sign-in-start-result', requestId: 'r9a', id: 's1', ok: false, error: 'The session stopped before the sign-in command was sent.', appliedSeq: 1 },
   { type: 'chat-cancel-result', requestId: 'r10', id: 's1', cancelledTexts: ['Typed over', 'Waits behind the failure'], cancelledAttachments: [], appliedSeq: 1 },
   { type: 'start-remote-setup-result', requestId: 'r8', ok: true, error: null, sessionId: 'remote-setup-0b1c', sessionName: 'Remote host setup', appliedSeq: 1 },
   { type: 'remove-session-result', requestId: 'r7', ok: false, error: 'Branch feature in Coder workspace gv-0123456789ab has commits that are not pushed', canDiscardWork: true, appliedSeq: 1 },

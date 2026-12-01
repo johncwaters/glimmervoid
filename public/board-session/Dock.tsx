@@ -7,13 +7,12 @@ import type { ChatOutboxEntry } from '#shared/contracts/session.ts';
 import { errorMessage } from '#shared/text.ts';
 import { createChatActivity } from '../chat/chat-activity.ts';
 import type { ActivityBeat, ChatPhase } from '../chat/chat-activity-core.ts';
-import { renderStudioCard } from '../chat/chat-cards.ts';
+import { renderChatCard } from '../chat/chat-cards.ts';
 import { createChatFeed } from '../chat/chat-feed.ts';
 import type { ChatFeed } from '../chat/chat-feed.ts';
 import { draftWithRestoredText } from '../chat/composer-core.ts';
 import type { ChatPart } from '../chat/chat-part.ts';
 import { chatDraftOf, saveChatDraft, scheduleChatDraftSave } from '../chat/chat-session-state.ts';
-import { studioQueuedStatusOf } from '../chat/chat-view.ts';
 import { Composer } from '../chat/Composer.tsx';
 import type { ComposerHandle } from '../chat/Composer.tsx';
 import type { RailField } from '../chat/status-rail-core.ts';
@@ -30,6 +29,7 @@ import { runChatStop } from '../state/actions/chat-stop.ts';
 import studioProgressAskAction from '../state/actions/studio-progress-ask.ts';
 import {
   createChatOutboxProjection,
+  queuedStatusOf,
   takeStandInsForPrompts,
 } from '../state/chat-outbox-core.ts';
 import { watchChatOutbox } from '../state/collections/chat-outbox.ts';
@@ -99,7 +99,6 @@ const GLIMMERVOID_NAME = 'Glimmervoid';
 const NEAR_TOP_PX = 48;
 const CLEAR_ICON_PATH = 'M4 4l8 8M12 4l-8 8';
 const RAIL_TICK_MS = 30_000;
-const NO_UPLOADS_URL = '';
 const KEPT_BOARD_CHANGES_PER_SESSION_MAX = 50;
 
 const boardChangesBySessionId = new Map<string, AgentChip[]>();
@@ -631,7 +630,7 @@ function Dock(props: DockProps): JSX.Element {
     followLatestFn = followLatest;
     jumpSlot.replaceChildren(jumpButton);
 
-    const activity = createChatActivity('plain');
+    const activity = createChatActivity();
     activityRef = activity;
     logContent.append(activity.element);
 
@@ -875,19 +874,15 @@ function Dock(props: DockProps): JSX.Element {
 
                             <Show when={partKind() === 'card' ? (partRow().part as Extract<ChatPart, { kind: 'card' }>) : undefined}>
                               {(cardPart) => {
-                                const renderedCard = createMemo(() => renderStudioCard(cardPart().card));
+                                const renderedCard = createMemo(() => renderChatCard(cardPart().card));
                                 return (
-                                  <Show when={renderedCard()}>
-                                    {(cardNode) => (
-                                      <div
-                                        class="bs-row bs-row-card"
-                                        data-part-id={partRow().part.id}
-                                        data-session-id={partRow().sessionId}
-                                        data-board-change-at=""
-                                        ref={cardNodeDirective(() => cardNode())}
-                                      />
-                                    )}
-                                  </Show>
+                                  <div
+                                    class="bs-row bs-row-card"
+                                    data-part-id={partRow().part.id}
+                                    data-session-id={partRow().sessionId}
+                                    data-board-change-at=""
+                                    ref={cardNodeDirective(renderedCard)}
+                                  />
                                 );
                               }}
                             </Show>
@@ -915,7 +910,7 @@ function Dock(props: DockProps): JSX.Element {
                 {(entry) => (
                   <div class="bs-row bs-row-you bs-row-queued" data-state={entry().state}>
                     <div class="bs-queued-meta">
-                      <span class="bs-queued-status">{studioQueuedStatusOf(entry())}</span>
+                      <span class="bs-queued-status">{queuedStatusOf(entry())}</span>
                       <Button
                         variant="quiet"
                         size="small"
@@ -990,7 +985,6 @@ function Dock(props: DockProps): JSX.Element {
       </div>
 
       <Composer
-        uploadUrlOf={() => NO_UPLOADS_URL}
         class="bs-pill"
         boardIsland={true}
         inputClass="bs-pill-input"

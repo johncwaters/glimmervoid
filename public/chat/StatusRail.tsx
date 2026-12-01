@@ -62,11 +62,7 @@ export function StatusRail(props: StatusRailProps): JSX.Element {
             aria-expanded={props.isModelPickerOpen ? 'true' : 'false'}
             aria-label={modelDisplay().ariaLabel}
             hidden={!modelDisplay().canChange}
-            onClick={(event) => {
-              const triggerElement = event.currentTarget;
-              props.onChangeModel?.(triggerElement);
-              triggerElement.dispatchEvent(new CustomEvent('chat-change-model', { bubbles: true, composed: true }));
-            }}
+            onClick={(event) => props.onChangeModel?.(event.currentTarget)}
           >
             {modelDisplay().text}
           </Pressable>

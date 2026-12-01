@@ -89,7 +89,6 @@ const MAX_REMEMBERED_SUBAGENTS = 200;
 const MAX_REMEMBERED_BACKGROUND_TASKS = 200;
 const COARSEST_TRANSCRIPT_STAMP_MS = 1000;
 const BACKGROUND_TASK_TYPE_BY_TOOL_NAME: ReadonlyMap<string, string> = new Map([['Bash', 'shell'], ['Monitor', 'monitor'], ['Workflow', 'workflow']]);
-const BACKGROUND_TASK_LABEL_BY_TYPE: ReadonlyMap<string, string> = new Map([['shell', 'Shell'], ['monitor', 'Monitor'], ['workflow', 'Workflow']]);
 
 export function createChatPartsState(workingDirectory: string | null = null): ChatPartsState {
   return { nextPartNumber: 0, residentPartIds: [], turn: freshTurn(null), pendingAttachments: null, pendingBoardAnswer: null, latestPrompt: null, newestPrompt: null, latestCommand: null, openRetry: null, openUsageLimitCard: null, runningSubagents: new Set(), subagentByToolUseId: new Map(), subagentById: new Map(), backgroundCallByToolUseId: new Map(), backgroundLaunchByTaskId: new Map(), backgroundTaskById: new Map(), workingDirectory };
@@ -597,11 +596,6 @@ function rememberBounded<Value>(valueByKey: Map<string, Value>, key: string, val
   if (oldestKey !== undefined) valueByKey.delete(oldestKey);
 }
 
-export function backgroundTaskKindText(taskType: string | null): string {
-  if (taskType === null) return 'Background';
-  return BACKGROUND_TASK_LABEL_BY_TYPE.get(taskType) ?? taskType;
-}
-
 function backgroundLaunchOf(state: ChatPartsState, call: Extract<TraceRecord, { kind: 'tool_call' }>, launched: Extract<TraceRecord, { kind: 'tool_result' }>): BackgroundTaskLaunch {
   return {
     taskType: BACKGROUND_TASK_TYPE_BY_TOOL_NAME.get(call.name) ?? null,
@@ -682,10 +676,6 @@ interface RunningSubagent {
 
 function runningSubagentsOf(state: ChatPartsState): RunningSubagent[] {
   return [...state.runningSubagents].map((tracked) => ({ type: tracked.subagentType, model: tracked.model }));
-}
-
-export function runTimeText(startedAt: number, endedAt: number): string {
-  return twoUnitDurationText(Math.max(1, Math.round((endedAt - startedAt) / 1000)), { smallestUnit: 's', dropsZeroRemainder: false });
 }
 
 export function appendChatRecords(state: ChatPartsState, appended: readonly TraceRecord[]): AppendedChat {

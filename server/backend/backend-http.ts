@@ -961,8 +961,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
       refuse(sess.id, typeVerdict.status, typeVerdict.error);
       return;
     }
-    const isStoreOnly = req.headers['x-glimmervoid-upload-mode'] === 'store';
-    if (!isStoreOnly && !sess.hasLivePty) {
+    if (!sess.hasLivePty) {
       refuse(sess.id, 409, 'session has no live terminal');
       return;
     }
@@ -977,7 +976,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
       now: clock.nowMs(),
       randomSuffix: crypto.randomBytes(4).toString('hex'),
       extension: typeVerdict.extension,
-      isChatUpload: isStoreOnly,
+      isChatUpload: false,
     });
     const savedPath = path.join(dir, filename);
     let abortedBeforeReceive = false;
@@ -990,7 +989,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
           return;
         }
         req.off('error', markAbortedBeforeReceive);
-        receiveUpload({ req, res, sess, dir, filename, savedPath, isStoreOnly, logger });
+        receiveUpload({ req, res, sess, dir, filename, savedPath, logger });
       })
       .catch(() => {
         logger.warn(`[upload] session ${sess.id} refused: could not create ${dir}`);

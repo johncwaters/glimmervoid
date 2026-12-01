@@ -4,9 +4,7 @@ import { twoUnitDurationText } from '#shared/display-text.ts';
 import { clock } from '#shared/clock.ts';
 import { el } from '../dom-helpers.ts';
 import { resetClockText } from '../usage-limit-text.ts';
-import { shortcutHint } from '../shortcuts-core.ts';
-import { SHORTCUT_PLATFORM } from '../shortcuts.ts';
-import { BOARDS_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { createLineIcon } from '../svg-dom.ts';
 import { button } from '../ui/button.ts';
 import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
 import { renderPlanBlocks } from '../plan/plan-render.ts';
@@ -16,12 +14,8 @@ import { keycap } from '../ui/keycap.ts';
 import { createPressable } from '../ui/pressable.ts';
 import type { ChatCard, ChatCardType } from './chat-part.ts';
 
-interface RenderCardOptions {
-  readonly hasTerminal?: boolean;
-}
-
 type ChatCardByType = { [Card in ChatCard as Card['cardType']]: Card };
-type ChatCardRenderer<Type extends ChatCardType> = (card: ChatCardByType[Type], options: RenderCardOptions) => HTMLElement;
+type ChatCardRenderer<Type extends ChatCardType> = (card: ChatCardByType[Type]) => HTMLElement;
 type ChatCardRendererTable = { [Type in ChatCardType]: ChatCardRenderer<Type> };
 
 const DECISION_RECEIPT_BY_DECISION = { allow: 'Allowed', deny: 'Denied' } as const;
@@ -30,25 +24,6 @@ const CHECK_ICON_PATH = 'M3.5 8.5l3 3 6-7';
 const MAX_DIGIT_KEY = 9;
 
 type ShownOption = { label: string; note: string; preview?: string; isRecommended: boolean };
-
-const CARD_KEYS_READY_DELAY_MS = 500;
-
-const keysReadyTimerByElement = new WeakMap<HTMLElement, number>();
-
-function releaseCardKeys(cardElement: HTMLElement): void {
-  window.clearTimeout(keysReadyTimerByElement.get(cardElement));
-  keysReadyTimerByElement.delete(cardElement);
-  delete cardElement.dataset.keysReady;
-}
-
-export function holdCardKeys(cardElement: HTMLElement): void {
-  releaseCardKeys(cardElement);
-  keysReadyTimerByElement.set(cardElement, window.setTimeout(() => { cardElement.dataset.keysReady = 'true'; }, CARD_KEYS_READY_DELAY_MS));
-}
-
-function markCardKeys(element: HTMLElement, keys: readonly string[]): void {
-  element.dataset.cardKeys = keys.join(' ');
-}
 
 function digitKeyOf(position: number): string | null {
   return position <= MAX_DIGIT_KEY ? String(position) : null;
@@ -71,7 +46,6 @@ function shellOf(cardType: string, heading: string, isResolved: boolean): HTMLEl
   const shell = el('section', 'chat-card');
   shell.dataset.cardType = cardType;
   shell.dataset.resolved = String(isResolved);
-  if (!isResolved) holdCardKeys(shell);
   shell.appendChild(el('div', 'chat-card-heading', heading));
   return shell;
 }
@@ -95,8 +69,6 @@ function renderPermissionCard(card: ChatCardByType['permission']): HTMLElement {
   const actions = el('div', 'chat-card-actions');
   const allowButton = button({ variant: 'primary', textCase: 'sentence', label: 'Allow', shortcutKey: '1', onClick: () => dispatchCardAction(shell, card, 'decide', 'allow') });
   const denyButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Deny', shortcutKey: '2', onClick: () => dispatchCardAction(shell, card, 'decide', 'deny') });
-  markCardKeys(allowButton, ['1']);
-  markCardKeys(denyButton, ['2']);
   actions.append(allowButton, denyButton);
   shell.append(actions, denyMessageRowOf(shell, card));
   return shell;
@@ -110,7 +82,6 @@ function denyMessageRowOf(shell: HTMLElement, card: ChatCardByType['permission']
   messageInput.placeholder = 'Tell the agent what to do instead';
   messageInput.setAttribute('aria-label', 'Message for the agent');
   messageInput.setAttribute('aria-keyshortcuts', '3');
-  markCardKeys(messageInput, ['3']);
   const denyWithMessageButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Deny with message', shortcutKey: '3', disabled: true });
   denyWithMessageButton.type = 'submit';
   messageInput.addEventListener('input', () => {
@@ -149,7 +120,6 @@ function dismissFootOf(onDismiss: () => void): HTMLElement {
   const foot = el('div', 'chat-card-foot');
   const dismissButton = button({ variant: 'quiet', size: 'small', textCase: 'inline', label: 'Dismiss', shortcutKey: 'Esc', onClick: onDismiss });
   dismissButton.setAttribute('aria-keyshortcuts', ESCAPE_KEY);
-  markCardKeys(dismissButton, [ESCAPE_KEY]);
   foot.append(dismissButton);
   return foot;
 }
@@ -206,7 +176,6 @@ function multiSelectPartsOf(question: QuestionCardModel, onAnswer: (label: strin
     if (labels.length > 0) onAnswer(labels.join(MULTI_SELECT_SEPARATOR));
   } });
   sendButton.setAttribute('aria-keyshortcuts', ENTER_KEY);
-  markCardKeys(sendButton, [ENTER_KEY]);
   const options = el('div', 'chat-card-options');
   options.setAttribute('role', 'group');
   options.setAttribute('aria-label', question.heading);
@@ -238,10 +207,7 @@ function toggleRowOf(option: ShownOption, digitKey: string | null, onToggle: (is
   toggleRow.append(labelLine, keys);
   if (option.note) toggleRow.appendChild(el('span', 'chat-card-option-note', option.note));
   if (option.preview) toggleRow.appendChild(el('pre', 'chat-card-option-preview', option.preview));
-  if (digitKey !== null) {
-    toggleRow.setAttribute('aria-keyshortcuts', digitKey);
-    markCardKeys(toggleRow, [digitKey]);
-  }
+  if (digitKey !== null) toggleRow.setAttribute('aria-keyshortcuts', digitKey);
   toggleRow.addEventListener('click', () => {
     const isPicked = toggleRow.getAttribute('aria-checked') !== 'true';
     toggleRow.setAttribute('aria-checked', String(isPicked));
@@ -283,87 +249,13 @@ function optionRowOf(option: ShownOption, digitKey: string | null, onAnswer: (la
   if (option.preview) optionRow.appendChild(el('pre', 'chat-card-option-preview', option.preview));
   const answerKeys = [digitKey, option.isRecommended ? ENTER_KEY : null].filter((key): key is string => key !== null);
   if (answerKeys.length > 0) optionRow.setAttribute('aria-keyshortcuts', answerKeys.join(' '));
-  markCardKeys(optionRow, answerKeys);
   optionRow.addEventListener('click', () => onAnswer(option.label));
   return optionRow;
-}
-
-export function keyTargetOf(cardElement: HTMLElement, key: string): HTMLElement | null {
-  const targets = cardElement.querySelectorAll<HTMLElement>('[data-card-keys]');
-  return [...targets].find((target) => (target.dataset.cardKeys ?? '').split(' ').includes(key)) ?? null;
 }
 
 function renderNoticeCard(card: ChatCardByType['notice']): HTMLElement {
   const shell = el('div', 'chat-card chat-notice', card.data.text);
   shell.dataset.cardType = card.cardType;
-  return shell;
-}
-
-function boardChangeTextOf(card: ChatCardByType['board-change']): HTMLElement {
-  const summary = el('span', 'chat-board-change-summary');
-  summary.append('Changed ', el('strong', null, card.data.changed));
-  if (card.data.boardTitle !== null) summary.append(' on ', el('strong', null, card.data.boardTitle));
-  const text = el('span', 'chat-board-change-text');
-  text.append(el('span', 'chat-board-change-eyebrow', 'Board updated'), summary);
-  return text;
-}
-
-function showOnBoardButton(onShow: () => void, shortcutKey?: string): HTMLButtonElement {
-  return button({ variant: 'primary', size: 'small', textCase: 'inline', label: 'Show on board', shortcutKey, onClick: onShow });
-}
-
-function renderBoardChangeCard(card: ChatCardByType['board-change']): HTMLElement {
-  const row = el('section', 'chat-board-change');
-  row.dataset.cardType = card.cardType;
-  const showOnBoard = showOnBoardButton(() => dispatchCardAction(row, card, 'focus', ''), shortcutHint('show-board-change', SHORTCUT_PLATFORM));
-  const icon = createLineIcon(BOARDS_ICON_PATH, '1.5');
-  icon.classList.add('chat-board-change-icon');
-  row.append(icon, boardChangeTextOf(card), showOnBoard);
-  return row;
-}
-
-function signInHeadingOf(card: ChatCardByType['sign-in']): string {
-  if (card.resolution) return `Signed in to ${card.data.agentName}`;
-  if (card.data.stage === 'refused-key') return `${card.data.agentName} refused its API key`;
-  return `${card.data.agentName} needs you to sign in`;
-}
-
-const SIGN_IN_TEXT_BY_STAGE = {
-  offered: 'Its login expired, so this turn stopped. Sign in, then resend your message.',
-  'signing-in': 'Finish signing in below, then resend your message.',
-  'refused-key': 'The API key this session started with no longer works. Replace it, then resend your message.',
-} as const;
-
-const STUDIO_SIGN_IN_TEXT = 'Its login expired, so this turn stopped. Sign in with this agent outside Glimmervoid, then resend your message.';
-
-function renderSignInCard(card: ChatCardByType['sign-in'], options: RenderCardOptions): HTMLElement {
-  const shell = cardShell(card, signInHeadingOf(card));
-  if (card.resolution) return shell;
-  if (options.hasTerminal === false && card.data.stage !== 'refused-key') {
-    shell.appendChild(el('p', 'chat-card-text', STUDIO_SIGN_IN_TEXT));
-    return shell;
-  }
-  shell.appendChild(el('p', 'chat-card-text', SIGN_IN_TEXT_BY_STAGE[card.data.stage]));
-  if (card.data.stage === 'signing-in') {
-    shell.appendChild(el('div', 'chat-terminal-slot'));
-    return shell;
-  }
-  if (card.data.stage === 'refused-key') return shell;
-  const actions = el('div', 'chat-card-actions');
-  const signInButton = button({ variant: 'primary', textCase: 'sentence', label: 'Sign in', shortcutKey: '1', onClick: () => dispatchCardAction(shell, card, 'sign-in', '') });
-  markCardKeys(signInButton, ['1']);
-  actions.appendChild(signInButton);
-  shell.appendChild(actions);
-  return shell;
-}
-
-function renderLiveTerminalCard(card: ChatCardByType['live-terminal']): HTMLElement {
-  const shell = cardShell(card, card.data.heading);
-  const openTerminalButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Open Terminal', shortcutKey: '1', onClick: () => dispatchCardAction(shell, card, 'open-terminal', '') });
-  markCardKeys(openTerminalButton, ['1']);
-  const actions = el('div', 'chat-card-actions');
-  actions.append(openTerminalButton);
-  shell.append(el('p', 'chat-card-text', 'It is showing something Glimmervoid cannot read. Answer it here.'), el('div', 'chat-terminal-slot'), actions);
   return shell;
 }
 
@@ -374,17 +266,12 @@ function planReceiptOf(resolution: NonNullable<ChatCardByType['plan']['resolutio
   return resolution.feedback ? `${verdictText}: ${resolution.feedback}` : verdictText;
 }
 
-function renderPlanCard(card: ChatCardByType['plan'], options: RenderCardOptions): HTMLElement {
+function renderPlanCard(card: ChatCardByType['plan']): HTMLElement {
   const shell = cardShell(card, `${card.data.agentName} proposes a plan`);
   const plan = el('div', 'chat-card-plan');
   plan.append(renderPlanBlocks(parsePlanMarkdown(card.data.planText)));
   shell.appendChild(plan);
-  if (card.data.isPlanTruncated) {
-    const truncatedText = options.hasTerminal === false
-      ? 'The plan is longer than the card shows.'
-      : 'The plan is longer than the card shows; read the rest in the terminal.';
-    shell.appendChild(el('p', 'chat-card-text', truncatedText));
-  }
+  if (card.data.isPlanTruncated) shell.appendChild(el('p', 'chat-card-text', 'The plan is longer than the card shows.'));
   if (card.resolution) {
     shell.appendChild(receipt(planReceiptOf(card.resolution)));
     return shell;
@@ -396,8 +283,6 @@ function renderPlanCard(card: ChatCardByType['plan'], options: RenderCardOptions
   feedbackInput.setAttribute('aria-label', 'Feedback for the agent');
   const approveButton = button({ variant: 'primary', textCase: 'sentence', label: 'Approve', shortcutKey: '1', onClick: () => dispatchCardAction(shell, card, 'plan-approve', feedbackInput.value.trim()) });
   const keepPlanningButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Keep planning', shortcutKey: '2', onClick: () => dispatchCardAction(shell, card, 'plan-reject', feedbackInput.value.trim()) });
-  markCardKeys(approveButton, ['1']);
-  markCardKeys(keepPlanningButton, ['2']);
   const actions = el('div', 'chat-card-actions');
   actions.append(approveButton, keepPlanningButton);
   shell.append(feedbackInput, actions);
@@ -449,8 +334,6 @@ function elicitationFormOf(shell: HTMLElement, card: ChatCardByType['elicitation
   const submitButton = button({ variant: 'primary', textCase: 'sentence', label: 'Submit', shortcutKey: '1' });
   submitButton.type = 'submit';
   const declineButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Decline', shortcutKey: '2', onClick: () => dispatchCardAction(shell, card, 'elicitation-decline', '') });
-  markCardKeys(submitButton, ['1']);
-  markCardKeys(declineButton, ['2']);
   const actions = el('div', 'chat-card-actions');
   actions.append(submitButton, declineButton);
   form.addEventListener('submit', (event) => {
@@ -471,9 +354,6 @@ function elicitationLinkActionsOf(shell: HTMLElement, card: ChatCardByType['elic
   const openLink = button({ variant: 'primary', textCase: 'sentence', label: 'Open link', shortcutKey: '1', onClick: () => window.open(url, '_blank', 'noopener,noreferrer') });
   const doneButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Done', shortcutKey: '2', onClick: () => dispatchCardAction(shell, card, 'elicitation-done', '') });
   const declineButton = button({ variant: 'quiet', textCase: 'sentence', label: 'Decline', shortcutKey: '3', onClick: () => dispatchCardAction(shell, card, 'elicitation-decline', '') });
-  markCardKeys(openLink, ['1']);
-  markCardKeys(doneButton, ['2']);
-  markCardKeys(declineButton, ['3']);
   const actions = el('div', 'chat-card-actions');
   actions.append(openLink, doneButton, declineButton);
   return actions;
@@ -529,8 +409,6 @@ function renderUsageLimitCard(card: ChatCardByType['usage-limit']): HTMLElement 
   const actions = el('div', 'chat-card-actions');
   const switchAccountButton = button({ variant: 'secondary', textCase: 'sentence', label: 'Switch account', shortcutKey: '1', onClick: () => dispatchCardAction(shell, card, 'switch-account', JSON.stringify(card.data)) });
   const continueButton = button({ variant: 'primary', textCase: 'sentence', label: 'Continue at reset', shortcutKey: '2', onClick: () => dispatchCardAction(shell, card, 'continue-at-reset', JSON.stringify(card.data)) });
-  markCardKeys(switchAccountButton, ['1']);
-  markCardKeys(continueButton, ['2']);
   actions.append(switchAccountButton, continueButton);
   shell.append(text, actions);
   return shell;
@@ -540,9 +418,6 @@ const RENDERER_BY_CARD_TYPE = {
   permission: renderPermissionCard,
   question: renderQuestionCard,
   notice: renderNoticeCard,
-  'board-change': renderBoardChangeCard,
-  'live-terminal': renderLiveTerminalCard,
-  'sign-in': renderSignInCard,
   'usage-limit': renderUsageLimitCard,
   plan: renderPlanCard,
   elicitation: renderElicitationCard,
@@ -550,20 +425,10 @@ const RENDERER_BY_CARD_TYPE = {
 
 const rendererByCardType: ChatCardRendererTable = RENDERER_BY_CARD_TYPE;
 
-function renderCardOfType<Type extends ChatCardType>(cardType: Type, card: ChatCardByType[Type], options: RenderCardOptions): HTMLElement {
-  return rendererByCardType[cardType](card, options);
+function renderCardOfType<Type extends ChatCardType>(cardType: Type, card: ChatCardByType[Type]): HTMLElement {
+  return rendererByCardType[cardType](card);
 }
 
-export function renderCard(card: ChatCard): HTMLElement {
-  return renderCardOfType(card.cardType, card, {});
-}
-
-export function renderStudioCard(card: ChatCard): HTMLElement | null {
-  if (card.cardType === 'live-terminal') return null;
-  if (card.cardType === 'sign-in' && card.data.stage === 'signing-in') return null;
-  return renderCardOfType(card.cardType, card, { hasTerminal: false });
-}
-
-export function isStudioCardAction(action: string): boolean {
-  return action !== 'open-terminal' && action !== 'sign-in';
+export function renderChatCard(card: ChatCard): HTMLElement {
+  return renderCardOfType(card.cardType, card);
 }

@@ -47,15 +47,7 @@ const WORK_KIND_BY_TOOL_NAME = new Map<string, WorkKind>(Object.entries({
   run_shell_command: 'running',
 } satisfies Record<string, WorkKind>));
 
-const VERBS_BY_WORK_KIND: Record<Exclude<WorkKind, 'working'>, readonly string[]> = {
-  busy: ['Working', 'Working on it', 'On it', 'Still at it', 'Busy, apparently'],
-  thinking: ['Thinking, allegedly', 'Staring into the void', 'Overthinking it', 'Having a little think', 'Weighing options it will ignore'],
-  reading: ['Reading, regrettably', 'Skimming, mostly', 'Reading quietly', 'Looking things up', 'Reading the fine print'],
-  editing: ['Editing a file', 'Moving semicolons around', 'Editing with confidence', 'Changing a file, carefully', 'Typing very fast'],
-  running: ['Running a command', 'Poking the shell', 'Waiting on a command', 'Pressing enter, bravely', 'Running a command, nervously'],
-};
-
-const PLAIN_VERB_BY_WORK_KIND: Record<Exclude<WorkKind, 'working'>, string> = {
+const VERB_BY_WORK_KIND: Record<Exclude<WorkKind, 'working'>, string> = {
   busy: 'Working',
   thinking: 'Thinking',
   reading: 'Reading',
@@ -63,32 +55,12 @@ const PLAIN_VERB_BY_WORK_KIND: Record<Exclude<WorkKind, 'working'>, string> = {
   running: 'Running a command',
 };
 
-const PLAIN_VERB_BY_GLIMMERVOID_TOOL = new Map<string, string>(Object.entries({
+const VERB_BY_GLIMMERVOID_TOOL = new Map<string, string>(Object.entries({
   whiteboard: 'Drawing on the board',
   show: 'Showing on the board',
   session: 'Starting a session',
   attention: 'Asking you',
 }));
-
-const VERB_BY_GLIMMERVOID_TOOL = new Map<string, string>(Object.entries({
-  whiteboard: 'Doodling on your board',
-  show: 'Sticking it on the fridge',
-  session: 'Hiring help it will not thank',
-  push: 'Shipping it, bravely',
-  attention: 'About to bother you',
-  wake: 'Setting an alarm',
-  review: 'Judging pull requests',
-  why: 'Asking who did this',
-  secrets: 'Rummaging for keys',
-  settings: 'Fiddling with the dials',
-  arena: 'Starting a fight',
-  packs: 'Packing a bag',
-  memory: 'Writing itself a note',
-  claim: 'Calling dibs',
-  preview: 'Admiring its own work',
-}));
-
-const GLIMMERVOID_FALLBACK_VERB = 'Talking to Glimmervoid, as one does';
 
 export const BUSY_BEAT: ActivityBeat = { workKind: 'busy', glimmervoidTool: null, toolName: null };
 const THINKING_BEAT: ActivityBeat = { workKind: 'thinking', glimmervoidTool: null, toolName: null };
@@ -169,22 +141,15 @@ export function beatOfRecord(record: TraceRecord): ActivityBeat | null {
   return null;
 }
 
-export function verbChoicesFor(beat: ActivityBeat): readonly string[] {
-  if (beat.glimmervoidTool !== null) return [VERB_BY_GLIMMERVOID_TOOL.get(beat.glimmervoidTool) ?? GLIMMERVOID_FALLBACK_VERB];
-  if (beat.workKind === 'working') return [`Using ${beat.toolName ?? 'a tool'}`];
-  return VERBS_BY_WORK_KIND[beat.workKind];
+export function verbFor(beat: ActivityBeat): string {
+  if (beat.glimmervoidTool !== null) return VERB_BY_GLIMMERVOID_TOOL.get(beat.glimmervoidTool) ?? VERB_BY_WORK_KIND.busy;
+  if (beat.workKind === 'working') return `Using ${beat.toolName ?? 'a tool'}`;
+  return VERB_BY_WORK_KIND[beat.workKind];
 }
 
-export function plainVerbFor(beat: ActivityBeat): string {
-  if (beat.glimmervoidTool !== null) return PLAIN_VERB_BY_GLIMMERVOID_TOOL.get(beat.glimmervoidTool) ?? PLAIN_VERB_BY_WORK_KIND.busy;
-  if (beat.workKind === 'working') return verbChoicesFor(beat)[0] ?? '';
-  return PLAIN_VERB_BY_WORK_KIND[beat.workKind];
-}
-
-export type ChatPhase = 'starting' | 'working' | 'monitoring' | 'stopping' | 'quiet' | 'stopped';
+export type ChatPhase = 'starting' | 'working' | 'monitoring' | 'quiet' | 'stopped';
 
 export const MONITORING_VERB = 'Waiting on background work';
-export const STOPPING_VERB = 'Stopping';
 
 const CHAT_PHASE_BY_STATE: Readonly<Record<SessionState, ChatPhase>> = {
   [STATES.DORMANT]: 'stopped',
@@ -207,9 +172,7 @@ export function chatPhaseOf(state: string | undefined): ChatPhase {
   return CHAT_PHASE_BY_STATE[state];
 }
 
-export function shownChatPhaseOf(phase: ChatPhase, isSentMessageAwaitingTurn: boolean, isAwaitingBackgroundTasks: boolean, isStopping = false): ChatPhase {
-  if (phase === 'working' && isStopping) return 'stopping';
-  if (isSentMessageAwaitingTurn) return 'working';
+export function shownChatPhaseOf(phase: ChatPhase, isAwaitingBackgroundTasks: boolean): ChatPhase {
   if (phase === 'working' && isAwaitingBackgroundTasks) return 'monitoring';
   return phase;
 }

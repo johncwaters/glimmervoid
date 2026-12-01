@@ -43,12 +43,11 @@ import { mountAgentCardsIsland } from './AgentCards.tsx';
 import type { AgentCardModel, AgentCards } from './AgentCards.tsx';
 import { PICK_AGENT_TEXT, isBusyPhase } from './agent-card-core.ts';
 import { openSwitchAccountDialog } from '../session-card/card-account.ts';
-import { chatSessionStateOf } from '../chat/chat-session-state.ts';
 import { planVendorOfAgent, railFieldsOf } from '../chat/status-rail-core.ts';
 import type { RailField } from '../chat/status-rail-core.ts';
 import { chatOutboxEntriesOf, watchChatOutbox } from '../state/collections/chat-outbox.ts';
-import { studioQueuedStatusOf } from '../chat/chat-view.ts';
 import { WAIT_ELSEWHERE_PROMPT_KINDS, STATES } from '#shared/states.ts';
+import { queuedStatusOf } from '../state/chat-outbox-core.ts';
 import { createAgentWaitsHandle } from './AgentWaits.tsx';
 import type { AgentWaits } from './AgentWaits.tsx';
 import { opensOperatorTurn } from '#shared/trace-turn.ts';
@@ -175,13 +174,12 @@ function sessionRailFieldsOf(sessionId: string, canChangeModel: boolean): RailFi
     nowMs: clock.nowMs(),
     canChangeModel,
     agent,
-    permissionMode: chatSessionStateOf(sessionId).permissionMode,
   });
 }
 
 function phaseOfSession(sessionId: string): ChatPhase {
   const ui = sessionUIs.get(sessionId);
-  return shownChatPhaseOf(chatPhaseOf(ui?.currentState), false, ui?.awaitingBackgroundTasks === true);
+  return shownChatPhaseOf(chatPhaseOf(ui?.currentState), ui?.awaitingBackgroundTasks === true);
 }
 
 function changedFilesOf(sessionId: string) {
@@ -534,7 +532,7 @@ function agentFailureOf(sessionId: string, isAsking: boolean): string | null {
     return reason.length > 0 ? reason : AGENT_FAILED_TEXT;
   }
   const failedOutbox = chatOutboxEntriesOf(sessionId).find((entry) => entry.state === 'failed');
-  if (failedOutbox !== undefined) return studioQueuedStatusOf(failedOutbox);
+  if (failedOutbox !== undefined) return queuedStatusOf(failedOutbox);
   const isWaitingElsewhere = WAIT_ELSEWHERE_PROMPT_KINDS.has(ui?.pendingPromptKind ?? '');
   if (state === STATES.WAITING && !isAsking && !isWaitingElsewhere) return AGENT_STALLED_TEXT;
   return null;

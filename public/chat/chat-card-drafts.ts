@@ -4,7 +4,7 @@ export interface CardDraft {
   readonly focusedIndex: number;
 }
 
-const CARD_CONTROL_SELECTOR = 'input, textarea, select, button, [data-card-keys]';
+const CARD_CONTROL_SELECTOR = 'input, textarea, select, button';
 const CHECKED_VALUE = 'checked';
 
 function controlsOf(root: ParentNode, cardId: string): HTMLElement[] {
