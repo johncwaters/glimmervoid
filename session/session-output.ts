@@ -1,6 +1,6 @@
 import { createOutputRing } from "./core/output-ring.ts";
 import type { OutputRingSlice, OutputRingStats } from "./core/output-ring.ts";
-import { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, framePaste } from "./core/input-delivery-core.ts";
+import { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, clearInputKeys, EMPTY_TEXT_EXTENT, extentWithText, framePaste, terminalRowCountOf } from "./core/input-delivery-core.ts";
 import type { DeliverOptions, DeliveryOutcome, DeliverySettlement, DeliveryWhen, LandingFacts } from "./core/input-delivery-core.ts";
 import { SCREEN_KEEPER_SEED_LIMIT, SCREEN_RESET } from "./core/screen-keeper-core.ts";
 import { createScreenKeeper } from "./screen-keeper.ts";
@@ -25,6 +25,7 @@ interface SessionOutputOptions {
   isDestroyed: () => boolean;
   hasLivePty: () => boolean;
   lastOperatorInputAt: () => number;
+  emptiesInputOnLineKill?: () => boolean;
   write: (text: string) => void;
   start: () => void;
   restart: () => void;
@@ -39,8 +40,19 @@ type SettleListener = (settlement: DeliverySettlement) => void;
 interface QueuedDelivery {
   text: string;
   submit: boolean;
+  replacesUnsentText: boolean | undefined;
   onSettled: SettleListener | undefined;
   expiryTimer: NodeJS.Timeout;
+}
+
+type UnsentPaste = "none" | "chat" | "withheld-server" | "server";
+
+interface Landing {
+  text: string;
+  when: DeliveryWhen;
+  submit: boolean;
+  replacesUnsentText: boolean | undefined;
+  onSettled: SettleListener | undefined;
 }
 
 interface ScreenSnapshot {
@@ -62,6 +74,10 @@ interface SessionOutput {
   isDeliveryInFlight(): boolean;
   onDeliveryIdle(listener: () => void): void;
   forgetUnsubmittedComposerPaste(): void;
+  holdsUnsentServerText(): boolean;
+  noteInputText(text: string): void;
+  noteDialog(dialog: "none" | "seen"): void;
+  canEnterSendInput(): boolean;
   rememberSize(cols: number, rows: number): boolean;
   ptySize(): { cols: number; rows: number };
   disposeScreenKeeper(): void;
@@ -82,7 +98,11 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
   let isDrainingQueue = false;
   let drainTimer: NodeJS.Timeout | null = null;
   let pendingSubmitListener: SettleListener | undefined;
-  let hasUnsubmittedPasteInComposer = false;
+  let unsentPaste: UnsentPaste = "none";
+  let unsentExtent = EMPTY_TEXT_EXTENT;
+  let longestTextRowCount = 0;
+  let inputEmptiedCount = 0;
+  let dialogInTurn: "none" | "seen" = "none";
   let submittedTurnGraceEndsAt = 0;
   let graceEndTimer: NodeJS.Timeout | null = null;
   const deliveryIdleListeners = new Set<() => void>();
@@ -135,29 +155,63 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
   }
 
   function forgetUnsubmittedComposerPaste(): void {
-    hasUnsubmittedPasteInComposer = false;
+    unsentPaste = "none";
+    unsentExtent = EMPTY_TEXT_EXTENT;
+    inputEmptiedCount += 1;
   }
 
   function hasPastesAhead(): boolean {
     return queuedDeliveries.length > 0 || isDrainingQueue;
   }
 
-  function pasteIntoComposer(text: string, when: DeliveryWhen, wantsSubmit: boolean): boolean {
+  function noteTextRows(text: string): void {
+    unsentExtent = extentWithText(unsentExtent, text);
+    longestTextRowCount = Math.max(longestTextRowCount, terminalRowCountOf(unsentExtent));
+  }
+
+  function blocksNextSubmit(): boolean {
+    return unsentPaste === "chat" || unsentPaste === "server";
+  }
+
+  function holdsUnsentServerText(): boolean {
+    return unsentPaste === "withheld-server" || unsentPaste === "server";
+  }
+
+  function notePasteLeftUnsent({ when, replacesUnsentText }: Pick<Landing, "when" | "replacesUnsentText">): void {
+    const isFromServer = !replacesUnsentText || holdsUnsentServerText();
+    const isBlocking = when === "ready" || blocksNextSubmit();
+    if (!isFromServer) {
+      unsentPaste = isBlocking ? "chat" : unsentPaste;
+      return;
+    }
+    unsentPaste = isBlocking ? "server" : "withheld-server";
+  }
+
+  function clearUnsentText(): void {
+    if (holdsUnsentServerText() || !options.isBetweenTurns() || !options.emptiesInputOnLineKill?.()) return;
+    options.write(clearInputKeys(longestTextRowCount));
+    forgetUnsubmittedComposerPaste();
+  }
+
+  function pasteIntoComposer({ text, when, submit, replacesUnsentText }: Landing): boolean {
+    if (replacesUnsentText) clearUnsentText();
+    noteTextRows(text);
     options.write(framePaste(text));
-    if (when !== "ready") return wantsSubmit;
-    const willSubmit = wantsSubmit && !hasUnsubmittedPasteInComposer;
-    if (!willSubmit) hasUnsubmittedPasteInComposer = true;
-    return willSubmit;
+    if (when !== "ready") return submit;
+    const willSubmit = submit && !blocksNextSubmit();
+    if (willSubmit) return true;
+    notePasteLeftUnsent({ when, replacesUnsentText });
+    return false;
   }
 
   function landingFacts(): LandingFacts {
     return { state: options.getState(), isBetweenTurns: options.isBetweenTurns() };
   }
 
-  function submitIfStillAllowed(when: DeliveryWhen, pastedAt: number): DeliverySettlement {
+  function submitIfStillAllowed({ when, replacesUnsentText }: Landing, pastedAt: number, emptiedCountAtPaste: number): DeliverySettlement {
     if (options.isDestroyed() || !options.hasLivePty()) return "dropped";
     if (!canSubmit({ when, landing: landingFacts(), pastedAt, lastOperatorInputAt: options.lastOperatorInputAt() })) {
-      if (when === "ready") hasUnsubmittedPasteInComposer = true;
+      if (inputEmptiedCount === emptiedCountAtPaste) notePasteLeftUnsent({ when, replacesUnsentText });
       return "withheld";
     }
     options.write("\r");
@@ -165,24 +219,25 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     return "submitted";
   }
 
-  function submitAfterDelayThenContinue(when: DeliveryWhen, pastedAt: number, onSettled: SettleListener | undefined): void {
+  function submitAfterDelayThenContinue(landing: Landing, pastedAt: number): void {
     isDrainingQueue = true;
-    pendingSubmitListener = onSettled;
+    pendingSubmitListener = landing.onSettled;
+    const emptiedCountAtPaste = inputEmptiedCount;
     drainTimer = setTimeout(() => {
       pendingSubmitListener = undefined;
-      settleLater(onSettled, submitIfStillAllowed(when, pastedAt));
+      settleLater(landing.onSettled, submitIfStillAllowed(landing, pastedAt, emptiedCountAtPaste));
       pasteNextQueued();
     }, SUBMIT_DELAY_MS);
     drainTimer.unref();
   }
 
-  function landPaste(text: string, when: DeliveryWhen, wantsSubmit: boolean, onSettled: SettleListener | undefined): boolean {
+  function landPaste(landing: Landing): boolean {
     const pastedAt = clock.nowMs();
-    if (pasteIntoComposer(text, when, wantsSubmit)) {
-      submitAfterDelayThenContinue(when, pastedAt, onSettled);
+    if (pasteIntoComposer(landing)) {
+      submitAfterDelayThenContinue(landing, pastedAt);
       return true;
     }
-    settleLater(onSettled, "pasted");
+    settleLater(landing.onSettled, "pasted");
     return false;
   }
 
@@ -199,7 +254,7 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
       clearPendingPaste();
       return;
     }
-    if (landPaste(next.text, "ready", next.submit, next.onSettled)) return;
+    if (landPaste({ ...next, when: "ready" })) return;
     pasteNextQueued();
   }
 
@@ -236,11 +291,12 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     queuedDeliveries.splice(firstUnsubmittedIndex, 0, queued);
   }
 
-  function queueUntilReady(text: string, submit: boolean, timeoutMs: number, onSettled: SettleListener | undefined): DeliveryOutcome {
+  function queueUntilReady({ text, submit, replacesUnsentText, onSettled }: Landing, timeoutMs: number): DeliveryOutcome {
     const stateBeforeWaiting = options.getState();
     const queued: QueuedDelivery = {
       text,
       submit,
+      replacesUnsentText,
       onSettled,
       expiryTimer: setTimeout(() => dropExpiredDelivery(queued), timeoutMs),
     };
@@ -255,13 +311,13 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     return { ok: true, kind: "queued" };
   }
 
-  function deliver(text: string, { when, submit, timeoutMs = QUEUED_DELIVERY_TIMEOUT_MS, onSettled }: DeliverOptions): DeliveryOutcome {
+  function deliver(text: string, { when, submit, replacesUnsentText, timeoutMs = QUEUED_DELIVERY_TIMEOUT_MS, onSettled }: DeliverOptions): DeliveryOutcome {
     if (options.isDestroyed()) return { ok: false, kind: "refused", reason: "destroyed" };
     const isReadyToLand = !hasPastesAhead() && options.hasLivePty() && canLandNow(when, landingFacts());
-    if (when === "ready" && !isReadyToLand) return queueUntilReady(text, submit, timeoutMs, onSettled);
+    if (when === "ready" && !isReadyToLand) return queueUntilReady({ text, when, submit, replacesUnsentText, onSettled }, timeoutMs);
     if (!options.hasLivePty()) return { ok: false, kind: "refused", reason: "no-pty" };
     if (when === "idle" && !isReadyToLand) return { ok: false, kind: "refused", reason: "not-idle" };
-    landPaste(text, when, submit && !hasPastesAhead(), onSettled);
+    landPaste({ text, when, submit: submit && !hasPastesAhead(), replacesUnsentText, onSettled });
     return { ok: true, kind: "pasted" };
   }
 
@@ -341,6 +397,10 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     isDeliveryInFlight,
     onDeliveryIdle: (listener) => { deliveryIdleListeners.add(listener); },
     forgetUnsubmittedComposerPaste,
+    holdsUnsentServerText,
+    noteInputText: noteTextRows,
+    noteDialog: (dialog) => { dialogInTurn = dialog; },
+    canEnterSendInput: () => dialogInTurn === "none" || options.isBetweenTurns(),
     rememberSize,
     ptySize,
     disposeScreenKeeper,
@@ -348,4 +408,4 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
 }
 
 export { createSessionOutput };
-export type { ScreenSnapshot, SessionOutputOptions };
+export type { ScreenSnapshot, SessionOutput, SessionOutputOptions };

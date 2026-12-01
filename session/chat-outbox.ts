@@ -16,11 +16,18 @@ const UNDELIVERED_TEXT_BY_SETTLEMENT: Record<Exclude<DeliverySettlement, "submit
 };
 const RESTARTED_TEXT = "The session restarted before the message was sent.";
 const RESTARTED_BEFORE_TURN_TEXT = "The session restarted before a turn started for this message. Cancel to get the text back.";
+const TERMINAL_HOLD_TEXT = {
+  "typing": "Waiting: you are typing in Terminal",
+  "unsent-prompt": "Waiting: send or clear the prompt in Terminal",
+};
 const NOT_TAKEN_TEXT = "The agent did not start a turn for this message. Open Terminal to see why, or Cancel to get the text back.";
+
+type TerminalHold = keyof typeof TERMINAL_HOLD_TEXT;
 
 interface ChatOutboxPort {
   canTakeMessage(): boolean;
   hasTerminal(): boolean;
+  terminalHold(): TerminalHold | null;
   reportsTurnStarts(): boolean;
   recordsPrompts(): boolean;
   isDeliveryInFlight(): boolean;
@@ -50,6 +57,11 @@ interface ChatOutbox {
 
 function isWaitingToSend(entry: ChatOutboxEntry): boolean {
   return entry.state === "held" || entry.state === "next";
+}
+
+function withoutTerminalHold(entry: ChatOutboxEntry): ChatOutboxEntry {
+  if (!isWaitingToSend(entry) || entry.failure === null || !Object.values(TERMINAL_HOLD_TEXT).includes(entry.failure)) return entry;
+  return { ...entry, failure: null, shouldOpenTerminal: false };
 }
 
 function createChatOutbox(port: ChatOutboxPort): ChatOutbox {
@@ -156,10 +168,18 @@ function createChatOutbox(port: ChatOutboxPort): ChatOutbox {
   }
 
   function drain(): void {
+    const hold = port.terminalHold();
+    const isHoldStale = hold === null && outboxEntries.some((entry) => withoutTerminalHold(entry) !== entry);
+    if (isHoldStale) publish(outboxEntries.map(withoutTerminalHold));
     if (!outboxEntries.every(isWaitingToSend)) return;
     const nextEntry = outboxEntries.find(isWaitingToSend);
     if (!nextEntry || !port.canTakeMessage()) return;
     if (port.isDeliveryInFlight()) return;
+    if (hold !== null) {
+      const failure = TERMINAL_HOLD_TEXT[hold];
+      if (nextEntry.failure !== failure) replaceEntry(nextEntry.entryId, { failure, shouldOpenTerminal: true });
+      return;
+    }
     replaceEntry(nextEntry.entryId, { state: "sending" });
     const delivery = port.deliver(nextEntry, (settlement, detail) => settle(nextEntry.entryId, settlement, detail));
     if (!delivery.ok) {
@@ -201,6 +221,7 @@ function createChatOutbox(port: ChatOutboxPort): ChatOutbox {
   function carriedEntryOf(entry: ChatOutboxEntry): ChatOutboxEntry {
     if (entry.state === "sending") return { ...entry, state: "failed", failure: RESTARTED_TEXT };
     if (entry.state === "failed" && entry.shouldOpenTerminal) return { ...entry, failure: RESTARTED_TEXT, shouldOpenTerminal: false };
+    if (isWaitingToSend(entry)) return withoutTerminalHold(entry);
     if (entry.state !== "submitted") return entry;
     return { ...entry, state: "failed", failure: RESTARTED_BEFORE_TURN_TEXT };
   }
@@ -220,4 +241,4 @@ function createChatOutbox(port: ChatOutboxPort): ChatOutbox {
 }
 
 export { createChatOutbox };
-export type { ChatOutbox };
+export type { ChatOutbox, TerminalHold };

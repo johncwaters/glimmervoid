@@ -20,7 +20,7 @@ import type { StateRatchetData } from '../../scripts/state-inventory.ts';
 const GATE_FILE = 'tests/gates/state-ratchet-buckets.test.ts';
 
 const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> & { unsent?: BucketMeasure; unread?: BucketMeasure } } = {
-  socketCalls: { pending: { entries: 1, total: 1 }, frozen: { entries: 15, total: 29 }, excluded: { entries: 19, total: 34 }, unread: { entries: 10, total: 11 } },
+  socketCalls: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 29 }, excluded: { entries: 19, total: 34 }, unread: { entries: 10, total: 11 } },
   localStoreImports: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 7, total: 7 } },
   subscribeModules: { pending: { entries: 0, total: 0 }, frozen: { entries: 9, total: 9 }, excluded: { entries: 1, total: 1 } },
   unconvertedMutatingHandlers: { pending: { entries: 0, total: 0 }, frozen: { entries: 5, total: 16 }, excluded: { entries: 0, total: 0 } },

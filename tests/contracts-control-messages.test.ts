@@ -64,6 +64,7 @@ const SESSION = {
   resumeSessionId: null,
   activeAgents: 0,
   awaitingBackgroundTasks: false,
+  isStopping: false,
   pendingPromptKind: null,
   planGate: null,
   conversationApproval: null,

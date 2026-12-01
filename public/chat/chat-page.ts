@@ -170,7 +170,7 @@ function attachChatListeners(targets: ChatListenerTargets): void {
   });
   root.addEventListener('chat-send-now', (event) => {
     const entryId = stringDetailOf(event, 'entryId');
-    if (entryId !== null) sendControlMsg({ type: 'chat-stop', id: sessionId, entryId });
+    if (entryId !== null) void chatStopAction({ id: sessionId, entryId, askedFrom: 'chat-page' });
   });
   root.addEventListener('chat-card', (event) => {
     const cardId = stringDetailOf(event, 'cardId');
@@ -386,7 +386,7 @@ function buildChat(sessionId: string): MountedChat {
     if (waits.isTerminalBorrowed()) return 'quiet';
     const phase = sessionPhaseOf(sessionId);
     const isSentMessageAwaitingTurn = isChatOutboxAwaitingTurn(outboxProjection, chatOutboxEntriesOf(sessionId), phase === 'working');
-    return shownChatPhaseOf(phase, isSentMessageAwaitingTurn, sessionUIs.get(sessionId)?.awaitingBackgroundTasks === true);
+    return shownChatPhaseOf(phase, isSentMessageAwaitingTurn, sessionUIs.get(sessionId)?.awaitingBackgroundTasks === true, sessionsCollection.state.byId[sessionId]?.isStopping === true);
   };
   const showOutbox = () => {
     const update = reconcileChatOutboxProjection(outboxProjection, chatOutboxEntriesOf(sessionId), isSessionWorking(sessionId), clock.nowMs());

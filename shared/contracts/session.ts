@@ -182,6 +182,7 @@ export const SessionSnapshot = z.object({
   resumeSessionId: z.string().nullable(),
   activeAgents: z.number().int().nonnegative(),
   awaitingBackgroundTasks: z.boolean(),
+  isStopping: z.boolean().default(false),
   pendingPromptKind: z.string().nullable(),
   usageLimit: UsageLimit.nullable().default(null),
   mergeStatus: MergeStatus.nullable(),

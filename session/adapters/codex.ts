@@ -616,6 +616,7 @@ const codex = {
     chatApprovals: true,
   },
   promptContextReply: "additional-context",
+  emptiesInputOnLineKill: true,
 } satisfies AgentAdapterShape;
 
 export default codex;

@@ -145,6 +145,7 @@ function createTerminalDriver(session: DriverSession, terminalOptions: TerminalD
     isBetweenTurns: () => session.isBetweenTurns(),
     isDestroyed: () => session._destroyed,
     lastOperatorInputAt: () => session._lastOperatorInputAt,
+    emptiesInputOnLineKill: () => session._adapter.emptiesInputOnLineKill === true,
     write: (text) => session.write(text),
     start: () => { session.start(); },
     restart: () => { session.restart(); },

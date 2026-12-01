@@ -390,6 +390,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       dependencies.telegramChannel.recheck(session.id);
       noteStatus({ activeAgents: payload.activeAgents, awaitingBackgroundTasks: payload.awaitingBackgroundTasks });
     });
+    session.on('stopping-change', ({ isStopping }: { isStopping: boolean }) => noteStatus({ isStopping }));
     session.on('wakeup-change', persistWasWorking);
     session.on('prompt-kind-change', ({ pendingPromptKind: nextKind }: { pendingPromptKind: string | null }) => noteStatus({ pendingPromptKind: nextKind }));
     session.on('usage-limit-change', ({ usageLimit }: { usageLimit: UsageLimit | null }) => noteStatus({ usageLimit }));

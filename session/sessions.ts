@@ -66,6 +66,8 @@ import {
   nextStateClock,
 } from "./core/state-machine.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
+import { createTerminalComposer } from "./terminal-composer.ts";
+import type { TerminalComposer } from "./terminal-composer.ts";
 import { decideWaitingInput, isOperatorKeystroke, isPromptSubmit, isWaitKeptOnDismiss, LONE_ESCAPE } from "./core/waiting-input-core.ts";
 import { decideExitTransition } from "./core/exit-transition.ts";
 import { decideTeardown, NO_TEARDOWN } from "./core/session-teardown.ts";
@@ -145,7 +147,6 @@ function nextPendingPromptToolName(
 
 const DISMISSIBLE_STATES: Set<SessionState> = new Set([STATES.WAITING, STATES.COMPLETE]);
 const BETWEEN_PROMPT_STATES: ReadonlySet<SessionState> = new Set([STATES.IDLE, STATES.COMPLETE]);
-const STOP_BACKGROUND_WORK_TEXT = "Stop every background task and subagent you started, then end your turn.";
 const TURN_REACHED_STATES: ReadonlySet<SessionState> = new Set([STATES.RUNNING, STATES.WAITING]);
 
 function startsTurn(from: SessionState, to: SessionState): boolean {
@@ -280,6 +281,7 @@ class Session extends EventEmitter {
   _promptNotes: SessionPromptNotes;
   _lastOperatorInputAt: number;
   _lastOperatorChatAt: number;
+  _composer: TerminalComposer;
   _prLinks: SessionPrLinks;
   id: string;
   name: string;
@@ -547,6 +549,7 @@ class Session extends EventEmitter {
     this._chatOutbox = createChatOutbox({
       canTakeMessage: () => this.hasLivePty && this.isBetweenTurns() && this._isAgentReadyForChat(),
       hasTerminal: () => this._driver.hasTerminal,
+      terminalHold: () => this._composer.terminalHold(),
       reportsTurnStarts: () => this._driver.hasTerminal && this._hooksReportPrompts,
       recordsPrompts: () => this._driver.hasTerminal && CatalogAgentId.safeParse(this.agentId).success,
       isDeliveryInFlight: () => this.isDeliveryInFlight(),
@@ -562,8 +565,20 @@ class Session extends EventEmitter {
       noteNotTaken: () => this.enterCheckTerminal(),
       emitChange: (chatOutbox) => this.emit("chat-outbox-change", { chatOutbox }),
     });
+    this._composer = createTerminalComposer({
+      state: () => this.state, pendingPromptKind: () => this._pendingPromptKind,
+      isTurnEndHeldForBackgroundWork: () => this._isTurnEndHeldForBackgroundWork(),
+      isAcpPromptOpen: () => this._acpTurn.isPromptOpen,
+      output: () => this._driver.terminal?.output,
+      outbox: () => this._chatOutbox,
+      interruptAcp: () => { this.interrupt(); },
+      write: (text) => { this.write(text); },
+      noteOperatorInput: (input) => this.noteOperatorInput(input),
+      emitStopping: (isStopping) => { this.emit("stopping-change", { isStopping }); },
+    });
     this._driver.terminal?.output.onDeliveryIdle(() => this._chatOutbox.drain());
     this.on("state-change", ({ from, to }: { from: SessionState; to: SessionState }) => {
+      this._composer.noteStateChange(from, to);
       if (startsTurn(from, to)) this._chatOutbox.noteTurnStarted();
       this._chatOutbox.drain();
     });
@@ -1728,6 +1743,7 @@ class Session extends EventEmitter {
       resumeSessionId: this._resumeSessionId,
       activeAgents: active,
       awaitingBackgroundTasks: this.backgroundTracking.awaitingBackgroundTasks(),
+      isStopping: this._composer.isStopping(),
       pendingPromptKind: this._pendingPromptKind,
       usageLimit: this._usageLimit,
       attentionNotes: this.attentionNotes,
@@ -1962,6 +1978,7 @@ class Session extends EventEmitter {
     const isResumeNoteByHook = isResumeNoteLaunch && this._can("resumeNoteByHook") && this._hooks.hasInjection();
     this._promptNotes.armResumeNote(isResumeNoteByHook ? resumePrompt : null);
     const launchPrompt = isResumeNoteLaunch ? (isResumeNoteByHook ? null : resumePrompt) : this._initialPrompt;
+    if (launchPrompt) this._driver.terminal?.output.noteInputText(launchPrompt);
     if (!launchPrompt && !this._promptNotes.pendingResumeNote()) this._firstTurnSince = null;
     if (isResumeNoteLaunch) this.emit("delivered-input");
     return { resumeSessionId: spawnResumeSessionId, launchPrompt };
@@ -2304,6 +2321,7 @@ class Session extends EventEmitter {
     }
 
     if (!this._driver.writeRaw(text, this.state)) return;
+    this._composer.noteWritten(text);
     if (!isPromptSubmit(text)) return;
     this._observeCompaction("resume");
     this._titleGate = "open";
@@ -2320,28 +2338,7 @@ class Session extends EventEmitter {
   takenChatEntryIds(): string[] { return this._chatOutbox.takenEntryIds(); }
   settleUnrecordedChatPrompts(entryIds: readonly string[]) { this._chatOutbox.settleUnrecordedPrompts(entryIds); }
 
-  stopFromChat(sendNextEntryId?: string): void {
-    const isTurnEndHeldForBackgroundWork = this._isTurnEndHeldForBackgroundWork();
-    if (sendNextEntryId !== undefined) {
-      const isTurnRunning = this.state === STATES.RUNNING || isTurnEndHeldForBackgroundWork || (!this._driver.hasTerminal && this._acpTurn.isPromptOpen);
-      if (!isTurnRunning || !this._chatOutbox.sendNext(sendNextEntryId)) return;
-      if (isTurnEndHeldForBackgroundWork) {
-        this._chatOutbox.drain();
-        return;
-      }
-    }
-    if (isTurnEndHeldForBackgroundWork) {
-      const isStopAlreadyAsked = this._chatOutbox.entries().some((entry) => entry.origin === "stop-background" && entry.state !== "failed");
-      if (!isStopAlreadyAsked) this._chatOutbox.queue(STOP_BACKGROUND_WORK_TEXT, [], "stop-background");
-      return;
-    }
-    if (!this._driver.hasTerminal) {
-      this.interrupt();
-      return;
-    }
-    this.write(LONE_ESCAPE);
-    this.noteOperatorInput(LONE_ESCAPE);
-  }
+  stopFromChat(sendNextEntryId?: string): void { this._composer.stopFromChat(sendNextEntryId); }
 
   get isWaitingOnRateLimit(): boolean {
     return this.state === STATES.WAITING && this._pendingPromptKind === RATE_LIMIT_PROMPT_KIND;
@@ -2370,16 +2367,16 @@ class Session extends EventEmitter {
   }
 
   deliverChatEntry(entry: ChatOutboxEntry, onSettled: DeliverOptions["onSettled"]): { ok: boolean; reason?: string } {
-    if (entry.attachments.length === 0) return this.deliverOperatorText(entry.text, onSettled);
+    if (entry.attachments.length === 0) return this.deliverOperatorText(entry.text, { onSettled, replacesUnsentText: true });
     const pastedPrefix = this.chatAttachmentPrefixOf(entry);
     if (pastedPrefix === null) return { ok: false, reason: "this session keeps no uploads" };
-    return this.deliverOperatorText([pastedPrefix, entry.text].filter((part) => part.length > 0).join(" "), onSettled);
+    return this.deliverOperatorText([pastedPrefix, entry.text].filter((part) => part.length > 0).join(" "), { onSettled, replacesUnsentText: true });
   }
 
-  deliverOperatorText(text: string, onSettled?: DeliverOptions["onSettled"]): ReturnType<Session["deliver"]> {
+  deliverOperatorText(text: string, options: Pick<DeliverOptions, "onSettled" | "replacesUnsentText"> = {}): ReturnType<Session["deliver"]> {
     this._approvals.yieldManagerDecisions();
     this.emit("operator-input");
-    return this.deliver(text, { when: "ready", submit: true, onSettled });
+    return this.deliver(text, { when: "ready", submit: true, ...options });
   }
 
   startSignIn(onSettled: NonNullable<DeliverOptions["onSettled"]>): ReturnType<Session["deliver"]> | null {
@@ -2387,7 +2384,7 @@ class Session extends EventEmitter {
     const loginCommand = LOGIN_COMMAND_BY_AGENT[this.agentId];
     if (!loginCommand) return null;
     this._applyWaitingInputDecision(loginCommand);
-    return this.deliverOperatorText(loginCommand, onSettled);
+    return this.deliverOperatorText(loginCommand, { onSettled });
   }
 
   get lastOperatorActivityAt(): number {
@@ -2395,6 +2392,7 @@ class Session extends EventEmitter {
   }
 
   noteOperatorDraft(): void {
+    this._composer.noteDraft();
     this._lastOperatorInputAt = clock.nowMs();
     this._approvals.yieldManagerDecisions();
     this.emit("operator-input");
@@ -2407,6 +2405,7 @@ class Session extends EventEmitter {
   }
 
   noteOperatorInput(input: string): void {
+    this._composer.noteInput(input);
     if (isOperatorKeystroke(input)) {
       this._lastOperatorInputAt = clock.nowMs();
       this._approvals.yieldManagerDecisions();
@@ -2608,6 +2607,7 @@ class Session extends EventEmitter {
     this._startGeneration += 1;
     this._launch.clearApprovedLaunches();
     this._chatOutbox.dispose();
+    this._composer.dispose();
     this._agentToken = null;
     this._commitSigningToken = null;
     this._gitCredentialToken = null;

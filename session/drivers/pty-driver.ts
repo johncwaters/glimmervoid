@@ -7,7 +7,6 @@ import { requireExecutableSpawnHelper } from "../../server/node-pty-preflight.ts
 import { requireRelayExecutable } from "../../server/runtime-paths.ts";
 import { cleanHomeArgs } from "../../shared/agent-models-core.ts";
 import { STATES } from "../../shared/states.ts";
-import type { SessionState } from "../../shared/states.ts";
 import { errorMessage } from "../../shared/text.ts";
 import { unrefTimer } from "../../shared/timer-deps.ts";
 import { NO_INPUT_READY_SCAN, scanInputReady } from "../core/input-ready-core.ts";
@@ -19,7 +18,7 @@ import { DETACHED_DESKTOP_BUS_ADDRESS } from "../core/spawn-env.ts";
 import type { SpawnEnv } from "../core/spawn-env.ts";
 import { scanTerminalColorQueries } from "../core/terminal-color-query.ts";
 import type { TerminalColors } from "../core/terminal-color-query.ts";
-import { isComposerSubmit, LONE_ESCAPE } from "../core/waiting-input-core.ts";
+import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import type { AgentAdapter } from "../adapters/index.ts";
 import { createSessionOutput } from "../session-output.ts";
 import type { SessionOutputOptions } from "../session-output.ts";
@@ -343,9 +342,8 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     return resizeSeq;
   }
 
-  function writeRaw(text: string, state: SessionState): boolean {
+  function writeRaw(text: string): boolean {
     if (!write(text)) return false;
-    if (isComposerSubmit(text, state)) output.forgetUnsubmittedComposerPaste();
     return true;
   }
 

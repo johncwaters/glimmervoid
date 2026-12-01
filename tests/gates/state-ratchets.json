@@ -1,12 +1,6 @@
 {
   "socketCalls": {
-    "pending": {
-      "public/chat/chat-page.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      }
-    },
+    "pending": {},
     "frozen": {
       "public/arena/arena-panel.ts": {
         "sendControlMsg": 0,

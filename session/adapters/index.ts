@@ -173,6 +173,7 @@ interface AgentAdapter {
   capabilities: AgentCapabilities;
   inputReady?: InputReadyCondition;
   promptContextReply?: PromptContextReply;
+  emptiesInputOnLineKill?: boolean;
   questionDenyReply?: QuestionDenyReply;
   resolveCommand(options?: AgentCommandOptions): ResolvedCommand;
   buildSpawnCommand(options: AgentSpawnCommandOptions): { file: string; args: string[] };

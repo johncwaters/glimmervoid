@@ -6,7 +6,7 @@ import { twoUnitDurationText } from '#shared/display-text.ts';
 import { formatTokens } from '../usage/usage-store-core.ts';
 import { clock } from '#shared/clock.ts';
 import { createSvgShape } from '../svg-dom.ts';
-import { type ActivityBeat, BUSY_BEAT, type ChatPhase, MONITORING_VERB, plainVerbFor, verbChoicesFor } from './chat-activity-core.ts';
+import { type ActivityBeat, BUSY_BEAT, type ChatPhase, MONITORING_VERB, STOPPING_VERB, plainVerbFor, verbChoicesFor } from './chat-activity-core.ts';
 
 interface ChatActivity {
   element: HTMLElement;
@@ -229,10 +229,10 @@ export function createChatActivity(verbs: ActivityVerbs = 'varied'): ChatActivit
     if (!prefersReducedMotion()) playDialSpin();
   };
 
-  const showMonitoring = () => {
+  const showFixedVerb = (fixedVerb: string) => {
     element.toggleAttribute('data-idle', false);
     shownBeatKey = '';
-    showVerb(MONITORING_VERB);
+    showVerb(fixedVerb);
   };
 
   const showQuiet = (hasJustBecomeReady: boolean) => {
@@ -252,7 +252,7 @@ export function createChatActivity(verbs: ActivityVerbs = 'varied'): ChatActivit
     setPhase: (phase) => {
       if (phase === shownPhase) return;
       const wasStarting = shownPhase === 'starting';
-      const wasBusy = wasStarting || shownPhase === 'working' || shownPhase === 'monitoring';
+      const wasBusy = wasStarting || shownPhase === 'working' || shownPhase === 'monitoring' || shownPhase === 'stopping';
       shownPhase = phase;
       paintStats();
       clearTimeout(readyTimer);
@@ -270,7 +270,11 @@ export function createChatActivity(verbs: ActivityVerbs = 'varied'): ChatActivit
         return;
       }
       if (phase === 'monitoring') {
-        showMonitoring();
+        showFixedVerb(MONITORING_VERB);
+        return;
+      }
+      if (phase === 'stopping') {
+        showFixedVerb(STOPPING_VERB);
         return;
       }
       showQuiet(wasBusy && phase === 'quiet');

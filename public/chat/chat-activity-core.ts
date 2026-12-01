@@ -181,9 +181,10 @@ export function plainVerbFor(beat: ActivityBeat): string {
   return PLAIN_VERB_BY_WORK_KIND[beat.workKind];
 }
 
-export type ChatPhase = 'starting' | 'working' | 'monitoring' | 'quiet' | 'stopped';
+export type ChatPhase = 'starting' | 'working' | 'monitoring' | 'stopping' | 'quiet' | 'stopped';
 
 export const MONITORING_VERB = 'Waiting on background work';
+export const STOPPING_VERB = 'Stopping';
 
 const CHAT_PHASE_BY_STATE: Readonly<Record<SessionState, ChatPhase>> = {
   [STATES.DORMANT]: 'stopped',
@@ -206,7 +207,8 @@ export function chatPhaseOf(state: string | undefined): ChatPhase {
   return CHAT_PHASE_BY_STATE[state];
 }
 
-export function shownChatPhaseOf(phase: ChatPhase, isSentMessageAwaitingTurn: boolean, isAwaitingBackgroundTasks: boolean): ChatPhase {
+export function shownChatPhaseOf(phase: ChatPhase, isSentMessageAwaitingTurn: boolean, isAwaitingBackgroundTasks: boolean, isStopping = false): ChatPhase {
+  if (phase === 'working' && isStopping) return 'stopping';
   if (isSentMessageAwaitingTurn) return 'working';
   if (phase === 'working' && isAwaitingBackgroundTasks) return 'monitoring';
   return phase;

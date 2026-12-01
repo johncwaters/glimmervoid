@@ -719,8 +719,8 @@ function answeredPermissionCount(page: Page): Promise<number> {
 
 async function waitForTurnRunning(page: Page, isTurnRunning: boolean): Promise<void> {
   await page.waitForFunction((expected) => {
-    const stop = document.querySelector<HTMLButtonElement>('.session-chat .chat-composer button[aria-label="Stop"]');
-    return stop !== null && stop.disabled === !expected;
+    const slot = document.querySelector('.session-chat .chat-composer-slot');
+    return slot !== null && (slot.getAttribute('data-turn-running') === 'true') === expected;
   }, isTurnRunning, { timeout: CARD_TIMEOUT_MS });
 }
 
@@ -731,6 +731,23 @@ async function waitForDraft(page: Page, expectedDraft: string, reason: string): 
     return textbox !== null && textbox.value === expected;
   }, expectedDraft, { timeout: CARD_TIMEOUT_MS }).catch(() => undefined);
   assert.equal(await input.inputValue(), expectedDraft, reason);
+}
+
+async function startWatchingStoppingPhase(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    delete root.dataset.stoppingPhase;
+    const stoppingWatch = new MutationObserver(() => {
+      if (!document.querySelector('.session-chat .chat-activity[data-phase="stopping"]')) return;
+      const stop = document.querySelector<HTMLButtonElement>('.session-chat .chat-composer-stop');
+      queueMicrotask(() => {
+        const isTurnRunning = stop?.closest('[data-turn-running]')?.getAttribute('data-turn-running') === 'true';
+        root.dataset.stoppingPhase = `${isTurnRunning ? 'turn running' : 'turn ended'}, ${stop?.disabled ? 'Stop disabled' : 'Stop enabled'}`;
+      });
+      stoppingWatch.disconnect();
+    });
+    stoppingWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] });
+  });
 }
 
 async function verifyHeldMessageWaitsForTurnEnd(page: Page): Promise<void> {
@@ -761,7 +778,10 @@ async function verifyHeldMessageWaitsForTurnEnd(page: Page): Promise<void> {
   assert.equal(await chat.locator('.chat-composer-stop').isVisible(), false, 'a draft during a running turn hides Stop');
   await input.press('Enter');
   await heldRow.waitFor({ timeout: CARD_TIMEOUT_MS });
+  await startWatchingStoppingPhase(page);
   await heldRow.getByRole('button', { name: 'Send now', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.stoppingPhase !== undefined, undefined, { timeout: CARD_TIMEOUT_MS });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.stoppingPhase), 'turn running, Stop disabled', 'Stop is disabled while the turn is stopping');
   await waitForTurnRunning(page, false);
   await waitForTurnRunning(page, true);
 }

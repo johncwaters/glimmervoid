@@ -214,6 +214,7 @@ const claudeCode = {
   },
   inputReady: "startup-hook",
   promptContextReply: "additional-context",
+  emptiesInputOnLineKill: true,
   isBrailleChar,
   isSpinnerChar,
   isKnownIdleChar,

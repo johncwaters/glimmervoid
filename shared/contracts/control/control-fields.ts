@@ -142,6 +142,7 @@ export const SessionStatusFields = z.object({
   failureReason: z.string().optional(),
   activeAgents: z.number().int().nonnegative().optional(),
   awaitingBackgroundTasks: z.boolean().optional(),
+  isStopping: z.boolean().optional(),
   unseenOutcome: UnseenOutcome.nullable().optional(),
   managerSeenSeq: z.number().int().nonnegative().optional(),
   passedQuestionSeq: z.number().int().nonnegative().optional(),

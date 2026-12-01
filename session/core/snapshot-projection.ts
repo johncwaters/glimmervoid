@@ -100,6 +100,7 @@ interface SnapshotSource {
   resumeSessionId: string | null;
   activeAgents: number;
   awaitingBackgroundTasks: boolean;
+  isStopping: boolean;
   pendingPromptKind: string | null;
   usageLimit: UsageLimit | null;
   attentionNotes: AttentionNote[];
@@ -149,6 +150,7 @@ function projectSessionSnapshots(source: SnapshotSource) {
     resumeSessionId: source.resumeSessionId,
     activeAgents: source.activeAgents,
     awaitingBackgroundTasks: source.awaitingBackgroundTasks,
+    isStopping: source.isStopping,
     pendingPromptKind: source.pendingPromptKind,
     usageLimit: source.usageLimit,
     attentionNotes: source.attentionNotes,

@@ -155,7 +155,7 @@ const STUDIO_OUTBOX_FAILED_TEXT = 'The message was not sent. Cancel to get the t
 
 function queuedStatusOf(entry: ChatOutboxEntry): string {
   if (entry.state === 'failed') return entry.failure ?? 'Not sent.';
-  return QUEUED_STATUS_TEXT[entry.state];
+  return entry.failure ?? QUEUED_STATUS_TEXT[entry.state];
 }
 
 export function studioQueuedStatusOf(entry: ChatOutboxEntry): string {
@@ -196,7 +196,7 @@ function queuedRowOf(entry: ChatOutboxEntry, uploadUrlOf: (fileName: string) => 
   });
   const meta = el('div', 'chat-queued-meta');
   if (canSendNow && entry.state === 'held' && !isOptimisticOutboxEntryId(entry.entryId)) meta.append(sendNowButtonOf(entry));
-  if (entry.state === 'failed' && entry.shouldOpenTerminal) meta.append(openTerminalButtonOf());
+  if (entry.shouldOpenTerminal) meta.append(openTerminalButtonOf());
   meta.append(cancelButton);
   const queuedPrompt = renderPromptBubble(entry.text, entry.attachments, uploadUrlOf);
   queuedPrompt.classList.add('chat-prompt-queued');
@@ -314,7 +314,7 @@ export function createChatView(
   };
   keepChatKeyed({ element, logElement: chatLog.element, toggleTurn: chatLog.toggleTurn });
   const setPhase = (phase: ChatPhase, isTurnRunning: boolean) => {
-    composer.setTurnRunning(isTurnRunning);
+    composer.setTurnRunning(isTurnRunning, phase === 'stopping');
     if (isTurnRunning !== isQueueBehindRunningTurn) {
       isQueueBehindRunningTurn = isTurnRunning;
       showQueued(shownQueuedEntries);

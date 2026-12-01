@@ -16,9 +16,12 @@ import {
   applyComposerDraftText,
   carriesFileTransferTypes,
   composerSlotStateOf,
+  composerTurnOf,
   computeFittedInputHeightPx,
   decideComposerKeydown,
   decideComposerSubmit,
+  isComposerTurnRunning,
+  type ComposerTurn,
   removeComposerAttachment,
   setComposerDropReady,
   shouldAttachPastedFiles,
@@ -40,7 +43,7 @@ export interface ComposerHandle {
   element: HTMLFormElement;
   input: HTMLTextAreaElement;
   focus(): void;
-  setTurnRunning(isTurnRunning: boolean): void;
+  setTurnRunning(isTurnRunning: boolean, isStopping?: boolean): void;
   readDraft(): string;
   restoreDraft(text: string): void;
   readAttachments(): string[];
@@ -94,7 +97,7 @@ function mountAttachmentPreview(
 export function Composer(props: ComposerProps): JSX.Element {
   const composerState = createSyncedSignal(INITIAL_COMPOSER_STATE);
   const [isModelPickerOpen, setIsModelPickerOpen] = createSignal(false);
-  const [imperativeTurnRunning, setImperativeTurnRunning] = createSignal<boolean | undefined>(undefined);
+  const [imperativeTurn, setImperativeTurn] = createSignal<ComposerTurn | undefined>(undefined);
   const [imperativeRailFields, setImperativeRailFields] = createSignal<readonly RailField[] | undefined>(undefined);
 
   let formElement: HTMLFormElement | undefined;
@@ -102,9 +105,9 @@ export function Composer(props: ComposerProps): JSX.Element {
   let filePickerElement: HTMLInputElement | undefined;
   let modelPickerHandle: ModelPickerHandle | null = null;
 
-  const isTurnRunning = createMemo(() => props.isTurnRunning ?? imperativeTurnRunning() ?? false);
+  const isTurnRunning = createMemo(() => props.isTurnRunning ?? isComposerTurnRunning(imperativeTurn()));
   const railFields = createMemo(() => props.railFields ?? imperativeRailFields() ?? []);
-  const slotState = createMemo(() => composerSlotStateOf(composerState.read(), isTurnRunning()));
+  const slotState = createMemo(() => composerSlotStateOf(composerState.read(), isTurnRunning(), imperativeTurn() === 'stopping'));
 
   const dispatchDraft = (isImmediate: boolean): void => {
     const text = inputElement?.value ?? '';
@@ -147,8 +150,8 @@ export function Composer(props: ComposerProps): JSX.Element {
       element: readyForm,
       input: readyInput,
       focus: () => readyInput.focus(),
-      setTurnRunning: (running) => {
-        setImperativeTurnRunning(running);
+      setTurnRunning: (running, stopping = false) => {
+        setImperativeTurn(composerTurnOf(running, stopping));
       },
       readDraft: () => readyInput.value,
       restoreDraft,

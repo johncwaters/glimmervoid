@@ -28,6 +28,7 @@ interface SessionRecord {
   mergeReason: string | null;
   activeAgents: number;
   awaitingBackgroundTasks: boolean;
+  isStopping: boolean;
   pendingPromptKind: string | null;
   usageLimit: UsageLimit | null;
   unseenOutcome: UnseenOutcome | null;
@@ -76,6 +77,7 @@ function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
     mergeReason: row.mergeReason ?? null,
     activeAgents: row.activeAgents ?? 0,
     awaitingBackgroundTasks: row.awaitingBackgroundTasks === true,
+    isStopping: row.isStopping === true,
     pendingPromptKind: row.pendingPromptKind ?? null,
     usageLimit: row.usageLimit ?? null,
     unseenOutcome: row.unseenOutcome ?? null,
@@ -112,6 +114,7 @@ function sessionRecordFromCardFields(
     mergeReason: previous?.mergeReason ?? null,
     activeAgents: previous?.activeAgents ?? 0,
     awaitingBackgroundTasks: previous?.awaitingBackgroundTasks ?? false,
+    isStopping: false,
     pendingPromptKind: previous?.pendingPromptKind ?? null,
     usageLimit: previous?.usageLimit ?? null,
     unseenOutcome: previous?.unseenOutcome ?? null,
@@ -157,6 +160,7 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
       mergeReason: null,
       activeAgents: msg.activeAgents ?? 0,
       awaitingBackgroundTasks: msg.awaitingBackgroundTasks === true,
+      isStopping: msg.isStopping === true,
       pendingPromptKind: msg.pendingPromptKind ?? null,
       usageLimit: msg.usageLimit ?? null,
       unseenOutcome: msg.unseenOutcome ?? null,
@@ -175,6 +179,7 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
   if (msg.saneYolo !== undefined) existing.saneYolo = msg.saneYolo;
   if (msg.activeAgents !== undefined) existing.activeAgents = Math.max(0, msg.activeAgents);
   if (msg.awaitingBackgroundTasks !== undefined) existing.awaitingBackgroundTasks = msg.awaitingBackgroundTasks;
+  if (msg.isStopping !== undefined) existing.isStopping = msg.isStopping;
   if (msg.unseenOutcome !== undefined) existing.unseenOutcome = msg.unseenOutcome;
   if (msg.pendingPromptKind !== undefined) existing.pendingPromptKind = msg.pendingPromptKind;
   if (msg.usageLimit !== undefined) existing.usageLimit = msg.usageLimit;

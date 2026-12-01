@@ -277,6 +277,17 @@ const PARITY_SCENARIOS: readonly ParityScenario[] = [
       antigravity: { unproducible: 'no Antigravity capture holds a Chat delivery followed by a Stop with no turn of its own' },
     },
   },
+  {
+    name: 'chat-message-empties-input-box',
+    expectedFinalState: STATES.COMPLETE,
+    expectedCompleteNotifications: 1,
+    waitingNotification: 'forbidden',
+    fixtureByAgent: {
+      'claude-code': { unproducible: 'the input box is drawn by the agent and never read from the screen; a hand probe of Claude Code 2.1.332 on 2026-11-30 saw Ctrl+E and Ctrl+U empty a three-line box, and tests/control-chat.test.ts pins the keys sent' },
+      codex: { unproducible: 'the input box is drawn by the agent and never read from the screen; a hand probe of Codex on 2026-11-30 saw Ctrl+E and Ctrl+U empty a three-line box' },
+      antigravity: { unproducible: 'the input box is drawn by the agent and never read from the screen; a hand probe of Antigravity agy on 2026-11-30 saw Ctrl+E and Ctrl+U empty a three-line box' },
+    },
+  },
 ];
 
 const FIXTURES_PINNED_ELSEWHERE: ReadonlySet<string> = new Set([

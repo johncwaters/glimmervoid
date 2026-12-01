@@ -32,6 +32,7 @@ const BRACKETED_PASTE_SPLIT = /(\x1b\[20[01]~)/;
 const BRACKETED_PASTE_START = '\x1b[200~';
 const BRACKETED_PASTE_END = '\x1b[201~';
 const PARTIAL_PASTE_MARKER_AT_END = /\x1b(?:\[(?:2(?:0[01]?)?)?)?$/;
+const CLEAR_LINE_KEYS = /[^\r\n]*\x15|\x05/g;
 const KEY_SEQUENCE = /\x1b(?:\[[0-9;?]*[A-Za-z~]|O[A-Za-z]|[^\x00-\x1f[\]O])/g;
 const PASTED_LINE_MARK = '\ue000';
 const OUT_OF_BAND_COMMAND = /\x1b\]7777;([^\x07]*)\x07/g;
@@ -625,6 +626,7 @@ function onInput(chunk: string): void {
     dispatch(command);
     return '';
   });
+  pending = pending.replace(CLEAR_LINE_KEYS, '');
   pending = pending.replace(SGR_MOUSE_REPORT, (_report, buttonCode: string, pressOrRelease: string) => {
     const button = Number(buttonCode);
     if (button === WHEEL_BUTTON_FLAG || button === WHEEL_BUTTON_FLAG + 1) {

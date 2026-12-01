@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Session } from '../session/sessions.ts';
 import { createCustomAdapter } from '../session/adapters/custom.ts';
 import { HookRouter } from '../detection/hook-source.ts';
+import { createChatOutboxProjection, reconcileChatOutboxProjection } from '../public/state/chat-outbox-core.ts';
 import { parseRecording } from '../detection/replay.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import type { GlimmervoidConfig } from '../server/config-store.ts';
@@ -152,14 +153,10 @@ test('Chat reads a held question from the session status and answers it and send
     assert.deepEqual((connection.sent.at(-1) as { cancelledTexts?: string[] }).cancelledTexts, ['Typed over', 'Waits behind the failure']);
     assert.deepEqual(outboxOf(), []);
 
-    connection.send({ type: 'chat-send', id: session.id, text: 'Lands in a held input box' });
-    await waitFor(
-      () => session.toSnapshot().chatOutbox[0]?.state === 'failed',
-      'chat message in held input box marked failed',
-      DELIVERY_DEADLINE_MS,
-    );
-    assert.equal(session.toSnapshot().chatOutbox[0]?.state, 'failed');
-    assert.match(session.toSnapshot().chatOutbox[0]?.failure ?? '', /input box/);
+    connection.send({ type: 'chat-send', id: session.id, text: 'Waits for a typing pause' });
+    await settle();
+    assert.deepEqual(outboxOf(), ['Waits for a typing pause:held']);
+    assert.match(session.toSnapshot().chatOutbox[0]?.failure ?? '', /typing in Terminal/);
 
     session.cancelChatMessage(session.toSnapshot().chatOutbox[0]?.entryId ?? '');
     session.transition('new_output');
@@ -405,6 +402,12 @@ test('a Chat message reaches Claude once its turn ends with a background shell s
   if (!sendNowQueued.ok) return;
   session.stopFromChat(sendNowQueued.entryId);
   assert.equal(writes.at(-1), String.fromCharCode(27));
+  assert.equal(session.toSnapshot().isStopping, true);
+  const writesAfterStop = writes.length;
+  session.stopFromChat();
+  assert.equal(writes.length, writesAfterStop, 'a second Stop before the turn ends sends no Esc');
+  await advance(6_000);
+  assert.equal(session.toSnapshot().isStopping, false, 'an unanswered Esc can be sent again');
   assert.deepEqual(outboxOf(), ['Send this now:next', 'After this turn:held']);
   session.cancelChatMessage(sendNowQueued.entryId);
   session.cancelChatMessage(session.toSnapshot().chatOutbox[0]?.entryId ?? '');
@@ -547,4 +550,127 @@ test('a Chat message whose prompt never reaches the trace leaves once its turn e
   pendingDrains[0]();
   await advance(2_000);
   assert.deepEqual(outboxOf(), ['Held behind it:submitted']);
+});
+
+test('a Chat message replaces unsent terminal text once typing pauses, keeps an unsent dashboard prompt, and Stop sends one Esc per running turn', async (testContext) => {
+  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-chat-replace-'));
+  const writes: string[] = [];
+  const session = new Session({ id: 'replace', name: 'replace', path: projectPath, ptySpawn: () => capturingPty(writes) });
+  testContext.after(() => {
+    session.destroy();
+    fs.rmSync(projectPath, { recursive: true, force: true });
+  });
+  const typingPause = () => new Promise((resolve) => setTimeout(resolve, 3_100));
+  const clockTick = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const entry = () => session.toSnapshot().chatOutbox[0];
+  const escapes = () => writes.filter((written) => written === String.fromCharCode(27)).length;
+  const type = (keys: string) => { session.write(keys); session.noteOperatorInput(keys); };
+  const isCleared = (text: string) => {
+    const pasteIndex = writes.findLastIndex((written) => written.includes(text));
+    return pasteIndex > 0 && /^\x05\x15{200,}$/.test(writes[pasteIndex - 1] ?? '');
+  };
+  const assertSent = async (text: string) => {
+    await waitFor(() => entry()?.state === 'submitted', `${text} submitted`, DELIVERY_DEADLINE_MS);
+    assert.ok(isCleared(text), `${text} is pasted right after the box is emptied`);
+    session.noteChatPromptRecorded();
+    session.transition('new_output');
+    session.transition('task_complete');
+    await clockTick();
+  };
+  await session.start();
+  session.transition('first_output');
+  session.transition('new_output');
+  session.stopFromChat();
+  session.transition('prompt_detected');
+  session._pendingPromptKind = 'permission';
+  session.stopFromChat();
+  assert.equal(escapes(), 1, 'a turn still stopping takes no second Esc');
+  session.queueChatMessage('queued behind the stop');
+  await clockTick();
+  session.transition('task_complete');
+  await waitFor(() => entry()?.state !== 'held', 'a stopped turn lets the queued message out at once', 500);
+  await assertSent('queued behind the stop');
+  for (const endedTurnKind of ['rate-limit', 'sign-in', 'check-terminal']) {
+    session.transition('new_output');
+    session.transition('prompt_detected');
+    session._pendingPromptKind = endedTurnKind;
+    session.stopFromChat();
+    session.transition('task_complete');
+  }
+  session.stopFromChat();
+  session.raiseAttention('agent', 'a question between turns');
+  session.stopFromChat();
+  assert.equal(escapes(), 1, 'Stop with no turn running sends no Esc');
+  session.transition('user_input');
+  session.transition('task_complete');
+
+  type('half typed');
+  session.queueChatMessage('after the typing pause');
+  assert.match(entry()?.failure ?? '', /typing in Terminal/);
+  const shown = reconcileChatOutboxProjection(createChatOutboxProjection(), session.toSnapshot().chatOutbox, false, 0);
+  assert.equal(shown.queuedEntries.length, 1, 'Chat shows a message held between turns as waiting, not as sent');
+  await typingPause();
+  await assertSent('after the typing pause');
+
+  session.deliver('seeded prompt', { when: 'ready', submit: false });
+  session.queueChatMessage('after the prompt');
+  await typingPause();
+  assert.match(entry()?.failure ?? '', /clear the prompt in Terminal/);
+  assert.equal(entry()?.shouldOpenTerminal, true);
+  const enterCount = () => writes.filter((written) => written === '\r').length;
+  const enterCountBeforePrompt = enterCount();
+  session.deliver('never erases it', { when: 'ready', submit: true, replacesUnsentText: true });
+  assert.equal(isCleared('never erases it'), false, 'no delivery erases an unsent dashboard prompt');
+  await typingPause();
+  assert.equal(enterCount(), enterCountBeforePrompt, 'nothing presses Enter on an unsent dashboard prompt');
+  type('\x15');
+  await typingPause();
+  assert.equal(entry()?.state, 'held', 'only Enter or Ctrl+C says the prompt is gone');
+  type('\x03');
+  await typingPause();
+  await assertSent('after the prompt');
+
+  session.deliver('seeded again', { when: 'ready', submit: false });
+  session.transition('new_output');
+  session._pendingPromptKind = 'elicitation';
+  session.transition('prompt_detected');
+  type('\r');
+  type('\r');
+  session.transition('task_complete');
+  session.queueChatMessage('after the dialog');
+  await typingPause();
+  assert.match(entry()?.failure ?? '', /clear the prompt in Terminal/, 'Enter in a dialog does not send the prompt');
+  type('\x03');
+  await assertSent('after the dialog');
+
+  session.deliver('sent by hand', { when: 'idle', submit: true });
+  await clockTick();
+  type('\r');
+  session.transition('new_output');
+  await new Promise((resolve) => setTimeout(resolve, 2 * SUBMIT_DELAY_MS));
+  session.transition('task_complete');
+  session.queueChatMessage('after the early Enter');
+  await typingPause();
+  await assertSent('after the early Enter');
+
+  session.deliver('wake line', { when: 'idle', submit: true });
+  session.transition('new_output');
+  await new Promise((resolve) => setTimeout(resolve, 2 * SUBMIT_DELAY_MS));
+  session.queueChatMessage('after the wake line');
+  session.transition('task_complete');
+  await clockTick();
+  assert.match(entry()?.failure ?? '', /clear the prompt in Terminal/, 'a withheld server line is not erased');
+  session.transition('new_output');
+  session.write('\r');
+  session.transition('task_complete');
+  await assertSent('after the wake line');
+
+  session.queueChatMessage('x'.repeat(20_000));
+  await waitFor(() => entry()?.state === 'submitted', 'the long message submitted', DELIVERY_DEADLINE_MS);
+  session.noteChatPromptRecorded();
+  session.transition('new_output');
+  session.transition('task_complete');
+  session.queueChatMessage('after the long one');
+  await waitFor(() => writes.some((written) => written.includes('after the long one')), 'pasted', DELIVERY_DEADLINE_MS);
+  assert.ok(writes.some((written) => /^\x05\x15{1000,}$/.test(written)), 'long text gets more clear keys');
 });

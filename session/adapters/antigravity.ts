@@ -234,6 +234,7 @@ const antigravity = {
   id: ID,
   inputReady: "cursor-shown",
   promptContextReply: "inject-steps",
+  emptiesInputOnLineKill: true,
   questionDenyReply: "decision",
   label: "Antigravity CLI",
   usageVendor: ID,

@@ -39,16 +39,27 @@ type ComposerSubmitResult =
   | { readonly shouldSubmit: false; readonly state: ComposerState }
   | { readonly shouldSubmit: true; readonly text: string; readonly attachments: string[]; readonly state: ComposerState };
 
+export type ComposerTurn = 'idle' | 'running' | 'stopping';
+
+export function composerTurnOf(isTurnRunning: boolean, isStopping: boolean): ComposerTurn {
+  if (!isTurnRunning) return 'idle';
+  return isStopping ? 'stopping' : 'running';
+}
+
+export function isComposerTurnRunning(turn: ComposerTurn | undefined): boolean {
+  return turn === 'running' || turn === 'stopping';
+}
+
 function composerHasDraft(state: ComposerState): boolean {
   return state.hasText || state.attachedFileNames.length > 0;
 }
 
-export function composerSlotStateOf(state: ComposerState, isTurnRunning: boolean): ComposerSlotState {
+export function composerSlotStateOf(state: ComposerState, isTurnRunning: boolean, isStopping = false): ComposerSlotState {
   const hasDraft = composerHasDraft(state);
   return {
     hasDraft,
     isSendDisabled: !hasDraft,
-    isStopDisabled: !isTurnRunning,
+    isStopDisabled: !isTurnRunning || isStopping,
     dataHasDraft: hasDraft ? 'true' : 'false',
     dataTurnRunning: isTurnRunning ? 'true' : 'false',
   };

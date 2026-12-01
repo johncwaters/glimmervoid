@@ -143,7 +143,7 @@ export function createChatOutboxProjection(): ChatOutboxProjection {
 }
 
 function isOutboxStalled(entries: readonly ChatOutboxEntry[]): boolean {
-  return entries.some((entry) => entry.state === 'failed');
+  return entries.some((entry) => entry.failure !== null);
 }
 
 function isShownAsSent(projection: ChatOutboxProjection, entry: ChatOutboxEntry, isStalled: boolean): boolean {
