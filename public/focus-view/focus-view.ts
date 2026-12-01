@@ -39,8 +39,8 @@ import { isCodeMapBoardTitle } from '#shared/contracts/control/board-session-mes
 import { beginPendingBoardDelete, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest, undoPendingBoardDelete } from '../whiteboard/board-store.ts';
 import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
-import type { PaneLayout } from './pane-layout.ts';
-import { createPaneLayout } from './pane-layout.ts';
+import type { PaneLayout } from './PaneLayout.tsx';
+import { createPaneLayout } from './PaneLayout.tsx';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { isStudioSession, openStudioTab } from '../board-session/studio-target.ts';

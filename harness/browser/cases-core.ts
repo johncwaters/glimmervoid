@@ -53,6 +53,7 @@ export type Step =
   | { kind: 'assert-card-chrome'; viewer?: ViewerId }
   | { kind: 'probe-rail-parity'; viewer?: ViewerId }
   | { kind: 'assert-rail-focus-kept'; viewer?: ViewerId }
+  | { kind: 'assert-pane-layout'; viewer?: ViewerId }
   | { kind: 'probe-second-enter'; viewer?: ViewerId }
   | { kind: 'probe-second-viewer'; dialog: CardDialogName; act: SecondViewerAct; viewer?: ViewerId }
   | { kind: 'assert-link-repaint'; viewer?: ViewerId }
@@ -450,6 +451,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'card-chrome',
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-card-chrome' }],
+  },
+  {
+    name: 'pane-layout',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-pane-layout' }],
   },
   {
     name: 'overlay-focus',

@@ -63,7 +63,7 @@ type BoardElement = Element;
 const BoardReply = z.object({ board: Board });
 const ReviewReply = z.object({ review: BoardReview });
 const CreatedReply = z.object({ summary: z.object({ id: z.string() }) });
-const AddedSessionReply = z.object({ sessionId: z.string() });
+export const AddedSessionReply = z.object({ sessionId: z.string() });
 const CAMERA_TRANSFORM_PATTERN = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\) scale\(([\d.e-]+)\)/;
 
 function titled(title: string): (element: BoardElement) => boolean {
@@ -1053,7 +1053,7 @@ async function verifyNoteShapes(open: OpenBoard): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
-const SHELL_FOCUS_KEY = process.platform === 'darwin' ? 'Meta+Backquote' : 'Alt+Backquote';
+export const SHELL_FOCUS_KEY = process.platform === 'darwin' ? 'Meta+Backquote' : 'Alt+Backquote';
 const SHOW_BOARD_CHANGE_KEY = process.platform === 'darwin' ? 'Meta+KeyB' : 'Alt+KeyB';
 const LINE_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 

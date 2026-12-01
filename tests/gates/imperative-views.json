@@ -21,8 +21,6 @@
   "public/chat/done-panel.ts",
   "public/dialogs.ts",
   "public/focus-view/focus-view.ts",
-  "public/focus-view/pane-layout.ts",
-  "public/focus-view/pane-window.ts",
   "public/github/lane-read-token-step.ts",
   "public/github/my-prs-panel.ts",
   "public/github/pr-status-icon.ts",

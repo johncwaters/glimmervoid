@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 export type DropZone = 'top' | 'bottom' | 'left' | 'right';
 
-export interface VisibleSplit {
+interface VisibleSplit {
   direction: LayoutSplit['direction'];
   children: VisibleNode[];
   shares: number[];
@@ -12,7 +12,7 @@ export interface VisibleSplit {
   sourceIndexes: number[];
 }
 
-export type VisibleNode = Pane | VisibleSplit;
+type VisibleNode = Pane | VisibleSplit;
 
 const MIN_VISIBLE_SHARE = 0.1;
 const NEW_PANE_SHARE = 0.35;
@@ -174,4 +174,68 @@ function withResizedSplit(node: LayoutNode, split: VisibleSplit, visibleShares: 
 export function resizeSplit(layout: FocusLayout, split: VisibleSplit, visibleShares: readonly number[]): FocusLayout {
   if (visibleShares.length !== split.sourceIndexes.length) return layout;
   return withResizedSplit(layout, split, visibleShares, 0);
+}
+
+interface Extent {
+  fraction: number;
+  px: number;
+}
+
+export interface PaneRect {
+  left: Extent;
+  top: Extent;
+  width: Extent;
+  height: Extent;
+}
+
+export interface PlacedDivider {
+  split: VisibleSplit;
+  dividerIndex: number;
+  rect: PaneRect;
+  splitRect: PaneRect;
+}
+
+export interface PlacedPane {
+  pane: Pane;
+  rect: PaneRect;
+  divider: PlacedDivider | null;
+}
+
+const DIVIDER_PX = 5;
+const WHOLE_HOST: PaneRect = { left: { fraction: 0, px: 0 }, top: { fraction: 0, px: 0 }, width: { fraction: 1, px: 0 }, height: { fraction: 1, px: 0 } };
+
+function withinSplit(rect: PaneRect, direction: LayoutSplit['direction'], start: Extent, size: Extent): PaneRect {
+  if (direction === 'row') return { ...rect, left: start, width: size };
+  return { ...rect, top: start, height: size };
+}
+
+function placeNode(node: VisibleNode, rect: PaneRect, divider: PlacedDivider | null): PlacedPane[] {
+  if (typeof node === 'string') return [{ pane: node, rect, divider }];
+  const splitStart = node.direction === 'row' ? rect.left : rect.top;
+  const splitSize = node.direction === 'row' ? rect.width : rect.height;
+  const sharedPx = splitSize.px - DIVIDER_PX * (node.children.length - 1);
+  return node.children.flatMap((child, index) => {
+    const share = node.shares[index] ?? 0;
+    const shareBefore = node.shares.slice(0, index).reduce((sum, earlierShare) => sum + earlierShare, 0);
+    const start = { fraction: splitStart.fraction + shareBefore * splitSize.fraction, px: splitStart.px + shareBefore * sharedPx + DIVIDER_PX * index };
+    const childRect = withinSplit(rect, node.direction, start, { fraction: share * splitSize.fraction, px: share * sharedPx });
+    if (index === 0) return placeNode(child, childRect, divider);
+    const dividerRect = withinSplit(rect, node.direction, { fraction: start.fraction, px: start.px - DIVIDER_PX }, { fraction: 0, px: DIVIDER_PX });
+    return placeNode(child, childRect, { split: node, dividerIndex: index - 1, rect: dividerRect, splitRect: rect });
+  });
+}
+
+export function placedPanesOf(visible: VisibleNode | null): PlacedPane[] {
+  return visible === null ? [] : placeNode(visible, WHOLE_HOST, null);
+}
+
+export function cssRectOf(rect: PaneRect): Record<'left' | 'top' | 'width' | 'height', string> {
+  const cssOf = ({ fraction, px }: Extent) => `calc(${fraction * 100}% + ${px}px)`;
+  return { left: cssOf(rect.left), top: cssOf(rect.top), width: cssOf(rect.width), height: cssOf(rect.height) };
+}
+
+export function splitPositionOf({ split, splitRect }: PlacedDivider, point: { x: number; y: number }, host: { width: number; height: number }): number {
+  const pixelsOf = ({ fraction, px }: Extent, hostPixels: number) => fraction * hostPixels + px;
+  if (split.direction === 'row') return (point.x - pixelsOf(splitRect.left, host.width)) / pixelsOf(splitRect.width, host.width);
+  return (point.y - pixelsOf(splitRect.top, host.height)) / pixelsOf(splitRect.height, host.height);
 }
