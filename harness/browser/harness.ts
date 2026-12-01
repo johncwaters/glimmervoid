@@ -22,7 +22,7 @@ import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts'
 import { findFreeHighPort, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
-import { needsEveryPhonePanel, needsGitOrigin, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
+import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
 import {
@@ -219,6 +219,7 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
     projects,
     teams: [],
     teamReview: { enabled: isEveryPhonePanelNeeded || cases.some((harnessCase) => needsTeamReview(harnessCase.scenario)) },
+    planGate: { enabled: cases.some((harnessCase) => needsPlanGate(harnessCase.scenario)) },
     repoRoots,
     autoResume: false,
     sessionMemoryReserveMB: 0,

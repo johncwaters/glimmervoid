@@ -13,6 +13,7 @@ import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
 import { verifyBoardSession } from './board-session.ts';
 import { assertBoardFeel } from './board-feel.ts';
+import { verifyPlanPanel } from './plan-panel.ts';
 import { verifyPhoneChanges, verifyReviewChanges } from './review-changes.ts';
 import { verifySolidHello } from './solid-hello.ts';
 import { recordLayoutShifts } from './layout-shift.ts';
@@ -1701,6 +1702,10 @@ export async function runCase({
     }
     if (step.kind === 'assert-rail-drag') {
       return passedOutcome('rail-drag', await verifyRailDrag(viewer.page, sessionId, projectDirectory));
+    }
+    if (step.kind === 'assert-plan-panel') {
+      await verifyPlanPanel(viewer.page, sessionId, viewer.controlFaults);
+      return passedOutcome('plan-panel', 'Approve pressed on a closed control socket is never sent and keeps the panel, and the next press sends one decision');
     }
     if (step.kind === 'assert-team-review') {
       await verifyTeamReviewRows(viewer.page, viewer.layout, sessionId);

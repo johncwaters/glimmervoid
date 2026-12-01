@@ -299,6 +299,10 @@ function dispatch(command: string, isPasted = false): void {
     postHook('permissionrequest', { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'ls' } });
     return;
   }
+  if (command === 'propose-plan') {
+    postHook('permissionrequest-plangate', { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: '# Export as CSV\n\n- Add the writer\n- Add the button' } });
+    return;
+  }
   if (command === 'work') {
     postHook('userpromptsubmit', { hook_event_name: 'UserPromptSubmit', prompt: command });
     setTitle(WORKING_GLYPH, 'working');
