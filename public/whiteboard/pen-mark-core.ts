@@ -15,7 +15,7 @@ export interface PlaceheldMark {
   rawSource: string;
 }
 
-export type PlaceheldPart = { kind: 'text'; text: string } | { kind: 'mark'; mark: PlaceheldMark };
+type PlaceheldPart = { kind: 'text'; text: string } | { kind: 'mark'; mark: PlaceheldMark };
 
 const PLACEHOLDER_OPEN = String.fromCharCode(0xe010);
 const PLACEHOLDER_CLOSE = String.fromCharCode(0xe011);
