@@ -21,10 +21,12 @@ function damagedStoreRoot(damagedObject: string): string {
   database.exec('PRAGMA journal_mode = DELETE');
   const insertBoard = database.prepare('INSERT INTO boards (id, head, cursors, created_by, version) VALUES (?, ?, ?, ?, ?)');
   const insertRect = database.prepare('INSERT INTO element_rects (slot, min_x, max_x, min_y, max_y) VALUES (?, ?, ?, ?, ?)');
+  database.exec('BEGIN');
   for (let rowIndex = 0; rowIndex < 2000; rowIndex += 1) {
     insertBoard.run(`board-${rowIndex}`, 'x'.repeat(200), '{}', null, 1);
     insertRect.run(rowIndex + 1, rowIndex, rowIndex + 1, rowIndex, rowIndex + 1);
   }
+  database.exec('COMMIT');
   const pageRow = database.prepare('SELECT pageno FROM dbstat WHERE name = ? ORDER BY pageno DESC LIMIT 1').get(damagedObject);
   const pageSizeRow = database.prepare('PRAGMA page_size').get();
   database.close();
