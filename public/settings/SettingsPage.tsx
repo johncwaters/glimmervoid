@@ -8,7 +8,6 @@ import { MACHINE_HOME } from '#shared/settings/machine-sections.ts';
 import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-surfaces-core.ts';
 import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
-import { renderHookEditor } from '../hooks-panel.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
 import { renderGithubPage, renderSecretsPage } from '../secrets/secrets-settings.ts';
 import { PACKS_TAB_HASH } from '../state/packs-core.ts';
@@ -269,7 +268,7 @@ export function SettingsPage(props: { page: SettingsSection; panelState: PanelSt
         <Match when={kind === 'about'}><SettingsAbout /></Match>
         <Match when={kind === 'status-key'}>{[renderStatusLegend(), renderPrStatusLegend()]}</Match>
         <Match when={kind === 'features'}><SettingsFeatureList /></Match>
-        <Match when={kind === 'hooks'}><HooksPage><ImperativeNodes append={renderHookEditor} /></HooksPage></Match>
+        <Match when={kind === 'hooks'}><HooksPage /></Match>
         <Match when={kind === 'standard'}>
           {PageLead ? <PageLead /> : null}
           <SettingsStack page={props.page} panelState={props.panelState} />

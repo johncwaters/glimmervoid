@@ -1,25 +1,20 @@
-import { Show, createEffect, createMemo } from 'solid-js';
+import { Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { createActionStatus } from '../action-status.ts';
-import { openEditor } from '../hooks-panel.ts';
 import { DUPLICATE_LABEL, PREVIEW_HINT, PREVIEW_LABEL, deleteConfirmText, duplicateDraft, hookMetaLine, missingProjectsLine, settingsEntryPreview, targetLine, toggledHook } from '../hooks-view-core.ts';
 import type { HookProject, HookRecord } from '../hooks-view-core.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
 import { isOptimisticHookId } from '../state/hooks-core.ts';
+import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
+import { openEditor } from './hook-editor-state.ts';
 import { deleteHookRecord, isPreviewOpen, notePreviewToggled, rowRequestOf, runRowRequest, saveHookRecord, settleToggle } from './hooks-list-state.ts';
 
 export function HookRow(props: { hook: HookRecord; projects: HookProject[] }): JSX.Element {
   let row: HTMLElement | undefined;
-  const status = createActionStatus('hooks-row-status');
   const request = createMemo(() => rowRequestOf(props.hook.id));
   const isBusy = createMemo(() => request()?.tone === 'busy' || isOptimisticHookId(props.hook.id));
-  createEffect(request, (shown) => {
-    if (!shown) { status.clear(); return; }
-    status.show(shown.tone, shown.text);
-  });
   const toggle = (isOn: boolean): void => {
     const { id } = props.hook;
     const nextHook = toggledHook(props.hook);
@@ -45,7 +40,7 @@ export function HookRow(props: { hook: HookRecord; projects: HookProject[] }): J
           <p class="hooks-field-hint">{PREVIEW_HINT}</p>
           <pre class="hooks-preview-code">{settingsEntryPreview(props.hook)}</pre>
         </Disclosure>
-        {status.element}
+        <ActionStatusLine class="hooks-row-status" tone={request()?.tone ?? null} text={request()?.text ?? ''} />
       </div>
       <div class="hooks-row-actions">
         <Checkbox label="On" checked={props.hook.enabled !== false} disabled={isBusy()} accessibleName={`${props.hook.name} enabled`} onChange={toggle} />

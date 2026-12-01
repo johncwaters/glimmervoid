@@ -12,6 +12,7 @@ type TextFieldEventProps = TextFieldCoreOptions & {
   onChange?: (value: string) => void;
   onKeyDown?: (event: KeyboardEvent) => void;
   onBlur?: () => void;
+  class?: string;
 };
 
 type TextInputProps = TextFieldEventProps & {
@@ -67,7 +68,7 @@ export function TextInput(props: TextInputProps): JSX.Element {
         if (props.value !== undefined) element.value = props.value;
         props.ref?.(element);
       }}
-      class={descriptor().className}
+      class={props.class ? `${descriptor().className} ${props.class}` : descriptor().className}
       type={descriptor().type}
       data-size={descriptor().size}
       autocomplete={descriptor().autocomplete}
@@ -134,7 +135,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
         if (props.value !== undefined) element.value = props.value;
         props.ref?.(element);
       }}
-      class={descriptor().className}
+      class={props.class ? `${descriptor().className} ${props.class}` : descriptor().className}
       data-size={descriptor().size}
       rows={descriptor().rows}
       autocomplete={descriptor().autocomplete}

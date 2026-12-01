@@ -1,15 +1,17 @@
 import '../hooks-panel.css';
-import { Show, createMemo, onSettled, untrack } from 'solid-js';
+import { For, Show, createMemo, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { hooksNoticeOf } from '../hooks-view-core.ts';
 import { hooksSnapshot, onHooksChanged, requestHooksReport } from '../state/collections/hooks.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
+import { HookEditor } from './HookEditor.tsx';
 import { HooksBuiltin } from './HooksBuiltin.tsx';
 import { HooksList } from './HooksList.tsx';
 import { HooksNotes } from './HooksNotes.tsx';
 import { HooksTotals } from './HooksTotals.tsx';
+import { hookEditor } from './hook-editor-state.ts';
 
-export function HooksPage(props: { children: JSX.Element }): JSX.Element {
+export function HooksPage(): JSX.Element {
   const hooks = createSyncedSignal(untrack(hooksSnapshot));
   onSettled(() => {
     const stopListening = onHooksChanged(() => { hooks.update(hooksSnapshot()); });
@@ -17,6 +19,7 @@ export function HooksPage(props: { children: JSX.Element }): JSX.Element {
     return stopListening;
   });
   const report = createMemo(() => hooks.read().report);
+  const openEditors = createMemo(() => [hookEditor.read()].filter((editor) => editor !== null));
   const notice = createMemo(() => hooksNoticeOf(hooks.read()));
   return (
     <div class="hooks-panel">
@@ -26,7 +29,9 @@ export function HooksPage(props: { children: JSX.Element }): JSX.Element {
           fallback={
             <>
               <HooksTotals report={report()} />
-              {props.children}
+              <For each={openEditors()} keyed={(editor) => editor.openId}>
+                {(editor) => <HookEditor editor={editor()} />}
+              </For>
               <HooksList report={report()} />
               <HooksBuiltin report={report()} />
               <HooksNotes report={report()} />

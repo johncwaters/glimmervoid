@@ -8,7 +8,6 @@ import { createSyncedSignal } from '../ui/store-signal.ts';
 type RowRequest = { tone: 'busy' | 'error'; text: string };
 
 export const hooksFilter = createSyncedSignal('');
-export const isHookEditorOpen = createSyncedSignal(false);
 
 const openPreviewIds = new Set<string>();
 const rowRequestById = createSyncedSignal<ReadonlyMap<string, RowRequest>>(new Map());

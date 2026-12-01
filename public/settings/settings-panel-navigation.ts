@@ -3,9 +3,9 @@ import { loadCustomSounds, resolveSoundId } from '../alert-sound.ts';
 import { onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
 import { UPDATES_SECTION_ID } from '../feature-surfaces-core.ts';
 import { isPhoneLayout, onLayoutChange } from '../form-factor.ts';
-import { refreshHooksPage } from '../hooks-panel.ts';
 import { onSoundEnabledChange } from '../mute-button.ts';
 import { parseSettingsSearchHash, settingsSearchHash } from '../settings-link.ts';
+import { requestHooksReport } from '../state/collections/hooks.ts';
 import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { getSoundId } from '../ui-prefs.ts';
 import type { ViewRefreshReason } from '../view-registry-core.ts';
@@ -345,5 +345,5 @@ export function showMountedSettingsPanel(root: HTMLElement) {
 }
 
 export function refreshSettingsView(reason: ViewRefreshReason) {
-  if (selectedPage().id === HOOKS_PAGE_ID) refreshHooksPage(reason);
+  if (selectedPage().id === HOOKS_PAGE_ID) requestHooksReport({ force: reason !== 'shown' });
 }

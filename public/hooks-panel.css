@@ -9,8 +9,6 @@
   gap: 24px;
 }
 
-.hooks-own { display: contents; }
-
 .hooks-section-head {
   display: flex;
   align-items: baseline;
@@ -242,7 +240,12 @@
 .hooks-editor-status,
 .hooks-row-status {
   margin: 0;
+  font-size: var(--type-meta);
+  color: var(--text-muted);
 }
+
+.hooks-editor-status[data-tone="error"],
+.hooks-row-status[data-tone="error"] { color: var(--state-failed); }
 
 .hooks-editor-status[hidden],
 .hooks-row-status[hidden] { display: none; }

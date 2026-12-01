@@ -84,6 +84,10 @@ export const HOOK_TYPE_OPTIONS = Object.freeze([
   { value: 'http', label: 'HTTP', hint: 'POST the event JSON to a URL.' },
 ]);
 
+export const HOOK_TYPES_HINT = HOOK_TYPE_OPTIONS.map((option) => `${option.label}: ${option.hint}`).join(' ');
+export const COMMAND_HINT = 'Runs through the shell with the event JSON on stdin. Exit 2 blocks the action where the event allows it.';
+export const URL_HINT = 'Claude Code POSTs the event JSON to it.';
+
 export const HOOK_TEMPLATES: readonly HookTemplate[] = Object.freeze([
   { id: 'lint', label: 'Lint after edits', draft: { name: 'Lint after edits', event: 'PostToolUse', matcher: 'Edit|Write', type: 'command', command: 'npx biome check --write "$(jq -r .tool_input.file_path)"' } },
   { id: 'notify', label: 'Notify on Stop', draft: { name: 'Notify on Stop', event: 'Stop', matcher: '', type: 'command', command: 'command -v notify-send >/dev/null 2>&1 && notify-send "Claude finished a turn" || { command -v osascript >/dev/null 2>&1 && osascript -e \'display notification "Claude finished a turn" with title "Claude Code"\'; }' } },
@@ -238,6 +242,19 @@ export function missingProjectsLine(hook: HookRecord, projects: HookProject[]): 
 
 export function hookMetaLine(hook: HookRecord, projects: HookProject[]): string {
   return [typeLabel(hook.type), timeoutLabel(hook), scopeLabel(hook, projects)].filter(Boolean).join(' / ');
+}
+
+export function eventDescription(events: HookEvent[], name: string): string {
+  return eventEntry(events, name)?.description ?? '';
+}
+
+export function takesMatcher(events: HookEvent[], name: string): boolean {
+  const entry = eventEntry(events, name);
+  return !entry || !!entry.matcher;
+}
+
+export function withEventMatcher(draft: HookDraft, events: HookEvent[]): HookDraft {
+  return takesMatcher(events, draft.event) ? draft : { ...draft, matcher: '' };
 }
 
 export function emptyDraft(events: HookEvent[]): HookDraft {

@@ -20,7 +20,6 @@
   "public/github/pr-status-icon.ts",
   "public/github/session-pr-chips.ts",
   "public/health-monitor.ts",
-  "public/hooks-panel.ts",
   "public/host-ready/host-ready-rows.ts",
   "public/loading-unlock.ts",
   "public/notifications.ts",

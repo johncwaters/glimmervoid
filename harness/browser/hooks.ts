@@ -215,6 +215,116 @@ async function draftReplacementProblem(page: Page, row: Locator): Promise<string
   return null;
 }
 
+async function leaveAndReturn(page: Page): Promise<void> {
+  const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
+  if (isPhone) {
+    await page.locator('button.phone-nav-item').first().click();
+    await page.locator('.hooks-panel').waitFor({ state: 'hidden', timeout: 5000 });
+    await page.locator(PHONE_MORE_SELECTOR).first().click();
+    await page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
+  }
+  if (!isPhone) {
+    await page.locator(DESKTOP_SETTINGS_TAB_SELECTOR, { hasText: /^Packs$/ }).first().click();
+    await page.locator('.hooks-panel').waitFor({ state: 'hidden', timeout: 5000 });
+    await page.locator(DESKTOP_SETTINGS_TAB_SELECTOR, { hasText: /^Settings$/ }).first().click();
+  }
+  await page.locator('.hooks-panel').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(300);
+}
+
+async function editorProblem(page: Page, suffix: string): Promise<string | null> {
+  const newHook = page.locator('.hooks-panel [data-action="new-hook"]');
+  const editor = page.locator('.hooks-editor');
+  const nameField = editor.locator('input[placeholder="Lint after edits"]');
+  const command = editor.locator('textarea.hooks-command');
+  const dialog = page.locator('dialog.dialog');
+  const hasFocus = (field: Locator): Promise<boolean> => field.evaluate((element) => document.activeElement === element);
+  const isAsked = () => dialog.waitFor({ state: 'visible', timeout: 1000 }).then(() => true, () => false);
+
+  await newHook.click();
+  if (!(await hasFocus(nameField))) return 'New hook leaves the focus outside the name field';
+  await nameField.fill('put back');
+  await nameField.fill('');
+  await page.keyboard.press('Escape');
+  if (await isAsked()) return 'Escape asks about text that was put back';
+  await editor.waitFor({ state: 'detached', timeout: 5000 });
+  if (!(await hasFocus(newHook))) return 'Escape leaves the focus outside New hook';
+
+  await newHook.click();
+  await nameField.fill('typed');
+  await page.keyboard.press('Escape');
+  if (!(await isAsked())) return 'Escape in the editor drops a typed hook without asking';
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached', timeout: 10000 });
+
+  const everyProject = editor.locator('.hooks-projects input[type="checkbox"]').first();
+  if (await everyProject.count() > 0) {
+    await everyProject.click();
+    if (!(await everyProject.isChecked())) return 'All projects can be turned off with no project picked';
+  }
+  const eventSelect = editor.locator('select');
+  const matcher = editor.locator('.ui-field', { hasText: /^Matcher/ }).locator('input');
+  await eventSelect.selectOption('PostToolUse');
+  await matcher.fill('Bash');
+  await eventSelect.selectOption('Stop');
+  if (!(await matcher.isDisabled()) || await matcher.inputValue() !== '') return 'an event with no matcher keeps the typed matcher';
+  await nameField.focus();
+
+  await nameField.evaluate((input) => { input.dataset.harnessKept = 'yes'; });
+  const pushed: PlantedHook = { name: `Planted viewer ${suffix}`, event: 'Stop', type: 'command', command: 'echo viewer', enabled: true };
+  pushed.id = await savePlantedHook(page, pushed);
+  await page.locator(`article.hooks-row[aria-label="${pushed.name}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  if (await nameField.getAttribute('data-harness-kept') !== 'yes') return 'a hook from another viewer rebuilds the form';
+  if (await nameField.inputValue() !== 'typed') return 'a hook from another viewer changes the form';
+  if (!(await hasFocus(nameField))) return 'a hook from another viewer takes the focus out of the form';
+
+  await leaveAndReturn(page);
+  if (await nameField.inputValue() !== 'typed') return 'a view switch loses the draft';
+  if (!(await hasFocus(nameField))) return 'a view switch loses the focus in the form';
+  await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => hooks.applyHooksReport({ type: 'hooks-report', error: 'planted hooks error', hooks: [], builtinByAgent: [], agentNotes: [], events: [], projects: [] }))`);
+  await editor.waitFor({ state: 'detached', timeout: 5000 });
+  await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => hooks.requestHooksReport({ force: true }))`);
+  await editor.waitFor({ state: 'visible', timeout: 5000 });
+  if (await nameField.inputValue() !== 'typed') return 'the unavailable line loses the draft';
+
+  await command.fill('echo kept');
+  await nameField.fill('n'.repeat(65));
+  await page.keyboard.press('Control+Enter');
+  const status = editor.locator('.hooks-editor-status[data-tone="error"]');
+  await status.waitFor({ state: 'visible', timeout: 10000 });
+  if (await command.inputValue() !== 'echo kept' || await nameField.inputValue() !== 'n'.repeat(65)) return 'a refused save loses the typed text';
+  if (await editor.locator('button[data-action="save-hook"]').isDisabled()) return 'a refused save leaves the save button disabled';
+  const dismissNotice = page.locator('#header-error-notice').getByRole('button', { name: 'Dismiss' });
+  if (await dismissNotice.isVisible()) await dismissNotice.click();
+  const savedName = `Planted saved ${suffix}`;
+  await nameField.fill(savedName);
+  await page.keyboard.press('Control+Enter');
+  await editor.waitFor({ state: 'detached', timeout: 10000 });
+  if (!(await hasFocus(newHook))) return 'a save leaves the focus outside New hook';
+
+  const hiddenName = `Planted hidden ${suffix}`;
+  await newHook.click();
+  await nameField.fill(hiddenName);
+  await command.fill('echo hidden');
+  await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => {
+    document.querySelector('.hooks-editor button[data-action="save-hook"]').click();
+    hooks.applyHooksReport({ type: 'hooks-report', error: 'planted hooks error', hooks: [], builtinByAgent: [], agentNotes: [], events: [], projects: [] });
+  })`);
+  await page.locator(`article.hooks-row[aria-label="${hiddenName}"]`).waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForTimeout(300);
+  if (await editor.count() > 0) return 'a save under the unavailable line leaves the editor open';
+  if (!(await hasFocus(newHook))) return 'a save under the unavailable line leaves the focus outside New hook';
+
+  for (const name of [pushed.name, savedName, hiddenName]) {
+    const row = page.locator(`article.hooks-row[aria-label="${name}"]`);
+    await row.locator('button[data-action="delete-hook"]').click();
+    await dialog.locator('[data-action="confirm-dialog"]').click();
+    await row.waitFor({ state: 'detached', timeout: 10000 });
+    await dialog.waitFor({ state: 'detached', timeout: 10000 });
+  }
+  return null;
+}
+
 export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
   const suffix = crypto.randomUUID().slice(0, 8);
   const createdName = `Harness lint hook ${suffix}`;
@@ -242,6 +352,9 @@ export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
 
     const ownProblem = await ownHooksProblem(page, suffix);
     if (ownProblem) return { ok: false, detail: ownProblem };
+
+    const formProblem = await editorProblem(page, suffix);
+    if (formProblem) return { ok: false, detail: formProblem };
 
     const replacementProblem = await draftReplacementProblem(page, createdRow);
     if (replacementProblem) return { ok: false, detail: replacementProblem };

@@ -8,7 +8,7 @@ import { Button } from '../ui/Button.tsx';
 import { Combobox } from '../ui/Combobox.tsx';
 import { Listbox } from '../ui/Listbox.tsx';
 import { Segmented } from '../ui/Segmented.tsx';
-import { ActionStatusLine } from './ActionStatusLine.tsx';
+import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { ADD_SESSION_PLACES } from './add-session-picker-core.ts';
 import type {
   AccountSlotOption,
@@ -96,7 +96,7 @@ export function AddSessionPanel(props: AddSessionPanelProps): JSX.Element {
   };
   const scanRow = () => (
     <div class="add-session-scan">
-      <ActionStatusLine tone={props.scanStatusTone} text={props.scanStatusText} />
+      <ActionStatusLine class="dialog-hint add-session-status" tone={props.scanStatusTone} text={props.scanStatusText} />
       <Button variant="secondary" size="small" label="Scan again" onClick={() => props.onScanAgain()} />
     </div>
   );

@@ -5,6 +5,7 @@ import { paintActionStatus } from '../action-status.ts';
 interface ActionStatusLineProps {
   tone: 'busy' | 'error' | null;
   text: string;
+  class: string;
 }
 
 export function ActionStatusLine(props: ActionStatusLineProps): JSX.Element {
@@ -21,7 +22,7 @@ export function ActionStatusLine(props: ActionStatusLineProps): JSX.Element {
         lineEl = element;
         element.setAttribute('role', 'status');
       }}
-      class="dialog-hint add-session-status"
+      class={props.class}
       hidden={props.text === ''}
     />
   );

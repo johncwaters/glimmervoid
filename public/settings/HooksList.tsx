@@ -1,7 +1,6 @@
 import { For, Match, Show, Switch, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { projectsOf } from '../dom-helpers.ts';
-import { openEditor } from '../hooks-panel.ts';
 import { FILTER_EMPTY_TEXT, FILTER_PLACEHOLDER, HOOKS_EMPTY_TEXT, NEW_HOOK_TITLE, YOUR_HOOKS_TITLE, eventsOf, filterHooks, groupHooksByEvent, hooksOf, showsFilter, sortHooks } from '../hooks-view-core.ts';
 import type { HookProject, HooksReport } from '../hooks-view-core.ts';
 import { PLUS_ICON_PATH, createLineIcon } from '../svg-dom.ts';
@@ -10,7 +9,8 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
 import { HookRow } from './HookRow.tsx';
 import { HooksTemplates } from './HooksTemplates.tsx';
-import { hooksFilter, isHookEditorOpen, placeNewHookButton } from './hooks-list-state.ts';
+import { hookEditor, openEditor } from './hook-editor-state.ts';
+import { hooksFilter, placeNewHookButton } from './hooks-list-state.ts';
 
 export function HooksList(props: { report: HooksReport | null }): JSX.Element {
   let newHookButton: HTMLButtonElement | null = null;
@@ -24,12 +24,10 @@ export function HooksList(props: { report: HooksReport | null }): JSX.Element {
     <section class="hooks-section">
       <div class="hooks-section-head">
         <h2 class="hooks-section-title">{YOUR_HOOKS_TITLE}</h2>
-        <Button ref={(element) => { newHookButton = element; }} variant="primary" size="small" label={NEW_HOOK_TITLE} icon={createLineIcon(PLUS_ICON_PATH)} action="new-hook" disabled={isHookEditorOpen.read()} onClick={() => openEditor(null)} />
+        <Button ref={(element) => { newHookButton = element; }} variant="primary" size="small" label={NEW_HOOK_TITLE} icon={createLineIcon(PLUS_ICON_PATH)} action="new-hook" disabled={hookEditor.read() !== null} onClick={() => openEditor(null)} />
       </div>
       <Show when={showsFilter(hooks())}>
-        <div class="hooks-filter">
-          <TextInput type="search" size="small" value={hooksFilter.read()} placeholder={FILTER_PLACEHOLDER} label={FILTER_PLACEHOLDER} onInput={(value) => hooksFilter.update(value)} />
-        </div>
+        <TextInput class="hooks-filter" type="search" size="small" value={hooksFilter.read()} placeholder={FILTER_PLACEHOLDER} label={FILTER_PLACEHOLDER} onInput={(value) => hooksFilter.update(value)} />
       </Show>
       <div class="hooks-list-yours">
         <Switch

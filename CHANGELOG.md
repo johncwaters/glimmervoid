@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An answer refused in Studio comes back as you left it.** When an answer does not go through, its card returns with the message, fields, picks and earlier answers you gave, so you can send it again, and the reason shows once, at the top of the window.
 - **The question about unsaved hook changes fits every case.** It now asks "Lose the unsaved changes?", because Edit, Duplicate and a template replace the hook and do not close the editor.
 - **A change to one hook leaves the others alone.** On Settings, Hooks, turning a hook on or off from the keyboard keeps you on its switch; before, its row was redrawn and the focus was lost.
+- **A saved hook leaves you on New hook every time.** When Settings, Hooks shows that the hooks are unavailable while a save is on its way, the focus now goes to New hook once the list is back.
+- **The hook form has one save button.** It reads "Save hook" for a new hook and for a saved one.
 
 ### Removed
 

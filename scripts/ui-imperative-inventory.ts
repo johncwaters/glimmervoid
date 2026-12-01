@@ -43,7 +43,6 @@ const CONVERSION_QUEUE_ROWS: readonly { row: number; label: string; includes: (r
   { row: 1, label: 'public/session-card/ (not terminal.ts)', includes: (repoPath) => repoPath.startsWith('public/session-card/') && repoPath !== 'public/session-card/terminal.ts', planElCount: 117 },
   { row: 2, label: 'public/focus-view/', includes: (repoPath) => repoPath.startsWith('public/focus-view/'), planElCount: 20 },
   { row: 3, label: 'public/onboarding/', includes: (repoPath) => repoPath.startsWith('public/onboarding/'), planElCount: 61 },
-  { row: 4, label: 'public/hooks-panel.ts', includes: (repoPath) => repoPath === 'public/hooks-panel.ts', planElCount: 38 },
   { row: 5, label: 'public/packs/', includes: (repoPath) => repoPath.startsWith('public/packs/'), planElCount: 72 },
   { row: 6, label: 'public/secrets/', includes: (repoPath) => repoPath.startsWith('public/secrets/'), planElCount: 47 },
   {

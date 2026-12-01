@@ -30,7 +30,7 @@ import { mountIsland } from '../ui/island.ts';
 import { Listbox } from '../ui/Listbox.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tabs } from '../ui/Tabs.tsx';
-import { ActionStatusLine } from './ActionStatusLine.tsx';
+import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { AddSessionPanel } from './AddSessionPanel.tsx';
 import {
   ADD_SESSION_PANEL_ID,
@@ -494,7 +494,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         </div>
       </div>
       <div class="dialog-actions add-session-actions" id="add-session-actions">
-        <ActionStatusLine tone={display().startStatusTone} text={display().startStatusText} />
+        <ActionStatusLine class="dialog-hint add-session-status" tone={display().startStatusTone} text={display().startStatusText} />
         <Show when={props.onCancel}>
           {(onCancel) => <Button variant="secondary" label="Cancel" onClick={() => onCancel()()} />}
         </Show>

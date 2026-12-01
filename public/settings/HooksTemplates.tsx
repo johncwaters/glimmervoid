@@ -1,9 +1,9 @@
 import { For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { openEditor } from '../hooks-panel.ts';
 import { HOOK_TEMPLATES, TEMPLATES_LABEL, templateDraft } from '../hooks-view-core.ts';
 import type { HookEvent } from '../hooks-view-core.ts';
 import { Button } from '../ui/Button.tsx';
+import { openEditor } from './hook-editor-state.ts';
 
 export function HooksTemplates(props: { events: HookEvent[] }): JSX.Element {
   return (
