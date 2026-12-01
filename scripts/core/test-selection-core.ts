@@ -18,6 +18,8 @@ const GLOBAL_TEST_INFRASTRUCTURE_PATHS: readonly string[] = [
   ISOLATE_HOME_PATH,
 ];
 
+const VERSIONED_PACKAGE_PATHS: ReadonlySet<string> = new Set(['package.json', 'package-lock.json']);
+
 const FIXTURE_PATH_PATTERN = /(?:tests\/)?fixtures\/([A-Za-z0-9._/-]+)/g;
 const FIXTURE_JOIN_PATTERN = /['"]fixtures['"]\s*,\s*['"]([A-Za-z0-9._-]+)['"]/g;
 const FIXTURE_FILENAME_PATTERN = /['"]([A-Za-z0-9._-]+\.(?:jsonl|json|txt|toml|pptx|py|go|rs|scip|md|yaml|yml|ts|js))['"]/g;
@@ -108,6 +110,29 @@ function pureUnitTestsIn({
   const pathsNamingOtherModules = [...specifiersByPath].filter(([, specifiers]) => specifiers.some(namesModuleOutsidePureSets)).map(([sourcePath]) => sourcePath);
   const pathsReachingOtherModules = originByDependentPath(dependentsByPath, pathsNamingOtherModules);
   return testFiles.filter((testFile) => !pathsReachingOtherModules.has(testFile)).sort();
+}
+
+function packageTextWithoutVersion(packageText: string): string | null {
+  try {
+    const manifest = JSON.parse(packageText);
+    delete manifest.version;
+    delete manifest.packages?.['']?.version;
+    return JSON.stringify(manifest);
+  } catch {
+    return null;
+  }
+}
+
+function withoutVersionBumps(
+  changedPaths: readonly string[],
+  readBefore: (repoPath: string) => string | null,
+  readAfter: (repoPath: string) => string | null,
+): string[] {
+  return changedPaths.filter((changedPath) => {
+    if (!VERSIONED_PACKAGE_PATHS.has(changedPath)) return true;
+    const manifestBefore = packageTextWithoutVersion(readBefore(changedPath) ?? '');
+    return manifestBefore === null || manifestBefore !== packageTextWithoutVersion(readAfter(changedPath) ?? '');
+  });
 }
 
 function globalInfrastructureTriggerOf(changedPaths: readonly string[]): string | null {
@@ -314,5 +339,6 @@ export {
   pureUnitTestsIn,
   repoImportGraphOf,
   selectCoveringTests,
+  withoutVersionBumps,
 };
 export type { SelectedTest, TestSelectionInput, TestSelectionResult };

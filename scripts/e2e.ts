@@ -5,13 +5,14 @@ import path from 'node:path';
 import { readImportsMap } from '../server/change-map/core/change-map-core.ts';
 import { buildImportGraph, extractImportSpecifiers } from '../server/core/import-graph-core.ts';
 import { selectScenarios } from './core/e2e-selection-core.ts';
+import { withoutVersionBumps } from './core/test-selection-core.ts';
 import type { ScenarioSeeds, SelectedScenario } from './core/e2e-selection-core.ts';
 import { clock } from '../shared/clock.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SCENARIO_DIRECTORY = 'tests/e2e';
 const SCENARIO_SUFFIX = '.e2e.ts';
-const SHARED_SUPPORT_PATHS = ['tests/e2e/support/', 'tests/helpers/', 'scripts/e2e.ts', 'scripts/core/e2e-selection-core.ts', 'package.json', 'package-lock.json', '.nvmrc'];
+const SHARED_SUPPORT_PATHS = ['tests/e2e/support/', 'tests/helpers/', 'scripts/e2e.ts', 'scripts/core/e2e-selection-core.ts', 'scripts/core/test-selection-core.ts', 'package.json', 'package-lock.json', '.nvmrc'];
 const SCENARIO_SEEDS_DECLARATION = /const SCENARIO_SEEDS = \[([^\]]*)\]/;
 const COHERENCE_CLI = 'node_modules/@posthog/coherence/dist/cli.js';
 const COHERENCE_DEADLINE_MS = 120_000;
@@ -59,7 +60,11 @@ function changedPathsSince(commit: string): string[] | null {
   const changedTrackedPaths = gitLines(['diff', '--name-only', mergeBase]);
   const untrackedPaths = gitLines(['ls-files', '--others', '--exclude-standard']);
   if (changedTrackedPaths === null || untrackedPaths === null) return null;
-  return [...new Set([...changedTrackedPaths, ...untrackedPaths])];
+  return withoutVersionBumps(
+    [...new Set([...changedTrackedPaths, ...untrackedPaths])],
+    (repoPath) => gitLines(['show', `${mergeBase}:${repoPath}`])?.join('\n') ?? null,
+    (repoPath) => fs.existsSync(path.join(REPO_ROOT, repoPath)) ? fs.readFileSync(path.join(REPO_ROOT, repoPath), 'utf8') : null,
+  );
 }
 
 function economyClosureOf(changedPaths: readonly string[]): Set<string> | null {

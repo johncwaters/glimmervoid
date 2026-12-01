@@ -76,13 +76,30 @@ function findTestRunDispatchedSince(commitSha: string, dispatchedAt: Date): stri
   return null;
 }
 
+function dispatchTestRun(commitSha: string): string | null {
+  run(`git push origin ${commitSha}:refs/heads/${TEST_BRANCH}`);
+  try {
+    const dispatchedAt = new Date(clock.nowMs() - TEST_RUN_CLOCK_SKEW_MS);
+    run(`gh workflow run ${TEST_WORKFLOW} --ref ${TEST_BRANCH}`);
+    return findTestRunDispatchedSince(commitSha, dispatchedAt);
+  } finally {
+    deleteTestBranch();
+  }
+}
+
+function deleteTestBranch(): void {
+  try {
+    run(`git push origin --delete ${TEST_BRANCH}`);
+  } catch {
+    console.error(`WARNING: could not delete ${TEST_BRANCH} on origin; delete it by hand.`);
+  }
+}
+
 function requirePassingTestRun(commitSha: string): void {
   console.log(`\n==> Running ${TEST_WORKFLOW} on ${commitSha} before tagging...`);
-  const dispatchedAt = new Date(clock.nowMs() - TEST_RUN_CLOCK_SKEW_MS);
-  run(`gh workflow run ${TEST_WORKFLOW} --ref ${RELEASE_BRANCH}`);
-  const testRunId = findTestRunDispatchedSince(commitSha, dispatchedAt);
+  const testRunId = dispatchTestRun(commitSha);
   if (testRunId === null) {
-    console.error(`ERROR: no ${TEST_WORKFLOW} run started on ${commitSha}; ${RELEASE_BRANCH} likely moved past it. Nothing was tagged. Rebase onto ${RELEASE_UPSTREAM} and run npm run release again.`);
+    console.error(`ERROR: no ${TEST_WORKFLOW} run started on ${commitSha}, so nothing was tagged. Run npm run release again.`);
     process.exit(1);
   }
   try {
@@ -97,6 +114,7 @@ const testedCommit = runCapture('git rev-parse HEAD');
 const VERSION = pkg.version;
 const TAG = `v${VERSION}`;
 const RELEASE_BRANCH = 'main';
+const TEST_BRANCH = `release-test/${TAG}`;
 const RELEASE_UPSTREAM = `origin/${RELEASE_BRANCH}`;
 const SECURITY_HEADING = /^### Security\b/m;
 const TEST_WORKFLOW = 'test.yml';
@@ -123,8 +141,9 @@ if (status) {
 }
 
 run(`git fetch origin ${RELEASE_BRANCH}`);
-if (!isAncestor(RELEASE_UPSTREAM, 'HEAD')) {
-  console.error(`ERROR: HEAD is behind or has diverged from ${RELEASE_UPSTREAM}. Rebase onto ${RELEASE_UPSTREAM} and re-check before releasing.`);
+const isOnMain = isAncestor(testedCommit, RELEASE_UPSTREAM);
+if (!isOnMain && !isAncestor(RELEASE_UPSTREAM, testedCommit)) {
+  console.error(`ERROR: HEAD has diverged from ${RELEASE_UPSTREAM}. Rebase onto ${RELEASE_UPSTREAM} and re-check before releasing.`);
   process.exit(1);
 }
 
@@ -166,10 +185,18 @@ if (runCapture('git rev-parse HEAD') !== testedCommit) {
   console.error(`ERROR: the checkout moved off ${testedCommit} while the release checks ran, so nothing was pushed or tagged. Run npm run release again.`);
   process.exit(1);
 }
-console.log(`\n==> Pushing ${testedCommit} to GitHub...`);
-run(`git push origin ${testedCommit}:refs/heads/${RELEASE_BRANCH}`);
+if (!isOnMain) {
+  console.log(`\n==> Pushing ${testedCommit} to GitHub...`);
+  run(`git push origin ${testedCommit}:refs/heads/${RELEASE_BRANCH}`);
+}
 
 requirePassingTestRun(testedCommit);
+
+run(`git fetch origin ${RELEASE_BRANCH}`);
+if (!isAncestor(testedCommit, RELEASE_UPSTREAM)) {
+  console.error(`ERROR: ${RELEASE_UPSTREAM} no longer contains ${testedCommit}, so nothing was tagged.`);
+  process.exit(1);
+}
 
 console.log(`\n==> Tagging ${TAG} at ${testedCommit}...`);
 run(`git tag -a ${TAG} ${testedCommit} -m "Glimmervoid ${TAG}"`);

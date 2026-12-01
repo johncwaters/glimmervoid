@@ -6,6 +6,7 @@ import {
   ISOLATE_HOME_PATH,
   extractFixtureKeys,
   selectCoveringTests,
+  withoutVersionBumps,
 } from '../scripts/core/test-selection-core.ts';
 
 test('selectCoveringTests resolves transitive imports, direct test edits, fixtures, cap escalation, uncovered paths, and public folder notices', () => {
@@ -89,4 +90,13 @@ test('selectCoveringTests resolves transitive imports, direct test edits, fixtur
     filesByFixtureKey,
   });
   assert.equal(escalatedByInfra.escalatedToFullSuite, true);
+});
+
+test('withoutVersionBumps drops a package file only when its own version is all that changed', () => {
+  const before = JSON.stringify({ version: '1.0.0', packages: { '': { version: '1.0.0' }, 'node_modules/dep': { version: '2.0.0' } } });
+  const pathsLeftAfter = (after: string | null) => withoutVersionBumps(['package-lock.json', 'CHANGELOG.md'], () => before, () => after);
+  assert.deepEqual(pathsLeftAfter(before.replaceAll('1.0.0', '1.1.0')), ['CHANGELOG.md']);
+  for (const otherChange of [before.replace('2.0.0', '2.0.1'), '{', null]) {
+    assert.deepEqual(pathsLeftAfter(otherChange), ['package-lock.json', 'CHANGELOG.md']);
+  }
 });

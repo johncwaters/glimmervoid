@@ -12,6 +12,7 @@ import {
   globalInfrastructureTriggerOf,
   repoImportGraphOf,
   selectCoveringTests,
+  withoutVersionBumps,
 } from './core/test-selection-core.ts';
 import type { TestSelectionResult } from './core/test-selection-core.ts';
 
@@ -79,7 +80,11 @@ function changedPathsSince(requestedCommit: string | null): string[] | null {
   const changedTrackedPaths = gitLines(['diff', '--name-only', mergeBase]);
   const untrackedPaths = gitLines(['ls-files', '--others', '--exclude-standard']);
   if (changedTrackedPaths === null || untrackedPaths === null) return null;
-  return [...new Set([...changedTrackedPaths, ...untrackedPaths])];
+  return withoutVersionBumps(
+    [...new Set([...changedTrackedPaths, ...untrackedPaths])],
+    (repoPath) => gitLines(['show', `${mergeBase}:${repoPath}`])?.join('\n') ?? null,
+    (repoPath) => fs.existsSync(path.join(REPO_ROOT, repoPath)) ? fs.readFileSync(path.join(REPO_ROOT, repoPath), 'utf8') : null,
+  );
 }
 
 function readRepoJson(repoPath: string): unknown {
