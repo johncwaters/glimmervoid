@@ -1,6 +1,5 @@
 import { defineAction } from '../define-action.ts';
-import sessionsCollection, { applyChatStopReply } from '../collections/sessions.ts';
-import { applyOptimisticChatStop } from '../sessions-core.ts';
+import type { ActionResult } from '../define-action.ts';
 
 interface ChatStopInput {
   id: string;
@@ -8,22 +7,12 @@ interface ChatStopInput {
   askedFrom?: 'chat-page';
 }
 
+const stopInFlightByTarget = new Map<string, Promise<ActionResult>>();
+
 const chatStopAction = defineAction<ChatStopInput>({
   type: 'chat-stop',
   payload: ({ id, entryId }) => (entryId === undefined ? { id } : { id, entryId }),
-  optimistic: ({ id, askedFrom }, apply) => {
-    if (askedFrom === 'chat-page') return;
-    apply(sessionsCollection, (draft) => {
-      applyOptimisticChatStop(draft, id);
-    });
-  },
   isReplyOk: (reply) => reply.type === 'session-action-result' && reply.ok,
-  onReply: (reply, { id, askedFrom }) => {
-    if (askedFrom === 'chat-page') return;
-    if (reply.type === 'session-action-result' && reply.ok) {
-      applyChatStopReply(reply, id);
-    }
-  },
   noticeSource: 'Chat',
   rollbackNotice: (error, input, failure) => {
     const detail = error instanceof Error ? error.message : String(error);
@@ -31,5 +20,14 @@ const chatStopAction = defineAction<ChatStopInput>({
     return `Could not stop turn: ${detail}`;
   },
 });
+
+export function runChatStop(input: ChatStopInput): Promise<ActionResult> {
+  const target = `${input.id}\n${input.entryId ?? ''}`;
+  const alreadyInFlight = stopInFlightByTarget.get(target);
+  if (alreadyInFlight !== undefined) return alreadyInFlight;
+  const sent = chatStopAction(input).finally(() => stopInFlightByTarget.delete(target));
+  stopInFlightByTarget.set(target, sent);
+  return sent;
+}
 
 export default chatStopAction;

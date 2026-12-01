@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import type { CLIENT_MESSAGE_CLASS, CollectionName } from '#shared/contracts/control/message-classes.ts';
 import type { Layout } from './cases-core.ts';
@@ -2207,18 +2208,16 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx, check) {
       const { page, sessionId, faults } = ctx;
+      let stopRequestCount = 0;
       await preloadModules(page, [MODULE_URLS.ingest, MODULE_URLS.seq, MODULE_URLS.sessionsCollection, MODULE_URLS.chatStop]);
       if (check === 'C1' || check === 'C5') {
-        faults.stubRequestReply('chat-stop', (_frame, nextSeq) => ({
-          reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
-          push: {
-            type: 'session-status',
-            id: sessionId,
-            session: 'continuity',
-            timestamp: Date.now(),
-            transition: { from: 'RUNNING', to: 'IDLE', event: 'stop' },
-          },
-        }));
+        faults.stubRequestReply('chat-stop', (_frame, nextSeq) => {
+          stopRequestCount += 1;
+          return {
+            reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
+            push: { type: 'hooks-updated', count: 0 },
+          };
+        });
       }
       await page.evaluate(({ ingestUrl, seqUrl, sessionsUrl, actionUrl, targetSessionId }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
@@ -2234,17 +2233,24 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
         });
         const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, { state: string }> } };
         const readState = (): string => sessions.state.byId[targetSessionId]?.state ?? '';
+        let isInFlight = false;
         Reflect.set(window, '__continuityActiveAction', {
-          readValue: readState,
-          isOptimisticShown: () => readState() === 'IDLE',
+          readValue: () => (isInFlight ? `in-flight ${readState()}` : readState()),
+          isOptimisticShown: () => isInFlight && readState() === 'RUNNING',
           fire: () => {
-            const runAction = cache[actionUrl].default as (input: { id: string }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({ id: targetSessionId }));
+            const runAction = cache[actionUrl].runChatStop as (input: { id: string }) => Promise<unknown>;
+            isInFlight = true;
+            Reflect.set(window, '__continuityActionPromise', Promise.all([runAction({ id: targetSessionId }), runAction({ id: targetSessionId })]).finally(() => { isInFlight = false; }));
           },
         });
       }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, sessionsUrl: MODULE_URLS.sessionsCollection, actionUrl: MODULE_URLS.chatStop, targetSessionId: sessionId });
       return {
         cleanup: async () => {
+          const stateAfterStop = await page.evaluate(({ sessionsUrl, targetSessionId }) => {
+            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
+            const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, { state: string }> } };
+            return sessions.state.byId[targetSessionId]?.state;
+          }, { sessionsUrl: MODULE_URLS.sessionsCollection, targetSessionId: sessionId });
           await page.evaluate(({ ingestUrl, seqUrl, targetSessionId }) => {
             const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
             const ingestControlMessage = cache[ingestUrl].ingestControlMessage as (msg: Record<string, unknown>) => string;
@@ -2258,6 +2264,8 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
               transition: { from: 'RUNNING', to: 'IDLE', event: 'cleanup' },
             });
           }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, targetSessionId: sessionId });
+          assert.equal(stateAfterStop, 'RUNNING', 'a Stop writes no state: the record says what the server last reported');
+          assert.equal(stopRequestCount, check === 'C2' ? 0 : 1, 'a second Stop while the first is in flight sends nothing');
         },
       };
     },

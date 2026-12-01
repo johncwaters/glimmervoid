@@ -26,7 +26,7 @@ import { sessionUIs } from '../session-card/card-registry.ts';
 import branchSpawnAction from '../state/actions/branch-spawn.ts';
 import chatCancelAction from '../state/actions/chat-cancel.ts';
 import chatSendAction from '../state/actions/chat-send.ts';
-import chatStopAction from '../state/actions/chat-stop.ts';
+import { runChatStop } from '../state/actions/chat-stop.ts';
 import studioProgressAskAction from '../state/actions/studio-progress-ask.ts';
 import {
   createChatOutboxProjection,
@@ -616,7 +616,7 @@ function Dock(props: DockProps): JSX.Element {
 
   const handleComposerStop = (): void => {
     const sessionId = addressedSessionIdOf(addressState.peek(), props.session.sessionId);
-    if (sessionId !== null) void chatStopAction({ id: sessionId });
+    if (sessionId !== null) void runChatStop({ id: sessionId });
   };
 
   onSettled(() => {

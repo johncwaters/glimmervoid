@@ -72,15 +72,6 @@ export function requestConversations(sessionId: string, timeoutMs: number): Prom
   return sendControlRequest('list-conversations', { id: sessionId }, { timeoutMs });
 }
 
-export function applyChatStopReply(reply: ServerMessage, sessionId: string): void {
-  activeApplyContext = { confirmedChatStopSessionId: sessionId };
-  try {
-    applyCollectionServerMessage('sessions', reply);
-  } finally {
-    activeApplyContext = {};
-  }
-}
-
 export function applyApprovalDecisionReply(reply: ServerMessage, sessionId: string): void {
   activeApplyContext = { confirmedApprovalSessionId: sessionId };
   try {

@@ -183,7 +183,6 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
 }
 
 export interface SessionsApplyContext {
-  confirmedChatStopSessionId?: string;
   confirmedApprovalSessionId?: string;
 }
 
@@ -194,9 +193,6 @@ export function applySessionsServerMessage(
   context: SessionsApplyContext = {},
 ): void {
   if (message.type === 'session-action-result') {
-    if (message.ok && context.confirmedChatStopSessionId) {
-      applyOptimisticChatStop(draft, context.confirmedChatStopSessionId);
-    }
     if (message.ok && context.confirmedApprovalSessionId) {
       applyOptimisticApprovalDecision(draft, context.confirmedApprovalSessionId);
     }
@@ -284,15 +280,6 @@ export function applyOptimisticSessionRestart(
   record.failureReason = null;
   record.unseenOutcome = null;
   record.pendingPromptKind = null;
-}
-
-export function applyOptimisticChatStop(
-  draft: SessionsCollectionState,
-  sessionId: string,
-): void {
-  const record = draft.byId[sessionId];
-  if (!record) return;
-  record.state = STATES.IDLE;
 }
 
 export function applyOptimisticApprovalDecision(
