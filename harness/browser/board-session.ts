@@ -40,9 +40,16 @@ const REFUSED_AGENT_LIST_TEXT = 'The harness refused the agent list.';
 const REFUSED_AGENT_SWITCH_TEXT = 'The harness refused the agent switch.';
 const REFUSED_ANSWER_TEXT = 'The harness refused the answer.';
 const STALE_REFUSED_ANSWER_TEXT = 'The harness refused an answer sent before Studio closed.';
+const REFUSED_MESSAGE_TEXT = 'The harness refused the message.';
+const REFUSED_PLAN_TEXT = 'The harness refused the plan answer.';
+const REFUSED_SET_TEXT = 'The harness refused the set.';
+const TYPED_MESSAGE = 'Read the staging notes instead.';
+const TYPED_FEEDBACK = 'Split the second step.';
+const SOCKET_DOWN_MS = 4000;
+const CLOSED_SOCKET_TEXT = 'Not connected to the server';
 const ALLOWED_PERMISSION_REPLY = 'The operator picked allow-once.';
 
-type StudioControlFaults = Pick<ControlFaultController, 'setPushDelayMs' | 'setReplyDelayMs' | 'failRequestType' | 'clearFailedRequestTypes' | 'stubRequestReply' | 'clearStubbedReplies'>;
+type StudioControlFaults = Pick<ControlFaultController, 'setPushDelayMs' | 'setReplyDelayMs' | 'failRequestType' | 'clearFailedRequestTypes' | 'stubRequestReply' | 'clearStubbedReplies' | 'dropControlSocketFor' | 'startCountingClientFrames' | 'stopCountingClientFrames'>;
 
 interface Box {
   x: number;
@@ -544,9 +551,7 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   const branchCard = root.locator('.bs-card[data-branch]:not([hidden])').first();
   await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.equal(await branchCard.locator('.bs-card-misfit:not([hidden])').textContent(), DIRECTOR_MISFIT_TEXT, 'a branch turn the Director judges off its task flags the card with the reason');
-  const wireEnds = await pollFor('the opened branch card to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
-  const branchCardBounds = await branchCard.boundingBox();
-  assert.ok(branchCardBounds, 'the opened branch card is laid out');
+  const { card: branchCardBounds, ...wireEnds } = await pollFor('the opened branch card to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireAndCardOf(page));
   const branchSessionId = await branchCard.getAttribute('data-session-id');
   assert.ok(branchSessionId, 'the opened branch card names its session');
   const branchBoxId = await branchBoxIdOf(page, branchSessionId);
@@ -753,7 +758,7 @@ async function verifyOnePressSwitchesCardMenu(page: Page, root: Locator): Promis
     stage.append(host);
     view.append(stage);
     const ignore = () => undefined;
-    const waits = { elements: () => [], sync: ignore, isAsking: () => false, answer: ignore, close: ignore };
+    const waits = { element: document.createElement('div'), sync: ignore, isAsking: () => false, answer: ignore, close: ignore };
     const cards = mountAgentCardsIsland(host, stage, { address: ignore, restart: ignore, switchAccount: ignore, pickAgent: ignore, close: async () => null, toggleOpened: ignore, toggleRepoMenu: ignore, answer: ignore });
     const boxes = [{ x: 60, y: 60, width: 160, height: 60 }, { x: 660, y: 60, width: 160, height: 60 }];
     const models = ['first', 'second'].map((sessionId) => ({ sessionId, name: sessionId, agentId: 'claude-code', isMain: false, repoLabel: null, isBranch: true, boxIds: [sessionId], phase: 'working', beat: null, digest: null, misfit: null, failure: null, canPickAgent: false, waits, isAsking: false, isOpened: true }));
@@ -1137,14 +1142,111 @@ async function shownStudioNoticeTextsOf(page: Page): Promise<string[]> {
   }));
 }
 
-async function verifyAllowedPermissionReachesAgent(root: Locator): Promise<void> {
+async function assertOnlyTheHeaderNames(page: Page, refusalText: string): Promise<void> {
+  const noticesNamingTheRefusal = (await visibleNoticeTextsOf(page)).filter((text) => text.includes(refusalText));
+  assert.equal(noticesNamingTheRefusal.length, 1, `a refused answer raises exactly one notice (${JSON.stringify(noticesNamingTheRefusal)})`);
+  const studioNoticeTexts = await shownStudioNoticeTextsOf(page);
+  assert.equal(studioNoticeTexts.some((text) => text.includes(refusalText)), false, `Studio does not repeat the refusal inline (${JSON.stringify(studioNoticeTexts)})`);
+  await dismissOrdinaryNotice(page);
+}
+
+async function pressAndBeRefused(page: Page, root: Locator, requestType: string, refusalText: string, controlFaults: StudioControlFaults, press: () => Promise<void>): Promise<void> {
+  await recordStudioNoticeTexts(root);
+  controlFaults.failRequestType(requestType, refusalText);
+  try {
+    await press();
+    await page.locator('#header-error-notice', { hasText: refusalText }).waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
+  } finally {
+    controlFaults.clearFailedRequestTypes();
+  }
+}
+
+async function verifyClosedSocketPressIsNeverSent(page: Page, requestType: string, heldCard: Locator, pressedControl: Locator, controlFaults: StudioControlFaults): Promise<void> {
+  controlFaults.startCountingClientFrames();
+  const socketBack = controlFaults.dropControlSocketFor(SOCKET_DOWN_MS);
+  await page.locator('#connection-status:not([data-state="connected"])').waitFor({ state: 'attached', timeout: SOCKET_DOWN_MS });
+  await pressedControl.dispatchEvent('click');
+  await socketBack;
+  await delay(ADDRESS_SETTLE_MS);
+  const sentAnswers = controlFaults.stopCountingClientFrames().filter((frameType) => frameType === requestType);
+  assert.equal(sentAnswers.length, 0, `${requestType}: an answer pressed on a closed socket is never sent`);
+  await page.locator('#header-error-notice', { hasText: CLOSED_SOCKET_TEXT }).waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await heldCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await heldCard.count(), 1, `${requestType}: an answer pressed on a closed socket shows its card again, unanswered, once`);
+  await dismissOrdinaryNotice(page);
+}
+
+async function verifyRefusedMessageKeepsItsText(page: Page, root: Locator, heldPermission: Locator, controlFaults: StudioControlFaults): Promise<void> {
+  const messageInput = heldPermission.getByLabel('Message for the agent');
+  await messageInput.fill(TYPED_MESSAGE);
+  await pressAndBeRefused(page, root, 'decide-approval', REFUSED_MESSAGE_TEXT, controlFaults, () => messageInput.press('Enter'));
+  await heldPermission.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await heldPermission.count(), 1, 'a refused message shows its permission again, undecided, once');
+  assert.equal(await messageInput.inputValue(), TYPED_MESSAGE, 'a refused message keeps its text');
+  assert.equal(await messageInput.evaluate((input) => input === document.activeElement), true, 'a refused message has the focus again');
+  assert.equal(await heldPermission.getByRole('button', { name: /^Deny with message/ }).isEnabled(), true, 'a refused message can be sent again as it stands');
+  await assertOnlyTheHeaderNames(page, REFUSED_MESSAGE_TEXT);
+  await messageInput.fill('');
+}
+
+async function holdAskInPage(page: Page, sessionId: string, ask: { approval: Record<string, unknown> | null; planGate: Record<string, unknown> | null }): Promise<void> {
+  await page.evaluate(async ({ askedSessionId, heldAsk }) => {
+    const chatPageUrl = '/chat/chat-page.ts';
+    const studioUrl = '/board-session/board-session-signals.ts';
+    const { noteChatApproval, noteChatPlanGate } = await import(chatPageUrl);
+    const { noteBoardSessionStatusChanged } = await import(studioUrl);
+    noteChatApproval(askedSessionId, heldAsk.approval);
+    noteChatPlanGate(askedSessionId, heldAsk.planGate);
+    noteBoardSessionStatusChanged(askedSessionId);
+  }, { askedSessionId: sessionId, heldAsk: ask });
+}
+
+async function verifyRefusedPlanAndSetComeBackWhole(page: Page, root: Locator, controlFaults: StudioControlFaults): Promise<void> {
+  const mainCard = root.locator('.bs-card[data-main]').first();
+  const sessionId = await mainCard.getAttribute('data-session-id');
+  assert.ok(sessionId, 'the Orchestrator card names its session');
+  const optionsOf = (labels: readonly string[]) => labels.map((label) => ({ label, description: '' }));
+  const questions = [
+    { question: 'Which shop?', header: 'Shop', multiSelect: false, options: optionsOf(['North', 'South']) },
+    { question: 'Which parts?', header: 'Parts', multiSelect: true, options: optionsOf(['Cart', 'Search', 'Login']) },
+  ];
+  const approval = { requestId: 'harness-set', kind: 'question', summary: '', isSummaryTruncated: false, questions };
+  await holdAskInPage(page, sessionId, { approval, planGate: { planText: 'Move the shop in two steps.', isPlanTruncated: false, status: 'pending', feedback: null, decidedFromDashboard: false } });
+  const planCards = mainCard.locator('.chat-card[data-card-type="plan"]');
+  const feedbackInput = planCards.getByLabel('Feedback for the agent');
+  await feedbackInput.fill(TYPED_FEEDBACK);
+  await pressAndBeRefused(page, root, 'plan-decision', REFUSED_PLAN_TEXT, controlFaults, () => planCards.getByRole('button', { name: /^Keep planning/ }).click());
+  await feedbackInput.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await planCards.count(), 1, 'a refused plan answer leaves one plan card, the open one, beside another ask');
+  assert.equal(await feedbackInput.inputValue(), TYPED_FEEDBACK, 'a refused plan answer keeps its feedback');
+  await assertOnlyTheHeaderNames(page, REFUSED_PLAN_TEXT);
+
+  const questionCards = mainCard.locator('.chat-card[data-card-type="question"]');
+  await questionCards.filter({ hasText: 'Which shop?' }).getByRole('button', { name: /^South/ }).click();
+  const partsCard = questionCards.filter({ hasText: 'Which parts?' });
+  await partsCard.getByRole('checkbox', { name: /^Search/ }).click();
+  await pressAndBeRefused(page, root, 'answer-approval', REFUSED_SET_TEXT, controlFaults, () => partsCard.getByRole('button', { name: /^Send/ }).click());
+  await partsCard.getByRole('checkbox', { name: /^Search/ }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await questionCards.count(), 2, 'a refused set shows each of its questions once');
+  assert.match(await questionCards.filter({ hasText: 'Which shop?' }).innerText(), /Answered: South/, 'a refused set keeps its earlier answer');
+  assert.deepEqual(await partsCard.getByRole('checkbox').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-checked'))), ['false', 'true', 'false'], 'a refused set keeps its picks');
+  assert.equal(await partsCard.getByRole('button', { name: /^Send/ }).isEnabled(), true, 'a refused set can be sent again as it stands');
+  await assertOnlyTheHeaderNames(page, REFUSED_SET_TEXT);
+  await holdAskInPage(page, sessionId, { approval: null, planGate: null });
+  await questionCards.first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
+async function verifyAllowedPermissionReachesAgent(page: Page, root: Locator, controlFaults: StudioControlFaults): Promise<void> {
   const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
   await pillInput.fill('ask-permission');
   await pillInput.press('Enter');
   const askingMainCard = root.locator('.bs-card[data-main][data-asking]');
   const heldPermission = askingMainCard.locator('.chat-card[data-card-type="permission"][data-resolved="false"]');
   await heldPermission.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  await heldPermission.getByRole('button', { name: /^Allow/ }).click();
+  const allowButton = heldPermission.getByRole('button', { name: /^Allow/ });
+  await verifyRefusedMessageKeepsItsText(page, root, heldPermission, controlFaults);
+  await verifyClosedSocketPressIsNeverSent(page, 'decide-approval', heldPermission, allowButton, controlFaults);
+  await allowButton.click();
   const allowedReply = root.locator('.bs-row-agent', { hasText: ALLOWED_PERMISSION_REPLY }).first();
   const hasAgentNamedAllowedOption = await allowedReply.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
   assert.equal(hasAgentNamedAllowedOption, true, 'Allow on a permission card reaches the agent as the allow option');
@@ -1152,21 +1254,10 @@ async function verifyAllowedPermissionReachesAgent(root: Locator): Promise<void>
 }
 
 async function verifyRefusedAnswerRollsBack(page: Page, root: Locator, heldQuestion: Locator, controlFaults: StudioControlFaults): Promise<void> {
-  await recordStudioNoticeTexts(root);
-  controlFaults.failRequestType('answer-approval', REFUSED_ANSWER_TEXT);
-  try {
-    await heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click();
-    await page.locator('#header-error-notice', { hasText: REFUSED_ANSWER_TEXT }).waitFor({ state: 'visible', timeout: BOARD_SESSION_TIMEOUT_MS });
-  } finally {
-    controlFaults.clearFailedRequestTypes();
-  }
+  await pressAndBeRefused(page, root, 'answer-approval', REFUSED_ANSWER_TEXT, controlFaults, () => heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click());
   await heldQuestion.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.equal(await heldQuestion.count(), 1, 'a refused answer shows its question again, unanswered, once');
-  const noticesNamingTheRefusal = (await visibleNoticeTextsOf(page)).filter((text) => text.includes(REFUSED_ANSWER_TEXT));
-  assert.equal(noticesNamingTheRefusal.length, 1, `a refused answer raises exactly one notice (${JSON.stringify(noticesNamingTheRefusal)})`);
-  const studioNoticeTexts = await shownStudioNoticeTextsOf(page);
-  assert.equal(studioNoticeTexts.some((text) => text.includes(REFUSED_ANSWER_TEXT)), true, `Studio keeps the refusal inline too (${JSON.stringify(studioNoticeTexts)})`);
-  await dismissOrdinaryNotice(page);
+  await assertOnlyTheHeaderNames(page, REFUSED_ANSWER_TEXT);
 }
 
 async function verifyStaleRefusedAnswerIgnored(page: Page, root: Locator, heldQuestion: Locator, controlFaults: StudioControlFaults): Promise<void> {
@@ -1245,14 +1336,16 @@ function isPointOnRectEdge(point: { x: number; y: number }, rect: Box): boolean 
   return (isOnSide && isWithinAlong) || (isOnTopOrBottom && isWithinAcross);
 }
 
-async function branchWireEndsOf(page: Page): Promise<{ start: { x: number; y: number }; end: { x: number; y: number } } | null> {
+async function branchWireAndCardOf(page: Page): Promise<{ start: { x: number; y: number }; end: { x: number; y: number }; card: Box } | null> {
   return page.evaluate(() => {
     const wire = document.querySelector<SVGPathElement>('.board-session-view .bs-card-wire[data-branch]:not([data-hidden])');
+    const card = document.querySelector('.board-session-view .bs-card[data-branch]:not([hidden])');
     const screenMatrix = wire?.getScreenCTM();
-    if (!wire || !screenMatrix) return null;
+    if (!wire || !card || !screenMatrix) return null;
+    const cardBounds = card.getBoundingClientRect();
     const start = wire.getPointAtLength(0).matrixTransform(screenMatrix);
     const end = wire.getPointAtLength(wire.getTotalLength()).matrixTransform(screenMatrix);
-    return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+    return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y }, card: { x: cardBounds.x, y: cardBounds.y, width: cardBounds.width, height: cardBounds.height } };
   });
 }
 
@@ -1309,9 +1402,7 @@ async function verifyWireStartWithCardBesideBox(page: Page, root: Locator, board
   await page.setViewportSize(SHORT_VIEWPORT);
   try {
     await pollFor('the opened branch card to move beside its box in a short view', BOARD_SESSION_TIMEOUT_MS, async () => await isCardBesideBox() ? true : null).catch(() => undefined);
-    const wireEnds = await pollFor('the branch wire to draw in a short view', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
-    const cardBounds = await branchCard.boundingBox();
-    assert.ok(cardBounds, 'the opened branch card is laid out in a short view');
+    const { card: cardBounds, ...wireEnds } = await pollFor('the branch wire to draw in a short view', BOARD_SESSION_TIMEOUT_MS, () => branchWireAndCardOf(page));
     await verifyWireStartsMidEdgeFacingCard(page, root, boardId, branchBoxId, wireEnds.start, cardBounds, 'right');
   } finally {
     await page.setViewportSize(originalViewport);
@@ -1356,7 +1447,7 @@ async function verifyBranchCardFollowsNextBoxWhenItsBoxLeaves(page: Page, root: 
     await branchCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
     const stampBoardRect = await shownBoardRectOfBox(page, root, boardId, stampBox.id);
     assert.ok(stampBoardRect, 'the map stamp is laid out');
-    await pollFor('the branch card on its next box to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireEndsOf(page));
+    await pollFor('the branch card on its next box to draw its wire', BOARD_SESSION_TIMEOUT_MS, () => branchWireAndCardOf(page));
     const drawn = await root.evaluate((view, sessionId) => {
       const wire = view.querySelector<SVGPathElement>('.bs-card-wire[data-branch]:not([data-hidden])');
       const screenMatrix = wire?.getScreenCTM();
@@ -1750,10 +1841,13 @@ async function verifyBoardSessionBody(
   await heldQuestion.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await verifyRefusedAnswerRollsBack(page, root, heldQuestion, controlFaults);
   await verifyStaleRefusedAnswerIgnored(page, root, heldQuestion, controlFaults);
-  await heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click();
+  const runBothButton = heldQuestion.getByRole('button', { name: /^Run both for a week/ });
+  await verifyClosedSocketPressIsNeverSent(page, 'answer-approval', heldQuestion, runBothButton, controlFaults);
+  await runBothButton.click();
   await root.locator('.bs-row-agent', { hasText: RESUMED_AFTER_QUESTION_TEXT }).first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await askingMainCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
-  await verifyAllowedPermissionReachesAgent(root);
+  await verifyAllowedPermissionReachesAgent(page, root, controlFaults);
+  await verifyRefusedPlanAndSetComeBackWhole(page, root, controlFaults);
 
   await pillInput.fill('long-shop');
   await pillInput.press('Enter');

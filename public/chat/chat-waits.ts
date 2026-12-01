@@ -9,6 +9,8 @@ import { openSwitchAccountDialog } from '../session-card/card-account.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
 import { closeSessionPage } from '../page-registry.ts';
 import { setSessionView } from '../ui-prefs.ts';
+import { readCardDraft, restoreCardDraft } from './chat-card-drafts.ts';
+import type { CardDraft } from './chat-card-drafts.ts';
 import { holdCardKeys, keyTargetOf } from './chat-cards.ts';
 import type { ChatCard, ChatPart, PlanVerdict, SignInStage } from './chat-part.ts';
 import { NO_ARRIVING_PARTS, type createChatView } from './chat-view.ts';
@@ -40,7 +42,7 @@ interface ChatWaitsOptions {
   getApproval: () => ConversationApproval | null;
   getPlanGate: () => PlanGate | null;
   showFailure: (failureText: string | null) => void;
-  sendOrFail: (message: Parameters<typeof sendControlMsg>[0]) => boolean;
+  sendOrFail: (message: Parameters<typeof sendControlMsg>[0], takeBack: () => void) => boolean;
 }
 
 interface ChatWaits {
@@ -351,9 +353,29 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
 
   const decidePlan = (cardId: string, verdict: PlanVerdict, feedback: string) => {
     if (planCard?.cardId !== cardId || planCard.resolution !== null) return;
-    if (!sendOrFail({ type: 'plan-decision', id: sessionId, decision: verdict, ...(feedback.length > 0 ? { feedback } : {}) })) return;
+    const openCard = planCard;
+    const decidedCard: PlanCard = { ...openCard, resolution: { decision: verdict, feedback: feedback.length > 0 ? feedback : null } };
+    const draft = readCardDraft(view().element, cardId);
+    const takeBack = () => {
+      if (planCard !== decidedCard) {
+        view().remove([cardId]);
+        return;
+      }
+      isAwaitingPlanDecisionEcho = false;
+      const planGate = getPlanGate();
+      if (planGate?.planText !== openCard.data.planText || planGate.isPlanTruncated !== openCard.data.isPlanTruncated) {
+        view().remove([cardId]);
+        planCard = null;
+        syncPlanCard(planGate);
+        return;
+      }
+      showPlanCard(openCard, NO_ARRIVING_PARTS);
+      syncPlanCard(planGate);
+      restoreCardDraft(view().element, draft);
+    };
+    if (!sendOrFail({ type: 'plan-decision', id: sessionId, decision: verdict, ...(feedback.length > 0 ? { feedback } : {}) }, takeBack)) return;
     isAwaitingPlanDecisionEcho = true;
-    showPlanCard({ ...planCard, resolution: { decision: verdict, feedback: feedback.length > 0 ? feedback : null } }, NO_ARRIVING_PARTS);
+    showPlanCard(decidedCard, NO_ARRIVING_PARTS);
   };
 
   const sync = () => {
@@ -383,10 +405,26 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     releaseTerminal();
   };
 
+  const takeBackStep = (before: ShownApproval, after: ShownApproval, drafts: readonly CardDraft[]) => {
+    if (getApproval()?.requestId !== before.approval.requestId) {
+      view().remove(before.cards.map((card) => card.cardId));
+      if (shownApproval === after) shownApproval = null;
+      return;
+    }
+    if (shownApproval === after) {
+      shownApproval = before;
+      view().upsert(before.cards.map(cardPartOf), NO_ARRIVING_PARTS);
+    }
+    for (const draft of drafts) restoreCardDraft(view().element, draft);
+  };
+
   const applyStep = (step: ApprovalStep | null) => {
     if (!shownApproval || step === null) return;
-    if (step.message !== null && !sendOrFail(step.message)) return;
-    shownApproval = withApprovalStep(shownApproval, step);
+    const before = shownApproval;
+    const after = withApprovalStep(before, step);
+    const drafts = before.cards.map((card) => readCardDraft(view().element, card.cardId));
+    if (step.message !== null && !sendOrFail(step.message, () => takeBackStep(before, after, drafts))) return;
+    shownApproval = after;
     view().upsert(step.resolvedCards.map(cardPartOf), NO_ARRIVING_PARTS);
   };
 

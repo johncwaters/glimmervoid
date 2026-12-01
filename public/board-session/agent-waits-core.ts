@@ -30,8 +30,6 @@ export const INITIAL_AGENT_WAITS_STATE: AgentWaitsState = {
   isResettingPlan: false,
 };
 
-export type WaitsRollbackKind = 'none' | 'clear-approval' | 'reset-plan';
-
 interface WaitsFailureDecision {
   shouldShow: boolean;
   message: string | null;
@@ -40,12 +38,6 @@ interface WaitsFailureDecision {
 interface WaitsDispatchStart {
   dispatch: WaitsActionDispatch | null;
   generation: number;
-  shouldShowFailure: boolean;
-  failureText: string | null;
-}
-
-interface WaitsDispatchSettledDecision {
-  rollback: WaitsRollbackKind;
   shouldShowFailure: boolean;
   failureText: string | null;
 }
@@ -99,19 +91,8 @@ export function decideWaitsOutgoingDispatch(
   };
 }
 
-export function decideWaitsDispatchSettled(
-  state: AgentWaitsState,
-  dispatchKind: WaitsActionDispatch['kind'],
-  dispatchGeneration: number,
-  isOk: boolean,
-  errorMessage: string | null,
-): WaitsDispatchSettledDecision {
-  if (isOk || state.isClosed || state.generation !== dispatchGeneration) {
-    return { rollback: 'none', shouldShowFailure: false, failureText: null };
-  }
-  const rollback: WaitsRollbackKind = dispatchKind === 'plan-decision' ? 'reset-plan' : 'clear-approval';
-  const failureText = errorMessage !== null && errorMessage.length > 0 ? errorMessage : NOT_SENT_TEXT;
-  return { rollback, shouldShowFailure: true, failureText };
+export function isWaitsDispatchCurrent(state: AgentWaitsState, dispatchGeneration: number): boolean {
+  return !state.isClosed && state.generation === dispatchGeneration;
 }
 
 function classifyWaitsOutgoingMessage(message: Record<string, unknown>): WaitsActionDispatch | null {

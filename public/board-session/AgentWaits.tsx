@@ -1,4 +1,4 @@
-import { createEffect, onFlush } from 'solid-js';
+import { onFlush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isStudioCardAction, renderStudioCard } from '../chat/chat-cards.ts';
 import { chatApprovalOf, chatPlanGateOf } from '../chat/chat-page.ts';
@@ -14,16 +14,17 @@ import {
   OPEN_CARD_SELECTOR,
   beginWaitsSync,
   closeWaitsState,
-  decideWaitsDispatchSettled,
   decideWaitsFailureDisplay,
   decideWaitsOutgoingDispatch,
+  isWaitsDispatchCurrent,
   shouldExposePlanGate,
   withPlanGateReset,
 } from './agent-waits-core.ts';
-import type { AgentWaitsState, WaitsActionDispatch, WaitsRollbackKind } from './agent-waits-core.ts';
+import { noteBoardSessionStatusChanged } from './board-session-signals.ts';
+import type { AgentWaitsState, WaitsActionDispatch } from './agent-waits-core.ts';
 
 export interface AgentWaits {
-  elements(): readonly HTMLElement[];
+  readonly element: HTMLElement;
   sync(): void;
   isAsking(): boolean;
   answer(cardId: string, action: string, value: string): void;
@@ -59,29 +60,13 @@ function syncWaitsHostChildren(host: HTMLElement, nextElements: readonly HTMLEle
   }
 }
 
-function bindWaitsHost(readElements: () => readonly HTMLElement[]): (element: HTMLDivElement) => void {
-  let hostElement: HTMLDivElement | undefined;
-  createEffect(
-    () => readElements(),
-    (elements) => {
-      if (hostElement) syncWaitsHostChildren(hostElement, elements);
-    },
-  );
-  return (element) => {
-    hostElement = element;
-    syncWaitsHostChildren(element, readElements());
-  };
-}
-
 export function createAgentWaitsHandle(sessionId: string, showFailure: (failureText: string) => void): AgentWaits {
   const hostElement = document.createElement('div');
+  hostElement.className = 'bs-card-approvals';
   const partElementById = new Map<string, HTMLElement>();
-  const elementsSignal = createSyncedSignal<readonly HTMLElement[]>([]);
   const stateSignal = createSyncedSignal<AgentWaitsState>(INITIAL_AGENT_WAITS_STATE);
 
-  const publishElements = () => {
-    elementsSignal.update([...partElementById.values()]);
-  };
+  const showPartElements = () => syncWaitsHostChildren(hostElement, [...partElementById.values()]);
 
   const view: ChatWaitsView = {
     element: hostElement,
@@ -93,11 +78,11 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
         rendered.dataset.partId = part.id;
         partElementById.set(part.id, rendered);
       }
-      publishElements();
+      showPartElements();
     },
     remove: (partIds) => {
       for (const partId of partIds) partElementById.delete(partId);
-      publishElements();
+      showPartElements();
     },
     keepLogInPlace: (change) => change(),
     readDraft: () => '',
@@ -114,7 +99,7 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
       const decision = decideWaitsFailureDisplay(stateSignal.peek(), failureText);
       if (decision.shouldShow && decision.message !== null) showFailure(decision.message);
     },
-    sendOrFail: (message) => {
+    sendOrFail: (message, takeBack) => {
       const started = decideWaitsOutgoingDispatch(stateSignal.peek(), message);
       if (started.dispatch === null) {
         if (started.shouldShowFailure && started.failureText !== null) showFailure(started.failureText);
@@ -123,22 +108,16 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
       const dispatch = started.dispatch;
       onFlush(() => {
         void runWaitsAction(dispatch).then((outcome) => {
-          const settled = decideWaitsDispatchSettled(
-            stateSignal.peek(),
-            dispatch.kind,
-            started.generation,
-            outcome.ok,
-            outcome.ok ? null : outcome.error.message,
-          );
-          applyRollback(settled.rollback);
-          if (settled.shouldShowFailure && settled.failureText !== null) showFailure(settled.failureText);
+          if (outcome.ok || !isWaitsDispatchCurrent(stateSignal.peek(), started.generation)) return;
+          takeBack();
+          noteBoardSessionStatusChanged(sessionId);
         });
       });
       return true;
     },
   });
 
-  const isAsking = () => elementsSignal.peek().some(isRenderedCardOpen);
+  const isAsking = () => [...partElementById.values()].some(isRenderedCardOpen);
 
   const sync = () => {
     stateSignal.update(beginWaitsSync);
@@ -153,19 +132,8 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
     stateSignal.update((previous) => withPlanGateReset(previous, false));
   };
 
-  const applyRollback = (rollback: WaitsRollbackKind) => {
-    if (rollback === 'none') return;
-    if (rollback === 'reset-plan') {
-      resetPlanCard();
-      sync();
-      return;
-    }
-    waits.clearApproval();
-    sync();
-  };
-
   return {
-    elements: () => elementsSignal.read(),
+    element: hostElement,
     sync,
     isAsking,
     answer: (cardId, action, value) => {
@@ -182,6 +150,5 @@ export function createAgentWaitsHandle(sessionId: string, showFailure: (failureT
 }
 
 export function AgentWaits(props: AgentWaitsProps): JSX.Element {
-  const hostRef = bindWaitsHost(() => props.waits.elements());
-  return <div class="bs-card-approvals" ref={hostRef} />;
+  return <>{props.waits.element}</>;
 }
