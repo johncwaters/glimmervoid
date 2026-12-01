@@ -28,7 +28,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 | `public/` | Browser dashboard (`public/AGENTS.md`) |
 | `site/` | Public Astro website, its own npm package; reads dashboard sprites from `public/` at build time |
 | `scripts/`, `tests/`, `harness/` | Release scripts, the npm test suite, hand-run harnesses |
-| `marketing/`, `.githooks/` | Social assets; the pre-push check |
+| `marketing/` | Social assets |
 | `assets/`, `dist/` | Static assets and generated build output |
 
 ## For AI Agents

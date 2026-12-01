@@ -29,7 +29,7 @@ npm run typecheck
 npm test
 ```
 
-`npm ci` also installs a pre-push hook (`.githooks/pre-push`) that runs the fast gates and the end-to-end scenarios your diff touches. Do not skip it with `--no-verify`.
+Pushing runs no checks. `npm run test:covering` runs the gates and the tests your diff reaches, and `npm run test:e2e -- --since origin/main` the end-to-end scenarios it touches.
 
 `npm test` isolates itself: it points `GLIMMERVOID_HOME` at a throwaway directory and drops `GLIMMERVOID_POSTHOG_API_KEY` and `GLIMMERVOID_TELEGRAM_BOT_TOKEN`. Running a single file with `node --test` skips that, so lanes can reach live services and hang. Use the same preload instead:
 
