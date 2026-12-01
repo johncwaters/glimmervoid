@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ASK_USER_QUESTION_TOOL_NAME, REQUEST_USER_INPUT_TOOL_NAME } from "../shared/contracts/session.ts";
 import type { ChatApprovalMode, ConversationAnswers, ConversationApproval, ConversationQuestion, PermissionDecision } from "../shared/contracts/session.ts";
 import { MANAGER_DECISION_AUDIT_KIND, MANAGER_DECISION_EVENT, QUESTION_TOOL_HOLD_HOOK_EVENT } from "../shared/contracts/question-manager.ts";
@@ -518,7 +519,7 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
 
   function holdForChat<Reply>(request: ClaudePermissionRequest, approvalFor: (requestId: string) => ConversationApproval, abandoned: AbortSignal, replies: ChatHoldKind<Reply>): Promise<Reply | null> {
     releaseHolds((hold) => hold.request.agentKey === request.agentKey);
-    const requestId = `claude-${nextApprovalNumber}`;
+    const requestId = randomUUID();
     nextApprovalNumber += 1;
     return new Promise<Reply | null>((resolve) => {
       const approval = approvalFor(requestId);

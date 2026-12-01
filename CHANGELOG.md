@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **An answer you give while disconnected is no longer sent later.** An Allow, an answer to a question or a plan approval you clicked while the dashboard had no connection was held and sent when the connection returned. After a server restart it could be applied to a command, question or plan you had not seen. This held for Studio's answer cards since v0.67.0 and for the plan buttons on a session card since v0.69.0. Such an answer now fails at once with a notice and is never sent later, and the card comes back so you can answer again. An answer whose connection drops before the server replies is not sent again either; the notice says it may or may not have gone through.
+- **An answer can no longer be applied to a different command after a server restart.** Right after the dashboard reconnected, a click on a command or question from before the restart could answer the new one waiting in that session. The server now refuses it and says it is no longer waiting.
 
 ## [0.69.0] - 2026-11-30
 

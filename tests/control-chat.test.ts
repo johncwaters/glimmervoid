@@ -182,6 +182,34 @@ test('Chat reads a held question from the session status and answers it and send
   }
 });
 
+test('an answer to a command asked before a server restart is refused by the command asked after it', async () => {
+  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-chat-'));
+  const sessionOfOneServerStart = () => new Session({ id: 'restarted', name: 'restarted', path: projectPath, readChatApprovals: () => 'questions-and-permissions', ptySpawn: () => capturingPty([]) });
+  const holdCommand = (session: Session, command: string) => session.holdConversationPermission({ tool_name: 'Bash', tool_input: { command } }, new AbortController().signal);
+  const beforeRestart = sessionOfOneServerStart();
+  const afterRestart = sessionOfOneServerStart();
+  const connection = connectControl<{ type: string }>(createControlServer(controlDeps({ projects: [] }, { sessions: new Map([[afterRestart.id, afterRestart]]) })));
+  try {
+    assert.ok(holdCommand(beforeRestart, 'touch shown'));
+    const heldAfterRestart = holdCommand(afterRestart, 'touch never-shown');
+    assert.ok(heldAfterRestart);
+    const shownRequestId = beforeRestart.toSnapshot().conversationApproval?.requestId;
+    const waitingRequestId = afterRestart.toSnapshot().conversationApproval?.requestId;
+    assert.ok(shownRequestId);
+
+    connection.send({ type: 'decide-approval', id: afterRestart.id, approvalRequestId: shownRequestId, decision: 'allow' });
+    assert.equal(connection.sent.at(-1)?.type, 'error');
+    assert.equal(afterRestart.toSnapshot().conversationApproval?.requestId, waitingRequestId);
+
+    connection.send({ type: 'decide-approval', id: afterRestart.id, approvalRequestId: waitingRequestId, decision: 'allow' });
+    assert.equal(permissionRequestDecisionOf(await heldAfterRestart)?.behavior, 'allow');
+  } finally {
+    beforeRestart.destroy();
+    afterRestart.destroy();
+    fs.rmSync(projectPath, { recursive: true, force: true });
+  }
+});
+
 test('Chat switches the model between turns, keeping the conversation and the session instructions, and refuses mid-turn or for another agent', async () => {
   const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-model-'));
   const writes: string[] = [];
