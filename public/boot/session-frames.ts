@@ -22,7 +22,8 @@ import { attentionTally, sessionName, sessionUIs } from '../session-card/card-re
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { applyState, createSessionCard, hasSession, removeSessionCard, renameSessionCard, seedSessionMergeStatus, setSessionAgent, setSessionAgents, setSessionMergeStatus, setSessionPrompt, setSessionTaskTitle, setSessionUnseenOutcome, setSessionUsageLimit, setSessionWorktree, updateAttentionTitle } from '../session-card/lifecycle.ts';
 import { setSessionAccount } from '../session-card/card-account.ts';
-import { addManagerDecision, forgetAttentionNotes, closeAnsweredPassedLine, forgetManagerDecisions, seedManagerDecisions, setManagerSeenSeq, setSessionAttentionNotes, setSessionFailureReason } from '../session-card/card-problems.ts';
+import { closeAnsweredPassedLine, forgetAttentionNotes, forgetManagerDecisions, setSessionAttentionNotes, setSessionFailureReason } from '../session-card/card-problems.ts';
+import { addManagerDecision, seedManagerDecisions, setManagerSeenSeq } from '../session-card/manager-decisions.ts';
 import { reconnectDataWs } from '../session-card/terminal-data-socket.ts';
 import { refreshSettingsStatus } from '../settings/settings-panel-bridge.ts';
 import { forgetReview, refreshReview } from '../review/review-store.ts';

@@ -16,6 +16,7 @@ const MODULE_URLS = {
   model: '/session-card/card-model.ts',
   debug: '/session-card/card-debug.ts',
   problems: '/session-card/card-problems.ts',
+  managerDecisions: '/session-card/manager-decisions.ts',
   collections: '/state/define-collection.ts',
   settings: '/state/collections/settings.ts',
   accounts: '/state/collections/agent-accounts.ts',
@@ -198,6 +199,7 @@ async function verifyCardLines({ page, sessionId, shotPrefix }: CardChromeOption
   await page.evaluate(async ({ id, urls }) => {
     const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { currentState: string }> };
     const problems = await import(urls.problems) as Record<string, (...given: unknown[]) => void>;
+    const managerDecisions = await import(urls.managerDecisions) as Record<string, (...given: unknown[]) => void>;
     const ui = sessionUIs.get(id);
     if (!ui) throw new Error(`no card for ${id}`);
     const liveState = ui.currentState;
@@ -206,9 +208,9 @@ async function verifyCardLines({ page, sessionId, shotPrefix }: CardChromeOption
     ui.currentState = liveState;
     problems.setSessionAttentionNotes?.(id, [{ origin: 'loop-guard', note: 'newest note', at: 2 }, { origin: 'loop-guard', note: 'older note', at: 1 }]);
     const decision = { ts: 1_700_000_000_000, sessionId: id };
-    problems.seedManagerDecisions?.(id, [], 0);
-    problems.addManagerDecision?.(id, { ...decision, seq: 1, outcome: 'answered', by: 'rule', rule: 'Take recommended', answers: { Deploy: 'Yes' } });
-    problems.addManagerDecision?.(id, { ...decision, seq: 2, outcome: 'escalated', questions: ['Delete the branch'], reason: 'destructive' });
+    managerDecisions.seedManagerDecisions?.(id, [], 0);
+    managerDecisions.addManagerDecision?.(id, { ...decision, seq: 1, outcome: 'answered', by: 'rule', rule: 'Take recommended', answers: { Deploy: 'Yes' } });
+    managerDecisions.addManagerDecision?.(id, { ...decision, seq: 2, outcome: 'escalated', questions: ['Delete the branch'], reason: 'destructive' });
     problems.openManagerDecisionLine?.(id);
   }, { id: sessionId, urls: MODULE_URLS });
   await page.waitForTimeout(SETTLE_MS);

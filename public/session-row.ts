@@ -23,7 +23,7 @@ import { CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
 import { createPrStatusIcon } from './github/pr-status-icon.ts';
 import type { ActivatableSignal } from './signal.ts';
 import { paintAgentMark } from './session-card/agent-mark.ts';
-import { unseenManagerAnswersFor } from './session-card/card-problems.ts';
+import { unseenManagerAnswersFor } from './session-card/manager-decisions.ts';
 
 export type SessionRowRefs = ReturnType<typeof buildSessionRow>['refs'];
 type SessionRowSignalSource = (sessionId: string) => ActivatableSignal[];
