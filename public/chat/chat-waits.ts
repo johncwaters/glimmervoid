@@ -8,7 +8,6 @@ import { adoptElement, el, isRealInputOwningKey, releaseElement } from '../dom-h
 import { openSwitchAccountDialog } from '../session-card/card-account.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
 import { closeSessionPage } from '../page-registry.ts';
-import { setSessionView } from '../ui-prefs.ts';
 import { readCardDraft, restoreCardDraft } from './chat-card-drafts.ts';
 import type { CardDraft } from './chat-card-drafts.ts';
 import { holdCardKeys, keyTargetOf } from './chat-cards.ts';
@@ -70,7 +69,7 @@ const UNANSWERED_CARD_SELECTOR = `.chat-card[data-resolved="false"]${ANSWERABLE_
 const UNANSWERED_QUESTION_CARD_SELECTOR = '.chat-card[data-card-type="question"][data-resolved="false"]';
 const FOCUSABLE_CONTROL_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [tabindex]:not([tabindex="-1"])';
 
-export function cardPartOf(card: ChatCard): ChatPart {
+function cardPartOf(card: ChatCard): ChatPart {
   return { kind: 'card', id: card.cardId, card };
 }
 
@@ -474,7 +473,6 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
       return;
     }
     if (action === 'open-terminal') {
-      setSessionView('terminal');
       closeSessionPage();
       return;
     }

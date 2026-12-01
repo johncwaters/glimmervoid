@@ -1,6 +1,7 @@
 import '../support/disable-telemetry.ts';
 import '../support/git-local-env.ts';
 import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -13,13 +14,14 @@ import type { Plugin } from 'vite';
 import { resolveWorktreeGitDir } from '../../detection/worktree-watch.ts';
 import { setDefaultHeadroomReader } from '../../server/backend/backend-health.ts';
 import { getAdapter, listAgentIds } from '../../session/adapters/index.ts';
+import { generatedAgentHomePath, realAgentHome } from '../../session/agent-home.ts';
 import kimi from '../../session/adapters/kimi.ts';
+import { KIMI_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { findFreeHighPort, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
-import { needsDoneMeansChecks, needsEveryPhonePanel, needsGitOrigin, needsRepoScan, needsSessionChat, needsTeamReview, selectCases } from './cases-core.ts';
-import { DONE_MEANS_UNTRACKED_FILE, assertKimiHomesInsideRun } from './chat-page.ts';
+import { needsEveryPhonePanel, needsGitOrigin, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
 import {
@@ -186,6 +188,22 @@ function readPlaywrightVersion(): string {
   }
 }
 
+function isInsideFolder(folder: string, candidate: string): boolean {
+  const relativePath = path.relative(path.resolve(folder), path.resolve(candidate));
+  return relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
+}
+
+function assertKimiHomesInsideRun(runTempRoot: string): void {
+  assert.ok(process.env.KIMI_CODE_HOME, 'the harness sets KIMI_CODE_HOME before a Kimi session can start');
+  assert.notEqual(path.resolve(runTempRoot), path.resolve(os.homedir()), 'the run\'s temp folder is not the operator\'s home');
+  const operatorKimiHome = realAgentHome(KIMI_HOME_PROFILE, {}, os.homedir());
+  const kimiHomesTheServerUses = [realAgentHome(KIMI_HOME_PROFILE, process.env), generatedAgentHomePath(KIMI_HOME_PROFILE, process.env)];
+  for (const kimiHome of kimiHomesTheServerUses) {
+    assert.ok(isInsideFolder(runTempRoot, kimiHome), `the Kimi home ${kimiHome} lies inside the run's temp folder ${runTempRoot}`);
+    assert.ok(!isInsideFolder(operatorKimiHome, kimiHome), `the Kimi home ${kimiHome} is not inside the operator's own Kimi home ${operatorKimiHome}`);
+  }
+}
+
 function writeConfigDocument(configPath: string, port: number, cases: HarnessCase[], sessionIds: string[], projectDirs: string[], repoRoots: string[], lanOrigin: string | null): void {
   const projects = cases.map((harnessCase, index) => ({
     id: sessionIds[index],
@@ -194,16 +212,12 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
     agent: harnessCase.scenario.agent ?? 'claude-code',
     dangerouslySkipPermissions: harnessCase.scenario.skipsPermissions === true,
   }));
-  const doneMeansRepos = Object.fromEntries(cases.flatMap((harnessCase, index) => needsDoneMeansChecks(harnessCase.scenario) ? [[projectDirs[index], {
-    checks: [{ id: 'status', command: 'git status --short' }, { id: 'committed', command: `git ls-files --error-unmatch ${DONE_MEANS_UNTRACKED_FILE}` }],
-  }]] : []));
   const isEveryPhonePanelNeeded = cases.some((harnessCase) => needsEveryPhonePanel(harnessCase.scenario));
   const configDocument = {
     port,
     projects,
     teams: [],
     teamReview: { enabled: isEveryPhonePanelNeeded || cases.some((harnessCase) => needsTeamReview(harnessCase.scenario)) },
-    sessionChat: { enabled: cases.some((harnessCase) => needsSessionChat(harnessCase.scenario)) },
     repoRoots,
     autoResume: false,
     sessionMemoryReserveMB: 0,
@@ -214,7 +228,6 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
     capture: { enabled: false },
     recordSignals: false,
     postTurnChecks: { enabled: false },
-    verification: { repos: doneMeansRepos },
     checkForUpdates: false,
     telemetry: { enabled: false },
     ...(lanOrigin ? { remote: { allowedOrigins: [lanOrigin] } } : {}),

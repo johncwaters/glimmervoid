@@ -216,3 +216,9 @@ export function updateCardSize(
     cardSizeBySessionId: { ...state.cardSizeBySessionId, [sessionId]: size },
   };
 }
+
+export function stringDetailOf(event: Event, key: string): string | null {
+  if (!(event instanceof CustomEvent) || typeof event.detail !== 'object' || event.detail === null) return null;
+  const value: unknown = Reflect.get(event.detail, key);
+  return typeof value === 'string' ? value : null;
+}

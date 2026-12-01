@@ -7,7 +7,9 @@ import { createChatFeed } from '../chat/chat-feed.ts';
 import type { ChatFeed } from '../chat/chat-feed.ts';
 import { sendControlRequest } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
-import { sessionWorkingDirectoryOf } from '../session-card/card-model.ts';
+import { clock } from '#shared/clock.ts';
+import { sessionAccountIdOf, sessionModelSelectionOf, sessionWorkingDirectoryOf } from '../session-card/card-model.ts';
+import { accountPlanLimitsOf, planLimitsOf, sessionCostOf, sessionMeterOf } from '../usage/usage-store.ts';
 import { sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import { loadResumeDialog } from '../session-card/deferred-loads.ts';
 import { isModalOpen } from '../ui/modal-state.ts';
@@ -41,7 +43,9 @@ import { mountAgentCardsIsland } from './AgentCards.tsx';
 import type { AgentCardModel, AgentCards } from './AgentCards.tsx';
 import { PICK_AGENT_TEXT, isBusyPhase } from './agent-card-core.ts';
 import { openSwitchAccountDialog } from '../session-card/card-account.ts';
-import { sessionRailFieldsOf } from '../chat/chat-page.ts';
+import { chatSessionStateOf } from '../chat/chat-session-state.ts';
+import { planVendorOfAgent, railFieldsOf } from '../chat/status-rail-core.ts';
+import type { RailField } from '../chat/status-rail-core.ts';
 import { chatOutboxEntriesOf, watchChatOutbox } from '../state/collections/chat-outbox.ts';
 import { studioQueuedStatusOf } from '../chat/chat-view.ts';
 import { WAIT_ELSEWHERE_PROMPT_KINDS, STATES } from '#shared/states.ts';
@@ -151,6 +155,28 @@ function studioSessionIds(): string[] {
 
 function pathKeyOf(sessionId: string, sessionPath: string): string {
   return `${sessionId}\n${sessionPath}`;
+}
+
+function planLimitsOfSession(sessionId: string, agent: string | null) {
+  const vendor = planVendorOfAgent(agent);
+  if (vendor === null) return null;
+  const accountId = sessionAccountIdOf(sessionId);
+  if (accountId !== null) return accountPlanLimitsOf(vendor, accountId);
+  return accountPlanLimitsOf(vendor, null) ?? planLimitsOf(vendor);
+}
+
+function sessionRailFieldsOf(sessionId: string, canChangeModel: boolean): RailField[] {
+  const agent = sessionUIs.get(sessionId)?.agent ?? null;
+  return railFieldsOf({
+    meter: sessionMeterOf(sessionId),
+    selection: sessionModelSelectionOf(sessionId),
+    planLimits: planLimitsOfSession(sessionId, agent),
+    sessionCostUSD: sessionCostOf(sessionId),
+    nowMs: clock.nowMs(),
+    canChangeModel,
+    agent,
+    permissionMode: chatSessionStateOf(sessionId).permissionMode,
+  });
 }
 
 function phaseOfSession(sessionId: string): ChatPhase {

@@ -2,7 +2,6 @@ import { createEffect, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createChatActivity } from '../chat/chat-activity.ts';
 import type { ActivityBeat, ChatPhase } from '../chat/chat-activity-core.ts';
-import { stringDetailOf } from '../chat/chat-page.ts';
 import { paintAgentMark } from '../session-card/agent-mark.ts';
 import { createLineIcon } from '../svg-dom.ts';
 import { ActionMenu } from '../ui/ActionMenu.tsx';
@@ -22,6 +21,7 @@ import {
   faceClassNamesOf,
   parseChatCardAnswer,
   shrunkAriaLabelOf,
+  stringDetailOf,
 } from './agent-card-core.ts';
 import type { AgentCardCoreModel, PaintedAgentCard } from './agent-card-core.ts';
 import { AgentWaits } from './AgentWaits.tsx';

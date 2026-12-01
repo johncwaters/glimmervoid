@@ -655,14 +655,12 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
       const isConversationPermission = output.status === 200 && eventLower === CONVERSATION_PERMISSION_HOOK_EVENT;
       const isQuestionToolHold = output.status === 200 && eventLower === QUESTION_TOOL_HOLD_HOOK_EVENT;
       const isPlanGateHold = output.status === 200 && eventLower === PLAN_GATE_HOOK_EVENT;
-      const isElicitationHold = output.status === 200 && eventLower === ELICITATION_HOOK_EVENT;
       const heavyCommandClass = output.status === 200 && !isResponseClosed && heavyCommandGate && eventLower === 'pretooluse'
         ? classifyHeavyCommand(shellCommandFromHookPayload(payload) ?? '')
         : null;
       const heldDecision = (isConversationPermission ? getSession(req.params.glimmervoidId)?.holdConversationPermission(payload, abandonedByClaudeCode.signal) ?? null : null)
         || (isQuestionToolHold ? getSession(req.params.glimmervoidId)?.holdQuestionTool(payload, abandonedByClaudeCode.signal) ?? null : null)
         || (isPlanGateHold ? getSession(req.params.glimmervoidId)?.holdPlanPermission(payload, abandonedByClaudeCode.signal, isPlanGateOn()) ?? null : null)
-        || (isElicitationHold ? getSession(req.params.glimmervoidId)?.holdElicitation(payload, abandonedByClaudeCode.signal) ?? null : null)
         || (heavyCommandClass && heavyCommandGate
           ? heavyCommandGate.acquire({
             sessionId: req.params.glimmervoidId,

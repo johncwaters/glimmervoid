@@ -73,7 +73,7 @@ export function forgetChatDraft(sessionId: string): void {
   saveChatDraft(sessionId, '');
 }
 
-export function pruneChatDraftsForSessions(liveSessionIds: ReadonlySet<string>): void {
+function pruneChatDraftsForSessions(liveSessionIds: ReadonlySet<string>): void {
   for (const [sessionId, pending] of pendingDraftBySessionId) {
     if (liveSessionIds.has(sessionId)) continue;
     clearTimeout(pending.timer);
@@ -90,10 +90,39 @@ export function chatSessionStateOf(sessionId: string): ChatSessionState {
   return created;
 }
 
-export function clearChatSnapshotState(): void {
+function clearChatSnapshotState(): void {
   for (const state of stateBySessionId.values()) {
     state.approval = null;
     state.planGate = null;
     state.agentDoneLines = [];
+  }
+}
+
+export function chatApprovalOf(sessionId: string): ConversationApproval | null {
+  return chatSessionStateOf(sessionId).approval;
+}
+
+export function noteChatApproval(sessionId: string, approval: ConversationApproval | null): void {
+  chatSessionStateOf(sessionId).approval = approval;
+}
+
+export function chatPlanGateOf(sessionId: string): PlanGate | null {
+  return chatSessionStateOf(sessionId).planGate;
+}
+
+export function noteChatPlanGate(sessionId: string, planGate: PlanGate | null): void {
+  chatSessionStateOf(sessionId).planGate = planGate;
+}
+
+export function noteChatAgentDoneLines(sessionId: string, agentDoneLines: readonly AgentDoneLine[]): void {
+  chatSessionStateOf(sessionId).agentDoneLines = agentDoneLines;
+}
+
+export function applyChatSnapshot(rows: readonly { id: string; conversationApproval?: ConversationApproval | null; agentDoneLines?: readonly AgentDoneLine[] }[]): void {
+  clearChatSnapshotState();
+  pruneChatDraftsForSessions(new Set(rows.map((row) => row.id)));
+  for (const row of rows) {
+    noteChatApproval(row.id, row.conversationApproval ?? null);
+    noteChatAgentDoneLines(row.id, row.agentDoneLines ?? []);
   }
 }

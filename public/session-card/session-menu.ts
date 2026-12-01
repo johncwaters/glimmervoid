@@ -1,7 +1,6 @@
 import type { SessionState } from '#shared/states.ts';
 import { ownerIdOf } from '#shared/parent-link.ts';
 import { KILLABLE_STATES, RESTARTABLE_STATES, STATES } from '#shared/states.ts';
-import { canOpenSessionPage, isSessionPageOpen, toggleSessionPage } from '../page-registry.ts';
 import { requestSessionRemoval } from '../session-actions.ts';
 import setSessionQuestionManagerAction from '../state/actions/set-session-question-manager.ts';
 import snoozeSessionAction from '../state/actions/snooze-session.ts';
@@ -22,8 +21,6 @@ import { sessionMenuEntries } from './session-menu-core.ts';
 import type { SessionMenuAction, SessionMenuEntry } from './session-menu-core.ts';
 import { hasPendingWakes, openSessionWakes } from './session-wakes.ts';
 import { openWorkspaceReposDialog } from './WorkspaceReposDialog.tsx';
-
-const CHAT_PAGE_ID = 'chat';
 
 type LinkedPrsPainter = (slot: HTMLElement, sessionId: string) => void;
 let paintLinkedPrs: LinkedPrsPainter | null = null;
@@ -82,7 +79,6 @@ function restartSession(ui: SessionUi, sessionId: string) {
 }
 
 const RUN_BY_ACTION: Readonly<Record<SessionMenuAction, (ui: SessionUi, sessionId: string) => void>> = {
-  'session-chat-view': (_ui, sessionId) => toggleSessionPage(CHAT_PAGE_ID, sessionId),
   'session-workspace-repos': (_ui, sessionId) => openWorkspaceReposDialog(sessionId),
   'session-wakes': (_ui, sessionId) => openSessionWakes(sessionId),
   'session-question-manager': (ui, sessionId) => {
@@ -113,8 +109,6 @@ export function sessionMenuEntriesOf(sessionId: string): SessionMenuEntry[] {
     removeLabel: removeActionLabel(ui.agent),
     isShell,
     isWorkspace: ui.card.dataset.workspace !== undefined,
-    isChatViewOffered: canOpenSessionPage(CHAT_PAGE_ID, sessionId),
-    isChatViewOpen: isSessionPageOpen(CHAT_PAGE_ID, sessionId),
     isQuestionManagerOn: sessionQuestionManagerOf(ui.card),
     hasWakes: hasPendingWakes(sessionId),
     canSwitchAccount: canSwitchSessionAccount(ui),

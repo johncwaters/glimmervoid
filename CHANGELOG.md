@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An answer refused in Studio comes back as you left it.** When an answer does not go through, its card returns with the message, fields, picks and earlier answers you gave, so you can send it again, and the reason shows once, at the top of the window.
 - **The question about unsaved hook changes fits every case.** It now asks "Lose the unsaved changes?", because Edit, Duplicate and a template replace the hook and do not close the editor.
 
+### Removed
+
+- **The Chat page is gone, with its Chat view setting.** Sessions open in their terminal on desktop and phone. A `sessionChat` entry in `config.json` is removed at the next start. If you had it on, prompts and questions now appear in the agent's own terminal. You can no longer answer a terminal session's permission prompt, question or MCP form from the dashboard, nor its question with a Telegram option reply. A child session that does not run Claude Code asks its questions in its own terminal and no longer passes them to its parent. The Checked at turn end panel goes too; the commands behind an agent's done lines still run, and are listed under Checks on the Changes page. Studio, the question manager and the plan buttons are unchanged.
+
 ### Security
 
 - **An answer you give while disconnected is no longer sent later.** An Allow, an answer to a question or a plan approval you clicked while the dashboard had no connection was held and sent when the connection returned. After a server restart it could be applied to a command, question or plan you had not seen. This held for Studio's answer cards since v0.67.0 and for the plan buttons on a session card since v0.69.0. Such an answer now fails at once with a notice and is never sent later, and the card comes back so you can answer again. An answer whose connection drops before the server replies is not sent again either; the notice says it may or may not have gone through.

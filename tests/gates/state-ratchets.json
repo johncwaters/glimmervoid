@@ -89,11 +89,6 @@
         "sendControlRequest": 4,
         "onControlMessage": 0
       },
-      "public/chat/chat-page.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
       "public/dialogs.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,
@@ -183,11 +178,6 @@
       },
       "public/app.ts": {
         "sendControlMsg": 2,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/chat/chat-page.ts": {
-        "sendControlMsg": 1,
         "sendControlRequest": 0,
         "onControlMessage": 0
       },

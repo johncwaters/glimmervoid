@@ -16,33 +16,13 @@ export async function uploadFilesToSession(sessionId: string, files: readonly Fi
   return uploadedFiles;
 }
 
-export async function storeFilesForChat(sessionId: string, files: readonly File[]): Promise<string[]> {
-  clearHeaderError(UPLOAD_ERROR_SOURCE, sessionId);
-  const storedFileNames: string[] = [];
-  for (const file of files) {
-    const fileName = await storedFileNameOf(await postUpload(sessionId, file, { 'x-glimmervoid-upload-mode': 'store' }));
-    if (fileName !== null) storedFileNames.push(fileName);
-  }
-  return storedFileNames;
-}
-
-async function storedFileNameOf(res: Response | null): Promise<string | null> {
-  if (!res?.ok) return null;
-  try {
-    const body = (await res.json()) as { fileName?: unknown } | null;
-    return body && typeof body.fileName === 'string' ? body.fileName : null;
-  } catch {
-    return null;
-  }
-}
-
 async function attemptFileUpload(sessionId: string, file: File): Promise<boolean> {
-  const res = await postUpload(sessionId, file, {});
+  const res = await postUpload(sessionId, file);
   return res?.ok === true;
 }
 
-async function postUpload(sessionId: string, file: File, extraHeaders: Record<string, string>): Promise<Response | null> {
-  const headers: Record<string, string> = { 'x-glimmervoid-upload-name': encodeURIComponent(file.name), ...extraHeaders };
+async function postUpload(sessionId: string, file: File): Promise<Response | null> {
+  const headers: Record<string, string> = { 'x-glimmervoid-upload-name': encodeURIComponent(file.name) };
   if (file.type) headers['content-type'] = file.type;
   try {
     const res = await fetch(`/upload/${encodeURIComponent(sessionId)}`, {

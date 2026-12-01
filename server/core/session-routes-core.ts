@@ -151,7 +151,7 @@ function memoryRoute(caller: SessionKindFacts): RouteVerdict {
 function doneRoute(caller: SessionKindFacts): RouteVerdict {
   if (caller.isDoneMeansOff) return { answers: false, reason: 'this race contestant runs with Done means off' };
   if (hasOperatorCard(caller)) return ANSWERS;
-  return { answers: false, reason: 'a lane session cannot set done lines, because it has no Chat panel to show them in' };
+  return { answers: false, reason: 'a lane session cannot set done lines, because it has no session card to check them for' };
 }
 
 function previewRoute(caller: SessionKindFacts): RouteVerdict {

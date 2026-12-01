@@ -76,7 +76,6 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 - In-turn child-channel notices reach busy recipients at the next tool boundary on each agent's own hook reply (`PostToolUse` `additionalContext` for `toolHookContext` agents, gated by an unread flag on Codex; `PreInvocation` `injectSteps` for Antigravity) plus non-`read` MCP replies, carrying only the Glimmervoid-authored read instruction (never message body) and quieting unread on live non-subagent hook delivery or submitted PTY wake lines so a notice never wakes the recipient a second time at turn end (`server/core/child-channel-core.ts`, `session/core/refocus-core.ts`, `server/backend/backend-http.ts`).
 - A child's AskUserQuestion, held for its parent, has its own URLs (`permissionrequest-conversation`, released by a matching `posttooluse-conversation`) (`session/core/claude-approval-core.ts`).
 - ExitPlanMode is held only while `planGate.enabled` is on, on its own URL (`permissionrequest-plangate`), so a dashboard Approve or Reject answers it; off, it answers in the agent's own terminal (`session/core/plan-gate-core.ts`).
-- With Chat approvals at `questions-and-permissions`, any other tool's permission prompt is held on `permissionrequest-conversation` for a dashboard Allow or Deny, except ExitPlanMode and read-only shell commands (`session/session-approval-holds.ts`).
 
 ### Security: Trust Boundary
 

@@ -4,8 +4,6 @@ interface SessionMenuFacts {
   removeLabel: string;
   isShell: boolean;
   isWorkspace: boolean;
-  isChatViewOffered: boolean;
-  isChatViewOpen: boolean;
   isQuestionManagerOn: boolean | null;
   hasWakes: boolean;
   canSwitchAccount: boolean;
@@ -16,7 +14,6 @@ interface SessionMenuFacts {
 }
 
 export type SessionMenuAction =
-  | 'session-chat-view'
   | 'session-workspace-repos'
   | 'session-wakes'
   | 'session-question-manager'
@@ -40,7 +37,6 @@ export interface SessionMenuEntry {
 
 export function sessionMenuEntries(facts: SessionMenuFacts): SessionMenuEntry[] {
   const offered: [boolean, SessionMenuEntry][] = [
-    [facts.isChatViewOffered, { label: 'Chat view', action: 'session-chat-view', checked: facts.isChatViewOpen }],
     [facts.isWorkspace, { label: 'Edit repositories', action: 'session-workspace-repos', opensDialog: true }],
     [facts.hasWakes, { label: 'Wakes', action: 'session-wakes', opensDialog: true }],
     [facts.isQuestionManagerOn !== null, { label: 'Question manager', action: 'session-question-manager', checked: facts.isQuestionManagerOn === true }],

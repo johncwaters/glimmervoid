@@ -5,7 +5,6 @@ import { WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts
 import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './board-session.ts';
 import { heightWithKeyboardUp, VIEWPORTS } from './cases-core.ts';
 import { PHONE_MAX_WIDTH_PX } from '../../public/form-factor-core.ts';
-import { sendFromComposer, toggleChatView } from './chat-page.ts';
 
 const CONTEXT_TIMEOUT_MS = 10_000;
 
@@ -18,7 +17,6 @@ const HOLD_LONG_ENOUGH_TO_REPEAT_MS = 700;
 const QUIET_AFTER_RELEASE_MS = 1000;
 const AGENT_ALTERNATE_SCREEN_GRACE_MS = 1000;
 const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-nav'];
-const CHAT_STEADY_SELECTORS = ['.phone-terminal-bar', '.session-chat .chat-scroller', '.session-chat .chat-composer', '.phone-nav'];
 const PHONE_LANDSCAPE = { width: 740, height: 360 };
 
 declare global {
@@ -163,16 +161,7 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   await page.locator(starNotice).waitFor({ state: 'hidden', timeout: CONTEXT_TIMEOUT_MS });
   assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'dismissing the star request moves nothing on the phone Terminal screen');
 
-  await toggleChatView(page);
-  await sendFromComposer(page, 'ask-chat');
-  const permissionCard = page.locator('.session-chat .chat-card[data-card-type="permission"][data-resolved="false"]');
-  await permissionCard.waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  await permissionCard.getByRole('button', { name: /^Allow/ }).first().click();
-  await permissionCard.waitFor({ state: 'detached', timeout: CONTEXT_TIMEOUT_MS });
-  await toggleChatView(page);
-  await page.locator('.phone-card-slot .terminal-wrap').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-
-  return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and Chat and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key; a Chat send after strip keys reaches the agent';
+  return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key';
 }
 
 async function showTipAndOrdinaryNotice(page: Page) {
@@ -228,12 +217,6 @@ async function verifyPhoneNoticesMoveNothing(page: Page) {
   assert.ok(keyboardHeightPx, 'the case runs at a phone size with a keyboard height');
   await assertNoticesMoveNothingAtEveryPhoneSize(page, TERMINAL_STEADY_SELECTORS, 'the phone Terminal screen');
   await assertTipWaitsWithKeyboardOpen(page, keyboardHeightPx);
-
-  await toggleChatView(page);
-  await page.locator('.session-chat .chat-composer').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
-  await assertNoticesMoveNothingAtEveryPhoneSize(page, CHAT_STEADY_SELECTORS, 'the phone Chat screen');
-  await toggleChatView(page);
-  await page.locator('.phone-card-slot .terminal-wrap').waitFor({ timeout: CONTEXT_TIMEOUT_MS });
 }
 
 export async function focusTerminalTextarea(page: Page) {

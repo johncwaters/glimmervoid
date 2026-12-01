@@ -256,36 +256,3 @@ export function takeStandInsForPrompts(projection: ChatOutboxProjection, newProm
   for (const entryId of takenEntryIds) projection.entryIdsTakenByPrompt.add(entryId);
   return takenEntryIds;
 }
-
-export function isChatOutboxAwaitingTurn(
-  projection: ChatOutboxProjection,
-  entries: readonly ChatOutboxEntry[],
-  isTurnRunning: boolean,
-): boolean {
-  if (isTurnRunning) projection.entryIdsAwaitingTurn.clear();
-  if (isOutboxStalled(entries)) return false;
-  return entries.some((entry) => (
-    (entry.state === 'held' || entry.state === 'next' || entry.state === 'sending')
-    && projection.entryIdsAwaitingTurn.has(entry.entryId)
-  ));
-}
-
-export function queuedChatOutboxEntriesOf(
-  projection: ChatOutboxProjection,
-  entries: readonly ChatOutboxEntry[],
-): ChatOutboxEntry[] {
-  const isStalled = isOutboxStalled(entries);
-  return entries.filter((entry) => !isShownAsSent(projection, entry, isStalled));
-}
-
-export function newestCancellableChatOutboxEntryOf(
-  projection: ChatOutboxProjection,
-  entries: readonly ChatOutboxEntry[],
-): ChatOutboxEntry | undefined {
-  const isStalled = isOutboxStalled(entries);
-  return entries.findLast((entry) => (
-    !isOptimisticOutboxEntryId(entry.entryId)
-    && (entry.state === 'held' || entry.state === 'next' || entry.state === 'failed')
-    && !isShownAsSent(projection, entry, isStalled)
-  ));
-}

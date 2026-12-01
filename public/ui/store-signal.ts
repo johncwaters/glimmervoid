@@ -5,7 +5,6 @@ import { subscribeTrace, traceSnapshot } from '../trace-store.ts';
 import {
   getActiveView,
   getFocusLayout,
-  getSessionView,
   getThemeId,
   isChatBriefOff,
   isNotificationsEnabled,
@@ -21,7 +20,6 @@ const UI_PREF_READERS = {
   focusLayout: getFocusLayout,
   isChatBriefOff,
   notificationsEnabled: isNotificationsEnabled,
-  sessionView: getSessionView,
   soundEnabled: isSoundEnabled,
   themeId: getThemeId,
 } as const;

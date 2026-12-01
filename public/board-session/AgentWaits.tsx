@@ -1,7 +1,7 @@
 import { onFlush } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isStudioCardAction, renderStudioCard } from '../chat/chat-cards.ts';
-import { chatApprovalOf, chatPlanGateOf } from '../chat/chat-page.ts';
+import { chatApprovalOf, chatPlanGateOf } from '../chat/chat-session-state.ts';
 import { createChatWaits } from '../chat/chat-waits.ts';
 import type { ChatWaitsView } from '../chat/chat-waits.ts';
 import answerApprovalAction from '../state/actions/answer-approval.ts';

@@ -198,8 +198,7 @@ const opencode = {
     skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
-    permissionHoldOnPromptOnly: true,
-    chatApprovals: true,
+    questionManager: true,
   },
 } satisfies AgentAdapterShape;
 

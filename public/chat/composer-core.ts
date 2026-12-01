@@ -125,3 +125,8 @@ export function computeFittedInputHeightPx(value: string, isConnected: boolean, 
   if (value === '' || !isConnected) return null;
   return Math.min(scrollHeight, MAX_INPUT_HEIGHT_PX);
 }
+
+export function draftWithRestoredText(restoredText: string, draft: string): string {
+  if (draft.trim().length === 0) return restoredText;
+  return `${restoredText}\n\n${draft}`;
+}

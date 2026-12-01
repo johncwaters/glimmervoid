@@ -15,7 +15,6 @@ import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_P
 import type { Element as BoardElement } from '../../shared/contracts/whiteboard.ts';
 import { doesFocusSettleOn } from './menu-record.ts';
 import { commitFile, pollFor } from './review-changes.ts';
-import { toggleChatView } from './chat-page.ts';
 import { createProject, git } from '../site-capture/isolated-glimmervoid.ts';
 
 const CARD_MENU_DIALOG_MS = 1_000;
@@ -1191,9 +1190,9 @@ async function verifyRefusedMessageKeepsItsText(page: Page, root: Locator, heldP
 
 async function holdAskInPage(page: Page, sessionId: string, ask: { approval: Record<string, unknown> | null; planGate: Record<string, unknown> | null }): Promise<void> {
   await page.evaluate(async ({ askedSessionId, heldAsk }) => {
-    const chatPageUrl = '/chat/chat-page.ts';
+    const chatSessionStateUrl = '/chat/chat-session-state.ts';
     const studioUrl = '/board-session/board-session-signals.ts';
-    const { noteChatApproval, noteChatPlanGate } = await import(chatPageUrl);
+    const { noteChatApproval, noteChatPlanGate } = await import(chatSessionStateUrl);
     const { noteBoardSessionStatusChanged } = await import(studioUrl);
     noteChatApproval(askedSessionId, heldAsk.approval);
     noteChatPlanGate(askedSessionId, heldAsk.planGate);
@@ -2168,7 +2167,7 @@ async function assertTipStacksBelowOrdinaryNotice(page: Page, place: string): Pr
 }
 
 async function commitToFocusSessionWorktree(page: Page, projectDirectory: string): Promise<void> {
-  await openFocusChat(page);
+  await openFocusTerminal(page);
   const sessionId = await page.locator('#focus-pane-terminal .session-card').getAttribute('data-id');
   assert.ok(sessionId, 'a session is centered in Focus');
   const listing = await git(projectDirectory, ['worktree', 'list', '--porcelain']);
@@ -2177,19 +2176,9 @@ async function commitToFocusSessionWorktree(page: Page, projectDirectory: string
   await commitFile(worktreePath, NOTICE_CHANGES_FILE_NAME, 'a change the Changes page lists\n', 'test: a change for the notice shift check');
 }
 
-async function openFocusChat(page: Page): Promise<void> {
+async function openFocusTerminal(page: Page): Promise<void> {
   await page.locator('#tab-focus').click();
   await page.locator('.focus-view').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  if (await page.locator('.session-chat .chat-composer').count() === 0) {
-    await toggleChatView(page);
-  }
-  await page.locator('.session-chat .chat-composer').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-}
-
-async function openFocusTerminal(page: Page): Promise<void> {
-  await openFocusChat(page);
-  await toggleChatView(page);
-  await page.locator('.session-chat .chat-composer').waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
   await page.locator('#focus-pane-terminal .xterm').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
@@ -2205,7 +2194,7 @@ async function closeFocusChanges(page: Page): Promise<void> {
 }
 
 async function openDocs(page: Page): Promise<void> {
-  await openFocusChat(page);
+  await openFocusTerminal(page);
   await page.evaluate(async (docPath) => {
     const docEditorUrl = '/doc-editor/doc-editor.ts';
     const { openDocEditorOn } = await import(docEditorUrl);
@@ -2230,7 +2219,6 @@ async function closeDocs(page: Page): Promise<void> {
 function noticeViews(page: Page, studioRoot: Locator): NoticeView[] {
   const doNothing = async () => {};
   return [
-    { name: 'Focus chat', steadySelectors: ['#app-body', '.session-chat .chat-composer', '#focus-pane-terminal'], open: () => openFocusChat(page), close: doNothing },
     { name: 'Focus terminal', steadySelectors: ['#app-body', '#focus-pane-terminal'], open: () => openFocusTerminal(page), close: doNothing },
     { name: 'Changes', steadySelectors: ['#app-body', '#focus-pane-terminal', '.review-reader'], open: () => openFocusChanges(page), close: () => closeFocusChanges(page) },
     { name: 'Docs', steadySelectors: ['#app-body', '.doc-editor'], open: () => openDocs(page), close: () => closeDocs(page) },
@@ -2249,7 +2237,7 @@ function noticeViews(page: Page, studioRoot: Locator): NoticeView[] {
 async function verifyNoticesMoveNothingOnDesktop(page: Page, studioRoot: Locator, changesProjectDirectory: string | null): Promise<void> {
   const originalViewport = page.viewportSize() ?? { width: 1280, height: 720 };
   if (changesProjectDirectory !== null) await commitToFocusSessionWorktree(page, changesProjectDirectory);
-  const viewNamesForThisPass = changesProjectDirectory === null ? new Set(['Focus chat', 'Focus terminal', 'Docs', 'Studio']) : new Set(['Focus chat', 'Changes', 'Studio']);
+  const viewNamesForThisPass = changesProjectDirectory === null ? new Set(['Focus terminal', 'Docs', 'Studio']) : new Set(['Focus terminal', 'Changes', 'Studio']);
   const views = noticeViews(page, studioRoot).filter((view) => viewNamesForThisPass.has(view.name));
   const paneCount = await page.locator('.pane-header').count();
   try {
@@ -2264,7 +2252,7 @@ async function verifyNoticesMoveNothingOnDesktop(page: Page, studioRoot: Locator
         await view.close();
       }
     }
-    await assertTipStacksBelowOrdinaryNotice(page, 'Focus chat');
+    await assertTipStacksBelowOrdinaryNotice(page, 'Focus terminal');
   } finally {
     await page.setViewportSize(originalViewport);
     await page.locator('#tab-board-session').click();

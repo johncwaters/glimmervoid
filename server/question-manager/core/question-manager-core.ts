@@ -3,7 +3,7 @@ import { DEFAULT_QUESTION_RULES, MULTI_SELECT_SEPARATOR, ManagerLaneResult, RECO
 import type { ManagerAnswer, ManagerVerdict, QuestionManagerSettings, QuestionMatchRule, QuestionRecommendedRule, QuestionRule } from '../../../shared/contracts/question-manager.ts';
 import { UNTRUSTED_PAYLOAD_FILENAME, UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import type { UntrustedItem } from '../../../shared/contracts/untrusted-payload.ts';
-import { answeredQuestionsText, managerAnswerReason, operatorAnswerReason } from '../../../shared/question-answer-text.ts';
+import { answeredQuestionsText, managerAnswerReason } from '../../../shared/question-answer-text.ts';
 
 const MANAGER_PROMPT_FILENAME = 'manager-prompt.txt';
 const MANAGER_RESULT_FILENAME = 'manager-result.json';
@@ -176,10 +176,6 @@ export {
 
 export function questionToolDenyReason(verdict: ManagerAnswer): string {
   return managerAnswerReason(verdict.answers);
-}
-
-export function operatorAnswerDenyReason(answers: Readonly<Record<string, string>>): string {
-  return operatorAnswerReason(answers);
 }
 
 export function answeredSummary(verdict: ManagerAnswer): string {

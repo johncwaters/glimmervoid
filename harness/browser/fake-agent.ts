@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { BRANCH_PROMPT_PREFIX } from '../../shared/board-branch-core.ts';
-import { BOARD_ASK_QUESTION, DIRECTOR_MISFIT_TEXT, RESUMED_AFTER_QUESTION_TEXT, STACKED_ANSWERS_PREFIX, PLAN_REPLY_PREFIX, PROPOSED_PLAN_HEADING, ELICITATION_REPLY_PREFIX, ELICITATION_SERVER_NAME, ELICITATION_LINK_URL, AGENT_DONE_LINE, AWAY_REPLY_TEXT, DIRECTOR_DIGEST_TEXT, STUDIO_PROGRESS_ANSWER, DONE_CHILD_LINES, DONE_CHILD_NAME, LONG_CHECKOUT_REPLY, SHOWN_PAGE_FILE_NAME, SHOWN_PAGE_HTML, SHOWN_PAGE_REPLY, SHOW_CARD_BELOW_COMMAND, SHOWN_CARD_SVG } from './cases-core.ts';
+import { BOARD_ASK_QUESTION, DIRECTOR_MISFIT_TEXT, DIRECTOR_DIGEST_TEXT, STUDIO_PROGRESS_ANSWER, LONG_CHECKOUT_REPLY, SHOWN_PAGE_FILE_NAME, SHOWN_PAGE_HTML, SHOWN_PAGE_REPLY, SHOW_CARD_BELOW_COMMAND, SHOWN_CARD_SVG } from './cases-core.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,13 +18,6 @@ const SESSION_ID = process.argv.includes('--resume') && RESUMED_SESSION_ID ? RES
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
 const DEFAULT_BURST_LINES = 100;
-const LOGIN_MENU_ROW_NUMBER = 4;
-const LOGIN_MENU_TEXT = 'Select login method';
-const LOGIN_SUCCESS_DELAY_MS = 1500;
-const USAGE_LIMIT_DELAY_MS = 500;
-const USAGE_LIMIT_RESET_IN_SECONDS = 9 * 3600 + 12 * 60;
-const SOON_USAGE_LIMIT_RESET_IN_SECONDS = 60;
-const LIMIT_RESET_WAKE_TEXT = 'the operator chose Continue at reset';
 const WRITE_CHUNK_CAP_CHARS = 64 * 1024;
 const ANY_MOTION_SGR_TRACKING = `${ESC}[?1003h${ESC}[?1006h`;
 const SGR_MOUSE_REPORT = /\x1b\[<(\d+);\d+;\d+([Mm])/g;
@@ -156,73 +149,6 @@ function answerPrompt(command: string, replyText: string): void {
   appendTranscriptLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: replyText }] } });
 }
 
-const FORM_ELICITATION = {
-  hook_event_name: 'Elicitation',
-  mcp_server_name: ELICITATION_SERVER_NAME,
-  message: 'Details for the new issue',
-  mode: 'form',
-  requested_schema: {
-    type: 'object',
-    properties: {
-      title: { type: 'string', title: 'Title' },
-      priority: { type: 'string', title: 'Priority', enum: ['Urgent', 'High', 'Low'] },
-      estimate: { type: 'integer', title: 'Estimate' },
-      isBlocking: { type: 'boolean', title: 'Blocking' },
-    },
-    required: ['title', 'priority'],
-  },
-};
-
-const LINK_ELICITATION = { hook_event_name: 'Elicitation', mcp_server_name: ELICITATION_SERVER_NAME, message: 'Sign in to continue', mode: 'url', url: ELICITATION_LINK_URL };
-
-const PLAN_REQUEST = {
-  hook_event_name: 'PermissionRequest',
-  tool_name: 'ExitPlanMode',
-  tool_input: { plan: `## ${PROPOSED_PLAN_HEADING}\n\n1. Move paint into board-paint.worker.ts\n2. Transfer the canvas on open\n3. Measure frame time before and after` },
-};
-
-const STACKED_QUESTION_REQUEST = {
-  hook_event_name: 'PermissionRequest',
-  tool_name: 'AskUserQuestion',
-  tool_input: {
-    questions: [
-      { question: 'Which store?', header: 'Storage', multiSelect: false, options: [{ label: 'SQLite (Recommended)', description: 'One file' }, { label: 'Postgres', description: 'A server' }] },
-      { question: 'Which cache?', header: 'Cache', multiSelect: false, options: [{ label: 'None (Recommended)', description: 'Read through' }, { label: 'Memory', description: 'Per process' }] },
-    ],
-  },
-};
-
-const MULTI_SELECT_QUESTION_REQUEST = {
-  hook_event_name: 'PermissionRequest',
-  tool_name: 'AskUserQuestion',
-  tool_input: {
-    questions: [{ question: 'Which stores?', header: 'Storage', multiSelect: true, options: [{ label: 'SQLite (Recommended)', description: 'One file' }, { label: 'Postgres', description: 'A server' }, { label: 'Redis', description: 'A cache' }] }],
-  },
-};
-
-const ROLLOUT_QUESTION_REQUEST = {
-  hook_event_name: 'PermissionRequest',
-  tool_name: 'AskUserQuestion',
-  tool_input: {
-    questions: [{
-      question: 'Which rollout?',
-      header: 'Rollout',
-      multiSelect: false,
-      options: [{ label: 'Move now', description: 'The old path stops today', preview: 'old path: off\nnew path: live' }, { label: 'Run both for a week (Recommended)', description: 'The old path stays as a fallback' }],
-    }],
-  },
-};
-
-async function postHookAwaitingReply(event: string, payload: Record<string, unknown>): Promise<string> {
-  if (!endpoint) return '';
-  const reply = await fetch(`${endpoint.base}/${event}${endpoint.query}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ session_id: SESSION_ID, cwd: process.cwd(), ...payload }),
-  }).catch(() => null);
-  return await reply?.text().catch(() => '') ?? '';
-}
-
 function prToolCallOf(command: 'open-pr' | 'mark-pr-ready'): Record<string, unknown> {
   if (command === 'mark-pr-ready') return { tool_input: { command: `gh pr ready ${FAKE_PR_NUMBER}` }, tool_response: { stdout: '' } };
   return { tool_input: { command: 'gh pr create --draft --fill' }, tool_response: { stdout: FAKE_PR_URL, gitOperation: { pr: { action: 'created', url: FAKE_PR_URL } } } };
@@ -318,22 +244,6 @@ function postAgentVerb(verb: string, body: unknown): Promise<void> {
   }).then(async (reply) => { process.stdout.write(`${verb} ${reply.status} ${await reply.text()}\r\n`); }).catch((error: unknown) => { process.stdout.write(`${verb} failed ${String(error)}\r\n`); });
 }
 
-function spawnDoneChild(): void {
-  postAgentVerb('spawn', { prompt: 'commit done-means.txt', name: DONE_CHILD_NAME, done: DONE_CHILD_LINES });
-}
-
-function hitUsageLimit(resetInSeconds = USAGE_LIMIT_RESET_IN_SECONDS): void {
-  const resetsAt = Math.floor(Date.now() / 1000) + resetInSeconds;
-  appendTranscriptLine({
-    type: 'assistant',
-    apiError: 'usage_limit_reached',
-    apiErrorParams: { rate_limit_info: { resetsAt, rateLimitType: 'seven_day' } },
-    message: { role: 'assistant', content: [{ type: 'text', text: "You've hit your weekly limit" }] },
-  });
-  postHook('stopfailure', { hook_event_name: 'StopFailure', error: 'rate_limit' });
-  setTitle(IDLE_GLYPH, 'idle');
-}
-
 function dispatch(command: string, isPasted = false): void {
   const modeSequence = MODE_SEQUENCE_BY_COMMAND.get(command);
   if (modeSequence) {
@@ -387,90 +297,6 @@ function dispatch(command: string, isPasted = false): void {
     postHook('permissionrequest', { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'ls' } });
     return;
   }
-  if (command === 'ask-chat') {
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    const permissionRequest = { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'touch chat-approved.txt' } };
-    postHook('permissionrequest', permissionRequest);
-    postHook('permissionrequest-conversation', permissionRequest);
-    return;
-  }
-  if (command === 'ask-question-chat') {
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    postHook('permissionrequest', ROLLOUT_QUESTION_REQUEST);
-    postHook('permissionrequest-conversation', ROLLOUT_QUESTION_REQUEST);
-    return;
-  }
-  if (command === 'ask-questions-stacked' || command === 'ask-questions-multi') {
-    const questionRequest = command === 'ask-questions-multi' ? MULTI_SELECT_QUESTION_REQUEST : STACKED_QUESTION_REQUEST;
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    postHook('permissionrequest', questionRequest);
-    void postHookAwaitingReply('permissionrequest-conversation', questionRequest).then((replyText) => {
-      appendTranscriptLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `${STACKED_ANSWERS_PREFIX}${replyText}` }] } });
-      postHook('stop', { hook_event_name: 'Stop', stop_hook_active: false });
-      setTitle(IDLE_GLYPH, 'idle');
-    });
-    return;
-  }
-  if (command === 'propose-plan') {
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    postHook('permissionrequest', PLAN_REQUEST);
-    const proposeUntilDecided = (): Promise<string> => postHookAwaitingReply('permissionrequest-plangate', PLAN_REQUEST).then((replyText) => (replyText.includes('"behavior":"deny"') ? proposeUntilDecided() : replyText));
-    void proposeUntilDecided().then((replyText) => {
-      appendTranscriptLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `${PLAN_REPLY_PREFIX}${replyText}` }] } });
-      postHook('stop', { hook_event_name: 'Stop', stop_hook_active: false });
-      setTitle(IDLE_GLYPH, 'idle');
-    });
-    return;
-  }
-  if (command === 'ask-mcp-form' || command === 'ask-mcp-link') {
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    void postHookAwaitingReply('elicitation-conversation', command === 'ask-mcp-form' ? FORM_ELICITATION : LINK_ELICITATION).then((replyText) => {
-      appendTranscriptLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `${ELICITATION_REPLY_PREFIX}${replyText}` }] } });
-      postHook('stop', { hook_event_name: 'Stop', stop_hook_active: false });
-      setTitle(IDLE_GLYPH, 'idle');
-    });
-    return;
-  }
-  if (command === 'ask-attention') {
-    void postAgentVerb('attention', { note: 'needs FIGMA_ACCESS_TOKEN approved on the vault card' });
-    return;
-  }
-  if (command === 'ask-question-resume') {
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    postHook('permissionrequest', ROLLOUT_QUESTION_REQUEST);
-    void postHookAwaitingReply('permissionrequest-conversation', ROLLOUT_QUESTION_REQUEST).then(() => {
-      appendTranscriptLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: RESUMED_AFTER_QUESTION_TEXT }] } });
-      postHook('stop', { hook_event_name: 'Stop', stop_hook_active: false });
-      setTitle(IDLE_GLYPH, 'idle');
-    });
-    return;
-  }
-  if (command === 'login-expired') {
-    dispatch('work');
-    setTimeout(() => postHook('stopfailure', { hook_event_name: 'StopFailure', error: 'authentication_failed', last_assistant_message: 'OAuth token has expired' }), USAGE_LIMIT_DELAY_MS);
-    return;
-  }
-  if (command === 'limit') {
-    dispatch('work');
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    setTimeout(hitUsageLimit, USAGE_LIMIT_DELAY_MS);
-    return;
-  }
-  if (command === 'limit-soon') {
-    dispatch('work');
-    appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
-    setTimeout(() => hitUsageLimit(SOON_USAGE_LIMIT_RESET_IN_SECONDS), USAGE_LIMIT_DELAY_MS);
-    return;
-  }
-  if (command.includes(LIMIT_RESET_WAKE_TEXT)) {
-    dispatch('work');
-    return;
-  }
-  if (command === '/login') {
-    writeRow(LOGIN_MENU_ROW_NUMBER, LOGIN_MENU_TEXT);
-    setTimeout(() => postHook('notification', { hook_event_name: 'Notification', notification_type: 'auth_success', message: 'Login successful' }), LOGIN_SUCCESS_DELAY_MS);
-    return;
-  }
   if (command === 'work') {
     postHook('userpromptsubmit', { hook_event_name: 'UserPromptSubmit', prompt: command });
     setTitle(WORKING_GLYPH, 'working');
@@ -515,11 +341,6 @@ function dispatch(command: string, isPasted = false): void {
     dispatch('work');
     appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
     editThenReply('src/checkout/checkout.js', LONG_CHECKOUT_REPLY);
-    dispatch('stop');
-    return;
-  }
-  if (command === 'away-reply') {
-    answerPrompt(command, AWAY_REPLY_TEXT);
     dispatch('stop');
     return;
   }
@@ -587,14 +408,6 @@ function dispatch(command: string, isPasted = false): void {
     return;
   }
   if (command === 'exit') process.exit(0);
-  if (command === 'spawn-done-child') spawnDoneChild();
-  if (command === 'declare-done') {
-    void postAgentVerb('done', { lines: [AGENT_DONE_LINE] }).finally(() => {
-      postHook('userpromptsubmit', { hook_event_name: 'UserPromptSubmit', prompt: command });
-      setTitle(WORKING_GLYPH, 'working');
-    });
-    return;
-  }
   if (!isPasted) return;
   postHook('userpromptsubmit', { hook_event_name: 'UserPromptSubmit', prompt: command });
   setTitle(WORKING_GLYPH, 'working');

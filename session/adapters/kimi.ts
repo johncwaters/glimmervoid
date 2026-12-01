@@ -269,7 +269,7 @@ const kimi = {
     headless: true,
     subagentTurnStops: true,
     ptyInitialPrompt: true,
-    chatApprovals: true,
+    questionManager: true,
   },
   inputReady: "full-frame",
   promptContextReply: "message",

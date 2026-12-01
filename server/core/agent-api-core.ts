@@ -519,7 +519,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     whenToUse: "Use it once you understand the operator's request, and again when your plan changes",
     usage: 'done <lines>',
     positionals: requiredText('<lines>'),
-    summary: "Say what finished means for this request, as lines split by ';', each ending in ' :: <command>', a plain program that exits 0 when the line holds, which glimmervoid check runs; they show in this session's Checked at turn end panel and replace the lines you gave before",
+    summary: "Say what finished means for this request, as lines split by ';', each ending in ' :: <command>', a plain program that exits 0 when the line holds, which glimmervoid check runs; in a session with its own worktree each runs as a check, listed under Checks on the Changes page, and they replace the lines you gave before",
     missingArgumentHint: 'this command needs lines, for example "glimmervoid done login tests pass :: npm test -- login; the redirect keeps the query string :: npm test -- redirect"',
   },
   check: {

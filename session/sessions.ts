@@ -52,9 +52,8 @@ import type { MetaStatusSignal, ResolvedStatusSignal } from "../detection/status
 import type { HookSignal } from "../detection/hook-source.ts";
 import type { ResolvedCommand } from "./core/spawn-command.ts";
 import { DEFAULT_AGENT_ID, resolveAdapter, commandFor } from "./adapters/index.ts";
-import type { AgentDoneLine, AttentionOwner, ChatApprovalMode, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
-import type { ClaudeHookReply, PermissionHookReply } from "./core/claude-approval-core.ts";
-import type { ElicitationHookReply } from "./core/claude-elicitation-core.ts";
+import type { AgentDoneLine, AttentionOwner, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
+import type { ClaudeHookReply } from "./core/claude-approval-core.ts";
 import type { AgentAdapter, AgentCapabilities, ScratchAgentHome } from "./adapters/index.ts";
 
 import {
@@ -198,7 +197,6 @@ interface SessionOptions {
   adapter?: AgentAdapter | null;
   bypassHookTrust?: boolean;
   holdsQuestionsForParent?: boolean;
-  readChatApprovals?: () => ChatApprovalMode;
   chatUploadsDirectory?: string | null;
   questionManager?: QuestionManagerPort | null;
   titleQuietFallbackMs?: number;
@@ -348,7 +346,6 @@ class Session extends EventEmitter {
   _hookTools: ResolvedHookTool[];
   _questionManager: QuestionManagerPort | null;
   _planLimits: boolean;
-  _readChatApprovals: () => ChatApprovalMode;
   _chatUploadsDirectory: string | null;
   _packMcpServers: ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
   _sharedPackMcpServers: ((agentId: string) => PackMcpServer[]) | null;
@@ -411,7 +408,6 @@ class Session extends EventEmitter {
 
     bypassHookTrust,
     holdsQuestionsForParent,
-    readChatApprovals = () => "off",
     chatUploadsDirectory = null,
     questionManager = null,
 
@@ -590,15 +586,13 @@ class Session extends EventEmitter {
 
     this.usageVendor = this._adapter.usageVendor || "claude";
     this.bypassHookTrust = bypassHookTrust === true;
-    const supportsChatApprovals = this._adapter.capabilities.chatApprovals === true;
-    this._questionManager = supportsChatApprovals && !isEphemeral && !holdsQuestions ? questionManager : null;
+    const supportsQuestionManager = this._adapter.capabilities.questionManager === true;
+    this._questionManager = supportsQuestionManager && !isEphemeral && !holdsQuestions ? questionManager : null;
     this._chatUploadsDirectory = chatUploadsDirectory;
-    this._readChatApprovals = supportsChatApprovals ? readChatApprovals : () => "off";
     this._approvals = createSessionApprovalHolds({
       agentId: this.agentId,
       questionDenyReply: this._adapter.questionDenyReply ?? "hook-specific-output",
       holdsQuestionsForParent: holdsQuestions,
-      readChatApprovals: this._readChatApprovals,
       questionManager: this._questionManager,
       port: {
         emit: (event, detail) => this.emit(event, detail),
@@ -606,8 +600,6 @@ class Session extends EventEmitter {
         ingestStatus: (signal) => this._ingestHookSignal(signal),
         noteQuestionDismissed: () => this._ingestHookSignal({ signal: "ready", source: "hook", confidence: "high", ts: clock.nowMs() }),
         pushAuditEntry: (entry) => this._pushAuditEntry(entry),
-        noteHeldForChat: (toolName, payload) => this._ingestHookSignal({ signal: "awaiting-input", source: "hook", ts: clock.nowMs(), promptKind: "elicitation", promptToolName: toolName, payload }),
-        noteAnsweredFromChat: () => this._ingestHookSignal({ signal: "working", source: "hook", confidence: "high", ts: clock.nowMs() }),
         taskTitle: () => this.refocusTaskTitle,
       },
     });
@@ -684,7 +676,6 @@ class Session extends EventEmitter {
       hooksBaseDir,
       settingsPermissions,
       observeToolCalls: observeToolCalls === true,
-      readChatApprovals: this._readChatApprovals,
       enableProjectMcp: enableProjectMcp === true,
       hookTools: this._hookTools,
       planLimits: this._planLimits,
@@ -1387,7 +1378,7 @@ class Session extends EventEmitter {
     return this._approvals.conversationApproval;
   }
 
-  holdConversationPermission(payload: unknown, abandoned: AbortSignal): Promise<PermissionHookReply | null> | null {
+  holdConversationPermission(payload: unknown, abandoned: AbortSignal): Promise<ClaudeHookReply | null> | null {
     return this._approvals.hold(payload, abandoned);
   }
 
@@ -1399,16 +1390,8 @@ class Session extends EventEmitter {
     return this._approvals.planGate;
   }
 
-  holdElicitation(payload: unknown, abandoned: AbortSignal): Promise<ElicitationHookReply | null> | null {
-    return this._approvals.holdElicitation(payload, abandoned);
-  }
-
   holdPlanPermission(payload: unknown, abandoned: AbortSignal, isPlanGateOn: boolean): Promise<ClaudeHookReply | null> | null {
     return this._approvals.holdPlan(payload, abandoned, isPlanGateOn);
-  }
-
-  get isChatApprovalsOn(): boolean {
-    return this._readChatApprovals() !== "off";
   }
 
   proposePlan(planText: string): void {

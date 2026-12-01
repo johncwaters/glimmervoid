@@ -1,6 +1,5 @@
 import type { ResolvedHookTool } from '../core/hook-tools.ts';
 import type { InputReadyCondition } from '../core/input-ready-core.ts';
-import type { ChatApprovalMode } from '../../shared/contracts/session.ts';
 import type { InstalledHookFlags, InstalledHooks, UserHook } from '../core/user-hooks-core.ts';
 import type { SessionAgentHomeChoice } from "../agent-home.ts";
 import claudeCode from "./claude-code.ts";
@@ -43,8 +42,7 @@ interface AgentCapabilities {
   toolHookContext?: boolean;
   resumeNoteByHook?: boolean;
   drawsOwnAlternateScreen?: boolean;
-  permissionHoldOnPromptOnly?: boolean;
-  chatApprovals?: boolean;
+  questionManager?: boolean;
 }
 
 
@@ -75,7 +73,6 @@ interface ArgvConfigInjection {
     hookTools?: ResolvedHookTool[];
     userHooks?: readonly UserHook[];
     observeToolCalls?: boolean;
-    chatApprovals?: ChatApprovalMode;
     hasHomeHooks?: boolean;
   }): string[] | null;
   projectConfigCandidates: readonly ProjectConfigCandidate[];

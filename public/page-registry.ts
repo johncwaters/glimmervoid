@@ -2,7 +2,6 @@ import { el, isRealInputOwningKey } from './dom-helpers.ts';
 import { isModalOpen } from './ui/modal-state.ts';
 import { createLineIcon } from './svg-dom.ts';
 import { button } from './ui/button.ts';
-import { getSessionView } from './ui-prefs.ts';
 
 export type SessionPagePlacement = 'overlay' | 'screen';
 
@@ -16,10 +15,7 @@ export interface SessionPage {
   unmount(): void;
   canStepBack(): boolean;
   stepBack(): void;
-  didCloseByOperator?(): void;
-  focusInput?(): void;
   attachButton?(button: HTMLElement, style: ButtonStyle): void;
-  isInSessionMenu?: boolean;
 }
 
 export interface SessionPageHost {
@@ -75,24 +71,18 @@ export function releaseSessionPageHost(hostToRelease: SessionPageHost) {
   host = null;
 }
 
-export function openSessionPageOnShownSession(pageId: string) {
-  if (openPage) return;
-  const shownSessionId = host?.sessionId() ?? null;
-  if (shownSessionId) openSessionPage(pageId, shownSessionId);
-}
-
 export function isSessionPageOpen(pageId: string, sessionId: string) {
   return openPage?.page.id === pageId && openPage.sessionId === sessionId;
 }
 
-export function canOpenSessionPage(pageId: string, sessionId: string) {
+function canOpenSessionPage(pageId: string, sessionId: string) {
   const page = pages.find((registered) => registered.id === pageId);
   return !!page && host?.sessionId() === sessionId && page.isAvailableFor(sessionId);
 }
 
-export function toggleSessionPage(pageId: string, sessionId: string) {
+function toggleSessionPage(pageId: string, sessionId: string) {
   if (isSessionPageOpen(pageId, sessionId)) {
-    closeSessionPageAsOperator();
+    closeSessionPage();
     return;
   }
   openSessionPage(pageId, sessionId);
@@ -112,12 +102,6 @@ export function openSessionPage(pageId: string, sessionId: string, target: strin
   announceSessionPageChange(page.id, sessionId);
 }
 
-export function focusOpenSessionPageInput(sessionId: string) {
-  if (openPage?.sessionId !== sessionId || !openPage.page.focusInput) return false;
-  openPage.page.focusInput();
-  return true;
-}
-
 export function closeSessionPage() {
   if (!openPage) return;
   const { page, sessionId } = openPage;
@@ -125,17 +109,6 @@ export function closeSessionPage() {
   page.unmount();
   host?.didHide(page);
   announceSessionPageChange(page.id, sessionId);
-}
-
-function closeSessionPageAsOperator() {
-  openPage?.page.didCloseByOperator?.();
-  closePageToChosenView();
-}
-
-function closePageToChosenView() {
-  const isClosingMenuPage = openPage?.page.isInSessionMenu === true;
-  closeSessionPage();
-  if (!isClosingMenuPage && getSessionView() === 'chat') openSessionPageOnShownSession('chat');
 }
 
 export function canStepBackInSessionPage() {
@@ -148,7 +121,7 @@ export function stepBackInSessionPage() {
     openPage.page.stepBack();
     return true;
   }
-  closePageToChosenView();
+  closeSessionPage();
   return true;
 }
 
@@ -158,7 +131,6 @@ function listenForEscape(element: HTMLElement) {
   element.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isRealInputOwningKey(event) || isModalOpen()) return;
     if (!openPage) return;
-    if (!openPage.page.canStepBack()) openPage.page.didCloseByOperator?.();
     stepBackInSessionPage();
     event.preventDefault();
   });
@@ -208,15 +180,13 @@ export function createSessionPageButtons({ style }: { style: ButtonStyle }) {
   }
 
   function paintAll() {
-    for (const page of pages) {
-      if (!page.isInSessionMenu) paint(page);
-    }
+    for (const page of pages) paint(page);
   }
 
   onSessionPageChange((pageId, sessionId) => {
     if (sessionId !== null && sessionId !== shownSessionId) return;
     const page = pages.find((registered) => registered.id === pageId);
-    if (page && !page.isInSessionMenu) paint(page);
+    if (page) paint(page);
   });
   paintAll();
 

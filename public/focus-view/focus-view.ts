@@ -16,7 +16,7 @@ import { writeAttributeIfChanged, writeDataIfChanged, writeHiddenIfChanged, writ
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
-import { getRailFoldedProjectKeys, getRailWidth, getSessionView, getSplitBoardBySession, getSplitShellBySession, isRailStatusKeyOpen, setRailFoldedProjectKeys, setRailStatusKeyOpen, setRailWidth, setSplitBoardBySession, setSplitShellBySession } from '../ui-prefs.ts';
+import { getRailFoldedProjectKeys, getRailWidth, getSplitBoardBySession, getSplitShellBySession, isRailStatusKeyOpen, setRailFoldedProjectKeys, setRailStatusKeyOpen, setRailWidth, setSplitBoardBySession, setSplitShellBySession } from '../ui-prefs.ts';
 import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
@@ -44,7 +44,7 @@ import { createPaneLayout } from './PaneLayout.tsx';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { isStudioSession, openStudioTab } from '../board-session/studio-target.ts';
-import { closeSessionPage, createSessionPageButtons, focusOpenSessionPageInput, openSessionPage, releaseSessionPageHost, setSessionPageHost } from '../page-registry.ts';
+import { closeSessionPage, createSessionPageButtons, openSessionPage, releaseSessionPageHost, setSessionPageHost } from '../page-registry.ts';
 
 type RosterRow = SessionRow<SessionUi, string | null>;
 
@@ -848,7 +848,6 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   }
   paintShellPane(centeredBoardId ? null : centeredId);
   pageButtons?.showSession(centeredBoardId ? null : centeredId);
-  if (isNewlyCentered && getSessionView() === 'chat') openSessionPage('chat', centeredId);
   paintBoardPane();
   paintUnsplitSlot();
   updateRailHead(attentionRows, attentionTiles);
@@ -935,7 +934,6 @@ function focusSessionInputAfterSettle(ui: SessionUi | null | undefined, id: stri
   if (!ui) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (!active || getFocusedSessionId() !== id || isMenuHoldingFocus()) return;
-    if (ui === sessionUIs.get(id) && focusOpenSessionPageInput(id)) return;
     ui.term?.focus();
   }));
 }
@@ -1139,11 +1137,6 @@ const focusPageHost: SessionPageHost = {
 export function focusCenteredSessionInput() {
   const centeredId = getFocusedSessionId();
   if (centeredId) focusSessionInputAfterSettle(sessionUIs.get(centeredId), centeredId);
-}
-
-export function focusShownSessionPageInput() {
-  const centeredId = getFocusedSessionId();
-  if (active && centeredId) focusOpenSessionPageInput(centeredId);
 }
 
 export function openChangesInFocus(path: string | null = null) {

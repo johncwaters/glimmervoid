@@ -494,7 +494,6 @@ function renderElicitationCard(card: ChatCardByType['elicitation']): HTMLElement
 }
 
 const MS_PER_SECOND = 1000;
-const LIMIT_COUNTDOWN_SELECTOR = '.chat-limit-countdown';
 
 const USAGE_LIMIT_HEADING_BY_WINDOW: Readonly<Record<string, string>> = {
   weekly: 'Weekly limit reached',
@@ -509,12 +508,6 @@ function limitCountdownText(resetsAtMs: number, nowMs: number): string {
   const secondsLeft = Math.ceil((resetsAtMs - nowMs) / MS_PER_SECOND);
   if (secondsLeft <= 0) return 'now';
   return `in ${twoUnitDurationText(secondsLeft, { smallestUnit: 'm', dropsZeroRemainder: true })}`;
-}
-
-export function refreshLimitCountdowns(root: ParentNode, nowMs: number): void {
-  for (const countdown of root.querySelectorAll<HTMLElement>(LIMIT_COUNTDOWN_SELECTOR)) {
-    countdown.textContent = limitCountdownText(Number(countdown.dataset.resetsAtMs), nowMs);
-  }
 }
 
 function usageLimitReceiptOf(card: ChatCardByType['usage-limit']): string {

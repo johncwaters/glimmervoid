@@ -260,7 +260,7 @@ const antigravity = {
     skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
-    chatApprovals: true,
+    questionManager: true,
   },
 } satisfies AgentAdapterShape;
 

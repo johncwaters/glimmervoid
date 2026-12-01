@@ -9,7 +9,6 @@ import { attentionTally, sessionUIs } from '../session-card/card-registry.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPage, SessionPageHost } from '../page-registry.ts';
-import { getSessionView } from '../ui-prefs.ts';
 import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
 import { createLineIcon, FOCUS_ICON_PATH, MORE_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
 import { uiState } from '../ui-state-core.ts';
@@ -163,9 +162,7 @@ function buildNav() {
   for (const screen of NAV_SCREENS) {
     const btn = buildNavButton(screen.label, screen.iconPath);
     btn.dataset.screen = screen.id;
-    btn.addEventListener('click', () => {
-      showScreen(screen.id === TERMINAL ? chosenSessionScreen() : screen.id);
-    });
+    btn.addEventListener('click', () => showScreen(screen.id));
     navButtonById.set(screen.id, btn);
     nav.appendChild(btn);
   }
@@ -263,10 +260,6 @@ function goBackFromSession() {
   showScreen(BOARD);
 }
 
-function chosenSessionScreen() {
-  return getSessionView() === 'chat' && isPageScreen('chat') ? 'chat' : TERMINAL;
-}
-
 function placeSessionBar(screenId: string) {
   if (!terminalScreen) return;
   const pageBarSlot = pageBarSlotById.get(screenId);
@@ -304,7 +297,7 @@ function openSession(sessionId: string) {
   selectSession(sessionId);
   terminalScreen.show(sessionId);
   isBoardStale = true;
-  showScreen(chosenSessionScreen());
+  showScreen(TERMINAL);
 }
 
 interface PhoneHistoryState {
@@ -496,7 +489,7 @@ export function activatePhoneShell({ sessionId, linkedScreenId }: { sessionId?: 
     return;
   }
   if (sessionId && startScreen === BOARD) {
-    showScreen(chosenSessionScreen());
+    showScreen(TERMINAL);
     return;
   }
   applyScreen(startScreen);

@@ -60,7 +60,7 @@ export const ConversationQuestion = z.object({
   multiSelect: z.boolean().default(false),
 });
 
-export const ELICITATION_MAX_FIELDS = 12;
+const ELICITATION_MAX_FIELDS = 12;
 export const ELICITATION_HOOK_EVENT = 'elicitation-conversation';
 
 export const ElicitationField = z.strictObject({
@@ -220,7 +220,6 @@ export type ChatOutboxOrigin = z.infer<typeof ChatOutboxOrigin>;
 export type ConversationQuestion = z.infer<typeof ConversationQuestion>;
 export type ConversationAnswers = z.infer<typeof ConversationAnswers>;
 export type PermissionDecision = z.infer<typeof PermissionDecision>;
-export type ChatApprovalMode = 'off' | 'questions' | 'questions-and-permissions';
 
 export const AGENT_URL_ENV = 'GLIMMERVOID_AGENT_URL';
 export const SIGN_URL_ENV = 'GLIMMERVOID_SIGN_URL';

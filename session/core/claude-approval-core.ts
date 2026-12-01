@@ -6,8 +6,7 @@ import {
   ConversationQuestion,
 } from '../../shared/contracts/session.ts';
 import { PLAN_GATE_HOOK_EVENT } from '../../shared/contracts/plan-gate.ts';
-import { READ_ONLY_COMMAND } from '../../shared/read-only-command.ts';
-import type { ChatApprovalMode, ConversationAnswers, ConversationApproval, PermissionDecision } from '../../shared/contracts/session.ts';
+import type { ConversationAnswers, ConversationApproval } from '../../shared/contracts/session.ts';
 
 const MAIN_AGENT_KEY = '';
 const HOLD_KEEPING_HOOK_EVENTS: ReadonlySet<string> = new Set([
@@ -33,15 +32,9 @@ export interface ClaudePermissionRequest {
 }
 
 export type ClaudeHookReply = { hookSpecificOutput: { hookEventName: 'PermissionRequest'; decision: Record<string, unknown> } };
-type PreToolDecisionReply = { decision: PermissionDecision; reason: string };
-type PreToolUseReply = { hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: PermissionDecision; permissionDecisionReason: string } };
-export type PermissionHookReply = ClaudeHookReply | PreToolDecisionReply | PreToolUseReply;
 
-const DENIED_FROM_CHAT = 'The operator denied this from Chat.';
-export const DISMISSED_FROM_CHAT = 'The operator dismissed this question from Chat without answering. Stop and wait for their next message.';
-const ALLOWED_FROM_CHAT = 'The operator allowed this from Chat.';
+const QUESTION_DISMISSED_MESSAGE = 'The operator dismissed this question without answering. Stop and wait for their next message.';
 const RELEASE_ON_SAME_CALL_EVENTS: ReadonlySet<string> = new Set([...TOOL_RESULT_HOOK_EVENTS, 'permissionresult']);
-const COMMAND_INPUT_KEYS = ['command', 'CommandLine'];
 
 function agentKeyOf(payload: Record<string, unknown>): string {
   const agentId = payload.agent_id;
@@ -83,57 +76,19 @@ export function claudeApprovalFor(request: ClaudePermissionRequest, requestId: s
   return { requestId, kind: 'question', summary: questions.data[0].question, isSummaryTruncated: false, questions: questions.data };
 }
 
-export function chatApprovalModeFor(
-  isChatOn: boolean,
-  skipsPermissions: boolean,
-  isPermissionHoldPromptOnly = false,
-): ChatApprovalMode {
-  if (!isChatOn) return 'off';
-  return skipsPermissions && !isPermissionHoldPromptOnly ? 'questions' : 'questions-and-permissions';
-}
-
 export function claudePermissionApprovalFor(request: ClaudePermissionRequest, requestId: string): ConversationApproval {
   return { requestId, kind: 'permission', toolName: request.toolName, ...boundedSummary(describeToolInput(request.toolInput)) };
 }
 
-function reasonFor(decision: PermissionDecision, denyMessage: string | null): string {
-  if (decision === 'allow') return ALLOWED_FROM_CHAT;
-  return denyMessage ?? DENIED_FROM_CHAT;
-}
-
-const PERMISSION_REPLY_BY_AGENT: Record<string, (decision: PermissionDecision, reason: string, denyMessage: string | null) => PermissionHookReply> = {
-  antigravity: (decision, reason) => ({ decision, reason }),
-  kimi: (decision, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } }),
-  opencode: (decision, _reason, denyMessage) => operatorWordedReply(decision, denyMessage),
-  pi: (decision, _reason, denyMessage) => operatorWordedReply(decision, denyMessage),
-};
-
-function operatorWordedReply(decision: PermissionDecision, denyMessage: string | null): ClaudeHookReply {
-  if (decision === 'deny' && denyMessage !== null) return hookReply({ behavior: decision, message: denyMessage });
-  return hookReply({ behavior: decision });
-}
-
-export function permissionReplyFor(agentId: string, decision: PermissionDecision, denyMessage: string | null = null): PermissionHookReply {
-  const replyFor = PERMISSION_REPLY_BY_AGENT[agentId];
-  if (replyFor) return replyFor(decision, reasonFor(decision, denyMessage), denyMessage);
-  if (decision === 'allow') return hookReply({ behavior: 'allow' });
-  return hookReply({ behavior: 'deny', message: reasonFor(decision, denyMessage) });
-}
-
 export function questionDismissedReply(): ClaudeHookReply {
-  return hookReply({ behavior: 'deny', message: DISMISSED_FROM_CHAT, interrupt: true });
-}
-
-export function isReadOnlyCommandRequest(request: ClaudePermissionRequest): boolean {
-  const command = COMMAND_INPUT_KEYS.map((key) => request.toolInput[key]).find((value) => typeof value === 'string');
-  return typeof command === 'string' && READ_ONLY_COMMAND.test(command.trim());
+  return hookReply({ behavior: 'deny', message: QUESTION_DISMISSED_MESSAGE, interrupt: true });
 }
 
 function hookReply(decision: Record<string, unknown>): ClaudeHookReply {
   return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
 }
 
-export function areAnswersComplete(approval: ConversationApproval, answers: ConversationAnswers): boolean {
+function areAnswersComplete(approval: ConversationApproval, answers: ConversationAnswers): boolean {
   const questionTexts = (approval.questions ?? []).map((question) => question.question);
   if (questionTexts.length === 0) return false;
   const answeredTexts = Object.keys(answers);

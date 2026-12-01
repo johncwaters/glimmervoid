@@ -230,8 +230,9 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     }
     session.setAgentDoneLines(request.lines);
     const lineCount = request.lines.length;
-    const runNote = session.hasOwnWorktree ? ` Run session check (glimmervoid check) before you end a turn: it runs ${lineCount === 1 ? 'its command' : 'their commands'} and the repo checks and returns each result.` : '';
-    return { status: 200, body: { ok: true, note: `The Checked at turn end panel now lists ${lineCount} ${lineCount === 1 ? 'line' : 'lines'} from you.${runNote}` } };
+    if (!session.hasOwnWorktree) return { status: 200, body: { ok: true, note: `Saved ${lineCount} ${lineCount === 1 ? 'line' : 'lines'}. This session has no worktree of its own, so no command runs as a check.` } };
+    const checkNote = lineCount === 1 ? "line's command runs as a check" : "lines' commands run as checks";
+    return { status: 200, body: { ok: true, note: `${lineCount} ${checkNote}, listed under Checks on the Changes page. Run session check (glimmervoid check) before you end a turn: it runs ${lineCount === 1 ? 'its command' : 'their commands'} and the repo checks and returns each result.` } };
   }
 
   async function check(session: Session): Promise<AgentReplyOf<'check'>> {

@@ -28,17 +28,7 @@ export type Step =
   | { kind: 'assert-board-feel'; viewer?: ViewerId }
   | { kind: 'assert-team-review'; viewer?: ViewerId }
   | { kind: 'assert-review-changes'; viewer?: ViewerId }
-  | { kind: 'assert-chat-approvals'; viewer?: ViewerId }
-  | { kind: 'assert-chat-done-means'; viewer?: ViewerId }
-  | { kind: 'assert-chat-terminal'; viewer?: ViewerId }
-  | { kind: 'assert-chat-plan'; viewer?: ViewerId }
-  | { kind: 'assert-chat-elicitation'; viewer?: ViewerId }
   | { kind: 'assert-board-session'; viewer?: ViewerId }
-  | { kind: 'assert-chat-sign-in'; viewer?: ViewerId }
-  | { kind: 'assert-chat-usage-limit'; viewer?: ViewerId }
-  | { kind: 'assert-chat-away-reply'; viewer?: ViewerId }
-  | { kind: 'assert-chat-default'; viewer?: ViewerId }
-  | { kind: 'assert-chat-default-phone'; viewer?: ViewerId }
   | { kind: 'assert-phone-changes'; viewer?: ViewerId }
   | { kind: 'assert-key-strip-contexts'; viewer?: ViewerId }
   | { kind: 'assert-fullscreen-app-row'; viewer?: ViewerId }
@@ -309,59 +299,10 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-review-changes' }, { kind: 'shot', name: 'changes' }],
   },
   {
-    name: 'chat-approvals',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-approvals' }, { kind: 'shot', name: 'chat-approvals' }, { kind: 'assert-chat-default' }],
-  },
-  {
-    name: 'chat-done-means',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-done-means' }, { kind: 'shot', name: 'chat-done-means' }],
-  },
-  {
-    name: 'chat-default-phone',
-    viewports: ['phone-393'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-chat-default-phone' }],
-  },
-  {
     name: 'board-session',
     viewports: ['desktop-1280'],
     projectSeed: 'shop',
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-board-session' }, { kind: 'shot', name: 'board-session' }],
-  },
-  {
-    name: 'chat-terminal',
-    viewports: ['desktop-1280'],
-    skipsPermissions: true,
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-terminal' }, { kind: 'shot', name: 'chat-terminal' }],
-  },
-  {
-    name: 'chat-plan',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-plan' }, { kind: 'shot', name: 'chat-plan' }],
-  },
-  {
-    name: 'chat-elicitation',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-elicitation' }, { kind: 'shot', name: 'chat-elicitation' }],
-  },
-  {
-    name: 'chat-sign-in',
-    viewports: ['desktop-1280'],
-    skipsPermissions: true,
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-sign-in' }, { kind: 'shot', name: 'chat-sign-in' }],
-  },
-  {
-    name: 'chat-away-reply',
-    viewports: ['desktop-1280'],
-    skipsPermissions: true,
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-away-reply' }],
-  },
-  {
-    name: 'chat-usage-limit',
-    viewports: ['desktop-1280'],
-    skipsPermissions: true,
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-chat-usage-limit' }, { kind: 'shot', name: 'chat-usage-limit' }],
   },
   {
     name: 'rename-repaints-roster',
@@ -967,7 +908,7 @@ function needsSoftKeyboard(scenario: Scenario): boolean {
 }
 
 export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
-  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-card-chrome' || step.kind === 'assert-add-session-picker');
+  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-card-chrome' || step.kind === 'assert-add-session-picker');
 }
 
 export function needsTeamReview(scenario: Scenario): boolean {
@@ -978,17 +919,13 @@ export function needsEveryPhonePanel(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-phone-more-menu-reach');
 }
 
-export function needsSessionChat(scenario: Scenario): boolean {
-  return scenario.steps.some((step) => step.kind === 'assert-chat-approvals' || step.kind === 'assert-chat-done-means' || step.kind === 'assert-chat-terminal' || step.kind === 'assert-chat-plan' || step.kind === 'assert-chat-elicitation' || step.kind === 'assert-chat-sign-in' || step.kind === 'assert-chat-usage-limit' || step.kind === 'assert-chat-away-reply' || step.kind === 'assert-chat-default' || step.kind === 'assert-chat-default-phone' || step.kind === 'assert-board-session' || step.kind === 'assert-continuity' || step.kind === 'assert-key-strip-contexts');
-}
-
 export function needsRepoScan(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-add-session-picker');
 }
 
 export function needsGitOrigin(scenario: Scenario): boolean {
   if (scenario.projectSeed !== undefined) return true;
-  return scenario.steps.some((step) => step.kind === 'assert-review-changes' || step.kind === 'assert-chat-done-means' || step.kind === 'assert-board-pane' || step.kind === 'assert-phone-changes');
+  return scenario.steps.some((step) => step.kind === 'assert-review-changes' || step.kind === 'assert-board-pane' || step.kind === 'assert-phone-changes');
 }
 
 function scenarioRunsOnViewport(scenario: Scenario, viewport: Viewport, layout: Layout, proveFailure: boolean): boolean {
@@ -1033,26 +970,12 @@ export function selectCases(options: CasesForOptions = {}): CaseSelection {
   return { cases: resolved, unmatchedOnly };
 }
 
-export const DONE_CHILD_NAME = 'done-child';
-export const DONE_CHILD_LINES = ['The status check passes', 'done-means.txt is committed'];
-export const AWAY_REPLY_TEXT = 'Written while you were away.';
 export const RESUMED_AFTER_QUESTION_TEXT = 'Going with the rollout you picked.';
 export const BOARD_ASK_QUESTION = 'Should refunds go through the card module too, or keep their own charge path so the two can change apart later?';
-export const STACKED_ANSWERS_PREFIX = 'Answers received: ';
-export const PLAN_REPLY_PREFIX = 'Plan decision: ';
-export const ELICITATION_REPLY_PREFIX = 'Form reply: ';
-export const ELICITATION_SERVER_NAME = 'linear';
-export const ELICITATION_LINK_URL = 'https://example.com/oauth/start';
-export const PROPOSED_PLAN_HEADING = 'Worker per board';
 export const DIRECTOR_DIGEST_TEXT = 'Checkout totals now add tax before the card charge';
 export const DIRECTOR_MISFIT_TEXT = 'It committed a refund policy file the task never asked for.';
 export const STUDIO_PROGRESS_ANSWER = 'Checkout totals are in, and no plan step is left.';
 export const LONG_CHECKOUT_REPLY = `I changed src/checkout/checkout.js so the order total adds tax before the charge reaches the card module. ${'The tax table is read once per order, rounded to cents, and logged beside the order id for support. '.repeat(5)}`;
-export const AGENT_DONE_LINE = { text: 'node starts in the worktree', command: 'node --version' };
-
-export function needsDoneMeansChecks(scenario: Scenario): boolean {
-  return scenario.steps.some((step) => step.kind === 'assert-chat-done-means');
-}
 
 export const SHOWN_PAGE_FILE_NAME = 'chapter-ticks.html';
 export const SHOWN_PAGE_TICKED_TEXT = 'Ticked';

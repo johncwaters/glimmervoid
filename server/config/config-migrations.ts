@@ -115,6 +115,12 @@ function dropRetiredIssues(config: GlimmervoidConfig): string | null {
   return '[config] Removed issues: the Issues tab is gone.';
 }
 
+function dropRetiredSessionChat(config: GlimmervoidConfig): string | null {
+  if (!Object.hasOwn(config, 'sessionChat')) return null;
+  Reflect.deleteProperty(config, 'sessionChat');
+  return '[config] Removed sessionChat: the Chat page is gone; prompts and questions appear in the agent\'s own terminal.';
+}
+
 function dropRetiredHosts(config: GlimmervoidConfig): string | null {
   if (!Object.hasOwn(config, 'hosts')) return null;
   delete config.hosts;
@@ -387,4 +393,4 @@ function dropLegacyCodemapChecks(config: GlimmervoidConfig): string | null {
   return `[config] Dropped the codemap check from verification.repos for ${legacyRepoKeys.join(', ')}: the import gate is now built in and follows the code map setup.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredUpdateChannel, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys };
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredUpdateChannel, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys };

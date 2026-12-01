@@ -277,7 +277,7 @@ const BUILTIN_PURPOSE_BY_ROUTE: Readonly<Record<string, string>> = Object.freeze
   [CONVERSATION_TOOL_RESULT_HOOK_EVENT]: 'Questions: release a held question the terminal answered',
   [QUESTION_TOOL_HOLD_HOOK_EVENT]: 'Questions: hold a question so the question manager can answer it',
   [PLAN_GATE_HOOK_EVENT]: 'Plan gate: hold a proposed plan until the dashboard approves or rejects it',
-  [ELICITATION_HOOK_EVENT]: 'MCP forms: hold a form an MCP server asks for so Chat can fill it in or decline it',
+  [ELICITATION_HOOK_EVENT]: 'MCP forms: leave a form an MCP server asks for to the terminal',
 });
 
 const BUILTIN_PURPOSE_BY_EVENT: Readonly<Record<string, string>> = Object.freeze({

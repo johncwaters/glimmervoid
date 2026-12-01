@@ -1,5 +1,4 @@
 import type { ResolvedHookTool } from '../../session/core/hook-tools.ts';
-import { chatApprovalModeFor } from '../../session/core/claude-approval-core.ts';
 import path from 'node:path';
 import { sessionUploadsDirectory } from '../uploads-wiring.ts';
 
@@ -12,7 +11,7 @@ import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-con
 import { Session } from '../../session/sessions.ts';
 import type { PrepareSandbox, SessionOptions } from '../../session/sessions.ts';
 import { decideSessionDriver, isStudioProject } from '../../session/core/session-driver-core.ts';
-import { DEFAULT_AGENT_ID, getAdapter, projectHookConfigRelPaths } from '../../session/adapters/index.ts';
+import { DEFAULT_AGENT_ID, projectHookConfigRelPaths } from '../../session/adapters/index.ts';
 import { resolveSessionAccountHome } from '../../session/core/agent-account-core.ts';
 import type { SessionAccountHome } from '../../session/core/agent-account-core.ts';
 import { SHELL_AGENT_ID } from '../../shared/contracts/config.ts';
@@ -154,7 +153,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
     const sessionTempFolder = ensureSessionTempFolder(project.id);
     const isolation = dependencies.isolationForProject?.(project, sessionTempFolder) ?? null;
     const prepareSandbox = isolation?.prepareSandbox ?? null;
-    const isPermissionHoldPromptOnly = getAdapter(resolvedAgentId)?.capabilities.permissionHoldOnPromptOnly === true;
     const session = new Session({
       driver,
       id: project.id,
@@ -167,7 +165,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       workspaceRepos: project.repos,
       dangerouslySkipPermissions: skipPermissions,
       chatUploadsDirectory: sessionUploadsDirectory(dependencies.configStore.configPath, project.id),
-      readChatApprovals: () => chatApprovalModeFor((dependencies.getConfig?.() ?? config).sessionChat?.enabled === true, skipPermissions, isPermissionHoldPromptOnly),
       agent: project.agent,
       agentSetup: project.agentSetup ?? null,
       isCleanHome: project.agentHome === 'clean',

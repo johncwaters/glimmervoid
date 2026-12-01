@@ -13,7 +13,6 @@ import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
 import { verifyBoardSession } from './board-session.ts';
 import { assertBoardFeel } from './board-feel.ts';
-import { verifyChatApprovals, verifyChatAwayReply, verifyChatDoneMeans, verifyChatSignIn, verifyChatUsageLimit, verifyChatStaysDefault, verifyChatStaysDefaultOnPhone, verifyChatTerminal, verifyChatPlan, verifyChatElicitation } from './chat-page.ts';
 import { verifyPhoneChanges, verifyReviewChanges } from './review-changes.ts';
 import { verifySolidHello } from './solid-hello.ts';
 import { recordLayoutShifts } from './layout-shift.ts';
@@ -1666,49 +1665,9 @@ export async function runCase({
       await verifyReviewChanges(viewer.page, projectDirectory);
       return passedOutcome('review-changes', 'the change reader opens with no Merge or Discard, j steps files, and the Changes button and Escape both close it');
     }
-    if (step.kind === 'assert-chat-approvals') {
-      await verifyChatApprovals(viewer.page, projectDirectory);
-      return passedOutcome('chat-approvals', 'a prompt sent from the Chat composer reaches the agent, its permission prompt shows as a card with key caps, and pressing 1 in the empty composer allows it');
-    }
-    if (step.kind === 'assert-chat-done-means') {
-      await verifyChatDoneMeans(viewer.page, projectDirectory);
-      return passedOutcome('chat-done-means', 'a turn below the panel line threshold shows no panel, a bigger turn ends with each check and agent command and its proof, the panel asks nothing, and a spawned child keeps its done lines as prompt text');
-    }
-    if (step.kind === 'assert-chat-default-phone') {
-      await verifyChatStaysDefaultOnPhone(viewer.page, viewer.controlFaults);
-      return passedOutcome('chat-default-phone', 'Chat shows the session bar, Back and the system back gesture go to the list and keep Chat first, the Session tab keeps Chat, reloading with a delayed snapshot restores Chat, and Terminal switches back and stays first');
-    }
-    if (step.kind === 'assert-chat-default') {
-      await verifyChatStaysDefault(viewer.page);
-      return passedOutcome('chat-default', 'Chat opened last opens first after a reload, a session started from Settings opens with the chat message box focused, and closing Chat brings the terminal back first');
-    }
-    if (step.kind === 'assert-chat-terminal') {
-      await verifyChatTerminal(viewer.page);
-      return passedOutcome('chat-terminal', 'a prompt Chat cannot answer shows the live terminal inline, and the terminal goes home once the wait ends');
-    }
-    if (step.kind === 'assert-chat-plan') {
-      await verifyChatPlan(viewer.page);
-      return passedOutcome('chat-plan', 'a proposed plan shows as a plan card in Chat with no inline terminal, and 1 in the empty composer approves it with the typed feedback');
-    }
-    if (step.kind === 'assert-chat-elicitation') {
-      await verifyChatElicitation(viewer.page);
-      return passedOutcome('chat-elicitation', 'an MCP form shows as a Chat form card with no inline terminal and Submit sends typed values; an MCP sign-in link shows Open link and Done sends accept; an agent waiting on a Glimmervoid card leaves the terminal home');
-    }
     if (step.kind === 'assert-board-session') {
       await verifyBoardSession(viewer.page, projectDirectory, viewer.controlFaults);
       return passedOutcome('board-session', 'the Studio tab names the session, reads its code map, restores after a delayed-snapshot reload, sends from the pill, answers a board ask, shows a director digest in place of a long reply, starts a branch from @ a box whose commits reach the parent, follows up by clicking its teal reply, shows bubbles with no layout shift, and Focus opens after it');
-    }
-    if (step.kind === 'assert-chat-sign-in') {
-      await verifyChatSignIn(viewer.page);
-      return passedOutcome('chat-sign-in', 'a failed Claude Code login shows a sign-in card, Sign in runs /login in the card, and the card reads Signed in once the agent reports it');
-    }
-    if (step.kind === 'assert-chat-away-reply') {
-      await verifyChatAwayReply(viewer.page);
-      return passedOutcome('chat-away-reply', 'a reply that comes in while Chat is watched animates in, and one written while Chat was closed shows at once when Chat opens');
-    }
-    if (step.kind === 'assert-chat-usage-limit') {
-      await verifyChatUsageLimit(viewer.page);
-      return passedOutcome('chat-usage-limit', 'a Claude Code usage limit shows a limit card with its reset time and countdown, the row reads Limit until, 1 opens Switch account, and 2 sets a wake at the reset');
     }
     if (step.kind === 'assert-phone-changes') {
       await verifyPhoneChanges(viewer.page, projectDirectory);

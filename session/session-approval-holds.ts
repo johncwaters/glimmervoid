@@ -1,15 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { ASK_USER_QUESTION_TOOL_NAME, REQUEST_USER_INPUT_TOOL_NAME } from "../shared/contracts/session.ts";
-import type { ChatApprovalMode, ConversationAnswers, ConversationApproval, ConversationQuestion, PermissionDecision } from "../shared/contracts/session.ts";
+import type { ConversationAnswers, ConversationApproval, ConversationQuestion, PermissionDecision } from "../shared/contracts/session.ts";
 import { MANAGER_DECISION_AUDIT_KIND, MANAGER_DECISION_EVENT, QUESTION_TOOL_HOLD_HOOK_EVENT } from "../shared/contracts/question-manager.ts";
 import type { ManagerAnswer, ManagerDecision, ManagerVerdict } from "../shared/contracts/question-manager.ts";
 import type { QuestionDenyReply, QuestionToolDenyResponse } from "../shared/contracts/refocus.ts";
-import { operatorAnswerDenyReason, questionToolDenyReason } from "../server/question-manager/core/question-manager-core.ts";
-import { areAnswersComplete, claudeAnswerReply, claudeApprovalFor, DISMISSED_FROM_CHAT, claudePermissionApprovalFor, isHoldReleasedByHookEvent, isReadOnlyCommandRequest, permissionReplyFor, parseClaudePermissionRequest, questionDismissedReply, TOOL_RESULT_HOOK_EVENTS } from "./core/claude-approval-core.ts";
-import type { ClaudeHookReply, ClaudePermissionRequest, PermissionHookReply } from "./core/claude-approval-core.ts";
-import { elicitationApprovalOf, elicitationContentOf, elicitationReply, elicitationRequestOf, isElicitationHoldReleasedBy } from "./core/claude-elicitation-core.ts";
-import type { ElicitationHookReply } from "./core/claude-elicitation-core.ts";
-import type { ElicitationRequest } from "../shared/contracts/session.ts";
+import { questionToolDenyReason } from "../server/question-manager/core/question-manager-core.ts";
+import { claudeAnswerReply, claudeApprovalFor, isHoldReleasedByHookEvent, parseClaudePermissionRequest, questionDismissedReply, TOOL_RESULT_HOOK_EVENTS } from "./core/claude-approval-core.ts";
+import type { ClaudeHookReply, ClaudePermissionRequest } from "./core/claude-approval-core.ts";
 import { clock } from '../shared/clock.ts';
 import type { PlanDecision, PlanGate } from "../shared/contracts/plan-gate.ts";
 import { claudePlanDecisionReply, isExitPlanModeTool, nextPlanGate, planTextOfToolInput, shouldClearPlanGate } from "./core/plan-gate-core.ts";
@@ -19,8 +16,6 @@ interface ChatHoldKind<Reply> {
   toAnswers(approval: ConversationApproval, answers: ConversationAnswers): Reply | null;
   toDecision(approval: ConversationApproval, decision: PermissionDecision, denyMessage: string | null): Reply | null;
   isReleasedBy(event: string, payload: Record<string, unknown>): boolean;
-  didHold(): void;
-  didSettle(): void;
   didDismissQuestion(): void;
 }
 
@@ -48,8 +43,6 @@ interface ApprovalPort<Signal extends QuestionStatusSignal> {
   ingestStatus: (signal: Signal) => void;
   noteQuestionDismissed: () => void;
   pushAuditEntry: (entry: Record<string, unknown>) => void;
-  noteHeldForChat: (toolName: string, payload: Record<string, unknown>) => void;
-  noteAnsweredFromChat: () => void;
   notePassedQuestion: (seq: number) => void;
   taskTitle: () => string | null;
 }
@@ -81,20 +74,12 @@ interface SessionApprovalHoldsOptions<Signal extends QuestionStatusSignal> {
   agentId: string;
   questionDenyReply: QuestionDenyReply;
   holdsQuestionsForParent: boolean;
-  readChatApprovals: () => ChatApprovalMode;
   questionManager: QuestionManagerPort | null;
   port: ApprovalPort<Signal>;
 }
 
-const ELICITATION_TOOL_NAME = "Elicitation";
 const DRIVER_ASK_TOOL_NAME = "driver-ask";
 
-function agentKeyOfPayload(payload: unknown): string {
-  const agentId = typeof payload === "object" && payload !== null && "agent_id" in payload ? payload.agent_id : null;
-  return typeof agentId === "string" ? agentId : "";
-}
-
-const QUESTION_TOOL_OWN_HOOK_EVENTS: ReadonlySet<string> = new Set(["pretooluse", QUESTION_TOOL_HOLD_HOOK_EVENT, "elicitation"]);
 const QUESTION_TOOL_NAMES: ReadonlySet<string> = new Set([ASK_USER_QUESTION_TOOL_NAME, REQUEST_USER_INPUT_TOOL_NAME]);
 
 function questionCallKey(request: ClaudePermissionRequest): string {
@@ -113,9 +98,8 @@ interface SessionApprovalHolds<Signal extends QuestionStatusSignal> {
   proposePlan(planText: string): void;
   decidePlan(decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string };
   readonly latestManagerDecisionSeq: number;
-  hold(payload: unknown, abandoned: AbortSignal): Promise<PermissionHookReply | null> | null;
+  hold(payload: unknown, abandoned: AbortSignal): Promise<ClaudeHookReply | null> | null;
   holdQuestionTool(payload: unknown, abandoned: AbortSignal): Promise<QuestionToolDenyResponse | null> | null;
-  holdElicitation(payload: unknown, abandoned: AbortSignal): Promise<ElicitationHookReply | null> | null;
   holdDriverAsk<Reply>(approvalFor: (requestId: string) => ConversationApproval, replies: DriverAskReplies<Reply>, abandoned: AbortSignal, options?: DriverAskHoldOptions): Promise<Reply | null>;
   parksQuestionStatus(signal: Signal): boolean;
   releaseAfterHookEvent(event: string, payload: Record<string, unknown>): void;
@@ -126,7 +110,7 @@ interface SessionApprovalHolds<Signal extends QuestionStatusSignal> {
   release(requestId: string): boolean;
 }
 
-function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agentId, questionDenyReply, holdsQuestionsForParent, readChatApprovals, questionManager, port }: SessionApprovalHoldsOptions<Signal>): SessionApprovalHolds<Signal> {
+function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agentId, questionDenyReply, holdsQuestionsForParent, questionManager, port }: SessionApprovalHoldsOptions<Signal>): SessionApprovalHolds<Signal> {
   let conversationApproval: ConversationApproval | null = null;
   let holds: ClaudeApprovalHold[] = [];
   let nextApprovalNumber = 1;
@@ -155,7 +139,7 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
 
   function holdPlan(payload: unknown, abandoned: AbortSignal, isPlanGateOn: boolean): Promise<ClaudeHookReply | null> | null {
     if (agentId !== "claude-code") return null;
-    if (!isPlanGateOn && readChatApprovals() === "off") return null;
+    if (!isPlanGateOn) return null;
     const request = parseClaudePermissionRequest(payload);
     if (!request || !isExitPlanModeTool(request.toolName) || request.agentKey !== "") return null;
     releasePlanHold();
@@ -366,52 +350,13 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
     return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denyReason } };
   }
 
-  function questionToolHoldKindFor(request: ClaudePermissionRequest): ChatHoldKind<QuestionToolDenyResponse> {
-    return {
-      toAnswers: (approval, answers) => (areAnswersComplete(approval, answers) ? questionToolDenyOf(operatorAnswerDenyReason(answers)) : null),
-      toDecision: (_approval, decision) => (decision === "deny" ? questionToolDenyOf(DISMISSED_FROM_CHAT) : null),
-      isReleasedBy: (event, payload) => !QUESTION_TOOL_OWN_HOOK_EVENTS.has(event.toLowerCase()) && isHoldReleasedByHookEvent(request, event, payload),
-      didHold: () => port.noteHeldForChat(request.toolName, { tool_name: request.toolName, tool_input: request.toolInput }),
-      didSettle: port.noteAnsweredFromChat,
-      didDismissQuestion: port.noteQuestionDismissed,
-    };
-  }
-
   function holdQuestionTool(payload: unknown, abandoned: AbortSignal): Promise<QuestionToolDenyResponse | null> | null {
     if (agentId === "claude-code") return null;
     const request = parseClaudePermissionRequest(payload);
     if (!request || !QUESTION_TOOL_NAMES.has(request.toolName)) return null;
     const managerReply = questionManager && isManagerHolding() ? holdForManager(questionManager, request, abandoned, denyReplyFromVerdict) : null;
     if (managerReply === null) settleHoldWithoutManager(request);
-    if (readChatApprovals() === "off") return managerReply;
-    const holdQuestionForChat = () => holdForChat(request, (requestId) => claudeApprovalFor(request, requestId), abandoned, questionToolHoldKindFor(request));
-    if (managerReply === null) return holdQuestionForChat();
-    return managerReply.then((reply) => (reply !== null || abandoned.aborted ? reply : holdQuestionForChat()));
-  }
-
-  function elicitationHoldKindFor(elicitation: ElicitationRequest): ChatHoldKind<ElicitationHookReply> {
-    return {
-      toAnswers: (_approval, answers) => {
-        const content = elicitationContentOf(elicitation, answers);
-        return content === null ? null : elicitationReply("accept", content);
-      },
-      toDecision: (_approval, decision) => {
-        if (decision === "deny") return elicitationReply("decline");
-        return elicitation.mode === "url" ? elicitationReply("accept") : null;
-      },
-      isReleasedBy: isElicitationHoldReleasedBy,
-      didHold: () => port.noteHeldForChat(ELICITATION_TOOL_NAME, { tool_name: ELICITATION_TOOL_NAME, mcp_server_name: elicitation.serverName }),
-      didSettle: port.noteAnsweredFromChat,
-      didDismissQuestion: port.noteQuestionDismissed,
-    };
-  }
-
-  function holdElicitation(payload: unknown, abandoned: AbortSignal): Promise<ElicitationHookReply | null> | null {
-    if (agentId !== "claude-code" || readChatApprovals() === "off") return null;
-    const elicitation = elicitationRequestOf(payload);
-    if (elicitation === null) return null;
-    const request: ClaudePermissionRequest = { toolName: `${ELICITATION_TOOL_NAME}:${elicitation.serverName}`, toolInput: {}, agentKey: agentKeyOfPayload(payload) };
-    return holdForChat(request, (requestId) => elicitationApprovalOf(elicitation, requestId), abandoned, elicitationHoldKindFor(elicitation));
+    return managerReply;
   }
 
   function setConversationApproval(approval: ConversationApproval | null): void {
@@ -423,33 +368,25 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
     port.emit("conversation-change", { conversationApproval });
   }
 
-  function hold(payload: unknown, abandoned: AbortSignal): Promise<PermissionHookReply | null> | null {
+  function hold(payload: unknown, abandoned: AbortSignal): Promise<ClaudeHookReply | null> | null {
     const request = parseClaudePermissionRequest(payload);
-    if (!request) return null;
-    if (request.toolName === ASK_USER_QUESTION_TOOL_NAME) return holdQuestion(request, abandoned);
-    if (readChatApprovals() !== "questions-and-permissions" || isExitPlanModeTool(request.toolName) || isReadOnlyCommandRequest(request)) return null;
-    return holdForChat(request, (requestId) => claudePermissionApprovalFor(request, requestId), abandoned, claudeRepliesFor(request));
+    if (request?.toolName !== ASK_USER_QUESTION_TOOL_NAME) return null;
+    return holdQuestion(request, abandoned);
   }
 
-
-  function holdQuestion(request: ClaudePermissionRequest, abandoned: AbortSignal): Promise<PermissionHookReply | null> | null {
+  function holdQuestion(request: ClaudePermissionRequest, abandoned: AbortSignal): Promise<ClaudeHookReply | null> | null {
     if (agentId !== "claude-code") return null;
     if (holdsQuestionsForParent) return holdForChat(request, (requestId) => claudeApprovalFor(request, requestId), abandoned, claudeRepliesFor(request));
     const managerReply = questionManager && isManagerHolding() ? holdForManager(questionManager, request, abandoned, (approval, verdict) => replyFromVerdict(request, approval, verdict)) : null;
     if (managerReply === null) settleHoldWithoutManager(request);
-    if (readChatApprovals() === "off") return managerReply;
-    const holdQuestionForChat = () => holdForChat(request, (requestId) => claudeApprovalFor(request, requestId), abandoned, claudeRepliesFor(request));
-    if (managerReply === null) return holdQuestionForChat();
-    return managerReply.then((reply) => (reply !== null || abandoned.aborted ? reply : holdQuestionForChat()));
+    return managerReply;
   }
 
-  function claudeRepliesFor(request: ClaudePermissionRequest): ChatHoldKind<PermissionHookReply> {
+  function claudeRepliesFor(request: ClaudePermissionRequest): ChatHoldKind<ClaudeHookReply> {
     return {
       toAnswers: (approval, answers) => claudeAnswerReply(request, approval, answers),
-      toDecision: decisionReplyOf,
+      toDecision: (_approval, decision) => (decision === "deny" ? questionDismissedReply() : null),
       isReleasedBy: (event, payload) => isHoldReleasedByHookEvent(request, event, payload),
-      didHold: () => {},
-      didSettle: () => {},
       didDismissQuestion: port.noteQuestionDismissed,
     };
   }
@@ -504,8 +441,6 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
         toAnswers: (_approval, answers) => replies.toAnswers(answers),
         toDecision: (_approval, decision) => replies.toDecision(decision),
         isReleasedBy: () => false,
-        didHold: () => {},
-        didSettle: () => {},
         didDismissQuestion: () => {},
       });
     };
@@ -526,7 +461,6 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
       const settleWith = (reply: Reply | null): boolean => {
         if (reply === null) return false;
         resolve(reply);
-        replies.didSettle();
         return true;
       };
       const hold: ClaudeApprovalHold = {
@@ -541,7 +475,6 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
       holds.push(hold);
       abandoned.addEventListener("abort", () => releaseHolds((candidate) => candidate === hold), { once: true });
       showFirstApproval();
-      replies.didHold();
     });
   }
 
@@ -573,12 +506,6 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
     holds = holds.filter((candidate) => candidate !== hold);
     showFirstApproval();
     return true;
-  }
-
-  function decisionReplyOf(approval: ConversationApproval, decision: PermissionDecision, denyMessage: string | null): PermissionHookReply | null {
-    if (approval.kind === "permission") return permissionReplyFor(agentId, decision, denyMessage);
-    if (decision === "deny") return questionDismissedReply();
-    return null;
   }
 
   function decide(requestId: number | string, decision: PermissionDecision, denyMessage: string | null): boolean {
@@ -614,7 +541,6 @@ function createSessionApprovalHolds<Signal extends QuestionStatusSignal>({ agent
     decidePlan,
     hold,
     holdQuestionTool,
-    holdElicitation,
     holdDriverAsk,
     yieldManagerDecisions,
     parksQuestionStatus,

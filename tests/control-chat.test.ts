@@ -182,26 +182,26 @@ test('Chat reads a held question from the session status and answers it and send
   }
 });
 
-test('an answer to a command asked before a server restart is refused by the command asked after it', async () => {
+test('an answer to a question asked before a server restart is refused by the question asked after it', async () => {
   const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-control-chat-'));
-  const sessionOfOneServerStart = () => new Session({ id: 'restarted', name: 'restarted', path: projectPath, readChatApprovals: () => 'questions-and-permissions', ptySpawn: () => capturingPty([]) });
-  const holdCommand = (session: Session, command: string) => session.holdConversationPermission({ tool_name: 'Bash', tool_input: { command } }, new AbortController().signal);
+  const sessionOfOneServerStart = () => new Session({ id: 'restarted', name: 'restarted', path: projectPath, holdsQuestionsForParent: true, ptySpawn: () => capturingPty([]) });
+  const holdQuestion = (session: Session, question: string) => session.holdConversationPermission({ tool_name: 'AskUserQuestion', tool_input: { questions: [{ question, options: [{ label: 'sqlite' }, { label: 'postgres' }] }] } }, new AbortController().signal);
   const beforeRestart = sessionOfOneServerStart();
   const afterRestart = sessionOfOneServerStart();
   const connection = connectControl<{ type: string }>(createControlServer(controlDeps({ projects: [] }, { sessions: new Map([[afterRestart.id, afterRestart]]) })));
   try {
-    assert.ok(holdCommand(beforeRestart, 'touch shown'));
-    const heldAfterRestart = holdCommand(afterRestart, 'touch never-shown');
+    assert.ok(holdQuestion(beforeRestart, 'Which store?'));
+    const heldAfterRestart = holdQuestion(afterRestart, 'Which store?');
     assert.ok(heldAfterRestart);
     const shownRequestId = beforeRestart.toSnapshot().conversationApproval?.requestId;
     const waitingRequestId = afterRestart.toSnapshot().conversationApproval?.requestId;
     assert.ok(shownRequestId);
 
-    connection.send({ type: 'decide-approval', id: afterRestart.id, approvalRequestId: shownRequestId, decision: 'allow' });
+    connection.send({ type: 'answer-approval', id: afterRestart.id, approvalRequestId: shownRequestId, answers: { 'Which store?': 'sqlite' } });
     assert.equal(connection.sent.at(-1)?.type, 'error');
     assert.equal(afterRestart.toSnapshot().conversationApproval?.requestId, waitingRequestId);
 
-    connection.send({ type: 'decide-approval', id: afterRestart.id, approvalRequestId: waitingRequestId, decision: 'allow' });
+    connection.send({ type: 'answer-approval', id: afterRestart.id, approvalRequestId: waitingRequestId, answers: { 'Which store?': 'postgres' } });
     assert.equal(permissionRequestDecisionOf(await heldAfterRestart)?.behavior, 'allow');
   } finally {
     beforeRestart.destroy();

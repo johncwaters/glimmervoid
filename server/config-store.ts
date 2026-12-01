@@ -17,7 +17,7 @@ import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-
 import type { ProjectEntry, GlimmervoidConfig } from './config/config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config/config-defaults.ts';
 import type { DefaultConfig } from './config/config-defaults.ts';
-import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredSecretReferences, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks } from './config/config-migrations.ts';
+import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks } from './config/config-migrations.ts';
 import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
 import type { LoadedConfig, FailedConfigLoad } from './config/config-file.ts';
 import { configBackupPath, configSecretsPath } from './secrets/core/secret-files-core.ts';
@@ -119,7 +119,7 @@ function createConfigStore({
   config.branchGc = resolveBranchGcAndWarn(config.branchGc);
   const retiredGuardrailKeys = retiredGuardrailKeysWarning(config);
   if (retiredGuardrailKeys !== null) console.warn(retiredGuardrailKeys);
-  const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunitySources(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config)].filter((migration) => migration !== null);
+  const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunitySources(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config)].filter((migration) => migration !== null);
   if (configMigrations.length > 0) {
     try {
       writeConfigFileAtBoot(config);
@@ -318,7 +318,6 @@ function createConfigStore({
       slack: pickBlock('slack', config.slack),
       sessionReview: pickBlock('sessionReview', config.sessionReview),
       planGate: pickBlock('planGate', config.planGate),
-      sessionChat: pickBlock('sessionChat', config.sessionChat),
       agentRules: pickBlock('agentRules', config.agentRules),
       reactions: pickBlock('reactions', config.reactions),
     };
@@ -375,8 +374,6 @@ function createConfigStore({
     if (newConfig.sessionReview != null) config.sessionReview = newConfig.sessionReview;
     if (newConfig.planGate == null) delete config.planGate;
     if (newConfig.planGate != null) config.planGate = newConfig.planGate;
-    if (newConfig.sessionChat == null) delete config.sessionChat;
-    if (newConfig.sessionChat != null) config.sessionChat = newConfig.sessionChat;
     if (newConfig.agentRules == null) delete config.agentRules;
     if (newConfig.agentRules != null) config.agentRules = newConfig.agentRules;
     applyHandEditedBlocks(newConfig);

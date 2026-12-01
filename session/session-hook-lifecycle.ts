@@ -1,5 +1,4 @@
 import { errorMessage, isMissingFileError } from "../shared/text.ts";
-import type { ChatApprovalMode } from '../shared/contracts/session.ts';
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -60,7 +59,6 @@ interface SessionHookOptions {
   hooksBaseDir: string | undefined;
   settingsPermissions: Record<string, unknown> | null;
   observeToolCalls: boolean;
-  readChatApprovals: () => ChatApprovalMode;
   enableProjectMcp: boolean;
   hookTools: ResolvedHookTool[];
   planLimits: boolean;
@@ -247,7 +245,6 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
       hookTools: options.hookTools,
       userHooks: glimmervoidSuppliedHooks(),
       observeToolCalls: options.observeToolCalls,
-      chatApprovals: options.readChatApprovals(),
       hasHomeHooks: hookedHome !== null,
     });
     if (!args) {
@@ -383,7 +380,6 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
         baseDir: options.hooksBaseDir,
         permissions: options.settingsPermissions,
         observeToolCalls: options.observeToolCalls,
-        chatApprovals: options.readChatApprovals(),
         enableProjectMcp: options.enableProjectMcp,
         carryOperatorPermissions: options.isCleanHome ?? false,
         carryBypassModeAcceptance: (options.privateHomeKey ?? null) !== null,

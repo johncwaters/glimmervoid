@@ -203,10 +203,6 @@ const CHAT_FILE_REFS: PlanFileRefs = {
   },
 };
 
-export function refreshChatFileRefs(chatRoot: HTMLElement): void {
-  for (const fileRef of chatRoot.querySelectorAll<HTMLButtonElement>('button.plan-file-ref[data-path]')) fileRef.disabled = !CHAT_FILE_REFS.canOpen(fileRef.dataset.path ?? '');
-}
-
 function renderTextSegment(text: string): HTMLElement {
   const textElement = el('div', 'chat-turn-text');
   const textBody = renderPlanBlocks(parsePlanMarkdown(text), { fileRefs: CHAT_FILE_REFS });

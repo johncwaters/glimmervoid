@@ -8,7 +8,6 @@ import { pathToFileURL } from 'node:url';
 
 import pi from '../session/adapters/pi.ts';
 import { renderPiExtension } from '../session/core/pi-extension-core.ts';
-import { permissionReplyFor } from '../session/core/claude-approval-core.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
 import { parsePiModels } from '../shared/agent-models-core.ts';
 import type { GeneratedHomeInjection } from '../session/adapters/index.ts';
@@ -90,7 +89,7 @@ test('a pi bash call denied from Chat with a message is blocked with the operato
     fs.rmSync(folder, { recursive: true, force: true });
   });
   process.env.RELAY_HELD_EVENT = CONVERSATION_PERMISSION_HOOK_EVENT;
-  process.env.RELAY_HELD_REPLY = JSON.stringify(permissionReplyFor('pi', 'deny', 'Run npm run clean instead'));
+  process.env.RELAY_HELD_REPLY = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'Run npm run clean instead' } } });
   const { handlers } = await loadExtensionWithRelayLog(folder);
   const waitForChat = (_title: string, _body: string, { signal }: { signal: AbortSignal }) => new Promise<boolean>((resolve) => signal.addEventListener('abort', () => resolve(false), { once: true }));
   const context: FakePiContext = { hasUI: true, sessionManager: { getSessionId: () => 'pi-session' }, ui: { confirm: waitForChat } };

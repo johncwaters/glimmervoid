@@ -2,8 +2,7 @@ import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-m
 import { setSessionPlanGate } from '../plan/plan-gate-panel.ts';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
-import { applyChatSessionStatus, applyChatSnapshot, noteChatAgentDoneLines, noteChatApproval, noteChatPlanGate } from '../chat/chat-page.ts';
-import { forgetChatDraft } from '../chat/chat-session-state.ts';
+import { applyChatSnapshot, forgetChatDraft, noteChatAgentDoneLines, noteChatApproval, noteChatPlanGate } from '../chat/chat-session-state.ts';
 import { noteBoardSessionStatusChanged } from '../board-session/board-session-signals.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
 import { openInstallDetailsDialog } from '../dialogs.ts';
@@ -246,7 +245,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
   if (msg.type === 'session-status') {
     handleSessionStatus(msg);
     if (msg.conversationApproval !== undefined) noteChatApproval(msg.id, msg.conversationApproval);
-    applyChatSessionStatus(msg.id);
     noteBoardSessionStatusChanged(msg.id);
     return;
   }

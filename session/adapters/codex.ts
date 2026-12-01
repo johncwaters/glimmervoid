@@ -8,7 +8,6 @@ import { execFileSync } from "../../server/child-process-safe.ts";
 import { hookLaunch } from "../../server/runtime-paths.ts";
 import { QUESTION_TOOL_HOLD_HOOK_EVENT, QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/contracts/question-manager.ts";
 import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_TOOL_NAME } from "../../shared/contracts/session.ts";
-import type { ChatApprovalMode } from "../../shared/contracts/session.ts";
 import { classifyAgentTitle, isBrailleChar } from "../core/title-classifier-core.ts";
 import type { AgentEnvProfile } from "../core/spawn-env.ts";
 import { buildHookCommand } from "../core/hook-command-core.ts";
@@ -227,7 +226,6 @@ function buildHookArgs({
   hookTools = [],
   userHooks = [],
   observeToolCalls = false,
-  chatApprovals = "off",
   hasHomeHooks = false,
 }: {
   relayLaunch?: readonly string[];
@@ -239,7 +237,6 @@ function buildHookArgs({
   hookTools?: ResolvedHookTool[];
   userHooks?: readonly UserHook[];
   observeToolCalls?: boolean;
-  chatApprovals?: ChatApprovalMode;
   hasHomeHooks?: boolean;
 } = {}): string[] | null {
   const args = bypassHookTrust ? [TRUST_BYPASS_FLAG] : [];
@@ -279,11 +276,6 @@ function buildHookArgs({
     const questionHoldCommand = buildHookCommand(relayLaunch, QUESTION_TOOL_HOLD_HOOK_EVENT);
     if (!questionHoldCommand) return null;
     preToolUseGroups.push(`{matcher='${QUESTION_HOLD_MATCHER}',hooks=[{type='command',command='${questionHoldCommand}',timeout=${QUESTION_HOLD_HOOK_TIMEOUT_SECONDS}}]}`);
-  }
-  if (chatApprovals === "questions-and-permissions" && !hasHomeHooks) {
-    const permissionHoldCommand = buildHookCommand(relayLaunch, CONVERSATION_PERMISSION_HOOK_EVENT);
-    if (!permissionHoldCommand) return null;
-    groupsByEvent.set("PermissionRequest", [...(groupsByEvent.get("PermissionRequest") ?? []), `{hooks=[{type='command',command='${permissionHoldCommand}',timeout=${QUESTION_HOLD_HOOK_TIMEOUT_SECONDS}}]}`]);
   }
   const groups = argvHookTools.flatMap((tool) => {
     const group = HOOK_TOOLS[tool.id].codexGroup(tool);
@@ -612,8 +604,7 @@ const codex = {
     headless: true,
     toolHookContext: true,
     drawsOwnAlternateScreen: true,
-    permissionHoldOnPromptOnly: true,
-    chatApprovals: true,
+    questionManager: true,
   },
   promptContextReply: "additional-context",
   emptiesInputOnLineKill: true,

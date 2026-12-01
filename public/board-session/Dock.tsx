@@ -10,7 +10,7 @@ import type { ActivityBeat, ChatPhase } from '../chat/chat-activity-core.ts';
 import { renderStudioCard } from '../chat/chat-cards.ts';
 import { createChatFeed } from '../chat/chat-feed.ts';
 import type { ChatFeed } from '../chat/chat-feed.ts';
-import { draftWithRestoredText } from '../chat/chat-page.ts';
+import { draftWithRestoredText } from '../chat/composer-core.ts';
 import type { ChatPart } from '../chat/chat-part.ts';
 import { chatDraftOf, saveChatDraft, scheduleChatDraftSave } from '../chat/chat-session-state.ts';
 import { studioQueuedStatusOf } from '../chat/chat-view.ts';

@@ -5,7 +5,6 @@ import { button } from '../ui/button.ts';
 import { paintStatusIcon } from '../status-icon.ts';
 import type { ActivityBeat, ChatPhase } from './chat-activity-core.ts';
 import { createChatActivity } from './chat-activity.ts';
-import { attachChatLinkPopup } from './chat-link-popup.ts';
 import type { ChatPart, TurnPart } from './chat-part.ts';
 import { createChatLog, renderPromptBubble } from './chat-parts.ts';
 import type { TurnEnd } from './chat-parts.ts';
@@ -277,7 +276,6 @@ export function createChatView(
   const dock = el('div', 'chat-dock');
   dock.append(jumpBar, composerHost);
   element.append(scroller, dock);
-  attachChatLinkPopup(element, scroller, dock);
   const composerParts = composer.element;
   const draftGrowthPx = () => {
     const attachments = composerParts.querySelector<HTMLElement>('.chat-composer-attachments');
