@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Add Session returns to the fill-in-the-blank sentence picker.** The dialog shows "Start `<agent>` as `<account>` on `<model>` in `<project>`" with one active slot list instead of the tabbed form. Picks only fill in the sentence; only Start session, Enter in the folder path box, and pack launchers start a session.
+
 ### Fixed
 
 - **Session timers pause while an agent is not working.** When a session waits on input, a permission prompt, sign-in, or a rate limit, its timer freezes at the working time accumulated so far instead of resetting and counting the wait, then resumes when work continues and clears once the turn settles.
