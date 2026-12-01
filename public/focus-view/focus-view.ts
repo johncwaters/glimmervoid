@@ -37,7 +37,8 @@ import { onSettingsPayloadChanged, patchSettingsPayload, settingsPayloadSnapshot
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
 import { isCodeMapBoardTitle } from '#shared/contracts/control/board-session-messages.ts';
 import { beginPendingBoardDelete, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest, undoPendingBoardDelete } from '../whiteboard/board-store.ts';
-import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
+import { markAgentChangeShown, onAgentChange, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
+import { button } from '../ui/button.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
 import type { PaneLayout } from './PaneLayout.tsx';
 import { createPaneLayout } from './PaneLayout.tsx';
@@ -74,6 +75,7 @@ let centerEl: HTMLElement | null = null;
 let cardSlotEl: HTMLElement | null = null;
 let paneLayout: PaneLayout | null = null;
 let pageButtons: ReturnType<typeof createSessionPageButtons> | null = null;
+let showBoardChangeButton: HTMLButtonElement | null = null;
 let boardsViewLoad: Promise<BoardsViewModule> | null = null;
 let loadedBoardsView: BoardsViewModule | null = null;
 let shownBoardKey: string | null = null;
@@ -209,7 +211,11 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
   paneLayout.acceptOutsideDrops({ paneOfDrag: shellPaneOfDrag, onDrop: dropDraggedShellOnFocused });
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
-  paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
+  showBoardChangeButton = button({ variant: 'secondary', size: 'small', textCase: 'sentence', label: 'Show me', action: 'show-board-change', onClick: () => showFocusedBoardChange() });
+  showBoardChangeButton.classList.add('focus-show-board-change');
+  showBoardChangeButton.setAttribute('aria-keyshortcuts', SHORTCUT_PLATFORM === 'mac' ? 'Meta+B' : 'Alt+B');
+  paneLayout.windowOf('terminal').trailSlot.append(showBoardChangeButton, pageButtons.element);
+  paintShowBoardChangeButton();
   mountedCenter.append(emptyEl, paneLayout.element);
   mountedCenter.addEventListener('focusin', onCenterFocusIn);
   subscribeRaces(() => {
@@ -350,6 +356,12 @@ function boardChangeToShowOf(sessionId: string | null) {
 }
 
 setKeyClaimTest('show-board-change', () => boardChangeToShowOf(getFocusedSessionId()) !== null);
+
+function paintShowBoardChangeButton(): void {
+  if (!showBoardChangeButton) return;
+  showBoardChangeButton.toggleAttribute('data-slot-held', boardChangeToShowOf(getFocusedSessionId()) === null);
+}
+onAgentChange(paintShowBoardChangeButton);
 setKeyClaimTest('shell-focus', () => focusedSessionWithShell() !== null);
 
 function focusedSessionWithShell(): string | null {
@@ -383,6 +395,7 @@ export function showFocusedBoardChange(): boolean {
   const target = boardChangeToShowOf(getFocusedSessionId());
   if (!target) return false;
   frameUnshownAgentChange(target.sessionId, target.boardId);
+  paintShowBoardChangeButton();
   if (splitBoardBySession[target.sessionId] !== target.boardId) {
     openOperatorSplit(target.sessionId, target.boardId);
     refreshFocusRoster();
@@ -848,6 +861,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   }
   paintShellPane(centeredBoardId ? null : centeredId);
   pageButtons?.showSession(centeredBoardId ? null : centeredId);
+  paintShowBoardChangeButton();
   paintBoardPane();
   paintUnsplitSlot();
   updateRailHead(attentionRows, attentionTiles);

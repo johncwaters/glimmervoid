@@ -2809,6 +2809,16 @@ async function verifyShowBoardChangeKey(page: Page, sessionId: string, boardId: 
     const { unshownAgentChangeOf } = await import(tileStoreUrl);
     return unshownAgentChangeOf(authorId)?.boardId ?? null;
   }, sessionId);
+  const showMeButton = page.locator('.pane-group[data-pane="terminal"] .focus-show-board-change');
+  const pageBarLeftOf = async () => (await page.locator('.pane-group[data-pane="terminal"] .session-page-bar').boundingBox())?.x ?? null;
+  assert.equal(await showMeButton.isVisible(), false, 'Show me stays hidden while no board change is unseen');
+  const pageBarLeftBefore = await pageBarLeftOf();
+  await applyHarnessAgentChange(page, sessionId, boardId);
+  await showMeButton.waitFor({ state: 'visible', timeout: BOARD_TIMEOUT_MS });
+  assert.equal(await pageBarLeftOf(), pageBarLeftBefore, 'Show me appearing moves no other header control');
+  await showMeButton.click();
+  await pollFor('Show me frames the change and hides', BOARD_TIMEOUT_MS, async () => (await unshownBoardIdOf() === null && !(await showMeButton.isVisible()) ? true : null));
+  assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'Show me keeps the board open while it frames a change');
   await applyHarnessAgentChange(page, sessionId, boardId);
   assert.equal(await unshownBoardIdOf(), boardId, 'an agent change on the open board waits for the board shortcut');
   await page.keyboard.press(SHOW_BOARD_CHANGE_KEY);

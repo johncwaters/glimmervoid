@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Show me jumps to an agent's board change in Focus.** When the agent you are watching adds to or changes a board connected to it, a Show me button appears in the agent pane header; it opens that board beside the agent and frames the change, like Cmd/Alt+B.
+
 ## [0.69.1] - 2026-12-01
 
 ### Changed
