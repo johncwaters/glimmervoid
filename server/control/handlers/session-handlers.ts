@@ -887,7 +887,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       const step = heldFollowUpStepAfterHook(event, payload);
       if (step === 'wait') return;
       session.off('hook-event', typeOnceThePlanDialogCloses);
-      if (step === 'deliver') typePlanFollowUp(session, followUp, ws);
+      if (step === 'deliver' && session.planGate?.planId === msg.planId) typePlanFollowUp(session, followUp, ws);
     };
     session.on('hook-event', typeOnceThePlanDialogCloses);
     replySessionAction(ws, msg, { id: session.id, ok: true });

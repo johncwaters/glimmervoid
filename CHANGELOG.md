@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **A plan decision reaches only the plan you were shown.** A plan decision could reach a different plan than the one shown. Each decision now names its plan, and the server refuses one for any other and says another plan is waiting. If a dashboard tab was open across this update, reload it before you decide a plan.
+- **Approval feedback reaches only the plan it was given for.** Feedback you gave when you approved a plan could be typed into the session for a different plan. It is now typed only for the plan you approved.
 
 ## [0.69.1] - 2026-12-01
 

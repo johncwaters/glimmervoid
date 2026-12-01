@@ -112,6 +112,16 @@ test('the dashboard approves or rejects a held Claude plan only while the plan g
     connection.send({ type: 'plan-decision', id: session.id, planId: waitingGate?.planId, decision: 'approve' });
     assert.deepEqual((await (await waitingPlan).json()).hookSpecificOutput.decision, { behavior: 'allow' });
 
+    const typedBeforeThePair = typedIntoSession.length;
+    for (const feedback of ['Feedback for the first plan', 'Feedback for the second plan']) {
+      const heldPlan = postPlan();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      connection.send({ type: 'plan-decision', id: session.id, planId: currentPlanGate()?.planId, decision: 'approve', feedback });
+      assert.deepEqual((await (await heldPlan).json()).hookSpecificOutput.decision, { behavior: 'allow' });
+    }
+    session.emit('hook-event', { event: 'PostToolUse', payload: { tool_name: 'ExitPlanMode', tool_input: PLAN_REQUEST.tool_input } });
+    assert.deepEqual(typedIntoSession.slice(typedBeforeThePair), ['The operator approved your plan with this feedback: Feedback for the second plan'], 'approval feedback is typed only for the plan it was given for');
+
     const answeredInTerminal = postPlan();
     await whenGatePending();
     session._approvals.releaseAfterHookEvent('PostToolUse', { tool_name: 'ExitPlanMode', tool_input: PLAN_REQUEST.tool_input });
