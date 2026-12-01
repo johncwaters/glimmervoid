@@ -1,6 +1,7 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -85,7 +86,7 @@ test('a dashboard request whose control socket is replaced before the answer arr
   assert.equal(reply.id, SESSION_ID);
 
   await testContext.test('a request with no carry window is sent on an open control socket, and neither held for a closed control socket nor resent after a close', async () => {
-    const decidePlan = () => control.sendControlRequest('plan-decision', { id: SESSION_ID, decision: 'approve' }, { timeoutMs: 3000, carryWindowMs: 0 })
+    const decidePlan = () => control.sendControlRequest('plan-decision', { id: SESSION_ID, planId: randomUUID(), decision: 'approve' }, { timeoutMs: 3000, carryWindowMs: 0 })
       .then(() => 'answered', (error: Error) => error.message);
     assert.equal(await decidePlan(), 'answered');
     control.abandonControlSocket();

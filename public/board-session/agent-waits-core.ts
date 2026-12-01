@@ -1,4 +1,4 @@
-import { PlanDecision } from '#shared/contracts/plan-gate.ts';
+import { PlanDecision, PlanId } from '#shared/contracts/plan-gate.ts';
 import { ConversationAnswers, PermissionDecision } from '#shared/contracts/session.ts';
 
 export const NOT_SENT_TEXT = 'Not connected to the server, so the answer was not sent.';
@@ -15,7 +15,7 @@ export type WaitsActionDispatch =
     }
   | {
       kind: 'plan-decision';
-      input: { id: string; decision: PlanDecision; feedback?: string };
+      input: { id: string; planId: string; decision: PlanDecision; feedback?: string };
     };
 
 export interface AgentWaitsState {
@@ -127,14 +127,15 @@ function classifyWaitsOutgoingMessage(message: Record<string, unknown>): WaitsAc
   }
 
   if (message.type === 'plan-decision') {
+    const parsedPlanId = PlanId.safeParse(message.planId);
     const parsedDecision = PlanDecision.safeParse(message.decision);
-    if (!parsedDecision.success) return null;
+    if (!parsedPlanId.success || !parsedDecision.success) return null;
     const feedback = typeof message.feedback === 'string' ? message.feedback : undefined;
     return {
       kind: 'plan-decision',
       input: feedback === undefined
-        ? { id, decision: parsedDecision.data }
-        : { id, decision: parsedDecision.data, feedback },
+        ? { id, planId: parsedPlanId.data, decision: parsedDecision.data }
+        : { id, planId: parsedPlanId.data, decision: parsedDecision.data, feedback },
     };
   }
 

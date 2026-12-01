@@ -13,9 +13,9 @@ const DECIDED_STATUS_TEXT: Readonly<Record<PlanGate['status'], string>> = {
   rejected: 'Rejected. The agent is revising the plan.',
 };
 
-async function sendPlanDecision(sessionId: string, decision: PlanDecision, feedback: string): Promise<boolean> {
+async function sendPlanDecision(sessionId: string, planId: string, decision: PlanDecision, feedback: string): Promise<boolean> {
   const trimmedFeedback = feedback.trim();
-  const outcome = await planDecisionAction({ id: sessionId, decision, failureWords: 'card', ...(trimmedFeedback.length > 0 ? { feedback: trimmedFeedback } : {}) });
+  const outcome = await planDecisionAction({ id: sessionId, planId, decision, failureWords: 'card', ...(trimmedFeedback.length > 0 ? { feedback: trimmedFeedback } : {}) });
   return outcome.ok;
 }
 
@@ -26,7 +26,7 @@ function setPlanActionsDisabled(panel: HTMLElement, isDisabled: boolean) {
 function buildPlanGatePanel(sessionId: string, planGate: PlanGate): HTMLElement {
   const panel = el('section', 'plan-gate-panel');
   panel.setAttribute('aria-label', 'Proposed plan');
-  panel.dataset.planText = planGate.planText;
+  panel.dataset.planId = planGate.planId;
   const heading = el('p', 'plan-gate-heading');
   heading.textContent = 'Proposed plan';
   const status = el('span', 'plan-gate-status');
@@ -46,7 +46,7 @@ function buildPlanGatePanel(sessionId: string, planGate: PlanGate): HTMLElement 
   const actions = el('div', 'plan-gate-actions');
   const decide = (decision: PlanDecision) => async () => {
     setPlanActionsDisabled(panel, true);
-    const isDecided = await sendPlanDecision(sessionId, decision, feedback.value);
+    const isDecided = await sendPlanDecision(sessionId, planGate.planId, decision, feedback.value);
     if (!isDecided) setPlanActionsDisabled(panel, false);
   };
   actions.append(
@@ -74,7 +74,7 @@ export function setSessionPlanGate(sessionId: string, planGate: PlanGate | null)
     existingPanel?.remove();
     return;
   }
-  const isSamePlan = existingPanel?.dataset.planText === planGate.planText;
+  const isSamePlan = existingPanel?.dataset.planId === planGate.planId;
   const panel = isSamePlan && existingPanel ? existingPanel : buildPlanGatePanel(sessionId, planGate);
   if (!isSamePlan) existingPanel?.remove();
   if (planGate.status === 'pending') setPlanActionsDisabled(panel, false);

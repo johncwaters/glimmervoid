@@ -7,7 +7,7 @@ const CODEX_APPROVAL_TEXT = 'Approved. Implement the plan.';
 const HELD_APPROVAL_FEEDBACK_TEXT = 'The operator approved your plan with this feedback:';
 
 type PlanGateEvent =
-  | { kind: 'plan-proposed'; planText: string }
+  | { kind: 'plan-proposed'; planId: string; planText: string }
   | { kind: 'decided'; decision: Exclude<PlanDecision, 'terminal'>; feedback: string | null }
   | { kind: 'cleared' };
 
@@ -24,7 +24,7 @@ function nextPlanGate(current: PlanGate | null, event: PlanGateEvent): PlanGate 
   if (event.kind === 'cleared') return null;
   if (event.kind === 'plan-proposed') {
     const planText = event.planText.trim();
-    return { planText: planText.slice(0, PLAN_GATE_TEXT_MAX_CHARS), isPlanTruncated: planText.length > PLAN_GATE_TEXT_MAX_CHARS, status: 'pending', feedback: null, decidedFromDashboard: false };
+    return { planId: event.planId, planText: planText.slice(0, PLAN_GATE_TEXT_MAX_CHARS), isPlanTruncated: planText.length > PLAN_GATE_TEXT_MAX_CHARS, status: 'pending', feedback: null, decidedFromDashboard: false };
   }
   if (current?.status !== 'pending') return current;
   return { ...current, status: event.decision === 'approve' ? 'approved' : 'rejected', feedback: boundedFeedback(event.feedback), decidedFromDashboard: true };

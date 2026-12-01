@@ -56,7 +56,7 @@ interface SessionApprovalHolds {
   readonly planGate: PlanGate | null;
   holdPlan(payload: unknown, abandoned: AbortSignal, isPlanGateOn: boolean): Promise<ClaudeHookReply | null> | null;
   proposePlan(planText: string): void;
-  decidePlan(decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string };
+  decidePlan(planId: string, decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string };
   hold(payload: unknown, abandoned: AbortSignal): Promise<ClaudeHookReply | null> | null;
   holdDriverAsk<Reply>(approvalFor: (requestId: string) => ConversationApproval, replies: DriverAskReplies<Reply>, abandoned: AbortSignal, options?: DriverAskHoldOptions): Promise<Reply | null>;
   releaseAfterHookEvent(event: string, payload: Record<string, unknown>): void;
@@ -94,7 +94,7 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
     const request = parseClaudePermissionRequest(payload);
     if (!request || !isExitPlanModeTool(request.toolName) || request.agentKey !== "") return null;
     releasePlanHold();
-    applyPlanEvent({ kind: "plan-proposed", planText: planTextOfToolInput(request.toolInput) });
+    proposePlan(planTextOfToolInput(request.toolInput));
     return new Promise((resolve) => {
       const hold: PlanHold = { request, resolve };
       planHold = hold;
@@ -108,11 +108,12 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
   }
 
   function proposePlan(planText: string): void {
-    applyPlanEvent({ kind: "plan-proposed", planText });
+    applyPlanEvent({ kind: "plan-proposed", planId: randomUUID(), planText });
   }
 
-  function decidePlan(decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string } {
+  function decidePlan(planId: string, decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string } {
     if (planGate?.status !== "pending") return { ok: false, reason: "no plan is waiting for a decision" };
+    if (planGate.planId !== planId) return { ok: false, reason: "another plan is waiting" };
     const hold = planHold;
     planHold = null;
     if (decision === "terminal") {

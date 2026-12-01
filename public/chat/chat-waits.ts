@@ -141,8 +141,6 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
   const { sessionId, view, getApproval, getPlanGate, showFailure, sendOrFail } = options;
   let shownApproval: ShownApproval | null = null;
   let planCard: PlanCard | null = null;
-  let planCardSerial = 0;
-  let isAwaitingPlanDecisionEcho = false;
   const cardIdsSettingLimitWake = new Set<string>();
 
   const settleShownApproval = () => {
@@ -158,25 +156,20 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
   };
 
   const syncPlanCard = (planGate: PlanGate | null) => {
-    if (planGate === null) {
-      if (planCard?.resolution === null) view().remove([planCard.cardId]);
+    if (planCard !== null && planCard.cardId !== planGate?.planId) {
+      if (planCard.resolution === null) view().remove([planCard.cardId]);
       planCard = null;
-      isAwaitingPlanDecisionEcho = false;
-      return;
     }
+    if (planGate === null) return;
     const verdict = PLAN_VERDICT_BY_STATUS[planGate.status];
     if (verdict !== null) {
-      isAwaitingPlanDecisionEcho = false;
-      if (planCard?.resolution !== null || planCard.data.planText !== planGate.planText) return;
+      if (planCard?.resolution !== null) return;
       showPlanCard({ ...planCard, resolution: { decision: verdict, feedback: planGate.feedback } }, NO_ARRIVING_PARTS);
       return;
     }
-    if (isAwaitingPlanDecisionEcho) return;
-    if (planCard?.resolution === null && planCard.data.planText === planGate.planText) return;
-    if (planCard?.resolution === null) view().remove([planCard.cardId]);
-    planCardSerial += 1;
+    if (planCard !== null) return;
     const agent = sessionUIs.get(sessionId)?.agent ?? null;
-    const cardId = `plan-${planCardSerial}`;
+    const cardId = planGate.planId;
     showPlanCard({ cardType: 'plan', cardId, data: { agentName: agent === null ? 'The agent' : agentLabel(agent), planText: planGate.planText, isPlanTruncated: planGate.isPlanTruncated }, resolution: null }, new Set([cardId]));
   };
 
@@ -186,24 +179,15 @@ export function createChatWaits(options: ChatWaitsOptions): ChatWaits {
     const decidedCard: PlanCard = { ...openCard, resolution: { decision: verdict, feedback: feedback.length > 0 ? feedback : null } };
     const draft = readCardDraft(view().element, cardId);
     const takeBack = () => {
-      if (planCard !== decidedCard) {
+      if (planCard?.cardId !== cardId) {
         view().remove([cardId]);
-        return;
-      }
-      isAwaitingPlanDecisionEcho = false;
-      const planGate = getPlanGate();
-      if (planGate?.planText !== openCard.data.planText || planGate.isPlanTruncated !== openCard.data.isPlanTruncated) {
-        view().remove([cardId]);
-        planCard = null;
-        syncPlanCard(planGate);
         return;
       }
       showPlanCard(openCard, NO_ARRIVING_PARTS);
-      syncPlanCard(planGate);
+      syncPlanCard(getPlanGate());
       restoreCardDraft(view().element, draft);
     };
-    if (!sendOrFail({ type: 'plan-decision', id: sessionId, decision: verdict, ...(feedback.length > 0 ? { feedback } : {}) }, takeBack)) return;
-    isAwaitingPlanDecisionEcho = true;
+    if (!sendOrFail({ type: 'plan-decision', id: sessionId, planId: cardId, decision: verdict, ...(feedback.length > 0 ? { feedback } : {}) }, takeBack)) return;
     showPlanCard(decidedCard, NO_ARRIVING_PARTS);
   };
 

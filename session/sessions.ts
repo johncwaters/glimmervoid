@@ -1373,8 +1373,8 @@ class Session extends EventEmitter {
     this._approvals.proposePlan(planText);
   }
 
-  decidePlan(decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string } {
-    return this._approvals.decidePlan(decision, feedback);
+  decidePlan(planId: string, decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string } {
+    return this._approvals.decidePlan(planId, decision, feedback);
   }
 
   answerConversationApproval(requestId: number | string, answers: ConversationAnswers): boolean {

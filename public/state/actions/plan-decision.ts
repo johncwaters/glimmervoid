@@ -5,6 +5,7 @@ import { applyOptimisticApprovalDecision } from '../sessions-core.ts';
 
 interface PlanDecisionInput {
   id: string;
+  planId: string;
   decision: PlanDecision;
   feedback?: string;
   failureWords?: 'card';
@@ -13,10 +14,10 @@ interface PlanDecisionInput {
 const planDecisionAction = defineAction<PlanDecisionInput>({
   type: 'plan-decision',
   carryWindowMs: 0,
-  payload: ({ id, decision, feedback }) => (
+  payload: ({ id, planId, decision, feedback }) => (
     feedback === undefined
-      ? { id, decision }
-      : { id, decision, feedback }
+      ? { id, planId, decision }
+      : { id, planId, decision, feedback }
   ),
   optimistic: ({ id, decision }, apply) => {
     if (decision === 'terminal') return;

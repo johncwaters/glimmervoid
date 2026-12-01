@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Locator, Page, WebSocket as PageWebSocket } from 'playwright-core';
 import { BOARD_ASK_QUESTION, DIRECTOR_DIGEST_TEXT, DIRECTOR_MISFIT_TEXT, RESUMED_AFTER_QUESTION_TEXT, SHOWN_PAGE_REPLY, SHOWN_PAGE_TICKED_TEXT, SHOW_CARD_BELOW_COMMAND, STUDIO_PROGRESS_ANSWER } from './cases-core.ts';
@@ -1211,7 +1212,8 @@ async function verifyRefusedPlanAndSetComeBackWhole(page: Page, root: Locator, c
     { question: 'Which parts?', header: 'Parts', multiSelect: true, options: optionsOf(['Cart', 'Search', 'Login']) },
   ];
   const approval = { requestId: 'harness-set', kind: 'question', summary: '', isSummaryTruncated: false, questions };
-  await holdAskInPage(page, sessionId, { approval, planGate: { planText: 'Move the shop in two steps.', isPlanTruncated: false, status: 'pending', feedback: null, decidedFromDashboard: false } });
+  const heldPlan = { planId: randomUUID(), planText: 'Move the shop in two steps.', isPlanTruncated: false, status: 'pending', feedback: null, decidedFromDashboard: false };
+  await holdAskInPage(page, sessionId, { approval, planGate: heldPlan });
   const planCards = mainCard.locator('.chat-card[data-card-type="plan"]');
   const feedbackInput = planCards.getByLabel('Feedback for the agent');
   await feedbackInput.fill(TYPED_FEEDBACK);
@@ -1220,6 +1222,13 @@ async function verifyRefusedPlanAndSetComeBackWhole(page: Page, root: Locator, c
   assert.equal(await planCards.count(), 1, 'a refused plan answer leaves one plan card, the open one, beside another ask');
   assert.equal(await feedbackInput.inputValue(), TYPED_FEEDBACK, 'a refused plan answer keeps its feedback');
   await assertOnlyTheHeaderNames(page, REFUSED_PLAN_TEXT);
+
+  const firstPlanInput = await feedbackInput.elementHandle();
+  await holdAskInPage(page, sessionId, { approval, planGate: { ...heldPlan, planId: randomUUID() } });
+  await page.waitForFunction((input) => !input?.isConnected, firstPlanInput, { timeout: BOARD_SESSION_TIMEOUT_MS });
+  await feedbackInput.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await planCards.count(), 1, 'another plan of the same text takes the place of the first');
+  assert.equal(await feedbackInput.inputValue(), '', 'another plan of the same text starts without the feedback for the first');
 
   const questionCards = mainCard.locator('.chat-card[data-card-type="question"]');
   await questionCards.filter({ hasText: 'Which shop?' }).getByRole('button', { name: /^South/ }).click();

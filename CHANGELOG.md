@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings reads well in a narrow window.** When the window is too narrow for a setting's text beside its controls, each row now shows its text above its controls instead of squeezing the text into a thin column. Settings > GitHub also keeps its height while it checks your connection, so Commit signing no longer jumps down once it answers.
 - **The list of your GitHub repositories holds still.** Where you add a repository, filtering, a clone's progress and a refresh leave the rows that stay, so the one you are on keeps its focus. A refresh no longer empties the list first.
 
+### Security
+
+- **A plan decision reaches only the plan you were shown.** A plan decision could reach a different plan than the one shown. Each decision now names its plan, and the server refuses one for any other and says another plan is waiting. If a dashboard tab was open across this update, reload it before you decide a plan.
+
 ## [0.69.1] - 2026-12-01
 
 ### Changed

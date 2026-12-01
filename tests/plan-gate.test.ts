@@ -1,6 +1,7 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -9,7 +10,7 @@ import path from 'node:path';
 import { createAgentIngressApp } from '../server/backend/backend-http.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
 import type { GlimmervoidConfig } from '../server/config-store.ts';
-import { PLAN_GATE_HOOK_EVENT } from '../shared/contracts/plan-gate.ts';
+import { PLAN_GATE_HOOK_EVENT, PLAN_GATE_TEXT_MAX_CHARS } from '../shared/contracts/plan-gate.ts';
 import { recordingSessionFactory } from './helpers/fake-session.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { connectControl, controlDeps, createControlServer } from './helpers/control-harness.ts';
@@ -53,8 +54,8 @@ test('the dashboard approves or rejects a held Claude plan only while the plan g
     session.transition('first_output');
     await listenOnLoopback(server);
     const whenGatePending = () => waitFor(() => currentPlanGate()?.status === 'pending', 'the plan is held', 5000);
-    const postPlan = () => fetch(`http://127.0.0.1:${boundPort(server)}/hook/${session.id}/${PLAN_GATE_HOOK_EVENT}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(PLAN_REQUEST),
+    const postPlan = (plan = PLAN_REQUEST.tool_input.plan) => fetch(`http://127.0.0.1:${boundPort(server)}/hook/${session.id}/${PLAN_GATE_HOOK_EVENT}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...PLAN_REQUEST, tool_input: { plan } }),
     });
 
     const ungated = await postPlan();
@@ -66,7 +67,7 @@ test('the dashboard approves or rejects a held Claude plan only while the plan g
     const rejected = postPlan();
     await whenGatePending();
     assert.equal(currentPlanGate()?.planText, '# Plan\n\n1. Add the store');
-    connection.send({ type: 'plan-decision', id: session.id, decision: 'reject', feedback: 'Use Postgres' });
+    connection.send({ type: 'plan-decision', id: session.id, planId: currentPlanGate()?.planId, decision: 'reject', feedback: 'Use Postgres' });
     const rejectedReply = await (await rejected).json();
     assert.equal(rejectedReply.hookSpecificOutput.decision.behavior, 'deny');
     assert.match(rejectedReply.hookSpecificOutput.decision.message, /Use Postgres/);
@@ -74,22 +75,42 @@ test('the dashboard approves or rejects a held Claude plan only while the plan g
 
     const approved = postPlan();
     await whenGatePending();
-    connection.send({ type: 'plan-decision', id: session.id, decision: 'approve', feedback: 'Keep the store in memory' });
+    connection.send({ type: 'plan-decision', id: session.id, planId: currentPlanGate()?.planId, decision: 'approve', feedback: 'Keep the store in memory' });
     assert.deepEqual((await (await approved).json()).hookSpecificOutput.decision, { behavior: 'allow' });
     assert.deepEqual(typedIntoSession, [], 'approval feedback waits while the plan dialog may still hold the keyboard');
     session.emit('hook-event', { event: 'PostToolUse', payload: { tool_name: 'ExitPlanMode', tool_input: PLAN_REQUEST.tool_input } });
     assert.deepEqual(typedIntoSession, ['The operator approved your plan with this feedback: Keep the store in memory'], 'only approval feedback is typed, since a rejection carries it in the hook reply');
 
-    connection.send({ type: 'plan-decision', id: session.id, decision: 'approve' });
+    connection.send({ type: 'plan-decision', id: session.id, planId: currentPlanGate()?.planId, decision: 'approve' });
     assert.equal(connection.sent.at(-1)?.type, 'error');
 
     const released = postPlan();
     await whenGatePending();
-    connection.send({ type: 'plan-decision', id: session.id, decision: 'terminal' });
+    connection.send({ type: 'plan-decision', id: session.id, planId: currentPlanGate()?.planId, decision: 'terminal' });
     assert.equal(await (await released).text(), '');
     assert.equal(currentPlanGate(), null);
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(planGateFrames.map((frame) => (frame === null ? null : (frame as { status: string }).status)), ['pending', 'rejected', 'pending', 'approved', 'pending', null]);
+
+    const sharedStart = 'x'.repeat(PLAN_GATE_TEXT_MAX_CHARS);
+    const replacedPlan = postPlan(sharedStart);
+    await whenGatePending();
+    const replacedPlanId = currentPlanGate()?.planId;
+    const waitingPlan = postPlan(`${sharedStart} and the part nobody was shown`);
+    assert.equal(await (await replacedPlan).text(), '');
+    const waitingGate = currentPlanGate();
+    for (const decision of ['approve', 'reject', 'terminal']) {
+      for (const namedPlan of [{ planId: replacedPlanId }, {}]) {
+        connection.send({ type: 'plan-decision', id: session.id, ...namedPlan, decision });
+        assert.equal(connection.sent.at(-1)?.type, 'error');
+        assert.equal(currentPlanGate()?.status, 'pending', 'a decision that does not name the waiting plan leaves it waiting');
+        assert.equal(currentPlanGate(), waitingGate);
+      }
+    }
+    connection.send({ type: 'plan-decision', id: session.id, planId: replacedPlanId, decision: 'approve' });
+    assert.equal(connection.sent.at(-1)?.message, 'The plan decision was not applied: another plan is waiting.');
+    connection.send({ type: 'plan-decision', id: session.id, planId: waitingGate?.planId, decision: 'approve' });
+    assert.deepEqual((await (await waitingPlan).json()).hookSpecificOutput.decision, { behavior: 'allow' });
 
     const answeredInTerminal = postPlan();
     await whenGatePending();
@@ -102,7 +123,7 @@ test('the dashboard approves or rejects a held Claude plan only while the plan g
     session._approvals.releaseAll();
     assert.equal(await (await exitedWhileHeld).text(), '');
     assert.equal(currentPlanGate(), null);
-    connection.send({ type: 'plan-decision', id: session.id, decision: 'approve' });
+    connection.send({ type: 'plan-decision', id: session.id, planId: randomUUID(), decision: 'approve' });
     assert.equal(connection.sent.at(-1)?.type, 'error');
   } finally {
     await closeServer(server);

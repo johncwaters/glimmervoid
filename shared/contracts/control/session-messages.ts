@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PLAN_GATE_FEEDBACK_MAX_CHARS, PlanDecision } from '../plan-gate.ts';
+import { PLAN_GATE_FEEDBACK_MAX_CHARS, PlanDecision, PlanId } from '../plan-gate.ts';
 import { AgentDoneLine, CHAT_OUTBOX_TEXT_MAX_CHARS, CHAT_SEND_MAX_ATTACHMENTS, ConversationAnswers, MergeStatus, PermissionDecision, SessionSnapshot, SessionState, TaskTitle, UploadFileName } from '../session.ts';
 import { LinkedPr } from '../my-prs.ts';
 import { WakeId, WakeView } from '../wakes.ts';
@@ -50,7 +50,7 @@ export const sessionClientVariants = [
   loose('cancel-wake', { id: sessionId, wake: WakeId, requestId }),
   loose('wake-at-limit-reset', { id: sessionId, requestId }),
   loose('dismiss', { id: sessionId, force: z.unknown().optional(), expectedState: SessionState.optional(), requestId }),
-  loose('plan-decision', { id: sessionId, decision: PlanDecision, feedback: z.string().max(PLAN_GATE_FEEDBACK_MAX_CHARS).optional(), requestId }),
+  loose('plan-decision', { id: sessionId, planId: PlanId, decision: PlanDecision, feedback: z.string().max(PLAN_GATE_FEEDBACK_MAX_CHARS).optional(), requestId }),
   loose('answer-approval', { id: sessionId, approvalRequestId, requestId, answers: ConversationAnswers }),
   loose('decide-approval', { id: sessionId, approvalRequestId, requestId, decision: PermissionDecision, message: z.string().trim().min(1).max(CHAT_SEND_MAX_CHARS).optional() }),
   loose('chat-send', { id: sessionId, text: z.string().trim().max(CHAT_SEND_MAX_CHARS), attachments: z.array(UploadFileName).max(CHAT_SEND_MAX_ATTACHMENTS).default([]), requestId })

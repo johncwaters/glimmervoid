@@ -864,7 +864,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
       return;
     }
-    const outcome = session.decidePlan(msg.decision, msg.feedback ?? null);
+    const outcome = session.decidePlan(msg.planId, msg.decision, msg.feedback ?? null);
     if (!outcome.ok) {
       replySessionAction(ws, msg, { id: session.id, ok: false, error: `The plan decision was not applied: ${outcome.reason}.` }, { id: session.id });
       return;
