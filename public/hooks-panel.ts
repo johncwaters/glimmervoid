@@ -54,7 +54,6 @@ import {
   groupHooksByEvent,
   hooksErrorLine,
   hooksOf,
-  isDraftDirty,
   isHooksUnavailable,
   matcherHint,
   maxTimeoutOf,
@@ -88,7 +87,7 @@ let _hooks = hooksSnapshot();
 let _root: HTMLDivElement | null = null;
 let _draft: HookDraft | null = null;
 
-let _draftOrigin: Record<string, unknown> | null = null;
+let _draftAtLoad: string | null = null;
 let _editorEl: HTMLElement | null = null;
 let _editorStatus: ReturnType<typeof createActionStatus> | null = null;
 let _editorSaveButton: HTMLButtonElement | null = null;
@@ -326,11 +325,19 @@ function buildEditor(draft: HookDraft) {
   return section;
 }
 
-function openEditor(hook: HookRecord | null, draft: HookDraft | null = null) {
-  _draft = draft || (hook ? toDraft(hook) : emptyDraft(eventsOf(_hooks.report)));
+function confirmDiscard(onDiscard: () => void) {
+  if (!_draft || JSON.stringify(_draft) === _draftAtLoad) { onDiscard(); return; }
+  openConfirmDialog({ title: DISCARD_TITLE, message: DISCARD_TEXT, confirmLabel: 'Discard', danger: true, onConfirm: onDiscard });
+}
 
-  _draftOrigin = fromDraft(hook ? toDraft(hook) : emptyDraft(eventsOf(_hooks.report)));
+function openEditor(hook: HookRecord | null, draft: HookDraft | null = null) {
+  confirmDiscard(() => showEditor(hook, draft));
+}
+
+function showEditor(hook: HookRecord | null, draft: HookDraft | null) {
+  _draft = draft || (hook ? toDraft(hook) : emptyDraft(eventsOf(_hooks.report)));
   _editorEl = buildEditor(_draft);
+  _draftAtLoad = JSON.stringify(_draft);
   render({ force: true });
   _editorEl.scrollIntoView({ block: 'nearest' });
   const first = _editorEl.querySelector('input[type=text]');
@@ -339,7 +346,7 @@ function openEditor(hook: HookRecord | null, draft: HookDraft | null = null) {
 
 function closeEditor() {
   _draft = null;
-  _draftOrigin = null;
+  _draftAtLoad = null;
   _editorEl = null;
   _editorStatus = null;
   _editorSaveButton = null;
@@ -349,8 +356,7 @@ function closeEditor() {
 }
 
 function requestCloseEditor() {
-  if (!_draft || !_draftOrigin || !isDraftDirty(_draft, _draftOrigin)) { closeEditor(); return; }
-  openConfirmDialog({ title: DISCARD_TITLE, message: DISCARD_TEXT, confirmLabel: 'Discard', danger: true, onConfirm: closeEditor });
+  confirmDiscard(closeEditor);
 }
 
 async function submitEditor() {

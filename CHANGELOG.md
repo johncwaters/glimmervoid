@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The plan buttons on a session card work again after a decision that failed.** When the server refused a plan decision or did not answer in time, Approve, Reject and Answer in terminal stayed disabled until an unrelated update.
 - **A pane that stays open keeps your focus.** When a board opens or shuts beside an agent or a terminal, the pane you are in keeps its focus; before, it was lost.
+- **A hook you are writing is not lost to one click.** Edit, Duplicate and a template now ask before they replace a hook you changed, as Cancel and Escape do. Cancel and Escape now also ask about text hidden by Type, and no longer ask about a template or a copy you left as it was. Text put back exactly as it was counts as unchanged.
 
 ### Security
 

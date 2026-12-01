@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 
 const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';
 const PHONE_SETTINGS_MENU_SELECTOR = 'button.phone-nav-menu-item[data-screen="settings"]';
@@ -42,6 +42,53 @@ async function headerErrorText(page: Page): Promise<string | null> {
   });
 }
 
+async function draftReplacementProblem(page: Page, row: Locator): Promise<string | null> {
+  const editor = page.locator('.hooks-editor');
+  const nameField = editor.locator('input[placeholder="Lint after edits"]');
+  const cancelButton = editor.locator('button[data-action="cancel-hook-edit"]');
+  const templateChips = editor.locator('.hooks-templates button');
+  const dialog = page.locator('dialog.dialog');
+  const isAsked = () => dialog.waitFor({ state: 'visible', timeout: 1000 }).then(() => true, () => false);
+  const discard = async (): Promise<void> => {
+    await dialog.locator('[data-action="confirm-dialog"]').click();
+    await dialog.waitFor({ state: 'detached', timeout: 10000 });
+  };
+  const typedName = 'typed and not saved';
+  const replacements = {
+    Edit: row.locator('button[data-action="edit-hook"]'),
+    Duplicate: row.locator('button[data-action="duplicate-hook"]'),
+    'a template chip': templateChips.first(),
+  };
+  for (const [replacementName, replacementButton] of Object.entries(replacements)) {
+    await page.locator('.hooks-panel [data-action="new-hook"]').click();
+    await nameField.fill(typedName);
+    await replacementButton.click();
+    if (!(await isAsked())) return `${replacementName} replaces a typed hook without asking (the name is now "${await nameField.inputValue()}")`;
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached', timeout: 10000 });
+    if (await nameField.inputValue() !== typedName) return `Escape in the question ${replacementName} asks loses the typed hook`;
+    await replacementButton.click();
+    await discard();
+    if (await nameField.inputValue() === typedName) return `Discard for ${replacementName} keeps the typed hook`;
+    const isNameFocused = await nameField.evaluate((field) => document.activeElement === field);
+    if (!isNameFocused) return `Discard for ${replacementName} leaves the focus outside the name field`;
+    await cancelButton.click();
+    if (await isAsked()) return `Cancel asks about the hook ${replacementName} opened, which nobody touched`;
+    await editor.waitFor({ state: 'detached', timeout: 10000 });
+  }
+  await page.locator('.hooks-panel [data-action="new-hook"]').click();
+  await templateChips.first().click();
+  await templateChips.last().click();
+  if (await isAsked()) return 'a template after a template asks with nothing typed';
+  await editor.locator('textarea.hooks-command').fill('typed and hidden');
+  await editor.locator('input[type="radio"][value="http"]').check();
+  await cancelButton.click();
+  if (!(await isAsked())) return 'Cancel drops a command that was typed and then hidden by Type';
+  await discard();
+  await editor.waitFor({ state: 'detached', timeout: 10000 });
+  return null;
+}
+
 export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
   const suffix = crypto.randomUUID().slice(0, 8);
   const createdName = `Harness lint hook ${suffix}`;
@@ -60,6 +107,9 @@ export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
     await editor.waitFor({ state: 'detached', timeout: 10000 });
     const createdRow = page.locator(`article.hooks-row[aria-label="${createdName}"]`);
     await createdRow.waitFor({ state: 'visible', timeout: 10000 });
+
+    const replacementProblem = await draftReplacementProblem(page, createdRow);
+    if (replacementProblem) return { ok: false, detail: replacementProblem };
 
     const toggleInput = createdRow.locator(`input[type="checkbox"][aria-label="${createdName} enabled"]`);
     await toggleInput.uncheck();

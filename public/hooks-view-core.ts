@@ -290,10 +290,6 @@ export function templateDraft(template: HookTemplate, events: HookEvent[]): Hook
   return draft;
 }
 
-export function isDraftDirty(draft: HookDraft, original: unknown) {
-  return JSON.stringify(fromDraft(draft)) !== JSON.stringify(original);
-}
-
 export function toggledHook(hook: HookRecord): HookRecord {
   return { ...hook, enabled: hook.enabled === false };
 }
