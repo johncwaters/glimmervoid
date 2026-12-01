@@ -43,6 +43,7 @@ import { followBoardSessionFeed } from './board-session-feed.ts';
 import { createBoardMediaLayer, fetchBoardDocText, fetchBoardSheetText, tunePageOnLoad } from './board-media-layer.ts';
 import type { BoardMediaLayer } from './board-media-layer.ts';
 import { applyPageGesture, attachMediaZoom } from './media-zoom.ts';
+import { mountMediaViewerHeader } from './MediaViewerHeader.tsx';
 import type { MediaZoomControl } from './media-zoom.ts';
 import { MAX_MEDIA_SCALE } from './media-zoom-core.ts';
 import { applyDocsToOpenEditor, openDocEditorOn } from '../doc-editor/doc-editor.ts';
@@ -756,6 +757,7 @@ function pickBoard(boardId: string): void {
 function selectBoard(boardId: string): void {
   if (selectedBoardId === boardId) return;
   editor?.endPresenting();
+  openViewer?.close();
   gatherClickOpenedStacksOfSelectedBoard();
   if (selectedBoardId && firstViewOfNextRender === null) keptCameraByBoardId.set(selectedBoardId, hostCamera);
   selectedBoardId = boardId;
@@ -852,15 +854,6 @@ function listenToViewerPage(pageFrame: HTMLIFrameElement, listening: AbortContro
     viewerSizing.takeNewPage();
     postZoomedState(pageFrame, zoomControl.isZoomed());
   }, { signal: listening.signal });
-}
-
-function abortWhenOverlayLeaves(overlay: HTMLElement, abortShownMedia: () => void): void {
-  const overlayWatcher = new MutationObserver(() => {
-    if (overlay.isConnected) return;
-    abortShownMedia();
-    overlayWatcher.disconnect();
-  });
-  overlayWatcher.observe(document.body, { childList: true });
 }
 
 const VIEWABLE_MEDIA_KINDS: ReadonlySet<BoxMedia['kind']> = new Set(['image', 'video', 'page', 'deck']);
@@ -1108,6 +1101,37 @@ function showPresenting(canvas: HTMLElement, isPresenting: boolean): void {
   document.documentElement.requestFullscreen().catch(() => editor?.focusCanvas());
 }
 
+let openViewer: { close: () => void } | null = null;
+
+function isViewerOpen(): boolean {
+  return openViewer !== null;
+}
+
+function openPaneViewer(host: HTMLElement, onClosed: () => void) {
+  openViewer?.close();
+  const panel = el('div', 'dialog wb-image-viewer');
+  const titleId = `wb-image-viewer-title-${Math.random().toString(36).slice(2)}`;
+  panel.tabIndex = -1;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'false');
+  panel.setAttribute('aria-labelledby', titleId);
+  const viewer = { close };
+
+  function close(): void {
+    if (openViewer !== viewer) return;
+    openViewer = null;
+    if (document.fullscreenElement === panel) void document.exitFullscreen();
+    const hadFocus = panel.contains(document.activeElement);
+    onClosed();
+    panel.remove();
+    if (hadFocus) editor?.focusCanvas();
+  }
+
+  host.append(panel);
+  openViewer = viewer;
+  return { panel, titleId, close };
+}
+
 function openImageViewer(pressedImage: PressedImage): void {
   const media = pressedMediaOf(pressedImage);
   if (!media && !pressedImage.href) return;
@@ -1119,12 +1143,11 @@ function openImageViewer(pressedImage: PressedImage): void {
     openBoardSheet(selectedBoardId, pressedImage.boxId);
     return;
   }
-  const { overlay, dialog, close, titleEl, btnCancel } = buildDialogShell({ title: pressedImage.alt || 'Picture', dialogClass: 'dialog wb-image-viewer', cancelLabel: 'Close' });
-  const header = el('div', 'wb-image-viewer-header');
-  titleEl.replaceWith(header);
-  header.append(titleEl, btnCancel);
-  overlay.classList.add('wb-image-viewer-overlay');
-  overlay.addEventListener('wheel', (event) => {
+  const host = parts?.host;
+  if (!host) return;
+  const { panel: viewerPanel, titleId, close } = openPaneViewer(host, () => shown.listening.abort());
+  const header = mountMediaViewerHeader(viewerPanel, titleId, { onDownload: () => downloadOriginalOf(shown.pressedImage, shown.media), onClose: () => close() });
+  viewerPanel.addEventListener('wheel', (event) => {
     if (event.ctrlKey || event.metaKey) event.preventDefault();
   }, { passive: false });
   const zoomStage = el('div', 'wb-image-viewer-stage');
@@ -1132,14 +1155,11 @@ function openImageViewer(pressedImage: PressedImage): void {
   const widthHandle = sheetWidthHandle('Media width');
   mediaSheet.append(widthHandle);
   zoomStage.append(mediaSheet);
-  dialog.append(zoomStage);
+  viewerPanel.append(zoomStage);
   const viewerSizing = createViewerSizing(zoomStage, mediaSheet);
   wireViewerWidth(zoomStage, mediaSheet, widthHandle, viewerSizing);
   const firstListening = new AbortController();
   let shown = { pressedImage, media, enlargedMedia: enlargedMediaOf(pressedImage, media, firstListening.signal), listening: firstListening };
-  const btnDownload = button({ variant: 'secondary', label: 'Download' });
-  btnDownload.addEventListener('click', () => downloadOriginalOf(shown.pressedImage, shown.media));
-  header.insertBefore(btnDownload, btnCancel);
   const zoomControl = attachMediaZoom(zoomStage, mediaSheet, (isZoomed) => {
     zoomStage.classList.toggle('is-zoomed', isZoomed);
     if (shown.enlargedMedia instanceof HTMLIFrameElement) postZoomedState(shown.enlargedMedia, isZoomed);
@@ -1148,8 +1168,8 @@ function openImageViewer(pressedImage: PressedImage): void {
   function showEnlargedMedia(): void {
     shown.enlargedMedia.classList.add('wb-image-viewer-media');
     mediaSheet.prepend(shown.enlargedMedia);
-    titleEl.textContent = shown.pressedImage.alt || 'Picture';
-    btnDownload.hidden = shown.media?.kind !== 'deck';
+    header.showTitle(shown.pressedImage.alt || 'Picture');
+    header.showDownload(shown.media?.kind === 'deck');
     if (shown.enlargedMedia instanceof HTMLIFrameElement) listenToViewerPage(shown.enlargedMedia, shown.listening, close, zoomControl, viewerSizing, walkToward);
   }
 
@@ -1166,7 +1186,12 @@ function openImageViewer(pressedImage: PressedImage): void {
     return true;
   }
 
-  overlay.addEventListener('keydown', (event) => {
+  viewerPanel.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented && document.fullscreenElement !== viewerPanel) {
+      event.preventDefault();
+      close();
+      return;
+    }
     const shownDeckFrame = shown.media?.kind === 'deck' && shown.enlargedMedia instanceof HTMLIFrameElement ? shown.enlargedMedia : null;
     if (shownDeckFrame && !isWalkKeyOwnedElsewhere(event) && forwardDeckKey(shownDeckFrame, event.key)) {
       event.preventDefault();
@@ -1176,10 +1201,8 @@ function openImageViewer(pressedImage: PressedImage): void {
     if (!direction || isWalkKeyOwnedElsewhere(event)) return;
     if (walkToward(direction)) event.preventDefault();
   });
-  abortWhenOverlayLeaves(overlay, () => shown.listening.abort());
   showEnlargedMedia();
-  btnCancel.addEventListener('click', close);
-  requestAnimationFrame(() => btnCancel.focus());
+  requestAnimationFrame(() => viewerPanel.focus());
 }
 
 const NOTE_GAP_BESIDE_BOX = 24;
@@ -1534,7 +1557,7 @@ function isFieldOwningHistoryKey(event: KeyboardEvent): boolean {
 
 function onHistoryKey(host: HTMLElement, event: KeyboardEvent): void {
   const direction = historyDirectionOf(event);
-  if (!direction || !host.checkVisibility() || isModalOpen() || isFieldOwningHistoryKey(event)) return;
+  if (!direction || !host.checkVisibility() || isModalOpen() || isViewerOpen() || isFieldOwningHistoryKey(event)) return;
   if (document.activeElement?.classList.contains('xterm-helper-textarea')) return;
   event.preventDefault();
   void stepHistory(direction);
@@ -1584,7 +1607,7 @@ function wireMediaDrops(host: HTMLElement, canvas: HTMLElement): void {
     void addMediaFiles(files, { x: event.clientX, y: event.clientY });
   });
   document.addEventListener('paste', (event) => {
-    if (!host.checkVisibility() || isModalOpen() || isTextEntryFocused()) return;
+    if (!host.checkVisibility() || isModalOpen() || isViewerOpen() || isTextEntryFocused()) return;
     const files = mediaFilesOf(event.clipboardData);
     if (files.length > 0) {
       event.preventDefault();

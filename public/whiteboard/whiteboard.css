@@ -615,13 +615,26 @@
 
 .wb-wire-line.wb-dashed { stroke-dasharray: 7 6; }
 
-.wb-image-viewer {
-  width: calc(100vw - 32px);
-  height: calc(100dvh - 32px);
+.boards-view > .wb-image-viewer {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  z-index: 10;
+  width: auto;
   max-width: none;
+  min-height: 0;
   max-height: none;
   padding: 0;
   gap: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.wb-image-viewer:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
 }
 
 .wb-image-viewer-header {
@@ -637,12 +650,8 @@
   overflow-wrap: anywhere;
 }
 
-.wb-image-viewer-overlay,
 .wb-image-viewer-stage {
   touch-action: none;
-}
-
-.wb-image-viewer-stage {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;

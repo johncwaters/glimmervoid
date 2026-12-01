@@ -1536,9 +1536,15 @@ async function verifyDroppedPicture(open: OpenBoard): Promise<void> {
   const naturalWidth = await enlarged.evaluate(async (node) => (node instanceof HTMLImageElement ? node.decode().then(() => node.naturalWidth) : 0));
   assert.equal(naturalWidth, 2400, 'a clicked picture opens the original at its own size');
   assert.ok(await enlarged.evaluate((node) => node instanceof HTMLImageElement && node.src.endsWith('.png')), 'a clicked picture opens the original png');
-  assert.ok(await enlarged.evaluate((node) => node.getBoundingClientRect().width > window.innerWidth * 0.8), 'the viewer scales a picture up to fill the screen');
-  const viewerClose = viewer.locator('.wb-image-viewer-header').getByRole('button', { name: 'Close', exact: true });
   await untilAnimationsSettle(viewer);
+  const fill = await viewer.evaluate((node) => {
+    const boardHost = node.parentElement?.querySelector(':scope > .wb-canvas')?.getBoundingClientRect();
+    const shown = node.getBoundingClientRect();
+    return { isInBoardHost: node.parentElement?.classList.contains('boards-view') ?? false, matchesHost: !!boardHost && Math.abs(shown.width - boardHost.width) <= 1 && Math.abs(shown.height - boardHost.height) <= 1, isPageInert: [...document.body.children].some((child) => child instanceof HTMLElement && child.inert) };
+  });
+  assert.deepEqual(fill, { isInBoardHost: true, matchesHost: true, isPageInert: false }, 'a clicked card fills the board pane and leaves the rest of the page usable');
+  assert.equal(await viewer.getByRole('button', { name: 'Full screen', exact: true }).count(), 1, 'the viewer offers a Full screen button');
+  const viewerClose = viewer.locator('.wb-image-viewer-header').getByRole('button', { name: 'Close', exact: true });
   const closeBounds = await viewerClose.boundingBox();
   const enlargedBounds = await enlarged.boundingBox();
   assert.ok(closeBounds && enlargedBounds && closeBounds.y + closeBounds.height <= enlargedBounds.y, 'the viewer puts Close in its header above the picture');

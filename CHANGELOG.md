@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Show me on the board finds an agent's latest change every time.** The board's agent-change notice now stays up whenever an agent has changed that board, whether the cards are on screen or off and even if the board was closed at the time. Its button, now Show me (was Go to card), brings the cards into view and rings them as often as you like; the X hides it until the next change.
 
+### Changed
+
+- **A card you open on a board fills the board, not the whole window.** Clicking a picture, page, video or deck card shows it over the board pane only, so a session beside the board stays in view and you can keep typing to it while you look. A new Full screen button in the card's header takes it full screen; press it again or Esc to come back to the board. Switching boards closes the card.
+
 ## [0.69.1] - 2026-12-01
 
 ### Changed
