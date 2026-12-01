@@ -28,12 +28,13 @@ export type GithubRepo = ServerMessageOf<'github-repos-listed'>['repos'][number]
 type RepoRootSuggestion = NonNullable<ServerMessageOf<'repo-roots-scanned'>['suggestions']>[number];
 export type AddSessionSlot = 'agent' | 'account' | 'model' | 'project';
 type QueriedSlot = 'project' | 'model';
-type OperatorTouch = 'untouched' | 'acted' | 'reopened';
+type AddSessionView = AddSessionSlot | 'effort';
 
 type AddSessionTarget =
   | { readonly kind: 'none' }
   | { readonly kind: 'project'; readonly row: RecentRow }
   | { readonly kind: 'github'; readonly repo: GithubRepo }
+  | { readonly kind: 'issue'; readonly project: ScannedProject; readonly issueNumber: number; readonly listedFirstPath: string | null }
   | { readonly kind: 'workspace' }
   | { readonly kind: 'folder' };
 
@@ -57,7 +58,6 @@ interface AddSessionPickerState {
   readonly isStudio: boolean;
   readonly rememberedPicks: StartPicks;
   readonly target: AddSessionTarget;
-  readonly lastProjectTarget: AddSessionTarget;
   readonly scannedProjects: readonly ScannedProject[];
   readonly recentRows: readonly RecentRow[];
   readonly githubRepos: readonly GithubRepo[];
@@ -74,13 +74,11 @@ interface AddSessionPickerState {
   readonly spawnGate: 'open' | 'blocked';
   readonly workState: AddSessionWorkState;
   readonly agentListState: 'loading' | 'settled';
-  readonly openSlot: AddSessionSlot | null;
-  readonly operatorTouch: OperatorTouch;
+  readonly view: AddSessionView;
   readonly operatorAccountChoice: { readonly agentId: string; readonly accountId: string } | null;
   readonly agentModelCatalog: AgentModelCatalog;
   readonly operatorSetup: AgentSetup | null;
   readonly shownAccountValue: string;
-  readonly effortStepModelId: string | null;
   readonly pickedRepoPaths: readonly string[];
   readonly queryBySlot: { readonly project: string; readonly model: string };
   readonly workspaceQuery: string;
@@ -93,7 +91,7 @@ type AddSessionFocusTarget = 'none' | 'dialog' | 'find' | 'selected-row' | 'work
 
 export interface AddSessionTransition {
   readonly state: AddSessionPickerState;
-  readonly postAction: 'none' | 'focus' | 'submit';
+  readonly postAction: 'none' | 'focus' | 'focus-start';
 }
 
 interface AddSessionDisplay {
@@ -113,7 +111,7 @@ interface AddSessionDisplay {
   readonly repoWordDisabled: boolean;
   readonly expandedBySlot: Readonly<Record<AddSessionSlot, 'true' | 'false'>>;
   readonly pickHidden: boolean;
-  readonly pickDataSlot: AddSessionSlot | 'effort' | undefined;
+  readonly pickDataSlot: AddSessionView | undefined;
   readonly slotTitle: string;
   readonly listAriaLabel: string;
   readonly findPlaceholder: string;
@@ -194,13 +192,6 @@ type StartSubmissionDecision =
   | { readonly kind: 'error'; readonly state: AddSessionPickerState }
   | { readonly kind: 'clone-then-submit'; readonly state: AddSessionPickerState; readonly repo: GithubRepo }
   | { readonly kind: 'request'; readonly state: AddSessionPickerState; readonly request: AddSessionRequestPayload };
-
-type FindKeydownDecision =
-  | { readonly kind: 'none' }
-  | { readonly kind: 'pick-listed-model'; readonly modelId: string }
-  | { readonly kind: 'pick-typed-model'; readonly modelId: string }
-  | { readonly kind: 'start-issue'; readonly project: ScannedProject; readonly issueNumber: number }
-  | { readonly kind: 'advance-project'; readonly isTargetVisible: boolean };
 
 type AddSessionActionOutcomeDecision =
   | { readonly kind: 'started'; readonly sessionId: string | null }
@@ -315,41 +306,26 @@ function accountForStartOf(state: AddSessionPickerState, accounts: readonly Agen
   return nonPending.find((account) => (account.accountId ?? '') === state.shownAccountValue) ?? null;
 }
 
-function markOperatorActed(state: AddSessionPickerState): AddSessionPickerState {
-  if (state.operatorTouch !== 'untouched') return state;
-  return { ...state, operatorTouch: 'acted' };
+function slotOfView(view: AddSessionView): AddSessionSlot {
+  return view === 'effort' ? 'model' : view;
 }
 
-function openSlotTransition(state: AddSessionPickerState, slot: AddSessionSlot | null): AddSessionTransition {
-  return {
-    state: { ...state, openSlot: slot, effortStepModelId: null },
-    postAction: 'focus',
-  };
+function isSentenceComplete(state: AddSessionPickerState): boolean {
+  return firstEmptySlotOf(state) === null && state.target.kind !== 'workspace' && state.target.kind !== 'folder';
 }
 
 function advanceTransition(state: AddSessionPickerState): AddSessionTransition {
-  const nextTouch: OperatorTouch = state.operatorTouch === 'reopened' ? 'acted' : state.operatorTouch;
-  const nextState: AddSessionPickerState = { ...state, operatorTouch: nextTouch };
-  return openSlotTransition(nextState, firstEmptySlotOf(nextState));
+  const nextState: AddSessionPickerState = { ...state, view: firstEmptySlotOf(state) ?? 'project', errorText: '' };
+  return refocusTransition(nextState);
 }
 
-function canStartOnPick(state: AddSessionPickerState): boolean {
-  return (
-    firstEmptySlotOf(state) === null &&
-    (state.target.kind === 'project' || state.target.kind === 'github') &&
-    state.selectedAgentId !== NO_AGENT_ID &&
-    state.settingsState === 'loaded' &&
-    state.spawnGate === 'open'
-  );
+export function refocusTransition(state: AddSessionPickerState): AddSessionTransition {
+  return { state, postAction: state.view === 'project' && isSentenceComplete(state) ? 'focus-start' : 'focus' };
 }
 
-function advanceFromPickTransition(state: AddSessionPickerState, isTargetChosenByOperator: boolean): AddSessionTransition {
-  if (!isTargetChosenByOperator || !canStartOnPick(state)) return advanceTransition(state);
-  const nextTouch: OperatorTouch = state.operatorTouch === 'reopened' ? 'acted' : state.operatorTouch;
-  return {
-    state: { ...state, operatorTouch: nextTouch },
-    postAction: 'submit',
-  };
+function targetForAgent(target: AddSessionTarget, agentId: string): AddSessionTarget {
+  const needsAgent = target.kind === 'workspace' || target.kind === 'issue';
+  return agentId === SHELL_AGENT_ID && needsAgent ? NO_TARGET : target;
 }
 
 function githubRowsOfferedOf(state: AddSessionPickerState): { name: string; repo: GithubRepo }[] {
@@ -362,18 +338,6 @@ function githubRowsOfferedOf(state: AddSessionPickerState): { name: string; repo
 
 function visibleGithubRowsOf(state: AddSessionPickerState): { name: string; repo: GithubRepo }[] {
   return filterRows(githubRowsOfferedOf(state), state.queryBySlot.project);
-}
-
-function isProjectPickVisible(state: AddSessionPickerState): boolean {
-  if (state.target.kind === 'project') {
-    const pickedPath = state.target.row.path;
-    return filterRows(state.recentRows, state.queryBySlot.project).some((row) => row.path === pickedPath);
-  }
-  if (state.target.kind === 'github') {
-    const pickedUrl = state.target.repo.cloneUrl;
-    return visibleGithubRowsOf(state).some((row) => row.repo.cloneUrl === pickedUrl);
-  }
-  return false;
 }
 
 function partitionWorkspaceProjects(
@@ -403,9 +367,20 @@ function issueNumberOf(query: string): number | null {
   return digits !== undefined && Number.isSafeInteger(issueNumber) && issueNumber >= 1 ? issueNumber : null;
 }
 
+function issueListedFirstPathOf(target: AddSessionTarget): string | null {
+  switch (target.kind) {
+    case 'project':
+      return target.row.path;
+    case 'issue':
+      return target.listedFirstPath;
+    default:
+      return null;
+  }
+}
+
 function issueProjectsOf(state: AddSessionPickerState): ScannedProject[] {
   if (isShellChosen(state)) return [];
-  const preferredPath = state.target.kind === 'project' ? state.target.row.path : null;
+  const preferredPath = issueListedFirstPathOf(state.target);
   if (preferredPath === null) return [...state.scannedProjects];
   const preferred: ScannedProject[] = [];
   const rest: ScannedProject[] = [];
@@ -431,38 +406,26 @@ function rebuildRecentRows(state: AddSessionPickerState, liveSessions: readonly 
   const refreshedRow = recentRows.find((row) => row.path === pickedPath) ?? null;
   if (!refreshedRow) return { ...state, recentRows };
   const refreshedTarget: AddSessionTarget = { kind: 'project', row: refreshedRow };
-  return { ...state, recentRows, target: refreshedTarget, lastProjectTarget: refreshedTarget, errorText: '' };
+  return { ...state, recentRows, target: refreshedTarget, errorText: '' };
 }
 
-function settleOpenSlot(
-  state: AddSessionPickerState,
-  isFocusInsidePick: boolean,
-  isFocusAdrift: boolean,
-): AddSessionTransition {
-  if (state.operatorTouch !== 'untouched' && isFocusInsidePick) {
-    return { state, postAction: 'none' };
-  }
-  const nextEmpty = firstEmptySlotOf(state);
-  const isOpenSlotDone = state.openSlot === null
-    ? nextEmpty !== null
-    : state.operatorTouch !== 'reopened' && !isSlotEmpty(state, state.openSlot);
-  const isUntouchedReorder = state.operatorTouch === 'untouched' && state.openSlot !== nextEmpty;
-  if (isOpenSlotDone || isUntouchedReorder) return advanceTransition(state);
-  return {
-    state,
-    postAction: state.operatorTouch !== 'reopened' && isFocusAdrift ? 'focus' : 'none',
-  };
+function settleAgentList(state: AddSessionPickerState, isFocusAdrift: boolean): AddSessionTransition {
+  const hasNoAgentToPick = state.agentOptions.length === 0;
+  const isViewOfLostAgent = state.selectedAgentId === NO_AGENT_ID && state.view !== 'agent' && state.view !== 'project';
+  const isAgentViewEmpty = state.view === 'agent' && hasNoAgentToPick;
+  const view: AddSessionView = isViewOfLostAgent || isAgentViewEmpty ? (firstEmptySlotOf(state) ?? 'project') : state.view;
+  const nextState: AddSessionPickerState = { ...state, view };
+  return { state: nextState, postAction: isFocusAdrift || view !== state.view ? 'focus' : 'none' };
 }
 
 export function createInitialAddSessionState(options: {
   isStudio: boolean;
   studioRepoDir: string | null;
 }): AddSessionPickerState {
-  const base: AddSessionPickerState = {
+  return {
     isStudio: options.isStudio,
     rememberedPicks: emptyStartPicks(),
     target: options.studioRepoDir !== null ? { kind: 'folder' } : NO_TARGET,
-    lastProjectTarget: NO_TARGET,
     scannedProjects: [],
     recentRows: [],
     githubRepos: [],
@@ -479,13 +442,11 @@ export function createInitialAddSessionState(options: {
     spawnGate: 'open',
     workState: { kind: 'idle' },
     agentListState: 'loading',
-    openSlot: null,
-    operatorTouch: 'untouched',
+    view: 'agent',
     operatorAccountChoice: null,
     agentModelCatalog: AgentModelCatalog.parse({ agents: [] }),
     operatorSetup: null,
     shownAccountValue: '',
-    effortStepModelId: null,
     pickedRepoPaths: [],
     queryBySlot: { project: '', model: '' },
     workspaceQuery: '',
@@ -493,7 +454,6 @@ export function createInitialAddSessionState(options: {
     errorText: '',
     scanState: { kind: 'idle' },
   };
-  return advanceTransition(base).state;
 }
 
 export function addSessionDisplayOf(
@@ -525,6 +485,7 @@ export function addSessionDisplayOf(
     none: 'a project',
     project: state.target.kind === 'project' ? state.target.row.name : '',
     github: state.target.kind === 'github' ? lastPathSegment(state.target.repo.fullName) : '',
+    issue: state.target.kind === 'issue' ? `${state.target.project.name} #${state.target.issueNumber}` : '',
     workspace: 'several repos',
     folder: lastPathSegment(state.folderPath.trim()) || 'a folder',
   };
@@ -538,12 +499,14 @@ export function addSessionDisplayOf(
   const signedOutPrefix = startAccount?.accountId === null
     ? `${agentLabel} is not signed in yet.`
     : formatAccountSummary(startAccount);
-  const slotTitle = state.openSlot === null
-    ? ''
-    : state.openSlot === 'model' && state.effortStepModelId !== null
-      ? `${modelLabelOf(state.agentModelCatalog, setup)} effort`
-      : LIST_LABEL_BY_SLOT[state.openSlot];
-  const findSlot: QueriedSlot = state.openSlot === 'model' ? 'model' : 'project';
+  const openSlot = slotOfView(state.view);
+  const slotTitle = state.view === 'effort'
+    ? `${modelLabelOf(state.agentModelCatalog, setup)} effort`
+    : LIST_LABEL_BY_SLOT[openSlot];
+  const isWorkspacePanelShown = state.view === 'project' && state.target.kind === 'workspace';
+  const isFolderPanelShown = state.view === 'project' && state.target.kind === 'folder';
+  const isPickHidden = isWorkspacePanelShown || isFolderPanelShown;
+  const findSlot: QueriedSlot = openSlot === 'model' ? 'model' : 'project';
 
   return {
     agentWordText: agentLabel ?? 'an agent',
@@ -561,23 +524,23 @@ export function addSessionDisplayOf(
     repoWordPlaceholder: state.target.kind === 'none' ? 'true' : 'false',
     repoWordDisabled: isBusy,
     expandedBySlot: {
-      agent: state.openSlot === 'agent' ? 'true' : 'false',
-      account: state.openSlot === 'account' ? 'true' : 'false',
-      model: state.openSlot === 'model' ? 'true' : 'false',
-      project: state.openSlot === 'project' ? 'true' : 'false',
+      agent: openSlot === 'agent' ? 'true' : 'false',
+      account: openSlot === 'account' ? 'true' : 'false',
+      model: openSlot === 'model' ? 'true' : 'false',
+      project: openSlot === 'project' ? 'true' : 'false',
     },
-    pickHidden: state.openSlot === null,
-    pickDataSlot: state.openSlot === null ? undefined : (state.openSlot === 'model' && state.effortStepModelId !== null ? 'effort' : state.openSlot),
+    pickHidden: isPickHidden,
+    pickDataSlot: isPickHidden ? undefined : state.view,
     slotTitle,
-    listAriaLabel: state.openSlot === null ? LIST_LABEL_BY_SLOT.project : LIST_LABEL_BY_SLOT[state.openSlot],
+    listAriaLabel: LIST_LABEL_BY_SLOT[openSlot],
     findPlaceholder: FIND_PLACEHOLDER_BY_SLOT[findSlot],
-    workspaceHidden: state.openSlot !== null || state.target.kind !== 'workspace',
-    folderHidden: state.openSlot !== null || state.target.kind !== 'folder',
+    workspaceHidden: !isWorkspacePanelShown,
+    folderHidden: !isFolderPanelShown,
     isPickingLocked: isBusy,
     confirmDisabled: state.spawnGate === 'blocked' || isBusy,
-    unprotectedHintHidden: state.settingsState !== 'loaded' || !permissionChoice.isUnprotectedHintShown,
+    unprotectedHintHidden: state.errorText !== '' || state.settingsState !== 'loaded' || !permissionChoice.isUnprotectedHintShown,
     unprotectedHintText: state.permissions.skipsPermissionsByDefault ? UNPROTECTED_SKIPS_TEXT : UNPROTECTED_ASKS_TEXT,
-    signInHintHidden: !isSignedOut,
+    signInHintHidden: state.errorText !== '' || !isSignedOut,
     signInHintText: isSignedOut ? `${signedOutPrefix} ${SIGN_IN_ON_START_TEXT}` : '',
     scanAgainHidden: state.scanState.kind !== 'error',
     scanAgainDisabled: state.scanState.kind === 'busy',
@@ -653,6 +616,10 @@ function githubOptionOf(
   return { kind: 'github', key: repo.cloneUrl, name: repo.fullName, repo, metaText };
 }
 
+function issueOptionOf(project: ScannedProject, issueNumber: number): ProjectSlotOption {
+  return { kind: 'issue', key: `issue:${issueNumber}:${project.path}`, name: `Issue #${issueNumber} in ${project.name}`, project, issueNumber };
+}
+
 export function projectSlotComboboxOf(
   state: AddSessionPickerState,
   readCloneJob: (cloneUrl: string) => RepositoryCloneJob | null,
@@ -661,17 +628,7 @@ export function projectSlotComboboxOf(
 ): SlotCombobox<ProjectSlotOption> {
   const options: ProjectSlotOption[] = [];
   const issueNumber = issueNumberOf(state.queryBySlot.project);
-  if (issueNumber !== null) {
-    for (const project of issueProjectsOf(state)) {
-      options.push({
-        kind: 'issue',
-        key: `issue:${project.path}`,
-        name: `Issue #${issueNumber} in ${project.name}`,
-        project,
-        issueNumber,
-      });
-    }
-  }
+  if (issueNumber !== null) options.push(...issueProjectsOf(state).map((project) => issueOptionOf(project, issueNumber)));
   for (const row of filterRows(state.recentRows, state.queryBySlot.project)) options.push(projectOptionOf(row, nowMs));
   if (!isShellChosen(state) && state.scannedProjects.length >= 2) {
     options.push({ kind: 'choice', key: 'Several repos', name: 'Several repos', choice: 'workspace' });
@@ -683,6 +640,7 @@ export function projectSlotComboboxOf(
     workspace: null,
     folder: null,
     project: state.target.kind === 'project' ? projectOptionOf(state.target.row, nowMs) : null,
+    issue: state.target.kind === 'issue' ? issueOptionOf(state.target.project, state.target.issueNumber) : null,
     github: state.target.kind === 'github' ? githubOptionOf(state.target.repo, readCloneJob, formatCloneStatus) : null,
   };
   return {
@@ -712,31 +670,19 @@ export function workspaceComboboxOf(state: AddSessionPickerState): WorkspaceComb
 }
 
 export function applyReopenSlot(state: AddSessionPickerState, slot: AddSessionSlot): AddSessionTransition {
-  return openSlotTransition({ ...state, operatorTouch: 'reopened' }, slot);
+  return { state: { ...state, view: slot }, postAction: 'focus' };
 }
 
-function applyPickProject(state: AddSessionPickerState, row: RecentRow): AddSessionTransition {
-  const target: AddSessionTarget = { kind: 'project', row };
-  const nextState: AddSessionPickerState = { ...markOperatorActed(state), target, lastProjectTarget: target, errorText: '' };
-  return advanceFromPickTransition(nextState, true);
+function pickTarget(state: AddSessionPickerState, target: AddSessionTarget): AddSessionTransition {
+  return advanceTransition({ ...state, target });
 }
 
-function applyAdvanceFromPick(state: AddSessionPickerState, isTargetChosenByOperator: boolean): AddSessionTransition {
-  return advanceFromPickTransition(state, isTargetChosenByOperator);
+function pickIssue(state: AddSessionPickerState, project: ScannedProject, issueNumber: number): AddSessionTransition {
+  return pickTarget(state, { kind: 'issue', project, issueNumber, listedFirstPath: issueListedFirstPathOf(state.target) });
 }
 
 export function applyPickGithub(state: AddSessionPickerState, repo: GithubRepo): AddSessionTransition {
-  const target: AddSessionTarget = { kind: 'github', repo };
-  const nextState: AddSessionPickerState = { ...markOperatorActed(state), target, lastProjectTarget: target, errorText: '' };
-  return advanceFromPickTransition(nextState, true);
-}
-
-function applyPickWorkspace(state: AddSessionPickerState): AddSessionTransition {
-  return advanceTransition({ ...markOperatorActed(state), target: { kind: 'workspace' }, errorText: '' });
-}
-
-function applyPickFolder(state: AddSessionPickerState): AddSessionTransition {
-  return advanceTransition({ ...markOperatorActed(state), target: { kind: 'folder' }, errorText: '' });
+  return pickTarget(state, { kind: 'github', repo });
 }
 
 export function applyPickAgent(
@@ -744,23 +690,12 @@ export function applyPickAgent(
   agentId: string,
   accountsForAgent: readonly AgentAccountStatus[],
 ): AddSessionTransition {
-  const targetBeforePick = state.target;
-  const acted = markOperatorActed(state);
-  const switchedToShellFromWorkspace = agentId === SHELL_AGENT_ID && acted.target.kind === 'workspace';
-  const nextTarget = switchedToShellFromWorkspace ? acted.lastProjectTarget : acted.target;
-  const nextOpenSlot = switchedToShellFromWorkspace ? 'project' : acted.openSlot;
   const withAgent: AddSessionPickerState = {
-    ...acted,
+    ...state,
     selectedAgentId: agentId,
-    errorText: agentId !== acted.selectedAgentId ? '' : acted.errorText,
-    target: nextTarget,
-    openSlot: nextOpenSlot,
+    target: targetForAgent(state.target, agentId),
   };
-  const nextState: AddSessionPickerState = {
-    ...withAgent,
-    shownAccountValue: resolveShownAccountValue(withAgent, accountsForAgent),
-  };
-  return advanceFromPickTransition(nextState, nextState.target === targetBeforePick);
+  return advanceTransition({ ...withAgent, shownAccountValue: resolveShownAccountValue(withAgent, accountsForAgent) });
 }
 
 export function applyPickAccount(
@@ -769,7 +704,7 @@ export function applyPickAccount(
   accountsForAgent: readonly AgentAccountStatus[],
 ): AddSessionTransition {
   const withChoice: AddSessionPickerState = {
-    ...markOperatorActed(state),
+    ...state,
     operatorAccountChoice: { agentId: state.selectedAgentId, accountId: accountValue },
   };
   const nextState: AddSessionPickerState = {
@@ -788,44 +723,28 @@ export function applyAccountsChanged(
   return { ...state, shownAccountValue: nextValue };
 }
 
-function finishModelPickTransition(state: AddSessionPickerState): AddSessionTransition {
-  const cleared: AddSessionPickerState = {
-    ...state,
-    effortStepModelId: null,
-    queryBySlot: { ...state.queryBySlot, model: '' },
-  };
-  return openSlotTransition(cleared, 'project');
+function finishModelPickTransition(state: AddSessionPickerState, operatorSetup: AgentSetup): AddSessionTransition {
+  return advanceTransition({ ...state, operatorSetup, queryBySlot: { ...state.queryBySlot, model: '' } });
 }
 
 function applyPickListedModel(
   state: AddSessionPickerState,
   modelId: string,
 ): AddSessionTransition {
-  const acted = markOperatorActed(state);
-  const picked = setupAfterModelPick(acted.agentModelCatalog, shownSetupOf(acted), modelId);
-  const withSetup: AddSessionPickerState = { ...acted, operatorSetup: picked, errorText: '' };
-  if (!hasModelEfforts(withSetup.agentModelCatalog, picked)) {
-    return finishModelPickTransition(withSetup);
-  }
-  return {
-    state: { ...withSetup, effortStepModelId: modelId },
-    postAction: 'focus',
-  };
+  const picked = setupAfterModelPick(state.agentModelCatalog, shownSetupOf(state), modelId);
+  if (!hasModelEfforts(state.agentModelCatalog, picked)) return finishModelPickTransition(state, picked);
+  return { state: { ...state, operatorSetup: picked, errorText: '', view: 'effort' }, postAction: 'focus' };
 }
 
 function applyPickTypedModel(
   state: AddSessionPickerState,
   modelId: string,
 ): AddSessionTransition {
-  const acted = markOperatorActed(state);
-  const picked = setupAfterTypedPick(shownSetupOf(acted), modelId);
-  return finishModelPickTransition({ ...acted, operatorSetup: picked, errorText: '' });
+  return finishModelPickTransition(state, setupAfterTypedPick(shownSetupOf(state), modelId));
 }
 
 export function applyPickEffort(state: AddSessionPickerState, effort: string | null): AddSessionTransition {
-  const acted = markOperatorActed(state);
-  const picked = withEffortChoice(shownSetupOf(acted), effort);
-  return finishModelPickTransition({ ...acted, operatorSetup: picked, errorText: '' });
+  return finishModelPickTransition(state, withEffortChoice(shownSetupOf(state), effort));
 }
 
 export function applyPickModelOption(state: AddSessionPickerState, option: ModelPickerOption): AddSessionTransition {
@@ -833,62 +752,42 @@ export function applyPickModelOption(state: AddSessionPickerState, option: Model
   return applyPickListedModel(state, option.modelId);
 }
 
-export function applyPickProjectOption(
-  state: AddSessionPickerState,
-  option: ProjectSlotOption,
-): { readonly kind: 'transition'; readonly transition: AddSessionTransition } | { readonly kind: 'start-issue'; readonly project: ScannedProject; readonly issueNumber: number } {
-  if (option.kind === 'issue') return { kind: 'start-issue', project: option.project, issueNumber: option.issueNumber };
-  if (option.kind === 'project') return { kind: 'transition', transition: applyPickProject(state, option.row) };
-  if (option.kind === 'github') return { kind: 'transition', transition: applyPickGithub(state, option.repo) };
-  return { kind: 'transition', transition: option.choice === 'workspace' ? applyPickWorkspace(state) : applyPickFolder(state) };
+export function applyPickProjectOption(state: AddSessionPickerState, option: ProjectSlotOption): AddSessionTransition {
+  switch (option.kind) {
+    case 'issue':
+      return pickIssue(state, option.project, option.issueNumber);
+    case 'project':
+      return pickTarget(state, { kind: 'project', row: option.row });
+    case 'github':
+      return applyPickGithub(state, option.repo);
+    case 'choice':
+      return pickTarget(state, { kind: option.choice });
+  }
 }
 
 export function applyBackToModels(state: AddSessionPickerState): AddSessionTransition {
-  return {
-    state: { ...state, effortStepModelId: null },
-    postAction: 'focus',
-  };
+  return applyReopenSlot(state, 'model');
 }
 
 export function applyBackToProjects(state: AddSessionPickerState): AddSessionTransition {
-  return {
-    state: { ...state, target: state.lastProjectTarget, openSlot: 'project' },
-    postAction: 'focus',
-  };
+  return applyReopenSlot({ ...state, target: NO_TARGET }, 'project');
 }
 
 export function applyToggleWorkspaceRepo(state: AddSessionPickerState, repoPath: string): AddSessionPickerState {
-  const acted = markOperatorActed(state);
-  const isPicked = acted.pickedRepoPaths.includes(repoPath);
+  const isPicked = state.pickedRepoPaths.includes(repoPath);
   const pickedRepoPaths = isPicked
-    ? acted.pickedRepoPaths.filter((candidate) => candidate !== repoPath)
-    : [...acted.pickedRepoPaths, repoPath];
-  return { ...acted, pickedRepoPaths, errorText: '' };
+    ? state.pickedRepoPaths.filter((candidate) => candidate !== repoPath)
+    : [...state.pickedRepoPaths, repoPath];
+  return { ...state, pickedRepoPaths, errorText: '' };
 }
 
 export function applyFindInput(state: AddSessionPickerState, value: string): AddSessionPickerState {
-  const acted = markOperatorActed(state);
-  if (acted.openSlot === 'model') {
-    return { ...acted, queryBySlot: { ...acted.queryBySlot, model: value } };
-  }
-  if (acted.openSlot !== 'project') return acted;
-  const withQuery: AddSessionPickerState = { ...acted, queryBySlot: { ...acted.queryBySlot, project: value } };
-  if (isProjectPickVisible(withQuery)) return withQuery;
-  const firstProject = filterRows(withQuery.recentRows, value)[0];
-  if (firstProject) {
-    const target: AddSessionTarget = { kind: 'project', row: firstProject };
-    return { ...withQuery, target, lastProjectTarget: target, errorText: '' };
-  }
-  const firstGithub = visibleGithubRowsOf(withQuery)[0];
-  if (firstGithub) {
-    const target: AddSessionTarget = { kind: 'github', repo: firstGithub.repo };
-    return { ...withQuery, target, lastProjectTarget: target, errorText: '' };
-  }
-  return withQuery;
+  if (state.view !== 'model' && state.view !== 'project') return state;
+  return { ...state, queryBySlot: { ...state.queryBySlot, [state.view]: value } };
 }
 
 export function applyWorkspaceFindInput(state: AddSessionPickerState, value: string): AddSessionPickerState {
-  return { ...markOperatorActed(state), workspaceQuery: value };
+  return { ...state, workspaceQuery: value };
 }
 
 export function applyFolderPathInput(state: AddSessionPickerState, value: string): AddSessionPickerState {
@@ -896,30 +795,31 @@ export function applyFolderPathInput(state: AddSessionPickerState, value: string
   return { ...state, folderPath: value };
 }
 
-function decideFindKeydown(
-  state: AddSessionPickerState,
-  key: string,
-  isComposing: boolean,
-  hasHighlightedOption: boolean,
-): FindKeydownDecision {
-  if (isComposing || hasHighlightedOption || key === 'Process' || key !== 'Enter') return { kind: 'none' };
-  if (state.openSlot === 'model') {
+function advanceFromFind(state: AddSessionPickerState): AddSessionTransition | null {
+  if (state.view === 'model') {
     const firstPick = firstModelPickOf(state.agentModelCatalog, state.selectedAgentId, state.queryBySlot.model);
-    if (firstPick.kind === 'pick-listed') {
-      return { kind: 'pick-listed-model', modelId: firstPick.modelId };
+    switch (firstPick.kind) {
+      case 'pick-listed':
+        return applyPickListedModel(state, firstPick.modelId);
+      case 'pick-typed':
+        return applyPickTypedModel(state, firstPick.modelId);
+      default:
+        return null;
     }
-    if (firstPick.kind === 'pick-typed') {
-      return { kind: 'pick-typed-model', modelId: firstPick.modelId };
-    }
-    return { kind: 'none' };
   }
-  const issueNumber = issueNumberOf(state.queryBySlot.project);
+  if (state.queryBySlot.project.trim() !== '') return pickFirstFoundProject(state);
+  return state.target.kind === 'none' ? null : advanceTransition(state);
+}
+
+function pickFirstFoundProject(state: AddSessionPickerState): AddSessionTransition | null {
+  const query = state.queryBySlot.project;
+  const issueNumber = issueNumberOf(query);
   const firstIssueProject = issueNumber === null ? undefined : issueProjectsOf(state)[0];
-  if (issueNumber !== null && firstIssueProject) {
-    return { kind: 'start-issue', project: firstIssueProject, issueNumber };
-  }
-  if (state.target.kind !== 'project' && state.target.kind !== 'github') return { kind: 'none' };
-  return { kind: 'advance-project', isTargetVisible: isProjectPickVisible(state) };
+  if (issueNumber !== null && firstIssueProject) return pickIssue(state, firstIssueProject, issueNumber);
+  const firstRow = filterRows(state.recentRows, query)[0];
+  if (firstRow) return pickTarget(state, { kind: 'project', row: firstRow });
+  const firstGithub = visibleGithubRowsOf(state)[0];
+  return firstGithub ? applyPickGithub(state, firstGithub.repo) : null;
 }
 
 export function applyFindKeydown(
@@ -927,21 +827,13 @@ export function applyFindKeydown(
   key: string,
   isComposing: boolean,
   hasHighlightedOption: boolean,
-): { readonly kind: 'none' } | { readonly kind: 'transition'; readonly transition: AddSessionTransition } | { readonly kind: 'start-issue'; readonly project: ScannedProject; readonly issueNumber: number } {
-  const decision = decideFindKeydown(state, key, isComposing, hasHighlightedOption);
-  if (decision.kind === 'none') return { kind: 'none' };
-  if (decision.kind === 'pick-listed-model') {
-    return { kind: 'transition', transition: applyPickListedModel(state, decision.modelId) };
-  }
-  if (decision.kind === 'pick-typed-model') {
-    return { kind: 'transition', transition: applyPickTypedModel(state, decision.modelId) };
-  }
-  if (decision.kind === 'start-issue') return decision;
-  return { kind: 'transition', transition: applyAdvanceFromPick(state, decision.isTargetVisible) };
+): AddSessionTransition | null {
+  if (isComposing || hasHighlightedOption || key !== 'Enter') return null;
+  return advanceFromFind(state);
 }
 
-export function decidePathKeydown(key: string, isComposing: boolean): 'submit' | 'none' {
-  if (isComposing || key === 'Process' || key !== 'Enter') return 'none';
+export function decidePathKeydown(key: string, isComposing: boolean, isRepeat: boolean): 'submit' | 'none' {
+  if (isComposing || isRepeat || key === 'Process' || key !== 'Enter') return 'none';
   return 'submit';
 }
 
@@ -994,7 +886,6 @@ export function applyAgentsListed(
   message: ServerMessage,
   liveSessions: readonly LiveSession[],
   readAccounts: (agentId: string) => readonly AgentAccountStatus[],
-  isFocusInsidePick: boolean,
   isFocusAdrift: boolean,
 ): AddSessionTransition {
   if (loadNumber !== state.agentsLoadCount) {
@@ -1006,14 +897,13 @@ export function applyAgentsListed(
       ? String(Reflect.get(message, 'error'))
       : null);
   if (replyError !== null) {
-    return applyAgentsLoadError(state, loadNumber, replyError, isFocusInsidePick, isFocusAdrift);
+    return applyAgentsLoadError(state, loadNumber, replyError, isFocusAdrift);
   }
   const availability = decideAgentAvailability(message);
   const decision = decideAgentPicker(message.agents);
   const nextAgentId = decision.options.some((option) => option.id === state.selectedAgentId)
     ? state.selectedAgentId
     : NO_AGENT_ID;
-  const switchedToShellFromWorkspace = nextAgentId === SHELL_AGENT_ID && state.target.kind === 'workspace';
   const withAgents: AddSessionPickerState = {
     ...state,
     spawnGate: availability.canSpawn ? 'open' : 'blocked',
@@ -1023,22 +913,20 @@ export function applyAgentsListed(
     agentListState: 'settled',
     selectedAgentId: nextAgentId,
     errorText: nextAgentId !== state.selectedAgentId ? '' : state.errorText,
-    target: switchedToShellFromWorkspace ? state.lastProjectTarget : state.target,
-    openSlot: switchedToShellFromWorkspace ? 'project' : state.openSlot,
+    target: targetForAgent(state.target, nextAgentId),
   };
   const withAccount: AddSessionPickerState = {
     ...withAgents,
     shownAccountValue: resolveShownAccountValue(withAgents, readAccounts(nextAgentId)),
   };
   const withRows = rebuildRecentRows(withAccount, liveSessions);
-  return settleOpenSlot(withRows, isFocusInsidePick, isFocusAdrift);
+  return settleAgentList(withRows, isFocusAdrift);
 }
 
 export function applyAgentsLoadError(
   state: AddSessionPickerState,
   loadNumber: number,
   reasonText: string,
-  isFocusInsidePick: boolean,
   isFocusAdrift: boolean,
 ): AddSessionTransition {
   if (loadNumber !== state.agentsLoadCount || state.agentListState === 'settled') {
@@ -1052,7 +940,7 @@ export function applyAgentsLoadError(
       id: null,
     },
   };
-  return settleOpenSlot(nextState, isFocusInsidePick, isFocusAdrift);
+  return settleAgentList(nextState, isFocusAdrift);
 }
 
 export function beginSettingsLoad(state: AddSessionPickerState): { state: AddSessionPickerState; loadNumber: number } {
@@ -1186,6 +1074,17 @@ export function buildStartSubmission(
       },
     };
   }
+  if (cleared.target.kind === 'issue') {
+    return {
+      kind: 'request',
+      state: cleared,
+      request: {
+        requestType: 'open-issue-session',
+        message: { ...shared, path: cleared.target.project.path, issueNumber: cleared.target.issueNumber },
+        timeoutMs: ISSUE_REPLY_TIMEOUT_MS,
+      },
+    };
+  }
   if (cleared.target.kind === 'workspace') {
     const repos = partitionWorkspaceProjects(cleared.scannedProjects, cleared.pickedRepoPaths, '').picked.map((project) => project.path);
     if (repos.length < 2) {
@@ -1219,37 +1118,6 @@ export function buildStartSubmission(
   return { kind: 'error', state: { ...cleared, errorText: 'Pick a project.' } };
 }
 
-export function buildIssueStartSubmission(
-  state: AddSessionPickerState,
-  project: ScannedProject,
-  issueNumber: number,
-  deps: { accounts: readonly AgentAccountStatus[]; hasPendingLaunch: boolean },
-): StartSubmissionDecision {
-  if (state.spawnGate === 'blocked' || state.workState.kind === 'busy' || deps.hasPendingLaunch) return { kind: 'noop' };
-  const matchingRow = state.recentRows.find((recentRow) => recentRow.path === project.path) ?? null;
-  const target: AddSessionTarget = matchingRow ? { kind: 'project', row: matchingRow } : state.target;
-  const nextState: AddSessionPickerState = {
-    ...state,
-    errorText: '',
-    target,
-    lastProjectTarget: matchingRow ? target : state.lastProjectTarget,
-    queryBySlot: { ...state.queryBySlot, project: '' },
-  };
-  if (nextState.selectedAgentId === NO_AGENT_ID && nextState.agentOptions.length > 0) {
-    return { kind: 'error', state: { ...nextState, errorText: 'Pick an agent.' } };
-  }
-  const shared = buildSharedStartFields(nextState, deps.accounts);
-  return {
-    kind: 'request',
-    state: nextState,
-    request: {
-      requestType: 'open-issue-session',
-      message: { ...shared, path: project.path, issueNumber },
-      timeoutMs: ISSUE_REPLY_TIMEOUT_MS,
-    },
-  };
-}
-
 export function buildPackLaunchSubmission(
   state: AddSessionPickerState,
   pack: string,
@@ -1270,16 +1138,10 @@ export function buildPackLaunchSubmission(
 }
 
 export function decideFocusTarget(state: AddSessionPickerState, isPhoneLayout: boolean): AddSessionFocusTarget {
-  if (state.openSlot === null) {
-    if (state.target.kind === 'workspace') return 'workspace-find';
-    if (state.target.kind === 'folder') return 'path';
-    return 'confirm';
-  }
+  if (state.view === 'project' && state.target.kind === 'workspace') return 'workspace-find';
+  if (state.view === 'project' && state.target.kind === 'folder') return 'path';
   if (isPhoneLayout) return 'dialog';
-  if (state.openSlot === 'project' || (state.openSlot === 'model' && state.effortStepModelId === null)) {
-    return 'find';
-  }
-  return 'selected-row';
+  return state.view === 'project' || state.view === 'model' ? 'find' : 'selected-row';
 }
 
 export function decideActionOutcome(

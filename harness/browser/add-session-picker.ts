@@ -255,11 +255,22 @@ async function verifySignedOutStart(dialog: Locator, faults: ControlFaultControl
   await signInHint.waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS });
   await word(dialog, 3).click();
   await pick.locator('[role="option"]', { hasText: 'scan-alpha' }).first().click({ timeout: DIALOG_TIMEOUT_MS });
+  const startButton = dialog.getByRole('button', { name: 'Start session' });
+  await expectFocusInside(startButton, 'clicking a project moves the focus to Start session');
+  await new Promise((resolve) => setTimeout(resolve, NO_FRAME_WAIT_MS));
+  assert.deepEqual(startRequests, [], 'clicking a project starts nothing');
+  assert.equal(await pick.getAttribute('data-slot'), 'project', 'clicking a project leaves the project list open');
+  await word(dialog, 0).click();
+  await pick.locator('[role="option"]', { hasText: 'Claude Code' }).click({ timeout: DIALOG_TIMEOUT_MS });
+  await expectFocusInside(startButton, 'picking an agent with a project picked moves the focus to Start session');
+  await new Promise((resolve) => setTimeout(resolve, NO_FRAME_WAIT_MS));
+  assert.deepEqual(startRequests, [], 'picking an agent with a project picked starts nothing');
+  await startButton.click();
   await dialog.getByText(REFUSED_TEXT).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   assert.deepEqual(
     startRequests.map(({ agent, accountId, setup }) => ({ agent, accountId, setup })),
     [{ agent: 'claude-code', accountId: SIGNED_OUT_ACCOUNT_ID, setup: { agent: 'claude-code', model: pickedSetup.modelId, options: [{ id: 'effort', value: pickedSetup.effort }] } }],
-    'clicking a project starts at once with the picked agent, account, model and effort',
+    'Start session starts with the picked agent, account, model and effort',
   );
   await word(dialog, 1).click();
   await pick.locator('[role="option"]').first().click();
@@ -278,25 +289,44 @@ async function verifyProjectFindEnter(page: Page, dialog: Locator, faults: Contr
   const projectFind = dialog.getByRole('combobox', { name: FIND_PROJECT_NAME });
   await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
   await projectFind.fill('zzzz-no-match');
-  const missFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
+  const projectWordBefore = await word(dialog, 3).textContent();
+  const missFrames = await framesSentDuring(faults, async () => {
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+  });
   assert.equal(missFrames.includes('add-session'), false, 'Enter on a find with no match starts nothing');
-  await expectFocusInside(dialog.getByRole('button', { name: 'Start session' }), 'Enter on a find with no match keeps the picked project and moves focus to Start session');
-  await word(dialog, 3).click();
-  await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(await word(dialog, 3).textContent(), projectWordBefore, 'Enter on a find with no match keeps the picked project');
   await projectFind.fill('#128');
   await dialog.locator('#add-session-pick [role="option"]', { hasText: 'Issue #128' }).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   faults.failRequestType('open-issue-session', REFUSED_TEXT);
   const composingFrames = await framesSentDuring(faults, () => pressComposingEnter(projectFind));
   assert.equal(composingFrames.includes('open-issue-session'), false, 'Enter while an IME composes in the find field starts no issue session');
-  const issueFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
-  assert.equal(issueFrames.includes('open-issue-session'), true, 'Enter on #128 starts an issue session');
+  const startButton = dialog.getByRole('button', { name: 'Start session' });
+  const pickFrames = await framesSentDuring(faults, async () => {
+    for (const _repeat of [0, 1, 2]) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+  });
+  assert.equal(pickFrames.includes('open-issue-session'), false, 'Enter held on #128 picks the issue and starts nothing');
+  assert.match((await word(dialog, 3).textContent()) ?? '', /#128$/, 'the project word names the issue');
+  await expectFocusInside(startButton, 'picking an issue moves the focus to Start session');
+  const issueRows = dialog.locator('#add-session-pick [role="option"]', { hasText: 'Issue #128' });
+  const issueNames = await issueRows.allTextContents();
+  await issueRows.last().dblclick({ delay: 40 });
+  assert.deepEqual(await issueRows.allTextContents(), issueNames, 'double-clicking an issue keeps the rows where they are');
+  assert.equal(await issueRows.last().getAttribute('aria-selected'), 'true', 'double-clicking an issue picks that issue');
+  const issueFrames = await framesSentDuring(faults, () => startButton.press('Enter'));
+  assert.equal(issueFrames.includes('open-issue-session'), true, 'Start session starts the issue session');
+  await dialog.getByText(REFUSED_TEXT).first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
   faults.clearFailedRequestTypes();
   await word(dialog, 3).click();
   await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
   await projectFind.fill('scan-alpha');
   assert.equal(((await word(dialog, 0).textContent()) ?? '').trim(), 'Claude Code', 'the session Enter starts runs Claude Code');
+  const findFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
+  assert.equal(findFrames.includes('add-session'), false, 'Enter on a matching project only picks it');
+  await expectFocusInside(startButton, 'Enter on a matching project moves the focus to Start session');
   const startFrames = await framesSentDuring(faults, () => page.keyboard.press('Enter'));
-  assert.equal(startFrames.includes('add-session'), true, 'Enter on a matching project starts the session');
+  assert.equal(startFrames.includes('add-session'), true, 'Enter on Start session starts the session');
   await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
 }
 
@@ -391,6 +421,24 @@ async function verifyPathBoxEnter(page: Page, dialog: Locator, trigger: Locator,
   await pathBox.fill('/tmp/harness-add-session-path');
   const composingFrames = await framesSentDuring(faults, () => pressComposingEnter(pathBox));
   assert.equal(composingFrames.includes('add-session'), false, 'Enter while an IME composes in the path box starts nothing');
+  await word(dialog, 0).click();
+  const agentRow = dialog.locator('#add-session-pick [role="option"]', { hasText: 'Claude Code' });
+  await agentRow.focus();
+  const heldFrames = await framesSentDuring(faults, async () => {
+    for (const _repeat of [0, 1, 2]) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+  });
+  assert.equal(heldFrames.includes('add-session'), false, 'holding Enter on an agent row with a folder filled in starts nothing');
+  await expectFocusInside(pathBox, 'picking an agent with a folder filled in moves the focus to the path box');
+  const startButton = dialog.getByRole('button', { name: 'Start session' });
+  const startBox = await startButton.boundingBox();
+  assert.ok(startBox, 'Start session is on the screen');
+  const carriedFrames = await framesSentDuring(faults, async () => {
+    await page.mouse.move(startBox.x + startBox.width / 2, startBox.y + startBox.height / 2);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+  });
+  assert.equal(carriedFrames.includes('add-session'), false, 'the second click of a double-click that lands on Start session starts nothing');
   await setPackLaunchers(page, [HARNESS_LAUNCHER]);
   const launcher = dialog.locator('#add-session-launchers').getByRole('button', { name: LAUNCHER_LABEL, includeHidden: true });
   await launcher.waitFor({ timeout: DIALOG_TIMEOUT_MS });

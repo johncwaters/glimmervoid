@@ -57,7 +57,7 @@ export function Listbox<Option>(props: ListboxProps<Option>): JSX.Element {
           onKeyDown={(event: KeyboardEvent) => {
             carriedClickGuard.release();
             spaceHeldOnKey = event.key === ' ' ? item.key : null;
-            if (event.key === ' ') event.preventDefault();
+            if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
           }}
           onPointerDown={() => { spaceHeldOnKey = null; }}
           onKeyUp={(event: KeyboardEvent) => {

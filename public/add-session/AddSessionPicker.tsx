@@ -4,7 +4,7 @@ import { clock } from '#shared/clock.ts';
 import type { ApprovedPackLauncher } from '#shared/contracts/control/pack-messages.ts';
 import { STATES } from '#shared/states.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, paintActionStatus, requestFailureText } from '../action-status.ts';
-import type { LiveSession, ScannedProject } from '../add-session-core.ts';
+import type { LiveSession } from '../add-session-core.ts';
 import { agentAccountSummary, agentAccountsOf, onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
 import { needsAttention } from '../attention-core.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
@@ -64,7 +64,6 @@ import {
   beginAgentsLoad,
   beginRepoScan,
   beginSettingsLoad,
-  buildIssueStartSubmission,
   buildPackLaunchSubmission,
   buildStartSubmission,
   createInitialAddSessionState,
@@ -75,6 +74,7 @@ import {
   effortSlotListboxOf,
   modelSlotComboboxOf,
   projectSlotComboboxOf,
+  refocusTransition,
   workspaceComboboxOf,
 } from './add-session-picker-core.ts';
 import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, GithubRepo, WorkspaceRepoOption } from './add-session-picker-core.ts';
@@ -115,6 +115,10 @@ const ACTION_DISPATCH_BY_TYPE: Record<
   'pack-launch': (request) => packLaunchAction({ ...(request.message as { pack: string; launcherId: string }), timeoutMs: request.timeoutMs }),
   'open-issue-session': (request) => openIssueSessionAction({ ...(request.message as { path: string; issueNumber: number }), timeoutMs: request.timeoutMs }),
 };
+
+function isClickOfEarlierPress(event: MouseEvent): boolean {
+  return event.detail > 1;
+}
 
 function dispatchActionRequest(request: AddSessionRequestPayload, isStudio: boolean) {
   return ACTION_DISPATCH_BY_TYPE[request.requestType](request, isStudio);
@@ -185,14 +189,20 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
       case 'focus':
         focusCurrent();
         return;
-      case 'submit':
-        submitCurrent();
+      case 'focus-start':
+        queueMicrotask(() => confirmBtnEl?.focus());
         return;
     }
   };
 
+  const settleWork = (errorText?: string): void => {
+    pickerState.update((current) => applyWorkIdle(current, errorText));
+    flush();
+    if (props.dialog.isConnected && isFocusAdrift()) applyTransition(refocusTransition(pickerState.peek()), false);
+  };
+
   const runRequest = (request: AddSessionRequestPayload): void => {
-    if (request.requestType === 'add-session') pickerState.update((current) => applyWorkBusy(current, 'Starting the session'));
+    pickerState.update((current) => applyWorkBusy(current, 'Starting the session'));
     void dispatchActionRequest(request, isStudio)
       .then((outcome) => {
         const startDecision = decideActionOutcome(outcome, addSessionRefusalText);
@@ -207,8 +217,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
         revealStarted(startDecision.sessionId);
       })
       .finally(() => {
-        pickerState.update((current) => applyWorkIdle(current));
-        if (props.dialog.isConnected && isFocusAdrift()) focusCurrent();
+        settleWork();
       });
   };
 
@@ -216,7 +225,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     pickerState.update((current) => applyWorkBusy(current, `Cloning ${repo.fullName}`));
     const failure = isCloneJobUnsettled(cloneJobOf(repo.cloneUrl)) ? null : await requestRepositoryClones([repo.cloneUrl]);
     if (failure !== null) {
-      pickerState.update((current) => applyWorkIdle(current, failure));
+      settleWork(failure);
       return;
     }
     const stopWatching = onCloneJobsChanged(followClone);
@@ -239,7 +248,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           return;
         case 'failed':
           stopWatching();
-          pickerState.update((current) => applyWorkIdle(current, step.errorText));
+          settleWork(step.errorText);
           return;
       }
     }
@@ -274,15 +283,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     }));
   };
 
-  const startIssueSession = (project: ScannedProject, issueNumber: number): void => {
-    const state = pickerState.peek();
-    const decision = buildIssueStartSubmission(state, project, issueNumber, {
-      accounts: agentAccountsOf(state.selectedAgentId),
-      hasPendingLaunch: hasPendingLaunch(),
-    });
-    executeSubmission(decision);
-  };
-
   const fillProjectList = () => {
     pickerState.update(beginRepoScan);
     return scanRepoRoots()
@@ -299,16 +299,14 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     pickerState.update(started.state);
     return listAddSessionAgents(isStudio)
       .then((message) => {
-        const insidePick = Boolean(pickEl?.contains(document.activeElement));
         applyTransition(
-          applyAgentsListed(pickerState.peek(), started.loadNumber, message, readLiveSessions(), agentAccountsOf, insidePick, isFocusAdrift()),
+          applyAgentsListed(pickerState.peek(), started.loadNumber, message, readLiveSessions(), agentAccountsOf, isFocusAdrift()),
           true,
         );
       })
       .catch((reason: unknown) => {
-        const insidePick = Boolean(pickEl?.contains(document.activeElement));
         applyTransition(
-          applyAgentsLoadError(pickerState.peek(), started.loadNumber, requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS), insidePick, isFocusAdrift()),
+          applyAgentsLoadError(pickerState.peek(), started.loadNumber, requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS), isFocusAdrift()),
           true,
         );
       });
@@ -364,13 +362,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     return projectSlotComboboxOf(pickerState.read(), cloneJobOf, cloneJobStatusText, clock.nowMs());
   });
   const workspaceCombobox = createMemo(() => workspaceComboboxOf(pickerState.read()));
-  const applyPickOutcome = (outcome: ReturnType<typeof applyPickProjectOption>): void => {
-    if (outcome.kind === 'start-issue') {
-      startIssueSession(outcome.project, outcome.issueNumber);
-      return;
-    }
-    applyTransition(outcome.transition, true);
-  };
   const launchers = createMemo<readonly ApprovedPackLauncher[]>(() => {
     externalVersion.read();
     return packsSnapshot()?.launchers ?? [];
@@ -502,7 +493,10 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
                 variant="secondary"
                 label={launcher.label}
                 disabled={launcher.disabledReason !== null}
-                onClick={() => executeSubmission(buildPackLaunchSubmission(pickerState.peek(), launcher.pack, launcher.id, DEFAULT_REPLY_TIMEOUT_MS, hasPendingLaunch()))}
+                onClick={(event) => {
+                  if (isClickOfEarlierPress(event)) return;
+                  executeSubmission(buildPackLaunchSubmission(pickerState.peek(), launcher.pack, launcher.id, DEFAULT_REPLY_TIMEOUT_MS, hasPendingLaunch()));
+                }}
               />
               <span class="dialog-hint">{launcher.disabledReason ?? `${launcher.agent} in ${launcher.project}`}</span>
             </div>
@@ -530,17 +524,17 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           projects={projectCombobox()}
           onFindInput={(query) => pickerState.update((current) => applyFindInput(current, query))}
           onFindKeyDown={(event, hasHighlightedOption) => {
-            const keyAction = applyFindKeydown(pickerState.peek(), event.key, event.isComposing, hasHighlightedOption);
-            if (keyAction.kind === 'none') return;
+            const transition = applyFindKeydown(pickerState.peek(), event.key, event.isComposing, hasHighlightedOption);
+            if (transition === null) return;
             event.preventDefault();
-            applyPickOutcome(keyAction);
+            applyTransition(transition, true);
           }}
           onPickAgent={(option) => applyTransition(applyPickAgent(pickerState.peek(), option.id, agentAccountsOf(option.id)), true)}
           onPickAccount={(option) => applyTransition(applyPickAccount(pickerState.peek(), option.value, agentAccountsOf(pickerState.peek().selectedAgentId)), true)}
           onPickModel={(option) => applyTransition(applyPickModelOption(pickerState.peek(), option), true)}
           onPickEffort={(option) => applyTransition(applyPickEffort(pickerState.peek(), option.effort), true)}
           onBackToModels={() => applyTransition(applyBackToModels(pickerState.peek()), true)}
-          onPickProject={(option) => applyPickOutcome(applyPickProjectOption(pickerState.peek(), option))}
+          onPickProject={(option) => applyTransition(applyPickProjectOption(pickerState.peek(), option), true)}
           onEscape={props.onCancel}
           findInputRef={(element) => { findInputEl = element; }}
           listRef={(element) => { listEl = element; }}
@@ -636,7 +630,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
               pickerState.update((current) => applyFolderPathInput(current, event.currentTarget.value));
             }}
             onKeyDown={(event) => {
-              if (decidePathKeydown(event.key, event.isComposing) === 'submit') submitCurrent();
+              if (decidePathKeydown(event.key, event.isComposing, event.repeat) === 'submit') submitCurrent();
             }}
           />
         </div>
@@ -651,12 +645,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           </Pressable>
         </div>
       </div>
-      <p class="dialog-hint" id="add-session-sign-in" role="status" hidden={display().signInHintHidden}>
-        {display().signInHintText}
-      </p>
-      <p class="dialog-hint" id="add-session-unprotected" hidden={display().unprotectedHintHidden}>
-        {display().unprotectedHintText}
-      </p>
       <Show when={pickerState.read().agentWarning}>
         {(warning) => (
           <p class="dialog-hint dialog-hint-warning" role="status" id={warning().id ?? undefined}>
@@ -671,8 +659,16 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           </p>
         )}
       </Show>
-      <div class="dialog-error add-session-message" id="add-session-error">
-        {pickerState.read().errorText}
+      <div class="add-session-message">
+        <div class="dialog-error" id="add-session-error">
+          {pickerState.read().errorText}
+        </div>
+        <p class="dialog-hint" id="add-session-sign-in" role="status" hidden={display().signInHintHidden}>
+          {display().signInHintText}
+        </p>
+        <p class="dialog-hint" id="add-session-unprotected" hidden={display().unprotectedHintHidden}>
+          {display().unprotectedHintText}
+        </p>
       </div>
       <div class="dialog-actions add-session-actions" id="add-session-actions">
         <p
@@ -691,7 +687,8 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           variant="primary"
           label="Start session"
           disabled={display().confirmDisabled}
-          onClick={submitCurrent}
+          onClick={(event) => { if (!isClickOfEarlierPress(event)) submitCurrent(); }}
+          onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
         />
       </div>
     </>
