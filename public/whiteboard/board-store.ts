@@ -30,7 +30,11 @@ function isWhiteboardResult(message: ServerMessage): message is WhiteboardReplyM
   return message.type === 'whiteboard-result' || message.type === 'whiteboard-read-result';
 }
 
-async function runBoardCommand(type: string, payload: Record<string, unknown>): Promise<BoardCommandOutcome> {
+type BoardCommandType =
+  | 'whiteboard-connect' | 'whiteboard-create' | 'whiteboard-delete' | 'whiteboard-detach' | 'whiteboard-disconnect'
+  | 'whiteboard-linked-doc-save' | 'whiteboard-op' | 'whiteboard-review' | 'whiteboard-slides';
+
+async function runBoardCommand(type: BoardCommandType, payload: Record<string, unknown>): Promise<BoardCommandOutcome> {
   try {
     const reply = await sendControlRequest(type, payload, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
     if (!isWhiteboardResult(reply)) return { ok: false, error: 'The server answered with something other than a whiteboard reply.', isConflict: false };

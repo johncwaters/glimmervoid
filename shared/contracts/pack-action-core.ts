@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ClientMessage } from './control-messages.ts';
 import { PANEL_ACTION_TYPES_BY_ACT, PackPanelAct, PanelActionRequest } from './pack-bridge.ts';
 
-type PanelActionDecision = { ok: true; type: string; payload: Record<string, unknown> } | { ok: false; error: string };
+type PanelActionDecision = { ok: true; type: z.infer<typeof PanelActionRequest>['type']; payload: Record<string, unknown> } | { ok: false; error: string };
 
 const PANEL_ACTION_REQUEST_ID = 'panel-action';
 export const PANEL_ACTION_MAX_BYTES = 512 * 1024;
@@ -37,7 +37,7 @@ export function panelActionDecision(panel: ActingPanel, request: unknown): Panel
   const payload = Object.fromEntries(Object.entries(message.data).filter(([field]) => declaredFields.has(field)));
   const byteCount = new TextEncoder().encode(JSON.stringify(payload)).length;
   if (byteCount > PANEL_ACTION_MAX_BYTES) return { ok: false, error: `${message.data.type} not sent: the request is ${byteCount} bytes, over the ${PANEL_ACTION_MAX_BYTES} byte limit` };
-  return { ok: true, type: message.data.type, payload };
+  return { ok: true, type: envelope.data.type, payload };
 }
 
 export function panelActionLogText(viewId: string, type: string, payload: Readonly<Record<string, unknown>>): string {

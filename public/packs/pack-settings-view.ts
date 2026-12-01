@@ -15,9 +15,14 @@ type SettingsReply = { ok: true; settings: PackSettingsView } | { ok: false; err
 type SettingsRequest = (type: 'pack-settings-get' | 'pack-settings-save', payload: Record<string, unknown>) => Promise<SettingsReply>;
 type FieldParts = { setting: SettingRow; input: HTMLInputElement; setHint: (text: string) => void };
 
+const SETTINGS_SENDERS: { readonly [Type in Parameters<SettingsRequest>[0]]: (payload: Record<string, unknown>) => ReturnType<typeof sendControlRequest> } = {
+  'pack-settings-get': (payload) => sendControlRequest('pack-settings-get', payload, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS }),
+  'pack-settings-save': (payload) => sendControlRequest('pack-settings-save', payload, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS }),
+};
+
 async function requestSettings(type: 'pack-settings-get' | 'pack-settings-save', payload: Record<string, unknown>): Promise<SettingsReply> {
   try {
-    const response = await sendControlRequest(type, payload, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
+    const response = await SETTINGS_SENDERS[type](payload);
     if (response.type !== 'pack-settings-result') return { ok: false, error: 'Unexpected pack settings reply.' };
     if (!response.ok || response.settings === undefined) return { ok: false, error: response.error ?? 'Could not read the pack settings.' };
     return { ok: true, settings: response.settings };

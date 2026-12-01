@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readTracked } from '../helpers/tracked-files.ts';
-import { ACTION_RATCHET_BUCKETS, FROZEN_STORE_REASONS, LOCAL_STORE_IMPORT_REASONS, RATCHET_BUCKETS, SOCKET_RATCHET_BUCKETS, bucketMeasureViolations, measureOf } from '../helpers/ratchet-buckets.ts';
+import { ACTION_RATCHET_BUCKETS, FROZEN_STORE_REASONS, LOCAL_STORE_IMPORT_REASONS, RATCHET_BUCKETS, SOCKET_RATCHET_BUCKETS, UNREAD_SOCKET_REASONS, bucketMeasureViolations, measureOf } from '../helpers/ratchet-buckets.ts';
 import { frozenFeatureOfPath, readFrozenPathPrefixesByFeature } from '../helpers/frozen-paths.ts';
 import type { ActionBuckets, BucketMeasure, Buckets } from '../helpers/ratchet-buckets.ts';
 import {
@@ -12,6 +12,7 @@ import {
   buildStateRatchetData,
   collectStateInventory,
   collectStateInventoryFromFiles,
+  findSocketCallsInSource,
   formatStateRatchetData,
   readStateInventorySources,
 } from '../../scripts/state-inventory.ts';
@@ -20,7 +21,7 @@ import type { StateRatchetData } from '../../scripts/state-inventory.ts';
 const GATE_FILE = 'tests/gates/state-ratchet-buckets.test.ts';
 
 const RECORDED_MEASURES: { [ListName in keyof StateRatchetData]: Buckets<BucketMeasure> & { unsent?: BucketMeasure; unread?: BucketMeasure } } = {
-  socketCalls: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 29 }, excluded: { entries: 18, total: 32 }, unread: { entries: 9, total: 10 } },
+  socketCalls: { pending: { entries: 0, total: 0 }, frozen: { entries: 15, total: 29 }, excluded: { entries: 22, total: 40 }, unread: { entries: 6, total: 6 } },
   localStoreImports: { pending: { entries: 0, total: 0 }, frozen: { entries: 0, total: 0 }, excluded: { entries: 7, total: 7 } },
   subscribeModules: { pending: { entries: 0, total: 0 }, frozen: { entries: 9, total: 9 }, excluded: { entries: 1, total: 1 } },
   unconvertedMutatingHandlers: { pending: { entries: 0, total: 0 }, frozen: { entries: 5, total: 16 }, excluded: { entries: 0, total: 0 } },
@@ -107,6 +108,12 @@ function pendingGrowthViolationsIn(ratchets: StateRatchetData, baseRatchets: Rea
   );
 }
 
+function unreadSendLinesIn(source: string): string[] {
+  const { sendControlMsg, sendControlRequest } = findSocketCallsInSource(source);
+  const sourceLines = source.split('\n');
+  return [...sendControlMsg, ...sendControlRequest].filter((call) => call.messageType === null).map((call) => sourceLines[call.line - 1] ?? '');
+}
+
 const EXTRA_BUCKETS_BY_LIST: Readonly<Record<string, readonly string[]>> = { legacyMutatingActions: ACTION_RATCHET_BUCKETS, socketCalls: SOCKET_RATCHET_BUCKETS };
 
 test('state-ratchets.json is exactly what scripts/state-inventory.ts computes, every list split into pending, frozen and excluded', () => {
@@ -127,9 +134,11 @@ test('pending only shrinks and frozen and excluded stay exact against the record
   assert.deepEqual(violations, [], `State ratchet bucket violations:\n  ${violations.join('\n  ')}`);
 });
 
-test('every reasoned exclusion names a file the inventory still holds, and each frozen store is imported by the frozen file its reason names', () => {
+test('every reasoned exclusion names a file the inventory still holds, each unread socket file has a reason, and each frozen store is imported by the frozen file its reason names', () => {
   const ratchets = buildStateRatchetData(collectStateInventory());
   assert.deepEqual(Object.keys(ratchets.localStoreImports.excluded).sort(), Object.keys(LOCAL_STORE_IMPORT_REASONS).sort());
+  assert.deepEqual(Object.keys(ratchets.socketCalls.unread).sort(), Object.keys(UNREAD_SOCKET_REASONS).sort());
+  assert.deepEqual(unreadSendLinesIn(readTracked('public/app.ts')), ['setUsageRequestSender(sendControlMsg);']);
   for (const [storePath, reason] of Object.entries(FROZEN_STORE_REASONS)) {
     assert.ok(ratchets.subscribeModules.frozen.includes(storePath), `${storePath} no longer exports subscribe*: remove its reason`);
     const subscriberPath = /public\/\S+\.ts/.exec(reason)?.[0] ?? '';
@@ -219,6 +228,7 @@ const PLANTED_DISMISS_SENDS: readonly { source: string; bucket: 'pending' | 'exc
   { source: "sendControlMsg({ type: 'whiteboard-delete', id });\n", bucket: 'pending' },
   { source: "void sendControlRequest(type, { id });\n", bucket: 'unread' },
   { source: "const send = sendControlMsg;\n", bucket: 'unread' },
+  { source: "confirmThen({ send: () => sendControlMsg({ type: 'dismiss' }) });\n", bucket: 'pending' },
 ];
 
 test('a planted direct send is pending when its literal type is mutating, in the terminal files too, and unread when its type cannot be read', () => {

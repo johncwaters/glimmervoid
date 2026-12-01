@@ -131,16 +131,16 @@ async function whenChangesAreSaved(editor: OpenEditor, title: string, proceed: (
 
 type DocRequestOutcome = { reply: Awaited<ReturnType<typeof sendControlRequest>> | null; failureText: string | null };
 
-async function requestDoc(type: 'session-doc-read' | 'session-doc-asset-read', payload: Record<string, unknown>): Promise<DocRequestOutcome> {
+async function docRequestOutcome(sendDocRequest: () => ReturnType<typeof sendControlRequest>): Promise<DocRequestOutcome> {
   try {
-    return { reply: await sendControlRequest(type, payload, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS }), failureText: null };
+    return { reply: await sendDocRequest(), failureText: null };
   } catch (reason) {
     return { reply: null, failureText: requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS) };
   }
 }
 
 async function readSessionDoc(sessionId: string, docPath: string): Promise<DocReadOutcome> {
-  const { reply, failureText } = await requestDoc('session-doc-read', { id: sessionId, path: docPath });
+  const { reply, failureText } = await docRequestOutcome(() => sendControlRequest('session-doc-read', { id: sessionId, path: docPath }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS }));
   const response = reply?.type === 'session-doc-response' ? reply : null;
   if (!response?.ok || response.text === undefined || response.hash === undefined) return { ok: false, error: response?.error || failureText };
   return { ok: true, text: response.text, hash: response.hash, format: isFountainPath(docPath) ? 'fountain' : 'markdown' };
@@ -183,7 +183,7 @@ function readSessionDocImage(sessionId: string, docPath: string, imageSource: st
 }
 
 async function requestSessionDocImage(sessionId: string, docPath: string, imageSource: string): Promise<Blob | null> {
-  const { reply } = await requestDoc('session-doc-asset-read', { id: sessionId, path: docPath, src: imageSource });
+  const { reply } = await docRequestOutcome(() => sendControlRequest('session-doc-asset-read', { id: sessionId, path: docPath, src: imageSource }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS }));
   const response = reply?.type === 'session-doc-asset-response' ? reply : null;
   if (!response?.ok || response.base64 === undefined || response.mime === undefined) return null;
   return blobOfBase64(response.base64, response.mime);

@@ -392,7 +392,7 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function sendReviewRequest(type: string, payload: Record<string, unknown>): Promise<string | null> {
+async function sendReviewRequest(type: 'review-mark-viewed' | 'review-resolve-comment' | 'review-send-comment', payload: Record<string, unknown>): Promise<string | null> {
   try {
     const reply = await sendControlRequest(type, payload, { timeoutMs: 15000 });
     if (reply.type !== 'review-result') return 'The server sent an unexpected reply';

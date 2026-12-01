@@ -60,7 +60,10 @@ void import('./your-day-tip.ts').then(
   (yourDayTip) => yourDayTip.startYourDayTips({ openUsage: () => openView('usage') }),
   (error: unknown) => reportToServerLog('your-day-tip', `your day tips failed to load: ${describeFailure(error)}`),
 );
-setTraceRequestSender(sendControlMsg);
+setTraceRequestSender({
+  readAfter: (id, after) => sendControlMsg({ type: 'session-trace', id, after }),
+  readEndingAt: (id, endingAt) => sendControlMsg({ type: 'session-trace', id, endingAt }),
+});
 setLinkedPrsPainter(paintSessionPrRows);
 addSessionRowSignalSource(sessionRowPrSignals, 'links');
 addSessionRowSignalSource(sessionRowBoardSignals, 'links');

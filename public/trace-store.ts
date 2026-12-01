@@ -49,7 +49,12 @@ export type TraceChange =
   | { kind: 'records-prepended'; prepend: TracePrepend }
   | { kind: 'trimmed'; trim: TraceTrim };
 
-let sendRequest: ((message: Record<string, unknown>) => boolean) | null = null;
+interface TraceRequestSender {
+  readAfter: (id: string, after: number) => boolean;
+  readEndingAt: (id: string, endingAt: NonNullable<TraceRequest['endingAt']>) => boolean;
+}
+
+let sendRequest: TraceRequestSender | null = null;
 let navigateToTrace: (() => void) | null = null;
 let sessionOptions: TraceSessionOption[] = [];
 let selectedSessionId: string | null = null;
@@ -106,10 +111,10 @@ function applySelection(canFallBackToFirst: boolean): boolean {
 
 function sendTraceRequest(request: TraceRequest): void {
   if (!sendRequest) return;
-  const wireMessage = request.endingAt === undefined
-    ? { type: 'session-trace', id: request.id, after: request.after }
-    : { type: 'session-trace', id: request.id, endingAt: request.endingAt };
-  if (!sendRequest(wireMessage)) {
+  const isSent = request.endingAt === undefined
+    ? sendRequest.readAfter(request.id, request.after)
+    : sendRequest.readEndingAt(request.id, request.endingAt);
+  if (!isSent) {
     traceFailureText = NOT_CONNECTED_TEXT;
     notifySubscribers({ kind: 'header' });
     return;
@@ -223,7 +228,7 @@ export function refreshTraceSelectionOnShow(): boolean {
   return hasSelectionChanged;
 }
 
-export function setTraceRequestSender(sender: (message: Record<string, unknown>) => boolean): void {
+export function setTraceRequestSender(sender: TraceRequestSender): void {
   sendRequest = sender;
 }
 
