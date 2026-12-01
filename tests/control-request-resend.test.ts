@@ -5,8 +5,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import NodeWebSocket from 'ws';
 
+import { NOT_CONNECTED_TEXT } from '../public/updates-view-core.ts';
 import { createBackend } from '../server/backend/backend.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
@@ -35,12 +37,19 @@ test('a dashboard request whose control socket is replaced before the answer arr
   await listenOnLoopback(server);
   const dashboardOrigin = `http://127.0.0.1:${boundPort(server)}`;
   const realFetch = globalThis.fetch;
+  const sentFrames: string[] = [];
+  const sentTypeCount = (type: string) => sentFrames.filter((frame) => JSON.parse(frame).type === type).length;
   const browserGlobals = {
     location: new URL(`${dashboardOrigin}/`),
     fetch: (input: string, init?: RequestInit) => realFetch(new URL(input, dashboardOrigin), { ...init, headers: { origin: dashboardOrigin } }),
     WebSocket: class extends NodeWebSocket {
       constructor(url: string) {
         super(url, { origin: dashboardOrigin });
+      }
+
+      override send(frame: string): void {
+        sentFrames.push(frame);
+        super.send(frame);
       }
     },
   };
@@ -74,4 +83,25 @@ test('a dashboard request whose control socket is replaced before the answer arr
   assert.ok(!(reply instanceof Error), `the request rejected: ${reply instanceof Error ? reply.message : ''}`);
   assert.equal(reply.type, 'chat-send-result');
   assert.equal(reply.id, SESSION_ID);
+
+  await testContext.test('a request with no carry window is sent on an open control socket, and neither held for a closed control socket nor resent after a close', async () => {
+    const decidePlan = () => control.sendControlRequest('plan-decision', { id: SESSION_ID, decision: 'approve' }, { timeoutMs: 3000, carryWindowMs: 0 })
+      .then(() => 'answered', (error: Error) => error.message);
+    assert.equal(await decidePlan(), 'answered');
+    control.abandonControlSocket();
+    const decisionWhileClosed = decidePlan();
+    const carriedMessage = control.sendControlRequest('chat-send', { id: SESSION_ID, text: 'hello again', attachments: [] }, { timeoutMs: 10000 });
+    const outcomeBeforeOpen = await Promise.race([decisionWhileClosed, delay(1000, 'held')]);
+    control.connectControl();
+    await waitUntil(() => openedSocketCount === 3);
+    assert.equal((await carriedMessage).type, 'chat-send-result');
+    assert.equal(outcomeBeforeOpen, NOT_CONNECTED_TEXT);
+    assert.equal(sentTypeCount('plan-decision'), 1);
+
+    const decisionBeforeClose = decidePlan();
+    control.replaceControlSocket();
+    await waitUntil(() => openedSocketCount === 4);
+    assert.equal(await decisionBeforeClose, control.ANSWER_UNKNOWN_TEXT);
+    assert.equal(sentTypeCount('plan-decision'), 2);
+  });
 });

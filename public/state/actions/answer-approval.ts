@@ -11,6 +11,7 @@ interface AnswerApprovalInput {
 
 const answerApprovalAction = defineAction<AnswerApprovalInput>({
   type: 'answer-approval',
+  carryWindowMs: 0,
   payload: ({ id, approvalRequestId, answers }) => ({ id, approvalRequestId, answers }),
   optimistic: ({ id }, apply) => {
     apply(sessionsCollection, (draft) => {

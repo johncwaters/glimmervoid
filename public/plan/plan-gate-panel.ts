@@ -13,9 +13,14 @@ const DECIDED_STATUS_TEXT: Readonly<Record<PlanGate['status'], string>> = {
   rejected: 'Rejected. The agent is revising the plan.',
 };
 
-function sendPlanDecision(sessionId: string, decision: PlanDecision, feedback: string) {
+async function sendPlanDecision(sessionId: string, decision: PlanDecision, feedback: string): Promise<boolean> {
   const trimmedFeedback = feedback.trim();
-  void planDecisionAction({ id: sessionId, decision, failureWords: 'card', ...(trimmedFeedback.length > 0 ? { feedback: trimmedFeedback } : {}) });
+  const outcome = await planDecisionAction({ id: sessionId, decision, failureWords: 'card', ...(trimmedFeedback.length > 0 ? { feedback: trimmedFeedback } : {}) });
+  return outcome.ok;
+}
+
+function setPlanActionsDisabled(panel: HTMLElement, isDisabled: boolean) {
+  for (const control of panel.querySelectorAll<HTMLButtonElement>('.plan-gate-actions button')) control.disabled = isDisabled;
 }
 
 function buildPlanGatePanel(sessionId: string, planGate: PlanGate): HTMLElement {
@@ -39,9 +44,10 @@ function buildPlanGatePanel(sessionId: string, planGate: PlanGate): HTMLElement 
   feedback.rows = 2;
   feedback.setAttribute('aria-label', 'Feedback for the agent');
   const actions = el('div', 'plan-gate-actions');
-  const decide = (decision: PlanDecision) => () => {
-    for (const control of actions.querySelectorAll('button')) control.disabled = true;
-    sendPlanDecision(sessionId, decision, feedback.value);
+  const decide = (decision: PlanDecision) => async () => {
+    setPlanActionsDisabled(panel, true);
+    const isDecided = await sendPlanDecision(sessionId, decision, feedback.value);
+    if (!isDecided) setPlanActionsDisabled(panel, false);
   };
   actions.append(
     button({ variant: 'primary', size: 'small', label: 'Approve', onClick: decide('approve') }),
@@ -71,7 +77,7 @@ export function setSessionPlanGate(sessionId: string, planGate: PlanGate | null)
   const isSamePlan = existingPanel?.dataset.planText === planGate.planText;
   const panel = isSamePlan && existingPanel ? existingPanel : buildPlanGatePanel(sessionId, planGate);
   if (!isSamePlan) existingPanel?.remove();
-  if (planGate.status === 'pending') for (const control of panel.querySelectorAll<HTMLButtonElement>('.plan-gate-actions button')) control.disabled = false;
+  if (planGate.status === 'pending') setPlanActionsDisabled(panel, false);
   paintPlanGateStatus(panel, planGate);
   if (panel !== existingPanel) ui.termWrap.before(panel);
 }

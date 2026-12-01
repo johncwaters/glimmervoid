@@ -22,7 +22,7 @@ export type OptimisticApplier = <State extends object>(
 export type ControlRequester = (
   type: string,
   payload?: Record<string, unknown>,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; carryWindowMs?: number },
 ) => Promise<ServerMessage>;
 
 export interface ActionOptions<Input = Record<string, unknown>> {
@@ -33,6 +33,7 @@ export interface ActionOptions<Input = Record<string, unknown>> {
   noticeSource?: string;
   noticeSessionId?: (input: Input) => string;
   timeoutMs?: number | ((input: Input) => number);
+  carryWindowMs?: number;
   isReplyOk?: (reply: ServerMessage) => boolean;
   onReply?: (reply: ServerMessage, input: Input) => void;
   request?: ControlRequester;
@@ -98,7 +99,7 @@ export function defineAction<Input = Record<string, unknown>>(
     const timeoutMs = resolveTimeoutMs(input);
     const requestPayload = payloadForInput(input, options.payload);
     const sendRequest = options.request ?? sendControlRequest;
-    const reply = await sendRequest(options.type, requestPayload, { timeoutMs });
+    const reply = await sendRequest(options.type, requestPayload, { timeoutMs, carryWindowMs: options.carryWindowMs });
     if (!checkReplyOk(reply)) {
       const refusal = new Error(replyErrorMessage(reply));
       refusedReplyByError.set(refusal, reply);

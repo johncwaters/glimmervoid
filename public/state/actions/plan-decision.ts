@@ -12,6 +12,7 @@ interface PlanDecisionInput {
 
 const planDecisionAction = defineAction<PlanDecisionInput>({
   type: 'plan-decision',
+  carryWindowMs: 0,
   payload: ({ id, decision, feedback }) => (
     feedback === undefined
       ? { id, decision }

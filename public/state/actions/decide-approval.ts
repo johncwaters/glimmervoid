@@ -12,6 +12,7 @@ interface DecideApprovalInput {
 
 const decideApprovalAction = defineAction<DecideApprovalInput>({
   type: 'decide-approval',
+  carryWindowMs: 0,
   payload: ({ id, approvalRequestId, decision, message }) => (
     message === undefined
       ? { id, approvalRequestId, decision }

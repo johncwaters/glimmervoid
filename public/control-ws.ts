@@ -119,8 +119,12 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   }
 
   function carryRequest(pending: PendingRequest, socket: WebSocket) {
-    clearRequestTimer(pending);
     if (carryTimeLeftMs(pending) <= 0) return failUncarriedRequest(pending);
+    sendRequest(pending, socket);
+  }
+
+  function sendRequest(pending: PendingRequest, socket: WebSocket) {
+    clearRequestTimer(pending);
     const resentMarker = pending.delivery === 'sent' ? { resent: true, madeAgoMs: madeAgoMsOf(pending) } : {};
     socket.send(JSON.stringify({ ...pending.payload, ...resentMarker, type: pending.type, requestId: pending.requestId }));
     pending.delivery = 'sent';
@@ -148,7 +152,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
       const pending: PendingRequest = { type, requestId, payload, timeoutMs, socketWaitLeftMs: timeoutMs, socketWaitStartedAtMs: null, madeAtMonotonicMs: performance.now(), madeAtWallMs: clock.nowMs(), carryWindowMs, delivery: 'unsent', resolve, reject, timer: null };
       pendingRequests.set(requestId, pending);
       if (controlWs?.readyState === WebSocket.OPEN) {
-        carryRequest(pending, controlWs);
+        sendRequest(pending, controlWs);
         return;
       }
       awaitSocketFor(pending);
