@@ -170,7 +170,7 @@ function attachChatListeners(targets: ChatListenerTargets): void {
   });
   root.addEventListener('chat-send-now', (event) => {
     const entryId = stringDetailOf(event, 'entryId');
-    if (entryId !== null) void chatStopAction({ id: sessionId, entryId, askedFrom: 'chat-page' });
+    if (entryId !== null) void runChatStop({ id: sessionId, entryId, askedFrom: 'chat-page' });
   });
   root.addEventListener('chat-card', (event) => {
     const cardId = stringDetailOf(event, 'cardId');
