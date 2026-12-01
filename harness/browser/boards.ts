@@ -2794,8 +2794,8 @@ async function goToFarCardAtZoom(page: Page, sessionId: string, boardId: string,
     const { applyAgentChange } = await import(tileStoreUrl);
     applyAgentChange({ type: 'whiteboard-agent-change', boardId: changedBoardId, version: 1, at: Date.now(), change: { author: { id: authorId, name: 'Claude' }, boxes: [{ id: 'far-card', title: 'Far card', rect }] } });
   }, { authorId: sessionId, changedBoardId: boardId, rect: farCard });
-  await page.locator('#focus-pane-board').getByRole('button', { name: 'Go to card', exact: true }).click({ timeout: BOARD_TIMEOUT_MS });
-  await pollFor(`Go to card brings a card that fits into view at zoom ${cameraBefore.scale}`, BOARD_TIMEOUT_MS, async () => {
+  await page.locator('#focus-pane-board').getByRole('button', { name: 'Show me', exact: true }).click({ timeout: BOARD_TIMEOUT_MS });
+  await pollFor(`Show me brings a card that fits into view at zoom ${cameraBefore.scale}`, BOARD_TIMEOUT_MS, async () => {
     const camera = await boardPaneCameraOf(page);
     if (!camera) return null;
     const isCardInView = farCard.x >= camera.x && farCard.y >= camera.y && farCard.x + farCard.width <= camera.x + camera.width && farCard.y + farCard.height <= camera.y + camera.height;
@@ -2809,20 +2809,16 @@ async function verifyShowBoardChangeKey(page: Page, sessionId: string, boardId: 
     const { unshownAgentChangeOf } = await import(tileStoreUrl);
     return unshownAgentChangeOf(authorId)?.boardId ?? null;
   }, sessionId);
-  const showMeButton = page.locator('.pane-group[data-pane="terminal"] .focus-show-board-change');
-  const pageBarLeftOf = async () => (await page.locator('.pane-group[data-pane="terminal"] .session-page-bar').boundingBox())?.x ?? null;
-  assert.equal(await showMeButton.isVisible(), false, 'Show me stays hidden while no board change is unseen');
-  const pageBarLeftBefore = await pageBarLeftOf();
+  const showMeNotice = page.locator('#focus-pane-board .wb-island-agent-change');
   await applyHarnessAgentChange(page, sessionId, boardId);
-  await showMeButton.waitFor({ state: 'visible', timeout: BOARD_TIMEOUT_MS });
-  assert.equal(await pageBarLeftOf(), pageBarLeftBefore, 'Show me appearing moves no other header control');
-  await showMeButton.click();
-  await pollFor('Show me frames the change and hides', BOARD_TIMEOUT_MS, async () => (await unshownBoardIdOf() === null && !(await showMeButton.isVisible()) ? true : null));
-  assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'Show me keeps the board open while it frames a change');
+  await showMeNotice.waitFor({ state: 'visible', timeout: BOARD_TIMEOUT_MS });
+  await showMeNotice.getByRole('button', { name: 'Show me', exact: true }).click();
+  assert.equal(await showMeNotice.isVisible(), true, 'the Show me notice for a change on screen stays after Show me so it can be found again');
   await applyHarnessAgentChange(page, sessionId, boardId);
   assert.equal(await unshownBoardIdOf(), boardId, 'an agent change on the open board waits for the board shortcut');
   await page.keyboard.press(SHOW_BOARD_CHANGE_KEY);
   await pollFor('the board shortcut frames the change on the open board', BOARD_TIMEOUT_MS, async () => (await unshownBoardIdOf() === null ? true : null));
+  assert.equal(await showMeNotice.isVisible(), true, 'the board shortcut leaves the Show me notice up');
   assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'the board shortcut keeps the board open while it frames a change');
   await page.keyboard.press(SHOW_BOARD_CHANGE_KEY);
   assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'the board shortcut with no change to show never closes the board');

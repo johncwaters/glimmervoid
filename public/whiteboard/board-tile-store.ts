@@ -66,8 +66,12 @@ interface AgentChip {
   change: AgentChange;
 }
 
+interface LatestAgentChange extends AgentChip {
+  trackedVersion: number;
+}
+
 let agentRing: AgentRing | null = null;
-let agentChip: AgentChip | null = null;
+const latestAgentChangeByBoardId = new Map<string, LatestAgentChange>();
 let agentRingTimer: ReturnType<typeof setTimeout> | null = null;
 const agentChangeListeners: ((sessionId: string, boardChange: AgentChip) => void)[] = [];
 const unshownAgentChangeBySessionId = new Map<string, AgentChip>();
@@ -128,7 +132,7 @@ function freshState(boardId: string, view: Rect, scale: number, lod: TileLod): T
 
 function showTilesFor(boardId: string, view: Rect, scale: number): void {
   const isNewBoard = state?.boardId !== boardId;
-  if (isNewBoard) forgetAgentChange();
+  if (isNewBoard) forgetAgentRing();
   const known = isNewBoard || !state ? null : state;
   const lod = lodForView(scale, known?.elementCount ?? null, elementsInViewEstimate(view, known?.counted ?? null));
   const current = isNewBoard || !state ? freshState(boardId, view, scale, lod) : state;
@@ -180,11 +184,18 @@ function applyBoardTiles(message: ServerMessageOf<'whiteboard-tiles'>): void {
   if (message.elementsInView !== null) current.counted = { view: current.sentView, elementsInView: message.elementsInView };
   current.backdrop = message.backdrop;
   current.version = message.version;
+  dropUntrackedAgentChange(message.boardId, message.version);
   for (const tile of message.tiles) holdTile(current, tile);
   evictUnsentTiles(current, () => true);
   current.assembled = null;
   notifyTilesChanged();
   followElementCountDetail(current);
+}
+
+function dropUntrackedAgentChange(boardId: string, snapshotVersion: number): void {
+  const latestChange = latestAgentChangeByBoardId.get(boardId);
+  if (!latestChange || latestChange.trackedVersion >= snapshotVersion) return;
+  latestAgentChangeByBoardId.delete(boardId);
 }
 
 function followElementCountDetail(current: TileState): void {
@@ -221,7 +232,7 @@ function applyBoardTileDiff(message: ServerMessageOf<'whiteboard-tile-diff'>): v
     current.elementById.delete(removedId);
   }
   for (const painted of message.diff.changed) placeChangedElement(current, painted);
-  followAgentChip(message.diff.removedIds, message.diff.changed);
+  followLatestAgentChange(message.diff.removedIds, message.diff.changed, message.toVersion);
   for (const tile of message.diff.rasters) {
     const held = current.tiles.get(tileIdOf(tile.key));
     if (held) held.raster = tile.raster ? bytesOf(tile.raster) : null;
@@ -236,32 +247,39 @@ function applyBoardTileDiff(message: ServerMessageOf<'whiteboard-tile-diff'>): v
   followElementCountDetail(current);
 }
 
-function followAgentChip(removedIds: readonly string[], changed: readonly PaintedElement[]): void {
-  if (!agentChip) return;
+function followLatestAgentChange(removedIds: readonly string[], changed: readonly PaintedElement[], toVersion: number): void {
+  const latestChange = state ? latestAgentChangeByBoardId.get(state.boardId) : undefined;
+  if (!latestChange) return;
   const removed = new Set(removedIds);
   const changedById = new Map(changed.map(({ element }) => [element.id, element]));
-  const boxes = agentChip.change.boxes.flatMap((box) => {
+  const boxes = latestChange.change.boxes.flatMap((box) => {
     if (removed.has(box.id)) return [];
     const changedBox = changedById.get(box.id);
     if (changedBox?.kind !== 'box') return [box];
     return [{ ...box, rect: { x: changedBox.x, y: changedBox.y, width: changedBox.width, height: changedBox.height } }];
   });
-  agentChip = boxes.length === 0 ? null : { ...agentChip, change: { ...agentChip.change, boxes } };
+  if (boxes.length === 0) {
+    latestAgentChangeByBoardId.delete(latestChange.boardId);
+    return;
+  }
+  latestAgentChangeByBoardId.set(latestChange.boardId, { ...latestChange, trackedVersion: toVersion, change: { ...latestChange.change, boxes } });
 }
 
-function forgetAgentChange(): void {
+function forgetAgentRing(): void {
   if (agentRingTimer !== null) clearTimeout(agentRingTimer);
   agentRingTimer = null;
   agentRing = null;
-  agentChip = null;
 }
 
 function applyAgentChange(message: ServerMessageOf<'whiteboard-agent-change'>): void {
   const boardChange: AgentChip = { boardId: message.boardId, at: message.at, change: message.change };
   unshownAgentChangeBySessionId.set(message.change.author.id, boardChange);
   for (const listener of agentChangeListeners) listener(message.change.author.id, boardChange);
-  if (state?.boardId !== message.boardId) return;
-  agentChip = boardChange;
+  latestAgentChangeByBoardId.set(message.boardId, { ...boardChange, trackedVersion: message.version });
+  if (state?.boardId !== message.boardId) {
+    notifyTilesChanged();
+    return;
+  }
   ringAgentChange(message.boardId, message.change);
 }
 
@@ -309,16 +327,12 @@ function ringedAgentBoxIdsOf(boardId: string): ReadonlySet<string> {
   return agentRing?.boardId === boardId ? agentRing.boxIds : new Set();
 }
 
-function offViewAgentChangeOf(boardId: string): AgentChange | null {
-  const current = state;
-  if (!current || current.boardId !== boardId || agentChip?.boardId !== boardId) return null;
-  const { change } = agentChip;
-  return change.boxes.every((box) => rectsTouch(box.rect, current.view)) ? null : change;
+function latestAgentChangeOf(boardId: string): AgentChange | null {
+  return latestAgentChangeByBoardId.get(boardId)?.change ?? null;
 }
 
 function dismissAgentChange(): void {
-  if (!agentChip) return;
-  agentChip = null;
+  if (!state || !latestAgentChangeByBoardId.delete(state.boardId)) return;
   notifyTilesChanged();
 }
 
@@ -352,11 +366,12 @@ function resendTilesView(): void {
 }
 
 function forgetTilesOf(boardId: string): void {
+  latestAgentChangeByBoardId.delete(boardId);
   if (state?.boardId !== boardId) return;
   if (sendTimer !== null) clearTimeout(sendTimer);
   sendTimer = null;
   state = null;
-  forgetAgentChange();
+  forgetAgentRing();
   notifyTilesChanged();
 }
 
@@ -364,5 +379,5 @@ function onTilesChanged(listener: () => void): void {
   listeners.push(listener);
 }
 
-export { agentChangeSentence, applyAgentChange, markAgentChangeShown, unshownAgentChangeOf, applyBoardTileDiff, applyBoardTiles, dismissAgentChange, forgetTilesOf, offViewAgentChangeOf, onAgentChange, onTilesChanged, resendTilesView, resyncTilesIfBehind, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf };
+export { agentChangeSentence, applyAgentChange, markAgentChangeShown, unshownAgentChangeOf, applyBoardTileDiff, applyBoardTiles, dismissAgentChange, forgetTilesOf, latestAgentChangeOf, onAgentChange, onTilesChanged, resendTilesView, resyncTilesIfBehind, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf };
 export type { AgentChip, BlockTile };

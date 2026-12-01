@@ -38,7 +38,7 @@ import { SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import type { BoardInspector } from './board-inspect.ts';
 import { createBoardRenderer } from './board-gl-renderer.ts';
 import type { BoardRenderer, Camera } from './board-gl-renderer.ts';
-import { agentChangeSentence, dismissAgentChange, offViewAgentChangeOf, onTilesChanged, resendTilesView, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf } from './board-tile-store.ts';
+import { agentChangeSentence, dismissAgentChange, latestAgentChangeOf, onTilesChanged, resendTilesView, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf } from './board-tile-store.ts';
 import { followBoardSessionFeed } from './board-session-feed.ts';
 import { createBoardMediaLayer, fetchBoardDocText, fetchBoardSheetText, tunePageOnLoad } from './board-media-layer.ts';
 import type { BoardMediaLayer } from './board-media-layer.ts';
@@ -654,7 +654,7 @@ function requestReviewOf(board: Board): void {
 
 function paintAgentChange(): void {
   if (!parts) return;
-  const change = selectedBoardId ? offViewAgentChangeOf(selectedBoardId) : null;
+  const change = selectedBoardId ? latestAgentChangeOf(selectedBoardId) : null;
   parts.agentChangeIsland.hidden = !change;
   if (!change) return;
   parts.agentChangeText.textContent = agentChangeSentence(change);
@@ -672,7 +672,6 @@ function focusAgentChangeOf(boardId: string): void {
   const change = takeBoardFocusFor(boardId);
   if (!change) return;
   editor?.frameArea(areaWithBreathingRoom(rectAround(change.boxes.map((box) => box.rect))));
-  dismissAgentChange();
   ringAgentChange(boardId, change);
 }
 
@@ -686,9 +685,9 @@ function viewCenteredOn(cardArea: Rect, viewArea: Rect): Rect {
 }
 
 function goToAgentChange(): void {
-  const change = selectedBoardId ? offViewAgentChangeOf(selectedBoardId) : null;
-  if (!change) return;
-  dismissAgentChange();
+  const change = selectedBoardId ? latestAgentChangeOf(selectedBoardId) : null;
+  if (!change || !selectedBoardId) return;
+  ringAgentChange(selectedBoardId, change);
   const cardArea = rectAround(change.boxes.map((box) => box.rect));
   const viewArea = currentViewArea();
   const fitsView = viewArea !== null && cardArea.width <= viewArea.width && cardArea.height <= viewArea.height;
@@ -1685,7 +1684,7 @@ export function mountBoardHost(): HTMLElement {
   const agentIsland = island('wb-island-agent', 'Session', queuedForSession, pairedDisconnect);
   agentIsland.hidden = true;
   const agentChangeText = el('span', 'wb-agent-change-text');
-  const goToAgentChangeButton = button({ variant: 'secondary', size: 'small', label: 'Go to card', action: 'go-to-agent-change', onClick: goToAgentChange });
+  const goToAgentChangeButton = button({ variant: 'secondary', size: 'small', label: 'Show me', action: 'go-to-agent-change', onClick: goToAgentChange });
   const dismissAgentChangeButton = button({ variant: 'icon', size: 'small', label: 'Dismiss', icon: createLineIcon(CLOSE_ICON_PATH), action: 'dismiss-agent-change', onClick: dismissAgentChange });
   const agentChangeIsland = island('wb-island-agent-change', 'Agent change', agentChangeText, goToAgentChangeButton, dismissAgentChangeButton);
   agentChangeIsland.hidden = true;

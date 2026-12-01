@@ -132,7 +132,7 @@ async function shownPageInViewBoundsOf(page: Page): Promise<Box> {
   const notice = page.locator('.board-session-view .wb-island-agent-change');
   const deadline = Date.now() + BOARD_SESSION_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    assert.equal(await notice.isVisible(), false, 'a card a Studio agent shows needs no Go to card notice');
+    assert.equal(await notice.isVisible(), false, 'a card a Studio agent shows needs no Show me notice');
     const shownPageBounds = await shownPageBoundsOf(page);
     const viewBounds = await boxOf(page, '.board-session-view .wb-viewport');
     const isInView = shownPageBounds.x >= viewBounds.x && shownPageBounds.y >= viewBounds.y && shownPageBounds.x + shownPageBounds.width <= viewBounds.x + viewBounds.width && shownPageBounds.y + shownPageBounds.height <= viewBounds.y + viewBounds.height;
@@ -426,7 +426,7 @@ async function bringBoxIntoView(page: Page, root: Locator, boardId: string, boxI
     await delay(MAP_GLIDE_SETTLE_MS);
     return;
   }
-  await page.locator('.wb-island-agent-change', { hasText: `#${FAKE_PR_NUMBER}` }).getByRole('button', { name: 'Go to card', exact: true }).click({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await page.locator('.wb-island-agent-change', { hasText: `#${FAKE_PR_NUMBER}` }).getByRole('button', { name: 'Show me', exact: true }).click({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await delay(MAP_GLIDE_SETTLE_MS);
 }
 
