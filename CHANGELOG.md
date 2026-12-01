@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Stop in Chat no longer disturbs the agent's terminal.** Pressing Stop twice, or when no turn was running, could open the agent's rewind menu, which then swallowed your next message. One press now sends one Escape, and Chat shows Stopping until the turn ends. Queued messages still go out after it. A Stop or Send now that cannot be sent says so.
+- **A Chat message is no longer joined to other text in the terminal.** After an early Stop, Claude Code puts your stopped prompt back in its input box; unsent text in Terminal had the same effect. In Claude Code, Codex and Antigravity, a Chat message now empties the input box first, so unsent text in Terminal is erased. It waits until you have stopped typing there for 3 seconds. A prompt the dashboard put there for you to review is kept: the message waits until you send it with Enter or clear it with Ctrl+C. If you leave the cursor on an upper line of unsent text, the lines below it can still go out with the message.
+
 ## [0.69.0] - 2026-11-30
 
 ### Changed
@@ -30,8 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Add Session shows that a start is under way.** Between Start session and the answer the dialog looked idle. It now says it is starting the session and locks its choices until the answer comes.
-- **Stop in Chat no longer disturbs the agent's terminal.** Pressing Stop twice, or when no turn was running, could open the agent's rewind menu, which then swallowed your next message. One press now sends one Escape, and Chat shows Stopping until the turn ends. Queued messages still go out after it. A Stop or Send now that cannot be sent says so.
-- **A Chat message is no longer joined to other text in the terminal.** After an early Stop, Claude Code puts your stopped prompt back in its input box; unsent text in Terminal had the same effect. In Claude Code, Codex and Antigravity, a Chat message now empties the input box first, so unsent text in Terminal is erased. It waits until you have stopped typing there for 3 seconds. A prompt the dashboard put there for you to review is kept: the message waits until you send it with Enter or clear it with Ctrl+C. If you leave the cursor on an upper line of unsent text, the lines below it can still go out with the message.
 - **The session menu keeps the keyboard focus while it is open.** The message box or the terminal could take it.
 - **The phone's session menu offers Switch account as soon as it can.** While a session was open on the phone, a new or changed account left that menu item out until the session was opened again.
 - **Stop in Studio no longer shows a working agent as idle.** When the agent kept working after a Stop, because work of its own was still running, Studio and the card showed it idle and Stop could not be pressed again. Both now show what the agent reports. Pressing Stop again before the first is answered, there or in Chat, sends it once.
