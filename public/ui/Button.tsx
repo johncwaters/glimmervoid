@@ -22,7 +22,6 @@ type CommonButtonProps = {
   action?: string;
   shortcutKey?: string;
   onClick?: (event: MouseEvent) => void;
-  onKeyDown?: (event: KeyboardEvent) => void;
   disabled?: boolean;
   hidden?: boolean;
   class?: string;
@@ -89,7 +88,6 @@ export function Button(props: ButtonProps): JSX.Element {
       disabled={descriptor().disabled}
       hidden={descriptor().hidden}
       onClick={(event) => props.onClick?.(event)}
-      onKeyDown={(event) => props.onKeyDown?.(event)}
     >
       {props.icon}
       {descriptor().visibleLabel}

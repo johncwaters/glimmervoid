@@ -29,12 +29,14 @@ export function HeaderTabs(props: HeaderTabsProps): JSX.Element {
       onChange={props.onKeySelect}
       onClickSelect={props.onClickSelect}
       triggerClass="header-tab"
-      dropTargetValue={props.state().dropTargetView}
-      onTriggerDragStart={props.onDragStart}
-      onTriggerDragOver={props.onDragOver}
-      onTriggerDragLeave={props.onDragLeave}
-      onTriggerDrop={props.onDrop}
-      onTriggerDragEnd={props.onDragEnd}
+      drag={{
+        dropTargetValue: props.state().dropTargetView,
+        onDragStart: props.onDragStart,
+        onDragOver: props.onDragOver,
+        onDragLeave: props.onDragLeave,
+        onDrop: props.onDrop,
+        onDragEnd: props.onDragEnd,
+      }}
       renderTrigger={(tab) => (
         <>
           {tab().iconUrl === null ? createLineIcon(tab().iconPath) : packTabIcon(tab().iconUrl ?? '')}

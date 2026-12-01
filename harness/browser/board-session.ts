@@ -1488,7 +1488,7 @@ async function verifyMentionHeadingPerRepo(page: Page, root: Locator, projectDir
   const picker = page.locator('.add-session-dialog');
   await picker.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await picker.locator('.add-session-row', { hasText: 'Claude Code' }).click();
-  await picker.locator('.add-session-row', { hasText: 'Any folder' }).click();
+  await picker.getByRole('radio', { name: 'Folder', exact: true }).click();
   await picker.locator('#add-session-path').fill(secondRepoDirectory);
   await picker.getByRole('button', { name: 'Start session', exact: true }).click();
   await picker.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
@@ -1659,7 +1659,7 @@ async function verifyBoardSessionBody(
   const picker = page.locator('.add-session-dialog');
   await picker.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   await picker.locator('.add-session-row', { hasText: 'Claude Code' }).click();
-  await picker.locator('.add-session-row', { hasText: 'Any folder' }).click();
+  await picker.getByRole('radio', { name: 'Folder', exact: true }).click();
   await picker.locator('#add-session-path').fill(projectDirectory);
   await picker.getByRole('button', { name: 'Start session', exact: true }).click();
   const repoButton = root.locator('.bs-card[data-main] .bs-card-repo');

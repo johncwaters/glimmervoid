@@ -5,6 +5,15 @@ import type { JSX } from '@solidjs/web';
 import { isClickSelection, isTabListKey, tabChangeSource, tabsDescriptor } from './tabs-core.ts';
 import type { TabItem } from './tabs-core.ts';
 
+interface TabsDrag {
+  dropTargetValue: string | null;
+  onDragStart: (value: string, event: DragEvent) => void;
+  onDragOver: (value: string, event: DragEvent) => void;
+  onDragLeave: () => void;
+  onDrop: (value: string, event: DragEvent) => void;
+  onDragEnd: () => void;
+}
+
 interface TabsProps<Item extends TabItem> {
   listId: string;
   listClass: string;
@@ -15,12 +24,7 @@ interface TabsProps<Item extends TabItem> {
   onClickSelect: (value: string) => void;
   triggerClass: string;
   renderTrigger: (item: Accessor<Item>) => JSX.Element;
-  dropTargetValue: string | null;
-  onTriggerDragStart: (value: string, event: DragEvent) => void;
-  onTriggerDragOver: (value: string, event: DragEvent) => void;
-  onTriggerDragLeave: () => void;
-  onTriggerDrop: (value: string, event: DragEvent) => void;
-  onTriggerDragEnd: () => void;
+  drag?: TabsDrag;
 }
 
 type TabListElementProps = JSX.HTMLAttributes<HTMLDivElement> & { onKeyDown?: (event: KeyboardEvent) => void };
@@ -70,7 +74,7 @@ export function Tabs<Item extends TabItem>(props: TabsProps<Item>): JSX.Element 
               id={item().triggerId}
               aria-controls={item().panelId}
               class={props.triggerClass}
-              draggable="true"
+              draggable={props.drag === undefined ? undefined : 'true'}
               onPointerDown={() => {
                 pressedValue = null;
               }}
@@ -83,12 +87,12 @@ export function Tabs<Item extends TabItem>(props: TabsProps<Item>): JSX.Element 
                 });
                 if (isSelection) props.onClickSelect(item().value);
               }}
-              data-drop-target={props.dropTargetValue === item().value ? 'true' : undefined}
-              onDragStart={(event: DragEvent) => props.onTriggerDragStart(item().value, event)}
-              onDragOver={(event: DragEvent) => props.onTriggerDragOver(item().value, event)}
-              onDragLeave={() => props.onTriggerDragLeave()}
-              onDrop={(event: DragEvent) => props.onTriggerDrop(item().value, event)}
-              onDragEnd={() => props.onTriggerDragEnd()}
+              data-drop-target={props.drag?.dropTargetValue === item().value ? 'true' : undefined}
+              onDragStart={(event: DragEvent) => props.drag?.onDragStart(item().value, event)}
+              onDragOver={(event: DragEvent) => props.drag?.onDragOver(item().value, event)}
+              onDragLeave={() => props.drag?.onDragLeave()}
+              onDrop={(event: DragEvent) => props.drag?.onDrop(item().value, event)}
+              onDragEnd={() => props.drag?.onDragEnd()}
             >
               {props.renderTrigger(item)}
             </KobalteTabs.Trigger>

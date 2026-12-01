@@ -1,13 +1,12 @@
-import { For, Show, createEffect, createMemo, flush, onSettled } from 'solid-js';
+import { For, Show, createEffect, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
 import type { ApprovedPackLauncher } from '#shared/contracts/control/pack-messages.ts';
 import { STATES } from '#shared/states.ts';
-import { DEFAULT_REPLY_TIMEOUT_MS, paintActionStatus, requestFailureText } from '../action-status.ts';
+import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import type { LiveSession } from '../add-session-core.ts';
 import { agentAccountSummary, agentAccountsOf, onAgentAccountsChanged, refreshAgentAccounts } from '../agent-logins.ts';
 import { needsAttention } from '../attention-core.ts';
-import { markAsNotCredential } from '../dom-helpers.ts';
 import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
 import { createRepoRootsAdder } from '../onboarding/repo-roots-adder.ts';
 import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
@@ -27,31 +26,35 @@ import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.
 import { hasPendingLaunch, watchPendingLaunches } from '../state/collections/sessions.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { Button } from '../ui/Button.tsx';
-import { Combobox } from '../ui/Combobox.tsx';
 import { mountIsland } from '../ui/island.ts';
-import { Pressable } from '../ui/Pressable.tsx';
+import { Listbox } from '../ui/Listbox.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { AddSessionSlotList } from './AddSessionSlotList.tsx';
+import { Tabs } from '../ui/Tabs.tsx';
+import { ActionStatusLine } from './ActionStatusLine.tsx';
+import { AddSessionPanel } from './AddSessionPanel.tsx';
 import {
+  ADD_SESSION_PANEL_ID,
+  ADD_SESSION_TABS,
   accountSlotListboxOf,
   addSessionDisplayOf,
   agentSlotListboxOf,
   applyAccountsChanged,
-  applyAgentsLoadError,
   applyAgentsListed,
-  applyBackToModels,
-  applyBackToProjects,
-  applyFindInput,
-  applyFindKeydown,
+  applyAgentsLoadError,
   applyFolderPathInput,
   applyGithubReposReply,
   applyLiveSettingsPayload,
+  applyModelFindInput,
+  applyModelFindKeydown,
+  applyOpenTab,
   applyPickAccount,
   applyPickAgent,
   applyPickEffort,
   applyPickModelOption,
+  applyPickPlace,
   applyPickProjectOption,
-  applyReopenSlot,
+  applyProjectFindInput,
+  applyProjectFindKeydown,
   applyRepoScanError,
   applyRepoScanReply,
   applySettingsLoadError,
@@ -69,15 +72,13 @@ import {
   createInitialAddSessionState,
   decideActionOutcome,
   decideCloneJobProgress,
-  decideFocusTarget,
   decidePathKeydown,
   effortSlotListboxOf,
   modelSlotComboboxOf,
   projectSlotComboboxOf,
-  refocusTransition,
   workspaceComboboxOf,
 } from './add-session-picker-core.ts';
-import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, GithubRepo, WorkspaceRepoOption } from './add-session-picker-core.ts';
+import type { AddSessionPickerState, AddSessionRequestPayload, AddSessionTabItem, AgentSlotOption, GithubRepo } from './add-session-picker-core.ts';
 
 interface AddSessionPickerOptions {
   onStarted: () => void;
@@ -116,38 +117,26 @@ const ACTION_DISPATCH_BY_TYPE: Record<
   'open-issue-session': (request) => openIssueSessionAction({ ...(request.message as { path: string; issueNumber: number }), timeoutMs: request.timeoutMs }),
 };
 
-function isClickOfEarlierPress(event: MouseEvent): boolean {
-  return event.detail > 1;
-}
-
 function dispatchActionRequest(request: AddSessionRequestPayload, isStudio: boolean) {
   return ACTION_DISPATCH_BY_TYPE[request.requestType](request, isStudio);
 }
 
-function focusElementByTarget(
-  target: ReturnType<typeof decideFocusTarget>,
-  refs: {
-    dialog: HTMLElement;
-    findInput?: HTMLInputElement;
-    listEl?: HTMLElement;
-    workspaceFindInput?: HTMLInputElement;
-    pathInput?: HTMLInputElement;
-    confirmBtn?: HTMLButtonElement;
-  },
-): void {
-  const focusByTarget: Record<ReturnType<typeof decideFocusTarget>, () => void> = {
-    none: () => {},
-    dialog: () => refs.dialog.focus(),
-    find: () => refs.findInput?.focus(),
-    'selected-row': () => {
-      const picked = refs.listEl?.querySelector<HTMLElement>('.add-session-row[aria-selected="true"]');
-      (picked ?? refs.listEl?.querySelector<HTMLElement>('.add-session-row:not(:disabled)'))?.focus();
+function isFirstClickOfGesture(event: MouseEvent): boolean {
+  return event.detail <= 1;
+}
+
+function agentMarkRef(agentId: () => string, label: () => string) {
+  let markElement: HTMLSpanElement | undefined;
+  createEffect(
+    () => [agentId(), label()] as const,
+    ([id, text]) => {
+      if (markElement) paintAgentChoiceMark(markElement, id, text);
     },
-    'workspace-find': () => refs.workspaceFindInput?.focus(),
-    path: () => refs.pathInput?.focus(),
-    confirm: () => refs.confirmBtn?.focus(),
+  );
+  return (element: HTMLSpanElement) => {
+    markElement = element;
+    element.setAttribute('aria-hidden', 'true');
   };
-  focusByTarget[target]();
 }
 
 function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
@@ -156,49 +145,21 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const externalVersion = createSyncedSignal(0);
 
   let pickEl: HTMLDivElement | undefined;
-  let findInputEl: HTMLInputElement | undefined;
-  let listEl: HTMLElement | undefined;
-  let workspacePanelEl: HTMLDivElement | undefined;
-  let workspaceFindInputEl: HTMLInputElement | undefined;
-  let folderPanelEl: HTMLDivElement | undefined;
-  let pathInputEl: HTMLInputElement | undefined;
-  let launchersEl: HTMLFieldSetElement | undefined;
+  let projectFindEl: HTMLInputElement | undefined;
   let confirmBtnEl: HTMLButtonElement | undefined;
-  let agentMarkEl: HTMLSpanElement | undefined;
-  let scanStatusEl: HTMLParagraphElement | undefined;
-  let startStatusEl: HTMLParagraphElement | undefined;
-  let repoRootsHostEl: HTMLDivElement | undefined;
-  const wordElements = new Set<HTMLButtonElement>();
 
   const bumpExternal = () => externalVersion.update((count) => count + 1);
-  const focusCurrent = () => focusElementByTarget(
-    decideFocusTarget(pickerState.peek(), document.documentElement.dataset.layout === 'phone'),
-    { dialog: props.dialog, findInput: findInputEl, listEl, workspaceFindInput: workspaceFindInputEl, pathInput: pathInputEl, confirmBtn: confirmBtnEl },
-  );
-  const isFocusAdrift = () => {
-    const focused = document.activeElement;
-    return focused === null || focused === document.body || focused === props.dialog || (focused instanceof HTMLButtonElement && wordElements.has(focused));
-  };
-
-  const applyTransition = (transition: AddSessionTransition, shouldFlush: boolean): void => {
-    pickerState.update(transition.state);
-    if (shouldFlush) flush();
-    switch (transition.postAction) {
-      case 'none':
-        return;
-      case 'focus':
-        focusCurrent();
-        return;
-      case 'focus-start':
-        queueMicrotask(() => confirmBtnEl?.focus());
-        return;
+  const focusFirstControl = () => {
+    if (document.documentElement.dataset.layout === 'phone') {
+      props.dialog.focus();
+      return;
     }
+    const firstControl = projectFindEl ?? props.dialog.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    firstControl?.focus();
   };
 
   const settleWork = (errorText?: string): void => {
     pickerState.update((current) => applyWorkIdle(current, errorText));
-    flush();
-    if (props.dialog.isConnected && isFocusAdrift()) applyTransition(refocusTransition(pickerState.peek()), false);
   };
 
   const runRequest = (request: AddSessionRequestPayload): void => {
@@ -284,13 +245,14 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   };
 
   const fillProjectList = () => {
-    pickerState.update(beginRepoScan);
+    const started = beginRepoScan(pickerState.peek());
+    pickerState.update(started.state);
     return scanRepoRoots()
       .then((message) => {
-        pickerState.update((current) => applyRepoScanReply(current, message, readLiveSessions()));
+        pickerState.update((current) => applyRepoScanReply(current, started.scanNumber, message, readLiveSessions()));
       })
       .catch((reason: unknown) => {
-        pickerState.update((current) => applyRepoScanError(current, requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)));
+        pickerState.update((current) => applyRepoScanError(current, started.scanNumber, requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)));
       });
   };
 
@@ -299,16 +261,10 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     pickerState.update(started.state);
     return listAddSessionAgents(isStudio)
       .then((message) => {
-        applyTransition(
-          applyAgentsListed(pickerState.peek(), started.loadNumber, message, readLiveSessions(), agentAccountsOf, isFocusAdrift()),
-          true,
-        );
+        pickerState.update((current) => applyAgentsListed(current, started.loadNumber, message, readLiveSessions(), agentAccountsOf));
       })
       .catch((reason: unknown) => {
-        applyTransition(
-          applyAgentsLoadError(pickerState.peek(), started.loadNumber, requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS), isFocusAdrift()),
-          true,
-        );
+        pickerState.update((current) => applyAgentsLoadError(current, started.loadNumber, requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)));
       });
   };
 
@@ -370,38 +326,23 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const repoRootsAdder = createRepoRootsAdder({ onAdded: () => { void fillProjectList(); } });
 
   createEffect(
-    () => [display().agentMarkId, display().agentMarkLabel] as const,
-    ([markId, markLabel]) => {
-      if (agentMarkEl) paintAgentChoiceMark(agentMarkEl, markId, markLabel);
-    },
-  );
-  createEffect(
-    () => [display().scanStatusTone, display().scanStatusText, pickerState.read().scanState] as const,
-    ([tone, text, scanState]) => {
+    () => pickerState.read().scanState,
+    (scanState) => {
       if (scanState.kind === 'empty') repoRootsAdder.setSuggestions(scanState.suggestions);
-      if (scanStatusEl) paintActionStatus(scanStatusEl, tone, text);
-    },
-  );
-  createEffect(
-    () => [display().startStatusTone, display().startStatusText] as const,
-    ([tone, text]) => {
-      if (startStatusEl) paintActionStatus(startStatusEl, tone, text);
     },
   );
   createEffect(
     () => display().isPickingLocked,
     (isLocked) => {
-      const regions = [pickEl, workspacePanelEl, folderPanelEl, launchersEl].filter((el): el is NonNullable<typeof el> => el !== undefined);
-      if (isLocked && regions.some((region) => region.contains(document.activeElement))) props.dialog.focus();
-      for (const region of regions) region.inert = isLocked;
+      if (!pickEl) return;
+      const focused = document.activeElement;
+      if (isLocked && (pickEl.contains(focused) || focused === confirmBtnEl)) props.dialog.focus();
+      pickEl.inert = isLocked;
     },
   );
 
   onSettled(() => {
-    if (repoRootsHostEl) repoRootsHostEl.append(repoRootsAdder.element);
-    if (props.studioRepoDir !== null && props.studioRepoDir !== undefined && pathInputEl) {
-      pathInputEl.value = props.studioRepoDir;
-    }
+    focusFirstControl();
     const stopAccounts = onAgentAccountsChanged(() => {
       pickerState.update((current) => applyAccountsChanged(current, agentAccountsOf(current.selectedAgentId)));
       bumpExternal();
@@ -419,266 +360,141 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     };
   });
 
-  const openSlotFromWord = (slot: AddSessionSlot) => applyTransition(applyReopenSlot(pickerState.peek(), slot), true);
-  const registerWord = (element: HTMLButtonElement) => { wordElements.add(element); };
+  const openTab = (tabValue: string) => pickerState.update((current) => applyOpenTab(current, tabValue));
+  const pickFirstMatch = (event: KeyboardEvent, stateAfterKeydown: AddSessionPickerState) => {
+    if (stateAfterKeydown === pickerState.peek()) return;
+    event.preventDefault();
+    pickerState.update(stateAfterKeydown);
+  };
 
   return (
     <>
       <h2 class="dialog-title" id="add-session-title">What are we working on?</h2>
-      <p class="add-session-sentence">
-        Start{' '}
-        <Pressable
-          ref={registerWord}
-          class="add-session-word"
-          data-placeholder={display().agentWordPlaceholder}
-          disabled={display().agentWordDisabled}
-          aria-expanded={display().expandedBySlot.agent}
-          onClick={() => openSlotFromWord('agent')}
-        >
-          <span
-            class="agent-mark"
-            hidden={display().agentMarkId === null}
-            ref={(element) => {
-              agentMarkEl = element;
-              element.setAttribute('aria-hidden', 'true');
-            }}
+      <div ref={(element) => { pickEl = element; }} class="add-session-form" id="add-session-pick">
+        <div class="add-session-agents">
+          <Listbox<AgentSlotOption>
+            class="add-session-list"
+            label="Agents"
+            options={agentListbox().options}
+            optionKey={(option) => option.key}
+            optionText={(option) => option.label}
+            optionClass={() => 'add-session-row'}
+            renderOption={(option) => (
+              <>
+                <span class="agent-mark" ref={agentMarkRef(() => option.id, () => option.label)} />
+                <span class="add-session-row-name">{option.label}</span>
+              </>
+            )}
+            pickedKeys={agentListbox().pickedKeys}
+            onPick={(option) => pickerState.update((current) => applyPickAgent(current, option.id, agentAccountsOf(option.id)))}
+            onEscape={props.onCancel}
           />
-          <span>{display().agentWordText}</span>
-        </Pressable>
-        {' as '}
-        <Pressable
-          ref={registerWord}
-          class="add-session-word"
-          data-placeholder={display().accountWordPlaceholder}
-          disabled={display().accountWordDisabled}
-          aria-expanded={display().expandedBySlot.account}
-          onClick={() => openSlotFromWord('account')}
-        >
-          {display().accountWordText}
-        </Pressable>
-        {' on '}
-        <Pressable
-          ref={registerWord}
-          class="add-session-word"
-          data-placeholder={display().modelWordPlaceholder}
-          disabled={display().modelWordDisabled}
-          aria-expanded={display().expandedBySlot.model}
-          onClick={() => openSlotFromWord('model')}
-        >
-          {display().modelWordText}
-        </Pressable>
-        {' in '}
-        <Pressable
-          ref={registerWord}
-          class="add-session-word add-session-repo-word"
-          data-placeholder={display().repoWordPlaceholder}
-          disabled={display().repoWordDisabled}
-          aria-expanded={display().expandedBySlot.project}
-          onClick={() => openSlotFromWord('project')}
-        >
-          {display().repoWordText}
-        </Pressable>
-      </p>
-      <fieldset
-        ref={(element) => { launchersEl = element; }}
-        class="add-session-launchers"
-        id="add-session-launchers"
-        aria-label="Pack launchers"
-        hidden={launchers().length === 0}
-      >
-        <For each={launchers()}>
-          {(launcher) => (
-            <div class="add-session-launcher">
-              <Button
-                variant="secondary"
-                label={launcher.label}
-                disabled={launcher.disabledReason !== null}
-                onClick={(event) => {
-                  if (isClickOfEarlierPress(event)) return;
-                  executeSubmission(buildPackLaunchSubmission(pickerState.peek(), launcher.pack, launcher.id, DEFAULT_REPLY_TIMEOUT_MS, hasPendingLaunch()));
-                }}
-              />
-              <span class="dialog-hint">{launcher.disabledReason ?? `${launcher.agent} in ${launcher.project}`}</span>
-            </div>
-          )}
-        </For>
-      </fieldset>
-      <div
-        ref={(element) => { pickEl = element; }}
-        class="add-session-pick"
-        id="add-session-pick"
-        hidden={display().pickHidden}
-        data-slot={display().pickDataSlot}
-      >
-        <AddSessionSlotList
-          slot={display().pickDataSlot}
-          slotTitle={display().slotTitle}
-          findPlaceholder={display().findPlaceholder}
-          listLabel={display().listAriaLabel}
-          projectQuery={pickerState.read().queryBySlot.project}
-          modelQuery={pickerState.read().queryBySlot.model}
-          agents={agentListbox()}
-          accounts={accountListbox()}
-          models={modelCombobox()}
-          efforts={effortListbox()}
-          projects={projectCombobox()}
-          onFindInput={(query) => pickerState.update((current) => applyFindInput(current, query))}
-          onFindKeyDown={(event, hasHighlightedOption) => {
-            const transition = applyFindKeydown(pickerState.peek(), event.key, event.isComposing, hasHighlightedOption);
-            if (transition === null) return;
-            event.preventDefault();
-            applyTransition(transition, true);
-          }}
-          onPickAgent={(option) => applyTransition(applyPickAgent(pickerState.peek(), option.id, agentAccountsOf(option.id)), true)}
-          onPickAccount={(option) => applyTransition(applyPickAccount(pickerState.peek(), option.value, agentAccountsOf(pickerState.peek().selectedAgentId)), true)}
-          onPickModel={(option) => applyTransition(applyPickModelOption(pickerState.peek(), option), true)}
-          onPickEffort={(option) => applyTransition(applyPickEffort(pickerState.peek(), option.effort), true)}
-          onBackToModels={() => applyTransition(applyBackToModels(pickerState.peek()), true)}
-          onPickProject={(option) => applyTransition(applyPickProjectOption(pickerState.peek(), option), true)}
-          onEscape={props.onCancel}
-          findInputRef={(element) => { findInputEl = element; }}
-          listRef={(element) => { listEl = element; }}
-        />
-        <div class="add-session-scan flex items-center gap-2">
-          <p
-            ref={(element) => {
-              scanStatusEl = element;
-              element.setAttribute('role', 'status');
-            }}
-            class={display().scanStatusClassName}
-            hidden={display().scanStatusHidden}
-          />
-          <Button
-            variant="secondary"
-            label="Scan again"
-            hidden={display().scanAgainHidden}
-            disabled={display().scanAgainDisabled}
-            onClick={() => { void fillProjectList(); }}
-          />
+          <fieldset class="add-session-launchers" id="add-session-launchers" aria-label="Pack launchers" hidden={launchers().length === 0}>
+            <For each={launchers()}>
+              {(launcher) => (
+                <div class="add-session-launcher">
+                  <Button
+                    variant="secondary"
+                    label={launcher.label}
+                    disabled={launcher.disabledReason !== null}
+                    onClick={(event) => {
+                      if (isFirstClickOfGesture(event)) executeSubmission(buildPackLaunchSubmission(pickerState.peek(), launcher.pack, launcher.id, DEFAULT_REPLY_TIMEOUT_MS, hasPendingLaunch()));
+                    }}
+                  />
+                  <span class="dialog-hint">{launcher.disabledReason ?? `${launcher.agent} in ${launcher.project}`}</span>
+                </div>
+              )}
+            </For>
+          </fieldset>
         </div>
-        <div
-          ref={(element) => { repoRootsHostEl = element; }}
-          class="dialog-repo-roots"
-          id="add-session-repo-roots"
-          hidden={display().repoRootsHidden}
-        >
-          <p class="dialog-repo-roots-title" id="add-session-repo-roots-title">Add a repository</p>
-          <p class="dialog-repo-roots-desc">Add the folder that holds your git checkouts. Its repos show up right here.</p>
+        <div class="add-session-choices">
+          <Tabs<AddSessionTabItem>
+            listId="add-session-tabs"
+            listClass="add-session-tabs"
+            listLabel="Session choices"
+            items={ADD_SESSION_TABS}
+            activeValue={pickerState.read().tab}
+            onChange={openTab}
+            onClickSelect={openTab}
+            triggerClass="add-session-tab"
+            renderTrigger={(tab) => (
+              <>
+                <span class="add-session-tab-label">{tab().label}</span>
+                <span class="add-session-tab-value" data-unset={display().valueByTab[tab().value] === null ? 'true' : undefined}>{display().valueByTab[tab().value] ?? 'none'}</span>
+              </>
+            )}
+          />
+          <div class="add-session-panel" id={ADD_SESSION_PANEL_ID} role="tabpanel" aria-labelledby={`add-session-tab-${pickerState.read().tab}`}>
+            <AddSessionPanel
+              panel={display().panel}
+              emptyText={display().emptyText}
+              place={pickerState.read().place}
+              projectQuery={pickerState.read().projectQuery}
+              workspaceQuery={pickerState.read().workspaceQuery}
+              modelQuery={pickerState.read().modelQuery}
+              folderPath={pickerState.read().folderPath}
+              isRepoRootsAdderShown={pickerState.read().isRepoRootsAdderShown}
+              repoRootsAdder={repoRootsAdder.element}
+              scanStatusTone={display().scanStatusTone}
+              scanStatusText={display().scanStatusText}
+              accounts={accountListbox()}
+              models={modelCombobox()}
+              efforts={effortListbox()}
+              projects={projectCombobox()}
+              workspace={workspaceCombobox()}
+              onPickPlace={(place) => pickerState.update((current) => applyPickPlace(current, place))}
+              onProjectFindInput={(query) => pickerState.update((current) => applyProjectFindInput(current, query))}
+              onProjectFindKeyDown={(event, hasHighlightedOption) => {
+                pickFirstMatch(event, applyProjectFindKeydown(pickerState.peek(), event.key, event.isComposing, hasHighlightedOption));
+              }}
+              onModelFindInput={(query) => pickerState.update((current) => applyModelFindInput(current, query))}
+              onModelFindKeyDown={(event, hasHighlightedOption) => {
+                pickFirstMatch(event, applyModelFindKeydown(pickerState.peek(), event.key, event.isComposing, hasHighlightedOption));
+              }}
+              onWorkspaceFindInput={(query) => pickerState.update((current) => applyWorkspaceFindInput(current, query))}
+              onFolderPathInput={(folderPath) => pickerState.update((current) => applyFolderPathInput(current, folderPath))}
+              onFolderPathKeyDown={(event) => {
+                if (decidePathKeydown(event.key, event.isComposing) === 'submit') submitCurrent();
+              }}
+              onPickAccount={(option) => pickerState.update((current) => applyPickAccount(current, option.value, agentAccountsOf(current.selectedAgentId)))}
+              onPickModel={(option) => pickerState.update((current) => applyPickModelOption(current, option))}
+              onPickEffort={(option) => pickerState.update((current) => applyPickEffort(current, option.effort))}
+              onPickProject={(option) => pickerState.update((current) => applyPickProjectOption(current, option))}
+              onToggleRepo={(option) => pickerState.update((current) => applyToggleWorkspaceRepo(current, option.path))}
+              onScanAgain={() => { void fillProjectList(); }}
+              onEscape={props.onCancel}
+              projectFindRef={(element) => { projectFindEl = element; }}
+            />
+          </div>
         </div>
       </div>
-      <div
-        ref={(element) => { workspacePanelEl = element; }}
-        class="add-session-panel"
-        id="add-session-workspace"
-        hidden={display().workspaceHidden}
-      >
-        <Combobox<WorkspaceRepoOption>
-          class="add-session-combobox"
-          topClass="add-session-top"
-          title={null}
-          controlClass="add-session-find-control"
-          inputClass="dialog-input add-session-find"
-          placeholder="Find a repository"
-          listClass="add-session-list"
-          listLabel="Workspace repositories"
-          listStart={{
-            content: (
-              <Pressable class="add-session-row add-session-row-back" data-key="back:All projects" onClick={() => applyTransition(applyBackToProjects(pickerState.peek()), true)}>
-                <span class="add-session-row-chevron" />
-                <span class="add-session-row-name">All projects</span>
-              </Pressable>
-            ),
-            optionsClass: 'add-session-list-options',
-          }}
-          sectionClass="add-session-list-label"
-          sections={workspaceCombobox().sections}
-          optionKey={(option) => option.key}
-          optionText={(option) => option.name}
-          optionClass={() => 'add-session-row'}
-          renderOption={(option) => (
-            <>
-              <span class="add-session-row-tick" />
-              <span class="add-session-row-name">{option.name}</span>
-            </>
-          )}
-          picked={null}
-          pickedMany={workspaceCombobox().picked}
-          query={pickerState.read().workspaceQuery}
-          onQueryChange={(query) => pickerState.update((current) => applyWorkspaceFindInput(current, query))}
-          onPick={(option) => pickerState.update((current) => applyToggleWorkspaceRepo(current, option.path))}
-          onEscape={props.onCancel}
-          inputRef={(element) => { workspaceFindInputEl = markAsNotCredential(element); }}
-        />
-      </div>
-      <div
-        ref={(element) => { folderPanelEl = element; }}
-        class="add-session-panel"
-        id="add-session-folder"
-        hidden={display().folderHidden}
-      >
-        <div class="add-session-top">
-          <input
-            ref={(element) => { pathInputEl = markAsNotCredential(element); }}
-            type="text"
-            class="dialog-input"
-            id="add-session-path"
-            placeholder="Full path to the folder"
-            autocomplete="off"
-            spellcheck={false}
-            aria-label="Folder path"
-            onInput={(event) => {
-              pickerState.update((current) => applyFolderPathInput(current, event.currentTarget.value));
-            }}
-            onKeyDown={(event) => {
-              if (decidePathKeydown(event.key, event.isComposing, event.repeat) === 'submit') submitCurrent();
-            }}
-          />
-        </div>
-        <div class="add-session-list" id="add-session-folder-list" role="listbox" aria-label="Folder">
-          <Pressable
-            class="add-session-row add-session-row-back"
-            data-key="back:All projects"
-            onClick={() => applyTransition(applyBackToProjects(pickerState.peek()), true)}
-          >
-            <span class="add-session-row-chevron" />
-            <span class="add-session-row-name">All projects</span>
-          </Pressable>
-        </div>
-      </div>
-      <Show when={pickerState.read().agentWarning}>
-        {(warning) => (
-          <p class="dialog-hint dialog-hint-warning" role="status" id={warning().id ?? undefined}>
-            {warning().text}
-          </p>
-        )}
-      </Show>
-      <Show when={pickerState.read().settingsWarning}>
-        {(warning) => (
-          <p class="dialog-hint dialog-hint-warning" role="status">
-            {warning()}
-          </p>
-        )}
-      </Show>
       <div class="add-session-message">
+        <Show when={pickerState.read().agentWarning}>
+          {(warning) => (
+            <p class="dialog-hint dialog-hint-warning" role="status" id={warning().id ?? undefined}>
+              {warning().text}
+            </p>
+          )}
+        </Show>
+        <Show when={pickerState.read().settingsWarning}>
+          {(warning) => (
+            <p class="dialog-hint dialog-hint-warning" role="status">
+              {warning()}
+            </p>
+          )}
+        </Show>
+        <p class="dialog-hint" id="add-session-sign-in" role="status" hidden={display().signInHintText === null}>
+          {display().signInHintText}
+        </p>
+        <p class="dialog-hint" id="add-session-unprotected" hidden={display().unprotectedHintText === null}>
+          {display().unprotectedHintText}
+        </p>
         <div class="dialog-error" id="add-session-error">
           {pickerState.read().errorText}
         </div>
-        <p class="dialog-hint" id="add-session-sign-in" role="status" hidden={display().signInHintHidden}>
-          {display().signInHintText}
-        </p>
-        <p class="dialog-hint" id="add-session-unprotected" hidden={display().unprotectedHintHidden}>
-          {display().unprotectedHintText}
-        </p>
       </div>
       <div class="dialog-actions add-session-actions" id="add-session-actions">
-        <p
-          ref={(element) => {
-            startStatusEl = element;
-            element.setAttribute('role', 'status');
-          }}
-          class={display().startStatusClassName}
-          hidden={display().startStatusHidden}
-        />
+        <ActionStatusLine tone={display().startStatusTone} text={display().startStatusText} />
         <Show when={props.onCancel}>
           {(onCancel) => <Button variant="secondary" label="Cancel" onClick={() => onCancel()()} />}
         </Show>
@@ -687,8 +503,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           variant="primary"
           label="Start session"
           disabled={display().confirmDisabled}
-          onClick={(event) => { if (!isClickOfEarlierPress(event)) submitCurrent(); }}
-          onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+          onClick={(event) => { if (isFirstClickOfGesture(event)) submitCurrent(); }}
         />
       </div>
     </>
