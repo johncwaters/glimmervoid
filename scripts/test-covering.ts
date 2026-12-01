@@ -10,6 +10,7 @@ import {
   coveringRootsOf,
   extractFixtureKeys,
   globalInfrastructureTriggerOf,
+  pathsReachedFrom,
   repoImportGraphOf,
   selectCoveringTests,
   withoutVersionBumps,
@@ -93,7 +94,8 @@ function readRepoJson(repoPath: string): unknown {
 }
 
 function scanRepoGraphAndFixtures(sourcePaths: readonly string[], changedPaths: readonly string[]): {
-  dependentsByPath: Map<string, Set<string>>;
+  runtimeDependentsByPath: Map<string, Set<string>>;
+  allDependentsByPath: Map<string, Set<string>>;
   filesByFixtureKey: Map<string, string[]>;
   sourceTextByPath: Map<string, string>;
 } {
@@ -110,12 +112,17 @@ function scanRepoGraphAndFixtures(sourcePaths: readonly string[], changedPaths: 
       filesByFixtureKey.set(fixtureKey, linkedFiles);
     }
   }
-  const { dependentsByPath } = repoImportGraphOf({
+  const graphSources = {
     sourceTextByPath,
     importlessPaths: [...sourcePaths.filter((sourcePath) => sourcePath.endsWith('.json')), ...changedPaths],
     packageJsonText: fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
-  });
-  return { dependentsByPath, filesByFixtureKey, sourceTextByPath };
+  };
+  return {
+    runtimeDependentsByPath: repoImportGraphOf({ ...graphSources, importsCounted: 'runtime' }).dependentsByPath,
+    allDependentsByPath: repoImportGraphOf(graphSources).dependentsByPath,
+    filesByFixtureKey,
+    sourceTextByPath,
+  };
 }
 
 function fullSuiteResult(testFiles: readonly string[], gateTestFiles: readonly string[], reason: string): TestSelectionResult {
@@ -162,17 +169,24 @@ function selectForRequest(choice: DiffChoice, sourcePaths: readonly string[], in
       hadChangedPaths: true,
     };
   }
-  const { dependentsByPath, filesByFixtureKey, sourceTextByPath } = scanRepoGraphAndFixtures(sourcePaths, changedPaths);
+  const { runtimeDependentsByPath, allDependentsByPath, filesByFixtureKey, sourceTextByPath } = scanRepoGraphAndFixtures(sourcePaths, changedPaths);
   const coveringRoots = coveringRootsOf({
     sourceTextByPath,
     testFiles,
     gateTestFiles,
     pendingPureTests: PendingPureTests.parse(readRepoJson(UNIT_TESTS_ALLOWED_FILE)).pending,
   });
-  return {
-    result: selectCoveringTests({ changedPaths, testFiles, gateTestFiles: activeGateTestFiles, dependentsByPath, filesByFixtureKey, coveringRoots }),
-    hadChangedPaths: true,
-  };
+  const selection = selectCoveringTests({
+    changedPaths,
+    testFiles,
+    gateTestFiles: activeGateTestFiles,
+    dependentsByPath: runtimeDependentsByPath,
+    filesByFixtureKey,
+    coveringRoots,
+  });
+  const pathsCoveredByAnyImport = pathsReachedFrom(allDependentsByPath, coveringRoots);
+  const uncoveredPaths = selection.uncoveredPaths.filter((uncoveredPath) => !pathsCoveredByAnyImport.has(uncoveredPath));
+  return { result: { ...selection, uncoveredPaths }, hadChangedPaths: true };
 }
 
 function parseRunRequest(argumentList: readonly string[]): RunRequest | null {
