@@ -411,6 +411,68 @@ async function verifyPackLauncher(dialog: Locator, launcher: Locator, faults: Co
   faults.setRequestTypeReplyDelayMs('pack-launch', 0);
 }
 
+async function verifyPlainStartPending(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
+  const startButton = dialog.getByRole('button', { name: 'Start session' });
+  const buttons = dialog.locator('#add-session-actions button');
+  const startStatus = dialog.locator('#add-session-actions p[role="status"]');
+  const projectFind = dialog.getByRole('combobox', { name: FIND_PROJECT_NAME });
+  const buttonBoxes = () => buttons.evaluateAll((elements) => elements.map((element) => { const { left, width, height } = element.getBoundingClientRect(); return [left, width, height].join(' '); }));
+  const isFocusInside = () => dialog.evaluate((element) => element.contains(document.activeElement));
+  const openProjects = async () => {
+    await openPicker(page, trigger, dialog);
+    await pickClaudeCodeWhenAsked(dialog);
+    if (await projectFind.isVisible()) return;
+    await word(dialog, 3).click();
+    await projectFind.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  };
+  const pathBox = dialog.locator('#add-session-path');
+  const prepareBy: Record<string, () => Promise<() => Promise<void>>> = {
+    'a Start click': async () => {
+      await dialog.locator('#add-session-pick [role="option"]', { hasText: 'scan-alpha' }).first().click({ timeout: DIALOG_TIMEOUT_MS });
+      await expectFocusInside(startButton, 'picking a project moves the focus to Start session');
+      return () => startButton.click();
+    },
+    'Enter in the path box': async () => {
+      await dialog.locator('#add-session-pick [role="option"]', { hasText: 'Any folder' }).click({ timeout: DIALOG_TIMEOUT_MS });
+      await pathBox.fill('/tmp/harness-add-session-path');
+      return () => pathBox.press('Enter');
+    },
+  };
+  const problems: string[] = [];
+  for (const [startName, prepare] of Object.entries(prepareBy)) {
+    await openProjects();
+    const start = await prepare();
+    const idleBoxes = await buttonBoxes();
+    faults.setRequestTypeReplyDelayMs('add-session', HELD_REPLY_MS);
+    await start();
+    const isBusyShown = await startStatus.filter({ hasText: STARTING_TEXT }).waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS / 40 }).then(() => true, () => false);
+    if (!isBusyShown) problems.push(`${startName} shows no busy text`);
+    if (!(await startButton.isDisabled())) problems.push(`${startName} leaves Start enabled`);
+    const busyBoxes = await buttonBoxes();
+    if (busyBoxes.join() !== idleBoxes.join()) problems.push(`${startName} moves the buttons: ${idleBoxes.join()} to ${busyBoxes.join()}`);
+    await page.keyboard.press('Tab');
+    if (!(await isFocusInside())) problems.push(`Tab while ${startName} is in flight leaves the dialog`);
+    await page.locator('#add-session-error', { hasText: REFUSED_TEXT }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+    await startStatus.waitFor({ state: 'hidden', timeout: DIALOG_TIMEOUT_MS });
+    faults.setRequestTypeReplyDelayMs('add-session', 0);
+    if (!(await isFocusInside())) problems.push(`the focus is adrift after ${startName} is refused`);
+    await closePicker(dialog);
+  }
+  const headerNotice = page.locator('#header-error-notice');
+  await headerNotice.locator('[data-action="dismiss-notice"]').evaluate((dismiss: HTMLElement) => dismiss.click());
+  await openProjects();
+  const startAgain = await prepareBy['a Start click']();
+  faults.setRequestTypeReplyDelayMs('add-session', HELD_REPLY_MS);
+  await startAgain();
+  await page.keyboard.press('Escape');
+  const isClosedByEscape = await dialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS / 40 }).then(() => true, () => false);
+  if (!isClosedByEscape) problems.push('Escape while a start is in flight leaves the dialog open');
+  await headerNotice.filter({ hasText: REFUSED_TEXT }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  faults.setRequestTypeReplyDelayMs('add-session', 0);
+  if (!(await trigger.evaluate((element) => element === document.activeElement))) problems.push('the focus is not on the Add Session button after Escape');
+  assert.deepEqual(problems, []);
+}
+
 async function verifyPathBoxEnter(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
   await openPicker(page, trigger, dialog);
   await pickClaudeCodeWhenAsked(dialog);
@@ -651,6 +713,7 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyWorkspacePicks(page, dialog, trigger, faults);
     await verifyRememberedPicksWhateverReplyOrder(page, dialog, trigger, faults, pickedSetup.wordText);
     await verifyLoadErrors(page, dialog, trigger, faults);
+    await verifyPlainStartPending(page, dialog, trigger, faults);
     await verifyPathBoxEnter(page, dialog, trigger, faults);
     const explainFailure = await startMenuRecord(page);
     await verifyAccountMenu(page, faults).catch(async (error: unknown) => { throw new Error(await explainFailure(error), { cause: error }); });

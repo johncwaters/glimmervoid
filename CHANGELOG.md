@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Add Session shows that a start is under way.** Between Start session and the answer the dialog looked idle. It now says it is starting the session and locks its choices until the answer comes.
 - **The session menu keeps the keyboard focus while it is open.** The message box or the terminal could take it.
 - **The phone shows a session's account when it changes.** While a session was open on the phone, a new or changed account left its label and its Switch account menu item out until the session was opened again.
 - **Stop in Studio no longer shows a working agent as idle.** When the agent kept working after a Stop, because work of its own was still running, Studio and the card showed it idle and Stop could not be pressed again. Both now show what the agent reports. Pressing Stop again before the first is answered, there or in Chat, sends it once.

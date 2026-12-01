@@ -121,7 +121,7 @@ export function defineAction<Input = Record<string, unknown>>(
 
     try {
       options.optimistic?.(input, applyOptimistic);
-      if (releaseOverlays.length > 0) flush();
+      flush();
       const reply = await runTransaction(input);
       options.onReply?.(reply, input);
       return { ok: true, reply };
