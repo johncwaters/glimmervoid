@@ -495,6 +495,42 @@ async function openLowestAccountMenu(page: Page): Promise<Locator> {
   return menuButton;
 }
 
+async function verifySettingsKeys(page: Page, isPhoneLayout: boolean): Promise<void> {
+  const searchBox = page.locator('.settings-view-search');
+  const sections = page.locator('.settings-view-nav [data-settings-section]');
+  const results = page.locator('.settings-view-search-results');
+  await sections.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expectFocusInside(sections.nth(1), 'ArrowDown in the section list moves to the next section');
+  await page.keyboard.press('ArrowUp');
+  await expectFocusInside(sections.first(), 'ArrowUp in the section list moves back');
+  await searchBox.focus();
+  await page.keyboard.press('ArrowDown');
+  await expectFocusInside(searchBox, 'ArrowDown leaves the focus in the settings search box');
+  await page.keyboard.type('turns');
+  await results.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await page.keyboard.type('/');
+  assert.equal(await searchBox.inputValue(), 'turns/', 'a slash is typed into the settings search box');
+  await page.keyboard.press('Escape');
+  await results.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(await searchBox.inputValue(), '', 'Escape clears the settings search');
+  await expectFocusInside(searchBox, 'Escape keeps the focus in the settings search box');
+  await page.keyboard.type('turns without progress');
+  await results.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await page.keyboard.press('Enter');
+  const turnsRow = page.locator('[data-setting-id="loop-guard-turns"]');
+  await turnsRow.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const turnsField = turnsRow.locator('input');
+  assert.deepEqual(await turnsField.evaluate((field) => ['aria-description', 'step', 'min', 'list'].map((name) => field.getAttribute(name))), ['turns', '1', '1', null], 'a number setting names its unit and its steps');
+  await turnsField.fill('101');
+  await turnsField.blur();
+  await turnsRow.locator('.settings-view-field-error').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await turnsField.focus();
+  await page.keyboard.press('Escape');
+  await turnsRow.locator('.settings-view-field-error').waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+  if (isPhoneLayout) await page.locator('[data-action="back-to-settings-list"]').press('Enter');
+}
+
 async function verifyAccountMenu(page: Page, faults: ControlFaultController): Promise<void> {
   const signedIn = { state: 'signed-in', reason: null, verificationUrl: null, userCode: null, needsPastedCode: false };
   faults.overrideServerFrames('agent-accounts', {
@@ -506,6 +542,7 @@ async function verifyAccountMenu(page: Page, faults: ControlFaultController): Pr
     await page.locator('button.phone-nav-menu-item[data-screen="settings"]').first().click();
   }
   if (!isPhoneLayout) await page.locator('#tab-settings').click();
+  await verifySettingsKeys(page, isPhoneLayout);
   await page.locator('[data-settings-section="machine-accounts"]').first().click();
   await page.locator('[data-action="agent-account-menu"]').nth(MENU_ACCOUNT_IDS.length - 1).waitFor({ timeout: DIALOG_TIMEOUT_MS });
   const menuButton = await openLowestAccountMenu(page);

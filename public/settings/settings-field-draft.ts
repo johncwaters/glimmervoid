@@ -10,6 +10,7 @@ type DraftFieldKind = 'text' | 'password' | 'number' | 'list';
 interface FieldDraft {
   bindField(field: HTMLInputElement | HTMLTextAreaElement): void;
   markEdited(): void;
+  handleBlur(): void;
   handleKeydown(event: KeyboardEvent): void;
   syncFromStore(isReset: boolean): void;
 }
@@ -67,12 +68,12 @@ export function createFieldDraft(
     bindField(boundField) {
       field = boundField;
       boundField.value = storedText();
-      boundField.addEventListener('blur', commit);
     },
     markEdited() {
       draft.isDirty = true;
       setDraftDirty(setting.id, true);
     },
+    handleBlur: commit,
     handleKeydown(event) {
       const keyAction = decideDraftKeydown(event.key, event.shiftKey, event.isComposing, event.keyCode, kind === 'list');
       if (keyAction === 'ignore') return;

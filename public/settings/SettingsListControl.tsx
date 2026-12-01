@@ -28,6 +28,7 @@ export function SettingsListControl(props: SettingsListControlProps): JSX.Elemen
         spellcheck={false}
         onInput={draft.markEdited}
         onKeyDown={draft.handleKeydown}
+        onBlur={draft.handleBlur}
         ref={draft.bindField}
       />
       <span class="settings-view-list-hint">{listHintTextOf(props.setting, storedEntries())}</span>

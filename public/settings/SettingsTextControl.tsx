@@ -25,8 +25,7 @@ export function SettingsTextControl(props: SettingsTextControlProps): JSX.Elemen
     const source = props.setting.suggestionsFrom;
     return source ? teamReviewSuggestions(source, readTeamReviewEnvironment(settingsPayload.teamReviewEnvironment), storedValues) : [];
   });
-  const mountMeta = untrack(meta);
-  const draft = createFieldDraft(props.setting, mountMeta.inputType, () => textInputMetaOf(props.setting, storedValue(props.setting), settingsPayload).storedText);
+  const draft = createFieldDraft(props.setting, untrack(meta).inputType, () => textInputMetaOf(props.setting, storedValue(props.setting), settingsPayload).storedText);
   syncFieldOnRefresh(props.setting.id, props.version, props.resetGeneration, draft.syncFromStore);
   return (
     <>
@@ -37,11 +36,10 @@ export function SettingsTextControl(props: SettingsTextControlProps): JSX.Elemen
         disabled={meta().isDisabled}
         onInput={draft.markEdited}
         onKeyDown={draft.handleKeydown}
-        ref={(element) => {
-          draft.bindField(element);
-          if (mountMeta.ariaDescription) element.setAttribute('aria-description', mountMeta.ariaDescription);
-          if (mountMeta.listId) element.setAttribute('list', mountMeta.listId);
-        }}
+        onBlur={draft.handleBlur}
+        description={meta().ariaDescription}
+        listId={meta().listId}
+        ref={draft.bindField}
       />
       <Show when={meta().listId}>
         {(listId) => (

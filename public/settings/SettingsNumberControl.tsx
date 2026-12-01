@@ -23,13 +23,12 @@ export function SettingsNumberControl(props: SettingsNumberControlProps): JSX.El
       labelledBy={props.setting.id}
       onInput={draft.markEdited}
       onKeyDown={draft.handleKeydown}
-      ref={(element) => {
-        element.step = meta.step;
-        if (meta.min !== undefined) element.min = meta.min;
-        if (meta.max !== undefined) element.max = meta.max;
-        if (meta.unitLabel) element.setAttribute('aria-description', meta.unitLabel);
-        draft.bindField(element);
-      }}
+      onBlur={draft.handleBlur}
+      description={meta.unitLabel ?? undefined}
+      step={meta.step}
+      min={meta.min}
+      max={meta.max}
+      ref={draft.bindField}
     />
   );
   return (

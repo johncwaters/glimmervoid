@@ -54,20 +54,21 @@ function SettingsPanel(): JSX.Element {
   createEffect(() => panelState().searchQuery, (searchQuery) => {
     if (searchInput && searchInput.value.trim() !== searchQuery) searchInput.value = searchQuery;
   });
-  const bindSearchInput = (input: HTMLInputElement): void => {
-    searchInput = markAsNotCredential(input);
-    input.addEventListener('input', () => changeSearchQuery(input.value));
-    input.addEventListener('keydown', (event) => handleNavigationKeydown(event, true, input));
-  };
-  const bindNavigation = (navigation: HTMLElement): void => {
-    navigation.addEventListener('keydown', (event) => {
-      if (searchInput) handleNavigationKeydown(event, false, searchInput);
-    });
+  const handleSidebarKeydown = (event: KeyboardEvent, isSearchTarget: boolean): void => {
+    if (searchInput) handleNavigationKeydown(event, isSearchTarget, searchInput);
   };
   return (
     <div class="settings-view-shell" data-settings-screen={phoneScreen()}>
       <div class="settings-view-sidebar">
-        <input class="settings-view-search" type="search" placeholder="Search settings" aria-label="Search settings" ref={bindSearchInput} />
+        <input
+          class="settings-view-search"
+          type="search"
+          placeholder="Search settings"
+          aria-label="Search settings"
+          ref={(input) => { searchInput = markAsNotCredential(input); }}
+          onInput={(event) => changeSearchQuery(event.currentTarget.value)}
+          onKeyDown={(event) => handleSidebarKeydown(event, true)}
+        />
         <Button
           variant="secondary"
           label="Settings"
@@ -77,7 +78,7 @@ function SettingsPanel(): JSX.Element {
           ariaLabel="Back to settings sections"
           onClick={returnToSettingsList}
         />
-        <nav class="settings-view-nav" aria-label="Settings sections" ref={bindNavigation}>
+        <nav class="settings-view-nav" aria-label="Settings sections" onKeyDown={(event) => handleSidebarKeydown(event, false)}>
           <For each={navigationGroups}>
             {(navigationGroup) => (
               <div class="settings-view-nav-group">

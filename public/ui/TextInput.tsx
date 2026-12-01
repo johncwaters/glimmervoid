@@ -11,11 +11,17 @@ type TextFieldEventProps = TextFieldCoreOptions & {
   onInput?: (value: string) => void;
   onChange?: (value: string) => void;
   onKeyDown?: (event: KeyboardEvent) => void;
+  onBlur?: () => void;
 };
 
 type TextInputProps = TextFieldEventProps & {
   type?: TextInputType;
   size?: TextInputSize;
+  description?: string;
+  listId?: string;
+  step?: string;
+  min?: string;
+  max?: string;
   ref?: (element: HTMLInputElement) => void;
 };
 
@@ -73,10 +79,16 @@ export function TextInput(props: TextInputProps): JSX.Element {
       placeholder={descriptor().placeholder}
       aria-label={descriptor().ariaLabel}
       aria-labelledby={descriptor().ariaLabelledBy}
+      aria-description={props.description}
+      list={props.listId}
+      step={props.step}
+      min={props.min}
+      max={props.max}
       disabled={descriptor().disabled}
       onInput={(event) => props.onInput?.(event.currentTarget.value)}
       onChange={(event) => props.onChange?.(event.currentTarget.value)}
       onKeyDown={(event) => props.onKeyDown?.(event)}
+      onBlur={() => props.onBlur?.()}
     />
   );
 }
@@ -134,6 +146,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
       onInput={(event) => props.onInput?.(event.currentTarget.value)}
       onChange={(event) => props.onChange?.(event.currentTarget.value)}
       onKeyDown={(event) => props.onKeyDown?.(event)}
+      onBlur={() => props.onBlur?.()}
     />
   );
 }
