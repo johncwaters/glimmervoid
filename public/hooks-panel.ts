@@ -1,72 +1,39 @@
 import './hooks-panel.css';
+import { flush } from 'solid-js';
 import { createActionStatus } from './action-status.ts';
-import { buildPanelSection, el, isPanelHidden, projectsOf } from './dom-helpers.ts';
+import { buildPanelSection, el, projectsOf } from './dom-helpers.ts';
 import { textArea, textInput } from './ui/text-input.ts';
 import { openConfirmDialog } from './session-card/modal.ts';
 import { button } from './ui/button.ts';
-import { emptyState } from './ui/empty-state.ts';
 import { checkbox, radio } from './ui/checkbox.ts';
 import { select } from './ui/select.ts';
-import { disclosure } from './ui/disclosure.ts';
 import { field } from './ui/field.ts';
-import { createLineIcon, PLUS_ICON_PATH } from './svg-dom.ts';
 import {
   ALL_PROJECTS_LABEL,
   DEFAULT_TIMEOUT_TEXT,
   DISCARD_TEXT,
   DISCARD_TITLE,
-  DUPLICATE_LABEL,
   EDITOR_HINT,
   EDIT_HOOK_TITLE,
-  FILTER_EMPTY_TEXT,
-  FILTER_PLACEHOLDER,
-  HOOKS_EMPTY_TEXT,
   HOOK_TEMPLATES,
   HOOK_TYPE_OPTIONS,
   NEW_HOOK_TITLE,
-  PREVIEW_HINT,
-  PREVIEW_LABEL,
   SHORTCUT_HINT,
   TEMPLATES_LABEL,
-  YOUR_HOOKS_TITLE,
-  deleteConfirmText,
   draftProblem,
-  duplicateName,
   emptyDraft,
-  eventChipText,
   eventsOf,
-  filterHooks,
   fromDraft,
-  groupHooksByEvent,
-  hooksOf,
-  isHooksUnavailable,
   matcherHint,
   maxTimeoutOf,
-  missingProjectIds,
-  scopeLabel,
-  settingsEntryPreview,
-  showsFilter,
-  sortHooks,
-  targetLine,
   templateDraft,
-  timeoutLabel,
   toDraft,
-  toggledHook,
-  typeLabel,
 } from './hooks-view-core.ts';
-import type { HookDraft, HookEvent, HookProject, HookRecord } from './hooks-view-core.ts';
-import deleteHookAction from './state/actions/delete-hook.ts';
-import saveHookAction from './state/actions/save-hook.ts';
-import {
-  hooksSnapshot,
-  onHooksChanged,
-  requestHooksReport,
-} from './state/collections/hooks.ts';
-import { isOptimisticHookId } from './state/hooks-core.ts';
-import { placeRowsInOrder } from './status-paint.ts';
+import type { HookDraft, HookEvent, HookProject, HookRecord, HooksReport } from './hooks-view-core.ts';
+import { focusNewHook, isHookEditorOpen, saveHookRecord } from './settings/hooks-list-state.ts';
+import { hooksSnapshot, requestHooksReport } from './state/collections/hooks.ts';
 import type { ViewRefreshReason } from './view-registry-core.ts';
 
-let _hooks = hooksSnapshot();
 let _root: HTMLDivElement | null = null;
 let _draft: HookDraft | null = null;
 
@@ -75,80 +42,8 @@ let _editorEl: HTMLElement | null = null;
 let _editorStatus: ReturnType<typeof createActionStatus> | null = null;
 let _editorSaveButton: HTMLButtonElement | null = null;
 let _saving = false;
-let _filter = '';
-
-const _openPreviews = new Set<string>();
-
-const _busyIds = new Set<string>();
-
-type RowFeedback = { tone: 'busy' | 'error'; text: string };
-
-const _rowFeedbackById = new Map<string, RowFeedback>();
-
-let _focusAddOnRender = false;
-let _collectionRevision = 0;
-let _renderedRevision = -1;
-
-interface MountedHookRow {
-  element: HTMLElement;
-  fingerprint: string;
-}
-
-interface MountedHookGroup {
-  element: HTMLElement;
-  list: HTMLElement;
-}
-
-interface MountedHooksShell {
-  content: HTMLElement;
-  yoursSection: HTMLElement;
-  addButton: HTMLButtonElement;
-  filterInput: HTMLInputElement | null;
-  yoursListWrap: HTMLElement;
-  emptyMode: 'none' | 'empty' | 'filter-empty';
-  rowByHookId: Map<string, MountedHookRow>;
-  groupByEvent: Map<string, MountedHookGroup>;
-}
-
-let _shell: MountedHooksShell | null = null;
 
 const buildSection = (title: string | null | undefined, hint?: string | null) => buildPanelSection('hooks', title, hint);
-
-function buildLine(className: string, text: string | null | undefined, tone?: string | null) {
-  const line = el('p', className, text);
-  if (tone) line.dataset.tone = tone;
-  return line;
-}
-
-function buildRowButton(variant: 'secondary' | 'danger', label: string, action: string, ariaLabel: string, onClick: () => void) {
-  const rowButton = button({ variant, size: 'small', label, action, onClick });
-  rowButton.setAttribute('aria-label', ariaLabel);
-  return rowButton;
-}
-
-async function saveHookRecord(hook: Record<string, unknown>): Promise<string | null> {
-  const saveOutcome = await saveHookAction({ hook });
-  if (!saveOutcome.ok) return saveOutcome.error.message;
-  return null;
-}
-
-async function deleteHookRecord(hook: Pick<HookRecord, 'id' | 'name'>): Promise<string | null> {
-  const deleteOutcome = await deleteHookAction({ id: hook.id, name: hook.name });
-  if (!deleteOutcome.ok) return deleteOutcome.error.message;
-  return null;
-}
-
-async function runRowRequest(hookId: string, perform: () => Promise<string | null>, busyText: string) {
-  _busyIds.add(hookId);
-  _rowFeedbackById.set(hookId, { tone: 'busy', text: busyText });
-  render({ force: true });
-  const failureText = await perform();
-  _busyIds.delete(hookId);
-  if (failureText) _rowFeedbackById.set(hookId, { tone: 'error', text: failureText });
-  if (!failureText) _rowFeedbackById.delete(hookId);
-  render({ force: true });
-  requestHooksReport({ force: true });
-}
 
 function buildField(label: string, control: HTMLElement, hint = '') {
   return field({ label, control, hint, layout: 'grid' });
@@ -235,9 +130,9 @@ function setEditorError(text: string | null) {
   _editorStatus.show('error', text);
 }
 
-function buildEditor(draft: HookDraft) {
-  const events = eventsOf(_hooks.report);
-  const projects = projectsOf<HookProject>(_hooks.report);
+function buildEditor(draft: HookDraft, report: HooksReport | null) {
+  const events = eventsOf(report);
+  const projects = projectsOf<HookProject>(report);
   const section = buildSection(draft.id ? EDIT_HOOK_TITLE : NEW_HOOK_TITLE, EDITOR_HINT);
   section.classList.add('hooks-editor');
   const form = el('form', 'hooks-form');
@@ -270,7 +165,7 @@ function buildEditor(draft: HookDraft) {
   timeoutInput.classList.add('hooks-timeout');
   timeoutInput.inputMode = 'numeric';
   timeoutInput.min = '1';
-  timeoutInput.max = String(maxTimeoutOf(_hooks.report));
+  timeoutInput.max = String(maxTimeoutOf(report));
 
   const eventField = buildField('Event', buildEventSelect(draft, events, (value) => { draft.event = value; eventField.setHint(eventDescription(events, value)); syncMatcher(); }), eventDescription(events, draft.event));
 
@@ -306,15 +201,17 @@ function confirmDiscard(onDiscard: () => void) {
   openConfirmDialog({ title: DISCARD_TITLE, message: DISCARD_TEXT, confirmLabel: 'Discard', danger: true, onConfirm: onDiscard });
 }
 
-function openEditor(hook: HookRecord | null, draft: HookDraft | null = null) {
+export function openEditor(hook: HookRecord | null, draft: HookDraft | null = null) {
   confirmDiscard(() => showEditor(hook, draft));
 }
 
 function showEditor(hook: HookRecord | null, draft: HookDraft | null) {
-  _draft = draft || (hook ? toDraft(hook) : emptyDraft(eventsOf(_hooks.report)));
-  _editorEl = buildEditor(_draft);
+  const { report } = hooksSnapshot();
+  _draft = draft || (hook ? toDraft(hook) : emptyDraft(eventsOf(report)));
+  _editorEl = buildEditor(_draft, report);
   _draftAtLoad = JSON.stringify(_draft);
-  render({ force: true });
+  isHookEditorOpen.update(true);
+  paintEditorSlot();
   _editorEl.scrollIntoView({ block: 'nearest' });
   const first = _editorEl.querySelector('input[type=text]');
   if (first instanceof HTMLInputElement) first.focus();
@@ -327,8 +224,10 @@ function closeEditor() {
   _editorStatus = null;
   _editorSaveButton = null;
   _saving = false;
-  _focusAddOnRender = true;
-  render({ force: true });
+  paintEditorSlot();
+  isHookEditorOpen.update(false);
+  flush();
+  focusNewHook();
 }
 
 function requestCloseEditor() {
@@ -337,7 +236,8 @@ function requestCloseEditor() {
 
 async function submitEditor() {
   if (!_draft || _saving) return;
-  const problem = draftProblem(_draft, eventsOf(_hooks.report), maxTimeoutOf(_hooks.report));
+  const { report } = hooksSnapshot();
+  const problem = draftProblem(_draft, eventsOf(report), maxTimeoutOf(report));
   if (problem) { setEditorError(problem); return; }
   const savingStatus = _editorStatus;
   const saveButton = _editorSaveButton;
@@ -353,271 +253,17 @@ async function submitEditor() {
   requestHooksReport({ force: true });
 }
 
-function buildPreview(hook: HookRecord) {
-  const preview = disclosure({
-    summary: PREVIEW_LABEL,
-    body: [el('p', 'hooks-field-hint', PREVIEW_HINT), el('pre', 'hooks-preview-code', settingsEntryPreview(hook))],
-    open: _openPreviews.has(hook.id),
-    onToggle: (isOpen) => {
-      if (isOpen) { _openPreviews.add(hook.id); return; }
-      _openPreviews.delete(hook.id);
-    },
-  });
-  preview.element.classList.add('hooks-preview');
-  preview.summary.classList.add('hooks-preview-summary');
-  return preview.element;
+function paintEditorSlot() {
+  if (_editorEl && _editorEl.parentElement === _root) return;
+  _root?.replaceChildren(...(_editorEl ? [_editorEl] : []));
 }
 
-function buildRow(hook: HookRecord, { grouped = false }: { grouped?: boolean } = {}) {
-  const projects = projectsOf<HookProject>(_hooks.report);
-  const row = el('article', 'hooks-row');
-  row.setAttribute('aria-label', hook.name);
-  if (hook.enabled === false) row.dataset.state = 'off';
-  const main = el('div', 'hooks-row-main');
-  const head = el('div', 'hooks-row-head');
-
-  head.append(el('span', 'hooks-row-name', hook.name));
-  const chipText = grouped ? (hook.matcher || '') : eventChipText(hook);
-  if (chipText) head.append(el('span', 'hooks-row-event', chipText));
-  const target = el('code', 'hooks-row-target', targetLine(hook));
-  const meta = el('p', 'hooks-row-meta', [typeLabel(hook.type), timeoutLabel(hook), scopeLabel(hook, projects)].filter(Boolean).join(' / '));
-  main.append(head, target, meta);
-  const missing = missingProjectIds(hook, projects);
-  if (missing.length > 0) main.append(buildLine('hooks-row-meta', `Scoped to a project no longer in config: ${missing.join(', ')}`, 'warn'));
-  main.append(buildPreview(hook));
-  const feedback = _rowFeedbackById.get(hook.id);
-  if (feedback) {
-    const rowStatus = createActionStatus('hooks-row-status');
-    rowStatus.show(feedback.tone, feedback.text);
-    main.append(rowStatus.element);
-  }
-
-  const isRowBusy = _busyIds.has(hook.id) || isOptimisticHookId(hook.id);
-  const actions = el('div', 'hooks-row-actions');
-  const toggleLabel = checkbox({
-    label: 'On',
-    checked: hook.enabled !== false,
-    disabled: isRowBusy,
-    accessibleName: `${hook.name} enabled`,
-    onChange: (checked) => {
-      void runRowRequest(hook.id, () => saveHookRecord(toggledHook(hook)), checked ? 'Turning the hook on.' : 'Turning the hook off.');
-    },
-  }).element;
-  const edit = buildRowButton('secondary', 'Edit', 'edit-hook', `Edit ${hook.name}`, () => openEditor(hook));
-  edit.disabled = isRowBusy;
-  const duplicate = buildRowButton('secondary', DUPLICATE_LABEL, 'duplicate-hook', `Duplicate ${hook.name}`, () => {
-    const copy = toDraft({ ...hook, name: duplicateName(hook.name) });
-    copy.id = null;
-    openEditor(null, copy);
-  });
-  duplicate.disabled = isRowBusy;
-  const remove = buildRowButton('danger', 'Delete', 'delete-hook', `Delete ${hook.name}`, () => {
-    openConfirmDialog({
-      title: 'Delete hook',
-      message: deleteConfirmText(hook),
-      confirmLabel: 'Delete',
-      danger: true,
-      onConfirm: () => {
-        void runRowRequest(hook.id, () => deleteHookRecord(hook), 'Deleting the hook.');
-      },
-    });
-  });
-  remove.disabled = isRowBusy;
-  actions.append(toggleLabel, edit, duplicate, remove);
-  row.append(main, actions);
-  return row;
-}
-
-function buildFilter() {
-  const input = textInput({ type: 'search', size: 'small', value: _filter, placeholder: FILTER_PLACEHOLDER, label: FILTER_PLACEHOLDER, onInput: (value) => {
-    _filter = value;
-    if (_shell) syncYoursList(_shell);
-  } });
-  input.classList.add('hooks-filter');
-  return input;
-}
-
-function buildEmptyState() {
-  return emptyState({ text: HOOKS_EMPTY_TEXT, actions: [buildTemplateRow(eventsOf(_hooks.report))], variant: 'boxed' });
-}
-
-function hookRowFingerprint(hook: HookRecord, projects: HookProject[]): string {
-  return JSON.stringify({
-    hook,
-    scope: scopeLabel(hook, projects),
-    missing: missingProjectIds(hook, projects),
-    busy: _busyIds.has(hook.id) || isOptimisticHookId(hook.id),
-    feedback: _rowFeedbackById.get(hook.id) ?? null,
-  });
-}
-
-function syncYoursList(shell: MountedHooksShell) {
-  const wrap = shell.yoursListWrap;
-  const hooks = hooksOf(_hooks.report);
-  if (hooks.length === 0) {
-    shell.rowByHookId.clear();
-    shell.groupByEvent.clear();
-    if (shell.emptyMode !== 'empty') {
-      wrap.replaceChildren(buildEmptyState());
-      shell.emptyMode = 'empty';
-    }
-    return;
-  }
-  const shown = filterHooks(sortHooks(hooks, eventsOf(_hooks.report)), _filter);
-  if (shown.length === 0) {
-    shell.rowByHookId.clear();
-    shell.groupByEvent.clear();
-    if (shell.emptyMode !== 'filter-empty') {
-      wrap.replaceChildren(emptyState({ text: FILTER_EMPTY_TEXT }));
-      shell.emptyMode = 'filter-empty';
-    }
-    return;
-  }
-  if (shell.emptyMode !== 'none') {
-    wrap.replaceChildren();
-    shell.emptyMode = 'none';
-  }
-  const projects = projectsOf<HookProject>(_hooks.report);
-  const groups = groupHooksByEvent(shown);
-  const activeGroupKeys = new Set<string>();
-  const seenEventCounts = new Map<string, number>();
-  const activeHookIds = new Set<string>();
-  const orderedGroupEls: HTMLElement[] = [];
-
-  for (const group of groups) {
-    const occurrence = seenEventCounts.get(group.event) ?? 0;
-    seenEventCounts.set(group.event, occurrence + 1);
-    const groupKey = occurrence === 0 ? group.event : `${group.event}#${occurrence}`;
-    activeGroupKeys.add(groupKey);
-    let mountedGroup = shell.groupByEvent.get(groupKey);
-    if (!mountedGroup) {
-      const groupEl = el('div', 'hooks-group');
-      groupEl.append(el('h3', 'hooks-group-title', group.event));
-      const list = el('div', 'hooks-list');
-      groupEl.append(list);
-      mountedGroup = { element: groupEl, list };
-      shell.groupByEvent.set(groupKey, mountedGroup);
-    }
-    const orderedRowEls: HTMLElement[] = [];
-    const activeRowSet = new Set<HTMLElement>();
-    for (const hook of group.hooks) {
-      activeHookIds.add(hook.id);
-      const nextFingerprint = hookRowFingerprint(hook, projects);
-      const existing = shell.rowByHookId.get(hook.id);
-      if (existing && existing.fingerprint === nextFingerprint) {
-        orderedRowEls.push(existing.element);
-        activeRowSet.add(existing.element);
-        continue;
-      }
-      const nextRowEl = buildRow(hook, { grouped: true });
-      if (existing && existing.element.parentElement === mountedGroup.list) {
-        existing.element.replaceWith(nextRowEl);
-      }
-      shell.rowByHookId.set(hook.id, { element: nextRowEl, fingerprint: nextFingerprint });
-      orderedRowEls.push(nextRowEl);
-      activeRowSet.add(nextRowEl);
-    }
-    for (const child of Array.from(mountedGroup.list.children)) {
-      if (child instanceof HTMLElement && !activeRowSet.has(child)) child.remove();
-    }
-    placeRowsInOrder(mountedGroup.list, orderedRowEls);
-    orderedGroupEls.push(mountedGroup.element);
-  }
-
-  for (const [groupKey, mountedGroup] of shell.groupByEvent) {
-    if (activeGroupKeys.has(groupKey)) continue;
-    mountedGroup.element.remove();
-    shell.groupByEvent.delete(groupKey);
-  }
-  for (const hookId of [...shell.rowByHookId.keys()]) {
-    if (!activeHookIds.has(hookId)) shell.rowByHookId.delete(hookId);
-  }
-  placeRowsInOrder(wrap, orderedGroupEls);
-}
-
-function buildMountedShell(): MountedHooksShell {
-  const content = el('div', 'hooks-own');
-  const yoursSection = buildSection(YOUR_HOOKS_TITLE, null);
-  const addButton = button({ variant: 'primary', size: 'small', label: NEW_HOOK_TITLE, icon: createLineIcon(PLUS_ICON_PATH), action: 'new-hook', disabled: !!_draft, onClick: () => openEditor(null) });
-  const head = yoursSection.querySelector('.hooks-section-head');
-  if (head) head.append(addButton);
-  const yoursListWrap = el('div', 'hooks-list-yours');
-  yoursSection.append(yoursListWrap);
-  if (_editorEl) content.append(_editorEl);
-  content.append(yoursSection);
-  return {
-    content,
-    yoursSection,
-    addButton,
-    filterInput: null,
-    yoursListWrap,
-    emptyMode: 'none',
-    rowByHookId: new Map(),
-    groupByEvent: new Map(),
-  };
-}
-
-function syncEditorSlot(shell: MountedHooksShell) {
-  const existingEditor = shell.content.querySelector('.hooks-editor');
-  if (_editorEl && existingEditor === _editorEl) return;
-  if (existingEditor && existingEditor !== _editorEl) existingEditor.remove();
-  if (_editorEl) shell.content.prepend(_editorEl);
-}
-
-function syncFilterControl(shell: MountedHooksShell) {
-  const needsFilter = showsFilter(hooksOf(_hooks.report));
-  if (needsFilter && !shell.filterInput) {
-    shell.filterInput = buildFilter();
-    shell.yoursListWrap.before(shell.filterInput);
-    return;
-  }
-  if (!needsFilter && shell.filterInput) {
-    shell.filterInput.remove();
-    shell.filterInput = null;
-  }
-}
-
-function syncMountedShell(shell: MountedHooksShell) {
-  syncEditorSlot(shell);
-  shell.addButton.disabled = !!_draft;
-  syncFilterControl(shell);
-  syncYoursList(shell);
-}
-
-function render({ force = false }: { force?: boolean } = {}) {
-  if (!_root) return;
-  if (!force && isPanelHidden(_root)) return;
-  _renderedRevision = _collectionRevision;
-  _hooks = hooksSnapshot();
-  if (isHooksUnavailable(_hooks.report)) return;
-  if (!_shell || !_shell.content.isConnected) {
-    _shell = buildMountedShell();
-    _root.replaceChildren(_shell.content);
-  }
-  syncMountedShell(_shell);
-  if (!_focusAddOnRender) return;
-  _focusAddOnRender = false;
-  _shell.addButton.focus();
-}
-
-onHooksChanged(() => {
-  _collectionRevision += 1;
-  render();
-});
-
-export function renderOwnHooks(container: HTMLElement) {
-  _shell = null;
-  _renderedRevision = -1;
+export function renderHookEditor(container: HTMLElement) {
   _root = el('div', 'hooks-own');
   container.append(_root);
-  render({ force: true });
+  paintEditorSlot();
 }
 
 export function refreshHooksPage(reason: ViewRefreshReason) {
-  if (reason === 'shown') {
-    if (_renderedRevision !== _collectionRevision) render();
-    requestHooksReport({ force: false });
-    return;
-  }
-  requestHooksReport({ force: true });
+  requestHooksReport({ force: reason !== 'shown' });
 }

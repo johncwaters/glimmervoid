@@ -93,7 +93,7 @@ export const HOOK_TEMPLATES: readonly HookTemplate[] = Object.freeze([
 
 const EMPTY_REPORT = Object.freeze({ hooks: [], builtinByAgent: [], agentNotes: [], events: [] });
 
-export function isHooksUnavailable(report: HooksReport | null | undefined) {
+function isHooksUnavailable(report: HooksReport | null | undefined) {
   return !report || typeof report.error === 'string';
 }
 
@@ -159,8 +159,8 @@ export function showsFilter(hooks: readonly unknown[]) {
 export function groupHooksByEvent(sortedHooks: HookRecord[]) {
   const groups: { event: string; hooks: HookRecord[] }[] = [];
   for (const hook of sortedHooks) {
-    const last = groups[groups.length - 1];
-    if (last && last.event === hook.event) { last.hooks.push(hook); continue; }
+    const group = groups.find((entry) => entry.event === hook.event);
+    if (group) { group.hooks.push(hook); continue; }
     groups.push({ event: hook.event, hooks: [hook] });
   }
   return groups;
@@ -176,7 +176,7 @@ export function settingsEntryPreview(hook: HookRecord) {
   return JSON.stringify({ hooks: { [hook.event]: [entry] } }, null, 2);
 }
 
-export function duplicateName(name: string) {
+function duplicateName(name: string) {
   return `${name} copy`;
 }
 
@@ -196,17 +196,17 @@ export function targetLine(hook: HookRecord) {
   return hook.command || '';
 }
 
-export function typeLabel(type: unknown) {
+function typeLabel(type: unknown) {
   const option = HOOK_TYPE_OPTIONS.find((entry) => entry.value === type);
   return option ? option.label : String(type || '');
 }
 
-export function timeoutLabel(hook: HookRecord) {
+function timeoutLabel(hook: HookRecord) {
   if (!Number.isInteger(hook.timeout) || Number(hook.timeout) <= 0) return '';
   return `${hook.timeout}s timeout`;
 }
 
-export function scopeLabel(hook: HookRecord, projects: HookProject[]) {
+function scopeLabel(hook: HookRecord, projects: HookProject[]) {
   const ids: string[] = Array.isArray(hook.projects) ? hook.projects : [];
   if (ids.length === 0) return ALL_PROJECTS_LABEL;
   const names = ids.map((id) => {
@@ -216,7 +216,7 @@ export function scopeLabel(hook: HookRecord, projects: HookProject[]) {
   return names.join(', ');
 }
 
-export function eventChipText(hook: { event: string; matcher?: string | null }) {
+function eventChipText(hook: { event: string; matcher?: string | null }) {
   if (!hook.matcher) return hook.event;
   return `${hook.event} / ${hook.matcher}`;
 }
@@ -225,10 +225,19 @@ export function builtinLine(row: InstalledHookRow) {
   return eventChipText(row);
 }
 
-export function missingProjectIds(hook: HookRecord, projects: HookProject[]) {
+function missingProjectIds(hook: HookRecord, projects: HookProject[]) {
   const ids: string[] = Array.isArray(hook.projects) ? hook.projects : [];
   const known = new Set(projects.map((project) => project.id));
   return ids.filter((id) => !known.has(id));
+}
+
+export function missingProjectsLine(hook: HookRecord, projects: HookProject[]): string {
+  const missing = missingProjectIds(hook, projects);
+  return missing.length > 0 ? `Scoped to a project no longer in config: ${missing.join(', ')}` : '';
+}
+
+export function hookMetaLine(hook: HookRecord, projects: HookProject[]): string {
+  return [typeLabel(hook.type), timeoutLabel(hook), scopeLabel(hook, projects)].filter(Boolean).join(' / ');
 }
 
 export function emptyDraft(events: HookEvent[]): HookDraft {
@@ -260,6 +269,10 @@ export function toDraft(hook: HookRecord): HookDraft {
     enabled: hook.enabled !== false,
     projects: Array.isArray(hook.projects) ? [...hook.projects] : [],
   };
+}
+
+export function duplicateDraft(hook: HookRecord): HookDraft {
+  return { ...toDraft(hook), id: null, name: duplicateName(hook.name) };
 }
 
 export function draftProblem(draft: HookDraft, events: HookEvent[], maxTimeoutSec: number = MAX_TIMEOUT_SEC) {

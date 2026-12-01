@@ -74,6 +74,100 @@ async function unavailableLineProblem(page: Page): Promise<string | null> {
   return null;
 }
 
+interface PlantedHook {
+  id?: string;
+  name: string;
+  event: string;
+  type: string;
+  command: string;
+  enabled: boolean;
+}
+
+async function savePlantedHook(page: Page, hook: PlantedHook): Promise<string> {
+  return page.evaluate<string>(`import('/state/actions/save-hook.ts').then(async (action) => {
+    const outcome = await action.default({ hook: ${JSON.stringify(hook)} });
+    if (!outcome.ok) throw new Error(outcome.error.message);
+    return outcome.reply.hook.id;
+  })`);
+}
+
+async function ownHooksProblem(page: Page, suffix: string): Promise<string | null> {
+  const planted = (name: string, event: string): PlantedHook => ({ name: `${name} ${suffix}`, event, type: 'command', command: 'echo planted', enabled: true });
+  const first = planted('Planted first', 'PostToolUse');
+  const second = planted('Planted second', 'PostToolUse');
+  const third = planted('Planted third', 'Stop');
+  for (const hook of [first, second, third]) hook.id = await savePlantedHook(page, hook);
+  const rowOf = (hook: PlantedHook): Locator => page.locator(`article.hooks-row[aria-label="${hook.name}"]`);
+  const toggleOf = (hook: PlantedHook): Locator => rowOf(hook).locator('.hooks-row-actions input[type="checkbox"]');
+  const keptProblem = async (hooks: PlantedHook[], cause: string): Promise<string | null> => {
+    for (const hook of hooks) {
+      const rowCount = await rowOf(hook).count();
+      if (rowCount !== 1) return `${cause} leaves ${rowCount} rows named "${hook.name}"`;
+      if (await rowOf(hook).getAttribute('data-harness-kept') !== 'yes') return `${cause} rebuilds the row "${hook.name}"`;
+    }
+    return null;
+  };
+  const filter = page.locator('.hooks-panel input[type="search"]');
+  await filter.fill(suffix);
+  for (const hook of [first, second, third]) await rowOf(hook).evaluate((row) => { row.dataset.harnessKept = 'yes'; });
+  await rowOf(first).locator('.hooks-preview-summary').click();
+
+  await filter.focus();
+  second.command = 'echo pushed';
+  await savePlantedHook(page, second);
+  await rowOf(second).locator('.hooks-row-target', { hasText: 'echo pushed' }).waitFor({ state: 'visible', timeout: 5000 });
+  const pushProblem = await keptProblem([first, second, third], 'a hook changed by a push');
+  if (pushProblem) return pushProblem;
+  if (await filter.inputValue() !== suffix) return 'a push loses the filter text';
+  if (!(await filter.evaluate((input) => document.activeElement === input))) return 'a push takes the focus out of the filter';
+  if (await rowOf(first).locator('details.hooks-preview[open]').count() !== 1) return 'a push closes the open preview';
+
+  await toggleOf(first).focus();
+  await page.keyboard.press('Space');
+  await page.locator(`article.hooks-row[aria-label="${first.name}"][data-state="off"] input[type="checkbox"]:not([disabled])`).waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForTimeout(300);
+  if (!(await toggleOf(first).evaluate((input) => document.activeElement === input))) return 'the focus leaves the toggle of the row it changed';
+  const toggleProblem = await keptProblem([first, second, third], 'a toggle');
+  if (toggleProblem) return toggleProblem;
+
+  await savePlantedHook(page, { ...first, event: 'Stop' });
+  const movedRow = page.locator('.hooks-group', { has: page.locator('h3', { hasText: /^Stop$/ }) }).locator(`article.hooks-row[aria-label="${first.name}"]`);
+  await movedRow.waitFor({ state: 'visible', timeout: 5000 });
+  if (await rowOf(first).count() !== 1) return 'a hook whose event changed is on the page twice';
+  if (await rowOf(first).locator('details.hooks-preview[open]').count() !== 1) return 'a hook whose event changed loses its open preview';
+  const moveProblem = await keptProblem([second, third], 'another hook changing its event');
+  if (moveProblem) return moveProblem;
+
+  await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => {
+    const { report } = hooks.hooksSnapshot();
+    const planted = report.hooks.map((hook) => hook.id === ${JSON.stringify(third.id)} ? { ...hook, command: '' } : hook);
+    hooks.applyHooksReport({ ...report, type: 'hooks-report', hooks: planted, requestId: undefined });
+  })`);
+  await toggleOf(third).click();
+  const refusedLine = rowOf(third).locator('.hooks-row-status[data-tone="error"]');
+  await refusedLine.waitFor({ state: 'visible', timeout: 10000 });
+  await rowOf(third).locator('.hooks-row-target', { hasText: 'echo planted' }).waitFor({ state: 'visible', timeout: 10000 });
+  if (!(await refusedLine.isVisible())) return 'a report takes the refused line off its row';
+  if (!(await toggleOf(third).isChecked())) return 'a refused toggle leaves its box as the operator clicked it';
+  const dismissNotice = page.locator('#header-error-notice').getByRole('button', { name: 'Dismiss' });
+  if (await dismissNotice.isVisible()) await dismissNotice.click();
+  await toggleOf(third).click();
+  await page.locator(`article.hooks-row[aria-label="${third.name}"][data-state="off"] input[type="checkbox"]:not([disabled])`).waitFor({ state: 'visible', timeout: 10000 });
+  if (await rowOf(third).locator('.hooks-row-status').isVisible()) return 'the refused line stays after a save that went through';
+
+  await filter.fill('');
+  await rowOf(second).locator('button[data-action="delete-hook"]').click();
+  await page.locator('dialog.dialog [data-action="confirm-dialog"]').click();
+  await rowOf(second).waitFor({ state: 'detached', timeout: 10000 });
+  const deleteProblem = await keptProblem([third], 'the delete of another hook');
+  if (deleteProblem) return deleteProblem;
+  for (const hook of [first, third]) {
+    await page.evaluate(`import('/state/actions/delete-hook.ts').then((action) => action.default(${JSON.stringify({ id: hook.id, name: hook.name })}))`);
+    await rowOf(hook).waitFor({ state: 'detached', timeout: 10000 });
+  }
+  return null;
+}
+
 async function draftReplacementProblem(page: Page, row: Locator): Promise<string | null> {
   const editor = page.locator('.hooks-editor');
   const nameField = editor.locator('input[placeholder="Lint after edits"]');
@@ -145,6 +239,9 @@ export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
 
     const sectionsProblem = await readOnlySectionsProblem(page);
     if (sectionsProblem) return { ok: false, detail: sectionsProblem };
+
+    const ownProblem = await ownHooksProblem(page, suffix);
+    if (ownProblem) return { ok: false, detail: ownProblem };
 
     const replacementProblem = await draftReplacementProblem(page, createdRow);
     if (replacementProblem) return { ok: false, detail: replacementProblem };

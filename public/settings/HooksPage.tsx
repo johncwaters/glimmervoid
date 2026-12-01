@@ -5,6 +5,7 @@ import { hooksNoticeOf } from '../hooks-view-core.ts';
 import { hooksSnapshot, onHooksChanged, requestHooksReport } from '../state/collections/hooks.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { HooksBuiltin } from './HooksBuiltin.tsx';
+import { HooksList } from './HooksList.tsx';
 import { HooksNotes } from './HooksNotes.tsx';
 import { HooksTotals } from './HooksTotals.tsx';
 
@@ -26,6 +27,7 @@ export function HooksPage(props: { children: JSX.Element }): JSX.Element {
             <>
               <HooksTotals report={report()} />
               {props.children}
+              <HooksList report={report()} />
               <HooksBuiltin report={report()} />
               <HooksNotes report={report()} />
             </>
