@@ -28,8 +28,6 @@ const PURE_NODE_BUILTINS: ReadonlySet<string> = new Set(
   ),
 );
 const PURE_PACKAGES: ReadonlySet<string> = new Set(['zod', 'solid-js', '@solidjs/web', 'croner']);
-const CONTINUITY_CASE_FILE = /^public\/state\/(?:actions|collections)\/([^/]+)\.ts$/;
-const CONTINUITY_SHARED_PATH = /^(?:public\/state\/|shared\/contracts\/control\/|server\/control\/|harness\/browser\/continuity)|^public\/.*\.tsx$/;
 
 interface SelectedTest {
   testFile: string;
@@ -110,27 +108,6 @@ function pureUnitTestsIn({
   const pathsNamingOtherModules = [...specifiersByPath].filter(([, specifiers]) => specifiers.some(namesModuleOutsidePureSets)).map(([sourcePath]) => sourcePath);
   const pathsReachingOtherModules = originByDependentPath(dependentsByPath, pathsNamingOtherModules);
   return testFiles.filter((testFile) => !pathsReachingOtherModules.has(testFile)).sort();
-}
-
-type ContinuitySelection =
-  | { kind: 'none' }
-  | { kind: 'cases'; caseNames: string[] }
-  | { kind: 'whole'; causedBy: string };
-
-function selectContinuityCases(
-  changedPaths: readonly string[],
-  dependentsByPath: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
-): ContinuitySelection {
-  const sortedChangedPaths = [...new Set(changedPaths)].sort();
-  const sharedPath = sortedChangedPaths.find((changedPath) => !CONTINUITY_CASE_FILE.test(changedPath) && CONTINUITY_SHARED_PATH.test(changedPath));
-  if (sharedPath !== undefined) return { kind: 'whole', causedBy: sharedPath };
-  const caseNames = new Set<string>();
-  for (const changedOrDependentPath of originByDependentPath(dependentsByPath, sortedChangedPaths).keys()) {
-    const caseName = CONTINUITY_CASE_FILE.exec(changedOrDependentPath)?.[1];
-    if (caseName !== undefined) caseNames.add(caseName);
-  }
-  if (caseNames.size === 0) return { kind: 'none' };
-  return { kind: 'cases', caseNames: [...caseNames].sort() };
 }
 
 function globalInfrastructureTriggerOf(changedPaths: readonly string[]): string | null {
@@ -336,7 +313,6 @@ export {
   pathsReachedFrom,
   pureUnitTestsIn,
   repoImportGraphOf,
-  selectContinuityCases,
   selectCoveringTests,
 };
-export type { ContinuitySelection, SelectedTest, TestSelectionInput, TestSelectionResult };
+export type { SelectedTest, TestSelectionInput, TestSelectionResult };

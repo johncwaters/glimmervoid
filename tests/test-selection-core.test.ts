@@ -5,7 +5,6 @@ import { buildImportGraph, extractImportSpecifiers } from '../server/core/import
 import {
   ISOLATE_HOME_PATH,
   extractFixtureKeys,
-  selectContinuityCases,
   selectCoveringTests,
 } from '../scripts/core/test-selection-core.ts';
 
@@ -90,35 +89,4 @@ test('selectCoveringTests resolves transitive imports, direct test edits, fixtur
     filesByFixtureKey,
   });
   assert.equal(escalatedByInfra.escalatedToFullSuite, true);
-});
-
-test('selectContinuityCases picks the changed action and collection cases, the whole scenario for a shared file, and nothing otherwise', () => {
-  assert.deepEqual(selectContinuityCases(['public/state/actions/rename-session.ts']), { kind: 'cases', caseNames: ['rename-session'] });
-  assert.deepEqual(
-    selectContinuityCases(['public/state/collections/sessions.ts', 'public/state/actions/chat-send.ts', 'docs/notes.md']),
-    { kind: 'cases', caseNames: ['chat-send', 'sessions'] },
-  );
-  const sharedPaths = [
-    'public/state/ingest.ts',
-    'shared/contracts/control/session-messages.ts',
-    'server/control/reply-ledger.ts',
-    'harness/browser/continuity-cases.ts',
-    'public/chat/Composer.tsx',
-  ];
-  for (const sharedPath of sharedPaths) {
-    assert.deepEqual(selectContinuityCases(['public/state/actions/chat-send.ts', sharedPath]), { kind: 'whole', causedBy: sharedPath });
-  }
-  assert.deepEqual(
-    selectContinuityCases(['public/chat/chat-feed.ts', 'server/control-wiring.ts', 'harness/browser/chat-page.ts', 'docs/notes.md']),
-    { kind: 'none' },
-  );
-
-  const dependentsByPath = new Map([
-    ['public/state/collections/sessions.ts', new Set(['public/state/actions/rename-session.ts', 'public/session-card/card.ts'])],
-    ['public/control-ws.ts', new Set(['public/state/define-action.ts'])],
-    ['public/state/define-action.ts', new Set(['public/state/actions/rename-session.ts', 'public/state/actions/chat-send.ts'])],
-  ]);
-  assert.deepEqual(selectContinuityCases(['public/state/collections/sessions.ts'], dependentsByPath), { kind: 'cases', caseNames: ['rename-session', 'sessions'] });
-  assert.deepEqual(selectContinuityCases(['public/control-ws.ts'], dependentsByPath), { kind: 'cases', caseNames: ['chat-send', 'rename-session'] });
-  assert.deepEqual(selectContinuityCases(['public/session-card/card.ts'], dependentsByPath), { kind: 'none' });
 });
