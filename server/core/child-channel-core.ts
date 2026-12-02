@@ -267,7 +267,7 @@ function describeStopNote({ childName, state, lastMessage }: { childName: string
 }
 
 function describeQuestionNote(childName: string, childRef: string, approval: ConversationApproval): string {
-  const answerCommand = `glimmervoid answer ${childRef}`;
+  const answerCommand = `glimmervoid answer ${childRef} ${approval.requestId}`;
   const operatorLine = `Or pass it to the operator: ${answerCommand} --operator`;
   const questions = approval.questions ?? [];
   if (approval.isSummaryTruncated || questions.length === 0) {

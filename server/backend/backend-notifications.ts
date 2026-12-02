@@ -97,6 +97,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     getConnectionCount: viewerControlClientCount,
     getActiveAgentCount: activeAgentCount,
     getSessionName: (sessionId: string) => sessions.get(sessionId)?.name,
+    getHeldAskId: (sessionId: string) => sessions.get(sessionId)?._conversationApproval?.requestId ?? null,
     outbox: telegramDigest,
     taggedOutbox: telegramOutbox,
   });

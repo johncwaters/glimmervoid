@@ -63,6 +63,7 @@ interface TelegramChannelDeps {
   getConnectionCount: () => number;
   getActiveAgentCount?: (sessionId: string) => number;
   getSessionName?: (sessionId: string) => string | undefined;
+  getHeldAskId?: (sessionId: string) => string | null;
 
   outbox?: { deliver: (text: string) => Promise<void> } | null;
 
@@ -76,6 +77,7 @@ function createTelegramChannel({
   getConnectionCount,
   getActiveAgentCount = () => 0,
   getSessionName = () => undefined,
+  getHeldAskId = () => null,
   outbox = null,
   taggedOutbox = null,
   send = sendTelegramMessage,
@@ -98,7 +100,7 @@ function createTelegramChannel({
     if (!botToken || !chatId) return decision;
     const alertText = formatTelegramText(getSessionName(sessionId) || sessionId, message);
     const isTagged = telegram.acceptReplies === true;
-    const text = isTagged ? `${withoutSessionTags(alertText)} ${sessionTagFor(sessionId)}` : alertText;
+    const text = isTagged ? `${withoutSessionTags(alertText)} ${sessionTagFor(sessionId, getHeldAskId(sessionId))}` : alertText;
     const target = isTagged ? taggedOutbox ?? outbox : outbox;
 
     if (target) {

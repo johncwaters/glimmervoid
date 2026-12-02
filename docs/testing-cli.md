@@ -63,7 +63,7 @@ Inside a Glimmervoid session:
   send [child] <text> Message a session this one spawned; a spawned session messages its parent with send <text>, or a sibling with send --to <sibling> <text>. Use it to steer a spawned session, or to report back to the parent
   read [child]        Read what this session's spawned sessions sent; a spawned session reads its parent's messages. Use it when a spawned session or the parent has messaged this session
   close <child>       End a session this one spawned and discard its worktree; refused while it holds unpushed work unless --discard. Use it once a spawned session's work has landed or is no longer wanted
-  answer <child> <json>|--operator Answer a spawned session's held question, or pass it to the operator with --operator. Use it when a spawned session waits on a question this session can settle
+  answer <child> <ask> <json>|--operator Answer a spawned session's held question, or pass it to the operator with --operator. Use it when a spawned session waits on a question this session can settle
   attention <note>    Flag this session as needing the operator. Use it when the task is blocked on the operator, such as a refused call a retry will not change
   sessions            List the live sessions. Use it to see what other sessions are working on before touching shared code
   push                Land this session's commits on the integration branch and push it. Use it when this session's commits are ready to land

@@ -187,6 +187,18 @@ for (const { agent, folder } of AGENTS) {
     assert.equal(replay.approvalAtEnd, null);
   });
 
+  test(`${agent} over ACP: a question whose options share a label is declined before the operator sees it`, { timeout: 30_000 }, async () => {
+    const sharedLabels = derivedRecording(question, (lines) => lines.map((line) => line.split('{"const":"Red","title":"Red"').join('{"const":"Red","title":"Blue"')));
+    const answerBlue: OperatorAct = (approval, session) => {
+      const answers: ConversationAnswers = Object.fromEntries((approval.questions ?? []).map((asked) => [asked.question, "Blue"]));
+      session.answerConversationApproval(approval.requestId, answers);
+    };
+    const replay = await replayWithOperator(agent, sharedLabels, answerBlue, { wireAnswerCount: 1 });
+    assert.deepEqual(replay.approvals, []);
+    assert.deepEqual(replay.answersOnWire, [{ action: "decline" }]);
+    assert.equal(replay.approvalAtEnd, null);
+  });
+
   test(`${agent} over ACP: Sane YOLO denies a blocked command before the operator sees it`, { timeout: 30_000 }, async () => {
     const stashing = derivedRecording(permissions, (lines) => lines.map((line) => (line.includes("session/request_permission") ? line.split("rm perm-shell.txt").join("git stash") : line)));
     const hookTools = resolveHookTools({});

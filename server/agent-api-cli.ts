@@ -83,14 +83,14 @@ function whiteboardBody({ commandPath, positionals, values }: ParsedArguments): 
 }
 
 function answerBody({ values, positionals }: ParsedArguments): Record<string, unknown> | null {
-  const [child, answerText, ...extra] = positionals;
-  if (!child?.trim() || extra.length > 0) return null;
-  if (values.operator === true) return answerText === undefined ? { child, toOperator: true } : null;
+  const [child, ask, answerText, ...extra] = positionals;
+  if (!child?.trim() || !ask?.trim() || extra.length > 0) return null;
+  if (values.operator === true) return answerText === undefined ? { child, ask, toOperator: true } : null;
   if (answerText === undefined) return null;
   const answers: unknown = parseJsonOrNull(answerText);
   if (typeof answers !== 'object' || answers === null || Array.isArray(answers)) return null;
   if (!Object.values(answers).every((answer) => typeof answer === 'string')) return null;
-  return { child, answers };
+  return { child, ask, answers };
 }
 
 function arenaStartBody(specText: string | undefined): Record<string, unknown> | null {

@@ -78,8 +78,8 @@ function routableSessionOf(session: Session): RoutableSession {
     id: session.id,
     name: session.name,
     heldQuestion: isAnswerableFromChat
-      ? { question: onlyQuestion.question, optionLabels: onlyQuestion.options.map((option) => option.label) }
-      : { question: approval.summary.slice(0, 300), optionLabels: [] },
+      ? { askId: approval.requestId, question: onlyQuestion.question, optionLabels: onlyQuestion.options.map((option) => option.label) }
+      : { askId: approval.requestId, question: approval.summary.slice(0, 300), optionLabels: [] },
   };
 }
 
@@ -118,8 +118,7 @@ function createTelegramInbound({ readConfig, liveSessions, replyInChat, onLastin
     const name = withoutSessionTags(session.name);
     const tag = sessionTagFor(session.id);
     if (route.kind === 'answer') {
-      const approval = session._conversationApproval;
-      const isAnswered = approval !== null && session.answerConversationApproval(approval.requestId, { [route.question]: route.option });
+      const isAnswered = session.answerConversationApproval(route.askId, { [route.question]: route.option });
       replyInChat(isAnswered ? `Answered ${name}: ${withoutSessionTags(route.option)} ${tag}` : `${name} is no longer waiting on that question. ${tag}`);
       return;
     }

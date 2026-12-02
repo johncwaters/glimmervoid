@@ -19,6 +19,10 @@ import { capturingPty } from './helpers/fake-pty.ts';
 import { recordingSessionFactory } from './helpers/fake-session.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 
+function heldAskIdOf(session: Session): string {
+  return session._conversationApproval?.requestId ?? '';
+}
+
 test('a parent reads and answers held child questions through the agent API or releases them to the operator', async (context) => {
   const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-question-relay-'));
   const factory = recordingSessionFactory();
@@ -75,27 +79,46 @@ test('a parent reads and answers held child questions through the agent API or r
       { question: 'Add an index?', options: [{ label: 'yes' }, { label: 'no' }] },
     ];
     const payload = { tool_name: 'AskUserQuestion', tool_input: { questions } };
+    const replacedAsk = new AbortController();
+    const replaced = child.holdConversationPermission(payload, replacedAsk.signal);
+    assert.ok(replaced);
+    const replacedAskId = child._conversationApproval?.requestId;
+    assert.ok(replacedAskId);
+    replacedAsk.abort();
+    assert.equal(await replaced, null);
     const held = child.holdConversationPermission(payload, new AbortController().signal);
     assert.ok(held);
+    const askId = child._conversationApproval?.requestId;
+    assert.ok(askId);
+    assert.notEqual(askId, replacedAskId);
     assert.match(parentWrites.join(''), new RegExp(`glimmervoid read ${child.id}`));
     child.transition('prompt_detected');
     const read = await post('read', { child: child.id });
     assert.equal(read.status, 200);
     const entries = AgentReadReply.parse(await read.json()).channels[0].entries;
-    assert.equal(entries.length, 1);
-    assert.equal(entries[0].from, 'glimmervoid');
-    assert.equal(entries[0].text, [
+    for (const staleRequest of [
+      { child: child.id, ask: replacedAskId, answers: { 'Which store?': 'sqlite', 'Add an index?': 'yes' } },
+      { child: child.id, ask: replacedAskId, toOperator: true },
+      { child: child.id, answers: { 'Which store?': 'sqlite', 'Add an index?': 'yes' } },
+    ]) {
+      const refused = await post('answer', staleRequest);
+      assert.notEqual(refused.status, 200);
+      assert.equal(child._conversationApproval?.requestId, askId);
+    }
+    assert.equal(entries.length, 2);
+    assert.equal(entries[1].from, 'glimmervoid');
+    assert.equal(entries[1].text, [
       `${child.name} asks:`,
       '1. Which store? [sqlite | postgres]',
       '2. Add an index? [yes | no]',
-      `Answer: glimmervoid answer ${child.id} '{"Which store?":"sqlite","Add an index?":"yes"}'`,
-      `Or pass it to the operator: glimmervoid answer ${child.id} --operator`,
+      `Answer: glimmervoid answer ${child.id} ${askId} '{"Which store?":"sqlite","Add an index?":"yes"}'`,
+      `Or pass it to the operator: glimmervoid answer ${child.id} ${askId} --operator`,
     ].join('\n'));
     for (const answers of [
       { 'Wrong question': 'sqlite', 'Add an index?': 'yes' },
       { 'Which store?': 'sqlite' },
     ]) {
-      const refused = await post('answer', { child: child.id, answers });
+      const refused = await post('answer', { child: child.id, ask: askId, answers });
       assert.equal(refused.status, 409);
       const refusal = await refused.json();
       assert.match(refusal.error, /Which store\?/);
@@ -103,12 +126,12 @@ test('a parent reads and answers held child questions through the agent API or r
       assert.equal(child._conversationApproval?.kind, 'question');
     }
     const stranger = factory.makeSession({ id: 'stranger', name: 'stranger', path: projectPath });
-    const unowned = await wiring.handle(stranger, 'answer', { child: child.id, toOperator: true });
+    const unowned = await wiring.handle(stranger, 'answer', { child: child.id, ask: askId, toOperator: true });
     assert.equal(unowned.status, 404);
     process.env[AGENT_URL_ENV] = `${base}/agent/${parent.id}?t=${parent.agentToken}`;
     context.mock.method(console, 'log', () => {});
     const answers = { 'Which store?': 'postgres', 'Add an index?': 'no' };
-    assert.equal(await runAgentApiCli(['answer', child.id, JSON.stringify(answers)]), 0);
+    assert.equal(await runAgentApiCli(['answer', child.id, askId, JSON.stringify(answers)]), 0);
     assert.deepEqual(await held, {
       hookSpecificOutput: {
         hookEventName: 'PermissionRequest',
@@ -119,7 +142,7 @@ test('a parent reads and answers held child questions through the agent API or r
     child.transition('new_output');
     const handedOff = child.holdConversationPermission(payload, new AbortController().signal);
     assert.ok(handedOff);
-    assert.equal(await runAgentApiCli(['answer', child.name, '--operator']), 0);
+    assert.equal(await runAgentApiCli(['answer', child.name, heldAskIdOf(child), '--operator']), 0);
     assert.equal(await handedOff, null);
     assert.equal(child._conversationApproval, null);
     child.ingestHookSignal({ signal: 'awaiting-input', source: 'hook', ts: Date.now(), promptKind: 'permission', promptToolName: 'AskUserQuestion' });
@@ -135,7 +158,7 @@ test('a parent reads and answers held child questions through the agent API or r
     const waitingFirstRead = await post('read', { child: child.id });
     const waitingFirstNotes = AgentReadReply.parse(await waitingFirstRead.json()).channels[0].entries;
     assert.deepEqual(waitingFirstNotes.map((entry) => entry.text.split('\n')[0]), [`${child.name} asks:`]);
-    assert.equal(await runAgentApiCli(['answer', child.id, '--operator']), 0);
+    assert.equal(await runAgentApiCli(['answer', child.id, heldAskIdOf(child), '--operator']), 0);
     assert.equal(await heldAfterWaiting, null);
     const tooManyQuestions = [1, 2, 3, 4, 5].map((number) => ({ question: `Question ${number}?`, options: [{ label: 'yes' }, { label: 'no' }] }));
     const heldUnparsed = child.holdConversationPermission({ tool_name: 'AskUserQuestion', tool_input: { questions: tooManyQuestions } }, new AbortController().signal);
@@ -143,11 +166,12 @@ test('a parent reads and answers held child questions through the agent API or r
     const unparsedRead = await post('read', { child: child.id });
     const unparsedNote = AgentReadReply.parse(await unparsedRead.json()).channels[0].entries[0].text;
     assert.doesNotMatch(unparsedNote, /Answer:/);
-    assert.match(unparsedNote, new RegExp(`glimmervoid answer ${child.id} --operator`));
-    const unparsedRefused = await post('answer', { child: child.id, answers: { 'Question 1?': 'yes' } });
+    const unparsedAskId = heldAskIdOf(child);
+    assert.match(unparsedNote, new RegExp(`glimmervoid answer ${child.id} ${unparsedAskId} --operator`));
+    const unparsedRefused = await post('answer', { child: child.id, ask: unparsedAskId, answers: { 'Question 1?': 'yes' } });
     assert.equal(unparsedRefused.status, 409);
     assert.match((await unparsedRefused.json()).error, /toOperator set/);
-    assert.equal(await runAgentApiCli(['answer', child.id, '--operator']), 0);
+    assert.equal(await runAgentApiCli(['answer', child.id, unparsedAskId, '--operator']), 0);
     assert.equal(await heldUnparsed, null);
     assert.equal(parent.holdConversationPermission(payload, new AbortController().signal), null);
     assert.equal(parent.releaseQuestionHold('missing'), false);

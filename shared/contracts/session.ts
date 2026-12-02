@@ -299,9 +299,11 @@ export const AgentCloseRequest = z.object({
   discard: z.boolean().optional(),
 }).strict();
 
+export const HeldAskId = z.string().min(1).max(128);
+
 export const AgentAnswerRequest = z.union([
-  z.object({ child: SessionTarget, answers: z.record(z.string(), z.string().min(1)) }).strict(),
-  z.object({ child: SessionTarget, toOperator: z.literal(true) }).strict(),
+  z.object({ child: SessionTarget, ask: HeldAskId, answers: z.record(z.string(), z.string().min(1)) }).strict(),
+  z.object({ child: SessionTarget, ask: HeldAskId, toOperator: z.literal(true) }).strict(),
 ]);
 
 const AgentChannelEntry = z.object({

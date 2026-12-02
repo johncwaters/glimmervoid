@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A plan decision reaches only the plan you were shown.** A plan decision could reach a different plan than the one shown. Each decision now names its plan, and the server refuses one for any other and says another plan is waiting. If a dashboard tab was open across this update, reload it before you decide a plan.
 - **Approval feedback reaches only the plan it was given for.** Feedback you gave when you approved a plan could be typed into the session for a different plan. It is now typed only for the plan you approved.
+- **A parent session's answer reaches only the question it was given for.** A parent session's answer to its child, or its pass of the question to you, could reach a different question than the one it read. Each answer now names its question, and Glimmervoid refuses one for any other; `glimmervoid answer` and the session tool take the ask id the question note gives.
+- **A Telegram reply reaches only the question it was given for.** A reply to a Telegram alert could answer a newer question from the same session. Alerts sent while a session waits on a question now name that question, a reply answers only it, and Glimmervoid refuses any other reply in the chat with the reason and the question now waiting, without typing it into the session.
+- **A choice inside a question sends the option you picked.** A question from a Claude Code or Codex session over ACP whose options shared a label could send a different option's value than the one you picked. Glimmervoid now declines such a question before it reaches you.
 
 ## [0.69.1] - 2026-12-01
 

@@ -4,7 +4,7 @@ import {
   AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPacksRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCommentsRequest,
 } from '../../shared/contracts/session.ts';
 import { AgentNeedRequest } from '../../shared/contracts/secrets.ts';
-import type { AgentApiVerb } from '../../shared/contracts/session.ts';
+import { HeldAskId, type AgentApiVerb } from '../../shared/contracts/session.ts';
 import { BoardRegion, Near, Op, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import { BUILTIN_AGENT_IDS, SHELL_AGENT_ID } from '../../shared/contracts/config.ts';
@@ -80,8 +80,8 @@ function sendPayload(toolArguments: ToolArguments): Record<string, unknown> {
 }
 
 function answerPayload(toolArguments: ToolArguments): Record<string, unknown> {
-  if (toolArguments.toOperator === true) return definedEntries(toolArguments, ['child', 'toOperator']);
-  return definedEntries(toolArguments, ['child', 'answers']);
+  if (toolArguments.toOperator === true) return definedEntries(toolArguments, ['child', 'ask', 'toOperator']);
+  return definedEntries(toolArguments, ['child', 'ask', 'answers']);
 }
 
 function editPayload(toolArguments: ToolArguments, context: CallContext): Record<string, unknown> {
@@ -137,6 +137,7 @@ const SESSION_TOOL: GroupedTool = {
     text: z.string().min(1).max(20000).optional().describe('send: the message'),
     to: AgentSendRequest.shape.to.describe('send, from a spawned session: a sibling the same parent spawned, by id or name, to message instead of the parent'),
     discard: AgentCloseRequest.shape.discard.describe('close: drop the child\'s unpushed work instead of refusing'),
+    ask: HeldAskId.optional().describe('answer: the ask id the child\'s question note names'),
     answers: z.record(z.string(), z.string().min(1)).optional().describe('answer: each question text mapped to the chosen answer'),
     toOperator: z.literal(true).optional().describe('answer: pass the child\'s question to the operator instead'),
     path: AgentEditRequest.shape.path.optional().describe('edit: the file, absolute or relative to this session\'s directory'),
@@ -147,7 +148,7 @@ const SESSION_TOOL: GroupedTool = {
     send: { verb: 'send', required: ['text'], accepts: ['child', 'text', 'to'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),
-    answer: { verb: 'answer', required: ['child'], accepts: ['child', 'answers', 'toOperator'], hints: WRITES, toPayload: answerPayload },
+    answer: { verb: 'answer', required: ['child', 'ask'], accepts: ['child', 'ask', 'answers', 'toOperator'], hints: WRITES, toPayload: answerPayload },
     sessions: routeTo('sessions', [], { hints: READS }),
     edit: { verb: 'edit', required: ['path'], accepts: ['path'], hints: WRITES, toPayload: editPayload },
     done: routeTo('done', ['lines'], { required: ['lines'], hints: WRITES }),

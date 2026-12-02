@@ -494,11 +494,11 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   },
   answer: {
     whenToUse: 'Use it when a spawned session waits on a question this session can settle',
-    usage: 'answer <child> <json>|--operator',
-    positionals: { usage: '<child> [json]', min: 1, max: 2 },
+    usage: 'answer <child> <ask> <json>|--operator',
+    positionals: { usage: '<child> <ask> [json]', min: 2, max: 3 },
     options: [{ name: 'operator', type: 'boolean', summary: 'Pass the question to the operator instead of answering it' }],
     summary: "Answer a spawned session's held question, or pass it to the operator with --operator",
-    missingArgumentHint: 'this command needs a child and a JSON object of answers, or --operator',
+    missingArgumentHint: 'this command needs a child, the ask id its question note names, and a JSON object of answers or --operator',
   },
   attention: {
     whenToUse: 'Use it when the task is blocked on the operator, such as a refused call a retry will not change',
