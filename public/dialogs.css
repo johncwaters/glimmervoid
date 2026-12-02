@@ -126,6 +126,24 @@ html[data-layout="phone"] dialog.dialog {
   gap: 8px;
 }
 
+.dialog-actions:has(.agent-connect-status) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.agent-connect-status {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-meta);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.agent-connect-status[data-tone="error"] { color: var(--state-failed); }
+
+.agent-connect-status[hidden] { display: none; }
+
 .resume-dialog {
   width: 520px;
 }

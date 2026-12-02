@@ -22,6 +22,7 @@ export type Step =
   | { kind: 'assert-first-run'; viewer?: ViewerId }
   | { kind: 'assert-health-monitor'; viewer?: ViewerId }
   | { kind: 'assert-trace-panel'; viewer?: ViewerId }
+  | { kind: 'assert-agent-sign-in'; viewer?: ViewerId }
   | { kind: 'assert-header-tabs'; viewer?: ViewerId }
   | { kind: 'assert-lazy-views'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
@@ -879,6 +880,11 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-trace-panel' }],
   },
   {
+    name: 'agent-sign-in',
+    viewports: ['phone-393', 'desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-agent-sign-in' }],
+  },
+  {
     name: 'self-check-must-fail',
     proveFailure: true,
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-grid', tickOffset: 1 }],
@@ -932,7 +938,7 @@ function needsSoftKeyboard(scenario: Scenario): boolean {
 }
 
 export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
-  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-card-chrome' || step.kind === 'assert-add-session-picker' || step.kind === 'assert-first-run' || step.kind === 'assert-settings-secrets');
+  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-card-chrome' || step.kind === 'assert-add-session-picker' || step.kind === 'assert-first-run' || step.kind === 'assert-settings-secrets' || step.kind === 'assert-agent-sign-in');
 }
 
 export function needsTeamReview(scenario: Scenario): boolean {

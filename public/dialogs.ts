@@ -1,11 +1,10 @@
-import agentConnectHTML from './components/agent-connect-dialog.html?raw';
 import { createActionStatus, DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from './action-status.ts';
 import { sendControlRequest } from './control-ws.ts';
 import { onSettingsPayloadChanged } from './state/collections/settings.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
-import type { AgentLoginStatus, InstallDetail } from '#shared/contracts/control-messages.ts';
+import type { InstallDetail } from '#shared/contracts/control-messages.ts';
 import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
-import { el, markAsNotCredential, query, queryTag, writeClipboardText } from './dom-helpers.ts';
+import { el, writeClipboardText } from './dom-helpers.ts';
 import { createSandboxedFrame } from './sandboxed-frame.ts';
 import { button } from './ui/button.ts';
 import { emptyState } from './ui/empty-state.ts';
@@ -13,6 +12,9 @@ import { radio } from './ui/checkbox.ts';
 import { field } from './ui/field.ts';
 import { applyDialogAria, buildDialogShell, createModalOverlay } from './session-card/modal.ts';
 import { mountAddSessionPicker } from './add-session/AddSessionPicker.tsx';
+import { mountAgentSignInDialog } from './dialogs/AgentSignInDialog.tsx';
+import type { AgentSignInView, SignInLogin } from './dialogs/AgentSignInDialog.tsx';
+import { createSyncedSignal } from './ui/store-signal.ts';
 import agentAccountAddAction from './state/actions/agent-account-add.ts';
 import agentAccountCancelAction from './state/actions/agent-account-cancel.ts';
 import agentAccountCodeAction from './state/actions/agent-account-code.ts';
@@ -23,8 +25,6 @@ import { onSessionTick } from './session-card/session-tick.ts';
 import { formatAgo } from './poll-ago.ts';
 import { formatTrailOffset, trailContentKey, trailStatusText, trailTimelineRows } from './radar/radar-core.ts';
 import type { InvestigationView } from './radar/radar-core.ts';
-
-type SignInLogin = Pick<AgentLoginStatus, 'state' | 'verificationUrl' | 'userCode' | 'needsPastedCode'>;
 
 interface SignInDialogBinding {
   title: string;
@@ -57,71 +57,42 @@ function remoteSetupFailureText(failure: ActionFailure): string {
   return reply.type === 'start-remote-setup-result' && reply.error ? reply.error : 'The setup session did not start.';
 }
 
+const SIGN_IN_TITLE_ID = 'agent-connect-title';
+
+function signInViewOf(binding: SignInDialogBinding): AgentSignInView {
+  return { summary: binding.summary(), login: binding.readLogin() };
+}
+
 function mountSignInDialog(binding: SignInDialogBinding) {
   const { dialog, close } = createModalOverlay();
-  dialog.innerHTML = agentConnectHTML;
-  applyDialogAria(dialog, 'agent-connect-title');
-  query(dialog, '#agent-connect-title').textContent = binding.title;
-  query(dialog, '#agent-connect-intro').textContent = binding.intro;
-  const stateEl = query(dialog, '#agent-connect-state');
-  const stepsEl = query(dialog, '#agent-connect-steps');
-  const linkEl = queryTag(dialog, '#agent-connect-link', 'a');
-  const codeRowEl = query(dialog, '#agent-connect-code-row');
-  const codeEl = query(dialog, '#agent-connect-code');
-  const pasteLabelEl = query(dialog, '#agent-connect-paste-label');
-  const pasteInput = markAsNotCredential(queryTag(dialog, '#agent-connect-paste', 'input'));
-  const errorEl = query(dialog, '#agent-connect-error');
-  const closeButton = button({ variant: 'secondary', label: 'Close' });
-  const stopButton = button({ variant: 'secondary', label: 'Stop sign-in', hidden: true });
-  const submitButton = button({ variant: 'primary', label: 'Submit code', hidden: true });
-  const startButton = button({ variant: 'primary', label: 'Start sign-in' });
-  query(dialog, '#agent-connect-actions').append(closeButton, stopButton, submitButton, startButton);
-
-  function render() {
+  applyDialogAria(dialog, SIGN_IN_TITLE_ID);
+  const view = createSyncedSignal(signInViewOf(binding));
+  const showLatest = () => { view.update(signInViewOf(binding)); };
+  const unsubscribe = binding.subscribe(() => {
     if (!dialog.isConnected) {
       unsubscribe();
       return;
     }
-    const login = binding.readLogin();
-    const isConnecting = login?.state === 'connecting';
-    stateEl.textContent = binding.summary();
-    startButton.hidden = isConnecting || (binding.hidesStartWhenSignedIn && login?.state === 'signed-in');
-    stopButton.hidden = !isConnecting;
-    const verificationUrl = isConnecting ? login.verificationUrl : null;
-    stepsEl.hidden = verificationUrl === null;
-    linkEl.href = verificationUrl ?? '';
-    linkEl.textContent = verificationUrl ?? '';
-    codeRowEl.hidden = !login?.userCode;
-    codeEl.textContent = login?.userCode ?? '';
-    const needsPastedCode = isConnecting && login.needsPastedCode;
-    pasteLabelEl.hidden = !needsPastedCode;
-    submitButton.hidden = !needsPastedCode;
-  }
-
-  async function run(request: () => Promise<string | null>, pressedButton: HTMLButtonElement) {
-    pressedButton.disabled = true;
-    errorEl.textContent = '';
-    const error = await request();
-    if (error) errorEl.textContent = error;
-    pressedButton.disabled = false;
-    render();
-  }
-
-  startButton.addEventListener('click', () => { void run(binding.start, startButton); });
-  stopButton.addEventListener('click', () => { void run(binding.cancel, stopButton); });
-  submitButton.addEventListener('click', () => {
-    const code = pasteInput.value;
-    pasteInput.value = '';
-    void run(() => binding.submitCode(code), submitButton);
+    showLatest();
   });
-  pasteInput.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    submitButton.click();
+  const thenShowLatest = async (request: Promise<string | null>): Promise<string | null> => {
+    const error = await request;
+    showLatest();
+    return error;
+  };
+  mountAgentSignInDialog(dialog, {
+    titleId: SIGN_IN_TITLE_ID,
+    title: binding.title,
+    intro: binding.intro,
+    hidesStartWhenSignedIn: binding.hidesStartWhenSignedIn,
+    view,
+    actions: {
+      start: () => thenShowLatest(binding.start()),
+      cancel: () => thenShowLatest(binding.cancel()),
+      submitCode: (code) => thenShowLatest(binding.submitCode(code)),
+      close,
+    },
   });
-  closeButton.addEventListener('click', close);
-  const unsubscribe = binding.subscribe(render);
-  render();
   binding.refresh();
 }
 

@@ -36,6 +36,7 @@ import { verifyAddSessionPicker } from './add-session-picker.ts';
 import { verifyFirstRun } from './first-run.ts';
 import { verifyHealthMonitor } from './health-monitor.ts';
 import { verifyTracePanel } from './trace-panel.ts';
+import { verifyAgentSignIn } from './agent-sign-in.ts';
 import { verifyHeaderTabs } from './header-tabs.ts';
 import { verifyPaneLayout } from './pane-layout.ts';
 import { verifyLazyViews } from './lazy-views.ts';
@@ -1846,6 +1847,11 @@ export async function runCase({
       const check = await verifyFirstRun({ page: viewer.page, faults: viewer.controlFaults, removeSession: async () => (await runRemoveSession(viewer, sessionId)).ok, shotPrefix: path.join(artifacts.shotsDir, key) });
       if (!check.ok) return failedOutcome('first-run', check.detail);
       return passedOutcome('first-run', check.detail);
+    }
+    if (step.kind === 'assert-agent-sign-in') {
+      const check = await verifyAgentSignIn({ page: viewer.page, faults: viewer.controlFaults, shotPrefix: path.join(artifacts.shotsDir, key) });
+      if (!check.ok) return failedOutcome('agent-sign-in', check.detail);
+      return passedOutcome('agent-sign-in', check.detail);
     }
     if (step.kind === 'assert-trace-panel') {
       const check = await verifyTracePanel({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
