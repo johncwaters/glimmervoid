@@ -1195,6 +1195,7 @@ function openImageViewer(pressedImage: PressedImage): void {
   function walkToward(direction: { x: number; y: number }): boolean {
     const neighbour = shown.pressedImage.boxId ? wiredNeighbourOf(shown.pressedImage.boxId, direction) : null;
     if (!neighbour) return false;
+    const didShownMediaHoldFocus = shown.enlargedMedia.contains(document.activeElement);
     shown.listening.abort();
     shown.enlargedMedia.remove();
     const neighbourMedia = pressedMediaOf(neighbour);
@@ -1202,6 +1203,7 @@ function openImageViewer(pressedImage: PressedImage): void {
     shown = { pressedImage: neighbour, media: neighbourMedia, enlargedMedia: enlargedMediaOf(neighbour, neighbourMedia, neighbourListening.signal), listening: neighbourListening };
     viewerSizing.takeNewPage();
     showEnlargedMedia();
+    if (didShownMediaHoldFocus) viewerPanel.focus();
     return true;
   }
 
