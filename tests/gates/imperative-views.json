@@ -14,7 +14,6 @@
   "public/chat/chat-activity.ts",
   "public/chat/chat-cards.ts",
   "public/dialogs.ts",
-  "public/focus-view/focus-view.ts",
   "public/github/lane-read-token-step.ts",
   "public/github/my-prs-panel.ts",
   "public/github/pr-status-icon.ts",

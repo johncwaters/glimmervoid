@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ConsoleMessage, Locator, Page } from 'playwright-core';
 import type { ControlFaultController } from './continuity.ts';
+import { saveTheme } from './card-chrome.ts';
 import { removeCards } from './rail-parity.ts';
 
 const STEP_TIMEOUT_MS = 20_000;
@@ -10,6 +11,9 @@ const LOADER_URL = '/onboarding/first-run-loader.ts';
 const DEFINE_COLLECTION_URL = '/state/define-collection.ts';
 const CONTROL_WS_URL = '/control-ws.ts';
 const HOST_READY_CHANGES_URL = '/host-ready/host-ready-changes.ts';
+const UI_STATE_URL = '/ui-state-core.ts';
+const FOCUS_VIEW_URL = '/focus-view/focus-view.ts';
+const NO_SESSION_THEME_IDS = ['glimmer-light', 'glimmer'];
 const HOST_READY_TEXTS = ['Harness host state one', 'Harness host state two', 'Harness host state three'] as const;
 const HOME_MARK = 'data-harness-first-run-home';
 const REFUSED_TEXT = 'refused by the harness';
@@ -238,6 +242,29 @@ function duplicateStepReports(frames: readonly TelemetryFrame[]): string[] {
   return duplicates;
 }
 
+async function verifyNoSessionSelected(page: Page, shotPrefix: string): Promise<void> {
+  if (await page.evaluate(() => document.documentElement.dataset.layout === 'phone')) return;
+  await page.evaluate(async ({ uiStateUrl, focusViewUrl }) => {
+    const { uiState } = await import(uiStateUrl) as { uiState: { dispatch: (action: 'focusSession', sessionId: null) => void } };
+    const focusView = await import(focusViewUrl) as { refreshFocusRoster: () => void };
+    uiState.dispatch('focusSession', null);
+    focusView.refreshFocusRoster();
+  }, { uiStateUrl: UI_STATE_URL, focusViewUrl: FOCUS_VIEW_URL });
+  const empty = page.locator('#focus-center .focus-empty');
+  await empty.waitFor({ timeout: STEP_TIMEOUT_MS });
+  const title = empty.locator('.focus-empty-title');
+  const description = empty.locator('.focus-empty-desc');
+  assert.equal(await title.isVisible() ? await title.textContent() : null, 'No session selected', 'with sessions and none focused, the center names that no session is selected');
+  assert.equal(await description.isVisible() ? await description.textContent() : null, 'Select a session from the rail on the left to focus it here.', 'with sessions and none focused, the center says how to pick one');
+  assert.equal(await empty.locator('.first-run-checklist').isVisible(), false, 'with sessions, the first-run checklist stays hidden');
+  const startingThemeId = await saveTheme(page, NO_SESSION_THEME_IDS[0] ?? '');
+  for (const themeId of NO_SESSION_THEME_IDS) {
+    await saveTheme(page, themeId);
+    await empty.screenshot({ path: `${shotPrefix}--no-session-${themeId}.png` });
+  }
+  if (startingThemeId !== null) await saveTheme(page, startingThemeId);
+}
+
 export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }: FirstRunOptions): Promise<FirstRunCheckResult> {
   const relayTearPhases: string[] = [];
   let phase = 'load';
@@ -274,6 +301,9 @@ export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }
   const shoot = (name: string) => checklist.screenshot({ path: `${shotPrefix}--first-run-${name}.png` });
   try {
     await watchTelemetry(page);
+    phase = 'no session selected';
+    await verifyNoSessionSelected(page, shotPrefix);
+    phase = 'load';
     assert.equal(await removeSession(), true, 'the seeded session is removed');
     await removeCards(page, false, '');
     await checklist.waitFor({ timeout: STEP_TIMEOUT_MS });

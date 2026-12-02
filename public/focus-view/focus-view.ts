@@ -1,6 +1,6 @@
 import { borrowCard, getBorrowedCardId, releaseCard } from '../card-host.ts';
 import { wireColumnResizer } from '../column-resizer.ts';
-import { adoptElement, el, releaseElement } from '../dom-helpers.ts';
+import { adoptElement, releaseElement } from '../dom-helpers.ts';
 import { renderStatusLegend } from '../status-legend.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
 import { getRestorableSessionId, isSessionShown, quickAddSession, readSessionRows, requestSessionOpen, requestSessionRemoval, selectSession, undoPendingClose } from '../session-actions.ts';
@@ -27,6 +27,9 @@ import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
+import { mountFocusCenter } from './FocusCenter.tsx';
+import type { FocusCenterFacts } from './focus-center-core.ts';
+import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
 import type { SessionRowSource, SessionRowSplit, SessionRowView } from '../SessionRow.tsx';
@@ -86,8 +89,7 @@ const isUnsplitOver = createSyncedSignal(false);
 const isFoldMotion = createSyncedSignal(false);
 let unsplitAfterSessionId: string | null = null;
 let emptyEl: HTMLElement | null = null;
-let emptyTitleEl: HTMLElement | null = null;
-let emptyDescEl: HTMLElement | null = null;
+const centerFacts = createSyncedSignal<FocusCenterFacts>({ hasCenter: false, hasSessions: false });
 
 let active = false;
 let isAttentionJumpActivating = false;
@@ -222,22 +224,16 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   }, railGroups.read, isUnsplitOver.read, railTabStop.read, isFoldMotion.read);
   wireRailResizer(resizer);
 
-  emptyEl = el('div', 'focus-empty');
-  emptyEl.innerHTML = '<p class="focus-empty-title"></p>'
-    + '<p class="focus-empty-desc"></p>';
-  emptyTitleEl = emptyEl.querySelector<HTMLElement>('.focus-empty-title');
-  emptyDescEl = emptyEl.querySelector<HTMLElement>('.focus-empty-desc');
-
   paneLayout = createPaneLayout();
   cardSlotEl = paneLayout.windowOf('terminal').body;
   paneLayout.windowOf('board').body.tabIndex = -1;
   paneLayout.onPaneDrag(paintUnsplitSlot);
+  paneLayout.onPaneFocus(notePaneFocused);
   paneLayout.acceptOutsideDrops({ paneOfDrag: shellPaneOfDrag, onDrop: dropDraggedShellOnFocused });
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
-  mountedCenter.append(emptyEl, paneLayout.element);
-  mountedCenter.addEventListener('focusin', onCenterFocusIn);
+  mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();
   });
@@ -313,9 +309,8 @@ function detachShell(hostId: string) {
   saveShellSplits(closeSplit(splitShellBySession, hostId));
 }
 
-function onCenterFocusIn(event: FocusEvent) {
-  const pane = event.target instanceof Element ? event.target.closest<HTMLElement>('.pane-group')?.dataset.pane : undefined;
-  if ((pane !== 'terminal' && pane !== 'board' && pane !== 'shell') || pane === activePane) return;
+function notePaneFocused(pane: Pane) {
+  if (pane === activePane) return;
   activePane = pane;
   repaintRailSplits();
 }
@@ -1061,19 +1056,13 @@ function focusSession(requestedId: string) {
 }
 
 function updateCenter() {
-  if (!emptyEl || !emptyTitleEl || !emptyDescEl) return;
+  if (!emptyEl) return;
   const centeredId = getFocusedSessionId();
-  const has = Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId));
-  const hasSessions = sessionUIs.size > 0;
-  writeHiddenIfChanged(emptyEl, has);
-  if (paneLayout) writeHiddenIfChanged(paneLayout.element, !has);
-  showFirstRunChecklist(emptyEl, !hasSessions);
-  writeHiddenIfChanged(emptyTitleEl, !hasSessions);
-  writeHiddenIfChanged(emptyDescEl, !hasSessions);
-  if (has || !hasSessions) return;
-
-  writeTextIfChanged(emptyTitleEl, 'No session selected');
-  writeTextIfChanged(emptyDescEl, 'Select a session from the rail on the left to focus it here.');
+  const nextFacts = { hasCenter: Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId)), hasSessions: sessionUIs.size > 0 };
+  centerFacts.update((previous) => (isSameCenterFacts(previous, nextFacts) ? previous : nextFacts));
+  flush();
+  if (paneLayout) writeHiddenIfChanged(paneLayout.element, !nextFacts.hasCenter);
+  showFirstRunChecklist(emptyEl, !nextFacts.hasSessions);
 }
 
 export function setFocusMergeStatus(id: unknown, mergeStatus: unknown) {

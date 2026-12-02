@@ -613,7 +613,7 @@ async function verifyTitleEditor({ page, faults, sessionId, shotPrefix }: CardCh
 const PHONE_BAR_TITLES = [null, 'Fix login redirect', 'Retry failed billing exports from the queue and report each batch that still fails'];
 const PHONE_BAR_THEME_IDS = ['glimmer-light', 'glimmer'];
 
-async function saveTheme(page: Page, themeId: string): Promise<string | null> {
+export async function saveTheme(page: Page, themeId: string): Promise<string | null> {
   return page.evaluate(async ({ themeUrl, prefsUrl, savedThemeId }) => {
     const theme = await import(themeUrl) as { applyTheme: (themeId: string) => void; currentThemeColors: () => { id: string | null } };
     const prefs = await import(prefsUrl) as { setThemeId: (themeId: string) => void };

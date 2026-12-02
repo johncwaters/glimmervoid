@@ -34,6 +34,7 @@ export interface PaneLayout {
   windowOf: (pane: Pane) => PaneSlots;
   showPanes: (shownPanes: ReadonlySet<Pane>) => void;
   onPaneDrag: (listener: (draggedPane: Pane | null) => void) => void;
+  onPaneFocus: (listener: (pane: Pane) => void) => void;
   draggedPane: () => Pane | null;
   acceptOutsideDrops: (source: OutsidePaneDrop) => void;
 }
@@ -60,6 +61,7 @@ interface PaneWindowProps {
   onDragEnd: () => void;
   onDragOver: (event: DragEvent, element: HTMLElement) => void;
   onDragLeave: () => void;
+  onFocusIn: () => void;
   onDrop: (event: DragEvent, element: HTMLElement) => void;
 }
 
@@ -81,6 +83,7 @@ function PaneWindow(props: PaneWindowProps): JSX.Element {
         if (event.target instanceof Element && event.target.closest('.pane-header')) props.onDragStart(event);
       }}
       onDragEnd={() => props.onDragEnd()}
+      onFocusIn={() => props.onFocusIn()}
       onDragOver={(event) => props.onDragOver(event, event.currentTarget)}
       onDragLeave={(event) => {
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
@@ -157,6 +160,7 @@ export function createPaneLayout(): PaneLayout {
   const dropTarget = createSyncedSignal<DropTarget | null>(null);
   const slotsByPane = new Map<Pane, PaneSlots>();
   const paneDragListeners: ((draggedPane: Pane | null) => void)[] = [];
+  const paneFocusListeners: ((pane: Pane) => void)[] = [];
   let draggedPane: Pane | null = null;
   let outsideDrop: OutsidePaneDrop | null = null;
 
@@ -208,6 +212,7 @@ export function createPaneLayout(): PaneLayout {
           setDraggedPane(pane);
         }}
         onDragEnd={() => setDraggedPane(null)}
+        onFocusIn={() => { for (const listener of paneFocusListeners) listener(pane); }}
         onDragOver={(event, paneElement) => {
           if (incomingPaneOver(pane, event) === null) return;
           event.preventDefault();
@@ -258,6 +263,7 @@ export function createPaneLayout(): PaneLayout {
       flush();
     },
     onPaneDrag: (listener) => { paneDragListeners.push(listener); },
+    onPaneFocus: (listener) => { paneFocusListeners.push(listener); },
     draggedPane: () => draggedPane,
     acceptOutsideDrops: (source) => { outsideDrop = source; },
   };
