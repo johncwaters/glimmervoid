@@ -116,8 +116,8 @@ export function buildSessionRow(extraClassName = '') {
   return { row, refs };
 }
 
-export function wrapSessionRow(row: HTMLElement, removeLabel: string, onRemove: () => void, onUndoRemove: () => void) {
-  const item = el('div', 'session-row-item');
+export function wrapSessionRow(row: HTMLElement, removeLabel: string, onRemove: () => void, onUndoRemove: () => void, itemTag: 'li' | 'div' = 'div') {
+  const item = el(itemTag, 'session-row-item');
   const removeButton = button({ variant: 'icon', size: 'small', label: removeLabel, icon: createLineIcon(CLOSE_ICON_PATH), action: 'remove-session', onClick: (event) => {
     event.stopPropagation();
     onRemove();

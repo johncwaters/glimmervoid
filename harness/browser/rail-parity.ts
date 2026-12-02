@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Page } from 'playwright-core';
 
@@ -395,6 +396,27 @@ async function probeMidDrag(page: Page, shot: (name: string) => Promise<void>): 
   return { marked, markedAfter, log: await readRailLog(page) };
 }
 
+async function listMarkupFaults(page: Page, isPhone: boolean): Promise<string[]> {
+  return page.evaluate((rootSelector) => {
+    const root = document.querySelector(rootSelector);
+    if (!root) return [`no ${rootSelector}`];
+    const nameOf = (element: Element) => element.querySelector('.session-row')?.getAttribute('data-id') ?? element.className;
+    const phoneRows = [...root.querySelectorAll('.phone-board-group-rows .session-row-item')];
+    const emptyFaults = rootSelector === '.phone-board' && phoneRows.length === 0 ? ['no phone Board rows'] : [];
+    const rowFaults = phoneRows.flatMap((item) => {
+      const list = item.parentElement;
+      if (item.tagName !== 'LI' || list?.tagName !== 'UL') return [`${nameOf(item)} is ${item.tagName} in ${list?.tagName}`];
+      const offset = Math.round(item.getBoundingClientRect().left - list.getBoundingClientRect().left);
+      return offset === 0 ? [] : [`${nameOf(item)} starts ${offset}px in from its list`];
+    });
+    const listboxFaults = [...root.querySelectorAll('[role="listbox"] li')].map((item) => `${nameOf(item)} is an li in a listbox`);
+    const phoneFaults = [...root.querySelectorAll('.phone-board-group-rows')].flatMap((list) => [list, ...list.children])
+      .filter((element) => element.hasAttribute('role'))
+      .map((element) => `${nameOf(element)} on the phone Board has role ${element.getAttribute('role')}`);
+    return [...emptyFaults, ...rowFaults, ...listboxFaults, ...phoneFaults];
+  }, isPhone ? '.phone-board' : '#focus-rail');
+}
+
 async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<unknown> {
   await page.locator(pillSelector(realSessionId)).click();
   const header = page.locator('.pane-group[data-pane="board"] > .pane-header');
@@ -416,6 +438,7 @@ async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: 
     const element = document.querySelector('.rail-unsplit-slot');
     return element ? { text: element.textContent, isOver: element.hasAttribute('data-over'), after: element.previousElementSibling?.querySelector('.session-row')?.hasAttribute('data-split') ?? null, parent: element.parentElement?.className } : null;
   });
+  assert.deepEqual(await listMarkupFaults(page, false), [], 'with the unsplit slot shown, the rail listbox holds no li');
   await shot('unsplit-slot');
   await page.mouse.up();
   await page.waitForTimeout(SETTLE_MS);
@@ -462,6 +485,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
   await seedFixture(page, fixtureSessions(12));
   if (!isPhone) recorded.seedLog = await readRailLog(page);
   await shot('twelve-sessions');
+  assert.deepEqual(await listMarkupFaults(page, isPhone), [], 'phone Board rows are li in a ul with no roles, flush with the list; the rail listbox holds no li');
   if (!isPhone) {
     recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
     recorded.fold = await probeFold(page, shot);

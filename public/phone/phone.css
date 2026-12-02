@@ -61,6 +61,7 @@ html[data-layout="phone"] .notice::after { content: ""; order: 1; flex-basis: 10
   overscroll-behavior: contain;
 }
 
+.phone-board-group-rows { margin: 0; padding: 0; list-style: none; }
 html[data-layout="phone"] .phone-board-group-rows:empty { display: none; }
 html[data-layout="phone"] .attention-banner { position: relative; flex: 0 0 auto; width: auto; margin: 0 8px 8px; }
 html[data-layout="phone"] .attention-banner-jump-row { min-height: 44px; }

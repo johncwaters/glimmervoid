@@ -27,7 +27,7 @@ const projectPathOf = (row: BoardRow) => row.ui.path;
 
 interface GroupRefs {
   updateHeader: (group: RosterGroupHeaderModel) => void;
-  rows: HTMLDivElement;
+  rows: HTMLUListElement;
 }
 
 export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelectSession?: (id: string) => void; shownSessionId?: () => string | null }) {
@@ -73,7 +73,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
 
   const rowById = new Map<string, HTMLButtonElement>();
   const groupSectionByKey = new Map<string, HTMLElement>();
-  const rowState = new WeakMap<HTMLButtonElement, { refs: SessionRowRefs; item: HTMLDivElement }>();
+  const rowState = new WeakMap<HTMLButtonElement, { refs: SessionRowRefs; item: HTMLElement }>();
   const groupRefs = new WeakMap<HTMLElement, GroupRefs>();
   const orderKeys = new WeakMap<HTMLElement, string>();
   const groupKeyBySessionId = new Map<string, string>();
@@ -85,8 +85,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     const { row, refs } = buildSessionRow();
     row.dataset.id = id;
     row.addEventListener('click', () => selectSession(id));
-    const { item } = wrapSessionRow(row, 'Remove session', () => requestSessionRemoval(id), () => undoPendingClose(id));
-    item.setAttribute('role', 'listitem');
+    const { item } = wrapSessionRow(row, 'Remove session', () => requestSessionRemoval(id), () => undoPendingClose(id), 'li');
     rowState.set(row, { refs, item });
     return row;
   }
@@ -94,8 +93,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
   function buildGroup(group: RosterGroup<BoardRow>) {
     const section = el('section', 'phone-board-group');
     const updateHeader = mountRosterGroupHeader(section, rosterGroupHeaderModel(group), quickAddSession);
-    const rows = el('div', 'phone-board-group-rows');
-    rows.setAttribute('role', 'list');
+    const rows = el('ul', 'phone-board-group-rows');
     section.append(rows);
     groupRefs.set(section, { updateHeader, rows });
     return section;
