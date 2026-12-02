@@ -266,6 +266,9 @@ function describeStopNote({ childName, state, lastMessage }: { childName: string
   return `${summary}. Its last message:\n${shownMessage}`;
 }
 
+const FREE_TEXT_OPTION_TEXT = 'answer in your own words';
+const FREE_TEXT_EXAMPLE_ANSWER = '<your answer>';
+
 function describeQuestionNote(childName: string, childRef: string, approval: ConversationApproval): string {
   const answerCommand = `glimmervoid answer ${childRef} ${approval.requestId}`;
   const operatorLine = `Or pass it to the operator: ${answerCommand} --operator`;
@@ -273,8 +276,8 @@ function describeQuestionNote(childName: string, childRef: string, approval: Con
   if (approval.isSummaryTruncated || questions.length === 0) {
     return [`${childName} asks a question too large to answer here. Pass it to the operator: ${answerCommand} --operator`, approval.summary].join('\n');
   }
-  const questionLines = questions.map((question, index) => `${index + 1}. ${question.question} [${question.options.map((option) => option.label).join(' | ')}]`);
-  const exampleAnswers = Object.fromEntries(questions.map((question) => [question.question, question.options[0].label]));
+  const questionLines = questions.map((question, index) => `${index + 1}. ${question.question} [${question.options.length === 0 ? FREE_TEXT_OPTION_TEXT : question.options.map((option) => option.label).join(' | ')}]`);
+  const exampleAnswers = Object.fromEntries(questions.map((question) => [question.question, question.options[0]?.label ?? FREE_TEXT_EXAMPLE_ANSWER]));
   const fullNote = [
     `${childName} asks:`,
     ...questionLines,

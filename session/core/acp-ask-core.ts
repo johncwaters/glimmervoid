@@ -3,7 +3,7 @@ import type { PermissionOption, PermissionOptionKind, ToolKind } from "@agentcli
 import { ConversationQuestion } from "../../shared/contracts/session.ts";
 import type { ConversationAnswers, ConversationApproval, PermissionDecision } from "../../shared/contracts/session.ts";
 import { isRecord, parseJsonOrNull } from "../../shared/coerce.ts";
-import { claudePermissionApprovalFor } from "./claude-approval-core.ts";
+import { claudePermissionApprovalFor, isMarkedSecret } from "./claude-approval-core.ts";
 import type { DriverPermissionOutcome, DriverQuestionAnswer } from "../drivers/driver.ts";
 
 type AcpPermissionChoice = "allow" | "deny";
@@ -134,6 +134,7 @@ function questionFormOf(agentId: string, facts: AcpQuestionFacts): AcpQuestionFo
   const schema = RequestedSchema.safeParse(facts.requestedSchema);
   if (!schema.success) return null;
   const entries = Object.entries(schema.data.properties);
+  if (entries.some(([, value]) => isMarkedSecret(value))) return null;
   const choiceEntries = entries.flatMap(([key, value]) => {
     const choice = ChoiceProperty.safeParse(value);
     return choice.success ? [{ key, choice: choice.data }] : [];

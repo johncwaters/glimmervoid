@@ -139,15 +139,19 @@ async function replayWithOperator(
       if (stopReasons.length === promptCount) resolveTurns();
     });
   });
-  await session.start();
-  if (endsOnExit) await exited;
-  if (!endsOnExit) await turnsDone;
-  await waitFor(() => answersReceivedBy(receivedLogPath).length >= wireAnswerCount, "the replay agent received every answer", 5000);
-  const approvalAtEnd = session._conversationApproval;
-  session.kill();
-  await exited;
-  const saneYoloAfterExit = session.saneYolo;
-  session.destroy();
+  let saneYoloAfterExit = false;
+  let approvalAtEnd: ConversationApproval | null = null;
+  try {
+    await session.start();
+    await (endsOnExit ? exited : turnsDone);
+    await waitFor(() => answersReceivedBy(receivedLogPath).length >= wireAnswerCount, "the replay agent received every answer", 5000);
+    approvalAtEnd = session._conversationApproval;
+  } finally {
+    session.kill();
+    await exited;
+    saneYoloAfterExit = session.saneYolo;
+    session.destroy();
+  }
   return {
     approvals,
     stopReasons,
@@ -436,6 +440,16 @@ test("a Codex async question still open at turn-end stays held for the operator 
   assert.deepEqual(statesObserved, [STATES.WAITING, STATES.COMPLETE]);
   assert.deepEqual(replay.answersOnWire, recordedClientAnswers(codexQuestion));
   assert.equal(replay.approvalAtEnd, null);
+});
+
+test("a Codex question over ACP that Codex marks secret is declined on the wire and never held for a parent or the operator", { timeout: 30_000 }, async () => {
+  const codexQuestion = path.join(RECORDINGS, "codex", "question.jsonl");
+  const secretQuestion = derivedRecording(codexQuestion, (lines) => lines
+    .filter((line) => !(line.includes('"direction":"client->agent"') && line.includes('"action":"accept"')))
+    .map((line) => line.replace('"isOther":true,"isSecret":false', '"isOther":true,"isSecret":true')));
+  const replay = await replayWithOperator("codex", secretQuestion, (approval, session) => session.decideConversationApproval(approval.requestId, "deny"), { wireAnswerCount: 1 });
+  assert.deepEqual(replay.approvals, [], "a secret Codex question is never held");
+  assert.deepEqual(replay.answersOnWire, [{ action: "decline" }]);
 });
 
 test("Codex over ACP uses a generated ACP CODEX_HOME with zero PTY status hooks and never writes the operator's real config.toml", { timeout: 30_000 }, async () => {

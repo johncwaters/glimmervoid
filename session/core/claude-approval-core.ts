@@ -9,6 +9,7 @@ import { PLAN_GATE_HOOK_EVENT } from '../../shared/contracts/plan-gate.ts';
 import type { ConversationAnswers, ConversationApproval } from '../../shared/contracts/session.ts';
 import type { PreToolDenyReply } from '../../shared/contracts/refocus.ts';
 import { preToolDenyReply } from './pack-hook-core.ts';
+import { isRecord } from '../../shared/coerce.ts';
 
 const MAIN_AGENT_KEY = '';
 const HOLD_KEEPING_HOOK_EVENTS: ReadonlySet<string> = new Set([
@@ -79,8 +80,19 @@ function boundedSummary(summary: string): { summary: string; isSummaryTruncated:
 function conversationQuestionShapeOf(question: unknown): unknown {
   if (typeof question !== 'object' || question === null) return question;
   const fields: Record<string, unknown> = { ...question };
-  const options = Array.isArray(fields.options) ? fields.options.map((option: unknown) => (typeof option === 'string' ? { label: option } : option)) : fields.options;
+  const options = Array.isArray(fields.options) ? fields.options.map((option: unknown) => (typeof option === 'string' ? { label: option } : option)) : [];
   return { ...fields, options, multiSelect: fields.multiSelect ?? fields.is_multi_select };
+}
+
+export function isMarkedSecret(questionField: unknown): boolean {
+  if (!isRecord(questionField)) return false;
+  const codexMeta = isRecord(questionField._meta) && isRecord(questionField._meta.codex) ? questionField._meta.codex : {};
+  return [questionField.isSecret, questionField.is_secret, codexMeta.isSecret].includes(true);
+}
+
+export function asksForSecret(request: ClaudePermissionRequest): boolean {
+  const askedQuestions: unknown[] = Array.isArray(request.toolInput.questions) ? request.toolInput.questions : [];
+  return askedQuestions.some(isMarkedSecret);
 }
 
 export function claudeApprovalFor(request: ClaudePermissionRequest, requestId: string): ConversationApproval {

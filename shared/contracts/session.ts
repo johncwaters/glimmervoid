@@ -55,7 +55,7 @@ export const ConversationQuestion = z.object({
     label: z.string().min(1).max(200),
     description: z.string().max(CONVERSATION_QUESTION_MAX_CHARS).default(''),
     preview: z.string().default('').transform((preview) => preview.slice(0, CONVERSATION_OPTION_PREVIEW_MAX_CHARS)),
-  })).min(1).max(8),
+  })).max(8).default([]),
   multiSelect: z.boolean().default(false),
 });
 

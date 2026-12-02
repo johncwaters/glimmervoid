@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getAdapter } from "./adapters/index.ts";
 import type { ConversationAnswers, ConversationApproval, PermissionDecision } from "../shared/contracts/session.ts";
-import { claudeApprovalFor, isHoldReleasedByHookEvent, parseClaudePermissionRequest, questionAnswerReply, questionDismissedReplyFor } from "./core/claude-approval-core.ts";
+import { asksForSecret, claudeApprovalFor, isHoldReleasedByHookEvent, parseClaudePermissionRequest, questionAnswerReply, questionDismissedReplyFor } from "./core/claude-approval-core.ts";
 import type { ClaudeHookReply, ClaudePermissionRequest, QuestionHoldReply } from "./core/claude-approval-core.ts";
 import type { PlanDecision, PlanGate } from "../shared/contracts/plan-gate.ts";
 import { claudePlanDecisionReply, isExitPlanModeTool, nextPlanGate, planTextOfToolInput, shouldClearPlanGate } from "./core/plan-gate-core.ts";
@@ -139,7 +139,7 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
   function hold(payload: unknown, abandoned: AbortSignal): Promise<QuestionHoldReply | null> | null {
     if (!holdsQuestionsForParent) return null;
     const request = parseClaudePermissionRequest(payload);
-    if (!request || request.toolName !== questionToolName) return null;
+    if (!request || request.toolName !== questionToolName || asksForSecret(request)) return null;
     return holdForChat(request, (requestId) => claudeApprovalFor(request, requestId), abandoned, questionRepliesFor(request));
   }
 

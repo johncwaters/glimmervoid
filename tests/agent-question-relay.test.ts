@@ -200,16 +200,19 @@ function answeredDenial(reason: string): Record<string, unknown> {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
 }
 
-const RECORDED_QUESTION_BY_AGENT = [
+const CODEX_FREE_TEXT_QUESTION_INPUT = { questions: [{ header: 'README', id: 'readme_title', question: 'What should the README title be?', options: null }] };
+
+const RECORDED_QUESTION_BY_AGENT: { agent: string; variant?: string; fixture: string; event: string; toolInput?: Record<string, unknown>; answers: Record<string, string>; replyOf: (reason: string) => Record<string, unknown> }[] = [
   { agent: 'codex', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', answers: { 'Should the README be short or long?': 'short' }, replyOf: answeredDenial },
+  { agent: 'codex', variant: ' free-text', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', toolInput: CODEX_FREE_TEXT_QUESTION_INPUT, answers: { 'What should the README title be?': 'Glimmervoid in two lines' }, replyOf: answeredDenial },
   { agent: 'antigravity', fixture: 'v2-antigravity-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: (reason: string) => ({ decision: 'deny', reason }) },
   { agent: 'kimi', fixture: 'v2-kimi-ask-question.jsonl', event: 'pretooluse', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: answeredDenial },
   { agent: 'opencode', fixture: 'v2-opencode-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Which color do you prefer?': 'Blue' }, replyOf: answeredDenial },
   { agent: 'pi', fixture: 'v2-pi-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: answeredDenial },
 ];
 
-for (const { agent, fixture, event, answers, replyOf } of RECORDED_QUESTION_BY_AGENT) {
-  test(`a child on ${agent} has its recorded question held on its hook, relayed to the parent, and answered by the parent in what the hook relay prints`, async (context) => {
+for (const { agent, variant = '', fixture, event, toolInput, answers, replyOf } of RECORDED_QUESTION_BY_AGENT) {
+  test(`a child on ${agent} has its recorded${variant} question held on its hook, relayed to the parent, and answered by the parent in what the hook relay prints`, async (context) => {
     const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-question-relay-'));
     const factory = recordingSessionFactory();
     const parent = factory.makeSession({ id: 'parent', name: 'parent', path: projectPath });
@@ -256,14 +259,14 @@ for (const { agent, fixture, event, answers, replyOf } of RECORDED_QUESTION_BY_A
       const relayedText: string[] = [];
       const relayed = runHookRelay(
         [CONVERSATION_PERMISSION_HOOK_EVENT],
-        Readable.from([Buffer.from(JSON.stringify(recordedQuestionPayload(fixture, event)), 'utf8')]),
+        Readable.from([Buffer.from(JSON.stringify({ ...recordedQuestionPayload(fixture, event), ...(toolInput ? { tool_input: toolInput } : {}) }), 'utf8')]),
         { [HOOK_URL_ENV]: `${base}/hook/${child.id}` },
         { write: (text: string) => relayedText.push(text) },
       );
       for (let attempt = 0; attempt < 100 && child._conversationApproval === null; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20));
       const askId = heldAskIdOf(child);
       assert.ok(askId, `the ${agent} question is held for the parent`);
-      assert.deepEqual(child._conversationApproval?.questions?.map((question) => question.question), Object.keys(answers));
+      assert.deepEqual(child._conversationApproval?.questions?.map((question) => question.question), Object.keys(answers), `the ${agent}${variant} question texts reach the parent`);
       process.env[AGENT_URL_ENV] = `${base}/agent/${parent.id}?t=${parent.agentToken}`;
       context.mock.method(console, 'log', () => {});
       assert.equal(await runAgentApiCli(['answer', child.id, askId, JSON.stringify(answers)]), 0);
