@@ -1533,12 +1533,11 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
     name: 'health',
     show: async ({ page }) => {
       await setHealthFooterShown(page, true);
-      await page.evaluate(() => document.querySelector('.health-stats')?.replaceChildren());
       await ingestStoreMessage(page, { type: 'health-snapshot', stats: CONTINUITY_HEALTH_SNAPSHOT });
     },
     problem: ({ page }) => page.evaluate(() => {
       const footerText = document.querySelector('.health-footer:not([hidden]) .health-stats')?.textContent ?? '';
-      return footerText.includes('Uptime') ? null : `the health footer showed no snapshot: ${footerText}`;
+      return footerText.includes('1m 0s') ? null : `the health footer showed no snapshot: ${footerText}`;
     }),
     restore: ({ page }) => setHealthFooterShown(page, false),
   }),

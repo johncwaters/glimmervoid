@@ -41,7 +41,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/github/lane-read-token-step.ts': { el: 6, addEventListener: 2 },
     'public/github/my-prs-panel.ts': { el: 96, addEventListener: 7 },
     'public/github/session-pr-chips.ts': { el: 3, addEventListener: 1 },
-    'public/health-monitor.ts': { el: 6, addEventListener: 1 },
     'public/host-ready/host-ready-rows.ts': { el: 9, addEventListener: 0 },
     'public/mute-button.ts': { el: 0, addEventListener: 1 },
     'public/notifications.ts': { el: 2, addEventListener: 2 },

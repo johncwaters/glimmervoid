@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The health strip's open detail no longer redraws under you.** With debug mode on, a new health reading now updates the numbers in place instead of rebuilding the whole detail, so a selection or scroll in it stays put.
 - **The built-in local account is now called "Local login" and can be renamed.** Under Settings > Accounts, each agent's built-in CLI login now defaults to "Local login" instead of "This machine" and includes a Rename action in its row menu, saved in `config.json` under `agentLocalAccountLabels`.
 - **Spawned sessions run on their parent's account.** A session an agent spawns now uses the same Claude (or other agent) account as the session that spawned it, instead of this machine's own login, so a usage limit on one login no longer stalls every child. An agent can pick another account by its label in Settings > Accounts, or `machine` for this machine's login (`account` on the session tool, `glimmervoid spawn --account`). A child of a different agent uses that agent's default account.
 - **Any card you open on a board fills the board, not the whole window.** Clicking a picture, document, spreadsheet, page, video or deck card shows it over the board pane only, so a session beside the board stays in view and you can keep typing to it while you look. A Full screen button in the card's header or controls takes it full screen; press it again or Esc to come back to the board. Switching boards closes the card.
