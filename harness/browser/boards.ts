@@ -1077,7 +1077,13 @@ async function verifyBoardDoc(open: OpenBoard): Promise<void> {
   const editor = page.locator('.doc-editor');
   const paper = editor.locator('.doc-markup-paper');
   await paper.locator('.doc-markup-text', { hasText: 'First draft.' }).waitFor();
-  assert.deepEqual((await editor.getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent))).sort(), ['Close', 'Redo', 'Undo'], 'a document opens on the red pen paper with only its Close, Undo and Redo buttons');
+  const docFill = await editor.evaluate((node) => {
+    const boardHost = node.parentElement?.querySelector(':scope > .wb-canvas')?.getBoundingClientRect();
+    const shown = node.getBoundingClientRect();
+    return { isInBoardHost: node.parentElement?.classList.contains('boards-view') ?? false, matchesHost: !!boardHost && Math.abs(shown.width - boardHost.width) <= 1 && Math.abs(shown.height - boardHost.height) <= 1, isPageInert: [...document.body.children].some((child) => child instanceof HTMLElement && child.inert) };
+  });
+  assert.deepEqual(docFill, { isInBoardHost: true, matchesHost: true, isPageInert: false }, 'a clicked doc card fills the board pane and leaves the rest of the page usable');
+  assert.deepEqual((await editor.getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent))).sort(), ['Close', 'Full screen', 'Redo', 'Undo'], 'a board document opens on the red pen paper with Close, Full screen, Undo and Redo buttons');
   await paper.locator('.doc-markup-line[data-block="h1"] .doc-markup-text[data-inline="syntax"]', { hasText: '#' }).waitFor();
   await paper.locator('.doc-markup-text[data-inline="strong"]', { hasText: /^Bold$/ }).waitFor();
   const linkLabel = paper.locator('.doc-markup-text[data-inline="link"]', { hasText: /^the spec$/ });
@@ -1332,6 +1338,13 @@ async function verifyLinkedBoardSheet(open: OpenBoard, worktreePath: string): Pr
   const sheetEditor = page.locator('.wb-sheet-editor');
   const infraCell = sheetEditor.locator('revogr-data .rgCell', { hasText: /^1200$/ });
   await infraCell.waitFor();
+  const sheetFill = await sheetEditor.evaluate((node) => {
+    const boardHost = node.parentElement?.querySelector(':scope > .wb-canvas')?.getBoundingClientRect();
+    const shown = node.getBoundingClientRect();
+    return { isInBoardHost: node.parentElement?.classList.contains('boards-view') ?? false, matchesHost: !!boardHost && Math.abs(shown.width - boardHost.width) <= 1 && Math.abs(shown.height - boardHost.height) <= 1, isPageInert: [...document.body.children].some((child) => child instanceof HTMLElement && child.inert) };
+  });
+  assert.deepEqual(sheetFill, { isInBoardHost: true, matchesHost: true, isPageInert: false }, 'a clicked sheet card fills the board pane and leaves the rest of the page usable');
+  assert.equal(await sheetEditor.getByRole('button', { name: 'Full screen', exact: true }).count(), 1, 'the sheet viewer offers a Full screen button');
   await infraCell.dblclick();
   await sheetEditor.locator('revogr-edit input').fill('9999');
   await page.keyboard.press('Escape');

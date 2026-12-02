@@ -988,10 +988,12 @@ async function saveBoardSheet(boardId: string, boxId: string, sheetText: string,
 }
 
 function openBoardSheet(boardId: string, boxId: string): void {
+  const host = parts?.host;
   const box = heldBoardOf(boardId)?.elements.get(boxId);
-  if (box?.kind !== 'box') return;
+  if (!host || box?.kind !== 'box') return;
   const board = heldBoardOf(boardId);
   if (board && box.media?.link) refreshReviewOf(board);
+  const pane = openPaneViewer(host, () => {}, 'dialog wb-sheet-editor');
   openSheetEditor({
     title: box.title,
     media: () => sheetMediaOf(boardId, boxId),
@@ -1001,7 +1003,7 @@ function openBoardSheet(boardId: string, boxId: string): void {
       return linkState?.state === 'broken' ? `${linkState.text}, so this sheet is read-only until it is linked again or unlinked.` : null;
     },
     save: (sheetText, loadedAsset) => saveBoardSheet(boardId, boxId, sheetText, loadedAsset),
-  });
+  }, pane);
 }
 
 const VIEWER_WIDTH_BOUNDS = { minPx: 240, maxPx: BOARD_MEDIA_MAX_EDGE_PX };

@@ -114,7 +114,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/whiteboard/deck-frame.ts': { el: 0, addEventListener: 1 },
     'public/whiteboard/deck-viewer.ts': { el: 0, addEventListener: 3 },
     'public/whiteboard/media-zoom.ts': { el: 0, addEventListener: 8 },
-    'public/whiteboard/sheet-editor.ts': { el: 3, addEventListener: 5 },
+    'public/whiteboard/sheet-editor.ts': { el: 2, addEventListener: 3 },
     'public/your-day-tip.ts': { el: 0, addEventListener: 1 },
   },
   frozen: {

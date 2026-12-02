@@ -1,15 +1,20 @@
-import { createEffect, createSignal, onSettled } from 'solid-js';
+import { Show, createEffect, createSignal, onSettled } from 'solid-js';
 import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 
 interface MediaViewerHeaderActions {
   onDownload: () => void;
   onClose: () => void;
+  onSave?: () => void;
 }
+
+type SaveControlState = 'hidden' | 'disabled' | 'enabled';
 
 interface MediaViewerHeaderHandle {
   showTitle: (title: string) => void;
   showDownload: (isDownloadShown: boolean) => void;
+  showStatus: (text: string) => void;
+  showSave: (state: SaveControlState) => void;
 }
 
 function toggleFullScreen(viewerPanel: HTMLElement): void {
@@ -46,15 +51,24 @@ export function mountFullScreenButton(host: HTMLElement, target: HTMLElement, si
 }
 
 export function mountMediaViewerHeader(viewerPanel: HTMLElement, titleId: string, actions: MediaViewerHeaderActions): MediaViewerHeaderHandle {
-  const handle: MediaViewerHeaderHandle = { showTitle: () => {}, showDownload: () => {} };
+  const handle: MediaViewerHeaderHandle = { showTitle: () => {}, showDownload: () => {}, showStatus: () => {}, showSave: () => {} };
+  const hasSaveAction = Boolean(actions.onSave);
   mountIsland(viewerPanel, () => {
     const [title, setTitle] = createSignal('');
     const [isDownloadShown, setDownloadShown] = createSignal(false);
+    const [statusText, setStatusText] = createSignal('');
+    const [saveState, setSaveState] = createSignal<SaveControlState>('hidden');
     handle.showTitle = setTitle;
     handle.showDownload = setDownloadShown;
+    handle.showStatus = setStatusText;
+    handle.showSave = setSaveState;
     return (
       <div class="wb-image-viewer-header">
         <h3 class="dialog-title" id={titleId}>{title()}</h3>
+        <Show when={hasSaveAction}>
+          <span class="wb-sheet-editor-status" role="status">{statusText()}</span>
+          <Button variant="primary" label="Save" action="save-sheet" hidden={saveState() === 'hidden'} disabled={saveState() !== 'enabled'} onClick={() => actions.onSave?.()} />
+        </Show>
         <Button variant="secondary" label="Download" hidden={!isDownloadShown()} onClick={actions.onDownload} />
         {renderFullScreenButton(viewerPanel)}
         <Button variant="secondary" label="Close" onClick={actions.onClose} />

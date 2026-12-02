@@ -640,12 +640,12 @@
 .wb-image-viewer-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 8px 8px 8px 16px;
 }
 
-.wb-image-viewer .dialog-title {
+.wb-image-viewer-header > .dialog-title {
+  margin-right: auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -976,20 +976,34 @@
   }
 }
 
-.wb-sheet-editor {
+.boards-view > .wb-sheet-editor {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  z-index: 10;
   display: flex;
   flex-direction: column;
-  width: calc(100vw - 32px);
-  height: calc(100dvh - 32px);
+  width: auto;
   max-width: none;
+  min-height: 0;
   max-height: none;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.wb-sheet-editor:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
 }
 
 .wb-sheet-editor-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding-bottom: 8px;
+  padding: 0 16px 8px;
 }
 
 .wb-sheet-editor-tabs[hidden] {
@@ -1007,7 +1021,6 @@
 }
 
 .wb-sheet-editor-status {
-  margin-right: auto;
   align-self: center;
   color: var(--text-dim);
   font-size: var(--type-meta);
