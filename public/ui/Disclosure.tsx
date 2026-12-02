@@ -14,6 +14,7 @@ type DisclosureProps = {
   summaryClass?: string;
   bodyClass?: string;
   onToggle?: (open: boolean) => void;
+  dataAttributes?: Readonly<Record<`data-${string}`, string | undefined>>;
   children?: JSX.Element;
 };
 
@@ -50,6 +51,7 @@ export function Disclosure(props: DisclosureProps): JSX.Element {
 
   return (
     <details
+      {...props.dataAttributes}
       class={descriptor().className}
       data-marker={descriptor().marker}
       open={descriptor().open}

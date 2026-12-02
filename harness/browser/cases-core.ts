@@ -21,6 +21,7 @@ export type Step =
   | { kind: 'assert-add-session-picker'; viewer?: ViewerId }
   | { kind: 'assert-first-run'; viewer?: ViewerId }
   | { kind: 'assert-health-monitor'; viewer?: ViewerId }
+  | { kind: 'assert-trace-panel'; viewer?: ViewerId }
   | { kind: 'assert-header-tabs'; viewer?: ViewerId }
   | { kind: 'assert-lazy-views'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
@@ -871,6 +872,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'health-monitor',
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-health-monitor' }],
+  },
+  {
+    name: 'trace-panel',
+    viewports: ['phone-393', 'desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-trace-panel' }],
   },
   {
     name: 'self-check-must-fail',

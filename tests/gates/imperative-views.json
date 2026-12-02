@@ -47,7 +47,6 @@
   "public/signal.ts",
   "public/status-icon.ts",
   "public/status-legend.ts",
-  "public/trace-panel.ts",
   "public/ui/button.ts",
   "public/ui/checkbox.ts",
   "public/ui/copy-button.ts",

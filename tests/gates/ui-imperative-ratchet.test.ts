@@ -83,7 +83,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/state/seq-core.ts': { el: 0, addEventListener: 1 },
     'public/status-legend.ts': { el: 10, addEventListener: 0 },
     'public/status-paint.ts': { el: 0, addEventListener: 1 },
-    'public/trace-panel.ts': { el: 24, addEventListener: 2 },
     'public/ui/Dialog.tsx': { el: 0, addEventListener: 5 },
     'public/ui/button.ts': { el: 2, addEventListener: 1 },
     'public/ui/checkbox.ts': { el: 4, addEventListener: 2 },

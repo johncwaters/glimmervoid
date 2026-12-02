@@ -51,16 +51,6 @@ export function formatTurnMetrics(turn: TraceTurn): string {
   return `${rows}, ${tools}, ${errors}, ${bytes}, ${durationText}`;
 }
 
-interface TraceRebuildInputs {
-  hasSelectionChanged: boolean;
-  isRenderedTraceStale: boolean;
-  hasRenderedOnce: boolean;
-}
-
-export function shouldRebuildTraceView(inputs: TraceRebuildInputs): boolean {
-  return inputs.hasSelectionChanged || inputs.isRenderedTraceStale || !inputs.hasRenderedOnce;
-}
-
 export function traceSessionStartedAtMs(
   firstOffset: number,
   hasDroppedEarliestRows: boolean,

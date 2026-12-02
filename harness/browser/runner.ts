@@ -35,6 +35,7 @@ import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
 import { verifyAddSessionPicker } from './add-session-picker.ts';
 import { verifyFirstRun } from './first-run.ts';
 import { verifyHealthMonitor } from './health-monitor.ts';
+import { verifyTracePanel } from './trace-panel.ts';
 import { verifyHeaderTabs } from './header-tabs.ts';
 import { verifyPaneLayout } from './pane-layout.ts';
 import { verifyLazyViews } from './lazy-views.ts';
@@ -1845,6 +1846,11 @@ export async function runCase({
       const check = await verifyFirstRun({ page: viewer.page, faults: viewer.controlFaults, removeSession: async () => (await runRemoveSession(viewer, sessionId)).ok, shotPrefix: path.join(artifacts.shotsDir, key) });
       if (!check.ok) return failedOutcome('first-run', check.detail);
       return passedOutcome('first-run', check.detail);
+    }
+    if (step.kind === 'assert-trace-panel') {
+      const check = await verifyTracePanel({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
+      if (!check.ok) return failedOutcome('trace-panel', check.detail);
+      return passedOutcome('trace-panel', check.detail);
     }
     if (step.kind === 'assert-health-monitor') {
       const check = await verifyHealthMonitor({ page: viewer.page, isPhone: viewer.layout === 'phone', shotPrefix: path.join(artifacts.shotsDir, key) });
