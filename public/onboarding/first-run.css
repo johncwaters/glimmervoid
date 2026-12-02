@@ -519,7 +519,11 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
   flex-basis: 100%;
   align-items: center;
   gap: 8px;
-  margin-left: 21px;
+  margin-left: 29px;
+}
+
+[data-layout="phone"] .repo-roots-adder-repo-progress {
+  margin-left: 36px;
 }
 
 .repo-roots-adder-repo-progress[hidden] {

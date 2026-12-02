@@ -46,7 +46,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/mute-button.ts': { el: 0, addEventListener: 1 },
     'public/notifications.ts': { el: 2, addEventListener: 2 },
     'public/onboarding/first-run-checklist.ts': { el: 28, addEventListener: 10 },
-    'public/onboarding/repo-roots-adder.ts': { el: 27, addEventListener: 13 },
     'public/onboarding/setup-step.ts': { el: 9, addEventListener: 0 },
     'public/packs/pack-approval-content.ts': { el: 34, addEventListener: 0 },
     'public/packs/pack-bridge-host.ts': { el: 0, addEventListener: 1 },

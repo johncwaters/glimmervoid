@@ -20,6 +20,8 @@ type TextInputProps = TextFieldEventProps & {
   size?: TextInputSize;
   description?: string;
   listId?: string;
+  hidden?: boolean;
+  onFocus?: () => void;
   step?: string;
   min?: string;
   max?: string;
@@ -82,6 +84,7 @@ export function TextInput(props: TextInputProps): JSX.Element {
       aria-labelledby={descriptor().ariaLabelledBy}
       aria-description={props.description}
       list={props.listId}
+      hidden={props.hidden}
       step={props.step}
       min={props.min}
       max={props.max}
@@ -89,6 +92,7 @@ export function TextInput(props: TextInputProps): JSX.Element {
       onInput={(event) => props.onInput?.(event.currentTarget.value)}
       onChange={(event) => props.onChange?.(event.currentTarget.value)}
       onKeyDown={(event) => props.onKeyDown?.(event)}
+      onFocus={() => props.onFocus?.()}
       onBlur={() => props.onBlur?.()}
     />
   );

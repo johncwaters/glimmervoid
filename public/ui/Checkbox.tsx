@@ -1,6 +1,6 @@
 import { Show, createEffect, createMemo, createSignal, createUniqueId } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { choiceDescriptor } from './checkbox-core.ts';
+import { choiceDescriptor, writeChoiceProperties } from './checkbox-core.ts';
 
 type CommonChoiceProps = {
   label: JSX.Element;
@@ -12,6 +12,7 @@ type CommonChoiceProps = {
 };
 
 type CheckboxProps = CommonChoiceProps & {
+  indeterminate?: boolean;
   onChange?: (checked: boolean) => void;
 };
 
@@ -35,11 +36,8 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
   }));
 
   createEffect(
-    () => ({ input: inputElement(), value: descriptor().value }),
-    ({ input, value }) => {
-      if (!input || value === undefined) return;
-      input.value = value;
-    },
+    () => ({ input: inputElement(), choice: { value: descriptor().value, isMixed: props.indeterminate === true } }),
+    ({ input, choice }) => writeChoiceProperties(input, choice),
   );
 
   return (

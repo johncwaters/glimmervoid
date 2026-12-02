@@ -24,7 +24,6 @@
   "public/loading-unlock.ts",
   "public/notifications.ts",
   "public/onboarding/first-run-checklist.ts",
-  "public/onboarding/repo-roots-adder.ts",
   "public/onboarding/setup-step.ts",
   "public/packs/pack-approval-content.ts",
   "public/packs/pack-settings-view.ts",

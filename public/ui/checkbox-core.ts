@@ -45,3 +45,12 @@ export function choiceDescriptor(input: ChoiceDescriptorInput): ChoiceDescriptor
     ariaDescribedBy: hasHint ? input.hintId : undefined,
   };
 }
+
+export function writeChoiceProperties(
+  input: { value: string; indeterminate: boolean } | null,
+  choice: { value: string | undefined; isMixed: boolean },
+): void {
+  if (!input) return;
+  input.indeterminate = choice.isMixed;
+  if (choice.value !== undefined) input.value = choice.value;
+}

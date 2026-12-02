@@ -1,26 +1,22 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import { sendControlRequest } from '../control-ws.ts';
-import addRepoRootsAction from '../state/actions/add-repo-roots.ts';
-import { el } from '../dom-helpers.ts';
-import { textInput } from '../ui/text-input.ts';
-import { gitRepoCountText } from './first-run-checklist-core.ts';
-import { button } from '../ui/button.ts';
-import { checkbox } from '../ui/checkbox.ts';
-import { field } from '../ui/field.ts';
-import { buildGithubConnectSection } from '../secrets/github-connect.ts';
-import { githubRepoListHintOf } from '../secrets/github-connect-core.ts';
 import { MAX_CLONE_SOURCES_PER_REQUEST } from '#shared/contracts/control/settings-messages.ts';
 import type { GithubConnection } from '#shared/contracts/watcher-link.ts';
-import { cancelRepositoryClone, cloneJobOf, cloneJobStatusText, clonedSources, errorText, hasUnsettledCloneJobs, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from './clone-jobs.ts';
+import { sendControlRequest } from '../control-ws.ts';
+import { githubRepoListHintOf } from '../secrets/github-connect-core.ts';
+import addRepoRootsAction from '../state/actions/add-repo-roots.ts';
+import { repositoryCloneJobs } from '../state/collections/repository-clones.ts';
+import { createSyncedSignal } from '../ui/store-signal.ts';
+import { cancelRepositoryClone, clonedSources, errorText, hasUnsettledCloneJobs, isCloneJobUnsettled, requestGithubRepos, requestRepositoryClones } from './clone-jobs.ts';
 import type { GithubRepo } from './clone-jobs.ts';
-import { refreshWhileShown } from '../host-ready/host-ready-changes.ts';
+import { reachedAccountsKey, repoRowsOf, withoutTrailingSeparators } from './repo-roots-adder-core.ts';
+import type { RepoRow } from './repo-roots-adder-core.ts';
 
-type RepoRootSuggestion = NonNullable<ServerMessageOf<'repo-roots-scanned'>['suggestions']>[number];
-
-let adderSequence = 0;
+export type RepoRootSuggestion = NonNullable<ServerMessageOf<'repo-roots-scanned'>['suggestions']>[number];
+export type RepoRootSource = 'typed' | 'suggested' | 'cloned-url' | 'cloned-github';
+export type RepoRootsAdderState = ReturnType<typeof createRepoRootsAdderState>;
+type FolderEntry = ServerMessageOf<'folders-listed'>['entries'][number];
 
 const FOLDER_COMPLETION_DELAY_MS = 150;
-const TRAILING_SEPARATORS_RE = /(.)[\\/]+$/;
 
 export async function saveRepoRoots(addedRoots: readonly string[]): Promise<string | null> {
   const rootsToAdd = addedRoots.map((root) => root.trim()).filter(Boolean);
@@ -30,201 +26,124 @@ export async function saveRepoRoots(addedRoots: readonly string[]): Promise<stri
   return null;
 }
 
-type RepoRootSource = 'typed' | 'suggested' | 'cloned-url' | 'cloned-github';
-
-function buildInputRow(placeholder: string, actionLabel: string) {
-  adderSequence += 1;
-  const inputId = `repo-roots-adder-input-${adderSequence}`;
-  const row = el('div', 'repo-roots-adder-row');
-  const input = textInput({ id: inputId, placeholder });
-  const actionButton = button({ variant: 'secondary', label: actionLabel });
-  actionButton.disabled = true;
-  row.append(input, actionButton);
-  return { row, input, actionButton };
+function copiedCloneJobs() {
+  return repositoryCloneJobs().map((job) => ({ ...job }));
 }
 
-export function createRepoRootsAdder({ onAdded }: { onAdded: (source: RepoRootSource) => void }) {
-  const element = el('div', 'repo-roots-adder');
-
-  const githubSection = el('div', 'repo-roots-adder-github');
-  const githubLabel = el('span', 'repo-roots-adder-label', 'GITHUB');
-  adderSequence += 1;
-  const githubFilter = textInput({ id: `repo-roots-adder-github-filter-${adderSequence}`, placeholder: 'filter your repos', label: 'Filter your GitHub repositories' });
-  githubFilter.hidden = true;
-  const githubList = el('ul', 'repo-roots-adder-list');
-  const githubHint = el('p', 'repo-roots-adder-status');
-
-  const cloneRow = buildInputRow('https://github.com/owner/repo', 'Clone');
-  cloneRow.input.setAttribute('aria-label', 'Repository URL to clone');
-  const cloneStatus = el('p', 'repo-roots-adder-status');
-  cloneStatus.setAttribute('role', 'status');
-  const cloneCancelButton = button({ variant: 'quiet', label: 'Cancel' });
-  cloneCancelButton.setAttribute('aria-label', 'Cancel the clone of the pasted URL');
-  const cloneProgressRow = el('div', 'repo-roots-adder-row repo-roots-adder-url-progress');
-  cloneProgressRow.append(cloneStatus, cloneCancelButton);
-  cloneProgressRow.hidden = true;
-
-  const selectBar = el('div', 'repo-roots-adder-select-bar');
-  const selectAll = checkbox({ label: 'Select all' });
-  const selectAllBox = selectAll.input;
-  const selectionStatus = el('span', 'repo-roots-adder-count');
-  selectionStatus.setAttribute('role', 'status');
-  const cloneSelectedButton = button({ variant: 'secondary', label: 'Clone selected' });
-  cloneSelectedButton.disabled = true;
-  selectBar.append(selectAll.element, selectionStatus, cloneSelectedButton);
-  selectBar.hidden = true;
-
-  const suggestionsSection = el('div', 'repo-roots-adder-found');
-  const suggestionsHeading = el('span', 'repo-roots-adder-label', 'FOUND ON THIS MACHINE');
-  const suggestionsList = el('ul', 'repo-roots-adder-list');
-  suggestionsSection.append(suggestionsHeading, suggestionsList);
-  suggestionsSection.hidden = true;
-
-  const folderSection = el('div', 'repo-roots-adder-folder');
-  const folderRow = buildInputRow('~/', 'Add');
-  folderSection.append(field({ label: 'Open a folder', control: folderRow.row, labelTarget: folderRow.input }).element);
-  const folderCompletions = el('datalist', 'repo-roots-adder-completions');
-  folderCompletions.id = `${folderRow.input.id}-completions`;
-  folderRow.input.setAttribute('list', folderCompletions.id);
-  folderRow.row.append(folderCompletions);
-
-  const errorEl = el('p', 'repo-roots-adder-error');
-  errorEl.setAttribute('role', 'alert');
-
-  let githubConnection: GithubConnection | null = null;
-  let listedForConnection: string | null = null;
-  const githubConnectSection = buildGithubConnectSection({ layout: 'stacked', isHiddenWithoutConnect: true, onConnectionChange: noteGithubConnection });
-
-  githubSection.append(githubLabel, githubConnectSection, githubFilter, selectBar, githubList, githubHint, cloneRow.row, cloneProgressRow);
-  element.append(githubSection, suggestionsSection, folderSection, errorEl);
-
-  function noteGithubConnection(connection: GithubConnection | null) {
-    if (connection === null && githubConnection !== null) return;
-    githubConnection = connection;
-    const reachedAccounts = connection?.state === 'connected' ? `${connection.login}: ${connection.accounts.join(',')}` : connection?.state ?? '';
-    if (reachedAccounts === listedForConnection) return;
-    listedForConnection = reachedAccounts;
-    listGithubReposAgain();
-  }
-
-  let isBusy = false;
-  function setBusy(busy: boolean) {
-    isBusy = busy;
-    for (const actionButton of element.querySelectorAll<HTMLButtonElement>('.repo-roots-adder-folder button, .repo-roots-adder-found button')) actionButton.disabled = busy;
-    if (busy) return;
-    folderRow.actionButton.disabled = folderRow.input.value.trim() === '';
-  }
-
-  async function runAction(action: () => Promise<string | null>, source: RepoRootSource, clearedInput: HTMLInputElement | null) {
-    if (isBusy) return;
-    setBusy(true);
-    errorEl.textContent = '';
-    try {
-      const failure = await action();
-      if (failure) {
-        errorEl.textContent = failure;
-        return;
-      }
-      if (clearedInput) clearedInput.value = '';
-      onAdded(source);
-    } catch (error) {
-      errorEl.textContent = `Could not finish: ${errorText(error)}`;
-    } finally {
-      setBusy(false);
-    }
-  }
+export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (source: RepoRootSource) => void; isInPage: () => boolean }) {
+  const errorLine = createSyncedSignal('');
+  const isBusy = createSyncedSignal(false);
+  const cloneUrl = createSyncedSignal('');
+  const folderPath = createSyncedSignal('');
+  const folderEntries = createSyncedSignal<readonly FolderEntry[]>([]);
+  const repoFilter = createSyncedSignal('');
+  const repos = createSyncedSignal<readonly GithubRepo[]>([]);
+  const githubHint = createSyncedSignal('');
+  const suggestions = createSyncedSignal<readonly RepoRootSuggestion[]>([]);
+  const cloneJobs = createSyncedSignal(copiedCloneJobs());
+  const pastedSource = createSyncedSignal<string | null>(null);
+  const selectedSources = createSyncedSignal<ReadonlySet<string>>(new Set());
 
   const cloneKindBySource = new Map<string, RepoRootSource>();
   const seenClonedSources = new Set(clonedSources());
   let finishedCloneKind: RepoRootSource | null = null;
-  let pastedCloneSource: string | null = null;
+  let githubConnection: GithubConnection | null = null;
+  let listedForConnection: string | null = null;
+  let githubListState: 'unloaded' | 'loading' | 'relisting' | 'loaded' = 'unloaded';
+  let folderCompletionTimer: ReturnType<typeof setTimeout> | null = null;
+  let latestFolderQuery = '';
+
+  async function addRoots(roots: readonly string[], source: RepoRootSource, clearInput: () => void): Promise<void> {
+    if (isBusy.peek()) return;
+    isBusy.update(true);
+    errorLine.update('');
+    try {
+      const failure = await saveRepoRoots(roots);
+      if (failure) {
+        errorLine.update(failure);
+        return;
+      }
+      clearInput();
+      onAdded(source);
+    } catch (error) {
+      errorLine.update(`Could not finish: ${errorText(error)}`);
+    } finally {
+      isBusy.update(false);
+    }
+  }
+
+  function addTypedFolder(path: string): void {
+    void addRoots([withoutTrailingSeparators(path)], 'typed', () => { folderPath.update(''); });
+  }
+
+  function addSuggestion(path: string): void {
+    void addRoots([path], 'suggested', () => {});
+  }
 
   async function startClones(sources: readonly string[], cloneKind: RepoRootSource): Promise<boolean> {
-    errorEl.textContent = '';
+    errorLine.update('');
     for (const source of sources) cloneKindBySource.set(source, cloneKind);
     const failure = await requestRepositoryClones(sources);
-    errorEl.textContent = failure ?? '';
+    errorLine.update(failure ?? '');
     return failure === null;
   }
 
-  function cancelClone(source: string) {
-    void cancelRepositoryClone(source).then((failure) => { if (failure !== null) errorEl.textContent = failure; });
-  }
-
-  async function clonePastedUrl(source: string) {
-    pastedCloneSource = source;
+  async function clonePastedUrl(source: string): Promise<void> {
+    pastedSource.update(source);
     const isStarted = await startClones([source], 'cloned-url');
-    if (isStarted) cloneRow.input.value = '';
-    cloneRow.actionButton.disabled = cloneRow.input.value.trim() === '';
-    paintCloneJobs();
+    if (isStarted) cloneUrl.update('');
   }
 
-  cloneCancelButton.addEventListener('click', () => { if (pastedCloneSource !== null) cancelClone(pastedCloneSource); });
-
-  function wireInputRow(inputRow: ReturnType<typeof buildInputRow>, act: (value: string) => void) {
-    inputRow.input.addEventListener('input', () => {
-      inputRow.actionButton.disabled = isBusy || inputRow.input.value.trim() === '';
-    });
-    inputRow.input.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' || inputRow.input.value.trim() === '') return;
-      event.preventDefault();
-      act(inputRow.input.value.trim());
-    });
-    inputRow.actionButton.addEventListener('click', () => act(inputRow.input.value.trim()));
+  function cloneRepo(source: string): void {
+    void startClones([source], 'cloned-github');
   }
 
-  wireInputRow(cloneRow, (value) => { void clonePastedUrl(value); });
-
-  let githubRepos: GithubRepo[] = [];
-  let githubListState: 'unloaded' | 'loading' | 'relisting' | 'loaded' = 'unloaded';
-
-  type GithubRepoRow = { repo: GithubRepo; selectBox: HTMLInputElement; progress: HTMLElement; status: HTMLElement; cancelButton: HTMLButtonElement; cloneButton: HTMLButtonElement };
-  let githubRepoRows: GithubRepoRow[] = [];
-  const selectedSources = new Set<string>();
-
-  function canSelect(repo: GithubRepo): boolean {
-    const job = cloneJobOf(repo.cloneUrl);
-    return !isCloneJobUnsettled(job) && job?.state !== 'done';
+  async function cancelClone(source: string): Promise<void> {
+    const failure = await cancelRepositoryClone(source);
+    if (failure !== null) errorLine.update(failure);
   }
 
-  function paintRepoRow({ repo, selectBox, progress, status, cancelButton, cloneButton }: GithubRepoRow) {
-    const job = cloneJobOf(repo.cloneUrl);
-    const isSelectable = canSelect(repo);
-    if (!isSelectable) selectedSources.delete(repo.cloneUrl);
-    selectBox.disabled = !isSelectable;
-    selectBox.checked = selectedSources.has(repo.cloneUrl);
-    progress.hidden = job === null;
-    status.textContent = cloneJobStatusText(job);
-    status.dataset.state = job?.state ?? '';
-    cancelButton.hidden = !isCloneJobUnsettled(job);
-    cloneButton.disabled = !isSelectable;
+  function cancelPastedClone(): void {
+    const source = pastedSource.peek();
+    if (source !== null) void cancelClone(source);
   }
 
-  function paintSelection() {
-    const selectableRows = githubRepoRows.filter((row) => canSelect(row.repo));
-    const selectedRowCount = selectableRows.filter((row) => selectedSources.has(row.repo.cloneUrl)).length;
-    selectAllBox.disabled = selectableRows.length === 0;
-    selectAllBox.checked = selectableRows.length > 0 && selectedRowCount === selectableRows.length;
-    selectAllBox.indeterminate = selectedRowCount > 0 && selectedRowCount < selectableRows.length;
-    selectionStatus.textContent = selectedSources.size === 0 ? '' : `${selectedSources.size} selected`;
-    cloneSelectedButton.disabled = selectedSources.size === 0;
+  function setSelected(sources: readonly string[], isSelected: boolean): void {
+    const nextSources = new Set(selectedSources.peek());
+    for (const source of sources) {
+      if (isSelected) nextSources.add(source);
+      if (!isSelected) nextSources.delete(source);
+    }
+    selectedSources.update(nextSources);
   }
 
-  function paintCloneJobs() {
-    for (const row of githubRepoRows) paintRepoRow(row);
-    paintSelection();
-    const pastedJob = pastedCloneSource === null ? null : cloneJobOf(pastedCloneSource);
-    cloneStatus.textContent = pastedJob === null ? '' : `${pastedJob.name}: ${cloneJobStatusText(pastedJob)}`;
-    cloneCancelButton.hidden = !isCloneJobUnsettled(pastedJob);
-    cloneProgressRow.hidden = pastedJob === null;
+  async function cloneSelected(): Promise<void> {
+    const sources = [...selectedSources.peek()];
+    for (let batchStart = 0; batchStart < sources.length; batchStart += MAX_CLONE_SOURCES_PER_REQUEST) {
+      const batch = sources.slice(batchStart, batchStart + MAX_CLONE_SOURCES_PER_REQUEST);
+      const isStarted = await startClones(batch, 'cloned-github');
+      if (!isStarted) return;
+      setSelected(batch, false);
+    }
   }
 
-  function noteCloneJobs() {
-    paintCloneJobs();
+  function shownRows(): RepoRow[] {
+    return repoRowsOf({ repos: repos.read(), filterText: repoFilter.read(), jobs: cloneJobs.read(), selectedSources: selectedSources.read(), isUnsettled: isCloneJobUnsettled });
+  }
+
+  function dropUnselectable(): void {
+    const rows = repoRowsOf({ repos: repos.peek(), filterText: '', jobs: cloneJobs.peek(), selectedSources: selectedSources.peek(), isUnsettled: isCloneJobUnsettled });
+    setSelected(rows.filter((row) => !row.isSelectable).map((row) => row.source), false);
+  }
+
+  function noteCloneJobs(): void {
+    cloneJobs.update(copiedCloneJobs());
+    dropUnselectable();
+    const isShown = isInPage();
     for (const source of clonedSources()) {
       if (seenClonedSources.has(source)) continue;
       seenClonedSources.add(source);
-      finishedCloneKind ??= cloneKindBySource.get(source) ?? 'cloned-github';
+      if (isShown || cloneKindBySource.has(source)) finishedCloneKind ??= cloneKindBySource.get(source) ?? 'cloned-github';
     }
     if (finishedCloneKind === null || hasUnsettledCloneJobs()) return;
     const addedKind = finishedCloneKind;
@@ -232,96 +151,24 @@ export function createRepoRootsAdder({ onAdded }: { onAdded: (source: RepoRootSo
     onAdded(addedKind);
   }
 
-  let hasBeenMounted = false;
-  const stopWatchingCloneJobs = onCloneJobsChanged(() => {
-    hasBeenMounted ||= element.isConnected;
-    if (element.isConnected) noteCloneJobs();
-    if (hasBeenMounted && !element.isConnected) stopWatchingCloneJobs();
-  });
-
-  function buildRepoRow(repo: GithubRepo): GithubRepoRow & { element: HTMLElement } {
-    const row = el('li', 'repo-roots-adder-repo');
-    const selectBox = el('input', 'settings-view-checkbox');
-    selectBox.type = 'checkbox';
-    selectBox.setAttribute('aria-label', `Select ${repo.fullName}`);
-    selectBox.addEventListener('change', () => {
-      if (selectBox.checked) selectedSources.add(repo.cloneUrl);
-      if (!selectBox.checked) selectedSources.delete(repo.cloneUrl);
-      paintSelection();
-    });
-    const status = el('span', 'repo-roots-adder-repo-status');
-    const cancelButton = button({ variant: 'quiet', label: 'Cancel' });
-    cancelButton.setAttribute('aria-label', `Cancel the clone of ${repo.fullName}`);
-    cancelButton.addEventListener('click', () => cancelClone(repo.cloneUrl));
-    const cloneButton = button({ variant: 'secondary', label: 'Clone' });
-    cloneButton.setAttribute('aria-label', `Clone ${repo.fullName}`);
-    cloneButton.addEventListener('click', () => { void startClones([repo.cloneUrl], 'cloned-github'); });
-    const cloneAction = el('span', 'repo-roots-adder-repo-action');
-    cloneAction.append(cloneButton);
-    const progress = el('div', 'repo-roots-adder-repo-progress');
-    progress.append(status, cancelButton);
-    row.append(selectBox, el('span', 'repo-roots-adder-path', repo.fullName), el('span', 'repo-roots-adder-count', repo.isPrivate ? 'private' : ''), cloneAction, progress);
-    return { element: row, repo, selectBox, progress, status, cancelButton, cloneButton };
-  }
-
-  function renderGithubRepos() {
-    const filterText = githubFilter.value.trim().toLowerCase();
-    const builtRows = githubRepos.filter((repo) => repo.fullName.toLowerCase().includes(filterText)).map(buildRepoRow);
-    githubRepoRows = builtRows;
-    githubList.replaceChildren(...builtRows.map((row) => row.element));
-    selectBar.hidden = githubRepos.length === 0;
-    paintCloneJobs();
-  }
-
-  selectAllBox.addEventListener('change', () => {
-    for (const { repo } of githubRepoRows.filter((row) => canSelect(row.repo))) {
-      if (selectAllBox.checked) selectedSources.add(repo.cloneUrl);
-      if (!selectAllBox.checked) selectedSources.delete(repo.cloneUrl);
-    }
-    paintCloneJobs();
-  });
-  async function cloneSelected() {
-    const sources = [...selectedSources];
-    for (let batchStart = 0; batchStart < sources.length; batchStart += MAX_CLONE_SOURCES_PER_REQUEST) {
-      const batch = sources.slice(batchStart, batchStart + MAX_CLONE_SOURCES_PER_REQUEST);
-      const isStarted = await startClones(batch, 'cloned-github');
-      if (!isStarted) break;
-      for (const source of batch) selectedSources.delete(source);
-    }
-    paintCloneJobs();
-  }
-  cloneSelectedButton.addEventListener('click', () => { void cloneSelected(); });
-
-  function forgetGithubRepos() {
-    if (githubListState === 'loading' || githubListState === 'relisting') return;
-    githubListState = 'unloaded';
-    githubRepos = [];
-    githubFilter.hidden = true;
-    renderGithubRepos();
-  }
-
-  function showGithubHint(text: string) {
-    githubHint.textContent = text;
-  }
-
-  function relistGithubRepos() {
-    if (githubConnection?.state === 'connected') listGithubReposAgain();
-  }
-
-  function listGithubReposAgain() {
+  function listGithubReposAgain(): void {
     if (githubListState === 'loading' || githubListState === 'relisting') {
       githubListState = 'relisting';
       return;
     }
-    forgetGithubRepos();
+    githubListState = 'unloaded';
     void loadGithubRepos();
   }
 
-  function isListingStale() {
+  function relistWhileInPage(): void {
+    if (isInPage() && githubConnection?.state === 'connected') listGithubReposAgain();
+  }
+
+  function isListingStale(): boolean {
     return githubListState === 'relisting';
   }
 
-  async function loadGithubRepos() {
+  async function loadGithubRepos(): Promise<void> {
     if (githubListState !== 'unloaded' || listedForConnection === null) return;
     githubListState = 'loading';
     const listing = await requestGithubRepos();
@@ -331,66 +178,51 @@ export function createRepoRootsAdder({ onAdded }: { onAdded: (source: RepoRootSo
       void loadGithubRepos();
       return;
     }
-    if (listing.kind === 'unreachable') {
-      showGithubHint(githubRepoListHintOf(githubConnection));
-      return;
-    }
-    if (listing.kind === 'failed') {
-      showGithubHint(listing.error);
+    if (listing.kind !== 'listed') {
+      repos.update([]);
+      githubHint.update(listing.kind === 'failed' ? listing.error : githubRepoListHintOf(githubConnection));
       return;
     }
     githubListState = 'loaded';
-    showGithubHint('');
-    githubRepos = listing.repos;
-    githubFilter.hidden = githubRepos.length === 0;
-    if (githubRepos.length === 0) showGithubHint('No repositories found for this GitHub login.');
-    renderGithubRepos();
+    repos.update(listing.repos);
+    githubHint.update(listing.repos.length === 0 ? 'No repositories found for this GitHub login.' : '');
+    dropUnselectable();
   }
 
-  githubFilter.addEventListener('input', renderGithubRepos);
-  wireInputRow(folderRow, (value) => { void runAction(() => saveRepoRoots([value.replace(TRAILING_SEPARATORS_RE, '$1')]), 'typed', folderRow.input); });
+  function noteGithubConnection(connection: GithubConnection | null): void {
+    if (connection === null && githubConnection !== null) return;
+    githubConnection = connection;
+    const reachedAccounts = reachedAccountsKey(connection);
+    if (reachedAccounts === listedForConnection) return;
+    listedForConnection = reachedAccounts;
+    repos.update([]);
+    listGithubReposAgain();
+  }
 
-  let folderCompletionTimer: ReturnType<typeof setTimeout> | null = null;
-  let latestFolderQuery = '';
-
-  async function completeFolder(query: string) {
+  async function completeFolder(query: string): Promise<void> {
     latestFolderQuery = query;
     const reply = await sendControlRequest('list-folders', { query }).catch(() => null);
-    if (query !== latestFolderQuery || reply?.type !== 'folders-listed') return;
-    folderCompletions.textContent = '';
-    for (const entry of reply.entries) {
-      const option = el('option');
-      option.value = entry.path;
-      if (entry.isGit) option.label = 'git checkout';
-      folderCompletions.append(option);
-    }
+    if (query === latestFolderQuery && reply?.type === 'folders-listed') folderEntries.update(reply.entries);
   }
 
-  folderRow.input.addEventListener('input', () => {
+  function typeFolder(path: string): void {
+    folderPath.update(path);
     if (folderCompletionTimer) clearTimeout(folderCompletionTimer);
-    folderCompletionTimer = setTimeout(() => { void completeFolder(folderRow.input.value); }, FOLDER_COMPLETION_DELAY_MS);
-  });
-  folderRow.input.addEventListener('focus', () => { if (folderRow.input.value === '') void completeFolder(''); });
-
-  function setSuggestions(suggestions: readonly RepoRootSuggestion[]) {
-    void loadGithubRepos();
-    suggestionsList.textContent = '';
-    for (const suggestion of suggestions) {
-      const row = el('li', 'repo-roots-adder-suggestion');
-      const addButton = button({ variant: 'secondary', label: 'Add' });
-      addButton.setAttribute('aria-label', `Add ${suggestion.label}`);
-      addButton.disabled = isBusy;
-      addButton.addEventListener('click', () => { void runAction(() => saveRepoRoots([suggestion.path]), 'suggested', null); });
-      row.append(
-        el('span', 'repo-roots-adder-path', suggestion.label),
-        el('span', 'repo-roots-adder-count', gitRepoCountText(suggestion.gitRepoCount)),
-        addButton,
-      );
-      suggestionsList.append(row);
-    }
-    suggestionsSection.hidden = suggestions.length === 0;
+    folderCompletionTimer = setTimeout(() => { void completeFolder(folderPath.peek()); }, FOLDER_COMPLETION_DELAY_MS);
   }
 
-  refreshWhileShown(element, relistGithubRepos);
-  return { element, setSuggestions };
+  function offerFolders(): void {
+    if (folderPath.peek() === '') void completeFolder('');
+  }
+
+  function setSuggestions(nextSuggestions: readonly RepoRootSuggestion[]): void {
+    void loadGithubRepos();
+    suggestions.update(nextSuggestions);
+  }
+
+  return {
+    errorLine, isBusy, cloneUrl, folderPath, folderEntries, repoFilter, repos, githubHint, suggestions, cloneJobs, pastedSource, selectedSources,
+    addTypedFolder, addSuggestion, clonePastedUrl, cloneRepo, cancelClone, cancelPastedClone, setSelected, cloneSelected, shownRows,
+    noteCloneJobs, noteGithubConnection, relistWhileInPage, typeFolder, offerFolders, setSuggestions,
+  };
 }

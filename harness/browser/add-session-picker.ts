@@ -388,6 +388,71 @@ async function verifyLoadErrors(page: Page, dialog: Locator, trigger: Locator, f
   await closePicker(dialog);
 }
 
+const ADDER_GITHUB_REPOS = ['harness/one', 'harness/two'].map((fullName) => ({ fullName, cloneUrl: `https://github.com/${fullName}`, isPrivate: false, pushedAt: null }));
+const PASTED_CLONE_URL = 'https://github.com/harness/pasted';
+
+async function verifyRepoRootsAdder(adder: Locator, faults: ControlFaultController): Promise<void> {
+  const rowOf = (fullName: string) => adder.locator('.repo-roots-adder-repo', { hasText: fullName });
+  const selectAll = adder.getByRole('checkbox', { name: 'Select all' });
+  await rowOf('harness/one').waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await adder.getByRole('checkbox', { name: 'Select harness/one' }).check();
+  await adder.locator('.repo-roots-adder-select-bar', { hasText: '1 selected' }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(await selectAll.evaluate((box: HTMLInputElement) => box.indeterminate), true, 'Select all is mixed while one of two repos is selected');
+  await rowOf('harness/one').evaluate((row) => row.setAttribute('data-harness-kept', ''));
+  await adder.getByRole('textbox', { name: 'Filter your GitHub repositories' }).fill('one');
+  await rowOf('harness/two').waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS });
+  assert.notEqual(await rowOf('harness/one').getAttribute('data-harness-kept'), null, 'filtering keeps the row that still matches');
+  assert.equal(await selectAll.isChecked(), true, 'Select all is checked when every shown repo is selected');
+  await selectAll.uncheck();
+  assert.equal(await adder.getByRole('checkbox', { name: 'Select harness/one' }).isChecked(), false, 'unchecking Select all unchecks the shown repo');
+
+  const folderBox = adder.getByRole('combobox', { name: 'Open a folder' });
+  const sentRoots: unknown[] = [];
+  faults.stubRequestReply('add-repo-roots', (frame) => {
+    sentRoots.push(frame.roots);
+    return { reply: { type: 'error', message: REFUSED_TEXT } };
+  });
+  await folderBox.fill('/tmp/harness-adder/');
+  await folderBox.press('Enter');
+  await adder.getByRole('alert').filter({ hasText: REFUSED_TEXT }).waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  assert.deepEqual(sentRoots, [['/tmp/harness-adder']], 'Enter on a folder path with a trailing slash sends it once, without the slash');
+  assert.equal(await folderBox.inputValue(), '/tmp/harness-adder/', 'a refused folder keeps the typed path');
+
+  const urlBox = adder.getByRole('textbox', { name: 'Repository URL to clone' });
+  const cloneButton = adder.locator('.repo-roots-adder-row:not(.repo-roots-adder-url-progress)').first().getByRole('button', { name: 'Clone', exact: true });
+  const sentSources: unknown[] = [];
+  faults.stubRequestReply('start-repository-clones', (frame, nextSeq) => {
+    sentSources.push(frame.sources);
+    return { reply: { type: 'repository-clones-result', appliedSeq: nextSeq }, push: { type: 'repository-clones', jobs: [] } };
+  });
+  await urlBox.fill(PASTED_CLONE_URL);
+  await cloneButton.click();
+  await faults.whenRequestSettled('start-repository-clones');
+  const deadline = Date.now() + HIGHLIGHT_TIMEOUT_MS;
+  while (Date.now() < deadline && await urlBox.inputValue() !== '') await new Promise((resolve) => setTimeout(resolve, HIGHLIGHT_POLL_MS));
+  assert.deepEqual(sentSources, [[PASTED_CLONE_URL]], 'Clone sends the pasted URL once');
+  assert.equal(await urlBox.inputValue(), '', 'a started clone clears the URL');
+  assert.equal(await cloneButton.isDisabled(), true, 'a started clone leaves Clone disabled');
+}
+
+async function verifyRepoRootsAdderInPicker(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
+  faults.stubRequestReply('scan-repo-roots', () => ({ reply: { type: 'repo-roots-scanned', directories: [], suggestions: [] } }));
+  faults.stubRequestReply('github-connection', () => ({ reply: { type: 'github-connection-result', connection: { state: 'connected', login: 'harness', accounts: ['harness'], refreshTokenExpiresAtMs: 4_102_444_800_000, installUrl: 'https://github.com/apps/harness' } } }));
+  faults.stubRequestReply('list-github-repos', () => ({ reply: { type: 'github-repos-listed', source: 'connection', repos: ADDER_GITHUB_REPOS } }));
+  await openPicker(page, trigger, dialog);
+  await pickClaudeCodeWhenAsked(dialog);
+  const adder = dialog.locator('#add-session-repo-roots .repo-roots-adder');
+  await adder.waitFor({ state: 'attached', timeout: DIALOG_TIMEOUT_MS });
+  if (!await adder.isVisible()) await dialog.locator('.add-session-word[data-slot="project"]').click();
+  await adder.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await verifyRepoRootsAdder(adder, faults);
+  faults.clearStubbedReplies();
+  await closePicker(dialog);
+  const refusalNotice = page.locator('#header-error-notice');
+  await refusalNotice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await refusalNotice.waitFor({ state: 'hidden', timeout: DIALOG_TIMEOUT_MS });
+}
+
 async function setPackLaunchers(page: Page, launchers: readonly Record<string, unknown>[]): Promise<void> {
   await page.evaluate(async ({ packsUrl, defineCollectionUrl, packLaunchers }) => {
     const { packsSnapshot } = await import(packsUrl);
@@ -661,10 +726,11 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyWorkspacePicks(page, dialog, trigger, faults);
     await verifyRememberedPicksWhateverReplyOrder(page, dialog, trigger, faults, pickedSetup.wordText);
     await verifyLoadErrors(page, dialog, trigger, faults);
+    await verifyRepoRootsAdderInPicker(page, dialog, trigger, faults);
     await verifyPathBoxEnter(page, dialog, trigger, faults);
     const explainFailure = await startMenuRecord(page);
     await verifyAccountMenu(page, faults).catch(async (error: unknown) => { throw new Error(await explainFailure(error), { cause: error }); });
-    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, settings and agent load errors, path box IME and Enter, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
+    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {

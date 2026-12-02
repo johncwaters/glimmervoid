@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **New projects without `main` or `master` no longer block worktree startup.** Starting a session on a local git repository that has commits on another branch (and no `origin/HEAD`, `main`, or `master`) now seeds `main` at `HEAD` without changing your checked-out branch, instead of failing with "No default branch found".
 - **A revoked secret leaves the other rows alone.** On Settings, Vault, a name revoked or added elsewhere no longer takes your keyboard focus off the row you are on.
+- **The list of your GitHub repositories holds still.** Where you add a repository, filtering, a clone's progress and a refresh leave the rows that stay, so the one you are on keeps its focus. A refresh no longer empties the list first.
 
 ## [0.69.1] - 2026-12-01
 

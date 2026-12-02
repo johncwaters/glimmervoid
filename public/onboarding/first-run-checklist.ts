@@ -20,7 +20,8 @@ import { radio } from '../ui/checkbox.ts';
 import { disclosure } from '../ui/disclosure.ts';
 import { hasUnsettledCloneJobs, onCloneJobsSettled } from './clone-jobs.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
-import { createRepoRootsAdder, saveRepoRoots } from './repo-roots-adder.ts';
+import { createRepoRootsAdder } from './RepoRootsAdder.tsx';
+import { saveRepoRoots } from './repo-roots-adder.ts';
 import { buildCommandRow, buildSetupStep } from './setup-step.ts';
 import { button } from '../ui/button.ts';
 
@@ -93,7 +94,7 @@ function repoRootsStepBody(): HTMLElement[] {
     reportOnboardingAction(ONBOARDING_ACTION_BY_SOURCE[source]);
     repoAddedThrough = source;
     void loadFirstRunState({ rescanAgents: false });
-  } });
+  }, lifecycleHost: document.documentElement });
   repoRootsAdder = adder;
   return [adder.element, hostReadyRowsFor(adder.element)];
 }

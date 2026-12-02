@@ -9,7 +9,7 @@ import { agentAccountSummary, agentAccountsOf, onAgentAccountsChanged, refreshAg
 import { needsAttention } from '../attention-core.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
 import { cloneJobOf, cloneJobStatusText, isCloneJobUnsettled, onCloneJobsChanged, requestGithubRepos, requestRepositoryClones } from '../onboarding/clone-jobs.ts';
-import { createRepoRootsAdder } from '../onboarding/repo-roots-adder.ts';
+import { createRepoRootsAdder } from '../onboarding/RepoRootsAdder.tsx';
 import { addSessionRefusalText, revealAddedSession } from '../session-actions.ts';
 import { paintAgentChoiceMark } from '../session-card/agent-mark.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
@@ -367,7 +367,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     return packsSnapshot()?.launchers ?? [];
   });
 
-  const repoRootsAdder = createRepoRootsAdder({ onAdded: () => { void fillProjectList(); } });
+  const repoRootsAdder = createRepoRootsAdder({ onAdded: () => { void fillProjectList(); }, lifecycleHost: props.dialog });
 
   createEffect(
     () => [display().agentMarkId, display().agentMarkLabel] as const,
