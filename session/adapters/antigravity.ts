@@ -213,6 +213,7 @@ function describeInstalledHooks(): InstalledHooks {
 }
 
 const hooks: AgentHookProfile = {
+  questionToolName: ANTIGRAVITY_QUESTION_TOOL_NAME,
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

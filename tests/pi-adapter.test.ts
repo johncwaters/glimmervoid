@@ -14,6 +14,11 @@ import type { GeneratedHomeInjection } from '../session/adapters/index.ts';
 
 type PiHandler = (event: Record<string, unknown>, context: FakePiContext) => Promise<unknown>;
 
+interface PiTool {
+  name: string;
+  execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: undefined, context: FakePiContext): Promise<unknown>;
+}
+
 interface FakePiContext {
   hasUI: boolean;
   sessionManager: { getSessionId(): string };
@@ -30,7 +35,7 @@ process.stdin.on("end", () => {
 });
 `;
 
-async function loadExtensionWithRelayLog(folder: string): Promise<{ handlers: Map<string, PiHandler>; relayedEvents(): string[] }> {
+async function loadExtensionWithRelayLog(folder: string): Promise<{ handlers: Map<string, PiHandler>; toolsByName: Map<string, PiTool>; relayedEvents(): string[] }> {
   const relayStubPath = path.join(folder, 'relay-stub.mjs');
   const relayLogPath = path.join(folder, 'relay.log');
   fs.writeFileSync(relayStubPath, RELAY_STUB_SOURCE);
@@ -42,16 +47,17 @@ async function loadExtensionWithRelayLog(folder: string): Promise<{ handlers: Ma
   process.env.RELAY_LOG = relayLogPath;
   const { default: registerExtension } = await import(pathToFileURL(extensionPath).href);
   const handlers = new Map<string, PiHandler>();
+  const toolsByName = new Map<string, PiTool>();
   registerExtension({
     on: (eventName: string, handler: PiHandler) => handlers.set(eventName, handler),
     registerFlag: () => {},
     getFlag: () => false,
     registerMcpServer: () => {},
-    registerTool: () => {},
+    registerTool: (tool: PiTool) => toolsByName.set(tool.name, tool),
     getSessionName: () => null,
   });
   const relayedEvents = () => (fs.existsSync(relayLogPath) ? fs.readFileSync(relayLogPath, 'utf8').trim().split('\n') : []);
-  return { handlers, relayedEvents };
+  return { handlers, toolsByName, relayedEvents };
 }
 
 async function waitForRelayedCount(relayedEvents: () => string[], count: number): Promise<string[]> {
@@ -81,20 +87,25 @@ test('a pi turn with a denied bash call relays events the pi adapter reads as Cl
   assert.deepEqual(statuses, ['session-start', 'resume', 'working', 'awaiting-input', 'working', 'awaiting-input', 'working', 'ready']);
 });
 
-test('a pi bash call denied from Chat with a message is blocked with the operator words as its reason', async (t) => {
+test('a pi question held for the parent returns the parent answers as the tool result, without asking in the terminal', async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-extension-'));
   t.after(() => {
     delete process.env.RELAY_HELD_EVENT;
     delete process.env.RELAY_HELD_REPLY;
     fs.rmSync(folder, { recursive: true, force: true });
   });
+  const answeredReason = 'Answered in Glimmervoid: Do you prefer red or blue? = Blue. Take these as the answers and continue without asking again.';
   process.env.RELAY_HELD_EVENT = CONVERSATION_PERMISSION_HOOK_EVENT;
-  process.env.RELAY_HELD_REPLY = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'Run npm run clean instead' } } });
-  const { handlers } = await loadExtensionWithRelayLog(folder);
-  const waitForChat = (_title: string, _body: string, { signal }: { signal: AbortSignal }) => new Promise<boolean>((resolve) => signal.addEventListener('abort', () => resolve(false), { once: true }));
-  const context: FakePiContext = { hasUI: true, sessionManager: { getSessionId: () => 'pi-session' }, ui: { confirm: waitForChat } };
-  const decision = await handlers.get('tool_call')?.({ toolName: 'bash', input: { command: 'rm -rf build' } }, context);
-  assert.deepEqual(decision, { block: true, reason: 'Run npm run clean instead' });
+  process.env.RELAY_HELD_REPLY = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: answeredReason } });
+  const { toolsByName, relayedEvents } = await loadExtensionWithRelayLog(folder);
+  const askedInTerminal: string[] = [];
+  const context: FakePiContext = { hasUI: true, sessionManager: { getSessionId: () => 'pi-session' }, ui: { confirm: async (title) => { askedInTerminal.push(title); return false; } } };
+  const questionTool = toolsByName.get('ask_user_question');
+  assert.ok(questionTool);
+  const toolResult = await questionTool.execute('call-1', { questions: [{ question: 'Do you prefer red or blue?', options: [{ label: 'Red' }, { label: 'Blue' }] }] }, undefined, undefined, context);
+  assert.deepEqual(toolResult, { content: [{ type: 'text', text: answeredReason }], details: {} }, 'the held question returns the parent answers as its result');
+  assert.deepEqual(askedInTerminal, []);
+  assert.deepEqual(await waitForRelayedCount(relayedEvents, 1), [CONVERSATION_PERMISSION_HOOK_EVENT]);
 });
 
 test('pi launches the extension file its generated home writes', (t) => {

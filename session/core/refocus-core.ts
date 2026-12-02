@@ -1,6 +1,7 @@
-import { RelayedHookContext, RESUME_NOTE_HOOK_EVENT, ResumeNoteHookResponse, SessionStartHookResponse } from '../../shared/contracts/refocus.ts';
+import { PreToolDenyReply, RelayedHookContext, RESUME_NOTE_HOOK_EVENT, ResumeNoteHookResponse, SessionStartHookResponse } from '../../shared/contracts/refocus.ts';
 import type { ToolHookContextResponse, UserPromptSubmitHookResponse } from '../../shared/contracts/refocus.ts';
 import type { CommandHint } from './session-routes.ts';
+import { HELD_RELAY_HOOK_EVENTS } from '../../shared/question-tool-hold.ts';
 import type { PromptContextReply } from '../../shared/contracts/refocus.ts';
 import type { AgentNote } from '../../shared/contracts/hooks.ts';
 
@@ -94,10 +95,11 @@ function resumeNoteOf(body: string | null): string | null {
   }
 }
 
-function relayedHookContextOutput(body: string | null): string | null {
+function relayedHookContextOutput(event: string, body: string | null): string | null {
   if (body === null) return null;
+  const relayedShape = HELD_RELAY_HOOK_EVENTS.has(event) ? PreToolDenyReply : RelayedHookContext;
   try {
-    const parsedResponse = RelayedHookContext.safeParse(JSON.parse(body));
+    const parsedResponse = relayedShape.safeParse(JSON.parse(body));
     if (!parsedResponse.success) return null;
     return JSON.stringify(parsedResponse.data);
   } catch {

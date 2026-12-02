@@ -15,8 +15,7 @@ const PACK_HOOK_LAUNCH = __PACK_HOOK_LAUNCH__;
 const PACK_HOOK_FILES_ENV = "${PACK_HOOK_FILES_ENV}";
 const HOOK_URL_ENV = "GLIMMERVOID_HOOK_URL";
 const QUESTION_TOOL_NAME = "${ASK_USER_QUESTION_TOOL_NAME}";
-const PERMISSION_HOLD_EVENT = "${CONVERSATION_PERMISSION_HOOK_EVENT}";
-const PERMISSION_DECISIONS = { allow: "once", deny: "reject" };
+const QUESTION_HOLD_EVENT = "${CONVERSATION_PERMISSION_HOOK_EVENT}";
 const OPENCODE_QUESTION_TOOL = "question";
 const SHELL_TOOL_NAME = "Bash";
 const BACKGROUND_SHELL_ENVELOPE = /<shell id="([^"]+)" state="([^"]+)"/;
@@ -157,7 +156,7 @@ export default {
     const pendingPromptContexts = [];
     const runningBackgroundShellIds = new Set();
     const conversationBySession = new Map();
-    const permissionHoldById = new Map();
+    const questionHoldBySession = new Map();
     let rootSessionId = null;
     let rootSessionTitle = null;
     let executionPhase = null;
@@ -229,33 +228,13 @@ export default {
       const fields = FORM_EVENT_TYPES.has(type) ? questionFields(sessionID) : actionFields;
       if (type !== "form.created" && FORM_EVENT_TYPES.has(type)) questionInputBySession.delete(sessionID);
       relay(eventName, await payloadFor(sessionID, fields));
-      if (type === "permission.asked") await holdPermissionForChat(properties, sessionID);
-      if (type === "permission.replied") stopPermissionHold(properties?.requestID);
     }
 
-    async function holdPermissionForChat(properties, sessionID) {
-      const requestID = typeof properties?.id === "string" ? properties.id : null;
-      const action = typeof properties?.action === "string" ? properties.action : null;
-      if (!requestID || !action) return;
-      const toolInput = { resources: Array.isArray(properties.resources) ? properties.resources : [] };
-      const hold = heldRelay(PERMISSION_HOLD_EVENT, await payloadFor(sessionID, { tool_name: action, tool_input: toolInput }));
-      permissionHoldById.set(requestID, hold);
-      void hold.reply.then((reply) => {
-        if (permissionHoldById.get(requestID) !== hold) return;
-        permissionHoldById.delete(requestID);
-        const decision = PERMISSION_DECISIONS[reply?.hookSpecificOutput?.decision?.behavior];
-        if (!decision) return;
-        const message = reply?.hookSpecificOutput?.decision?.message;
-        if (decision === "reject" && typeof message === "string") return ctx.permission.reply({ sessionID, requestID, decision, message });
-        return ctx.permission.reply({ sessionID, requestID, decision });
-      }).catch(() => {});
-    }
-
-    function stopPermissionHold(requestID) {
-      const hold = permissionHoldById.get(requestID);
-      if (!hold) return;
-      permissionHoldById.delete(requestID);
-      hold.stop();
+    function stopQuestionHold(sessionID) {
+      const activeHold = questionHoldBySession.get(sessionID);
+      if (!activeHold) return;
+      questionHoldBySession.delete(sessionID);
+      activeHold.stop();
     }
 
     function formSessionIdOf(type, properties) {
@@ -363,6 +342,7 @@ export default {
       }
       const endEvent = EXECUTION_END_EVENT_NAMES[type];
       if (!endEvent) return;
+      stopQuestionHold(sessionID);
       flushConversation(sessionID);
       const wasCompactionOnly = executionPhase === "compacting";
       executionPhase = null;
@@ -388,6 +368,15 @@ export default {
       if (packReason) throw new Error(packReason);
       if (event.tool !== OPENCODE_QUESTION_TOOL) return;
       questionInputBySession.set(event.sessionID, toolInput);
+      stopQuestionHold(event.sessionID);
+      const hold = heldRelay(QUESTION_HOLD_EVENT, await payloadFor(event.sessionID, { tool_name: QUESTION_TOOL_NAME, tool_input: toolInput }));
+      questionHoldBySession.set(event.sessionID, hold);
+      const reason = denialReason(await hold.reply.finally(() => {
+        if (questionHoldBySession.get(event.sessionID) === hold) questionHoldBySession.delete(event.sessionID);
+      }));
+      if (!reason) return;
+      questionInputBySession.delete(event.sessionID);
+      throw new Error(reason);
     });
 
     const subscription = new AbortController();
@@ -396,7 +385,11 @@ export default {
         await relayEvent(event.type, event.properties ?? event.data ?? {}).catch(() => {});
       }
     })().catch(() => {});
-    return () => subscription.abort();
+    return () => {
+      for (const hold of questionHoldBySession.values()) hold.stop();
+      questionHoldBySession.clear();
+      subscription.abort();
+    };
   },
 };
 `;

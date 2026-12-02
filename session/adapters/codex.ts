@@ -44,7 +44,8 @@ const PLAN_PROPOSED_FIELD = "glimmervoid_plan_proposed";
 const ROLLOUT_CHUNK_BYTES = 1024 * 1024;
 const ROLLOUT_SCAN_LIMIT_BYTES = 64 * ROLLOUT_CHUNK_BYTES;
 const HOOK_TOOL_RELAY_LAUNCH = hookLaunch("hook-tool-relay");
-const PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
+const QUESTION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
+const QUESTION_HOLD_MATCHER = `^${REQUEST_USER_INPUT_TOOL_NAME}$`;
 
 const HOOK_EVENTS = LEGACY_HOOK_EVENTS;
 
@@ -83,6 +84,10 @@ const titleProfile: AgentTitleProfile = {
 
 function isRequestUserInput(event: string, payload?: HookPayload): boolean {
   return event === "pretooluse" && payload?.tool_name === REQUEST_USER_INPUT_TOOL_NAME;
+}
+
+function hasQuestionHook(matchedRelayHooks: readonly MatchedRelayHook[]): boolean {
+  return matchedRelayHooks.some(({ event, matcher }) => event === "PreToolUse" && matcher === REQUEST_USER_INPUT_TOOL_NAME);
 }
 
 function isProposedPlanStop(event: string, payload?: HookPayload): boolean {
@@ -342,10 +347,10 @@ function codexHomeHooks(plan: CodexHookPlan = hookPlanForInstalledCodex()): Code
     if (!unreadCommand) return null;
     hooks.push({ event: "PostToolUse", matcher: null, command: unreadCommand });
   }
-  if (plan.events.includes("PermissionRequest")) {
-    const permissionHoldCommand = buildHookCommand(RELAY_LAUNCH, CONVERSATION_PERMISSION_HOOK_EVENT);
-    if (!permissionHoldCommand) return null;
-    hooks.push({ event: "PermissionRequest", matcher: null, command: permissionHoldCommand, timeoutSeconds: PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS });
+  if (hasQuestionHook(plan.matchedRelayHooks)) {
+    const questionHoldCommand = buildHookCommand(RELAY_LAUNCH, CONVERSATION_PERMISSION_HOOK_EVENT);
+    if (!questionHoldCommand) return null;
+    hooks.push({ event: "PreToolUse", matcher: QUESTION_HOLD_MATCHER, command: questionHoldCommand, timeoutSeconds: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS });
   }
   const saneYoloCommand = saneYoloHookCommand();
   if (!saneYoloCommand) return null;
@@ -498,6 +503,7 @@ function releaseHome(home: string, sessionFolder: string): void {
 }
 
 const hooks: AgentHookProfile = {
+  questionToolName: REQUEST_USER_INPUT_TOOL_NAME,
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

@@ -18,6 +18,7 @@ import type {
 } from "./index.ts";
 import { pathCommandLaunch } from "./path-command-launch.ts";
 import { expandTilde } from "../../server/usage/core/usage-scan-core.ts";
+import { ASK_USER_QUESTION_TOOL_NAME } from "../../shared/contracts/session.ts";
 
 const ID = "pi";
 const COMMAND_NAME = "pi";
@@ -133,6 +134,7 @@ function buildArgs({
 }
 
 const hooks: AgentHookProfile = {
+  questionToolName: ASK_USER_QUESTION_TOOL_NAME,
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

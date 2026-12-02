@@ -137,6 +137,7 @@ function mapHookToSignal(event: string, payload?: HookPayload): string | null {
 }
 
 const hooks: AgentHookProfile = {
+  questionToolName: ASK_USER_QUESTION_TOOL_NAME,
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

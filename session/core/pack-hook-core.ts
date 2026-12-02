@@ -5,6 +5,7 @@ import { PACK_DIR_PLACEHOLDER, PACK_HOOK_AGENTS, PackHooks } from '../../shared/
 import type { PackHook, PackHookAgent, PackHookInput } from '../../shared/contracts/pack.ts';
 import { buildHookCommand } from './hook-command-core.ts';
 import type { UserHook } from '../../shared/contracts/hooks.ts';
+import type { PreToolDenyReply } from '../../shared/contracts/refocus.ts';
 
 const PACK_HOOK_FILES_ENV = 'GLIMMERVOID_PACK_HOOK_FILES';
 const PACK_HOOKS_FILE_NAME = 'hooks.json';
@@ -144,9 +145,13 @@ function packHookDenyReason(hook: Pick<ResolvedPackHook, 'pack' | 'id'>, stderrT
   return `[${hook.pack}/${hook.id}] ${reason}`.slice(0, MAX_DENY_REASON_CHARACTERS);
 }
 
+function preToolDenyReply(agent: string, reason: string): PreToolDenyReply {
+  if (agent === ANTIGRAVITY_PACK_HOOK_FLAVOR) return { decision: 'deny', reason };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+}
+
 function packHookDenyOutput(flavor: string, reason: string): string {
-  if (flavor === ANTIGRAVITY_PACK_HOOK_FLAVOR) return JSON.stringify({ decision: 'deny', reason });
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
+  return JSON.stringify(preToolDenyReply(flavor, reason));
 }
 
 function packHookArgv(command: readonly string[], packDir: string): string[] {
@@ -154,4 +159,4 @@ function packHookArgv(command: readonly string[], packDir: string): string[] {
 }
 
 export type { ResolvedPackHook };
-export { ANTIGRAVITY_PACK_HOOK_FLAVOR, KIMI_PACK_HOOK_FLAVOR, PACK_COPY_FOLDER_NAME, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TIMEOUT_SECONDS, PACK_HOOKS_FILE_NAME, PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_TOOL_ID, hooksForCall, packHookDenyOutput, packHookToolNamesOf, packHookDenyReason, packHookFilesEnv, packHookFilesOf, packHookInputOf, packHookUserHooks, packHooksFileText, resolvedPackHooksOf };
+export { ANTIGRAVITY_PACK_HOOK_FLAVOR, KIMI_PACK_HOOK_FLAVOR, PACK_COPY_FOLDER_NAME, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TIMEOUT_SECONDS, PACK_HOOKS_FILE_NAME, PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_TOOL_ID, hooksForCall, packHookDenyOutput, packHookToolNamesOf, packHookDenyReason, packHookFilesEnv, packHookFilesOf, packHookInputOf, packHookUserHooks, packHooksFileText, preToolDenyReply, resolvedPackHooksOf };

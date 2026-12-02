@@ -795,9 +795,10 @@ for (const agent of MATRIX_AGENTS) {
   });
 }
 
-test('an OpenCode permission denied from Chat with a message is rejected with the operator words', async (t) => {
+test('an OpenCode question held for the parent fails the question tool with the parent answers as its reason', async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-plugin-'));
-  const heldReplyText = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'Run npm run clean instead' } } });
+  const answeredReason = 'Answered in Glimmervoid: Which color do you prefer? = Blue. Take these as the answers and continue without asking again.';
+  const heldReplyText = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: answeredReason } });
   const previousHookUrl = process.env.GLIMMERVOID_HOOK_URL;
   process.env.GLIMMERVOID_HOOK_URL = 'http://127.0.0.1:1/hook/test';
   Reflect.set(globalThis, 'Bun', {
@@ -819,21 +820,19 @@ test('an OpenCode permission denied from Chat with a message is rejected with th
   const pluginPath = path.join(folder, 'index.mjs');
   fs.writeFileSync(pluginPath, pluginFiles['index.js']);
   const { default: plugin } = await import(pathToFileURL(pluginPath).href);
-  const { props } = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIRECTORY, 'opencode-permission-asked.json'), 'utf8'));
-  let resolvePermissionReply: (reply: Record<string, unknown>) => void = () => {};
-  const permissionReply = new Promise<Record<string, unknown>>((resolve) => {
-    resolvePermissionReply = resolve;
-  });
-  async function* permissionAskedThenIdle({ signal }: { signal: AbortSignal }) {
-    yield { type: 'permission.asked', properties: props };
+  const toolHooks = new Map<string, (event: Record<string, unknown>) => Promise<void>>();
+  async function* idleUntilStopped({ signal }: { signal: AbortSignal }) {
     await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
   }
   const stopPlugin = plugin.setup({
-    event: { subscribe: permissionAskedThenIdle },
+    event: { subscribe: idleUntilStopped },
     session: { get: async () => ({ parentID: null }), hook: () => {} },
-    tool: { hook: () => {} },
-    permission: { reply: resolvePermissionReply },
+    tool: { hook: (name: string, handler: (event: Record<string, unknown>) => Promise<void>) => toolHooks.set(name, handler) },
   });
   t.after(stopPlugin);
-  assert.deepEqual(await permissionReply, { sessionID: props.sessionID, requestID: props.id, decision: 'reject', message: 'Run npm run clean instead' });
+  const beforeToolRuns = toolHooks.get('execute.before');
+  assert.ok(beforeToolRuns);
+  const questionInput = { questions: [{ question: 'Which color do you prefer?', options: [{ label: 'Red' }, { label: 'Blue' }] }] };
+  await assert.rejects(beforeToolRuns({ sessionID: 'ses-1', tool: 'question', input: questionInput }), { message: answeredReason }, 'the held question fails with the parent answers');
+  await beforeToolRuns({ sessionID: 'ses-1', tool: 'bash', input: { command: 'ls' } });
 });

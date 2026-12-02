@@ -33,6 +33,22 @@ export type ToolHookContextResponse = z.infer<typeof ToolHookContextResponse>;
 
 export const RelayedHookContext = z.union([UserPromptSubmitHookResponse, ToolHookContextResponse]);
 
+export const PreToolDenyReply = z.union([
+  z.object({
+    hookSpecificOutput: z.object({
+      hookEventName: z.literal('PreToolUse'),
+      permissionDecision: z.literal('deny'),
+      permissionDecisionReason: z.string().min(1),
+    }),
+  }),
+  z.object({
+    decision: z.literal('deny'),
+    reason: z.string().min(1),
+  }),
+]);
+
+export type PreToolDenyReply = z.infer<typeof PreToolDenyReply>;
+
 export const PromptContextReply = z.enum(['message', 'additional-context', 'inject-steps']);
 
 export type PromptContextReply = z.infer<typeof PromptContextReply>;

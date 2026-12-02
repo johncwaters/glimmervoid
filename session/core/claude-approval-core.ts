@@ -7,6 +7,8 @@ import {
 } from '../../shared/contracts/session.ts';
 import { PLAN_GATE_HOOK_EVENT } from '../../shared/contracts/plan-gate.ts';
 import type { ConversationAnswers, ConversationApproval } from '../../shared/contracts/session.ts';
+import type { PreToolDenyReply } from '../../shared/contracts/refocus.ts';
+import { preToolDenyReply } from './pack-hook-core.ts';
 
 const MAIN_AGENT_KEY = '';
 const HOLD_KEEPING_HOOK_EVENTS: ReadonlySet<string> = new Set([
@@ -32,6 +34,12 @@ export interface ClaudePermissionRequest {
 }
 
 export type ClaudeHookReply = { hookSpecificOutput: { hookEventName: 'PermissionRequest'; decision: Record<string, unknown> } };
+
+export type QuestionHoldReply = ClaudeHookReply | PreToolDenyReply;
+
+const CLAUDE_AGENT_ID = 'claude-code';
+const QUESTION_ANSWERED_PREFIX = 'Answered in Glimmervoid: ';
+const QUESTION_ANSWERED_SUFFIX = '. Take these as the answers and continue without asking again.';
 
 const QUESTION_DISMISSED_MESSAGE = 'The operator dismissed this question without answering. Stop and wait for their next message.';
 const RELEASE_ON_SAME_CALL_EVENTS: ReadonlySet<string> = new Set([...TOOL_RESULT_HOOK_EVENTS, 'permissionresult']);
@@ -68,8 +76,16 @@ function boundedSummary(summary: string): { summary: string; isSummaryTruncated:
   };
 }
 
+function conversationQuestionShapeOf(question: unknown): unknown {
+  if (typeof question !== 'object' || question === null) return question;
+  const fields: Record<string, unknown> = { ...question };
+  const options = Array.isArray(fields.options) ? fields.options.map((option: unknown) => (typeof option === 'string' ? { label: option } : option)) : fields.options;
+  return { ...fields, options, multiSelect: fields.multiSelect ?? fields.is_multi_select };
+}
+
 export function claudeApprovalFor(request: ClaudePermissionRequest, requestId: string): ConversationApproval {
-  const questions = z.array(ConversationQuestion).min(1).max(4).safeParse(request.toolInput.questions);
+  const askedQuestions = Array.isArray(request.toolInput.questions) ? request.toolInput.questions.map(conversationQuestionShapeOf) : request.toolInput.questions;
+  const questions = z.array(ConversationQuestion).min(1).max(4).safeParse(askedQuestions);
   if (!questions.success) {
     return { requestId, kind: 'question', ...boundedSummary(describeToolInput(request.toolInput)), isSummaryTruncated: true };
   }
@@ -80,7 +96,7 @@ export function claudePermissionApprovalFor(request: ClaudePermissionRequest, re
   return { requestId, kind: 'permission', toolName: request.toolName, ...boundedSummary(describeToolInput(request.toolInput)) };
 }
 
-export function questionDismissedReply(): ClaudeHookReply {
+function questionDismissedReply(): ClaudeHookReply {
   return hookReply({ behavior: 'deny', message: QUESTION_DISMISSED_MESSAGE, interrupt: true });
 }
 
@@ -96,9 +112,21 @@ function areAnswersComplete(approval: ConversationApproval, answers: Conversatio
   return questionTexts.every((text) => typeof answers[text] === 'string' && answers[text].trim().length > 0);
 }
 
-export function claudeAnswerReply(request: ClaudePermissionRequest, approval: ConversationApproval, answers: ConversationAnswers): ClaudeHookReply | null {
+function claudeAnswerReply(request: ClaudePermissionRequest, approval: ConversationApproval, answers: ConversationAnswers): ClaudeHookReply | null {
   if (approval.isSummaryTruncated || !areAnswersComplete(approval, answers)) return null;
   return hookReply({ behavior: 'allow', updatedInput: { ...request.toolInput, answers } });
+}
+
+export function questionAnswerReply(agentId: string, request: ClaudePermissionRequest, approval: ConversationApproval, answers: ConversationAnswers): QuestionHoldReply | null {
+  if (agentId === CLAUDE_AGENT_ID) return claudeAnswerReply(request, approval, answers);
+  if (approval.isSummaryTruncated || !areAnswersComplete(approval, answers)) return null;
+  const answeredText = (approval.questions ?? []).map((question) => `${question.question} = ${answers[question.question]}`).join('; ');
+  return preToolDenyReply(agentId, `${QUESTION_ANSWERED_PREFIX}${answeredText}${QUESTION_ANSWERED_SUFFIX}`);
+}
+
+export function questionDismissedReplyFor(agentId: string): QuestionHoldReply {
+  if (agentId === CLAUDE_AGENT_ID) return questionDismissedReply();
+  return preToolDenyReply(agentId, QUESTION_DISMISSED_MESSAGE);
 }
 
 function isSameToolCall(request: ClaudePermissionRequest, payload: Record<string, unknown>): boolean {

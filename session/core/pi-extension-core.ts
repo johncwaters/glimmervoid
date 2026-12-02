@@ -23,7 +23,7 @@ const GATED_TOOL_NAMES = { bash: "Bash", powershell: "PowerShell", write: "Write
 const RELAYED_TOOL_INPUT_MAX_CHARACTERS = 16000;
 const SESSION_START_SOURCES = { new: "clear" };
 const READ_ONLY_COMMAND = ${READ_ONLY_COMMAND};
-const PERMISSION_HOLD_EVENT = "${CONVERSATION_PERMISSION_HOOK_EVENT}";
+const QUESTION_HOLD_EVENT = "${CONVERSATION_PERMISSION_HOOK_EVENT}";
 const OWN_ANSWER_CHOICE = "Type my own answer";
 const QUESTION_PARAMETERS = {
   type: "object",
@@ -84,19 +84,10 @@ function heldRelay(event, payload, signal) {
     child.on("close", () => resolve(parsedReply(output)));
     child.stdin.on("error", () => {});
     child.stdin.end(JSON.stringify({ hook_event_name: event, ...payload }));
-    signal.addEventListener("abort", () => child.kill(), { once: true });
+    signal?.addEventListener("abort", () => child.kill(), { once: true });
   });
 }
 
-function heldBehavior(reply) {
-  const behavior = reply?.hookSpecificOutput?.decision?.behavior;
-  return behavior === "allow" || behavior === "deny" ? behavior : null;
-}
-
-function heldDenyMessage(reply) {
-  const message = reply?.hookSpecificOutput?.decision?.message;
-  return typeof message === "string" && message.length > 0 ? message : null;
-}
 
 function relayForReply(event, payload) {
   if (!process.env[HOOK_URL_ENV]) return Promise.resolve(null);
@@ -261,22 +252,12 @@ export default function (pi) {
     const toolPayload = payload({ tool_name: gatedToolName, tool_input: relayedToolInput(event.input) });
     relay("PermissionRequest", toolPayload);
     openPhases.add("ownPrompt");
-    const ownPrompt = new AbortController();
-    const chatHold = new AbortController();
-    const chatReply = heldRelay(PERMISSION_HOLD_EVENT, toolPayload, chatHold.signal);
-    const chatAnswer = chatReply.then(heldBehavior);
-    void chatAnswer.then((behavior) => {
-      if (behavior !== null) ownPrompt.abort();
-    });
-    const isAllowedInTerminal = await ctx.ui.confirm("Allow " + event.toolName + "?", permissionSummary(event.toolName, event.input), { signal: ownPrompt.signal }).finally(() => {
+    const isAllowed = await ctx.ui.confirm("Allow " + event.toolName + "?", permissionSummary(event.toolName, event.input)).finally(() => {
       openPhases.delete("ownPrompt");
     });
-    const isAllowed = ownPrompt.signal.aborted ? (await chatAnswer) === "allow" : isAllowedInTerminal;
-    chatHold.abort();
     relay("PermissionResult", toolPayload);
     if (isAllowed) return;
-    const chatDenyMessage = ownPrompt.signal.aborted ? heldDenyMessage(await chatReply) : null;
-    return { block: true, reason: chatDenyMessage ?? "The operator denied this " + event.toolName + " call." };
+    return { block: true, reason: "The operator denied this " + event.toolName + " call." };
   });
 
   pi.registerTool({
@@ -288,6 +269,8 @@ export default function (pi) {
     parameters: QUESTION_PARAMETERS,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       rememberSession(ctx);
+      const heldAnswer = denialReason(await heldRelay(QUESTION_HOLD_EVENT, payload({ tool_name: QUESTION_TOOL_NAME, tool_input: params }), signal));
+      if (heldAnswer) return textOf(heldAnswer);
       if (signal?.aborted) return textOf("The operator dismissed the question.");
       if (!ctx.hasUI) return textOf("The operator cannot answer questions in this pi run.");
       const questionPayload = payload({ tool_name: QUESTION_TOOL_NAME, tool_input: params });

@@ -130,6 +130,7 @@ interface AgentHookProfile extends HookProfile {
   describeInstalledHooks?(flags: InstalledHookFlags): InstalledHooks;
   enrichPayload?(event: string, payload: HookPayload, agentEnv: Record<string, string | undefined>): Promise<HookPayload>;
   createPayloadEnricher?(): (event: string, payload: HookPayload) => HookPayload;
+  questionToolName?: string;
 }
 
 interface AgentTitleProfile extends TitleProfile {

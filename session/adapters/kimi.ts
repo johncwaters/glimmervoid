@@ -49,9 +49,8 @@ const SUBAGENT_TOOL_NAME = "Agent";
 const MATCHED_TOOL_NAMES: readonly string[] = Object.freeze([ASK_USER_QUESTION_TOOL_NAME, SUBAGENT_TOOL_NAME]);
 const HOOKS_BLOCK_REFUSAL = "the hook relay path cannot be written into a kimi hooks block";
 const KIMI_MAX_HOOK_TIMEOUT_SECONDS = 600;
-const PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS = Math.min(KIMI_MAX_HOOK_TIMEOUT_SECONDS, Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10);
+const QUESTION_HOLD_HOOK_TIMEOUT_SECONDS = Math.min(KIMI_MAX_HOOK_TIMEOUT_SECONDS, Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10);
 const SANE_YOLO_TOOL_NAMES: readonly string[] = Object.freeze(["Bash", "Read", "ReadMediaFile", "Write", "Edit", "Glob", "Grep"]);
-const PERMISSION_GATED_TOOL_NAMES: readonly string[] = Object.freeze(["Bash", "Write", "Edit"]);
 
 const envProfile: AgentEnvProfile = {
   scrub: [],
@@ -150,7 +149,7 @@ function expectedHooksBlock(hasPackHooks = false): string | null {
     events: HOOK_EVENTS,
     toolEvents: TOOL_EVENTS,
     matchedToolNames: MATCHED_TOOL_NAMES,
-    permissionHold: { toolNames: PERMISSION_GATED_TOOL_NAMES, event: CONVERSATION_PERMISSION_HOOK_EVENT, timeoutSeconds: PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS },
+    permissionHold: { toolNames: [ASK_USER_QUESTION_TOOL_NAME], event: CONVERSATION_PERMISSION_HOOK_EVENT, timeoutSeconds: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS },
     saneYolo: { relayLaunch: HOOK_TOOL_RELAY_LAUNCH, toolNames: SANE_YOLO_TOOL_NAMES, agentFlavor: KIMI_SANE_YOLO_FLAVOR },
     packHooks: hasPackHooks ? { toolNames: packHookToolNamesOf(KIMI_PACK_HOOK_FLAVOR) } : null,
   });
@@ -160,9 +159,9 @@ function describeInstalledHooks(): InstalledHooks {
   if (expectedHooksBlock() === null) return { unavailableReason: HOOKS_BLOCK_REFUSAL, isBestEffort: false };
   const relayedHooks = HOOK_EVENTS.map((event) => ({ event, matcher: null, route: null }));
   const matchedToolHooks = TOOL_EVENTS.flatMap((event) => MATCHED_TOOL_NAMES.map((toolName) => ({ event, matcher: `^${toolName}$`, route: null })));
-  const permissionHoldHook = { event: "PreToolUse", matcher: `^(?:${PERMISSION_GATED_TOOL_NAMES.join("|")})$`, route: CONVERSATION_PERMISSION_HOOK_EVENT };
+  const questionHoldHook = { event: "PreToolUse", matcher: `^(?:${ASK_USER_QUESTION_TOOL_NAME})$`, route: CONVERSATION_PERMISSION_HOOK_EVENT };
   const saneYoloHooks = SANE_YOLO_TOOL_NAMES.map((toolName) => ({ event: "PreToolUse", matcher: `^${toolName}$`, route: "saneYolo" }));
-  return { version: null, isBestEffort: false, hooks: [...relayedHooks, ...matchedToolHooks, permissionHoldHook, ...saneYoloHooks] };
+  return { version: null, isBestEffort: false, hooks: [...relayedHooks, ...matchedToolHooks, questionHoldHook, ...saneYoloHooks] };
 }
 
 function readTextOrNull(filePath: string): string | null {
@@ -220,6 +219,7 @@ function buildArgs({
 }
 
 const hooks: AgentHookProfile = {
+  questionToolName: ASK_USER_QUESTION_TOOL_NAME,
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

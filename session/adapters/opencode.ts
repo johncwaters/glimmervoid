@@ -18,6 +18,7 @@ import type {
   GeneratedHomeLaunch,
 } from "./index.ts";
 import { pathCommandLaunch } from "./path-command-launch.ts";
+import { ASK_USER_QUESTION_TOOL_NAME } from "../../shared/contracts/session.ts";
 
 const ID = "opencode";
 const COMMAND_NAME = "opencode";
@@ -156,6 +157,7 @@ function buildArgs({
 }
 
 const hooks: AgentHookProfile = {
+  questionToolName: ASK_USER_QUESTION_TOOL_NAME,
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

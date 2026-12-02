@@ -1,5 +1,6 @@
-import type { ClaudeHookReply } from '../../session/core/claude-approval-core.ts';
+import type { QuestionHoldReply } from '../../session/core/claude-approval-core.ts';
 
-export function permissionRequestDecisionOf(reply: ClaudeHookReply | null | undefined): Record<string, unknown> | null {
-  return reply?.hookSpecificOutput.decision ?? null;
+export function permissionRequestDecisionOf(reply: QuestionHoldReply | null | undefined): Record<string, unknown> | null {
+  if (!reply || !('hookSpecificOutput' in reply) || reply.hookSpecificOutput.hookEventName !== 'PermissionRequest') return null;
+  return reply.hookSpecificOutput.decision;
 }

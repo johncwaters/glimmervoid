@@ -14,9 +14,9 @@ const PLAIN_HOOK_EVENTS = ["SessionStart", "PreInvocation", "PostInvocation", "S
 const TOOL_HOOK_EVENTS = ["PreToolUse", "PostToolUse"] as const;
 const ANTIGRAVITY_QUESTION_TOOL_NAME = "ask_question";
 const ANTIGRAVITY_SUBAGENT_TOOL_NAME = "invoke_subagent";
-const ANTIGRAVITY_GATED_TOOL_NAMES: readonly string[] = ["run_command", "write_file", "edit_file", "create_file", "delete_file", "apply_patch"];
+const QUESTION_HOLD_MATCHER = `^${ANTIGRAVITY_QUESTION_TOOL_NAME}$`;
 const ENRICHED_PAYLOAD_KEYS: readonly string[] = ["agent_id", "agent_transcript_path", "agent_type", "background_tasks", "isForeignConversation", "isTurnOpen", "pendingToolName", "prompt", "source", "tool_name", "tool_input"];
-const PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
+const QUESTION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
 
 type AntigravityPluginFileName = "plugin.json" | "hooks.json" | "mcp_config.json";
 
@@ -64,9 +64,9 @@ function hooksByEvent(
     if (hook === null) return null;
     hooks[event] = [{ matcher: "*", hooks: [hook] }];
   }
-  const permissionHoldHook = commandHook(relayLaunch, CONVERSATION_PERMISSION_HOOK_EVENT);
-  if (permissionHoldHook === null) return null;
-  hooks.PreToolUse?.push({ matcher: `^(?:${ANTIGRAVITY_GATED_TOOL_NAMES.join("|")})$`, hooks: [{ ...permissionHoldHook, timeout: PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS }] });
+  const questionHoldHook = commandHook(relayLaunch, CONVERSATION_PERMISSION_HOOK_EVENT);
+  if (questionHoldHook === null) return null;
+  hooks.PreToolUse?.push({ matcher: QUESTION_HOLD_MATCHER, hooks: [{ ...questionHoldHook, timeout: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS }] });
   const saneYoloEntries = saneYoloHooksEntry(saneYoloLaunch);
   if (saneYoloEntries === null) return null;
   hooks.PreToolUse?.push(...saneYoloEntries);
@@ -103,9 +103,9 @@ function antigravityInstalledHooks(): { event: string; matcher: string | null; r
   const plainHooks = PLAIN_HOOK_EVENTS.map((event) => ({ event, matcher: null, route: null }));
   const toolHooks = TOOL_HOOK_EVENTS.map((event) => ({ event, matcher: "*", route: null }));
   const agentStateHook = { event: AGENT_STATE_HOOK_EVENT, matcher: null, route: null };
-  const permissionHoldHook = { event: "PreToolUse", matcher: `^(?:${ANTIGRAVITY_GATED_TOOL_NAMES.join("|")})$`, route: CONVERSATION_PERMISSION_HOOK_EVENT };
+  const questionHoldHook = { event: "PreToolUse", matcher: QUESTION_HOLD_MATCHER, route: CONVERSATION_PERMISSION_HOOK_EVENT };
   const saneYoloHook = { event: "PreToolUse", matcher: "*", route: "saneYolo" };
-  return [...plainHooks, ...toolHooks, agentStateHook, permissionHoldHook, saneYoloHook];
+  return [...plainHooks, ...toolHooks, agentStateHook, questionHoldHook, saneYoloHook];
 }
 
 function antigravitySessionSettings(trustedFolders: readonly string[], relayLaunch: readonly string[]): string | null {

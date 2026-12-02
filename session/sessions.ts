@@ -53,7 +53,7 @@ import type { HookSignal } from "../detection/hook-source.ts";
 import type { ResolvedCommand } from "./core/spawn-command.ts";
 import { DEFAULT_AGENT_ID, resolveAdapter, commandFor } from "./adapters/index.ts";
 import type { AgentDoneLine, AttentionOwner, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
-import type { ClaudeHookReply } from "./core/claude-approval-core.ts";
+import type { ClaudeHookReply, QuestionHoldReply } from "./core/claude-approval-core.ts";
 import type { AgentAdapter, AgentCapabilities, ScratchAgentHome } from "./adapters/index.ts";
 
 import {
@@ -1357,7 +1357,7 @@ class Session extends EventEmitter {
     return this._approvals.conversationApproval;
   }
 
-  holdConversationPermission(payload: unknown, abandoned: AbortSignal): Promise<ClaudeHookReply | null> | null {
+  holdConversationPermission(payload: unknown, abandoned: AbortSignal): Promise<QuestionHoldReply | null> | null {
     return this._approvals.hold(payload, abandoned);
   }
 

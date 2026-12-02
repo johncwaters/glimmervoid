@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { runAgentApiCli } from '../server/agent-api-cli.ts';
@@ -12,8 +13,11 @@ import { createAgentIngressApp } from '../server/backend/backend-http.ts';
 import { DEFAULT_CONFIG } from '../server/config-store.ts';
 import { createSessionDocsWiring } from '../server/session/session-docs-wiring.ts';
 import { createSpawnGate } from '../server/spawn-gate.ts';
+import { getAdapter } from '../session/adapters/index.ts';
+import { HOOK_URL_ENV } from '../session/core/hook-relay-core.ts';
+import { main as runHookRelay } from '../session/hook-relay.ts';
 import type { Session } from '../session/sessions.ts';
-import { AGENT_URL_ENV, AgentReadReply } from '../shared/contracts/session.ts';
+import { AGENT_URL_ENV, AgentReadReply, CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
 import { STATES } from '../shared/states.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
 import { recordingSessionFactory } from './helpers/fake-session.ts';
@@ -184,3 +188,97 @@ test('a parent reads and answers held child questions through the agent API or r
     fs.rmSync(projectPath, { recursive: true, force: true });
   }
 });
+
+function recordedQuestionPayload(fixtureName: string, recordedEvent: string): Record<string, unknown> {
+  const records = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', fixtureName), 'utf8').split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
+  const questionRecord = records.find((record) => record.type === 'hook' && record.event === recordedEvent && JSON.stringify(record.payload).includes('"questions"'));
+  assert.ok(questionRecord, `${fixtureName} records a ${recordedEvent} question`);
+  return questionRecord.payload;
+}
+
+function answeredDenial(reason: string): Record<string, unknown> {
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+}
+
+const RECORDED_QUESTION_BY_AGENT = [
+  { agent: 'codex', fixture: 'v2-codex-request-user-input.jsonl', event: 'pretooluse', answers: { 'Should the README be short or long?': 'short' }, replyOf: answeredDenial },
+  { agent: 'antigravity', fixture: 'v2-antigravity-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: (reason: string) => ({ decision: 'deny', reason }) },
+  { agent: 'kimi', fixture: 'v2-kimi-ask-question.jsonl', event: 'pretooluse', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: answeredDenial },
+  { agent: 'opencode', fixture: 'v2-opencode-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Which color do you prefer?': 'Blue' }, replyOf: answeredDenial },
+  { agent: 'pi', fixture: 'v2-pi-ask-question.jsonl', event: 'pretooluse-question', answers: { 'Do you prefer red or blue?': 'Blue' }, replyOf: answeredDenial },
+];
+
+for (const { agent, fixture, event, answers, replyOf } of RECORDED_QUESTION_BY_AGENT) {
+  test(`a child on ${agent} has its recorded question held on its hook, relayed to the parent, and answered by the parent in what the hook relay prints`, async (context) => {
+    const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-question-relay-'));
+    const factory = recordingSessionFactory();
+    const parent = factory.makeSession({ id: 'parent', name: 'parent', path: projectPath });
+    parent.transition('user_start');
+    parent.transition('spawn_success', { spawnCwdExists: true });
+    parent.transition('first_output');
+    parent.ptyProcess = capturingPty([]);
+    parent._ptyAlive = true;
+    const agentSessions = new Map<string, Session>();
+    const wiring = createAgentApiWiring({
+      config: DEFAULT_CONFIG,
+      agentSessions,
+      listAllSessions: () => factory.created,
+      listBoardSessions: () => factory.created,
+      makeSession: (project, _config, overrides) => factory.makeSession({ ...project, spawnCommand: { path: process.execPath, kind: 'exe' }, ...overrides }),
+      wireSessionEvents: () => {},
+      closeSessionDataClients: () => {},
+      broadcastControl: () => {},
+      spawnGate: createSpawnGate(),
+      sessionDocs: createSessionDocsWiring({ broadcastControl: () => {} }),
+    });
+    const enrichPayload = getAdapter(agent)?.hooks?.createPayloadEnricher?.() ?? ((_event: string, payload: Record<string, unknown>) => payload);
+    const app = createAgentIngressApp({
+      allowedHosts: [],
+      hookRouter: { handle: () => ({ status: 200, reason: 'ok' }), enrich: async ({ event: hookEvent, payload }) => enrichPayload(hookEvent, payload) },
+      getSession: (id) => factory.created.find((session) => session.id === id) ?? null,
+      getUsage: () => ({ ingestStatusline: () => {} }),
+      getAgentApi: () => wiring,
+    });
+    const server = http.createServer(app);
+    const previousAgentUrl = process.env[AGENT_URL_ENV];
+    try {
+      await listenOnLoopback(server);
+      const base = `http://127.0.0.1:${boundPort(server)}`;
+      const spawned = await fetch(`${base}/agent/${parent.id}/spawn`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${parent.agentToken}` },
+        body: JSON.stringify({ prompt: 'Pick a color', name: `${agent}-child`, agent }),
+      });
+      assert.equal(spawned.status, 200);
+      const child = [...agentSessions.values()][0];
+      assert.ok(child);
+      assert.equal(child.agentId, agent);
+      const relayedText: string[] = [];
+      const relayed = runHookRelay(
+        [CONVERSATION_PERMISSION_HOOK_EVENT],
+        Readable.from([Buffer.from(JSON.stringify(recordedQuestionPayload(fixture, event)), 'utf8')]),
+        { [HOOK_URL_ENV]: `${base}/hook/${child.id}` },
+        { write: (text: string) => relayedText.push(text) },
+      );
+      for (let attempt = 0; attempt < 100 && child._conversationApproval === null; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+      const askId = heldAskIdOf(child);
+      assert.ok(askId, `the ${agent} question is held for the parent`);
+      assert.deepEqual(child._conversationApproval?.questions?.map((question) => question.question), Object.keys(answers));
+      process.env[AGENT_URL_ENV] = `${base}/agent/${parent.id}?t=${parent.agentToken}`;
+      context.mock.method(console, 'log', () => {});
+      assert.equal(await runAgentApiCli(['answer', child.id, askId, JSON.stringify(answers)]), 0);
+      const answeredText = Object.entries(answers).map(([question, answer]) => `${question} = ${answer}`).join('; ');
+      const expectedReply = replyOf(`Answered in Glimmervoid: ${answeredText}. Take these as the answers and continue without asking again.`);
+      assert.equal((await relayed).reason, 'status-200');
+      assert.deepEqual(JSON.parse(relayedText.join('') || 'null'), expectedReply, `the ${agent} hook reply carries the parent's answers`);
+      assert.equal(child._conversationApproval, null);
+    } finally {
+      if (previousAgentUrl === undefined) delete process.env[AGENT_URL_ENV];
+      if (previousAgentUrl !== undefined) process.env[AGENT_URL_ENV] = previousAgentUrl;
+      for (const session of factory.created) session.destroy();
+      server.closeAllConnections();
+      await closeServer(server);
+      fs.rmSync(projectPath, { recursive: true, force: true });
+    }
+  });
+}
