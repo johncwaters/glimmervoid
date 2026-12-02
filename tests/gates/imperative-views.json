@@ -28,7 +28,6 @@
   "public/packs/packs-catalog.ts",
   "public/page-registry.ts",
   "public/phone/board-screen.ts",
-  "public/phone/mobile-key-strip.ts",
   "public/phone/phone-shell.ts",
   "public/phone/terminal-screen.ts",
   "public/plan/plan-gate-panel.ts",

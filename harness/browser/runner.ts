@@ -1678,7 +1678,7 @@ export async function runCase({
       return passedOutcome('phone-changes-back', 'a tapped file opens its diff, back returns to the file list, back again goes to the session list');
     }
     if (step.kind === 'assert-key-strip-contexts') {
-      return passedOutcome('key-strip-contexts', await verifyKeyStripContexts(viewer.page, async (command) => { await runType(viewer, command); }));
+      return passedOutcome('key-strip-contexts', await verifyKeyStripContexts(viewer.page, async (command) => { await runType(viewer, command); }, path.join(artifacts.shotsDir, key)));
     }
     if (step.kind === 'assert-fullscreen-app-row') {
       return passedOutcome('fullscreen-app-row', await verifyFullScreenAppRow(viewer.page, async (command) => { await runType(viewer, command); }));

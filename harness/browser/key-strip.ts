@@ -81,7 +81,7 @@ export async function modifierState(page: Page, slotId: string) {
   return { isPressed: await modifier.getAttribute('aria-pressed') === 'true', isLocked: await modifier.getAttribute('data-locked') !== null };
 }
 
-export async function verifyKeyStripContexts(page: Page, typeCommand: (command: string) => Promise<void>): Promise<string> {
+export async function verifyKeyStripContexts(page: Page, typeCommand: (command: string) => Promise<void>, shotPrefix: string): Promise<string> {
   await verifyPhoneNoticesMoveNothing(page);
   await typeCommand('work');
   await waitForContext(page, 'working');
@@ -160,8 +160,40 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   await page.locator(starNotice).getByRole('button', { name: 'Dismiss', exact: true }).click();
   await page.locator(starNotice).waitFor({ state: 'hidden', timeout: CONTEXT_TIMEOUT_MS });
   assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'dismissing the star request moves nothing on the phone Terminal screen');
+  await shootHeldControlAndMoreSheet(page, shotPrefix);
 
   return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key';
+}
+
+async function shootHeldControlAndMoreSheet(page: Page, shotPrefix: string) {
+  const control = page.locator(`${keyStrip} [data-key="ctrl"]`);
+  await control.click();
+  await shootInEachTheme(page, `${shotPrefix}--ctrl-held`);
+  await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  await control.click();
+  assert.deepEqual(await modifierState(page, 'ctrl'), { isPressed: false, isLocked: false }, 'a second tap after a pause releases a once-held Ctrl');
+  await page.locator('.phone-key-more').click();
+  await page.locator('.phone-key-more-sheet').waitFor();
+  await shootInEachTheme(page, `${shotPrefix}--more-sheet`);
+  await page.locator('.phone-key-more').click();
+  await page.locator('.phone-key-more-sheet').waitFor({ state: 'hidden' });
+}
+
+async function shootInEachTheme(page: Page, shotPathPrefix: string) {
+  const themeIdBefore = await applyThemeReturningPrevious(page, 'light');
+  await page.screenshot({ path: `${shotPathPrefix}-light.png` });
+  await applyThemeReturningPrevious(page, 'dark');
+  await page.screenshot({ path: `${shotPathPrefix}-dark.png` });
+  if (themeIdBefore !== null) await applyThemeReturningPrevious(page, themeIdBefore);
+}
+
+async function applyThemeReturningPrevious(page: Page, themeId: string): Promise<string | null> {
+  return page.evaluate(async ({ themeModuleUrl, shownThemeId }) => {
+    const themeModule = (await import(themeModuleUrl)) as { applyTheme: (themeId: string) => void; currentThemeColors: () => { id: string | null } };
+    const previousThemeId = themeModule.currentThemeColors().id;
+    themeModule.applyTheme(shownThemeId);
+    return previousThemeId;
+  }, { themeModuleUrl: '/theme.ts', shownThemeId: themeId });
 }
 
 async function showTipAndOrdinaryNotice(page: Page) {
