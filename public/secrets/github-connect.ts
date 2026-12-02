@@ -23,7 +23,7 @@ const SIGNED_OUT_STATES: ReadonlySet<GithubConnection['state']> = new Set(['disc
 type ReadConnection = GithubConnection | null | 'reading';
 type GithubConnectOpening = 'read' | 'connect-when-signed-out';
 type GithubConnectOptions = { isHiddenWithoutConnect?: boolean; opening?: GithubConnectOpening; onConnectionChange?: (connection: GithubConnection | null) => void };
-type ConnectState = { connection: ReadConnection; isRequesting: boolean; hasStatusText: boolean };
+type ConnectState = { connection: ReadConnection; isRequesting: boolean; hasStatusText: boolean; isCodeAsked: boolean };
 
 type GithubConnectSection = {
   view: () => GithubConnectView;
@@ -51,7 +51,7 @@ function userCodeOf(connection: ReadConnection): string | null {
 }
 
 function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 'read', onConnectionChange = () => {}, isShown }: GithubConnectOptions & { isShown: () => boolean }): GithubConnectSection {
-  const connect = createSyncedSignal<ConnectState>({ connection: 'reading', isRequesting: false, hasStatusText: false });
+  const connect = createSyncedSignal<ConnectState>({ connection: 'reading', isRequesting: false, hasStatusText: false, isCodeAsked: false });
   const requestStatus = createActionStatus('settings-vault-test-status');
   const copyStatus = createActionStatus('settings-vault-test-status');
   let recheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -63,7 +63,8 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
     return isHiddenWithoutConnect && !isConnectOffered(connection);
   }
 
-  function isCodeComingFor(connection: ReadConnection): boolean {
+  function isCodeComingFor(connection: ReadConnection, isCodeAsked: boolean): boolean {
+    if (isCodeAsked) return true;
     if (opening !== 'connect-when-signed-out' || connection === null) return false;
     return connection === 'reading' || SIGNED_OUT_STATES.has(connection.state);
   }
@@ -126,12 +127,13 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
 
   function takeConnection(connection: GithubConnection | null): void {
     if (userCodeOf(connection) !== userCodeOf(connect.peek().connection)) copyStatus.clear();
-    connect.update((state) => ({ ...state, connection }));
+    const isCodeStillComing = connection === null || connection.state === 'awaiting-code';
+    connect.update((state) => ({ ...state, connection, isCodeAsked: state.isCodeAsked && isCodeStillComing }));
   }
 
   async function request(action: GithubConnectionAction): Promise<void> {
     if (action !== 'read') {
-      connect.update((state) => ({ ...state, isRequesting: true }));
+      connect.update((state) => ({ ...state, isRequesting: true, isCodeAsked: state.isCodeAsked || action === 'connect' }));
       showStatus('busy', action === 'connect' ? 'Asking GitHub for a code.' : 'Disconnecting.');
     }
     try {
@@ -142,6 +144,7 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
       clearStatus();
       onConnectionChange(reply.connection);
     } catch (reason) {
+      connect.update((state) => ({ ...state, isCodeAsked: false }));
       if (connect.peek().connection === 'reading') takeConnection(null);
       if (action === 'read') return scheduleRecheck(FAILED_READ_RETRY_MS);
       showStatus('error', requestFailureText(reason, CONNECTION_REQUEST_TIMEOUT_MS));
@@ -170,7 +173,7 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
     view,
     isRequesting: () => connect.read().isRequesting,
     isHidden: () => isHiddenFor(connect.read().connection),
-    isCodeComing: () => isCodeComingFor(connect.read().connection),
+    isCodeComing: () => isCodeComingFor(connect.read().connection, connect.read().isCodeAsked),
     isControlRowHidden: () => opening === 'read' && view().controls.length === 0 && !connect.read().hasStatusText,
     isUnanswered: () => connect.read().connection === 'reading' || connect.read().connection === null,
     statusElement: requestStatus.element,
