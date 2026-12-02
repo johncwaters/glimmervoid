@@ -9,6 +9,7 @@ import { applyDialogAria, createModalOverlay, openConfirmDialog } from '../sessi
 import { button } from '../ui/button.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { sheetWidthHandle, wireSheetWidth } from '../sheet-width.ts';
+import { mountFullScreenButton } from '../whiteboard/MediaViewerHeader.tsx';
 import { buildMarkupPane, disposeMarkupPane, forgetBlockPreviews, forgetDocHistory, forgetPreviewImages, isMarkupTextField, paintMarkupTools, previewEveryBlockOf, retryMissingImages, renderMarkup, stepDocEdit, wireMarkupPane } from './markup-pane.ts';
 import type { DocFormat, MarkupHost } from './markup-pane.ts';
 import { isFountainPath } from './fountain-style-core.ts';
@@ -19,6 +20,14 @@ const SAVE_FAILED_TEXT = 'Save failed';
 type DocReadOutcome = { ok: true; text: string; hash: string; format: DocFormat } | { ok: false; error: string | null };
 type DocSaveOutcome = { ok: true; hash: string } | { ok: false; isConflict: boolean; error: string | null };
 
+interface DocPaneHost {
+  panel: HTMLElement;
+  titleId: string;
+  close: () => void;
+  isClosed: () => boolean;
+  onExternalClose: (handler: () => void) => void;
+}
+
 export interface DocSource {
   key: string;
   docs: () => readonly { path: string; name: string }[];
@@ -28,6 +37,7 @@ export interface DocSource {
   read: (docPath: string) => Promise<DocReadOutcome>;
   save: (docPath: string, text: string, baseHash: string) => Promise<DocSaveOutcome>;
   readImage?: (docPath: string, imageSource: string) => Promise<Blob | null>;
+  pane?: DocPaneHost;
 }
 
 interface OpenEditor extends MarkupHost {
@@ -273,10 +283,18 @@ const DOC_SHEET_MARGIN_PX = 64;
 
 export function openDocEditorOn(source: DocSource) {
   const firstDoc = source.docs()[0];
-  if (!firstDoc || openEditor) return;
+  if (!firstDoc || source.pane?.isClosed()) return;
+  if (openEditor) {
+    if (!source.pane && !openEditor.source.pane) return;
+    if (openEditor.source.pane) openEditor.source.pane.close();
+    if (openEditor) openEditor.close();
+  }
   const requestClose = () => { void whenChangesAreSaved(currentEditor, 'Close this doc?', () => currentEditor.close()); };
-  const modal = createModalOverlay({ dialogClass: 'doc-editor', closeOnBackdrop: false, onEscape: requestClose });
-  const titleId = 'doc-editor-title';
+  const pane = source.pane;
+  const modal = pane ? null : createModalOverlay({ dialogClass: 'doc-editor', closeOnBackdrop: false, onEscape: requestClose });
+  const dialog = pane?.panel ?? modal?.dialog;
+  if (!dialog) return;
+  const titleId = pane ? pane.titleId : 'doc-editor-title';
   const title = el('h3', 'sr-only', firstDoc.name);
   title.id = titleId;
   const select = el('select', 'plan-control doc-editor-picker');
@@ -287,27 +305,32 @@ export function openDocEditorOn(source: DocSource) {
   const btnClose = button({ variant: 'icon', size: 'small', label: 'Close', icon: createLineIcon(CLOSE_ICON_PATH), action: 'close-doc-editor' });
   const markup = buildMarkupPane();
   const controls = el('div', 'doc-editor-controls');
-  controls.append(select, markup.btnUndo, markup.btnRedo, markup.btnPreviewAll, btnReload, btnClose);
+  controls.append(select, markup.btnUndo, markup.btnRedo, markup.btnPreviewAll, btnReload);
+  if (pane) mountFullScreenButton(controls, pane.panel, 'small');
+  controls.append(btnClose);
   const footer = el('div', 'doc-editor-footer');
   footer.append(markup.hint, status);
   const textarea = el('textarea');
   const body = el('div', 'doc-editor-body');
   body.append(markup.root);
-  const widthHandle = sheetWidthHandle('Doc width');
-  modal.dialog.append(title, controls, body, footer, widthHandle);
-  applyDialogAria(modal.dialog, titleId);
-  let operatorWidthPx: number | null = null;
-  wireSheetWidth({
-    widthHost: modal.overlay,
-    sheet: modal.dialog,
-    handle: widthHandle,
-    widthProperty: '--doc-sheet-width',
-    bounds: DOC_SHEET_WIDTH_BOUNDS,
-    keyStepPx: DOC_SHEET_WIDTH_KEY_STEP_PX,
-    reservePx: DOC_SHEET_MARGIN_PX,
-    getStoredWidth: () => operatorWidthPx,
-    setStoredWidth: (widthPx) => { operatorWidthPx = widthPx; },
-  });
+  dialog.append(title, controls, body, footer);
+  if (modal) {
+    const widthHandle = sheetWidthHandle('Doc width');
+    dialog.append(widthHandle);
+    applyDialogAria(dialog, titleId);
+    let operatorWidthPx: number | null = null;
+    wireSheetWidth({
+      widthHost: modal.overlay,
+      sheet: dialog,
+      handle: widthHandle,
+      widthProperty: '--doc-sheet-width',
+      bounds: DOC_SHEET_WIDTH_BOUNDS,
+      keyStepPx: DOC_SHEET_WIDTH_KEY_STEP_PX,
+      reservePx: DOC_SHEET_MARGIN_PX,
+      getStoredWidth: () => operatorWidthPx,
+      setStoredWidth: (widthPx) => { operatorWidthPx = widthPx; },
+    });
+  }
 
   const currentEditor: OpenEditor = {
     source, docPath: firstDoc.path, openedDocPath: null, format: 'markdown', baseHash: null, hasUnsavedChanges: false, isBusy: false, needsReload: false,
@@ -317,10 +340,24 @@ export function openDocEditorOn(source: DocSource) {
       cancelAutosave(currentEditor);
       openEditor = null;
       disposeMarkupPane(markup);
-      modal.close();
+      if (pane) {
+        pane.close();
+        return;
+      }
+      modal?.close();
     },
   };
   openEditor = currentEditor;
+  if (pane) {
+    pane.onExternalClose(() => {
+      if (openEditor !== currentEditor) return;
+      cancelAutosave(currentEditor);
+      void saveDoc(currentEditor);
+      openEditor = null;
+      disposeMarkupPane(markup);
+    });
+    requestAnimationFrame(() => dialog.focus());
+  }
 
   textarea.addEventListener('input', () => {
     currentEditor.hasUnsavedChanges = true;
@@ -328,7 +365,12 @@ export function openDocEditorOn(source: DocSource) {
     paintControls(currentEditor);
     scheduleAutosave(currentEditor);
   });
-  modal.dialog.addEventListener('keydown', (event) => {
+  dialog.addEventListener('keydown', (event) => {
+    if (pane && event.key === 'Escape' && !event.defaultPrevented && document.fullscreenElement !== pane.panel) {
+      event.preventDefault();
+      requestClose();
+      return;
+    }
     const shortcut = editorShortcutOf(event);
     if (!shortcut || (shortcut !== 'save' && isMarkupTextField(markup, event.target))) return;
     event.preventDefault();
@@ -354,12 +396,14 @@ export function openDocEditorOn(source: DocSource) {
     confirmDiscard('Reload this doc?', reload);
   });
   btnClose.addEventListener('click', requestClose);
-  let pressStartTarget: EventTarget | null = null;
-  modal.overlay.addEventListener('pointerdown', (event) => { pressStartTarget = event.target; });
-  modal.overlay.addEventListener('click', (event) => {
-    if (event.target !== modal.overlay || pressStartTarget !== modal.overlay) return;
-    requestClose();
-  });
+  if (modal) {
+    let pressStartTarget: EventTarget | null = null;
+    modal.overlay.addEventListener('pointerdown', (event) => { pressStartTarget = event.target; });
+    modal.overlay.addEventListener('click', (event) => {
+      if (event.target !== modal.overlay || pressStartTarget !== modal.overlay) return;
+      requestClose();
+    });
+  }
 
   void loadDoc(currentEditor, firstDoc.path);
 }

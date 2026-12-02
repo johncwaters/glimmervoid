@@ -15,6 +15,26 @@
   overflow: hidden;
   font-family: var(--font-mono);
 }
+.boards-view > .doc-editor {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  z-index: 10;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+}
+.doc-editor:fullscreen {
+  width: 100vw;
+  min-width: 0;
+  max-width: none;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
 .doc-editor > .sheet-width-handle { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: var(--sheet-width-handle); }
 .doc-editor-controls { position: absolute; top: 22px; right: 22px; z-index: 4; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 44px); padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); }
 .doc-editor-controls > [hidden] { display: none; }
@@ -121,6 +141,7 @@ html[data-layout="phone"] .doc-markup-composer { left: 0; right: 0; width: auto;
 html[data-layout="phone"] .doc-markup-line { padding-inline: 16px 12px; }
 html[data-layout="phone"] .doc-markup-line:not([data-block="h1"], [data-block="h2"], [data-block="h3"]) { min-height: calc(var(--type-doc-body) * 1.5); line-height: 1.5; }
 html[data-layout="phone"] .doc-editor { width: 100vw; min-width: 0; max-width: none; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+html[data-layout="phone"] .boards-view > .doc-editor:not(:fullscreen) { width: auto; height: auto; }
 html[data-layout="phone"] .doc-editor-controls { position: static; flex: 0 0 auto; justify-content: flex-end; max-width: none; padding: max(6px, env(safe-area-inset-top)) 8px 6px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: var(--bg-header); }
 html[data-layout="phone"] .doc-editor > .sheet-width-handle { display: none; }
 html[data-layout="phone"] .doc-editor-picker { flex: 1 1 0; max-width: none; }

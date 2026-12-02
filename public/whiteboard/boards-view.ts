@@ -928,7 +928,7 @@ async function saveBoardDoc(boardId: string, boxId: string, docText: string, loa
   return { ok: true, hash: stored.media.asset };
 }
 
-function boardDocSource(boardId: string, boxId: string, title: string): DocSource {
+function boardDocSource(boardId: string, boxId: string, title: string, pane?: DocSource['pane']): DocSource {
   return {
     key: boardDocKey(boardId),
     docs: () => [{ path: boxId, name: title }],
@@ -946,16 +946,19 @@ function boardDocSource(boardId: string, boxId: string, title: string): DocSourc
       return { ok: true, text: docText, hash: media.asset, format: media.mime === 'text/x-fountain' ? 'fountain' : 'markdown' };
     },
     save: (_docPath, docText, loadedAsset) => saveBoardDoc(boardId, boxId, docText, loadedAsset),
+    pane,
   };
 }
 
 function openBoardDoc(boardId: string, boxId: string): void {
+  const host = parts?.host;
   const box = heldBoardOf(boardId)?.elements.get(boxId);
-  if (box?.kind !== 'box') return;
+  if (!host || box?.kind !== 'box') return;
+  const pane = openPaneViewer(host, () => { openDocBox = null; }, 'doc-editor');
   openDocBox = { boardId, box };
   const board = heldBoardOf(boardId);
   if (board && box.media?.link) refreshReviewOf(board);
-  openDocEditorOn(boardDocSource(boardId, boxId, box.title));
+  openDocEditorOn(boardDocSource(boardId, boxId, box.title, pane));
 }
 
 function sheetMediaOf(boardId: string, boxId: string): BoxMedia | null {
@@ -1107,14 +1110,15 @@ function isViewerOpen(): boolean {
   return openViewer !== null;
 }
 
-function openPaneViewer(host: HTMLElement, onClosed: () => void) {
+function openPaneViewer(host: HTMLElement, onClosed: () => void, panelClass = 'dialog wb-image-viewer') {
   openViewer?.close();
-  const panel = el('div', 'dialog wb-image-viewer');
-  const titleId = `wb-image-viewer-title-${Math.random().toString(36).slice(2)}`;
+  const panel = el('div', panelClass);
+  const titleId = `wb-pane-viewer-title-${Math.random().toString(36).slice(2)}`;
   panel.tabIndex = -1;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'false');
   panel.setAttribute('aria-labelledby', titleId);
+  let externalCloseHandler: (() => void) | null = null;
   const viewer = { close };
 
   function close(): void {
@@ -1122,6 +1126,7 @@ function openPaneViewer(host: HTMLElement, onClosed: () => void) {
     openViewer = null;
     if (document.fullscreenElement === panel) void document.exitFullscreen();
     const hadFocus = panel.contains(document.activeElement);
+    externalCloseHandler?.();
     onClosed();
     panel.remove();
     if (hadFocus) editor?.focusCanvas();
@@ -1129,7 +1134,13 @@ function openPaneViewer(host: HTMLElement, onClosed: () => void) {
 
   host.append(panel);
   openViewer = viewer;
-  return { panel, titleId, close };
+  return {
+    panel,
+    titleId,
+    close,
+    isClosed: () => openViewer !== viewer,
+    onExternalClose: (handler: () => void) => { externalCloseHandler = handler; },
+  };
 }
 
 function openImageViewer(pressedImage: PressedImage): void {

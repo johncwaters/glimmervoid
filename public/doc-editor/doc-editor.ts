@@ -35,7 +35,13 @@ export function openDocEditor(sessionId: string) {
 }
 
 export function openDocEditorOn(source: DocSource) {
-  void loadEditorUi().then((editorUi) => editorUi?.openDocEditorOn(source));
+  void loadEditorUi().then((editorUi) => {
+    if (!editorUi) {
+      source.pane?.close();
+      return;
+    }
+    editorUi.openDocEditorOn(source);
+  });
 }
 
 export function applyDocsToOpenEditor(sourceKey: string) {
