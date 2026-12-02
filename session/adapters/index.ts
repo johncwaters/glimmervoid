@@ -131,6 +131,7 @@ interface AgentHookProfile extends HookProfile {
   enrichPayload?(event: string, payload: HookPayload, agentEnv: Record<string, string | undefined>): Promise<HookPayload>;
   createPayloadEnricher?(): (event: string, payload: HookPayload) => HookPayload;
   questionToolName?: string;
+  questionHoldCapSeconds?: number;
 }
 
 interface AgentTitleProfile extends TitleProfile {

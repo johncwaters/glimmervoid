@@ -220,6 +220,7 @@ function buildArgs({
 
 const hooks: AgentHookProfile = {
   questionToolName: ASK_USER_QUESTION_TOOL_NAME,
+  questionHoldCapSeconds: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS,
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

@@ -42,6 +42,7 @@ const CLAUDE_AGENT_ID = 'claude-code';
 const QUESTION_ANSWERED_PREFIX = 'Answered in Glimmervoid: ';
 const QUESTION_ANSWERED_SUFFIX = '. Take these as the answers and continue without asking again.';
 
+const QUESTION_STILL_PENDING_MESSAGE = 'Your parent session has not answered yet. Call this tool again with exactly the same questions to keep waiting for its answer.';
 const QUESTION_DISMISSED_MESSAGE = 'The operator dismissed this question without answering. Stop and wait for their next message.';
 const RELEASE_ON_SAME_CALL_EVENTS: ReadonlySet<string> = new Set([...TOOL_RESULT_HOOK_EVENTS, 'permissionresult']);
 
@@ -136,13 +137,23 @@ export function questionAnswerReply(agentId: string, request: ClaudePermissionRe
   return preToolDenyReply(agentId, `${QUESTION_ANSWERED_PREFIX}${answeredText}${QUESTION_ANSWERED_SUFFIX}`);
 }
 
+export function questionPendingReplyFor(agentId: string): QuestionHoldReply {
+  return preToolDenyReply(agentId, QUESTION_STILL_PENDING_MESSAGE);
+}
+
 export function questionDismissedReplyFor(agentId: string): QuestionHoldReply {
   if (agentId === CLAUDE_AGENT_ID) return questionDismissedReply();
   return preToolDenyReply(agentId, QUESTION_DISMISSED_MESSAGE);
 }
 
-function isSameToolCall(request: ClaudePermissionRequest, payload: Record<string, unknown>): boolean {
-  return payload.tool_name === request.toolName && JSON.stringify(payload.tool_input) === JSON.stringify(request.toolInput);
+function keySortedValueOf(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(keySortedValueOf);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, keySortedValueOf(value[key])]));
+}
+
+export function isSameToolCall(request: ClaudePermissionRequest, payload: Record<string, unknown>): boolean {
+  return payload.tool_name === request.toolName && JSON.stringify(keySortedValueOf(payload.tool_input)) === JSON.stringify(keySortedValueOf(request.toolInput));
 }
 
 export function isHoldReleasedByHookEvent(request: ClaudePermissionRequest, event: string, payload: Record<string, unknown>): boolean {

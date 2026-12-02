@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getAdapter } from "./adapters/index.ts";
 import type { ConversationAnswers, ConversationApproval, PermissionDecision } from "../shared/contracts/session.ts";
-import { asksForSecret, claudeApprovalFor, isHoldReleasedByHookEvent, parseClaudePermissionRequest, questionAnswerReply, questionDismissedReplyFor } from "./core/claude-approval-core.ts";
+import { TOOL_RESULT_HOOK_EVENTS, asksForSecret, claudeApprovalFor, isHoldReleasedByHookEvent, isSameToolCall, parseClaudePermissionRequest, questionAnswerReply, questionDismissedReplyFor, questionPendingReplyFor } from "./core/claude-approval-core.ts";
 import type { ClaudeHookReply, ClaudePermissionRequest, QuestionHoldReply } from "./core/claude-approval-core.ts";
 import type { PlanDecision, PlanGate } from "../shared/contracts/plan-gate.ts";
 import { claudePlanDecisionReply, isExitPlanModeTool, nextPlanGate, planTextOfToolInput, shouldClearPlanGate } from "./core/plan-gate-core.ts";
@@ -32,6 +32,18 @@ interface ClaudeApprovalHold {
   didDismissQuestion(): void;
   release(): void;
 }
+
+interface ParkedQuestion {
+  request: ClaudePermissionRequest;
+  requestId: string;
+  isParked(): boolean;
+  hasOutcome(): boolean;
+  handToTerminal(): void;
+  isReleasedBy(event: string, payload: Record<string, unknown>): boolean;
+  attach(abandoned: AbortSignal): Promise<QuestionHoldReply | null>;
+}
+
+const RE_ASK_LEAD_SECONDS = 30;
 
 interface ApprovalPort {
   emit: (event: string, detail: Record<string, unknown>) => void;
@@ -68,8 +80,10 @@ interface SessionApprovalHolds {
 
 function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: SessionApprovalHoldsOptions): SessionApprovalHolds {
   const questionToolName = getAdapter(agentId)?.hooks?.questionToolName ?? null;
+  const questionHoldCapSeconds = getAdapter(agentId)?.hooks?.questionHoldCapSeconds ?? null;
   let conversationApproval: ConversationApproval | null = null;
   let holds: ClaudeApprovalHold[] = [];
+  let parkedQuestions: ParkedQuestion[] = [];
   let nextApprovalNumber = 1;
   let planGate: PlanGate | null = null;
   let planHold: PlanHold | null = null;
@@ -140,6 +154,9 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
     if (!holdsQuestionsForParent) return null;
     const request = parseClaudePermissionRequest(payload);
     if (!request || request.toolName !== questionToolName || asksForSecret(request)) return null;
+    const parkedQuestion = parkedQuestions.find((candidate) => candidate.isParked() && candidate.request.agentKey === request.agentKey && isSameToolCall(candidate.request, { tool_name: request.toolName, tool_input: request.toolInput }));
+    if (parkedQuestion) return parkedQuestion.attach(abandoned);
+    if (questionHoldCapSeconds !== null) return holdQuestionWithReAsk(request, abandoned, (questionHoldCapSeconds - RE_ASK_LEAD_SECONDS) * 1000);
     return holdForChat(request, (requestId) => claudeApprovalFor(request, requestId), abandoned, questionRepliesFor(request));
   }
 
@@ -150,6 +167,95 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
       isReleasedBy: (event, payload) => isHoldReleasedByHookEvent(request, event, payload),
       didDismissQuestion: port.noteQuestionDismissed,
     };
+  }
+
+  function holdQuestionWithReAsk(request: ClaudePermissionRequest, abandoned: AbortSignal, reAskAfterMs: number): Promise<QuestionHoldReply | null> {
+    releaseHolds((hold) => hold.request.agentKey === request.agentKey);
+    parkedQuestions = parkedQuestions.filter((candidate) => candidate.request.agentKey !== request.agentKey);
+    nextApprovalNumber += 1;
+    const replies = questionRepliesFor(request);
+    const approval = claudeApprovalFor(request, randomUUID());
+    let answerOpenCall: ((reply: QuestionHoldReply | null) => void) | null = null;
+    let keptReply: QuestionHoldReply | null = null;
+    let isHandedToTerminal = false;
+    let deniedCallResultsPending = 0;
+    let reAskTimer: ReturnType<typeof setTimeout> | undefined;
+    const isOwnToolResult = (event: string, payload: Record<string, unknown>) => TOOL_RESULT_HOOK_EVENTS.has(event.toLowerCase()) && isSameToolCall(request, payload);
+    const isReleasedBy = (event: string, payload: Record<string, unknown>): boolean => {
+      if (deniedCallResultsPending > 0 && isOwnToolResult(event, payload)) {
+        deniedCallResultsPending -= 1;
+        return false;
+      }
+      return replies.isReleasedBy(event, payload);
+    };
+    const forget = () => {
+      clearTimeout(reAskTimer);
+      parkedQuestions = parkedQuestions.filter((candidate) => candidate !== parkedQuestion);
+    };
+    const answerWith = (reply: QuestionHoldReply | null): boolean => {
+      if (reply === null) return false;
+      clearTimeout(reAskTimer);
+      if (answerOpenCall === null) {
+        keptReply = reply;
+        return true;
+      }
+      forget();
+      answerOpenCall(reply);
+      answerOpenCall = null;
+      return true;
+    };
+    const parkWithReAsk = () => {
+      if (answerOpenCall === null) return;
+      deniedCallResultsPending += 1;
+      answerOpenCall(questionPendingReplyFor(agentId));
+      answerOpenCall = null;
+    };
+    const hold: ClaudeApprovalHold = {
+      request,
+      approval,
+      isReleasedBy,
+      settleWithAnswers: (answers) => answerWith(replies.toAnswers(approval, answers)),
+      settleWithDecision: (decision, denyMessage) => answerWith(replies.toDecision(approval, decision, denyMessage)),
+      didDismissQuestion: replies.didDismissQuestion,
+      release: () => {
+        clearTimeout(reAskTimer);
+        if (!isHandedToTerminal) forget();
+        answerOpenCall?.(null);
+        answerOpenCall = null;
+      },
+    };
+    const attach = (callAbandoned: AbortSignal): Promise<QuestionHoldReply | null> => {
+      if (isHandedToTerminal) {
+        forget();
+        return Promise.resolve(null);
+      }
+      if (keptReply !== null) {
+        forget();
+        return Promise.resolve(keptReply);
+      }
+      return new Promise((resolve) => {
+        answerOpenCall = resolve;
+        reAskTimer = setTimeout(parkWithReAsk, reAskAfterMs);
+        callAbandoned.addEventListener("abort", () => {
+          if (answerOpenCall === resolve) releaseHolds((candidate) => candidate === hold);
+        }, { once: true });
+      });
+    };
+    const parkedQuestion: ParkedQuestion = {
+      request,
+      requestId: approval.requestId,
+      isParked: () => answerOpenCall === null,
+      hasOutcome: () => keptReply !== null || isHandedToTerminal,
+      handToTerminal: () => {
+        isHandedToTerminal = answerOpenCall === null;
+      },
+      isReleasedBy,
+      attach,
+    };
+    parkedQuestions.push(parkedQuestion);
+    holds.push(hold);
+    showFirstApproval();
+    return attach(abandoned);
   }
 
   function holdDriverAsk<Reply>(
@@ -202,6 +308,7 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
     const normalizedEvent = event.toLowerCase();
     if (planHold !== null && isHoldReleasedByHookEvent(planHold.request, event, payload)) releasePlanHold();
     if (shouldClearPlanGate(planGate, planHold !== null, normalizedEvent)) applyPlanEvent({ kind: "cleared" });
+    parkedQuestions = parkedQuestions.filter((candidate) => !(candidate.hasOutcome() && candidate.isReleasedBy(event, payload)));
     if (holds.length === 0) return;
     releaseHolds((hold) => hold.isReleasedBy(event, payload));
   }
@@ -240,12 +347,14 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
   function release(requestId: string): boolean {
     const hold = holds.find((candidate) => candidate.approval.requestId === requestId);
     if (!hold || hold.request.toolName === DRIVER_ASK_TOOL_NAME) return false;
+    parkedQuestions.find((candidate) => candidate.requestId === requestId)?.handToTerminal();
     releaseHolds((candidate) => candidate === hold);
     return true;
   }
 
   function releaseAll(): void {
     releaseHolds(() => true);
+    parkedQuestions = [];
     releasePlanHold();
     applyPlanEvent({ kind: "cleared" });
   }
