@@ -27,7 +27,7 @@ function DeviceCode(props: { section: GithubConnectSection }): JSX.Element {
     <div class="github-device-code" hidden={deviceCode() === null && !props.section.isCodeComing()}>
       <span class="github-device-code-step">Approve on GitHub</span>
       <span class="github-device-code-value" data-state={deviceCode() === null ? 'pending' : 'ready'}>{deviceCode()?.userCode ?? PENDING_CODE_TEXT}</span>
-      <Button variant="primary" label="Copy code and open GitHub" action="github-copy-code-open-device-page" disabled={deviceCode() === null} onClick={() => { props.section.copyCodeAndOpenGithub(); }} />
+      <Button variant="primary" textCase="sentence" label="Copy code and open GitHub" action="github-copy-code-open-device-page" disabled={deviceCode() === null} onClick={() => { props.section.copyCodeAndOpenGithub(); }} />
       <div class="github-device-code-status">{props.section.copyStatusElement}</div>
     </div>
   );
