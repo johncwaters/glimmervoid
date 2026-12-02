@@ -16,6 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')) as { version: string };
 
+export const SOLID_COMPILED_SOURCES = [/\.tsx(?:\?|$)/, /[\\/]node_modules[\\/]@kobalte[\\/]core[\\/].+\.jsx(?:\?|$)/];
 const DECK_VIEWER_SOURCE_ID = 'virtual:deck-viewer-source';
 const RESOLVED_DECK_VIEWER_SOURCE_ID = `\0${DECK_VIEWER_SOURCE_ID}`;
 const DECK_VIEWER_ENTRY = path.resolve(__dirname, 'public/whiteboard/deck-viewer.ts');
@@ -126,7 +127,7 @@ function brotliOutputPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [
-    solid({ include: [/\.tsx(?:\?|$)/, /[\\/]node_modules[\\/]@kobalte[\\/]core[\\/].+\.jsx(?:\?|$)/] }),
+    solid({ include: SOLID_COMPILED_SOURCES }),
     tailwindcss(),
     glimmervoidBackendPlugin(),
     deckViewerSourcePlugin(),

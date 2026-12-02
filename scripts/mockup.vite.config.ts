@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+import solid from '@solidjs/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 
 import { clock } from '../shared/clock.ts';
+import { SOLID_COMPILED_SOURCES } from '../vite.config.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const stylesheetEntryPath = path.join(repoRoot, 'public', 'tailwind.css');
@@ -109,7 +111,7 @@ function harnessPagesPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [stylesheetScanningRepoPlugin(), tailwindcss(), harnessPagesPlugin()],
+  plugins: [stylesheetScanningRepoPlugin(), solid({ include: SOLID_COMPILED_SOURCES }), tailwindcss(), harnessPagesPlugin()],
   define: { __APP_VERSION__: JSON.stringify(packageVersion) },
   publicDir: false,
   logLevel: 'warn',
