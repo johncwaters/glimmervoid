@@ -1,5 +1,5 @@
 import { CHAT_SEND_MAX_CHARS } from '#shared/contracts/control/session-messages.ts';
-import { MULTI_SELECT_SEPARATOR, isRecommendedOptionLabel, withoutRecommendedSuffix } from '#shared/question-answer-text.ts';
+import { MULTI_SELECT_SEPARATOR, isRecommendedOptionLabel, withoutRecommendedMark } from '#shared/question-answer-text.ts';
 import { twoUnitDurationText } from '#shared/display-text.ts';
 import { clock } from '#shared/clock.ts';
 import { el } from '../dom-helpers.ts';
@@ -126,7 +126,7 @@ function dismissFootOf(onDismiss: () => void): HTMLElement {
 
 function answerReceiptOf(answer: string, canChangeAnswer: boolean, onChange: () => void): HTMLElement {
   const row = el('div', 'chat-card-answer-row');
-  row.append(receipt(`Answered: ${withoutRecommendedSuffix(answer)}`));
+  row.append(receipt(`Answered: ${withoutRecommendedMark(answer)}`));
   if (canChangeAnswer) row.append(button({ variant: 'quiet', size: 'small', textCase: 'inline', label: 'Change', onClick: onChange }));
   return row;
 }
@@ -203,7 +203,7 @@ function toggleRowOf(option: ShownOption, digitKey: string | null, onToggle: (is
   const labelLine = el('span', 'chat-card-option-label');
   const check = el('span', 'chat-card-check');
   check.append(createLineIcon(CHECK_ICON_PATH, '2'));
-  labelLine.append(check, option.isRecommended ? withoutRecommendedSuffix(option.label) : option.label);
+  labelLine.append(check, option.isRecommended ? withoutRecommendedMark(option.label) : option.label);
   toggleRow.append(labelLine, keys);
   if (option.note) toggleRow.appendChild(el('span', 'chat-card-option-note', option.note));
   if (option.preview) toggleRow.appendChild(el('pre', 'chat-card-option-preview', option.preview));
@@ -240,7 +240,7 @@ function optionRowOf(option: ShownOption, digitKey: string | null, onAnswer: (la
   const optionRow = createPressable('chat-card-option');
   optionRow.dataset.recommended = String(option.isRecommended);
   const shownKey = option.isRecommended ? ENTER_KEY : digitKey;
-  const label = option.isRecommended ? withoutRecommendedSuffix(option.label) : option.label;
+  const label = option.isRecommended ? withoutRecommendedMark(option.label) : option.label;
   const keys = el('span', 'chat-card-option-keys');
   if (option.isRecommended) keys.appendChild(el('span', 'chat-card-recommended', 'Recommended'));
   if (shownKey !== null) keys.appendChild(keycap(shownKey, { tone: option.isRecommended ? 'accent' : 'neutral' }));

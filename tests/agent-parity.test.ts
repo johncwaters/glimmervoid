@@ -24,6 +24,7 @@ import { BUILT_IN_AGENTS } from '../session/adapters/index.ts';
 import { Session } from '../session/sessions.ts';
 import { openCodePluginFiles } from '../session/core/opencode-plugin-core.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
+import { isRecommendedOptionLabel, withoutRecommendedMark } from '../shared/question-answer-text.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
 
 type FirstClassAgent = 'claude-code' | 'codex' | 'antigravity';
@@ -604,6 +605,8 @@ for (const agent of MATRIX_AGENTS) {
     const answered = segments.flatMap((segment) => (segment.kind === 'answers' ? segment.answeredQuestions : []));
     assert.ok(answered.length > 0, `${agent} showed no answered question`);
     assert.ok(answered.every((question) => question.chosen.length > 0 && question.chosen.every((chosen) => question.options.includes(chosen))), `${agent} lost which option was chosen`);
+    assert.ok(answered.some((question) => question.options.filter(isRecommendedOptionLabel).length === 1), `${agent} showed no recommended option`);
+    assert.ok(answered.every((question) => question.options.every((option) => !isRecommendedOptionLabel(withoutRecommendedMark(option)))), `${agent} kept the recommended mark in a shown label`);
   });
 }
 

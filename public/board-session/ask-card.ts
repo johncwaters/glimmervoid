@@ -5,7 +5,7 @@ import { el } from '../dom-helpers.ts';
 import { button } from '../ui/button.ts';
 import { questionCardOf } from '../chat/chat-cards.ts';
 import type { QuestionCardModel } from '../chat/chat-cards.ts';
-import { withoutRecommendedSuffix } from '#shared/question-answer-text.ts';
+import { withoutRecommendedMark } from '#shared/question-answer-text.ts';
 import { CHAT_SEND_MAX_CHARS } from '#shared/contracts/control/session-messages.ts';
 import type { Camera } from '../whiteboard/board-gl-renderer.ts';
 
@@ -73,7 +73,7 @@ function createAskCard(boardId: string, shown: OpenBoardAsk): HTMLElement {
     canChangeAnswer: false,
     isDismissed: false,
   };
-  const card = questionCardOf(question, { onAnswer: (label) => sendAnswer(withoutRecommendedSuffix(label)), onChange: () => {} }, answerForm.form);
+  const card = questionCardOf(question, { onAnswer: (label) => sendAnswer(withoutRecommendedMark(label)), onChange: () => {} }, answerForm.form);
   card.setAttribute('aria-label', shown.ask.question);
   element.append(card);
 
