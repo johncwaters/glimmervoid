@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { isKnownAgentId } from '../../session/adapters/index.ts';
+import { canRunUnderAccount, getAdapter, isKnownAgentId } from '../../session/adapters/index.ts';
+import { resolveSpawnedSessionAccount } from '../../session/core/agent-account-core.ts';
 import { projectSessionCard } from '../../session/core/snapshot-projection.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { AgentSpawnRequest } from '../../shared/contracts/session.ts';
@@ -75,6 +76,16 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       return { ok: false, status: 400, error: `unknown agent ${request.agent}` };
     }
     const agentId = request.agent || parent.agentId;
+    const childAccount = resolveSpawnedSessionAccount({
+      accounts: config.agentAccounts ?? [],
+      defaults: config.agentAccountDefaults ?? {},
+      parentAgentId: parent.agentId,
+      parentAccountId: parent.accountId,
+      childAgentId: agentId,
+      canChildRunUnderAccount: canRunUnderAccount(getAdapter(agentId)),
+      requestedLabel: request.account,
+    });
+    if ('refusal' in childAccount) return { ok: false, status: 400, error: childAccount.refusal };
     const { hasParentEnded, memoryShortfall } = await describeMemoryShortfallWhileParentLives(parent);
     if (hasParentEnded) return { ok: false, status: 409, error: PARENT_ENDED_MESSAGE };
     if (memoryShortfall) return { ok: false, status: 503, error: memoryShortfall };
@@ -92,6 +103,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       dangerouslySkipPermissions: parent.dangerouslySkipPermissions,
       saneYolo: parent.saneYolo,
       agentSetup: spawnAgentSetup(agentId, request),
+      ...(childAccount.accountId ? { accountId: childAccount.accountId } : {}),
     };
 
     let child: Session | null = null;

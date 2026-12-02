@@ -296,6 +296,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   }
 
   async function spawnReply(session: Session, request: AgentSpawnRequest): Promise<AgentReplyOf<'spawn'>> {
+    if (session.isStudioMain && request.account !== undefined) return refusal(400, "account picks a spawned session's account, and a Studio branch runs on its repo's agent account or the Orchestrator's: drop account");
     if (session.isStudioMain) return branchSpawnReply(session, request);
     if (branchParentIdOf(session.parent) !== null) return refusal(403, 'a Studio branch starts no sessions: tell the Orchestrator what is needed with session send, and it starts the branch');
     if (request.repo !== undefined || request.about !== undefined) return refusal(400, 'repo and about place a Studio branch, and only the Studio Orchestrator starts those: drop repo and about');

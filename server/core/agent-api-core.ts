@@ -462,6 +462,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
       { name: 'model', type: 'string', valueName: 'model', summary: "The model the new session runs, by the agent's own model id; defaults to the agent's configured model" },
       { name: 'effort', type: 'string', valueName: 'level', summary: 'The reasoning effort the new session runs at, where the agent takes one' },
       { name: 'done', type: 'string', valueName: 'lines', summary: "What finished means, as lines split by ';'; they join the new session's prompt, which proves them with its own done commands" },
+      { name: 'account', type: 'string', valueName: 'label', summary: "The agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account" },
       { name: 'repo', type: 'string', valueName: 'repo', summary: 'From the Studio Orchestrator: the Studio repo the branch works in, by the key or name codemap map lists' },
       { name: 'about', type: 'string', valueName: 'path', summary: 'From the Studio Orchestrator: the folder, module or file path in that repo the branch works on, or repo root' },
     ],

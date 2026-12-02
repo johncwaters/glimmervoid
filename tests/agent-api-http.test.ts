@@ -49,6 +49,7 @@ import type { SessionOptions } from '../session/sessions.ts';
 import { SessionCardFields } from '../shared/contracts/index.ts';
 import { DEFAULT_CONFIG, glimmervoidHomeDir } from '../server/config-store.ts';
 import type { GlimmervoidConfig, ProjectEntry } from '../server/config-store.ts';
+import type { AgentAccount } from '../shared/contracts/agent-accounts.ts';
 import { STATES } from '../shared/states.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-deps.ts';
 import { fakePty } from './helpers/fake-pty.ts';
@@ -272,6 +273,9 @@ interface WiringFixtureOptions {
   reviewComments?: AgentApiWiringOptions['reviewComments'];
   parentIsStudioMain?: boolean;
   budgetHoldReason?: () => string | null;
+  agentAccounts?: AgentAccount[];
+  agentAccountDefaults?: Record<string, string>;
+  parentAccountId?: string;
 }
 
 interface ManualClock {
@@ -328,8 +332,10 @@ function wiringFixture({
   parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
   holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
   clock, childGitWorkspace, teamReviewStatus, arena, wargames, reviewComments, parentIsStudioMain = false, budgetHoldReason = () => null,
+  agentAccounts = [], agentAccountDefaults = {}, parentAccountId,
 }: WiringFixtureOptions = {}) {
-  const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [] };
+  const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults };
+  const parentAccount = agentAccounts.find((account) => account.id === parentAccountId);
   const agentSessions = new Map<string, Session>();
   const parent = new Session({
     id: 'parent',
@@ -338,6 +344,7 @@ function wiringFixture({
     dangerouslySkipPermissions: parentSkipsPermissions,
     isStudioMain: parentIsStudioMain,
     ptySpawn: () => fakePty(),
+    ...(parentAccount ? { resolveAccountHome: () => ({ kind: 'account' as const, account: parentAccount }) } : {}),
   });
   const created: Session[] = [];
   const childProjects: ProjectEntry[] = [];
@@ -472,6 +479,40 @@ test('the Studio Orchestrator starts no agent child: its spawn needs a repo and 
   } finally {
     fixture.destroyAll();
     focusFixture.destroyAll();
+  }
+});
+
+test('a spawned child runs on its parent\'s account unless spawn names another by label, and a label no account carries is refused with the choices', async () => {
+  const workAccount: AgentAccount = { id: 'claude-work', agent: 'claude-code', label: 'Work', folder: '/accounts/claude-work' };
+  const homeAccount: AgentAccount = { id: 'claude-home', agent: 'claude-code', label: 'Home', folder: '/accounts/claude-home' };
+  const codexAccount: AgentAccount = { id: 'codex-team', agent: 'codex', label: 'Team', folder: '/accounts/codex-team' };
+  const fixture = wiringFixture({ agentAccounts: [workAccount, homeAccount, codexAccount], agentAccountDefaults: { codex: 'codex-team' }, parentAccountId: 'claude-work' });
+  try {
+    assert.equal(fixture.parent.agentId, 'claude-code');
+    assert.equal((await fixture.spawn(fixture.parent, { prompt: 'follow me' })).status, 200);
+    assert.equal(fixture.childProjects[0].accountId, 'claude-work');
+    const unknownLabel = await fixture.spawn(fixture.parent, { prompt: 'nowhere', account: 'Team' });
+    assert.equal(unknownLabel.status, 400);
+    assert.match(String(unknownLabel.body.error), /"Work", "Home", machine/);
+    assert.equal(fixture.childProjects.length, 1);
+    assert.equal((await fixture.spawn(fixture.parent, { prompt: 'other account', account: ' home ' })).status, 200);
+    assert.equal(fixture.childProjects[1].accountId, 'claude-home');
+    assert.equal((await fixture.spawn(fixture.parent, { prompt: 'machine login', account: 'Machine' })).status, 200);
+    assert.equal(fixture.childProjects[2].accountId, undefined);
+  } finally {
+    fixture.destroyAll();
+  }
+  const otherAgentFixture = wiringFixture({ agentAccounts: [workAccount, codexAccount], agentAccountDefaults: { codex: 'codex-team' }, parentAccountId: 'claude-work' });
+  const studioFixture = wiringFixture({ agentAccounts: [workAccount], parentIsStudioMain: true });
+  try {
+    assert.equal((await otherAgentFixture.spawn(otherAgentFixture.parent, { prompt: 'codex child', agent: 'codex' })).status, 200);
+    assert.equal(otherAgentFixture.childProjects[0].accountId, 'codex-team');
+    const fromStudio = await studioFixture.spawn(studioFixture.parent, { prompt: 'fix the api', repo: 'api', about: 'server', account: 'Work' });
+    assert.equal(fromStudio.status, 400);
+    assert.match(String(fromStudio.body.error), /account/);
+  } finally {
+    otherAgentFixture.destroyAll();
+    studioFixture.destroyAll();
   }
 });
 
