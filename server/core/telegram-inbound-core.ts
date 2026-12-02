@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isRecord } from '../../shared/coerce.ts';
 
-const SESSION_TAG_PREFIX_CHARS = 8;
-const ASK_TOKEN_CHARS = 8;
-const SESSION_TAG_PATTERN = /\[gv:([A-Za-z0-9-]{1,40})(?:\.([0-9a-f]{8}))?\]/g;
+const TAG_TOKEN_CHARS = 8;
+const SESSION_TAG_PATTERN = /\[gv:([0-9a-f]{8})(?:\.([0-9a-f]{8}))?\]/g;
 const MAX_INBOUND_TEXT_CHARS = 4000;
 
 interface ReplyTag {
-  sessionPrefix: string;
+  sessionToken: string;
   askToken: string | null;
 }
 
@@ -33,13 +32,13 @@ type InboundRoute =
   | { kind: 'reply'; text: string };
 
 function sessionTagFor(sessionId: string, askId: string | null = null): string {
-  const sessionPrefix = sessionId.slice(0, SESSION_TAG_PREFIX_CHARS);
-  if (askId === null) return `[gv:${sessionPrefix}]`;
-  return `[gv:${sessionPrefix}.${askTokenOf(askId)}]`;
+  const sessionToken = tagTokenOf(sessionId);
+  if (askId === null) return `[gv:${sessionToken}]`;
+  return `[gv:${sessionToken}.${tagTokenOf(askId)}]`;
 }
 
-function askTokenOf(askId: string): string {
-  return createHash('sha256').update(askId).digest('hex').slice(0, ASK_TOKEN_CHARS);
+function tagTokenOf(id: string): string {
+  return createHash('sha256').update(id).digest('hex').slice(0, TAG_TOKEN_CHARS);
 }
 
 function withoutSessionTags(text: string): string {
@@ -47,7 +46,7 @@ function withoutSessionTags(text: string): string {
 }
 
 function replyTagsIn(text: string): ReplyTag[] {
-  const tagsByText = new Map([...text.matchAll(SESSION_TAG_PATTERN)].map((match) => [match[0], { sessionPrefix: match[1], askToken: match[2] ?? null }]));
+  const tagsByText = new Map([...text.matchAll(SESSION_TAG_PATTERN)].map((match) => [match[0], { sessionToken: match[1], askToken: match[2] ?? null }]));
   return [...tagsByText.values()];
 }
 
@@ -96,9 +95,9 @@ function routeInbound(message: InboundMessage, sessions: readonly RoutableSessio
   if (message.tags.length !== 1) {
     return { kind: 'reply', text: 'Reply to an alert from one session, or start the message with its [gv:...] tag, so Glimmervoid knows where to send it.' };
   }
-  const [{ sessionPrefix, askToken }] = message.tags;
-  const matches = sessions.filter((session) => session.id.startsWith(sessionPrefix));
-  if (matches.length !== 1) return { kind: 'reply', text: `No live session here matches ${sessionTagFor(sessionPrefix)}.` };
+  const [{ sessionToken, askToken }] = message.tags;
+  const matches = sessions.filter((session) => tagTokenOf(session.id) === sessionToken);
+  if (matches.length !== 1) return { kind: 'reply', text: `No live session here matches [gv:${sessionToken}].` };
   const [session] = matches;
   const tag = sessionTagFor(session.id);
   const name = withoutSessionTags(session.name);
@@ -108,7 +107,7 @@ function routeInbound(message: InboundMessage, sessions: readonly RoutableSessio
   if (held === null) return { kind: 'deliver', sessionId: session.id, text: message.text };
   if (held.optionLabels.length === 0) return { kind: 'reply', text: `${name} is waiting on a question that needs the dashboard: ${withoutSessionTags(held.question)} ${tag}` };
   const heldTag = sessionTagFor(session.id, held.askId);
-  if (askToken !== askTokenOf(held.askId)) {
+  if (askToken !== tagTokenOf(held.askId)) {
     return { kind: 'reply', text: `That reply was not for the question ${name} is waiting on now, so nothing was sent. Reply to this message instead.\n${heldQuestionText(name, held, heldTag)}` };
   }
   const option = matchedOption(message.text, held.optionLabels);

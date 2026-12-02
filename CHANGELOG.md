@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Telegram reply reaches a spawned session while other spawned sessions are live.** The tag on an alert now names one session by a short code of its whole id, so sessions whose ids start alike no longer share a tag and refuse every reply. A reply to an alert sent before this update is refused with a reason, so send it again from a new alert.
 - **Session timers pause while an agent is not working.** When a session waits on input, a permission prompt, sign-in, or a rate limit, its timer freezes at the working time accumulated so far instead of resetting and counting the wait, then resumes when work continues and clears once the turn settles.
 - **The plan buttons on a session card work again after a decision that failed.** When the server refused a plan decision or did not answer in time, Approve, Reject and Answer in terminal stayed disabled until an unrelated update.
 - **A pane that stays open keeps your focus.** When a board opens or shuts beside an agent or a terminal, the pane you are in keeps its focus; before, it was lost.

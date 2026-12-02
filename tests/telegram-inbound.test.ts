@@ -11,10 +11,11 @@ function replyUpdate(updateId: number, chat: { id: number; type: string }, sende
   return { update_id: updateId, message: { chat, from: { id: senderId }, text, reply_to_message: { text: repliedTo } } };
 }
 
-test('a Telegram reply reaches only the tagged session, and only from the operator in their private chat', async () => {
-  const session = new Session({ id: 'abcdef12-0000-4000-8000-000000000000', name: 'fixer', path: process.cwd(), ptySpawn: () => fakePty(), spawnCommand: { path: process.execPath, kind: 'exe' } });
+test('a Telegram reply reaches only the tagged session, among sessions whose ids share a prefix, and only from the operator in their private chat', async () => {
+  const [bystander, session] = ['1f0c2d3e', '9a8b7c6d'].map((uuidStart) => new Session({ id: `agent-spawn-${uuidStart}-0000-4000-8000-000000000000`, name: 'fixer', path: process.cwd(), ptySpawn: () => fakePty(), spawnCommand: { path: process.execPath, kind: 'exe' } }));
   const deliveredTexts: string[] = [];
   session.deliver = (text) => { deliveredTexts.push(text); return { ok: true, kind: 'pasted' }; };
+  bystander.deliver = (text) => { deliveredTexts.push(`bystander: ${text}`); return { ok: true, kind: 'pasted' }; };
   const alert = `fixer needs attention ${sessionTagFor(session.id)}`;
   const operatorChat = { id: 42, type: 'private' };
   const groupChat = { id: 42, type: 'group' };
@@ -30,7 +31,7 @@ test('a Telegram reply reaches only the tagged session, and only from the operat
   const polledTwice = new Promise<void>((resolve) => { finishPolling = resolve; });
   const inbound = createTelegramInbound({
     readConfig: () => ({ botToken: 'token', chatId: '42', isAcceptingReplies: true }),
-    liveSessions: () => [session],
+    liveSessions: () => [bystander, session],
     replyInChat: (text) => { chatReplies.push(text); },
     onLastingRefusal: () => {},
     logger: console,
@@ -49,6 +50,7 @@ test('a Telegram reply reaches only the tagged session, and only from the operat
   assert.deepEqual(deliveredTexts, ['ship it']);
   assert.deepEqual(chatReplies, [`Sent to fixer. ${sessionTagFor(session.id)}`]);
   session.destroy();
+  bystander.destroy();
 });
 
 test('a Telegram reply answers only the question its alert or prompt was sent for, and is never typed while a question is held', async () => {
