@@ -3,7 +3,7 @@ export interface FocusCenterFacts {
   hasSessions: boolean;
 }
 
-export interface FocusCenterShape {
+interface FocusCenterShape {
   isEmptyShown: boolean;
   isCopyShown: boolean;
 }

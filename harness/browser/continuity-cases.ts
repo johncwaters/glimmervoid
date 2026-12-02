@@ -62,7 +62,7 @@ const MODULE_URLS = {
   packDataCollection: '/state/collections/pack-data.ts',
   packBridgeHost: '/packs/pack-bridge-host.ts',
   repoRootsAdder: '/onboarding/RepoRootsAdder.tsx',
-  studioGuide: '/board-session/studio-guide.ts',
+  studioGuide: '/board-session/StudioGuide.tsx',
   reviewReader: '/review/review-reader.ts',
   docEditor: '/doc-editor/doc-editor.ts',
   sessionDocsCollection: '/state/collections/session-docs.ts',

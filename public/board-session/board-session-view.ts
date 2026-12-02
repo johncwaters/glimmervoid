@@ -32,8 +32,9 @@ import { NO_PRESENCE, foldPresence, presencePathsOf } from './presence-core.ts';
 import type { Presence } from './presence-core.ts';
 import { asksOfSessions, createAskCards } from './ask-card.ts';
 import { createChangesPeek, createDiffPanel } from './studio-diff-panel.ts';
-import { createStudioGuide } from './studio-guide.ts';
-import type { StudioGuide, StudioMapState } from './studio-guide.ts';
+import { createStudioGuide } from './StudioGuide.tsx';
+import type { StudioGuideHandle } from './StudioGuide.tsx';
+import type { StudioMapState } from './studio-guide-core.ts';
 import type { ChangesPeek, DiffPanel } from './studio-diff-panel.ts';
 import { onReviewChange, reloadReview, reviewOf } from '../review/review-store.ts';
 import type { AskCards } from './ask-card.ts';
@@ -106,7 +107,7 @@ interface ViewParts {
   askCards: AskCards;
   changesPeek: ChangesPeek;
   diffPanel: DiffPanel;
-  guide: StudioGuide;
+  guide: StudioGuideHandle;
   agentCards: AgentCards;
   guest: BoardHostGuest;
 }

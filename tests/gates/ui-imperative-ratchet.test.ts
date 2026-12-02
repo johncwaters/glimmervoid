@@ -17,7 +17,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/board-session/board-session-view.ts': { el: 9, addEventListener: 6 },
     'public/board-session/presence-layer.ts': { el: 5, addEventListener: 2 },
     'public/board-session/studio-diff-panel.ts': { el: 11, addEventListener: 2 },
-    'public/board-session/studio-guide.ts': { el: 8, addEventListener: 0 },
     'public/boot/banners.ts': { el: 2, addEventListener: 2 },
     'public/boot/client-errors.ts': { el: 0, addEventListener: 2 },
     'public/boot/connection-screen.ts': { el: 0, addEventListener: 2 },

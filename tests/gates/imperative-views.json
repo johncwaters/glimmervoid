@@ -5,7 +5,6 @@
   "public/board-session/board-session-view.ts",
   "public/board-session/presence-layer.ts",
   "public/board-session/studio-diff-panel.ts",
-  "public/board-session/studio-guide.ts",
   "public/boot/banners.ts",
   "public/boot/header-controls.ts",
   "public/boot/layout-switch.ts",
