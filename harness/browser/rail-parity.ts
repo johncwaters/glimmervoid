@@ -315,10 +315,6 @@ async function probePhoneReorder(page: Page, framesSent: readonly string[], show
   const screenAfterLongPress = await shownPhoneScreen(page);
   assert.equal(screenAfterLongPress, 'board', 'a long press on a phone Board row does not open its session');
 
-  const savedOrderBeforeDrag = await page.evaluate(async (settingsUrl) => {
-    const settings = await import(settingsUrl) as { settingsPayloadSnapshot: () => { sessionOrder?: string[] } };
-    return settings.settingsPayloadSnapshot().sessionOrder ?? [];
-  }, SETTINGS_MODULE_URL);
   const framesBeforeDrag = framesSent.length;
   const scrollBeforeDrag = await listScrollTop();
   await page.evaluate(() => { window.phoneReorderLog = []; });
@@ -362,13 +358,8 @@ async function probePhoneReorder(page: Page, framesSent: readonly string[], show
   const screenAfterMouseRelease = await shownPhoneScreen(page);
   await returnToPhoneBoard(page);
   await client.detach();
-  await page.evaluate(async ({ sessionOrder, updateUrl }) => {
-    const update = await import(updateUrl) as { default: (input: { settings: { sessionOrder: string[] } }) => Promise<unknown> };
-    await update.default({ settings: { sessionOrder } });
-  }, { sessionOrder: savedOrderBeforeDrag, updateUrl: UPDATE_SETTINGS_MODULE_URL });
-  await page.waitForTimeout(SETTLE_MS);
   assert.equal(screenAfterMouseRelease, 'board', 'releasing a mouse drag on its own row does not open the session');
-  return { screenAfterTap, screenAfterLongPress, savedOrderBeforeDrag, midDrag, scrollBeforeDrag, scrollMidDrag, orderFrameCount: orderFrames.length, screenAfterDrag, screenAfterMouseRelease };
+  return { screenAfterTap, screenAfterLongPress, midDrag, scrollBeforeDrag, scrollMidDrag, orderFrameCount: orderFrames.length, screenAfterDrag, screenAfterMouseRelease };
 }
 
 async function releaseMouseThatPlaywrightDragLeavesPressed(page: Page, at: { x: number; y: number }): Promise<void> {
@@ -581,26 +572,31 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
     await connectBoard();
     await page.waitForTimeout(SETTLE_MS * 2);
   }
-  if (!isPhone) await startRailLog(page);
-  await seedFixture(page, fixtureSessions(12));
-  if (!isPhone) recorded.seedLog = await readRailLog(page);
-  await shot('twelve-sessions');
-  assert.deepEqual(await listMarkupFaults(page, isPhone), [], 'phone Board rows are li in a ul with no roles, flush with the list; the rail listbox holds no li');
-  if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
-  if (!isPhone) {
-    recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
-    recorded.fold = await probeFold(page, shot);
-    recorded.hasMoveBefore = hasMoveBefore;
-    recorded.midDrag = await probeMidDrag(page, shot);
-    recorded.selection = await probeSelection(page);
-    await shot('after-selection');
-    recorded.touch = await probeTouch(page);
-    recorded.sameXterm = await probeSameXterm(page, sessionId);
-    recorded.reorder = await probeReorder(page);
-    await shot('after-reorder');
-    await seedFixture(page, fixtureSessions(30).slice(12));
-    recorded.stableMap = await probeStableMap(page);
-    await shot('thirty-sessions');
+  const savedOrderBeforeProbes = await readSavedSessionOrder(page);
+  try {
+    if (!isPhone) await startRailLog(page);
+    await seedFixture(page, fixtureSessions(12));
+    if (!isPhone) recorded.seedLog = await readRailLog(page);
+    await shot('twelve-sessions');
+    assert.deepEqual(await listMarkupFaults(page, isPhone), [], 'phone Board rows are li in a ul with no roles, flush with the list; the rail listbox holds no li');
+    if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
+    if (!isPhone) {
+      recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
+      recorded.fold = await probeFold(page, shot);
+      recorded.hasMoveBefore = hasMoveBefore;
+      recorded.midDrag = await probeMidDrag(page, shot);
+      recorded.selection = await probeSelection(page);
+      await shot('after-selection');
+      recorded.touch = await probeTouch(page);
+      recorded.sameXterm = await probeSameXterm(page, sessionId);
+      recorded.reorder = await probeReorder(page);
+      await shot('after-reorder');
+      await seedFixture(page, fixtureSessions(30).slice(12));
+      recorded.stableMap = await probeStableMap(page);
+      await shot('thirty-sessions');
+    }
+  } finally {
+    await saveSessionOrder(page, savedOrderBeforeProbes);
   }
   await removeCards(page, true, sessionId);
   await shot('back-to-one');
@@ -608,6 +604,23 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
   await shot('empty-roster');
   fs.writeFileSync(`${shotPrefix}--rail.json`, `${JSON.stringify({ recorded: { ...recorded, focusAtShot, noticesCleared, fixtureRequests }, markup }, null, 2)}\n`);
   return `${Object.keys(markup).length} rail states recorded`;
+}
+
+async function readSavedSessionOrder(page: Page): Promise<string[]> {
+  return page.evaluate(async (settingsUrl) => {
+    const settings = await import(settingsUrl) as { settingsPayloadSnapshot: () => { sessionOrder?: string[] } };
+    return settings.settingsPayloadSnapshot().sessionOrder ?? [];
+  }, SETTINGS_MODULE_URL);
+}
+
+async function saveSessionOrder(page: Page, sessionOrder: string[]): Promise<void> {
+  const restoreFailure = await page.evaluate(async ({ order, updateUrl }) => {
+    const update = await import(updateUrl) as { default: (input: { settings: { sessionOrder: string[] } }) => Promise<{ ok: boolean; cause?: string }> };
+    const saved = await update.default({ settings: { sessionOrder: order } });
+    return saved.ok ? null : (saved.cause ?? 'refused');
+  }, { order: sessionOrder, updateUrl: UPDATE_SETTINGS_MODULE_URL });
+  if (restoreFailure !== null) throw new Error(`restoring the saved session order failed: ${restoreFailure}`);
+  await page.waitForTimeout(SETTLE_MS);
 }
 
 async function removeCenteredSessionWhileItsRowHasFocus(page: Page, neighborId: string): Promise<{ centered: string | null; cardWithFocus: string | null }> {
