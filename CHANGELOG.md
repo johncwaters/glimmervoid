@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The phone terminal no longer jumps when a session's title changes.** On the phone, the bar above a session's terminal now shows the task title on one line, ending in an ellipsis when it is too long, so the bar keeps one height. Before, a title that grew to a second line pushed the terminal down. Tap the title to read or edit the whole of it.
 - **A deleted Glimmervoid home leaves no doorman running.** When a folder above the home was deleted on macOS, or the home went while its doorman was still starting, the local doorman did not hear its table go and kept running, holding memory. It now stops.
 - **A usage limit with an impossible reset time no longer breaks Chat.** When an agent reported a usage limit whose reset time no date can hold, Chat's usage-limit card failed to draw. Such a limit is now refused where it arrives and the session's trace notes the refusal.
 - **Antigravity's recommended answer is marked in Chat.** Antigravity puts (Recommended) at the start of an option, so Chat missed it; the option now shows first, without the mark, and takes Enter, as it does for the other agents.

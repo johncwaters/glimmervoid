@@ -607,6 +607,46 @@ async function verifyTitleEditor({ page, faults, sessionId, shotPrefix }: CardCh
   await showCardTitle(page, sessionId, null);
   assert.deepEqual(await typedTerminalInput(page), [], 'no typed character of a title reaches the terminal');
   if (isPhone) await verifyKeyStripAfterTitle(page, title);
+  if (isPhone) await verifyPhoneBarKeepsHeight(page, sessionId, shotPrefix);
+}
+
+const PHONE_BAR_TITLES = [null, 'Fix login redirect', 'Retry failed billing exports from the queue and report each batch that still fails'];
+const PHONE_BAR_THEME_IDS = ['glimmer-light', 'glimmer'];
+
+async function saveTheme(page: Page, themeId: string): Promise<string | null> {
+  return page.evaluate(async ({ themeUrl, prefsUrl, savedThemeId }) => {
+    const theme = await import(themeUrl) as { applyTheme: (themeId: string) => void; currentThemeColors: () => { id: string | null } };
+    const prefs = await import(prefsUrl) as { setThemeId: (themeId: string) => void };
+    const previousThemeId = theme.currentThemeColors().id;
+    prefs.setThemeId(savedThemeId);
+    theme.applyTheme(savedThemeId);
+    return previousThemeId;
+  }, { themeUrl: '/theme.ts', prefsUrl: '/ui-prefs.ts', savedThemeId: themeId });
+}
+
+async function verifyPhoneBarKeepsHeight(page: Page, sessionId: string, shotPrefix: string): Promise<void> {
+  const title = page.locator(PHONE_TITLE_SELECTOR);
+  const startingThemeId = await saveTheme(page, PHONE_BAR_THEME_IDS[0] ?? '');
+  const barHeights: number[] = [];
+  for (const themeId of PHONE_BAR_THEME_IDS) {
+    await saveTheme(page, themeId);
+    for (const [index, shownTitle] of PHONE_BAR_TITLES.entries()) {
+      await showCardTitle(page, sessionId, shownTitle);
+      await page.waitForTimeout(SETTLE_MS);
+      const { barHeight } = await readPhoneBar(page);
+      barHeights.push(barHeight);
+      assert.equal(barHeight, barHeights[0], `a title change keeps the phone bar height (${themeId}, title ${index}: ${barHeights.join(', ')})`);
+      const titleLines = await title.evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)));
+      assert.equal(titleLines, 1, `the phone bar shows the title on one line (${themeId}, title ${index})`);
+      await page.screenshot({ path: `${shotPrefix}--bar-title-${index}-${themeId}.png` });
+    }
+  }
+  console.log(`phone bar heights ${JSON.stringify(barHeights)}`);
+  await title.click();
+  assert.equal(await title.locator('input').inputValue(), PHONE_BAR_TITLES.at(-1), 'the title field holds the whole title the bar cuts');
+  await page.keyboard.press('Escape');
+  await showCardTitle(page, sessionId, null);
+  if (startingThemeId !== null) await saveTheme(page, startingThemeId);
 }
 
 function readPhoneBar(page: Page): Promise<{ accountWords: string; accountWidth: number; isSwitchShown: boolean; isNameWhole: boolean; nameWidth: number; nameLeft: number; nameTop: number; barHeight: number }> {
