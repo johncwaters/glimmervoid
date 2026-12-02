@@ -84,6 +84,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       childAgentId: agentId,
       canChildRunUnderAccount: canRunUnderAccount(getAdapter(agentId)),
       requestedLabel: request.account,
+      localLoginLabels: config.agentLocalAccountLabels ?? {},
     });
     if ('refusal' in childAccount) return { ok: false, status: 400, error: childAccount.refusal };
     const { hasParentEnded, memoryShortfall } = await describeMemoryShortfallWhileParentLives(parent);

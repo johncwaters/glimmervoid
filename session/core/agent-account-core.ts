@@ -1,4 +1,4 @@
-import { LANE_ACCOUNT_AGENT_ID } from "../../shared/contracts/agent-accounts.ts";
+import { DEFAULT_LOCAL_ACCOUNT_LABEL, LANE_ACCOUNT_AGENT_ID } from "../../shared/contracts/agent-accounts.ts";
 import type { AgentAccount, LaneAccountLane, LaneAccounts } from "../../shared/contracts/agent-accounts.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -47,15 +47,20 @@ interface SpawnedSessionAccountRequest {
   childAgentId: string;
   canChildRunUnderAccount: boolean;
   requestedLabel: string | undefined;
+  localLoginLabels: Readonly<Record<string, string>>;
 }
 
-function accountChoicesText(childAgentId: string, childAgentAccounts: readonly AgentAccount[]): string {
-  const choices = [...childAgentAccounts.map((account) => `"${account.label}"`), MACHINE_LOGIN_WORD];
-  return `pick one of the ${childAgentId} accounts in Settings > Accounts by its label: ${choices.join(", ")}`;
+function localLoginLabelOf(localLoginLabels: Readonly<Record<string, string>>, agentId: string): string {
+  return Object.hasOwn(localLoginLabels, agentId) ? localLoginLabels[agentId] : DEFAULT_LOCAL_ACCOUNT_LABEL;
+}
+
+function accountChoicesText(childAgentId: string, childAgentAccounts: readonly AgentAccount[], localLoginLabel: string): string {
+  const labels = [...childAgentAccounts.map((account) => account.label), localLoginLabel].map((label) => `"${label}"`);
+  return `pick one of the ${childAgentId} accounts in Settings > Accounts by its label: ${labels.join(", ")}, or ${MACHINE_LOGIN_WORD} for this machine's login`;
 }
 
 function resolveSpawnedSessionAccount(request: SpawnedSessionAccountRequest): NewSessionAccount {
-  const { accounts, defaults, parentAgentId, parentAccountId, childAgentId, canChildRunUnderAccount, requestedLabel } = request;
+  const { accounts, defaults, parentAgentId, parentAccountId, childAgentId, canChildRunUnderAccount, requestedLabel, localLoginLabels } = request;
   if (requestedLabel === undefined && childAgentId === parentAgentId) return { accountId: parentAccountId };
   if (requestedLabel === undefined) return resolveNewSessionAccount({ accounts, defaults, requestedAccountId: undefined, agentId: childAgentId });
   const wantedLabel = requestedLabel.trim().toLowerCase();
@@ -63,9 +68,13 @@ function resolveSpawnedSessionAccount(request: SpawnedSessionAccountRequest): Ne
   const matchingAccounts = childAgentAccounts.filter((account) => account.label.trim().toLowerCase() === wantedLabel);
   if (wantedLabel === MACHINE_LOGIN_WORD && matchingAccounts.length > 0) return { refusal: `"${requestedLabel}" names both this machine's login and a ${childAgentId} account labelled so: rename that account in Settings > Accounts` };
   if (wantedLabel === MACHINE_LOGIN_WORD) return { accountId: null };
-  if (!canChildRunUnderAccount) return { refusal: `${childAgentId} sessions cannot run under an added account: drop account, or pass ${MACHINE_LOGIN_WORD}` };
-  if (matchingAccounts.length === 0) return { refusal: `no ${childAgentId} account is labelled "${requestedLabel}": ${accountChoicesText(childAgentId, childAgentAccounts)}` };
-  if (matchingAccounts.length > 1) return { refusal: `${matchingAccounts.length} ${childAgentId} accounts are labelled "${requestedLabel}": rename one in Settings > Accounts, or ${accountChoicesText(childAgentId, childAgentAccounts)}` };
+  const localLoginLabel = localLoginLabelOf(localLoginLabels, childAgentId);
+  const isLocalLoginLabel = localLoginLabel.trim().toLowerCase() === wantedLabel;
+  if (isLocalLoginLabel && matchingAccounts.length > 0) return { refusal: `"${requestedLabel}" names both the local login row and a ${childAgentId} account labelled so: rename one of them in Settings > Accounts, or pass ${MACHINE_LOGIN_WORD}` };
+  if (isLocalLoginLabel) return { accountId: null };
+  if (!canChildRunUnderAccount) return { refusal: `${childAgentId} sessions cannot run under an added account: drop account, or pass "${localLoginLabel}" or ${MACHINE_LOGIN_WORD}` };
+  if (matchingAccounts.length === 0) return { refusal: `no ${childAgentId} account is labelled "${requestedLabel}": ${accountChoicesText(childAgentId, childAgentAccounts, localLoginLabel)}` };
+  if (matchingAccounts.length > 1) return { refusal: `${matchingAccounts.length} ${childAgentId} accounts are labelled "${requestedLabel}": rename one in Settings > Accounts, or ${accountChoicesText(childAgentId, childAgentAccounts, localLoginLabel)}` };
   return { accountId: matchingAccounts[0].id };
 }
 
