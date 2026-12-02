@@ -135,6 +135,14 @@ test('the dashboard approves or rejects a held Claude plan only while the plan g
     assert.equal(currentPlanGate(), null);
     connection.send({ type: 'plan-decision', id: session.id, planId: randomUUID(), decision: 'approve' });
     assert.equal(connection.sent.at(-1)?.type, 'error');
+
+    session.proposePlan('# Plan\n\n1. A plan proposed with no hook held, as Codex proposes one');
+    const unheldPlanId = currentPlanGate()?.planId;
+    assert.equal(currentPlanGate()?.status, 'pending');
+    session._approvals.releaseAll();
+    assert.equal(currentPlanGate(), null, 'a plan proposed with no hook held clears when the process ends');
+    connection.send({ type: 'plan-decision', id: session.id, planId: unheldPlanId, decision: 'approve' });
+    assert.equal(connection.sent.at(-1)?.type, 'error');
   } finally {
     await closeServer(server);
     for (const created of factory.created) created.destroy();

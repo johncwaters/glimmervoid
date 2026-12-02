@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings reads well in a narrow window.** When the window is too narrow for a setting's text beside its controls, each row now shows its text above its controls instead of squeezing the text into a thin column. Settings > GitHub also keeps its height while it checks your connection, so Commit signing no longer jumps down once it answers.
 - **The list of your GitHub repositories holds still.** Where you add a repository, filtering, a clone's progress and a refresh leave the rows that stay, so the one you are on keeps its focus. A refresh no longer empties the list first.
 - **A Telegram reply reaches a spawned session while other spawned sessions are live.** The tag on an alert now names one session by a short code of its whole id, so sessions whose ids start alike no longer share a tag and refuse every reply. A reply to an alert sent before this update is refused with a reason, so send it again from a new alert.
+- **A Codex plan's buttons go away when its session stops.** When a Codex session's process ended while its plan was waiting for your decision, Approve, Reject and Answer in terminal stayed on the session card for a plan nothing could act on. The plan now clears when the process ends, as a Claude Code plan already did.
 
 ### Security
 

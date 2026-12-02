@@ -251,6 +251,7 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
   function releaseAll(): void {
     releaseHolds(() => true);
     releasePlanHold();
+    applyPlanEvent({ kind: "cleared" });
   }
 
   return {
