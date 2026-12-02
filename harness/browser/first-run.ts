@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ConsoleMessage, Locator, Page } from 'playwright-core';
 import type { ControlFaultController } from './continuity.ts';
+import { removeCards } from './rail-parity.ts';
 
 const STEP_TIMEOUT_MS = 20_000;
 const POLL_MS = 50;
@@ -274,6 +275,7 @@ export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }
   try {
     await watchTelemetry(page);
     assert.equal(await removeSession(), true, 'the seeded session is removed');
+    await removeCards(page, false, '');
     await checklist.waitFor({ timeout: STEP_TIMEOUT_MS });
     phase = 'agent step';
     await verifyRescan(checklist, rescanFlags);

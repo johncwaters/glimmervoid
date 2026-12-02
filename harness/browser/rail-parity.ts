@@ -58,7 +58,7 @@ async function seedFixture(page: Page, sessions: readonly FixtureSession[]): Pro
   if (missingIds.length > 0) throw new Error(`fixture rows did not reach the page: ${missingIds.join(', ')}`);
 }
 
-async function removeCards(page: Page, shouldKeepRealSession: boolean, realSessionId: string): Promise<void> {
+export async function removeCards(page: Page, shouldKeepRealSession: boolean, realSessionId: string): Promise<void> {
   await page.evaluate(async ({ keepsReal, realId, ingestUrl, registryUrl }) => {
     const ingest = await import(ingestUrl) as IngestModule;
     const registry = await import(registryUrl) as { sessionUIs: Map<string, unknown> };
