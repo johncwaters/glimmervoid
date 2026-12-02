@@ -9,8 +9,9 @@ import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-sur
 import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
+import { CommitSigning } from '../secrets/CommitSigning.tsx';
+import { buildGithubConnectSection } from '../secrets/github-connect.ts';
 import { SecretsPage } from '../secrets/SecretsPage.tsx';
-import { renderGithubPage } from '../secrets/secrets-settings.ts';
 import { PACKS_TAB_HASH } from '../state/packs-core.ts';
 import { createSettingsLink } from '../settings-link.ts';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
@@ -56,7 +57,7 @@ const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, s
 const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
   [PACKS_PAGE_ID]: SettingsPacksLead,
   [VAULT_PAGE_ID]: SecretsPage,
-  [GITHUB_PAGE_ID]: () => <ImperativeNodes append={renderGithubPage} />,
+  [GITHUB_PAGE_ID]: GithubPage,
 };
 
 function SettingsPacksLead(): JSX.Element {
@@ -67,18 +68,14 @@ function SettingsPacksLead(): JSX.Element {
   );
 }
 
-function ImperativeNodes(props: { append: (container: HTMLElement) => void }): JSX.Element {
-  const marker = document.createTextNode('');
-  onSettled(() => {
-    const parent = marker.parentElement;
-    if (!parent) return;
-    const existingNodes = new Set(parent.childNodes);
-    props.append(parent);
-    const appendedNodes = [...parent.childNodes].filter((node) => !existingNodes.has(node));
-    marker.after(...appendedNodes);
-    return () => { for (const node of appendedNodes) node.remove(); };
-  });
-  return marker;
+function GithubPage(): JSX.Element {
+  const githubConnectSection = buildGithubConnectSection();
+  return (
+    <div class="settings-view-stack">
+      {githubConnectSection}
+      <CommitSigning />
+    </div>
+  );
 }
 
 function featureTabLabel(rule: FeatureSurfaceRule): string | undefined {

@@ -39,4 +39,4 @@ function commitSigningViewOf(status: CommitSigningStatus | null | 'reading'): Co
 }
 
 export { COMMIT_SIGNING_CONTROLS, commitSigningViewOf, GITHUB_SIGNING_KEY_PAGE, KEY_WITHOUT_GITHUB_CONTROLS };
-export type { CommitSigningControl, KeyWithoutGithubControl };
+export type { CommitSigningControl, CommitSigningView };

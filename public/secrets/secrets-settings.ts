@@ -2,13 +2,10 @@ import { SECRET_MANAGER_LABELS, SecretManager } from '#shared/contracts/secrets.
 import { createActionStatus, requestFailureText } from '../action-status.ts';
 import type { ActionStatusTone } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
-import { el } from '../dom-helpers.ts';
 import { settingById, storedValue } from '../settings/settings-panel-state.ts';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { SecretsPage } from './SecretsPage.tsx';
-import { buildGithubConnectSection } from './github-connect.ts';
-import { buildCommitSigningSection } from './commit-signing.ts';
 
 const VAULT_SOURCE_SETTING_ID = 'vault-source';
 const SOURCE_TEST_TIMEOUT_MS = 130_000;
@@ -48,10 +45,4 @@ function renderSecretsPage(container: HTMLElement): void {
   mountIsland(container, SecretsPage);
 }
 
-function renderGithubPage(container: HTMLElement): void {
-  const githubStack = el('div', 'settings-view-stack');
-  githubStack.append(buildGithubConnectSection(), buildCommitSigningSection());
-  container.append(githubStack);
-}
-
-export { chosenSourceLabel, renderGithubPage, renderSecretsPage, runVaultTest, vaultTest, vaultTestStatus };
+export { chosenSourceLabel, renderSecretsPage, runVaultTest, vaultTest, vaultTestStatus };

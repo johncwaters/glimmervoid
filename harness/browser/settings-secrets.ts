@@ -12,6 +12,14 @@ const DETAIL_MARKER = 'made-up-detail-marker-7f3a';
 const FIRST_PROJECT = { project: '/home/made-up/first', approvals: [{ name: 'MADE_UP_ONE', isAllowed: true }, { name: 'MADE_UP_TWO', isAllowed: false }] };
 const SECOND_PROJECT = { project: '/home/made-up/second', approvals: [{ name: 'MADE_UP_ONE', isAllowed: true }] };
 const AGE_FILE_NAMES = ['MADE_UP_AGE'];
+const SIGNING_REQUEST = 'commit-signing';
+const GITHUB_SIGNING_KEY_PAGE = 'https://github.com/settings/ssh/new';
+const MADE_UP_LOGIN = 'made-up-login';
+const MADE_UP_FINGERPRINT = 'SHA256:madeUpFingerprint';
+const MADE_UP_PUBLIC_KEY = 'ssh-ed25519 AAAAmadeUpPublicKey made-up';
+const MADE_UP_PROBLEM = 'Made-up signing problem.';
+const SIGNING_OFF = { state: 'off', fingerprint: null, publicKey: null, login: null, canRegister: false, isSwitchedOff: false, githubState: 'connected', problem: null, identity: null };
+const MADE_UP_GITHUB_CONNECTION = { state: 'connected', login: MADE_UP_LOGIN, accounts: [MADE_UP_LOGIN], refreshTokenExpiresAtMs: 4_102_444_800_000, installUrl: 'https://github.com/apps/made-up/installations/new' };
 
 interface SettingsSecretsOptions {
   page: Page;
@@ -26,6 +34,8 @@ async function openSection(page: Page, sectionId: string): Promise<void> {
     await page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
   }
   if (layout !== 'phone') await page.locator('#header-tabs button', { hasText: /^Settings$/ }).first().click();
+  const backToSections = page.locator('button[data-action="back-to-settings-list"]:visible');
+  if (await backToSections.count() > 0) await backToSections.first().click();
   await page.locator(`[data-settings-section="${sectionId}"]`).first().click();
 }
 
@@ -204,6 +214,193 @@ async function verifyRowFocus(options: SettingsSecretsOptions): Promise<void> {
   assert.equal(await kept.evaluate((element) => element === document.activeElement), true, 'a changed row keeps the focus');
 }
 
+function signingArticle(page: Page): Locator {
+  return page.locator('article.settings-view-setting', { has: page.locator('h2', { hasText: /^Commit signing$/ }) });
+}
+
+interface SigningPicture {
+  description: string;
+  identity: string | null;
+  publicKey: string | null;
+  controls: string[];
+  withoutGithub: { description: string; publicKey: string | null; controls: string[] } | null;
+}
+
+async function signingPicture(page: Page): Promise<SigningPicture> {
+  return signingArticle(page).evaluate((article) => {
+    const isShown = (element: Element | null): element is HTMLElement => element instanceof HTMLElement && element.offsetParent !== null;
+    const text = article.querySelector('.settings-view-setting-text');
+    const details = text?.querySelector('details') ?? null;
+    const outsideDetails = [...text?.querySelectorAll(':scope > p, :scope > pre') ?? []];
+    const lines = outsideDetails.filter((element) => element.tagName === 'P');
+    const keyBlock = outsideDetails.find((element) => element.tagName === 'PRE') ?? null;
+    const buttonsIn = (root: Element | null) => [...root?.querySelectorAll('button') ?? []].filter((button) => !button.hidden && button.closest('[hidden]') === null).map((button) => button.textContent ?? '');
+    const detailsKey = details?.querySelector('pre') ?? null;
+    return {
+      description: lines[0]?.textContent ?? '',
+      identity: lines[1] && !(lines[1] as HTMLElement).hidden ? lines[1].textContent : null,
+      publicKey: keyBlock && !(keyBlock as HTMLElement).hidden ? keyBlock.textContent : null,
+      controls: buttonsIn(article.querySelector('.settings-view-setting-control')),
+      withoutGithub: details !== null && !details.hidden ? { description: details.querySelector('p')?.textContent ?? '', publicKey: detailsKey && !detailsKey.hidden ? detailsKey.textContent : null, controls: buttonsIn(details) } : null,
+      isVisible: isShown(article),
+    };
+  }).then(({ isVisible, ...picture }) => {
+    assert.equal(isVisible, true, 'the commit signing section is on screen');
+    return picture;
+  });
+}
+
+function signingStatus(page: Page): Locator {
+  return signingArticle(page).locator('.settings-vault-test-status');
+}
+
+async function signingStatusReads(page: Page, text: string, tone: string): Promise<void> {
+  await signingStatus(page).filter({ hasText: text }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  assert.equal(await signingStatus(page).getAttribute('data-tone'), tone, text);
+}
+
+async function signingDescriptionReads(page: Page, text: string): Promise<void> {
+  await signingArticle(page).locator('.settings-view-setting-text > p', { hasText: text }).first().waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+}
+
+async function announceHostReadyChange(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const url = '/host-ready/host-ready-changes.ts';
+    const { announceHostReadyChanged } = await import(url) as { announceHostReadyChanged: () => void };
+    announceHostReadyChanged();
+  });
+}
+
+async function catchExternalOpens(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const openedUrls: string[] = [];
+    Reflect.set(window, '__openedSigningUrls', openedUrls);
+    window.open = (url) => {
+      openedUrls.push(String(url));
+      return null;
+    };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (copied: string) => { Reflect.set(window, '__copiedSigningText', copied); } } });
+  });
+  await page.route('**/open-external', async (route) => {
+    const requested: unknown = JSON.parse(route.request().postData() ?? '{}');
+    await page.evaluate((url) => (Reflect.get(window, '__openedSigningUrls') as string[]).push(url), String(Reflect.get(requested as object, 'url')));
+    await route.fulfill({ status: 200, body: '{}' });
+  });
+  return async () => {
+    await page.unroute('**/open-external');
+    return page.evaluate(() => Reflect.get(window, '__openedSigningUrls') as string[]);
+  };
+}
+
+async function verifyCommitSigning(options: SettingsSecretsOptions): Promise<void> {
+  const { page, faults, shotPrefix } = options;
+  const sentActions: string[] = [];
+  let signing: Record<string, unknown> = { ...SIGNING_OFF, problem: MADE_UP_PROBLEM, identity: { name: 'Made Up', email: 'made-up@example.invalid' } };
+  faults.stubRequestReply('github-connection', () => ({ reply: { type: 'github-connection-result', connection: MADE_UP_GITHUB_CONNECTION } }));
+  faults.failRequestType(SIGNING_REQUEST);
+  faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, HELD_REPLY_MS);
+  await openSection(page, 'machine-github');
+  await signingDescriptionReads(page, 'Reading commit signing.');
+  assert.deepEqual((await signingPicture(page)).controls, [], 'no control while the first read is out');
+  await signingDescriptionReads(page, 'This host did not answer about commit signing.');
+  await signingStatusReads(page, 'The server sent an unexpected reply.', 'error');
+  await page.screenshot({ path: `${shotPrefix}--signing-no-answer.png` });
+  faults.clearFailedRequestTypes();
+  faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, 0);
+  faults.stubRequestReply(SIGNING_REQUEST, (frame) => {
+    sentActions.push(String(frame.action));
+    return { reply: { type: 'commit-signing-result', status: signing } };
+  });
+  await announceHostReadyChange(page);
+  await signingDescriptionReads(page, 'Off, so commits show as Unverified on GitHub.');
+  assert.deepEqual(await signingPicture(page), {
+    description: 'Off, so commits show as Unverified on GitHub.',
+    identity: 'Sessions with no git identity of their own commit as Made Up <made-up@example.invalid>.',
+    publicKey: null,
+    controls: ['Set up'],
+    withoutGithub: null,
+  });
+  await signingStatusReads(page, MADE_UP_PROBLEM, 'error');
+  await signingArticle(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shotPrefix}--signing-off.png` });
+
+  signing = { ...SIGNING_OFF, state: 'unregistered', fingerprint: MADE_UP_FINGERPRINT, publicKey: MADE_UP_PUBLIC_KEY, canRegister: true };
+  faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, HELD_REPLY_MS);
+  await signingArticle(page).getByRole('button', { name: 'Set up' }).click();
+  await signingStatusReads(page, 'Setting up commit signing.', 'busy');
+  assert.equal(await signingArticle(page).getByRole('button', { name: 'Set up' }).isDisabled(), true, 'Set up is disabled while its request is out');
+  await announceHostReadyChange(page);
+  await page.waitForTimeout(SETTLE_MS);
+  await signingStatusReads(page, 'Setting up commit signing.', 'busy');
+  await page.screenshot({ path: `${shotPrefix}--signing-busy.png` });
+  await signingDescriptionReads(page, `Key ${MADE_UP_FINGERPRINT} is on this host but not on GitHub yet.`);
+  assert.deepEqual((await signingPicture(page)).controls, ['Register on GitHub', 'Remove']);
+  assert.equal(await signingStatus(page).isVisible(), false, 'a request that ends with no problem clears the status');
+  faults.setRequestTypeReplyDelayMs(SIGNING_REQUEST, 0);
+
+  signing = { ...signing, state: 'registered', login: MADE_UP_LOGIN, canRegister: false, publicKey: null };
+  await signingArticle(page).getByRole('button', { name: 'Register on GitHub' }).click();
+  await signingDescriptionReads(page, `Commits are signed and show as Verified on GitHub as ${MADE_UP_LOGIN}.`);
+  assert.deepEqual((await signingPicture(page)).controls, ['Remove']);
+  await page.screenshot({ path: `${shotPrefix}--signing-registered.png` });
+
+  signing = { ...SIGNING_OFF, isSwitchedOff: true };
+  await signingArticle(page).getByRole('button', { name: 'Remove' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Remove the signing key?' });
+  await confirm.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  assert.equal(sentActions.includes('remove'), false, 'Remove asks first');
+  await confirm.getByRole('button', { name: 'Remove' }).click();
+  await signingDescriptionReads(page, 'Off: you removed the signing key, so commits show as Unverified on GitHub.');
+  assert.deepEqual((await signingPicture(page)).controls, ['Set up']);
+
+  signing = { ...SIGNING_OFF, state: 'unregistered', fingerprint: MADE_UP_FINGERPRINT, publicKey: MADE_UP_PUBLIC_KEY, githubState: 'unavailable' };
+  await announceHostReadyChange(page);
+  await signingDescriptionReads(page, `Key ${MADE_UP_FINGERPRINT} is on this host. Add its public key on GitHub as a Signing Key.`);
+  assert.deepEqual(await signingPicture(page), {
+    description: `Key ${MADE_UP_FINGERPRINT} is on this host. Add its public key on GitHub as a Signing Key.`,
+    identity: null,
+    publicKey: MADE_UP_PUBLIC_KEY,
+    controls: ['Open GitHub', 'Copy public key', 'Remove'],
+    withoutGithub: null,
+  });
+  await page.screenshot({ path: `${shotPrefix}--signing-by-hand.png` });
+  const openedUrls = await catchExternalOpens(page);
+  await signingArticle(page).locator('.settings-view-setting-control').getByRole('button', { name: 'Copy public key' }).click();
+  await signingStatusReads(page, 'Public key copied.', 'ok');
+  assert.equal(await page.evaluate(() => Reflect.get(window, '__copiedSigningText')), MADE_UP_PUBLIC_KEY);
+  await signingArticle(page).locator('.settings-view-setting-control').getByRole('button', { name: 'Open GitHub' }).click();
+  await page.waitForFunction((url) => (Reflect.get(window, '__openedSigningUrls') as string[]).includes(url), GITHUB_SIGNING_KEY_PAGE, { timeout: STEP_TIMEOUT_MS });
+
+  signing = { ...SIGNING_OFF, githubState: 'disconnected' };
+  await announceHostReadyChange(page);
+  await signingDescriptionReads(page, 'Turns on by itself when you connect GitHub');
+  assert.deepEqual(await signingPicture(page), {
+    description: 'Turns on by itself when you connect GitHub: a signing key is made here and registered on GitHub, so commits show as Verified.',
+    identity: null,
+    publicKey: null,
+    controls: [],
+    withoutGithub: { description: 'Make a signing key on this host and add it on GitHub yourself, as a Signing Key.', publicKey: null, controls: ['Set up'] },
+  });
+
+  signing = { ...SIGNING_OFF, state: 'unregistered', fingerprint: MADE_UP_FINGERPRINT, publicKey: MADE_UP_PUBLIC_KEY, githubState: 'disconnected' };
+  await announceHostReadyChange(page);
+  await signingDescriptionReads(page, `Key ${MADE_UP_FINGERPRINT} is on this host and registers on GitHub by itself when you connect GitHub.`);
+  assert.deepEqual(await signingPicture(page), {
+    description: `Key ${MADE_UP_FINGERPRINT} is on this host and registers on GitHub by itself when you connect GitHub.`,
+    identity: null,
+    publicKey: null,
+    controls: ['Remove'],
+    withoutGithub: { description: 'Add this public key on GitHub yourself, as a Signing Key.', publicKey: MADE_UP_PUBLIC_KEY, controls: ['Open GitHub', 'Copy public key'] },
+  });
+  await signingArticle(page).locator('details summary').click();
+  await signingArticle(page).locator('details').getByRole('button', { name: 'Open GitHub' }).click();
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(await openedUrls(), [GITHUB_SIGNING_KEY_PAGE, GITHUB_SIGNING_KEY_PAGE]);
+  await page.screenshot({ path: `${shotPrefix}--signing-without-github.png` });
+  faults.clearStubbedReplies();
+  assert.deepEqual(sentActions.filter((action) => action !== 'read'), ['setup', 'register', 'remove'], 'one request per press, none of them a read');
+}
+
 export async function verifySettingsSecrets(options: SettingsSecretsOptions): Promise<string> {
   const { page, faults, shotPrefix } = options;
   const consoleLines: string[] = [];
@@ -215,8 +412,9 @@ export async function verifySettingsSecrets(options: SettingsSecretsOptions): Pr
   await verifyPresses(page, faults);
   await verifyVaultTest(page, faults, shotPrefix);
   await verifyRowFocus(options);
+  await verifyCommitSigning(options);
   assert.equal(consoleLines.some((line) => line.includes(DETAIL_MARKER)), false, 'the detail never reaches the console');
   faults.clearServerFrameOverrides();
   page.off('console', recordConsole);
-  return 'the vault page and its test';
+  return 'the vault page, its test and commit signing';
 }
