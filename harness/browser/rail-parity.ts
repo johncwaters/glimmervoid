@@ -3,17 +3,21 @@ import fs from 'node:fs';
 import type { Page } from 'playwright-core';
 
 declare global {
-  interface Window { railLog?: string[]; isRailLogOn?: boolean; railProbeTerm?: unknown; railPointer?: { x: number; y: number } }
+  interface Window { railLog?: string[]; isRailLogOn?: boolean; railProbeTerm?: unknown; railPointer?: { x: number; y: number }; phoneReorderLog?: string[] }
 }
 
 const HOST_REPO_LIST_WITH_CHANGING_AGES = '.first-run-repo-list';
 const SETTLE_MS = 500;
+const PHONE_LONG_PRESS_HOLD_MS = 700;
+const PHONE_DRAG_STEPS = 6;
+const PHONE_DRAG_NUDGE_PX = 12;
 const FROZEN_MOTION_STYLE = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .xterm, .session-row-elapsed, #server-health, .health-footer { visibility: hidden !important; }';
 const REGISTRY_MODULE_URL = '/session-card/card-registry.ts';
 const LIFECYCLE_MODULE_URL = '/session-card/lifecycle.ts';
 const FOCUS_MODULE_URL = '/focus-view/focus-view.ts';
 const INGEST_MODULE_URL = '/state/ingest.ts';
 const SETTINGS_MODULE_URL = '/state/collections/settings.ts';
+const UPDATE_SETTINGS_MODULE_URL = '/state/actions/update-settings.ts';
 const SHELL_AGENT_ID = 'shell';
 
 interface FixtureSession {
@@ -271,6 +275,102 @@ async function probeTouch(page: Page): Promise<Record<string, unknown>> {
   return { tap, slidOffTouch };
 }
 
+async function shownPhoneScreen(page: Page): Promise<string | null> {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.phone-screen')].find((screen) => !screen.hidden)?.dataset.screen ?? null);
+}
+
+async function returnToPhoneBoard(page: Page): Promise<void> {
+  if (await shownPhoneScreen(page) === 'board') return;
+  await page.locator('.phone-nav > .phone-nav-item[data-screen="board"]').click();
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function probePhoneReorder(page: Page, framesSent: readonly string[], shownSessionId: string): Promise<Record<string, unknown>> {
+  const client = await page.context().newCDPSession(page);
+  const rowSelector = (id: string) => `.phone-board .session-row[data-id="${id}"]`;
+  const centerOf = async (id: string): Promise<{ x: number; y: number }> => {
+    const box = await page.locator(rowSelector(id)).boundingBox();
+    return { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 };
+  };
+  const touchAt = async (type: 'touchStart' | 'touchMove' | 'touchEnd', point?: { x: number; y: number }): Promise<void> => {
+    await client.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] });
+  };
+  const listScrollTop = () => page.evaluate(() => document.querySelector('.phone-board-list')?.scrollTop ?? -1);
+  await page.evaluate(() => {
+    window.phoneReorderLog = [];
+    for (const type of ['pointercancel', 'pointerup']) window.addEventListener(type, () => window.phoneReorderLog?.push(type), true);
+  });
+
+  await touchAt('touchStart', await centerOf(shownSessionId));
+  await touchAt('touchEnd');
+  await page.waitForTimeout(SETTLE_MS);
+  const screenAfterTap = await shownPhoneScreen(page);
+  assert.equal(screenAfterTap, 'terminal', 'a tap on a phone Board row opens its session');
+  await returnToPhoneBoard(page);
+
+  await touchAt('touchStart', await centerOf('rail-fixture-00'));
+  await page.waitForTimeout(PHONE_LONG_PRESS_HOLD_MS);
+  await touchAt('touchEnd');
+  await page.waitForTimeout(SETTLE_MS);
+  const screenAfterLongPress = await shownPhoneScreen(page);
+  assert.equal(screenAfterLongPress, 'board', 'a long press on a phone Board row does not open its session');
+
+  const savedOrderBeforeDrag = await page.evaluate(async (settingsUrl) => {
+    const settings = await import(settingsUrl) as { settingsPayloadSnapshot: () => { sessionOrder?: string[] } };
+    return settings.settingsPayloadSnapshot().sessionOrder ?? [];
+  }, SETTINGS_MODULE_URL);
+  const framesBeforeDrag = framesSent.length;
+  const scrollBeforeDrag = await listScrollTop();
+  await page.evaluate(() => { window.phoneReorderLog = []; });
+  const from = await centerOf('rail-fixture-09');
+  const past = await centerOf('rail-fixture-00');
+  await touchAt('touchStart', from);
+  await page.waitForTimeout(PHONE_LONG_PRESS_HOLD_MS);
+  for (let step = 1; step <= PHONE_DRAG_STEPS; step += 1) {
+    await touchAt('touchMove', { x: from.x, y: from.y + ((past.y - PHONE_DRAG_NUDGE_PX - from.y) * step) / PHONE_DRAG_STEPS });
+  }
+  const midDrag = await page.evaluate((selector) => {
+    const row = document.querySelector(selector);
+    const contextMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    row?.dispatchEvent(contextMenu);
+    return {
+      isReordering: row?.closest('.session-row-item')?.hasAttribute('data-reordering') ?? false,
+      isContextMenuSuppressed: contextMenu.defaultPrevented,
+      dropTargets: document.querySelectorAll('.phone-board .session-row-item[data-drop-target]').length,
+      pointerEvents: [...(window.phoneReorderLog ?? [])],
+    };
+  }, rowSelector('rail-fixture-09'));
+  const scrollMidDrag = await listScrollTop();
+  await touchAt('touchEnd');
+  await page.waitForTimeout(SETTLE_MS);
+  const orderFrames = framesSent.slice(framesBeforeDrag).filter((frame) => frame.startsWith('{"settings":{"sessionOrder":'));
+  const screenAfterDrag = await shownPhoneScreen(page);
+  assert.equal(midDrag.isReordering, true, 'a touch long press then move starts a phone Board drag');
+  assert.equal(midDrag.isContextMenuSuppressed, true, 'a context menu is suppressed during a phone Board drag');
+  assert.deepEqual({ scrollMidDrag, pointerEvents: midDrag.pointerEvents }, { scrollMidDrag: scrollBeforeDrag, pointerEvents: [] }, 'the phone Board list does not pan mid-drag and no pointercancel ends the drag');
+  assert.equal(orderFrames.length, 1, 'releasing a phone Board drag sends the new session order');
+  assert.equal(screenAfterDrag, 'board', 'releasing a touch drag leaves the phone Board shown');
+
+  const own = await centerOf('rail-fixture-06');
+  await page.mouse.move(own.x, own.y);
+  await page.mouse.down();
+  await page.waitForTimeout(PHONE_LONG_PRESS_HOLD_MS);
+  await page.mouse.move(own.x, own.y + PHONE_DRAG_NUDGE_PX, { steps: 3 });
+  await page.mouse.move(own.x, own.y, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForTimeout(SETTLE_MS);
+  const screenAfterMouseRelease = await shownPhoneScreen(page);
+  await returnToPhoneBoard(page);
+  await client.detach();
+  await page.evaluate(async ({ sessionOrder, updateUrl }) => {
+    const update = await import(updateUrl) as { default: (input: { settings: { sessionOrder: string[] } }) => Promise<unknown> };
+    await update.default({ settings: { sessionOrder } });
+  }, { sessionOrder: savedOrderBeforeDrag, updateUrl: UPDATE_SETTINGS_MODULE_URL });
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(screenAfterMouseRelease, 'board', 'releasing a mouse drag on its own row does not open the session');
+  return { screenAfterTap, screenAfterLongPress, savedOrderBeforeDrag, midDrag, scrollBeforeDrag, scrollMidDrag, orderFrameCount: orderFrames.length, screenAfterDrag, screenAfterMouseRelease };
+}
+
 async function releaseMouseThatPlaywrightDragLeavesPressed(page: Page, at: { x: number; y: number }): Promise<void> {
   const client = await page.context().newCDPSession(page);
   await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', buttons: 0, clickCount: 1 });
@@ -486,6 +586,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
   if (!isPhone) recorded.seedLog = await readRailLog(page);
   await shot('twelve-sessions');
   assert.deepEqual(await listMarkupFaults(page, isPhone), [], 'phone Board rows are li in a ul with no roles, flush with the list; the rail listbox holds no li');
+  if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
   if (!isPhone) {
     recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
     recorded.fold = await probeFold(page, shot);
