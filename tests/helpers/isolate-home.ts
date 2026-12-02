@@ -3,11 +3,13 @@ import '../../harness/support/git-local-env.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { after } from 'node:test';
 import { ENV_SECRET_BINDINGS } from '../../server/core/config-secrets-core.ts';
 import { GIT_CREDENTIAL_URL_ENV } from '../../shared/contracts/session.ts';
 import { TRANSCRIPT_LOCATION_VARIABLES } from './transcript-homes.ts';
 
 const REMOVAL_ATTEMPTS_WHILE_A_LATE_WRITER_FINISHES = 40;
+const GRACE_AFTER_LAST_TEST_MS = 30_000;
 const DELAY_BETWEEN_REMOVAL_ATTEMPTS_MS = 25;
 
 function isDirectoryNotEmptyError(error: unknown): boolean {
@@ -108,3 +110,12 @@ if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
   process.env.PATH = pathFolders.map((folder) => agentFreeCopyOf(folder, agentCommandNames)).join(path.delimiter);
   process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS = '1';
 }
+
+function failFileLeftOpen(): void {
+  process.stderr.write(`a test file left a handle open after its last test: ${process.argv[1]}\n`);
+  process.exit(1);
+}
+
+after(() => {
+  setTimeout(failFileLeftOpen, GRACE_AFTER_LAST_TEST_MS).unref();
+});

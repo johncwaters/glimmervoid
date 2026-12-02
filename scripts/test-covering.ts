@@ -229,7 +229,7 @@ function runTestFiles(testFiles: readonly string[]): number {
   const startedAt = clock.nowMs();
   const run = spawnSync(
     process.execPath,
-    ['--import', './tests/helpers/isolate-home.ts', '--test', `--test-timeout=${TEST_FILE_TIMEOUT_MS}`, '--test-force-exit', ...testFiles],
+    ['--import', './tests/helpers/isolate-home.ts', '--test', `--test-timeout=${TEST_FILE_TIMEOUT_MS}`, ...testFiles],
     { cwd: REPO_ROOT, stdio: 'inherit' },
   );
   console.log(`[test:covering] ran ${testFiles.length} test file(s) in ${clock.nowMs() - startedAt} ms`);
