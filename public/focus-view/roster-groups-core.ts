@@ -104,6 +104,14 @@ export type SplitBoardBySession = Readonly<Record<string, string>>;
 
 const byTitle = (left: RailBoard, right: RailBoard) => left.title.localeCompare(right.title, undefined, { numeric: true, sensitivity: 'base' }) || left.id.localeCompare(right.id);
 
+export function pickNeighborOfRemoved(previousOrder: readonly string[], removedId: string, isShown: (id: string) => boolean, fallbackOrder: readonly string[]): string | null {
+  const survivorsAndRemoved = previousOrder.filter((id) => id === removedId || isShown(id));
+  if (survivorsAndRemoved.length < 2) return fallbackOrder.find(isShown) ?? null;
+  const removedIndex = survivorsAndRemoved.indexOf(removedId);
+  const isRemovedLast = removedIndex === survivorsAndRemoved.length - 1;
+  return survivorsAndRemoved[isRemovedLast ? removedIndex - 1 : removedIndex + 1] ?? null;
+}
+
 export function parseSplitBoardBySession(stored: unknown): SplitBoardBySession {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
   return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));

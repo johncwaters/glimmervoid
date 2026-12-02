@@ -21,7 +21,7 @@ import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { ProjectBoards, SplitBoardBySession } from './roster-groups-core.ts';
-import { boardsByProject, closeSplit, connectionKeysOf, groupRoster, liveShellSplits, liveSplits, openBoardSplit, openSplit, splitNewConnections, splitsOfBoards, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
+import { boardsByProject, closeSplit, connectionKeysOf, groupRoster, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, splitNewConnections, splitsOfBoards, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
 import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
 import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
@@ -830,7 +830,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     closeSessionPage();
     uiState.dispatch('focusSession', null);
     railTabStopId = null;
-    const neighborId = pickNeighborOfRemoved(previousRailOrder, staleFocusedId);
+    const neighborId = pickNeighborOfRemoved(previousRailOrder, staleFocusedId, isSessionShown, lastRailOrder);
     if (neighborId) {
       const wasTerminalFocusLost = !document.activeElement || document.activeElement === document.body;
       focusSession(neighborId);
@@ -892,13 +892,6 @@ function centerBoard(boardId: string) {
   centeredBoardId = boardId;
   setRailTabStop(null);
   refreshFocusRoster();
-}
-
-function pickNeighborOfRemoved(previousRailOrder: readonly string[], removedId: string) {
-  const survivorsAndRemoved = previousRailOrder.filter((id) => id === removedId || isSessionShown(id));
-  if (survivorsAndRemoved.length < 2) return lastRailOrder.find((id) => isSessionShown(id)) ?? null;
-  const isRemovedLast = survivorsAndRemoved.indexOf(removedId) === survivorsAndRemoved.length - 1;
-  return pickAdjacent(survivorsAndRemoved, removedId, isRemovedLast ? -1 : 1);
 }
 
 function attentionLine() {

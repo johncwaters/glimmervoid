@@ -1,3 +1,4 @@
+import { flush } from 'solid-js';
 import { observeHeaderHeight } from '../dom-helpers.ts';
 import type { SessionRowRefs } from '../session-row.ts';
 import { buildSessionRow, paintSessionRow, wrapSessionRow } from '../session-row.ts';
@@ -7,7 +8,7 @@ import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/coll
 import { wireBoardRowReorder } from './board-row-reorder.ts';
 import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../attention-banner.ts';
 import { buildAttentionLedger, paintAttentionLedger } from '../attention-ledger.ts';
-import { groupRoster } from '../focus-view/roster-groups-core.ts';
+import { groupRoster, pickNeighborOfRemoved } from '../focus-view/roster-groups-core.ts';
 import { raceGroupOf } from '../arena/race-store.ts';
 import { rosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
@@ -90,7 +91,15 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     return orderRoster(readSessionRows(), sessionOrderOf(settingsPayloadSnapshot()));
   }
 
+  function sessionIdOfFocusedRow(): string | null {
+    const focusedItem = document.activeElement?.closest('.session-row-item');
+    if (!focusedItem || !groupsEl.contains(focusedItem)) return null;
+    return focusedItem.querySelector<HTMLElement>('.session-row[data-id]')?.dataset.id ?? null;
+  }
+
   function refresh() {
+    const previousBoardOrder = boardRowsInOrder.map(({ id }) => id);
+    const focusedRowId = sessionIdOfFocusedRow();
     const orderedRows = currentOrderedRows();
     const boardGroups = groupRoster(orderedRows, projectPathOf, raceGroupOf);
     boardRowsInOrder = boardGroups.groups.flatMap((group) => group.rows);
@@ -115,6 +124,10 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     view.update(() => ({ groups, isFirstRun }));
     showFirstRunChecklist(emptyEl, isFirstRun);
     attentionEl.hidden = isFirstRun;
+    if (!focusedRowId || shownIds.has(focusedRowId)) return;
+    flush();
+    const neighborId = pickNeighborOfRemoved(previousBoardOrder, focusedRowId, (id) => shownIds.has(id), boardRowsInOrder.map(({ id }) => id));
+    if (neighborId) boardRowById.get(neighborId)?.row.focus();
   }
 
   wireBoardRowReorder(groupsEl, {

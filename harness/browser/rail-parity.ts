@@ -606,6 +606,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
   }
   await removeCards(page, true, sessionId);
   await shot('back-to-one');
+  if (isPhone) assert.equal((await focusReading(page)).activeElement, sessionId, 'removing the session whose phone Board row has focus moves focus to a neighboring row');
   await removeCards(page, false, sessionId);
   await shot('empty-roster');
   fs.writeFileSync(`${shotPrefix}--rail.json`, `${JSON.stringify({ recorded: { ...recorded, focusAtShot, noticesCleared, fixtureRequests }, markup }, null, 2)}\n`);
