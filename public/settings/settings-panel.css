@@ -328,6 +328,15 @@
     min-height: var(--control-height);
     margin-top: 0;
   }
+
+  .settings-telegram-test > [role="status"] {
+    flex: 1 1 0;
+    min-width: 16ch;
+  }
+
+  .settings-telemetry-data > .settings-telegram-test:has(> [role="status"]) {
+    width: 100%;
+  }
 }
 
 .settings-view-setting .github-connect-reserved {
