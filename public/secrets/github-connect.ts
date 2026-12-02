@@ -31,6 +31,7 @@ type GithubConnectSection = {
   isHidden: () => boolean;
   isCodeComing: () => boolean;
   isControlRowHidden: () => boolean;
+  isUnanswered: () => boolean;
   statusElement: HTMLElement;
   copyStatusElement: HTMLElement;
   press: (control: GithubConnectControl) => void;
@@ -171,6 +172,7 @@ function createGithubConnectSection({ isHiddenWithoutConnect = false, opening = 
     isHidden: () => isHiddenFor(connect.read().connection),
     isCodeComing: () => isCodeComingFor(connect.read().connection),
     isControlRowHidden: () => opening === 'read' && view().controls.length === 0 && !connect.read().hasStatusText,
+    isUnanswered: () => connect.read().connection === 'reading' || connect.read().connection === null,
     statusElement: requestStatus.element,
     copyStatusElement: copyStatus.element,
     press: (control) => { pressByControl[control](); },

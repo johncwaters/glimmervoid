@@ -415,7 +415,16 @@ async function githubStateReads(page: Page, text: string): Promise<void> {
 }
 
 async function githubControls(page: Page): Promise<string[]> {
-  return githubArticle(page).locator('.settings-view-setting-control button').evaluateAll((buttons) => buttons.filter((button) => !(button as HTMLButtonElement).hidden && button.closest('[hidden]') === null).map((button) => button.textContent ?? ''));
+  return githubArticle(page).locator('.settings-view-setting-control button').evaluateAll((buttons) => buttons.filter((button) => button.checkVisibility({ visibilityProperty: true })).map((button) => button.textContent ?? ''));
+}
+
+async function reservedConnectTakesFocus(page: Page): Promise<boolean> {
+  const reservedConnect = githubArticle(page).locator('button.github-connect-reserved');
+  await reservedConnect.waitFor({ state: 'attached', timeout: STEP_TIMEOUT_MS });
+  return reservedConnect.evaluate((button) => {
+    (button as HTMLButtonElement).focus();
+    return document.activeElement === button;
+  });
 }
 
 async function githubStatusReads(page: Page, text: string, tone: string): Promise<void> {
@@ -434,6 +443,7 @@ async function verifyGithubPage(options: SettingsSecretsOptions): Promise<void> 
   await openSection(page, 'machine-github');
   await githubStateReads(page, 'Reading the GitHub connection.');
   assert.deepEqual(await githubControls(page), [], 'no control while the first read is out');
+  assert.equal(await reservedConnectTakesFocus(page), false, 'the space kept for Connect while reading takes no focus');
   await githubStateReads(page, 'Waiting for this host to answer about GitHub.');
   await page.screenshot({ path: `${shotPrefix}--github-no-answer.png` });
   faults.clearFailedRequestTypes();

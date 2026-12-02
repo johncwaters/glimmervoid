@@ -33,17 +33,20 @@ function DeviceCode(props: { section: GithubConnectSection }): JSX.Element {
   );
 }
 
-function ControlRow(props: { section: GithubConnectSection; class: string }): JSX.Element {
+function ControlRow(props: { section: GithubConnectSection; class: string; reservesConnect?: boolean }): JSX.Element {
+  const isConnectReserved = () => props.reservesConnect === true && props.section.isUnanswered();
+  const isReservedControl = (control: GithubConnectControl) => control === 'connect' && isConnectReserved();
   return (
-    <div class={props.class} hidden={props.section.isControlRowHidden()}>
+    <div class={props.class} hidden={props.section.isControlRowHidden() && !isConnectReserved()}>
       <For each={GITHUB_CONNECT_CONTROLS}>
         {(control) => (
           <Button
             variant={CONTROL_BUTTONS[control].variant}
             label={CONTROL_BUTTONS[control].label}
             action={CONTROL_BUTTONS[control].action}
-            hidden={!props.section.view().controls.includes(control)}
-            disabled={props.section.isRequesting() || (control === 'connect' && props.section.view().isConnectWaiting)}
+            class={isReservedControl(control) ? 'github-connect-reserved' : undefined}
+            hidden={!props.section.view().controls.includes(control) && !isReservedControl(control)}
+            disabled={props.section.isRequesting() || isReservedControl(control) || (control === 'connect' && props.section.view().isConnectWaiting)}
             onClick={() => { props.section.press(control); }}
           />
         )}
@@ -76,7 +79,7 @@ function GithubConnectBody(props: { section: GithubConnectSection; layout: Githu
         <DeviceCode section={props.section} />
       </div>
       <div class="settings-view-setting-control">
-        <ControlRow section={props.section} class="settings-telegram-test" />
+        <ControlRow section={props.section} class="settings-telegram-test" reservesConnect />
       </div>
     </>
   );

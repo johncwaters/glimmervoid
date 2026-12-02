@@ -189,6 +189,7 @@
 }
 
 .settings-view-content {
+  container: settings-content / inline-size;
   --about-key-column: 9.5rem;
   min-width: 0;
   min-height: 0;
@@ -307,6 +308,21 @@
 
 .settings-view-setting-control > .settings-view-toggle-wrap {
   justify-content: flex-end;
+}
+
+@container settings-content (max-width: 591px) {
+  .settings-view-setting {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px 16px;
+  }
+
+  [data-layout="desktop"] .settings-view-setting .github-connect-state {
+    min-height: 2lh;
+  }
+}
+
+.settings-view-setting .github-connect-reserved {
+  visibility: hidden;
 }
 
 .settings-view-chips {

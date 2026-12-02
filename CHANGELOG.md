@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A revoked secret leaves the other rows alone.** On Settings, Vault, a name revoked or added elsewhere no longer takes your keyboard focus off the row you are on.
 - **The first-run checklist keeps what you typed.** When the checklist reloads, such as after a clone finishes, your own prompt and any open Show prompt stay as they were. Before, a reload emptied the prompt and closed what you had opened.
 - **Connect GitHub keeps noticing your approval.** Where GitHub sign-in shows inside another card, such as the review setup card or the ready-to-commit rows, a redraw of that card no longer stops it from checking back. Before, it could miss that you had approved on GitHub until you reloaded the page.
+- **Settings reads well in a narrow window.** When the window is too narrow for a setting's text beside its controls, each row now shows its text above its controls instead of squeezing the text into a thin column. Settings > GitHub also keeps its height while it checks your connection, so Commit signing no longer jumps down once it answers.
 - **The list of your GitHub repositories holds still.** Where you add a repository, filtering, a clone's progress and a refresh leave the rows that stay, so the one you are on keeps its focus. A refresh no longer empties the list first.
 
 ## [0.69.1] - 2026-12-01
