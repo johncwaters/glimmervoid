@@ -1,6 +1,4 @@
 import { createMemo } from 'solid-js';
-import { mountIsland } from '../ui/island.ts';
-import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { JSX } from '@solidjs/web';
 import { Button } from '../ui/Button.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -44,10 +42,4 @@ export function RosterGroupHeader(props: RosterGroupHeaderProps): JSX.Element {
       <Button variant="icon" size="small" label="Add session to this project" icon={createLineIcon(PLUS_ICON_PATH)} action="add-group-session" hidden={attributes().isAddHidden} onClick={() => props.onAdd(attributes().path, attributes().label)} />
     </div>
   );
-}
-
-export function mountRosterGroupHeader(host: HTMLElement, initialGroup: RosterGroupHeaderModel, onAdd: RosterGroupHeaderProps['onAdd']): (group: RosterGroupHeaderModel) => void {
-  const group = createSyncedSignal(initialGroup);
-  mountIsland(host, () => <RosterGroupHeader group={group.read()} onAdd={onAdd} />);
-  return group.update;
 }

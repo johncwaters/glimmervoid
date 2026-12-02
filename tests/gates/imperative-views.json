@@ -27,7 +27,6 @@
   "public/packs/pack-views.ts",
   "public/packs/packs-catalog.ts",
   "public/page-registry.ts",
-  "public/phone/board-screen.ts",
   "public/plan/plan-gate-panel.ts",
   "public/plan/plan-render.ts",
   "public/preview/preview-page.ts",
