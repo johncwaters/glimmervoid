@@ -73,7 +73,7 @@ test('an agy spawn from a checkout names the installed glimmervoid relay in the 
 test('a prompt note reaches agy as a PreInvocation injectSteps user message the relay prints', () => {
   assert.equal(antigravity.promptContextReply, 'inject-steps');
   const reply = refocusReplyFor({ accepted: true, event: 'PreInvocation', payload: {}, readContext: () => ({ taskTitle: null }), takePromptSupervision: () => promptContextReplyOf('inject-steps', 'board note') });
-  assert.deepEqual(JSON.parse(relayedHookContextOutput('PreInvocation', JSON.stringify(reply)) ?? 'null'), { injectSteps: [{ userMessage: 'board note' }] });
+  assert.deepEqual(JSON.parse(relayedHookContextOutput(JSON.stringify(reply)) ?? 'null'), { injectSteps: [{ userMessage: 'board note' }] });
 });
 
 test('an agy session records each new operator prompt once for auto-naming and skips wakeups and injected steps', async (testContext) => {

@@ -14,7 +14,6 @@ interface SessionRecord {
   hasTerminal: boolean;
   dangerouslySkipPermissions: boolean;
   saneYolo: boolean;
-  isQuestionManagerOn: boolean;
   accountId: string | null;
   isWorktree: boolean;
   workspace: boolean;
@@ -63,7 +62,6 @@ function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
     hasTerminal: row.hasTerminal !== false,
     dangerouslySkipPermissions: row.dangerouslySkipPermissions,
     saneYolo: Boolean(row.saneYolo),
-    isQuestionManagerOn: row.isQuestionManagerOn === true,
     accountId: row.accountId ?? null,
     isWorktree: row.isWorktree,
     workspace: row.isWorkspace === true,
@@ -100,7 +98,6 @@ function sessionRecordFromCardFields(
     hasTerminal: msg.hasTerminal !== false,
     dangerouslySkipPermissions: msg.skipPerms,
     saneYolo: msg.saneYolo,
-    isQuestionManagerOn: msg.isQuestionManagerOn ?? previous?.isQuestionManagerOn ?? false,
     accountId: msg.accountId ?? null,
     isWorktree: msg.worktree,
     workspace: msg.workspace === true,
@@ -146,7 +143,6 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
       hasTerminal: true,
       dangerouslySkipPermissions: msg.skipPerms === true,
       saneYolo: msg.saneYolo === true,
-      isQuestionManagerOn: msg.isQuestionManagerOn === true,
       accountId: msg.accountId ?? null,
       isWorktree: false,
       workspace: false,
@@ -183,7 +179,6 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
   if (msg.unseenOutcome !== undefined) existing.unseenOutcome = msg.unseenOutcome;
   if (msg.pendingPromptKind !== undefined) existing.pendingPromptKind = msg.pendingPromptKind;
   if (msg.usageLimit !== undefined) existing.usageLimit = msg.usageLimit;
-  if (msg.isQuestionManagerOn !== undefined) existing.isQuestionManagerOn = msg.isQuestionManagerOn;
   if (msg.accountId !== undefined) existing.accountId = msg.accountId;
 }
 
@@ -339,15 +334,6 @@ export function applyOptimisticTaskTitle(
   if (!record) return;
   record.taskTitle = title || null;
   record.taskTitleIsCustom = title.length > 0;
-}
-
-export function applyOptimisticQuestionManager(
-  draft: SessionsCollectionState,
-  sessionId: string,
-  isOn: boolean,
-): void {
-  const record = draft.byId[sessionId];
-  if (record) record.isQuestionManagerOn = isOn;
 }
 
 export function sessionPendingRequestKey(type: string, sessionId: string, detail = ''): string {

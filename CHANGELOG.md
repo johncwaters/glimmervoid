@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Any card you open on a board fills the board, not the whole window.** Clicking a picture, document, spreadsheet, page, video or deck card shows it over the board pane only, so a session beside the board stays in view and you can keep typing to it while you look. A Full screen button in the card's header or controls takes it full screen; press it again or Esc to come back to the board. Switching boards closes the card.
 - **One board notice at a time, and queued edits mean yours.** While the agent-change notice is up, the session bar under it hides, so the two never stack. The queued count on that bar and on the session row's board chip now counts only edits you made that the session has not read yet; edits other agents make no longer inflate it.
 
+### Removed
+
+- **The question manager.** Agent questions always come to you; its session menu switch, card lines, Answers list and questionManager settings are gone, and old settings are cleared on start.
+
 ### Fixed
 
 - **Removing a session on the phone Board keeps your place.** When the session whose row has keyboard focus goes away, focus moves to the next row instead of falling to the page.

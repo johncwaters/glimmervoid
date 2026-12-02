@@ -14,7 +14,7 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredSettings, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
+import { dropRetiredProjectFlags, dropRetiredSettings, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
 import { configBackupPath, configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
 import { SETTINGS_REGISTRY } from '../../shared/settings/registry.ts';
@@ -152,6 +152,8 @@ function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = 
   renamedKeyMessages.push(...moveRenamedKeys(draft));
   const retiredMessage = dropRetiredSettings(draft);
   if (retiredMessage !== null) renamedKeyMessages.push(retiredMessage);
+  const retiredProjectFlagMessage = dropRetiredProjectFlags(draft);
+  if (retiredProjectFlagMessage !== null) renamedKeyMessages.push(retiredProjectFlagMessage);
   const promotedAcpMessage = dropPromotedBuiltinAcpAgents(draft);
   if (promotedAcpMessage !== null) renamedKeyMessages.push(promotedAcpMessage);
   clearMissingStudioAcpDrivers(draft);

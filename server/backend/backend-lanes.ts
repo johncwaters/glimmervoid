@@ -35,7 +35,6 @@ import { TASK_TITLE_LANE_TOOLS, createTaskTitleRefiner } from '../task-title-ref
 import { DIRECTOR_LANE_TOOLS } from '../board-session/director.ts';
 import { createLaneSpawn } from '../lanes/lane-spawn.ts';
 import { createSessionReviewWiring } from '../review/session-review-wiring.ts';
-import { createQuestionManagerLane, QUESTION_MANAGER_LANE_TOOLS } from '../question-manager/question-manager.ts';
 import { createRadarWiring } from '../radar/radar-wiring.ts';
 import { createCommunityWiring } from '../community/community-wiring.ts';
 import { createMemoryAdmission, createSpawnGate } from '../spawn-gate.ts';
@@ -187,7 +186,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const recordLane = laneLedger.record;
   const raceSessions = new Map<string, Session>();
   const liveSessionMaps = (): Map<string, Session>[] => [
-    sessions, agentSessions, reviewSessions, investigationSessions, taskTitleSessions, raceSessions, questionManagerSessions,
+    sessions, agentSessions, reviewSessions, investigationSessions, taskTitleSessions, raceSessions,
   ];
   const allLiveSessions = (): Session[] => liveSessionMaps().flatMap((sessionsById) => [...sessionsById.values()]);
   const findLiveSession = (id: string): Session | null => {
@@ -464,13 +463,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     accountHomeFor: laneAccountHomeFor(() => configStore.config, 'task-title'),
   });
 
-  const questionManagerSessions = new Map<string, Session>();
-  const questionManagerLane = createQuestionManagerLane(createLaneSpawn({
-    sessions: questionManagerSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
-    laneName: 'question-manager', allowTools: QUESTION_MANAGER_LANE_TOOLS, getSaneYoloUnreadablePaths: () => configStore.config.saneYoloUnreadablePaths ?? [], getLaneAccessConfig,
-    accountHomeFor: laneAccountHomeFor(() => configStore.config, 'question-manager'),
-  }));
-
   const budgetHoldReleaseListeners = new Set<() => void>();
   const pauseSessionsForBudget = createBudgetSessionPauser(allLiveSessions, timeClock.nowMs);
   const usage = createUsageWiring({
@@ -577,8 +569,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     taskTitleSessions,
     directorSessions,
     directorLaneSpawn,
-    questionManagerLane,
-    questionManagerSessions,
     current,
     starHint,
     budgetHoldReason: () => usage.budgetHoldReason(),

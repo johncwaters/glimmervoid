@@ -898,20 +898,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     if (!delivery.ok) sendError(ws, `The plan decision could not be typed into the session: ${delivery.reason}.`, { id: session.id });
   }
 
-  function handleSetSessionQuestionManager(msg: ClientMessageOf<'set-session-question-manager'>, ws: ControlSocket): void {
-    const session = findSession(msg);
-    if (!session) {
-      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
-      return;
-    }
-    if (session.isQuestionManagerOn === null) {
-      replySessionAction(ws, msg, { id: session.id, ok: false, error: 'The question manager cannot answer for this session.' }, { id: session.id });
-      return;
-    }
-    session.setQuestionManagerOn(msg.isOn);
-    replySessionAction(ws, msg, { id: session.id, ok: true });
-  }
-
   function handleSetSessionTitle(msg: ClientMessageOf<'set-session-title'>, ws: ControlSocket): void {
     const session = findSession(msg);
     const parsedTitle = TaskTitle.safeParse(msg.title);
@@ -1107,16 +1093,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     replySessionAction(ws, msg, { id: session.id, ok: true });
   }
 
-  function handleManagerSeen(msg: ClientMessageOf<'manager-seen'>, ws: ControlSocket): void {
-    const session = findSession(msg);
-    if (!session) {
-      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
-      return;
-    }
-    session.markManagerDecisionsSeen(msg.throughSeq);
-    replySessionAction(ws, msg, { id: session.id, ok: true });
-  }
-
   const handlers = {
     'add-session': handleAddSession,
     'list-start-picks': handleListStartPicks,
@@ -1132,7 +1108,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'get-workspace-repos': handleGetWorkspaceRepos,
     'set-workspace-repos': handleSetWorkspaceRepos,
     'set-session-title': handleSetSessionTitle,
-    'set-session-question-manager': handleSetSessionQuestionManager,
     'plan-decision': handlePlanDecision,
     'answer-approval': handleAnswerApproval,
     'decide-approval': handleDecideApproval,
@@ -1156,7 +1131,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'secret-revoke': handleSecretRevoke,
     'age-file-remove': handleAgeFileRemove,
     'secret-source-test': handleSecretSourceTest,
-    'manager-seen': handleManagerSeen,
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {

@@ -30,7 +30,7 @@ async function main(
   const response = await postToLoopback(verdict.url, postedBody, verdict.postTimeoutMs);
   if (!response.responseBody) return { code: 0, reason: response.reason };
   const { relayedHookContextOutput } = await import("./core/refocus-core.ts");
-  const contextOutput = relayedHookContextOutput(verdict.event, response.responseBody);
+  const contextOutput = relayedHookContextOutput(response.responseBody);
   if (contextOutput !== null) stdout.write(contextOutput);
   return { code: 0, reason: response.reason };
 }

@@ -13,7 +13,7 @@ import type { ParentLink } from "../shared/contracts/session.ts";
 import { ownerIdOf } from "../shared/parent-link.ts";
 import type { SessionEndCause } from "../shared/contracts/telemetry.ts";
 import type { LinkedPr, SessionPrLinks } from "../shared/contracts/my-prs.ts";
-import type { PromptContextReply, QuestionToolDenyResponse } from "../shared/contracts/refocus.ts";
+import type { PromptContextReply } from "../shared/contracts/refocus.ts";
 import { mergeSessionPrLink, seedSessionPrLinks, withManualPrLink, withoutPrLink, withoutReleasedPrLink } from "./core/session-pr-links-core.ts";
 import type { TaskTitleRefinementResult, TaskTitleSources } from "./core/task-title-core.ts";
 import { createSessionTaskTitle } from "./session-task-title.ts";
@@ -93,7 +93,7 @@ import type { GitWorkspace } from "./worktree/worktree-lifecycle-context.ts";
 import { createSessionApprovalHolds } from "./session-approval-holds.ts";
 import { createDriverAsks } from "./session-driver-asks.ts";
 import type { DriverAsks } from "./session-driver-asks.ts";
-import type { QuestionManagerPort, SessionApprovalHolds } from "./session-approval-holds.ts";
+import type { SessionApprovalHolds } from "./session-approval-holds.ts";
 import { createSessionBackgroundTracking } from "./session-background-tracking.ts";
 import { createSessionLaunch } from "./session-launch.ts";
 import type { PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
@@ -197,7 +197,6 @@ interface SessionOptions {
   bypassHookTrust?: boolean;
   holdsQuestionsForParent?: boolean;
   chatUploadsDirectory?: string | null;
-  questionManager?: QuestionManagerPort | null;
   titleQuietFallbackMs?: number;
   spawnCommand?: ResolvedCommand | null;
   initialPrompt?: string | null;
@@ -289,14 +288,12 @@ class Session extends EventEmitter {
   failureReason: string | null;
   _stopReason: string | null;
   unseenOutcome: UnseenOutcome | null;
-  managerSeenSeq: number;
-  passedQuestionSeq: number;
   ephemeral: boolean;
   agentId: string;
   usageVendor: string;
   bypassHookTrust: boolean;
   _launch: SessionLaunch;
-  _approvals: SessionApprovalHolds<HookSignal>;
+  _approvals: SessionApprovalHolds;
   _driverAsks: DriverAsks;
   backgroundTracking: ReturnType<typeof createSessionBackgroundTracking>;
   worktreeLifecycle: ReturnType<typeof createSessionWorktreeLifecycle>;
@@ -342,7 +339,6 @@ class Session extends EventEmitter {
   _spawnEnv: Record<string, string> | null;
   _prependPathDirs: string[];
   _hookTools: ResolvedHookTool[];
-  _questionManager: QuestionManagerPort | null;
   _planLimits: boolean;
   _chatUploadsDirectory: string | null;
   _packMcpServers: ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
@@ -407,7 +403,6 @@ class Session extends EventEmitter {
     bypassHookTrust,
     holdsQuestionsForParent,
     chatUploadsDirectory = null,
-    questionManager = null,
 
     titleQuietFallbackMs = 30000,
 
@@ -527,8 +522,6 @@ class Session extends EventEmitter {
     this.failureReason = null;
     this._stopReason = null;
     this.unseenOutcome = null;
-    this.managerSeenSeq = 0;
-    this.passedQuestionSeq = 0;
     this._startupSignals = new Set();
     this._promptPhase = "awaiting-first-prompt";
     this._teardown = NO_TEARDOWN;
@@ -584,21 +577,13 @@ class Session extends EventEmitter {
 
     this.usageVendor = this._adapter.usageVendor || "claude";
     this.bypassHookTrust = bypassHookTrust === true;
-    const supportsQuestionManager = this._adapter.capabilities.questionManager === true;
-    this._questionManager = supportsQuestionManager && !isEphemeral && !holdsQuestions ? questionManager : null;
     this._chatUploadsDirectory = chatUploadsDirectory;
     this._approvals = createSessionApprovalHolds({
       agentId: this.agentId,
-      questionDenyReply: this._adapter.questionDenyReply ?? "hook-specific-output",
       holdsQuestionsForParent: holdsQuestions,
-      questionManager: this._questionManager,
       port: {
         emit: (event, detail) => this.emit(event, detail),
-        notePassedQuestion: (seq) => this._setPassedQuestionSeq(seq),
-        ingestStatus: (signal) => this._ingestHookSignal(signal),
         noteQuestionDismissed: () => this._ingestHookSignal({ signal: "ready", source: "hook", confidence: "high", ts: clock.nowMs() }),
-        pushAuditEntry: (entry) => this._pushAuditEntry(entry),
-        taskTitle: () => this.refocusTaskTitle,
       },
     });
     this._driverAsks = createDriverAsks({
@@ -1016,7 +1001,6 @@ class Session extends EventEmitter {
 
   ingestHookSignal(raw: HookSignal): void {
     if (this._destroyed) return;
-    if (this._approvals.parksQuestionStatus(raw)) return;
     if (this._conversationApproval !== null && raw?.signal === "working") return;
     this._ingestHookSignal(raw);
   }
@@ -1108,7 +1092,6 @@ class Session extends EventEmitter {
       this._observeCompaction("resume");
       this._titleGate = "open";
       this._setPendingPromptKind(null);
-      this._setPassedQuestionSeq(0);
 
       this.backgroundTracking.noteTaskNotificationsDelivered(raw.payload?.prompt);
       this.backgroundTracking.clearGateHeldReady();
@@ -1299,7 +1282,6 @@ class Session extends EventEmitter {
 
     if (s.signal === "working") {
       this._setPendingPromptKind(null);
-      this._setPassedQuestionSeq(0);
     }
 
     const active = this.backgroundTracking.activeAgentCount();
@@ -1377,10 +1359,6 @@ class Session extends EventEmitter {
 
   holdConversationPermission(payload: unknown, abandoned: AbortSignal): Promise<ClaudeHookReply | null> | null {
     return this._approvals.hold(payload, abandoned);
-  }
-
-  holdQuestionTool(payload: unknown, abandoned: AbortSignal): Promise<QuestionToolDenyResponse | null> | null {
-    return this._approvals.holdQuestionTool(payload, abandoned);
   }
 
   get planGate(): PlanGate | null {
@@ -1552,10 +1530,6 @@ class Session extends EventEmitter {
 
   get saneYolo(): boolean {
     return this._hooks.isSaneYoloActive();
-  }
-
-  get isQuestionManagerOn(): boolean | null {
-    return this._questionManager?.isOn ?? null;
   }
 
   _prepareRestart(options: { fresh?: boolean; conversationId?: string | null } = {}): void {
@@ -1740,9 +1714,6 @@ class Session extends EventEmitter {
       worktreeNotice: this.worktreeNotice,
       failureReason: this.failureReason,
       unseenOutcome: this.unseenOutcome,
-      managerSeenSeq: this.managerSeenSeq,
-      passedQuestionSeq: this.passedQuestionSeq,
-      isQuestionManagerOn: this.isQuestionManagerOn,
       accountId: this.accountId,
       parent: this.parent,
       isStudioMain: this.isStudioMain,
@@ -2357,7 +2328,6 @@ class Session extends EventEmitter {
   }
 
   deliverOperatorText(text: string, options: Pick<DeliverOptions, "onSettled" | "replacesUnsentText"> = {}): ReturnType<Session["deliver"]> {
-    this._approvals.yieldManagerDecisions();
     this.emit("operator-input");
     return this.deliver(text, { when: "ready", submit: true, ...options });
   }
@@ -2369,13 +2339,11 @@ class Session extends EventEmitter {
   noteOperatorDraft(): void {
     this._composer.noteDraft();
     this._lastOperatorInputAt = clock.nowMs();
-    this._approvals.yieldManagerDecisions();
     this.emit("operator-input");
   }
 
   noteOperatorChatSend(): void {
     this._lastOperatorChatAt = clock.nowMs();
-    this._approvals.yieldManagerDecisions();
     this.emit("operator-input");
   }
 
@@ -2383,7 +2351,6 @@ class Session extends EventEmitter {
     this._composer.noteInput(input);
     if (isOperatorKeystroke(input)) {
       this._lastOperatorInputAt = clock.nowMs();
-      this._approvals.yieldManagerDecisions();
       this.emit("operator-input");
     }
     this._applyWaitingInputDecision(input);
@@ -2441,31 +2408,12 @@ class Session extends EventEmitter {
     return this.transition("user_dismiss");
   }
 
-  _setPassedQuestionSeq(seq: number): void {
-    if (seq === this.passedQuestionSeq) return;
-    this.passedQuestionSeq = seq;
-    this.emit("passed-question-change", { passedQuestionSeq: seq });
-  }
-
-  markManagerDecisionsSeen(throughSeq: number): void {
-    const seenSeq = Math.min(throughSeq, this._approvals.latestManagerDecisionSeq);
-    if (seenSeq <= this.managerSeenSeq) return;
-    this.managerSeenSeq = seenSeq;
-    this.emit("manager-seen-change", { managerSeenSeq: seenSeq });
-  }
-
   get accountId(): string | null {
     return this._launch.accountId;
   }
 
   announceAccountChange(): void {
     this.emit("account-change", { accountId: this.accountId });
-  }
-
-  setQuestionManagerOn(isOn: boolean): void {
-    if (!this._questionManager || this._questionManager.isOn === isOn) return;
-    this._questionManager.setOn(isOn);
-    this.emit("question-manager-change", { isQuestionManagerOn: isOn });
   }
 
   _setUnseenOutcome(nextUnseenOutcome: UnseenOutcome | null): void {

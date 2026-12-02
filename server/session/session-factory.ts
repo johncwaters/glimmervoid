@@ -4,7 +4,6 @@ import { sessionUploadsDirectory } from '../uploads-wiring.ts';
 
 import type { HookRouter } from '../../detection/hook-source.ts';
 import type { UserHook } from '../../session/core/user-hooks-core.ts';
-import type { QuestionManagerPort } from '../../session/session-approval-holds.ts';
 import type { TerminalColors } from '../../session/core/terminal-color-query.ts';
 import { createRecorder } from '../../session/session-recorder.ts';
 import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
@@ -45,7 +44,6 @@ interface SessionFactoryDependencies {
   resolveHookTools: (config: GlimmervoidConfig) => ResolvedHookTool[];
   getUserHooks: (projectId: string) => UserHook[];
   getTerminalColors?: () => TerminalColors;
-  questionManager?: { forSession: (session: { projectPath: string; isOn: boolean }) => QuestionManagerPort } | null;
   commitSigningProgram?: ShimPathSource | null;
   gitCredentialProgram?: ShimPathSource | null;
   ghShimDir?: ShimPathSource | null;
@@ -196,7 +194,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       ensureGhShim: typeof dependencies.ghShimDir === 'function' ? dependencies.ghShimDir : null,
       resolveGitCredentialHelper: gitCredentialHelperResolverFor(dependencies.gitCredentialProgram, prepareSandbox !== null),
       resolveHostSigningEnv: dependencies.hostSigningKeys?.gitEnvFor ?? null,
-      questionManager: isMachineShell ? null : dependencies.questionManager?.forSession({ projectPath: project.path, isOn: project.questionManagerOn === true }) ?? null,
       resolveAccountHome,
       getPackAgentLaunch: isMachineShell ? null : dependencies.getPackAgentLaunch ?? null,
       prepareSandbox,

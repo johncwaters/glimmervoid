@@ -306,7 +306,6 @@ function createConfigStore({
       github: pickBlock('github', config.github),
       teamReview: pickBlock('teamReview', config.teamReview),
       community: pickBlock('community', config.community),
-      questionManager: pickBlock('questionManager', config.questionManager),
       workflows: config.workflows ?? null,
 
       posthog: pickBlock('posthog', config.posthog),
@@ -360,8 +359,6 @@ function createConfigStore({
     if (newConfig.teamReview != null) config.teamReview = newConfig.teamReview;
     if (newConfig.issues != null) config.issues = newConfig.issues;
     if (newConfig.community != null) config.community = newConfig.community;
-    if (newConfig.questionManager == null) delete config.questionManager;
-    if (newConfig.questionManager != null) config.questionManager = newConfig.questionManager;
     if (newConfig.posthog != null) config.posthog = newConfig.posthog;
     if (newConfig.usage != null) config.usage = newConfig.usage;
     if (newConfig.telegram == null) delete config.telegram;

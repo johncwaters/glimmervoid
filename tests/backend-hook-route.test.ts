@@ -21,8 +21,7 @@ import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import type { UserPromptSubmitHookResponse } from '../shared/contracts/refocus.ts';
-import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
-import { QUESTION_TOOL_HOLD_HOOK_EVENT } from '../shared/contracts/question-manager.ts';
+import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_TOOL_NAME } from '../shared/contracts/session.ts';
 
 const SESSION_ID = 'hook-route-session';
 
@@ -31,6 +30,8 @@ async function agentReplyOf(response: Response): Promise<Record<string, unknown>
   return replyText ? JSON.parse(replyText) : {};
 }
 const KIMI_SESSION_ID = 'hook-route-kimi-session';
+const CODEX_SESSION_ID = 'hook-route-codex-session';
+const ANTIGRAVITY_SESSION_ID = 'hook-route-antigravity-session';
 
 interface HookRouteContext {
   tmpDir: string;
@@ -57,7 +58,7 @@ test.before(async () => {
   fs.mkdirSync(projectDir);
   const cfgPath = path.join(tmpDir, 'config.json');
   fs.writeFileSync(cfgPath, JSON.stringify({
-    projects: [{ id: SESSION_ID, name: 'hook route', path: projectDir }, { id: KIMI_SESSION_ID, name: 'hook route kimi', path: projectDir, agent: 'kimi' }],
+    projects: [{ id: SESSION_ID, name: 'hook route', path: projectDir }, { id: KIMI_SESSION_ID, name: 'hook route kimi', path: projectDir, agent: 'kimi' }, { id: CODEX_SESSION_ID, name: 'hook route codex', path: projectDir, agent: 'codex' }, { id: ANTIGRAVITY_SESSION_ID, name: 'hook route antigravity', path: projectDir, agent: 'antigravity' }],
     teams: [],
     repoRoots: [],
     autoResume: false,
@@ -214,6 +215,38 @@ test('a successful hook callback with nothing for the agent answers an empty bod
   assert.equal(await res.text(), '');
 });
 
+function capturedQuestionHookPayload(fixtureName: string): string {
+  const questionRecord = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', fixtureName), 'utf8')
+    .split('\n').filter((line) => line.includes('"pretooluse-question"')).map((line) => JSON.parse(line))[0];
+  return JSON.stringify(questionRecord.payload);
+}
+
+function injectedHookToken(session: NonNullable<ReturnType<Backend['getSession']>>): string | null {
+  session._hooks.inject();
+  return session._hooks.token();
+}
+
+test('a pretooluse-question hook an agent home still installs answers an empty body, so the question goes to the operator', async () => {
+  const { base, backend, token: claudeToken } = ctx();
+  const askedQuestionByAgent = [
+    { sessionId: SESSION_ID, question: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?', options: [{ label: 'Red' }, { label: 'Blue (Recommended)' }] }] } }) },
+    { sessionId: CODEX_SESSION_ID, question: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: REQUEST_USER_INPUT_TOOL_NAME, tool_input: { questions: [{ id: 'color', header: 'Color', question: 'Red or blue?', options: [{ label: 'Red', description: 'Red' }, { label: 'Blue (Recommended)', description: 'Blue' }] }] } }) },
+    { sessionId: ANTIGRAVITY_SESSION_ID, question: capturedQuestionHookPayload('v2-antigravity-ask-question.jsonl') },
+    { sessionId: KIMI_SESSION_ID, question: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?', options: [{ label: 'Red' }, { label: 'Blue (Recommended)' }] }] } }) },
+  ];
+  for (const { sessionId, question } of askedQuestionByAgent) {
+    const session = backend.getSession(sessionId);
+    assert.ok(session, sessionId);
+    const token = encodeURIComponent(String(sessionId === SESSION_ID ? claudeToken : injectedHookToken(session)));
+    const response = await fetch(`${base}/hook/${sessionId}/pretooluse-question?t=${token}`, { method: 'POST', body: question, headers: { 'content-type': 'application/json' } });
+    assert.equal(response.status, 200, sessionId);
+    assert.equal(await response.text(), '', sessionId);
+    let relayedToAgent = '';
+    await relayHook(['pretooluse-question'], Readable.from([Buffer.from(question, 'utf8')]), { GLIMMERVOID_HOOK_URL: `${base}/hook/${sessionId}?t=${token}` }, { write: (text: string) => { relayedToAgent += text; } });
+    assert.equal(relayedToAgent, '', sessionId);
+  }
+});
+
 test('malformed JSON body is tolerated (route answers, does not throw)', async () => {
   const res = await fetch(`${ctx().base}/hook/no-such-session/Stop`, { method: 'POST', body: '{not json' });
   assert.equal(res.status, 404, 'body parse failure falls back to {} and the route still answers');
@@ -231,7 +264,7 @@ test('oversize body (>64KB) is aborted and the server survives', async () => {
   assert.equal(after.status, 404, 'server is still alive and routing after the aborted request');
 });
 
-test('a PermissionRequest over 64 KB reaches the hook router on its plain route and on every question hold route', async () => {
+test('a PermissionRequest over 64 KB reaches the hook router on its plain route and on the held permission route', async () => {
   const routedEvents: string[] = [];
   const app = createAgentIngressApp({
     allowedHosts: [],
@@ -243,7 +276,7 @@ test('a PermissionRequest over 64 KB reaches the hook router on its plain route 
   await listenOnLoopback(server);
   try {
     const largeBody = JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'x'.repeat(100 * 1024) } });
-    const routes = ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT, QUESTION_TOOL_HOLD_HOOK_EVENT];
+    const routes = ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT];
     for (const route of routes) {
       const response = await fetch(`http://127.0.0.1:${boundPort(server)}/hook/${SESSION_ID}/${route}?t=accepted`, {
         method: 'POST', body: largeBody, headers: { 'content-type': 'application/json' },

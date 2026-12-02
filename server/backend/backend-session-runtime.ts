@@ -19,8 +19,6 @@ import { createSshSigner, installCommitSigningShim, installGhShim, installGitCre
 import { createHostSigningKeyStore } from '../commit-signing.ts';
 import { commandFor, getAdapter } from '../../session/adapters/index.ts';
 import { createAgentAccounts } from '../agent-login/agent-accounts.ts';
-import { createQuestionManager } from '../question-manager/question-manager.ts';
-import type { QuestionManagerLane } from '../question-manager/question-manager.ts';
 import { DEFAULT_TERMINAL_COLORS } from '../../session/core/terminal-color-query.ts';
 import type { TerminalColors } from '../../session/core/terminal-color-query.ts';
 import { createPackSessionFiles } from '../packs/pack-session-files.ts';
@@ -39,7 +37,6 @@ interface BackendSessionRuntimeDependencies {
   recordOutcome?: OutcomeRecorder;
   logger: Pick<Console, 'warn'>;
   ownsHome: boolean;
-  getQuestionManagerLane?: () => QuestionManagerLane | null;
   getSecretsBroker?: () => Pick<SecretsBroker, 'holdForLaunch' | 'deniedLaunchNames'> | null;
   liveSessionNamesUsing: (accountId: string) => string[];
   githubUserToken: () => Promise<string | null>;
@@ -140,7 +137,6 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     getTerminalColors: () => terminalColors,
     packMcpServers: dependencies.packMcpServersFor ?? null,
     sharedPackMcpServers: dependencies.sharedPackMcpServersFor ?? null,
-    questionManager: createQuestionManager({ getSettings: () => dependencies.configStore.config.questionManager, getLane: dependencies.getQuestionManagerLane }),
   });
 
   const recheckSandboxLogins = () => { sessionSandbox?.recheckLogins(); };

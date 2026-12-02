@@ -286,7 +286,8 @@ const RETIRED_SETTING_PATHS: readonly string[] = Object.freeze([
   'taskTitle.refiner.model',
   'taskTitle.refiner.minIntervalSeconds',
   'taskTitle.refiner.timeoutSeconds',
-  'questionManager.model',
+  'questionManager',
+  'laneAccounts.question-manager',
   'replayBufferKB',
   'cursorBlink',
   'teamReview.team',
@@ -319,6 +320,14 @@ function dropRetiredSettings(config: Record<string, unknown>): string | null {
   const dropped = RETIRED_SETTING_PATHS.filter((settingPath) => deleteRetiredPath(config, settingPath));
   if (dropped.length === 0) return null;
   return `[config] Removed ${dropped.join(', ')}: Glimmervoid now owns these behaviors.`;
+}
+
+function dropRetiredProjectFlags(config: Record<string, unknown>): string | null {
+  const projects = Array.isArray(config.projects) ? config.projects.filter(isRecord) : [];
+  const flaggedProjects = projects.filter((project) => Object.hasOwn(project, 'questionManagerOn'));
+  if (flaggedProjects.length === 0) return null;
+  for (const project of flaggedProjects) delete project.questionManagerOn;
+  return '[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.';
 }
 
 function nestWorktreeKeys(config: Record<string, unknown>): string | null {
@@ -393,4 +402,4 @@ function dropLegacyCodemapChecks(config: GlimmervoidConfig): string | null {
   return `[config] Dropped the codemap check from verification.repos for ${legacyRepoKeys.join(', ')}: the import gate is now built in and follows the code map setup.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredUpdateChannel, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys };
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys };

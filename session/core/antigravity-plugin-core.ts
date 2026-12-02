@@ -1,7 +1,7 @@
 import path from "node:path";
 
-import { QUESTION_TOOL_HOLD_HOOK_EVENT, QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/contracts/question-manager.ts";
-import { ASK_USER_QUESTION_TOOL_NAME, CONVERSATION_PERMISSION_HOOK_EVENT } from "../../shared/contracts/session.ts";
+import { QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/question-tool-hold.ts";
+import { CONVERSATION_PERMISSION_HOOK_EVENT } from "../../shared/contracts/session.ts";
 import { buildHookCommand } from "./hook-command-core.ts";
 import { PACK_SECRET_ENV_FLAG, PACK_URL_FLAG, packSecretEnvName } from "../../server/core/mcp-env-core.ts";
 import type { PackMcpServer } from "../../shared/contracts/pack.ts";
@@ -16,7 +16,7 @@ const ANTIGRAVITY_QUESTION_TOOL_NAME = "ask_question";
 const ANTIGRAVITY_SUBAGENT_TOOL_NAME = "invoke_subagent";
 const ANTIGRAVITY_GATED_TOOL_NAMES: readonly string[] = ["run_command", "write_file", "edit_file", "create_file", "delete_file", "apply_patch"];
 const ENRICHED_PAYLOAD_KEYS: readonly string[] = ["agent_id", "agent_transcript_path", "agent_type", "background_tasks", "isForeignConversation", "isTurnOpen", "pendingToolName", "prompt", "source", "tool_name", "tool_input"];
-const QUESTION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
+const PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
 
 type AntigravityPluginFileName = "plugin.json" | "hooks.json" | "mcp_config.json";
 
@@ -64,12 +64,9 @@ function hooksByEvent(
     if (hook === null) return null;
     hooks[event] = [{ matcher: "*", hooks: [hook] }];
   }
-  const questionHoldHook = commandHook(relayLaunch, QUESTION_TOOL_HOLD_HOOK_EVENT);
-  if (questionHoldHook === null) return null;
-  hooks.PreToolUse?.push({ matcher: `^${ANTIGRAVITY_QUESTION_TOOL_NAME}$`, hooks: [{ ...questionHoldHook, timeout: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS }] });
   const permissionHoldHook = commandHook(relayLaunch, CONVERSATION_PERMISSION_HOOK_EVENT);
   if (permissionHoldHook === null) return null;
-  hooks.PreToolUse?.push({ matcher: `^(?:${ANTIGRAVITY_GATED_TOOL_NAMES.join("|")})$`, hooks: [{ ...permissionHoldHook, timeout: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS }] });
+  hooks.PreToolUse?.push({ matcher: `^(?:${ANTIGRAVITY_GATED_TOOL_NAMES.join("|")})$`, hooks: [{ ...permissionHoldHook, timeout: PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS }] });
   const saneYoloEntries = saneYoloHooksEntry(saneYoloLaunch);
   if (saneYoloEntries === null) return null;
   hooks.PreToolUse?.push(...saneYoloEntries);
@@ -106,10 +103,9 @@ function antigravityInstalledHooks(): { event: string; matcher: string | null; r
   const plainHooks = PLAIN_HOOK_EVENTS.map((event) => ({ event, matcher: null, route: null }));
   const toolHooks = TOOL_HOOK_EVENTS.map((event) => ({ event, matcher: "*", route: null }));
   const agentStateHook = { event: AGENT_STATE_HOOK_EVENT, matcher: null, route: null };
-  const questionHoldHook = { event: "PreToolUse", matcher: `^${ANTIGRAVITY_QUESTION_TOOL_NAME}$`, route: QUESTION_TOOL_HOLD_HOOK_EVENT };
   const permissionHoldHook = { event: "PreToolUse", matcher: `^(?:${ANTIGRAVITY_GATED_TOOL_NAMES.join("|")})$`, route: CONVERSATION_PERMISSION_HOOK_EVENT };
   const saneYoloHook = { event: "PreToolUse", matcher: "*", route: "saneYolo" };
-  return [...plainHooks, ...toolHooks, agentStateHook, questionHoldHook, permissionHoldHook, saneYoloHook];
+  return [...plainHooks, ...toolHooks, agentStateHook, permissionHoldHook, saneYoloHook];
 }
 
 function antigravitySessionSettings(trustedFolders: readonly string[], relayLaunch: readonly string[]): string | null {
@@ -140,32 +136,10 @@ function toolCallOf(payload: HookPayloadRecord): { id: string | null; name: stri
   return { id, name, args: "args" in toolCall ? toolCall.args : null };
 }
 
-function askUserQuestionInputOf(questionArgs: unknown): Record<string, unknown> | null {
-  if (typeof questionArgs !== "object" || questionArgs === null || !("questions" in questionArgs) || !Array.isArray(questionArgs.questions)) return null;
-  const questions = questionArgs.questions.map((question: unknown) => {
-    if (typeof question !== "object" || question === null) return question;
-    const options = "options" in question && Array.isArray(question.options) ? question.options.map((option: unknown) => (typeof option === "string" ? { label: option } : option)) : [];
-    const multiSelect = "is_multi_select" in question && question.is_multi_select === true;
-    return { question: "question" in question ? question.question : null, options, multiSelect };
-  });
-  return { questions };
-}
-
 function withToolCallFields(payload: HookPayloadRecord): HookPayloadRecord {
   const { name, args } = toolCallOf(payload);
   if (name === null || typeof args !== "object" || args === null) return payload;
   return { ...payload, tool_name: name, tool_input: args };
-}
-
-function heldPayloadFor(normalizedEvent: string, payload: HookPayloadRecord): HookPayloadRecord {
-  if (normalizedEvent === QUESTION_TOOL_HOLD_HOOK_EVENT) return withAskUserQuestionFields(payload);
-  return withToolCallFields(payload);
-}
-
-function withAskUserQuestionFields(payload: HookPayloadRecord): HookPayloadRecord {
-  const { name, args } = toolCallOf(payload);
-  const toolInput = name === ANTIGRAVITY_QUESTION_TOOL_NAME ? askUserQuestionInputOf(args) : null;
-  return toolInput === null ? payload : { ...payload, tool_name: ASK_USER_QUESTION_TOOL_NAME, tool_input: toolInput };
 }
 
 interface PendingSubagentMetadata {
@@ -283,25 +257,25 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
     const normalizedEvent = event.toLowerCase();
     if (normalizedEvent === "agentstate") return tagAgentState(payload);
     const conversationId = typeof payload.conversationId === "string" ? payload.conversationId : null;
-    const questionPayload = heldPayloadFor(normalizedEvent, payload);
-    if (conversationId === null) return questionPayload;
+    const toolCallPayload = withToolCallFields(payload);
+    if (conversationId === null) return toolCallPayload;
     if (normalizedEvent === "sessionstart" && pendingSubagentQueue.length > 0) {
       const metadata = pendingSubagentQueue.shift() ?? { callId: null, typeName: null, role: null };
       subagentConversationIds.add(conversationId);
       subagentMetadataById.set(conversationId, metadata);
     }
-    if (subagentConversationIds.has(conversationId)) return tagSubagentEvent(normalizedEvent, conversationId, questionPayload);
-    if (foreignConversationIds.has(conversationId)) return { ...questionPayload, isForeignConversation: true };
+    if (subagentConversationIds.has(conversationId)) return tagSubagentEvent(normalizedEvent, conversationId, toolCallPayload);
+    if (foreignConversationIds.has(conversationId)) return { ...toolCallPayload, isForeignConversation: true };
     if (mainConversationId === null) mainConversationId = conversationId;
     if (conversationId !== mainConversationId) {
       if (isTurnOpen || normalizedEvent !== "sessionstart") {
         foreignConversationIds.add(conversationId);
-        return { ...questionPayload, isForeignConversation: true };
+        return { ...toolCallPayload, isForeignConversation: true };
       }
       mainConversationId = conversationId;
     }
     trackParentTurn(normalizedEvent, payload);
-    const parentPayload = withOperatorPrompt(normalizedEvent, questionPayload);
+    const parentPayload = withOperatorPrompt(normalizedEvent, toolCallPayload);
     if (normalizedEvent === "stop" && payload.fullyIdle === true) return { ...parentPayload, background_tasks: [] };
     if (normalizedEvent === "sessionstart" && !parentPayload.source) return { ...parentPayload, source: "startup" };
     return parentPayload;

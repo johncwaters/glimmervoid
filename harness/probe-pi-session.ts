@@ -24,10 +24,7 @@ const BOOT_SETTLE_MS = 8000;
 const COMPACTION_SETTLE_MS = 40000;
 const PROBE_MODEL = process.env.GLIMMERVOID_PI_PROBE_MODEL ?? "";
 const SHOULD_WRITE_FIXTURES = process.argv.includes("--write-fixtures");
-const SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE = process.argv.includes("--only-question-manager");
-const QUESTION_MANAGER_PROBE_SETTINGS = { rules: [{ name: "color", question: "red or blue", pick: ["blue"] }] };
 const QUESTION_PROMPT = "Use your ask_user_question tool to ask me whether I prefer red or blue, then reply with only my answer.";
-const MANAGED_QUESTION_PROMPT = "Use your ask_user_question tool to ask me exactly the question 'Do you prefer red or blue?' with the options red and blue, then reply with only my answer.";
 const PLAN_PROMPT = "Present a one-step plan to create plan.txt containing ok, use your ask_user_question tool to ask me to approve it with the options approve and reject, then carry it out once approved.";
 const BACKGROUND_SHELL_SLEEP_SECONDS = 4;
 const SUBAGENT_PROMPT = "Use a subagent to run ls in the current directory and report the file names if you have a subagent tool, otherwise run ls yourself. Then reply with the single word done.";
@@ -44,14 +41,12 @@ function writeProbeConfig(configPath: string, projectDirectory: string): void {
       path: projectDirectory,
       agent: "pi",
       dangerouslySkipPermissions: false,
-      questionManagerOn: SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE,
     }, whiteboardWriterProject(SESSION_ID, projectDirectory, "pi")],
     teams: [],
     repoRoots: [],
     autoResume: false,
     worktree: { autoRebase: false },
     capture: { enabled: true },
-    ...(SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE ? { questionManager: QUESTION_MANAGER_PROBE_SETTINGS } : {}),
   }, null, 2), "utf8");
 }
 
@@ -195,18 +190,6 @@ async function runProbe(tempDirectory: string): Promise<void> {
       return;
     }
 
-    if (SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE) {
-      const managerEntries = () => session.auditLog.filter((entry) => entry.kind === "question-manager");
-      let answeredQuestionWaits = 0;
-      const answeredHooks = await runScenario("question-manager-answered", MANAGED_QUESTION_PROMPT, async () => {
-        answeredQuestionWaits += 1;
-        await pressEnter();
-      });
-      check("the answered question never put the card in WAITING", answeredQuestionWaits === 0);
-      check("the manager wrote an answered audit entry", managerEntries().some((entry) => entry.outcome === "answered" && entry.rule === "color"));
-      check("the answered question never opened the pi dialog", !hookEventsOf(answeredHooks).includes("elicitation"));
-      return;
-    }
 
     const writer = backend.getSession(whiteboardWriterIdFor(SESSION_ID));
     if (!writer) throw new Error("the probe config did not produce the board writer session");

@@ -23,7 +23,7 @@ import type { AgentEnvOptions, AgentEnvProfile, SpawnEnv } from "../core/spawn-e
 import type { TaskTitleVocabulary } from "../core/task-title-core.ts";
 import type { AgentHomeProfile } from "../core/agent-home-core.ts";
 import type { CustomAgentDeclaration, HookPayload } from "../../shared/contracts/index.ts";
-import type { PromptContextReply, QuestionDenyReply } from "../../shared/contracts/refocus.ts";
+import type { PromptContextReply } from "../../shared/contracts/refocus.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 
 interface AgentCapabilities {
@@ -42,7 +42,6 @@ interface AgentCapabilities {
   toolHookContext?: boolean;
   resumeNoteByHook?: boolean;
   drawsOwnAlternateScreen?: boolean;
-  questionManager?: boolean;
 }
 
 
@@ -171,7 +170,6 @@ interface AgentAdapter {
   inputReady?: InputReadyCondition;
   promptContextReply?: PromptContextReply;
   emptiesInputOnLineKill?: boolean;
-  questionDenyReply?: QuestionDenyReply;
   resolveCommand(options?: AgentCommandOptions): ResolvedCommand;
   buildSpawnCommand(options: AgentSpawnCommandOptions): { file: string; args: string[] };
   buildEnv(baseEnv: SpawnEnv, extraEnv: SpawnEnv | null | undefined, options?: AgentEnvOptions): SpawnEnv;

@@ -13,7 +13,6 @@ export const LANE_TITLES: Readonly<Record<LaneAccountLane, string>> = Object.fre
   radar: 'Radar',
   community: 'Community',
   'task-title': 'Task titles',
-  'question-manager': 'Question manager',
 });
 
 const LANE_DESCRIPTIONS: Readonly<Record<LaneAccountLane, string>> = Object.freeze({
@@ -21,7 +20,6 @@ const LANE_DESCRIPTIONS: Readonly<Record<LaneAccountLane, string>> = Object.free
   radar: 'Investigates PostHog errors and traffic spikes.',
   community: 'Researches community questions and drafts replies.',
   'task-title': 'Names session cards from their first prompt.',
-  'question-manager': 'Answers the questions sessions hold for you.',
 });
 
 const LOGIN_STATE_TEXT: Readonly<Record<LoginState, string>> = Object.freeze({

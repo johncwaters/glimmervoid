@@ -223,10 +223,6 @@
       "definition": "A folder with a pack.json that adds PR flows, color themes or sandboxed HTML panels to Glimmervoid once the operator approves it in the Packs tab"
     },
     {
-      "name": "question manager",
-      "definition": "The rule-driven answerer that replies to a session's question from the operator's questionManager rules and passes every other question to the operator as a waiting question"
-    },
-    {
       "name": "gemini cli",
       "definition": "Google's Gemini CLI, an agent CLI glimmervoid supervises through its gemini agent adapter, with hook status from a generated GEMINI_CLI_HOME"
     },
@@ -490,7 +486,7 @@
     },
     {
       "name": "rule",
-      "definition": "An operator-written condition and action Glimmervoid applies on its own: a question manager rule that answers a question, or a prFlows rule that acts on a pull request; the brand bible's named design rules are a separate sense"
+      "definition": "An operator-written condition and action Glimmervoid applies on its own: a prFlows rule that acts on a pull request; the brand bible's named design rules are a separate sense"
     },
     {
       "name": "plan",
@@ -1512,7 +1508,7 @@
     },
     {
       "name": "recommended",
-      "definition": "The one option of an agent question whose label ends (Recommended): the option the question manager rule picks and the one Chat shows first and takes on Enter"
+      "definition": "The one option of an agent question whose label ends (Recommended): the one Chat shows first and takes on Enter"
     },
     {
       "name": "checked at turn end",

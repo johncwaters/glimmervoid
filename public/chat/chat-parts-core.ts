@@ -1,7 +1,6 @@
 import { type AnsweredQuestion, MAX_ANSWERED_QUESTIONS, MAX_ANSWERED_QUESTION_OPTIONS, type TraceRecord } from '#shared/contracts/trace.ts';
 import { parseJsonOrNull } from '#shared/coerce.ts';
 import { type TaskItem, taskListOf } from './task-list-core.ts';
-import { answersInReason } from '#shared/question-answer-text.ts';
 import { twoUnitDurationText } from '#shared/display-text.ts';
 import { type ActivityBeat, beatOfRecord, isEditingTool, loadedSkillOf } from './chat-activity-core.ts';
 import type { AgentEventPart, BackgroundTaskPart, ChatCard, ChatPart, CommandPart, TurnPart } from './chat-part.ts';
@@ -206,9 +205,8 @@ function askedQuestionsOf(record: Extract<TraceRecord, { kind: 'tool_call' }>): 
 
 function answeredQuestionsFromResultText(asked: readonly AskedQuestion[], resultText: string): AnsweredQuestion[] {
   const answerByNumber = new Map([...resultText.matchAll(ANSWER_LINE_PATTERN)].map((match) => [Number(match[1]), (match[2] ?? '').trim()]));
-  const answerByQuestion = answersInReason(resultText, asked.map((askedQuestion) => askedQuestion.question));
   return asked.slice(0, MAX_ANSWERED_QUESTIONS).map((askedQuestion, index) => {
-    const answer = answerByNumber.get(index + 1) ?? answerByQuestion.get(askedQuestion.question)?.trim() ?? '';
+    const answer = answerByNumber.get(index + 1) ?? '';
     const parts = answer.split(', ');
     const chosen = answer === '' ? [] : askedQuestion.options.includes(answer) || !parts.every((part) => askedQuestion.options.includes(part)) ? [answer] : parts;
     return { question: askedQuestion.question, options: askedQuestion.options.slice(0, MAX_ANSWERED_QUESTION_OPTIONS), chosen };

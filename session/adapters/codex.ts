@@ -6,7 +6,7 @@ import type fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "../../server/child-process-safe.ts";
 import { hookLaunch } from "../../server/runtime-paths.ts";
-import { QUESTION_TOOL_HOLD_HOOK_EVENT, QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/contracts/question-manager.ts";
+import { QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/question-tool-hold.ts";
 import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_TOOL_NAME } from "../../shared/contracts/session.ts";
 import { classifyAgentTitle, isBrailleChar } from "../core/title-classifier-core.ts";
 import type { AgentEnvProfile } from "../core/spawn-env.ts";
@@ -44,7 +44,7 @@ const PLAN_PROPOSED_FIELD = "glimmervoid_plan_proposed";
 const ROLLOUT_CHUNK_BYTES = 1024 * 1024;
 const ROLLOUT_SCAN_LIMIT_BYTES = 64 * ROLLOUT_CHUNK_BYTES;
 const HOOK_TOOL_RELAY_LAUNCH = hookLaunch("hook-tool-relay");
-const QUESTION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
+const PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS = Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10;
 
 const HOOK_EVENTS = LEGACY_HOOK_EVENTS;
 
@@ -80,12 +80,6 @@ const titleProfile: AgentTitleProfile = {
   projectTitleOf: codexProjectTitle,
   taskTitle: { readsTranscriptTitle: false, genericTitles: [ID], agentSuffix: ` - ${ID}` },
 };
-
-const QUESTION_HOLD_MATCHER = `^${REQUEST_USER_INPUT_TOOL_NAME}$`;
-
-function hasQuestionHook(matchedRelayHooks: readonly MatchedRelayHook[]): boolean {
-  return matchedRelayHooks.some(({ event, matcher }) => event === "PreToolUse" && matcher === REQUEST_USER_INPUT_TOOL_NAME);
-}
 
 function isRequestUserInput(event: string, payload?: HookPayload): boolean {
   return event === "pretooluse" && payload?.tool_name === REQUEST_USER_INPUT_TOOL_NAME;
@@ -272,11 +266,6 @@ function buildHookArgs({
     if (!unreadCommand) return null;
     groupsByEvent.set("PostToolUse", [...(groupsByEvent.get("PostToolUse") ?? []), `{hooks=[{type='command',command='${unreadCommand}'}]}`]);
   }
-  if (hasQuestionHook(argvMatchedHooks)) {
-    const questionHoldCommand = buildHookCommand(relayLaunch, QUESTION_TOOL_HOLD_HOOK_EVENT);
-    if (!questionHoldCommand) return null;
-    preToolUseGroups.push(`{matcher='${QUESTION_HOLD_MATCHER}',hooks=[{type='command',command='${questionHoldCommand}',timeout=${QUESTION_HOLD_HOOK_TIMEOUT_SECONDS}}]}`);
-  }
   const groups = argvHookTools.flatMap((tool) => {
     const group = HOOK_TOOLS[tool.id].codexGroup(tool);
     return group ? [group] : [];
@@ -353,15 +342,10 @@ function codexHomeHooks(plan: CodexHookPlan = hookPlanForInstalledCodex()): Code
     if (!unreadCommand) return null;
     hooks.push({ event: "PostToolUse", matcher: null, command: unreadCommand });
   }
-  if (hasQuestionHook(plan.matchedRelayHooks)) {
-    const questionHoldCommand = buildHookCommand(RELAY_LAUNCH, QUESTION_TOOL_HOLD_HOOK_EVENT);
-    if (!questionHoldCommand) return null;
-    hooks.push({ event: "PreToolUse", matcher: QUESTION_HOLD_MATCHER, command: questionHoldCommand, timeoutSeconds: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS });
-  }
   if (plan.events.includes("PermissionRequest")) {
     const permissionHoldCommand = buildHookCommand(RELAY_LAUNCH, CONVERSATION_PERMISSION_HOOK_EVENT);
     if (!permissionHoldCommand) return null;
-    hooks.push({ event: "PermissionRequest", matcher: null, command: permissionHoldCommand, timeoutSeconds: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS });
+    hooks.push({ event: "PermissionRequest", matcher: null, command: permissionHoldCommand, timeoutSeconds: PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS });
   }
   const saneYoloCommand = saneYoloHookCommand();
   if (!saneYoloCommand) return null;
@@ -373,9 +357,8 @@ function saneYoloHookCommand(): string | null {
   return buildHookCommand(HOOK_TOOL_RELAY_LAUNCH, "saneYolo", [CODEX_SANE_YOLO_FLAVOR]);
 }
 
-function installedHookRoute(command: string, saneYoloCommand: string | null, questionHoldCommand: string | null): string | null {
+function installedHookRoute(command: string, saneYoloCommand: string | null): string | null {
   if (command === saneYoloCommand) return "saneYolo";
-  if (command === questionHoldCommand) return QUESTION_TOOL_HOLD_HOOK_EVENT;
   if (command === buildHookCommand(RELAY_LAUNCH, CONVERSATION_PERMISSION_HOOK_EVENT)) return CONVERSATION_PERMISSION_HOOK_EVENT;
   return null;
 }
@@ -386,8 +369,7 @@ function describeInstalledHooks(): InstalledHooks {
   const homeHooks = codexHomeHooks();
   if (!homeHooks) return { unavailableReason: HOOKS_BLOCK_REFUSAL, isBestEffort: false };
   const saneYoloCommand = saneYoloHookCommand();
-  const questionHoldCommand = buildHookCommand(RELAY_LAUNCH, QUESTION_TOOL_HOLD_HOOK_EVENT);
-  const hooks = homeHooks.map((hook) => ({ event: hook.event, matcher: hook.matcher, route: installedHookRoute(hook.command, saneYoloCommand, questionHoldCommand) }));
+  const hooks = homeHooks.map((hook) => ({ event: hook.event, matcher: hook.matcher, route: installedHookRoute(hook.command, saneYoloCommand) }));
   return { version, isBestEffort: false, hooks };
 }
 
@@ -604,7 +586,6 @@ const codex = {
     headless: true,
     toolHookContext: true,
     drawsOwnAlternateScreen: true,
-    questionManager: true,
   },
   promptContextReply: "additional-context",
   emptiesInputOnLineKill: true,

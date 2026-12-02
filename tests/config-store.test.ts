@@ -474,6 +474,25 @@ test('retired detection and worktree switches are dropped from config.json on lo
   });
 });
 
+test('a config saved with the question manager loses its rules, its lane account and every project switch on load, and says so', (context) => {
+  const printedLines: string[] = [];
+  context.mock.method(console, 'log', (line: unknown) => { printedLines.push(String(line)); });
+  const savedWithManager = {
+    projects: [{ id: 'p1', name: 'proj', path: '/repo/proj', questionManagerOn: true }],
+    questionManager: { rules: [{ name: 'Take recommended', pick: 'recommended' }], model: 'haiku' },
+    laneAccounts: { 'question-manager': null, 'task-title': null },
+  };
+  withStore(savedWithManager, (store, configPath) => {
+    for (const config of [store.config, readJson(configPath)]) {
+      assert.equal(Object.hasOwn(config, 'questionManager'), false);
+      assert.deepEqual(config.laneAccounts, { 'task-title': null });
+      assert.deepEqual(config.projects, [{ id: 'p1', name: 'proj', path: '/repo/proj' }]);
+    }
+  });
+  assert.ok(printedLines.includes('[config] Removed questionManager, laneAccounts.question-manager: Glimmervoid now owns these behaviors.'), printedLines.join('\n'));
+  assert.ok(printedLines.includes('[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.'), printedLines.join('\n'));
+});
+
 test('getSettings falls back to DEFAULT_CONFIG for absent keys', () => {
   withStore({ projects: [] }, (store) => {
     const s = store.getSettings();

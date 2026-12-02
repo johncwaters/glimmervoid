@@ -1,7 +1,6 @@
 import { MCP_CREDENTIAL_ENV, packSecretEnvName } from "../../server/core/mcp-env-core.ts";
 import { GLIMMERVOID_MCP_SERVER_NAME } from "../../shared/contracts/pack.ts";
 import type { PackMcpServer } from "../../shared/contracts/pack.ts";
-import { QUESTION_TOOL_HOLD_HOOK_EVENT } from "../../shared/contracts/question-manager.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, CONVERSATION_PERMISSION_HOOK_EVENT } from "../../shared/contracts/session.ts";
 import { CONVERSATION_EVENTS_HOOK_EVENT } from "../../shared/contracts/trace.ts";
 import type { PackHookAgent } from "../../shared/contracts/pack.ts";
@@ -15,7 +14,6 @@ const PLUGIN_SOURCE = `const RELAY_LAUNCH = __RELAY_LAUNCH__;
 const PACK_HOOK_LAUNCH = __PACK_HOOK_LAUNCH__;
 const PACK_HOOK_FILES_ENV = "${PACK_HOOK_FILES_ENV}";
 const HOOK_URL_ENV = "GLIMMERVOID_HOOK_URL";
-const QUESTION_HOLD_EVENT = "${QUESTION_TOOL_HOLD_HOOK_EVENT}";
 const QUESTION_TOOL_NAME = "${ASK_USER_QUESTION_TOOL_NAME}";
 const PERMISSION_HOLD_EVENT = "${CONVERSATION_PERMISSION_HOOK_EVENT}";
 const PERMISSION_DECISIONS = { allow: "once", deny: "reject" };
@@ -160,7 +158,6 @@ export default {
     const runningBackgroundShellIds = new Set();
     const conversationBySession = new Map();
     const permissionHoldById = new Map();
-    const questionHoldBySession = new Map();
     let rootSessionId = null;
     let rootSessionTitle = null;
     let executionPhase = null;
@@ -344,13 +341,6 @@ export default {
       });
     }
 
-    function stopQuestionHold(sessionID) {
-      const activeHold = questionHoldBySession.get(sessionID);
-      if (!activeHold) return;
-      questionHoldBySession.delete(sessionID);
-      activeHold.stop();
-    }
-
     function relayRootExecutionEvent(type, sessionID) {
       if (type === "session.execution.started") {
         executionPhase = "pending";
@@ -373,7 +363,6 @@ export default {
       }
       const endEvent = EXECUTION_END_EVENT_NAMES[type];
       if (!endEvent) return;
-      stopQuestionHold(sessionID);
       flushConversation(sessionID);
       const wasCompactionOnly = executionPhase === "compacting";
       executionPhase = null;
@@ -399,15 +388,6 @@ export default {
       if (packReason) throw new Error(packReason);
       if (event.tool !== OPENCODE_QUESTION_TOOL) return;
       questionInputBySession.set(event.sessionID, toolInput);
-      stopQuestionHold(event.sessionID);
-      const hold = heldRelay(QUESTION_HOLD_EVENT, await payloadFor(event.sessionID, { tool_name: QUESTION_TOOL_NAME, tool_input: toolInput }));
-      questionHoldBySession.set(event.sessionID, hold);
-      const reason = denialReason(await hold.reply.finally(() => {
-        if (questionHoldBySession.get(event.sessionID) === hold) questionHoldBySession.delete(event.sessionID);
-      }));
-      if (!reason) return;
-      questionInputBySession.delete(event.sessionID);
-      throw new Error(reason);
     });
 
     const subscription = new AbortController();
@@ -416,11 +396,7 @@ export default {
         await relayEvent(event.type, event.properties ?? event.data ?? {}).catch(() => {});
       }
     })().catch(() => {});
-    return () => {
-      for (const hold of questionHoldBySession.values()) hold.stop();
-      questionHoldBySession.clear();
-      subscription.abort();
-    };
+    return () => subscription.abort();
   },
 };
 `;

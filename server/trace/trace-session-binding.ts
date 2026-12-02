@@ -6,7 +6,6 @@ import { createTailState } from '../core/transcript-tail-core.ts';
 import { createJsonStateWriter } from '../json-file.ts';
 import { watchPath } from '../path-watch.ts';
 import { errorMessage } from '../../shared/text.ts';
-import { MANAGER_DECISION_EVENT, ManagerDecision } from '../../shared/contracts/question-manager.ts';
 import { ADAPTER_DOWNLOAD_NOTICE_EVENT, AdapterDownloadNotice, BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, MAX_RAW_LINE_CHARS, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal } from '../../shared/contracts/trace.ts';
 import { MAX_REMEMBERED_CLOSED_SESSIONS, stopFollowingBinding, trimOldest } from './trace-wiring-context.ts';
 import { SESSION_DRIVER_EVENTS } from '../../session/drivers/driver.ts';
@@ -424,12 +423,6 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     chain(async () => { await flushSession(glimmervoidSessionId); }, 'conversation append failed');
   }
 
-  function managerDecisionText(decision: ManagerDecision): string {
-    if (decision.outcome === 'escalated') return `Question manager passed to you: ${decision.questions.join('; ')} (${decision.reason})`;
-    const answered = Object.entries(decision.answers).map(([question, answer]) => `${question}: ${answer}`).join('; ');
-    return `Question manager answered ${answered} (${decision.rule})`;
-  }
-
   function knownVendorSessionId(glimmervoidSessionId: string): unknown {
     return bindingByGlimmervoidSessionId.get(glimmervoidSessionId)?.vendorSessionId
       ?? awaitingTranscriptByGlimmervoidSessionId.get(glimmervoidSessionId)?.id
@@ -486,18 +479,6 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     }, 'restart record failed');
   }
 
-  function appendManagerDecisionNotice(glimmervoidSessionId: string, payload: Record<string, unknown>): void {
-    const parsed = ManagerDecision.safeParse(payload.decision);
-    if (!parsed.success) return;
-    appendSessionRecord(glimmervoidSessionId, {
-      ts: parsed.data.ts,
-      uuid: null,
-      parentUuid: null,
-      kind: 'notice',
-      text: managerDecisionText(parsed.data).slice(0, MAX_RAW_LINE_CHARS),
-    });
-  }
-
   function appendStartNotice(glimmervoidSessionId: string, payload: Record<string, unknown>): void {
     const parsed = AdapterDownloadNotice.safeParse(payload);
     if (!parsed.success || isStopped() || closedSessionIds.has(glimmervoidSessionId)) return;
@@ -529,7 +510,6 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
       session.on('post-turn-check', () => { drainAtTurnEnd(session.id); });
     }
     session.on('conversation-records', ({ records }) => { appendConversationRecords(session.id, records); });
-    session.on(MANAGER_DECISION_EVENT, (payload) => { appendManagerDecisionNotice(session.id, payload); });
     session.on(ADAPTER_DOWNLOAD_NOTICE_EVENT, (payload) => { appendStartNotice(session.id, payload); });
     session.on('chat-attachments-sent', (payload) => { appendSentAttachments(session.id, payload); });
     session.on('chat-board-answer-sent', (payload) => { appendSentBoardAnswer(session.id, payload); });

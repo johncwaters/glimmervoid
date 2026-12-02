@@ -209,7 +209,6 @@ const claudeCode = {
     toolHookContext: true,
     resumeNoteByHook: true,
     drawsOwnAlternateScreen: true,
-    questionManager: true,
   },
   inputReady: "startup-hook",
   promptContextReply: "additional-context",

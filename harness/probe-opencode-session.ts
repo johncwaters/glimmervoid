@@ -26,10 +26,7 @@ const COMPACTION_SETTLE_MS = 40000;
 const PROBE_MODEL = process.env.GLIMMERVOID_OPENCODE_PROBE_MODEL ?? "";
 const BACKGROUND_SHELL_SLEEP_SECONDS = 45;
 const SHOULD_WRITE_FIXTURES = process.argv.includes("--write-fixtures");
-const SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE = process.argv.includes("--only-question-manager");
-const QUESTION_MANAGER_PROBE_SETTINGS = { rules: [{ name: "color", question: "red or blue", pick: ["blue"] }] };
 const QUESTION_PROMPT = "Use your question tool to ask me whether I prefer red or blue, then reply with only my answer.";
-const MANAGED_QUESTION_PROMPT = "Use your question tool to ask me exactly the question 'Do you prefer red or blue?' with the options red and blue, then reply with only my answer.";
 const PLAN_PROMPT = "Present a one-step plan to create plan.txt containing ok, use your question tool to ask me to approve it with the options approve and reject, then carry it out once approved.";
 const XDG_DIRECTORY_ENV_NAMES = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
 const CONFIG_CONTENT_ENV_NAME = "OPENCODE_CONFIG_CONTENT";
@@ -44,14 +41,12 @@ function writeProbeConfig(configPath: string, projectDirectory: string): void {
       path: projectDirectory,
       agent: "opencode",
       dangerouslySkipPermissions: false,
-      questionManagerOn: SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE,
     }, whiteboardWriterProject(SESSION_ID, projectDirectory, "opencode")],
     teams: [],
     repoRoots: [],
     autoResume: false,
     worktree: { autoRebase: false },
     capture: { enabled: true },
-    ...(SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE ? { questionManager: QUESTION_MANAGER_PROBE_SETTINGS } : {}),
   }, null, 2), "utf8");
 }
 
@@ -221,25 +216,6 @@ async function runProbe(tempDirectory: string): Promise<void> {
       return;
     }
 
-    if (SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE) {
-      const managerEntries = () => session.auditLog.filter((entry) => entry.kind === "question-manager");
-      let answeredQuestionWaits = 0;
-      const answeredHooks = await runScenario("question-manager-answered", MANAGED_QUESTION_PROMPT, async () => {
-        answeredQuestionWaits += 1;
-        await pickFirstOption();
-      });
-      check("the answered question never put the card in WAITING", answeredQuestionWaits === 0);
-      check("the manager wrote an answered audit entry", managerEntries().some((entry) => entry.outcome === "answered" && entry.rule === "color"));
-      check("the answered question never opened the OpenCode form", !hookEventsOf(answeredHooks).includes("elicitation"));
-      let escalatedQuestionWaits = 0;
-      await runScenario("question-manager-escalated", "Use your question tool to ask me whether to delete the notes file, with the options yes and no, then reply with only my answer.", async () => {
-        escalatedQuestionWaits += 1;
-        await pickFirstOption();
-      });
-      check("the risky question reached the operator as WAITING", escalatedQuestionWaits > 0);
-      check("the manager escalated the risky question", managerEntries().some((entry) => entry.outcome === "escalated" && /delete/i.test(String(entry.reason))));
-      return;
-    }
 
     const writer = backend.getSession(whiteboardWriterIdFor(SESSION_ID));
     if (!writer) throw new Error("the probe config did not produce the board writer session");

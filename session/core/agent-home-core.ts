@@ -17,7 +17,6 @@ interface KimiHooksBlockOptions {
   events: readonly string[];
   toolEvents: readonly string[];
   matchedToolNames: readonly string[];
-  questionHold: { toolName: string; event: string; timeoutSeconds: number };
   permissionHold: { toolNames: readonly string[]; event: string; timeoutSeconds: number };
   saneYolo: { relayLaunch: readonly string[]; toolNames: readonly string[]; agentFlavor: string };
   packHooks?: { toolNames: readonly string[] } | null;
@@ -56,9 +55,6 @@ function renderKimiHooksBlock(options: KimiHooksBlockOptions): string | null {
     if (!command) return null;
     for (const toolName of options.matchedToolNames) lines.push(...hookTable(event, command, `^${toolName}$`));
   }
-  const questionHoldCommand = buildHookCommand(options.relayLaunch, options.questionHold.event);
-  if (!questionHoldCommand) return null;
-  lines.push(...hookTable("PreToolUse", questionHoldCommand, `^${options.questionHold.toolName}$`, options.questionHold.timeoutSeconds));
   const permissionHoldCommand = buildHookCommand(options.relayLaunch, options.permissionHold.event);
   if (!permissionHoldCommand) return null;
   lines.push(...hookTable("PreToolUse", permissionHoldCommand, `^(?:${options.permissionHold.toolNames.join("|")})$`, options.permissionHold.timeoutSeconds));

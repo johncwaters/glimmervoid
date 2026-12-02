@@ -9,7 +9,6 @@ export type { SettingsEffect, SettingsChoicePresentation, SettingsSetting, Setti
 export const FILE_ONLY_GROUPS: Readonly<Record<string, SettingsGroup>> = Object.freeze({
   'machine-detection-sessions': { title: 'Detection and sessions', description: 'Config-file-only detection, timing and process settings.' },
   'machine-packs': { title: 'Packs', description: 'Packs other people share, each waiting for your approval before anything in it runs.' },
-  'lanes-question-manager': { title: 'Question manager', description: 'Rules that answer a session question in the sessions you switch the question manager on for.' },
 });
 
 const SECTIONS: readonly SettingsSection[] = Object.freeze([

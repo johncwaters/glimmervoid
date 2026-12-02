@@ -6,7 +6,6 @@ import { ModelSelection, SAFE_LAUNCH_ARGUMENT_PATTERN } from './agent-models.ts'
 import { LinkedPr, MyPr } from './my-prs.ts';
 import { STUDIO_REPO_NAME_MAX } from './studio-repos.ts';
 import { AgentAccountId } from './agent-accounts.ts';
-import { QUESTION_ANSWERED_NOTIFY_CATEGORY } from './question-manager.ts';
 import { AgentNeedReply, AgentSecretsEnvReply } from './secrets.ts';
 import { AgentArenaReply } from './race.ts';
 import { AgentWargamesReply } from './wargames.ts';
@@ -120,7 +119,7 @@ export const AttentionOrigin = z.enum([...ATTENTION_QUESTION_ORIGINS, ...ATTENTI
 export const AttentionNoteOrigin = z.enum(ATTENTION_NOTE_ORIGINS);
 export const AttentionNote = z.object({ origin: AttentionNoteOrigin, note: z.string().max(ATTENTION_NOTE_MAX_CHARS), at: z.number() }).strict();
 export const ATTENTION_NOTE_NOTIFY_CATEGORY = 'note';
-export const QUIET_NOTIFY_CATEGORIES: ReadonlySet<string> = new Set([QUESTION_ANSWERED_NOTIFY_CATEGORY, ATTENTION_NOTE_NOTIFY_CATEGORY]);
+export const QUIET_NOTIFY_CATEGORIES: ReadonlySet<string> = new Set([ATTENTION_NOTE_NOTIFY_CATEGORY]);
 export type AttentionOrigin = z.infer<typeof AttentionOrigin>;
 export type AttentionNoteOrigin = z.infer<typeof AttentionNoteOrigin>;
 export type AttentionNote = z.infer<typeof AttentionNote>;
@@ -192,9 +191,6 @@ export const SessionSnapshot = z.object({
   worktreeNotice: z.string().nullable(),
   failureReason: z.string().nullable().optional(),
   unseenOutcome: UnseenOutcome.nullable().default(null),
-  managerSeenSeq: z.number().int().nonnegative().default(0),
-  passedQuestionSeq: z.number().int().nonnegative().default(0),
-  isQuestionManagerOn: z.boolean().nullable().default(null),
   accountId: AgentAccountId.nullable().default(null),
   parent: ParentLink.nullable().default(null),
   isStudioMain: z.boolean().default(false),

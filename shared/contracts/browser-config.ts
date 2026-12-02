@@ -10,7 +10,6 @@ import { WorkflowsSettings } from './workflows.ts';
 import { PrFlowsSettings } from './pr-flows.ts';
 import { repoParts } from './github-ids.ts';
 import { SKILL_NAME_RE } from './community.ts';
-import { QuestionManagerSettings } from './question-manager.ts';
 import { isKnownTimezone } from '../clock.ts';
 import { SecretLookIn, SecretManager } from './secrets.ts';
 
@@ -261,7 +260,6 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   lanes: LanesSettings,
   teamReview: TeamReviewSettings,
   community: CommunitySettings,
-  questionManager: QuestionManagerSettings.nullable().optional(),
   posthog: PosthogSettings,
   usage: createUsageSettings(isAbsolutePath),
   telegram: TelegramSettings,

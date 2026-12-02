@@ -9,7 +9,6 @@ import path from 'node:path';
 import { createBackend } from '../server/backend/backend.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT, ELICITATION_HOOK_EVENT } from '../shared/contracts/session.ts';
 import { PLAN_GATE_HOOK_EVENT } from '../shared/contracts/plan-gate.ts';
-import { QUESTION_TOOL_HOLD_HOOK_EVENT } from '../shared/contracts/question-manager.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 
@@ -26,7 +25,6 @@ const QUESTION_REQUEST = {
 const PLAN_REQUEST = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'Drop the table' } };
 const MCP_FORM = { hook_event_name: 'Elicitation', mcp_server_name: 'linear', message: 'Details', mode: 'form', requested_schema: { type: 'object', properties: { title: { type: 'string' } } } };
 const MCP_LINK = { hook_event_name: 'Elicitation', mcp_server_name: 'linear', message: 'Sign in', mode: 'url', url: 'https://example.com/oauth' };
-const CODEX_QUESTION_REQUEST = { hook_event_name: 'PreToolUse', tool_name: 'request_user_input', tool_input: QUESTION_REQUEST.tool_input };
 
 const TERMINAL_PROMPTS = [
   { name: 'a Claude Code Bash permission request', sessionId: CLAUDE_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: BASH_REQUEST },
@@ -35,7 +33,6 @@ const TERMINAL_PROMPTS = [
   { name: 'a Claude Code MCP form', sessionId: CLAUDE_SESSION_ID, events: ['elicitation', ELICITATION_HOOK_EVENT], payload: MCP_FORM },
   { name: 'a Claude Code MCP link', sessionId: CLAUDE_SESSION_ID, events: ['elicitation', ELICITATION_HOOK_EVENT], payload: MCP_LINK },
   { name: 'a Codex shell permission request', sessionId: CODEX_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: BASH_REQUEST },
-  { name: 'a Codex question', sessionId: CODEX_SESSION_ID, events: [QUESTION_TOOL_HOLD_HOOK_EVENT], payload: CODEX_QUESTION_REQUEST },
 ];
 
 test('a config saved with the Chat page on loses that key, and every terminal prompt is left to the agent', async (t) => {

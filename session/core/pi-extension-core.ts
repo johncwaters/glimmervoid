@@ -1,6 +1,5 @@
 import { MCP_CREDENTIAL_ENV, packSecretEnvName } from "../../server/core/mcp-env-core.ts";
 import type { PackMcpServer } from "../../shared/contracts/pack.ts";
-import { QUESTION_TOOL_HOLD_HOOK_EVENT } from "../../shared/contracts/question-manager.ts";
 import { ASK_USER_QUESTION_TOOL_NAME, CONVERSATION_PERMISSION_HOOK_EVENT } from "../../shared/contracts/session.ts";
 import { READ_ONLY_COMMAND } from "../../shared/read-only-command.ts";
 import type { PackHookAgent } from "../../shared/contracts/pack.ts";
@@ -19,7 +18,6 @@ const HOOK_URL_ENV = "GLIMMERVOID_HOOK_URL";
 const LAUNCH_ENV = "${PI_LAUNCH_ENV_NAME}";
 const MCP_CREDENTIAL_ENV = "${MCP_CREDENTIAL_ENV}";
 const SKIP_PERMISSIONS_FLAG = "${PI_SKIP_PERMISSIONS_FLAG}";
-const QUESTION_HOLD_EVENT = "${QUESTION_TOOL_HOLD_HOOK_EVENT}";
 const QUESTION_TOOL_NAME = "${ASK_USER_QUESTION_TOOL_NAME}";
 const GATED_TOOL_NAMES = { bash: "Bash", powershell: "PowerShell", write: "Write", edit: "Edit" };
 const RELAYED_TOOL_INPUT_MAX_CHARACTERS = 16000;
@@ -290,8 +288,6 @@ export default function (pi) {
     parameters: QUESTION_PARAMETERS,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       rememberSession(ctx);
-      const heldAnswer = denialReason(await heldRelay(QUESTION_HOLD_EVENT, payload({ tool_name: QUESTION_TOOL_NAME, tool_input: params }), signal));
-      if (heldAnswer) return textOf(heldAnswer);
       if (signal?.aborted) return textOf("The operator dismissed the question.");
       if (!ctx.hasUI) return textOf("The operator cannot answer questions in this pi run.");
       const questionPayload = payload({ tool_name: QUESTION_TOOL_NAME, tool_input: params });

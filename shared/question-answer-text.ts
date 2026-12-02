@@ -1,30 +1,12 @@
-const MANAGER_ANSWER_PREFIX = "The operator's question manager answered: ";
-const ANSWER_REASON_SUFFIX = ". Treat this as the operator's choice and continue without asking again.";
-const ANSWER_SEPARATOR = '; ';
+export const MULTI_SELECT_SEPARATOR = ', ';
+const RECOMMENDED_LABEL_SUFFIX = '(recommended)';
 
-function answeredQuestionsText(answers: Readonly<Record<string, string>>): string {
-  return Object.entries(answers).map(([question, answer]) => `${question}: ${answer}`).join(ANSWER_SEPARATOR);
+export function isRecommendedOptionLabel(label: string): boolean {
+  return label.trim().toLowerCase().endsWith(RECOMMENDED_LABEL_SUFFIX);
 }
 
-function managerAnswerReason(answers: Readonly<Record<string, string>>): string {
-  return `${MANAGER_ANSWER_PREFIX}${answeredQuestionsText(answers)}${ANSWER_REASON_SUFFIX}`;
+export function withoutRecommendedSuffix(label: string): string {
+  const trimmedLabel = label.trim();
+  if (!isRecommendedOptionLabel(trimmedLabel)) return trimmedLabel;
+  return trimmedLabel.slice(0, -RECOMMENDED_LABEL_SUFFIX.length).trim();
 }
-
-function answersInReason(reasonText: string, askedQuestions: readonly string[]): Map<string, string> {
-  const answerByQuestion = new Map<string, string>();
-  const prefixStart = reasonText.indexOf(MANAGER_ANSWER_PREFIX);
-  if (prefixStart === -1) return answerByQuestion;
-  const bodyStart = prefixStart + MANAGER_ANSWER_PREFIX.length;
-  const suffixAt = reasonText.indexOf(ANSWER_REASON_SUFFIX, bodyStart);
-  const body = reasonText.slice(bodyStart, suffixAt === -1 ? undefined : suffixAt);
-  const starts = askedQuestions.map((question) => ({ question, at: body.indexOf(`${question}: `) })).filter((start) => start.at !== -1).sort((left, right) => left.at - right.at);
-  for (const [index, start] of starts.entries()) {
-    const answerStart = start.at + start.question.length + 2;
-    const nextStart = starts[index + 1]?.at;
-    const answerEnd = nextStart === undefined ? body.length : nextStart - ANSWER_SEPARATOR.length;
-    answerByQuestion.set(start.question, body.slice(answerStart, Math.max(answerStart, answerEnd)));
-  }
-  return answerByQuestion;
-}
-
-export { answersInReason, answeredQuestionsText, managerAnswerReason };

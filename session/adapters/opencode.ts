@@ -198,7 +198,6 @@ const opencode = {
     skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
-    questionManager: true,
   },
 } satisfies AgentAdapterShape;
 

@@ -176,7 +176,6 @@ export const ProjectConfig = z.preprocess((raw) => withoutUnresumableConversatio
   codexBypassHookTrust: z.boolean().optional(),
   dangerouslySkipPermissions: z.boolean({ error: 'projects[].dangerouslySkipPermissions must be a boolean' }).optional(),
   saneYolo: z.boolean({ error: 'projects[].saneYolo must be a boolean' }).optional(),
-  questionManagerOn: z.boolean({ error: 'projects[].questionManagerOn must be a boolean' }).optional(),
   agentSetup: AgentSetup.optional(),
   agentHome: AgentHomeKind.optional(),
   accountId: AgentAccountId.optional(),
@@ -199,7 +198,6 @@ const FILE_CONFIG_SHAPE = {
   github: GithubSettings,
   teamReview: optionalLooseObject('teamReview'),
   community: optionalLooseObject('community'),
-  questionManager: optionalLooseObject('questionManager'),
   posthog: optionalLooseObject('posthog'),
   usage: optionalLooseObject('usage'),
   telegram: optionalLooseObject('telegram'),
@@ -270,7 +268,7 @@ export const Config = z.object({
 });
 
 export const CONFIG_BLOCK_KEYS = Object.freeze([
-  'taskTitle', 'branchGc', 'github', 'lanes', 'teamReview', 'community', 'questionManager', 'posthog', 'usage', 'telegram',
+  'taskTitle', 'branchGc', 'github', 'lanes', 'teamReview', 'community', 'posthog', 'usage', 'telegram',
   'telemetry', 'vault', 'workflows', 'worktree', 'loopGuard', 'slack', 'sessionReview', 'planGate', 'agentRules', 'reactions',
 ]);
 export const CONFIG_SCALAR_KEYS = Object.freeze(Object.keys(BROWSER_CONFIG_SHAPE).filter((key) => {

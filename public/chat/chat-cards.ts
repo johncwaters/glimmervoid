@@ -1,5 +1,5 @@
 import { CHAT_SEND_MAX_CHARS } from '#shared/contracts/control/session-messages.ts';
-import { MULTI_SELECT_SEPARATOR, isRecommendedOptionLabel, withoutRecommendedSuffix } from '#shared/contracts/question-manager.ts';
+import { MULTI_SELECT_SEPARATOR, isRecommendedOptionLabel, withoutRecommendedSuffix } from '#shared/question-answer-text.ts';
 import { twoUnitDurationText } from '#shared/display-text.ts';
 import { clock } from '#shared/clock.ts';
 import { el } from '../dom-helpers.ts';

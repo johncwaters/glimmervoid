@@ -5,7 +5,6 @@ import { LinkedPr } from '../my-prs.ts';
 import { WakeId, WakeView } from '../wakes.ts';
 import { ModelSelection } from '../agent-models.ts';
 import { StartPicks } from '../start-picks.ts';
-import { ManagerDecision } from '../question-manager.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
 import { AgeFileRemove, ProjectApprovals, SecretDecision, SecretName, SecretRequestCard, SecretRevoke, SecretSourceTestResult } from '../secrets.ts';
 import { requestId, sessionId, KeptWorkPath, PullRequestKey, loose, looseCollection, looseMutatingReply, openObject, nullableString, timestamp, optionalError, SessionCardFields, NotifyAlertGroup, SessionStatusFields } from './control-fields.ts';
@@ -51,8 +50,6 @@ export const sessionClientVariants = [
   loose('cancel-wake', { id: sessionId, wake: WakeId, requestId }),
   loose('wake-at-limit-reset', { id: sessionId, requestId }),
   loose('dismiss', { id: sessionId, force: z.unknown().optional(), expectedState: SessionState.optional(), requestId }),
-  loose('manager-seen', { id: sessionId, throughSeq: z.number().int().min(1), requestId }),
-  loose('set-session-question-manager', { id: sessionId, isOn: z.boolean(), requestId }),
   loose('plan-decision', { id: sessionId, decision: PlanDecision, feedback: z.string().max(PLAN_GATE_FEEDBACK_MAX_CHARS).optional(), requestId }),
   loose('answer-approval', { id: sessionId, approvalRequestId, requestId, answers: ConversationAnswers }),
   loose('decide-approval', { id: sessionId, approvalRequestId, requestId, decision: PermissionDecision, message: z.string().trim().min(1).max(CHAT_SEND_MAX_CHARS).optional() }),
@@ -97,7 +94,6 @@ export const sessionServerVariants = [
   looseCollection('session-done-lines', { id: sessionId, agentDoneLines: z.array(AgentDoneLine) }),
   looseCollection('session-wakes', { id: sessionId, wakes: z.array(WakeView) }),
   looseCollection('session-git', { id: sessionId, worktree: z.boolean() }),
-  looseCollection('session-manager-decision', { id: sessionId, decision: ManagerDecision }),
   loose('notify', {
     session: z.string(),
     category: z.string(),

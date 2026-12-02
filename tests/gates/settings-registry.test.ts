@@ -129,7 +129,7 @@ function defaultAtPath(settingPath: string): unknown {
 }
 
 test('every key the update schema accepts has exactly one registry entry', () => {
-  assert.ok(UPDATE_LEAVES.size > 80, `expected to enumerate the update schema, found ${UPDATE_LEAVES.size} leaves`);
+  assert.ok(UPDATE_LEAVES.size > 70, `expected to enumerate the update schema, found ${UPDATE_LEAVES.size} leaves`);
   const entriesByPath = new Map<string, SettingsSetting[]>();
   for (const setting of CONFIG_ENTRIES) entriesByPath.set(setting.path, [...(entriesByPath.get(setting.path) ?? []), setting]);
   const uncovered = [...UPDATE_LEAVES.keys()].filter((leaf) => (entriesByPath.get(leaf) ?? []).length !== 1);

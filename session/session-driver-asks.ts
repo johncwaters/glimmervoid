@@ -17,7 +17,7 @@ interface DriverAsksOptions {
   cwd: () => string;
   skipPermissions: () => boolean;
   saneYoloTool: () => ResolvedHookTool | undefined;
-  holds: Pick<SessionApprovalHolds<never>, "holdDriverAsk">;
+  holds: Pick<SessionApprovalHolds, "holdDriverAsk">;
   raisePermission(request: DriverPermissionRequest): DriverPermissionRequest;
   raiseQuestion(question: DriverQuestion): DriverQuestion;
 }

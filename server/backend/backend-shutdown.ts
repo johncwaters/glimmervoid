@@ -27,7 +27,6 @@ interface BackendShutdownDependencies {
   investigationSessions: Map<string, ShutdownSession>;
   taskTitleSessions?: Map<string, ShutdownSession>;
   directorSessions?: Map<string, ShutdownSession>;
-  questionManagerSessions?: Map<string, ShutdownSession>;
   taskTitleRefiner?: Stoppable | null;
   director?: Stoppable | null;
   raceSessions?: Map<string, ShutdownSession>;
@@ -168,7 +167,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     }
 
     stoppers.add('telegram-outbox', () => dependencies.telegramOutbox.idle());
-    destroySessions([dependencies.taskTitleSessions ?? new Map(), dependencies.directorSessions ?? new Map(), dependencies.questionManagerSessions ?? new Map(), dependencies.raceSessions ?? new Map()], pendingReaps);
+    destroySessions([dependencies.taskTitleSessions ?? new Map(), dependencies.directorSessions ?? new Map(), dependencies.raceSessions ?? new Map()], pendingReaps);
     const outcomes = dependencies.outcomes;
     if (outcomes) stoppers.add('outcomes', () => outcomes.stop());
     const telemetry = dependencies.telemetry;

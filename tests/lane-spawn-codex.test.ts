@@ -48,7 +48,7 @@ test('a Claude Code lane runs under the account its lane names, else the Claude 
     laneAccounts: { 'task-title': 'claude-team', radar: null },
   };
   const launchedAccountsByLane = new Map<string, unknown>();
-  const spawnOn = (lane: 'task-title' | 'question-manager' | 'radar', agent: string) => createLaneSpawn({
+  const spawnOn = (lane: 'task-title' | 'community' | 'radar', agent: string) => createLaneSpawn({
     laneName: lane, getSaneYoloUnreadablePaths: () => [],
     accountHomeFor: laneAccountHomeFor(() => config, lane),
     createSession: (options) => {
@@ -57,11 +57,11 @@ test('a Claude Code lane runs under the account its lane names, else the Claude 
     },
   })({ id: `${lane}-lane`, name: lane, prompt: 'Title this.', cwd: laneDir, agent });
   try {
-    for (const [lane, agent] of [['task-title', 'claude-code'], ['question-manager', 'claude-code'], ['radar', 'claude-code'], ['task-title', 'codex']] as const) {
+    for (const [lane, agent] of [['task-title', 'claude-code'], ['community', 'claude-code'], ['radar', 'claude-code'], ['task-title', 'codex']] as const) {
       await assert.rejects(spawnOn(lane, agent), /launch captured/);
     }
     assert.deepEqual(launchedAccountsByLane.get('task-title:claude-code'), { kind: 'account', account: config.agentAccounts[0] });
-    assert.deepEqual(launchedAccountsByLane.get('question-manager:claude-code'), { kind: 'account', account: config.agentAccounts[1] });
+    assert.deepEqual(launchedAccountsByLane.get('community:claude-code'), { kind: 'account', account: config.agentAccounts[1] });
     assert.deepEqual(launchedAccountsByLane.get('radar:claude-code'), { kind: 'machine-login' });
     assert.equal(launchedAccountsByLane.get('task-title:codex'), null);
   } finally {

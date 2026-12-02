@@ -5,7 +5,7 @@ import { el } from '../dom-helpers.ts';
 import { button } from '../ui/button.ts';
 import { questionCardOf } from '../chat/chat-cards.ts';
 import type { QuestionCardModel } from '../chat/chat-cards.ts';
-import { withoutRecommendedSuffix } from '#shared/contracts/question-manager.ts';
+import { withoutRecommendedSuffix } from '#shared/question-answer-text.ts';
 import { CHAT_SEND_MAX_CHARS } from '#shared/contracts/control/session-messages.ts';
 import type { Camera } from '../whiteboard/board-gl-renderer.ts';
 

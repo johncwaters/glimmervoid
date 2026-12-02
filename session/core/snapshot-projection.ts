@@ -16,7 +16,6 @@ interface SessionCardSource {
   stateSince: number;
   dangerouslySkipPermissions?: boolean;
   saneYolo?: boolean;
-  isQuestionManagerOn?: boolean | null;
   accountId?: string | null;
   parent?: ParentLink | null;
   isStudioMain?: boolean;
@@ -71,7 +70,6 @@ function projectSessionCard(
     ...(source.parent ? { parent: { sessionId: source.parent.sessionId, box: source.parent.box ? { ...source.parent.box } : null } } : {}),
     ...(source.isStudioMain ? { isStudioMain: true } : {}),
     ...(source.attentionOwner && source.attentionOwner !== 'operator' ? { attentionOwner: source.attentionOwner } : {}),
-    ...(typeof source.isQuestionManagerOn === 'boolean' ? { isQuestionManagerOn: source.isQuestionManagerOn } : {}),
     ...(source.accountId ? { accountId: source.accountId } : {}),
     ...(source.agentSetup ? { modelSelection: modelSelectionOf(source.agentSetup) } : {}),
   };
@@ -114,9 +112,6 @@ interface SnapshotSource {
   worktreeNotice: string | null;
   failureReason?: string | null;
   unseenOutcome?: UnseenOutcome | null;
-  managerSeenSeq?: number;
-  passedQuestionSeq?: number;
-  isQuestionManagerOn?: boolean | null;
   accountId?: string | null;
   parent?: ParentLink | null;
   isStudioMain?: boolean;
@@ -166,9 +161,6 @@ function projectSessionSnapshots(source: SnapshotSource) {
     worktreeNotice: source.worktreeNotice,
     failureReason: source.failureReason ?? null,
     unseenOutcome: source.unseenOutcome ?? null,
-    managerSeenSeq: source.managerSeenSeq ?? 0,
-    passedQuestionSeq: source.passedQuestionSeq ?? 0,
-    isQuestionManagerOn: source.isQuestionManagerOn ?? null,
     accountId: source.accountId ?? null,
     parent: source.parent ?? null,
     isStudioMain: source.isStudioMain === true,

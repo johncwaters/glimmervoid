@@ -12,9 +12,6 @@ import { HOOK_TOOLS } from "../session/core/hook-tools.ts";
 import { waitFor } from "./helpers/wait-for.ts";
 import { STATES } from "../shared/states.ts";
 import type { ConversationAnswers, ConversationApproval, PermissionDecision } from "../shared/contracts/session.ts";
-import { MANAGER_DECISION_EVENT } from "../shared/contracts/question-manager.ts";
-import type { ManagerDecision, ManagerVerdict } from "../shared/contracts/question-manager.ts";
-import type { QuestionManagerPort } from "../session/session-approval-holds.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const RECORDINGS = path.join(ROOT, "harness", "acp-spike", "recordings");
@@ -41,7 +38,6 @@ interface OperatorReplay {
   approvalAtEnd: ConversationApproval | null;
   saneYoloWhileLive: boolean;
   saneYoloAfterExit: boolean;
-  managerDecisions: ManagerDecision[];
 }
 
 function scratchFolder(): string {
@@ -90,7 +86,6 @@ async function replayWithOperator(
     wireAnswerCount = 0,
     hookTools = [],
     dangerouslySkipPermissions = false,
-    questionManager = null,
     onTurnEnd,
   }: {
     promptCount?: number;
@@ -98,7 +93,6 @@ async function replayWithOperator(
     wireAnswerCount?: number;
     hookTools?: SessionOptions["hookTools"];
     dangerouslySkipPermissions?: boolean;
-    questionManager?: QuestionManagerPort | null;
     onTurnEnd?: (session: Session, stopReason: string) => void;
   } = {},
 ): Promise<OperatorReplay> {
@@ -110,7 +104,6 @@ async function replayWithOperator(
     agent,
     hookTools,
     dangerouslySkipPermissions,
-    questionManager,
     driver: {
       kind: "acp",
       command: { file: process.execPath, args: [REPLAY_AGENT, recordingPath, "1", "carbon.unit@example.test", "plan-marker-7c1f", receivedLogPath] },
@@ -120,7 +113,6 @@ async function replayWithOperator(
   });
   const approvals: ConversationApproval[] = [];
   const stopReasons: string[] = [];
-  const managerDecisions: ManagerDecision[] = [];
   let saneYoloWhileLive = false;
   let promptsSent = 0;
   const sendNextPrompt = () => {
@@ -129,7 +121,6 @@ async function replayWithOperator(
     assert.deepEqual(session.deliver(`replayed prompt ${promptsSent}`, { when: "now", submit: true }), { ok: true, kind: "pasted" });
   };
   session.on("error", (error: unknown) => assert.fail(String(error)));
-  session.on(MANAGER_DECISION_EVENT, ({ decision }: { decision: ManagerDecision }) => managerDecisions.push(decision));
   session.on("conversation-change", ({ conversationApproval }: { conversationApproval: ConversationApproval | null }) => {
     if (conversationApproval === null || approvals.some((seen) => seen.requestId === conversationApproval.requestId)) return;
     approvals.push(conversationApproval);
@@ -165,7 +156,6 @@ async function replayWithOperator(
     approvalAtEnd,
     saneYoloWhileLive,
     saneYoloAfterExit,
-    managerDecisions,
   };
 }
 
@@ -280,16 +270,6 @@ for (const ending of ["stop", "agent exit"] as const) {
     assert.equal(replay.approvals.length, 3);
     assert.equal(replay.approvalAtEnd, null);
   });
-}
-
-function stubQuestionManager(verdict: ManagerVerdict): QuestionManagerPort {
-  let isOn = true;
-  return {
-    get isOn() { return isOn; },
-    setOn(next) { isOn = next; },
-    mightAnswer: () => isOn,
-    decide: async () => verdict,
-  };
 }
 
 test("Claude over ACP with Sane YOLO and skip-permissions injects PreToolUse hook, sets default mode, reports saneYolo active, allows safe asks and denies blocked commands", { timeout: 30_000 }, async () => {
@@ -419,38 +399,6 @@ child.on("exit", (code, signal) => process.exit(signal ? 1 : (code ?? 0)));
   assert.equal(untrustedReplay.saneYoloWhileLive, false);
   assert.equal(untrustedReplay.saneYoloAfterExit, false);
 });
-
-for (const { agent, folder } of AGENTS) {
-  const question = path.join(RECORDINGS, folder, "question.jsonl");
-
-  test(`${agent} over ACP: question manager answers an ACP question directly without holding for the operator`, { timeout: 30_000 }, async () => {
-    const manager = stubQuestionManager({ kind: "answer", by: "rule", ruleName: "prefer-blue", answers: { "Which color?": "Blue" } });
-    const replay = await replayWithOperator(agent, question, () => assert.fail("question manager should answer without holding for operator"), {
-      questionManager: manager,
-      wireAnswerCount: 1,
-    });
-    assert.equal(replay.approvals.length, 0);
-    assert.deepEqual(replay.answersOnWire, recordedClientAnswers(question));
-    assert.equal(replay.managerDecisions.length, 1);
-    assert.equal(replay.managerDecisions[0]?.outcome, "answered");
-  });
-
-  test(`${agent} over ACP: question manager escalation hands the ACP question to the operator`, { timeout: 30_000 }, async () => {
-    const manager = stubQuestionManager({ kind: "escalate", reason: "needs operator" });
-    const answerBlue: OperatorAct = (approval, session) => {
-      const answers: ConversationAnswers = Object.fromEntries((approval.questions ?? []).map((asked) => [asked.question, "Blue"]));
-      assert.equal(session.answerConversationApproval(approval.requestId, answers), true);
-    };
-    const replay = await replayWithOperator(agent, question, answerBlue, {
-      questionManager: manager,
-      wireAnswerCount: 1,
-    });
-    assert.equal(replay.approvals.length, 1);
-    assert.deepEqual(replay.answersOnWire, recordedClientAnswers(question));
-    assert.equal(replay.managerDecisions.length, 1);
-    assert.equal(replay.managerDecisions[0]?.outcome, "escalated");
-  });
-}
 
 test("a Codex async question still open at turn-end stays held for the operator instead of being cancelled", { timeout: 30_000 }, async () => {
   const codexQuestion = path.join(RECORDINGS, "codex", "question.jsonl");

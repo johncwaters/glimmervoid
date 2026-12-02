@@ -571,7 +571,7 @@ function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): Ac
   };
 }
 
-type SessionsBatchReadField = 'state' | 'unseenOutcome' | 'taskTitle' | 'isQuestionManagerOn' | 'accountId' | 'pendingRequest';
+type SessionsBatchReadField = 'state' | 'unseenOutcome' | 'taskTitle' | 'accountId' | 'pendingRequest';
 
 interface SessionsBatchCaseSpec {
   name: MutatingClientMessageType;
@@ -786,7 +786,6 @@ const SESSION_IDLE_SEED = { transition: { from: 'RUNNING', to: 'IDLE', event: 'i
 const SESSION_DORMANT_SEED = { transition: { from: 'IDLE', to: 'DORMANT', event: 'user_snooze' } };
 const CONTINUITY_TASK_TITLE = 'continuity task';
 const CONTINUITY_PULL_REQUEST_KEY = 'continuity/repo#1';
-const CONTINUITY_MANAGER_SEEN_SEQ = 7;
 const CONTINUITY_ACCOUNT_ID = 'continuity-account';
 const CONTINUITY_CONVERSATION_ID = 'continuity-conversation';
 
@@ -831,27 +830,11 @@ const SESSIONS_BATCH_ACTION_CASES: readonly ActionContinuityCase[] = [
     optimisticValue: () => CONTINUITY_TASK_TITLE,
   }),
   sessionsBatchActionCase({
-    name: 'set-session-question-manager',
-    actionUrl: '/state/actions/set-session-question-manager.ts',
-    readField: 'isQuestionManagerOn',
-    seedStatus: { isQuestionManagerOn: false },
-    input: (id) => ({ id, isOn: true }),
-    optimisticValue: () => 'true',
-  }),
-  sessionsBatchActionCase({
     name: 'link-session-pr',
     actionUrl: '/state/actions/link-session-pr.ts',
     readField: 'pendingRequest',
     input: (id) => ({ id, key: CONTINUITY_PULL_REQUEST_KEY }),
     pendingRequest: { detail: CONTINUITY_PULL_REQUEST_KEY },
-    optimisticValue: () => 'pending',
-  }),
-  sessionsBatchActionCase({
-    name: 'manager-seen',
-    actionUrl: '/state/actions/manager-seen.ts',
-    readField: 'pendingRequest',
-    input: (id) => ({ id, throughSeq: CONTINUITY_MANAGER_SEEN_SEQ }),
-    pendingRequest: { detail: String(CONTINUITY_MANAGER_SEEN_SEQ) },
     optimisticValue: () => 'pending',
   }),
   sessionsBatchActionCase({

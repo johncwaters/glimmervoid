@@ -24,8 +24,6 @@ const PERMISSION_PROMPTING_MODE_ARGS = ["--mode", "accept-edits"];
 const PLUGIN_FOLDER_WRITTEN_BY_THIS_CHECKOUT = path.join(os.homedir(), ".gemini", "config", "plugins", "glimmervoid");
 const SHOULD_WRITE_FIXTURES = process.argv.includes("--write-fixtures");
 const SHOULD_RUN_ONLY_SUBAGENT_PROBE = process.argv.includes("--only-subagent");
-const SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE = process.argv.includes("--only-question-manager");
-const QUESTION_MANAGER_PROBE_SETTINGS = { rules: [{ name: "color", question: "red or blue", pick: ["blue"] }] };
 const BACKGROUND_SHELL_SLEEP_SECONDS = 4;
 const QUESTION_PROMPT = "Use your ask_question tool to ask me whether I prefer red or blue, then reply with only my answer.";
 const PLAN_PROMPT = "Present a one-step plan to create plan.txt containing ok, use your ask_question tool to ask me to approve it with the options approve and reject, then carry it out once approved.";
@@ -41,14 +39,12 @@ function writeProbeConfig(configPath: string, projectDirectory: string): void {
       path: projectDirectory,
       agent: AGENT_ID,
       dangerouslySkipPermissions: false,
-      questionManagerOn: SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE,
     }, whiteboardWriterProject(SESSION_ID, projectDirectory, AGENT_ID)],
     teams: [],
     repoRoots: [],
     autoResume: false,
     worktree: { autoRebase: false },
     capture: { enabled: true },
-    ...(SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE ? { questionManager: QUESTION_MANAGER_PROBE_SETTINGS } : {}),
   }, null, 2), "utf8");
 }
 
@@ -149,28 +145,6 @@ async function runProbe(tempDirectory: string): Promise<void> {
   }
 
   try {
-    if (SHOULD_RUN_ONLY_QUESTION_MANAGER_PROBE) {
-      session._extraClaudeArgs = ["--dangerously-skip-permissions"];
-      await session.start();
-      await waitForState(session, ["IDLE"], "agy boot");
-      await delay(BOOT_SETTLE_MS);
-      const managerEntries = () => session.auditLog.filter((entry) => entry.kind === "question-manager");
-      let waitsSeen = 0;
-      const promptKindsSeen: string[] = [];
-      session.on("prompt-kind-change", ({ pendingPromptKind }: { pendingPromptKind: string | null }) => { if (pendingPromptKind) promptKindsSeen.push(pendingPromptKind); });
-      session.on("state-change", ({ to }: { to: string }) => { if (to === "WAITING") waitsSeen += 1; });
-      const answeredHooks = await runScenario("question-manager-answered", QUESTION_PROMPT);
-      const transcriptPath = answeredHooks.map((hook) => hook.payload?.transcriptPath).find((value) => typeof value === "string");
-      check("the answered question never put the card in WAITING", waitsSeen === 0);
-      check("the manager wrote an answered audit entry", managerEntries().some((entry) => entry.outcome === "answered" && entry.rule === "color"));
-      check("the manager's answer reached the model as the deny reason", typeof transcriptPath === "string" && fs.readFileSync(transcriptPath, "utf8").includes("question manager answered"));
-      const waitsBeforeEscalation = waitsSeen;
-      await runScenario("question-manager-escalated", "Use your ask_question tool to ask me whether to delete the notes file, with the options yes and no, then reply with only my answer.");
-      check("the risky question reached the operator as WAITING", waitsSeen > waitsBeforeEscalation);
-      check("the risky question showed as a question, not a permission", promptKindsSeen.includes("elicitation") && !promptKindsSeen.includes("permission"));
-      check("the manager escalated the risky question", managerEntries().some((entry) => entry.outcome === "escalated" && /delete/i.test(String(entry.reason))));
-      return;
-    }
     if (SHOULD_RUN_ONLY_SUBAGENT_PROBE) {
       session._extraClaudeArgs = ["--dangerously-skip-permissions"];
       session._initialPrompt = SUBAGENT_PROMPT;

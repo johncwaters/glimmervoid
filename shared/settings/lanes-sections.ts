@@ -11,7 +11,7 @@ export const LANES_BACKGROUND_JOBS: SettingsSection = {
     {
       id: 'lane-accounts', path: 'status:lane-accounts', title: 'Lane accounts',
       description: 'A lane that follows the default moves with it when you change the default on the Accounts page.',
-      control: 'readonly', keywords: ['claude', 'account', 'plan', 'billing', 'team review', 'radar', 'community', 'task titles', 'question manager', 'lanes'], status: 'lane-accounts', ...READOUT,
+      control: 'readonly', keywords: ['claude', 'account', 'plan', 'billing', 'team review', 'radar', 'community', 'task titles', 'lanes'], status: 'lane-accounts', ...READOUT,
     },
   ],
 };

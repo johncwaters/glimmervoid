@@ -235,7 +235,6 @@ const antigravity = {
   inputReady: "cursor-shown",
   promptContextReply: "inject-steps",
   emptiesInputOnLineKill: true,
-  questionDenyReply: "decision",
   label: "Antigravity CLI",
   usageVendor: ID,
   commandName: COMMAND_NAME,
@@ -260,7 +259,6 @@ const antigravity = {
     skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
-    questionManager: true,
   },
 } satisfies AgentAdapterShape;
 

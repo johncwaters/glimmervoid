@@ -23,7 +23,7 @@ import type {
 import { pathCommandLaunch } from "./path-command-launch.ts";
 import type { HookPayload } from "../../shared/contracts/index.ts";
 import type { InstalledHooks } from "../core/user-hooks-core.ts";
-import { QUESTION_TOOL_HOLD_HOOK_EVENT, QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/contracts/question-manager.ts";
+import { QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/question-tool-hold.ts";
 import { KIMI_PACK_HOOK_FLAVOR, packHookToolNamesOf } from "../core/pack-hook-core.ts";
 
 const ID = "kimi";
@@ -49,7 +49,7 @@ const SUBAGENT_TOOL_NAME = "Agent";
 const MATCHED_TOOL_NAMES: readonly string[] = Object.freeze([ASK_USER_QUESTION_TOOL_NAME, SUBAGENT_TOOL_NAME]);
 const HOOKS_BLOCK_REFUSAL = "the hook relay path cannot be written into a kimi hooks block";
 const KIMI_MAX_HOOK_TIMEOUT_SECONDS = 600;
-const QUESTION_HOLD_HOOK_TIMEOUT_SECONDS = Math.min(KIMI_MAX_HOOK_TIMEOUT_SECONDS, Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10);
+const PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS = Math.min(KIMI_MAX_HOOK_TIMEOUT_SECONDS, Math.ceil(QUESTION_TOOL_HOLD_TIMEOUT_MS / 1000) + 10);
 const SANE_YOLO_TOOL_NAMES: readonly string[] = Object.freeze(["Bash", "Read", "ReadMediaFile", "Write", "Edit", "Glob", "Grep"]);
 const PERMISSION_GATED_TOOL_NAMES: readonly string[] = Object.freeze(["Bash", "Write", "Edit"]);
 
@@ -150,8 +150,7 @@ function expectedHooksBlock(hasPackHooks = false): string | null {
     events: HOOK_EVENTS,
     toolEvents: TOOL_EVENTS,
     matchedToolNames: MATCHED_TOOL_NAMES,
-    questionHold: { toolName: ASK_USER_QUESTION_TOOL_NAME, event: QUESTION_TOOL_HOLD_HOOK_EVENT, timeoutSeconds: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS },
-    permissionHold: { toolNames: PERMISSION_GATED_TOOL_NAMES, event: CONVERSATION_PERMISSION_HOOK_EVENT, timeoutSeconds: QUESTION_HOLD_HOOK_TIMEOUT_SECONDS },
+    permissionHold: { toolNames: PERMISSION_GATED_TOOL_NAMES, event: CONVERSATION_PERMISSION_HOOK_EVENT, timeoutSeconds: PERMISSION_HOLD_HOOK_TIMEOUT_SECONDS },
     saneYolo: { relayLaunch: HOOK_TOOL_RELAY_LAUNCH, toolNames: SANE_YOLO_TOOL_NAMES, agentFlavor: KIMI_SANE_YOLO_FLAVOR },
     packHooks: hasPackHooks ? { toolNames: packHookToolNamesOf(KIMI_PACK_HOOK_FLAVOR) } : null,
   });
@@ -161,10 +160,9 @@ function describeInstalledHooks(): InstalledHooks {
   if (expectedHooksBlock() === null) return { unavailableReason: HOOKS_BLOCK_REFUSAL, isBestEffort: false };
   const relayedHooks = HOOK_EVENTS.map((event) => ({ event, matcher: null, route: null }));
   const matchedToolHooks = TOOL_EVENTS.flatMap((event) => MATCHED_TOOL_NAMES.map((toolName) => ({ event, matcher: `^${toolName}$`, route: null })));
-  const questionHoldHook = { event: "PreToolUse", matcher: `^${ASK_USER_QUESTION_TOOL_NAME}$`, route: QUESTION_TOOL_HOLD_HOOK_EVENT };
   const permissionHoldHook = { event: "PreToolUse", matcher: `^(?:${PERMISSION_GATED_TOOL_NAMES.join("|")})$`, route: CONVERSATION_PERMISSION_HOOK_EVENT };
   const saneYoloHooks = SANE_YOLO_TOOL_NAMES.map((toolName) => ({ event: "PreToolUse", matcher: `^${toolName}$`, route: "saneYolo" }));
-  return { version: null, isBestEffort: false, hooks: [...relayedHooks, ...matchedToolHooks, questionHoldHook, permissionHoldHook, ...saneYoloHooks] };
+  return { version: null, isBestEffort: false, hooks: [...relayedHooks, ...matchedToolHooks, permissionHoldHook, ...saneYoloHooks] };
 }
 
 function readTextOrNull(filePath: string): string | null {
@@ -269,7 +267,6 @@ const kimi = {
     headless: true,
     subagentTurnStops: true,
     ptyInitialPrompt: true,
-    questionManager: true,
   },
   inputReady: "full-frame",
   promptContextReply: "message",
