@@ -76,6 +76,7 @@ interface AcpDriverOptions {
   saneYolo?: () => { tool: ResolvedHookTool; homeDir: string } | null;
   onSaneYoloCoverageChange?: (isCovered: boolean) => void;
   startPort?: AcpStartPort;
+  openDeadlineMs?: number;
 }
 
 interface ActivePrompt {
@@ -92,6 +93,8 @@ function signalNumberOf(signalName: NodeJS.Signals | null): number | undefined {
 function dropAccountPrivateExtensionNotification(): void {}
 
 const ACP_SPAWN_DIR_MODE = 0o700;
+const ACP_INITIALIZE_DEADLINE_MS = 600_000;
+const ACP_OPEN_DEADLINE_MS = 120_000;
 
 function ensureAcpSpawnCwd(): string {
   const spawnCwd = path.join(glimmervoidHomeDir(os.homedir(), process.env), "acp");
@@ -263,8 +266,10 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     launch: DriverLaunch,
     saneYoloConfig: { tool: ResolvedHookTool; homeDir: string } | null,
     codexHookCommand: string | null,
+    onInitialized: () => void,
   ): Promise<void> {
     const initialized = await activeConnection.agent.request(methods.agent.initialize, initializeRequestFor(PROTOCOL_VERSION, options.clientName, options.clientVersion));
+    onInitialized();
     const agentId = options.agentId ?? "";
     const hasClaudeSaneYoloMeta = acpSaneYoloMetaFor(agentId, saneYoloConfig?.tool, saneYoloConfig?.homeDir ?? "") !== undefined;
     const sessionMeta = acpSessionMetaFor({
@@ -407,10 +412,24 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
         emit({ kind: "exit", exitCode: exitCode ?? 0, signal: signalNumberOf(signalName) });
       });
     });
-    openSession(generation, activeConnection, launch, saneYoloConfig, codexSaneYolo.hookCommand).catch((error: unknown) => {
+    let openDeadline: NodeJS.Timeout | null = null;
+    const armOpenDeadline = (deadlineMs: number, missedStep: string): void => {
+      if (openDeadline !== null) clearTimeout(openDeadline);
+      openDeadline = setTimeout(() => {
+        if (generation !== runGeneration || phase !== "opening") return;
+        reportFailure(generation, "open", new Error(`the ACP agent did not ${missedStep} within ${deadlineMs / 1000} s`));
+        stop();
+      }, deadlineMs);
+      openDeadline.unref();
+    };
+    armOpenDeadline(ACP_INITIALIZE_DEADLINE_MS, "start");
+    const markInitialized = (): void => armOpenDeadline(options.openDeadlineMs ?? ACP_OPEN_DEADLINE_MS, "open a session");
+    openSession(generation, activeConnection, launch, saneYoloConfig, codexSaneYolo.hookCommand, markInitialized).catch((error: unknown) => {
       if (generation !== runGeneration) return;
       reportFailure(generation, "open", error);
       stop();
+    }).finally(() => {
+      if (openDeadline !== null) clearTimeout(openDeadline);
     });
   }
 

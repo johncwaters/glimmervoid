@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createAcpDriver } from "../session/drivers/acp-driver.ts";
+import { questionAnswerOf, questionFormOf } from "../session/core/acp-ask-core.ts";
 import { createConfigStore } from "../server/config-store.ts";
 import { createSessionEventWiring } from "../server/session/session-event-wiring.ts";
 import { pickAutoResume } from "../session/core/auto-resume.ts";
@@ -358,6 +359,7 @@ input.on("line", (line) => {
     return;
   }
   if (message.method === "session/load") {
+    if (mode === "hang-load") return;
     if (mode === "refuse-load") {
       send({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: "unknown session id" } });
       return;
@@ -367,7 +369,7 @@ input.on("line", (line) => {
 });
 `;
 
-function stubAcpChoice(mode: "new" | "no-load" | "refuse-load", reportedId = "stub-session-1234") {
+function stubAcpChoice(mode: "new" | "no-load" | "refuse-load" | "hang-load", reportedId = "stub-session-1234") {
   return {
     kind: "acp" as const,
     command: { file: process.execPath, args: ["--input-type=module", "-e", STUB_ACP_AGENT_SCRIPT, "--", mode, reportedId] },
@@ -535,6 +537,31 @@ for (const mode of ["no-load", "refuse-load"] as const) {
     });
   });
 }
+
+test("an ACP agent that never answers session/load fails at open once the open deadline passes and the driver exits", { timeout: 30_000 }, async () => {
+  const reaper = createSessionProcessReaper({
+    platform: process.platform,
+    killProc: (args, options, callback) => execFile("taskkill", args, options, callback),
+    signalProc: (pid, signal) => process.kill(pid, signal),
+    stopScope: async () => {},
+    port: { isDestroyed: () => false, emitError: (error) => assert.fail(String(error)) },
+  });
+  const driver = createAcpDriver({ clientName: "glimmervoid", clientVersion: "test", mcpServers: [], killTree: (pid) => reaper.kill(pid), openDeadlineMs: 500 });
+  const events: DriverEvent[] = [];
+  const exited = new Promise<void>((resolve) => {
+    driver.subscribe((event) => {
+      events.push(event);
+      if (event.kind === "exit") resolve();
+    });
+  });
+  const hangingAgent = stubAcpChoice("hang-load").command;
+  driver.start({ file: hangingAgent.file, args: hangingAgent.args, cwd: ROOT, env: process.env, scopeUnit: null, resumeAgentSessionId: "b06ca19c-bf20-4fbe-915b-ee52c8e8eb6c" });
+  await exited;
+  const failure = events.find((event) => event.kind === "failure");
+  assert.equal(failure?.kind === "failure" ? failure.stage : null, "open");
+  assert.match(failure?.kind === "failure" ? failure.message : "", /did not open a session/);
+  assert.equal(events.some((event) => event.kind === "agent-session"), false);
+});
 
 test("Session.restart() reuses the same ACP driver instance cleanly after a mid-turn kill and resumes via session/load", { timeout: 30_000 }, async () => {
   const launchCounterDir = fs.mkdtempSync(path.join(os.tmpdir(), "glimmervoid-acp-restart-"));
@@ -1100,4 +1127,15 @@ test("ACP session passes Claude clean-home, pack plugins, and pack context syste
     packContextSession.destroy();
     fs.rmSync(packContextScratch, { recursive: true, force: true });
   }
+});
+
+test("an ACP question option whose title has surrounding spaces is answerable by the label the operator was shown", () => {
+  const form = questionFormOf("claude-code", {
+    message: "Proceed?",
+    requestedSchema: { properties: { pick: { type: "string", title: "Proceed?", oneOf: [{ const: "yes", title: "Yes " }, { const: "no", title: "No" }] } } },
+  });
+  assert.ok(form);
+  const shownLabel = form.questions[0].options[0].label;
+  const answer = questionAnswerOf(form, { [form.questions[0].question]: shownLabel });
+  assert.deepEqual(answer, { action: "accept", content: { pick: "yes" } });
 });

@@ -151,7 +151,7 @@ function questionFormOf(agentId: string, facts: AcpQuestionFacts): AcpQuestionFo
   for (const { key, choice } of choiceEntries) {
     const texts = questionTextOf(source, facts.message, choice.title ?? key, choiceEntries.length);
     const labeledOptions = choice.oneOf.map((option) => ({ label: option.title ?? option.const, description: option.description ?? "", value: option.const }));
-    const valueByLabel = new Map(labeledOptions.map(({ label, value }) => [label, value]));
+    const valueByLabel = new Map(labeledOptions.map(({ label, value }) => [label.trim(), value]));
     if (new Set(labeledOptions.map(({ label }) => label.trim())).size !== labeledOptions.length) return null;
     const parsed = ConversationQuestion.safeParse({ ...texts, options: labeledOptions.map(({ label, description }) => ({ label, description })), multiSelect: false });
     if (!parsed.success) return null;
