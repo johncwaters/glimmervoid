@@ -1,20 +1,23 @@
 import type { AdoptableElement } from '../dom-helpers.ts';
-import { adoptElement, el, releaseElement } from '../dom-helpers.ts';
+import { flush } from 'solid-js';
+import { adoptElement, releaseElement } from '../dom-helpers.ts';
 import { isModalOpen } from '../ui/modal-state.ts';
-import { createPressable } from '../ui/pressable.ts';
-import { jumpTargetCount, pickStrongestAttention } from '../attention-core.ts';
+import { createSyncedSignal } from '../ui/store-signal.ts';
+import { jumpTargetCount } from '../attention-core.ts';
 import { getRestorableSessionId, isSessionShown, requestSessionOpen, selectSession } from '../session-actions.ts';
 import { addActivityRenderer } from '../session-card/activity.ts';
 import { attentionTally, sessionUIs } from '../session-card/card-registry.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
-import type { SessionPage, SessionPageHost } from '../page-registry.ts';
+import type { SessionPageHost } from '../page-registry.ts';
 import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
-import { createLineIcon, FOCUS_ICON_PATH, MORE_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
+import { FOCUS_ICON_PATH, MORE_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
 import { uiState } from '../ui-state-core.ts';
 import { createBoardScreen } from './board-screen.ts';
 import type { PhonePanel } from './phone-panels-core.ts';
 import { createTerminalScreen } from './terminal-screen.ts';
+import { mountPhoneShellView } from './PhoneShell.tsx';
+import type { PhoneNavButton, PhoneShellScreen, PhoneShellView } from './PhoneShell.tsx';
 
 const BOARD = 'board';
 const TERMINAL = 'terminal';
@@ -39,20 +42,24 @@ const NAV_SCREENS: readonly PhoneScreenSpec[] = Object.freeze([
   { id: TERMINAL, label: 'Session', iconPath: TERMINAL_ICON_PATH },
 ]);
 let panels: PhonePanel<AdoptableElement>[] = [];
-const panelMountElById = new Map<string, HTMLDivElement>();
 let shellEl: HTMLDivElement | null = null;
-let noticeSlotEl: HTMLDivElement | null = null;
-const navButtonById = new Map<string, HTMLButtonElement>();
-const screenElById = new Map<string, HTMLElement>();
-const screenAttentionById = new Map<string, string | boolean>();
+let noticeSlotEl: HTMLElement | null = null;
+let moreButtonEl: HTMLElement | null = null;
+let moreMenuEl: HTMLElement | null = null;
+const screenIds = new Set<string>();
+const pageScreenIds = new Set<string>();
+let mountElById = new Map<string, HTMLElement>();
+let pageBarSlotById = new Map<string, HTMLElement>();
 let boardScreen: ReturnType<typeof createBoardScreen> | null = null;
 let terminalScreen: ReturnType<typeof createTerminalScreen> | null = null;
-const pageMountElById = new Map<string, HTMLDivElement>();
-const pageBarSlotById = new Map<string, HTMLElement>();
-let moreButtonEl: HTMLButtonElement | null = null;
-let moreMenuEl: HTMLDivElement | null = null;
-const menuButtonById = new Map<string, HTMLButtonElement>();
-const unavailableScreenIds = new Set<string>();
+const shellView = createSyncedSignal<PhoneShellView>({
+  screenId: null,
+  attentionById: {},
+  unavailableIds: [],
+  isFocusDotShown: false,
+  isMoreMenuOpen: false,
+  menuPanelIds: [],
+});
 let hooks: PhoneShellHooks = {};
 let active = false;
 let isBoardStale = false;
@@ -89,109 +96,24 @@ function syncVisualViewport() {
   shellEl.removeAttribute('data-keyboard');
 }
 
-function buildNavButton(label: string, iconPath: string, itemClass = 'phone-nav-item', dotClass = 'phone-nav-dot') {
-  const btn = createPressable(itemClass);
-  const glyphEl = el('span', 'phone-nav-glyph');
-  glyphEl.appendChild(createLineIcon(iconPath));
-  glyphEl.setAttribute('aria-hidden', 'true');
-  btn.append(glyphEl, el('span', 'phone-nav-label', label));
-  const dot = el('span', dotClass);
-  dot.setAttribute('aria-hidden', 'true');
-  dot.hidden = true;
-  btn.appendChild(dot);
-  return btn;
-}
-
-function dotOf(button: HTMLElement | null | undefined) {
-  return button?.querySelector<HTMLElement>('.phone-nav-dot') || null;
-}
-
-function applyDotAttention(dot: HTMLElement | null, attention: string | boolean) {
-  if (!dot) return;
-  dot.hidden = !attention;
-  if (typeof attention === 'string') dot.dataset.attention = attention;
-  if (typeof attention !== 'string') delete dot.dataset.attention;
-}
-
-function syncMoreAttention() {
-  const nestedLevels: (string | boolean)[] = [];
-  for (const panel of panels) {
-    if (unavailableScreenIds.has(panel.id)) continue;
-    const attention = screenAttentionById.get(panel.id) || false;
-    if (panel.isNavScreen) {
-      applyDotAttention(dotOf(navButtonById.get(panel.id)), attention);
-      continue;
-    }
-    nestedLevels.push(attention);
-    applyDotAttention(dotOf(menuButtonById.get(panel.id)), attention);
-  }
-  applyDotAttention(dotOf(moreButtonEl), pickStrongestAttention(nestedLevels));
-}
-
-function buildMoreMenu() {
-  const menu = el('div', 'phone-nav-more-menu');
-  menu.hidden = true;
-  for (const panel of panels) {
-    if (panel.isNavScreen) continue;
-    const btn = buildNavButton(panel.label, panel.iconPath, 'phone-nav-menu-item', 'phone-nav-dot phone-nav-menu-dot');
-    btn.dataset.screen = panel.id;
-    btn.hidden = unavailableScreenIds.has(panel.id);
-    btn.addEventListener('click', () => {
-      setMoreMenuOpen(false);
-      showScreen(panel.id);
-    });
-    menuButtonById.set(panel.id, btn);
-    menu.appendChild(btn);
-  }
-  return menu;
+function isScreenUnavailable(screenId: string) {
+  return shellView.peek().unavailableIds.includes(screenId);
 }
 
 function setMoreMenuOpen(isOpen: boolean) {
-  if (!moreMenuEl || !moreButtonEl) return;
-  moreMenuEl.hidden = !isOpen;
-  moreButtonEl.setAttribute('aria-expanded', String(isOpen));
+  shellView.update((view) => (view.isMoreMenuOpen === isOpen ? view : { ...view, isMoreMenuOpen: isOpen }));
 }
 
 function isMoreMenuOpen() {
-  return !!moreMenuEl && !moreMenuEl.hidden;
+  return shellView.peek().isMoreMenuOpen;
 }
 
-function buildNav() {
-  const nav = el('nav', 'phone-nav');
-  nav.setAttribute('aria-label', 'Screens');
-  for (const screen of NAV_SCREENS) {
-    const btn = buildNavButton(screen.label, screen.iconPath);
-    btn.dataset.screen = screen.id;
-    btn.addEventListener('click', () => showScreen(screen.id));
-    navButtonById.set(screen.id, btn);
-    nav.appendChild(btn);
-  }
-  for (const panel of panels) {
-    if (!panel.isNavScreen) continue;
-    const btn = buildNavButton(panel.label, panel.iconPath);
-    btn.dataset.screen = panel.id;
-    btn.hidden = unavailableScreenIds.has(panel.id);
-    btn.addEventListener('click', () => showScreen(panel.id));
-    navButtonById.set(panel.id, btn);
-    nav.appendChild(btn);
-  }
-  moreButtonEl = buildNavButton('More', MORE_ICON_PATH);
-  moreButtonEl.setAttribute('aria-expanded', 'false');
-  moreButtonEl.addEventListener('click', () => setMoreMenuOpen(!isMoreMenuOpen()));
-  nav.appendChild(moreButtonEl);
-  moreMenuEl = buildMoreMenu();
-  nav.appendChild(moreMenuEl);
-  return nav;
+function menuPanelIdsOf(orderedPanels: readonly PhonePanel<AdoptableElement>[]) {
+  return orderedPanels.filter((panel) => !panel.isNavScreen).map((panel) => panel.id);
 }
 
-function wrapScreen(id: string, label: string, contentEl: HTMLElement | null | undefined) {
-  const section = el('section', 'phone-screen');
-  section.dataset.screen = id;
-  section.setAttribute('aria-label', label);
-  section.hidden = true;
-  if (contentEl) section.appendChild(contentEl);
-  screenElById.set(id, section);
-  return section;
+function navButtonOf(panel: PhonePanel<AdoptableElement>): PhoneNavButton {
+  return { id: panel.id, label: panel.label, iconPath: panel.iconPath, dot: 'attention' };
 }
 
 function build() {
@@ -203,27 +125,40 @@ function build() {
   terminalScreen = createTerminalScreen({ onBack: goBackFromSession });
   onSessionPageChange(syncPhoneHistory);
 
-  const screens = el('div', 'phone-screens');
-  const contentByScreenId: Record<string, HTMLElement | null> = {
-    [BOARD]: boardScreen.el,
-    [TERMINAL]: terminalScreen.el,
-  };
-  for (const screen of NAV_SCREENS) {
-    screens.appendChild(wrapScreen(screen.id, screen.label, contentByScreenId[screen.id]));
-  }
-  for (const page of sessionPages()) screens.appendChild(wrapScreen(page.id, page.label, buildPageScreen(page)));
-  for (const panel of panels) {
-    const mountEl = el('div', `phone-panel phone-${panel.id}`);
-    panelMountElById.set(panel.id, mountEl);
-    screens.appendChild(wrapScreen(panel.id, panel.label, mountEl));
-  }
-
-  shellEl = el('div', 'phone-shell');
-  shellEl.id = 'phone-shell';
-  noticeSlotEl = el('div', 'phone-notice-slot');
-  shellEl.append(noticeSlotEl, screens, buildNav());
+  const screens: PhoneShellScreen[] = [
+    { id: BOARD, label: NAV_SCREENS[0].label, content: boardScreen.el },
+    { id: TERMINAL, label: NAV_SCREENS[1].label, content: terminalScreen.el },
+    ...sessionPages().map((page): PhoneShellScreen => ({ id: page.id, label: page.label, content: 'page' })),
+    ...panels.map((panel): PhoneShellScreen => ({ id: panel.id, label: panel.label, content: 'panel' })),
+  ];
+  for (const screen of screens) screenIds.add(screen.id);
+  for (const page of sessionPages()) pageScreenIds.add(page.id);
+  shellView.update((view) => ({ ...view, menuPanelIds: menuPanelIdsOf(panels) }));
+  const slots = mountPhoneShellView({
+    state: shellView,
+    screens,
+    navButtons: [
+      { id: BOARD, label: NAV_SCREENS[0].label, iconPath: NAV_SCREENS[0].iconPath, dot: 'focus' },
+      { id: TERMINAL, label: NAV_SCREENS[1].label, iconPath: NAV_SCREENS[1].iconPath, dot: 'none' },
+      ...panels.filter((panel) => panel.isNavScreen).map(navButtonOf),
+    ],
+    menuButtons: panels.filter((panel) => !panel.isNavScreen).map(navButtonOf),
+    moreIconPath: MORE_ICON_PATH,
+    rootScreenOf,
+    onShowScreen: showScreen,
+    onMenuItem: (screenId) => {
+      setMoreMenuOpen(false);
+      showScreen(screenId);
+    },
+    onToggleMore: () => setMoreMenuOpen(!isMoreMenuOpen()),
+  });
+  shellEl = slots.shell;
+  noticeSlotEl = slots.noticeSlot;
+  moreButtonEl = slots.moreButton;
+  moreMenuEl = slots.moreMenu;
+  mountElById = slots.mountById;
+  pageBarSlotById = slots.barSlotById;
   document.body.appendChild(shellEl);
-  syncMoreAttention();
 
   window.visualViewport?.addEventListener('resize', syncVisualViewport);
   window.visualViewport?.addEventListener('scroll', syncVisualViewport);
@@ -238,16 +173,6 @@ function build() {
     if (event.key !== 'Escape' || event.defaultPrevented || !isMoreMenuOpen() || isModalOpen()) return;
     setMoreMenuOpen(false);
   });
-}
-
-function buildPageScreen(page: SessionPage) {
-  const pageScreen = el('div', 'phone-page-screen');
-  const barSlot = el('div', 'phone-page-bar-slot');
-  pageBarSlotById.set(page.id, barSlot);
-  const mountEl = el('div', `phone-page phone-page-${page.id}`);
-  pageMountElById.set(page.id, mountEl);
-  pageScreen.append(barSlot, mountEl);
-  return pageScreen;
 }
 
 function goBackFromSession() {
@@ -271,14 +196,14 @@ function placeSessionBar(screenId: string) {
 }
 
 function isPageScreen(screenId: string) {
-  return pageMountElById.has(screenId);
+  return pageScreenIds.has(screenId);
 }
 
 const phonePageHost: SessionPageHost = {
   placement: 'screen',
   sessionId: () => terminalScreen?.getSessionId() ?? null,
   elementFor: (page) => {
-    const mountEl = pageMountElById.get(page.id);
+    const mountEl = mountElById.get(page.id);
     if (!mountEl) throw new Error(`Phone page ${page.id} is not built`);
     return mountEl;
   },
@@ -395,16 +320,6 @@ function onPopState(event: PopStateEvent) {
   syncPhoneHistory();
 }
 
-function syncCurrent(buttonById: Map<string, HTMLElement>, screenId: string) {
-  for (const [id, btn] of buttonById) {
-    if (id === screenId) {
-      btn.setAttribute('aria-current', 'page');
-      continue;
-    }
-    btn.removeAttribute('aria-current');
-  }
-}
-
 function openPhonePage(pageId: string) {
   const sessionId = terminalScreen?.getSessionId();
   if (!sessionId) return false;
@@ -413,7 +328,7 @@ function openPhonePage(pageId: string) {
 }
 
 function applyScreen(requestedScreenId: string) {
-  if (!moreButtonEl || !terminalScreen) throw new Error('Phone shell is not built');
+  if (!terminalScreen) throw new Error('Phone shell is not built');
   uiState.dispatch('setPhoneScreen', requestedScreenId);
   const isPageOpened = isPageScreen(requestedScreenId) && openPhonePage(requestedScreenId);
   const isWaitingForSession = isPageScreen(requestedScreenId) && !isPageOpened && !terminalScreen.getSessionId();
@@ -423,19 +338,13 @@ function applyScreen(requestedScreenId: string) {
   if (!isPageScreen(screenId)) closeSessionPage();
   setMoreMenuOpen(false);
   placeSessionBar(screenId);
-  for (const [id, section] of screenElById) {
-    section.hidden = id !== screenId;
-  }
+  shellView.update((view) => ({ ...view, screenId }));
+  flush();
   if (screenId === BOARD && isBoardStale) {
     isBoardStale = false;
     boardScreen?.refresh();
   }
   hooks.onScreenShown?.(screenId);
-  syncCurrent(navButtonById, rootScreenOf(screenId));
-  const isNestedActive = menuButtonById.has(screenId);
-  if (isNestedActive) moreButtonEl.setAttribute('aria-current', 'page');
-  if (!isNestedActive) moreButtonEl.removeAttribute('aria-current');
-  syncCurrent(menuButtonById, screenId);
   if (screenId === TERMINAL) {
     terminalScreen.reveal();
     return;
@@ -448,7 +357,7 @@ function applyScreen(requestedScreenId: string) {
 }
 
 function canShowScreen(screenId: string) {
-  return screenElById.has(screenId) && !unavailableScreenIds.has(screenId);
+  return screenIds.has(screenId) && !isScreenUnavailable(screenId);
 }
 
 function showScreen(screenId: string) {
@@ -459,7 +368,7 @@ function showScreen(screenId: string) {
 
 export function orderPhonePanels(orderedViewIds: readonly string[]) {
   panels.sort((first, second) => orderedViewIds.indexOf(first.id) - orderedViewIds.indexOf(second.id));
-  moreMenuEl?.append(...panels.flatMap((panel) => menuButtonById.get(panel.id) ?? []));
+  shellView.update((view) => ({ ...view, menuPanelIds: menuPanelIdsOf(panels) }));
 }
 
 export function mountPhoneShell(options?: PhoneShellHooks) {
@@ -477,7 +386,7 @@ export function activatePhoneShell({ sessionId, linkedScreenId }: { sessionId?: 
   adoptElement(hooks.noticeStack, noticeSlotEl);
   setSessionPageHost(phonePageHost);
   for (const panel of panels) {
-    adoptElement(panel.el, panelMountElById.get(panel.id));
+    adoptElement(panel.el, mountElById.get(panel.id));
     panel.el.hidden = false;
   }
   syncVisualViewport();
@@ -540,8 +449,8 @@ export function refreshPhoneBoard() {
   const terminalSessionId = terminalScreen.getSessionId();
   const isTerminalSessionGone = !terminalSessionId || !isSessionShown(terminalSessionId);
   if (visibleRootScreen === TERMINAL && isTerminalSessionGone) showScreen(BOARD);
-  const dot = dotOf(navButtonById.get(BOARD));
-  if (dot) dot.hidden = jumpTargetCount(attentionTally.counts) === 0;
+  const isFocusDotShown = jumpTargetCount(attentionTally.counts) > 0;
+  shellView.update((view) => (view.isFocusDotShown === isFocusDotShown ? view : { ...view, isFocusDotShown }));
 }
 
 export function showPhoneSession(sessionId: string) {
@@ -557,19 +466,14 @@ export function showPhoneScreen(screenId: string) {
 }
 
 export function setPhoneScreenAvailable(screenId: string, isAvailable: boolean) {
-  if (isAvailable) unavailableScreenIds.delete(screenId);
-  if (!isAvailable) unavailableScreenIds.add(screenId);
-  const screenButton = menuButtonById.get(screenId) ?? navButtonById.get(screenId);
-  if (screenButton) screenButton.hidden = !isAvailable;
-  const section = screenElById.get(screenId);
-  if (section && !isAvailable) section.hidden = true;
-  syncMoreAttention();
+  const otherUnavailableIds = shellView.peek().unavailableIds.filter((id) => id !== screenId);
+  shellView.update((view) => ({ ...view, unavailableIds: isAvailable ? otherUnavailableIds : [...otherUnavailableIds, screenId] }));
   if (!isAvailable && active && uiState.snapshot().phoneScreen === screenId) showScreen(BOARD);
 }
 
 export function setPhoneScreenAttention(screenId: string, attention: string | boolean | null) {
-  screenAttentionById.set(screenId, typeof attention === 'string' && attention ? attention : attention === true);
-  syncMoreAttention();
+  const level = typeof attention === 'string' && attention ? attention : attention === true;
+  shellView.update((view) => ({ ...view, attentionById: { ...view.attentionById, [screenId]: level } }));
 }
 
 function restoreShownSession() {

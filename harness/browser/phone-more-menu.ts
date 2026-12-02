@@ -121,6 +121,25 @@ async function tabThroughEveryItem(page: Page, place: string) {
   await closeMenu(page);
 }
 
+async function returnRestoresFocus(page: Page) {
+  const screen = 'settings';
+  await tapItemAndLand(page, screen, 'the focus return');
+  const sectionSelector = `section.phone-screen[data-screen="${screen}"]`;
+  const focusTarget = page.locator(`${sectionSelector} button:visible`).last();
+  await focusTarget.focus();
+  const focusLabel = await focusTarget.evaluate((button) => button.textContent?.trim() ?? '');
+  await page.locator('.phone-nav > .phone-nav-item[data-screen="board"]').tap();
+  await page.locator('section.phone-screen[data-screen="board"]').waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
+  await tapItemAndLand(page, screen, 'the focus return');
+  const focusAfterReturn = await page.evaluate((selector) => {
+    const section = document.querySelector<HTMLElement>(selector);
+    const active = document.activeElement;
+    return { isInside: !!section && !section.hidden && active instanceof HTMLElement && section.contains(active), label: active?.textContent?.trim() ?? '' };
+  }, sectionSelector);
+  assert.ok(focusAfterReturn.isInside, `returning to ${screen} puts focus back inside its shown section`);
+  assert.equal(focusAfterReturn.label, focusLabel, `returning to ${screen} restores focus to the control it left on`);
+}
+
 export async function verifyPhoneMoreMenuReach(page: Page, captureDirectory: string, capturePrefix: string): Promise<string> {
   const originalViewport = page.viewportSize();
   assert.ok(originalViewport, 'the page has a viewport');
@@ -139,5 +158,6 @@ export async function verifyPhoneMoreMenuReach(page: Page, captureDirectory: str
   await tapItemAndLand(page, (await menuScreens(page))[0], `${LANDSCAPE.name} under a notice`);
   await dismissOrdinaryNotice(page);
   await resizeShell(page, originalViewport);
-  return `with ${itemCount} items listed, the first and last More menu items land on their views and Tab reaches every item at ${PHONE_SIZES.map((size) => size.name).join(', ')}, and the first item taps through over a notice`;
+  await returnRestoresFocus(page);
+  return `with ${itemCount} items listed, the first and last More menu items land on their views and Tab reaches every item at ${PHONE_SIZES.map((size) => size.name).join(', ')}, and the first item taps through over a notice, and returning to settings restores its focus`;
 }
