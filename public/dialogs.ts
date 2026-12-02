@@ -1,18 +1,19 @@
-import { createActionStatus, DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from './action-status.ts';
+import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from './action-status.ts';
 import { sendControlRequest } from './control-ws.ts';
 import { onSettingsPayloadChanged } from './state/collections/settings.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
 import type { InstallDetail } from '#shared/contracts/control-messages.ts';
 import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
-import { el, writeClipboardText } from './dom-helpers.ts';
+import { el } from './dom-helpers.ts';
 import { createSandboxedFrame } from './sandboxed-frame.ts';
 import { button } from './ui/button.ts';
 import { emptyState } from './ui/empty-state.ts';
-import { radio } from './ui/checkbox.ts';
-import { field } from './ui/field.ts';
 import { applyDialogAria, buildDialogShell, createModalOverlay } from './session-card/modal.ts';
 import { mountAddSessionPicker } from './add-session/AddSessionPicker.tsx';
 import { mountAgentSignInDialog } from './dialogs/AgentSignInDialog.tsx';
+import { mountInstallDetailsDialog } from './dialogs/InstallDetailsDialog.tsx';
+import { mountRemoteSetupDialog } from './dialogs/RemoteSetupDialog.tsx';
+import type { InstalledAgentList } from './dialogs/RemoteSetupDialog.tsx';
 import type { AgentSignInView, SignInLogin } from './dialogs/AgentSignInDialog.tsx';
 import { createSyncedSignal } from './ui/store-signal.ts';
 import agentAccountAddAction from './state/actions/agent-account-add.ts';
@@ -137,71 +138,37 @@ export function openAgentAccountDialog(agent: ConnectableAgent, existingAccountI
   });
 }
 
+const REMOTE_SETUP_TITLE_ID = 'remote-setup-title';
+
+async function loadInstalledAgents(): Promise<InstalledAgentList> {
+  try {
+    const reply = await sendControlRequest('list-agents', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
+    if (reply.type !== 'agents-listed') return { kind: 'failed', text: 'The agent list did not load.' };
+    const agents = reply.agents.flatMap((agent) => {
+      const parsedAgent = ConnectableAgent.safeParse(agent.id);
+      if (!parsedAgent.success || !agent.resolvable) return [];
+      return [{ id: parsedAgent.data, label: agent.label }];
+    });
+    return { kind: 'loaded', agents };
+  } catch (reason) {
+    return { kind: 'failed', text: `The server did not answer (${requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)}).` };
+  }
+}
+
 export function openRemoteSetupDialog() {
-  const { dialog, close, actions, btnCancel } = buildDialogShell({ title: 'Set up a remote host' });
-  const warning = el('p', 'dialog-hint', 'The setup session uses your ssh keys. It runs commands on the remote host over ssh and asks before each one. Glimmervoid deletes its working folder when the session ends.');
-  const agentChoices = el('div', 'hooks-type-row');
-  agentChoices.setAttribute('role', 'radiogroup');
-  const agentField = field({ label: 'Agent', control: agentChoices });
-  const status = createActionStatus();
-  const startButton = button({ variant: 'primary', label: 'Start setup' });
-  startButton.disabled = true;
-  btnCancel.addEventListener('click', close);
-  actions.append(startButton);
-  dialog.append(warning, agentField.element, status.element, actions);
-  let installedAgents: { id: ConnectableAgent; label: string }[] = [];
-  let chosenAgent: ConnectableAgent | null = null;
-  let isStarting = false;
-
-  function renderAgentChoices() {
-    if (chosenAgent === null || !installedAgents.some((agent) => agent.id === chosenAgent)) chosenAgent = installedAgents[0]?.id ?? null;
-    agentChoices.replaceChildren(...installedAgents.map((agent) => radio({
-      name: 'remote-setup-agent',
-      value: agent.id,
-      label: agent.label,
-      checked: agent.id === chosenAgent,
-      onSelect: () => { chosenAgent = agent.id; },
-    }).element));
-    if (installedAgents.length === 0) agentChoices.append(el('span', '', 'Install Claude Code or Codex on this machine first.'));
-    startButton.disabled = isStarting || chosenAgent === null;
-  }
-
-  async function loadInstalledAgents() {
-    status.show('busy', 'Checking which agents are installed.');
-    try {
-      const reply = await sendControlRequest('list-agents', {}, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
-      if (reply.type !== 'agents-listed') {
-        status.show('error', 'The agent list did not load.');
-        return;
-      }
-      installedAgents = reply.agents.flatMap((agent) => {
-        const parsedAgent = ConnectableAgent.safeParse(agent.id);
-        if (!parsedAgent.success || !agent.resolvable) return [];
-        return [{ id: parsedAgent.data, label: agent.label }];
-      });
-      status.clear();
-      renderAgentChoices();
-    } catch (reason) {
-      status.show('error', `The server did not answer (${requestFailureText(reason, DEFAULT_REPLY_TIMEOUT_MS)}).`);
-    }
-  }
-
-  startButton.addEventListener('click', async () => {
-    if (chosenAgent === null) return;
-    isStarting = true;
-    startButton.disabled = true;
-    status.show('busy', 'Starting the setup session.');
-    const outcome = await startRemoteSetupAction({ agent: chosenAgent, describeFailure: remoteSetupFailureText });
-    isStarting = false;
-    renderAgentChoices();
-    if (outcome.ok) {
-      close();
-      return;
-    }
-    status.show('error', remoteSetupFailureText(outcome));
+  const { dialog, close } = createModalOverlay();
+  applyDialogAria(dialog, REMOTE_SETUP_TITLE_ID);
+  const agentList = createSyncedSignal<InstalledAgentList>({ kind: 'loading' });
+  mountRemoteSetupDialog(dialog, {
+    titleId: REMOTE_SETUP_TITLE_ID,
+    agentList,
+    start: async (agent) => {
+      const outcome = await startRemoteSetupAction({ agent, describeFailure: remoteSetupFailureText });
+      return outcome.ok ? null : remoteSetupFailureText(outcome);
+    },
+    close,
   });
-
-  void loadInstalledAgents();
+  void loadInstalledAgents().then((list) => { agentList.update(list); });
 }
 
 
@@ -277,28 +244,13 @@ function installDetailsText(sessionName: string, installDetails: readonly Instal
   return [`Session: ${sessionName}`, ...sections].join('\n\n');
 }
 
+const INSTALL_DETAILS_TITLE_ID = 'install-details-title';
+
 export function openInstallDetailsDialog(sessionName: string, installDetails: readonly InstallDetail[]) {
-  const { dialog, close, actions, btnCancel: btnClose } = buildDialogShell({
-    title: 'Dependency install details',
-    dialogClass: 'dialog dialog-report',
-    cancelLabel: 'Close',
-  });
-  const detailsText = installDetailsText(sessionName, installDetails);
-  const copyStatus = el('span', 'dialog-report-meta');
-  copyStatus.setAttribute('role', 'status');
-  const btnCopy = button({ variant: 'secondary', label: 'Copy' });
-  btnCopy.addEventListener('click', () => {
-    const copied = writeClipboardText(detailsText);
-    if (!copied) {
-      copyStatus.textContent = 'Copying is not available here; select the text instead.';
-      return;
-    }
-    void copied.then(() => { copyStatus.textContent = 'Copied.'; }, () => { copyStatus.textContent = 'Could not copy; select the text instead.'; });
-  });
-  actions.prepend(copyStatus, btnCopy);
-  dialog.append(el('pre', 'dialog-report-body', detailsText), actions);
-  btnClose.addEventListener('click', close);
-  requestAnimationFrame(() => btnClose.focus());
+  const { dialog, close } = createModalOverlay({ dialogClass: 'dialog dialog-report' });
+  applyDialogAria(dialog, INSTALL_DETAILS_TITLE_ID);
+  mountInstallDetailsDialog(dialog, { titleId: INSTALL_DETAILS_TITLE_ID, detailsText: installDetailsText(sessionName, installDetails), close });
+  requestAnimationFrame(() => dialog.querySelector<HTMLButtonElement>('[data-action="close-install-details"]')?.focus());
 }
 
 export interface InvestigationDialog {

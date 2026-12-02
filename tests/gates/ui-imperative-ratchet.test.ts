@@ -34,7 +34,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/column-resizer.ts': { el: 0, addEventListener: 6 },
     'public/connection-supervisor.ts': { el: 0, addEventListener: 8 },
     'public/control-ws.ts': { el: 0, addEventListener: 3 },
-    'public/dialogs.ts': { el: 14, addEventListener: 7 },
+    'public/dialogs.ts': { el: 9, addEventListener: 3 },
     'public/dom-helpers.ts': { el: 13, addEventListener: 1 },
     'public/external-link.ts': { el: 0, addEventListener: 2 },
     'public/focus-view/focus-view.ts': { el: 1, addEventListener: 6 },

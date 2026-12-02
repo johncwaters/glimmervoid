@@ -15,7 +15,6 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['notifications/telegram-outbox.ts', 2],
   ['public/boot/connection-screen.ts', 2],
   ['public/control-ws.ts', 3],
-  ['public/dialogs.ts', 1],
   ['public/doc-editor/doc-editor-ui.ts', 4],
   ['public/flying-animals.ts', 3],
   ['public/github/team-review-detail-views.ts', 3],

@@ -126,12 +126,13 @@ html[data-layout="phone"] dialog.dialog {
   gap: 8px;
 }
 
-.dialog-actions:has(.agent-connect-status) {
+.dialog-actions:has(.dialog-action-status),
+.dialog-actions:has(.dialog-action-status-slot) {
   flex-wrap: wrap;
   align-items: center;
 }
 
-.agent-connect-status {
+.dialog-action-status {
   flex: 1 0 100%;
   min-width: 0;
   margin: 0;
@@ -140,9 +141,17 @@ html[data-layout="phone"] dialog.dialog {
   overflow-wrap: anywhere;
 }
 
-.agent-connect-status[data-tone="error"] { color: var(--state-failed); }
+.dialog-action-status[data-tone="error"] { color: var(--state-failed); }
 
-.agent-connect-status[hidden] { display: none; }
+.dialog-action-status[hidden] { display: none; }
+
+.dialog-action-status-slot {
+  flex: 1 0 100%;
+  min-height: 1lh;
+  font-size: var(--type-meta);
+}
+
+.remote-setup-agents { min-height: var(--control-height); }
 
 .resume-dialog {
   width: 520px;

@@ -22,8 +22,18 @@ const SIGN_IN_FAILED_TEXT = 'The sign-in did not go through.';
 const STARTING_TEXT = 'Starting the sign-in.';
 const STOPPING_TEXT = 'Stopping the sign-in.';
 const SENDING_CODE_TEXT = 'Sending the code.';
-const ALLOWED_LABELS = new Set(['Close', 'Stop sign-in', 'Submit code', 'Start sign-in']);
-const SECRET_MARKERS = [VERIFICATION_URL_MARKER, USER_CODE_MARKER, PASTED_CODE_MARKER, STATUS_EMAIL_MARKER, STATUS_PLAN_MARKER, ACCOUNT_PLAN_MARKER];
+const REMOTE_AGENT_LABEL_MARKER = 'harness-remote-agent-marker';
+const REMOTE_HIDDEN_AGENT_MARKER = 'harness-unresolvable-agent-marker';
+const REMOTE_SETUP_REFUSAL_TEXT = 'harness setup refusal';
+const CHECKING_AGENTS_TEXT = 'Checking which agents are installed.';
+const STARTING_SETUP_TEXT = 'Starting the setup session.';
+const INSTALL_SESSION_MARKER = 'harness-install-session-marker';
+const INSTALL_FOLDER_MARKER = '/harness/install-folder-marker';
+const INSTALL_COMMAND_MARKER = 'harness-install-command-marker';
+const INSTALL_OUTPUT_MARKER = 'harness-install-output-marker';
+const COPY_STATUS_TEXTS = new Set(['Copied', 'Copy failed']);
+const ALLOWED_LABELS = new Set(['Close', 'Stop sign-in', 'Submit code', 'Start sign-in', 'Cancel', 'Start setup', 'Copy']);
+const SECRET_MARKERS = [VERIFICATION_URL_MARKER, USER_CODE_MARKER, PASTED_CODE_MARKER, STATUS_EMAIL_MARKER, STATUS_PLAN_MARKER, ACCOUNT_PLAN_MARKER, REMOTE_AGENT_LABEL_MARKER, REMOTE_HIDDEN_AGENT_MARKER, INSTALL_SESSION_MARKER, INSTALL_FOLDER_MARKER, INSTALL_COMMAND_MARKER, INSTALL_OUTPUT_MARKER];
 const UNSHOWN_MARKERS = [STATUS_EMAIL_MARKER, STATUS_PLAN_MARKER, ACCOUNT_PLAN_MARKER];
 const SIGN_IN_COMPONENT_MARK = 'AgentSignIn';
 
@@ -104,7 +114,7 @@ async function visibleButtonLabels(actions: Locator): Promise<string[]> {
 
 async function expectButtons(actions: Locator, expected: readonly string[], stage: string): Promise<void> {
   const labels = await visibleButtonLabels(actions);
-  for (const label of labels) assert.ok(ALLOWED_LABELS.has(label), `${stage}: every button keeps one of the four constant labels (saw ${label})`);
+  for (const label of labels) assert.ok(ALLOWED_LABELS.has(label), `${stage}: every button keeps one of its constant labels (saw ${label})`);
   assert.deepEqual(labels, expected, `${stage}: the buttons shown`);
 }
 
@@ -140,6 +150,103 @@ async function showAccounts(page: Page, faults: ControlFaultController, login: L
   }, { defineCollectionUrl: DEFINE_COLLECTION_URL, seededAccounts: accounts });
 }
 
+function dialogTitled(page: Page, title: string): Locator {
+  return page.locator('.dialog-overlay [role="dialog"]').filter({ has: page.locator('.dialog-title', { hasText: title }) });
+}
+
+async function openFromDialogs(page: Page, opener: 'remote-setup' | 'install-details'): Promise<void> {
+  await page.evaluate(async ({ dialogsUrl, which, installDetail, sessionName }) => {
+    const dialogs = await import(dialogsUrl);
+    if (which === 'remote-setup') {
+      dialogs.openRemoteSetupDialog();
+      return;
+    }
+    dialogs.openInstallDetailsDialog(sessionName, [installDetail]);
+  }, {
+    dialogsUrl: DIALOGS_URL,
+    which: opener,
+    sessionName: INSTALL_SESSION_MARKER,
+    installDetail: { folder: INSTALL_FOLDER_MARKER, command: INSTALL_COMMAND_MARKER, kind: 'failed', searchedPath: '', outputTail: [INSTALL_OUTPUT_MARKER] },
+  });
+}
+
+async function verifyRemoteSetup(page: Page, faults: ControlFaultController, consoleLines: readonly string[], shotPrefix: string): Promise<void> {
+  faults.stubRequestReply('list-agents', () => ({
+    reply: { type: 'agents-listed', agents: [
+      { id: 'claude-code', label: REMOTE_AGENT_LABEL_MARKER, resolvable: true },
+      { id: 'codex', label: REMOTE_HIDDEN_AGENT_MARKER, resolvable: false },
+    ] },
+  }));
+  const setupFrames: Record<string, unknown>[] = [];
+  faults.stubRequestReply('start-remote-setup', (frame, nextSeq) => {
+    setupFrames.push(frame);
+    return { reply: { type: 'start-remote-setup-result', ok: false, error: REMOTE_SETUP_REFUSAL_TEXT, appliedSeq: nextSeq } };
+  });
+  const releaseAgentList = faults.holdReplyUntilReleased('list-agents');
+  await openFromDialogs(page, 'remote-setup');
+  const dialog = dialogTitled(page, 'Set up a remote host');
+  await dialog.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  const actions = dialog.locator('.dialog-actions');
+  const status = actions.locator('.dialog-action-status');
+  const startButton = actions.getByRole('button', { name: 'Start setup', exact: true });
+  await status.filter({ hasText: CHECKING_AGENTS_TEXT }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  assert.equal(await status.getAttribute('data-tone'), 'busy', 'the agent check shows as in progress beside the buttons');
+  await expectButtons(actions, ['Cancel', 'Start setup'], 'remote setup while the agents load');
+  assert.equal(await startButton.isDisabled(), true, 'Start setup waits for the agent list');
+  releaseAgentList();
+  await status.waitFor({ state: 'hidden', timeout: STEP_TIMEOUT_MS });
+  const radios = dialog.locator('input[type="radio"][name="remote-setup-agent"]');
+  assert.equal(await radios.count(), 1, 'only an agent this machine can run is offered');
+  assert.equal(await radios.first().isChecked(), true, 'the one installed agent is chosen');
+  assert.equal(await dialog.getByText(REMOTE_HIDDEN_AGENT_MARKER).count(), 0, 'an agent this machine cannot run is left out');
+  assert.equal(await startButton.isDisabled(), false, 'Start setup is ready once an agent is chosen');
+
+  const releaseSetup = faults.holdReplyUntilReleased('start-remote-setup');
+  await startButton.click();
+  await status.filter({ hasText: STARTING_SETUP_TEXT }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  await expectButtons(actions, ['Cancel', 'Start setup'], 'remote setup starting');
+  assert.equal(await startButton.isDisabled(), true, 'Start setup stays disabled while its request is out');
+  releaseSetup();
+  await status.filter({ hasText: REMOTE_SETUP_REFUSAL_TEXT }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  assert.equal(await status.getAttribute('data-tone'), 'error', 'a refused setup shows as an error beside the buttons');
+  assert.equal(setupFrames.length, 1, 'Start setup sends one request');
+  assert.equal(setupFrames[0]?.agent, 'claude-code', 'the request names the chosen agent');
+  assert.equal(await startButton.isDisabled(), false, 'Start setup is ready again after a refusal');
+  await shootBothSchemes(page, `${shotPrefix}-remote-setup-refused`);
+
+  faults.stubRequestReply('start-remote-setup', (frame, nextSeq) => {
+    setupFrames.push(frame);
+    return { reply: { type: 'start-remote-setup-result', ok: true, error: null, sessionId: 'harness-remote', sessionName: 'remote setup', appliedSeq: nextSeq }, push: { type: 'hooks-updated', count: 0 } };
+  });
+  await startButton.click();
+  await dialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  assert.equal(setupFrames.length, 2, 'a second press sends one more request');
+  await expectMarkersAbsent(page, consoleLines, 'after remote setup');
+}
+
+async function verifyInstallDetails(page: Page, consoleLines: readonly string[], shotPrefix: string): Promise<void> {
+  await openFromDialogs(page, 'install-details');
+  const dialog = dialogTitled(page, 'Dependency install details');
+  await dialog.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  const actions = dialog.locator('.dialog-actions');
+  const report = await textOf(dialog.locator('pre.dialog-report-body'));
+  for (const line of [`Session: ${INSTALL_SESSION_MARKER}`, `Folder: ${INSTALL_FOLDER_MARKER}`, 'Result: install failed', `Command: ${INSTALL_COMMAND_MARKER}`, 'PATH searched: (empty)', `  ${INSTALL_OUTPUT_MARKER}`]) {
+    assert.ok(report.includes(line), `the install report shows its ${line.split(':')[0].trim() || 'output'} line`);
+  }
+  await expectButtons(actions, ['Copy', 'Close'], 'install details');
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Close', null, { timeout: STEP_TIMEOUT_MS });
+  await actions.getByRole('button', { name: 'Copy', exact: true }).click();
+  const copyStatus = actions.locator('[role="status"]');
+  await copyStatus.filter({ hasText: /\S/ }).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  const copyText = await textOf(copyStatus);
+  assert.ok(COPY_STATUS_TEXTS.has(copyText), `Copy says how it went beside the button (saw ${copyText})`);
+  await expectButtons(actions, ['Copy', 'Close'], 'install details after Copy');
+  await shootBothSchemes(page, `${shotPrefix}-install-details`);
+  await actions.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  await expectMarkersAbsent(page, consoleLines, 'after install details');
+}
+
 export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<SignInCheckResult> {
   const { page, faults, shotPrefix } = options;
   const consoleLines: string[] = [];
@@ -157,7 +264,7 @@ export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<Si
     await dialog.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
     const actions = dialog.locator('.dialog-actions');
     const state = dialog.locator('#agent-connect-state');
-    const status = dialog.locator('.agent-connect-status');
+    const status = dialog.locator('.dialog-action-status');
     assert.equal(await textOf(dialog.locator('#agent-connect-title')), `Sign in to ${LABEL_MARKER}`, 'the title names the account');
     assert.equal(await dialog.getAttribute('aria-labelledby'), 'agent-connect-title', 'the dialog is named by its title');
     assert.equal(await textOf(state), `${LABEL_MARKER} is signed out.`, 'a signed-out account says so');
@@ -265,7 +372,9 @@ export async function verifyAgentSignIn(options: AgentSignInOptions): Promise<Si
     await dialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
     await expectMarkersAbsent(page, consoleLines, 'after close');
     assert.equal(componentErrors.length, 0, 'the sign-in dialog logs no error');
-    return { ok: true, detail: 'signed out, in flight, device code, pasted code refused, stopped to signed in, status update dropped, closed' };
+    await verifyRemoteSetup(page, faults, consoleLines, shotPrefix);
+    await verifyInstallDetails(page, consoleLines, shotPrefix);
+    return { ok: true, detail: 'signed out, in flight, device code, pasted code refused, stopped to signed in, status update dropped, closed; remote setup loading, refused, started; install details shown, copied, closed' };
   } catch (error) {
     return { ok: false, detail: withoutMarkers(error instanceof Error ? error.message : String(error)) };
   } finally {

@@ -112,7 +112,7 @@ function AgentSignInDialog(props: AgentSignInDialogProps): JSX.Element {
         </div>
       </Show>
       <div class="dialog-actions">
-        <ActionStatusLine tone={statusTone()} text={statusText()} class="agent-connect-status" />
+        <ActionStatusLine tone={statusTone()} text={statusText()} class="dialog-action-status" />
         <Button variant="secondary" label="Close" action="close-agent-sign-in" onClick={() => props.actions.close()} />
         <Show when={isConnecting()}>
           <Button variant="secondary" label="Stop sign-in" action="stop-agent-sign-in" disabled={isInFlight('stop')} onClick={() => { void run('stop', props.actions.cancel); }} />
