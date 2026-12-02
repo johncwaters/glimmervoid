@@ -4,7 +4,6 @@ import { STATE_ICONS } from '#shared/state-icons.ts';
 import { STATES } from '#shared/states.ts';
 import { el, query } from './dom-helpers.ts';
 import { createPressable } from './ui/pressable.ts';
-import { passedOnReasonFor } from './session-card/manager-decisions.ts';
 import type { AttentionCounts, AttentionKind, AttentionTile } from './attention-core.ts';
 import { ATTENTION_TILE_SIZES_PX, attentionSummaryText, fitAttentionTiles } from './attention-core.ts';
 import { paintStatusIcon } from './status-icon.ts';
@@ -231,13 +230,10 @@ function buildTile(banner: HTMLElement, sessionId: string) {
   return tile;
 }
 
-function paintTile(tile: HTMLSpanElement, { id, kind, name }: AttentionTile, isHead: boolean) {
+function paintTile(tile: HTMLSpanElement, { kind, name }: AttentionTile, isHead: boolean) {
   tile.dataset.kind = kind;
   tile.toggleAttribute('data-head', isHead);
-  const passedOnReason = kind === 'waiting' ? passedOnReasonFor(id) : null;
-  tile.toggleAttribute('data-passed-on', passedOnReason !== null);
-  const label = passedOnReason === null ? `${name}, ${NEED_WORDS_BY_KIND[kind]}` : `${name}, ${NEED_WORDS_BY_KIND[kind]}, passed on: ${passedOnReason}`;
-  writeAttributeIfChanged(tile, 'aria-label', label);
+  writeAttributeIfChanged(tile, 'aria-label', `${name}, ${NEED_WORDS_BY_KIND[kind]}`);
   paintStatusIcon(query(tile, '.attention-tile-icon'), ICON_BY_KIND[kind]);
 }
 

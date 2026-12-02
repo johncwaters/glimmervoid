@@ -20,7 +20,6 @@ interface FocusRailEvents {
 
 interface FocusRailProps {
   head: HTMLElement;
-  ledger: HTMLElement;
   statusLegend: HTMLElement;
   isStatusKeyInitiallyOpen: boolean;
   groups: readonly FocusRailGroup<HTMLElement>[];
@@ -47,7 +46,6 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
   return (
     <>
       {props.head}
-      {props.ledger}
       <details class="rail-section rail-status-key" open={props.isStatusKeyInitiallyOpen} onToggle={(event) => props.events.onStatusKeyToggle(event.currentTarget.open)}>
         <summary class="rail-section-summary">Status key</summary>
         {props.statusLegend}

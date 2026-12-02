@@ -2,7 +2,6 @@ import type { SessionState } from '#shared/states.ts';
 import { ownerIdOf } from '#shared/parent-link.ts';
 import { KILLABLE_STATES, RESTARTABLE_STATES, STATES } from '#shared/states.ts';
 import { requestSessionRemoval } from '../session-actions.ts';
-import setSessionQuestionManagerAction from '../state/actions/set-session-question-manager.ts';
 import snoozeSessionAction from '../state/actions/snooze-session.ts';
 import startSessionAction from '../state/actions/start-session.ts';
 import { openTraceForSession } from '../trace-store.ts';
@@ -27,27 +26,6 @@ let paintLinkedPrs: LinkedPrsPainter | null = null;
 
 export function setLinkedPrsPainter(painter: LinkedPrsPainter) {
   paintLinkedPrs = painter;
-}
-
-export function sessionQuestionManagerOf(card: HTMLElement | null): boolean | null {
-  const questionManagerState = card?.dataset.questionManager;
-  if (questionManagerState === undefined) return null;
-  return questionManagerState === 'on';
-}
-
-export function writeQuestionManager(card: HTMLElement, isQuestionManagerOn: boolean | null) {
-  if (isQuestionManagerOn === null) {
-    delete card.dataset.questionManager;
-    return;
-  }
-  card.dataset.questionManager = isQuestionManagerOn ? 'on' : 'off';
-}
-
-export function setSessionQuestionManager(sessionId: unknown, isQuestionManagerOn: boolean | null) {
-  const ui = findSessionUi(sessionId);
-  if (!ui) return;
-  writeQuestionManager(ui.card, isQuestionManagerOn);
-  ui.menu.refresh();
 }
 
 function snoozeSession(ui: SessionUi, sessionId: string) {
@@ -81,9 +59,6 @@ function restartSession(ui: SessionUi, sessionId: string) {
 const RUN_BY_ACTION: Readonly<Record<SessionMenuAction, (ui: SessionUi, sessionId: string) => void>> = {
   'session-workspace-repos': (_ui, sessionId) => openWorkspaceReposDialog(sessionId),
   'session-wakes': (_ui, sessionId) => openSessionWakes(sessionId),
-  'session-question-manager': (ui, sessionId) => {
-    void showSessionActionFailure(sessionId, setSessionQuestionManagerAction({ id: sessionId, isOn: sessionQuestionManagerOf(ui.card) !== true }));
-  },
   'session-pull-requests': (_ui, sessionId) => showLinkPullRequestDialog({ sessionId, paintLinkedPrs: (list) => paintLinkedPrs?.(list, sessionId) }),
   'session-switch-account': (_ui, sessionId) => openSwitchAccountDialog(sessionId),
   'session-change-model': (_ui, sessionId) => openSwitchModelDialog(sessionId),
@@ -109,7 +84,6 @@ export function sessionMenuEntriesOf(sessionId: string): SessionMenuEntry[] {
     removeLabel: removeActionLabel(ui.agent),
     isShell,
     isWorkspace: ui.card.dataset.workspace !== undefined,
-    isQuestionManagerOn: sessionQuestionManagerOf(ui.card),
     hasWakes: hasPendingWakes(sessionId),
     canSwitchAccount: canSwitchSessionAccount(ui),
     canSwitchModel: canSwitchSessionModel(sessionId),

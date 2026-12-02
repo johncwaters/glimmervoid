@@ -49,17 +49,6 @@
 }
 .session-row.focused .session-row-name { color: var(--accent); }
 
-.session-row[data-manager-answered] .session-row-glyph { position: relative; }
-.session-row[data-manager-answered] .session-row-glyph::after {
-  content: '';
-  position: absolute;
-  top: calc(50% - 9px);
-  right: -4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 .session-row-glyph, .phone-terminal-glyph { flex: 0 0 12px; display: grid; place-items: center; width: 12px; height: 12px; color: var(--st, var(--text-muted)); }
 .session-row > .session-row-glyph { height: var(--row-line); margin-top: var(--second-line-top, 0px); }
 @property --status-icon-blend { syntax: '<percentage>'; inherits: true; initial-value: 100%; }

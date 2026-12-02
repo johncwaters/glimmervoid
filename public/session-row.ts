@@ -21,7 +21,6 @@ import { CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
 import { createPrStatusIcon } from './github/pr-status-icon.ts';
 import type { ActivatableSignal } from './signal.ts';
 import { paintAgentMark } from './session-card/agent-mark.ts';
-import { unseenManagerAnswersFor } from './session-card/manager-decisions.ts';
 
 export type SessionRowRefs = ReturnType<typeof buildSessionRow>['refs'];
 type SessionRowSignalSource = (sessionId: string) => ActivatableSignal[];
@@ -364,9 +363,7 @@ export function paintSessionRow(
   writeTextIfChanged(refs.elapsed, sessionElapsedText(ui));
   const ownershipText = paintSessionRowOwnership(row, ui);
   paintSessionRowAttentionTab(row, refs.attentionTab, attentionPosition);
-  const hasUnseenAnswer = row.dataset.id !== undefined && unseenManagerAnswersFor(row.dataset.id).length > 0;
-  row.toggleAttribute('data-manager-answered', hasUnseenAnswer);
-  const accessibleLabel = sessionRowAccessibleLabel({ name, taskTitle: ui.taskTitle, statusLabel, ownershipText, attentionPosition, hasUnseenAnswer });
+  const accessibleLabel = sessionRowAccessibleLabel({ name, taskTitle: ui.taskTitle, statusLabel, ownershipText, attentionPosition });
   writeAttributeIfChanged(row, 'aria-label', accessibleLabel);
   return statusLabel;
 }

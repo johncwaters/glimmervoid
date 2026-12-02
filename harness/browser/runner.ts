@@ -1855,7 +1855,7 @@ export async function runCase({
       return passedOutcome('agent-sign-in', check.detail);
     }
     if (step.kind === 'assert-attention') {
-      const check = await verifyAttention({ page: viewer.page, faults: viewer.controlFaults, shotPrefix: path.join(artifacts.shotsDir, key) });
+      const check = await verifyAttention({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
       if (!check.ok) return failedOutcome('attention', check.detail);
       return passedOutcome('attention', check.detail);
     }

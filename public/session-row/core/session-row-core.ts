@@ -37,8 +37,8 @@ export function attentionTabText(attentionPosition: number | null): string {
   return attentionPosition === null ? '' : String(attentionPosition);
 }
 
-export function sessionRowAccessibleLabel(parts: { name: string; taskTitle: string | null | undefined; statusLabel: string; ownershipText: string | null; attentionPosition: number | null; hasUnseenAnswer: boolean }): string {
-  return [parts.name, parts.taskTitle, parts.statusLabel, parts.ownershipText, attentionPositionText(parts.attentionPosition), parts.hasUnseenAnswer ? 'answered for you' : ''].filter(Boolean).join(', ');
+export function sessionRowAccessibleLabel(parts: { name: string; taskTitle: string | null | undefined; statusLabel: string; ownershipText: string | null; attentionPosition: number | null }): string {
+  return [parts.name, parts.taskTitle, parts.statusLabel, parts.ownershipText, attentionPositionText(parts.attentionPosition)].filter(Boolean).join(', ');
 }
 
 export function boardRowAccessibleLabel(title: string, connectedSessionName: string | null): string {

@@ -13,7 +13,6 @@ import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/session-p
 import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
 import { setSessionSaneYolo } from '../session-card/card-dom.ts';
-import { sessionQuestionManagerOf, setSessionQuestionManager } from '../session-card/session-menu.ts';
 import { handleDebugStateRefresh } from '../session-card/card-debug.ts';
 import { resetSessionModelSelections, setSessionAccountId, setSessionModelSelection, setSessionWorkingDirectory } from '../session-card/card-model.ts';
 import { buildSessionCardOptions } from '../session-card/card-options-core.ts';
@@ -21,8 +20,7 @@ import { attentionTally, sessionName, sessionUIs } from '../session-card/card-re
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { applyState, createSessionCard, hasSession, removeSessionCard, renameSessionCard, seedSessionMergeStatus, setSessionAgent, setSessionAgents, setSessionMergeStatus, setSessionPrompt, setSessionTaskTitle, setSessionUnseenOutcome, setSessionUsageLimit, setSessionWorktree, updateAttentionTitle } from '../session-card/lifecycle.ts';
 import { setSessionAccount } from '../session-card/card-account.ts';
-import { closeAnsweredPassedLine, forgetAttentionNotes, forgetManagerDecisions, setSessionAttentionNotes, setSessionFailureReason } from '../session-card/card-problems.ts';
-import { addManagerDecision, seedManagerDecisions, setManagerSeenSeq } from '../session-card/manager-decisions.ts';
+import { forgetAttentionNotes, setSessionAttentionNotes, setSessionFailureReason } from '../session-card/card-problems.ts';
 import { reconnectDataWs } from '../session-card/terminal-data-socket.ts';
 import { refreshSettingsStatus } from '../settings/settings-panel-bridge.ts';
 import { forgetReview, refreshReview } from '../review/review-store.ts';
@@ -71,7 +69,6 @@ function forgetSession(sessionId: string) {
   removeSessionCard(sessionId);
   forgetReview(sessionId);
   forgetSessionLinkedPrs(sessionId);
-  forgetManagerDecisions(sessionId);
   forgetAttentionNotes(sessionId);
 }
 
@@ -104,8 +101,6 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
     setSessionPrompt(s.id, s.pendingPromptKind);
     setSessionUsageLimit(s.id, s.usageLimit);
     setSessionUnseenOutcome(s.id, s.unseenOutcome);
-    seedManagerDecisions(s.id, s.auditLog, s.managerSeenSeq);
-    if (s.passedQuestionSeq === 0) closeAnsweredPassedLine(s.id);
 
   }
   updateAttentionTitle();
@@ -134,7 +129,6 @@ function catchUpExistingCard(row: SnapshotSessionRow) {
   }
   applyState(row.id, row.state, row.stateSince, { workElapsedMs: row.workElapsedMs, workSince: row.workSince });
   setSessionSaneYolo(row.id, !!row.saneYolo);
-  setSessionQuestionManager(row.id, row.isQuestionManagerOn);
   setSessionAccount(row.id, row.accountId);
   if (card && card.dataset.session !== row.name) renameSessionCard(row.id, row.name);
   setSessionWorktree(row.id, row.isWorktree);
@@ -145,7 +139,6 @@ function rebuildSessionCard(sessionId: string, sessionName: string, state: strin
   const wasSelected = getSelectedId() === sessionId;
   removeSessionCard(sessionId);
   forgetReview(sessionId);
-  forgetManagerDecisions(sessionId);
   forgetAttentionNotes(sessionId);
   setSessionLinkedPrs(sessionId, linkedPrs);
   createSessionCard(sessionId, sessionName, state, buildSessionCardOptions(cardFields));
@@ -182,7 +175,7 @@ function rebuildAsDormantCard(msg: SessionStatusMessage) {
 
   const path = card ? card.dataset.path : undefined;
   removeSessionCard(msg.id);
-  createSessionCard(msg.id, msg.session, STATES.DORMANT, buildSessionCardOptions({ skipPerms, saneYolo, isQuestionManagerOn: msg.isQuestionManagerOn ?? sessionQuestionManagerOf(card), worktree: card?.dataset.worktree !== undefined, workspace: card?.dataset.workspace !== undefined, ephemeral: card?.dataset.ephemeral !== undefined, accountId: card?.dataset.accountId ?? null, path, stateSince: msg.timestamp, taskTitle: previousUi?.taskTitle, taskTitleIsCustom: previousUi?.taskTitleIsCustom, parent: previousUi?.parent, isStudioMain: previousUi?.isStudioMain, attentionOwner: previousUi?.attentionOwner }));
+  createSessionCard(msg.id, msg.session, STATES.DORMANT, buildSessionCardOptions({ skipPerms, saneYolo, worktree: card?.dataset.worktree !== undefined, workspace: card?.dataset.workspace !== undefined, ephemeral: card?.dataset.ephemeral !== undefined, accountId: card?.dataset.accountId ?? null, path, stateSince: msg.timestamp, taskTitle: previousUi?.taskTitle, taskTitleIsCustom: previousUi?.taskTitleIsCustom, parent: previousUi?.parent, isStudioMain: previousUi?.isStudioMain, attentionOwner: previousUi?.attentionOwner }));
   setSessionAgent(msg.id, previousUi?.agent, previousUi?.agentDrawsAlternateScreen, previousUi?.hasTerminal);
   carryOverClientSessionFields(msg.id, previousUi);
 }
@@ -216,14 +209,11 @@ function handleSessionStatus(msg: SessionStatusMessage) {
   if (msg.unseenOutcome !== undefined) setSessionUnseenOutcome(msg.id, msg.unseenOutcome);
   if (msg.pendingPromptKind !== undefined) setSessionPrompt(msg.id, msg.pendingPromptKind);
   if (msg.usageLimit !== undefined) setSessionUsageLimit(msg.id, msg.usageLimit);
-  if (msg.managerSeenSeq !== undefined) setManagerSeenSeq(msg.id, msg.managerSeenSeq);
-  if (msg.passedQuestionSeq === 0) closeAnsweredPassedLine(msg.id);
   if (msg.attentionNotes !== undefined) setSessionAttentionNotes(msg.id, msg.attentionNotes);
   if (msg.planGate !== undefined) {
     setSessionPlanGate(msg.id, msg.planGate);
     noteChatPlanGate(msg.id, msg.planGate);
   }
-  if (msg.isQuestionManagerOn !== undefined) setSessionQuestionManager(msg.id, msg.isQuestionManagerOn);
   if (msg.accountId !== undefined) setSessionAccount(msg.id, msg.accountId);
   if (msg.unseenOutcome !== undefined) updateAttentionTitle();
   refreshFavicon(attentionTally.counts);
@@ -305,11 +295,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     setSessionMergeStatus(msg.id, msg.mergeStatus, msg.reason);
     setFocusMergeStatus(msg.id, msg.mergeStatus);
     refreshAttentionSurfaces();
-    return;
-  }
-  if (msg.type === 'session-manager-decision') {
-    addManagerDecision(msg.id, msg.decision);
-    refreshRosterAndAttentionSurfaces();
     return;
   }
   if (msg.type === 'session-worktree-blocked') {

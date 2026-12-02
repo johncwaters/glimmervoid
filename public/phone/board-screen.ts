@@ -7,7 +7,6 @@ import { countAttentionByKind, orderAttentionLine, orderRoster, sessionOrderOf }
 import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { wireBoardRowReorder } from './board-row-reorder.ts';
 import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../attention-banner.ts';
-import { buildAttentionLedger, paintAttentionLedger } from '../attention-ledger.ts';
 import { groupRoster, pickNeighborOfRemoved } from '../focus-view/roster-groups-core.ts';
 import { raceGroupOf } from '../arena/race-store.ts';
 import { rosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
@@ -38,8 +37,6 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     rowFor: (id) => boardRowById.get(id)?.row,
   });
 
-  const ledgerEl = buildAttentionLedger((id) => selectSession(id));
-
   let pendingLandingId: string | null = null;
 
   function openAttentionSession(id: string) {
@@ -60,7 +57,6 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
   const { screen, topBar, list: groupsEl, empty: emptyEl } = mountBoardScreen({
     state: view,
     attentionBanner: attentionEl,
-    attentionLedger: ledgerEl,
     onAdd: quickAddSession,
   });
 
@@ -109,7 +105,6 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     const attentionLine = orderAttentionLine(orderedRows, null);
     const attentionPositionById = new Map(attentionLine.map(({ id }, index) => [id, index + 1]));
     paintAttentionBanner(attentionEl, attentionCounts, attentionLine);
-    paintAttentionLedger(ledgerEl, orderedRows);
 
     const groups = boardGroups.groups.map((group) => ({
       header: rosterGroupHeaderModel(group),

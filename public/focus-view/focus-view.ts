@@ -29,7 +29,6 @@ import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
-import { buildAttentionLedger, paintAttentionLedger } from '../attention-ledger.ts';
 import { buildSessionRow, paintBoardRow, paintSessionRow, paintSessionRowSplit, wrapSessionRow } from '../session-row.ts';
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
@@ -70,7 +69,6 @@ const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 let railEl: HTMLElement | null = null;
 let railHeadEl: HTMLElement | null = null;
-let railLedgerEl: HTMLElement | null = null;
 let centerEl: HTMLElement | null = null;
 let cardSlotEl: HTMLElement | null = null;
 let paneLayout: PaneLayout | null = null;
@@ -177,10 +175,8 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
     rowFor: pillOfSession,
   }, buildNextAttentionKeys());
 
-  railLedgerEl = buildAttentionLedger(focusSession);
   mountFocusRail(mountedRail, {
     head: railHeadEl,
-    ledger: railLedgerEl,
     statusLegend: renderStatusLegend(),
     isStatusKeyInitiallyOpen: isRailStatusKeyOpen(),
     events: {
@@ -901,7 +897,6 @@ function attentionLine() {
 function updateRailHead(rosterOrderedRows: readonly RosterRow[], attentionTiles: readonly AttentionTile[]) {
   if (!railHeadEl) return;
   paintAttentionBanner(railHeadEl, countAttentionByKind(rosterOrderedRows), attentionTiles);
-  if (railLedgerEl) paintAttentionLedger(railLedgerEl, rosterOrderedRows);
 }
 
 export function focusNextAttention() {

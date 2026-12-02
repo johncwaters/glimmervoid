@@ -11,7 +11,6 @@ type BoardViewState = { groups: BoardGroupView[]; isFirstRun: boolean };
 type BoardScreenProps = {
   state: ReturnType<typeof createSyncedSignal<BoardViewState>>;
   attentionBanner: HTMLElement;
-  attentionLedger: HTMLElement;
   onAdd: (path: string | undefined, label: string | undefined) => void;
 };
 
@@ -40,7 +39,6 @@ function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots
         <p class="phone-empty-title" hidden={isFirstRun()}>No sessions</p>
         <p class="phone-empty-desc" hidden={isFirstRun()}>Spawn a session to start watching.</p>
       </div>
-      {props.attentionLedger}
       {props.attentionBanner}
     </>
   );

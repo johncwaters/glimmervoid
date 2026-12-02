@@ -24,7 +24,7 @@ import { setLinkPreviewsEnabled } from './terminal-link-popup.ts';
 import { releaseWebgl } from './webgl-pool.ts';
 import { currentTerminalFontFamily } from '../mono-font.ts';
 import { applyTerminalFontFamily } from '../mono-font-core.ts';
-import { closeCardLines, openManagerDecisionLine } from './card-problems.ts';
+import { closeCardLines } from './card-problems.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
 import { paintAgentMark } from './agent-mark.ts';
 import { paintSessionAccount } from './card-account.ts';
@@ -269,7 +269,6 @@ export function markSessionSeen(sessionId: string) {
   if (!ui) return;
   if (document.visibilityState !== 'visible') return;
   if (!isPhoneLayout() && !document.hasFocus()) return;
-  openManagerDecisionLine(sessionId);
   if (!needsAttention({ state: ui.currentState, unseenOutcome: ui.unseenOutcome })) return;
   void showSessionActionFailure(sessionId, dismissAction({ id: sessionId, expectedState: ui.currentState }));
 }

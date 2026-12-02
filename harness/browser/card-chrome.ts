@@ -16,7 +16,6 @@ const MODULE_URLS = {
   model: '/session-card/card-model.ts',
   debug: '/session-card/card-debug.ts',
   problems: '/session-card/card-problems.ts',
-  managerDecisions: '/session-card/manager-decisions.ts',
   collections: '/state/define-collection.ts',
   settings: '/state/collections/settings.ts',
   accounts: '/state/collections/agent-accounts.ts',
@@ -199,7 +198,6 @@ async function verifyCardLines({ page, sessionId, shotPrefix }: CardChromeOption
   await page.evaluate(async ({ id, urls }) => {
     const { sessionUIs } = await import(urls.registry) as { sessionUIs: Map<string, { currentState: string }> };
     const problems = await import(urls.problems) as Record<string, (...given: unknown[]) => void>;
-    const managerDecisions = await import(urls.managerDecisions) as Record<string, (...given: unknown[]) => void>;
     const ui = sessionUIs.get(id);
     if (!ui) throw new Error(`no card for ${id}`);
     const liveState = ui.currentState;
@@ -207,35 +205,18 @@ async function verifyCardLines({ page, sessionId, shotPrefix }: CardChromeOption
     problems.setSessionFailureReason?.(id, 'The agent exited with code 1');
     ui.currentState = liveState;
     problems.setSessionAttentionNotes?.(id, [{ origin: 'loop-guard', note: 'newest note', at: 2 }, { origin: 'loop-guard', note: 'older note', at: 1 }]);
-    const decision = { ts: 1_700_000_000_000, sessionId: id };
-    managerDecisions.seedManagerDecisions?.(id, [], 0);
-    managerDecisions.addManagerDecision?.(id, { ...decision, seq: 1, outcome: 'answered', by: 'rule', rule: 'Take recommended', answers: { Deploy: 'Yes' } });
-    managerDecisions.addManagerDecision?.(id, { ...decision, seq: 2, outcome: 'escalated', questions: ['Delete the branch'], reason: 'destructive' });
-    problems.openManagerDecisionLine?.(id);
   }, { id: sessionId, urls: MODULE_URLS });
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--card-lines.png` });
   assert.equal(await card.locator('> .session-failure-reason').innerText(), 'The agent exited with code 1');
   assert.match(await card.locator('> .session-attention-note').innerText(), /newest note\s+1 more/);
-  const managerLine = card.locator('> .session-manager-line');
-  assert.match(await managerLine.innerText(), /Passed to you: Delete the branch \(destructive\)\s+1 earlier/);
-  const decisionText = managerLine.getByRole('button', { name: /^Passed to you/ });
-  await decisionText.focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await decisionText.getAttribute('aria-expanded'), 'true', 'Enter on the decision text expands it');
-  const historyButton = managerLine.getByRole('button', { name: 'History' });
-  await historyButton.focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await managerLine.locator('.session-manager-history li').count(), 2, 'History lists both decisions');
-  assert.equal(await historyButton.getAttribute('aria-expanded'), 'true');
-  await page.screenshot({ path: `${shotPrefix}--card-lines-history.png` });
+  const noteDismissButton = card.locator('> .session-attention-note').getByRole('button', { name: 'Dismiss' });
+  await noteDismissButton.focus();
   await callOnCard(page, sessionId, MODULE_URLS.problems, 'setSessionAttentionNotes', [{ origin: 'loop-guard', note: 'third note', at: 3 }]);
-  assert.ok(await historyButton.evaluate((element) => element === document.activeElement), 'a repainted line leaves focus on History');
-  await card.locator('> .session-attention-note').getByRole('button', { name: 'Dismiss' }).click();
+  assert.ok(await noteDismissButton.evaluate((element) => element === document.activeElement), 'a repainted line leaves focus on Dismiss');
+  await noteDismissButton.click();
   await callOnCard(page, sessionId, MODULE_URLS.problems, 'setSessionAttentionNotes', [{ origin: 'loop-guard', note: 'third note', at: 3 }]);
   assert.equal(await card.locator('> .session-attention-note').count(), 0, 'a dismissed note stays dismissed');
-  await managerLine.getByRole('button', { name: 'Dismiss' }).click();
-  await managerLine.waitFor({ state: 'detached', timeout: CHROME_TIMEOUT_MS });
   await callOnCard(page, sessionId, MODULE_URLS.problems, 'setSessionFailureReason', null);
   assert.equal(await card.locator('> .session-failure-reason').count(), 0, 'the failure line leaves with its reason');
 }
@@ -752,7 +733,7 @@ function shownMenuActions(page: Page): Promise<string[]> {
   return page.locator('.session-menu [data-action]').evaluateAll((items) => items.map((item) => item instanceof HTMLElement ? item.dataset.action ?? '' : ''));
 }
 
-function changeMenuCard(page: Page, sessionId: string, change: { state?: string; agent?: string; parent?: unknown; isEphemeral?: boolean; isWorkspace?: boolean; questionManager?: 'on' | 'off' | null }): Promise<void> {
+function changeMenuCard(page: Page, sessionId: string, change: { state?: string; agent?: string; parent?: unknown; isEphemeral?: boolean; isWorkspace?: boolean }): Promise<void> {
   return page.evaluate(async ({ url, id, edit }) => {
     const { sessionUIs } = await import(url) as { sessionUIs: Map<string, MenuCardFields> };
     const ui = sessionUIs.get(id);
@@ -767,7 +748,6 @@ function changeMenuCard(page: Page, sessionId: string, change: { state?: string;
     if (edit.parent !== undefined) ui.parent = edit.parent;
     setFlag('ephemeral', edit.isEphemeral === undefined ? undefined : edit.isEphemeral ? '' : null);
     setFlag('workspace', edit.isWorkspace === undefined ? undefined : edit.isWorkspace ? '' : null);
-    setFlag('questionManager', edit.questionManager);
     ui.menu.refresh();
   }, { url: MODULE_URLS.registry, id: sessionId, edit: change });
 }
@@ -842,35 +822,23 @@ async function verifyMenuItems({ page, sessionId }: CardChromeOptions): Promise<
 }
 
 async function verifyMenuPushes({ page, faults, sessionId }: CardChromeOptions): Promise<void> {
-  await changeMenuCard(page, sessionId, { questionManager: 'off' });
+  await changeMenuCard(page, sessionId, { state: 'IDLE' });
   await openSessionMenu(page);
-  const manager = page.locator('.session-menu [data-action="session-question-manager"]');
-  assert.equal(await manager.getAttribute('aria-checked'), 'false');
-  await manager.focus();
-  await changeMenuCard(page, sessionId, { questionManager: 'on' });
-  await page.waitForTimeout(SETTLE_MS);
-  assert.equal(await manager.getAttribute('aria-checked'), 'true', 'a push changes the checkbox in the open menu');
-  await assertFocusOn(page, 'session-question-manager', 'a push leaves focus on its item');
+  await page.locator('.session-menu [data-action="session-pull-requests"]').focus();
   await changeMenuCard(page, sessionId, { isWorkspace: true });
-  await assertFocusOn(page, 'session-question-manager', 'an added item leaves focus on its item');
-  await changeMenuCard(page, sessionId, { isWorkspace: false, questionManager: 'off' });
+  await assertFocusOn(page, 'session-pull-requests', 'an added item leaves focus on its item');
+  await changeMenuCard(page, sessionId, { isWorkspace: false });
   await page.keyboard.press('Escape');
   await assertSessionMenuGone(page, 'Escape after pushes');
   const sentFrames: unknown[] = [];
-  for (const type of ['set-session-question-manager', 'snooze-session']) {
-    faults.stubRequestReply(type, (frame, nextSeq) => {
-      sentFrames.push(frame.type);
-      return { reply: { type: 'session-action-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } };
-    });
-  }
-  await changeMenuCard(page, sessionId, { state: 'IDLE' });
-  await runMenuItem(page, 'session-question-manager');
-  await page.waitForTimeout(SETTLE_MS);
-  assert.deepEqual(sentFrames, ['set-session-question-manager'], 'Question manager sends its request once');
+  faults.stubRequestReply('snooze-session', (frame, nextSeq) => {
+    sentFrames.push(frame.type);
+    return { reply: { type: 'session-action-result', id: sessionId, ok: false, error: REFUSAL_TEXT, appliedSeq: nextSeq } };
+  });
   await changeMenuCard(page, sessionId, { state: 'IDLE' });
   await runMenuItem(page, 'session-snooze');
   await page.waitForTimeout(SETTLE_MS);
-  assert.deepEqual(sentFrames, ['set-session-question-manager', 'snooze-session'], 'Snooze sends its request once');
+  assert.deepEqual(sentFrames, ['snooze-session'], 'Snooze sends its request once');
   faults.clearStubbedReplies();
 }
 

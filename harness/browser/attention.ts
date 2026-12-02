@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import type { ConsoleMessage, Locator, Page } from 'playwright-core';
-import type { ControlFaultController } from './continuity.ts';
 
 const STEP_TIMEOUT_MS = 10_000;
 const MOTION_SETTLE_MS = 800;
@@ -13,17 +12,13 @@ const WAITING_NAME = 'harness-attention-waiting-marker';
 const FINISHED_NAME = 'harness-attention-finished-marker';
 const FAILED_NAME = 'harness-attention-failed-marker';
 const CROWD_NAME = 'harness-attention-crowd-marker';
-const QUESTION_MARKER = 'harness-attention-question-marker';
-const ANSWER_MARKER = 'harness-attention-answer-marker';
-const RULE_MARKER = 'harness-attention-rule-marker';
 const TYPING_MARKER = 'harness-attention-typing-marker';
 const WAITING_ID = 'harness-attention-waiting';
 const FINISHED_ID = 'harness-attention-finished';
 const FAILED_ID = 'harness-attention-failed';
 const CROWD_IDS = Array.from({ length: 12 }, (_, index) => `harness-attention-crowd-${String(index).padStart(2, '0')}`);
 const TYPING_FIELD_ID = 'harness-attention-typing';
-const ANSWERS_LABEL = 'Answers';
-const MARKERS = [WAITING_NAME, FINISHED_NAME, FAILED_NAME, CROWD_NAME, QUESTION_MARKER, ANSWER_MARKER, RULE_MARKER, TYPING_MARKER];
+const MARKERS = [WAITING_NAME, FINISHED_NAME, FAILED_NAME, CROWD_NAME, TYPING_MARKER];
 const KEYBOARD_REACHABLE = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 const MAIN_MOTION_SIGNATURES = new Set([
   `opacity,transform|${EASE_OUT_EXPO}|{"duration":200}`,
@@ -46,7 +41,6 @@ interface AttentionCheckResult {
 
 interface AttentionOptions {
   page: Page;
-  faults: ControlFaultController;
   shotPrefix: string;
 }
 
@@ -208,10 +202,6 @@ async function keyboardReachable(container: Locator): Promise<string[]> {
     .map((element) => element.className.split(' ').find((name) => name.startsWith('attention-')) ?? element.tagName), KEYBOARD_REACHABLE);
 }
 
-async function answersLabel(ledger: Locator): Promise<string> {
-  return ((await ledger.locator('.attention-ledger-answers').textContent()) ?? '').trim();
-}
-
 async function verifyArrivals(page: Page, banner: Locator, shotPrefix: string): Promise<void> {
   await page.evaluate((fieldId) => {
     const field = document.createElement('input');
@@ -320,36 +310,6 @@ async function verifyKeyboardJump(page: Page, banner: Locator): Promise<void> {
   expectMainMotion(motions, 'keyboard jump');
 }
 
-async function verifyLedger(page: Page, faults: ControlFaultController, ledger: Locator, shotPrefix: string): Promise<void> {
-  faults.stubRequestReply('manager-seen', (frame, nextSeq) => ({ reply: { type: 'session-action-result', id: frame.id, ok: true, error: null, appliedSeq: nextSeq } }));
-  await takeShifts(page);
-  const decision = { kind: 'question-manager', seq: 1, ts: Date.now(), outcome: 'answered', by: 'rule', rule: RULE_MARKER, answers: { [QUESTION_MARKER]: ANSWER_MARKER } };
-  await ingest(page, [{ type: 'session-manager-decision', id: FINISHED_ID, decision }]);
-  await ledger.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
-  await settle(page);
-  const bannerShifts = (await takeShifts(page)).filter((shift) => shift.includes('attention-banner') || shift.includes('attention-tile'));
-  assert.deepEqual(bannerShifts, [], 'an answer arrives: the banner does not move');
-  const answers = ledger.locator('.attention-ledger-answers');
-  assert.equal(((await ledger.locator('.attention-ledger-count').textContent()) ?? '').trim(), '1 answered for you', 'the ledger counts the answer');
-  assert.equal(await answers.getAttribute('aria-expanded'), 'false', 'the answers start folded');
-  assert.equal(await answersLabel(ledger), ANSWERS_LABEL, 'folded: the button keeps its label');
-  assert.deepEqual(await keyboardReachable(ledger), ['attention-ledger-answers'], 'folded: the ledger has one keyboard stop, as on main');
-  await answers.focus();
-  await page.keyboard.press('Enter');
-  const item = ledger.locator('.attention-ledger-item');
-  await item.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
-  assert.equal(await answers.getAttribute('aria-expanded'), 'true', 'the answers open');
-  assert.equal(await answersLabel(ledger), ANSWERS_LABEL, 'open: the button keeps its label');
-  assert.equal(((await item.textContent()) ?? '').trim(), `${FINISHED_NAME}: Answered ${QUESTION_MARKER}: ${ANSWER_MARKER} (${RULE_MARKER})`, 'the answer names its session, question, answer and rule');
-  assert.deepEqual(await keyboardReachable(ledger), ['attention-ledger-answers', 'attention-ledger-item'], 'open: the answers button and each answer are keyboard stops, as on main');
-  await shootBothSchemes(page, `${shotPrefix}-ledger`);
-  await item.focus();
-  await page.keyboard.press('Enter');
-  await ledger.waitFor({ state: 'hidden', timeout: STEP_TIMEOUT_MS });
-  assert.equal(await answers.getAttribute('aria-expanded'), 'false', 'opening an answer folds the list');
-  assert.equal(await answersLabel(ledger), ANSWERS_LABEL, 'after opening an answer: the button keeps its label');
-}
-
 async function showBoard(page: Page, isPhone: boolean): Promise<void> {
   if (!isPhone) return;
   await page.locator('.phone-nav > .phone-nav-item[data-screen="board"]').click();
@@ -357,7 +317,7 @@ async function showBoard(page: Page, isPhone: boolean): Promise<void> {
 }
 
 export async function verifyAttention(options: AttentionOptions): Promise<AttentionCheckResult> {
-  const { page, faults, shotPrefix } = options;
+  const { page, shotPrefix } = options;
   const consoleLines: string[] = [];
   const onConsole = (message: ConsoleMessage): void => { consoleLines.push(message.text()); };
   const onPageError = (error: Error): void => { consoleLines.push(error.message); };
@@ -366,7 +326,6 @@ export async function verifyAttention(options: AttentionOptions): Promise<Attent
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
   const rootSelector = isPhone ? '.phone-board' : '#focus-rail';
   const banner = page.locator(`${rootSelector} .attention-banner`);
-  const ledger = page.locator(`${rootSelector} .attention-ledger`);
   const rowSelector = (id: string) => `${rootSelector} .session-row[data-id="${id}"]`;
   const startingMotion = await reducedMotionPreference(page);
   try {
@@ -380,11 +339,9 @@ export async function verifyAttention(options: AttentionOptions): Promise<Attent
     await verifyLeaveAndPromote(page, banner);
     await verifyReducedMotion(page, banner);
     await verifyKeyboardJump(page, banner);
-    await showBoard(page, isPhone);
-    await verifyLedger(page, faults, ledger, shotPrefix);
     const logged = MARKERS.filter((marker) => consoleLines.some((line) => line.includes(marker)));
     assert.deepEqual(logged.length, 0, `no attention marker reaches the console log the harness keeps (${logged.length} found)`);
-    return { ok: true, detail: 'arrivals keep typing focus, tiles enter and head by kind, tether, overflow, leaving tile gone, promote, reduced motion fades only, keyboard jump flies, ledger opens and opens a session, main motion kept' };
+    return { ok: true, detail: 'arrivals keep typing focus, tiles enter and head by kind, tether, overflow, leaving tile gone, promote, reduced motion fades only, keyboard jump flies, main motion kept' };
   } catch (error) {
     return { ok: false, detail: withoutMarkers(error instanceof Error ? error.message : String(error)) };
   } finally {
@@ -393,6 +350,5 @@ export async function verifyAttention(options: AttentionOptions): Promise<Attent
     await ingest(page, [WAITING_ID, FINISHED_ID, FAILED_ID, ...CROWD_IDS].map((id) => ({ type: 'session-removed', id, session: 'harness' })));
     page.off('console', onConsole);
     page.off('pageerror', onPageError);
-    faults.clearStubbedReplies();
   }
 }

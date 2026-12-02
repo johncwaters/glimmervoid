@@ -11,7 +11,7 @@ import { mountWakeChip } from './WakeChip.tsx';
 import { setSelectedId } from '../review/selection.ts';
 import { findSessionUi } from './card-registry.ts';
 import { beginRename, beginTitleEdit } from './card-titles.ts';
-import { runSessionMenuAction, sessionMenuEntriesOf, writeQuestionManager } from './session-menu.ts';
+import { runSessionMenuAction, sessionMenuEntriesOf } from './session-menu.ts';
 import { nextWakeTextOf, openSessionWakes } from './session-wakes.ts';
 
 export type { CardOptions };
@@ -41,7 +41,6 @@ export function buildCardDOM(sessionId: string, sessionName: string, initialStat
   if (options.workspace) card.dataset.workspace = '';
   if (options.ephemeral) card.dataset.ephemeral = '';
   if (options.accountId) card.dataset.accountId = options.accountId;
-  writeQuestionManager(card, options.isQuestionManagerOn ?? null);
   if (options.path) card.dataset.path = String(options.path);
 
   const header = el('div', 'session-card-header');
