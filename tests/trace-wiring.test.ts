@@ -1308,6 +1308,42 @@ test('a relayed record that is not a trace record leaves one notice naming the a
   assert.match(records[0].kind === 'notice' ? records[0].text : '', /^opencode record refused at vendorSessionId: /);
 });
 
+function usageLimitReached(uuid: string, resetsAtSeconds: number): string {
+  return transcriptLine({
+    type: 'assistant',
+    uuid,
+    parentUuid: null,
+    sessionId: 'vendor-session',
+    timestamp: '2026-08-22T18:47:28.724Z',
+    apiError: 'usage_limit_reached',
+    apiErrorParams: { rate_limit_info: { resetsAt: resetsAtSeconds, rateLimitType: 'five_hour' } },
+    message: { content: [{ type: 'text', text: 'You have hit your limit.' }] },
+  });
+}
+
+test('a Claude usage limit whose reset time no date can hold is refused with a notice, and a valid one still records', async () => {
+  const { configDirectory, projectDirectory } = makeWorkspace('usage-limit-range');
+  const transcriptPath = path.join(projectDirectory, 'vendor-session.jsonl');
+  fs.writeFileSync(transcriptPath, '', 'utf8');
+  const harness = createHarness(configDirectory);
+  await harness.wiring.start();
+  const session = new TestTraceSession('usage-limit-range-session');
+  harness.wiring.attachSession(session);
+  session.emit('claude-session-id', { id: 'vendor-session', vendor: 'claude', transcriptPath });
+  await harness.wiring.whenIdle();
+
+  fs.appendFileSync(transcriptPath, usageLimitReached('valid-limit', 1_900_000_000) + usageLimitReached('past-date-range', 1e13), 'utf8');
+  await harness.poll();
+  await harness.wiring.whenIdle();
+
+  const records = readTrace(harness.tracePath('usage-limit-range-session'));
+  assert.deepEqual(records.map((record) => record.kind), ['session', 'usage_limit', 'notice']);
+  assert.equal(records[1].kind === 'usage_limit' ? records[1].resetsAtMs : null, 1_900_000_000_000);
+  assert.match(records[2].kind === 'notice' ? records[2].text : '', /record refused at resetsAtMs: /);
+  await harness.wiring.stop();
+  fs.rmSync(configDirectory, { recursive: true, force: true });
+});
+
 test('a full-length hook message that grows when its secret is masked is clipped, not refused', async () => {
   const { configDirectory } = makeWorkspace('masked-hook-message');
   const harness = createHarness(configDirectory);

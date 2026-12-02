@@ -154,8 +154,10 @@ export const AgentDoneRequest = z.object({
     .max(DONE_MEANS_MAX_LINES, { error: `done takes at most ${DONE_MEANS_MAX_LINES} lines` }),
 }).strict();
 
+const MAX_DATE_MS = 8.64e15;
+
 export const UsageLimit = z.object({
-  resetsAtMs: z.number().finite(),
+  resetsAtMs: z.number().min(0).max(MAX_DATE_MS),
   window: z.string().min(1).max(40),
 });
 export type UsageLimit = z.infer<typeof UsageLimit>;
