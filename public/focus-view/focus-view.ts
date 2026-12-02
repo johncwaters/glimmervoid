@@ -64,6 +64,7 @@ interface PlacedRailGroup {
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 let railEl: HTMLElement | null = null;
+let railHostEl: HTMLElement | null = null;
 let railHeadEl: HTMLElement | null = null;
 let centerEl: HTMLElement | null = null;
 let cardSlotEl: HTMLElement | null = null;
@@ -82,6 +83,7 @@ let placedRailGroups: PlacedRailGroup[] = [];
 let pressedPane: Pane = 'terminal';
 const railGroups = createSyncedSignal<readonly FocusRailGroup<SessionRowView>[]>([]);
 const isUnsplitOver = createSyncedSignal(false);
+const isFoldMotion = createSyncedSignal(false);
 let unsplitAfterSessionId: string | null = null;
 let emptyEl: HTMLElement | null = null;
 let emptyTitleEl: HTMLElement | null = null;
@@ -107,10 +109,9 @@ const FOLD_MOTION_MS = 300;
 let foldMotionTimer: ReturnType<typeof setTimeout> | undefined;
 
 function markFoldMotion() {
-  if (!railEl) return;
-  railEl.dataset.foldMotion = 'true';
+  isFoldMotion.update(true);
   clearTimeout(foldMotionTimer);
-  foldMotionTimer = setTimeout(() => { if (railEl) delete railEl.dataset.foldMotion; }, FOLD_MOTION_MS);
+  foldMotionTimer = setTimeout(() => { isFoldMotion.update(false); }, FOLD_MOTION_MS);
 }
 
 function toggleProjectFold(projectKey: string) {
@@ -177,25 +178,22 @@ export function isFocusActive() { return active; }
 
 export function getFocusedSessionId() { return uiState.snapshot().focusedSessionId; }
 
-export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | null; center: HTMLElement | null; resizer: HTMLElement | null }) {
-  railEl = rail;
+export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLElement | null; center: HTMLElement | null; resizer: HTMLElement | null }) {
+  railHostEl = railHost;
   centerEl = center;
-  if (!railEl || !centerEl) return;
-  const mountedRail = railEl;
+  if (!railHostEl || !centerEl) return;
+  const mountedRailHost = railHostEl;
   const mountedCenter = centerEl;
-  wireRailResizer(resizer);
-
-  mountedRail.removeAttribute('role');
-  mountedRail.removeAttribute('aria-label');
-  mountedRail.setAttribute('aria-keyshortcuts', railAriaKeyShortcuts(SHORTCUT_PLATFORM));
 
   railHeadEl = buildAttentionBanner({
     onJump: focusNextAttention,
     rowFor: pillOfSession,
   }, buildNextAttentionKeys());
 
-  mountFocusRail(mountedRail, {
+  mountFocusRail(mountedRailHost, {
     head: railHeadEl,
+    keyShortcuts: railAriaKeyShortcuts(SHORTCUT_PLATFORM),
+    railRef: (rail) => { railEl = rail; },
     statusLegend: renderStatusLegend(),
     isStatusKeyInitiallyOpen: isRailStatusKeyOpen(),
     events: {
@@ -209,6 +207,10 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
       onDragOver: onRowDragOver,
       onDragLeave: onRowDragLeave,
       onDrop: onRowDrop,
+      onRailClick,
+      onRailKeyDown,
+      onRailDragOver,
+      onRailDrop,
     },
     rows: {
       onPress: pressRailRow,
@@ -217,7 +219,8 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
       onRowMounted: (sessionId, row) => { pillById.set(sessionId, row); },
       onItemMounted: (sessionId, item) => { pillItemById.set(sessionId, item); },
     },
-  }, railGroups.read, isUnsplitOver.read, railTabStop.read);
+  }, railGroups.read, isUnsplitOver.read, railTabStop.read, isFoldMotion.read);
+  wireRailResizer(resizer);
 
   emptyEl = el('div', 'focus-empty');
   emptyEl.innerHTML = '<p class="focus-empty-title"></p>'
@@ -244,11 +247,6 @@ export function mountFocusView({ rail, center, resizer }: { rail: HTMLElement | 
     refreshFocusRoster();
     if (wasBoardCentered && centeredBoardId === null) restoreFocusedSession();
   });
-
-  mountedRail.addEventListener('click', onRailClick);
-  mountedRail.addEventListener('keydown', onRailKeydown);
-  mountedRail.addEventListener('dragover', onRailDragOver);
-  mountedRail.addEventListener('drop', onRailDrop);
 }
 
 function noteBoardConnections() {
@@ -441,11 +439,11 @@ const RAIL_BOUNDS = { minPx: 280, maxPx: 480 };
 const RAIL_KEY_STEP_PX = 16;
 
 function wireRailResizer(resizer: HTMLElement | null) {
-  if (!resizer || !railEl) return;
+  if (!resizer || !railEl || !railHostEl) return;
   wireColumnResizer({
     resizer,
     column: railEl,
-    widthHost: railEl,
+    widthHost: railHostEl,
     widthProperty: '--rail-width',
     bounds: RAIL_BOUNDS,
     keyStepPx: RAIL_KEY_STEP_PX,
@@ -459,7 +457,7 @@ function onRailClick(event: MouseEvent) {
   if (pressedGroupKey) toggleProjectFold(pressedGroupKey);
 }
 
-function onRailKeydown(e: KeyboardEvent) {
+function onRailKeyDown(e: KeyboardEvent) {
   if (e.key === 'Delete' || e.key === 'Backspace') {
     const target = e.target instanceof HTMLElement ? e.target : null;
     const id = target?.dataset.id;

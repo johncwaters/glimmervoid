@@ -18,6 +18,10 @@ interface FocusRailEvents {
   onDragOver: (event: DragEvent) => void;
   onDragLeave: (event: DragEvent) => void;
   onDrop: (event: DragEvent) => void;
+  onRailClick: (event: MouseEvent) => void;
+  onRailKeyDown: (event: KeyboardEvent) => void;
+  onRailDragOver: (event: DragEvent) => void;
+  onRailDrop: (event: DragEvent) => void;
 }
 
 interface FocusRailRowEvents {
@@ -32,6 +36,9 @@ interface FocusRailProps {
   head: HTMLElement;
   statusLegend: HTMLElement;
   isStatusKeyInitiallyOpen: boolean;
+  keyShortcuts: string;
+  isFoldMotion: boolean;
+  railRef: (rail: HTMLElement) => void;
   groups: readonly FocusRailGroup<SessionRowView>[];
   isUnsplitOver: boolean;
   tabStopSessionId: string | null;
@@ -80,7 +87,18 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
     </Switch>
   );
   return (
-    <>
+    <nav
+      class="focus-rail"
+      id="focus-rail"
+      aria-label="Session roster"
+      aria-keyshortcuts={props.keyShortcuts}
+      data-fold-motion={props.isFoldMotion ? 'true' : undefined}
+      ref={(rail) => props.railRef(rail)}
+      onClick={(event) => props.events.onRailClick(event)}
+      onKeyDown={(event) => props.events.onRailKeyDown(event)}
+      onDragOver={(event) => props.events.onRailDragOver(event)}
+      onDrop={(event) => props.events.onRailDrop(event)}
+    >
       {props.head}
       <details class="rail-section rail-status-key" open={props.isStatusKeyInitiallyOpen} onToggle={(event) => props.events.onStatusKeyToggle(event.currentTarget.open)}>
         <summary class="rail-section-summary">Status key</summary>
@@ -109,10 +127,10 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
           </>
         )}
       </For>
-    </>
+    </nav>
   );
 }
 
-export function mountFocusRail(host: HTMLElement, props: Omit<FocusRailProps, 'groups' | 'isUnsplitOver' | 'tabStopSessionId'>, readGroups: () => FocusRailProps['groups'], isUnsplitOver: () => boolean, readTabStop: () => string | null): void {
-  mountIsland(host, () => <FocusRail {...props} groups={readGroups()} isUnsplitOver={isUnsplitOver()} tabStopSessionId={readTabStop()} />);
+export function mountFocusRail(host: HTMLElement, props: Omit<FocusRailProps, 'groups' | 'isUnsplitOver' | 'tabStopSessionId' | 'isFoldMotion'>, readGroups: () => FocusRailProps['groups'], isUnsplitOver: () => boolean, readTabStop: () => string | null, isFoldMotion: () => boolean): void {
+  mountIsland(host, () => <FocusRail {...props} groups={readGroups()} isUnsplitOver={isUnsplitOver()} tabStopSessionId={readTabStop()} isFoldMotion={isFoldMotion()} />);
 }

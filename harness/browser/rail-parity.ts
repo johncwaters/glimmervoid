@@ -689,6 +689,7 @@ async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: 
   await page.mouse.up();
   await page.waitForTimeout(SETTLE_MS);
   await shot('unsplit');
+  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'a board pane dropped on the rail unsplits the session');
   return { slot, slotsAfter: await page.locator('.rail-unsplit-slot').count(), isSplitAfter: await page.locator(`${pillSelector(realSessionId)}[data-split]`).count() };
 }
 

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Screen readers now announce the Focus rail as a "Session roster" navigation landmark.** The session rail on the left of the Focus view is now a named navigation region, so you can jump to it with your screen reader's landmark keys.
 - **A press that leaves keyboard focus where it is no longer cancels a pending remove.** When a session asks you to confirm its removal, a press that does not move your keyboard focus leaves the Remove and Keep choice open. A press that moves focus elsewhere, empty page space included, Escape or Keep still keeps the session.
 - **The Trace view no longer redraws every turn on a header change.** A session list change, a new trace path or a trace failure now updates the header in place, so an opened row and the scroll position stay put. The session picker uses the dashboard's standard select, and a trace failure shows with the standard status mark.
 - **The agent sign-in dialog says what it is doing.** While Start sign-in, Stop sign-in or Submit code waits on the server, a line beside the buttons says so (such as Starting the sign-in), and a failure shows on that same line. The buttons keep their labels throughout.
