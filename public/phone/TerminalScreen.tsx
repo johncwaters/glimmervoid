@@ -2,7 +2,7 @@ import { Show, createEffect, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { stateChip } from '../dom-helpers.ts';
 import { paintAgentMark } from '../session-card/agent-mark.ts';
-import { promptStatusLabel } from '../session-row.ts';
+import { promptStatusLabel } from '../session-row/core/session-row-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
 import { BACK_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';

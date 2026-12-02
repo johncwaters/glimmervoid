@@ -1,8 +1,8 @@
 import type { Pane } from '#shared/contracts/focus-layout.ts';
 import { ownerIdOf } from '#shared/parent-link.ts';
-import { resetClockText } from './usage-limit-text.ts';
 import type { UsageLimit } from '#shared/contracts/session.ts';
-import { API_KEY_PROMPT_KIND, SIGN_IN_PROMPT_KIND, RATE_LIMIT_PROMPT_KIND, CHECK_TERMINAL_PROMPT_KIND } from '#shared/states.ts';
+import { BOARD_LABEL, SHELL_LABEL, attentionTabText, boardRowAccessibleLabel, mergeSignals, promptStatusLabel, sessionRowAccessibleLabel, sessionRowNames } from './session-row/core/session-row-core.ts';
+import { resetClockText } from './usage-limit-text.ts';
 import { writeAttributeIfChanged, writeDataIfChanged, writeHiddenIfChanged, writeTextIfChanged } from './status-paint.ts';
 import { el, query, stateChip } from './dom-helpers.ts';
 import { button } from './ui/button.ts';
@@ -16,8 +16,6 @@ import { paintStatusIcon } from './status-icon.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
 import { removeActionLabel, SHELL_AGENT_ID } from './session-card/agent-core.ts';
 import { sessionElapsedText } from './session-card/session-tick.ts';
-import { SIGNAL_TIER } from './signal-core.ts';
-import type { Signal } from './signal-core.ts';
 import { createSignal, paintSignalLine } from './signal.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
 import { createPrStatusIcon } from './github/pr-status-icon.ts';
@@ -31,20 +29,8 @@ type SessionRowSignalSlot = 'status' | 'links';
 const sessionRowSignalSources: { source: SessionRowSignalSource; slot: SessionRowSignalSlot }[] = [];
 const FOCUSED_LINK_LIMIT = 5;
 
-const STATUS_LABEL_BY_PROMPT_KIND: Readonly<Record<string, string>> = { plan: 'Plan ready', [SIGN_IN_PROMPT_KIND]: 'Needs sign-in', [API_KEY_PROMPT_KIND]: 'API key refused', [RATE_LIMIT_PROMPT_KIND]: 'Rate limited', [CHECK_TERMINAL_PROMPT_KIND]: 'Check Terminal' };
-
-const MERGE_SIGNALS: Readonly<Record<string, Omit<Signal, 'key'>>> = {
-  parked: { text: 'PARKED', look: { icon: 'failed', tone: 'danger' }, tier: SIGNAL_TIER.broken },
-  merging: { text: 'MERGING', look: { icon: 'queued', tone: 'wait' }, tier: SIGNAL_TIER.waiting },
-};
-
 export function addSessionRowSignalSource(source: SessionRowSignalSource, slot: SessionRowSignalSlot = 'status') {
   sessionRowSignalSources.push({ source, slot });
-}
-
-function mergeSignals(mergeStatus: string): ActivatableSignal[] {
-  const mergeSignal = MERGE_SIGNALS[mergeStatus];
-  return mergeSignal ? [{ ...mergeSignal, key: 'merge' }] : [];
 }
 
 function signalsFromSlot(sessionId: string, slot: SessionRowSignalSlot): ActivatableSignal[] {
@@ -221,12 +207,6 @@ function paintCloseCountdown(row: HTMLElement, closeStartedAt: number | null) {
   closeDrainByCountdown.set(countdown, pinnedDrain);
 }
 
-export function promptStatusLabel(pendingPromptKind: string | null, usageLimit: UsageLimit | null): string | undefined {
-  if (pendingPromptKind === null) return undefined;
-  if (pendingPromptKind === RATE_LIMIT_PROMPT_KIND && usageLimit !== null) return `Limit until ${resetClockText(usageLimit.resetsAtMs)}`;
-  return STATUS_LABEL_BY_PROMPT_KIND[pendingPromptKind];
-}
-
 export function paintSessionRowStatus(
   row: HTMLElement,
   refs: Pick<SessionRowRefs, 'glyph' | 'label'>,
@@ -238,14 +218,12 @@ export function paintSessionRowStatus(
   writeDataIfChanged(row, 'state', state);
   writeDataIfChanged(row, 'prompt', pendingPromptKind ?? '');
   const { icon, label, isMonitoring } = stateChip(state, awaitingBackgroundTasks);
-  const statusLabel = promptStatusLabel(pendingPromptKind, usageLimit) ?? label;
+  const statusLabel = promptStatusLabel(pendingPromptKind, usageLimit === null ? null : () => resetClockText(usageLimit.resetsAtMs)) ?? label;
   row.toggleAttribute('data-monitoring', isMonitoring);
   paintStatusIcon(refs.glyph, icon);
   writeTextIfChanged(refs.label, statusLabel);
   return statusLabel;
 }
-
-const SHELL_LABEL = 'SHELL';
 
 function paintShellRowMark(row: HTMLElement, refs: Pick<SessionRowRefs, 'glyph' | 'label'>) {
   writeDataIfChanged(row, 'state', '');
@@ -256,18 +234,16 @@ function paintShellRowMark(row: HTMLElement, refs: Pick<SessionRowRefs, 'glyph' 
   return SHELL_LABEL;
 }
 
-const BOARD_LABEL = 'BOARD';
-
 const sessionRowNamesByRow = new WeakMap<HTMLElement, { name: string; distinctTaskTitle: string | null }>();
 
 function paintSessionRowNames(row: HTMLElement) {
   const rowNames = sessionRowNamesByRow.get(row);
   if (!rowNames) return;
   const { name, distinctTaskTitle } = rowNames;
-  const namesTerminalByTask = row.hasAttribute('data-split') && distinctTaskTitle !== null;
-  writeTextIfChanged(query(row, '.session-row-name'), namesTerminalByTask ? distinctTaskTitle : name);
+  const { title, task } = sessionRowNames(name, distinctTaskTitle, row.hasAttribute('data-split'));
+  writeTextIfChanged(query(row, '.session-row-name'), title);
   const taskLine = query(row, '.session-row-task');
-  writeTextIfChanged(taskLine, namesTerminalByTask ? name : distinctTaskTitle ?? '');
+  writeTextIfChanged(taskLine, task);
   writeHiddenIfChanged(taskLine, distinctTaskTitle === null);
 }
 
@@ -331,7 +307,7 @@ export function paintBoardRow(row: HTMLElement, refs: SessionRowRefs, title: str
   writeTextIfChanged(refs.label, BOARD_LABEL);
   writeTextIfChanged(refs.task, connectedSessionName ?? '');
   writeHiddenIfChanged(refs.task, connectedSessionName === null);
-  const accessibleLabel = [title, BOARD_LABEL, connectedSessionName].filter((part) => part !== null).join(', ');
+  const accessibleLabel = boardRowAccessibleLabel(title, connectedSessionName);
   writeAttributeIfChanged(row, 'aria-label', accessibleLabel);
   paintCloseCountdown(row, deleteStartedAt);
 }
@@ -365,14 +341,9 @@ function paintSessionRowOwnership(row: HTMLElement, ui: SessionUi) {
   return ownershipText;
 }
 
-function attentionPositionText(attentionPosition: number | null): string | null {
-  if (attentionPosition === null) return null;
-  return attentionPosition === 1 ? 'next up' : `#${attentionPosition} in line`;
-}
-
 function paintSessionRowAttentionTab(row: HTMLElement, attentionTab: HTMLElement, attentionPosition: number | null) {
   writeHiddenIfChanged(attentionTab, attentionPosition === null);
-  writeTextIfChanged(attentionTab, attentionPosition === null ? '' : String(attentionPosition));
+  writeTextIfChanged(attentionTab, attentionTabText(attentionPosition));
   row.toggleAttribute('data-attention-head', attentionPosition === 1);
 }
 
@@ -395,7 +366,7 @@ export function paintSessionRow(
   paintSessionRowAttentionTab(row, refs.attentionTab, attentionPosition);
   const hasUnseenAnswer = row.dataset.id !== undefined && unseenManagerAnswersFor(row.dataset.id).length > 0;
   row.toggleAttribute('data-manager-answered', hasUnseenAnswer);
-  const accessibleLabel = [name, ui.taskTitle, statusLabel, ownershipText, attentionPositionText(attentionPosition), hasUnseenAnswer ? 'answered for you' : ''].filter(Boolean).join(', ');
+  const accessibleLabel = sessionRowAccessibleLabel({ name, taskTitle: ui.taskTitle, statusLabel, ownershipText, attentionPosition, hasUnseenAnswer });
   writeAttributeIfChanged(row, 'aria-label', accessibleLabel);
   return statusLabel;
 }

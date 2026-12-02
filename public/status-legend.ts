@@ -1,5 +1,5 @@
-import { el } from './dom-helpers.ts';
-import { paintSessionRowStatus } from './session-row.ts';
+import { el, stateChip } from './dom-helpers.ts';
+import { paintStatusIcon } from './status-icon.ts';
 import { PR_STATUS_LEGEND } from './github/pr-status-icon-core.ts';
 import type { PrStatusIcon } from './github/pr-status-icon-core.ts';
 import { createPrStatusIcon } from './github/pr-status-icon.ts';
@@ -27,7 +27,12 @@ export function renderStatusLegend() {
     glyph.setAttribute('aria-hidden', 'true');
     badge.append(glyph, name);
     const row = buildLegendRow(badge, entry.meaning);
-    paintSessionRowStatus(row, { glyph, label: name }, entry.state, entry.awaitingBackgroundTasks);
+    const { icon, label, isMonitoring } = stateChip(entry.state, entry.awaitingBackgroundTasks);
+    row.dataset.state = entry.state;
+    row.dataset.prompt = '';
+    row.toggleAttribute('data-monitoring', isMonitoring);
+    paintStatusIcon(glyph, icon);
+    name.textContent = label;
     return row;
   }));
 }
