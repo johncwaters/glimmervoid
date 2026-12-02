@@ -135,7 +135,7 @@ function meterToneForPlanWindow(tone: string): MeterTone {
 
 function accountSubText(account: AgentAccountStatus): string {
   if (account.login.state !== 'signed-in') return LOGIN_STATE_TEXT[account.login.state];
-  return [account.plan, account.detail].filter((part) => part !== null && part !== '').join(' \u00b7 ');
+  return account.plan ?? '';
 }
 
 function buildPlanMeterDisplay(planLimits: PlanLimits, key: 'fiveHour' | 'sevenDay', accountLabel: string): PlanMeterDisplay {

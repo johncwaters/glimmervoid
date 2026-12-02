@@ -7,7 +7,7 @@ import { CONNECT_RECIPES, readAccountIdentity } from './core/agent-connect-core.
 import type { AccountIdentity } from './core/agent-connect-core.ts';
 import { prepareAccountHome } from '../../session/agent-home.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
-import { AgentAccount, comparableAccountLabelOf, DEFAULT_LOCAL_ACCOUNT_LABEL, LANE_ACCOUNT_AGENT_ID, LaneAccountLane, shownLocalAccountLabelOf } from '../../shared/contracts/agent-accounts.ts';
+import { AgentAccount, clashingLabelOf, DEFAULT_LOCAL_ACCOUNT_LABEL, defaultAccountLabelOf, isEmailShapedLabel, LANE_ACCOUNT_AGENT_ID, LaneAccountLane, shownLocalAccountLabelOf } from '../../shared/contracts/agent-accounts.ts';
 import type { AgentAccountLogin, AgentAccountStatus, LaneAccounts } from '../../shared/contracts/agent-accounts.ts';
 import type { AgentLoginStatus, ConnectableAgent } from '../../shared/contracts/control-messages.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
@@ -83,11 +83,6 @@ function withoutLanesOn(laneAccounts: LaneAccounts, accountId: string): LaneAcco
   return Object.fromEntries(Object.entries(laneAccounts).filter(([, laneAccountId]) => laneAccountId !== accountId));
 }
 
-function clashingLabelOf(candidateLabel: string, shownLabels: readonly string[]): string | undefined {
-  const comparableCandidate = comparableAccountLabelOf(candidateLabel);
-  return shownLabels.find((shownLabel) => comparableAccountLabelOf(shownLabel) === comparableCandidate);
-}
-
 async function isFolderPresent(folder: string): Promise<boolean> {
   return fs.stat(folder).then((stats) => stats.isDirectory(), () => false);
 }
@@ -116,13 +111,12 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     return LaneAccountLane.options.filter((lane) => laneAccounts[lane] === accountId);
   }
 
-  function customLocalAccountLabelOf(agent: string): string | null {
-    const labels = configStore.config.agentLocalAccountLabels;
-    return labels !== undefined && Object.hasOwn(labels, agent) ? labels[agent] : null;
-  }
-
   function localAccountLabelOf(agent: string): string {
     return shownLocalAccountLabelOf(configStore.config.agentLocalAccountLabels, agent);
+  }
+
+  function shownLabelsOf(agent: string): string[] {
+    return [localAccountLabelOf(agent), ...configuredAccounts().filter((account) => account.agent === agent).map((account) => account.label)];
   }
 
   function labelClashRefusal(agent: string, renamedAccountId: string | null, candidateLabel: string): AccountReply | null {
@@ -178,7 +172,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
   async function readIdentity(agent: ConnectableAgent, folder: string | null): Promise<AccountIdentity> {
     const recipe = CONNECT_RECIPES[agent];
     const launch = launchFor(agent, recipe.statusArgs);
-    if (launch === null) return { isChecked: false, isSignedIn: false, label: null, plan: null, detail: `The ${recipe.displayName} command could not be found on this machine.` };
+    if (launch === null) return { isChecked: false, isSignedIn: false, plan: null, detail: `The ${recipe.displayName} command could not be found on this machine.` };
     const statusLaunch = folder === null ? launch : accountLaunch(agent, launch, folder);
     const outcome = await runCommandSafely(statusLaunch.file, statusLaunch.args, { cwd: folder ?? accountsRoot, env: statusLaunch.env, timeoutMs: STATUS_TIMEOUT_MS, maxBufferBytes: STATUS_OUTPUT_LIMIT_BYTES, signal: stopProbes.signal });
     return readAccountIdentity(agent, outcome.stdout, outcome.exitCode);
@@ -232,7 +226,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
       announce();
       return;
     }
-    const account: AgentAccount = { id: pending.id, agent: pending.agent, label: (identity.label ?? pending.id).slice(0, MAX_ACCOUNT_LABEL_LENGTH), folder: pending.folder };
+    const account: AgentAccount = { id: pending.id, agent: pending.agent, label: defaultAccountLabelOf(CONNECT_RECIPES[pending.agent].displayName, shownLabelsOf(pending.agent)), folder: pending.folder };
     const freshConfig = configStore.save((config) => {
       config.agentAccounts = [...(config.agentAccounts ?? []), account];
     });
@@ -437,6 +431,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
   function rename(accountId: string | null, label: string, agent?: string): AccountReply {
     const parsedLabel = AgentAccount.shape.label.safeParse(label.trim());
     if (!parsedLabel.success) return { ok: false, error: `Enter a name of 1 to ${MAX_ACCOUNT_LABEL_LENGTH} characters.` };
+    if (isEmailShapedLabel(parsedLabel.data)) return { ok: false, error: 'Enter a name that is not an email address.' };
     if (accountId === null) return renameLocalAccount(agent, parsedLabel.data);
     const renamedAccount = configuredAccounts().find((account) => account.id === accountId);
     if (!renamedAccount) return { ok: false, error: 'That account is not in config.json.' };
@@ -457,7 +452,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     const account = accountId === null ? null : configuredAccounts().find((candidate) => candidate.id === accountId && candidate.agent === agent);
     if (account === undefined) return { error: 'That account is not in config.json.', needsSignIn: false };
     const identity = await readIdentity(accountAgent, account?.folder ?? null);
-    const label = account?.label ?? customLocalAccountLabelOf(accountAgent) ?? identity.label ?? `${CONNECT_RECIPES[accountAgent].displayName} (${DEFAULT_LOCAL_ACCOUNT_LABEL})`;
+    const label = account?.label ?? localAccountLabelOf(accountAgent);
     if (!identity.isChecked) return { error: `Could not check whether ${label} is signed in${identity.detail ? `: ${identity.detail}` : '.'} Try again.`, needsSignIn: false };
     identityByKey.set(identityKey(accountAgent, account?.id ?? null), identity);
     announce();

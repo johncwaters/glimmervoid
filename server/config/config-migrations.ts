@@ -3,6 +3,9 @@ import { BranchGcFileSettings, configIssueMessage } from '../../shared/contracts
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { vaultManagerOf } from '../../shared/contracts/secrets.ts';
+import { DEFAULT_LOCAL_ACCOUNT_LABEL, defaultAccountLabelOf, isEmailShapedLabel, shownLocalAccountLabelOf } from '../../shared/contracts/agent-accounts.ts';
+import { CONNECT_RECIPES } from '../agent-login/core/agent-connect-core.ts';
+import { ConnectableAgent } from '../../shared/contracts/control-messages.ts';
 import type { GlimmervoidConfig } from './config-types.ts';
 import { DEFAULT_CONFIG } from './config-defaults.ts';
 import type { DefaultConfig } from './config-defaults.ts';
@@ -402,4 +405,27 @@ function dropLegacyCodemapChecks(config: GlimmervoidConfig): string | null {
   return `[config] Dropped the codemap check from verification.repos for ${legacyRepoKeys.join(', ')}: the import gate is now built in and follows the code map setup.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys };
+function renameEmailNamedAccounts(config: GlimmervoidConfig): string | null {
+  const accounts = config.agentAccounts ?? [];
+  const newLabels: string[] = [];
+  const localLabels = Object.entries(config.agentLocalAccountLabels ?? {});
+  const keptLocalLabels = localLabels.filter(([, label]) => !isEmailShapedLabel(label));
+  if (keptLocalLabels.length < localLabels.length) {
+    config.agentLocalAccountLabels = Object.fromEntries(keptLocalLabels);
+    if (keptLocalLabels.length === 0) delete config.agentLocalAccountLabels;
+    newLabels.push(...Array.from({ length: localLabels.length - keptLocalLabels.length }, () => DEFAULT_LOCAL_ACCOUNT_LABEL));
+  }
+  const renamedAccounts = accounts.map((account) => ({ ...account }));
+  for (const account of renamedAccounts) {
+    const agent = ConnectableAgent.safeParse(account.agent);
+    if (!agent.success || !isEmailShapedLabel(account.label)) continue;
+    const shownLabels = [shownLocalAccountLabelOf(config.agentLocalAccountLabels, account.agent), ...renamedAccounts.filter((other) => other.agent === account.agent && other !== account).map((other) => other.label)];
+    account.label = defaultAccountLabelOf(CONNECT_RECIPES[agent.data].displayName, shownLabels);
+    newLabels.push(account.label);
+  }
+  if (newLabels.length === 0) return null;
+  config.agentAccounts = renamedAccounts;
+  return `[config] Renamed ${newLabels.length} agent account${newLabels.length === 1 ? '' : 's'} named by an email to ${newLabels.join(', ')}.`;
+}
+
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, renameEmailNamedAccounts };
