@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A deleted Glimmervoid home leaves no doorman running.** When a folder above the home was deleted on macOS, or the home went while its doorman was still starting, the local doorman did not hear its table go and kept running, holding memory. It now stops.
+- **The GitHub settings page no longer jumps in a narrow window.** When the Settings page is narrow, the GitHub and Commit signing buttons now sit above their text in a row that keeps one button height from the start, so the text arriving under them no longer moves them.
 - **Adding a repository no longer jumps when your GitHub repositories load.** In the first-run checklist and the add session dialog, the GitHub part of Add a repository is now a box of one fixed height from the start. It says Checking GitHub until the connection is known, and the repository list scrolls inside it, so the clone and folder rows below it stay put.
 - **Removing a session on the phone Board keeps your place.** When the session whose row has keyboard focus goes away, focus moves to the next row instead of falling to the page.
 - **Rows on the phone Board open from the keyboard after a reorder.** After you drag a session to a new place on the phone Board by touch, pressing Enter on a row, or opening it with a screen reader, opens that session again. Before, the first such press after the drag did nothing.

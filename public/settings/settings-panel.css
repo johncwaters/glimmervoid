@@ -319,6 +319,15 @@
   [data-layout="desktop"] .settings-view-setting .github-connect-state {
     min-height: 2lh;
   }
+
+  .settings-view-setting > .settings-view-setting-control:has(> .settings-telegram-test) {
+    order: -1;
+  }
+
+  .settings-view-setting > .settings-view-setting-control > .settings-telegram-test {
+    min-height: var(--control-height);
+    margin-top: 0;
+  }
 }
 
 .settings-view-setting .github-connect-reserved {
