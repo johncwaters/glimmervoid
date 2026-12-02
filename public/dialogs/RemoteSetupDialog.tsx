@@ -10,7 +10,7 @@ import type { createSyncedSignal } from '../ui/store-signal.ts';
 
 type SyncedSignal<Value> = ReturnType<typeof createSyncedSignal<Value>>;
 
-export interface InstalledAgent {
+interface InstalledAgent {
   id: ConnectableAgent;
   label: string;
 }
