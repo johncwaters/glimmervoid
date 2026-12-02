@@ -648,6 +648,26 @@ test('create (baseBranch): a missing local integration branch prefers an existin
   }
 });
 
+test('create (baseBranch): a repo with commits on a non-default branch and no main or master seeds main at HEAD', async () => {
+  const repo = initRepoOnDevelop();
+  try {
+    git(['branch', '-D', 'main'], repo);
+    const headSha = git(['rev-parse', 'HEAD'], repo).trim();
+    const gw = createGitWorkspace();
+    assert.equal(await gw.detectDefaultBranch({ projectPath: repo }), null);
+    const ws = await gw.create({ owner: 'lane:test', projectPath: repo, teamId: 'session', label: 'seed-default' });
+    assert.equal(ws.isGit, true);
+    assert.equal(ws.base, 'main');
+    assert.equal(ws.baseSha, headSha);
+    assert.equal(git(['rev-parse', '--verify', '--quiet', 'refs/heads/main'], repo).trim(), headSha);
+    assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD'], repo).trim(), 'develop');
+    assert.equal(await gw.detectDefaultBranch({ projectPath: repo }), 'main');
+    await gw.discard({ projectPath: repo, workspace: ws, cause: 'session' });
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test('create (baseBranch): a branch name git refuses to create still returns reason:no-base-branch and creates no worktree', { skip: !GIT }, async () => {
   const repo = initRepoOnDevelop();
   try {
@@ -656,6 +676,15 @@ test('create (baseBranch): a branch name git refuses to create still returns rea
     assert.equal(ws.isGit, false);
     assert.equal(ws.reason, 'no-base-branch');
     assert.equal(git(['worktree', 'list'], repo).trim().split(/\r?\n/).length, 1, 'no extra worktree created');
+
+    git(['branch', '-D', 'main'], repo);
+    git(['checkout', '-b', 'main/sub'], repo);
+    git(['branch', '-D', 'develop'], repo);
+    const headSha = git(['rev-parse', 'HEAD'], repo).trim();
+    const blockedWithStartSha = await gw.create({ owner: 'lane:test', projectPath: repo, teamId: 'session', label: 'x5', baseBranch: null, startSha: headSha });
+    assert.equal(blockedWithStartSha.isGit, false);
+    assert.equal(blockedWithStartSha.reason, 'no-base-branch');
+    assert.equal(git(['worktree', 'list'], repo).trim().split(/\r?\n/).length, 1, 'no extra worktree created when main cannot be seeded');
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

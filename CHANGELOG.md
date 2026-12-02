@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Spawned sessions run on their parent's account.** A session an agent spawns now uses the same Claude (or other agent) account as the session that spawned it, instead of this machine's own login, so a usage limit on one login no longer stalls every child. An agent can pick another account by its label in Settings > Accounts, or `machine` for this machine's login (`account` on the session tool, `glimmervoid spawn --account`). A child of a different agent uses that agent's default account.
 - **A card you open on a board fills the board, not the whole window.** Clicking a picture, page, video or deck card shows it over the board pane only, so a session beside the board stays in view and you can keep typing to it while you look. A new Full screen button in the card's header takes it full screen; press it again or Esc to come back to the board. Switching boards closes the card.
 
+### Fixed
+
+- **New projects without `main` or `master` no longer block worktree startup.** Starting a session on a local git repository that has commits on another branch (and no `origin/HEAD`, `main`, or `master`) now seeds `main` at `HEAD` without changing your checked-out branch, instead of failing with "No default branch found".
+
 ## [0.69.1] - 2026-12-01
 
 ### Changed

@@ -186,3 +186,30 @@ test('a workspace member forks the default branch of a bare repository and refus
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a workspace member seeds main at HEAD when a repo has commits on a non-default branch and no main or master', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-workspace-seed-default-'));
+  try {
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(repo);
+    git(['init', '-b', 'feat/prototype'], repo);
+    git(['config', 'user.email', 'test@example.com'], repo);
+    git(['config', 'user.name', 'Workspace Test'], repo);
+    git(['config', 'commit.gpgsign', 'false'], repo);
+    fs.writeFileSync(path.join(repo, 'README.md'), 'initial\n');
+    git(['add', '.'], repo);
+    git(['commit', '-m', 'initial'], repo);
+    const headSha = git(['rev-parse', 'HEAD'], repo).trim();
+
+    const workspace = createGitWorkspace();
+    const wtDir = path.join(root, 'member');
+    const created = await workspace.ensureWorkspaceMember({ owner: 'lane:test', projectPath: repo, wtDir, branch: 'glimmervoid/workspace/seed-default' });
+    assert.equal(created.isGit, true);
+    assert.equal(created.base, 'main');
+    assert.equal(created.baseSha, headSha);
+    assert.equal(git(['rev-parse', '--verify', '--quiet', 'refs/heads/main'], repo).trim(), headSha);
+    assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD'], repo).trim(), 'feat/prototype');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

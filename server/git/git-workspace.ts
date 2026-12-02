@@ -499,17 +499,16 @@ function createGitWorkspace(opts: {
       }
     }
     const currentBranch = (await run(['rev-parse', '--abbrev-ref', 'HEAD'], projectPath)).out || 'HEAD';
-    let base: string | null = currentBranch;
-    if (!forkFromHead) base = baseBranch || await detectDefaultBranch({ projectPath });
-    if (!base) return { cwd: projectPath, isGit: false, reason: 'no-base-branch' };
+    let base: string = currentBranch;
+    if (!forkFromHead) base = baseBranch || await detectDefaultBranch({ projectPath }) || DEFAULT_BRANCH_FALLBACKS[0];
     const ref = forkFromHead
       ? head
       : await run(['rev-parse', '--verify', '--quiet', `refs/heads/${base}`], projectPath);
     const branchSha = ref.ok ? ref.out : await ensureLocalBranch(projectPath, base);
+    if (!branchSha) return { cwd: projectPath, isGit: false, reason: 'no-base-branch' };
     const pinnedStart = startSha ? await run(['rev-parse', '--verify', '--quiet', `${startSha}^{commit}`], projectPath) : null;
     if (pinnedStart && !pinnedStart.ok) return { cwd: projectPath, isGit: false, reason: 'no-start-commit' };
     const baseSha = pinnedStart ? pinnedStart.out : branchSha;
-    if (!baseSha) return { cwd: projectPath, isGit: false, reason: 'no-base-branch' };
     await deleteStaleSessionBranch(projectPath, branch);
 
     if (worktreeBase) {
@@ -594,13 +593,13 @@ function createGitWorkspace(opts: {
       await populateShare({ projectPath, wtDir, shareList });
       return { cwd: wtDir, isGit: true, branch, base };
     }
-    if (!base) return { cwd: projectPath, isGit: false, reason: 'no-base-branch' };
-    const synced = await syncIntegrationBranchBody({ projectPath, branch: base });
+    const resolvedBase = base || DEFAULT_BRANCH_FALLBACKS[0];
+    const synced = await syncIntegrationBranchBody({ projectPath, branch: resolvedBase });
     if (synced.outcome === 'fetch-failed' || synced.outcome === 'update-failed') {
       return { cwd: projectPath, isGit: false, reason: 'base-sync-failed', error: synced.error };
     }
-    const baseRef = await run(['rev-parse', '--verify', '--quiet', `refs/heads/${base}`], projectPath);
-    const baseSha = baseRef.ok ? baseRef.out : await ensureLocalBranch(projectPath, base);
+    const baseRef = await run(['rev-parse', '--verify', '--quiet', `refs/heads/${resolvedBase}`], projectPath);
+    const baseSha = baseRef.ok ? baseRef.out : await ensureLocalBranch(projectPath, resolvedBase);
     if (!baseSha) return { cwd: projectPath, isGit: false, reason: 'no-base-branch' };
     const added = await addWorktreeWithCowFallback({
       projectPath,
@@ -615,7 +614,7 @@ function createGitWorkspace(opts: {
     });
     if (!added.ok) return { cwd: projectPath, isGit: false, reason: 'worktree-add-failed', error: added.err };
     await populateShare({ projectPath, wtDir, shareList });
-    return { cwd: wtDir, isGit: true, branch, base, baseSha };
+    return { cwd: wtDir, isGit: true, branch, base: resolvedBase, baseSha };
   }
 
   async function refuseTrackableLinks(wtDir: string, entries: string[]): Promise<void> {
