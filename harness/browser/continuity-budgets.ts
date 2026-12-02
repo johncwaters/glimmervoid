@@ -1,5 +1,4 @@
 export const OPTIMISTIC_DOM_BUDGET_MS = 100;
 export const ROLLBACK_DOM_BUDGET_MS = 100;
-export const REPLY_DELAY_MS = 500;
 export const RECONNECT_DOWN_MS = 500;
-export const PUSH_DELAY_MS = 300;
+export const HELD_PUSH_SAMPLE_FRAMES = 10;

@@ -1,10 +1,9 @@
 import type { Page } from 'playwright-core';
 import type { Layout } from './cases-core.ts';
 import {
+  HELD_PUSH_SAMPLE_FRAMES,
   OPTIMISTIC_DOM_BUDGET_MS,
-  PUSH_DELAY_MS,
   RECONNECT_DOWN_MS,
-  REPLY_DELAY_MS,
   ROLLBACK_DOM_BUDGET_MS,
 } from './continuity-budgets.ts';
 import {
@@ -34,6 +33,8 @@ export interface ControlFaultController {
   stubRequestReply(requestType: string, responder: StubReplyResponder): void;
   whenRequestSettled(requestType: string): Promise<void>;
   holdReplyUntilReleased(requestType: keyof typeof CLIENT_MESSAGE_CLASS): () => void;
+  whenReplySent(requestType: keyof typeof CLIENT_MESSAGE_CLASS): Promise<void>;
+  holdCollectionPushesUntilReleased(): () => void;
   clearStubbedReplies(): void;
   syncSeqFloor(seq: number): void;
   dropControlSocketFor(durationMs: number): Promise<void>;
@@ -141,20 +142,22 @@ async function waitPendingActionInPage(page: Page, timeoutMs: number): Promise<s
 async function runC1InPage(
   page: Page,
   budgetMs: number,
-): Promise<{ matched: boolean; elapsedMs: number }> {
+): Promise<{ matched: boolean; elapsedMs: number; beforeValue: string }> {
   return page.evaluate(async (limitMs) => {
     const action = Reflect.get(window, '__continuityActiveAction') as {
+      readValue: () => string;
       isOptimisticShown: () => boolean;
       fire: () => void;
     } | undefined;
     if (!action) throw new Error('continuity active action was not registered');
+    const beforeValue = action.readValue();
     const startedAt = performance.now();
     action.fire();
     while (true) {
       const matched = action.isOptimisticShown();
       const elapsedMs = Math.round(performance.now() - startedAt);
-      if (matched) return { matched: true, elapsedMs };
-      if (elapsedMs >= limitMs) return { matched: false, elapsedMs };
+      if (matched) return { matched: true, elapsedMs, beforeValue };
+      if (elapsedMs >= limitMs) return { matched: false, elapsedMs, beforeValue };
       await new Promise<void>((resolve) => {
         requestAnimationFrame(() => resolve());
       });
@@ -206,45 +209,25 @@ async function runC2InPage(
   }, { settleMs: settleTimeoutMs, limitMs: budgetMs });
 }
 
-async function runC5InPage(
+async function sampleHeldPushFrames(
   page: Page,
-  optimisticBudgetMs: number,
-  holdDurationMs: number,
-): Promise<{ optimisticShown: boolean; optimisticMs: number; revertedDuringHold: boolean; sampledFrames: number }> {
-  return page.evaluate(async ({ optBudgetMs, holdMs }) => {
-    const action = Reflect.get(window, '__continuityActiveAction') as {
-      readValue: () => string;
-      isOptimisticShown: () => boolean;
-      fire: () => void;
-    } | undefined;
+  beforeValue: string,
+  frameCount: number,
+): Promise<{ revertedDuringHold: boolean; sampledFrames: number }> {
+  return page.evaluate(async ({ valueBeforeAction, framesToSample }) => {
+    const action = Reflect.get(window, '__continuityActiveAction') as { readValue: () => string } | undefined;
     if (!action) throw new Error('continuity active action was not registered');
-    const beforeValue = action.readValue();
-    const startedAt = performance.now();
-    action.fire();
-    let optimisticShown = false;
-    let optimisticMs = 0;
-    while (true) {
-      optimisticShown = action.isOptimisticShown();
-      optimisticMs = Math.round(performance.now() - startedAt);
-      if (optimisticShown || optimisticMs >= optBudgetMs) break;
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => resolve());
-      });
-    }
     let revertedDuringHold = false;
     let sampledFrames = 0;
-    const holdDeadline = startedAt + holdMs;
-    while (performance.now() < holdDeadline) {
+    while (sampledFrames < framesToSample) {
       await new Promise<void>((resolve) => {
         requestAnimationFrame(() => resolve());
       });
       sampledFrames += 1;
-      if (action.readValue() === beforeValue) {
-        revertedDuringHold = true;
-      }
+      if (action.readValue() === valueBeforeAction) revertedDuringHold = true;
     }
-    return { optimisticShown, optimisticMs, revertedDuringHold, sampledFrames };
-  }, { optBudgetMs: optimisticBudgetMs, holdMs: holdDurationMs });
+    return { revertedDuringHold, sampledFrames };
+  }, { valueBeforeAction: beforeValue, framesToSample: frameCount });
 }
 
 async function runActionContinuityCase(
@@ -276,25 +259,32 @@ async function runActionContinuityCase(
 
   faults.reset();
   await clearAllHeaderNotices(page);
-  const c1Handle = await actionCase.prepare(ctx, 'C1');
+  const c5Handle = await actionCase.prepare(ctx, 'C5');
   try {
     await syncBrowserSeqFloor(page, faults);
-    faults.setReplyDelayMs(REPLY_DELAY_MS);
+    const releaseReply = faults.holdReplyUntilReleased(actionCase.name);
+    const releasePushes = faults.holdCollectionPushesUntilReleased();
     const c1Wait = await runC1InPage(page, OPTIMISTIC_DOM_BUDGET_MS);
     c1Ms = c1Wait.elapsedMs;
     c1Passed = c1Wait.matched && c1Ms <= OPTIMISTIC_DOM_BUDGET_MS;
-    if (!c1Passed) {
-      failures.push(`C1 optimistic state not shown within ${OPTIMISTIC_DOM_BUDGET_MS}ms (elapsed ${c1Ms}ms, replyDelay ${REPLY_DELAY_MS}ms)`);
-    }
-    const c1Unsettled = await waitPendingActionInPage(page, ACTION_SETTLE_TIMEOUT_MS);
-    if (c1Unsettled !== null) {
-      c1Passed = false;
-      failures.push(`C1 ${c1Unsettled}`);
-    }
+    if (!c1Passed) failures.push(`C1 optimistic state not shown within ${OPTIMISTIC_DOM_BUDGET_MS}ms (elapsed ${c1Ms}ms, reply held)`);
+    releaseReply();
+    const isReplySent = await Promise.race([
+      faults.whenReplySent(actionCase.name).then(() => true),
+      sleep(ACTION_SETTLE_TIMEOUT_MS).then(() => false),
+    ]);
+    if (!isReplySent) failures.push(`C5 no reply reached the page within ${ACTION_SETTLE_TIMEOUT_MS}ms of its release`);
+    const c5Result = await sampleHeldPushFrames(page, c1Wait.beforeValue, HELD_PUSH_SAMPLE_FRAMES);
+    c5SampledFrames = c5Result.sampledFrames;
+    releasePushes();
+    const unsettled = await waitPendingActionInPage(page, ACTION_SETTLE_TIMEOUT_MS);
+    if (unsettled !== null) failures.push(`C5 ${unsettled}`);
+    c5Passed = isReplySent && unsettled === null && c1Wait.matched && !c5Result.revertedDuringHold;
+    if (c5Result.revertedDuringHold) failures.push(`C5 the optimistic value reverted while its push was held (${c5SampledFrames} frames)`);
   } finally {
     faults.reset();
     await clearAllHeaderNotices(page);
-    await c1Handle.cleanup();
+    await c5Handle.cleanup();
     await clearActiveAction(page);
   }
 
@@ -313,28 +303,6 @@ async function runActionContinuityCase(
     faults.reset();
     await clearAllHeaderNotices(page);
     await c2Handle.cleanup();
-    await clearActiveAction(page);
-  }
-
-  faults.reset();
-  await clearAllHeaderNotices(page);
-  const c5Handle = await actionCase.prepare(ctx, 'C5');
-  try {
-    await syncBrowserSeqFloor(page, faults);
-    faults.setReplyDelayMs(0);
-    faults.setPushDelayMs(PUSH_DELAY_MS);
-    const c5Result = await runC5InPage(page, OPTIMISTIC_DOM_BUDGET_MS, PUSH_DELAY_MS - 30);
-    c5SampledFrames = c5Result.sampledFrames;
-    const c5Unsettled = await waitPendingActionInPage(page, ACTION_SETTLE_TIMEOUT_MS);
-    if (c5Unsettled !== null) failures.push(`C5 ${c5Unsettled}`);
-    c5Passed = c5Unsettled === null && c5Result.optimisticShown && !c5Result.revertedDuringHold && c5SampledFrames > 0;
-    if (!c5Passed) {
-      failures.push(`C5 early drop check failed (optimisticShown=${String(c5Result.optimisticShown)}, optimisticMs=${c5Result.optimisticMs}ms, revertedDuringHold=${String(c5Result.revertedDuringHold)}, frames=${c5SampledFrames})`);
-    }
-  } finally {
-    faults.reset();
-    await clearAllHeaderNotices(page);
-    await c5Handle.cleanup();
     await clearActiveAction(page);
   }
 

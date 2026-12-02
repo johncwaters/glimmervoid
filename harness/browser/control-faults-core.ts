@@ -10,6 +10,12 @@ function isCollectionPushType(frameType: string): boolean {
   return SERVER_MESSAGE_CLASS[frameType as keyof typeof SERVER_MESSAGE_CLASS] === 'collection';
 }
 
+export function isControlPushFrame(frame: Record<string, unknown> | null): boolean {
+  if (frame === null || typeof frame.type !== 'string' || frame.type === 'pong') return false;
+  if (isCollectionPushType(frame.type)) return true;
+  return typeof frame.seq === 'number' && typeof frame.requestId !== 'string';
+}
+
 export function controlServerFrameDelayMs(
   frame: Record<string, unknown> | null,
   config: ControlFaultDelayConfig,
@@ -18,8 +24,7 @@ export function controlServerFrameDelayMs(
   if (frameType === 'pong') return 0;
   const hasRequestId = typeof frame?.requestId === 'string';
   const isCollectionPush = frameType !== null && isCollectionPushType(frameType);
-  const hasSeq = typeof frame?.seq === 'number';
-  if ((isCollectionPush || (hasSeq && !hasRequestId)) && config.pushDelayMs > 0) {
+  if (isControlPushFrame(frame) && config.pushDelayMs > 0) {
     return config.pushDelayMs;
   }
   if (hasRequestId && !isCollectionPush && config.replyDelayMs > 0) {

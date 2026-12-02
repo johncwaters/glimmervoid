@@ -10,6 +10,7 @@ type MutatingClientMessageType = {
 }[keyof typeof CLIENT_MESSAGE_CLASS];
 
 export type ActionCheckId = 'C1' | 'C2' | 'C5';
+export type ActionPrepareCheck = Exclude<ActionCheckId, 'C1'>;
 export type CollectionCheckId = 'C3' | 'C4';
 
 export interface ContinuityCaseContext {
@@ -39,7 +40,7 @@ export interface ActionContinuityCase {
   name: MutatingClientMessageType;
   checks: readonly ActionCheckId[];
   stub?: boolean;
-  prepare: (ctx: ContinuityCaseContext, check: ActionCheckId) => Promise<ActionCaseHandle>;
+  prepare: (ctx: ContinuityCaseContext, check: ActionPrepareCheck) => Promise<ActionCaseHandle>;
 }
 
 export interface CollectionContinuityCase {
@@ -452,7 +453,7 @@ async function seedStudioAreaFixture(page: Page, sessionId: string, repoDir: str
 
 async function prepareSessionWaitActionCase(
   ctx: ContinuityCaseContext,
-  check: ActionCheckId,
+  check: ActionPrepareCheck,
   options: {
     requestType: 'answer-approval' | 'decide-approval' | 'plan-decision';
     actionUrl: string;
@@ -461,7 +462,7 @@ async function prepareSessionWaitActionCase(
 ): Promise<ActionCaseHandle> {
   const { page, sessionId, faults } = ctx;
   await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionsCollection, options.actionUrl]);
-  if (check === 'C1' || check === 'C5') {
+  if (check === 'C5') {
     const pushFields = options.requestType === 'plan-decision'
       ? { planGate: null }
       : { conversationApproval: null };
@@ -551,7 +552,7 @@ function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): Ac
           },
         });
       }, { bridgeUrl: MODULE_URLS.settingsBridge, requestName: name });
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply(name, (_frame, nextSeq) => ({
           reply: { type: 'agent-accounts-result', ok: true, appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
@@ -593,7 +594,7 @@ function sessionsBatchActionCase(spec: SessionsBatchCaseSpec): ActionContinuityC
     async prepare(ctx, check) {
       const { page, sessionId, faults } = ctx;
       await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL, spec.actionUrl]);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply(spec.name, (_frame, nextSeq) => ({
           reply: { type: spec.replyType ?? 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
           push: { type: 'session-status', id: sessionId, session: 'continuity', timestamp: Date.now() },
@@ -682,7 +683,7 @@ function packPanelSessionCase(name: 'pack-session-start' | 'pack-session-send'):
     async prepare(ctx, check) {
       const { page, faults, sessionId, projectDirectory } = ctx;
       await mountContinuityPackFrame(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply(name, (_frame, nextSeq) => ({
           reply: name === 'pack-session-start'
             ? { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq }
@@ -734,7 +735,7 @@ function packSourceRequestCase(name: 'pack-source-add' | 'pack-source-update'): 
       const { page, layout, faults } = ctx;
       await openPacksScreen(page, layout);
       await seedPacksFixture(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply(name, (_frame, nextSeq) => ({
           reply: { type: 'pack-source-result', ok: true, text: 'Continuity done', appliedSeq: nextSeq },
           push: buildPacksStatusPayload(),
@@ -1185,7 +1186,7 @@ function signInRequestCase(spec: SignInCaseSpec): ActionContinuityCase {
     async prepare(ctx, check) {
       const { page, faults } = ctx;
       await openContinuitySignInDialog(page, faults, spec.login);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply(spec.name, (_frame, nextSeq) => ({
           reply: { type: 'agent-accounts-result', ok: true, appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
@@ -1232,7 +1233,7 @@ function secretsActionCase(name: 'secret-revoke' | 'age-file-remove', rowTitle: 
     async prepare(ctx, check) {
       const { page, faults } = ctx;
       await mountContinuitySecretsPage(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         const remaining = name === 'secret-revoke'
           ? { projects: [], ageFileNames: [SECRETS_CASE_AGE_NAME] }
           : { projects: [{ project: SECRETS_CASE_PROJECT, approvals: [{ name: SECRETS_CASE_APPROVAL, isAllowed: true }] }], ageFileNames: [] };
@@ -1746,7 +1747,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.addSession]);
       await seedStudioAreaFixture(page, sessionId, projectDirectory);
       const nextAgent = 'codex';
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('add-session', (_frame, nextSeq) => ({
           reply: { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq },
           push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity-studio' },
@@ -1815,7 +1816,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.branchSpawn]);
       await seedStudioAreaFixture(page, sessionId, projectDirectory);
       const targetBoxId = 'area-box-1';
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('branch-spawn', (_frame, nextSeq) => ({
           reply: { type: 'branch-spawn-result', id: sessionId, ok: true, branchId: `continuity-branch-${nextSeq}`, appliedSeq: nextSeq },
           push: { type: 'director-digest-kept', id: sessionId },
@@ -1983,7 +1984,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       const { page, sessionId, faults } = ctx;
       let stopRequestCount = 0;
       await preloadModules(page, [MODULE_URLS.ingest, MODULE_URLS.seq, MODULE_URLS.sessionsCollection, MODULE_URLS.chatStop]);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('chat-stop', (_frame, nextSeq) => {
           stopRequestCount += 1;
           return {
@@ -2050,7 +2051,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       const { page, sessionId, projectDirectory, faults } = ctx;
       await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.codemapFolderSet]);
       await seedStudioAreaFixture(page, sessionId, projectDirectory);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('codemap-folder-set', (_frame, nextSeq) => ({
           reply: { type: 'codemap-folder-set-result', id: sessionId, ok: true, isOpen: false, appliedSeq: nextSeq },
           push: { type: 'director-digest-kept', id: sessionId },
@@ -2128,7 +2129,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await openPacksScreen(page, layout);
       await preloadModules(page, [MODULE_URLS.packApprove]);
       await seedPacksFixture(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('pack-approve', (_frame, nextSeq) => ({
           reply: { type: 'pack-approve-result', ok: true, appliedSeq: nextSeq },
           push: buildPacksStatusPayload({ pendingState: 'approved' }),
@@ -2168,7 +2169,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       const { page, sessionId, projectDirectory, faults } = ctx;
       await preloadModules(page, [MODULE_URLS.openIssueSession]);
       const issueNumber = 128;
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('open-issue-session', (_frame, nextSeq) => ({
           reply: { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq },
           push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity' },
@@ -2214,7 +2215,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await preloadModules(page, [MODULE_URLS.packLaunch]);
       const pack = 'continuity-pack';
       const launcherId = 'continuity-launcher';
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('pack-launch', (_frame, nextSeq) => ({
           reply: { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq },
           push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity' },
@@ -2260,7 +2261,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await openPacksScreen(page, layout);
       await preloadModules(page, [MODULE_URLS.packFolderRemove]);
       await seedPacksFixture(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('pack-folder-remove', (_frame, nextSeq) => ({
           reply: { type: 'pack-source-result', ok: true, appliedSeq: nextSeq },
           push: buildPacksStatusPayload({ includePending: false }),
@@ -2301,7 +2302,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await openPacksScreen(page, layout);
       await preloadModules(page, [MODULE_URLS.packSourceEnable]);
       await seedPacksFixture(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('pack-source-enable', (_frame, nextSeq) => ({
           reply: { type: 'pack-source-result', ok: true, appliedSeq: nextSeq },
           push: buildPacksStatusPayload({ includeSourcePack: false }),
@@ -2342,7 +2343,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await openPacksScreen(page, layout);
       await preloadModules(page, [MODULE_URLS.packSourceRemove]);
       await seedPacksFixture(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('pack-source-remove', (_frame, nextSeq) => ({
           reply: { type: 'pack-source-result', ok: true, appliedSeq: nextSeq },
           push: buildPacksStatusPayload({ includeSourcePack: false, includeSource: false }),
@@ -2381,7 +2382,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     async prepare(ctx, check) {
       const { page, faults } = ctx;
       await mountContinuityPackFrame(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('pack-data-set', (_frame, nextSeq) => ({
           reply: { type: 'pack-data-set-result', ok: true, data: { continuityKey: 'saved' }, appliedSeq: nextSeq },
           push: { type: 'pack-data-changed', pack: CONTINUITY_PACK_NAME, data: { continuityKey: 'saved' } },
@@ -2417,7 +2418,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     async prepare(ctx, check) {
       const { page, faults } = ctx;
       const source = await mountContinuityCloneAdder(page);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('start-repository-clones', (_frame, nextSeq) => ({
           reply: { type: 'repository-clones-result', appliedSeq: nextSeq },
           push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'cloning')] },
@@ -2440,7 +2441,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await clickPastedClone(page, source);
       await page.locator(`#${CLONE_ADDER_CONTAINER_ID} .repo-roots-adder-url-progress [role="status"]`, { hasText: ': Queued' }).waitFor({ state: 'attached', timeout: 5000 });
       await page.waitForTimeout(START_CLONE_SETTLE_MS);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('cancel-repository-clone', (_frame, nextSeq) => ({
           reply: { type: 'repository-clones-result', appliedSeq: nextSeq },
           push: { type: 'repository-clones', jobs: [cloneJobFor(source, 'cancelled')] },
@@ -2476,7 +2477,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx, check) {
       const { page, faults } = ctx;
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('board-ask-answer', (_frame, nextSeq) => ({
           reply: { type: 'board-ask-answer-result', ok: true, appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
@@ -2515,7 +2516,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       const { page, sessionId, faults } = ctx;
       await seedContinuitySessionDoc(page, sessionId);
       stubSessionDocRead(faults, sessionId);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('session-doc-open', (_frame, nextSeq) => ({
           reply: { type: 'session-doc-open-result', id: sessionId, path: DOC_CASE_PATH, ok: true, appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
@@ -2547,7 +2548,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       const { page, sessionId, faults } = ctx;
       await seedContinuitySessionDoc(page, sessionId);
       stubSessionDocRead(faults, sessionId);
-      if (check === 'C1' || check === 'C5') stubSessionDocSave(faults, sessionId);
+      if (check === 'C5') stubSessionDocSave(faults, sessionId);
       await page.evaluate(({ docEditorUrl, targetSessionId }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
         (cache[docEditorUrl].openDocEditor as (id: string) => void)(targetSessionId);
@@ -2571,7 +2572,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       faults.stubRequestReply('list-agents', () => ({
         reply: { type: 'agents-listed', agents: [{ id: 'claude-code', label: 'Claude Code', resolvable: true }] },
       }));
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('start-remote-setup', (_frame, nextSeq) => ({
           reply: { type: 'start-remote-setup-result', ok: true, error: null, sessionId: 'continuity-remote', sessionName: 'remote setup', appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
@@ -2772,7 +2773,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       const { page, sessionId, faults } = ctx;
       await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.studioMainEnsure]);
       const targetMainId = `continuity-main-${Date.now()}`;
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('studio-main-ensure', (_frame, nextSeq) => ({
           reply: { type: 'studio-main-ensure-result', id: sessionId, ok: true, mainId: targetMainId, appliedSeq: nextSeq },
           push: { type: 'director-digest-kept', id: sessionId },
@@ -2804,7 +2805,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.studioProgressAsk]);
       await seedStudioAreaFixture(page, sessionId, projectDirectory);
       const probeQuestion = `continuity progress ${Date.now()}`;
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('studio-progress-ask', (_frame, nextSeq) => ({
           reply: { type: 'studio-progress-ask-result', id: sessionId, ok: true, isAnswered: false, appliedSeq: nextSeq },
           push: { type: 'director-digest-kept', id: sessionId },
@@ -2841,7 +2842,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       const { page, faults, sessionId } = ctx;
       await preloadModules(page, [MODULE_URLS.sessionsCollection, MODULE_URLS.switchSessionAgent]);
       const targetAgent = 'codex';
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('switch-session-agent', (_frame, nextSeq) => ({
           reply: { type: 'switch-session-agent-result', id: sessionId, ok: true, appliedSeq: nextSeq },
           push: { type: 'session-status', id: sessionId, session: 'Orchestrator', timestamp: Date.now() },
@@ -2890,7 +2891,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           },
         });
       }, MODULE_URLS.settingsBridge);
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('update-apply', (_frame, nextSeq) => ({
           reply: { type: 'update-action-result', ok: true, appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
@@ -2937,7 +2938,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           },
         });
       }, { bridgeUrl: MODULE_URLS.settingsBridge, trackCompletion: check !== 'C2' });
-      if (check === 'C1' || check === 'C5') {
+      if (check === 'C5') {
         faults.stubRequestReply('update-check', (_frame, nextSeq) => ({
           reply: { type: 'update-action-result', ok: true, appliedSeq: nextSeq },
           push: { type: 'hooks-updated', count: 0 },
