@@ -33,6 +33,7 @@ import { verifyHooks } from './hooks.ts';
 import { verifySettingsSecrets } from './settings-secrets.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
 import { verifyAddSessionPicker } from './add-session-picker.ts';
+import { verifyFirstRun } from './first-run.ts';
 import { verifyHeaderTabs } from './header-tabs.ts';
 import { verifyPaneLayout } from './pane-layout.ts';
 import { verifyLazyViews } from './lazy-views.ts';
@@ -1838,6 +1839,11 @@ export async function runCase({
       const check = await verifyAddSessionPicker(viewer.page, viewer.controlFaults);
       if (!check.ok) return failedOutcome('add-session-picker', check.detail);
       return passedOutcome('add-session-picker', check.detail);
+    }
+    if (step.kind === 'assert-first-run') {
+      const check = await verifyFirstRun({ page: viewer.page, faults: viewer.controlFaults, removeSession: async () => (await runRemoveSession(viewer, sessionId)).ok, shotPrefix: path.join(artifacts.shotsDir, key) });
+      if (!check.ok) return failedOutcome('first-run', check.detail);
+      return passedOutcome('first-run', check.detail);
     }
     if (step.kind === 'assert-added-session-shown') return runAssertAddedSessionShown(viewer, deadlines);
     if (step.kind === 'remove-from-phone-terminal') return runRemoveFromPhoneTerminal(viewer, sessionId, deadlines);

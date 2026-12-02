@@ -91,17 +91,6 @@ function agentSummaryText(agentListing: unknown): string {
   return decideAgentPicker(agents).options.map((agentOption) => agentOption.label).join(', ');
 }
 
-const agentChoiceJoiner = new Intl.ListFormat('en-GB', { style: 'long', type: 'disjunction' });
-
-function installableAgentsText(agentListing: unknown): string {
-  const labels = listedAgents(agentListing)
-    .filter((agent) => !isShellAgent(agent) && (agent as { hidden?: unknown } | null)?.hidden !== true)
-    .map((agent) => (agent as { label?: unknown } | null)?.label)
-    .filter((label): label is string => typeof label === 'string' && label.length > 0);
-  if (labels.length === 0) return 'an agent CLI';
-  return agentChoiceJoiner.format(labels);
-}
-
 function firstRunAgentChoices(agentListing: unknown): { options: { id: string; label: string }[]; selectedId: string } {
   const { options, selectedId } = decideAgentPicker(listedAgents(agentListing).filter((agent) => !isShellAgent(agent)));
   return { options, selectedId };
@@ -143,6 +132,91 @@ function clampedBracketSides(steps: FirstRunSteps, isStarting: boolean): BrandMa
   return BRACKET_SIDE_BY_STEP.filter(([step]) => steps[step] === 'done' || (step === 'start' && isStarting)).map(([, side]) => side);
 }
 
+type SetupStepKey = keyof FirstRunSteps;
+type SetupStepRow = { key: SetupStepKey; title: string; state: FirstRunStepState; summary: string };
+type SetupStepFacts = { steps: FirstRunSteps; agentSummary: string; repoRoots: readonly string[]; notificationChoice: NotificationChoice; chosenRepoName: string; isRepoAdded: boolean };
+
+function setupStepRowsOf({ steps, agentSummary, repoRoots, notificationChoice, chosenRepoName, isRepoAdded }: SetupStepFacts): SetupStepRow[] {
+  const isRepoRootsShown = steps.repoRoots === 'current' || isRepoAdded;
+  const rows: Omit<SetupStepRow, 'title'>[] = [
+    { key: 'agent', state: steps.agent, summary: agentSummary },
+    ...(isRepoRootsShown ? [{ key: 'repoRoots' as const, state: steps.repoRoots, summary: repoRoots.join(', ') }] : []),
+    { key: 'notifications', state: steps.notifications, summary: notificationChoiceSummary(notificationChoice) },
+    { key: 'chooseRepo', state: steps.chooseRepo, summary: chosenRepoName },
+    { key: 'start', state: steps.start, summary: '' },
+  ];
+  return rows.map((row, index) => ({ ...row, title: `${index + 1}. ${SETUP_STEP_TITLES[row.key]}`, summary: row.state === 'done' ? row.summary : '' }));
+}
+
+const SETUP_STEP_TITLES: Readonly<Record<SetupStepKey, string>> = { agent: 'Agent CLI', repoRoots: 'Add a repository', notifications: 'Notifications', chooseRepo: 'Choose a repo', start: 'Start a session' };
+
+function chosenRepoOf(choices: readonly RepoChoice[], chosenPath: string | null): RepoChoice | null {
+  const picked = choices.find((choice) => choice.path === chosenPath);
+  if (picked) return picked;
+  return choices.length === 1 ? choices[0] : null;
+}
+
+function repoListHintOf(shownCount: number, moreCount: number): string {
+  if (shownCount === 0) return 'No repo matches.';
+  if (moreCount > 0) return `${moreCount} more, type to filter`;
+  return '';
+}
+
+function isRepoFilterOffered(choices: readonly RepoChoice[]): boolean {
+  return choices.length > SHOWN_REPO_CHOICES;
+}
+
+function firstShownRepoPath(choices: readonly RepoChoice[], query: string): string | null {
+  return shownRepoChoices(choices, query).shown[0]?.path ?? null;
+}
+
+function repoRowAgeText(choice: RepoChoice, nowMs: number): string {
+  return choice.hasCommits ? lastActivityText(choice.lastActivityMs, nowMs) : 'no commits';
+}
+
+type AgentChoiceView = { options: { id: string; label: string }[]; pickedId: string; isPicker: boolean; withText: string };
+
+function agentChoiceViewOf(agentListing: unknown, chosenAgentId: string | null): AgentChoiceView {
+  const { options, selectedId } = firstRunAgentChoices(agentListing);
+  const pickedId = options.some((option) => option.id === chosenAgentId) && chosenAgentId !== null ? chosenAgentId : selectedId;
+  return { options, pickedId, isPicker: options.length >= 2, withText: `With ${options[0]?.label ?? 'your agent'}.` };
+}
+
+const FIRST_TASKS = [
+  { label: 'Map this repo on a board', scope: 'Reads only. Draws the map on a board here.', prompt: 'Map this repository on a new Glimmervoid whiteboard: one box per top-level module with its role in one line, wired by the imports between them. Read only; change no files. When the map is done, tell me in two lines where a newcomer should start reading.' },
+  { label: 'Find and fix one small bug', scope: 'edits', prompt: 'Find one small, real bug in this repository and fix it with the smallest change. Run the tests that cover it. Push nothing; show me the diff and the test output when done.' },
+  { label: 'Explain one module to me', scope: 'Reads only. Asks you one question at the end.', prompt: 'Pick the module of this repository a newcomer most needs to understand and explain it to me: what it does, what calls it, and the one thing most likely to surprise me. Read only; change no files. End by asking me one question about what I want to do next.' },
+] as const;
+
+type FirstTask = (typeof FIRST_TASKS)[number];
+
+const EDIT_SCOPE_TEXT = { inWorktree: 'Edits a copy of the repo on a new branch. Nothing is pushed.', inPlace: 'Edits the files in this folder. Nothing is pushed.' } as const;
+const WORKPLACE_TEXT = { inWorktree: 'It works on a new branch in its own worktree. Your checkout is untouched.', inPlace: 'This repo has no commits yet, so the session works in this folder directly.' } as const;
+
+function workplaceOf(repo: RepoChoice): keyof typeof WORKPLACE_TEXT {
+  return repo.hasCommits ? 'inWorktree' : 'inPlace';
+}
+
+function workplaceText(repo: RepoChoice): string {
+  return WORKPLACE_TEXT[workplaceOf(repo)];
+}
+
+function taskScopeText(task: FirstTask, repo: RepoChoice): string {
+  return task.scope === 'edits' ? EDIT_SCOPE_TEXT[workplaceOf(repo)] : task.scope;
+}
+
+function agentStepLeadText(isPhone: boolean): string {
+  return isPhone ? 'No agent found on PATH of the machine running Glimmervoid.' : 'No agent found on PATH.';
+}
+
+type StatusTone = 'busy' | 'error';
+
+const STATUS_TONE_CLASS: Readonly<Record<StatusTone, string>> = { busy: 'text-text-muted', error: 'text-state-failed' };
+
+function statusLineClassOf(baseClass: string, tone: StatusTone | null): string {
+  return tone === null ? baseClass : `${baseClass} text-meta ${STATUS_TONE_CLASS[tone]}`;
+}
+
 function hasGitCheckoutIn(directories: readonly { projects: readonly { isGit?: boolean }[] }[]): boolean {
   return directories.some((directory) => directory.projects.some((project) => project.isGit === true));
 }
@@ -152,5 +226,5 @@ function rootsToAutoSave(hasGitCheckout: boolean, suggestions: readonly { path: 
   return suggestions.filter((suggestion) => suggestion.gitRepoCount > 0).map((suggestion) => suggestion.path);
 }
 
-export { clampedBracketSides, firstRunAgentChoices, hasGitCheckoutIn, installableAgentsText, decideFirstRunSteps, gitRepoChoicesIn, shownRepoChoices, lastActivityText, foundReposText, notificationChoiceSummary, decideOnboardingStepReports, onboardingStepReportKey, agentSummaryText, gitRepoCountText, rootsToAutoSave, UPCOMING_STEPS };
-export type { FirstRunSteps, NotificationChoice, RepoChoice };
+export { agentChoiceViewOf, agentStepLeadText, chosenRepoOf, firstShownRepoPath, clampedBracketSides, hasGitCheckoutIn, isRepoFilterOffered, decideFirstRunSteps, gitRepoChoicesIn, shownRepoChoices, foundReposText, decideOnboardingStepReports, onboardingStepReportKey, agentSummaryText, gitRepoCountText, repoListHintOf, repoRowAgeText, rootsToAutoSave, setupStepRowsOf, statusLineClassOf, taskScopeText, workplaceText, FIRST_TASKS, UPCOMING_STEPS };
+export type { FirstRunSteps, NotificationChoice, RepoChoice, SetupStepRow, StatusTone };
