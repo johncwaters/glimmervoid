@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A deleted Glimmervoid home leaves no doorman running.** When a folder above the home was deleted on macOS, or the home went while its doorman was still starting, the local doorman did not hear its table go and kept running, holding memory. It now stops.
 - **Removing a session on the phone Board keeps your place.** When the session whose row has keyboard focus goes away, focus moves to the next row instead of falling to the page.
 - **Rows on the phone Board open from the keyboard after a reorder.** After you drag a session to a new place on the phone Board by touch, pressing Enter on a row, or opening it with a screen reader, opens that session again. Before, the first such press after the drag did nothing.
 - **Two accounts can no longer share a name.** In Settings > Accounts, renaming an account of an agent to a name another account of that agent already shows, such as Local login, is refused with the name it clashes with. Before, two rows could show the same name.

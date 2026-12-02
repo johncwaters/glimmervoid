@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { Browser } from 'playwright-core';
 import type { Plugin } from 'vite';
 
+import { stopLocalDoorman } from '../../cloud/doorman/ensure-doorman.ts';
 import { resolveWorktreeGitDir } from '../../detection/worktree-watch.ts';
 import { setDefaultHeadroomReader } from '../../server/backend/backend-health.ts';
 import { getAdapter, listAgentIds } from '../../session/adapters/index.ts';
@@ -451,6 +452,7 @@ async function main(): Promise<number> {
 
   let browser: Browser | null = null;
   let vite: { close: () => Promise<void> } | null = null;
+  let serverPort: number | null = null;
   let cleanUpRun: Promise<void> | null = null;
   let fakeAgentScan: FakeAgentScan = {
     available: false,
@@ -470,6 +472,11 @@ async function main(): Promise<number> {
         if (vite) await vite.close();
       } catch (error) {
         console.error(`vite cleanup failed: ${safeTextTail(error, 400)}`);
+      }
+      try {
+        if (serverPort !== null) await stopLocalDoorman(glimmervoidHome, serverPort);
+      } catch (error) {
+        console.error(`doorman cleanup failed: ${safeTextTail(error, 400)}`);
       }
       fakeAgentScan = await waitForFakeAgentsToExit(glimmervoidHome);
       setDefaultHeadroomReader(null);
@@ -510,6 +517,7 @@ async function main(): Promise<number> {
     for (const scannedRepoName of repoRoots.length > 0 ? ['scan-alpha', 'scan-beta'] : []) await createProject(tempDirectory, scannedRepoName);
     const sessionIds = cases.map(() => crypto.randomUUID());
     const port = await findFreeHighPort();
+    serverPort = port;
     const configPath = path.join(tempDirectory, 'config.json');
     const servedHost = options.lanAddress ?? '127.0.0.1';
     const baseUrl = `http://${servedHost}:${port}/`;
@@ -608,4 +616,4 @@ async function main(): Promise<number> {
   });
 }
 
-process.exitCode = await main();
+process.exit(await main());

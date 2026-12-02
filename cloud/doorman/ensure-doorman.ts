@@ -132,7 +132,7 @@ async function retireDoorman(stateDir: string): Promise<void> {
     sleep(RETIRE_TIMEOUT_MS, false, { signal: retireTimeout.signal }).catch(() => false),
   ]);
   retireTimeout.abort();
-  if (!hasStopped) throw new Error(`the outdated doorman in ${stateDir} did not stop within ${RETIRE_TIMEOUT_MS / 1000} s of its tenant table being removed`);
+  if (!hasStopped) throw new Error(`the doorman in ${stateDir} did not stop within ${RETIRE_TIMEOUT_MS / 1000} s of its tenant table being removed`);
 }
 
 async function retireOutdatedDoorman(stateDir: string, startedBy: string): Promise<void> {
@@ -219,6 +219,15 @@ async function retireLocalDoorman(glimmervoidHome: string, localPort: number): P
   await fsp.rm(path.join(doormanStateDir(glimmervoidHome, localPort), TENANT_TABLE_FILE_NAME), { force: true });
 }
 
+async function stopLocalDoorman(glimmervoidHome: string, localPort: number): Promise<void> {
+  const stateDir = doormanStateDir(glimmervoidHome, localPort);
+  if (loadFileLocks() === null || !await pathExists(path.join(stateDir, DOORMAN_LOCK_FILE_NAME))) {
+    await retireLocalDoorman(glimmervoidHome, localPort);
+    return;
+  }
+  await retireDoorman(stateDir);
+}
+
 function whenLocalDoormanStops(glimmervoidHome: string, localPort: number): Promise<void> | null {
   if (loadFileLocks() === null) return null;
   return whenDoormanStops(doormanStateDir(glimmervoidHome, localPort));
@@ -233,4 +242,4 @@ async function localDoormanUrl(glimmervoidHome: string, localPort: number): Prom
   return `http://127.0.0.1:${doormanPort}`;
 }
 
-export { ensureDoorman, localDoormanUrl, retireLocalDoorman, whenLocalDoormanStops };
+export { ensureDoorman, localDoormanUrl, retireLocalDoorman, stopLocalDoorman, whenLocalDoormanStops };

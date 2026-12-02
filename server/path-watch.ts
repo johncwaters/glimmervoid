@@ -15,6 +15,10 @@ interface WatchOptions {
   onUnwatchable?: ReportUnwatchable;
 }
 
+interface PathWatchOptions extends WatchOptions {
+  onArmed?: () => void;
+}
+
 interface FolderEntryWatchOptions {
   onGone?: () => void;
   onUnwatchable?: ReportUnwatchable;
@@ -38,6 +42,7 @@ interface TreeWalk {
 const DEFAULT_DEBOUNCE_MS = 200;
 const DEFAULT_MAX_TREE_FOLDERS = 20_000;
 const HAS_NATIVE_RECURSIVE_WATCH = process.platform === 'darwin' || process.platform === 'win32';
+const CAN_FOLDER_WATCH_MISS_ANCESTOR_REMOVAL = process.platform === 'darwin';
 
 function ignoreUnwatchable(): void {}
 
@@ -117,19 +122,48 @@ function watchRealFolderEntries(realFolder: string, onEntryChange: (changedName:
   };
 }
 
-function watchPath(filePath: string, onChange: () => void, { debounceMs = DEFAULT_DEBOUNCE_MS, onUnwatchable = ignoreUnwatchable }: WatchOptions = {}): StopWatching {
+function watchPath(filePath: string, onChange: () => void, { debounceMs = DEFAULT_DEBOUNCE_MS, onUnwatchable = ignoreUnwatchable, onArmed = () => {} }: PathWatchOptions = {}): StopWatching {
   const target = path.resolve(filePath);
   const targetFolder = path.dirname(target);
   let isStopped = false;
   let armCount = 0;
   let stopCurrent: StopWatching = () => {};
+  let targetFileWatcher: fs.FSWatcher | null = null;
   const changeTimer = createCoalescedTimer({ mode: 'leading', delayMs: debounceMs, run: () => { if (!isStopped) onChange(); } });
+
+  function closeTargetFileWatcher(): void {
+    targetFileWatcher?.close();
+    targetFileWatcher = null;
+  }
+
+  async function onTargetFileMoved(): Promise<void> {
+    closeTargetFileWatcher();
+    await followTargetFile();
+    if (isStopped || targetFileWatcher !== null) return;
+    changeTimer.schedule();
+    if (!await isFolder(targetFolder)) await arm();
+  }
+
+  async function followTargetFile(): Promise<void> {
+    if (!CAN_FOLDER_WATCH_MISS_ANCESTOR_REMOVAL || targetFileWatcher !== null) return;
+    const stats = await fs.promises.stat(target).catch(() => null);
+    if (!stats?.isFile()) return;
+    const realFile = await realFolderOrSame(target);
+    if (isStopped || targetFileWatcher !== null) return;
+    try {
+      targetFileWatcher = fs.watch(realFile, { persistent: false }, (event) => { if (event === 'rename') void onTargetFileMoved(); });
+      targetFileWatcher.on('error', closeTargetFileWatcher);
+    } catch {
+      targetFileWatcher = null;
+    }
+  }
 
   async function arm(): Promise<void> {
     armCount += 1;
     const armNumber = armCount;
     stopCurrent();
     stopCurrent = () => {};
+    closeTargetFileWatcher();
     const folder = await nearestExistingFolder(targetFolder);
     const watchedFolder = await realFolderOrSame(folder);
     if (isStopped || armNumber !== armCount) return;
@@ -139,17 +173,20 @@ function watchPath(filePath: string, onChange: () => void, { debounceMs = DEFAUL
       if (changedName !== null && !equalsIgnoringCaseOnWindows(path.basename(changedName), awaitedName)) return;
       if (isParent) {
         changeTimer.schedule();
+        void followTargetFile();
         return;
       }
       void arm().then(() => changeTimer.schedule());
     }, { onGone: () => { void arm().then(() => changeTimer.schedule()); }, onUnwatchable });
+    if (isParent) await followTargetFile();
   }
 
-  void arm();
+  void arm().then(() => { if (!isStopped) onArmed(); });
   return () => {
     isStopped = true;
     changeTimer.cancel();
     stopCurrent();
+    closeTargetFileWatcher();
   };
 }
 

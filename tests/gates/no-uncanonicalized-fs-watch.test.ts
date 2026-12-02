@@ -26,7 +26,7 @@ const FS_WATCH_CALL = /\b(?:fs\w*\.watch|watchFn)\(/g;
 const CANONICALIZED_ARG = /^canonicalizePath\(/;
 
 const ALLOWED = new Map([
-  [path.join(ROOT, "server", "path-watch.ts"), "realFolder"],
+  [path.join(ROOT, "server", "path-watch.ts"), ["realFolder", "realFile"]],
 ]);
 
 function collectJsFiles(dir: string, acc: string[]): string[] {
@@ -60,17 +60,17 @@ test("every fs.watch target is canonicalized first (Windows 8.3 short paths abor
   let watchCallsSeen = 0;
   for (const file of files) {
     const src = fs.readFileSync(file, "utf8");
-    const allowedArg = ALLOWED.get(file);
+    const allowedArgs = ALLOWED.get(file) ?? [];
     for (const match of src.matchAll(FS_WATCH_CALL)) {
       watchCallsSeen += 1;
       const argument = src.slice(match.index + match[0].length);
       if (CANONICALIZED_ARG.test(argument)) continue;
-      if (allowedArg && argument.startsWith(`${allowedArg},`)) continue;
+      if (allowedArgs.some((allowedArg) => argument.startsWith(`${allowedArg},`))) continue;
       offenders.push(`${path.relative(ROOT, file)}:${lineNumberAt(src, match.index)}`);
     }
   }
 
-  assert.ok(watchCallsSeen >= 2, `expected to find the two fs.watch sites in server/path-watch.ts, found ${watchCallsSeen}`);
+  assert.ok(watchCallsSeen >= 3, `expected to find the three fs.watch sites in server/path-watch.ts, found ${watchCallsSeen}`);
 
   assert.deepEqual(
     offenders,

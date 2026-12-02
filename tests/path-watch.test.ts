@@ -36,6 +36,24 @@ test('watchPath follows a file whose folders do not exist yet, then an editor re
   }
 });
 
+test('watchPath hears its file go when a folder several levels up is removed', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-path-watch-'));
+  const tablePath = path.join(root, 'base', 'home', 'doorman', '4000', 'tenants.json');
+  fs.mkdirSync(path.dirname(tablePath), { recursive: true });
+  fs.writeFileSync(tablePath, '{}');
+  let changeCount = 0;
+  const stop = watchPath(tablePath, () => { changeCount += 1; }, { debounceMs: 20 });
+  try {
+    await waitForFsWatchToArm();
+    const countBeforeRemoval = changeCount;
+    fs.rmSync(path.join(root, 'base'), { recursive: true });
+    await waitFor(() => changeCount > countBeforeRemoval, 'the change once an ancestor was removed', 2000);
+  } finally {
+    stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('watchTree follows a folder created after the watch starts, down to a file in a new subfolder', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-tree-watch-'));
   const skillsFolder = path.join(root, 'skills');

@@ -21,7 +21,7 @@ import { CARD_REGISTRY_URL, readGrid } from '../browser/probe.ts';
 import type { GridReading } from '../browser/probe.ts';
 import { connectControl, removeHarnessTempDirectory } from '../support/backend-harness.ts';
 import { errorMessage } from '../../shared/text.ts';
-import { retireLocalDoorman } from '../../cloud/doorman/ensure-doorman.ts';
+import { stopLocalDoorman } from '../../cloud/doorman/ensure-doorman.ts';
 import { glimmervoidHomeDir } from '../../server/core/config-path-core.ts';
 
 export const repoRoot = path.resolve(import.meta.dirname, '../..');
@@ -205,7 +205,7 @@ export async function runIsolatedDashboard(options: IsolatedDashboardOptions, ru
       const failures: unknown[] = [];
       for (const close of [closeBrowserContext, async () => { if (browser) await browser.close(); },
         async () => { socket?.terminate(); if (vite) await vite.close(); },
-        async () => { if (serverPort !== undefined) await retireLocalDoorman(glimmervoidHomeDir(os.homedir(), process.env), serverPort); }, async () => options.waitForAgentExit(tempDirectory)]) {
+        async () => { if (serverPort !== undefined) await stopLocalDoorman(glimmervoidHomeDir(os.homedir(), process.env), serverPort); }, async () => options.waitForAgentExit(tempDirectory)]) {
         try { await close(); } catch (error) { failures.push(error); }
       }
       removeHarnessTempDirectory(tempDirectory);

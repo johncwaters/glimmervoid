@@ -148,7 +148,7 @@ function watchTableFile(tablePath: string, onChange: () => Promise<boolean>, log
     fallbackReload = setInterval(reload, UNWATCHABLE_TABLE_RELOAD_MS);
     fallbackReload.unref();
   };
-  const stopWatching = watchPath(tablePath, reload, { onUnwatchable: reloadOnInterval });
+  const stopWatching = watchPath(tablePath, reload, { onUnwatchable: reloadOnInterval, onArmed: reload });
   return () => {
     stopWatching();
     if (fallbackReload !== null) clearInterval(fallbackReload);
