@@ -11,6 +11,7 @@ export interface GridReading {
   bufferLength: number;
   viewportY: number;
   proposedCols: number | null;
+  proposedRows: number | null;
   screenLeft: number;
   screenRight: number;
   viewportWidth: number;
@@ -89,6 +90,7 @@ export async function readGrid({ sessionId, registryUrl }: ReadGridRequest): Pro
     bufferLength: buffer.length,
     viewportY: buffer.viewportY,
     proposedCols: sessionUi.fitAddon?.proposeDimensions()?.cols ?? null,
+    proposedRows: sessionUi.fitAddon?.proposeDimensions()?.rows ?? null,
     screenLeft: screenBounds?.left ?? -1,
     screenRight: screenBounds?.right ?? -1,
     viewportWidth: window.innerWidth,

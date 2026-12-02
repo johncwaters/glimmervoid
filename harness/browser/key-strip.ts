@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import type { CDPSession, Page } from 'playwright-core';
 import { STAR_HINT_PROMPT_THRESHOLD } from '../../shared/contracts/star-hint.ts';
-import { WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
+import { parseStatusRow, WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
 import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './board-session.ts';
 import { heightWithKeyboardUp, VIEWPORTS } from './cases-core.ts';
 import { PHONE_MAX_WIDTH_PX } from '../../public/form-factor-core.ts';
+import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 
 const CONTEXT_TIMEOUT_MS = 10_000;
 
@@ -76,6 +77,36 @@ async function assertElementsDoNotOverlap(page: Page, firstSelector: string, sec
   assert.ok(isClear, `${description} (${JSON.stringify(firstBox)} vs ${JSON.stringify(secondBox)})`);
 }
 
+interface ShownGrid { proposedRows: number | null; termRows: number | null; ptyRows: number | null; dataGrid: string | null; statusRows: number | null }
+
+async function waitForShownGrid(page: Page, isReady: (grid: ShownGrid) => boolean): Promise<ShownGrid> {
+  const deadline = Date.now() + CONTEXT_TIMEOUT_MS;
+  let grid = await readShownGrid(page);
+  while (!isReady(grid)) {
+    assert.ok(Date.now() < deadline, `the shown terminal grid settles (${JSON.stringify(grid)})`);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    grid = await readShownGrid(page);
+  }
+  return grid;
+}
+
+async function waitForSettledShownGrid(page: Page): Promise<ShownGrid> {
+  return waitForShownGrid(page, (grid) => grid.dataGrid === 'exact' && grid.proposedRows !== null && grid.proposedRows === grid.termRows && grid.termRows === grid.ptyRows && grid.ptyRows === grid.statusRows);
+}
+
+async function readShownGrid(page: Page): Promise<ShownGrid> {
+  const sessionId = await page.locator('.phone-card-slot .session-card').first().getAttribute('data-id') ?? '';
+  const reading = await page.evaluate(readGrid, { sessionId, registryUrl: CARD_REGISTRY_URL });
+  const statusRow = reading?.lines.map(parseStatusRow).filter((row) => row !== null).at(-1) ?? null;
+  return {
+    proposedRows: reading?.proposedRows ?? null,
+    termRows: reading?.rows ?? null,
+    ptyRows: reading?.ptySize?.rows ?? null,
+    dataGrid: reading?.dataGrid ?? null,
+    statusRows: statusRow?.rows ?? null,
+  };
+}
+
 export async function modifierState(page: Page, slotId: string) {
   const modifier = page.locator(`[data-key="${slotId}"]`).first();
   return { isPressed: await modifier.getAttribute('aria-pressed') === 'true', isLocked: await modifier.getAttribute('data-locked') !== null };
@@ -93,6 +124,7 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   assert.deepEqual(await rowKeyIds(page), ['esc', 'ctrl', 'shift-tab', 'left', 'up', 'down', 'right', 'enter'], 'a ready agent leaves / and @ to the keyboard');
   await assertRowFitsWithoutScroll(page);
 
+  await waitForSettledShownGrid(page);
   await typeCommand('fullscreen');
   await page.waitForTimeout(AGENT_ALTERNATE_SCREEN_GRACE_MS);
   await waitForContext(page, 'ready');
@@ -160,6 +192,8 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   await page.locator(starNotice).getByRole('button', { name: 'Dismiss', exact: true }).click();
   await page.locator(starNotice).waitFor({ state: 'hidden', timeout: CONTEXT_TIMEOUT_MS });
   assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'dismissing the star request moves nothing on the phone Terminal screen');
+  const gridBeforeShots = await readShownGrid(page);
+  assert.deepEqual([gridBeforeShots.statusRows, gridBeforeShots.termRows], [gridBeforeShots.ptyRows, gridBeforeShots.ptyRows], `the agent's screen is painted at the current grid before the shots (${JSON.stringify(gridBeforeShots)})`);
   await shootHeldControlAndMoreSheet(page, shotPrefix);
 
   return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key';
