@@ -1,3 +1,4 @@
+import { DEFAULT_LOCAL_ACCOUNT_LABEL } from '#shared/contracts/agent-accounts.ts';
 import type { AgentAccountStatus } from '#shared/contracts/agent-accounts.ts';
 import { agentAccountsOf, onAgentAccountsChanged } from '../agent-logins.ts';
 import { findSessionUi, sessionUIs } from './card-registry.ts';
@@ -22,7 +23,7 @@ function switchableAccountsOf(ui: SessionUi): AgentAccountStatus[] {
 
 function sessionAccountLabelOf(ui: SessionUi, accounts: readonly AgentAccountStatus[]): string {
   const accountId = sessionAccountIdOf(ui);
-  return accounts.find((account) => account.accountId === accountId)?.label ?? accountId ?? 'This machine';
+  return accounts.find((account) => account.accountId === accountId)?.label ?? accountId ?? DEFAULT_LOCAL_ACCOUNT_LABEL;
 }
 
 export function canSwitchSessionAccount(ui: SessionUi): boolean {

@@ -229,8 +229,8 @@ export async function makeAgentAccountDefault(agent: string, account: AgentAccou
   await sendAccountRequest(agentAccountsStatus, `Making ${account.label} the default.`, () => agentAccountDefaultAction({ agent, accountId: account.accountId }));
 }
 
-export async function renameAgentAccount(accountId: string, label: string): Promise<string | null> {
-  return sendAccountRequest(agentAccountsStatus, `Renaming ${label}.`, () => agentAccountRenameAction({ accountId, label }));
+export async function renameAgentAccount(accountId: string | null, label: string, agent?: string): Promise<string | null> {
+  return sendAccountRequest(agentAccountsStatus, `Renaming ${label}.`, () => agentAccountRenameAction({ accountId, label, agent }));
 }
 
 export async function chooseLaneAccount(lane: LaneAccountLane, value: string): Promise<void> {

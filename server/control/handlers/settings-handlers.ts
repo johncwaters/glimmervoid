@@ -613,7 +613,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'agent-account-cancel': (msg, ws) => answerMutatingAgentAccounts(msg, ws, (accounts) => accounts.cancel(msg.accountId)),
     'agent-account-code': (msg, ws) => answerMutatingAgentAccounts(msg, ws, async (accounts) => accounts.submitCode(msg.accountId, msg.code)),
     'agent-account-remove': (msg, ws) => answerMutatingAgentAccounts(msg, ws, (accounts) => accounts.remove(msg.accountId)),
-    'agent-account-rename': (msg, ws) => answerMutatingAgentAccounts(msg, ws, async (accounts) => accounts.rename(msg.accountId, msg.label)),
+    'agent-account-rename': (msg, ws) => answerMutatingAgentAccounts(msg, ws, async (accounts) => accounts.rename(msg.accountId, msg.label, msg.agent)),
     'agent-account-default': (msg, ws) => answerMutatingAgentAccounts(msg, ws, async (accounts) => accounts.setDefault(msg.agent, msg.accountId)),
     'agent-lane-account': (msg, ws) => answerMutatingAgentAccounts(msg, ws, async (accounts) => accounts.setLaneAccount(msg.lane, msg.followsDefault ? { followsDefault: true } : { followsDefault: false, accountId: msg.accountId })),
     'update-settings': handleUpdateSettings,

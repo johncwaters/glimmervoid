@@ -7,7 +7,7 @@ import { CONNECT_RECIPES, readAccountIdentity } from './core/agent-connect-core.
 import type { AccountIdentity } from './core/agent-connect-core.ts';
 import { prepareAccountHome } from '../../session/agent-home.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
-import { AgentAccount, LANE_ACCOUNT_AGENT_ID, LaneAccountLane } from '../../shared/contracts/agent-accounts.ts';
+import { AgentAccount, DEFAULT_LOCAL_ACCOUNT_LABEL, LANE_ACCOUNT_AGENT_ID, LaneAccountLane } from '../../shared/contracts/agent-accounts.ts';
 import type { AgentAccountLogin, AgentAccountStatus, LaneAccounts } from '../../shared/contracts/agent-accounts.ts';
 import type { AgentLoginStatus, ConnectableAgent } from '../../shared/contracts/control-messages.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
@@ -43,7 +43,6 @@ type AccountReply = { ok: true; accountId?: string } | { ok: false; error: strin
 
 const ACCOUNT_AGENTS: readonly ConnectableAgent[] = Object.freeze(['claude-code', 'codex']);
 
-const MACHINE_LOGIN_LABEL = 'This machine';
 const MAX_ACCOUNT_LABEL_LENGTH = 60;
 
 function loginOf(state: AgentAccountLogin['state'], reason: string | null = null): AgentAccountLogin {
@@ -112,13 +111,22 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     return LaneAccountLane.options.filter((lane) => laneAccounts[lane] === accountId);
   }
 
+  function customLocalAccountLabelOf(agent: string): string | null {
+    const labels = configStore.config.agentLocalAccountLabels;
+    return labels !== undefined && Object.hasOwn(labels, agent) ? labels[agent] : null;
+  }
+
+  function localAccountLabelOf(agent: string): string {
+    return customLocalAccountLabelOf(agent) ?? DEFAULT_LOCAL_ACCOUNT_LABEL;
+  }
+
   function statusOf(agent: ConnectableAgent, account: AgentAccount | null): AgentAccountStatus {
     const lanes = lanesPinnedTo(agent, account?.id ?? null);
     const isDefault = defaultAccountIdOf(agent) === (account?.id ?? null);
     const identity = identityByKey.get(identityKey(agent, account?.id ?? null)) ?? null;
     const login = loginFor(identity);
     if (account === null) {
-      return { accountId: null, agent, label: MACHINE_LOGIN_LABEL, plan: identity?.plan ?? null, detail: identity?.detail ?? null, login, usedBy: [], isPending: false, isDefault, lanes };
+      return { accountId: null, agent, label: localAccountLabelOf(agent), plan: identity?.plan ?? null, detail: identity?.detail ?? null, login, usedBy: [], isPending: false, isDefault, lanes };
     }
     const pendingLogin = pendingById.get(account.id)?.login ?? null;
     return { accountId: account.id, agent, label: account.label, plan: identity?.plan ?? null, detail: identity?.detail ?? null, login: pendingLogin ?? login, usedBy: liveSessionNamesUsing(account.id), isPending: false, isDefault, lanes };
@@ -131,7 +139,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
       const defaultId = configStore.config.agentAccountDefaults?.[agent] ?? null;
       const agentAccounts = accounts.filter((account) => account.agent === agent);
       const isMachineDefault = !agentAccounts.some((account) => account.id === defaultId);
-      const machineRow: AgentAccountStatus = { accountId: null, agent, label: MACHINE_LOGIN_LABEL, plan: null, detail: null, login: loginOf('unchecked'), usedBy: [], isPending: false, isDefault: isMachineDefault, lanes: [] };
+      const machineRow: AgentAccountStatus = { accountId: null, agent, label: localAccountLabelOf(agent), plan: null, detail: null, login: loginOf('unchecked'), usedBy: [], isPending: false, isDefault: isMachineDefault, lanes: [] };
       return [machineRow, ...agentAccounts.map((account) => ({ accountId: account.id, agent, label: account.label, plan: null, detail: null, login: loginOf('unchecked'), usedBy: liveSessionNamesUsing(account.id), isPending: false, isDefault: account.id === defaultId, lanes: [] }))];
     });
   }
@@ -395,9 +403,26 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     return { ok: true };
   }
 
-  function rename(accountId: string, label: string): AccountReply {
+  function renameLocalAccount(agent: string | undefined, label: string): AccountReply {
+    const isKnownAgent = agent !== undefined && (ACCOUNT_AGENTS.some((candidate) => candidate === agent) || configuredAccounts().some((account) => account.agent === agent));
+    if (!isKnownAgent) return { ok: false, error: 'That agent has no local account to rename.' };
+    const freshConfig = configStore.save((config) => {
+      const labels = { ...(config.agentLocalAccountLabels ?? {}) };
+      if (label === DEFAULT_LOCAL_ACCOUNT_LABEL) delete labels[agent];
+      if (label !== DEFAULT_LOCAL_ACCOUNT_LABEL) labels[agent] = label;
+      config.agentLocalAccountLabels = labels;
+      if (Object.keys(labels).length === 0) delete config.agentLocalAccountLabels;
+    });
+    if (!freshConfig) return { ok: false, error: 'Could not write config.json' };
+    onConfigSaved(freshConfig);
+    announce();
+    return { ok: true };
+  }
+
+  function rename(accountId: string | null, label: string, agent?: string): AccountReply {
     const parsedLabel = AgentAccount.shape.label.safeParse(label.trim());
     if (!parsedLabel.success) return { ok: false, error: `Enter a name of 1 to ${MAX_ACCOUNT_LABEL_LENGTH} characters.` };
+    if (accountId === null) return renameLocalAccount(agent, parsedLabel.data);
     if (!configuredAccounts().some((account) => account.id === accountId)) return { ok: false, error: 'That account is not in config.json.' };
     const freshConfig = configStore.save((config) => {
       config.agentAccounts = (config.agentAccounts ?? []).map((account) => (account.id === accountId ? { ...account, label: parsedLabel.data } : account));
@@ -414,7 +439,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     const account = accountId === null ? null : configuredAccounts().find((candidate) => candidate.id === accountId && candidate.agent === agent);
     if (account === undefined) return { error: 'That account is not in config.json.', needsSignIn: false };
     const identity = await readIdentity(accountAgent, account?.folder ?? null);
-    const label = account?.label ?? identity.label ?? `This machine's ${CONNECT_RECIPES[accountAgent].displayName} login`;
+    const label = account?.label ?? customLocalAccountLabelOf(accountAgent) ?? identity.label ?? `${CONNECT_RECIPES[accountAgent].displayName} (${DEFAULT_LOCAL_ACCOUNT_LABEL})`;
     if (!identity.isChecked) return { error: `Could not check whether ${label} is signed in${identity.detail ? `: ${identity.detail}` : '.'} Try again.`, needsSignIn: false };
     identityByKey.set(identityKey(accountAgent, account?.id ?? null), identity);
     announce();

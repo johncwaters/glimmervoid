@@ -8,7 +8,8 @@ import { renameAgentAccount } from './settings-panel-bridge.ts';
 import { decideDraftKeydown } from './settings-view-core.ts';
 
 interface RenameAccountDialogProps {
-  accountId: string;
+  agent: string;
+  accountId: string | null;
   currentLabel: string;
   onClose: () => void;
 }
@@ -21,7 +22,7 @@ function RenameAccountDialog(props: RenameAccountDialogProps): JSX.Element {
   const submitRename = async (): Promise<void> => {
     if (!nameInput) return;
     dialogState.update(beginRenameSubmit);
-    const error = await renameAgentAccount(props.accountId, nameInput.value);
+    const error = await renameAgentAccount(props.accountId, nameInput.value, props.agent);
     if (error === null) {
       props.onClose();
       return;
@@ -56,7 +57,7 @@ function RenameAccountDialog(props: RenameAccountDialogProps): JSX.Element {
   );
 }
 
-export function openRenameAccountDialog(accountId: string, currentLabel: string): void {
+export function openRenameAccountDialog(agent: string, accountId: string | null, currentLabel: string): void {
   const host = document.createElement('div');
   document.body.appendChild(host);
   let disposeIsland = (): void => {};
@@ -64,5 +65,5 @@ export function openRenameAccountDialog(accountId: string, currentLabel: string)
     disposeIsland();
     host.remove();
   };
-  disposeIsland = mountIsland(host, () => RenameAccountDialog({ accountId, currentLabel, onClose: close }));
+  disposeIsland = mountIsland(host, () => RenameAccountDialog({ agent, accountId, currentLabel, onClose: close }));
 }

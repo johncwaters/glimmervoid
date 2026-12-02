@@ -14,12 +14,18 @@ export type LaneAccountLane = z.infer<typeof LaneAccountLane>;
 export const LaneAccounts = z.partialRecord(LaneAccountLane, AgentAccountId.nullable(), { error: 'laneAccounts must map a lane to an agentAccounts id, or to null for the machine login' });
 export type LaneAccounts = z.infer<typeof LaneAccounts>;
 
+export const DEFAULT_LOCAL_ACCOUNT_LABEL = 'Local login';
+
+function agentAccountLabelSchema(fieldName: string) {
+  return z.string({ error: `${fieldName} must be a string` })
+    .min(1, { error: `${fieldName} must not be empty` })
+    .max(60, { error: `${fieldName} must be at most 60 characters` });
+}
+
 export const AgentAccount = z.strictObject({
   id: AgentAccountId,
   agent: z.string({ error: 'agentAccounts[].agent must be a string' }).min(1, { error: 'agentAccounts[].agent must not be empty' }),
-  label: z.string({ error: 'agentAccounts[].label must be a string' })
-    .min(1, { error: 'agentAccounts[].label must not be empty' })
-    .max(60, { error: 'agentAccounts[].label must be at most 60 characters' }),
+  label: agentAccountLabelSchema('agentAccounts[].label'),
   folder: z.string({ error: 'agentAccounts[].folder must be a string' }).min(1, { error: 'agentAccounts[].folder must not be empty' }),
 });
 export type AgentAccount = z.infer<typeof AgentAccount>;
@@ -39,6 +45,13 @@ export const AgentAccountDefaults = z.record(
   { error: 'agentAccountDefaults must map an agent id to an agentAccounts id' },
 );
 export type AgentAccountDefaults = z.infer<typeof AgentAccountDefaults>;
+
+export const AgentLocalAccountLabels = z.record(
+  z.string({ error: 'agentLocalAccountLabels keys must be agent ids' }),
+  agentAccountLabelSchema('agentLocalAccountLabels value'),
+  { error: 'agentLocalAccountLabels must map an agent id to a label of 1 to 60 characters' },
+);
+export type AgentLocalAccountLabels = z.infer<typeof AgentLocalAccountLabels>;
 
 export const AgentAccountLogin = z.strictObject({
   state: z.enum(['signed-in', 'signed-out', 'connecting', 'failed', 'unchecked']),

@@ -57,16 +57,19 @@ export function SettingsAccountRow(props: SettingsAccountRowProps): JSX.Element 
           {(accountId) => <Button variant="secondary" size="small" label="Sign in" action="sign-in-agent-account" onClick={() => openAgentAccountDialog(props.agent, accountId())} />}
         </Show>
       </div>
-      <Show when={props.row.menuAccountId} fallback={<span />}>
-        {(accountId) => (
-          <SettingsAccountMenu
-            accountId={accountId()}
-            label={props.row.menuLabel}
-            onRename={() => openRenameAccountDialog(accountId(), account.label)}
-            onSignInAgain={() => openAgentAccountDialog(props.agent, accountId())}
-            onRemove={confirmRemoval}
-          />
-        )}
+      <Show when={props.row.menuKey} fallback={<span />}>
+        {(menuKey) => {
+          const accountId = props.row.menuAccountId;
+          return (
+            <SettingsAccountMenu
+              menuKey={menuKey()}
+              label={props.row.menuLabel}
+              onRename={() => openRenameAccountDialog(props.agent, accountId, account.label)}
+              onSignInAgain={accountId === null ? undefined : () => openAgentAccountDialog(props.agent, accountId)}
+              onRemove={accountId === null ? undefined : confirmRemoval}
+            />
+          );
+        }}
       </Show>
     </div>
   );

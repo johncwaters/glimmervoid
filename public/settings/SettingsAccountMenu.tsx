@@ -3,17 +3,17 @@ import { ActionMenu } from '../ui/ActionMenu.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 
 interface SettingsAccountMenuProps {
-  accountId: string;
+  menuKey: string;
   label: string;
   onRename: () => void;
-  onSignInAgain: () => void;
-  onRemove: () => void;
+  onSignInAgain?: () => void;
+  onRemove?: () => void;
 }
 
-const openMenuAccountId = createSyncedSignal<string | null>(null);
+const openMenuKey = createSyncedSignal<string | null>(null);
 
 export function closeSettingsAccountMenu(): void {
-  openMenuAccountId.update(null);
+  openMenuKey.update(null);
 }
 
 export function SettingsAccountMenu(props: SettingsAccountMenuProps): JSX.Element {
@@ -26,14 +26,14 @@ export function SettingsAccountMenu(props: SettingsAccountMenuProps): JSX.Elemen
         itemClass="popup-menu-item settings-accounts-menu-item"
         items={[
           { label: 'Rename', action: 'rename-account', onSelect: () => props.onRename() },
-          { label: 'Sign in again', action: 'sign-in-account-again', onSelect: () => props.onSignInAgain() },
-          { label: 'Remove', action: 'remove-account', tone: 'danger', onSelect: () => props.onRemove() },
+          ...(props.onSignInAgain ? [{ label: 'Sign in again', action: 'sign-in-account-again', onSelect: () => props.onSignInAgain?.() }] : []),
+          ...(props.onRemove ? [{ label: 'Remove', action: 'remove-account', tone: 'danger' as const, onSelect: () => props.onRemove?.() }] : []),
         ]}
-        open={openMenuAccountId.read() === props.accountId}
+        open={openMenuKey.read() === props.menuKey}
         onOpenChange={(isOpen) => {
-          openMenuAccountId.update((openAccountId) => {
-            if (isOpen) return props.accountId;
-            return openAccountId === props.accountId ? null : openAccountId;
+          openMenuKey.update((currentKey) => {
+            if (isOpen) return props.menuKey;
+            return currentKey === props.menuKey ? null : currentKey;
           });
         }}
       />

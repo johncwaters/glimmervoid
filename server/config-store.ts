@@ -393,6 +393,8 @@ function createConfigStore({
     if (newConfig.agentAccounts != null) config.agentAccounts = newConfig.agentAccounts;
     if (newConfig.agentAccountDefaults == null) delete config.agentAccountDefaults;
     if (newConfig.agentAccountDefaults != null) config.agentAccountDefaults = newConfig.agentAccountDefaults;
+    if (newConfig.agentLocalAccountLabels == null) delete config.agentLocalAccountLabels;
+    if (newConfig.agentLocalAccountLabels != null) config.agentLocalAccountLabels = newConfig.agentLocalAccountLabels;
     if (newConfig.laneAccounts == null) delete config.laneAccounts;
     if (newConfig.laneAccounts != null) config.laneAccounts = newConfig.laneAccounts;
 

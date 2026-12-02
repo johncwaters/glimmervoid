@@ -66,6 +66,7 @@ interface AccountRowDisplay {
   subText: string;
   planMeters: PlanMeterDisplay[] | null;
   signInAccountId: string | null;
+  menuKey: string | null;
   menuAccountId: string | null;
   menuLabel: string;
 }
@@ -91,13 +92,13 @@ type RenameDialogState =
   | { isOpen: false }
   | {
     isOpen: true;
-    accountId: string;
+    accountId: string | null;
     currentLabel: string;
     isSubmitting: boolean;
     errorText: string;
   };
 
-export function openRenameDialogState(accountId: string, currentLabel: string): RenameDialogState {
+export function openRenameDialogState(accountId: string | null, currentLabel: string): RenameDialogState {
   return {
     isOpen: true,
     accountId,
@@ -188,6 +189,7 @@ export function agentAccountCardsOf(
           subText: accountSubText(account),
           planMeters: isSignedIn ? planMetersDisplayOf(planLimitsLookup(vendor, accountId), account.label) : null,
           signInAccountId: isSignedIn || account.isPending ? null : accountId,
+          menuKey: account.isPending ? null : (accountId ?? `${agent}:local`),
           menuAccountId: account.isPending ? null : accountId,
           menuLabel: `${account.label} actions`,
         };

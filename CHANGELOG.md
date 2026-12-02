@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The built-in local account is now called "Local login" and can be renamed.** Under Settings > Accounts, each agent's built-in CLI login now defaults to "Local login" instead of "This machine" and includes a Rename action in its row menu, saved in `config.json` under `agentLocalAccountLabels`.
 - **A card you open on a board fills the board, not the whole window.** Clicking a picture, page, video or deck card shows it over the board pane only, so a session beside the board stays in view and you can keep typing to it while you look. A new Full screen button in the card's header takes it full screen; press it again or Esc to come back to the board. Switching boards closes the card.
 
 ## [0.69.1] - 2026-12-01
