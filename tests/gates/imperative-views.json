@@ -2,7 +2,6 @@
   "public/action-status.ts",
   "public/attention-banner.ts",
   "public/board-session/ask-card.ts",
-  "public/board-session/board-session-view.ts",
   "public/boot/banners.ts",
   "public/boot/header-controls.ts",
   "public/boot/layout-switch.ts",

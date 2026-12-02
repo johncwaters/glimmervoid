@@ -6,14 +6,12 @@ import type { ActivityBeat, ChatPhase } from '../chat/chat-activity-core.ts';
 import { createChatFeed } from '../chat/chat-feed.ts';
 import type { ChatFeed } from '../chat/chat-feed.ts';
 import { sendControlRequest } from '../control-ws.ts';
-import { el } from '../dom-helpers.ts';
 import { clock } from '#shared/clock.ts';
 import { sessionAccountIdOf, sessionModelSelectionOf, sessionWorkingDirectoryOf } from '../session-card/card-model.ts';
 import { accountPlanLimitsOf, planLimitsOf, sessionCostOf, sessionMeterOf } from '../usage/usage-store.ts';
 import { sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import { loadResumeDialog } from '../session-card/deferred-loads.ts';
 import { isModalOpen } from '../ui/modal-state.ts';
-import { createPressable } from '../ui/pressable.ts';
 import type { ViewModule } from '../view-registry-core.ts';
 import type { Camera } from '../whiteboard/board-gl-renderer.ts';
 import { boundsOfHostBox, glideHostTo, leaveBoardHost, mountBoardHost, paintBoard, placeBoardTitle, reopenSelectedBoard, showBoardBeside } from '../whiteboard/boards-view.ts';
@@ -63,13 +61,15 @@ import { CODEMAP_BOXES_MAX_PATHS, DIRECTOR_DIGEST_SESSIONS_MAX, isCodeMapBoardTi
 import type { OpenBoardAsk } from '#shared/contracts/control/board-session-messages.ts';
 import { directorDigestKeyOf } from '#shared/director-digest-key.ts';
 import { standingMisfitOf } from '#shared/director-fit.ts';
-import { createLineIcon } from '../svg-dom.ts';
 import sessionsCollection from '../state/collections/sessions.ts';
 import studioCollection, { applyStudioReply, onStudioServerMessage } from '../state/collections/studio.ts';
 import { runCodemapFolderSet } from '../state/actions/codemap-folder-set.ts';
 import { runStudioMainEnsure } from '../state/actions/studio-main-ensure.ts';
 import removeSessionAction from '../state/actions/remove-session.ts';
 import { openPickAgentDialog } from './PickAgentDialog.tsx';
+import { createStudioChrome } from './StudioChrome.tsx';
+import { createStudioMenu } from './StudioMenu.tsx';
+import type { StudioMenuEntry, StudioMenuHandle } from './StudioMenu.tsx';
 
 const BOXES_TIMEOUT_MS = 10000;
 const TRACE_PAGE_TIMEOUT_MS = 10000;
@@ -81,10 +81,8 @@ const OPEN_REPO_TEXT = 'Open a repo';
 const NO_MAP_TEXT = 'This session has no code map yet.';
 const NO_MAIN_TEXT = 'The Orchestrator did not start.';
 const ORCHESTRATOR_TEXT = 'Orchestrator';
-const CARET_ICON_PATH = 'M4 6l4 4 4-4';
 const RESTART_ORCHESTRATOR_TEXT = 'Restart Orchestrator';
 const ACCOUNT_TEXT = 'Model and account';
-const NO_REPO_TEXT = 'No repo';
 const AGENT_FAILED_TEXT = 'The agent stopped unexpectedly.';
 const AGENT_STALLED_TEXT = 'The agent stopped answering.';
 const TURN_OPENINGS_KEPT = 20;
@@ -100,7 +98,7 @@ interface SessionWatch {
 
 interface ViewParts {
   root: HTMLElement;
-  menu: HTMLElement;
+  menu: StudioMenuHandle;
   menuOpener: HTMLButtonElement | null;
   topLeft: HTMLElement;
   noRepoChip: HTMLButtonElement;
@@ -856,7 +854,7 @@ function showSession(sessionId: string | null): void {
 
 function closeMenu(): void {
   if (!parts) return;
-  parts.menu.hidden = true;
+  parts.menu.element.hidden = true;
   parts.menuOpener?.setAttribute('aria-expanded', 'false');
   parts.menuOpener = null;
 }
@@ -893,16 +891,16 @@ function pickRepoAgent(repoKey: string): void {
   if (area) openStudioRepo(area.repoDir);
 }
 
-function menuActionItem(label: string, action: string, onPick: () => void): HTMLElement {
-  const item = createPressable('bs-menu-item');
-  item.setAttribute('role', 'menuitem');
-  item.dataset.action = action;
-  item.append(el('span', 'bs-menu-name', label));
-  item.addEventListener('click', () => {
-    closeMenu();
-    onPick();
-  });
-  return item;
+function menuActionItem(label: string, action: string, onPick: () => void): StudioMenuEntry {
+  return {
+    kind: 'item',
+    label,
+    action,
+    onPick: () => {
+      closeMenu();
+      onPick();
+    },
+  };
 }
 
 function restartAgent(sessionId: string): void {
@@ -922,10 +920,10 @@ async function closeBranchAgent(sessionId: string): Promise<string | null> {
 
 function toggleRepoMenu(card: HTMLElement, repoButton: HTMLButtonElement): void {
   if (!parts) return;
-  const isOpenHere = parts.menuOpener === repoButton && !parts.menu.hidden;
+  const isOpenHere = parts.menuOpener === repoButton && !parts.menu.element.hidden;
   closeMenu();
   if (isOpenHere) return;
-  card.append(parts.menu);
+  card.append(parts.menu.element);
   openMenu(repoButton);
 }
 
@@ -934,43 +932,28 @@ function openMenu(opener: HTMLButtonElement): void {
   const openRepoItem = menuActionItem(OPEN_REPO_TEXT, 'board-session-open-repo', () => openStudioRepo());
   const orchestratorId = studioCollection.state.shownSessionId;
   const isOrchestratorStopped = orchestratorId !== null && stoppedReasonOf(orchestratorId) !== null;
-  const orchestratorItems = orchestratorId === null ? [] : [
-    el('div', 'bs-menu-rule'),
+  const orchestratorItems: StudioMenuEntry[] = orchestratorId === null ? [] : [
+    { kind: 'rule' },
     ...(isOrchestratorStopped ? [menuActionItem(PICK_AGENT_TEXT, 'board-session-pick-agent', () => openPickAgentDialog(orchestratorId))] : []),
     menuActionItem(RESTART_ORCHESTRATOR_TEXT, 'board-session-agent-restart', () => restartAgent(orchestratorId)),
     menuActionItem(ACCOUNT_TEXT, 'board-session-agent-account', () => openSwitchAccountDialog(orchestratorId)),
   ];
-  parts.menu.replaceChildren(openRepoItem, ...orchestratorItems);
-  parts.menu.hidden = false;
+  parts.menu.open([openRepoItem, ...orchestratorItems]);
+  parts.menu.element.hidden = false;
   parts.menuOpener = opener;
   opener.setAttribute('aria-expanded', 'true');
 }
 
 function mountBoardSessionView(panel: HTMLElement): void {
-  const root = el('div', 'bs-root');
-  const menu = el('div', 'bs-menu bs-card-menu bs-repo-menu');
-  menu.setAttribute('role', 'menu');
-  menu.hidden = true;
-  const presenceLayer = createPresenceLayer(boundsOfHostBox, pickRepoAgent);
-  const agentCardsHost = el('div', 'bs-cards');
-  const agentCards = mountAgentCardsIsland(agentCardsHost, root, { address: addressAgent, restart: restartAgent, switchAccount: openSwitchAccountDialog, pickAgent: openPickAgentDialog, close: closeBranchAgent, toggleOpened: toggleOpenedBranch, toggleRepoMenu, answer: answerAgentCard });
-  const topLeft = el('div', 'bs-top-left');
-  const noRepoChip = createPressable('bs-chip');
-  noRepoChip.setAttribute('aria-haspopup', 'menu');
-  noRepoChip.setAttribute('aria-expanded', 'false');
-  noRepoChip.dataset.action = 'board-session-repo';
-  noRepoChip.append(el('span', 'bs-chip-name', NO_REPO_TEXT), createLineIcon(CARET_ICON_PATH, '1.5'));
-  noRepoChip.addEventListener('click', () => {
-    if (parts?.menuOpener === noRepoChip) return closeMenu();
+  const menu = createStudioMenu();
+  const { root, topLeft, noRepoChip, notice, dockSlot, agentCardsHost } = createStudioChrome(() => {
+    if (parts?.menuOpener === parts?.noRepoChip) return closeMenu();
     closeMenu();
-    topLeft.append(menu);
-    openMenu(noRepoChip);
+    parts?.topLeft.append(menu.element);
+    if (parts) openMenu(parts.noRepoChip);
   });
-  topLeft.append(noRepoChip);
-  const notice = el('p', 'bs-notice');
-  notice.setAttribute('role', 'status');
-  notice.hidden = true;
-  const dockSlot = el('div', 'bs-dock-slot');
+  const presenceLayer = createPresenceLayer(boundsOfHostBox, pickRepoAgent);
+  const agentCards = mountAgentCardsIsland(agentCardsHost, root, { address: addressAgent, restart: restartAgent, switchAccount: openSwitchAccountDialog, pickAgent: openPickAgentDialog, close: closeBranchAgent, toggleOpened: toggleOpenedBranch, toggleRepoMenu, answer: answerAgentCard });
   const askCards = createAskCards();
   const diffPanel = createDiffPanel();
   const guide = createStudioGuide();
@@ -1013,11 +996,11 @@ function mountBoardSessionView(panel: HTMLElement): void {
   parts = { root, menu, menuOpener: null, topLeft, noRepoChip, notice, dockSlot, presenceLayer, askCards, agentCards, changesPeek, diffPanel, guide, guest };
   observeFixedAreas([dockSlot, guide.element, agentCards.element]);
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || menu.hidden || isModalOpen()) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || menu.element.hidden || isModalOpen()) return;
     closeMenu();
   });
   document.addEventListener('pointerdown', (event) => {
-    if (menu.hidden || !(event.target instanceof Node) || menu.contains(event.target) || parts?.menuOpener?.contains(event.target)) return;
+    if (menu.element.hidden || !(event.target instanceof Node) || menu.element.contains(event.target) || parts?.menuOpener?.contains(event.target)) return;
     closeMenu();
   });
   onBoardListChanged(() => {
