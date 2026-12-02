@@ -502,6 +502,26 @@ test('a stopped Orchestrator with no ACP row offers runnable ACP agents, starts 
         resolve();
       });
     });
+
+    configStore.save((savedConfig) => {
+      const configured = savedConfig.projects.find((project) => project.id === 'studio-orch');
+      if (configured) configured.resumeSessionId = 'kept-conversation';
+      return undefined;
+    });
+    await switchAgent({ type: 'switch-session-agent', id: 'studio-orch', agent: 'replay-acp', requestId: 'sw-same' } as never, fakeSocket);
+    const sameAgentReply = replies.pop() as { ok?: boolean };
+    assert.equal(sameAgentReply?.ok, true);
+    assert.equal(sessions.get('studio-orch'), startedOrch, 'picking the agent it already runs keeps the live Orchestrator');
+    assert.equal(config.projects.find((project) => project.id === 'studio-orch')?.resumeSessionId, 'kept-conversation');
+
+    const midTurnDelivery = startedOrch.deliver('a turn the replay agent never ends', { when: 'now', submit: true });
+    assert.equal(midTurnDelivery.ok, true);
+    await switchAgent({ type: 'switch-session-agent', id: 'studio-orch', agent: 'codex', requestId: 'sw-mid' } as never, fakeSocket);
+    const midTurnReply = replies.pop() as { ok?: boolean; error?: string };
+    assert.equal(midTurnReply?.ok, false);
+    assert.match(midTurnReply?.error ?? '', /mid-turn/i);
+    assert.equal(sessions.get('studio-orch'), startedOrch, 'a switch mid-turn leaves the running Orchestrator in place');
+    assert.equal(config.projects.find((project) => project.id === 'studio-orch')?.resumeSessionId, 'kept-conversation');
     startedOrch.destroy();
 
     config.acpAgents = [];

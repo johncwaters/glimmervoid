@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Picking the Orchestrator's agent no longer drops its conversation.** In Studio, Pick agent with the agent the Orchestrator already runs now just starts it again, keeping its conversation, account and model, where it used to start a fresh one. A pick from another tab while the Orchestrator is working is refused until its turn ends, instead of stopping that turn.
 - **Settings no longer jumps when an action finishes on a phone.** In a narrow window an action status in Settings (GitHub, Vault, Commit signing, Telegram test, Telemetry data) now sits beside its buttons instead of on its own line whenever the buttons leave room, so the text below stays put when the status appears and clears.
 - **The phone terminal no longer jumps when a session's title changes.** On the phone, the bar above a session's terminal now shows the task title on one line, ending in an ellipsis when it is too long, so the bar keeps one height. Before, a title that grew to a second line pushed the terminal down. Tap the title to read or edit the whole of it.
 - **A deleted Glimmervoid home leaves no doorman running.** When a folder above the home was deleted on macOS, or the home went while its doorman was still starting, the local doorman did not hear its table go and kept running, holding memory. It now stops.

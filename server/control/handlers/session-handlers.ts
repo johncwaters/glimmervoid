@@ -793,7 +793,12 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     const project = config.projects.find((entry) => entry.id === session?.id);
     if (!session || !project) return SESSION_GONE_TEXT;
     if (session.ephemeral || !session.isStudioMain) return 'Only the Studio Orchestrator can switch agents here.';
+    if (!BETWEEN_TURN_STATES.includes(session.state) || session.isDeliveryInFlight()) return 'The agent is mid-turn. Switch the agent once it finishes.';
     const requestedAgent = msg.agent.trim();
+    if (requestedAgent === project.agent && project.driverKind === 'acp') {
+      if (session.state === STATES.DORMANT) void session.start();
+      return null;
+    }
     const initialDecision = decideSessionDriver({ isStudio: true, agentId: requestedAgent, acpAgents: config.acpAgents });
     if (!initialDecision.ok) return initialDecision.error;
     let savedRefusal: string | null = null;
