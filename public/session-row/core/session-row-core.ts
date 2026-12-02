@@ -16,7 +16,7 @@ const MERGE_SIGNALS: Readonly<Record<string, Omit<Signal, 'key'>>> = {
 export function promptStatusLabel(pendingPromptKind: string | null, readLimitResetText: (() => string) | null): string | undefined {
   if (pendingPromptKind === null) return undefined;
   if (pendingPromptKind === RATE_LIMIT_PROMPT_KIND && readLimitResetText !== null) return `Limit until ${readLimitResetText()}`;
-  return STATUS_LABEL_BY_PROMPT_KIND[pendingPromptKind];
+  return Object.hasOwn(STATUS_LABEL_BY_PROMPT_KIND, pendingPromptKind) ? STATUS_LABEL_BY_PROMPT_KIND[pendingPromptKind] : undefined;
 }
 
 export function mergeSignals(mergeStatus: string): Signal[] {
