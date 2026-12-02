@@ -9,7 +9,8 @@ import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-sur
 import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
-import { renderGithubPage, renderSecretsPage } from '../secrets/secrets-settings.ts';
+import { SecretsPage } from '../secrets/SecretsPage.tsx';
+import { renderGithubPage } from '../secrets/secrets-settings.ts';
 import { PACKS_TAB_HASH } from '../state/packs-core.ts';
 import { createSettingsLink } from '../settings-link.ts';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
@@ -54,7 +55,7 @@ const FLYING_ANIMALS_SETTING_ID = 'flying-animals';
 const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, statusKey: STATUS_KEY_PAGE_ID, features: FEATURES_PAGE_ID, hooks: HOOKS_PAGE_ID };
 const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
   [PACKS_PAGE_ID]: SettingsPacksLead,
-  [VAULT_PAGE_ID]: () => <ImperativeNodes append={renderSecretsPage} />,
+  [VAULT_PAGE_ID]: SecretsPage,
   [GITHUB_PAGE_ID]: () => <ImperativeNodes append={renderGithubPage} />,
 };
 

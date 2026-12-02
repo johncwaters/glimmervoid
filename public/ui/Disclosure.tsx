@@ -19,6 +19,7 @@ type DisclosureProps = {
 
 type DetailsBlockProps = {
   text: string;
+  class?: string;
 };
 
 export function Disclosure(props: DisclosureProps): JSX.Element {
@@ -71,6 +72,7 @@ export function DetailsBlock(props: DetailsBlockProps): JSX.Element {
   const descriptor = createMemo(() => detailsBlockDescriptor(props.text));
   return (
     <Disclosure
+      class={props.class}
       summary={descriptor().summary}
       body={<pre class={descriptor().bodyClassName}>{descriptor().text}</pre>}
     />

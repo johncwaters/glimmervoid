@@ -68,7 +68,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/sandboxed-frame.ts': { el: 1, addEventListener: 0 },
     'public/secrets/commit-signing.ts': { el: 12, addEventListener: 0 },
     'public/secrets/github-connect.ts': { el: 13, addEventListener: 1 },
-    'public/secrets/secrets-settings.ts': { el: 24, addEventListener: 0 },
+    'public/secrets/secrets-settings.ts': { el: 1, addEventListener: 0 },
     'public/service-worker.ts': { el: 0, addEventListener: 4 },
     'public/session-card/card-dom.ts': { el: 11, addEventListener: 0 },
     'public/session-card/card-debug.ts': { el: 0, addEventListener: 1 },

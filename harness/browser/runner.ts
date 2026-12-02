@@ -30,6 +30,7 @@ import { assertRailFocusKept, writeRailParity } from './rail-parity.ts';
 import { verifyCardChrome } from './card-chrome.ts';
 import { closeCardDialog, openCardDialog, writeCardDialogBehavior } from './card-dialogs.ts';
 import { verifyHooks } from './hooks.ts';
+import { verifySettingsSecrets } from './settings-secrets.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
 import { verifyAddSessionPicker } from './add-session-picker.ts';
 import { verifyHeaderTabs } from './header-tabs.ts';
@@ -1807,6 +1808,7 @@ export async function runCase({
       if (!check.ok) return failedOutcome('packs', check.detail);
       return passedOutcome('packs', check.detail);
     }
+    if (step.kind === 'assert-settings-secrets') return passedOutcome('settings-secrets', await verifySettingsSecrets({ page: viewer.page, faults: viewer.controlFaults, shotPrefix: path.join(artifacts.shotsDir, key) }));
     if (step.kind === 'assert-hooks') {
       const check = await verifyHooks(viewer.page);
       if (!check.ok) return failedOutcome('hooks', check.detail);
