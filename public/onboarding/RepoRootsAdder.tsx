@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createUniqueId, flush, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { refreshWhileShown } from '../host-ready/host-ready-changes.ts';
-import { buildGithubConnectSection } from '../secrets/github-connect.ts';
+import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Field } from '../ui/Field.tsx';
 import { TextInput } from '../ui/TextInput.tsx';
@@ -101,14 +101,14 @@ function FolderRow(props: { state: RepoRootsAdderState }): JSX.Element {
   );
 }
 
-function RepoRootsAdder(props: { state: RepoRootsAdderState; githubConnectSection: HTMLElement }): JSX.Element {
+function RepoRootsAdder(props: { state: RepoRootsAdderState }): JSX.Element {
   const hasRepos = () => props.state.repos.read().length > 0;
   onSettled(() => onCloneJobsChanged(props.state.noteCloneJobs));
   return (
     <>
       <div class="repo-roots-adder-github">
         <span class="repo-roots-adder-label">GITHUB</span>
-        {props.githubConnectSection}
+        <GithubConnect layout="stacked" isHiddenWithoutConnect onConnectionChange={props.state.noteGithubConnection} />
         <TextInput value={props.state.repoFilter.read()} placeholder="filter your repos" label="Filter your GitHub repositories" hidden={!hasRepos()} onInput={(text) => { props.state.repoFilter.update(text); }} />
         <Show when={hasRepos()}><GithubRepoList state={props.state} /></Show>
         <p class="repo-roots-adder-status">{props.state.githubHint.read()}</p>
@@ -125,8 +125,7 @@ export function createRepoRootsAdder(options: RepoRootsAdderOptions) {
   const element = document.createElement('div');
   element.className = 'repo-roots-adder';
   const state = createRepoRootsAdderState({ onAdded: options.onAdded, isInPage: () => element.isConnected });
-  const githubConnectSection = buildGithubConnectSection({ layout: 'stacked', isHiddenWithoutConnect: true, onConnectionChange: state.noteGithubConnection });
-  mountIsland(element, () => <RepoRootsAdder state={state} githubConnectSection={githubConnectSection} />, { lifecycleHost: options.lifecycleHost });
+  mountIsland(element, () => <RepoRootsAdder state={state} />, { lifecycleHost: options.lifecycleHost });
   refreshWhileShown(options.lifecycleHost ?? element, state.relistWhileInPage);
   return { element, setSuggestions: state.setSuggestions };
 }

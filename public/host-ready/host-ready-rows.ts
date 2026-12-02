@@ -31,7 +31,7 @@ export function buildHostReadyRows({ openGithubConnection }: { openGithubConnect
   section.append(el('h2', 'host-ready-title', 'Ready to commit as you'), list, readStatus.element);
 
   function startGithubConnectInPlace(): void {
-    githubConnectInPlace ??= buildGithubConnectSection({ layout: 'stacked', opening: 'connect-when-signed-out', onConnectionChange: followGithubConnection });
+    githubConnectInPlace ??= buildGithubConnectSection({ layout: 'stacked', opening: 'connect-when-signed-out', onConnectionChange: followGithubConnection, lifecycleHost: section });
     paint();
   }
 

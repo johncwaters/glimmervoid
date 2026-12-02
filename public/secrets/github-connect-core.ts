@@ -73,4 +73,4 @@ function githubRepoListHintOf(connection: GithubConnection | null): string {
 }
 
 export { GITHUB_CONNECT_CONTROLS, githubConnectViewOf, githubRepoListHintOf };
-export type { GithubConnectControl, GithubDeviceCode };
+export type { GithubConnectControl, GithubConnectView };

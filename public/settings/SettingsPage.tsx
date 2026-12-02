@@ -10,7 +10,7 @@ import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
 import { CommitSigning } from '../secrets/CommitSigning.tsx';
-import { buildGithubConnectSection } from '../secrets/github-connect.ts';
+import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { SecretsPage } from '../secrets/SecretsPage.tsx';
 import { PACKS_TAB_HASH } from '../state/packs-core.ts';
 import { createSettingsLink } from '../settings-link.ts';
@@ -69,10 +69,9 @@ function SettingsPacksLead(): JSX.Element {
 }
 
 function GithubPage(): JSX.Element {
-  const githubConnectSection = buildGithubConnectSection();
   return (
     <div class="settings-view-stack">
-      {githubConnectSection}
+      <GithubConnect />
       <CommitSigning />
     </div>
   );

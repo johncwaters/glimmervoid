@@ -37,7 +37,6 @@
   "public/review/change-map-view.ts",
   "public/review/review-reader.ts",
   "public/sandboxed-frame.ts",
-  "public/secrets/github-connect.ts",
   "public/session-card/agent-mark.ts",
   "public/session-card/card-dom.ts",
   "public/session-card/modal.ts",

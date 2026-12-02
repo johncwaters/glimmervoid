@@ -16,4 +16,4 @@ function refreshWhileShown(element: HTMLElement, refresh: () => void): void {
   });
 }
 
-export { announceHostReadyChanged, refreshWhileShown };
+export { announceHostReadyChanged, onHostReadyChanged, refreshWhileShown };
