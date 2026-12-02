@@ -240,7 +240,7 @@ function appendVerificationGroup(fileColumn: HTMLElement, review: SessionReview)
     const row = el('div', 'review-reader-check');
     row.setAttribute('role', 'listitem');
     row.dataset.status = check.status;
-    row.append(el('span', 'review-check-id', check.id), el('span', 'review-check-status', CHECK_STATUS_WORDS[check.status]));
+    row.append(el('span', 'review-check-id', check.doneLineText ?? check.id), el('span', 'review-check-status', CHECK_STATUS_WORDS[check.status]));
     list.append(row);
     if (check.status !== 'pass' && check.outputTail.trim()) list.append(el('pre', 'review-check-output', check.outputTail));
   }

@@ -163,17 +163,17 @@ test('an agent command runs at turn end with no operator step, reruns when chang
     },
   };
   verification.attachSession(session);
-  const shownAgentChecks = () => broadcastRuns.at(-1)?.checks.map((check) => `${check.id} ${check.status}`);
+  const shownAgentChecks = () => broadcastRuns.at(-1)?.checks.map((check) => `${check.doneLineText ?? check.id} ${check.status}`);
 
   const runsBeforeFirstAgentTurn = broadcastRuns.length;
   onTurnEnd();
   await waitForFinishedRun(broadcastRuns, runsBeforeFirstAgentTurn, 'first agent done-line verification run');
-  assert.deepEqual(shownAgentChecks(), ['node pass', 'agent-done-1 pass']);
+  assert.deepEqual(shownAgentChecks(), ['node pass', 'node runs pass'], 'a done row carries its done line text');
   session.agentDoneLines = [{ text: 'node fails', command: 'node --check missing-entry.js' }];
   const runsBeforeFailingAgentTurn = broadcastRuns.length;
   onTurnEnd();
   await waitForFinishedRun(broadcastRuns, runsBeforeFailingAgentTurn, 'failing agent done-line verification run');
-  assert.deepEqual(shownAgentChecks(), ['node pass', 'agent-done-1 fail']);
+  assert.deepEqual(shownAgentChecks(), ['node pass', 'node fails fail'], 'each done row names its own line, not the line before it');
   assert.equal(broadcastRuns.at(-1)?.status, 'passed', 'a failing agent command leaves the repo checks passed');
   session.agentDoneLines = [{ text: 'restored from a saved session', command: 'git reset --hard HEAD' }];
   const runsBeforeRefusedAgentTurn = broadcastRuns.length;

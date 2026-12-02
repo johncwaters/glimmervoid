@@ -76,6 +76,7 @@ interface VerificationWiring {
 interface AgentCheck {
   id: string;
   command: string;
+  doneLineText: string;
 }
 
 interface CachedRun {
@@ -247,7 +248,7 @@ function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number
   }
 
   function agentChecksOf(session: VerifiableSession): AgentCheck[] {
-    return session.agentDoneLines.map((line, index) => ({ id: agentDoneCheckIdOf(index), command: line.command }));
+    return session.agentDoneLines.map((line, index) => ({ id: agentDoneCheckIdOf(index), command: line.command, doneLineText: line.text }));
   }
 
   async function runChecks(session: VerifiableSession, settings: VerificationSettings, agentChecks: readonly AgentCheck[], key: string, sig: string): Promise<VerificationRun> {
@@ -264,7 +265,8 @@ function withTestConcurrencyArg(argv: readonly string[], testConcurrency: number
     }
     for (const agentCheck of agentChecks) {
       if (!attachedSessionIds.has(session.id)) break;
-      checks.push(worktreeDir ? await runAgentCheck(session.id, worktreeDir, agentCheck, settings.timeoutSeconds * 1000) : skippedOutcome(agentCheck, 'the session has no worktree'));
+      const outcome = worktreeDir ? await runAgentCheck(session.id, worktreeDir, agentCheck, settings.timeoutSeconds * 1000) : skippedOutcome(agentCheck, 'the session has no worktree');
+      checks.push({ ...outcome, doneLineText: agentCheck.doneLineText });
     }
     const run: VerificationRun = { sessionId: session.id, sig, status: overallStatus(checks.filter((check) => !check.id.startsWith(AGENT_DONE_CHECK_ID_PREFIX))), checks, finishedAt: clock.nowMs() };
     if (!attachedSessionIds.has(session.id)) return run;

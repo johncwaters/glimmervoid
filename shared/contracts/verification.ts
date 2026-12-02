@@ -43,6 +43,7 @@ export const CheckOutcome = z.strictObject({
   status: z.enum(CHECK_STATUSES),
   exitCode: z.number().int().nullable(),
   outputTail: z.string().max(VERIFICATION_OUTPUT_TAIL_BYTES * 2),
+  doneLineText: z.string().min(1).optional(),
 });
 
 const VERIFICATION_STATUSES = ['running', 'passed', 'failed'] as const;
