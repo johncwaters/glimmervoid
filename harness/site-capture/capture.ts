@@ -371,3 +371,5 @@ try {
   console.error(`site capture failed: ${safeTextTail(error, 2000)}`);
   process.exitCode = cancellation.signal.aborted ? 130 : 1;
 }
+
+process.exit();
