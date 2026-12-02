@@ -1,5 +1,5 @@
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
-import { repaintSessionRowSignals } from '../session-row.ts';
+import { notifySessionRowSignals } from '../session-row/session-row-signals.ts';
 import type { ActivatableSignal } from '../signal.ts';
 import { tierForTone } from '../signal-core.ts';
 import { boardsConnectedTo, onBoardListChanged, requestOpenBoard } from './board-store.ts';
@@ -41,4 +41,4 @@ export function sessionRowBoardSignals(sessionId: string): ActivatableSignal[] {
   return boardsConnectedTo(sessionId).map((summary) => boardSignal(summary, sessionId, summary.title));
 }
 
-onBoardListChanged(repaintSessionRowSignals);
+onBoardListChanged(notifySessionRowSignals);

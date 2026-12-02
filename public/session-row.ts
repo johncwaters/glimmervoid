@@ -20,21 +20,11 @@ import { createSignal, paintSignalLine } from './signal.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
 import { createPrStatusIcon } from './github/pr-status-icon.ts';
 import type { ActivatableSignal } from './signal.ts';
+import { onSessionRowSignals, signalsFromSlot } from './session-row/session-row-signals.ts';
 import { paintAgentMark } from './session-card/agent-mark.ts';
 
 export type SessionRowRefs = ReturnType<typeof buildSessionRow>['refs'];
-type SessionRowSignalSource = (sessionId: string) => ActivatableSignal[];
-type SessionRowSignalSlot = 'status' | 'links';
-const sessionRowSignalSources: { source: SessionRowSignalSource; slot: SessionRowSignalSlot }[] = [];
 const FOCUSED_LINK_LIMIT = 5;
-
-export function addSessionRowSignalSource(source: SessionRowSignalSource, slot: SessionRowSignalSlot = 'status') {
-  sessionRowSignalSources.push({ source, slot });
-}
-
-function signalsFromSlot(sessionId: string, slot: SessionRowSignalSlot): ActivatableSignal[] {
-  return sessionRowSignalSources.filter((registered) => registered.slot === slot).flatMap((registered) => registered.source(sessionId));
-}
 
 function buildLinkListItem(signal: ActivatableSignal): HTMLElement {
   const item = createSignal({ ...signal, text: signal.detailText ?? signal.text }, signal);
@@ -66,13 +56,11 @@ function paintSessionRowSignals(row: HTMLElement) {
   paintSessionRowLinks(row, linksSlot, sessionId);
 }
 
-export function repaintSessionRowSignals() {
+function repaintSessionRowSignals() {
   for (const row of document.querySelectorAll<HTMLElement>('.session-row')) paintSessionRowSignals(row);
 }
 
-export function repaintSessionRowSignalsFor(sessionId: string) {
-  for (const row of document.querySelectorAll<HTMLElement>(`.session-row[data-id="${CSS.escape(sessionId)}"]`)) paintSessionRowSignals(row);
-}
+onSessionRowSignals(repaintSessionRowSignals);
 
 export function buildSessionRow(extraClassName = '') {
   const row = createPressable(`session-row ${extraClassName}`.trim());

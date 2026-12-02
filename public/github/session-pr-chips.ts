@@ -9,7 +9,7 @@ import { runSessionAction } from '../session-card/card-actions.ts';
 import unlinkSessionPrAction from '../state/actions/unlink-session-pr.ts';
 import { setMyPrsSessionLinks } from './my-prs-store.ts';
 import { showPrInReviewQueue } from './review-queue-store.ts';
-import { repaintSessionRowSignals, repaintSessionRowSignalsFor } from '../session-row.ts';
+import { notifySessionRowSignals } from '../session-row/session-row-signals.ts';
 import { createSignal, paintSignalLine } from '../signal.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import type { ActivatableSignal } from '../signal.ts';
@@ -81,7 +81,7 @@ export function setSessionLinkedPrs(sessionId: string, linkedPrs: unknown): void
   const parsedLinks = SessionPrLinks.shape.links.safeParse(linkedPrs ?? []);
   linksBySessionId.set(sessionId, parsedLinks.success ? parsedLinks.data : []);
   repaintSlots(slotsFor(sessionId));
-  repaintSessionRowSignalsFor(sessionId);
+  notifySessionRowSignals();
   setMyPrsSessionLinks(linksBySessionId);
 }
 
@@ -92,5 +92,5 @@ export function forgetSessionLinkedPrs(sessionId: string): void {
 
 subscribeGithubPrs(() => {
   repaintSlots(document.querySelectorAll<HTMLElement>('[data-pr-rows-for]'));
-  repaintSessionRowSignals();
+  notifySessionRowSignals();
 });

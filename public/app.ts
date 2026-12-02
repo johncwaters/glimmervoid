@@ -16,7 +16,7 @@ import { openAgentAccountDialog } from './dialogs.ts';
 import { connectableAgentOf } from './agent-logins.ts';
 import { refreshTerminalFonts } from './session-card/lifecycle.ts';
 import { prewarmDataSocket } from './session-card/terminal-data-socket.ts';
-import { addSessionRowSignalSource } from './session-row.ts';
+import { addSessionRowSignalSource } from './session-row/session-row-signals.ts';
 import { applyTheme, onUnicornThemeEntered } from './theme.ts';
 import { setTraceRequestSender } from './trace-store.ts';
 import { getLastFocusedSessionId, getThemeId, isFlyingAnimalsEnabled } from './ui-prefs.ts';
