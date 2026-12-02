@@ -1952,6 +1952,16 @@ test('the next prompt tells a connected session once per new change to read the 
   assert.deepEqual((read.body as { changes: { summary: string }[] }).changes.map((change) => change.summary), ['operator added box "Parse"; operator renamed "Parse" to "Parse feed"']);
   assert.equal(wiring.takeBoardNotice(agent.id, null), null);
 
+  const otherAgent = { id: 'prompt-other-agent', name: 'other agent', project: boardsRoot };
+  await wiring.handleAgent(otherAgent, { sub: 'connect', board: boardId });
+  await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'set', id: 'parse', fields: { title: 'Parse queue' } }]));
+  await wiring.handleAgent(otherAgent, { sub: 'get', board: boardId });
+  const otherPut = await wiring.handleAgent(otherAgent, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'set', id: 'parse', fields: { title: 'Parse stream' } }]) });
+  assert.equal(otherPut.status, 200);
+  assert.equal(wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.queuedBySessionId[agent.id], 1, 'an agent edit after an unread operator edit of the same card keeps the operator edit queued');
+  await wiring.handleAgent(agent, { sub: 'get', board: boardId });
+  wiring.takeBoardNotice(agent.id, null);
+
   await wiring.handleAgent(agent, { sub: 'disconnect', board: boardId });
   await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'n1', shape: 'note', title: 'handle drafts', place: { at: { x: 300, y: 40 } } } }]));
   assert.equal(wiring.takeBoardNotice(agent.id, null), null);
@@ -2874,7 +2884,7 @@ test('a board show creates is renamed once by the title lane, never over a renam
   assert.match(lanePrompts[0], /"checkout fix"/);
   assert.equal(titleOf(boardId), 'Revenue dashboard draft');
   const queuedBySessionId = wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.queuedBySessionId;
-  assert.deepEqual(queuedBySessionId, { 'named-parent': 2, [shower.id]: 0 });
+  assert.deepEqual(queuedBySessionId, { 'named-parent': 0, [shower.id]: 0 }, 'only operator edits count as queued');
   assert.equal(wiring.takeBoardNotice(shower.id, null), null);
 
   await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'board', title: 'Mine' }]));

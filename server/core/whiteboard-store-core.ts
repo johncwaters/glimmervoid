@@ -8,7 +8,7 @@ import { MARGIN as BOARD_MARGIN, isAsideBox, nearPosition, storedRectsOfBoxes } 
 import { currentStoredBox } from '../../shared/whiteboard-stored-box.ts';
 import type { Rect as BoardBounds, PlacedBox } from '../../shared/whiteboard-layout-core.ts';
 import type { ApplyResult } from '../../shared/contracts/whiteboard-ops-core.ts';
-import { CODEMAP_AUTHOR, CODEMAP_ID_PREFIXES, noteBoxTextOf } from '../../shared/contracts/whiteboard-ops-core.ts';
+import { CODEMAP_AUTHOR, CODEMAP_ID_PREFIXES, OPERATOR_AUTHOR, noteBoxTextOf } from '../../shared/contracts/whiteboard-ops-core.ts';
 import type { AgentNote } from '../../shared/contracts/hooks.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { dependencyWireId } from '../../shared/whiteboard-plan-core.ts';
@@ -339,11 +339,21 @@ function disconnectSession(record: BoardRecord, sessionId: string): BoardRecord 
   return pruneLog({ ...record, cursorBySessionId: remaining });
 }
 
-function changesForReader(record: BoardRecord, sessionId: string): BoardChange[] {
+function unreadChangesFor(record: BoardRecord, sessionId: string): BoardChange[] {
   const cursor = record.cursorBySessionId[sessionId];
   if (cursor === undefined) return [];
   const readVersion = readVersionOf(cursor);
-  const unread = record.log.filter((change) => change.version > readVersion && change.author !== sessionId && change.forSessionId !== sessionId);
+  return record.log.filter((change) => change.version > readVersion && change.author !== sessionId && change.forSessionId !== sessionId);
+}
+
+function unreadOperatorEditCountFor(record: BoardRecord, sessionId: string): number {
+  const operatorChanges = unreadChangesFor(record, sessionId).filter((change) => change.author === OPERATOR_AUTHOR.id);
+  const changedElementIds = new Set(operatorChanges.flatMap((change) => (change.elementId === null ? [] : [change.elementId])));
+  return changedElementIds.size + operatorChanges.filter((change) => change.elementId === null).length;
+}
+
+function changesForReader(record: BoardRecord, sessionId: string): BoardChange[] {
+  const unread = unreadChangesFor(record, sessionId);
   const newestByTarget = newestChangePerTarget(unread);
   const summariesByElementId = new Map<string, Set<string>>();
   for (const change of unread) {
@@ -422,7 +432,7 @@ function isListedFor(record: BoardRecord, callerProject: string, nowMs: number):
 function summarizeBoard(record: BoardRecord, nowMs: number, link: BoardSummary['link']): BoardSummary {
   const { id, title, version, updatedAt, project } = record.board;
   const sessionIds = Object.keys(record.cursorBySessionId);
-  const queuedBySessionId = Object.fromEntries(sessionIds.map((sessionId) => [sessionId, changesForReader(record, sessionId).length]));
+  const queuedBySessionId = Object.fromEntries(sessionIds.map((sessionId) => [sessionId, unreadOperatorEditCountFor(record, sessionId)]));
   return { id, title, version, updatedAt, project, isArchived: isBoardArchived(record, nowMs), connectedSessionIds: sessionIds, queuedBySessionId, link };
 }
 

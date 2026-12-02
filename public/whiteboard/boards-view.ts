@@ -575,11 +575,16 @@ function queuedForSessionText(summary: BoardSummary | null, sessionId: string): 
   return `${queuedCount} board ${queuedCount === 1 ? 'edit' : 'edits'} queued for ${name}`;
 }
 
+function paintAgentIslandVisibility(): void {
+  if (!parts) return;
+  parts.agentIsland.hidden = !pairedSessionId || !parts.agentChangeIsland.hidden;
+}
+
 function paintPairedSession(): void {
   if (!parts) return;
   const summary = selectedSummary();
   paintPresence(summary?.id ?? null, summary?.connectedSessionIds ?? []);
-  parts.agentIsland.hidden = !pairedSessionId;
+  paintAgentIslandVisibility();
   if (!pairedSessionId) return;
   parts.agentIsland.toggleAttribute('data-idle', !hasNewsForPairedSession(summary, pairedSessionId));
   parts.queuedForSession.textContent = queuedForSessionText(summary, pairedSessionId);
@@ -657,6 +662,7 @@ function paintAgentChange(): void {
   if (!parts) return;
   const change = selectedBoardId ? latestAgentChangeOf(selectedBoardId) : null;
   parts.agentChangeIsland.hidden = !change;
+  paintAgentIslandVisibility();
   if (!change) return;
   parts.agentChangeText.textContent = agentChangeSentence(change);
 }
