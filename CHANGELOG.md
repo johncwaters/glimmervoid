@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents show UI work before and after on the board.** When an agent changes how a UI looks, Glimmervoid now asks it to capture the same view before and after and put both pictures side by side on your board, with no skill or rule of your own needed; a new screen gets an After picture only.
 - **The Changes page names each done line by its own words.** A check row for a line an agent gave with `session done` now shows that line's text with its status, where it used to read agent-done-1, agent-done-2 and so on.
 - **Screen readers now announce the Focus rail as a "Session roster" navigation landmark.** The session rail on the left of the Focus view is now a named navigation region, so you can jump to it with your screen reader's landmark keys.
 - **A press that leaves keyboard focus where it is no longer cancels a pending remove.** When a session asks you to confirm its removal, a press that does not move your keyboard focus leaves the Remove and Keep choice open. A press that moves focus elsewhere, empty page space included, Escape or Keep still keeps the session.

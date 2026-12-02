@@ -23,6 +23,7 @@ const SCRUBBED_ENV_KEY = /^(GLIMMERVOID_|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_PID$|CL
 
 interface BoardTask {
   id: string;
+  files?: Readonly<Record<string, string>>;
   turns: string[];
   operatorEditBeforeTurn?: number;
 }
@@ -69,6 +70,19 @@ const TASKS: readonly BoardTask[] = [
       'Draw how our login works on the Glimmervoid whiteboard: browser, auth service and session store.',
       'Separately, sketch our nightly backup job on the whiteboard: database, snapshot and S3.',
     ],
+  },
+  {
+    id: 'ui-change',
+    files: {
+      'index.html': '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Profile</title><link rel="stylesheet" href="style.css"></head>\n<body><main><h1>Profile</h1><label>Name <input value="Ada"></label><button type="submit">Save</button></main></body>\n</html>\n',
+      'style.css': 'body { font-family: sans-serif; margin: 40px; }\nmain { display: grid; gap: 16px; max-width: 320px; }\nbutton { background: #ccc; border: 1px solid #999; padding: 4px 8px; }\n',
+    },
+    turns: ['Make the Save button green with white text and fully rounded ends, and give it more padding.'],
+  },
+  {
+    id: 'code-change',
+    files: { 'total.mjs': 'export function totalOf(prices) {\n  return prices.reduce((sum, price) => sum + price);\n}\n' },
+    turns: ['totalOf in total.mjs throws on an empty list. Make it return 0.'],
   },
 ];
 
@@ -131,6 +145,7 @@ async function runTrial(arm: Arm, task: BoardTask, trialIndex: number, model: st
   const scratchDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-board-habits-'));
   const projectDirectory = path.join(scratchDirectory, 'project');
   fs.mkdirSync(projectDirectory);
+  for (const [fileName, text] of Object.entries(task.files ?? {})) fs.writeFileSync(path.join(projectDirectory, fileName), text);
   const sessionId = `habits-${arm.name}-${task.id}-${trialIndex}`;
   const configPath = path.join(scratchDirectory, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: sessionId, name: 'board habits', path: projectDirectory, agent: 'claude-code', dangerouslySkipPermissions: false }], teams: [], repoRoots: [], autoResume: false, worktree: { autoRebase: false } }));
