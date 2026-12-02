@@ -28,7 +28,8 @@ import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAf
 import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { buildAttentionBanner, buildAttentionLedger, paintAttentionBanner, paintAttentionLedger, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
+import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
+import { buildAttentionLedger, paintAttentionLedger } from '../attention-ledger.ts';
 import { buildSessionRow, paintBoardRow, paintSessionRow, paintSessionRowSplit, wrapSessionRow } from '../session-row.ts';
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';

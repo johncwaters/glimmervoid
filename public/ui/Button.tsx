@@ -27,6 +27,7 @@ type CommonButtonProps = {
   hidden?: boolean;
   class?: string;
   ariaLabel?: string;
+  ariaExpanded?: 'true' | 'false';
   type?: 'button' | 'submit';
   ref?: (element: HTMLButtonElement) => void;
 };
@@ -86,6 +87,7 @@ export function Button(props: ButtonProps): JSX.Element {
       data-action={descriptor().action}
       aria-label={props.ariaLabel ?? descriptor().ariaLabel}
       aria-keyshortcuts={descriptor().ariaKeyShortcuts}
+      aria-expanded={props.ariaExpanded}
       disabled={descriptor().disabled}
       hidden={descriptor().hidden}
       onClick={(event) => props.onClick?.(event)}
