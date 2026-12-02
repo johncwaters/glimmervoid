@@ -1,4 +1,6 @@
 import type { TraceRecord } from '#shared/contracts/trace.ts';
+import type { Board } from '#shared/contracts/whiteboard.ts';
+import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import { fileEditsOf } from '#shared/file-edits-core.ts';
 
 export interface Presence {
@@ -75,3 +77,83 @@ export function presencePathsOf(presence: Presence): string[] {
   return [...new Set([...(presence.workedPath === null ? [] : [presence.workedPath]), ...presence.namedPaths, ...presence.readPaths, ...presence.editedPaths])];
 }
 
+
+export type GlowTier = 'read' | 'named' | 'edited';
+export const GLOW_TIER_RANK: Readonly<Record<GlowTier, number>> = { read: 0, named: 1, edited: 2 };
+
+const GLOW_PADDING = 6;
+const REPO_MARK_SIZE = 24;
+const REPO_MARK_INSET = 8;
+
+interface RepoAgentMark {
+  repoKey: string;
+  repoName: string;
+  anchorBoxId: string;
+  agentId: string | null;
+}
+
+export interface PresenceMarks {
+  glows: readonly { boxId: string; tier: GlowTier }[];
+  repoAgents: readonly RepoAgentMark[];
+}
+
+export interface ShownGlow {
+  tier: GlowTier;
+  rect: Rect;
+}
+
+export interface ShownRepoAgent {
+  mark: RepoAgentMark & { agentId: string };
+  rect: Rect;
+}
+
+function collapsedFrameIdByBoxIdOf(board: Board | null): Map<string, string> {
+  const frameIdByBoxId = new Map<string, string>();
+  if (!board) return frameIdByBoxId;
+  for (const element of board.elements.values()) {
+    if (element.kind !== 'frame' || !element.collapsed) continue;
+    for (const boxId of element.contains) frameIdByBoxId.set(boxId, element.id);
+  }
+  return frameIdByBoxId;
+}
+
+export function shownBoundsOfBoard(board: Board | null, boundsOf: (boxId: string) => Rect | null): (boxId: string) => Rect | null {
+  const frameIdByBoxId = collapsedFrameIdByBoxIdOf(board);
+  return (boxId) => {
+    const frameId = frameIdByBoxId.get(boxId);
+    return (frameId === undefined ? null : boundsOf(frameId)) ?? boundsOf(boxId);
+  };
+}
+
+export function shownMapBoundsOfBoard(board: Board | null, boundsOf: (boxId: string) => Rect | null): Rect[] {
+  if (!board) return [];
+  const frameIdByBoxId = collapsedFrameIdByBoxIdOf(board);
+  const shownIds = new Set<string>();
+  for (const element of board.elements.values()) {
+    if (element.kind === 'box') shownIds.add(frameIdByBoxId.get(element.id) ?? element.id);
+  }
+  return [...shownIds].flatMap((shownId) => boundsOf(shownId) ?? []);
+}
+
+export function shownRepoAgentsOf(marks: readonly RepoAgentMark[], shownBoundsOf: (boxId: string) => Rect | null): ShownRepoAgent[] {
+  return marks.flatMap((mark) => {
+    const card = shownBoundsOf(mark.anchorBoxId);
+    if (card === null || mark.agentId === null) return [];
+    return [{ mark: { ...mark, agentId: mark.agentId }, rect: { x: card.x + card.width - REPO_MARK_SIZE - REPO_MARK_INSET, y: card.y - REPO_MARK_SIZE / 2, width: REPO_MARK_SIZE, height: REPO_MARK_SIZE } }];
+  });
+}
+
+export function shownGlowsOf(glows: PresenceMarks['glows'], shownBoundsOf: (boxId: string) => Rect | null): ShownGlow[] {
+  return glows.flatMap(({ boxId, tier }) => {
+    const rect = shownBoundsOf(boxId);
+    return rect === null ? [] : [{ tier, rect: { x: rect.x - GLOW_PADDING, y: rect.y - GLOW_PADDING, width: rect.width + GLOW_PADDING * 2, height: rect.height + GLOW_PADDING * 2 } }];
+  });
+}
+
+export function repoAgentsKeyOf(shownRepoAgents: readonly ShownRepoAgent[]): string {
+  return shownRepoAgents.map(({ mark, rect }) => `${mark.repoKey} ${mark.agentId} ${mark.repoName} ${rect.x} ${rect.y}`).join('|');
+}
+
+export function glowsKeyOf(shownGlows: readonly ShownGlow[]): string {
+  return shownGlows.map(({ tier, rect }) => `${tier} ${rect.x} ${rect.y} ${rect.width} ${rect.height}`).join('|');
+}

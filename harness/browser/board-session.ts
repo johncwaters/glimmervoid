@@ -592,7 +592,8 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   await verifyWorkingBranchKeepsWholeCard(page, root, foldedBranchId);
   await pillInput.fill('edit-shop');
   await pillInput.press('Enter');
-  await root.locator('.bs-presence-glow[data-tier="edited"]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const hasEditedGlow = await root.locator('.bs-presence-glow[data-tier="edited"]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(hasEditedGlow, true, 'a box the branch agent edited glows at the edited tier');
   await verifyBranchTurnWithoutChatLineShowsNoReply(root, foldedBranchId);
   assertSameBox(pillBefore, await boxOf(page, '.board-session-view .bs-pill'), 'the pill after the branch agent edits');
 }
