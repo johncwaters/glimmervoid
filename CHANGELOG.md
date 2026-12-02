@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Connect GitHub keeps noticing your approval.** Where GitHub sign-in shows inside another card, such as the review setup card or the ready-to-commit rows, a redraw of that card no longer stops it from checking back. Before, it could miss that you had approved on GitHub until you reloaded the page.
 - **Settings reads well in a narrow window.** When the window is too narrow for a setting's text beside its controls, each row now shows its text above its controls instead of squeezing the text into a thin column. Settings > GitHub also keeps its height while it checks your connection, so Commit signing no longer jumps down once it answers.
 - **The list of your GitHub repositories holds still.** Where you add a repository, filtering, a clone's progress and a refresh leave the rows that stay, so the one you are on keeps its focus. A refresh no longer empties the list first.
+- **A Telegram reply reaches a spawned session while other spawned sessions are live.** The tag on an alert now names one session by a short code of its whole id, so sessions whose ids start alike no longer share a tag and refuse every reply. A reply to an alert sent before this update is refused with a reason, so send it again from a new alert.
 
 ### Security
 
@@ -64,7 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A Telegram reply reaches a spawned session while other spawned sessions are live.** The tag on an alert now names one session by a short code of its whole id, so sessions whose ids start alike no longer share a tag and refuse every reply. A reply to an alert sent before this update is refused with a reason, so send it again from a new alert.
 - **Session timers pause while an agent is not working.** When a session waits on input, a permission prompt, sign-in, or a rate limit, its timer freezes at the working time accumulated so far instead of resetting and counting the wait, then resumes when work continues and clears once the turn settles.
 - **The plan buttons on a session card work again after a decision that failed.** When the server refused a plan decision or did not answer in time, Approve, Reject and Answer in terminal stayed disabled until an unrelated update.
 - **A pane that stays open keeps your focus.** When a board opens or shuts beside an agent or a terminal, the pane you are in keeps its focus; before, it was lost.

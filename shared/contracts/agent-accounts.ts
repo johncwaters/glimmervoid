@@ -16,6 +16,14 @@ export type LaneAccounts = z.infer<typeof LaneAccounts>;
 
 export const DEFAULT_LOCAL_ACCOUNT_LABEL = 'Local login';
 
+export function comparableAccountLabelOf(label: string): string {
+  return label.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\s+/gu, ' ').trim().toLocaleLowerCase();
+}
+
+export function shownLocalAccountLabelOf(localAccountLabels: Readonly<Record<string, string>> | undefined, agent: string): string {
+  return localAccountLabels !== undefined && Object.hasOwn(localAccountLabels, agent) ? localAccountLabels[agent] : DEFAULT_LOCAL_ACCOUNT_LABEL;
+}
+
 function agentAccountLabelSchema(fieldName: string) {
   return z.string({ error: `${fieldName} must be a string` })
     .min(1, { error: `${fieldName} must not be empty` })

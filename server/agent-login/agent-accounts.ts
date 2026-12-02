@@ -7,7 +7,7 @@ import { CONNECT_RECIPES, readAccountIdentity } from './core/agent-connect-core.
 import type { AccountIdentity } from './core/agent-connect-core.ts';
 import { prepareAccountHome } from '../../session/agent-home.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
-import { AgentAccount, DEFAULT_LOCAL_ACCOUNT_LABEL, LANE_ACCOUNT_AGENT_ID, LaneAccountLane } from '../../shared/contracts/agent-accounts.ts';
+import { AgentAccount, comparableAccountLabelOf, DEFAULT_LOCAL_ACCOUNT_LABEL, LANE_ACCOUNT_AGENT_ID, LaneAccountLane, shownLocalAccountLabelOf } from '../../shared/contracts/agent-accounts.ts';
 import type { AgentAccountLogin, AgentAccountStatus, LaneAccounts } from '../../shared/contracts/agent-accounts.ts';
 import type { AgentLoginStatus, ConnectableAgent } from '../../shared/contracts/control-messages.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
@@ -83,13 +83,9 @@ function withoutLanesOn(laneAccounts: LaneAccounts, accountId: string): LaneAcco
   return Object.fromEntries(Object.entries(laneAccounts).filter(([, laneAccountId]) => laneAccountId !== accountId));
 }
 
-function comparableLabelOf(label: string): string {
-  return label.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\s+/gu, ' ').trim().toLocaleLowerCase();
-}
-
 function clashingLabelOf(candidateLabel: string, shownLabels: readonly string[]): string | undefined {
-  const comparableCandidate = comparableLabelOf(candidateLabel);
-  return shownLabels.find((shownLabel) => comparableLabelOf(shownLabel) === comparableCandidate);
+  const comparableCandidate = comparableAccountLabelOf(candidateLabel);
+  return shownLabels.find((shownLabel) => comparableAccountLabelOf(shownLabel) === comparableCandidate);
 }
 
 async function isFolderPresent(folder: string): Promise<boolean> {
@@ -126,7 +122,7 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
   }
 
   function localAccountLabelOf(agent: string): string {
-    return customLocalAccountLabelOf(agent) ?? DEFAULT_LOCAL_ACCOUNT_LABEL;
+    return shownLocalAccountLabelOf(configStore.config.agentLocalAccountLabels, agent);
   }
 
   function labelClashRefusal(agent: string, renamedAccountId: string | null, candidateLabel: string): AccountReply | null {

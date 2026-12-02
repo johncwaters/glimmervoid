@@ -62,16 +62,20 @@ async function installTraceDriver(page: Page): Promise<void> {
   await page.evaluate(async ({ storeUrl, debugUrl, logKey, firstId, secondId }) => {
     const debug = await import(debugUrl) as { setDebugMode: (on: boolean) => void };
     const store = await import(storeUrl) as {
-      setTraceRequestSender: (sender: (message: Record<string, unknown>) => boolean) => void;
+      setTraceRequestSender: (sender: { readAfter: (id: string, after: number) => boolean; readEndingAt: (id: string, endingAt: number) => boolean }) => void;
       setTraceSessions: (sessions: readonly { id: string; name: string }[]) => void;
       openTraceForSession: (sessionId: string) => void;
     };
     const requests: Record<string, unknown>[] = [];
     Reflect.set(window, logKey, requests);
     debug.setDebugMode(true);
-    store.setTraceRequestSender((message) => {
+    const capture = (message: Record<string, unknown>): boolean => {
       requests.push(message);
       return true;
+    };
+    store.setTraceRequestSender({
+      readAfter: (id, after) => capture({ type: 'session-trace', id, after }),
+      readEndingAt: (id, endingAt) => capture({ type: 'session-trace', id, endingAt }),
     });
     store.setTraceSessions([{ id: firstId, name: 'Harness trace A' }, { id: secondId, name: 'Harness trace B' }]);
     store.openTraceForSession(firstId);
@@ -81,12 +85,15 @@ async function installTraceDriver(page: Page): Promise<void> {
 async function removeTraceDriver(page: Page): Promise<void> {
   await page.evaluate(async ({ storeUrl, debugUrl, controlUrl }) => {
     const store = await import(storeUrl) as {
-      setTraceRequestSender: (sender: (message: Record<string, unknown>) => boolean) => void;
+      setTraceRequestSender: (sender: { readAfter: (id: string, after: number) => boolean; readEndingAt: (id: string, endingAt: number) => boolean }) => void;
       setTraceSessions: (sessions: readonly { id: string; name: string }[]) => void;
     };
     const control = await import(controlUrl) as { sendControlMsg: (message: Record<string, unknown>) => boolean };
     const debug = await import(debugUrl) as { setDebugMode: (on: boolean) => void };
-    store.setTraceRequestSender(control.sendControlMsg);
+    store.setTraceRequestSender({
+      readAfter: (id, after) => control.sendControlMsg({ type: 'session-trace', id, after }),
+      readEndingAt: (id, endingAt) => control.sendControlMsg({ type: 'session-trace', id, endingAt }),
+    });
     store.setTraceSessions([]);
     debug.setDebugMode(false);
   }, { storeUrl: TRACE_STORE_URL, debugUrl: CARD_DEBUG_URL, controlUrl: CONTROL_SOCKET_URL });
