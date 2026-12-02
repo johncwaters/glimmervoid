@@ -1,5 +1,6 @@
-import { For, Show, createMemo, createUniqueId, flush, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, createUniqueId, flush, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import type { GithubConnection } from '#shared/contracts/watcher-link.ts';
 import { refreshWhileShown } from '../host-ready/host-ready-changes.ts';
 import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -103,15 +104,23 @@ function FolderRow(props: { state: RepoRootsAdderState }): JSX.Element {
 
 function RepoRootsAdder(props: { state: RepoRootsAdderState }): JSX.Element {
   const hasRepos = () => props.state.repos.read().length > 0;
+  const [hasConnectionAnswer, setHasConnectionAnswer] = createSignal(false);
+  const noteConnection = (connection: GithubConnection | null) => {
+    setHasConnectionAnswer(true);
+    props.state.noteGithubConnection(connection);
+  };
   onSettled(() => onCloneJobsChanged(props.state.noteCloneJobs));
   return (
     <>
       <div class="repo-roots-adder-github">
         <span class="repo-roots-adder-label">GITHUB</span>
-        <GithubConnect layout="stacked" isHiddenWithoutConnect onConnectionChange={props.state.noteGithubConnection} />
-        <TextInput value={props.state.repoFilter.read()} placeholder="filter your repos" label="Filter your GitHub repositories" hidden={!hasRepos()} onInput={(text) => { props.state.repoFilter.update(text); }} />
-        <Show when={hasRepos()}><GithubRepoList state={props.state} /></Show>
-        <p class="repo-roots-adder-status">{props.state.githubHint.read()}</p>
+        <div class="repo-roots-adder-github-box">
+          <Show when={!hasConnectionAnswer()}><p class="repo-roots-adder-status">Checking GitHub.</p></Show>
+          <GithubConnect layout="stacked" isHiddenWithoutConnect onConnectionChange={noteConnection} />
+          <TextInput value={props.state.repoFilter.read()} placeholder="filter your repos" label="Filter your GitHub repositories" hidden={!hasRepos()} onInput={(text) => { props.state.repoFilter.update(text); }} />
+          <Show when={hasRepos()}><GithubRepoList state={props.state} /></Show>
+          <p class="repo-roots-adder-status">{props.state.githubHint.read()}</p>
+        </div>
         <CloneUrlRow state={props.state} />
       </div>
       <FoundRoots state={props.state} />
