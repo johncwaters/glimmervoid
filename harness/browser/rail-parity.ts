@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import type { Page } from 'playwright-core';
 
 declare global {
-  interface Window { railLog?: string[]; isRailLogOn?: boolean; railProbeTerm?: unknown; railPointer?: { x: number; y: number }; phoneReorderLog?: string[] }
+  interface Window { railLog?: string[]; isRailLogOn?: boolean; railProbeTerm?: unknown; railPointer?: { x: number; y: number }; phoneReorderLog?: string[]; isRemovalRefusalStubbed?: boolean; escapeSeenBy?: string[] }
 }
 
 const HOST_REPO_LIST_WITH_CHANGING_AGES = '.first-run-repo-list';
@@ -17,6 +17,7 @@ const LIFECYCLE_MODULE_URL = '/session-card/lifecycle.ts';
 const FOCUS_MODULE_URL = '/focus-view/focus-view.ts';
 const INGEST_MODULE_URL = '/state/ingest.ts';
 const SETTINGS_MODULE_URL = '/state/collections/settings.ts';
+const SESSION_ACTIONS_MODULE_URL = '/session-actions.ts';
 const UPDATE_SETTINGS_MODULE_URL = '/state/actions/update-settings.ts';
 const SHELL_AGENT_ID = 'shell';
 
@@ -222,6 +223,154 @@ async function probeSelection(page: Page): Promise<Record<string, unknown>> {
   await note('Delete');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(SETTLE_MS);
+  return readings;
+}
+
+const ARMED_FIXTURE_ID = 'rail-fixture-04';
+const KEPT_CONFIRM = { isArmed: false, isListed: true, isClosing: false, isKeepFocused: false };
+const ARMED_CONFIRM = { isArmed: true, isListed: true, isClosing: false, isKeepFocused: true };
+
+async function stubUnsavedWorkRefusal(page: Page, refusedIds: readonly string[]): Promise<void> {
+  await page.evaluate((ids) => {
+    const holder = window;
+    if (holder.isRemovalRefusalStubbed) return;
+    holder.isRemovalRefusalStubbed = true;
+    const sendToServer = WebSocket.prototype.send;
+    WebSocket.prototype.send = function sendOrRefuseRemovalCheck(this: WebSocket, frame: Parameters<WebSocket['send']>[0]) {
+      const isRefusedCheck = typeof frame === 'string' && frame.includes('"type":"remove-session"') && frame.includes('"checkOnly":true') && ids.some((id) => frame.includes(`"id":"${id}"`));
+      if (!isRefusedCheck) {
+        sendToServer.call(this, frame);
+        return;
+      }
+      const { requestId } = JSON.parse(frame) as { requestId: string };
+      const refusal = JSON.stringify({ type: 'remove-session-result', requestId, appliedSeq: 0, ok: false, canDiscardWork: true, error: 'Probe: unsaved work' });
+      setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: refusal })), 0);
+    };
+  }, refusedIds);
+}
+
+async function confirmReading(page: Page, armedId: string): Promise<{ isArmed: boolean; isListed: boolean; isClosing: boolean; isKeepFocused: boolean }> {
+  return page.evaluate((id) => {
+    const row = document.querySelector(`.focus-rail .session-row[data-id="${id}"]`);
+    return {
+      isArmed: row?.getAttribute('data-state') === 'CONFIRM_REMOVE',
+      isListed: row !== null,
+      isClosing: row?.closest('.session-row-item')?.hasAttribute('data-closing') ?? false,
+      isKeepFocused: document.activeElement?.getAttribute('data-action') === 'keep-session' && row?.closest('.session-row-item')?.contains(document.activeElement) === true,
+    };
+  }, armedId);
+}
+
+async function armRemovalConfirmByKey(page: Page, armedId: string): Promise<void> {
+  await page.locator(pillSelector(armedId)).focus();
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(await confirmReading(page, armedId), ARMED_CONFIRM, 'Delete arms the removal confirm with Keep focused');
+}
+
+async function armRemovalConfirmInPlace(page: Page, armedId: string, label: string): Promise<void> {
+  await page.evaluate(async ({ id, actionsUrl }) => {
+    const actions = await import(actionsUrl) as { requestSessionRemoval: (sessionId: string) => void };
+    actions.requestSessionRemoval(id);
+  }, { id: armedId, actionsUrl: SESSION_ACTIONS_MODULE_URL });
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(await confirmReading(page, armedId), ARMED_CONFIRM, `arming shows the removal confirm with Keep focused (${label})`);
+}
+
+async function pressCenterOf(page: Page, selector: string): Promise<void> {
+  const box = await page.locator(selector).first().boundingBox();
+  if (!box) throw new Error(`nothing to press at ${selector}`);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function layoutReading(page: Page): Promise<Record<string, unknown>> {
+  return page.evaluate(() => ({
+    view: document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null,
+    panes: [...document.querySelectorAll<HTMLElement>('#focus-center .pane-group')].map((pane) => `${pane.dataset.pane} ${pane.hidden}`),
+    viewedBoards: [...document.querySelectorAll('.focus-rail .session-row[data-board-id]')].map((row) => row.closest('.session-row-item')?.getAttribute('data-viewed') ?? null),
+  }));
+}
+
+async function probeRemovalConfirm(page: Page, realSessionId: string, connectBoard: () => Promise<void>): Promise<Record<string, unknown>> {
+  await stubUnsavedWorkRefusal(page, [ARMED_FIXTURE_ID, realSessionId]);
+  const readings: Record<string, unknown> = {};
+
+  await armRemovalConfirmByKey(page, ARMED_FIXTURE_ID);
+  readings.confirmBoxes = await page.evaluate((id) => {
+    const item = document.querySelector(`.focus-rail .session-row[data-id="${id}"]`)?.closest('.session-row-item');
+    return [...item?.querySelectorAll<HTMLElement>('.session-row-confirm, .session-row-confirm *') ?? []].map((part) => {
+      const box = part.getBoundingClientRect();
+      return `${part.className || part.tagName} ${part.getAttribute('role') ?? ''} ${box.x} ${box.y} ${box.width} ${box.height}`;
+    });
+  }, ARMED_FIXTURE_ID);
+  const beforeEscape = { focus: await focusReading(page), layout: await layoutReading(page) };
+  await page.evaluate(() => {
+    const holder = window;
+    holder.escapeSeenBy = [];
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') holder.escapeSeenBy?.push('document'); });
+    window.addEventListener('keydown', (event) => { if (event.key === 'Escape') holder.escapeSeenBy?.push('window'); });
+  });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(SETTLE_MS);
+  const afterEscape = { focus: await focusReading(page), layout: await layoutReading(page) };
+  readings.escape = { beforeEscape, afterEscape, confirm: await confirmReading(page, ARMED_FIXTURE_ID) };
+  assert.deepEqual(await confirmReading(page, ARMED_FIXTURE_ID), KEPT_CONFIRM, 'Escape keeps the armed session');
+  assert.deepEqual(await page.evaluate(() => window.escapeSeenBy ?? []), [], 'no document or window keydown listener after the row sees the Escape that keeps the session');
+  assert.deepEqual({ centered: afterEscape.focus.centered, tabStops: afterEscape.focus.tabStops, layout: afterEscape.layout }, { centered: beforeEscape.focus.centered, tabStops: beforeEscape.focus.tabStops, layout: beforeEscape.layout }, 'Escape on the armed confirm changes no rail selection, view or pane');
+
+  for (const confirmText of ['.session-row-confirm-name', '.session-row-confirm-reason']) {
+    await armRemovalConfirmByKey(page, ARMED_FIXTURE_ID);
+    await pressCenterOf(page, `.focus-rail .session-row-item:has(> .session-row[data-id="${ARMED_FIXTURE_ID}"]) ${confirmText}`);
+    const afterTextPress = await confirmReading(page, ARMED_FIXTURE_ID);
+    readings[`press ${confirmText}`] = afterTextPress;
+    assert.deepEqual({ isArmed: afterTextPress.isArmed, isListed: afterTextPress.isListed, isClosing: afterTextPress.isClosing }, { isArmed: true, isListed: true, isClosing: false }, `a press on the confirm's own ${confirmText} text leaves the removal confirm armed`);
+    await page.locator(`.focus-rail .session-row-item:has(> .session-row[data-id="${ARMED_FIXTURE_ID}"]) .session-row-confirm button`, { hasText: 'Keep' }).click();
+    await page.waitForTimeout(SETTLE_MS);
+    assert.deepEqual(await confirmReading(page, ARMED_FIXTURE_ID), KEPT_CONFIRM, 'Keep after a press on the confirm text keeps the session');
+  }
+
+  const unhiddenTerminal = await page.addStyleTag({ content: '.xterm { visibility: visible !important; }' });
+  await armRemovalConfirmInPlace(page, realSessionId, 'terminal press');
+  await pressCenterOf(page, `.session-card[data-id="${realSessionId}"] .xterm-screen`);
+  readings.terminalPress = await confirmReading(page, realSessionId);
+  assert.deepEqual(readings.terminalPress, KEPT_CONFIRM, 'a press on the terminal keeps the armed session');
+  await unhiddenTerminal.evaluate((style) => { if (style instanceof Element) style.remove(); });
+
+  await connectBoard();
+  await page.waitForTimeout(SETTLE_MS * 2);
+  await armRemovalConfirmInPlace(page, realSessionId, 'board canvas press');
+  await page.locator('#focus-center .pane-group[data-pane="board"] canvas').first().waitFor();
+  await pressCenterOf(page, '#focus-center .pane-group[data-pane="board"] canvas');
+  readings.boardCanvasPress = await confirmReading(page, realSessionId);
+  assert.deepEqual(readings.boardCanvasPress, KEPT_CONFIRM, 'a press on the board canvas keeps the armed session');
+
+  await armRemovalConfirmInPlace(page, realSessionId, 'window blur');
+  const blurred = await page.evaluate(() => {
+    const keep = document.activeElement;
+    const pageFocus = Object.getOwnPropertyDescriptor(Document.prototype, 'hasFocus');
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+    keep?.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
+    keep?.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    const hasFocus = document.hasFocus();
+    Reflect.deleteProperty(document, 'hasFocus');
+    return { hasFocus, isNativeRestored: pageFocus !== undefined && document.hasFocus === pageFocus.value };
+  });
+  await page.waitForTimeout(SETTLE_MS);
+  readings.windowBlur = { ...blurred, confirm: await confirmReading(page, realSessionId) };
+  assert.deepEqual({ isArmed: (await confirmReading(page, realSessionId)).isArmed, hasFocus: blurred.hasFocus, isNativeRestored: blurred.isNativeRestored }, { isArmed: true, hasFocus: false, isNativeRestored: true }, 'switching away from the window keeps the removal confirm armed');
+  await page.locator(`.focus-rail .session-row-item:has(> .session-row[data-id="${realSessionId}"]) [data-action="keep-session"]`).click();
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(await confirmReading(page, realSessionId), KEPT_CONFIRM, 'Keep after returning to the window keeps the session');
+
+  const alphaLabel = page.locator('.focus-rail .session-group-header').filter({ hasText: 'alpha' }).first().locator('.session-group-label');
+  await armRemovalConfirmInPlace(page, realSessionId, 'fold header press');
+  await alphaLabel.click();
+  await page.waitForTimeout(SETTLE_MS);
+  readings.foldHeaderPress = await confirmReading(page, realSessionId);
+  await alphaLabel.click();
+  await page.waitForTimeout(SETTLE_MS);
+  assert.deepEqual(readings.foldHeaderPress, KEPT_CONFIRM, 'a press on a rail fold header keeps the armed session');
   return readings;
 }
 
@@ -600,6 +749,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
       await seedFixture(page, fixtureSessions(30).slice(12));
       recorded.stableMap = await probeStableMap(page);
       await shot('thirty-sessions');
+      recorded.removalConfirm = await probeRemovalConfirm(page, sessionId, connectBoard);
     }
   } finally {
     await saveSessionOrder(page, savedOrderBeforeProbes);

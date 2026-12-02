@@ -8,14 +8,12 @@ import type { GithubPollingRefreshRequest } from '#shared/contracts/github-polli
 import { MY_PRS_POLL_INTERVAL_MINUTES } from '#shared/contracts/my-prs.ts';
 import type { MyPr, MyPrsStatus } from '#shared/contracts/my-prs.ts';
 import type { PrActionRunState, PrActionRunView, PrFlowPendingApproval } from '#shared/contracts/pr-flows.ts';
-import { STATES } from '#shared/states.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, paintActionStatus, requestFailureText } from '../action-status.ts';
 import type { ActionStatusTone } from '../action-status.ts';
 import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
-import { createAvatar, createReviewerStack, el, externalLink, isPanelHidden, query } from '../dom-helpers.ts';
-import { buildSessionRow, paintSessionRowStatus } from '../session-row.ts';
+import { createAvatar, createReviewerStack, el, externalLink, isPanelHidden } from '../dom-helpers.ts';
+import { mountMyPrSessionPills, repaintMyPrSessionPills } from './MyPrSessionPills.tsx';
 import { formatAgo, formatDuration } from '../poll-ago.ts';
-import { writeAttributeIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { createPrStatusIcon } from './pr-status-icon.ts';
 import { createPrEmptyState } from './team-review-queue-row.ts';
 import { myPrStackRowsOf, stackBadgeOf } from './github-store-core.ts';
@@ -25,7 +23,6 @@ import { showPrInReviewQueue } from './review-queue-store.ts';
 import { createLineIcon } from '../svg-dom.ts';
 import { nextRequestId, sendControlMsg, sendControlRequest } from '../control-ws.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
-import { sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import { emptyStateText, isKeepMergeableFeatureEnabled, isMergeQueueFeatureEnabled, keepMergeableControlState, keepMergeableRowLabel, mergeConfirmMessage, mergeControlState, mergeWhenReadyControlState, parseMyPrMergeResult, readinessRows, reviewRows, actionRunText, fixLocallyBlocker, handledRows, stageIcon, stageLabel, stageTone, threadRows } from './my-prs-view-core.ts';
 import type { LinkedLiveSession, MergeAttempt, ToggleControlState } from './my-prs-view-core.ts';
 import { clock } from '#shared/clock.ts';
@@ -604,38 +601,15 @@ function renderDetail(pr: MyPr | undefined): void {
   detail.replaceChildren(content);
 }
 
-function paintSessionPill(pill: HTMLElement): void {
-  const sessionId = pill.dataset.sessionId ?? '';
-  const ui = sessionUIs.get(sessionId);
-  const nameElement = query(pill, '.session-row-name');
-  if (ui) writeTextIfChanged(nameElement, sessionName(ui) || sessionId);
-  const refs = { glyph: query(pill, '.session-row-glyph'), label: query(pill, '.session-row-label') };
-  const stateLabel = paintSessionRowStatus(pill, refs, ui?.currentState || STATES.DORMANT, ui?.awaitingBackgroundTasks, ui?.pendingPromptKind);
-  const accessibleLabel = `Focus session ${nameElement.textContent}, ${stateLabel}`;
-  writeAttributeIfChanged(pill, 'aria-label', accessibleLabel);
-}
-
-function createSessionPill(session: LinkedLiveSession): HTMLElement {
-  const { row: pill, refs } = buildSessionRow('my-pr-session-pill');
-  pill.dataset.sessionId = session.id;
-  refs.name.textContent = session.title;
-  paintSessionPill(pill);
-  pill.addEventListener('click', () => openTerminal?.(session.id));
-  return pill;
-}
-
 function createSessionFocusControls(linkedSessions: readonly LinkedLiveSession[] | undefined): HTMLElement | null {
   if (!linkedSessions || linkedSessions.length === 0) return null;
   const controls = el('div', 'my-pr-session-focus');
-  controls.append(...linkedSessions.map(createSessionPill));
+  mountMyPrSessionPills(controls, linkedSessions, (sessionId) => openTerminal?.(sessionId));
   return controls;
 }
 
 export function repaintSessionPills(): void {
-  for (const pill of document.querySelectorAll<HTMLElement>('.my-pr-session-pill')) {
-    if (isPanelHidden(pill)) continue;
-    paintSessionPill(pill);
-  }
+  repaintMyPrSessionPills();
 }
 
 export function createMyPrQueueRow(pr: MyPr, stackRow: MyPrStackRow, linkedSessions: readonly LinkedLiveSession[] | undefined): { group: HTMLElement; row: HTMLButtonElement } {

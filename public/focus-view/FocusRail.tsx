@@ -4,6 +4,8 @@ import type { RailItem, FocusRailGroup } from './focus-rail-core.ts';
 import { ARCHIVED_BOARDS_ITEM, UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
 import { mountIsland } from '../ui/island.ts';
 import { RosterGroupHeader } from './RosterGroupHeader.tsx';
+import { SessionRow } from '../SessionRow.tsx';
+import type { SessionRowView } from '../SessionRow.tsx';
 
 interface FocusRailEvents {
   onAdd: (path: string | undefined, label: string | undefined) => void;
@@ -18,26 +20,60 @@ interface FocusRailEvents {
   onDrop: (event: DragEvent) => void;
 }
 
+interface FocusRailRowEvents {
+  onPress: (view: SessionRowView, event: MouseEvent) => void;
+  onRemove: (view: SessionRowView) => void;
+  onUndoRemove: (view: SessionRowView) => void;
+  onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
+  onItemMounted: (sessionId: string, item: HTMLElement) => void;
+}
+
 interface FocusRailProps {
   head: HTMLElement;
   statusLegend: HTMLElement;
   isStatusKeyInitiallyOpen: boolean;
-  groups: readonly FocusRailGroup<HTMLElement>[];
+  groups: readonly FocusRailGroup<SessionRowView>[];
   isUnsplitOver: boolean;
+  tabStopSessionId: string | null;
   events: FocusRailEvents;
+  rows: FocusRailRowEvents;
+}
+
+function railItemKeyOf(item: RailItem<SessionRowView>): string {
+  return typeof item === 'string' ? item : item.key;
+}
+
+function sessionIdOfView(view: SessionRowView): string | null {
+  return view.variant === 'session' ? view.source.sessionId : null;
+}
+
+function mountedSessionIdOf(view: SessionRowView, recordMounted: (sessionId: string) => void): void {
+  const sessionId = sessionIdOfView(view);
+  if (sessionId !== null) recordMounted(sessionId);
 }
 
 export function FocusRail(props: FocusRailProps): JSX.Element {
-  const itemContent = (item: RailItem<HTMLElement>, group: () => FocusRailGroup<HTMLElement>): JSX.Element => (
-    <Switch fallback={item as JSX.Element}>
-      <Match when={item === UNSPLIT_SLOT_ITEM}>
+  const railRow = (view: () => SessionRowView): JSX.Element => (
+    <SessionRow
+      view={view()}
+      isTabStop={props.tabStopSessionId !== null && sessionIdOfView(view()) === props.tabStopSessionId}
+      onPress={(event) => props.rows.onPress(view(), event)}
+      onRemove={() => props.rows.onRemove(view())}
+      onUndoRemove={() => props.rows.onUndoRemove(view())}
+      rowRef={(row) => mountedSessionIdOf(view(), (sessionId) => props.rows.onRowMounted(sessionId, row))}
+      itemRef={(item) => mountedSessionIdOf(view(), (sessionId) => props.rows.onItemMounted(sessionId, item))}
+    />
+  );
+  const itemContent = (item: () => RailItem<SessionRowView>, group: () => FocusRailGroup<SessionRowView>): JSX.Element => (
+    <Switch fallback={railRow(item as () => SessionRowView)}>
+      <Match when={item() === UNSPLIT_SLOT_ITEM}>
         <div class="rail-unsplit-slot" data-over={props.isUnsplitOver ? '' : undefined}>Drop here to unsplit</div>
       </Match>
-      <Match when={item === ARCHIVED_BOARDS_ITEM}>
+      <Match when={item() === ARCHIVED_BOARDS_ITEM}>
         <details class="focus-board-archive" data-board-node={`archive:${group().key}`}>
           <summary class="focus-board-archive-summary">Archived</summary>
           <div class="focus-board-archive-list">
-            <For each={group().archivedNodes}>{(node) => node}</For>
+            <For each={group().archivedNodes} keyed={(view) => view.key}>{(view) => railRow(view)}</For>
           </div>
         </details>
       </Match>
@@ -68,7 +104,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
               onDragLeave={(event) => props.events.onDragLeave(event)}
               onDrop={(event) => props.events.onDrop(event)}
             >
-              <For each={group().items}>{(item) => itemContent(item, group)}</For>
+              <For each={group().items} keyed={railItemKeyOf}>{(item) => itemContent(item, group)}</For>
             </div>
           </>
         )}
@@ -77,6 +113,6 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
   );
 }
 
-export function mountFocusRail(host: HTMLElement, props: Omit<FocusRailProps, 'groups' | 'isUnsplitOver'>, readGroups: () => FocusRailProps['groups'], isUnsplitOver: () => boolean): void {
-  mountIsland(host, () => <FocusRail {...props} groups={readGroups()} isUnsplitOver={isUnsplitOver()} />);
+export function mountFocusRail(host: HTMLElement, props: Omit<FocusRailProps, 'groups' | 'isUnsplitOver' | 'tabStopSessionId'>, readGroups: () => FocusRailProps['groups'], isUnsplitOver: () => boolean, readTabStop: () => string | null): void {
+  mountIsland(host, () => <FocusRail {...props} groups={readGroups()} isUnsplitOver={isUnsplitOver()} tabStopSessionId={readTabStop()} />);
 }

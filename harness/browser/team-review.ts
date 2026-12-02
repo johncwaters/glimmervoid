@@ -168,6 +168,38 @@ async function emitTeamReviewFrames(page: Page, messages: UnsentServerMessage[])
   }, stampedMessages);
 }
 
+const PILL_REBUILD_ROUNDS = 10;
+
+async function myPrPillHostCounts(page: Page): Promise<{ connected: number; detached: number; marked: number }> {
+  const client = await page.context().newCDPSession(page);
+  await client.send('HeapProfiler.collectGarbage');
+  const { result: divPrototype } = await client.send('Runtime.evaluate', { expression: 'HTMLDivElement.prototype' });
+  const { objects } = await client.send('Runtime.queryObjects', { prototypeObjectId: divPrototype.objectId ?? '' });
+  const { result } = await client.send('Runtime.callFunctionOn', {
+    objectId: objects.objectId ?? '',
+    returnByValue: true,
+    functionDeclaration: 'function () { const hosts = this.filter((element) => element.classList.contains("my-pr-session-focus")); return { connected: hosts.filter((host) => host.isConnected).length, detached: hosts.filter((host) => !host.isConnected).length, marked: hosts.filter((host) => host.isConnected && host.dataset.probeMark === "before").length }; }',
+  });
+  await client.detach();
+  return result.value as { connected: number; detached: number; marked: number };
+}
+
+async function probeMyPrPillHostRetention(page: Page, sessionId: string, linkedPr: { repo: string; number: number; url: string; linkedAt: number }): Promise<void> {
+  const pill = page.locator(`.my-pr-session-pill[data-session-id="${sessionId}"]`);
+  await page.locator('.my-pr-session-focus').first().evaluate((host) => { host.dataset.probeMark = 'before'; });
+  const before = await myPrPillHostCounts(page);
+  for (let round = 0; round < PILL_REBUILD_ROUNDS; round += 1) {
+    await emitTeamReviewFrames(page, [{ type: 'session-prs', id: sessionId, linkedPrs: [] }]);
+    await pill.waitFor({ state: 'detached' });
+    await emitTeamReviewFrames(page, [{ type: 'session-prs', id: sessionId, linkedPrs: [{ ...linkedPr, source: 'manual' }] }]);
+    await pill.waitFor();
+  }
+  const after = await myPrPillHostCounts(page);
+  console.log(`my-pr pill hosts before ${JSON.stringify(before)} after ${PILL_REBUILD_ROUNDS * 2} queue rebuilds ${JSON.stringify(after)}`);
+  assert.deepEqual({ connected: after.connected, marked: after.marked }, { connected: before.connected, marked: 0 }, 'every unlink and relink rebuilds the My PRs pill host');
+  assert.ok(after.detached <= before.detached, `rebuilding the review queue retains no detached My PRs pill host (before ${before.detached}, after ${after.detached})`);
+}
+
 async function verifyCanonicalTeamPrFields(page: Page, layout: Layout, snapshot: TeamReviewStatus, sessionId: string): Promise<void> {
   const timestamp = Date.now();
   const canonicalPr = GithubPr.parse({
@@ -205,6 +237,7 @@ async function verifyCanonicalTeamPrFields(page: Page, layout: Layout, snapshot:
     { pr: { ...canonicalPr, opinionatedWriterReviewStates: ['CHANGES_REQUESTED'] }, stage: 'Ready to merge', firstKey: 'Acme/app#2' },
     { pr: canonicalPr, stage: 'Ready to merge', firstKey: 'Acme/app#1' },
   ];
+  let isPillRetentionProbed = false;
   for (const { pr, stage, firstKey } of updates) {
     await emitTeamReviewFrames(page, [frameFor(pr)]);
     assert.equal(await readRowMeaning(teamRow), stage);
@@ -230,6 +263,10 @@ async function verifyCanonicalTeamPrFields(page: Page, layout: Layout, snapshot:
     }
     assert.equal(await mineRow.locator('.my-pr-stage').first().textContent(), stage);
     assert.equal(await mineRow.locator('.pr-queue-glyph').innerHTML(), teamGlyph);
+    if (layout === 'desktop' && !isPillRetentionProbed) {
+      await probeMyPrPillHostRetention(page, sessionId, { repo: 'ACME/app', number: 1, url: canonicalPr.url, linkedAt: timestamp });
+      isPillRetentionProbed = true;
+    }
     if (layout === 'phone') await page.getByRole('button', { name: 'Focus', exact: true }).click();
     if (layout === 'desktop') {
       await root.locator(`.my-pr-session-pill[data-session-id="${sessionId}"]`).click();

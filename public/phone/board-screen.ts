@@ -1,7 +1,6 @@
 import { flush } from 'solid-js';
 import { observeHeaderHeight } from '../dom-helpers.ts';
-import type { SessionRowRefs } from '../session-row.ts';
-import { buildSessionRow, paintSessionRow, wrapSessionRow } from '../session-row.ts';
+import type { SessionRowView } from '../SessionRow.tsx';
 import type { SessionRow } from '../attention-core.ts';
 import { countAttentionByKind, orderAttentionLine, orderRoster, sessionOrderOf } from '../attention-core.ts';
 import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/collections/settings.ts';
@@ -23,7 +22,7 @@ import { mountBoardScreen } from './BoardScreen.tsx';
 import type { BoardViewState } from './BoardScreen.tsx';
 
 type BoardRow = SessionRow<SessionUi>;
-type BoardRowNodes = { row: HTMLButtonElement; refs: SessionRowRefs; item: HTMLElement };
+type BoardRowNodes = { row?: HTMLButtonElement; item?: HTMLElement };
 
 const projectPathOf = (row: BoardRow) => row.ui.path;
 
@@ -41,7 +40,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
 
   function openAttentionSession(id: string) {
     pendingLandingId = id;
-    boardRowById.get(id)?.row.scrollIntoView({ block: 'nearest' });
+    boardRowById.get(id)?.row?.scrollIntoView({ block: 'nearest' });
     sendAttentionTileToRow(attentionEl, id, () => {
       if (pendingLandingId !== id) return;
       selectSession(id);
@@ -58,6 +57,13 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     state: view,
     attentionBanner: attentionEl,
     onAdd: quickAddSession,
+    rows: {
+      onPress: (sessionId) => selectSession(sessionId),
+      onRemove: requestSessionRemoval,
+      onUndoRemove: undoPendingClose,
+      onRowMounted: (sessionId, row) => { boardRowById.set(sessionId, { ...boardRowById.get(sessionId), row }); },
+      onItemMounted: (sessionId, item) => { boardRowById.set(sessionId, { ...boardRowById.get(sessionId), item }); },
+    },
   });
 
   const boardRowById = new Map<string, BoardRowNodes>();
@@ -66,21 +72,15 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
 
   observeHeaderHeight(topBar);
 
-  function buildRow(id: string): BoardRowNodes {
-    const { row, refs } = buildSessionRow();
-    row.dataset.id = id;
-    row.addEventListener('click', () => selectSession(id));
-    const { item } = wrapSessionRow(row, 'Remove session', () => requestSessionRemoval(id), () => undoPendingClose(id), 'li');
-    return { row, refs, item };
-  }
-
-  function paintedRowItem(entry: BoardRow, attentionPosition: number | null): HTMLElement {
-    const nodes = boardRowById.get(entry.id) ?? buildRow(entry.id);
-    boardRowById.set(entry.id, nodes);
-    const { ui, state, name } = entry;
-    nodes.row.classList.toggle('focused', entry.id === shownSessionId?.());
-    paintSessionRow(nodes.row, nodes.refs, { ui, state, name, mergeStatus: ui.card?.dataset.merge || '', attentionPosition });
-    return nodes.item;
+  function rowViewOf(entry: BoardRow, attentionPosition: number | null): SessionRowView {
+    const { id, ui, state, name } = entry;
+    return {
+      variant: 'session',
+      key: `session:${id}`,
+      source: { variant: 'session', sessionId: id, ui, state, name, mergeStatus: ui.card?.dataset.merge || '', attentionPosition },
+      isFocused: id === shownSessionId?.(),
+      rail: null,
+    };
   }
 
   function currentOrderedRows() {
@@ -108,7 +108,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
 
     const groups = boardGroups.groups.map((group) => ({
       header: rosterGroupHeaderModel(group),
-      items: group.rows.map((entry) => paintedRowItem(entry, attentionPositionById.get(entry.id) ?? null)),
+      items: group.rows.map((entry) => rowViewOf(entry, attentionPositionById.get(entry.id) ?? null)),
     }));
     const shownIds = new Set(boardRowsInOrder.map((entry) => entry.id));
     for (const id of [...boardRowById.keys()]) {
@@ -122,7 +122,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
     if (!focusedRowId || shownIds.has(focusedRowId)) return;
     flush();
     const neighborId = pickNeighborOfRemoved(previousBoardOrder, focusedRowId, (id) => shownIds.has(id), boardRowsInOrder.map(({ id }) => id));
-    if (neighborId) boardRowById.get(neighborId)?.row.focus();
+    if (neighborId) boardRowById.get(neighborId)?.row?.focus();
   }
 
   wireBoardRowReorder(groupsEl, {
@@ -135,17 +135,17 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
   function renderActivity(ui: SessionUi, kind: ActivityRenderKind) {
     const id = ui.card?.dataset.id;
     const nodes = id ? boardRowById.get(id) : undefined;
-    if (!nodes) return;
+    if (!nodes?.row) return;
     if (kind === 'flag') {
       nodes.row.dataset.activity = ui._activity || '';
       return;
     }
-    pulseActivityGlyph(nodes.refs.glyph);
+    pulseActivityGlyph(nodes.row.querySelector<HTMLElement>('.session-row-glyph') ?? undefined);
   }
 
   onLiveSessionTick((id, ui) => {
-    const nodes = boardRowById.get(id);
-    if (nodes) writeTextIfChanged(nodes.refs.elapsed, sessionElapsedText(ui));
+    const elapsed = boardRowById.get(id)?.row?.querySelector<HTMLElement>('.session-row-elapsed');
+    if (elapsed) writeTextIfChanged(elapsed, sessionElapsedText(ui));
   });
 
   onSettingsPayloadChanged(() => {
