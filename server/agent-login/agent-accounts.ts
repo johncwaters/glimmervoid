@@ -83,6 +83,15 @@ function withoutLanesOn(laneAccounts: LaneAccounts, accountId: string): LaneAcco
   return Object.fromEntries(Object.entries(laneAccounts).filter(([, laneAccountId]) => laneAccountId !== accountId));
 }
 
+function comparableLabelOf(label: string): string {
+  return label.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\s+/gu, ' ').trim().toLocaleLowerCase();
+}
+
+function clashingLabelOf(candidateLabel: string, shownLabels: readonly string[]): string | undefined {
+  const comparableCandidate = comparableLabelOf(candidateLabel);
+  return shownLabels.find((shownLabel) => comparableLabelOf(shownLabel) === comparableCandidate);
+}
+
 async function isFolderPresent(folder: string): Promise<boolean> {
   return fs.stat(folder).then((stats) => stats.isDirectory(), () => false);
 }
@@ -118,6 +127,14 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
 
   function localAccountLabelOf(agent: string): string {
     return customLocalAccountLabelOf(agent) ?? DEFAULT_LOCAL_ACCOUNT_LABEL;
+  }
+
+  function labelClashRefusal(agent: string, renamedAccountId: string | null, candidateLabel: string): AccountReply | null {
+    const otherAddedLabels = configuredAccounts().filter((account) => account.agent === agent && account.id !== renamedAccountId).map((account) => account.label);
+    const otherShownLabels = renamedAccountId === null ? otherAddedLabels : [localAccountLabelOf(agent), ...otherAddedLabels];
+    const clashingLabel = clashingLabelOf(candidateLabel, otherShownLabels);
+    if (clashingLabel === undefined) return null;
+    return { ok: false, error: `${clashingLabel} already has that name. Pick another.` };
   }
 
   function statusOf(agent: ConnectableAgent, account: AgentAccount | null): AgentAccountStatus {
@@ -406,6 +423,8 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
   function renameLocalAccount(agent: string | undefined, label: string): AccountReply {
     const isKnownAgent = agent !== undefined && (ACCOUNT_AGENTS.some((candidate) => candidate === agent) || configuredAccounts().some((account) => account.agent === agent));
     if (!isKnownAgent) return { ok: false, error: 'That agent has no local account to rename.' };
+    const clashRefusal = labelClashRefusal(agent, null, label);
+    if (clashRefusal) return clashRefusal;
     const freshConfig = configStore.save((config) => {
       const labels = { ...(config.agentLocalAccountLabels ?? {}) };
       if (label === DEFAULT_LOCAL_ACCOUNT_LABEL) delete labels[agent];
@@ -423,7 +442,10 @@ function createAgentAccounts({ accountsRoot, configStore, launchFor, liveSession
     const parsedLabel = AgentAccount.shape.label.safeParse(label.trim());
     if (!parsedLabel.success) return { ok: false, error: `Enter a name of 1 to ${MAX_ACCOUNT_LABEL_LENGTH} characters.` };
     if (accountId === null) return renameLocalAccount(agent, parsedLabel.data);
-    if (!configuredAccounts().some((account) => account.id === accountId)) return { ok: false, error: 'That account is not in config.json.' };
+    const renamedAccount = configuredAccounts().find((account) => account.id === accountId);
+    if (!renamedAccount) return { ok: false, error: 'That account is not in config.json.' };
+    const clashRefusal = labelClashRefusal(renamedAccount.agent, accountId, parsedLabel.data);
+    if (clashRefusal) return clashRefusal;
     const freshConfig = configStore.save((config) => {
       config.agentAccounts = (config.agentAccounts ?? []).map((account) => (account.id === accountId ? { ...account, label: parsedLabel.data } : account));
     });
