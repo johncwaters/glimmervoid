@@ -197,9 +197,9 @@ export async function verifyPhoneChanges(page: Page, projectDirectory: string): 
   await reader.locator(ADDED_DIFF_LINE, { hasText: REVIEWED_FILE_CONTENT.trim() }).waitFor({ timeout: READER_TIMEOUT_MS });
   assert.equal(await reader.getAttribute('data-level'), 'diff');
   assert.equal(await reader.locator('.review-reader-files').isVisible(), false, 'the file list hides while a diff is open');
-  await page.evaluate(() => history.back());
-  await reader.locator('.review-reader-files').waitFor();
-  assert.equal(await reader.getAttribute('data-level'), 'list', 'back closes the diff');
+  await changesScreen.locator('button[data-action="back-to-board"]').click();
+  await reader.locator('.review-reader-files').waitFor({ timeout: READER_TIMEOUT_MS });
+  assert.equal(await reader.getAttribute('data-level'), 'list', 'the bar Back on Changes closes the diff');
   assert.equal(await changesScreen.isVisible(), true, 'back from a diff stays on Changes');
   await page.evaluate(() => history.back());
   await page.locator('.phone-screen[data-screen="board"]').waitFor();

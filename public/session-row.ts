@@ -221,7 +221,7 @@ function paintCloseCountdown(row: HTMLElement, closeStartedAt: number | null) {
   closeDrainByCountdown.set(countdown, pinnedDrain);
 }
 
-function promptStatusLabel(pendingPromptKind: string | null, usageLimit: UsageLimit | null): string | undefined {
+export function promptStatusLabel(pendingPromptKind: string | null, usageLimit: UsageLimit | null): string | undefined {
   if (pendingPromptKind === null) return undefined;
   if (pendingPromptKind === RATE_LIMIT_PROMPT_KIND && usageLimit !== null) return `Limit until ${resetClockText(usageLimit.resetsAtMs)}`;
   return STATUS_LABEL_BY_PROMPT_KIND[pendingPromptKind];
