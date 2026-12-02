@@ -346,6 +346,12 @@ async function probePhoneReorder(page: Page, framesSent: readonly string[], show
   assert.deepEqual({ scrollMidDrag, pointerEvents: midDrag.pointerEvents }, { scrollMidDrag: scrollBeforeDrag, pointerEvents: [] }, 'the phone Board list does not pan mid-drag and no pointercancel ends the drag');
   assert.equal(orderFrames.length, 1, 'releasing a phone Board drag sends the new session order');
   assert.equal(screenAfterDrag, 'board', 'releasing a touch drag leaves the phone Board shown');
+  await page.locator(rowSelector(shownSessionId)).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(SETTLE_MS);
+  const screenAfterEnter = await shownPhoneScreen(page);
+  await returnToPhoneBoard(page);
+  assert.equal(screenAfterEnter, 'terminal', 'Enter on a phone Board row opens its session after a touch drag');
 
   const own = await centerOf('rail-fixture-06');
   await page.mouse.move(own.x, own.y);
@@ -359,7 +365,7 @@ async function probePhoneReorder(page: Page, framesSent: readonly string[], show
   await returnToPhoneBoard(page);
   await client.detach();
   assert.equal(screenAfterMouseRelease, 'board', 'releasing a mouse drag on its own row does not open the session');
-  return { screenAfterTap, screenAfterLongPress, midDrag, scrollBeforeDrag, scrollMidDrag, orderFrameCount: orderFrames.length, screenAfterDrag, screenAfterMouseRelease };
+  return { screenAfterTap, screenAfterLongPress, midDrag, scrollBeforeDrag, scrollMidDrag, orderFrameCount: orderFrames.length, screenAfterDrag, screenAfterEnter, screenAfterMouseRelease };
 }
 
 async function releaseMouseThatPlaywrightDragLeavesPressed(page: Page, at: { x: number; y: number }): Promise<void> {

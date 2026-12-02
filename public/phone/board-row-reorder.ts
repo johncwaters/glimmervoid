@@ -107,7 +107,7 @@ export function wireBoardRowReorder(listEl: HTMLElement, deps: BoardReorderDeps)
   });
 
   listEl.addEventListener('click', (event) => {
-    if (!isClickAfterDragPending) return;
+    if (!isClickAfterDragPending || event.detail === 0) return;
     isClickAfterDragPending = false;
     event.stopPropagation();
     event.preventDefault();

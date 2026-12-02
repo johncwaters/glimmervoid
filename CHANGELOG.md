@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Rows on the phone Board open from the keyboard after a reorder.** After you drag a session to a new place on the phone Board by touch, pressing Enter on a row, or opening it with a screen reader, opens that session again. Before, the first such press after the drag did nothing.
 - **Two accounts can no longer share a name.** In Settings > Accounts, renaming an account of an agent to a name another account of that agent already shows, such as Local login, is refused with the name it clashes with. Before, two rows could show the same name.
 - **New projects without `main` or `master` no longer block worktree startup.** Starting a session on a local git repository that has commits on another branch (and no `origin/HEAD`, `main`, or `master`) now seeds `main` at `HEAD` without changing your checked-out branch, instead of failing with "No default branch found".
 - **A revoked secret leaves the other rows alone.** On Settings, Vault, a name revoked or added elsewhere no longer takes your keyboard focus off the row you are on.
