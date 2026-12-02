@@ -5,7 +5,7 @@ const SOLID_DIAGNOSTIC_PATTERN = /^\[[A-Z][A-Z0-9_]+\]/;
 const MODAL_MODULE_URL = '/session-card/modal.ts';
 const ISLAND_MODULE_URL = '/ui/island.ts';
 const DIALOG_MODULE_URL = '/ui/Dialog.tsx';
-const DIFF_PANEL_MODULE_URL = '/board-session/studio-diff-panel.ts';
+const DIFF_PANEL_MODULE_URL = '/board-session/StudioDiffPanel.tsx';
 
 export interface ConfirmDialogCheckResult {
   ok: boolean;
