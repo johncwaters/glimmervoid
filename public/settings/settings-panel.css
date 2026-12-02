@@ -316,7 +316,8 @@
     gap: 8px 16px;
   }
 
-  [data-layout="desktop"] .settings-view-setting .github-connect-state {
+  [data-layout="desktop"] .settings-view-setting .github-connect-state,
+  .settings-view-setting .github-connect-state:has(+ .github-device-code:not([hidden])) {
     min-height: 2lh;
   }
 
