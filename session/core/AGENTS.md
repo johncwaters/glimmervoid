@@ -4,7 +4,7 @@
 # session/core
 
 ## Purpose
-Pure cores seam-extracted from `sessions.js`: no fs, no git, no async, no Session import. The stateful Session class stays at the repo root by design. Everything here is deterministic and unit-testable in isolation.
+Pure cores seam-extracted from `sessions.ts`: no fs, no git, no async, no Session import. The stateful Session class stays at the repo root by design. Everything here is deterministic and unit-testable in isolation.
 
 ## Key Files
 
@@ -25,7 +25,7 @@ Pure cores seam-extracted from `sessions.js`: no fs, no git, no async, no Sessio
 ## For AI Agents
 
 ### Working In This Directory
-- Purity is the contract: no IO, no timers, no EventEmitter, no requires from `sessions.js`. If a change needs IO, it belongs in the root-level shell (`sessions.ts`).
+- Purity is the contract: no IO, no timers, no EventEmitter, no requires from `sessions.ts`. If a change needs IO, it belongs in the root-level shell (`sessions.ts`).
 - Tracker modules (`agent-tracker.ts`, `wakeup-tracker.ts`) mutate the passed Map and return whether the set changed; follow that shape for any new tracker.
 - Strings destined for the cmd.exe shim spawn path must avoid embedded double quotes.
 

@@ -14,8 +14,8 @@ Status detection and change watching. Session status is derived from machine-emi
 | `hook-source.ts` | `HookRouter`: validates the per-session bearer token, maps Claude Code hook POSTs (`Stop`, `Notification`, `UserPromptSubmit`, `SessionStart/End`, `SubagentStart/Stop`, post-tool wakeups) to signals |
 | `settings-injector.ts` | Writes the per-session `--settings` file injecting HTTP hooks that POST to `POST /hook/:glimmervoidId/:event` (token in URL) |
 | `osc-title-source.ts` | OSC-0 title fallback: braille or circle-halves spinner = `working`, idle glyph = `ready`, unknown glyph = `unknown` (never a guess, never `awaiting-input`) |
-| `replay.ts` | Version-aware replay harness: drives `session-recorder.js` JSONL recordings (v1/v2) through the detection stack |
-| `worktree-watch.ts` | fs.watch on the per-worktree gitdir; nudges `sessions.js` to recompute the diff when git state moves. Watch-only, no parsing |
+| `replay.ts` | Version-aware replay harness: drives `session/session-recorder.ts` JSONL recordings (v1/v2) through the detection stack |
+| `worktree-watch.ts` | fs.watch on the per-worktree gitdir; nudges `session/sessions.ts` to recompute the diff when git state moves. Watch-only, no parsing |
 | `integration-ref-watch.ts` | Reflog-based listener for integration-branch movement (e.g. another session merged into develop) that no local worktree event would surface |
 | `watch-debounce.ts` | Shared debounce-into-trailing-call + stop lifecycle used by `worktree-watch.ts` and `integration-ref-watch.ts` (both single-directory fs.watch listeners) |
 
@@ -25,14 +25,14 @@ Status detection and change watching. Session status is derived from machine-emi
 - The PTY data path does NO content parsing beyond scanning for OSC-0 titles. Do not reintroduce body/line scraping.
 - Hook signals are authoritative; the title source is fallback only and must never emit `awaiting-input`.
 - Keep the bearer-token check in `hook-source.ts`; it is the trust boundary of the only HTTP write ingress.
-- Watchers are listeners, not pollers: they say "look again", `sessions.js` recomputes the truth. Keep recompute work async (shared event loop).
+- Watchers are listeners, not pollers: they say "look again", `session/sessions.ts` recomputes the truth. Keep recompute work async (shared event loop).
 - The signal x state transition matrix lives in `session/core/status-mapper.ts` and is documented in `docs/postmortem-terminal-detection.md`.
 
 ### Testing Requirements
 - Detection behavior changes must keep the replay harness green against the `tests/fixtures/*.jsonl` recordings; add a fixture for a new signal scenario.
 
 ### Common Patterns
-- Sources emit normalized signals; `sessions.js._onStatus` + `session/core/status-mapper.ts` decide transitions.
+- Sources emit normalized signals; `session/sessions.ts._onStatus` + `session/core/status-mapper.ts` decide transitions.
 - Injected dependencies (watcher factory, session map, recheck fn) so modules unit-test without a real fs or backend.
 
 ## Dependencies

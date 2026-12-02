@@ -9,14 +9,14 @@ The session domain: the stateful Session class (lifecycle, timers, hook ingestio
 
 | File | Description |
 |------|-------------|
-| `sessions.js` | Session class over a driver chosen at construction (`driver` option, PTY by default); a PTY session consumes StatusSource, an ACP session its driver's events, and both drive the 7-state machine |
-| `session-background-tracking.js` | Stateful background-work, readiness-gate, and scheduled-wakeup collaborator |
+| `sessions.ts` | Session class over a driver chosen at construction (`driver` option, PTY by default); a PTY session consumes StatusSource, an ACP session its driver's events, and both drive the 7-state machine |
+| `session-background-tracking.ts` | Stateful background-work, readiness-gate, and scheduled-wakeup collaborator |
 | `screen-keeper.ts` | One headless xterm per live session (serialize addon via `createRequire`), owned by `session-output.ts` so the keeper and the ring see the same bytes; pure resize ordering in `core/screen-keeper-core.ts` |
 | `drivers/` | `driver.ts` is the seam a session runs an agent through; `create-driver.ts` builds the driver a session's choice names; `pty-driver.ts` owns the PTY, its spawn, paste path, resize and screen keeper, and with `server/node-pty-preflight.ts` and `server/agent-login/agent-connect.ts` is the only node-pty importer; `acp-driver.ts` runs an ACP agent on stdio over the ACP SDK (decisions in `core/acp-driver-core.ts`); `acp-agents.ts` resolves built-in and `config.acpAgents` launch rows (pure table in `core/acp-agents-core.ts`) |
-| `session-recorder.js` | Always-on JSONL recorder of PTY data + signals; feeds `detection/replay.ts` |
-| `hook-relay.js` | Standalone command-hook relay for a non-Claude agent CLI: stdin envelope to the local hook ingress, always exit 0; never required by the server (decisions in `core/hook-relay-core.ts`) |
-| `adapters/` | One adapter per supervised agent CLI (`claude-code.js`, `codex.js`) plus the registry and its lazy per-agent command cache; see root `AGENTS.md` ("Agent Adapters") |
-| `core/` | Pure cores of a SEAM EXTRACTION from `sessions.js`: no IO, no Session import (see `core/AGENTS.md`) |
+| `session-recorder.ts` | Always-on JSONL recorder of PTY data + signals; feeds `detection/replay.ts` |
+| `hook-relay.ts` | Standalone command-hook relay for a non-Claude agent CLI: stdin envelope to the local hook ingress, always exit 0; never required by the server (decisions in `core/hook-relay-core.ts`) |
+| `adapters/` | One adapter per supervised agent CLI (`claude-code.ts`, `codex.ts`) plus the registry and its lazy per-agent command cache; see root `AGENTS.md` ("Agent Adapters") |
+| `core/` | Pure cores of a SEAM EXTRACTION from `sessions.ts`: no IO, no Session import (see `core/AGENTS.md`) |
 
 ## For AI Agents
 - New Session logic that can be pure goes in `core/`; the class keeps only state and side effects.
@@ -62,4 +62,4 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 - ACP message delivery queues in `session/chat-outbox.ts`, never in `acp-driver.ts`: the driver accepts one `session/prompt` when ready and refuses while opening or mid-turn, `isDeliveryInFlight` reads the ACP turn state, and `stopFromChat` cancels via `Session.interrupt()` (`session/cancel`) so Send next waits for `stopReason: "cancelled"` before draining.
 - An ACP outbox port settles only `submitted` or `dropped` with no 15-second unrecorded timer and `shouldOpenTerminal` always `false`; `enterCheckTerminal()` is a no-op and `SessionSnapshot.hasTerminal` is `false` so Chat never offers Open Terminal on an ACP session.
 - A prompt-stage JSON-RPC `RequestError` while the ACP connection is alive ends the turn, settles the unconfirmed prompt as `dropped` with the agent's error message, and leaves the session usable; only a closed connection or failed open kills the session (`session/core/acp-driver-core.ts`).
-- Live ACP prompts are emitted on the first confirming turn-progress update, ask, or clean turn-end (ignoring pre-work metadata updates) so rejected prompts leave no phantom trace entry, and `trace-session-binding.ts` skips pre-open `session/load` replay updates when the session's trace file already has records.
+- Live ACP prompts are emitted on the first confirming turn-progress update, ask, or clean turn-end (ignoring pre-work metadata updates) so rejected prompts leave no phantom trace entry, and `server/trace/trace-session-binding.ts` skips pre-open `session/load` replay updates when the session's trace file already has records.

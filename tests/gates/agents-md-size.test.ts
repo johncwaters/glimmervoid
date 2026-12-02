@@ -8,30 +8,36 @@ const REPO_ROOT = path.join(import.meta.dirname, '../..');
 const MAX_ROOT_BYTES = 10000;
 const MAX_NESTED_BYTES = 18000;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.glimmervoid-worktrees']);
-const CITATION_EXTENSIONS = /\.(js|mjs|cjs|ts|mts|cts|json|md|css|html|toml|yml|yaml|sh|ps1)$/;
+const CITATION_EXTENSIONS = /\.(js|mjs|cjs|ts|mts|cts|tsx|jsx|json|md|css|html|toml|yml|yaml|sh|ps1)$/;
+const DATA_EXTENSIONS = /\.(json|md|toml|yml|yaml)$/;
 
-function agentsMdFiles(dir: string, found: string[] = []): string[] {
+function repoFiles(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       const childDir = path.join(dir, entry.name);
       const isNestedCheckout = fs.existsSync(path.join(childDir, '.git'));
-      if (!SKIP_DIRS.has(entry.name) && !isNestedCheckout) agentsMdFiles(childDir, found);
+      if (!SKIP_DIRS.has(entry.name) && !isNestedCheckout) repoFiles(childDir, found);
       continue;
     }
-    if (entry.name === 'AGENTS.md') found.push(path.join(dir, entry.name));
+    found.push(path.join(dir, entry.name));
   }
   return found;
+}
+
+function agentsMdFiles(dir: string): string[] {
+  return repoFiles(dir).filter((file) => path.basename(file) === 'AGENTS.md');
 }
 
 function citedPaths(markdown: string): Set<string> {
   const cited = new Set<string>();
   for (const match of markdown.matchAll(/`([^`]+)`/g)) {
     const raw = match[1].trim();
-    if (!raw.includes('/') || /[<>*: #]/.test(raw)) continue;
+    if (/[<>*: #]/.test(raw)) continue;
     if (/^([~/]|https?:|\.[A-Za-z])/.test(raw)) continue;
-    if (CITATION_EXTENSIONS.test(raw)) { cited.add(raw); continue; }
-    const withoutSymbol = raw.replace(/\.[A-Za-z_$][\w$]*$/, '');
-    if (CITATION_EXTENSIONS.test(withoutSymbol)) cited.add(withoutSymbol);
+    const citation = CITATION_EXTENSIONS.test(raw) ? raw : raw.replace(/\.[A-Za-z_$][\w$]*$/, '');
+    if (!CITATION_EXTENSIONS.test(citation)) continue;
+    if (!citation.includes('/') && DATA_EXTENSIONS.test(citation)) continue;
+    cited.add(citation);
   }
   return cited;
 }
@@ -89,10 +95,13 @@ test('every nested AGENTS.md stays under its own budget, so growth cannot just m
 
 test('every path an AGENTS.md cites still exists', () => {
   const broken: string[] = [];
-  for (const file of agentsMdFiles(REPO_ROOT)) {
+  const files = repoFiles(REPO_ROOT);
+  for (const file of files.filter((candidate) => path.basename(candidate) === 'AGENTS.md')) {
     const from = path.dirname(file);
     for (const citation of citedPaths(fs.readFileSync(file, 'utf8'))) {
       if (resolvesFromAnyAncestor(citation, from)) continue;
+      const isBareNameBelowDoc = !citation.includes('/') && files.some((candidate) => candidate.startsWith(from + path.sep) && path.basename(candidate) === citation);
+      if (isBareNameBelowDoc) continue;
       broken.push(`${path.relative(REPO_ROOT, file)} cites ${citation}`);
     }
   }
