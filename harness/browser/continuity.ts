@@ -519,9 +519,21 @@ export async function verifyContinuity(options: ContinuityRunOptions): Promise<C
   const collectionCases = filter
     ? COLLECTION_CONTINUITY_CASES.filter((entry) => filter.has(entry.name))
     : COLLECTION_CONTINUITY_CASES;
+  const layoutActionCases = options.layout === 'desktop' ? ACTION_CONTINUITY_CASES : [];
   const actionCases = filter
-    ? ACTION_CONTINUITY_CASES.filter((entry) => filter.has(entry.name))
-    : ACTION_CONTINUITY_CASES;
+    ? layoutActionCases.filter((entry) => filter.has(entry.name))
+    : layoutActionCases;
+  if (collectionCases.length === 0 && actionCases.length === 0) {
+    const isDesktopOnly = ACTION_CONTINUITY_CASES.some((entry) => filter?.has(entry.name));
+    return {
+      ok: isDesktopOnly,
+      detail: isDesktopOnly
+        ? 'no case ran: the selected action cases run on desktop only'
+        : `no case is named in GLIMMERVOID_CONTINUITY_ONLY=${process.env.GLIMMERVOID_CONTINUITY_ONLY}`,
+      actions: [],
+      collections: [],
+    };
+  }
 
   const collections: CollectionBudgetMeasurement[] = [];
   const actions: ActionBudgetMeasurement[] = [];

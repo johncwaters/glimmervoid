@@ -624,7 +624,7 @@ function mountShownDiff(diff: HTMLElement, shown: { sessionId: string; file: Rea
   diff.scrollTop = scrollTop;
 }
 
-export function editFileButton(sessionId: string, filePath: string, notice: HTMLElement) {
+function editFileButton(sessionId: string, filePath: string, notice: HTMLElement) {
   const editButton = createPressable('review-edit-file', 'Edit');
   editButton.addEventListener('click', () => {
     editButton.disabled = true;

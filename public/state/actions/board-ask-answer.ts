@@ -11,7 +11,7 @@ interface BoardAskAnswerInput {
   describeFailure: (failure: ActionFailure) => string;
 }
 
-export function askAnswerKey(boardId: string, askBoxId: string): string {
+function askAnswerKey(boardId: string, askBoxId: string): string {
   return `${boardId}:${askBoxId}`;
 }
 

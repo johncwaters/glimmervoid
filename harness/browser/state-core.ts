@@ -585,6 +585,7 @@ type HooksEdgesModule = typeof import('../../public/state/collections/hooks.ts')
 type SettingsEdgesModule = typeof import('../../public/state/collections/settings.ts');
 type SettingsCoreEdgesModule = typeof import('../../public/state/settings-core.ts');
 type ActionEdgesModule = typeof import('../../public/state/define-action.ts');
+type ChatStopEdgesModule = typeof import('../../public/state/actions/chat-stop.ts');
 type ActionStatusEdgesModule = typeof import('../../public/action-status.ts');
 
 export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckResult> {
@@ -596,6 +597,7 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
     const settingsCoreMod = (await import(moduleUrls.settingsCore)) as SettingsCoreEdgesModule;
     const actionMod = (await import(moduleUrls.action)) as ActionEdgesModule;
     const actionStatusMod = (await import(moduleUrls.actionStatus)) as ActionStatusEdgesModule;
+    const chatStopMod = (await import(moduleUrls.chatStop)) as ChatStopEdgesModule;
     const failures: string[] = [];
     const flushMicrotasks = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
     const settlesWithin = (promise: Promise<unknown>, timeoutMs: number) => Promise.race([
@@ -720,8 +722,17 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
     actionStatusMod.clearHeaderError(noticeSource);
     if (JSON.stringify(settingsMod.settingsPayloadSnapshot()) !== settingsBefore) failures.push('settings: the refused probe did not roll back');
 
+    const stoppedSession = { id: 'state-edges-no-session' };
+    const firstStop = chatStopMod.runChatStop(stoppedSession);
+    if (chatStopMod.runChatStop(stoppedSession) !== firstStop) failures.push('chat-stop: a second Stop while the first is in flight sent another request');
+    await firstStop;
+    const laterStop = chatStopMod.runChatStop(stoppedSession);
+    if (laterStop === firstStop) failures.push('chat-stop: a Stop after the first settled sent nothing');
+    await laterStop;
+    actionStatusMod.clearHeaderError('Chat');
+
     if (failures.length > 0) return { ok: false, detail: failures.join('; ') };
-    return { ok: true, detail: 'seq reset, persist fallback and cleanup, hooks stale report, settings nested merge verified' };
+    return { ok: true, detail: 'seq reset, persist fallback and cleanup, hooks stale report, settings nested merge, one Stop in flight verified' };
   }, {
     seq: SEQ_MODULE_URL,
     persist: PERSIST_MODULE_URL,
@@ -730,5 +741,6 @@ export async function verifyStateCoreEdges(page: Page): Promise<StateCoreCheckRe
     settingsCore: '/state/settings-core.ts',
     action: ACTION_MODULE_URL,
     actionStatus: ACTION_STATUS_MODULE_URL,
+    chatStop: '/state/actions/chat-stop.ts',
   });
 }

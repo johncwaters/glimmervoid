@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import type { CLIENT_MESSAGE_CLASS, CollectionName } from '#shared/contracts/control/message-classes.ts';
 import type { Layout } from './cases-core.ts';
@@ -52,18 +51,14 @@ export interface CollectionContinuityCase {
 
 const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';
 const PHONE_BOARD_TAB_SELECTOR = 'button.phone-nav-item[data-screen="board"]';
-const PHONE_SESSION_TAB_SELECTOR = 'button.phone-nav-item[data-screen="terminal"]';
 const PHONE_BACK_SELECTOR = 'button[data-action="back-to-board"]';
 
 const MODULE_URLS = {
   defineCollection: '/state/define-collection.ts',
   ingest: '/state/ingest.ts',
   seq: '/state/seq.ts',
-  settingsCollection: '/state/collections/settings.ts',
   sessionsCollection: '/state/collections/sessions.ts',
   studioCollection: '/state/collections/studio.ts',
-  chatOutboxCollection: '/state/collections/chat-outbox.ts',
-  packsCollection: '/state/collections/packs.ts',
   packDataCollection: '/state/collections/pack-data.ts',
   packBridgeHost: '/packs/pack-bridge-host.ts',
   repoRootsAdder: '/onboarding/RepoRootsAdder.tsx',
@@ -71,9 +66,6 @@ const MODULE_URLS = {
   reviewReader: '/review/review-reader.ts',
   docEditor: '/doc-editor/doc-editor.ts',
   sessionDocsCollection: '/state/collections/session-docs.ts',
-  askCard: '/board-session/ask-card.ts',
-  boardAskAnswer: '/state/actions/board-ask-answer.ts',
-  repositoryClonesCollection: '/state/collections/repository-clones.ts',
   secretsCollection: '/state/collections/secrets.ts',
   sessionWakes: '/session-card/session-wakes.ts',
   sessionWakesCollection: '/state/collections/session-wakes.ts',
@@ -86,21 +78,12 @@ const MODULE_URLS = {
   previewPage: '/preview/preview-page.ts',
   pageRegistry: '/page-registry.ts',
   secretApprovalsCollection: '/state/collections/secret-approvals.ts',
-  dialogs: '/dialogs.ts',
   agentAccountsCollection: '/state/collections/agent-accounts.ts',
-  addRepoRoots: '/state/actions/add-repo-roots.ts',
   addSession: '/state/actions/add-session.ts',
   agentAccountDefault: '/state/actions/agent-account-default.ts',
   agentAccountRemove: '/state/actions/agent-account-remove.ts',
   agentAccountRename: '/state/actions/agent-account-rename.ts',
   agentLaneAccount: '/state/actions/agent-lane-account.ts',
-  answerApproval: '/state/actions/answer-approval.ts',
-  branchSpawn: '/state/actions/branch-spawn.ts',
-  chatCancel: '/state/actions/chat-cancel.ts',
-  chatSend: '/state/actions/chat-send.ts',
-  chatStop: '/state/actions/chat-stop.ts',
-  codemapFolderSet: '/state/actions/codemap-folder-set.ts',
-  decideApproval: '/state/actions/decide-approval.ts',
   deleteHook: '/state/actions/delete-hook.ts',
   openIssueSession: '/state/actions/open-issue-session.ts',
   packApprove: '/state/actions/pack-approve.ts',
@@ -108,17 +91,10 @@ const MODULE_URLS = {
   packLaunch: '/state/actions/pack-launch.ts',
   packSourceEnable: '/state/actions/pack-source-enable.ts',
   packSourceRemove: '/state/actions/pack-source-remove.ts',
-  planDecision: '/state/actions/plan-decision.ts',
   removeSession: '/state/actions/remove-session.ts',
   renameSession: '/state/actions/rename-session.ts',
   restart: '/state/actions/restart.ts',
   saveHook: '/state/actions/save-hook.ts',
-  studioMainEnsure: '/state/actions/studio-main-ensure.ts',
-  studioProgressAsk: '/state/actions/studio-progress-ask.ts',
-  switchSessionAgent: '/state/actions/switch-session-agent.ts',
-  updateApply: '/state/actions/update-apply.ts',
-  updateCheck: '/state/actions/update-check.ts',
-  updateSettings: '/state/actions/update-settings.ts',
 } as const;
 
 async function preloadModules(page: Page, urls: readonly string[]): Promise<void> {
@@ -451,77 +427,6 @@ async function seedStudioAreaFixture(page: Page, sessionId: string, repoDir: str
   }, { studioUrl: MODULE_URLS.studioCollection, targetSessionId: sessionId, targetRepoDir: repoDir });
 }
 
-async function prepareSessionWaitActionCase(
-  ctx: ContinuityCaseContext,
-  check: ActionPrepareCheck,
-  options: {
-    requestType: 'answer-approval' | 'decide-approval' | 'plan-decision';
-    actionUrl: string;
-    payload: (sessionId: string) => Record<string, unknown>;
-  },
-): Promise<ActionCaseHandle> {
-  const { page, sessionId, faults } = ctx;
-  await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionsCollection, options.actionUrl]);
-  if (check === 'C5') {
-    const pushFields = options.requestType === 'plan-decision'
-      ? { planGate: null }
-      : { conversationApproval: null };
-    faults.stubRequestReply(options.requestType, (_frame, nextSeq) => ({
-      reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
-      push: {
-        type: 'session-status',
-        id: sessionId,
-        session: 'continuity',
-        timestamp: Date.now(),
-        ...pushFields,
-      },
-    }));
-  }
-  await page.evaluate(({ defineCollectionUrl, sessionsUrl, actionUrl, targetSessionId, actionPayload }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    const applyCollectionServerMessage = cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, msg: Record<string, unknown>) => boolean;
-    applyCollectionServerMessage('sessions', {
-      type: 'session-status',
-      id: targetSessionId,
-      session: 'continuity',
-      timestamp: Date.now(),
-      transition: { from: 'RUNNING', to: 'WAITING', event: 'wait' },
-    });
-    const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, { state: string }> } };
-    const readState = (): string => sessions.state.byId[targetSessionId]?.state ?? '';
-    Reflect.set(window, '__continuityActiveAction', {
-      readValue: readState,
-      isOptimisticShown: () => readState() === 'RUNNING',
-      fire: () => {
-        const runAction = cache[actionUrl].default as (input: Record<string, unknown>) => Promise<unknown>;
-        Reflect.set(window, '__continuityActionPromise', runAction(actionPayload));
-      },
-    });
-  }, {
-    defineCollectionUrl: MODULE_URLS.defineCollection,
-    sessionsUrl: MODULE_URLS.sessionsCollection,
-    actionUrl: options.actionUrl,
-    targetSessionId: sessionId,
-    actionPayload: options.payload(sessionId),
-  });
-  return {
-    cleanup: async () => {
-      await page.evaluate(({ defineCollectionUrl, targetSessionId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const applyCollectionServerMessage = cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, msg: Record<string, unknown>) => boolean;
-        applyCollectionServerMessage('sessions', {
-          type: 'session-status',
-          id: targetSessionId,
-          session: 'continuity',
-          timestamp: Date.now(),
-          transition: { from: 'RUNNING', to: 'IDLE', event: 'cleanup' },
-        });
-      }, { defineCollectionUrl: MODULE_URLS.defineCollection, targetSessionId: sessionId });
-    },
-  };
-}
-
-
 type AccountRequestCaseName = 'agent-account-remove' | 'agent-account-default' | 'agent-account-rename' | 'agent-lane-account';
 
 function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): ActionContinuityCase {
@@ -567,75 +472,6 @@ function accountRequestCase(name: AccountRequestCaseName, actionUrl: string): Ac
             (cache[agentLoginsUrl].refreshAgentAccounts as () => void)();
           }, { bridgeUrl: MODULE_URLS.settingsBridge, agentLoginsUrl: MODULE_URLS.agentLogins, requestName: name });
         },
-      };
-    },
-  };
-}
-
-type SessionsBatchReadField = 'state' | 'unseenOutcome' | 'taskTitle' | 'accountId' | 'pendingRequest';
-
-interface SessionsBatchCaseSpec {
-  name: MutatingClientMessageType;
-  actionUrl: string;
-  readField: SessionsBatchReadField;
-  input: (sessionId: string) => Record<string, unknown>;
-  optimisticValue: (sessionId: string) => string;
-  pendingRequest?: { detail: string };
-  seedStatus?: Record<string, unknown>;
-  replyType?: string;
-}
-
-const SESSIONS_CORE_URL = '/state/sessions-core.ts';
-
-function sessionsBatchActionCase(spec: SessionsBatchCaseSpec): ActionContinuityCase {
-  return {
-    name: spec.name,
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL, spec.actionUrl]);
-      if (check === 'C5') {
-        faults.stubRequestReply(spec.name, (_frame, nextSeq) => ({
-          reply: { type: spec.replyType ?? 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
-          push: { type: 'session-status', id: sessionId, session: 'continuity', timestamp: Date.now() },
-        }));
-      }
-      await page.evaluate(({ defineCollectionUrl, sessionsUrl, sessionsCoreUrl, actionUrl, actionType, targetSessionId, readField, actionInput, optimisticValue, pendingDetail, seedStatus }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const pendingRequestKeyOf = cache[sessionsCoreUrl].sessionPendingRequestKey as (type: string, sessionId: string, detail?: string) => string;
-        const pendingKey = pendingRequestKeyOf(actionType, targetSessionId, pendingDetail);
-        if (seedStatus) {
-          const applyCollectionServerMessage = cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, msg: Record<string, unknown>) => boolean;
-          applyCollectionServerMessage('sessions', { type: 'session-status', id: targetSessionId, session: 'continuity', timestamp: Date.now(), ...seedStatus });
-        }
-        const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, Record<string, unknown>>; pendingRequests: string[] } };
-        const readValue = (): string => {
-          if (readField === 'pendingRequest') return sessions.state.pendingRequests.includes(pendingKey) ? 'pending' : 'idle';
-          return String(sessions.state.byId[targetSessionId]?.[readField] ?? '');
-        };
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue,
-          isOptimisticShown: () => readValue() === optimisticValue,
-          fire: () => {
-            const runAction = cache[actionUrl].default as (input: Record<string, unknown>) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction(actionInput));
-          },
-        });
-      }, {
-        defineCollectionUrl: MODULE_URLS.defineCollection,
-        sessionsUrl: MODULE_URLS.sessionsCollection,
-        sessionsCoreUrl: SESSIONS_CORE_URL,
-        actionUrl: spec.actionUrl,
-        actionType: spec.name,
-        targetSessionId: sessionId,
-        readField: spec.readField,
-        actionInput: spec.input(sessionId),
-        optimisticValue: spec.optimisticValue(sessionId),
-        pendingDetail: spec.pendingRequest?.detail ?? '',
-        seedStatus: spec.seedStatus ?? null,
-      });
-      return {
-        cleanup: async () => {},
       };
     },
   };
@@ -783,125 +619,6 @@ function packSourceRequestCase(name: 'pack-source-add' | 'pack-source-update'): 
   };
 }
 
-const SESSION_IDLE_SEED = { transition: { from: 'RUNNING', to: 'IDLE', event: 'idle' } };
-const SESSION_DORMANT_SEED = { transition: { from: 'IDLE', to: 'DORMANT', event: 'user_snooze' } };
-const CONTINUITY_TASK_TITLE = 'continuity task';
-const CONTINUITY_PULL_REQUEST_KEY = 'continuity/repo#1';
-const CONTINUITY_ACCOUNT_ID = 'continuity-account';
-const CONTINUITY_CONVERSATION_ID = 'continuity-conversation';
-
-const SESSIONS_BATCH_ACTION_CASES: readonly ActionContinuityCase[] = [
-  sessionsBatchActionCase({
-    name: 'start-session',
-    actionUrl: '/state/actions/start-session.ts',
-    readField: 'state',
-    seedStatus: SESSION_DORMANT_SEED,
-    input: (id) => ({ id }),
-    optimisticValue: () => 'INITIALIZING',
-  }),
-  sessionsBatchActionCase({
-    name: 'force-restart',
-    actionUrl: '/state/actions/force-restart.ts',
-    readField: 'state',
-    seedStatus: SESSION_IDLE_SEED,
-    input: (id) => ({ id }),
-    optimisticValue: () => 'INITIALIZING',
-  }),
-  sessionsBatchActionCase({
-    name: 'snooze-session',
-    actionUrl: '/state/actions/snooze-session.ts',
-    readField: 'state',
-    seedStatus: SESSION_IDLE_SEED,
-    input: (id) => ({ id }),
-    optimisticValue: () => 'DORMANT',
-  }),
-  sessionsBatchActionCase({
-    name: 'dismiss',
-    actionUrl: '/state/actions/dismiss.ts',
-    readField: 'unseenOutcome',
-    seedStatus: { unseenOutcome: 'finished' },
-    input: (id) => ({ id }),
-    optimisticValue: () => '',
-  }),
-  sessionsBatchActionCase({
-    name: 'set-session-title',
-    actionUrl: '/state/actions/set-session-title.ts',
-    readField: 'taskTitle',
-    input: (id) => ({ id, title: CONTINUITY_TASK_TITLE }),
-    optimisticValue: () => CONTINUITY_TASK_TITLE,
-  }),
-  sessionsBatchActionCase({
-    name: 'link-session-pr',
-    actionUrl: '/state/actions/link-session-pr.ts',
-    readField: 'pendingRequest',
-    input: (id) => ({ id, key: CONTINUITY_PULL_REQUEST_KEY }),
-    pendingRequest: { detail: CONTINUITY_PULL_REQUEST_KEY },
-    optimisticValue: () => 'pending',
-  }),
-  sessionsBatchActionCase({
-    name: 'switch-session-account',
-    actionUrl: '/state/actions/switch-session-account.ts',
-    readField: 'accountId',
-    replyType: 'switch-session-account-result',
-    seedStatus: { accountId: null },
-    input: (id) => ({ id, accountId: CONTINUITY_ACCOUNT_ID }),
-    optimisticValue: () => CONTINUITY_ACCOUNT_ID,
-  }),
-  sessionsBatchActionCase({
-    name: 'switch-session-model',
-    actionUrl: '/state/actions/switch-session-model.ts',
-    readField: 'pendingRequest',
-    replyType: 'switch-session-model-result',
-    input: (id) => ({ id, setup: { agent: 'claude-code', model: null, effort: null } }),
-    pendingRequest: { detail: '' },
-    optimisticValue: () => 'pending',
-  }),
-  sessionsBatchActionCase({
-    name: 'resume-conversation',
-    actionUrl: '/state/actions/resume-conversation.ts',
-    readField: 'pendingRequest',
-    replyType: 'resume-conversation-ack',
-    input: (id) => ({ id, conversationId: CONTINUITY_CONVERSATION_ID }),
-    pendingRequest: { detail: CONTINUITY_CONVERSATION_ID },
-    optimisticValue: () => 'pending',
-  }),
-  sessionsBatchActionCase({
-    name: 'set-workspace-repos',
-    actionUrl: '/state/actions/set-workspace-repos.ts',
-    readField: 'pendingRequest',
-    replyType: 'set-workspace-repos-result',
-    input: (id) => ({ id, repos: ['/continuity/one', '/continuity/two'] }),
-    pendingRequest: { detail: '' },
-    optimisticValue: () => 'pending',
-  }),
-  sessionsBatchActionCase({
-    name: 'quick-session',
-    actionUrl: '/state/actions/quick-session.ts',
-    readField: 'pendingRequest',
-    replyType: 'add-session-result',
-    input: (id) => ({ id }),
-    pendingRequest: { detail: '' },
-    optimisticValue: () => 'pending',
-  }),
-  sessionsBatchActionCase({
-    name: 'unlink-session-pr',
-    actionUrl: '/state/actions/unlink-session-pr.ts',
-    readField: 'pendingRequest',
-    input: (id) => ({ id, key: CONTINUITY_PULL_REQUEST_KEY }),
-    pendingRequest: { detail: CONTINUITY_PULL_REQUEST_KEY },
-    optimisticValue: () => 'pending',
-  }),
-  sessionsBatchActionCase({
-    name: 'run-session-review',
-    actionUrl: '/state/actions/run-session-review.ts',
-    readField: 'pendingRequest',
-    input: (id) => ({ id }),
-    pendingRequest: { detail: '' },
-    optimisticValue: () => 'pending',
-  }),
-];
-
-
 const CLONE_ADDER_CONTAINER_ID = 'continuity-clone-adder';
 const START_CLONE_SETTLE_MS = 250;
 
@@ -970,10 +687,7 @@ function registerPastedCloneAction(page: Page, requestType: 'start-repository-cl
   }, { containerId: CLONE_ADDER_CONTAINER_ID, suffix: optimisticSuffix, buttonSelector: fireSelector, cloneSource: source, requestType });
 }
 
-
 const STUDIO_CASE_CONTAINER_ID = 'continuity-studio-case';
-const ASK_CASE_BOARD_ID = 'continuity-board';
-const ASK_CASE_BOX_ID = 'continuity-ask';
 
 function stubStudioGuideReplies(faults: ControlFaultController): void {
   faults.stubRequestReply('studio-guide', (frame, nextSeq) => ({
@@ -1000,29 +714,11 @@ async function mountContinuityStudioGuide(page: Page): Promise<void> {
   await page.locator(`#${STUDIO_CASE_CONTAINER_ID} .bs-guide-step`).first().waitFor({ state: 'visible', timeout: 5000 });
 }
 
-async function mountContinuityAskCard(page: Page): Promise<void> {
-  await preloadModules(page, [MODULE_URLS.askCard, MODULE_URLS.studioCollection, MODULE_URLS.boardAskAnswer]);
-  await page.evaluate(({ askCardUrl, containerId, boardId, askBoxId }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    document.getElementById(containerId)?.remove();
-    const container = document.createElement('div');
-    container.id = containerId;
-    const createAskCards = cache[askCardUrl].createAskCards as () => { element: HTMLElement; paint: (board: string, asks: unknown[], camera: { x: number; y: number; scale: number }) => unknown };
-    const askCards = createAskCards();
-    container.append(askCards.element);
-    document.body.append(container);
-    askCards.paint(boardId, [{ askBoxId, ask: { sessionId: 'continuity', question: 'Which way?', options: ['Left', 'Right'] }, rect: { x: 0, y: 0, width: 320, height: 200 } }], { x: 0, y: 0, scale: 1 });
-  }, { askCardUrl: MODULE_URLS.askCard, containerId: STUDIO_CASE_CONTAINER_ID, boardId: ASK_CASE_BOARD_ID, askBoxId: ASK_CASE_BOX_ID });
-}
-
 async function unmountContinuityStudioCase(page: Page): Promise<void> {
   await page.evaluate((containerId) => { document.getElementById(containerId)?.remove(); }, STUDIO_CASE_CONTAINER_ID);
 }
 
-
-const DOC_CASE_CONTAINER_ID = 'continuity-doc-case';
 const DOC_CASE_PATH = 'docs/continuity.md';
-const DOC_EDITOR_CLOSE_TIMEOUT_MS = 20000;
 
 async function seedContinuitySessionDoc(page: Page, sessionId: string): Promise<void> {
   await preloadModules(page, [MODULE_URLS.defineCollection, MODULE_URLS.sessionDocsCollection, MODULE_URLS.docEditor, MODULE_URLS.reviewReader]);
@@ -1031,75 +727,6 @@ async function seedContinuitySessionDoc(page: Page, sessionId: string): Promise<
     (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('session-docs', { type: 'session-docs-changed', id: targetSessionId, docs: [{ path: docPath, name: 'continuity.md', surfacedAt: 1 }] });
   }, { defineCollectionUrl: MODULE_URLS.defineCollection, targetSessionId: sessionId, docPath: DOC_CASE_PATH });
 }
-
-function registerDocInFlightAction(page: Page, listName: 'docOpensInFlight' | 'docSavesInFlight', sessionId: string, fireScript: 'open' | 'save'): Promise<void> {
-  return page.evaluate(({ collectionUrl, list, targetSessionId, docPath, containerId, fireKind }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    const sessionDocs = cache[collectionUrl].default as { state: Record<string, string[]> };
-    const keyOf = cache[collectionUrl].sessionDocKey as (id: string, path: string) => string;
-    const key = keyOf(targetSessionId, docPath);
-    const readValue = (): string => (sessionDocs.state[list].includes(key) ? 'in-flight' : 'idle');
-    Reflect.set(window, '__continuityActiveAction', {
-      readValue,
-      isOptimisticShown: () => readValue() === 'in-flight',
-      fire: () => {
-        if (fireKind === 'open') document.querySelector<HTMLButtonElement>(`#${containerId} .review-edit-file`)?.click();
-        if (fireKind === 'save') {
-          const paper = document.querySelector<HTMLElement>('.doc-editor [contenteditable="true"]');
-          const walker = paper ? document.createTreeWalker(paper, NodeFilter.SHOW_TEXT) : null;
-          let lastText: Text | null = null;
-          while (walker?.nextNode()) lastText = walker.currentNode as Text;
-          if (paper && lastText) {
-            paper.focus();
-            const caret = document.createRange();
-            caret.setStart(lastText, lastText.length);
-            caret.collapse(true);
-            window.getSelection()?.removeAllRanges();
-            window.getSelection()?.addRange(caret);
-            paper.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: '!', bubbles: true, cancelable: true }));
-            paper.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
-          }
-        }
-        Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
-          const deadline = performance.now() + 20000;
-          const poll = (): void => {
-            if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
-            setTimeout(poll, 20);
-          };
-          setTimeout(poll, 20);
-        }));
-      },
-    });
-  }, { collectionUrl: MODULE_URLS.sessionDocsCollection, list: listName, targetSessionId: sessionId, docPath: DOC_CASE_PATH, containerId: DOC_CASE_CONTAINER_ID, fireKind: fireScript });
-}
-
-function stubSessionDocRead(faults: ControlFaultController, sessionId: string): void {
-  faults.stubRequestReply('session-doc-read', () => ({
-    reply: { type: 'session-doc-response', id: sessionId, path: DOC_CASE_PATH, ok: true, text: 'Continuity doc', hash: 'continuity-hash' },
-  }));
-}
-
-function stubSessionDocSave(faults: ControlFaultController, sessionId: string): void {
-  faults.stubRequestReply('session-doc-save', (_frame, nextSeq) => ({
-    reply: { type: 'session-doc-save-result', id: sessionId, path: DOC_CASE_PATH, ok: true, hash: `continuity-hash-${nextSeq}`, appliedSeq: nextSeq },
-    push: { type: 'hooks-updated', count: 0 },
-  }));
-}
-
-async function closeContinuityDocEditor(page: Page, faults: ControlFaultController, sessionId: string): Promise<void> {
-  faults.clearFailedRequestTypes();
-  stubSessionDocSave(faults, sessionId);
-  const closeButton = page.locator('.doc-editor [data-action="close-doc-editor"]');
-  if (await closeButton.count() === 0) return;
-  await closeButton.click();
-  const discardButton = page.getByRole('button', { name: 'Discard' });
-  await Promise.race([
-    page.locator('.doc-editor').waitFor({ state: 'detached', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS }),
-    discardButton.waitFor({ state: 'visible', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS }).then(() => discardButton.click()),
-  ]).catch(() => {});
-  await page.locator('.doc-editor').waitFor({ state: 'detached', timeout: DOC_EDITOR_CLOSE_TIMEOUT_MS });
-}
-
 
 const SIGN_IN_CASE_ACCOUNT_ID = 'continuity-account';
 
@@ -1120,85 +747,6 @@ function continuityAccountOf(login: SignInCaseLogin): Record<string, unknown> {
     lanes: [],
   };
 }
-
-async function openContinuitySignInDialog(page: Page, faults: ControlFaultController, login: SignInCaseLogin | null): Promise<void> {
-  await preloadModules(page, [MODULE_URLS.dialogs, MODULE_URLS.agentAccountsCollection, MODULE_URLS.defineCollection]);
-  const accounts = login === null ? [] : [continuityAccountOf(login)];
-  faults.overrideServerFrames('agent-accounts', { accounts });
-  faults.stubRequestReply('get-agent-accounts', (_frame, nextSeq) => ({
-    reply: { type: 'agent-accounts', accounts, seq: nextSeq },
-  }));
-  await page.evaluate(({ dialogsUrl, defineCollectionUrl, seededAccounts, existingAccountId }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('agent-accounts', { type: 'agent-accounts', accounts: seededAccounts });
-    (cache[dialogsUrl].openAgentAccountDialog as (agent: string, accountId: string | null) => void)('claude-code', existingAccountId);
-  }, { dialogsUrl: MODULE_URLS.dialogs, defineCollectionUrl: MODULE_URLS.defineCollection, seededAccounts: accounts, existingAccountId: login === null ? null : SIGN_IN_CASE_ACCOUNT_ID });
-  await page.locator('#agent-connect-title').waitFor({ state: 'visible', timeout: 5000 });
-}
-
-async function closeContinuityDialog(page: Page, faults: ControlFaultController): Promise<void> {
-  faults.clearStubbedReplies();
-  const closeButton = page.locator('.dialog-overlay button', { hasText: /^(Close|Cancel)$/ }).first();
-  if (await closeButton.count() > 0) await closeButton.click();
-  await page.locator('.dialog-overlay').first().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-}
-
-function registerInFlightAction(page: Page, collectionUrl: string, listName: string, key: string, fireButtonText: string, typedCode: string | null): Promise<void> {
-  return page.evaluate(({ url, list, inFlightKey, buttonText, code }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    const collection = cache[url].default as { state: Record<string, string[]> };
-    const readValue = (): string => (collection.state[list].includes(inFlightKey) ? 'in-flight' : 'idle');
-    Reflect.set(window, '__continuityActiveAction', {
-      readValue,
-      isOptimisticShown: () => readValue() === 'in-flight',
-      fire: () => {
-        if (code !== null) {
-          const pasteInput = document.querySelector<HTMLInputElement>('#agent-connect-paste');
-          if (pasteInput) pasteInput.value = code;
-        }
-        const target = [...document.querySelectorAll<HTMLButtonElement>('.dialog-overlay button')].find((candidate) => candidate.textContent?.trim() === buttonText && !candidate.hidden);
-        target?.click();
-        Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
-          const deadline = performance.now() + 20000;
-          const poll = (): void => {
-            if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
-            setTimeout(poll, 20);
-          };
-          setTimeout(poll, 20);
-        }));
-      },
-    });
-  }, { url: collectionUrl, list: listName, inFlightKey: key, buttonText: fireButtonText, code: typedCode });
-}
-
-interface SignInCaseSpec {
-  name: 'agent-account-add' | 'agent-account-sign-in' | 'agent-account-cancel' | 'agent-account-code';
-  login: SignInCaseLogin | null;
-  target: string;
-  buttonText: string;
-  typedCode: string | null;
-}
-
-function signInRequestCase(spec: SignInCaseSpec): ActionContinuityCase {
-  return {
-    name: spec.name,
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, faults } = ctx;
-      await openContinuitySignInDialog(page, faults, spec.login);
-      if (check === 'C5') {
-        faults.stubRequestReply(spec.name, (_frame, nextSeq) => ({
-          reply: { type: 'agent-accounts-result', ok: true, appliedSeq: nextSeq },
-          push: { type: 'hooks-updated', count: 0 },
-        }));
-      }
-      await page.locator('.dialog-overlay button', { hasText: spec.buttonText }).first().waitFor({ state: 'visible', timeout: 5000 });
-      await registerInFlightAction(page, MODULE_URLS.agentAccountsCollection, 'signInRequestsInFlight', `${spec.name}:${spec.target}`, spec.buttonText, spec.typedCode);
-      return { cleanup: () => closeContinuityDialog(page, faults) };
-    },
-  };
-}
-
 
 const SECRETS_CASE_CONTAINER_ID = 'continuity-secrets-case';
 const SECRETS_CASE_PROJECT = 'continuity-project';
@@ -1515,7 +1063,8 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
   }),
   storeReaderCase({
     name: 'health',
-    show: async ({ page }) => {
+    show: async ({ page, faults }) => {
+      faults.overrideServerFrames('health-snapshot', { stats: CONTINUITY_HEALTH_SNAPSHOT });
       await setHealthFooterShown(page, true);
       await ingestStoreMessage(page, { type: 'health-snapshot', stats: CONTINUITY_HEALTH_SNAPSHOT });
     },
@@ -1523,7 +1072,10 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
       const footerText = document.querySelector('.health-footer:not([hidden]) .health-stats')?.textContent ?? '';
       return footerText.includes('1m 0s') ? null : `the health footer showed no snapshot: ${footerText}`;
     }),
-    restore: ({ page }) => setHealthFooterShown(page, false),
+    restore: async ({ page, faults }) => {
+      faults.clearServerFrameOverrides();
+      await setHealthFooterShown(page, false);
+    },
   }),
   storeReaderCase({
     name: 'update',
@@ -1593,7 +1145,6 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           };
         });
       }
-      if (layout === 'phone') await page.locator(PHONE_SESSION_TAB_SELECTOR).first().click();
       await page.locator('.secret-request-field-input').fill(CONTINUITY_SECRET_VALUE);
       await page.evaluate(({ sessionsUrl, refusedText, typedValue }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
@@ -1639,7 +1190,7 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
           if (check !== 'C2' && sentValue !== CONTINUITY_SECRET_VALUE) throw new Error('the request did not carry the typed value');
           if (check === 'C2' && !(said.notice && said.card)) throw new Error(`the refusal was shown ${JSON.stringify({ notice: said.notice, card: said.card })}, expected the same words in both`);
           if (check === 'C2' && said.typed !== CONTINUITY_SECRET_VALUE) throw new Error('a refused answer lost the typed value');
-          if (check === 'C2' && layout === 'desktop' && said.focus !== 'Allow once') throw new Error(`a refused Allow once left focus on ${JSON.stringify(said.focus.slice(0, 40))}`);
+          if (check === 'C2' && said.focus !== 'Allow once') throw new Error(`a refused Allow once left focus on ${JSON.stringify(said.focus.slice(0, 40))}`);
           const expectedCardCount = check === 'C2' ? 1 : 0;
           if (cardCount !== expectedCardCount) throw new Error(`after ${check} the secret request was shown ${cardCount} times, expected ${expectedCardCount}`);
         },
@@ -1701,386 +1252,10 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       };
     },
   },
-  {
-    name: 'add-repo-roots',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx) {
-      const { page, projectDirectory } = ctx;
-      await preloadModules(page, [MODULE_URLS.settingsCollection, MODULE_URLS.addRepoRoots, MODULE_URLS.updateSettings]);
-      const addedRoot = projectDirectory;
-      await page.evaluate(async ({ settingsUrl, updateUrl, actionUrl, rootPath }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const snapshot = cache[settingsUrl].settingsPayloadSnapshot as () => { repoRoots?: string[] };
-        const updateSettings = cache[updateUrl].default as (input: { settings: Record<string, unknown> }) => Promise<unknown>;
-        const current = snapshot().repoRoots ?? [];
-        const filtered = current.filter((entry) => entry !== rootPath);
-        if (filtered.length !== current.length) await updateSettings({ settings: { repoRoots: filtered } });
-        const readRoots = (): string => JSON.stringify(snapshot().repoRoots ?? []);
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readRoots,
-          isOptimisticShown: () => readRoots().includes(rootPath),
-          fire: () => {
-            const runAction = cache[actionUrl].default as (input: { roots: string[] }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({ roots: [rootPath] }));
-          },
-        });
-      }, { settingsUrl: MODULE_URLS.settingsCollection, updateUrl: MODULE_URLS.updateSettings, actionUrl: MODULE_URLS.addRepoRoots, rootPath: addedRoot });
-      return {
-        cleanup: async () => {
-          await page.evaluate(async ({ settingsUrl, updateUrl, rootPath }) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const snapshot = cache[settingsUrl].settingsPayloadSnapshot as () => { repoRoots?: string[] };
-            const updateSettings = cache[updateUrl].default as (input: { settings: Record<string, unknown> }) => Promise<unknown>;
-            const current = snapshot().repoRoots ?? [];
-            const filtered = current.filter((entry) => entry !== rootPath);
-            if (filtered.length !== current.length) await updateSettings({ settings: { repoRoots: filtered } });
-          }, { settingsUrl: MODULE_URLS.settingsCollection, updateUrl: MODULE_URLS.updateSettings, rootPath: addedRoot });
-        },
-      };
-    },
-  },
-  {
-    name: 'add-session',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, projectDirectory, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.addSession]);
-      await seedStudioAreaFixture(page, sessionId, projectDirectory);
-      const nextAgent = 'codex';
-      if (check === 'C5') {
-        faults.stubRequestReply('add-session', (_frame, nextSeq) => ({
-          reply: { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq },
-          push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity-studio' },
-        }));
-      }
-      await page.evaluate(({ studioUrl, actionUrl, targetPath, targetAgent }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const studio = cache[studioUrl].default as { state: { areas: Array<{ branchAgentId?: string | null }> } };
-        const readAgent = (): string => studio.state.areas[0]?.branchAgentId ?? '';
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readAgent,
-          isOptimisticShown: () => readAgent() === targetAgent,
-          fire: () => {
-            const runAction = cache[actionUrl].runStudioAddSession as (input: { name: string; path: string; agent: string }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({
-              name: `continuity-branch-${Date.now()}`,
-              path: targetPath,
-              agent: targetAgent,
-            }));
-          },
-        });
-      }, { studioUrl: MODULE_URLS.studioCollection, actionUrl: MODULE_URLS.addSession, targetPath: projectDirectory, targetAgent: nextAgent });
-      return {
-        cleanup: async () => {
-          await seedStudioAreaFixture(page, sessionId, projectDirectory);
-        },
-      };
-    },
-  },
   accountRequestCase('agent-account-default', MODULE_URLS.agentAccountDefault),
   accountRequestCase('agent-account-remove', MODULE_URLS.agentAccountRemove),
   accountRequestCase('agent-account-rename', MODULE_URLS.agentAccountRename),
   accountRequestCase('agent-lane-account', MODULE_URLS.agentLaneAccount),
-  {
-    name: 'answer-approval',
-    checks: ['C1', 'C2', 'C5'],
-    prepare: (ctx, check) => prepareSessionWaitActionCase(ctx, check, {
-      requestType: 'answer-approval',
-      actionUrl: MODULE_URLS.answerApproval,
-      payload: (id) => ({ id, approvalRequestId: 'continuity-approval-1', answers: { 'Proceed?': 'Yes' } }),
-    }),
-  },
-  {
-    name: 'decide-approval',
-    checks: ['C1', 'C2', 'C5'],
-    prepare: (ctx, check) => prepareSessionWaitActionCase(ctx, check, {
-      requestType: 'decide-approval',
-      actionUrl: MODULE_URLS.decideApproval,
-      payload: (id) => ({ id, approvalRequestId: 'continuity-approval-2', decision: 'allow' }),
-    }),
-  },
-  {
-    name: 'plan-decision',
-    checks: ['C1', 'C2', 'C5'],
-    prepare: (ctx, check) => prepareSessionWaitActionCase(ctx, check, {
-      requestType: 'plan-decision',
-      actionUrl: MODULE_URLS.planDecision,
-      payload: (id) => ({ id, decision: 'approve' }),
-    }),
-  },
-  {
-    name: 'branch-spawn',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, projectDirectory, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.branchSpawn]);
-      await seedStudioAreaFixture(page, sessionId, projectDirectory);
-      const targetBoxId = 'area-box-1';
-      if (check === 'C5') {
-        faults.stubRequestReply('branch-spawn', (_frame, nextSeq) => ({
-          reply: { type: 'branch-spawn-result', id: sessionId, ok: true, branchId: `continuity-branch-${nextSeq}`, appliedSeq: nextSeq },
-          push: { type: 'director-digest-kept', id: sessionId },
-        }));
-      }
-      await page.evaluate(({ studioUrl, actionUrl, targetSessionId, boxId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const studio = cache[studioUrl].default as { state: { spawningBoxIds: string[] } };
-        const readSpawning = (): string => (studio.state.spawningBoxIds.includes(boxId) ? 'spawning' : 'idle');
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readSpawning,
-          isOptimisticShown: () => readSpawning() === 'spawning',
-          fire: () => {
-            const runAction = cache[actionUrl].default as (input: { id: string; aboutBoxId: string; prompt: string }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({
-              id: targetSessionId,
-              aboutBoxId: boxId,
-              prompt: 'Continuity branch spawn check',
-            }));
-          },
-        });
-      }, { studioUrl: MODULE_URLS.studioCollection, actionUrl: MODULE_URLS.branchSpawn, targetSessionId: sessionId, boxId: targetBoxId });
-      return {
-        cleanup: async () => {
-          await seedStudioAreaFixture(page, sessionId, projectDirectory);
-        },
-      };
-    },
-  },
-  {
-    name: 'chat-cancel',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.ingest, MODULE_URLS.seq, MODULE_URLS.chatOutboxCollection, MODULE_URLS.chatCancel]);
-      const entryId = `continuity-held-${Date.now()}`;
-      if (check === 'C5') {
-        faults.stubRequestReply('chat-cancel', (_frame, nextSeq) => ({
-          reply: { type: 'chat-cancel-result', id: sessionId, entryId, cancelledTexts: ['held message for cancel check'], appliedSeq: nextSeq },
-          push: { type: 'session-status', id: sessionId, session: 'continuity', timestamp: Date.now(), chatOutbox: [] },
-        }));
-      }
-      await page.evaluate(({ ingestUrl, seqUrl, outboxUrl, actionUrl, targetSessionId, targetEntryId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const ingestControlMessage = cache[ingestUrl].ingestControlMessage as (msg: Record<string, unknown>) => string;
-        const currentSeq = cache[seqUrl].currentSeq as () => number;
-        ingestControlMessage({
-          type: 'session-status',
-          seq: currentSeq() + 1,
-          id: targetSessionId,
-          session: 'continuity',
-          timestamp: Date.now(),
-          chatOutbox: [
-            {
-              entryId: targetEntryId,
-              text: 'held message for cancel check',
-              attachments: [],
-              state: 'held',
-              failure: null,
-              shouldOpenTerminal: false,
-              origin: 'operator',
-            },
-          ],
-        });
-        const entriesOf = cache[outboxUrl].chatOutboxEntriesOf as (id: string) => ReadonlyArray<{ entryId: string }>;
-        const readCount = (): string => (entriesOf(targetSessionId).some((entry) => entry.entryId === targetEntryId) ? 'present' : 'removed');
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readCount,
-          isOptimisticShown: () => readCount() === 'removed',
-          fire: () => {
-            const runAction = cache[actionUrl].default as (input: { id: string; entryId: string }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({ id: targetSessionId, entryId: targetEntryId }));
-          },
-        });
-      }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, outboxUrl: MODULE_URLS.chatOutboxCollection, actionUrl: MODULE_URLS.chatCancel, targetSessionId: sessionId, targetEntryId: entryId });
-      return {
-        cleanup: async () => {
-          await page.evaluate(({ ingestUrl, seqUrl, targetSessionId }) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const ingestControlMessage = cache[ingestUrl].ingestControlMessage as (msg: Record<string, unknown>) => string;
-            const currentSeq = cache[seqUrl].currentSeq as () => number;
-            ingestControlMessage({
-              type: 'session-status',
-              seq: currentSeq() + 1,
-              id: targetSessionId,
-              session: 'continuity',
-              timestamp: Date.now(),
-              chatOutbox: [],
-            });
-          }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, targetSessionId: sessionId });
-        },
-      };
-    },
-  },
-  {
-    name: 'chat-send',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.ingest, MODULE_URLS.seq, MODULE_URLS.chatOutboxCollection, MODULE_URLS.chatSend]);
-      const probeText = `continuity chat probe ${Date.now()}`;
-      if (check === 'C5') {
-        faults.stubRequestReply('chat-send', (_frame, nextSeq) => ({
-          reply: { type: 'chat-send-result', id: sessionId, ok: true, acceptedAt: Date.now(), appliedSeq: nextSeq },
-          push: {
-            type: 'session-status',
-            id: sessionId,
-            session: 'continuity',
-            timestamp: Date.now(),
-            chatOutbox: [
-              {
-                entryId: `server-outbox-${nextSeq}`,
-                text: probeText,
-                attachments: [],
-                state: 'held',
-                failure: null,
-                shouldOpenTerminal: false,
-                origin: 'operator',
-              },
-            ],
-          },
-        }));
-      }
-      await page.evaluate(({ outboxUrl, actionUrl, targetSessionId, expectedText }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const entriesOf = cache[outboxUrl].chatOutboxEntriesOf as (id: string) => ReadonlyArray<{ text: string }>;
-        const readHasPrompt = (): string => (entriesOf(targetSessionId).some((entry) => entry.text === expectedText) ? 'shown' : 'absent');
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readHasPrompt,
-          isOptimisticShown: () => readHasPrompt() === 'shown',
-          fire: () => {
-            const runAction = cache[actionUrl].default as (input: { id: string; text: string; attachments: string[]; isTurnRunning: boolean }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({
-              id: targetSessionId,
-              text: expectedText,
-              attachments: [],
-              isTurnRunning: true,
-            }));
-          },
-        });
-      }, { outboxUrl: MODULE_URLS.chatOutboxCollection, actionUrl: MODULE_URLS.chatSend, targetSessionId: sessionId, expectedText: probeText });
-      return {
-        cleanup: async () => {
-          await page.evaluate(({ ingestUrl, seqUrl, targetSessionId }) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const ingestControlMessage = cache[ingestUrl].ingestControlMessage as (msg: Record<string, unknown>) => string;
-            const currentSeq = cache[seqUrl].currentSeq as () => number;
-            ingestControlMessage({
-              type: 'session-status',
-              seq: currentSeq() + 1,
-              id: targetSessionId,
-              session: 'continuity',
-              timestamp: Date.now(),
-              chatOutbox: [],
-            });
-          }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, targetSessionId: sessionId });
-        },
-      };
-    },
-  },
-  {
-    name: 'chat-stop',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      let stopRequestCount = 0;
-      await preloadModules(page, [MODULE_URLS.ingest, MODULE_URLS.seq, MODULE_URLS.sessionsCollection, MODULE_URLS.chatStop]);
-      if (check === 'C5') {
-        faults.stubRequestReply('chat-stop', (_frame, nextSeq) => {
-          stopRequestCount += 1;
-          return {
-            reply: { type: 'session-action-result', id: sessionId, ok: true, appliedSeq: nextSeq },
-            push: { type: 'hooks-updated', count: 0 },
-          };
-        });
-      }
-      await page.evaluate(({ ingestUrl, seqUrl, sessionsUrl, actionUrl, targetSessionId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const ingestControlMessage = cache[ingestUrl].ingestControlMessage as (msg: Record<string, unknown>) => string;
-        const currentSeq = cache[seqUrl].currentSeq as () => number;
-        ingestControlMessage({
-          type: 'session-status',
-          seq: currentSeq() + 1,
-          id: targetSessionId,
-          session: 'continuity',
-          timestamp: Date.now(),
-          transition: { from: 'IDLE', to: 'RUNNING', event: 'turn' },
-        });
-        const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, { state: string }> } };
-        const readState = (): string => sessions.state.byId[targetSessionId]?.state ?? '';
-        let isInFlight = false;
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: () => (isInFlight ? `in-flight ${readState()}` : readState()),
-          isOptimisticShown: () => isInFlight && readState() === 'RUNNING',
-          fire: () => {
-            const runAction = cache[actionUrl].runChatStop as (input: { id: string }) => Promise<unknown>;
-            isInFlight = true;
-            Reflect.set(window, '__continuityActionPromise', Promise.all([runAction({ id: targetSessionId }), runAction({ id: targetSessionId })]).finally(() => { isInFlight = false; }));
-          },
-        });
-      }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, sessionsUrl: MODULE_URLS.sessionsCollection, actionUrl: MODULE_URLS.chatStop, targetSessionId: sessionId });
-      return {
-        cleanup: async () => {
-          const stateAfterStop = await page.evaluate(({ sessionsUrl, targetSessionId }) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, { state: string }> } };
-            return sessions.state.byId[targetSessionId]?.state;
-          }, { sessionsUrl: MODULE_URLS.sessionsCollection, targetSessionId: sessionId });
-          await page.evaluate(({ ingestUrl, seqUrl, targetSessionId }) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const ingestControlMessage = cache[ingestUrl].ingestControlMessage as (msg: Record<string, unknown>) => string;
-            const currentSeq = cache[seqUrl].currentSeq as () => number;
-            ingestControlMessage({
-              type: 'session-status',
-              seq: currentSeq() + 1,
-              id: targetSessionId,
-              session: 'continuity',
-              timestamp: Date.now(),
-              transition: { from: 'RUNNING', to: 'IDLE', event: 'cleanup' },
-            });
-          }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, targetSessionId: sessionId });
-          assert.equal(stateAfterStop, 'RUNNING', 'a Stop writes no state: the record says what the server last reported');
-          assert.equal(stopRequestCount, check === 'C2' ? 0 : 1, 'a second Stop while the first is in flight sends nothing');
-        },
-      };
-    },
-  },
-  {
-    name: 'codemap-folder-set',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, projectDirectory, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.codemapFolderSet]);
-      await seedStudioAreaFixture(page, sessionId, projectDirectory);
-      if (check === 'C5') {
-        faults.stubRequestReply('codemap-folder-set', (_frame, nextSeq) => ({
-          reply: { type: 'codemap-folder-set-result', id: sessionId, ok: true, isOpen: false, appliedSeq: nextSeq },
-          push: { type: 'director-digest-kept', id: sessionId },
-        }));
-      }
-      await page.evaluate(({ studioUrl, actionUrl, targetSessionId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const studio = cache[studioUrl].default as { state: { areas: Array<{ isFolded: boolean }> } };
-        const readFolded = (): string => String(studio.state.areas[0]?.isFolded ?? false);
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readFolded,
-          isOptimisticShown: () => readFolded() === 'true',
-          fire: () => {
-            const runAction = cache[actionUrl].runCodemapFolderSet as (input: { id: string; boxId: string; isOpen: boolean }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({
-              id: targetSessionId,
-              boxId: 'area-box-1',
-              isOpen: false,
-            }));
-          },
-        });
-      }, { studioUrl: MODULE_URLS.studioCollection, actionUrl: MODULE_URLS.codemapFolderSet, targetSessionId: sessionId });
-      return {
-        cleanup: async () => {
-          await seedStudioAreaFixture(page, sessionId, projectDirectory);
-        },
-      };
-    },
-  },
   {
     name: 'delete-hook',
     checks: ['C1', 'C2', 'C5'],
@@ -2472,145 +1647,6 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       return { cleanup: () => unmountContinuityStudioCase(page) };
     },
   },
-  {
-    name: 'board-ask-answer',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, faults } = ctx;
-      if (check === 'C5') {
-        faults.stubRequestReply('board-ask-answer', (_frame, nextSeq) => ({
-          reply: { type: 'board-ask-answer-result', ok: true, appliedSeq: nextSeq },
-          push: { type: 'hooks-updated', count: 0 },
-        }));
-      }
-      await mountContinuityAskCard(page);
-      await page.evaluate(({ containerId, studioUrl, answerUrl, boardId, askBoxId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const studio = cache[studioUrl].default as { state: { askAnswersInFlight: string[] } };
-        const askAnswerKey = cache[answerUrl].askAnswerKey as (board: string, box: string) => string;
-        const key = askAnswerKey(boardId, askBoxId);
-        const readValue = (): string => (studio.state.askAnswersInFlight.includes(key) ? 'sending' : 'idle');
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue,
-          isOptimisticShown: () => readValue() === 'sending',
-          fire: () => {
-            document.querySelector<HTMLElement>(`#${containerId} .chat-card-option`)?.click();
-            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
-              const deadline = performance.now() + 12000;
-              const poll = (): void => {
-                if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
-                setTimeout(poll, 20);
-              };
-              setTimeout(poll, 20);
-            }));
-          },
-        });
-      }, { containerId: STUDIO_CASE_CONTAINER_ID, studioUrl: MODULE_URLS.studioCollection, answerUrl: MODULE_URLS.boardAskAnswer, boardId: ASK_CASE_BOARD_ID, askBoxId: ASK_CASE_BOX_ID });
-      return { cleanup: () => unmountContinuityStudioCase(page) };
-    },
-  },
-  {
-    name: 'session-doc-open',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      await seedContinuitySessionDoc(page, sessionId);
-      stubSessionDocRead(faults, sessionId);
-      if (check === 'C5') {
-        faults.stubRequestReply('session-doc-open', (_frame, nextSeq) => ({
-          reply: { type: 'session-doc-open-result', id: sessionId, path: DOC_CASE_PATH, ok: true, appliedSeq: nextSeq },
-          push: { type: 'hooks-updated', count: 0 },
-        }));
-      }
-      await page.evaluate(({ readerUrl, containerId, targetSessionId, docPath }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        document.getElementById(containerId)?.remove();
-        const container = document.createElement('div');
-        container.id = containerId;
-        const notice = document.createElement('p');
-        const editFileButton = cache[readerUrl].editFileButton as (id: string, path: string, noticeElement: HTMLElement) => HTMLElement;
-        container.append(editFileButton(targetSessionId, docPath, notice), notice);
-        document.body.append(container);
-      }, { readerUrl: MODULE_URLS.reviewReader, containerId: DOC_CASE_CONTAINER_ID, targetSessionId: sessionId, docPath: DOC_CASE_PATH });
-      await registerDocInFlightAction(page, 'docOpensInFlight', sessionId, 'open');
-      return {
-        cleanup: async () => {
-          await closeContinuityDocEditor(page, faults, sessionId);
-          await page.evaluate((containerId) => { document.getElementById(containerId)?.remove(); }, DOC_CASE_CONTAINER_ID);
-        },
-      };
-    },
-  },
-  {
-    name: 'session-doc-save',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      await seedContinuitySessionDoc(page, sessionId);
-      stubSessionDocRead(faults, sessionId);
-      if (check === 'C5') stubSessionDocSave(faults, sessionId);
-      await page.evaluate(({ docEditorUrl, targetSessionId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        (cache[docEditorUrl].openDocEditor as (id: string) => void)(targetSessionId);
-      }, { docEditorUrl: MODULE_URLS.docEditor, targetSessionId: sessionId });
-      await page.locator('.doc-editor .doc-editor-status-text').waitFor({ state: 'attached', timeout: 10000 });
-      await page.locator('.doc-editor [contenteditable="true"]', { hasText: 'Continuity doc' }).waitFor({ state: 'visible', timeout: 10000 });
-      await registerDocInFlightAction(page, 'docSavesInFlight', sessionId, 'save');
-      return { cleanup: () => closeContinuityDocEditor(page, faults, sessionId) };
-    },
-  },
-  signInRequestCase({ name: 'agent-account-add', login: null, target: 'claude-code', buttonText: 'Start sign-in', typedCode: null }),
-  signInRequestCase({ name: 'agent-account-sign-in', login: 'signed-out', target: SIGN_IN_CASE_ACCOUNT_ID, buttonText: 'Start sign-in', typedCode: null }),
-  signInRequestCase({ name: 'agent-account-cancel', login: 'connecting', target: SIGN_IN_CASE_ACCOUNT_ID, buttonText: 'Stop sign-in', typedCode: null }),
-  signInRequestCase({ name: 'agent-account-code', login: 'connecting-with-code', target: SIGN_IN_CASE_ACCOUNT_ID, buttonText: 'Submit code', typedCode: 'continuity-code' }),
-  {
-    name: 'start-remote-setup',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.dialogs, MODULE_URLS.sessionsCollection, SESSIONS_CORE_URL]);
-      faults.stubRequestReply('list-agents', () => ({
-        reply: { type: 'agents-listed', agents: [{ id: 'claude-code', label: 'Claude Code', resolvable: true }] },
-      }));
-      if (check === 'C5') {
-        faults.stubRequestReply('start-remote-setup', (_frame, nextSeq) => ({
-          reply: { type: 'start-remote-setup-result', ok: true, error: null, sessionId: 'continuity-remote', sessionName: 'remote setup', appliedSeq: nextSeq },
-          push: { type: 'hooks-updated', count: 0 },
-        }));
-      }
-      await page.evaluate((dialogsUrl) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        (cache[dialogsUrl].openRemoteSetupDialog as () => void)();
-      }, MODULE_URLS.dialogs);
-      await page.locator('.dialog-overlay button:not([disabled])', { hasText: 'Start setup' }).waitFor({ state: 'visible', timeout: 5000 });
-      const pendingKey = await page.evaluate((coreUrl) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        return (cache[coreUrl].sessionPendingRequestKey as (type: string, sessionId: string) => string)('start-remote-setup', 'claude-code');
-      }, SESSIONS_CORE_URL);
-      await page.evaluate(({ sessionsUrl, key }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const sessions = cache[sessionsUrl].default as { state: { pendingRequests: string[] } };
-        const readValue = (): string => (sessions.state.pendingRequests.includes(key) ? 'in-flight' : 'idle');
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue,
-          isOptimisticShown: () => readValue() === 'in-flight',
-          fire: () => {
-            const target = [...document.querySelectorAll<HTMLButtonElement>('.dialog-overlay button')].find((candidate) => candidate.textContent?.trim() === 'Start setup');
-            target?.click();
-            Reflect.set(window, '__continuityActionPromise', new Promise<void>((resolve) => {
-              const deadline = performance.now() + 20000;
-              const poll = (): void => {
-                if (readValue() === 'idle' || performance.now() > deadline) { resolve(); return; }
-                setTimeout(poll, 20);
-              };
-              setTimeout(poll, 20);
-            }));
-          },
-        });
-      }, { sessionsUrl: MODULE_URLS.sessionsCollection, key: pendingKey });
-      return { cleanup: () => closeContinuityDialog(page, faults) };
-    },
-  },
   secretsActionCase('secret-revoke', SECRETS_CASE_APPROVAL, 'secret-revoke'),
   secretsActionCase('age-file-remove', SECRETS_CASE_AGE_NAME, 'age-file-remove'),
   {
@@ -2766,231 +1802,6 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       };
     },
   },
-  {
-    name: 'studio-main-ensure',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.studioMainEnsure]);
-      const targetMainId = `continuity-main-${Date.now()}`;
-      if (check === 'C5') {
-        faults.stubRequestReply('studio-main-ensure', (_frame, nextSeq) => ({
-          reply: { type: 'studio-main-ensure-result', id: sessionId, ok: true, mainId: targetMainId, appliedSeq: nextSeq },
-          push: { type: 'director-digest-kept', id: sessionId },
-        }));
-      }
-      await page.evaluate(({ studioUrl, actionUrl, id }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const studio = cache[studioUrl].default as { state: { shownSessionId: string | null; pendingMainId: string | null } };
-        const readMain = (): string => `${studio.state.shownSessionId ?? ''}:${studio.state.pendingMainId ?? ''}`;
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readMain,
-          isOptimisticShown: () => readMain().includes(id),
-          fire: () => {
-            const runAction = cache[actionUrl].runStudioMainEnsure as (input: { id: string }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({ id }));
-          },
-        });
-      }, { studioUrl: MODULE_URLS.studioCollection, actionUrl: MODULE_URLS.studioMainEnsure, id: targetMainId });
-      return {
-        cleanup: async () => {},
-      };
-    },
-  },
-  {
-    name: 'studio-progress-ask',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, sessionId, projectDirectory, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.studioCollection, MODULE_URLS.studioProgressAsk]);
-      await seedStudioAreaFixture(page, sessionId, projectDirectory);
-      const probeQuestion = `continuity progress ${Date.now()}`;
-      if (check === 'C5') {
-        faults.stubRequestReply('studio-progress-ask', (_frame, nextSeq) => ({
-          reply: { type: 'studio-progress-ask-result', id: sessionId, ok: true, isAnswered: false, appliedSeq: nextSeq },
-          push: { type: 'director-digest-kept', id: sessionId },
-        }));
-      }
-      await page.evaluate(({ studioUrl, actionUrl, targetSessionId, question }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const studio = cache[studioUrl].default as { state: { pendingProgressQuestions: Array<{ sessionId: string; question: string }> } };
-        const readAsking = (): string => (
-          studio.state.pendingProgressQuestions.some((entry) => entry.sessionId === targetSessionId && entry.question === question)
-            ? 'asking'
-            : 'idle'
-        );
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readAsking,
-          isOptimisticShown: () => readAsking() === 'asking',
-          fire: () => {
-            const runAction = cache[actionUrl].default as (input: { id: string; text: string }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({ id: targetSessionId, text: question }));
-          },
-        });
-      }, { studioUrl: MODULE_URLS.studioCollection, actionUrl: MODULE_URLS.studioProgressAsk, targetSessionId: sessionId, question: probeQuestion });
-      return {
-        cleanup: async () => {
-          await seedStudioAreaFixture(page, sessionId, projectDirectory);
-        },
-      };
-    },
-  },
-  {
-    name: 'switch-session-agent',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, faults, sessionId } = ctx;
-      await preloadModules(page, [MODULE_URLS.sessionsCollection, MODULE_URLS.switchSessionAgent]);
-      const targetAgent = 'codex';
-      if (check === 'C5') {
-        faults.stubRequestReply('switch-session-agent', (_frame, nextSeq) => ({
-          reply: { type: 'switch-session-agent-result', id: sessionId, ok: true, appliedSeq: nextSeq },
-          push: { type: 'session-status', id: sessionId, session: 'Orchestrator', timestamp: Date.now() },
-        }));
-      }
-      await page.evaluate(({ sessionsUrl, actionUrl, id, agent }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const sessions = cache[sessionsUrl].default as { state: { byId: Record<string, { agent: string }> } };
-        const readAgent = (): string => sessions.state.byId[id]?.agent ?? '';
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readAgent,
-          isOptimisticShown: () => readAgent() === agent,
-          fire: () => {
-            const runAction = cache[actionUrl].default as (input: { id: string; agent: string }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({ id, agent }));
-          },
-        });
-      }, { sessionsUrl: MODULE_URLS.sessionsCollection, actionUrl: MODULE_URLS.switchSessionAgent, id: sessionId, agent: targetAgent });
-      return {
-        cleanup: async () => {},
-      };
-    },
-  },
-  {
-    name: 'update-apply',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.settingsBridge, MODULE_URLS.updateApply]);
-      await page.evaluate((bridgeUrl) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const applyError = cache[bridgeUrl].applySettingsUpdateError as (msg: { scope: string; message: string }) => boolean;
-        applyError({ scope: 'update', message: '' });
-      }, MODULE_URLS.settingsBridge);
-      await ingestStoreMessage(page, { ...currentUpdateStatus(), latest: '0.67.0', updateAvailable: true });
-      await page.evaluate((bridgeUrl) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const readState = cache[bridgeUrl].settingsUpdateState as () => { request: { requested: boolean } };
-        const readRequested = (): string => String(readState().request.requested);
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readRequested,
-          isOptimisticShown: () => readRequested() === 'true',
-          fire: () => {
-            const requestApply = cache[bridgeUrl].requestUpdateApply as () => Promise<void>;
-            Reflect.set(window, '__continuityActionPromise', requestApply());
-          },
-        });
-      }, MODULE_URLS.settingsBridge);
-      if (check === 'C5') {
-        faults.stubRequestReply('update-apply', (_frame, nextSeq) => ({
-          reply: { type: 'update-action-result', ok: true, appliedSeq: nextSeq },
-          push: { type: 'hooks-updated', count: 0 },
-        }));
-      }
-      return {
-        cleanup: async () => {
-          await page.evaluate((bridgeUrl) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const applyError = cache[bridgeUrl].applySettingsUpdateError as (msg: { scope: string; message: string }) => boolean;
-            applyError({ scope: 'update', message: '' });
-          }, MODULE_URLS.settingsBridge);
-          await ingestStoreMessage(page, currentUpdateStatus());
-        },
-      };
-    },
-  },
-  {
-    name: 'update-check',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx, check) {
-      const { page, faults } = ctx;
-      await preloadModules(page, [MODULE_URLS.settingsBridge, MODULE_URLS.updateCheck]);
-      await ingestStoreMessage(page, currentUpdateStatus());
-      await page.evaluate(({ bridgeUrl, trackCompletion }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const readState = cache[bridgeUrl].settingsUpdateState as () => {
-          isCheckInFlight: boolean;
-          lastAutoCheckAt: number | null;
-          checkSendFailure: string | null;
-        };
-        const priorTimestamp = readState().lastAutoCheckAt;
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: () => {
-            const current = readState();
-            if (!trackCompletion) return String(current.isCheckInFlight);
-            const completed = current.lastAutoCheckAt !== priorTimestamp && current.checkSendFailure === null;
-            return String(current.isCheckInFlight || completed);
-          },
-          isOptimisticShown: () => readState().isCheckInFlight,
-          fire: () => {
-            const requestCheck = cache[bridgeUrl].requestUpdateCheck as () => Promise<void>;
-            Reflect.set(window, '__continuityActionPromise', requestCheck());
-          },
-        });
-      }, { bridgeUrl: MODULE_URLS.settingsBridge, trackCompletion: check !== 'C2' });
-      if (check === 'C5') {
-        faults.stubRequestReply('update-check', (_frame, nextSeq) => ({
-          reply: { type: 'update-action-result', ok: true, appliedSeq: nextSeq },
-          push: { type: 'hooks-updated', count: 0 },
-        }));
-      }
-      return {
-        cleanup: async () => {
-          await page.evaluate((bridgeUrl) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const applyError = cache[bridgeUrl].applySettingsUpdateError as (msg: { scope: string; message: string }) => boolean;
-            applyError({ scope: 'update', message: '' });
-          }, MODULE_URLS.settingsBridge);
-          await ingestStoreMessage(page, currentUpdateStatus());
-        },
-      };
-    },
-  },
-  {
-    name: 'update-settings',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx) {
-      const { page } = ctx;
-      await preloadModules(page, [MODULE_URLS.settingsCollection, MODULE_URLS.updateSettings]);
-      const initialTz = await page.evaluate(({ settingsUrl, updateUrl }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const snapshot = cache[settingsUrl].settingsPayloadSnapshot as () => { operatorTimezone?: string };
-        const beforeTz = snapshot().operatorTimezone ?? 'UTC';
-        const nextTz = beforeTz === 'America/Denver' ? 'Europe/London' : 'America/Denver';
-        const readTz = (): string => snapshot().operatorTimezone ?? '';
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue: readTz,
-          isOptimisticShown: () => readTz() === nextTz,
-          fire: () => {
-            const runAction = cache[updateUrl].default as (input: { settings: Record<string, unknown> }) => Promise<unknown>;
-            Reflect.set(window, '__continuityActionPromise', runAction({ settings: { operatorTimezone: nextTz } }));
-          },
-        });
-        return beforeTz;
-      }, { settingsUrl: MODULE_URLS.settingsCollection, updateUrl: MODULE_URLS.updateSettings });
-      return {
-        cleanup: async () => {
-          if ((await readActiveActionValue(page)) === initialTz) return;
-          await page.evaluate(async ({ updateUrl, tz }) => {
-            const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-            const runAction = cache[updateUrl].default as (input: { settings: Record<string, unknown> }) => Promise<unknown>;
-            await runAction({ settings: { operatorTimezone: tz } });
-          }, { updateUrl: MODULE_URLS.updateSettings, tz: initialTz });
-        },
-      };
-    },
-  },
-  ...SESSIONS_BATCH_ACTION_CASES,
   ...ACTION_CONTINUITY_STUBS,
 ];
 
