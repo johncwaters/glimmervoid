@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-03
+
 ### Added
 
 - **Agent pull request comments carry the Glimmervoid footer.** A comment, review and each of its inline comments, review reply, close comment, or GraphQL comment mutation's body variable a session posts through gh ends with "Automated review by Glimmervoid. Not written by a human", so readers know an agent wrote it. The agent writes nothing extra, and a body that already has the footer is posted as it is. A comment posted with gh issue is yours and carries no footer.
