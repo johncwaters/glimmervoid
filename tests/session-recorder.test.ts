@@ -144,20 +144,20 @@ test('a secret-word key in a JSON line or over a YAML block has its value masked
   }
 });
 
-test('a URL password after a quoted user name and a refresh token glued to a word or number are masked in the recording', async () => {
+test('a URL password after a quoted user name and a refresh or access token glued to a word or number are masked in the recording', async () => {
   const baseDir = makeBaseDir();
   try {
     const mask = String.fromCharCode(0x2022).repeat(8);
     const recorder = new SessionRecorder({ name: 'quoted-glued-session', baseDir, recordData: true });
     recorder.open();
     recorder.writeHeader({ cols: 80, rows: 24 });
-    recorder.writeData('smtp://"zq made up":zq-made-up-a@mail.example.com smtp://"zq@made.up":zq-made-up-b@mail.example.com zq1//0zqMadeUpCAbCdEfGhIjKlMnOp 21//0zqMadeUpDAbCdEfGhIjKlMnOp\n');
+    recorder.writeData('smtp://"zq made up":zq-made-up-a@mail.example.com smtp://"zq@made.up":zq-made-up-b@mail.example.com zq1//0zqMadeUpCAbCdEfGhIjKlMnOp 21//0zqMadeUpDAbCdEfGhIjKlMnOp zqya29.zqMadeUpEAbCdEfGhIjKlMnOp 2ya29.zqMadeUpFAbCdEfGhIjKlMnOp\n');
     recorder.writeData(String.raw`{"dsn":"smtp://\"zq made up\":zq-made-up-e@mail.example.com"} smtp://"zq:zq-made-up-f@mail":587?to=a@b.c a://"zq b://zq:zq-made-up-g@h ":x@y` + '\n');
     recorder.writeFooter('exit', 0);
     await closeAndFlush(recorder);
 
     const recordedData = readLines(findRecordingFile(baseDir, 'quoted-glued-session')).filter((record) => record.type === 'data').map((record) => record.data).join('');
-    assert.equal(recordedData, `smtp://"zq made up":${mask}@mail.example.com smtp://"zq@made.up":${mask}@mail.example.com zq${mask} 2${mask}\n`
+    assert.equal(recordedData, `smtp://"zq made up":${mask}@mail.example.com smtp://"zq@made.up":${mask}@mail.example.com zq${mask} 2${mask} zq${mask} 2${mask}\n`
       + String.raw`{"dsn":"smtp://\"zq made up\":${mask}@mail.example.com"} smtp://"zq:${mask}@mail":${mask}@b.c a://"zq b://zq:${mask}@h ":${mask}@y` + '\n');
   } finally {
     fs.rmSync(baseDir, { recursive: true, force: true });

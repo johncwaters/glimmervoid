@@ -27,7 +27,7 @@ const SECRET_SHAPE_PATTERNS = [
   /\bsk-ant-[A-Za-z0-9_-]{20,}/g,
   /\bsk-[A-Za-z0-9_-]{20,}/g,
   /\bAIza[0-9A-Za-z_-]{35}/g,
-  /\bya29\.[0-9A-Za-z._-]{20,}/g,
+  /ya29\.[0-9A-Za-z._-]{20,}/g,
   /1\/\/0[0-9A-Za-z_-]{20,}/g,
   /\bph[cx]_[A-Za-z0-9]{20,}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
