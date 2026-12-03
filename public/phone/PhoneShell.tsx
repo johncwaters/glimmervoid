@@ -150,4 +150,4 @@ export function mountPhoneShellView(props: PhoneShellProps): PhoneShellSlots {
   return slots as PhoneShellSlots;
 }
 
-export type { PhoneNavButton, PhoneShellScreen, PhoneShellView };
+export type { PhoneShellScreen, PhoneShellView };

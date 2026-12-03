@@ -3,7 +3,7 @@ import { reportToServerLog } from '../control-ws.ts';
 import type { PhonePanel } from './phone-panels-core.ts';
 
 type PhoneShellModule = typeof import('./phone-shell.ts');
-type PhoneShellHooks = Parameters<PhoneShellModule['mountPhoneShell']>[0];
+type PhoneShellHooks = NonNullable<Parameters<PhoneShellModule['mountPhoneShell']>[0]>;
 type PhoneActivation = Parameters<PhoneShellModule['activatePhoneShell']>[0];
 
 let loadedShell: PhoneShellModule | null = null;
