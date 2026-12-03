@@ -10,6 +10,7 @@ import {
 } from '../server/pairings-store.ts';
 import type { PairedDevice, PairingsStore } from '../server/pairings-store.ts';
 import { hashSecret } from '../server/core/pairing-token.ts';
+import { clock } from '../shared/clock.ts';
 
 interface StoreScope {
   store: PairingsStore;
@@ -228,19 +229,29 @@ test('a write to a sibling file in the watched directory reports no change', asy
   }
 });
 
-test('a write refuses rather than racing while another process holds the lock', () => {
-  withTempStore(({ store, filePath, warnings }) => {
-    const paired = redeemedDevice(store, mintedToken(store, 'phone').token);
-    const before = fs.readFileSync(filePath, 'utf8');
-
-    fs.writeFileSync(`${filePath}.lock`, '', 'utf8');
-    try {
-      assert.deepEqual(store.revokeDevice(paired.id), { ok: false, reason: 'write-failed' });
-      assert.equal(fs.readFileSync(filePath, 'utf8'), before, 'the contended write touched nothing');
-      assert.equal(warnings.some((message) => /lock/i.test(message)), true);
-    } finally {
-      fs.unlinkSync(`${filePath}.lock`);
-    }
+test('a writer whose clock calls a held write lock stale refuses rather than writing through it, so every save reported as saved is on disk', () => {
+  withTempStore(({ store: holdingStore, filePath, warnings }) => {
+    const skewedStore = createPairingsStore({ filePath, warn: (message) => warnings.push(message) });
+    const realNowMs = clock.nowMs;
+    let skewedOutcome: unknown = 'not attempted';
+    const heldOutcome = holdingStore.save((doc) => {
+      clock.nowMs = () => realNowMs() + 60_000;
+      try {
+        skewedOutcome = skewedStore.save((skewedDoc) => {
+          skewedDoc.pending.push({ tokenHash: 'skewed-write', name: 'skewed', createdAt: realNowMs(), usedAt: null, expiresAt: realNowMs() + 60_000 });
+          return true;
+        });
+      } finally {
+        clock.nowMs = realNowMs;
+      }
+      doc.pending.push({ tokenHash: 'held-write', name: 'held', createdAt: realNowMs(), usedAt: null, expiresAt: realNowMs() + 60_000 });
+      return true;
+    });
+    assert.notEqual(heldOutcome, null);
+    const hashesOnDisk = readDoc(filePath).pending.map((record) => record.tokenHash);
+    assert.equal(hashesOnDisk.includes('held-write'), true);
+    assert.equal(skewedOutcome, null, 'the skewed writer wrote through a held lock');
+    assert.equal(warnings.some((message) => /lock/i.test(message)), true);
   });
 });
 

@@ -13,6 +13,7 @@ import { isRecord } from '../shared/coerce.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../shared/timer-deps.ts';
 import type { ClearIntervalFn, SetIntervalFn } from '../shared/timer-deps.ts';
 import { clock } from '../shared/clock.ts';
+import { loadFileLocks } from './session-temp/session-temp-locks.ts';
 
 type PendingPairing = {
   tokenHash: string;
@@ -67,10 +68,10 @@ const SNAPSHOT_RELOAD_MS = 30000;
 
 const REVOCATION_PROPAGATION_SECONDS = Math.ceil(SNAPSHOT_RELOAD_MS / 1000);
 
-const LOCK_SUFFIX = '.lock';
+const LOCK_SUFFIX = '.flock';
 const LOCK_RETRY_MS = 50;
 const LOCK_MAX_ATTEMPTS = 10;
-const LOCK_STALE_MS = 5000;
+const UNLOCKED_WRITE = 'unlocked';
 
 function emptyDoc(): PairingsDocument {
   return { version: 1, pending: [], devices: [] };
@@ -149,37 +150,42 @@ function createPairingsStore({
     fs.mkdirSync(path.dirname(pairingsPath), { recursive: true, mode: 0o700 });
   }
 
-  function removeIfStale(): boolean {
-    try {
-      const stat = fs.statSync(lockPath);
-      if (clock.nowMs() - stat.mtimeMs <= LOCK_STALE_MS) return false;
-      fs.unlinkSync(lockPath);
-      warn('[pairings] Removed a stale write lock left by an earlier process');
-      return true;
-    } catch {
-      return true;
-    }
-  }
+  let hasWarnedLocksUnavailable = false;
 
-  function acquireLock(): boolean {
+  function acquireLock(): number | typeof UNLOCKED_WRITE | null {
+    const locks = loadFileLocks();
+    if (locks === null) {
+      if (!hasWarnedLocksUnavailable) warn('[pairings] Writing without a lock: fs-native-extensions could not load');
+      hasWarnedLocksUnavailable = true;
+      return UNLOCKED_WRITE;
+    }
+    let descriptor: number;
+    try {
+      descriptor = fs.openSync(lockPath, 'a+', 0o600);
+    } catch (err) {
+      warn(`[pairings] Could not take the write lock: ${errorLabel(err)}`);
+      return null;
+    }
     for (let attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt += 1) {
-      try {
-        fs.closeSync(fs.openSync(lockPath, 'wx', 0o600));
-        return true;
-      } catch (err) {
-        if ((err as { code?: unknown } | null)?.code !== 'EEXIST') {
-          warn(`[pairings] Could not take the write lock: ${errorLabel(err)}`);
-          return false;
-        }
-      }
-      if (removeIfStale()) continue;
+      if (locks.tryLock(descriptor)) return descriptor;
       sleepSync(LOCK_RETRY_MS);
     }
-    return false;
+    fs.closeSync(descriptor);
+    return null;
   }
 
-  function releaseLock(): void {
-    try { fs.unlinkSync(lockPath); } catch {  }
+  function releaseLock(lock: number | typeof UNLOCKED_WRITE): void {
+    if (lock === UNLOCKED_WRITE) return;
+    try {
+      loadFileLocks()?.unlock(lock);
+    } catch (err) {
+      warn(`[pairings] Could not release the write lock: ${errorLabel(err)}`);
+    }
+    try {
+      fs.closeSync(lock);
+    } catch (err) {
+      warn(`[pairings] Could not close the write lock file: ${errorLabel(err)}`);
+    }
   }
 
   function save(mutator: (document: PairingsDocument) => boolean): PairingsDocument | null {
@@ -189,7 +195,8 @@ function createPairingsStore({
       warn(`[pairings] Failed to create ${path.dirname(pairingsPath)}: ${errorLabel(err)}`);
       return null;
     }
-    if (!acquireLock()) {
+    const lock = acquireLock();
+    if (lock === null) {
       warn('[pairings] Another process holds the pairings write lock - nothing was written');
       return null;
     }
@@ -210,7 +217,7 @@ function createPairingsStore({
       warn(`[pairings] Failed to write ${pairingsPath}: ${errorLabel(err)}`);
       return null;
     } finally {
-      releaseLock();
+      releaseLock(lock);
     }
   }
 
