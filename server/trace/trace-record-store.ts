@@ -72,9 +72,7 @@ function sessionTraceFilePath(traceDirectory: string, glimmervoidSessionId: stri
   return path.join(traceDirectory, `${glimmervoidSessionId}${TRACE_SUFFIX}`);
 }
 
-function hasNoticeLine(filePath: string, vendorSessionId: string, text: string): boolean {
-  if (!fs.existsSync(filePath)) return false;
-  const content = fs.readFileSync(filePath, 'utf8');
+function hasNoticeLine(content: string, vendorSessionId: string, text: string): boolean {
   for (const line of content.split('\n')) {
     if (!line.trim()) continue;
     try {
@@ -114,9 +112,11 @@ function appendTraceNoticeSync({
   });
   const parsed = TraceRecordSchema.safeParse(candidate);
   if (!parsed.success || parsed.data.kind !== 'notice') return false;
-  if (hasNoticeLine(filePath, parsed.data.vendorSessionId, parsed.data.text)) return true;
+  const content = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
+  if (hasNoticeLine(content, parsed.data.vendorSessionId, parsed.data.text)) return true;
+  const lineBreak = content === '' || content.endsWith('\n') ? '' : '\n';
   fs.mkdirSync(traceDirectory, { recursive: true, mode: 0o700 });
-  fs.appendFileSync(filePath, `${JSON.stringify(parsed.data)}\n`, { mode: 0o600 });
+  fs.appendFileSync(filePath, `${lineBreak}${JSON.stringify(parsed.data)}\n`, { mode: 0o600 });
   return true;
 }
 

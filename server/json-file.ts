@@ -302,12 +302,32 @@ async function writeJsonAtomic(filePath: string, value: unknown, options?: Async
 
 const appendQueue = createKeyedSerialQueue();
 
+async function lineBreakAfterCutOffTail(filePath: string): Promise<string> {
+  let handle: fs.promises.FileHandle;
+  try {
+    handle = await fs.promises.open(filePath, 'r');
+  } catch (error) {
+    if (isMissingFileError(error)) return '';
+    throw error;
+  }
+  try {
+    const { size } = await handle.stat();
+    if (size === 0) return '';
+    const lastByte = Buffer.alloc(1);
+    await handle.read(lastByte, 0, 1, size - 1);
+    return lastByte[0] === 0x0a ? '' : '\n';
+  } finally {
+    await handle.close();
+  }
+}
+
 function appendChained(filePath: string, payload: string, {
   fsPromises = fs.promises, mkdir = false, encoding = 'utf8', mode,
 }: AppendOptions = {}): Promise<void> {
   return appendQueue.run(filePath, async () => {
     if (mkdir) await mkdirOf(fsPromises)(path.dirname(filePath), { recursive: true });
-    await appendFileOf(fsPromises)(filePath, payload, writeOptions(mode, encoding, false));
+    const lineBreak = await lineBreakAfterCutOffTail(filePath);
+    await appendFileOf(fsPromises)(filePath, `${lineBreak}${payload}`, writeOptions(mode, encoding, false));
   });
 }
 
