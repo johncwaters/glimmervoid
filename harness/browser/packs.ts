@@ -414,8 +414,7 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
         const frameError = await waitForCondition(() => document.querySelector(frameSelector) !== null, 3000, 'the probe panel frame');
         if (frameError) return { ok: false, detail: frameError };
         if (document.querySelector('.packs-detail-dialog') !== null) return { ok: false, detail: 'Open panel opened the pack panel but left the pack detail dialog open over it' };
-        const isPhoneLayout = document.documentElement.dataset.layout === 'phone';
-        const shownError = isPhoneLayout ? null : await waitForCondition(() => document.querySelector<HTMLIFrameElement>(frameSelector)?.checkVisibility() === true, 3000, 'the probe panel frame to show');
+        const shownError = await waitForCondition(() => document.querySelector<HTMLIFrameElement>(frameSelector)?.checkVisibility() === true, 3000, 'the probe panel frame to show');
         if (shownError) return { ok: false, detail: `Open panel left the probe panel frame hidden: ${shownError}` };
         const firstFrame = document.querySelector<HTMLIFrameElement>(frameSelector);
         if (!firstFrame) return { ok: false, detail: 'the probe panel frame is missing' };

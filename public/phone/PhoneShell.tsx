@@ -8,13 +8,15 @@ import type { createSyncedSignal } from '../ui/store-signal.ts';
 
 type DotAttention = string | boolean;
 
+type PhoneShellPanel = { id: string; label: string; iconPath: string; isNavScreen: boolean };
+
 type PhoneShellView = {
   screenId: string | null;
   attentionById: Readonly<Record<string, DotAttention>>;
   unavailableIds: readonly string[];
   isFocusDotShown: boolean;
   isMoreMenuOpen: boolean;
-  menuPanelIds: readonly string[];
+  panels: readonly PhoneShellPanel[];
 };
 
 type PhoneNavButton = { id: string; label: string; iconPath: string; dot: 'focus' | 'none' | 'attention' };
@@ -25,7 +27,6 @@ type PhoneShellProps = {
   state: ReturnType<typeof createSyncedSignal<PhoneShellView>>;
   screens: readonly PhoneShellScreen[];
   navButtons: readonly PhoneNavButton[];
-  menuButtons: readonly PhoneNavButton[];
   moreIconPath: string;
   rootScreenOf: (screenId: string) => string;
   onShowScreen: (screenId: string) => void;
@@ -55,8 +56,9 @@ function NavButtonContent(props: { label: string; iconPath: string; dotClass: st
 function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> & Pick<PhoneShellSlots, 'mountById' | 'barSlotById'> }): JSX.Element {
   const view = () => props.state.read();
   const isUnavailable = (screenId: string) => view().unavailableIds.includes(screenId);
-  const menuButtonById = new Map(props.menuButtons.map((button) => [button.id, button]));
-  const menuButtonsInOrder = () => view().menuPanelIds.flatMap((screenId) => menuButtonById.get(screenId) ?? []);
+  const navPanels = () => view().panels.filter((panel) => panel.isNavScreen);
+  const menuPanels = () => view().panels.filter((panel) => !panel.isNavScreen);
+  const panelButtonOf = (panel: PhoneShellPanel): PhoneNavButton => ({ id: panel.id, label: panel.label, iconPath: panel.iconPath, dot: 'attention' });
   const rootScreenId = () => {
     const screenId = view().screenId;
     return screenId === null ? null : props.rootScreenOf(screenId);
@@ -67,7 +69,7 @@ function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> &
     if (button.dot === 'none') return false;
     return attentionOf(button.id);
   };
-  const moreDot = () => pickStrongestAttention(props.menuButtons.filter((button) => !isUnavailable(button.id)).map((button) => attentionOf(button.id)));
+  const moreDot = () => pickStrongestAttention(menuPanels().filter((panel) => !isUnavailable(panel.id)).map((panel) => attentionOf(panel.id)));
   const screenContent = (screen: PhoneShellScreen): JSX.Element => {
     if (screen.content instanceof HTMLElement) return screen.content;
     if (screen.content === 'panel') return <div ref={(element) => { props.slots.mountById.set(screen.id, element); }} class={`phone-panel phone-${screen.id}`} />;
@@ -78,52 +80,60 @@ function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> &
       </div>
     );
   };
+  const PhoneScreenSection = (sectionProps: { screen: PhoneShellScreen }): JSX.Element => (
+    <section class="phone-screen" data-screen={sectionProps.screen.id} aria-label={sectionProps.screen.label} hidden={view().screenId !== sectionProps.screen.id || isUnavailable(sectionProps.screen.id)}>
+      {screenContent(sectionProps.screen)}
+    </section>
+  );
+  const NavItem = (itemProps: { button: PhoneNavButton }): JSX.Element => (
+    <Pressable
+      class="phone-nav-item"
+      data-screen={itemProps.button.id}
+      hidden={isUnavailable(itemProps.button.id)}
+      aria-current={rootScreenId() === itemProps.button.id ? 'page' : undefined}
+      onClick={() => props.onShowScreen(itemProps.button.id)}
+    >
+      <NavButtonContent label={itemProps.button.label} iconPath={itemProps.button.iconPath} dotClass="phone-nav-dot" attention={dotOf(itemProps.button)} />
+    </Pressable>
+  );
   return (
     <>
       <div ref={(element) => { props.slots.noticeSlot = element; }} class="phone-notice-slot" />
       <div class="phone-screens">
         <For each={props.screens}>
-          {(screen) => (
-            <section class="phone-screen" data-screen={screen.id} aria-label={screen.label} hidden={view().screenId !== screen.id || isUnavailable(screen.id)}>
-              {screenContent(screen)}
-            </section>
-          )}
+          {(screen) => <PhoneScreenSection screen={screen} />}
+        </For>
+        <For each={view().panels}>
+          {(panel) => <PhoneScreenSection screen={{ id: panel.id, label: panel.label, content: 'panel' }} />}
         </For>
       </div>
       <nav class="phone-nav" aria-label="Screens">
         <For each={props.navButtons}>
-          {(button) => (
-            <Pressable
-              class="phone-nav-item"
-              data-screen={button.id}
-              hidden={isUnavailable(button.id)}
-              aria-current={rootScreenId() === button.id ? 'page' : undefined}
-              onClick={() => props.onShowScreen(button.id)}
-            >
-              <NavButtonContent label={button.label} iconPath={button.iconPath} dotClass="phone-nav-dot" attention={dotOf(button)} />
-            </Pressable>
-          )}
+          {(button) => <NavItem button={button} />}
+        </For>
+        <For each={navPanels()}>
+          {(panel) => <NavItem button={panelButtonOf(panel)} />}
         </For>
         <Pressable
           ref={(element) => { props.slots.moreButton = element; }}
           class="phone-nav-item"
           aria-expanded={view().isMoreMenuOpen ? 'true' : 'false'}
-          aria-current={menuButtonById.has(view().screenId ?? '') ? 'page' : undefined}
+          aria-current={menuPanels().some((panel) => panel.id === view().screenId) ? 'page' : undefined}
           onClick={() => props.onToggleMore()}
         >
           <NavButtonContent label="More" iconPath={props.moreIconPath} dotClass="phone-nav-dot" attention={moreDot()} />
         </Pressable>
         <div ref={(element) => { props.slots.moreMenu = element; }} class="phone-nav-more-menu" hidden={!view().isMoreMenuOpen}>
-          <For each={menuButtonsInOrder()}>
-            {(button) => (
+          <For each={menuPanels()}>
+            {(panel) => (
               <Pressable
                 class="phone-nav-menu-item"
-                data-screen={button.id}
-                hidden={isUnavailable(button.id)}
-                aria-current={view().screenId === button.id ? 'page' : undefined}
-                onClick={() => props.onMenuItem(button.id)}
+                data-screen={panel.id}
+                hidden={isUnavailable(panel.id)}
+                aria-current={view().screenId === panel.id ? 'page' : undefined}
+                onClick={() => props.onMenuItem(panel.id)}
               >
-                <NavButtonContent label={button.label} iconPath={button.iconPath} dotClass="phone-nav-dot phone-nav-menu-dot" attention={dotOf(button)} />
+                <NavButtonContent label={panel.label} iconPath={panel.iconPath} dotClass="phone-nav-dot phone-nav-menu-dot" attention={attentionOf(panel.id)} />
               </Pressable>
             )}
           </For>

@@ -1,5 +1,6 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
+import type { PhonePanel } from './phone-panels-core.ts';
 
 type PhoneShellModule = typeof import('./phone-shell.ts');
 type PhoneShellHooks = Parameters<PhoneShellModule['mountPhoneShell']>[0];
@@ -78,6 +79,16 @@ export function getVisiblePhoneSessionId(): string | null {
 export function orderPhonePanels(orderedViewIds: readonly string[]): void {
   latestPanelOrder = orderedViewIds;
   loadedShell?.orderPhonePanels(orderedViewIds);
+}
+
+export function addPhonePanel(panel: PhonePanel<HTMLElement>): void {
+  if (loadedShell) {
+    loadedShell.addPhonePanel(panel);
+    return;
+  }
+  mountHooks.panels ??= [];
+  if (mountHooks.panels.some((shownPanel) => shownPanel.id === panel.id)) return;
+  mountHooks.panels.push(panel);
 }
 
 export function setPhoneScreenAvailable(screenId: string, isAvailable: boolean): void {

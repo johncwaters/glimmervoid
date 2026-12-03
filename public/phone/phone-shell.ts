@@ -17,7 +17,7 @@ import { createBoardScreen } from './board-screen.ts';
 import type { PhonePanel } from './phone-panels-core.ts';
 import { createTerminalScreen } from './terminal-screen.ts';
 import { mountPhoneShellView } from './PhoneShell.tsx';
-import type { PhoneNavButton, PhoneShellScreen, PhoneShellView } from './PhoneShell.tsx';
+import type { PhoneShellScreen, PhoneShellView } from './PhoneShell.tsx';
 
 const BOARD = 'board';
 const TERMINAL = 'terminal';
@@ -58,7 +58,7 @@ const shellView = createSyncedSignal<PhoneShellView>({
   unavailableIds: [],
   isFocusDotShown: false,
   isMoreMenuOpen: false,
-  menuPanelIds: [],
+  panels: [],
 });
 let hooks: PhoneShellHooks = {};
 let active = false;
@@ -108,14 +108,6 @@ function isMoreMenuOpen() {
   return shellView.peek().isMoreMenuOpen;
 }
 
-function menuPanelIdsOf(orderedPanels: readonly PhonePanel<AdoptableElement>[]) {
-  return orderedPanels.filter((panel) => !panel.isNavScreen).map((panel) => panel.id);
-}
-
-function navButtonOf(panel: PhonePanel<AdoptableElement>): PhoneNavButton {
-  return { id: panel.id, label: panel.label, iconPath: panel.iconPath, dot: 'attention' };
-}
-
 function build() {
   if (shellEl) return;
 
@@ -129,20 +121,18 @@ function build() {
     { id: BOARD, label: NAV_SCREENS[0].label, content: boardScreen.el },
     { id: TERMINAL, label: NAV_SCREENS[1].label, content: terminalScreen.el },
     ...sessionPages().map((page): PhoneShellScreen => ({ id: page.id, label: page.label, content: 'page' })),
-    ...panels.map((panel): PhoneShellScreen => ({ id: panel.id, label: panel.label, content: 'panel' })),
   ];
   for (const screen of screens) screenIds.add(screen.id);
+  for (const panel of panels) screenIds.add(panel.id);
   for (const page of sessionPages()) pageScreenIds.add(page.id);
-  shellView.update((view) => ({ ...view, menuPanelIds: menuPanelIdsOf(panels) }));
+  shellView.update((view) => ({ ...view, panels: [...panels] }));
   const slots = mountPhoneShellView({
     state: shellView,
     screens,
     navButtons: [
       { id: BOARD, label: NAV_SCREENS[0].label, iconPath: NAV_SCREENS[0].iconPath, dot: 'focus' },
       { id: TERMINAL, label: NAV_SCREENS[1].label, iconPath: NAV_SCREENS[1].iconPath, dot: 'none' },
-      ...panels.filter((panel) => panel.isNavScreen).map(navButtonOf),
     ],
-    menuButtons: panels.filter((panel) => !panel.isNavScreen).map(navButtonOf),
     moreIconPath: MORE_ICON_PATH,
     rootScreenOf,
     onShowScreen: showScreen,
@@ -368,7 +358,19 @@ function showScreen(screenId: string) {
 
 export function orderPhonePanels(orderedViewIds: readonly string[]) {
   panels.sort((first, second) => orderedViewIds.indexOf(first.id) - orderedViewIds.indexOf(second.id));
-  shellView.update((view) => ({ ...view, menuPanelIds: menuPanelIdsOf(panels) }));
+  shellView.update((view) => ({ ...view, panels: [...panels] }));
+}
+
+export function addPhonePanel(panel: PhonePanel<AdoptableElement>) {
+  if (panels.some((shownPanel) => shownPanel.id === panel.id)) return;
+  panels.push(panel);
+  if (!shellEl) return;
+  screenIds.add(panel.id);
+  shellView.update((view) => ({ ...view, panels: [...panels] }));
+  if (!active) return;
+  flush();
+  adoptElement(panel.el, mountElById.get(panel.id));
+  panel.el.hidden = false;
 }
 
 export function mountPhoneShell(options?: PhoneShellHooks) {

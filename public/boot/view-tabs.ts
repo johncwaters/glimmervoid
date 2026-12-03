@@ -9,7 +9,8 @@ import { headerTabOf, withHeaderTabAttention, withHeaderTabChange, withHeaderTab
 import type { HeaderTabsState } from './header-tabs-core.ts';
 import type { FeatureSurfaceSettings } from '../feature-surfaces-core.ts';
 import { centerSessionQuietly, openChangesInFocus, openRequestedBoardInFocus } from '../focus-view/focus-view.ts';
-import { isPhoneShellActive, orderPhonePanels, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
+import { phonePanelsFromDesktopViews } from '../phone/phone-panels-core.ts';
+import { addPhonePanel, isPhoneShellActive, orderPhonePanels, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { wrapIndex } from '../roving-keys-core.ts';
 import { activateSettingsSection, setFeatureTabViews } from '../settings/settings-panel-bridge.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
@@ -325,6 +326,7 @@ function addPackView(panel: PackPanelView): DashboardView {
   DEFAULT_VIEW_ORDER.push(viewTab.view);
   const packTab = headerTabOf({ view: viewTab.view, label: panel.label, iconPath: BOARDS_ICON_PATH, iconUrl: panel.iconUrl ?? null, isAvailable: !viewTab.tab.hidden, hasAttention: false });
   headerTabsState.update((state) => ({ ...state, tabs: [...state.tabs, packTab] }));
+  for (const phonePanel of phonePanelsFromDesktopViews([viewTab])) addPhonePanel(phonePanel);
   return viewTab;
 }
 
