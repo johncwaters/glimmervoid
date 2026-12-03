@@ -391,12 +391,16 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
         ],
         sources: [],
         themes: [],
-        panels: [{ viewId: `pack:${probePackName}/main`, id: 'main', pack: probePackName, label: probeLabel, entryUrl, iconUrl: null, reads: ['theme'], acts: [] }],
+        panels: [
+          { viewId: `pack:${probePackName}/main`, id: 'main', pack: probePackName, label: probeLabel, entryUrl, iconUrl: null, reads: ['theme'], acts: [] },
+          { viewId: `pack:${probePackName}/icon`, id: 'icon', pack: probePackName, label: `${probeLabel} icon`, entryUrl, iconUrl: probeIconUrl, reads: [], acts: [] },
+        ],
         launchers: [],
         providers: [],
         warnings: [],
       });
 
+      const probeIconUrl = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22/%3E%3C/svg%3E';
       const noticesBeside = (frame: HTMLIFrameElement): HTMLElement[] => [...(frame.parentElement?.querySelectorAll<HTMLElement>('.pack-panel-notice') ?? [])];
 
       try {
@@ -416,6 +420,13 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
         if (document.querySelector('.packs-detail-dialog') !== null) return { ok: false, detail: 'Open panel opened the pack panel but left the pack detail dialog open over it' };
         const shownError = await waitForCondition(() => document.querySelector<HTMLIFrameElement>(frameSelector)?.checkVisibility() === true, 3000, 'the probe panel frame to show');
         if (shownError) return { ok: false, detail: `Open panel left the probe panel frame hidden: ${shownError}` };
+        if (document.documentElement.dataset.layout === 'phone') {
+          const menuGlyphOf = (panelId: string) => document.querySelector(`.phone-nav-menu-item[data-screen="pack:${probePackName}/${panelId}"] .phone-nav-glyph`);
+          const lineIconPath = menuGlyphOf('main')?.querySelector('svg.line-icon path')?.getAttribute('d') ?? '';
+          if (lineIconPath === '') return { ok: false, detail: 'the phone More menu row of a pack panel without an icon draws no line icon' };
+          const packIcon = menuGlyphOf('icon')?.querySelector<HTMLImageElement>('img.pack-tab-icon');
+          if (packIcon?.getAttribute('src') !== probeIconUrl || packIcon.referrerPolicy !== 'no-referrer') return { ok: false, detail: 'the phone More menu row of a pack panel with an icon does not draw that icon the way its desktop tab does' };
+        }
         const firstFrame = document.querySelector<HTMLIFrameElement>(frameSelector);
         if (!firstFrame) return { ok: false, detail: 'the probe panel frame is missing' };
 

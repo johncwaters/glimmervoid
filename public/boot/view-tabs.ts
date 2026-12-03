@@ -326,7 +326,7 @@ function addPackView(panel: PackPanelView): DashboardView {
   DEFAULT_VIEW_ORDER.push(viewTab.view);
   const packTab = headerTabOf({ view: viewTab.view, label: panel.label, iconPath: BOARDS_ICON_PATH, iconUrl: panel.iconUrl ?? null, isAvailable: !viewTab.tab.hidden, hasAttention: false });
   headerTabsState.update((state) => ({ ...state, tabs: [...state.tabs, packTab] }));
-  for (const phonePanel of phonePanelsFromDesktopViews([viewTab])) addPhonePanel(phonePanel);
+  for (const phonePanel of phonePanelsFromDesktopViews([viewTab])) addPhonePanel({ ...phonePanel, iconUrl: panel.iconUrl ?? null });
   return viewTab;
 }
 

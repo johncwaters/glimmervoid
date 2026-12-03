@@ -105,7 +105,7 @@ function buildDashboardView(definition: PrimaryViewDefinition<HTMLElement>, setV
 }
 
 export function createPackView(panel: PackPanelView): DashboardView {
-  return buildDashboardView({ view: panel.viewId, label: panel.label, iconPath: '', panelClass: 'pack-panel-view', hasPanelChrome: false, module: packPanelModule(panel) }, () => {});
+  return buildDashboardView({ view: panel.viewId, label: panel.label, iconPath: BOARDS_ICON_PATH, panelClass: 'pack-panel-view', hasPanelChrome: false, module: packPanelModule(panel) }, () => {});
 }
 
 function subscribePackApprovals(notify: (attention: ViewAttention) => void): void {

@@ -6,6 +6,7 @@ export interface PhonePanel<PanelElement> {
   id: string;
   label: string;
   iconPath: string;
+  iconUrl: string | null;
   isNavScreen: boolean;
   el: PanelElement;
 }
@@ -17,6 +18,7 @@ export function phonePanelsFromDesktopViews<PanelElement>(desktopViews: readonly
       id: desktopView.view,
       label: desktopView.label.trim(),
       iconPath: desktopView.iconPath,
+      iconUrl: null,
       isNavScreen: desktopView.isPhoneNavScreen === true,
       el: desktopView.el,
     }));

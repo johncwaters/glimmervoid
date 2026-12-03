@@ -8,7 +8,7 @@ import type { createSyncedSignal } from '../ui/store-signal.ts';
 
 type DotAttention = string | boolean;
 
-type PhoneShellPanel = { id: string; label: string; iconPath: string; isNavScreen: boolean };
+type PhoneShellPanel = { id: string; label: string; iconPath: string; iconUrl: string | null; isNavScreen: boolean };
 
 type PhoneShellView = {
   screenId: string | null;
@@ -19,7 +19,7 @@ type PhoneShellView = {
   panels: readonly PhoneShellPanel[];
 };
 
-type PhoneNavButton = { id: string; label: string; iconPath: string; dot: 'focus' | 'none' | 'attention' };
+type PhoneNavButton = { id: string; label: string; iconPath: string; iconUrl?: string | null; dot: 'focus' | 'none' | 'attention' };
 
 type PhoneShellScreen = { id: string; label: string; content: 'page' | 'panel' | HTMLElement };
 
@@ -43,10 +43,10 @@ type PhoneShellSlots = {
   barSlotById: Map<string, HTMLElement>;
 };
 
-function NavButtonContent(props: { label: string; iconPath: string; dotClass: string; attention: DotAttention }): JSX.Element {
+function NavButtonContent(props: { label: string; iconPath: string; iconUrl?: string | null; dotClass: string; attention: DotAttention }): JSX.Element {
   return (
     <>
-      <span class="phone-nav-glyph" aria-hidden="true">{createLineIcon(props.iconPath)}</span>
+      <span class="phone-nav-glyph" aria-hidden="true">{props.iconUrl ? <img class="pack-tab-icon" src={props.iconUrl} alt="" decoding="async" referrerpolicy="no-referrer" /> : createLineIcon(props.iconPath)}</span>
       <span class="phone-nav-label">{props.label}</span>
       <span class={props.dotClass} aria-hidden="true" hidden={!props.attention} data-attention={typeof props.attention === 'string' ? props.attention : undefined} />
     </>
@@ -58,7 +58,7 @@ function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> &
   const isUnavailable = (screenId: string) => view().unavailableIds.includes(screenId);
   const navPanels = () => view().panels.filter((panel) => panel.isNavScreen);
   const menuPanels = () => view().panels.filter((panel) => !panel.isNavScreen);
-  const panelButtonOf = (panel: PhoneShellPanel): PhoneNavButton => ({ id: panel.id, label: panel.label, iconPath: panel.iconPath, dot: 'attention' });
+  const panelButtonOf = (panel: PhoneShellPanel): PhoneNavButton => ({ id: panel.id, label: panel.label, iconPath: panel.iconPath, iconUrl: panel.iconUrl, dot: 'attention' });
   const rootScreenId = () => {
     const screenId = view().screenId;
     return screenId === null ? null : props.rootScreenOf(screenId);
@@ -93,7 +93,7 @@ function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> &
       aria-current={rootScreenId() === itemProps.button.id ? 'page' : undefined}
       onClick={() => props.onShowScreen(itemProps.button.id)}
     >
-      <NavButtonContent label={itemProps.button.label} iconPath={itemProps.button.iconPath} dotClass="phone-nav-dot" attention={dotOf(itemProps.button)} />
+      <NavButtonContent label={itemProps.button.label} iconPath={itemProps.button.iconPath} iconUrl={itemProps.button.iconUrl} dotClass="phone-nav-dot" attention={dotOf(itemProps.button)} />
     </Pressable>
   );
   return (
@@ -133,7 +133,7 @@ function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> &
                 aria-current={view().screenId === panel.id ? 'page' : undefined}
                 onClick={() => props.onMenuItem(panel.id)}
               >
-                <NavButtonContent label={panel.label} iconPath={panel.iconPath} dotClass="phone-nav-dot phone-nav-menu-dot" attention={attentionOf(panel.id)} />
+                <NavButtonContent label={panel.label} iconPath={panel.iconPath} iconUrl={panel.iconUrl} dotClass="phone-nav-dot phone-nav-menu-dot" attention={attentionOf(panel.id)} />
               </Pressable>
             )}
           </For>

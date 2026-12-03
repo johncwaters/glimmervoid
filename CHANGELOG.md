@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Paired phones a newer Glimmervoid stores survive going back to this version.** Glimmervoid used to rewrite the pairings file in its own shape, dropping whatever a newer version stored there. From this version on, it leaves a newer version's pairings file untouched and trusts no device in it until you upgrade again, and it keeps anything it cannot read in a file of its own version.
 - **Open panel in a pack's details takes you to the panel.** The details used to stay open on top of the panel you asked for; they now close as the panel opens.
 - **A pack panel added while the dashboard is open shows on a phone.** On a phone, a pack approved after the page loaded had no screen, so its Open panel and More menu item did nothing until you reloaded. It now joins the More menu and opens right away.
+- **Pack panels show their icon in the phone More menu.** A pack panel's row used to be blank; it now shows the pack's own icon, or the boards icon when the pack has none, as its desktop tab does.
 
 ## [0.70.1] - 2026-12-03
 
