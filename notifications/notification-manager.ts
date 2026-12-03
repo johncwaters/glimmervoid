@@ -145,12 +145,6 @@ class NotificationManager extends EventEmitter {
     this._markPhoneReached(entry);
   }
 
-  updateSettings({ escalationIntervalMs, alertGroupWindowMs, phoneEscalationMs }: NotificationManagerOptions): void {
-    if (escalationIntervalMs != null) this._escalationIntervalMs = escalationIntervalMs;
-    if (alertGroupWindowMs != null) this._alertGroupWindowMs = alertGroupWindowMs;
-    if (phoneEscalationMs != null) this._phoneEscalationMs = phoneEscalationMs;
-  }
-
   destroy(): void {
     for (const [, entry] of this._entries) {
       this._clearTimer(entry);

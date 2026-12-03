@@ -53,13 +53,12 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     config, sessions, controlWss, onControlConnection, viewerControlClientCount,
     dataWss, broadcastControl, recordOutcome = () => {}, logger,
   } = dependencies;
-  const alertGroupWindowMs = () => DEFAULT_ALERT_GROUP_WINDOW_MS;
-  const notificationTimings = () => ({
+  const notificationManager = new NotificationManager({
     escalationIntervalMs: ESCALATION_INTERVAL_MS,
-    alertGroupWindowMs: alertGroupWindowMs(),
+    alertGroupWindowMs: DEFAULT_ALERT_GROUP_WINDOW_MS,
     phoneEscalationMs: DEFAULT_PHONE_ESCALATION_MS,
+    recordOutcome,
   });
-  const notificationManager = new NotificationManager({ ...notificationTimings(), recordOutcome });
   notificationManager.registerChannel('web', createWebNotificationChannel(broadcastControl));
 
   let lastTelegramFailure: TelegramDeliveryStatus['lastFailure'] = null;
@@ -89,7 +88,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     recordOutcome,
     send: (entry) => sendAndRecordTelegram(entry.text),
   });
-  const telegramDigest = createTelegramDigest({ deliver: telegramOutbox.deliver, windowMs: alertGroupWindowMs() });
+  const telegramDigest = createTelegramDigest({ deliver: telegramOutbox.deliver, windowMs: DEFAULT_ALERT_GROUP_WINDOW_MS });
   const activeAgentCount = (sessionId: string) => sessions.get(sessionId)?.toSnapshot().activeAgents || 0;
   const sendTelegramNotification = createTelegramChannel({
     getConfig: () => config,
@@ -156,7 +155,6 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
   });
 
   function applySettings(): void {
-    notificationManager.updateSettings(notificationTimings());
     telegramInbound.noteConfigChanged();
   }
 

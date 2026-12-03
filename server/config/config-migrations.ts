@@ -357,10 +357,6 @@ function freeCustomAcpIdFor(builtinId: string, takenIds: ReadonlySet<string>): s
   return `${firstChoice}-${suffix}`;
 }
 
-function runsOverAcp(project: Record<string, unknown>): boolean {
-  return project.driverKind === 'acp' || isStudioProjectShape(project);
-}
-
 function isSignedInAs(project: Record<string, unknown>, agentId: string, accounts: readonly Record<string, unknown>[]): boolean {
   return typeof project.accountId === 'string' && accounts.some((account) => account.id === project.accountId && account.agent === agentId);
 }
@@ -380,7 +376,7 @@ function renamePromotedBuiltinAcpAgents(config: Record<string, unknown>): string
     takenIds.add(customId);
     row.id = customId;
     for (const project of projects) {
-      if (project.agent === promotedId && runsOverAcp(project) && !isSignedInAs(project, promotedId, accounts)) project.agent = customId;
+      if (project.agent === promotedId && isStudioProjectShape(project) && !isSignedInAs(project, promotedId, accounts)) project.agent = customId;
     }
     renames.push(`${promotedId} to ${customId}`);
   }
