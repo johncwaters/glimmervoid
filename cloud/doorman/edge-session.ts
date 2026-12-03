@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import type { DoormanTenantOwner } from '../../shared/contracts/doorman.ts';
 import { clock } from '../../shared/clock.ts';
+import { parseJsonOrNull } from '../../shared/coerce.ts';
 
 type EdgeSessionSubject = { slug: string; workosUserId: string };
 type CachedKeySet = { publicKeysById: ReadonlyMap<string, crypto.KeyObject>; fetchedAtMs: number };
@@ -47,16 +48,8 @@ function isEdgeCookieValid(key: Buffer, cookieValue: string | undefined, subject
   return expectedSignature.length === presentedBytes.length && crypto.timingSafeEqual(expectedSignature, presentedBytes);
 }
 
-function jsonOf(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 function decodedPart<Schema extends z.ZodType>(schema: Schema, encodedPart: string): z.infer<Schema> | null {
-  const parsedPart = schema.safeParse(jsonOf(Buffer.from(encodedPart, 'base64url').toString('utf8')));
+  const parsedPart = schema.safeParse(parseJsonOrNull(Buffer.from(encodedPart, 'base64url').toString('utf8')));
   return parsedPart.success ? parsedPart.data : null;
 }
 

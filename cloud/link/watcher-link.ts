@@ -10,6 +10,7 @@ import { failureKindOf, telemetryLaneOf } from './watcher-telemetry-core.ts';
 import { createRecentRequestIds, directionKey, signedHeaders, signedRequestFromHeaders, verifyRequest } from './core/link-signing-core.ts';
 import type { WatcherStarter } from './remote-watcher-starter.ts';
 import { clock } from '../../shared/clock.ts';
+import { parseJsonOrNull } from '../../shared/coerce.ts';
 
 interface ProbeSource {
   laneId: string;
@@ -98,14 +99,6 @@ function readLimitedBody(request: http.IncomingMessage): Promise<string | null> 
     request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     request.on('error', reject);
   });
-}
-
-function jsonOrNull(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }
 
 function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clock.nowMs, startWatcher, log = console, telemetry = null, onGithubAppTokenChange = () => {} }: {
@@ -676,7 +669,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   async function replyToNudge(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
     const signed = await signedBodyOf(request, NUDGES_PATH);
     if ('refusedWith' in signed) return replyJson(response, signed.refusedWith);
-    const nudge = Nudge.safeParse(jsonOrNull(signed.body));
+    const nudge = Nudge.safeParse(parseJsonOrNull(signed.body));
     if (!nudge.success) return replyJson(response, 400);
     handleNudge(nudge.data);
     return replyJson(response, 200);
@@ -685,7 +678,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   async function replyToDevicePairing(request: http.IncomingMessage, response: http.ServerResponse, devicePairingFor: (presentedCookieHeader: string | null) => DevicePairingAnswer | null): Promise<void> {
     const signed = await signedBodyOf(request, DEVICE_PAIRING_PATH);
     if ('refusedWith' in signed) return replyJson(response, signed.refusedWith);
-    const pairingRequest = DevicePairingRequest.safeParse(jsonOrNull(signed.body));
+    const pairingRequest = DevicePairingRequest.safeParse(parseJsonOrNull(signed.body));
     if (!pairingRequest.success) return replyJson(response, 400);
     const answer = devicePairingFor(pairingRequest.data.presentedCookieHeader);
     if (answer === null) return replyJson(response, 503);
@@ -695,7 +688,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
   async function replyToOwnerLink(request: http.IncomingMessage, response: http.ServerResponse, linkOwner: (workosUserId: string) => void): Promise<void> {
     const signed = await signedBodyOf(request, OWNER_LINK_PATH);
     if ('refusedWith' in signed) return replyJson(response, signed.refusedWith);
-    const ownerLinkRequest = OwnerLinkRequest.safeParse(jsonOrNull(signed.body));
+    const ownerLinkRequest = OwnerLinkRequest.safeParse(parseJsonOrNull(signed.body));
     if (!ownerLinkRequest.success) return replyJson(response, 400);
     linkOwner(ownerLinkRequest.data.workosUserId);
     return replyJson(response, 200);

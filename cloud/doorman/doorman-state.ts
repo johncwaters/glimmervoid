@@ -12,6 +12,7 @@ import type { WatcherFiles } from '../watcher/watcher-home.ts';
 import { createGcpRest, isTransientFailure } from './gcp-rest.ts';
 import type { GcpRest } from './gcp-rest.ts';
 import type { TenantRecordStore } from './tenant-record-store.ts';
+import { parseJsonOrNull } from '../../shared/coerce.ts';
 
 type AwakeLedger = {
   identity: string;
@@ -63,19 +64,11 @@ const ROUTE_OBJECT_PATTERN = /^routes\/([a-z0-9]{12,40})\.json$/;
 
 function awakeEventsIn(ledgerText: string, where: string, log: DoormanStateLog): AwakeEvent[] {
   return ledgerText.split('\n').filter((line) => line.trim() !== '').flatMap((line) => {
-    const parsed = AwakeEvent.safeParse(jsonOrNull(line));
+    const parsed = AwakeEvent.safeParse(parseJsonOrNull(line));
     if (parsed.success) return [parsed.data];
     log.warn(`[doorman] skipped a line of ${where} that is not an awake event`);
     return [];
   });
-}
-
-function jsonOrNull(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }
 
 function ledgerLines(awakeEvents: readonly AwakeEvent[]): string {
@@ -298,7 +291,7 @@ function createRouteReader(objects: GcsObjects, bucket: string, log: DoormanStat
     });
     if (stored === undefined) return false;
     if (stored === null) return true;
-    const route = DoormanTenant.safeParse(jsonOrNull(stored.bytes.toString('utf8')));
+    const route = DoormanTenant.safeParse(parseJsonOrNull(stored.bytes.toString('utf8')));
     if (route.success && route.data.slug === slug) {
       keptRoutesByName.set(objectName, { generation: stored.generation, tenant: route.data });
       refusedGenerationsByName.delete(objectName);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { antigravityLoginOf } from './keyring-login-core.ts';
+import { parseJsonOrNull } from '../../../shared/coerce.ts';
 
 const MIN_REFRESH_LEAD_MS = 5 * 60_000;
 const LIFETIME_LEAD_DIVISOR = 5;
@@ -26,23 +27,15 @@ function nextRefreshAtMs(agent: string, expiresAtMs: number, lifetimeMs: number)
   return expiresAtMs - Math.max(MIN_REFRESH_LEAD_MS, lifetimeMs / LIFETIME_LEAD_DIVISOR);
 }
 
-function parsedJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 function codexExpiryAtMs(accessToken: string): number | null {
   const payload = accessToken.split('.')[1];
   if (payload === undefined) return null;
-  const claims = CodexAccessClaims.safeParse(parsedJson(Buffer.from(payload, 'base64url').toString('utf8')));
+  const claims = CodexAccessClaims.safeParse(parseJsonOrNull(Buffer.from(payload, 'base64url').toString('utf8')));
   return claims.success ? claims.data.exp * 1000 : null;
 }
 
 function loginExpiryAtMs(agent: string, loginFileText: string): number | null {
-  const login = parsedJson(loginFileText);
+  const login = parseJsonOrNull(loginFileText);
   if (agent === 'claude-code') {
     const claude = ClaudeLogin.safeParse(login);
     return claude.success ? claude.data.claudeAiOauth.expiresAt : null;
@@ -60,7 +53,7 @@ function loginExpiryAtMs(agent: string, loginFileText: string): number | null {
 }
 
 function kimiRefreshTokenOf(loginFileText: string): string | null {
-  const login = z.object({ refresh_token: z.string().min(1) }).safeParse(parsedJson(loginFileText));
+  const login = z.object({ refresh_token: z.string().min(1) }).safeParse(parseJsonOrNull(loginFileText));
   return login.success ? login.data.refresh_token : null;
 }
 

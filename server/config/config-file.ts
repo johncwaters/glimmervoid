@@ -10,7 +10,7 @@ import { AGENT_ID_SHAPE_MESSAGE, BUILTIN_ACP_AGENT_IDS, Config } from '../../sha
 import { writeJsonAtomicSync, writeTextAtomicSync } from '../json-file.ts';
 import { takeFileWriteLock } from '../file-write-lock.ts';
 import { errorLabel, errorMessage, isMissingFileError } from '../../shared/text.ts';
-import { isRecord } from '../../shared/coerce.ts';
+import { isRecord, parseJsonOrNull } from '../../shared/coerce.ts';
 import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numbers-core.ts';
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
@@ -181,19 +181,11 @@ function storedSecretsText(secretsPath: string): string | null {
   }
 }
 
-function parsedJsonOrNull(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 function readStoredSecrets(configPath: string): StoredSecrets {
   const secretsPath = configSecretsPath(configPath);
   const text = storedSecretsText(secretsPath);
   if (text === null) return {};
-  const parsed = StoredSecretsFile.safeParse(parsedJsonOrNull(text));
+  const parsed = StoredSecretsFile.safeParse(parseJsonOrNull(text));
   if (!parsed.success) throw new Error(`${secretsPath} is not a valid Glimmervoid secrets file`);
   return parsed.data.secrets;
 }

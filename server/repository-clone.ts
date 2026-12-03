@@ -12,6 +12,7 @@ import type { InFlightCloneOwner } from './core/clone-jobs-core.ts';
 import { runGh } from './git/git-exec.ts';
 import { CLONE_SAFETY_ARGS, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, cloneEnvOf, githubInstallationIdsFromLines, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
 import type { GithubCredential, GithubRepo, ParsedRepositorySource } from './core/repository-source-core.ts';
+import { parseJsonOrNull } from '../shared/coerce.ts';
 
 const CLONE_TIMEOUT_MS = 10 * 60_000;
 const GH_TIMEOUT_MS = 20_000;
@@ -277,14 +278,6 @@ async function resolveGithubCredential({ readToken, userToken, appTokens }: { re
   return chooseGithubCredential({ ghLoginToken: loginToken, readToken, userToken: hasEarlierCredential ? null : await userToken(), appTokens });
 }
 
-function parsedJsonOf(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 type RepoListing = { ok: true; repos: GithubRepo[] } | { ok: false; error: string };
 
 async function listGithubRepos(credential: Exclude<GithubCredential, { kind: 'none' }>): Promise<RepoListing> {
@@ -323,7 +316,7 @@ async function listGithubReposAt(apiPath: string, jqFilter: string, token: strin
     env: { GH_TOKEN: token },
   });
   if (!listed.ok) return couldNotList(listed.err);
-  const repos = githubReposFromLines(listed.out.split('\n').filter(Boolean).map(parsedJsonOf));
+  const repos = githubReposFromLines(listed.out.split('\n').filter(Boolean).map(parseJsonOrNull));
   if (!repos) return { ok: false, error: 'GitHub answered the repository list in a shape Glimmervoid does not read' };
   return { ok: true, repos };
 }
