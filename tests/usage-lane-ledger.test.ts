@@ -5,6 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createLaneLedger } from '../server/usage/usage-lane-ledger.ts';
+import { GLIMMERVOID_STATE_NAMES, PAIRINGS_FILENAME } from '../server/core/glimmervoid-state-core.ts';
+import { PairingsFile } from '../shared/contracts/pairings.ts';
+import { OwnedPathsLedger } from '../shared/contracts/owned-paths.ts';
+import { VersionOneEntriesDocument } from '../shared/contracts/versioned-entries.ts';
 
 const RECORDED_AT_MS = Date.UTC(2026, 11, 1);
 
@@ -29,7 +33,7 @@ test('a usage lane ledger a newer version wrote keeps what this version cannot r
     assert.equal(JSON.parse(fs.readFileSync(newerLedgerPath, 'utf8')).entries.length, 3);
 
     const otherVersionPath = path.join(folder, 'other-version.json');
-    const otherVersionContent = JSON.stringify({ version: 2, lanes: { kept: 'build' } });
+    const otherVersionContent = JSON.stringify({ version: 2, entries: [], lanes: { kept: 'build' } });
     fs.writeFileSync(otherVersionPath, otherVersionContent);
     const otherVersionLedger = createLaneLedger({ ledgerPath: otherVersionPath, nowFn: () => RECORDED_AT_MS });
     otherVersionLedger.record('fresh', 'plan');
@@ -38,5 +42,19 @@ test('a usage lane ledger a newer version wrote keeps what this version cannot r
     assert.deepEqual(setAsideCopies.map((name) => fs.readFileSync(path.join(folder, name), 'utf8')), [otherVersionContent]);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a pairings, usage-lanes or owned-paths schema after version 1 must move to a new file name, because builds up to v0.70.1 never read the version and would overwrite it', () => {
+  const versionOneFiles = [
+    { fileName: 'pairings.json', schema: PairingsFile, versionOneDocument: { version: 1, pending: [], devices: [] } },
+    { fileName: 'usage-lanes.json', schema: VersionOneEntriesDocument, versionOneDocument: { version: 1, entries: [] } },
+    { fileName: 'owned-paths.json', schema: OwnedPathsLedger, versionOneDocument: { version: 1, entries: [] } },
+  ];
+  assert.equal(PAIRINGS_FILENAME, 'pairings.json');
+  for (const { fileName, schema, versionOneDocument } of versionOneFiles) {
+    assert.equal(GLIMMERVOID_STATE_NAMES.some((stateName) => stateName === fileName), true, `${fileName} keeps its name while its schema is version 1`);
+    assert.equal(schema.safeParse(versionOneDocument).success, true, `${fileName} is still read as version 1`);
+    assert.equal(schema.safeParse({ ...versionOneDocument, version: 2 }).success, false, `${fileName} read a version after 1 under the same name`);
   }
 });
