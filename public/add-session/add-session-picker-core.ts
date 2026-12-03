@@ -685,7 +685,7 @@ function pickIssue(state: AddSessionPickerState, project: ScannedProject, issueN
   return pickTarget(state, { kind: 'issue', project, issueNumber, listedFirstPath: issueListedFirstPathOf(state.target) });
 }
 
-export function applyPickGithub(state: AddSessionPickerState, repo: GithubRepo): AddSessionTransition {
+function applyPickGithub(state: AddSessionPickerState, repo: GithubRepo): AddSessionTransition {
   return pickTarget(state, { kind: 'github', repo });
 }
 

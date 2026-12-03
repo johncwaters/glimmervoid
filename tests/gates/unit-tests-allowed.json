@@ -12,8 +12,5 @@
     "tests/settings-surface-audit.test.ts": "contract",
     "tests/test-selection-core.test.ts": "contract"
   },
-  "pending": [
-    "tests/add-session-picker-core.test.ts",
-    "tests/board-session-dock-core.test.ts"
-  ]
+  "pending": []
 }

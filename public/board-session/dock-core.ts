@@ -76,7 +76,7 @@ interface TurnShownText {
   text: string;
 }
 
-export interface PendingSend {
+interface PendingSend {
   id: number;
   text: string;
   entryIdsAtDispatch: ReadonlySet<string> | null;
@@ -400,7 +400,7 @@ export function setLogProgressAnswers<Branch extends DockBranchDescriptor>(
   };
 }
 
-export function computeSessionTurnAttribution<Change extends BoardChangeTiming>(
+function computeSessionTurnAttribution<Change extends BoardChangeTiming>(
   turns: readonly TurnDescriptor[],
   turnStarts: readonly TurnStart[],
   boardChanges: readonly Change[],
@@ -774,7 +774,7 @@ export function reconcileDockBranches<Branch extends DockBranchDescriptor>(
   };
 }
 
-export function claimPendingSends(
+function claimPendingSends(
   pendingSends: readonly PendingSend[],
   entries: readonly ChatOutboxEntry[],
 ): PendingSend[] {
