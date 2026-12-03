@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A password in a YAML block is masked.** A secret written as a YAML block (`password: |` or `api_key: >-` followed by indented lines) was kept in clear in recordings, traces and logs; every line of the block is now masked, also when the output arrives in pieces.
 - **Studio no longer stops the server when its home folder cannot be made.** On a full disk or a folder without write access, opening Studio now shows why it could not start, and the server keeps running.
 - **A server started inside a session also refuses a symlink to your Glimmervoid home.** Before, only the home's own path was refused, so a link to it let an agent's server lock and write your real home.
 - **Half-written state files left by a crash are cleaned up.** A `.tmp` file a crash left beside a Glimmervoid state file is deleted the next time Glimmervoid saves a file in that folder, once it is an hour old.

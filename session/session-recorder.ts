@@ -8,7 +8,7 @@ import type { WriteStream } from "node:fs";
 
 import { glimmervoidHomeDir } from "../server/core/config-path-core.ts";
 import { safePathSegment } from "../shared/paths.ts";
-import { deliveredValuePrefixLength, maskSecretStrings } from "../shared/secret-patterns.ts";
+import { deliveredValuePrefixLength, maskSecretStrings, openYamlBlockStart } from "../shared/secret-patterns.ts";
 import type { DecisionEntry } from "./core/decision-log.ts";
 import type { SessionState } from "../shared/states.ts";
 import type { HookPayload } from "../shared/contracts/index.ts";
@@ -141,7 +141,7 @@ class SessionRecorder {
   writeData(data: string): void {
     if (!this._recordData) return;
     const pendingData = this._heldBackData + data;
-    const heldBackLength = deliveredValuePrefixLength(pendingData, this._deliveredSecretValues);
+    const heldBackLength = Math.max(deliveredValuePrefixLength(pendingData, this._deliveredSecretValues), pendingData.length - openYamlBlockStart(pendingData));
     this._heldBackData = pendingData.slice(pendingData.length - heldBackLength);
     this._writeDataRecord(pendingData.slice(0, pendingData.length - heldBackLength));
   }

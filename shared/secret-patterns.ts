@@ -13,6 +13,10 @@ const MYSQL_TOOLS = '(?:mysql|mysqldump|mysqladmin|mysqlshow|mariadb|mariadb-dum
 
 const SECRET_ASSIGNMENT_PATTERN = new RegExp(`(${ASSIGNMENT_PREFIX})${QUOTED_OR_BARE}`, 'gi');
 const QUOTED_KEY_ASSIGNMENT_PATTERN = new RegExp(`(${QUOTED_KEY_PREFIX})${QUOTED_KEY_VALUE}`, 'gi');
+const YAML_BLOCK_HEADER = `(?:-${GAP}+)?["']?(?=[A-Za-z0-9_.-]*?${SECRET_WORD})[A-Za-z0-9_.-]+["']?${GAP}*:${GAP}*[|>][0-9+-]{0,2}(?:${GAP}+#[^\\r\\n]*)?${GAP}*`;
+const YAML_BLOCK_SCALAR_PATTERN = new RegExp(`(^(\\+?${GAP}*)${YAML_BLOCK_HEADER}\\r?\\n(?:${GAP}*\\r?\\n)*(\\2${GAP}+))[^\\r\\n]*(?:\\r?\\n(?:${GAP}*\\r?\\n)*\\3[^\\r\\n]*)*`, 'gim');
+const YAML_BLOCK_HEADER_LINE_PATTERN = new RegExp(`^(\\+?${GAP}*)${YAML_BLOCK_HEADER}\\r?$`, 'gim');
+const MAX_OPEN_YAML_BLOCK_CHARS = 64 * 1024;
 const BEARER_VALUE_PATTERN = new RegExp(`(\\bBearer${GAP}+)[A-Za-z0-9._~+/=-]{8,}`, 'gi');
 
 const SECRET_SHAPE_PATTERNS = [
@@ -57,6 +61,7 @@ const ENV_NAME_ASSIGNMENT_PATTERN = new RegExp(`(\\b${SECRET_ENV_NAME}=)${QUOTED
 
 const PATTERNS_YIELDING_TO_QUERY_VALUES = [SECRET_ASSIGNMENT_PATTERN, QUOTED_KEY_ASSIGNMENT_PATTERN, ENV_NAME_ASSIGNMENT_PATTERN];
 const INDEPENDENT_PATTERNS = [
+  YAML_BLOCK_SCALAR_PATTERN,
   BEARER_VALUE_PATTERN,
   ...COMMAND_FLAG_SECRET_PATTERNS,
   ...COMMAND_CREDENTIAL_PATTERNS,
@@ -130,6 +135,15 @@ function deliveredValueRanges(text: string, deliveredValues: readonly string[]):
 
 export function isSecretEnvName(name: string): boolean {
   return SECRET_ENV_NAME_PATTERN.test(name.toUpperCase());
+}
+
+export function openYamlBlockStart(text: string): number {
+  const lastHeader = [...text.matchAll(YAML_BLOCK_HEADER_LINE_PATTERN)].at(-1);
+  if (!lastHeader || text.length - lastHeader.index > MAX_OPEN_YAML_BLOCK_CHARS) return text.length;
+  const keyIndent = lastHeader[1];
+  const linesAfterHeader = text.slice(lastHeader.index + lastHeader[0].length).split('\n').slice(1);
+  const isBlockStillOpen = linesAfterHeader.every((line) => line.trim() === '' || (line.startsWith(keyIndent) && /^[^\S\r\n]/.test(line.slice(keyIndent.length))));
+  return isBlockStillOpen ? lastHeader.index : text.length;
 }
 
 export function deliveredValuePrefixLength(text: string, deliveredValues: readonly string[]): number {

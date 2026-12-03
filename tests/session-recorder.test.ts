@@ -122,7 +122,7 @@ test('a delivered value split across PTY data chunks is masked, and every other 
   }
 });
 
-test('a secret-word key in a JSON line has its value masked in the recording, nested, escaped or holding an escaped quote', async () => {
+test('a secret-word key in a JSON line or over a YAML block has its value masked in the recording, nested, escaped, holding an escaped quote or split across PTY chunks', async () => {
   const baseDir = makeBaseDir();
   try {
     const mask = String.fromCharCode(0x2022).repeat(8);
@@ -130,11 +130,15 @@ test('a secret-word key in a JSON line has its value masked in the recording, ne
     recorder.open();
     recorder.writeHeader({ cols: 80, rows: 24 });
     recorder.writeData(String.raw`{"api_key":"zq-made-up-a","token": {"access_token": "zq-made-up-b"},"body":"{\"secret\":\"zq-made-up-c\"}","password":"zq-made-up-d\"zq-made-up-e","name":"zq"}`);
+    recorder.writeData('\nconfig:\n  db_password: |\n    zq-made-up-f\n\n    zq-made-up-g\n  api_key: >-\n    zq-made-up-h\n  name: zq\n- secret: |+\n  zq-made-up-i\nafter: zq\n');
+    for (const chunk of ['- password: |\n', '    zq-made-up-j\n', '  host: zq\n', 'token: | # zq\n  zq-', 'made-up-k\n', '"api_key": >\n\n  zq-made-up-l\n', '+  secret: |\n+    zq-made-up-m\n']) recorder.writeData(chunk);
     recorder.writeFooter('exit', 0);
     await closeAndFlush(recorder);
 
     const recordedData = readLines(findRecordingFile(baseDir, 'json-key-session')).filter((record) => record.type === 'data').map((record) => record.data).join('');
-    assert.equal(recordedData, String.raw`{"api_key":${mask},"token": {"access_token": ${mask}},"body":"{\"secret\":${mask}}","password":${mask},"name":"zq"}`);
+    assert.equal(recordedData, String.raw`{"api_key":${mask},"token": {"access_token": ${mask}},"body":"{\"secret\":${mask}}","password":${mask},"name":"zq"}`
+      + `\nconfig:\n  db_password: ${mask}\n    ${mask}\n  api_key: ${mask}\n    ${mask}\n  name: zq\n- secret: ${mask}\n  ${mask}\nafter: zq\n`
+      + `- password: ${mask}\n    ${mask}\n  host: zq\ntoken: ${mask} # zq\n  ${mask}\n"api_key": ${mask}\n\n  ${mask}\n+  secret: ${mask}\n+    ${mask}\n`);
   } finally {
     fs.rmSync(baseDir, { recursive: true, force: true });
   }
