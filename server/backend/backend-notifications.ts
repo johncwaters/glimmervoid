@@ -38,7 +38,6 @@ interface DataWsServer extends NotificationWsServer {
 
 interface BackendNotificationDependencies {
   config: NotificationConfig;
-  configStore: { configPath: string };
   sessions: Map<string, Session>;
   controlWss: NotificationWsServer;
   onControlConnection: (handleConnection: ControlConnectionHandler) => void;
@@ -51,7 +50,7 @@ interface BackendNotificationDependencies {
 
 function createBackendNotifications(dependencies: BackendNotificationDependencies) {
   const {
-    config, configStore, sessions, controlWss, onControlConnection, viewerControlClientCount,
+    config, sessions, controlWss, onControlConnection, viewerControlClientCount,
     dataWss, broadcastControl, recordOutcome = () => {}, logger,
   } = dependencies;
   const alertGroupWindowMs = () => DEFAULT_ALERT_GROUP_WINDOW_MS;

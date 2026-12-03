@@ -2,8 +2,6 @@ import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import type { Server } from 'node:http';
 
 import { createBackendHttpApp } from '../server/backend/backend-http.ts';
@@ -18,7 +16,6 @@ const PAGE_TOKEN = 'open-external-page-token';
 function appDependencies(overrides: Partial<BackendHttpDependencies>): BackendHttpDependencies {
   return {
     staticDir: null,
-    configStore: { configPath: path.join(os.tmpdir(), 'glimmervoid-open-external-config.json') },
     remote: { allowedOrigins: [] },
     remoteAuth: null,
     allowedHosts: [],

@@ -291,9 +291,10 @@ test('a control socket from a hub on an older release is refused and never count
   }
 });
 
-test('an upgrade to a path the backend has no route for is closed at once when no other listener shares the server', async () => {
+async function strayUpgradeOutcome({ hasOtherUpgradeListener }: { hasOtherUpgradeListener: boolean }): Promise<string> {
   const server = http.createServer();
   const webSockets = createBackendWebSockets({
+    hasOtherUpgradeListener,
     remote: { allowedOrigins: [] },
     remoteAuth: { isUpgradeAuthorized: () => false },
     remoteListenerPort: () => null,
@@ -319,7 +320,7 @@ test('an upgrade to a path the backend has no route for is closed at once when n
       strayRequest.once('response', () => settle('closed by server'));
       strayRequest.end();
     });
-    assert.equal(closedBy, 'closed by server');
+    return closedBy;
   } finally {
     strayRequest.destroy();
     for (const socket of upgradeSockets) socket.destroy();
@@ -327,6 +328,14 @@ test('an upgrade to a path the backend has no route for is closed at once when n
     server.closeAllConnections();
     await closeServer(server);
   }
+}
+
+test('an upgrade to a path the backend has no route for is closed at once when no other listener shares the server', async () => {
+  assert.equal(await strayUpgradeOutcome({ hasOtherUpgradeListener: false }), 'closed by server');
+});
+
+test('an upgrade to a path the backend has no route for is left to the other upgrade listener sharing the server (Vite HMR)', async () => {
+  assert.equal(await strayUpgradeOutcome({ hasOtherUpgradeListener: true }), 'still open after 1 s');
 });
 
 test('a terminal socket the server refuses survives an oversized frame sent before the close completes', async () => {

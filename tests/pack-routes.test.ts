@@ -27,7 +27,7 @@ test('a pack panel file is served only from an approved pack at its current cont
   const frameSecret = crypto.randomBytes(32);
   const packStore = createPackStore({ homeDir, frameSecret, statePath: path.join(homeDir, 'packs-state.json'), env: process.env, log: { warn: () => {} } });
   const server = http.createServer(createBackendHttpApp({
-    staticDir: null, configStore: { configPath: path.join(homeDir, 'config.json') }, remote: { allowedOrigins: [] }, remoteAuth: { httpMiddleware: (_req, res) => { res.status(401).end(); }, mountPairRoutes: () => {} }, allowedHosts: [], listenerPortsFor: () => [], pageToken: 'page',
+    staticDir: null, remote: { allowedOrigins: [] }, remoteAuth: { httpMiddleware: (_req, res) => { res.status(401).end(); }, mountPairRoutes: () => {} }, allowedHosts: [], listenerPortsFor: () => [], pageToken: 'page',
     hookRouter: { handle: () => ({ status: 200, reason: 'ok' }) }, getSession: () => null, getUsage: () => ({ ingestStatusline: () => {} }),
     getPackFile: (packName, fingerprint, filePath) => packStore.servableFile(packName, fingerprint, filePath),
     frameSecret,

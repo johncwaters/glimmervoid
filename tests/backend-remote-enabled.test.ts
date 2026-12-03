@@ -208,10 +208,10 @@ test('an upgrade for a path Glimmervoid does not own is CLOSED on the remote lis
   assert.equal(destroyed, true, 'nothing else listens there; leaving it open strands a pre-auth socket');
 });
 
-test('the same unknown upgrade path is left alone on the local listener (Vite HMR owns some)', async () => {
+test('the same unknown upgrade path is closed on the local listener too when no other upgrade listener shares it', async () => {
   const { localServer, localPort } = ctx();
   const destroyed = await backendDestroyedUpgrade(localServer, localPort, '/some-other-app');
-  assert.equal(destroyed, false, 'another upgrade listener must still get its chance');
+  assert.equal(destroyed, true, 'with no Vite HMR listener on the server, nothing else would answer it');
 });
 
 test('a control upgrade with a query string is refused as a control connection, not as an unknown path', async () => {

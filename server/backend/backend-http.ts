@@ -115,7 +115,6 @@ interface HookRouterOutput {
 interface BackendHttpDependencies {
   staticDir: string | null;
   customSoundsDir?: string;
-  configStore: { configPath: string };
   remote: { allowedOrigins: string[] };
   remoteAuth: { httpMiddleware: RequestHandler; mountPairRoutes: (app: Express) => void } | null;
   allowedHosts: string[];
@@ -888,7 +887,6 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   const {
     staticDir,
     customSoundsDir = resolveCustomSoundsDir(glimmervoidHomeDir()),
-    configStore,
     remote,
     remoteAuth,
     allowedHosts,

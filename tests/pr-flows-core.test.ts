@@ -570,7 +570,7 @@ test('a started PR action takes one final report from the holder of its token th
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-action-report-'));
   let prFlows: ReturnType<typeof createPrFlowsWiring> | null = null;
   const dashboardAt = () => http.createServer(createBackendHttpApp({
-    staticDir: null, configStore: { configPath: path.join(homeDir, 'config.json') }, remote: { allowedOrigins: [] }, remoteAuth: null, allowedHosts: [], listenerPortsFor: () => [], pageToken: 'page',
+    staticDir: null, remote: { allowedOrigins: [] }, remoteAuth: null, allowedHosts: [], listenerPortsFor: () => [], pageToken: 'page',
     hookRouter: { handle: () => ({ status: 200, reason: 'ok' }) }, getSession: () => null, getUsage: () => ({ ingestStatusline: () => {} }), getPrActionReports: () => prFlows,
   }));
   let server = dashboardAt();

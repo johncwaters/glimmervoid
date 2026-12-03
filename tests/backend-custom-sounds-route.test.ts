@@ -29,7 +29,6 @@ function makeHomeWithSounds(): { home: string; soundsDir: string } {
 function appDependencies(overrides: Partial<BackendHttpDependencies>): BackendHttpDependencies {
   return {
     staticDir: null,
-    configStore: { configPath: path.join(os.tmpdir(), 'glimmervoid-custom-sounds-config.json') },
     remote: { allowedOrigins: [] },
     remoteAuth: null,
     allowedHosts: [],

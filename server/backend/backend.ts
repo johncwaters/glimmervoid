@@ -304,7 +304,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
-    configStore,
     remote,
     remoteAuth,
     listenerPortsFor,
@@ -475,7 +474,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   const notifications = createBackendNotifications({
     config,
-    configStore,
     sessions,
     controlWss,
     onControlConnection,

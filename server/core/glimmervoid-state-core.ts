@@ -117,4 +117,4 @@ function nameForCopyFromConfigFolder(name: string, nowMs: number): string {
 }
 
 export { GLIMMERVOID_STATE_NAMES, HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
-export type { ConfigFolderMove, GlimmervoidStateName };
+export type { GlimmervoidStateName };
