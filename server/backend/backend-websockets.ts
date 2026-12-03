@@ -252,6 +252,8 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
         recordOutcome('dataWsClosed');
         logDataSocketClose(socket, sessionId, describeDataAttach(attach), openedAtMs, code, reason.toString());
       });
+      let attachedSession: Session | null = null;
+      socket.on('error', (error) => reportDataSocketError(attachedSession, sessionId, error));
       if (sessionId === null) {
         closeDataSocketFromServer(socket, 1008, 'Invalid session id');
         return;
@@ -265,7 +267,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
         closeDataSocketFromServer(socket, 1008, 'Session has no terminal');
         return;
       }
-      socket.on('error', (error) => reportDataSocketError(session, error));
+      attachedSession = session;
       if (attach.history === 'screen') {
         wireDataSocket(socket, session, sessionId, session.getScreenSnapshot(), { isAttachedPaused: attach.isOutputPaused, isDeepAttach: false });
         return;
@@ -294,7 +296,11 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     });
   }
 
-  function reportDataSocketError(session: Session, error: WebSocketError): void {
+  function reportDataSocketError(session: Session | null, sessionId: string | null, error: WebSocketError): void {
+    if (!session) {
+      logger.warn(`[data-ws] Error on a refused terminal socket for ${sessionId ?? '(invalid id)'}: ${error.message}`);
+      return;
+    }
     const isPayload = error.code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH';
     const reason = isPayload ? 'Message too large - try pasting smaller chunks' : error.message;
     logger.warn(`[data-ws] Error for ${session.name}: ${error.message}`);

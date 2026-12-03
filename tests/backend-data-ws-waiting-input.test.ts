@@ -328,3 +328,46 @@ test('an upgrade to a path the backend has no route for is closed at once when n
     await closeServer(server);
   }
 });
+
+test('a terminal socket the server refuses survives an oversized frame sent before the close completes', async () => {
+  const uncaughtMessages: string[] = [];
+  const recordUncaught = (error: Error): void => {
+    uncaughtMessages.push(error.message);
+  };
+  process.on('uncaughtException', recordUncaught);
+  const webSockets = createBackendWebSockets({
+    remote: { allowedOrigins: [] },
+    remoteAuth: { isUpgradeAuthorized: () => false },
+    remoteListenerPort: () => null,
+    allowedHosts: [],
+    listenerPortsFor: () => [],
+    tokenMatches: () => true,
+    getSession: () => null,
+    logger: { warn: () => {} },
+  });
+  webSockets.attachDataConnection();
+  let markServerSideClosed = (): void => {};
+  const serverSideClosed = new Promise<void>((resolve) => {
+    markServerSideClosed = resolve;
+  });
+  const server = http.createServer();
+  server.on('upgrade', (request, socket, head) => {
+    webSockets.dataWss.handleUpgrade(request, socket, head, (webSocket) => {
+      webSocket.once('close', () => setImmediate(markServerSideClosed));
+      webSockets.dataWss.emit('connection', webSocket, request);
+    });
+  });
+  await listenOnLoopback(server);
+  try {
+    const client = new WebSocket(`ws://127.0.0.1:${boundPort(server)}/terminals/${SESSION_ID}`);
+    client.on('error', () => {});
+    client.once('open', () => client.send('x'.repeat(3 * 1024 * 1024)));
+    await serverSideClosed;
+    assert.deepEqual(uncaughtMessages, []);
+  } finally {
+    process.off('uncaughtException', recordUncaught);
+    webSockets.dataWss.close();
+    server.closeAllConnections();
+    await closeServer(server);
+  }
+});
