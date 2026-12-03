@@ -300,25 +300,3 @@ export function settingsGroupOf(groupId: string, registry: SettingsRegistry = SE
   if (section) return { title: section.title, description: section.description };
   return FILE_ONLY_GROUPS[groupId] ?? null;
 }
-
-interface MutableBlockSpec {
-  name: string;
-  booleans: string[];
-  blocks: Record<string, MutableBlockSpec>;
-}
-
-export function settingsBlockSpec(topLevelKey: string, registry: SettingsRegistry = SETTINGS_REGISTRY): SettingsBlockSpec {
-  const root: MutableBlockSpec = { name: topLevelKey, booleans: [], blocks: {} };
-  const prefix = `${topLevelKey}.`;
-  for (const setting of [...settingsOf(registry.sections), ...registry.fileOnly]) {
-    if (!setting.path.startsWith(prefix) || setting.control !== 'toggle') continue;
-    const parts = setting.path.slice(prefix.length).split('.');
-    let node = root;
-    for (const part of parts.slice(0, -1)) {
-      node.blocks[part] ??= { name: `${node.name}.${part}`, booleans: [], blocks: {} };
-      node = node.blocks[part];
-    }
-    node.booleans.push(parts.at(-1) as string);
-  }
-  return root;
-}

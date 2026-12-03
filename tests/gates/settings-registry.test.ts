@@ -9,7 +9,7 @@ import { BranchGcFileSettings, Config, ConfigUpdate } from '../../shared/contrac
 import { FILE_ONLY_GROUPS, SETTINGS_MOVED_SETTINGS, SETTINGS_REGISTRY, SETTINGS_SECTION_ALIASES } from '../../shared/settings/registry.ts';
 import type { SettingsSetting } from '../../shared/settings/registry.ts';
 import {
-  SETTINGS_INDEX, displayValue, indexSettings, parseSettingsHash, scoreSettingsSearch, settingsBlockSpec, settingsGroupOf, settingsOf, wireValue,
+  SETTINGS_INDEX, displayValue, indexSettings, parseSettingsHash, scoreSettingsSearch, settingsGroupOf, settingsOf, wireValue,
 } from '../../shared/settings/registry-core.ts';
 import { UPDATES_ACTIONS_SETTING_ID, UPDATES_SECTION_ID } from '../../public/feature-surfaces-core.ts';
 import { TEAM_REVIEW_SETTINGS_SECTION_ID, TEAM_REVIEW_SETTINGS_SETTING_ID, TEAM_REVIEW_SKILL_SETTING_ID } from '../../public/github/team-review-view-core.ts';
@@ -300,10 +300,6 @@ test('unit conversion scales both ways and rounds whole-number settings', () => 
   for (const setting of CONFIG_ENTRIES.filter((entry) => entry.control === 'number' && typeof entry.defaultValue === 'number')) {
     assert.equal(wireValue(setting, displayValue(setting, setting.defaultValue)), setting.defaultValue, setting.path);
   }
-});
-
-test('the block spec builder derives a block spec from the registry', () => {
-  assert.deepEqual(settingsBlockSpec('telemetry'), { name: 'telemetry', booleans: ['enabled'], blocks: {} });
 });
 
 const PER_BLOCK_KEY_LIST = /^(?:export )?const [A-Z][A-Z0-9_]*_KEYS\b/m;

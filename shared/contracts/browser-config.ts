@@ -59,7 +59,7 @@ export const BranchGcFileSettings = z.object(BRANCH_GC_SETTINGS_SHAPE, { error: 
 const BranchGcSettings = optionalObject('branchGc', BRANCH_GC_SETTINGS_SHAPE);
 export const BranchGcControlSettings = BranchGcFileSettings.omit({ prefixes: true, dryRun: true }).nullable().optional();
 
-export const GithubSettings = z.object({
+const GithubSettings = z.object({
   readToken: optionalString('github.readToken', true),
   teams: z.array(
     z.string({ error: 'github.teams must be an array of org/slug strings' })
