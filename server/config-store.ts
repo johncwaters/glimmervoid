@@ -28,6 +28,7 @@ import { configBackupPath, configSecretsPath } from './secrets/core/secret-files
 const CONFIG_RELOAD_DEBOUNCE_MS = 500;
 const MAX_RECENT_SELF_WRITES = 8;
 const CONFIG_CHANGED_DURING_SAVE = Symbol('config changed during save');
+const CONFIG_START_LOCK_ATTEMPTS = 100;
 const CONFIG_LOCK_HELD_WARNING = '[config] Another Glimmervoid process is saving config.json - nothing was written';
 
 function secretSourcesOf(env: Record<string, string | undefined>): Record<string, string> {
@@ -99,48 +100,62 @@ function createConfigStore({
     }
   }
 
-  function writeConfigFileAtBoot(effectiveConfig: GlimmervoidConfig): void {
-    const storeFailure = storeSecretsOf(effectiveConfig, secretsInConfigFileAtBoot);
+  function writeConfigFileAtBoot(effectiveConfig: GlimmervoidConfig, secretsInConfigFile: StoredSecrets, canWriteConfigFile: boolean): void {
+    if (!canWriteConfigFile) throw new Error('another Glimmervoid process kept config.json locked, so this start left it as it is; the next start tries again');
+    const storeFailure = storeSecretsOf(effectiveConfig, secretsInConfigFile);
     if (storeFailure !== null) throw new Error(storeFailure);
     writeJsonAtomicSync(configPath, fileConfigOf(effectiveConfig), { mode: CONFIG_FILE_MODE });
   }
 
-  const loadedConfig = loadConfigFile(configPath, { envSecrets: [] });
-  const secretsInConfigFileAtBoot = secretsHeldIn(loadedConfig.config);
-  const secretKeysInConfigFile = Object.keys(secretsInConfigFileAtBoot);
-  const config = withHeldSecrets(loadedConfig.config);
-  removeRetiredBackups(configPath);
-  if (secretKeysInConfigFile.length > 0) {
-    try {
-      writeConfigFileAtBoot(config);
-      console.log(`[config] Moved ${secretKeysInConfigFile.join(', ')} out of config.json into ${configSecretsPath(configPath)}`);
-    } catch (err) {
-      console.warn('[config] Could not move secrets out of config.json:', errorMessage(err));
+  function tidyConfigAtStart(canWriteConfigFile: boolean): { loadedConfig: LoadedConfig; config: GlimmervoidConfig } {
+    const loadedConfig = loadConfigFile(configPath, { envSecrets: [] });
+    const secretsInConfigFile = secretsHeldIn(loadedConfig.config);
+    const secretKeysInConfigFile = Object.keys(secretsInConfigFile);
+    const config = withHeldSecrets(loadedConfig.config);
+    removeRetiredBackups(configPath);
+    if (secretKeysInConfigFile.length > 0) {
+      try {
+        writeConfigFileAtBoot(config, secretsInConfigFile, canWriteConfigFile);
+        console.log(`[config] Moved ${secretKeysInConfigFile.join(', ')} out of config.json into ${configSecretsPath(configPath)}`);
+      } catch (err) {
+        console.warn('[config] Could not move secrets out of config.json:', errorMessage(err));
+      }
     }
+    removeSecretsFromBackup();
+    config.repoRoots = config.repoRoots || [];
+    config.branchGc = resolveBranchGcAndWarn(config.branchGc);
+    const retiredGuardrailKeys = retiredGuardrailKeysWarning(config);
+    if (retiredGuardrailKeys !== null) console.warn(retiredGuardrailKeys);
+    const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunitySources(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config)].filter((migration) => migration !== null);
+    if (configMigrations.length > 0) {
+      try {
+        writeConfigFileAtBoot(config, secretsInConfigFile, canWriteConfigFile);
+        for (const migration of configMigrations) console.log(migration);
+      } catch (err) {
+        console.warn('[config] Failed to persist the config migrations:', errorMessage(err));
+      }
+    }
+    if (Array.isArray(config.projects) && ensureProjectIds(config.projects)) {
+      try {
+        writeConfigFileAtBoot(config, secretsInConfigFile, canWriteConfigFile);
+        console.log('[config] Auto-assigned IDs to projects missing them');
+      } catch (err) {
+        console.warn('[config] Failed to persist auto-assigned project IDs:', errorMessage(err));
+      }
+    }
+    return { loadedConfig, config };
   }
-  removeSecretsFromBackup();
-  config.repoRoots = config.repoRoots || [];
-  config.branchGc = resolveBranchGcAndWarn(config.branchGc);
-  const retiredGuardrailKeys = retiredGuardrailKeysWarning(config);
-  if (retiredGuardrailKeys !== null) console.warn(retiredGuardrailKeys);
-  const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunitySources(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config)].filter((migration) => migration !== null);
-  if (configMigrations.length > 0) {
+
+  function readAndTidyConfigAtStart(): { loadedConfig: LoadedConfig; config: GlimmervoidConfig } {
+    const startupLock = takeConfigWriteLock(configPath, CONFIG_START_LOCK_ATTEMPTS);
     try {
-      writeConfigFileAtBoot(config);
-      for (const migration of configMigrations) console.log(migration);
-    } catch (err) {
-      console.warn('[config] Failed to persist the config migrations:', errorMessage(err));
+      return tidyConfigAtStart(startupLock !== null);
+    } finally {
+      startupLock?.release();
     }
   }
 
-  if (Array.isArray(config.projects) && ensureProjectIds(config.projects)) {
-    try {
-      writeConfigFileAtBoot(config);
-      console.log('[config] Auto-assigned IDs to projects missing them');
-    } catch (err) {
-      console.warn('[config] Failed to persist auto-assigned project IDs:', errorMessage(err));
-    }
-  }
+  const { loadedConfig, config } = readAndTidyConfigAtStart();
 
   let _lastWrittenContent: string | null = null;
   let _lastAppliedContent: string | null = loadedConfig.loadedContent;

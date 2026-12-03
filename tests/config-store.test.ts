@@ -403,6 +403,48 @@ test('saveConfigFileOnce keeps a config.json edit another process writes between
   });
 });
 
+test('a config write a server makes at start never replaces a save another process reports as saved meanwhile', async () => {
+  const { dir, p: configPath } = writeTmpConfig({ projects: [{ name: 'needs-id', path: 'C:/needs-id' }] });
+  const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
+  process.env.GLIMMERVOID_CONFIG = configPath;
+  try {
+    const { isRivalReportedSaved } = await rivalSaveDuringRenameOnto(configPath, () => createConfigStore());
+    assert.equal(projectIdsOnDisk(configPath).includes('rival'), isRivalReportedSaved);
+  } finally {
+    if (previousConfigPath == null) delete process.env.GLIMMERVOID_CONFIG;
+    if (previousConfigPath != null) process.env.GLIMMERVOID_CONFIG = previousConfigPath;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a server starting while another process saves config.json keeps in memory exactly the project ids on disk', () => {
+  const { dir, p: configPath } = writeTmpConfig({ projects: [{ name: 'needs-id', path: 'C:/needs-id' }] });
+  const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
+  process.env.GLIMMERVOID_CONFIG = configPath;
+  const untracedReadFileSync = fs.readFileSync;
+  let isRivalReportedSaved: boolean | null = null;
+  try {
+    fs.readFileSync = ((...readArgs: Parameters<typeof fs.readFileSync>) => {
+      const content = untracedReadFileSync(...readArgs);
+      if (isRivalReportedSaved === null && readArgs[0] === configPath) {
+        isRivalReportedSaved = false;
+        isRivalReportedSaved = saveConfigFileOnce(configPath, (cfg) => { cfg.projects.push({ id: 'rival', name: 'rival', path: 'C:/rival' }); }).ok;
+      }
+      return content;
+    }) as typeof fs.readFileSync;
+    const store = createConfigStore();
+    fs.readFileSync = untracedReadFileSync;
+    assert.notEqual(isRivalReportedSaved, null, 'the rival saved while the server was starting');
+    assert.deepEqual(store.config.projects.map((project) => project.id), projectIdsOnDisk(configPath).filter((id) => id !== 'rival'));
+    assert.equal(projectIdsOnDisk(configPath).includes('rival'), isRivalReportedSaved);
+  } finally {
+    fs.readFileSync = untracedReadFileSync;
+    if (previousConfigPath == null) delete process.env.GLIMMERVOID_CONFIG;
+    if (previousConfigPath != null) process.env.GLIMMERVOID_CONFIG = previousConfigPath;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('save returns null when the config file is unreadable', () => {
   withStore({ projects: [] }, (store, p) => {
     fs.rmSync(p);
