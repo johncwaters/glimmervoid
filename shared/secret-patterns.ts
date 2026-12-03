@@ -15,7 +15,8 @@ const SECRET_ASSIGNMENT_PATTERN = new RegExp(`(${ASSIGNMENT_PREFIX})${QUOTED_OR_
 const QUOTED_KEY_ASSIGNMENT_PATTERN = new RegExp(`(${QUOTED_KEY_PREFIX})${QUOTED_KEY_VALUE}`, 'gi');
 const YAML_BLOCK_HEADER = `(?:-${GAP}+)?["']?(?=[A-Za-z0-9_.-]*?${SECRET_WORD})[A-Za-z0-9_.-]+["']?${GAP}*:${GAP}*[|>][0-9+-]{0,2}(?:${GAP}+#[^\\r\\n]*)?${GAP}*`;
 const YAML_BLOCK_SCALAR_PATTERN = new RegExp(`(^(\\+?${GAP}*)${YAML_BLOCK_HEADER}\\r?\\n(?:${GAP}*\\r?\\n)*(\\2${GAP}+))[^\\r\\n]*(?:\\r?\\n(?:${GAP}*\\r?\\n)*\\3[^\\r\\n]*)*`, 'gim');
-const YAML_BLOCK_HEADER_LINE_PATTERN = new RegExp(`^(\\+?${GAP}*)${YAML_BLOCK_HEADER}\\r?$`, 'gim');
+const YAML_BLOCK_HEADER_LINE_PATTERN = new RegExp(`^(\\+?${GAP}*)${YAML_BLOCK_HEADER}\\r?$`, 'i');
+const LINE_INDENT_PATTERN = /^\+?[^\S\r\n]*/;
 const MAX_OPEN_YAML_BLOCK_CHARS = 64 * 1024;
 const BEARER_VALUE_PATTERN = new RegExp(`(\\bBearer${GAP}+)[A-Za-z0-9._~+/=-]{8,}`, 'gi');
 
@@ -138,12 +139,20 @@ export function isSecretEnvName(name: string): boolean {
 }
 
 export function openYamlBlockStart(text: string): number {
-  const lastHeader = [...text.matchAll(YAML_BLOCK_HEADER_LINE_PATTERN)].at(-1);
-  if (!lastHeader || text.length - lastHeader.index > MAX_OPEN_YAML_BLOCK_CHARS) return text.length;
-  const keyIndent = lastHeader[1];
-  const linesAfterHeader = text.slice(lastHeader.index + lastHeader[0].length).split('\n').slice(1);
-  const isBlockStillOpen = linesAfterHeader.every((line) => line.trim() === '' || (line.startsWith(keyIndent) && /^[^\S\r\n]/.test(line.slice(keyIndent.length))));
-  return isBlockStillOpen ? lastHeader.index : text.length;
+  const windowStart = Math.max(0, text.length - MAX_OPEN_YAML_BLOCK_CHARS);
+  let openBlockStart = text.length;
+  let shallowestIndentAfter = Number.POSITIVE_INFINITY;
+  let lineEnd = text.length;
+  for (let lineStart = text.length; lineStart >= windowStart && shallowestIndentAfter > 0; lineStart--) {
+    const isLineStart = lineStart === 0 || text[lineStart - 1] === '\n' || text[lineStart - 1] === '\r';
+    if (!isLineStart) continue;
+    const line = text.slice(lineStart, lineEnd);
+    const header = YAML_BLOCK_HEADER_LINE_PATTERN.exec(line);
+    if (header && header[1].length < shallowestIndentAfter) openBlockStart = lineStart;
+    if (line.trim() !== '') shallowestIndentAfter = Math.min(shallowestIndentAfter, LINE_INDENT_PATTERN.exec(line)?.[0].length ?? 0);
+    lineEnd = lineStart - 1;
+  }
+  return openBlockStart;
 }
 
 export function deliveredValuePrefixLength(text: string, deliveredValues: readonly string[]): number {

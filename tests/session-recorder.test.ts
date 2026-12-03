@@ -131,14 +131,14 @@ test('a secret-word key in a JSON line or over a YAML block has its value masked
     recorder.writeHeader({ cols: 80, rows: 24 });
     recorder.writeData(String.raw`{"api_key":"zq-made-up-a","token": {"access_token": "zq-made-up-b"},"body":"{\"secret\":\"zq-made-up-c\"}","password":"zq-made-up-d\"zq-made-up-e","name":"zq"}`);
     recorder.writeData('\nconfig:\n  db_password: |\n    zq-made-up-f\n\n    zq-made-up-g\n  api_key: >-\n    zq-made-up-h\n  name: zq\n- secret: |+\n  zq-made-up-i\nafter: zq\n');
-    for (const chunk of ['- password: |\n', '    zq-made-up-j\n', '  host: zq\n', 'token: | # zq\n  zq-', 'made-up-k\n', '"api_key": >\n\n  zq-made-up-l\n', '+  secret: |\n+    zq-made-up-m\n']) recorder.writeData(chunk);
+    for (const chunk of ['- password: |\n', '    zq-made-up-j\n', '  host: zq\n', 'token: | # zq\n  zq-', 'made-up-k\n', '"api_key": >\n\n  zq-made-up-l\n', '+  secret: |\n+    zq-made-up-m\n', 'password: |\n  zq-made-up-n\n  token: |\n    zq-made-up-o\n  zq-made-up-p\n', '  zq-made-up-q\n', 'done: zq\n', 'x\rpassword: |\r\n', '  zq-made-up-r\r\n', 'end: zq\n']) recorder.writeData(chunk);
     recorder.writeFooter('exit', 0);
     await closeAndFlush(recorder);
 
     const recordedData = readLines(findRecordingFile(baseDir, 'json-key-session')).filter((record) => record.type === 'data').map((record) => record.data).join('');
     assert.equal(recordedData, String.raw`{"api_key":${mask},"token": {"access_token": ${mask}},"body":"{\"secret\":${mask}}","password":${mask},"name":"zq"}`
       + `\nconfig:\n  db_password: ${mask}\n    ${mask}\n  api_key: ${mask}\n    ${mask}\n  name: zq\n- secret: ${mask}\n  ${mask}\nafter: zq\n`
-      + `- password: ${mask}\n    ${mask}\n  host: zq\ntoken: ${mask} # zq\n  ${mask}\n"api_key": ${mask}\n\n  ${mask}\n+  secret: ${mask}\n+    ${mask}\n`);
+      + `- password: ${mask}\n    ${mask}\n  host: zq\ntoken: ${mask} # zq\n  ${mask}\n"api_key": ${mask}\n\n  ${mask}\n+  secret: ${mask}\n+    ${mask}\npassword: ${mask}\n  ${mask}\ndone: zq\nx\rpassword: ${mask}\r\n  ${mask}\r\nend: zq\n`);
   } finally {
     fs.rmSync(baseDir, { recursive: true, force: true });
   }
