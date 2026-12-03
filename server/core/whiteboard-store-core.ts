@@ -300,6 +300,7 @@ function lowestCursor(record: BoardRecord): number {
 }
 
 const BOARD_TARGET = '';
+const DROPPED_CHANGES_AUTHOR_ID = 'board-log';
 
 function newestChangePerTarget(changes: readonly BoardChange[]): Map<string, BoardChange> {
   return new Map(changes.map((change) => [change.elementId ?? BOARD_TARGET, change]));
@@ -318,8 +319,24 @@ function pruneLog(record: BoardRecord): BoardRecord {
   const unread = record.log.filter((change) => change.version > oldestUnread);
   if (unread.length <= WHITEBOARD_LIMITS.logEntries) return { ...record, log: unread };
   const compacted = compactedLog(record, unread);
-  if (unread.length <= 2 * compacted.length) return { ...record, log: unread };
-  return { ...record, log: compacted };
+  const kept = unread.length <= 2 * compacted.length ? unread : compacted;
+  if (kept.length <= WHITEBOARD_LIMITS.logEntries) return { ...record, log: kept };
+  return withLogCapped(record, kept);
+}
+
+function withLogCapped(record: BoardRecord, kept: readonly BoardChange[]): BoardRecord {
+  const changes = kept.filter((change) => change.author !== DROPPED_CHANGES_AUTHOR_ID);
+  const firstKeptIndex = changes.length - (WHITEBOARD_LIMITS.logEntries - 1);
+  const dropped = changes.slice(0, firstKeptIndex);
+  const droppedMarker: BoardChange = { version: dropped.at(-1)?.version ?? record.board.version, author: DROPPED_CHANGES_AUTHOR_ID, elementId: null, summary: 'older changes were dropped, so read the whole board' };
+  const hasMissedDroppedChange = (sessionId: string, readVersion: number) => dropped.some((change) => change.version > readVersion && change.author !== sessionId && change.forSessionId !== sessionId);
+  const cursorBySessionId = Object.fromEntries(Object.entries(record.cursorBySessionId).map(([sessionId, cursor]) => [sessionId, hasMissedDroppedChange(sessionId, readVersionOf(cursor)) ? neverReadCursorAt(readVersionOf(cursor)) : cursor]));
+  return { ...record, log: [droppedMarker, ...changes.slice(firstKeptIndex)], cursorBySessionId };
+}
+
+function hasMissedDroppedChanges(record: BoardRecord, cursor: number): boolean {
+  if (hasReadSinceConnecting(cursor)) return false;
+  return record.log.some((change) => change.author === DROPPED_CHANGES_AUTHOR_ID && change.version > readVersionOf(cursor));
 }
 
 function isLoggedChange(change: BoardChange): boolean {
@@ -387,7 +404,7 @@ function shownCardUpdateRefusalOf(record: BoardRecord, readerId: string, boxId: 
   const card = record.board.elements.get(boxId);
   const isOwnCard = card?.kind === 'box' && card.media?.source?.from === 'file' && card.media.source.sessionId === readerId;
   const cursor = record.cursorBySessionId[readerId];
-  if (!isOwnCard || cursor === undefined) return unreadChangeRefusalOf(record, readerId, new Map([[boxId, card ?? null]]));
+  if (!isOwnCard || cursor === undefined || hasMissedDroppedChanges(record, cursor)) return unreadChangeRefusalOf(record, readerId, new Map([[boxId, card ?? null]]));
   const readVersion = readVersionOf(cursor);
   const unread = record.log.find((change) => change.version > readVersion && change.author !== readerId && change.elementId === boxId);
   if (!unread) return null;
