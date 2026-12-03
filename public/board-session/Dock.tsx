@@ -964,20 +964,20 @@ function Dock(props: DockProps): JSX.Element {
         hidden={mentionItems().length === 0}
         onPointerDown={(event) => event.preventDefault()}
       >
-        <For each={mentionItems()}>
+        <For each={mentionItems()} keyed={(entry) => `${entry.index}:${entry.choice.boxId}`}>
           {(entry) => (
             <>
-              <Show when={entry.showGroupLabel}>
-                <div class="bs-mention-group" role="presentation">{entry.choice.repoName}</div>
+              <Show when={entry().showGroupLabel}>
+                <div class="bs-mention-group" role="presentation">{entry().choice.repoName}</div>
               </Show>
               <Pressable
                 class="bs-mention"
-                text={entry.choice.title}
-                id={`bs-mention-${entry.index}`}
+                text={entry().choice.title}
+                id={`bs-mention-${entry().index}`}
                 role="option"
-                aria-selected={entry.index === mentionState.read().activeIndex ? 'true' : 'false'}
-                data-box-id={entry.choice.boxId}
-                onClick={() => pickChoice(entry.choice)}
+                aria-selected={entry().index === mentionState.read().activeIndex ? 'true' : 'false'}
+                data-box-id={entry().choice.boxId}
+                onClick={() => pickChoice(entry().choice)}
               />
             </>
           )}

@@ -68,8 +68,8 @@ export function Select<const V extends string>(props: SelectProps<V>): JSX.Eleme
         if (chosen) props.onChange(chosen.value);
       }}
     >
-      <For each={props.options}>
-        {(choice) => <option value={choice.value}>{choice.label}</option>}
+      <For each={props.options} keyed={(choice) => choice.value}>
+        {(choice) => <option value={choice().value}>{choice().label}</option>}
       </For>
     </select>
   );
