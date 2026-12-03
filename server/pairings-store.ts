@@ -15,6 +15,8 @@ import { DEFAULT_TIMER_FNS, unrefTimer } from '../shared/timer-deps.ts';
 import type { ClearIntervalFn, SetIntervalFn } from '../shared/timer-deps.ts';
 import { clock } from '../shared/clock.ts';
 import { takeFileWriteLock } from './file-write-lock.ts';
+import { splitEntriesByReadability } from './core/unread-entries-core.ts';
+import { PairingsFile } from '../shared/contracts/pairings.ts';
 
 type PendingPairing = {
   tokenHash: string;
@@ -36,6 +38,13 @@ interface PairingsDocument {
   version: number;
   pending: PendingPairing[];
   devices: PairedDevice[];
+}
+
+interface PairingsFileAsRead {
+  doc: PairingsDocument;
+  fileAsRead: PairingsFile | null;
+  unreadPending: unknown[];
+  unreadDevices: unknown[];
 }
 
 interface RedeemOutcome {
@@ -83,23 +92,42 @@ function defaultSeenPath(): string {
   return glimmervoidStatePath(PAIRINGS_SEEN_FILENAME);
 }
 
-function coerceDoc(parsed: unknown): PairingsDocument {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return emptyDoc();
-  const source = parsed as { pending?: unknown; devices?: unknown };
+function readPendingPairing(rawEntry: unknown): PendingPairing | null {
+  return isRecord(rawEntry) && typeof rawEntry.tokenHash === 'string' ? rawEntry as PendingPairing : null;
+}
+
+function readPairedDevice(rawEntry: unknown): PairedDevice | null {
+  return isRecord(rawEntry) && typeof rawEntry.id === 'string' ? rawEntry as PairedDevice : null;
+}
+
+function emptyFileAsRead(): PairingsFileAsRead {
+  return { doc: emptyDoc(), fileAsRead: null, unreadPending: [], unreadDevices: [] };
+}
+
+function readPairingsFile(raw: unknown): PairingsFileAsRead | null {
+  const fileAsRead = PairingsFile.safeParse(raw).data;
+  if (!fileAsRead) return null;
+  const pending = splitEntriesByReadability(fileAsRead.pending, readPendingPairing);
+  const devices = splitEntriesByReadability(fileAsRead.devices, readPairedDevice);
   return {
+    doc: { version: 1, pending: pending.understood, devices: devices.understood },
+    fileAsRead,
+    unreadPending: pending.unread,
+    unreadDevices: devices.unread,
+  };
+}
+
+function fileToWrite(asRead: PairingsFileAsRead, doc: PairingsDocument): PairingsFile {
+  return {
+    ...asRead.fileAsRead,
     version: 1,
-    pending: Array.isArray(source.pending)
-      ? (source.pending as PendingPairing[]).filter((r) => r && typeof r.tokenHash === 'string')
-      : [],
-    devices: Array.isArray(source.devices)
-      ? (source.devices as PairedDevice[]).filter((r) => r && typeof r.id === 'string')
-      : [],
+    pending: [...asRead.unreadPending, ...doc.pending],
+    devices: [...asRead.unreadDevices, ...doc.devices],
   };
 }
 
 function pairingsSignature(doc: unknown): string {
-  const safe = coerceDoc(doc);
-  return JSON.stringify(safe);
+  return JSON.stringify((readPairingsFile(doc) ?? emptyFileAsRead()).doc);
 }
 
 function createPairingsStore({
@@ -120,20 +148,28 @@ function createPairingsStore({
   const pairingsPath = filePath;
   let snapshot = emptyDoc();
 
-  function readDocSync(): { doc: PairingsDocument; missing: boolean; corrupt: boolean } {
-    const outcome = loadJsonStateFileSync({ filePath: pairingsPath, fsSync: fs, parse: coerceDoc, quarantine: false, includeNotDir: false });
-    if (outcome.status === 'missing') return { doc: emptyDoc(), missing: true, corrupt: false };
-    if (outcome.status === 'loaded') return { doc: outcome.value, missing: false, corrupt: false };
+  function readPairingsFileWarningOnOtherVersion(raw: unknown): PairingsFileAsRead | null {
+    const asRead = readPairingsFile(raw);
+    if (asRead === null && isRecord(raw) && raw.version !== 1) {
+      warn(`[pairings] ${pairingsPath} was written by another Glimmervoid, version ${String(raw.version)} - trusting no paired device in it and writing nothing over it`);
+    }
+    return asRead;
+  }
+
+  function readDocSync(): { asRead: PairingsFileAsRead; corrupt: boolean } {
+    const outcome = loadJsonStateFileSync({ filePath: pairingsPath, fsSync: fs, parse: readPairingsFileWarningOnOtherVersion, quarantine: false, includeNotDir: false });
+    if (outcome.status === 'missing') return { asRead: emptyFileAsRead(), corrupt: false };
+    if (outcome.status === 'loaded') return { asRead: outcome.value, corrupt: false };
     if (outcome.status === 'corrupt') {
-      warn(`[pairings] Invalid JSON in ${pairingsPath}: ${errorMessage(outcome.error)} - treating as no paired devices`);
-      return { doc: emptyDoc(), missing: false, corrupt: true };
+      warn(`[pairings] Unreadable ${pairingsPath}: ${errorMessage(outcome.error)} - treating as no paired devices`);
+      return { asRead: emptyFileAsRead(), corrupt: true };
     }
     warn(`[pairings] Failed to read ${pairingsPath}: ${errorLabel(jsonStateLoadError(outcome))}`);
-    return { doc: emptyDoc(), missing: false, corrupt: true };
+    return { asRead: emptyFileAsRead(), corrupt: true };
   }
 
   function load(): PairingsDocument {
-    snapshot = readDocSync().doc;
+    snapshot = readDocSync().asRead.doc;
     return snapshot;
   }
 
@@ -154,7 +190,8 @@ function createPairingsStore({
       return null;
     }
     try {
-      const { doc, corrupt } = readDocSync();
+      const { asRead, corrupt } = readDocSync();
+      const { doc } = asRead;
       if (corrupt) {
         warn('[pairings] Refusing to write over an unreadable pairings file');
         return null;
@@ -163,7 +200,7 @@ function createPairingsStore({
         snapshot = doc;
         return doc;
       }
-      writeJsonAtomicSync(pairingsPath, doc, { mode: 0o600 });
+      writeJsonAtomicSync(pairingsPath, fileToWrite(asRead, doc), { mode: 0o600 });
       snapshot = doc;
       return doc;
     } catch (err) {

@@ -126,6 +126,38 @@ test('a corrupt file fails CLOSED: no devices, and writes are refused rather tha
   }
 });
 
+test('a pairings file a newer version wrote is never written away: another version fails closed and stays as is, and version 1 keeps what it cannot read', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-pairings-newer-'));
+  const filePath = path.join(dir, 'pairings.json');
+  const warnings: string[] = [];
+  try {
+    const newerText = JSON.stringify({ version: 2, pending: [], devices: [{ id: 'zq-device', secretHash: 'zq-hash', revokedAt: null }], laterKey: 'zq' });
+    fs.writeFileSync(filePath, newerText, 'utf8');
+    const newerStore = createPairingsStore({ filePath, warn: (message) => warnings.push(message) });
+    assert.deepEqual(newerStore.listDevices(), [], 'a device another version wrote is trusted for nothing');
+    assert.equal(newerStore.mintPending({ name: 'x' }), null);
+    assert.deepEqual(newerStore.revokeDevice('zq-device'), { ok: false, reason: 'write-failed' });
+    assert.equal(fs.readFileSync(filePath, 'utf8'), newerText, 'the other version file is left as it was');
+    assert.equal(warnings.some((warning) => warning.includes('version 2')), true, 'the warning names the version that wrote it');
+
+    const unreadPending = { laterTokenShape: 'zq' };
+    const unreadDevice = { laterIdShape: 'zq' };
+    fs.writeFileSync(filePath, JSON.stringify({ version: 1, pending: [unreadPending], devices: [unreadDevice, { id: 'zq-kept', secretHash: 'zq-hash', name: 'kept', createdAt: 1, revokedAt: null }], laterKey: 'zq' }), 'utf8');
+    const store = createPairingsStore({ filePath, warn: (message) => warnings.push(message) });
+    assert.deepEqual(store.listDevices().map((pairedDevice) => pairedDevice.id), ['zq-kept']);
+    mintedToken(store, 'phone');
+    assert.deepEqual(store.revokeDevice('zq-kept'), { ok: true, reason: null });
+    const written: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    assert.equal((written as { laterKey?: unknown }).laterKey, 'zq', 'an unknown top-level key survives');
+    const { pending, devices } = readDoc(filePath);
+    assert.deepEqual(pending[0], unreadPending, 'a pending entry this version cannot read survives');
+    assert.deepEqual(devices[0], unreadDevice, 'a device this version cannot read survives');
+    assert.equal(devices.length, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('save re-reads before writing, so a concurrent revocation is not clobbered by a stale snapshot', () => {
   withTempStore(({ store, filePath }) => {
     const paired = redeemedDevice(store, mintedToken(store, 'phone').token);
