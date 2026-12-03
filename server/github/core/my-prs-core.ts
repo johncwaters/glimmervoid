@@ -418,11 +418,10 @@ export function toMyPrsWireStatus(snapshot: MyPrsSnapshot): MyPrsStatus {
   };
 }
 
-export function myPrsStatus({ ts, configured, reason = null, viewer = null, prs = [], error = null, truncatedNote = null, isKeepMergeableEnabled = true, isMergeQueueEnabled = true }: {
+export function myPrsStatus({ ts, configured, reason = null, viewer = null, prs = [], error = null, truncatedNote = null }: {
   ts: number; configured: boolean; reason?: string | null; viewer?: string | null; prs?: MyPr[]; error?: string | null; truncatedNote?: string | null;
-  isKeepMergeableEnabled?: boolean; isMergeQueueEnabled?: boolean;
 }): MyPrsSnapshot {
-  return { type: 'my-prs-status', ts, configured, reason, viewer, prs, error, truncatedNote, isKeepMergeableEnabled, isMergeQueueEnabled };
+  return { type: 'my-prs-status', ts, configured, reason, viewer, prs, error, truncatedNote };
 }
 
 export function keepMergeableTimeoutSeconds(_config?: TeamReviewSettingsSource): number {

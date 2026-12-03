@@ -36,7 +36,7 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['server/git/git-workspace.ts', 3],
   ['server/git/workspace/rebase-ops.ts', 3],
   ['server/github/github-store-poller.ts', 4],
-  ['server/github/my-prs-poller.ts', 4],
+  ['server/github/my-prs-poller.ts', 2],
   ['server/github/pr-gh.ts', 3],
   ['server/github/team-review-poller.ts', 3],
   ['server/github/team-review-poller/team-review-runs.ts', 5],

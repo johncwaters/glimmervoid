@@ -20,8 +20,6 @@ const MY_PRS_RATE_LIMIT_RESOURCES = ['graphql'] as const;
 interface MyPrsPollerDependencies {
   org: string;
   shouldAutoRebase?: boolean;
-  isKeepMergeableEnabled?: boolean;
-  isMergeQueueEnabled?: boolean;
   readState?: () => Promise<unknown>;
   writeState?: (state: core.MyPrsLaneState) => Promise<void>;
   fixMergeability?: (pr: MyPr, signal: AbortSignal, onPushStarted: (repairSha: string) => Promise<void>, latestListedPr: () => MyPr | undefined) => Promise<MyPrMergeabilityFixResult>;
@@ -42,7 +40,7 @@ interface MyPrsPollerDependencies {
 }
 
 export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
-  const { shouldAutoRebase = false, isKeepMergeableEnabled = true, isMergeQueueEnabled = true, org, github, store, onTickComplete, now = timeClock.nowMs, intervalMinutes = MY_PRS_POLL_INTERVAL_MINUTES, setIntervalFn, clearIntervalFn, setTimeoutFn, clearTimeoutFn, clock, firstTickDelayMs, log } = dependencies;
+  const { shouldAutoRebase = false, org, github, store, onTickComplete, now = timeClock.nowMs, intervalMinutes = MY_PRS_POLL_INTERVAL_MINUTES, setIntervalFn, clearIntervalFn, setTimeoutFn, clearTimeoutFn, clock, firstTickDelayMs, log } = dependencies;
   let viewer: string | null = null;
   let previousPrs: MyPr[] = [];
   let previousTruncatedNote: string | null = null;
@@ -137,7 +135,7 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
 
   function publishStatus(): void {
     onTickComplete({
-      ...core.myPrsStatus({ ts: now(), configured: true, viewer, prs: previousPrs, error: pollingError ?? store.getSnapshot().freshness.error, truncatedNote: previousTruncatedNote, isKeepMergeableEnabled, isMergeQueueEnabled }),
+      ...core.myPrsStatus({ ts: now(), configured: true, viewer, prs: previousPrs, error: pollingError ?? store.getSnapshot().freshness.error, truncatedNote: previousTruncatedNote }),
       ...loop.scheduleStatus(),
     });
   }
@@ -199,7 +197,7 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
       if (isFailedRecordReleased) autoRebaseByKey.delete(key);
       const failureFromBeforeRestart = failedAutoRebaseRecordsByAttemptKey.get(attemptKey);
       if (failureFromBeforeRestart && !autoRebaseByKey.has(key)) autoRebaseByKey.set(key, failureFromBeforeRestart);
-      if (core.shouldRebaseMyPr({ ...node, rollupState: canonicalPr.rollupState }, behindBy, failedAutoRebaseAttempts, { isAutoRebaseOn: shouldAutoRebase, mergeQueueKeys: new Set(isMergeQueueEnabled ? mergeQueueKeys : []), keepMergeablePushedHeadKeys })) {
+      if (core.shouldRebaseMyPr({ ...node, rollupState: canonicalPr.rollupState }, behindBy, failedAutoRebaseAttempts, { isAutoRebaseOn: shouldAutoRebase, mergeQueueKeys: new Set(mergeQueueKeys), keepMergeablePushedHeadKeys })) {
         const rebase = await github.rebasePr(canonicalPr.id, node.headRefOid);
         const rebaseRecord = core.autoRebaseRecord(rebase, node.baseRefName, now());
         if (!rebase.ok) {
@@ -221,7 +219,7 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
     previousPrs = stampStageClock(core.sortedMyPrs(prs, timestamp), timestamp, snapshot.isComplete);
     pruneMergeFailures(timestamp);
     if (snapshot.isComplete) pruneKeepMergeableState(snapshot.returnedCount, snapshot.totalCount);
-    if (isMergeQueueEnabled) mergeQueueKeys = core.prunedMergeQueueKeys({ mergeQueueKeys, prs, returnedCount: snapshot.returnedCount, totalCount: snapshot.totalCount, isComplete: snapshot.isComplete });
+    mergeQueueKeys = core.prunedMergeQueueKeys({ mergeQueueKeys, prs, returnedCount: snapshot.returnedCount, totalCount: snapshot.totalCount, isComplete: snapshot.isComplete });
     previousPrs = withOperatorFlags(previousPrs);
     cancelFixes(core.keepMergeableFixesToCancel(fixControllersByKey.keys(), keepMergeableKeys, previousPrs));
     previousTruncatedNote = core.truncatedSearchNote(snapshot.returnedCount, snapshot.totalCount);
@@ -234,7 +232,6 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
   }
 
   function pruneKeepMergeableState(returnedCount: number, totalCount: number): void {
-    if (!isKeepMergeableEnabled) return;
     const prunedState = core.prunedKeepMergeableState({
       keepMergeableKeys, keepMergeableAttemptKeys, keepMergeablePushedHeadKeys, keepMergeableAttempts: keepMergeableAttemptsByKey.values(), listedPrKeys: new Set(previousPrs.map((pr) => pr.key)), returnedCount, totalCount,
     });
@@ -273,7 +270,7 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
 
   async function mergeQueuedPrs(rebasedThisTickKeys: ReadonlySet<string>): Promise<void> {
     const mergePr = dependencies.mergePr;
-    if (!isMergeQueueEnabled || !mergePr) return;
+    if (!mergePr) return;
     for (const pr of core.mergeQueuePrsToMerge(mergeQueueKeys, previousPrs, { attemptedMergeKeys, keepMergeablePushedHeadKeys, rebasedThisTickKeys })) {
       if (loop.isStopped()) return;
       if (!mergeQueueKeys.includes(pr.key)) continue;
@@ -345,7 +342,7 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
 
   async function dispatchFixes(): Promise<void> {
     const fixMergeability = dependencies.fixMergeability;
-    if (!isKeepMergeableEnabled || !fixMergeability || loop.isStopped() || isLeftoverSweepRunning) return;
+    if (!fixMergeability || loop.isStopped() || isLeftoverSweepRunning) return;
     for (const pr of previousPrs) {
       if (fixesInFlight.has(pr.key) || !core.shouldFixMergeability(pr, keepMergeableKeys, { attemptedHeadKeys: keepMergeableAttemptKeys, keepMergeablePushedHeadKeys, lastAttempt: keepMergeableAttemptsByKey.get(pr.key), nowMs: now() })) continue;
       const attemptSaved = launchFix(pr, fixMergeability);
@@ -382,7 +379,6 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
   }
 
   async function setMergeWhenReady(request: MyPrMergeWhenReadyRequest): Promise<Omit<MyPrMergeWhenReadyResult, 'key'>> {
-    if (!isMergeQueueEnabled) return { ok: false, error: 'Merge when ready is turned off in Settings' };
     const refusal = await toggleRefusal(request, request.mergeWhenReady);
     if (refusal) return { ok: false, error: refusal };
     const key = prKey(request.repo, request.number);
@@ -394,7 +390,6 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
   }
 
   async function setKeepMergeable(request: MyPrKeepMergeableRequest): Promise<Omit<MyPrKeepMergeableResult, 'key'>> {
-    if (!isKeepMergeableEnabled) return { ok: false, error: 'Keep mergeable is turned off in Settings' };
     const refusal = await toggleRefusal(request, request.keepMergeable);
     if (refusal) return { ok: false, error: refusal };
     const key = prKey(request.repo, request.number);

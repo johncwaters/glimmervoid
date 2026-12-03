@@ -22,9 +22,9 @@ interface ReadinessRow { label: 'Checks' | 'Review' | 'Threads' | 'Conflicts' | 
 
 export interface ToggleControlState { isVisible: boolean; isPressed: boolean; isDisabled: boolean; statusText: string; tone: 'busy' | 'error' | null }
 
-function toggleControlState(pr: MyPr, isOn: boolean, isPending: boolean, errorText: string, settledText: string, isFeatureEnabled: boolean): ToggleControlState {
+function toggleControlState(pr: MyPr, isOn: boolean, isPending: boolean, errorText: string, settledText: string): ToggleControlState {
   return {
-    isVisible: isFeatureEnabled && (pr.state === 'OPEN' || isOn),
+    isVisible: pr.state === 'OPEN' || isOn,
     isPressed: isOn,
     isDisabled: isPending,
     statusText: errorText || (isPending ? 'Saving' : settledText),
@@ -47,11 +47,8 @@ export function keepMergeableControlState(pr: MyPr, isPending: boolean, errorTex
     settledText = `Keep mergeable failed: ${attempt.reason ?? 'The attempt produced no repair'}${age}`;
   }
   if (pr.isKeepMergeableFixInFlight) settledText = 'Keep mergeable is running';
-  return toggleControlState(pr, !!pr.keepMergeable, isPending, errorText, settledText, isFeatureEnabled);
-}
-
-export function isMergeQueueFeatureEnabled(status: MyPrsStatusType | null): boolean {
-  return status?.isMergeQueueEnabled !== false;
+  const state = toggleControlState(pr, !!pr.keepMergeable, isPending, errorText, settledText);
+  return { ...state, isVisible: isFeatureEnabled && state.isVisible };
 }
 
 function mergeQueueStatusText(isQueued: boolean, isHeldForRepairPush: boolean, hasMergeFailed: boolean): string {
@@ -61,9 +58,9 @@ function mergeQueueStatusText(isQueued: boolean, isHeldForRepairPush: boolean, h
   return 'On, merges as soon as it is ready';
 }
 
-export function mergeWhenReadyControlState(pr: MyPr, isPending: boolean, errorText = '', isFeatureEnabled = true): ToggleControlState {
+export function mergeWhenReadyControlState(pr: MyPr, isPending: boolean, errorText = ''): ToggleControlState {
   const isQueued = pr.mergeQueuePosition !== null && pr.mergeQueuePosition !== undefined;
-  return toggleControlState(pr, isQueued, isPending, errorText, mergeQueueStatusText(isQueued, !!pr.isMergeQueueHeldForRepairPush, !!pr.mergeQueueFailure), isFeatureEnabled);
+  return toggleControlState(pr, isQueued, isPending, errorText, mergeQueueStatusText(isQueued, !!pr.isMergeQueueHeldForRepairPush, !!pr.mergeQueueFailure));
 }
 
 function checksReadiness(pr: MyPr): ReadinessRow {
