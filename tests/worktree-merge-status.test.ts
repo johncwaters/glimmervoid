@@ -128,7 +128,7 @@ test('a push is refused until the required checks pass on the current tree, nami
   run.cleanup();
 });
 
-test('a gate refusal that settles while another push merges leaves that merge marked as merging', async () => {
+test('a push or finish while a landing waits on its gate or merges is refused at once, so later commits never ride that landing', async () => {
   const run = lifecycleWithHeldMerge();
   execFileSync('git', ['init', '--quiet'], { cwd: run.projectPath });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '--allow-empty', '-m', 'start'], { cwd: run.projectPath });
@@ -137,21 +137,20 @@ test('a gate refusal that settles while another push merges leaves that merge ma
   run.gitWorkspace.mergeKeep = (args) => { mergeKeepCalls += 1; return heldMergeKeep(args); };
   const verdictReleases: Array<(verdict: { allowed: true } | { allowed: false; reason: string }) => void> = [];
   run.lifecycle.setMergeGate(() => new Promise((resolve) => { verdictReleases.push(resolve); }));
-  const untilGatesOpened = async (count: number) => { while (verdictReleases.length < count) await new Promise((resolve) => setImmediate(resolve)); };
   const firstPush = run.lifecycle.mergeAndContinue();
-  const secondPush = run.lifecycle.mergeAndContinue();
-  await untilGatesOpened(2);
+  while (verdictReleases.length < 1) await new Promise((resolve) => setImmediate(resolve));
+  const pushDuringTheGate = await run.lifecycle.mergeAndContinue();
+  assert.equal(pushDuringTheGate.reason, 'merge-in-progress');
+  const finishDuringTheGate = await run.lifecycle.mergeWorktree();
+  assert.equal(finishDuringTheGate.reason, 'merge-in-progress');
   verdictReleases[0]({ allowed: true });
   while (run.lifecycle.snapshot().mergeStatus !== 'merging') await new Promise((resolve) => setImmediate(resolve));
-  verdictReleases[1]({ allowed: false, reason: 'checks failed: unit' });
-  const pushRefusedByTheGate = await Promise.race([firstPush, secondPush]);
-  assert.equal(pushRefusedByTheGate.reason, 'merge-in-progress');
-  assert.equal(run.lifecycle.snapshot().mergeStatus, 'merging');
-  const thirdPush = await run.lifecycle.mergeAndContinue();
-  assert.equal(thirdPush.reason, 'merge-in-progress');
+  const pushDuringTheMerge = await run.lifecycle.mergeAndContinue();
+  assert.equal(pushDuringTheMerge.reason, 'merge-in-progress');
+  assert.equal(verdictReleases.length, 1);
   assert.equal(mergeKeepCalls, 1);
   run.releaseMerge({ merged: true });
-  await Promise.all([firstPush, secondPush]);
+  await firstPush;
   run.cleanup();
 });
 

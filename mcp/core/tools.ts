@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPacksRequest, AgentPullRequestRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCommentsRequest,
+  AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPacksRequest, AgentPullRequestRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCommentsRequest,
 } from '../../shared/contracts/session.ts';
 import { AgentNeedRequest } from '../../shared/contracts/secrets.ts';
 import { HeldAskId, type AgentApiVerb } from '../../shared/contracts/session.ts';
@@ -228,8 +228,8 @@ const PUSH_TOOL: GroupedTool = {
   title: 'Glimmervoid push',
   description: 'Land this session\'s commits on the integration branch and push it. Use it instead of git push when a plain push is refused.',
   loadsUpfront: false,
-  fields: {},
-  actions: { push: routeTo('push', [], { hints: { ...DESTROYS, openWorld: true } }) },
+  fields: { ticket: AgentPushRequest.shape.ticket.describe('The ticket a still-running push reply gave, to get that landing\'s outcome') },
+  actions: { push: routeTo('push', ['ticket'], { hints: { ...DESTROYS, openWorld: true } }) },
 };
 
 const ATTENTION_TOOL: GroupedTool = {
@@ -296,6 +296,7 @@ const PACKS_TOOL: GroupedTool = {
     path: AgentPacksRequest.shape.path.describe('check, install, preview: the pack folder, absolute or relative to this session\'s directory'),
     name: AgentPacksRequest.shape.name.describe('status, request-approval, remove: the pack name from its pack.json'),
     url: AgentPacksRequest.shape.url.describe('add: the https URL of a git repository of packs; update: the source to pull, or every source when left out'),
+    ticket: AgentPacksRequest.shape.ticket.describe('add, update: the ticket a still-running reply gave, to get that fetch\'s outcome'),
   },
   actions: {
     guide: { verb: 'packs', presenter: 'reply-text', required: [], accepts: [], hints: READS, toPayload: () => ({ command: 'guide' }) },
@@ -306,8 +307,8 @@ const PACKS_TOOL: GroupedTool = {
     status: { verb: 'packs', presenter: 'reply-text', required: ['name'], accepts: ['name'], hints: READS, toPayload: (toolArguments) => ({ command: 'status', ...definedEntries(toolArguments, ['name']) }) },
     'request-approval': { verb: 'packs', presenter: 'reply-text', required: ['name'], accepts: ['name'], hints: { ...WRITES, openWorld: true }, toPayload: (toolArguments) => ({ command: 'request-approval', ...definedEntries(toolArguments, ['name']) }) },
     remove: { verb: 'packs', presenter: 'reply-text', required: ['name'], accepts: ['name'], hints: DESTROYS, toPayload: (toolArguments) => ({ command: 'remove', ...definedEntries(toolArguments, ['name']) }) },
-    add: { verb: 'packs', presenter: 'reply-text', required: ['url'], accepts: ['url'], hints: { ...WRITES, openWorld: true }, toPayload: (toolArguments) => ({ command: 'add', ...definedEntries(toolArguments, ['url']) }) },
-    update: { verb: 'packs', presenter: 'reply-text', required: [], accepts: ['url'], hints: { ...WRITES, openWorld: true }, toPayload: (toolArguments) => ({ command: 'update', ...definedEntries(toolArguments, ['url']) }) },
+    add: { verb: 'packs', presenter: 'reply-text', required: ['url'], accepts: ['url', 'ticket'], hints: { ...WRITES, openWorld: true }, toPayload: (toolArguments) => ({ command: 'add', ...definedEntries(toolArguments, ['url', 'ticket']) }) },
+    update: { verb: 'packs', presenter: 'reply-text', required: [], accepts: ['url', 'ticket'], hints: { ...WRITES, openWorld: true }, toPayload: (toolArguments) => ({ command: 'update', ...definedEntries(toolArguments, ['url', 'ticket']) }) },
   },
 };
 

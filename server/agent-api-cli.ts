@@ -9,7 +9,7 @@ import { resolveHookTarget } from '../session/core/hook-relay-core.ts';
 import { formatSessionLimits } from '../session/core/session-routes.ts';
 import { AgentNeedReply, AgentSecretsEnvReply } from '../shared/contracts/secrets.ts';
 import { AgentLimitsReply, AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import type { AgentApiVerb } from '../shared/contracts/session.ts';
+import { type AgentApiVerb, AgentStillRunningReply, STILL_RUNNING_VERBS } from '../shared/contracts/session.ts';
 import { Op, STEP_STATUSES, WhiteboardAgentReply } from '../shared/contracts/whiteboard.ts';
 import type { Board, BoardChange, BoardReview, Op as BoardOp } from '../shared/contracts/whiteboard.ts';
 import { layoutBoard } from '../shared/whiteboard-layout-core.ts';
@@ -298,6 +298,14 @@ async function postToAgentIngress({ endpoint, token, body, deadline = null }: Ag
   return postDirectly(post);
 }
 
+async function postUntilFinished(verb: AgentApiVerb, call: AgentIngressCall): Promise<AgentReply> {
+  const reply = await postToAgentIngress(call);
+  if (!STILL_RUNNING_VERBS.includes(verb) || !reply.hasSuccessStatus) return reply;
+  const stillRunning = AgentStillRunningReply.safeParse(parseJsonOrNull(reply.text));
+  if (!stillRunning.success) return reply;
+  return postUntilFinished(verb, { ...call, body: { ...call.body, ticket: stillRunning.data.ticket } });
+}
+
 async function sessionLimitsHelpLines({ timeoutMs = HELP_LIMITS_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<string[]> {
   const rawUrl = process.env[AGENT_URL_ENV];
   if (!rawUrl) return [];
@@ -542,7 +550,7 @@ async function runAgentApiCli(args: string[]): Promise<number> {
     console.error(target.error);
     return 1;
   }
-  const reply = await postToAgentIngress({ endpoint: target.endpoint, token: target.token, body });
+  const reply = await postUntilFinished(verb, { endpoint: target.endpoint, token: target.token, body });
   if (verb === 'whiteboard' && parsed.commandPath[1] === 'doc' && reply.hasSuccessStatus) return printDocText(reply.text);
   if (verb === 'whiteboard' && parsed.commandPath[1] === 'export' && reply.hasSuccessStatus && typeof parsed.values.out === 'string') return copyExportedBoard(reply.text, parsed.values.out);
   console.log(reply.text);
@@ -686,7 +694,7 @@ function sessionEndpoint(verb: AgentApiVerb): { ok: true; endpoint: URL; token: 
 async function askAgentApi(verb: AgentApiVerb, body: Record<string, unknown>): Promise<unknown> {
   const target = sessionEndpoint(verb);
   if (!target.ok) return { ok: false, error: target.error };
-  const reply = await postToAgentIngress({ endpoint: target.endpoint, token: target.token, body });
+  const reply = await postUntilFinished(verb, { endpoint: target.endpoint, token: target.token, body });
   return parseJsonOrNull(reply.text);
 }
 

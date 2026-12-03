@@ -32,9 +32,9 @@ import { createMemoryAdmission, createSpawnGate } from '../server/spawn-gate.ts'
 import { memoryReserveBytes } from '../server/core/memory-admission-core.ts';
 import { sessionIdFromBranch } from '../server/core/branch-gc-core.ts';
 import { createGitWorkspace } from '../server/git/git-workspace.ts';
-import { describePushLanding, REFUSAL_REASON } from '../server/core/agent-api-core.ts';
+import { describePushLanding, parseAgentVerb, REFUSAL_REASON } from '../server/core/agent-api-core.ts';
 import { SPAWNED_SESSIONS_DEFAULT } from '../shared/settings-ranges.ts';
-import { AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, AgentLimitsReply, AgentReadReply, AgentReviewDetailReply, AgentReviewsReply } from '../shared/contracts/session.ts';
+import { AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AGENT_URL_ENV, STILL_RUNNING_VERBS, AgentLimitsReply, AgentReadReply, AgentReviewDetailReply, AgentReviewsReply } from '../shared/contracts/session.ts';
 import { AgentWakeReply } from '../shared/contracts/wakes.ts';
 import { TeamReviewStatus } from '../shared/contracts/team-review.ts';
 import { createSessionEventWiring } from '../server/session/session-event-wiring.ts';
@@ -178,6 +178,15 @@ test('one Ctrl-C to the terminal reaches a command under secrets run once, so it
   process.kill(-wrapper.pid, 'SIGINT');
   const [exitCode] = await once(wrapper, 'exit');
   assert.equal(exitCode, 0, 'the command got one SIGINT and exited on its own');
+});
+
+test('exactly the still-running verbs answer a ticketed still-running reply and take that ticket back, so the CLI resends only where the server collects', () => {
+  const ticket = '3b241101-e2bb-4255-8caf-4136c566a962';
+  const stillRunningReply = { ok: true, finished: false, ticket, note: 'still running' };
+  const verbsAnsweringStillRunning = AGENT_API_VERBS.filter((verb) => AGENT_REPLY_SCHEMAS[verb].safeParse(stillRunningReply).success);
+  assert.deepEqual([...verbsAnsweringStillRunning].sort(), [...STILL_RUNNING_VERBS].sort());
+  const ticketedBodies: Record<string, Record<string, unknown>> = { push: { ticket }, checkout: { repo: 'owner/repo', ticket }, packs: { command: 'add', url: 'https://example.com/packs.git', ticket } };
+  for (const verb of STILL_RUNNING_VERBS) assert.equal(parseAgentVerb(verb, ticketedBodies[verb] ?? { ticket }).ok, true, `${verb} takes its ticket back`);
 });
 
 test('the board answers a session presenting its own agent token', async () => {

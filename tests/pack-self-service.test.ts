@@ -117,7 +117,7 @@ function selfServiceFixture() {
     session.destroy();
     fs.rmSync(homeDir, { recursive: true, force: true });
   };
-  return { homeDir, projectDir, bundledExamplesDir, packStore, packSources, newPackSources, session, packs, rowNamed, shownOnBoard, cleanUp };
+  return { homeDir, projectDir, bundledExamplesDir, packStore, packSources, newPackSources, session, wiring, packs, rowNamed, shownOnBoard, cleanUp };
 }
 
 test('an agent installs a pack, asks for approval and removes it, while only the operator approval and no agent command approves it', async () => {
@@ -892,6 +892,41 @@ test('an example enabled from the built-in Glimmervoid examples source follows a
     await waitFor(() => fixture.rowNamed('night-shift')?.version === 4, 'an examples folder that was gone for a while is watched again once it is back', 5000);
   } finally {
     restarted?.stop();
+    fixture.cleanUp();
+  }
+});
+
+test('a push that outlasts the reply wait answers with a ticket that only that push collects, as often as it asks, even after it settled, while a push without one after it starts a fresh landing', async (context) => {
+  const fixture = selfServiceFixture();
+  try {
+    let landingStarts = 0;
+    let finishLanding: (landing: { merged: true; base: string; pushed: true }) => void = () => {};
+    fixture.session.mergeAndContinue = () => {
+      landingStarts += 1;
+      return new Promise((resolve) => { finishLanding = resolve; });
+    };
+    Object.defineProperty(fixture.session, 'hasOwnWorktree', { get: () => true });
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const pushOutlastingTheWait = async () => {
+      const reply = fixture.wiring.handle(fixture.session, 'push', {});
+      await new Promise(setImmediate);
+      context.mock.timers.tick(45_000);
+      const body = (await reply).body as { ok: boolean; finished: boolean; ticket: string; note: string };
+      assert.deepEqual({ ...body, ticket: typeof body.ticket }, { ok: true, finished: false, ticket: 'string', note: 'the push is still landing; call push again with this ticket to get its outcome' });
+      return body.ticket;
+    };
+    const ticket = await pushOutlastingTheWait();
+    const collectWhoseCallerLeft = fixture.wiring.handle(fixture.session, 'push', { ticket });
+    finishLanding({ merged: true, base: 'main', pushed: true });
+    await collectWhoseCallerLeft;
+    await new Promise(setImmediate);
+    assert.equal((await fixture.wiring.handle(fixture.session, 'packs', { command: 'update', ticket })).status, 410);
+    assert.deepEqual((await fixture.wiring.handle(fixture.session, 'push', { ticket })).body, { ok: true, landedOn: 'main', pushed: true });
+    assert.deepEqual((await fixture.wiring.handle(fixture.session, 'push', { ticket })).body, { ok: true, landedOn: 'main', pushed: true });
+    assert.equal(landingStarts, 1);
+    await pushOutlastingTheWait();
+    assert.equal(landingStarts, 2);
+  } finally {
     fixture.cleanUp();
   }
 });

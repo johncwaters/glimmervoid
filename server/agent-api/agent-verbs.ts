@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { branchParentIdOf, ownerIdOf } from '../../shared/parent-link.ts';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { unsafeLaunchValueOf } from '../../shared/agent-models-core.ts';
 import { describeSessionLimits } from '../../session/core/session-routes.ts';
 import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
-import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
+import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
 import { REMOTE_URL_PATTERN, describePushLanding, describeUnpushedCloseRefusal, projectMyPrs, projectReviewDetail, projectReviews } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
@@ -37,7 +38,9 @@ import { checkCommand } from 'cc-safety-net/api';
 import { agentDoneCheckIdOf } from '../../shared/contracts/verification.ts';
 
 const UNUSABLE_DIRECTORY_RULE_ID = 'cwd.requested-unusable';
-const CHECK_REPLY_WAIT_LIMIT_MS = 45_000;
+const AGENT_REPLY_WAIT_LIMIT_MS = 45_000;
+const STILL_RUNNING_TICKET_KEEP_MS = 10 * 60_000;
+const UNKNOWN_TICKET_ERROR = 'that ticket is unknown here: it belongs to another call, or its work finished over 10 minutes ago; call again without a ticket to start anew';
 const CHECKOUT_DEADLINE_MS = 240_000;
 const CLONE_BY_HAND_HINT = 'clone it by hand, then run glimmervoid checkout <absolute path>';
 
@@ -93,10 +96,67 @@ function repoRelativeCodemapRequest(rootDir: string, request: AgentCodemapReques
   return request;
 }
 
+type WaitedOutcome<T> = { kind: 'finished'; value: T } | { kind: 'still-running'; ticket: string } | { kind: 'unknown-ticket' };
+type SettledCall<T> = { status: 'fulfilled'; value: T } | { status: 'rejected'; error: unknown };
+type RunStart = 'joins-a-running-run' | 'always-starts';
+
+interface WaitedRun {
+  key: string;
+  call: Promise<SettledCall<unknown>>;
+  phase: 'running' | 'settled';
+}
+
+function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
+  const runsByKey = new Map<string, WaitedRun>();
+  const runsByTicket = new Map<string, WaitedRun>();
+
+  function forgetTicketLater(ticket: string): void {
+    setTimeout(() => runsByTicket.delete(ticket), ticketKeepMs).unref();
+  }
+
+  function startRun(key: string, start: () => Promise<unknown>): WaitedRun {
+    const run: WaitedRun = {
+      key,
+      call: start().then((value): SettledCall<unknown> => ({ status: 'fulfilled', value }), (error: unknown): SettledCall<unknown> => ({ status: 'rejected', error })),
+      phase: 'running',
+    };
+    runsByKey.set(key, run);
+    void run.call.then(() => {
+      run.phase = 'settled';
+      if (runsByKey.get(key) === run) runsByKey.delete(key);
+      for (const [ticket, ticketRun] of runsByTicket) if (ticketRun === run) forgetTicketLater(ticket);
+    });
+    return run;
+  }
+
+  async function waitFor<T>(run: WaitedRun, ticket: string = crypto.randomUUID()): Promise<WaitedOutcome<T>> {
+    let waitTimer: ReturnType<typeof setTimeout> | undefined;
+    const waitLimit = new Promise<null>((resolve) => { waitTimer = setTimeout(() => resolve(null), waitLimitMs); });
+    const settled = await Promise.race([run.call, waitLimit]).finally(() => clearTimeout(waitTimer));
+    if (settled === null) {
+      runsByTicket.set(ticket, run);
+      if (run.phase === 'settled') forgetTicketLater(ticket);
+      return { kind: 'still-running', ticket };
+    }
+    if (settled.status === 'rejected') throw settled.error;
+    return { kind: 'finished', value: settled.value as T };
+  }
+
+  async function run<T>(key: string, ticket: string | undefined, runStart: RunStart, start: () => Promise<T>): Promise<WaitedOutcome<T>> {
+    const runningRun = runStart === 'joins-a-running-run' ? runsByKey.get(key) : undefined;
+    if (ticket === undefined) return waitFor<T>(runningRun ?? startRun(key, start));
+    const ticketRun = runsByTicket.get(ticket);
+    if (ticketRun === undefined || ticketRun.key !== key) return { kind: 'unknown-ticket' };
+    return waitFor<T>(ticketRun, ticket);
+  }
+
+  return { run };
+}
 
 function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn, describeMemoryShortfall }: AgentSpawner, wakes: WakeWiring, memory: MemoryStore) {
   const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, wargames: wargamesRunner, startWargames, startBranch, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionPreviews, verification, codemap, boardAsks } = runtime;
   const clonesByFolder = createKeyedSerialQueue();
+  const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const branchSpawns = createKeyedSerialQueue();
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
   const { noteEndCause, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, liveSessionOf, tellParent } = channels;
@@ -132,8 +192,11 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return { ok: true, ...describeSessionLimits(roleFactsOf(session)) };
   }
 
-  async function push(session: Session): Promise<AgentReplyOf<'push'>> {
-    return describePushLanding(await session.mergeAndContinue({ force: true }));
+  async function push(session: Session, { ticket }: AgentPushRequest): Promise<AgentReplyOf<'push'>> {
+    const landing = await waitedCalls.run(`push:${session.id}`, ticket, 'always-starts', () => session.mergeAndContinue({ force: true }));
+    if (landing.kind === 'unknown-ticket') return refusal(410, UNKNOWN_TICKET_ERROR);
+    if (landing.kind === 'still-running') return { status: 200, body: { ok: true, finished: false, ticket: landing.ticket, note: 'the push is still landing; call push again with this ticket to get its outcome' } };
+    return describePushLanding(landing.value);
   }
 
   function refusal(status: number, error: string): AgentRefusalReply {
@@ -174,7 +237,15 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (!operatorState) return refusal(503, 'packs are not available in this Glimmervoid');
     const packPath = request.path === undefined ? undefined : path.resolve(session.effectiveCwd(), request.path);
     if (request.command === 'preview' && packPath !== undefined) return previewPack(session, packPath);
-    const reply = await operatorState.readPacks({ ...request, ...(packPath === undefined ? {} : { path: packPath }) });
+    const packsRequest = { ...request, ...(packPath === undefined ? {} : { path: packPath }) };
+    const isSourceChange = request.command === 'add' || request.command === 'update';
+    if (isSourceChange) {
+      const changed = await waitedCalls.run(`packs:${request.command}:${request.url ?? ''}`, request.ticket, 'joins-a-running-run', () => operatorState.readPacks(packsRequest));
+      if (changed.kind === 'unknown-ticket') return refusal(410, UNKNOWN_TICKET_ERROR);
+      if (changed.kind === 'still-running') return { status: 200, body: { ok: true, finished: false, ticket: changed.ticket, note: `packs ${request.command} is still fetching; call packs ${request.command} again with ${request.url === undefined ? 'no url' : `url ${request.url}`} and this ticket to get its outcome` } };
+      return { status: 200, body: { ok: true, ...changed.value } };
+    }
+    const reply = await operatorState.readPacks(packsRequest);
     if (request.command !== 'request-approval') return { status: 200, body: { ok: true, ...reply } };
     if (reply.hasProblem) return refusal(409, reply.text);
     const raised = session.raiseAttention('agent', reply.text);
@@ -237,7 +308,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
 
   async function check(session: Session): Promise<AgentReplyOf<'check'>> {
     if (!verification) return refusal(503, 'checks are not available in this Glimmervoid');
-    const outcome = await verification.checkNow(session.id, CHECK_REPLY_WAIT_LIMIT_MS);
+    const outcome = await verification.checkNow(session.id, AGENT_REPLY_WAIT_LIMIT_MS);
     if (!outcome.ok) return refusal(409, outcome.reason);
     if (outcome.run === null) return { status: 200, body: { ok: true, finished: false, passed: false, lines: [], note: 'the checks are still running; call check again to wait for them' } };
     const textByCheckId = new Map(session.agentDoneLines.map((line, index) => [agentDoneCheckIdOf(index), line.text]));
@@ -497,7 +568,14 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     return resolveLocalCheckoutRepo(target.repo);
   }
 
-  async function checkout(session: Session, { repo }: AgentCheckoutRequest): Promise<AgentReplyOf<'checkout'>> {
+  async function checkout(session: Session, { repo, ticket }: AgentCheckoutRequest): Promise<AgentReplyOf<'checkout'>> {
+    const checkedOut = await waitedCalls.run(`checkout:${session.id}:${repo}`, ticket, 'joins-a-running-run', () => checkoutNow(session, repo));
+    if (checkedOut.kind === 'unknown-ticket') return refusal(410, UNKNOWN_TICKET_ERROR);
+    if (checkedOut.kind === 'still-running') return { status: 200, body: { ok: true, finished: false, ticket: checkedOut.ticket, note: `the checkout of ${repo} is still cloning; call checkout again with this ticket to get its outcome` } };
+    return checkedOut.value;
+  }
+
+  async function checkoutNow(session: Session, repo: string): Promise<AgentReplyOf<'checkout'>> {
     const resolved = await resolveCheckoutRepo(repo);
     if (!resolved.ok) return refusal(404, resolved.error);
     const checkoutRoot = configuredWorktreeRoot(config, resolved.repoPath);

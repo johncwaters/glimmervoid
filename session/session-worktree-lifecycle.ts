@@ -743,7 +743,20 @@ function createSessionWorktreeLifecycle({
     return { approvedHeadSha: signature.headSha };
   }
 
-  async function mergeWorktree(isolation?: GitIsolationOptions): Promise<MergeResult> {
+  let runningLanding: Promise<MergeResult> | null = null;
+
+  function oneLandingAtATime(land: () => Promise<MergeResult>): Promise<MergeResult> {
+    if (runningLanding) return Promise.resolve({ merged: false, refused: true, reason: "merge-in-progress" });
+    const landing = land();
+    runningLanding = landing;
+    return landing.finally(() => { runningLanding = null; });
+  }
+
+  function mergeWorktree(isolation?: GitIsolationOptions): Promise<MergeResult> {
+    return oneLandingAtATime(() => mergeWorktreeOnce(isolation));
+  }
+
+  async function mergeWorktreeOnce(isolation?: GitIsolationOptions): Promise<MergeResult> {
     if (!gitWorkspace || !lifecycleState.workspace) return { merged: false, refused: true, reason: "no-worktree" };
     const workspace = lifecycleState.workspace;
     if (isMerging()) return { merged: false, refused: true, reason: "merge-in-progress" };
@@ -757,7 +770,11 @@ function createSessionWorktreeLifecycle({
     return mergeResult;
   }
 
-  async function mergeAndContinue({ force = false }: { force?: boolean } = {}): Promise<MergeResult> {
+  function mergeAndContinue({ force = false }: { force?: boolean } = {}): Promise<MergeResult> {
+    return oneLandingAtATime(() => landOnce(force));
+  }
+
+  async function landOnce(force: boolean): Promise<MergeResult> {
     const session = port.state();
     if (session.isDestroyed) return { merged: false, refused: true, reason: "destroyed" };
     if (!gitWorkspace || !lifecycleState.workspace) return { merged: false, refused: true, reason: "no-worktree" };

@@ -259,6 +259,8 @@ export const SESSION_COMMANDS = [...CLI_SESSION_COMMANDS, 'show'] as const;
 export const AGENT_API_VERBS = [...CLI_SESSION_COMMANDS, 'limits', 'answer'] as const;
 export type AgentApiVerb = (typeof AGENT_API_VERBS)[number];
 
+export const STILL_RUNNING_VERBS: readonly AgentApiVerb[] = ['push', 'checkout', 'packs'];
+
 
 export const AgentSpawnRequest = z.object({
   prompt: z.string({ error: 'prompt must be a string' })
@@ -364,11 +366,14 @@ const AGENT_PACKS_COMMANDS = ['guide', 'check', 'list', 'install', 'preview', 's
 const PACK_FOLDER_COMMANDS: readonly string[] = ['check', 'install', 'preview'];
 const PACK_NAME_COMMANDS: readonly string[] = ['status', 'request-approval', 'remove'];
 
+const StillRunningTicket = z.uuid({ error: 'ticket must be the ticket a still-running reply gave' });
+
 export const AgentPacksRequest = z.object({
   command: z.enum(AGENT_PACKS_COMMANDS, { error: `command must be one of ${AGENT_PACKS_COMMANDS.join(', ')}` }),
   path: z.string({ error: 'path must be a string' }).min(1, { error: 'path must not be empty' }).max(4096, { error: 'path must be at most 4096 characters' }).optional(),
   name: z.string({ error: 'name must be a string' }).min(1, { error: 'name must not be empty' }).max(40, { error: 'a pack name is at most 40 characters' }).optional(),
   url: z.string({ error: 'url must be a string' }).min(1, { error: 'url must not be empty' }).max(500, { error: 'url must be at most 500 characters' }).optional(),
+  ticket: StillRunningTicket.optional(),
 }).strict()
   .refine((request) => !PACK_FOLDER_COMMANDS.includes(request.command) || request.path !== undefined, { error: 'check, install and preview need the path of a pack folder' })
   .refine((request) => !PACK_NAME_COMMANDS.includes(request.command) || request.name !== undefined, { error: 'status, request-approval and remove need the name of a pack' })
@@ -390,8 +395,11 @@ export const AgentWhyRequest = z.object({
   target: z.string({ error: 'target must be a string' }).min(1, { error: 'target must not be empty' }).max(4200, { error: 'target must be at most 4200 characters' }),
 }).strict();
 
+export const AgentPushRequest = z.object({ ticket: StillRunningTicket.optional() }).strict();
+
 export const AgentCheckoutRequest = z.object({
   repo: z.string({ error: 'repo must be a string' }).min(1, { error: 'repo must not be empty' }).max(4096, { error: 'repo must be at most 4096 characters' }),
+  ticket: StillRunningTicket.optional(),
 }).strict();
 
 export const AgentSettingsReply = z.union([
@@ -472,6 +480,8 @@ export const AgentRefusal = z.object({ ok: z.literal(false), error: z.string(), 
 
 const AgentOkReply = z.object({ ok: z.literal(true) }).strict();
 
+export const AgentStillRunningReply = z.object({ ok: z.literal(true), finished: z.literal(false), ticket: z.uuid(), note: z.string() }).strict();
+
 const AgentCheckReply = z.object({
   ok: z.literal(true),
   finished: z.boolean(),
@@ -481,7 +491,7 @@ const AgentCheckReply = z.object({
 }).strict();
 
 export const AGENT_REPLY_SCHEMAS = Object.freeze({
-  push: z.union([z.object({ ok: z.literal(true), landedOn: z.string().nullable(), pushed: z.boolean(), note: z.string().optional() }).strict(), AgentRefusal]),
+  push: z.union([z.object({ ok: z.literal(true), landedOn: z.string().nullable(), pushed: z.boolean(), note: z.string().optional() }).strict(), AgentStillRunningReply, AgentRefusal]),
   spawn: z.union([z.object({ ok: z.literal(true), sessionId: z.string(), name: z.string(), note: z.string() }).strict(), AgentRefusal]),
   send: z.union([AgentOkReply, AgentRefusal]),
   read: z.union([AgentReadReply, AgentRefusal]),
@@ -498,8 +508,8 @@ export const AGENT_REPLY_SCHEMAS = Object.freeze({
   settings: z.union([AgentSettingsReply, AgentRefusal]),
   why: z.union([z.object({ ok: z.literal(true), text: z.string() }).strict(), AgentRefusal]),
   whiteboard: z.union([WhiteboardAgentReply, AgentRefusal]),
-  checkout: z.union([z.object({ ok: z.literal(true), path: z.string(), branch: z.string() }).strict(), AgentRefusal]),
-  packs: z.union([z.object({ ok: z.literal(true), text: z.string(), hasProblem: z.boolean() }).strict(), AgentRefusal]),
+  checkout: z.union([z.object({ ok: z.literal(true), path: z.string(), branch: z.string() }).strict(), AgentStillRunningReply, AgentRefusal]),
+  packs: z.union([z.object({ ok: z.literal(true), text: z.string(), hasProblem: z.boolean() }).strict(), AgentStillRunningReply, AgentRefusal]),
   need: z.union([AgentNeedReply, AgentRefusal]),
   secrets: z.union([AgentSecretsEnvReply, AgentRefusal]),
   limits: z.union([AgentLimitsReply, AgentRefusal]),
@@ -535,6 +545,7 @@ export type AgentPacksRequest = z.infer<typeof AgentPacksRequest>;
 export type AgentWhyRequest = z.infer<typeof AgentWhyRequest>;
 export type AgentCommentsRequest = z.infer<typeof AgentCommentsRequest>;
 export type AgentCheckoutRequest = z.infer<typeof AgentCheckoutRequest>;
+export type AgentPushRequest = z.infer<typeof AgentPushRequest>;
 export type AgentSettingsReply = z.infer<typeof AgentSettingsReply>;
 export type AgentReviewsRequest = z.infer<typeof AgentReviewsRequest>;
 export type AgentReviewsReply = z.infer<typeof AgentReviewsReply>;

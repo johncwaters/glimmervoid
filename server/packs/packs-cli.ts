@@ -58,6 +58,10 @@ async function runViaRunningGlimmervoid(subcommand: string, body: Record<string,
     process.stderr.write(`glimmervoid packs ${subcommand}: ${reply.data.error}\n`);
     return 1;
   }
+  if (!('text' in reply.data)) {
+    process.stderr.write(`glimmervoid packs ${subcommand}: ${reply.data.note}\n`);
+    return 1;
+  }
   process.stdout.write(`${reply.data.text}\n`);
   return reply.data.hasProblem && subcommand !== 'list' ? 1 : 0;
 }

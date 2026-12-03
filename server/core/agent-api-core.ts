@@ -4,7 +4,7 @@ import type { z } from 'zod';
 
 import { pullRequestKeyFromReference } from '../../shared/contracts/control-messages.ts';
 import {
-  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentReviewsRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest,
+  AGENT_API_VERBS, AGENT_REPLY_SCHEMAS, AgentAnswerRequest, AgentAttentionRequest, AgentCloseRequest, AgentDoneRequest, AgentEditRequest, AgentPullRequestRequest, AgentReadRequest, AgentReviewsRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest, AgentWhyRequest, AgentCheckoutRequest, AgentCommentsRequest, AgentPacksRequest, AgentPushRequest,
 } from '../../shared/contracts/session.ts';
 import type { AgentApiVerb, SessionCommand, AgentPrsReply, AgentRefusal, AgentReplyBodyOf, AgentReviewDetailReply, AgentReviewsReply } from '../../shared/contracts/session.ts';
 import type { MyPrsSnapshot } from '../../shared/contracts/my-prs.ts';
@@ -66,7 +66,7 @@ interface AgentRequestByVerb {
   attention: AgentAttentionRequest;
   sessions: EmptyRequest;
   check: EmptyRequest;
-  push: EmptyRequest;
+  push: AgentPushRequest;
   edit: AgentEditRequest;
   done: AgentDoneRequest;
   limits: EmptyRequest;
@@ -220,7 +220,7 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   attention: bodyParser(AgentAttentionRequest),
   sessions: parseEmptyBody,
   check: parseEmptyBody,
-  push: parseEmptyBody,
+  push: bodyParser(AgentPushRequest),
   edit: bodyParser(AgentEditRequest),
   done: bodyParser(AgentDoneRequest),
   limits: parseEmptyBody,
