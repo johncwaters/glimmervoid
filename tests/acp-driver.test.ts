@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createAcpDriver } from "../session/drivers/acp-driver.ts";
 import { questionAnswerOf, questionFormOf } from "../session/core/acp-ask-core.ts";
+import { agentErrorTextOf } from "../session/core/acp-driver-core.ts";
 import { createConfigStore } from "../server/config-store.ts";
 import { createSessionEventWiring } from "../server/session/session-event-wiring.ts";
 import { pickAutoResume } from "../session/core/auto-resume.ts";
@@ -355,6 +356,10 @@ input.on("line", (line) => {
     return;
   }
   if (message.method === "session/new") {
+    if (mode === "account-error") {
+      send({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: "Authentication required for account probe-user@example.test (also j\u00f6hn@ex\u00e4mple.de, users/probe.two%40example.test) with key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA, ?key=\u0041IzaSyD-abcdefghijklmnopqrstuvwxyz01234 and token ya29.c.c0ASRK0GaZx1yQ8mN3pL7vB2wK9hT4jR6sD1fG5hJ8kL0zXcVbNm, owner patrick.o'brien@example.test, open https://auth.example.test/authorize?redirect_uri=https%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback%26login_hint%3Dencoded.person%40example.test&x=1, twice.encoded%2540example.test, wide\uFF20example.test" } });
+      return;
+    }
     send({ jsonrpc: "2.0", id: message.id, result: { sessionId: reportedId } });
     return;
   }
@@ -369,7 +374,7 @@ input.on("line", (line) => {
 });
 `;
 
-function stubAcpChoice(mode: "new" | "no-load" | "refuse-load" | "hang-load", reportedId = "stub-session-1234") {
+function stubAcpChoice(mode: "new" | "no-load" | "refuse-load" | "hang-load" | "account-error", reportedId = "stub-session-1234") {
   return {
     kind: "acp" as const,
     command: { file: process.execPath, args: ["--input-type=module", "-e", STUB_ACP_AGENT_SCRIPT, "--", mode, reportedId] },
@@ -1129,6 +1134,35 @@ test("ACP session passes Claude clean-home, pack plugins, and pack context syste
   }
 });
 
+test("an ACP agent error naming the account email or a key reaches no driver event or log line", { timeout: 30_000 }, async () => {
+  const reaper = createSessionProcessReaper({
+    platform: process.platform,
+    killProc: (args, options, callback) => execFile("taskkill", args, options, callback),
+    signalProc: (pid, signal) => process.kill(pid, signal),
+    stopScope: async () => {},
+    port: { isDestroyed: () => false, emitError: (error) => assert.fail(String(error)) },
+  });
+  const driver = createAcpDriver({ clientName: "glimmervoid", clientVersion: "test", mcpServers: [], killTree: (pid) => reaper.kill(pid) });
+  const events: DriverEvent[] = [];
+  const consoleCapture = captureConsole();
+  const exited = new Promise<void>((resolve) => {
+    driver.subscribe((event) => {
+      events.push(event);
+      if (event.kind === "exit") resolve();
+    });
+  });
+  const erroringAgent = stubAcpChoice("account-error").command;
+  driver.start({ file: erroringAgent.file, args: erroringAgent.args, cwd: ROOT, env: process.env, scopeUnit: null, resumeAgentSessionId: null });
+  await exited.finally(() => consoleCapture.restore());
+  const failure = events.find((event) => event.kind === "failure");
+  assert.match(failure?.kind === "failure" ? failure.message : "", /Authentication required for account/);
+  const surfaced = `${JSON.stringify(events)}\n${consoleCapture.text()}`;
+  assert.equal(surfaced.includes("probe-user@example.test"), false, "the account email reached a driver event or a log line");
+  for (const secret of ["sk-ant-api03-AAAA", "AIzaSyD-abcdef", "ya29.c.c0ASRK", "ex\u00e4mple.de", "probe.two%40", "o'brien", "encoded.person", "twice.encoded", "wide\uFF20"]) {
+    assert.equal(surfaced.includes(secret), false, `${secret} reached a driver event or a log line`);
+  }
+});
+
 test("an ACP question option whose title has surrounding spaces is answerable by the label the operator was shown", () => {
   const form = questionFormOf("claude-code", {
     message: "Proceed?",
@@ -1138,4 +1172,13 @@ test("an ACP question option whose title has surrounding spaces is answerable by
   const shownLabel = form.questions[0].options[0].label;
   const answer = questionAnswerOf(form, { [form.questions[0].question]: shownLabel });
   assert.deepEqual(answer, { action: "accept", content: { pick: "yes" } });
+});
+
+test("a long ACP agent error is cut outside a quoted secret, so no word of the secret shows", () => {
+  for (const offset of [4060, 4070, 4080, 4090]) {
+    const shown = agentErrorTextOf(new Error(`${"x ".repeat(offset / 2)}password: "correct horse battery staple" tail${" z".repeat(3000)}`));
+    assert.equal(/horse|battery|staple/.test(shown), false, `a word of the secret showed when it started at ${offset}`);
+  }
+  const shownPastScan = agentErrorTextOf(new Error(`${"x ".repeat(2000)}password="${"SECRETWORD ".repeat(1500)}" tail`));
+  assert.equal(shownPastScan.includes("SECRETWORD"), false, "a word of a quoted secret closing past the scan window showed");
 });

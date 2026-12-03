@@ -12,7 +12,6 @@ import { glimmervoidHomeDir } from "../../server/core/config-path-core.ts";
 import { ADAPTER_SCRIPT_RUN_ENTRY } from "../../server/core/runtime-paths.ts";
 import { scriptLaunch } from "../../server/runtime-paths.ts";
 import { isScriptFileName } from "../../shared/contracts/pinned-archive.ts";
-import { errorMessage } from "../../shared/text.ts";
 import {
   CODEX_HOOKS_LIST_METHOD,
   CODEX_HOOKS_TRUST_METHOD,
@@ -21,6 +20,7 @@ import {
   acpSaneYoloMetaFor,
   acpSessionMetaFor,
   acpSpawnEnvFor,
+  agentErrorTextOf,
   classifyAcpPromptError,
   decideAcpSend,
   doesUpdateConfirmPrompt,
@@ -154,7 +154,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
 
   function reportFailure(generation: number, stage: DriverFailureStage, error: unknown): void {
     if (generation !== runGeneration || phase === "closed") return;
-    emit({ kind: "failure", stage, message: errorMessage(error) });
+    emit({ kind: "failure", stage, message: agentErrorTextOf(error) });
   }
 
   function confirmActivePrompt(): void {
@@ -188,7 +188,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
         const decision = classifyAcpPromptError({
           isRequestError: error instanceof RequestError,
           isConnectionAlive: phase === "ready",
-          message: errorMessage(error),
+          message: agentErrorTextOf(error),
         });
         isPromptOpen = false;
         dropActivePrompt(decision.failureMessage ?? undefined);
@@ -218,7 +218,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
       console.warn("[acp-driver] Codex did not confirm trust for the Sane YOLO hook; reporting Sane YOLO off");
       return false;
     } catch (error: unknown) {
-      console.warn(`[acp-driver] failed to trust Codex Sane YOLO hook: ${errorMessage(error)}`);
+      console.warn(`[acp-driver] failed to trust Codex Sane YOLO hook: ${agentErrorTextOf(error)}`);
       return false;
     }
   }
@@ -255,7 +255,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
           currentConfigOptions = updated.configOptions;
         }
       } catch (error: unknown) {
-        console.warn(`[acp-driver] failed to set ${category} option "${plan.configId}" to "${plan.value}" on ${agentId}: ${errorMessage(error)}`);
+        console.warn(`[acp-driver] failed to set ${category} option "${plan.configId}" to "${plan.value}" on ${agentId}: ${agentErrorTextOf(error)}`);
       }
     }
   }
@@ -327,7 +327,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
       ? await activeConnection.agent.request(methods.agent.session.setMode, { sessionId: openedSessionId, modeId: modePlan.modeId })
         .then(() => "confirmed" as const)
         .catch((error: unknown) => {
-          console.warn(`[acp-driver] failed to set mode "${modePlan.modeId}" on ${agentId}: ${errorMessage(error)}`);
+          console.warn(`[acp-driver] failed to set mode "${modePlan.modeId}" on ${agentId}: ${agentErrorTextOf(error)}`);
           return "unconfirmed" as const;
         })
       : modePlan.kind === "already-asking" ? "confirmed" as const : "unconfirmed" as const;

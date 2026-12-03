@@ -2,6 +2,8 @@ import type { ClientCapabilities, CreateElicitationRequest, InitializeRequest, I
 import { z } from "zod";
 import { EFFORT_OPTION_ID } from "../../shared/agent-models-core.ts";
 import { isRecord } from "../../shared/coerce.ts";
+import { findSecretRanges, maskSecrets } from "../../shared/secret-patterns.ts";
+import { errorMessage } from "../../shared/text.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 import { AGENT_URL_ENV, GIT_CREDENTIAL_URL_ENV, SIGN_URL_ENV } from "../../shared/contracts/session.ts";
 import type { DeliverOptions, DeliveryOutcome } from "./input-delivery-core.ts";
@@ -353,6 +355,43 @@ function decideAcpSend(facts: AcpSendFacts, options: DeliverOptions): AcpSendDec
   return { action: "prompt", outcome: { ok: true, kind: "pasted" } };
 }
 
+const AGENT_ERROR_TEXT_MAX_LENGTH = 4096;
+const TOOLONG_AGENT_ERROR_TEXT = "the agent's error was too long to show";
+const TOKEN_DELIMITERS = "\\s\"`<>()\\[\\]{},;";
+const PERCENT_ENCODED = (hexDigits: string): string => `%(?:25)*${hexDigits}`;
+const EMAIL_SEPARATOR = `(?:[@\\uFF20]|${PERCENT_ENCODED("40")})`;
+const DOMAIN_DOT = `(?:[.\\uFF0E\\u3002\\uFF61]|${PERCENT_ENCODED("2[eE]")})`;
+const DOMAIN_LABEL = "[\\p{L}\\p{N}_-]+";
+const EMAIL_BEARING_TOKEN_PATTERN = new RegExp(`(?<=^|[${TOKEN_DELIMITERS}])[^${TOKEN_DELIMITERS}]*${EMAIL_SEPARATOR}${DOMAIN_LABEL}(?:${DOMAIN_DOT}${DOMAIN_LABEL})*${DOMAIN_DOT}\\p{L}{2,}[^${TOKEN_DELIMITERS}]*`, "giu");
+const AGENT_ERROR_TEXT_SCANNED_LENGTH = 16384;
+const LAST_WHOLE_TOKEN_END_PATTERN = new RegExp(`[${TOKEN_DELIMITERS}][^${TOKEN_DELIMITERS}]*$`, "u");
+
+function lastTokenEndAtOrBefore(text: string, position: number): number {
+  return text.slice(0, position + 1).search(LAST_WHOLE_TOKEN_END_PATTERN);
+}
+
+function cutPointOutsideSecrets(text: string): number {
+  const secretRanges = findSecretRanges(text);
+  let cutPoint = lastTokenEndAtOrBefore(text, AGENT_ERROR_TEXT_MAX_LENGTH);
+  let straddledRange = secretRanges.find((range) => range.start < cutPoint && range.end > cutPoint);
+  while (cutPoint > 0 && straddledRange !== undefined) {
+    cutPoint = lastTokenEndAtOrBefore(text, straddledRange.start - 1);
+    straddledRange = secretRanges.find((range) => range.start < cutPoint && range.end > cutPoint);
+  }
+  return cutPoint;
+}
+
+function wholeTokensWithinLimit(text: string): string {
+  if (text.length <= AGENT_ERROR_TEXT_MAX_LENGTH) return text;
+  if (text.length > AGENT_ERROR_TEXT_SCANNED_LENGTH) return TOOLONG_AGENT_ERROR_TEXT;
+  const cutPoint = cutPointOutsideSecrets(text);
+  return cutPoint > 0 ? text.slice(0, cutPoint) : TOOLONG_AGENT_ERROR_TEXT;
+}
+
+function agentErrorTextOf(error: unknown): string {
+  return maskSecrets(wholeTokensWithinLimit(errorMessage(error))).replace(EMAIL_BEARING_TOKEN_PATTERN, "<email>");
+}
+
 function classifyAcpPromptError(facts: AcpPromptErrorFacts): AcpPromptErrorDecision {
   if (facts.isRequestError && facts.isConnectionAlive) {
     return { action: "end-turn", settlement: "dropped", failureMessage: facts.message };
@@ -430,6 +469,7 @@ export {
   acpSaneYoloMetaFor,
   acpSessionMetaFor,
   acpSpawnEnvFor,
+  agentErrorTextOf,
   classifyAcpPromptError,
   decideAcpSend,
   doesUpdateConfirmPrompt,

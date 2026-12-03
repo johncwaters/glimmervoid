@@ -16,6 +16,9 @@ const SECRET_SHAPE_PATTERNS = [
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\bsk-ant-[A-Za-z0-9_-]{20,}/g,
   /\bsk-[A-Za-z0-9_-]{20,}/g,
+  /\bAIza[0-9A-Za-z_-]{35}/g,
+  /\bya29\.[0-9A-Za-z._-]{20,}/g,
+  /\b1\/\/0[0-9A-Za-z_-]{20,}/g,
   /\bph[cx]_[A-Za-z0-9]{20,}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
   /\beyJ[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{4,}/g,
@@ -90,7 +93,7 @@ function mergeOverlapping(ranges: SecretRange[]): SecretRange[] {
   return merged;
 }
 
-function findSecretRanges(text: string): SecretRange[] {
+export function findSecretRanges(text: string): SecretRange[] {
   const querySpans = matchSpans(text, QUERY_VALUE_PATTERN);
   const spans = [
     ...querySpans,
