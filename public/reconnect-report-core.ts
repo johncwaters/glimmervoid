@@ -14,7 +14,7 @@ export interface AdoptedHandshake {
   attempts: number;
 }
 
-const SOCKET_DROPPING_ACTIONS: ReadonlySet<ConnectionAction['kind']> = new Set(['replace-control', 'race-control', 'close-sockets']);
+const SOCKET_DROPPING_ACTIONS: ReadonlySet<ConnectionAction['kind']> = new Set(['replace-control', 'race-control', 'race-live-control', 'close-sockets']);
 
 const TRIGGER_BY_EVENT: Partial<Record<ConnectionEvent['kind'], ReconnectTrigger>> = {
   shown: 'long-hide',

@@ -57,6 +57,8 @@ interface ControlClient {
   abandon(): void;
   reconnectNow(): void;
   raceHandshake(): void;
+  raceLiveSocket(): void;
+  dropLiveSocketRace(): void;
   send(msg: Record<string, unknown>): boolean;
   request(type: string, payload?: Record<string, unknown>, options?: ControlRequestOptions): Promise<ServerMessage>;
 }
@@ -80,6 +82,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   let lastSeq = 0;
   let isAbandoned = false;
   let isTokenFetchPending = false;
+  let liveSocketUnderChallenge: WebSocket | null = null;
   const pendingRequests = new Map<string, PendingRequest>();
   const handshakeRace = createHandshakeRace<WebSocket>((attempt) => attempt.close());
 
@@ -175,6 +178,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   function abandon() {
     const abandonedSocket = controlWs;
     controlWs = null;
+    liveSocketUnderChallenge = null;
     isAbandoned = true;
     clearControlRetryTimer();
     handshakeRace.closeAll();
@@ -190,8 +194,20 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   }
 
   function raceHandshake() {
-    if (isAbandoned || controlWs !== null) return;
+    if (isAbandoned) return;
+    if (controlWs !== null && controlWs !== liveSocketUnderChallenge) return;
     connect();
+  }
+
+  function raceLiveSocket() {
+    if (isAbandoned) return;
+    liveSocketUnderChallenge = controlWs;
+    connect();
+  }
+
+  function dropLiveSocketRace() {
+    liveSocketUnderChallenge = null;
+    handshakeRace.closeAll();
   }
 
   function receive(ws: WebSocket, event: MessageEvent<string>) {
@@ -258,7 +274,10 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     ws.addEventListener('open', () => {
       const attempts = handshakeRace.adopt(ws);
       if (attempts === null) return;
+      const supersededSocket = controlWs;
       controlWs = ws;
+      liveSocketUnderChallenge = null;
+      supersededSocket?.close();
       hasEverOpened = true;
       controlRetryAttempt = 0;
       resendPendingRequests(ws);
@@ -273,10 +292,11 @@ function createControlClient(options: ControlClientOptions): ControlClient {
       const wasRacing = handshakeRace.isRacing(ws);
       if (wasRacing && handshakeRace.drop(ws) > 0) return;
       if (!wasRacing && controlWs !== ws) return;
+      if (!hasEverOpened) clearPageToken();
+      if (wasRacing && controlWs !== null && controlWs === liveSocketUnderChallenge) return;
       controlWs = null;
       holdPendingRequests();
 
-      if (!hasEverOpened) clearPageToken();
       options.onStateChange?.('disconnected', 'Reconnecting');
       options.onSocketChange?.('closed');
       const retryDelayMs = nextReconnectDelayMs(controlRetryAttempt);
@@ -285,7 +305,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     });
   }
 
-  return { connect, abandon, reconnectNow, raceHandshake, send, request };
+  return { connect, abandon, reconnectNow, raceHandshake, raceLiveSocket, dropLiveSocketRace, send, request };
 }
 
 let _messageHandler: ControlMessageHandler | null = null;
@@ -373,6 +393,14 @@ export function replaceControlSocket() {
 
 export function raceControlHandshake() {
   localClient.raceHandshake();
+}
+
+export function raceLiveControlSocket() {
+  localClient.raceLiveSocket();
+}
+
+export function dropLiveControlRace() {
+  localClient.dropLiveSocketRace();
 }
 
 export function probeControl(deadlineMs: number, isAnnounced: boolean): Promise<boolean> {

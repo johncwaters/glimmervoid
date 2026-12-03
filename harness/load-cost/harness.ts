@@ -722,17 +722,25 @@ async function measureControlRetryGap(watch: WakeVisit['watch']): Promise<number
 }
 
 const SLOW_HANDSHAKE_DELAY_MS = 2500;
+const WAKE_SETTLE_MS = 3000;
+
+async function failIfAnySocketReplaced(watch: WakeVisit['watch']): Promise<number> {
+  await sleep(WAKE_SETTLE_MS);
+  const openedPaths = (await watch.socketMomentsSinceArm()).filter((socketMoment) => socketMoment.moment === 'open').map((socketMoment) => socketMoment.path);
+  if (openedPaths.length > 0) throw new Error(`a wake with a working connection replaced its sockets: ${openedPaths.join(', ')}`);
+  return 0;
+}
 
 const WAKE_CASES: WakeCase[] = [
   {
     id: 'healthy',
-    detail: 'hidden 20 s, connection still working, ms to shown terminal live',
-    boundMs: 1500,
+    detail: 'hidden 20 s, connection still working; fails if any socket reopens',
+    boundMs: 0,
     async measure({ watch, hide, show }) {
       await hide();
       await sleep(WAKE_HIDDEN_MS);
       await show();
-      return waitForFullScrollbackArrived(watch, 'the shown terminal did not come back after a healthy wake');
+      return failIfAnySocketReplaced(watch);
     },
   },
   {

@@ -27,6 +27,8 @@ export type ConnectionAction =
   | { kind: 'probe-control'; deadlineMs: number; isAnnounced: boolean }
   | { kind: 'replace-control' }
   | { kind: 'race-control' }
+  | { kind: 'race-live-control' }
+  | { kind: 'drop-control-race' }
   | { kind: 'close-sockets' }
   | { kind: 'reconnect-shown-terminals' }
   | { kind: 'hold-input' }
@@ -41,6 +43,7 @@ export interface SupervisorState {
   isVisible: boolean;
   isFrozen: boolean;
   isProbing: boolean;
+  isRacingLiveControl: boolean;
   isReplacing: boolean;
   isCheckingWake: boolean;
   isTenantWaking: boolean;
@@ -65,6 +68,12 @@ function probe(state: SupervisorState, deadlineMs: number, isAnnounced: boolean)
   return { state: { ...state, isProbing: true }, actions };
 }
 
+function raceLiveControl(state: SupervisorState): Decision {
+  const probed = probe(state, WAKE_PROBE_DEADLINE_MS, true);
+  if (probed.actions.length === 0) return replaceEverything(state);
+  return { state: { ...probed.state, isRacingLiveControl: true }, actions: [...probed.actions, { kind: 'race-live-control' }] };
+}
+
 function heartbeatWhileVisible(state: SupervisorState): ConnectionAction[] {
   return state.isVisible ? [{ kind: 'schedule-heartbeat', inMs: HEARTBEAT_INTERVAL_MS }] : [];
 }
@@ -81,7 +90,7 @@ function decideTenantWakeStatus(state: SupervisorState, status: TenantWakeStatus
   if (status === 'waking' && state.isTenantWaking) return { state: checkedState, actions: [NEXT_WAKE_CHECK] };
   if (status === 'waking') {
     return {
-      state: { ...checkedState, isTenantWaking: true, isProbing: false, isReplacing: false },
+      state: { ...checkedState, isTenantWaking: true, isProbing: false, isRacingLiveControl: false, isReplacing: false },
       actions: [{ kind: 'show-tenant-waking', isWaking: true }, { kind: 'cancel-heartbeat' }, { kind: 'close-sockets' }, NEXT_WAKE_CHECK],
     };
   }
@@ -116,14 +125,14 @@ export function decideConnectionActions(state: SupervisorState, event: Connectio
   switch (event.kind) {
     case 'shown': {
       const shownState = { ...state, isVisible: true };
-      if (event.hiddenForMs > LONG_HIDE_MS) return replaceEverything(shownState);
+      if (event.hiddenForMs > LONG_HIDE_MS) return raceLiveControl(shownState);
       return probe(shownState, WAKE_PROBE_DEADLINE_MS, true);
     }
     case 'hidden':
       return { state: { ...state, isVisible: false }, actions: [{ kind: 'cancel-heartbeat' }] };
     case 'frozen':
       return {
-        state: { ...state, isFrozen: true, isProbing: false, isReplacing: false },
+        state: { ...state, isFrozen: true, isProbing: false, isRacingLiveControl: false, isReplacing: false },
         actions: [{ kind: 'cancel-heartbeat' }, { kind: 'close-sockets' }],
       };
     case 'resumed':
@@ -138,15 +147,18 @@ export function decideConnectionActions(state: SupervisorState, event: Connectio
       return probe(state, HEARTBEAT_DEADLINE_MS, false);
     case 'pong':
       if (state.isFrozen) return { state: { ...state, isProbing: false }, actions: [{ kind: 'release-input' }] };
+      if (state.isRacingLiveControl) return { state: { ...state, isProbing: false, isRacingLiveControl: false }, actions: [{ kind: 'drop-control-race' }, { kind: 'release-input' }, ...heartbeatWhileVisible(state)] };
       return { state: { ...state, isProbing: false }, actions: [{ kind: 'release-input' }, ...heartbeatWhileVisible(state)] };
     case 'pong-missed': {
       if (state.isFrozen) return { state: { ...state, isProbing: false }, actions: [{ kind: 'release-input' }] };
+      if (state.isRacingLiveControl) return { state: { ...state, isProbing: false, isRacingLiveControl: false, isReplacing: true }, actions: [{ kind: 'reconnect-shown-terminals' }, { kind: 'release-input' }] };
       const replaced = replaceEverything({ ...state, isProbing: false });
       return { state: replaced.state, actions: [...replaced.actions, { kind: 'release-input' }] };
     }
     case 'handshake-overdue':
       return checkWake({ ...state, isReplacing: true }, [{ kind: 'race-control' }]);
     case 'control-opened':
+      if (state.isRacingLiveControl) return { state: { ...state, isReplacing: false, isRacingLiveControl: false }, actions: [{ kind: 'reconnect-shown-terminals' }, ...heartbeatWhileVisible(state)] };
       return { state: { ...state, isReplacing: false }, actions: heartbeatWhileVisible(state) };
     case 'control-closed':
       return checkWake({ ...state, isReplacing: false }, [{ kind: 'cancel-heartbeat' }]);

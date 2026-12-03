@@ -1,6 +1,6 @@
 import { HANDSHAKE_DEADLINE_MS, decideConnectionActions } from './connection-supervisor-core.ts';
 import type { ConnectionAction, ConnectionEvent, SupervisorState, TenantWakeStatus } from './connection-supervisor-core.ts';
-import { abandonControlSocket, onControlSocketChange, probeControl, raceControlHandshake, readLastAdoptedHandshake, replaceControlSocket, reportDashboardTelemetry } from './control-ws.ts';
+import { abandonControlSocket, dropLiveControlRace, onControlSocketChange, probeControl, raceControlHandshake, raceLiveControlSocket, readLastAdoptedHandshake, replaceControlSocket, reportDashboardTelemetry } from './control-ws.ts';
 import { noteOutageStart, reportRecovery } from './reconnect-report-core.ts';
 import type { Outage } from './reconnect-report-core.ts';
 import { offlinePageKind } from './offline-page-kind-core.ts';
@@ -11,7 +11,7 @@ import { closeEveryTerminalUntilShown, reconnectShownTerminals } from './session
 import { clock } from '#shared/clock.ts';
 import { DOORMAN_WAKE_POLL_HEADER, DoormanWakeStatus } from '#shared/contracts/doorman.ts';
 
-let supervisorState: SupervisorState = { isVisible: document.visibilityState === 'visible', isFrozen: false, isProbing: false, isReplacing: false, isCheckingWake: false, isTenantWaking: false };
+let supervisorState: SupervisorState = { isVisible: document.visibilityState === 'visible', isFrozen: false, isProbing: false, isRacingLiveControl: false, isReplacing: false, isCheckingWake: false, isTenantWaking: false };
 let hiddenSinceMs = document.visibilityState === 'visible' ? null : clock.nowMs();
 let heartbeatTimer: number | null = null;
 let handshakeTimer: number | null = null;
@@ -70,6 +70,14 @@ function runConnectionAction(action: ConnectionAction) {
       return;
     case 'race-control':
       raceControlHandshake();
+      return;
+    case 'race-live-control':
+      raceLiveControlSocket();
+      return;
+    case 'drop-control-race':
+      currentOutage = null;
+      cancelHandshakeDeadline();
+      dropLiveControlRace();
       return;
     case 'close-sockets':
       cancelHandshakeDeadline();
