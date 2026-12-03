@@ -2267,22 +2267,27 @@ test('a draft the operator stages at an idle parent holds off the wake so a stop
   }
 });
 
-test('the fourth live child is refused and a child exiting frees its slot', async () => {
+test('the fourth live child starts with advice to queue work, and a child exiting brings the count back under the setting', async () => {
   const fixture = wiringFixture();
+  const adviceOf = (reply: { body: unknown }) => (reply.body as { advice?: string }).advice;
   try {
     for (let index = 0; index < SPAWNED_SESSIONS_DEFAULT; index += 1) {
       const reply = await fixture.spawn(fixture.parent, { prompt: `slice ${index}` });
       assert.equal(reply.status, 200, `child ${index}`);
+      assert.equal(adviceOf(reply), undefined, `child ${index} is within the setting`);
     }
-    const refused = await fixture.spawn(fixture.parent, { prompt: 'one too many' });
-    assert.equal(refused.status, 429);
-    assert.equal(fixture.created.length, SPAWNED_SESSIONS_DEFAULT);
+    const crowded = await fixture.spawn(fixture.parent, { prompt: 'one more' });
+    assert.equal(crowded.status, 200);
+    assert.match(adviceOf(crowded) ?? '', /4 spawned sessions are live now, past the 3 that spawnedSessionsMax recommends: queue further work/);
+    assert.equal(fixture.created.length, SPAWNED_SESSIONS_DEFAULT + 1);
 
     fixture.created[0].emit('exit');
+    fixture.created[1].emit('exit');
     assert.equal(fixture.parent.agentSpawnBudget().liveChildren, SPAWNED_SESSIONS_DEFAULT - 1);
-    const admitted = await fixture.spawn(fixture.parent, { prompt: 'refilling the slot' });
+    const admitted = await fixture.spawn(fixture.parent, { prompt: 'back under the setting' });
     assert.equal(admitted.status, 200);
-    assert.equal(fixture.parent.agentSpawnBudget().lifetimeSpawns, SPAWNED_SESSIONS_DEFAULT + 1);
+    assert.equal(adviceOf(admitted), undefined);
+    assert.equal(fixture.parent.agentSpawnBudget().lifetimeSpawns, SPAWNED_SESSIONS_DEFAULT + 2);
   } finally {
     fixture.destroyAll();
   }

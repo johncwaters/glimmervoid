@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Spawning past the live-session setting recommends instead of refusing.** A session, or the Studio Orchestrator, that already has `spawnedSessionsMax` sessions or branches live can still start another; the spawn reply carries advice to queue further work in a live session or wait for one to finish. The in-flight and lifetime spawn limits and the memory and budget holds still stop a spawn.
 - **Agents explain issues on the board.** When an agent explains a bug, a review finding or a design, Glimmervoid now asks it to lay each issue out as its own section on the board, with the failure, a proof box holding the real output, and the fix, each marked with its role, instead of a wall of chat text.
 - **Board boxes can say what role they play.** A box an agent marks as a contract, proof, fix, failure, caveat, ghost, external, agent or system draws with that role's icon and color, and the board legend names each role in use, so the same picture means the same thing on every board. Board files now save as version 6, so an older Glimmervoid says a file is from another version instead of refusing it as damaged.
 - **Agents show UI work before and after on the board.** When an agent changes how a UI looks, Glimmervoid now asks it to capture the same view before and after and put both pictures side by side on your board, with no skill or rule of your own needed; a new screen gets an After picture only.

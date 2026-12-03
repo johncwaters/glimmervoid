@@ -25,7 +25,7 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
   },
   {
     id: 'spawned-sessions-max', path: 'spawnedSessionsMax', title: 'Spawned sessions per session', group: 'machine-sessions',
-    description: 'Most sessions one session may have spawned and live at once; a spawn past it is refused.',
+    description: 'Most sessions one session should have spawned and live at once; a spawn past it still starts, and its reply recommends queueing work until one finishes.',
     control: 'number', range: SPAWNED_SESSIONS_RANGE, unit: SESSIONS, keywords: ['spawn', 'children', 'child sessions', 'parallel', 'agent api'], defaultValue: SPAWNED_SESSIONS_DEFAULT, takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
   },
   {

@@ -9,7 +9,7 @@ import type { SessionRoleFacts } from '../../session/core/session-routes.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { AgentAnswerRequest, AgentCheckoutRequest, AgentAttentionReply, AgentAttentionRequest, AgentBoardRow, AgentCloseRequest, AgentCommentsRequest, AgentDoneRequest, AgentEditRequest, AgentLimitsReply, AgentPacksRequest, AgentPushRequest, AgentReadRequest, AgentSendRequest, AgentSettingsRequest, AgentSpawnRequest } from '../../shared/contracts/session.ts';
 import { manualPrLink } from '../../session/core/session-pr-links-core.ts';
-import { REMOTE_URL_PATTERN, describePushLanding, describeUnpushedCloseRefusal, projectMyPrs, projectReviewDetail, projectReviews } from '../core/agent-api-core.ts';
+import { REMOTE_URL_PATTERN, crowdedSpawnNote, describePushLanding, describeUnpushedCloseRefusal, projectMyPrs, projectReviewDetail, projectReviews } from '../core/agent-api-core.ts';
 import { parseChannelReadCursor } from '../core/child-channel-core.ts';
 import { openComments } from '../review/review-state-core.ts';
 import type { AgentRefusalReply, AgentReplyOf } from '../core/agent-api-core.ts';
@@ -374,7 +374,8 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const outcome = await spawn(session, request);
     if (!outcome.ok) return { status: outcome.status, body: { ok: false, error: outcome.error } };
     const note = `this session owns ${outcome.name} until the task is done: glimmervoid read ${outcome.sessionId} reads its messages, glimmervoid send ${outcome.sessionId} <text> steers it, and glimmervoid close ${outcome.sessionId} ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you add --discard`;
-    return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note } };
+    const advice = crowdedSpawnNote(session.agentSpawnBudget().liveChildren, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'spawned sessions');
+    return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note, ...(advice ? { advice } : {}) } };
   }
 
   async function branchSpawnReply(orchestrator: Session, request: AgentSpawnRequest): Promise<AgentReplyOf<'spawn'>> {
@@ -388,14 +389,13 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const holdReason = await readBudgetHoldReason();
     if (holdReason !== null) return refusal(429, `no new sessions: ${holdReason}`);
     const liveBranchCount = listAllSessions().filter((candidate) => branchParentIdOf(candidate.parent) === orchestrator.id && !candidate._destroyed).length;
-    const liveBranchMax = config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT;
-    if (liveBranchCount >= liveBranchMax) return refusal(429, `at most ${liveBranchMax} branches may be live at once, and ${liveBranchCount} are: send the work to one of them, or wait for one to land and leave`);
     const memoryShortfall = await describeMemoryShortfall();
     if (memoryShortfall) return refusal(503, memoryShortfall);
     const outcome = await start({ orchestratorId: orchestrator.id, place, prompt });
     if (!outcome.ok) return refusal(409, outcome.error);
     const note = `${outcome.name} works in ${outcome.repoName} on ${outcome.title}, on a worktree cut from that repo's integration branch: session read ${outcome.sessionId} reads its messages and session send ${outcome.sessionId} <text> steers it. It lands nothing until you tell it to, and its session closes once its work has landed`;
-    return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note } };
+    const advice = crowdedSpawnNote(liveBranchCount + 1, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'branches');
+    return { status: 200, body: { ok: true, sessionId: outcome.sessionId, name: outcome.name, note, ...(advice ? { advice } : {}) } };
   }
 
   async function studioCodemapReply(studioCodemap: NonNullable<typeof codemap>, request: AgentCodemapRequest): Promise<AgentReplyOf<'codemap'>> {

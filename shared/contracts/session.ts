@@ -492,7 +492,7 @@ const AgentCheckReply = z.object({
 
 export const AGENT_REPLY_SCHEMAS = Object.freeze({
   push: z.union([z.object({ ok: z.literal(true), landedOn: z.string().nullable(), pushed: z.boolean(), note: z.string().optional() }).strict(), AgentStillRunningReply, AgentRefusal]),
-  spawn: z.union([z.object({ ok: z.literal(true), sessionId: z.string(), name: z.string(), note: z.string() }).strict(), AgentRefusal]),
+  spawn: z.union([z.object({ ok: z.literal(true), sessionId: z.string(), name: z.string(), note: z.string(), advice: z.string().optional() }).strict(), AgentRefusal]),
   send: z.union([AgentOkReply, AgentRefusal]),
   read: z.union([AgentReadReply, AgentRefusal]),
   close: z.union([z.object({ ok: z.literal(true), closed: z.string() }).strict(), AgentRefusal]),

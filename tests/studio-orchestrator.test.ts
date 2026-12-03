@@ -150,8 +150,8 @@ test('the Orchestrator runs in the Studio home, lists every Studio repo from its
   assert.equal(sessions.get(fromBoard.sessionId)?.path, secondRepoDir, 'a box on the board names its own repo');
 
   const overCap = await spawn(orchestrator, { prompt: 'tidy more screens', repo: 'first', about: 'app' });
-  assert.equal(overCap.status, 429);
-  assert.match(errorOf(overCap), /at most 3 branches may be live at once, and 3 are/);
+  assert.equal(overCap.status, 200, errorOf(overCap));
+  assert.match(String((overCap.body as { advice?: string }).advice), /4 branches are live now, past the 3 that spawnedSessionsMax recommends/);
   assert.equal((await spawn(secondBranch, { prompt: 'help me' })).status, 403, 'a branch starts no session');
   const focusSession = new Session({ id: 'focus', name: 'focus', path: firstRepoDir, ptySpawn: () => fakePty() });
   sessions.set(focusSession.id, focusSession);

@@ -39,10 +39,8 @@ interface AgentRequestInput {
 }
 
 interface SpawnBudget {
-  liveChildren: number;
   lifetimeSpawns: number;
   inFlight: number;
-  maxLiveChildren: number;
 }
 
 type AgentVerdict = { ok: true } | { ok: false; status: number; reason: string };
@@ -156,17 +154,19 @@ function decideAgentRequest({
   return { ok: true };
 }
 
-function decideSpawnAllowance({ liveChildren, lifetimeSpawns, inFlight, maxLiveChildren }: SpawnBudget): AgentVerdict {
+function decideSpawnAllowance({ lifetimeSpawns, inFlight }: SpawnBudget): AgentVerdict {
   if (inFlight >= MAX_SPAWNS_IN_FLIGHT) {
     return { ok: false, status: 429, reason: 'a spawn is already in flight' };
-  }
-  if (liveChildren >= maxLiveChildren) {
-    return { ok: false, status: 429, reason: `at most ${maxLiveChildren} spawned sessions may be live at once` };
   }
   if (lifetimeSpawns >= MAX_LIFETIME_SPAWNS) {
     return { ok: false, status: 429, reason: `this session has used its ${MAX_LIFETIME_SPAWNS} spawns` };
   }
   return { ok: true };
+}
+
+function crowdedSpawnNote(liveCount: number, maxLive: number, noun: string): string | null {
+  if (liveCount <= maxLive) return null;
+  return `${liveCount} ${noun} are live now, past the ${maxLive} that spawnedSessionsMax recommends: queue further work in one of them, or wait for one to finish before starting another, since every live session shares this machine's memory and the account's usage limit`;
 }
 
 function describeRoleRefusal(verb: AgentApiVerb | SessionCommand, caller: SessionRoleFacts): AgentRefusalReply | null {
@@ -660,5 +660,5 @@ function agentCommandSpec(verb: AgentApiVerb): CommandSpec {
   return { name: verb, summary, missingArgumentHint, positionals, options, subcommands, isPassthrough };
 }
 
-export { checkAgentReply, decideAgentRequest, decideSpawnAllowance, deriveChildSessionName, describeChildEndNote, describeKeptChildAttention, describePushLanding, describeUnpushedCloseRefusal, describeRoleRefusal, isAgentApiVerb, parseAgentVerb, projectMyPrs, projectReviewDetail, projectReviews, REMOTE_URL_PATTERN, REFUSAL_REASON, REFUSAL_STATUS, AGENT_COMMAND_HELP, agentCommandHelpLines, agentCommandSpec };
+export { checkAgentReply, crowdedSpawnNote, decideAgentRequest, decideSpawnAllowance, deriveChildSessionName, describeChildEndNote, describeKeptChildAttention, describePushLanding, describeUnpushedCloseRefusal, describeRoleRefusal, isAgentApiVerb, parseAgentVerb, projectMyPrs, projectReviewDetail, projectReviews, REMOTE_URL_PATTERN, REFUSAL_REASON, REFUSAL_STATUS, AGENT_COMMAND_HELP, agentCommandHelpLines, agentCommandSpec };
 export type { AgentRefusalReply, AgentReplyOf, AgentRequestOf, ChildEndCause, ChildWorktree };

@@ -13,7 +13,6 @@ import { registerEphemeralSession } from '../lanes/ephemeral-session.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isQueueAdmissionTimeout } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
-import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
 import type { ChildChannels } from './child-channels.ts';
@@ -54,7 +53,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
   async function refuseByBudget(parent: Session): Promise<SpawnOutcome | null> {
     const holdReason = await readBudgetHoldReason();
     if (holdReason !== null) return { ok: false, status: 429, error: `no new sessions: ${holdReason}` };
-    const allowance = decideSpawnAllowance({ ...parent.agentSpawnBudget(), maxLiveChildren: config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT });
+    const allowance = decideSpawnAllowance(parent.agentSpawnBudget());
     if (allowance.ok) return null;
     return { ok: false, status: allowance.status, error: allowance.reason };
   }
