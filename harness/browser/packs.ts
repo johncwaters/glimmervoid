@@ -5,11 +5,13 @@ import type { clearHeaderError } from '../../public/action-status.ts';
 import type { packsSnapshot } from '../../public/state/collections/packs.ts';
 import type { ingestControlMessage } from '../../public/state/ingest.ts';
 import type { currentSeq } from '../../public/state/seq.ts';
+import type { openFirstPackPanel } from '../../public/packs/pack-views.ts';
 
 const PACKS_COLLECTION_URL = '/state/collections/packs.ts';
 const INGEST_MODULE_URL = '/state/ingest.ts';
 const SEQ_MODULE_URL = '/state/seq.ts';
 const ACTION_STATUS_MODULE_URL = '/action-status.ts';
+const PACK_VIEWS_MODULE_URL = '/packs/pack-views.ts';
 
 export interface PacksCheckResult {
   ok: boolean;
@@ -332,6 +334,117 @@ async function verifyCatalogKeepsInputAcrossPacksChange(page: Page): Promise<Pac
   );
 }
 
+async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult> {
+  return page.evaluate(
+    async ({ packsUrl, ingestUrl, seqUrl, packViewsUrl }: { packsUrl: string; ingestUrl: string; seqUrl: string; packViewsUrl: string }) => {
+      const packsMod = (await import(packsUrl)) as Partial<PacksCollectionModule>;
+      const ingestMod = (await import(ingestUrl)) as Partial<IngestModule>;
+      const seqMod = (await import(seqUrl)) as Partial<SeqModule>;
+      const packViewsMod = (await import(packViewsUrl)) as Partial<{ openFirstPackPanel: typeof openFirstPackPanel }>;
+      if (typeof packsMod.packsSnapshot !== 'function' || typeof ingestMod.ingestControlMessage !== 'function' || typeof seqMod.currentSeq !== 'function' || typeof packViewsMod.openFirstPackPanel !== 'function') {
+        return { ok: false, detail: 'packs state modules are missing expected exports' };
+      }
+      const ingestControlMessage = ingestMod.ingestControlMessage;
+      const currentSeq = seqMod.currentSeq;
+      const currentStatus = packsMod.packsSnapshot();
+      const originalStatus = currentStatus ? (JSON.parse(JSON.stringify(currentStatus)) as PacksStatus) : null;
+      const probePackName = 'probe-panel-pack';
+      const probeLabel = 'Probe panel';
+      const frameSelector = `iframe.pack-panel-frame[title="${probeLabel}"]`;
+
+      const waitForCondition = async (predicate: () => boolean, timeoutMs: number, description: string): Promise<string | null> => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (predicate()) return null;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return `timed out waiting for ${description}`;
+      };
+
+      const statusWithPanel = (description: string, entryUrl: string): PacksStatus & { seq: number } => ({
+        type: 'packs-status',
+        seq: currentSeq() + 1,
+        packs: [
+          {
+            name: probePackName,
+            version: 1,
+            description,
+            dir: '/tmp/probe-panel-pack',
+            state: 'approved',
+            fingerprint: 'fp-probe-panel-approved',
+            files: ['pack.json'],
+            needs: [],
+            missingRequires: [],
+            prFlows: null,
+            themes: [],
+            previewDataUrl: null,
+            panels: [{ id: 'main', label: probeLabel, reads: ['theme'], acts: [] }],
+            launchers: [],
+            sessions: null,
+            statusUrls: [],
+            agent: null,
+            mcpServers: [],
+            hooks: [],
+            settings: [],
+            jobs: [],
+            community: null,
+            errors: [],
+            isPlacedByHand: true,
+          },
+        ],
+        sources: [],
+        themes: [],
+        panels: [{ viewId: `pack:${probePackName}/main`, id: 'main', pack: probePackName, label: probeLabel, entryUrl, iconUrl: null, reads: ['theme'], acts: [] }],
+        launchers: [],
+        providers: [],
+        warnings: [],
+      });
+
+      const noticesBeside = (frame: HTMLIFrameElement): HTMLElement[] => [...(frame.parentElement?.querySelectorAll<HTMLElement>('.pack-panel-notice') ?? [])];
+
+      try {
+        ingestControlMessage(statusWithPanel('Panel probe before the change', 'about:blank#probe-first') as ServerMessage);
+        packViewsMod.openFirstPackPanel(probePackName);
+        const frameError = await waitForCondition(() => document.querySelector(frameSelector) !== null, 3000, 'the probe panel frame');
+        if (frameError) return { ok: false, detail: frameError };
+        const firstFrame = document.querySelector<HTMLIFrameElement>(frameSelector);
+        if (!firstFrame) return { ok: false, detail: 'the probe panel frame is missing' };
+
+        const noticeError = await waitForCondition(() => noticesBeside(firstFrame).length > 0, 14000, 'the silent panel notice beside the probe frame');
+        if (noticeError) return { ok: false, detail: `a silent pack panel never showed its notice: ${noticeError}` };
+        let frameLoadsAfterNotice = 0;
+        firstFrame.addEventListener('load', () => { frameLoadsAfterNotice += 1; });
+        if (noticesBeside(firstFrame).length !== 1) return { ok: false, detail: `a silent pack panel shows ${noticesBeside(firstFrame).length} notices` };
+        if (!noticesBeside(firstFrame)[0]?.textContent?.includes(`${probePackName}/main`)) return { ok: false, detail: 'the silent panel notice does not name the pack panel' };
+
+        ingestControlMessage(statusWithPanel('Panel probe after the change', 'about:blank#probe-first') as ServerMessage);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        if (document.querySelector(frameSelector) !== firstFrame || !firstFrame.isConnected) return { ok: false, detail: 'a packs collection change replaced an unchanged pack panel frame' };
+        if (frameLoadsAfterNotice > 0) return { ok: false, detail: 'showing the silent panel notice or a packs change reloaded the pack panel frame' };
+        if (noticesBeside(firstFrame).length !== 1) return { ok: false, detail: 'a packs collection change dropped or doubled the silent panel notice' };
+
+        ingestControlMessage(statusWithPanel('Panel probe after the change', 'about:blank#probe-second') as ServerMessage);
+        const repointError = await waitForCondition(() => {
+          const shownFrame = document.querySelector<HTMLIFrameElement>(frameSelector);
+          return shownFrame !== null && shownFrame !== firstFrame;
+        }, 3000, 'the repointed probe panel frame');
+        if (repointError) return { ok: false, detail: repointError };
+        const secondFrame = document.querySelector<HTMLIFrameElement>(frameSelector);
+        if (!secondFrame || firstFrame.isConnected) return { ok: false, detail: 'repointing a pack panel left the old frame in place' };
+        if (noticesBeside(secondFrame).length !== 0) return { ok: false, detail: 'repointing a pack panel kept the old silent notice' };
+        return { ok: true, detail: 'a silent pack panel showed one notice without reloading its frame, kept both across a packs change, and dropped the notice on repoint' };
+      } catch (caughtError) {
+        const message = caughtError instanceof Error ? `${caughtError.name}: ${caughtError.message}` : String(caughtError);
+        return { ok: false, detail: `uncaught error: ${message}` };
+      } finally {
+        if (originalStatus) ingestControlMessage({ ...originalStatus, seq: currentSeq() + 1 } as ServerMessage);
+        location.hash = '#packs';
+      }
+    },
+    { packsUrl: PACKS_COLLECTION_URL, ingestUrl: INGEST_MODULE_URL, seqUrl: SEQ_MODULE_URL, packViewsUrl: PACK_VIEWS_MODULE_URL },
+  );
+}
+
 export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   const openError = await openPacksView(page);
   if (openError) return { ok: false, detail: openError };
@@ -341,7 +454,9 @@ export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   if (!detailCheck.ok) return detailCheck;
   const catalogCheck = await verifyCatalogKeepsInputAcrossPacksChange(page);
   if (!catalogCheck.ok) return catalogCheck;
-  return { ok: true, detail: `${flowCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}` };
+  const panelCheck = await verifyPanelNoticeKeepsFrame(page);
+  if (!panelCheck.ok) return panelCheck;
+  return { ok: true, detail: `${flowCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}; ${panelCheck.detail}` };
 }
 
 async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {

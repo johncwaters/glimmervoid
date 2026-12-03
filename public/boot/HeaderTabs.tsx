@@ -1,6 +1,5 @@
 import { Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { packTabIcon } from '../packs/pack-views.ts';
 import { createLineIcon } from '../svg-dom.ts';
 import { Tabs } from '../ui/Tabs.tsx';
 import { availableHeaderTabsOf } from './header-tabs-core.ts';
@@ -39,7 +38,7 @@ export function HeaderTabs(props: HeaderTabsProps): JSX.Element {
       }}
       renderTrigger={(tab) => (
         <>
-          {tab().iconUrl === null ? createLineIcon(tab().iconPath) : packTabIcon(tab().iconUrl ?? '')}
+          {tab().iconUrl === null ? createLineIcon(tab().iconPath) : <img class="pack-tab-icon" src={tab().iconUrl ?? ''} alt="" decoding="async" referrerpolicy="no-referrer" />}
           {tab().label}
           <Show when={tab().hasAttention}>
             <span
