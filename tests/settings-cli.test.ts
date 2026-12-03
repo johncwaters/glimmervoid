@@ -9,6 +9,7 @@ import { createConfigStore } from '../server/config-store.ts';
 import { runSettingsCommand } from '../server/settings-cli.ts';
 import { AGENT_URL_ENV } from '../shared/contracts/session.ts';
 import { valueAtPath } from '../shared/settings/registry-core.ts';
+import { waitForFsWatchToArm } from './helpers/wait-for.ts';
 
 const SECRET_VALUE = 'phx_do_not_print_me';
 
@@ -99,6 +100,7 @@ test('a running server reloads a value the CLI wrote through its file watch, wit
   });
   const stopWatching = store.watchForChanges((config) => reloadedValue(valueAtPath(config, 'posthog.trafficSpikeEnabled')));
   try {
+    await waitForFsWatchToArm();
     assert.equal(run(['set', 'posthog.trafficSpikeEnabled', 'false']).exitCode, 0);
     const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000));
     assert.equal(await Promise.race([reloaded, timeout]), false);

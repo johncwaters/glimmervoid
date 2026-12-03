@@ -9,9 +9,9 @@
     { "name": "Hook verification", "project": "Notifications", "recording": "synthetic.jsonl" }
   ],
   "shots": [
-    { "atMs": 2200, "name": "working", "selectSession": "Terminal replay" },
-    { "atMs": 3800, "name": "attention", "selectSession": "Hook verification" },
-    { "atMs": 10500, "name": "review", "selectSession": "Capture verification" }
+    { "atMs": 2200, "name": "working" },
+    { "atMs": 3800, "name": "attention" },
+    { "atMs": 10500, "name": "review" }
   ],
   "videoMs": 12000
 }
