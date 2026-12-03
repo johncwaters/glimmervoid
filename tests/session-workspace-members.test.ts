@@ -27,8 +27,9 @@ function makeRepo(root: string, name: string): string {
   return repo;
 }
 
-test('workspace member shell preserves existing maps, reports partial failure and keeps dirty directories', { skip: !hasGit() }, async () => {
+test('workspace member shell preserves existing maps, rewrites one a crash cut off, reports partial failure and keeps dirty directories', { skip: !hasGit() }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-workspace-members-'));
+  const untracedWriteFile = fs.promises.writeFile;
   try {
     const first = makeRepo(root, 'first');
     const second = makeRepo(root, 'second');
@@ -41,6 +42,20 @@ test('workspace member shell preserves existing maps, reports partial failure an
     const claudePath = path.join(planned.plan.folder, 'CLAUDE.md');
     assert.match(fs.readFileSync(agentsPath, 'utf8'), /first\//);
     assert.equal(fs.readFileSync(claudePath, 'utf8'), '@AGENTS.md\n');
+    const renderedMap = fs.readFileSync(agentsPath, 'utf8');
+    fs.rmSync(agentsPath);
+    let hasCrashed = false;
+    fs.promises.writeFile = (async (...writeArgs: Parameters<typeof fs.promises.writeFile>) => {
+      const [target, contents] = writeArgs;
+      if (hasCrashed || !String(target).startsWith(agentsPath) || typeof contents !== 'string') return untracedWriteFile(...writeArgs);
+      hasCrashed = true;
+      await untracedWriteFile(target, contents.slice(0, Math.floor(contents.length / 2)));
+      throw new Error('crashed mid-write');
+    }) as typeof fs.promises.writeFile;
+    assert.equal((await shell.provision()).ok, false);
+    fs.promises.writeFile = untracedWriteFile;
+    assert.equal((await shell.provision()).ok, true);
+    assert.equal(fs.readFileSync(agentsPath, 'utf8'), renderedMap);
     const annotatedMap = fs.readFileSync(agentsPath, 'utf8').replace(/^(- first\/.*)$/m, '$1\nNOTE: first/ deploys to prod');
     fs.writeFileSync(agentsPath, annotatedMap);
     assert.equal((await shell.provision()).ok, true);
@@ -87,6 +102,7 @@ test('workspace member shell preserves existing maps, reports partial failure an
     assert.deepEqual((await pendingRelease).kept, []);
     assert.equal(fs.existsSync(racePlan.plan.folder), false);
   } finally {
+    fs.promises.writeFile = untracedWriteFile;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

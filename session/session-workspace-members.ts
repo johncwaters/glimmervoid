@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GitWorkspaceInstance } from '../server/git/git-workspace.ts';
+import { writeTextAtomic } from '../server/json-file.ts';
 import { holdsCheckout } from '../server/owned-paths-ledger.ts';
 import { removeFolderTree } from '../server/trash-folder.ts';
 import type { KeptWorkPath } from '../shared/contracts/control-messages.ts';
@@ -43,8 +44,8 @@ async function writeWorkspaceMap(folder: string, contents: string): Promise<void
   const renderedHash = hashWorkspaceMap(contents);
   if (existingMap !== null && existingMap !== contents && hashWorkspaceMap(existingMap) !== recordedHash) return;
   if (existingMap === contents && recordedHash === renderedHash) return;
-  await fs.promises.writeFile(mapPath, contents);
-  await fs.promises.writeFile(hashPath, `${renderedHash}\n`);
+  await writeTextAtomic(mapPath, contents);
+  await writeTextAtomic(hashPath, `${renderedHash}\n`);
 }
 
 export function createSessionWorkspaceMembers({ plan, owner, sessionName, shareList, gitWorkspace }: {
