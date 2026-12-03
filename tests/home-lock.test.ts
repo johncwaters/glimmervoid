@@ -265,6 +265,18 @@ test('a backend started inside a session on the default home, or with its config
       await assert.rejects(fs.stat(defaultGlimmervoidHome), { code: 'ENOENT' }, 'the refused backend creates no home folder');
     }
 
+    await fs.mkdir(defaultGlimmervoidHome);
+    const defaultHomeAlias = path.join(operatorHome, 'default-home-alias');
+    await fs.symlink(defaultGlimmervoidHome, defaultHomeAlias);
+    const refusedThroughAlias = spawnServerProcess(defaultHomeAlias, { ...sessionEnv, GLIMMERVOID_HOME: defaultHomeAlias });
+    startedServers.push(refusedThroughAlias);
+    const aliasExit = await Promise.race([
+      refusedThroughAlias.exitPromise,
+      sleep(BOOT_TIMEOUT_MS).then(() => { throw new Error(`session backend on a symlink to the default home did not refuse: stderr=${refusedThroughAlias.stderr()}`); }),
+    ]);
+    assert.notEqual(aliasExit.code, 0, 'a symlink to the default home is the default home');
+    assert.deepEqual(await fs.readdir(defaultGlimmervoidHome), [], 'the refused backend writes nothing through the alias');
+
     const credentialHelper = spawn(process.execPath, [path.join(REPO_ROOT, 'bin', 'glimmervoid.ts'), 'git-credential', 'get'], {
       cwd: REPO_ROOT,
       env: buildServerEnv(defaultGlimmervoidHome, sessionEnv),

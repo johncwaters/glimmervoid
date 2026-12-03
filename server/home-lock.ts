@@ -110,8 +110,8 @@ function stateDirsOf(homeDir: string, env: Record<string, string | undefined>): 
 function refuseSessionStartOnOperatorHome(homeDir: string, env: Record<string, string | undefined>): void {
   const marker = sessionMarkerIn(env);
   if (marker === null) return;
-  const defaultHomeDirs = operatorDefaultHomeDirs();
-  const operatorHomeDir = stateDirsOf(homeDir, env).find((stateDir) => isOperatorDefaultHome(stateDir, defaultHomeDirs));
+  const defaultHomeIdentities = operatorDefaultHomeDirs().map(folderIdentityOf);
+  const operatorHomeDir = stateDirsOf(homeDir, env).find((stateDir) => isOperatorDefaultHome(folderIdentityOf(stateDir), defaultHomeIdentities));
   if (operatorHomeDir === undefined) return;
   throw Object.assign(new Error(formatSessionHomeRefusal({ homeDir: operatorHomeDir, marker })), {
     glimmervoidBoot: true as const,
@@ -155,11 +155,25 @@ interface LockedStateDir {
 
 const UNWRITABLE_FOLDER_ERROR_CODES = new Set(['EACCES', 'EPERM', 'EROFS']);
 
-function folderIdentityOf(folder: string): string {
+function symlinkTargetOrNull(linkPath: string): string | null {
   try {
-    return fs.realpathSync(folder);
+    return fs.readlinkSync(linkPath);
   } catch {
-    return path.resolve(folder);
+    return null;
+  }
+}
+
+function folderIdentityOf(folder: string): string {
+  const resolvedFolder = path.resolve(folder);
+  try {
+    return fs.realpathSync(resolvedFolder);
+  } catch (error) {
+    if (!isMissingFileError(error)) return resolvedFolder;
+    const danglingLinkTarget = symlinkTargetOrNull(resolvedFolder);
+    if (danglingLinkTarget !== null) return folderIdentityOf(path.resolve(path.dirname(resolvedFolder), danglingLinkTarget));
+    const parentFolder = path.dirname(resolvedFolder);
+    if (parentFolder === resolvedFolder) return resolvedFolder;
+    return path.join(folderIdentityOf(parentFolder), path.basename(resolvedFolder));
   }
 }
 

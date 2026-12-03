@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A server started inside a session also refuses a symlink to your Glimmervoid home.** Before, only the home's own path was refused, so a link to it let an agent's server lock and write your real home.
 - **Half-written state files left by a crash are cleaned up.** A `.tmp` file a crash left beside a Glimmervoid state file is deleted the next time Glimmervoid saves a file in that folder, once it is an hour old.
 - **The removals journal keeps only its last 30 days.** `logs/removals.jsonl` no longer grows forever: each start drops records older than 30 days.
 - **Settings a newer Glimmervoid wrote into config.json are kept.** Loading config.json dropped keys this version does not know from settings blocks such as worktree, taskTitle, loopGuard, github and lanes, so the next save lost them. Every settings block now keeps them as written.
