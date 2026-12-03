@@ -1,6 +1,6 @@
 {
   "name": "glimmervoid",
-  "version": "0.70.0",
+  "version": "0.70.1",
   "description": "Your coding agents draw plans and screens on a shared board you mark up.",
   "main": "dist/server/index.js",
   "type": "module",

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.1] - 2026-12-03
+
 ### Changed
 
 - **Pictures, pages and videos an agent shows sit right on the board.** A shown HTML page, image or video now lands with no card frame and no filename header: its caption, or the page title, is a small label above it. Turn Borderless off in the inspector to get the card back, and showing the file again keeps your choice. Markdown, sheets, decks and screenplays keep their card.
