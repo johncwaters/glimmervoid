@@ -11,8 +11,8 @@ import { HOOK_TOOLS } from '../session/core/hook-tools.ts';
 import type { ResolvedHookTool } from '../session/core/hook-tools.ts';
 import { appendUserHooks } from '../session/core/user-hooks-core.ts';
 import type { InstalledHookFlags, InstalledHooks, UserHook } from '../session/core/user-hooks-core.ts';
-import { ASK_USER_QUESTION_TOOL_NAME, CONVERSATION_PERMISSION_HOOK_EVENT, CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../shared/contracts/session.ts';
-import { EXIT_PLAN_MODE_TOOL_NAME, PLAN_GATE_HOOK_EVENT } from '../shared/contracts/plan-gate.ts';
+import { ASK_USER_QUESTION_TOOL_NAME, CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../shared/contracts/session.ts';
+import { HELD_HOOK_ROUTES } from '../shared/contracts/held-hook-routes.ts';
 import { RESUME_NOTE_HOOK_EVENT, REWAKE_RELAY_MODE } from '../shared/contracts/refocus.ts';
 import { safePathSegment } from '../shared/paths.ts';
 import { isRecord, textOr } from '../shared/coerce.ts';
@@ -226,14 +226,9 @@ function buildHookSettings({ port, glimmervoidId, token, timeoutSec = DEFAULT_TI
   }
   const permissionRequestEntries = hooks.PermissionRequest;
   if (permissionRequestEntries) {
-    permissionRequestEntries.push({
-      matcher: ASK_USER_QUESTION_TOOL_NAME,
-      hooks: [{ type: 'http', url: hookUrl(CONVERSATION_PERMISSION_HOOK_EVENT), timeout: HELD_HOOK_TIMEOUT_SEC }],
-    });
-    permissionRequestEntries.push({
-      matcher: EXIT_PLAN_MODE_TOOL_NAME,
-      hooks: [{ type: 'http', url: hookUrl(PLAN_GATE_HOOK_EVENT), timeout: HELD_HOOK_TIMEOUT_SEC }],
-    });
+    for (const { route, matcher } of HELD_HOOK_ROUTES) {
+      permissionRequestEntries.push({ matcher, hooks: [{ type: 'http', url: hookUrl(route), timeout: HELD_HOOK_TIMEOUT_SEC }] });
+    }
   }
   hooks.PostToolUse = [
     { hooks: [{ type: 'http', url: hookUrl('PostToolUse'), timeout: timeoutSec }] },

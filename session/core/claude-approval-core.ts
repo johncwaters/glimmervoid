@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import {
   CONVERSATION_APPROVAL_SUMMARY_MAX_CHARS,
-  CONVERSATION_PERMISSION_HOOK_EVENT,
   CONVERSATION_TOOL_RESULT_HOOK_EVENT,
   ConversationQuestion,
 } from '../../shared/contracts/session.ts';
-import { PLAN_GATE_HOOK_EVENT } from '../../shared/contracts/plan-gate.ts';
+import { HELD_HOOK_ROUTES } from '../../shared/contracts/held-hook-routes.ts';
 import type { ConversationAnswers, ConversationApproval } from '../../shared/contracts/session.ts';
 import type { PreToolDenyReply } from '../../shared/contracts/refocus.ts';
 import { preToolDenyReply } from './pack-hook-core.ts';
@@ -18,8 +17,7 @@ const HOLD_KEEPING_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'permissionrequest',
   'permissionrequest-plan',
   'statusline',
-  CONVERSATION_PERMISSION_HOOK_EVENT,
-  PLAN_GATE_HOOK_EVENT,
+  ...HELD_HOOK_ROUTES.map(({ route }) => route),
 ]);
 export const TOOL_RESULT_HOOK_EVENTS: ReadonlySet<string> = new Set(['posttooluse', 'posttoolusefailure', CONVERSATION_TOOL_RESULT_HOOK_EVENT]);
 const PermissionRequestPayload = z.object({

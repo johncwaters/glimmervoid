@@ -12,8 +12,9 @@ import { mountPreviewProxy } from '../preview-proxy.ts';
 import express from 'express';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { HOOK_EVENTS } from '../../detection/settings-injector.ts';
-import { CONVERSATION_PERMISSION_HOOK_EVENT, CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../../shared/contracts/session.ts';
-import { PLAN_GATE_HOOK_EVENT } from '../../shared/contracts/plan-gate.ts';
+import { CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../../shared/contracts/session.ts';
+import { HELD_HOOK_ROUTES } from '../../shared/contracts/held-hook-routes.ts';
+import { holdOpenerFor } from '../core/held-hook-dispatch-core.ts';
 import { sparseBoardReply } from '../../shared/contracts/whiteboard.ts';
 import type { Session } from '../../session/sessions.ts';
 import { inTurnNoticeReplyFor, mergeHookAgentReplies, refocusReplyFor, toolHookContextReplyOf } from '../../session/core/refocus-core.ts';
@@ -67,7 +68,12 @@ import { HOOK_BODY_CAP_BYTES, SILENT_OVERSIZE_HOOK_EVENTS } from '../../shared/h
 import { clock } from '../../shared/clock.ts';
 
 const AGENT_OVERSIZE_DRAIN_BYTES = 4 * 1024 * 1024;
-const HOOK_BODY_CAP_BYTES_BY_EVENT: Readonly<Record<string, number>> = { agentstate: 512 * 1024, permissionrequest: 512 * 1024, [CONVERSATION_PERMISSION_HOOK_EVENT]: 512 * 1024, [PLAN_GATE_HOOK_EVENT]: 512 * 1024 };
+const PERMISSION_BODY_CAP_BYTES = 512 * 1024;
+const HOOK_BODY_CAP_BYTES_BY_EVENT: Readonly<Record<string, number>> = {
+  agentstate: PERMISSION_BODY_CAP_BYTES,
+  permissionrequest: PERMISSION_BODY_CAP_BYTES,
+  ...Object.fromEntries(HELD_HOOK_ROUTES.map(({ route }) => [route, PERMISSION_BODY_CAP_BYTES])),
+};
 const AGENT_BODY_CAP_BYTES_BY_VERB: Readonly<Record<string, number>> = { whiteboard: WHITEBOARD_LIMITS.putBytes + HOOK_BODY_CAP_BYTES };
 const UNNAMED_HOOK_EVENT = 'an unknown event';
 const KNOWN_HOOK_EVENTS: ReadonlySet<string> = new Set([
@@ -77,9 +83,8 @@ const KNOWN_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'posttooluse',
   'posttoolusefailure',
   'statusline',
-  CONVERSATION_PERMISSION_HOOK_EVENT,
+  ...HELD_HOOK_ROUTES.map(({ route }) => route),
   CONVERSATION_TOOL_RESULT_HOOK_EVENT,
-  PLAN_GATE_HOOK_EVENT,
   RESUME_NOTE_HOOK_EVENT,
 ]);
 
@@ -650,13 +655,12 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
           heavyCommandGate.releaseByToolUse(req.params.glimmervoidId, toolUseId);
         }
       }
-      const isConversationPermission = output.status === 200 && eventLower === CONVERSATION_PERMISSION_HOOK_EVENT;
-      const isPlanGateHold = output.status === 200 && eventLower === PLAN_GATE_HOOK_EVENT;
+      const openHold = output.status === 200 ? holdOpenerFor(eventLower) : null;
+      const holdingSession = openHold ? getSession(req.params.glimmervoidId) : null;
       const heavyCommandClass = output.status === 200 && !isResponseClosed && heavyCommandGate && eventLower === 'pretooluse'
         ? classifyHeavyCommand(shellCommandFromHookPayload(payload) ?? '')
         : null;
-      const heldDecision = (isConversationPermission ? getSession(req.params.glimmervoidId)?.holdConversationPermission(payload, abandonedByClaudeCode.signal) ?? null : null)
-        || (isPlanGateHold ? getSession(req.params.glimmervoidId)?.holdPlanPermission(payload, abandonedByClaudeCode.signal, isPlanGateOn()) ?? null : null)
+      const heldDecision = (openHold && holdingSession ? openHold(holdingSession, payload, abandonedByClaudeCode.signal, isPlanGateOn()) : null)
         || (heavyCommandClass && heavyCommandGate
           ? heavyCommandGate.acquire({
             sessionId: req.params.glimmervoidId,

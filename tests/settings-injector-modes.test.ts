@@ -12,8 +12,8 @@ import {
 import { ensureSessionTempFolder, removeSessionTempFolder } from '../server/session-temp/session-temp.ts';
 import { getAdapter, listAgentIds } from '../session/adapters/index.ts';
 import { agentHookGroupOf } from '../session/core/user-hooks-core.ts';
-import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
-import { PLAN_GATE_HOOK_EVENT } from '../shared/contracts/plan-gate.ts';
+import { HELD_HOOK_ROUTES } from '../shared/contracts/held-hook-routes.ts';
+import { holdOpenerFor } from '../server/core/held-hook-dispatch-core.ts';
 
 function tempBase() {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-hook-modes-')), 'glimmervoid-hooks');
@@ -31,14 +31,23 @@ test('the written settings still contain the hooks the session needs', () => {
   }
 });
 
-test('every Claude Code hook that waits on Glimmervoid routes to a hold Glimmervoid answers', () => {
-  const answeredHoldRoutes = new Set([CONVERSATION_PERMISSION_HOOK_EVENT, PLAN_GATE_HOOK_EVENT]);
+test('every Claude Code hook that waits on Glimmervoid routes to a hold Glimmervoid opens', () => {
   const settings = buildHookSettings({ port: 3000, glimmervoidId: 'sess-held', token: 't' });
   const heldRoutes = Object.values(settings.hooks).flat().flatMap((entry) => entry.hooks)
     .filter((hook) => hook.type === 'http' && (hook.timeout ?? 0) > 600)
-    .map((hook) => new URL(hook.url ?? '', 'http://127.0.0.1').pathname.split('/').at(-1));
-  assert.ok(heldRoutes.length > 0, 'Claude Code installs held hooks');
-  assert.deepEqual(heldRoutes.filter((route) => !answeredHoldRoutes.has(route ?? '')), [], 'no held hook waits on a route nothing answers');
+    .map((hook) => new URL(hook.url ?? '', 'http://127.0.0.1').pathname.split('/').at(-1) ?? '');
+  assert.deepEqual(heldRoutes.toSorted(), HELD_HOOK_ROUTES.map((entry) => entry.route).toSorted(), 'Claude Code installs a held hook for exactly the registry routes');
+  const openedHolds: string[] = [];
+  const holdingSession = {
+    holdConversationPermission: () => { openedHolds.push('question'); return Promise.resolve('question hold'); },
+    holdPlanPermission: () => { openedHolds.push('plan'); return Promise.resolve('plan hold'); },
+  };
+  for (const route of heldRoutes) {
+    const openHold = holdOpenerFor(route);
+    assert.ok(openHold, `the server has an opener for ${route}`);
+    assert.ok(openHold(holdingSession, {}, new AbortController().signal, true), `the server opens a hold on ${route}`);
+  }
+  assert.deepEqual(openedHolds.toSorted(), ['plan', 'question'], 'each held route opens its own session hold');
 });
 
 test('allow rules are written beside deny rules and the mode, and no permissions key appears without any', () => {
