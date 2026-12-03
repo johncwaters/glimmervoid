@@ -15,7 +15,6 @@ import { verifyBoardSession } from './board-session.ts';
 import { assertBoardFeel } from './board-feel.ts';
 import { verifyPlanPanel } from './plan-panel.ts';
 import { verifyPhoneChanges, verifyReviewChanges } from './review-changes.ts';
-import { verifySolidHello } from './solid-hello.ts';
 import { recordLayoutShifts } from './layout-shift.ts';
 import { verifySolidIsland } from './solid-island.ts';
 import { verifySolidStoreSignal } from './solid-store-signal.ts';
@@ -1819,11 +1818,6 @@ export async function runCase({
     if (step.kind === 'expect-revealed') return runExpectRevealed(viewer, sessionId, tickAtWatchByViewer.get(viewer.id) ?? null, deadlines);
     if (step.kind === 'remove-session') return runRemoveSession(viewer, sessionId);
     if (step.kind === 'assert-undo-close') return runAssertUndoClose(viewer, projectDirectory, deadlines);
-    if (step.kind === 'assert-solid-hello') {
-      const check = await verifySolidHello(viewer.page);
-      if (!check.ok) return failedOutcome('solid-hello', check.detail);
-      return passedOutcome('solid-hello', check.detail);
-    }
     if (step.kind === 'assert-solid-island') {
       const check = await verifySolidIsland(viewer.page);
       if (!check.ok) return failedOutcome('solid-island', check.detail);

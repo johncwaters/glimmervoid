@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core';
 import type { mountIsland } from '../../public/ui/island.ts';
-import type { localStringSignal } from '../../public/ui/store-signal.ts';
+import type { localJsonSignal } from '../../public/ui/store-signal.ts';
 
 const ISLAND_MODULE_URL = '/ui/island.ts';
 const STORE_SIGNAL_MODULE_URL = '/ui/store-signal.ts';
@@ -15,7 +15,7 @@ interface IslandModule {
 }
 
 interface StoreSignalModule {
-  localStringSignal: typeof localStringSignal;
+  localJsonSignal: typeof localJsonSignal;
 }
 
 export async function verifySolidIsland(page: Page): Promise<SolidIslandCheckResult> {
@@ -24,12 +24,12 @@ export async function verifySolidIsland(page: Page): Promise<SolidIslandCheckRes
       const islandModule = (await import(islandUrl)) as Partial<IslandModule>;
       const storeSignalModule = (await import(storeSignalUrl)) as Partial<StoreSignalModule>;
       const mountIslandFn = islandModule.mountIsland;
-      const localStringSignalFn = storeSignalModule.localStringSignal;
+      const localJsonSignalFn = storeSignalModule.localJsonSignal;
       if (typeof mountIslandFn !== 'function') {
         return { ok: false, detail: 'mountIsland export is missing from /ui/island.ts' };
       }
-      if (typeof localStringSignalFn !== 'function') {
-        return { ok: false, detail: 'localStringSignal export is missing from /ui/store-signal.ts' };
+      if (typeof localJsonSignalFn !== 'function') {
+        return { ok: false, detail: 'localJsonSignal export is missing from /ui/store-signal.ts' };
       }
 
       const counts = { storageListeners: 0, observers: 0 };
@@ -62,7 +62,7 @@ export async function verifySolidIsland(page: Page): Promise<SolidIslandCheckRes
 
       try {
         const disposeManual = mountIslandFn(manualHost, () => {
-          localStringSignalFn('glimmervoid-island-manual-probe');
+          localJsonSignalFn('glimmervoid-island-manual-probe', null);
           const marker = document.createElement('span');
           marker.dataset.islandProbe = 'manual';
           marker.textContent = 'manual-mounted';
@@ -95,7 +95,7 @@ export async function verifySolidIsland(page: Page): Promise<SolidIslandCheckRes
         }
 
         mountIslandFn(autoHost, () => {
-          localStringSignalFn('glimmervoid-island-auto-probe');
+          localJsonSignalFn('glimmervoid-island-auto-probe', null);
           const marker = document.createElement('span');
           marker.dataset.islandProbe = 'auto';
           marker.textContent = 'auto-mounted';
@@ -128,7 +128,7 @@ export async function verifySolidIsland(page: Page): Promise<SolidIslandCheckRes
         document.body.append(shadowContainer);
         try {
           mountIslandFn(shadowHost, () => {
-            localStringSignalFn('glimmervoid-island-shadow-probe');
+            localJsonSignalFn('glimmervoid-island-shadow-probe', null);
             const marker = document.createElement('span');
             marker.dataset.islandProbe = 'shadow';
             marker.textContent = 'shadow-mounted';

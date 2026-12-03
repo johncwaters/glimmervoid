@@ -1,12 +1,9 @@
 import type { Page } from 'playwright-core';
 import type { mountIsland } from '../../public/ui/island.ts';
 import type {
-  ControlConnectionState,
   TraceSnapshot,
   UiPrefKey,
-  controlConnectionSignal,
   localJsonSignal,
-  localStringSignal,
   traceStateSignal,
   uiPrefSignal,
 } from '../../public/ui/store-signal.ts';
@@ -28,10 +25,8 @@ interface IslandModule {
 
 interface StoreSignalModule {
   localJsonSignal: typeof localJsonSignal;
-  localStringSignal: typeof localStringSignal;
   uiPrefSignal: typeof uiPrefSignal;
   traceStateSignal: typeof traceStateSignal;
-  controlConnectionSignal: typeof controlConnectionSignal;
 }
 
 interface LocalStoreModule {
@@ -71,20 +66,16 @@ export async function verifySolidStoreSignal(page: Page): Promise<SolidStoreSign
 
       const mountIslandFn = islandModule.mountIsland;
       const localJsonSignalFn = storeSignalModule.localJsonSignal;
-      const localStringSignalFn = storeSignalModule.localStringSignal;
       const uiPrefSignalFn = storeSignalModule.uiPrefSignal;
       const traceStateSignalFn = storeSignalModule.traceStateSignal;
-      const controlConnectionSignalFn = storeSignalModule.controlConnectionSignal;
 
       if (typeof mountIslandFn !== 'function') {
         return { ok: false, detail: 'mountIsland export is missing from /ui/island.ts' };
       }
       if (
         typeof localJsonSignalFn !== 'function'
-        || typeof localStringSignalFn !== 'function'
         || typeof uiPrefSignalFn !== 'function'
         || typeof traceStateSignalFn !== 'function'
-        || typeof controlConnectionSignalFn !== 'function'
       ) {
         return { ok: false, detail: 'one or more store-signal exports are missing from /ui/store-signal.ts' };
       }
@@ -99,16 +90,10 @@ export async function verifySolidStoreSignal(page: Page): Promise<SolidStoreSign
       }
 
       const jsonKey = 'glimmervoid-store-signal-json-test';
-      const stringKey = 'glimmervoid-store-signal-string-test';
       const prefKey: UiPrefKey = 'themeId';
       const previousTheme = uiPrefsModule.getThemeId();
-      const statusEl = document.getElementById('connection-status');
-      const labelEl = statusEl?.querySelector('.connection-label') ?? null;
-      const previousConnectionState = statusEl?.dataset.state ?? '';
-      const previousConnectionLabel = labelEl?.textContent ?? '';
 
       let readJson: () => { count: number } = () => ({ count: -1 });
-      let readString: () => string = () => '';
       let readTheme: () => string = () => '';
       let readTrace: () => TraceSnapshot = () => ({
         sessionOptions: [],
@@ -117,10 +102,8 @@ export async function verifySolidStoreSignal(page: Page): Promise<SolidStoreSign
         pendingSessionId: null,
         traceFailureText: null,
       });
-      let readConnection: () => ControlConnectionState = () => ({ state: '', label: '', isConnected: false });
 
       localStoreModule.setJSON(jsonKey, { count: 1 });
-      localStoreModule.setString(stringKey, 'alpha');
       const host = document.createElement('div');
       document.body.append(host);
 
@@ -128,17 +111,15 @@ export async function verifySolidStoreSignal(page: Page): Promise<SolidStoreSign
       try {
         dispose = mountIslandFn(host, () => {
           readJson = localJsonSignalFn(jsonKey, { count: 0 });
-          readString = localStringSignalFn(stringKey);
           readTheme = uiPrefSignalFn(prefKey);
           readTrace = traceStateSignalFn();
-          readConnection = controlConnectionSignalFn();
           const marker = document.createElement('span');
           marker.dataset.storeSignalProbe = 'mounted';
           return marker;
         });
 
-        if (readJson().count !== 1 || readString() !== 'alpha') {
-          return { ok: false, detail: `unexpected initial local-store values: json=${JSON.stringify(readJson())}, str=${JSON.stringify(readString())}` };
+        if (readJson().count !== 1) {
+          return { ok: false, detail: `unexpected initial local-store value: json=${JSON.stringify(readJson())}` };
         }
         if (readTheme() !== previousTheme) {
           return { ok: false, detail: `expected initial theme ${JSON.stringify(previousTheme)}, got ${JSON.stringify(readTheme())}` };
@@ -146,15 +127,9 @@ export async function verifySolidStoreSignal(page: Page): Promise<SolidStoreSign
 
         localStoreModule.setJSON(jsonKey, { count: 2 });
         window.dispatchEvent(new StorageEvent('storage', { key: jsonKey }));
-        localStoreModule.setString(stringKey, 'beta');
-        window.dispatchEvent(new StorageEvent('storage', { key: stringKey }));
         uiPrefsModule.setThemeId('solarized');
         window.dispatchEvent(new StorageEvent('storage', { key: 'glimmervoid-ui-prefs' }));
         traceStoreModule.setTraceSessions([{ id: 'trace-probe-1', name: 'Trace Probe 1', state: 'running', project: 'probe' }]);
-        if (statusEl && labelEl) {
-          statusEl.dataset.state = 'disconnected';
-          labelEl.textContent = 'Reconnecting';
-        }
 
         await Promise.resolve();
         await Promise.resolve();
@@ -162,60 +137,40 @@ export async function verifySolidStoreSignal(page: Page): Promise<SolidStoreSign
         if (readJson().count !== 2) {
           return { ok: false, detail: `localJsonSignal did not update on storage event: ${JSON.stringify(readJson())}` };
         }
-        if (readString() !== 'beta') {
-          return { ok: false, detail: `localStringSignal did not update on storage event: ${JSON.stringify(readString())}` };
-        }
         if (readTheme() !== 'solarized') {
           return { ok: false, detail: `uiPrefSignal did not update on storage event: ${JSON.stringify(readTheme())}` };
         }
         if (!readTrace().sessionOptions.some((option) => option.id === 'trace-probe-1')) {
           return { ok: false, detail: `traceStateSignal did not receive trace-store update: ${JSON.stringify(readTrace().sessionOptions)}` };
         }
-        if (statusEl && (readConnection().state !== 'disconnected' || readConnection().isConnected !== false)) {
-          return { ok: false, detail: `controlConnectionSignal did not reflect status mutation: ${JSON.stringify(readConnection())}` };
-        }
 
         dispose();
 
         localStoreModule.setJSON(jsonKey, { count: 99 });
         window.dispatchEvent(new StorageEvent('storage', { key: jsonKey }));
-        localStoreModule.setString(stringKey, 'after-dispose');
-        window.dispatchEvent(new StorageEvent('storage', { key: stringKey }));
         uiPrefsModule.setThemeId('after-dispose-theme');
         window.dispatchEvent(new StorageEvent('storage', { key: 'glimmervoid-ui-prefs' }));
         traceStoreModule.setTraceSessions([{ id: 'trace-probe-2', name: 'Trace Probe 2', state: 'idle', project: 'probe' }]);
-        if (statusEl && labelEl) {
-          statusEl.dataset.state = 'connected';
-          labelEl.textContent = 'Connected';
-        }
 
         await Promise.resolve();
         await Promise.resolve();
 
-        if (readJson().count !== 2 || readString() !== 'beta' || readTheme() !== 'solarized') {
+        if (readJson().count !== 2 || readTheme() !== 'solarized') {
           return {
             ok: false,
-            detail: `disposed storage signals kept listening: json=${JSON.stringify(readJson())}, str=${JSON.stringify(readString())}, theme=${JSON.stringify(readTheme())}`,
+            detail: `disposed storage signals kept listening: json=${JSON.stringify(readJson())}, theme=${JSON.stringify(readTheme())}`,
           };
         }
         if (readTrace().sessionOptions.some((option) => option.id === 'trace-probe-2')) {
           return { ok: false, detail: 'disposed traceStateSignal kept listening after dispose()' };
-        }
-        if (statusEl && readConnection().state !== 'disconnected') {
-          return { ok: false, detail: `disposed controlConnectionSignal kept listening after dispose(): ${JSON.stringify(readConnection())}` };
         }
 
         return { ok: true, detail: 'all store signals received live updates and stopped listening after island dispose()' };
       } finally {
         dispose();
         localStoreModule.setString(jsonKey, '');
-        localStoreModule.setString(stringKey, '');
         uiPrefsModule.setThemeId(previousTheme);
         traceStoreModule.setTraceSessions([]);
-        if (statusEl && labelEl) {
-          statusEl.dataset.state = previousConnectionState;
-          labelEl.textContent = previousConnectionLabel;
-        }
         host.remove();
       }
     },
