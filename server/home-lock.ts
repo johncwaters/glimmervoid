@@ -51,6 +51,13 @@ const SYNC_SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 
 const bootHomeLocksByDir = new Map<string, HomeLockHandle>();
 
+interface ProcessHold {
+  handle: HomeLockHandle;
+  holderCount: number;
+}
+
+const processHoldsByStateDirs = new Map<string, ProcessHold>();
+
 function lockFilePath(homeDir: string): string {
   return path.join(homeDir, HOME_LOCK_FILE_NAME);
 }
@@ -287,6 +294,35 @@ function createExclusiveHomeHandle(locks: FileLocks, lockedDirs: readonly Locked
   };
 }
 
+function stateDirsKeyOf(stateDirs: readonly HeldStateDir[]): string {
+  return stateDirs.map((heldDir) => folderIdentityOf(heldDir.stateDir)).join('\n');
+}
+
+function holderHandleOn(stateDirsKey: string, hold: ProcessHold): HomeLockHandle {
+  hold.holderCount += 1;
+  let isReleased = false;
+  return {
+    mode: hold.handle.mode,
+    updatePort(nextPort: number): void {
+      if (!isReleased) hold.handle.updatePort(nextPort);
+    },
+    release(): void {
+      if (isReleased) return;
+      isReleased = true;
+      hold.holderCount -= 1;
+      if (hold.holderCount > 0) return;
+      processHoldsByStateDirs.delete(stateDirsKey);
+      hold.handle.release();
+    },
+  };
+}
+
+function heldInThisProcess(stateDirsKey: string, exclusiveHandle: HomeLockHandle): HomeLockHandle {
+  const hold: ProcessHold = { handle: exclusiveHandle, holderCount: 0 };
+  processHoldsByStateDirs.set(stateDirsKey, hold);
+  return holderHandleOn(stateDirsKey, hold);
+}
+
 function consumeHandoffFromPid(env: Record<string, string | undefined>): number | null {
   const handoffFromPid = parseHandoffFromPid(env);
   if (handoffFromPid !== null && env === process.env) delete env[HANDOFF_FROM_PID_ENV];
@@ -322,8 +358,11 @@ function acquireHomeLockSync({
   if (locks === null) return sharedHandleWhenLocksUnavailable(log);
 
   const stateDirs = stateDirsToLock(resolvedHomeDir, env);
+  const stateDirsKey = stateDirsKeyOf(stateDirs);
+  const existingHold = processHoldsByStateDirs.get(stateDirsKey);
+  if (existingHold !== undefined) return holderHandleOn(stateDirsKey, existingHold);
   let attempt = tryAcquireStateDirs(locks, stateDirs, log);
-  if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
+  if ('lockedDirs' in attempt) return heldInThisProcess(stateDirsKey, createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt));
 
   if (handoffFromPid !== null) {
     const deadlineMs = clock.nowMs() + handoffWaitMs;
@@ -331,7 +370,7 @@ function acquireHomeLockSync({
       if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(attempt.heldDir.stateDir))) break;
       Atomics.wait(SYNC_SLEEP_BUFFER, 0, 0, HANDOFF_POLL_INTERVAL_MS);
       attempt = tryAcquireStateDirs(locks, stateDirs, log);
-      if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
+      if ('lockedDirs' in attempt) return heldInThisProcess(stateDirsKey, createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt));
     }
   }
 
@@ -353,8 +392,11 @@ async function acquireHomeLockAsync({
   if (locks === null) return sharedHandleWhenLocksUnavailable(log);
 
   const stateDirs = stateDirsToLock(resolvedHomeDir, env);
+  const stateDirsKey = stateDirsKeyOf(stateDirs);
+  const existingHold = processHoldsByStateDirs.get(stateDirsKey);
+  if (existingHold !== undefined) return holderHandleOn(stateDirsKey, existingHold);
   let attempt = tryAcquireStateDirs(locks, stateDirs, log);
-  if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
+  if ('lockedDirs' in attempt) return heldInThisProcess(stateDirsKey, createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt));
 
   if (handoffFromPid !== null) {
     const deadlineMs = clock.nowMs() + handoffWaitMs;
@@ -362,7 +404,7 @@ async function acquireHomeLockAsync({
       if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(attempt.heldDir.stateDir))) break;
       await sleep(HANDOFF_POLL_INTERVAL_MS);
       attempt = tryAcquireStateDirs(locks, stateDirs, log);
-      if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
+      if ('lockedDirs' in attempt) return heldInThisProcess(stateDirsKey, createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt));
     }
   }
 

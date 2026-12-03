@@ -367,6 +367,28 @@ test('a second server on another home that shares the held config folder refuses
   }
 });
 
+test('a second acquire in the same process shares the held lock, which stays held until its last holder releases', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gv-same-process-'));
+  const homeDir = path.join(root, 'home');
+  const quiet = { warn: () => {} };
+  const acquireThroughOtherConfig = () => acquireHomeLockSync({ homeDir, port: null, env: { GLIMMERVOID_CONFIG: path.join(root, 'other-config', 'config.json') }, log: quiet });
+  const firstLock = acquireHomeLockSync({ homeDir, port: 43221, env: {}, log: quiet });
+  const secondLock = acquireHomeLockSync({ homeDir, port: 43222, env: {}, log: quiet });
+  try {
+    assert.equal(secondLock.mode, 'exclusive');
+    firstLock.release();
+    firstLock.release();
+    assert.throws(() => acquireThroughOtherConfig().release(), { code: 'GLIMMERVOID_HOME_LOCKED' }, 'the home stays held while one holder remains');
+    secondLock.release();
+    const afterLastRelease = acquireThroughOtherConfig();
+    afterLastRelease.release();
+  } finally {
+    firstLock.release();
+    secondLock.release();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('a lone server starts when its config folder is its home reached by a symlink, or a folder it cannot write', async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'gv-config-folder-')));
   const warnings: string[] = [];
