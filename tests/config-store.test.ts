@@ -35,7 +35,7 @@ function block(value: unknown): Record<string, unknown> {
   return value;
 }
 
-function settingsBlockObjectOf(schema: z.ZodType): z.ZodObject | null {
+function settingsBlockObjectOf(schema: z.core.$ZodType): z.ZodObject | null {
   if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) return settingsBlockObjectOf(schema.unwrap());
   return schema instanceof z.ZodObject ? schema : null;
 }

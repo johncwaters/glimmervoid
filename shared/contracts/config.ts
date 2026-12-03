@@ -192,9 +192,9 @@ export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.obje
   isDoneMeansOff: z.boolean().optional(),
   agentDoneLines: z.array(z.unknown()).transform(readablePersistedDoneLines).optional().catch(undefined),
 }).passthrough());
-function keepingUnknownKeys(schema: z.ZodType): z.ZodType {
-  if (schema instanceof z.ZodOptional) return keepingUnknownKeys(schema.unwrap()).optional();
-  if (schema instanceof z.ZodNullable) return keepingUnknownKeys(schema.unwrap()).nullable();
+function keepingUnknownKeys(schema: z.core.$ZodType): z.core.$ZodType {
+  if (schema instanceof z.ZodOptional) return z.optional(keepingUnknownKeys(schema.unwrap()));
+  if (schema instanceof z.ZodNullable) return z.nullable(keepingUnknownKeys(schema.unwrap()));
   if (!(schema instanceof z.ZodObject)) return schema;
   const innerShape = Object.fromEntries(Object.entries(schema.shape).map(([key, innerSchema]) => [key, keepingUnknownKeys(innerSchema)]));
   return schema.safeExtend(innerShape).loose();
