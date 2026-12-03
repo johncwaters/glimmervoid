@@ -81,7 +81,7 @@ import type { CheckForUpdate } from './backend-update.ts';
 import { createBackendSessionRuntime } from './backend-session-runtime.ts';
 import { deleteLeftoverWorktreeTrash } from '../git/git-workspace.ts';
 import { sweepReturnedWorktreeFolders } from '../leftover-sweeps.ts';
-import { removalsJournalPath } from '../removal-journal.ts';
+import { removalsJournalPath, trimRemovalJournalSync } from '../removal-journal.ts';
 import { deleteRetiredGuardrailsFolders } from '../session-temp/retired-guardrails.ts';
 import { warnWhenGitIsTooOld } from '../git/git-version.ts';
 import { createOutcomesLane } from '../outcomes-wiring.ts';
@@ -164,6 +164,7 @@ function createBackend(httpServer: Server, options: CreateBackendOptions = {}) {
 
 function initializeBackend(httpServer: Server, options: CreateBackendOptions, homeLock: HomeLockHandle) {
   const { staticDir = 'auto', settingsDefaults } = options;
+  trimRemovalJournalSync(removalsJournalPath(glimmervoidHomeDir()), clock.nowMs());
   const packageJson = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')) as {
     version: string;
     glimmervoid?: { posthogReleaseId?: unknown };

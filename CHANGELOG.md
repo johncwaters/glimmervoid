@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The removals journal keeps only its last 30 days.** `logs/removals.jsonl` no longer grows forever: each start drops records older than 30 days.
 - **A workspace session's AGENTS.md is written whole after a crash.** A crash while Glimmervoid wrote it left a cut-off map that later starts took for an edit of yours and kept. It is now written to a temporary file and moved into place.
 - **A record written after a crash cut off a log line is kept.** Session traces, commit-to-session records, the removal journal and wargames logs appended the next record onto the cut-off line, so both were unreadable and that record was lost. An append now starts on a fresh line, and only the cut-off line is lost.
 - **A second server that shares a running server's config file now refuses to start, even with a different Glimmervoid home.** Two servers no longer both write the tool shims and state kept beside that config.

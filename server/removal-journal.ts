@@ -1,10 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { glimmervoidHomeDir } from './config-store.ts';
-import { appendJsonLine } from './json-file.ts';
+import { z } from 'zod';
+import { appendJsonLine, writeTextAtomicSync } from './json-file.ts';
 import type { RemovalCause, RemovalKind, RemovalRecord } from '../shared/contracts/removal-record.ts';
-import { errorMessage } from '../shared/text.ts';
+import { errorMessage, isMissingFileError } from '../shared/text.ts';
 import { clock } from '../shared/clock.ts';
+
+const REMOVAL_JOURNAL_RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
+const TimestampedLine = z.object({ ts: z.number() });
 
 function removalsJournalPath(glimmervoidHome: string): string {
   return path.join(glimmervoidHome, 'logs', 'removals.jsonl');
@@ -42,4 +46,40 @@ async function recordSweptPath({ cause, kind, path: sweptPath, checksPassed, ses
   }, log);
 }
 
-export { appendRemovalRecord, appendRemovalRecordSync, recordSweptPath, removalsJournalPath };
+function timestampOf(journalLine: string): number | null {
+  try {
+    const parsed = TimestampedLine.safeParse(JSON.parse(journalLine));
+    return parsed.success ? parsed.data.ts : null;
+  } catch {
+    return null;
+  }
+}
+
+function readJournalTextSync(journalPath: string): string | null {
+  try {
+    return fs.readFileSync(journalPath, 'utf8');
+  } catch (error) {
+    if (isMissingFileError(error)) return null;
+    throw error;
+  }
+}
+
+function rewriteWithRecentRecordsSync(journalPath: string, nowMs: number): void {
+  const journalText = readJournalTextSync(journalPath);
+  if (journalText === null) return;
+  const oldestKeptMs = nowMs - REMOVAL_JOURNAL_RETAIN_MS;
+  const journalLines = journalText.split('\n').filter((journalLine) => journalLine !== '');
+  const keptLines = journalLines.filter((journalLine) => (timestampOf(journalLine) ?? -Infinity) >= oldestKeptMs);
+  if (keptLines.length === journalLines.length) return;
+  writeTextAtomicSync(journalPath, keptLines.map((keptLine) => `${keptLine}\n`).join(''));
+}
+
+function trimRemovalJournalSync(journalPath: string, nowMs: number, log: Pick<Console, 'warn'> = console): void {
+  try {
+    rewriteWithRecentRecordsSync(journalPath, nowMs);
+  } catch (error) {
+    log.warn(`[removals] kept the whole journal because trimming it failed: ${errorMessage(error)}`);
+  }
+}
+
+export { appendRemovalRecord, appendRemovalRecordSync, recordSweptPath, removalsJournalPath, trimRemovalJournalSync };

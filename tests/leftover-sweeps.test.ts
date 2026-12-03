@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { sweepReturnedWorktreeFolders } from '../server/leftover-sweeps.ts';
+import { trimRemovalJournalSync } from '../server/removal-journal.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -42,6 +43,23 @@ test('the boot sweep deletes only a wholly untouched folder with no checkout at 
     assert.deepEqual(fs.readdirSync(worktreeRoot).sort(), ['operator-clone', 'repo-fresh', 'repo-owned', 'repo-written-inside', 'ws-live-12345678']);
     assert.equal(fs.existsSync(outsideFolder), true);
 
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the boot trim keeps only the removals journal records of the last 30 days', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gv-journal-trim-'));
+  try {
+    const journalPath = path.join(root, 'removals.jsonl');
+    const nowMs = Date.now();
+    const recordAt = (ageDays: number, name: string) => JSON.stringify({ ts: nowMs - ageDays * DAY_MS, kind: 'folder', path: path.join(root, name) });
+    fs.writeFileSync(journalPath, `${recordAt(40, 'old')}\nnot json\n${recordAt(1, 'recent')}\n${recordAt(29, 'month')}\n`);
+    trimRemovalJournalSync(journalPath, nowMs);
+    assert.equal(fs.readFileSync(journalPath, 'utf8'), `${recordAt(1, 'recent')}\n${recordAt(29, 'month')}\n`);
+    const warnings: string[] = [];
+    assert.doesNotThrow(() => trimRemovalJournalSync(root, nowMs, { warn: (line: string) => warnings.push(line) }), 'a journal that cannot be read leaves boot running');
+    assert.equal(warnings.length, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
