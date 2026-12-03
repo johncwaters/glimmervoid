@@ -70,17 +70,6 @@ function transportEnv(baseEnv: Readonly<Record<string, string | undefined>>): Re
   return passedThrough;
 }
 
-export function parseFilterDriverNames(checkAttrOutput: string): string[] {
-  const fields = checkAttrOutput.split('\0');
-  const driverNames = new Set<string>();
-  for (let index = 0; index + 2 < fields.length; index += 3) {
-    const value = fields[index + 2];
-    if (fields[index + 1] !== 'filter' || value === 'unspecified' || value === 'unset' || value === 'set' || value === '') continue;
-    driverNames.add(value);
-  }
-  return [...driverNames].sort();
-}
-
 export function buildHardenedGitInvocation(args: string[], { baseEnv, transportSourceEnv = {}, platform, devNullPath, configListing = '' }: {
   baseEnv: Readonly<Record<string, string | undefined>>; transportSourceEnv?: Readonly<Record<string, string | undefined>>;
   platform: string; devNullPath: string; configListing?: string;

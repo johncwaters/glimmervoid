@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileAsync } from '../server/child-process-safe.ts';
-import { buildHardenedGitInvocation, parseFilterDriverNames } from '../server/git/core/git-invocation-core.ts';
+import { buildHardenedGitInvocation } from '../server/git/core/git-invocation-core.ts';
 import { createGitWorkspace, runHardenedGit } from '../server/git/git-workspace.ts';
 
 const REAL_PROCESS_DEADLINE_MS = 30_000;
@@ -92,14 +92,6 @@ test('hardened git invocation preserves subcommand placement after global config
   assert.deepEqual(invocation.args.slice(-7), ['-c', 'core.filemode=false', '--no-optional-locks', 'show', '--no-ext-diff', '--no-textconv', 'HEAD:file']);
 });
 
-test('filter driver names come only from attributes that name a driver', () => {
-  const checkAttrOutput = ['a.bin', 'filter', 'lfs', 'b.txt', 'filter', 'unspecified', 'c', 'filter', 'set', 'd', 'filter', 'unset', 'secret.env', 'filter', 'git-crypt', 'e.bin', 'filter', 'lfs', ''].join('\0');
-  assert.deepEqual(parseFilterDriverNames(checkAttrOutput), ['git-crypt', 'lfs']);
-  assert.deepEqual(parseFilterDriverNames(''), []);
-});
-
-
-
 async function createRepository(context: test.TestContext, prefix: string) {
   const directory = await mkdtemp(path.join(os.tmpdir(), prefix));
   context.after(() => rm(directory, { recursive: true, force: true }));
@@ -174,7 +166,9 @@ test('check git pipes a tracked path list larger than the pipe buffer through ch
   assert.ok(Buffer.byteLength(longPathList) > 128 * 1024);
   const { stdout } = await runHardenedGit(['check-attr', '--stdin', '-z', 'filter'], { cwd: repository, encoding: 'utf8',
     timeout: REAL_PROCESS_DEADLINE_MS, maxBuffer: 64 * 1024 * 1024, input: longPathList });
-  assert.deepEqual(parseFilterDriverNames(stdout), []);
+  const filterValues = stdout.split('\0').filter((_field, fieldIndex) => fieldIndex % 3 === 2);
+  assert.equal(filterValues.length, 4000);
+  assert.ok(filterValues.every((filterValue) => filterValue === 'unspecified'));
 });
 
 test('the isolated git workspace runner hands git the server transport env when the caller replace env was scrubbed of it', { skip: process.platform === 'win32' }, async (context) => {

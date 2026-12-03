@@ -18,4 +18,3 @@ function splitEntriesByReadability<T>(rawEntries: readonly unknown[], readEntry:
 }
 
 export { splitEntriesByReadability };
-export type { EntriesByReadability };
