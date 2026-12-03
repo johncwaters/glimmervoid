@@ -105,4 +105,15 @@ test('a dashboard request whose control socket is replaced before the answer arr
     assert.equal(await decisionBeforeClose, control.ANSWER_UNKNOWN_TEXT);
     assert.equal(sentTypeCount('plan-decision'), 2);
   });
+
+  await testContext.test('a request already sent when its socket drops for good is reported as maybe applied, never as unsent', async () => {
+    const chatSendCountBefore = sentTypeCount('chat-send');
+    const strandedMessage = control.sendControlRequest('chat-send', { id: SESSION_ID, text: 'stranded', attachments: [] }, { timeoutMs: 300 })
+      .then(() => 'answered', (error: Error) => error.message);
+    assert.equal(sentTypeCount('chat-send'), chatSendCountBefore + 1);
+    control.abandonControlSocket();
+    const failureCause = await strandedMessage;
+    assert.equal(failureCause, control.ANSWER_UNKNOWN_TEXT);
+    assert.equal(control.didServerMaybeRun(failureCause), true);
+  });
 });

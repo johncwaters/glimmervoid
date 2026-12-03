@@ -114,8 +114,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
   }
 
   function failUncarriedRequest(pending: PendingRequest) {
-    const isOutcomeUnknown = pending.delivery === 'sent' && Number.isFinite(pending.carryWindowMs);
-    failRequest(pending.requestId, isOutcomeUnknown ? ANSWER_UNKNOWN_TEXT : NOT_CONNECTED_TEXT);
+    failRequest(pending.requestId, pending.delivery === 'sent' ? ANSWER_UNKNOWN_TEXT : NOT_CONNECTED_TEXT);
   }
 
   function carryRequest(pending: PendingRequest, socket: WebSocket) {
