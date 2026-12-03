@@ -25,8 +25,6 @@ const MODULE_URLS = {
   fieldSolid: '/ui/Field.tsx',
   checkbox: '/ui/checkbox.ts',
   checkboxSolid: '/ui/Checkbox.tsx',
-  switchMod: '/ui/switch.ts',
-  switchSolid: '/ui/Switch.tsx',
   select: '/ui/select.ts',
   selectSolid: '/ui/Select.tsx',
   segmented: '/ui/segmented.ts',
@@ -75,8 +73,6 @@ interface LoadedParityModules {
   radio: (options: Record<string, unknown>) => { element: HTMLLabelElement; input: HTMLInputElement };
   Checkbox: SolidComponentFn;
   Radio: SolidComponentFn;
-  switchInput: (options: Record<string, unknown>) => HTMLInputElement;
-  Switch: SolidComponentFn;
   select: (options: Record<string, unknown>) => { element: HTMLSelectElement; setOptions: (options: readonly unknown[]) => void };
   Select: SolidComponentFn;
   segmented: (options: Record<string, unknown>) => { element: HTMLDivElement; setValue: (value: string) => void; focus: () => void };
@@ -146,8 +142,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       fieldSolidMod,
       checkboxMod,
       checkboxSolidMod,
-      switchMod,
-      switchSolidMod,
       selectMod,
       selectSolidMod,
       segmentedMod,
@@ -181,8 +175,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.fieldSolid),
       import(urls.checkbox),
       import(urls.checkboxSolid),
-      import(urls.switchMod),
-      import(urls.switchSolid),
       import(urls.select),
       import(urls.selectSolid),
       import(urls.segmented),
@@ -227,8 +219,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       radio: checkboxMod.radio,
       Checkbox: checkboxSolidMod.Checkbox,
       Radio: checkboxSolidMod.Radio,
-      switchInput: switchMod.switchInput,
-      Switch: switchSolidMod.Switch,
       select: selectMod.select,
       Select: selectSolidMod.Select,
       segmented: segmentedMod.segmented,
@@ -454,16 +444,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'checkbox/radio-disabled',
         buildImperative: () => modules.radio({ label: 'Compact', name: 'density', value: 'compact', disabled: true }).element,
         renderSolid: () => modules.Radio({ label: 'Compact', name: 'density', value: 'compact', disabled: true }),
-      },
-      {
-        name: 'switch/labelled',
-        buildImperative: () => modules.switchInput({ label: 'Auto-resume', checked: true, onChange: () => {} }),
-        renderSolid: () => modules.Switch({ label: 'Auto-resume', checked: true, onChange: () => {} }),
-      },
-      {
-        name: 'switch/labelledby-disabled',
-        buildImperative: () => modules.switchInput({ labelledBy: 'mute-lbl', checked: false, disabled: true, onChange: () => {} }),
-        renderSolid: () => modules.Switch({ labelledBy: 'mute-lbl', checked: false, disabled: true, onChange: () => {} }),
       },
       {
         name: 'select/selected-small',

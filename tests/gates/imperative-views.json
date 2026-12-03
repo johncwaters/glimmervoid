@@ -47,7 +47,6 @@
   "public/ui/section-heading.ts",
   "public/ui/segmented.ts",
   "public/ui/select.ts",
-  "public/ui/switch.ts",
   "public/ui/tag.ts",
   "public/ui/text-input.ts",
   "public/whiteboard/board-context-menu.ts",
