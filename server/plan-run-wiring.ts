@@ -1,7 +1,7 @@
 import type { Board, BoardSummary, Step } from '../shared/contracts/whiteboard.ts';
 import { readySteps, stepBoxesOf } from '../shared/whiteboard-plan-core.ts';
 import type { StepBox } from '../shared/whiteboard-plan-core.ts';
-import { createKeyedSerialQueue } from './spawn-gate.ts';
+import { createKeyedSerialQueue, isQueueAdmissionTimeout } from './spawn-gate.ts';
 import type { WhiteboardReply } from './whiteboard/whiteboard-wiring.ts';
 import { SPAWN_START_WAIT_LIMIT_MS } from './agent-api/agent-spawn.ts';
 import { clock } from '../shared/clock.ts';
@@ -127,13 +127,19 @@ function createPlanRuns({ warn }: { warn: (message: string) => void }): PlanRuns
     const located = await ports.readPlanBoard(boardRef);
     if (!located.ok) return located.reply;
     const boardId = located.board.id;
-    return runsByBoardId.run(boardId, async () => {
+    const startOnFreeBoard = async (): Promise<WhiteboardReply> => {
       const current = await ports.readPlanBoard(boardId);
       if (!current.ok) return current.reply;
       const authorizedPromptByStepId = new Map(stepBoxesOf(current.board).map((step) => [step.id, stepPrompt(current.board, step)]));
       promptByStepIdByBoardId.set(boardId, authorizedPromptByStepId);
       return (await startReadySteps(boardId, ports, authorizedPromptByStepId, replyStartDeadlineMs)).reply;
-    });
+    };
+    try {
+      return await runsByBoardId.run(boardId, startOnFreeBoard, { admissionTimeoutMs: Math.max(0, replyStartDeadlineMs - clock.nowMs()) });
+    } catch (error) {
+      if (!isQueueAdmissionTimeout(error)) throw error;
+      return { status: 409, body: { ok: false, error: `another whiteboard run or a landing is still starting steps on "${located.board.title}"; run glimmervoid whiteboard run ${boardId} again once it answers` } };
+    }
   }
 
   return { run };

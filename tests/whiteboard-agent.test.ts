@@ -28,6 +28,8 @@ import { createTaskTitleRefiner } from '../server/task-title-refiner.ts';
 import { openBoardStore, openWhiteboardWiring, restartWhiteboardWiring } from './helpers/whiteboard-closables.ts';
 import { planSteps } from '../shared/whiteboard-plan-core.ts';
 import { createPlanRuns } from '../server/plan-run-wiring.ts';
+import { SPAWN_START_WAIT_LIMIT_MS } from '../server/agent-api/agent-spawn.ts';
+import { clock } from '../shared/clock.ts';
 import type { PlanRunPorts } from '../server/plan-run-wiring.ts';
 import { EventEmitter } from 'node:events';
 import { parseSheetText, serializeEditedSheet } from '../shared/sheet-csv-core.ts';
@@ -3062,7 +3064,7 @@ test('the code map board puts a moved box back at its generated place and keeps 
   assert.equal((await toolsFrameOf())?.collapsed, true);
 });
 
-test('a step session that ends while another plan run waits in the queue leaves the step that run restarts building', async () => {
+test('a step session that ends while another plan run waits in the queue leaves the step that run restarts building, and a run still queued at its start deadline answers busy without starting a step', async () => {
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'plan-race-'));
   const project = path.join(boardsRoot, 'app');
   const runner = { id: 'plan-runner', name: 'runner', project };
@@ -3073,6 +3075,7 @@ test('a step session that ends while another plan run waits in the queue leaves 
   await putOps([stepOp('a')]);
   const liveChildren = new Map<string, EventEmitter>();
   let holdSpawn: Promise<void> | null = null;
+  let heldStepTitle = 'Build b';
   let hasHeldSpawnStarted = false;
   let completedPlanReads = 0;
   const ports: PlanRunPorts = {
@@ -3083,7 +3086,7 @@ test('a step session that ends while another plan run waits in the queue leaves 
     },
     setStepStatus: async (id, stepId, status) => { assert.equal((await wiring.handleAgent(runner, { sub: 'put', board: id, ops: [{ op: 'set', id: stepId, fields: { step: { status } } }] })).status, 200); },
     spawnStep: async (name) => {
-      if (name === 'Build b' && holdSpawn) {
+      if (name === heldStepTitle && holdSpawn) {
         hasHeldSpawnStarted = true;
         await holdSpawn;
       }
@@ -3114,6 +3117,27 @@ test('a step session that ends while another plan run waits in the queue leaves 
   await runs.run(boardId, ports);
   assert.deepEqual(await statuses(), ['a:building', 'b:building']);
   assert.equal([...liveChildren.keys()].filter((childId) => childId.endsWith('Build a')).length, 1);
+  await putOps([stepOp('c')]);
+  heldStepTitle = 'Build c';
+  hasHeldSpawnStarted = false;
+  holdSpawn = new Promise((resolve) => { releaseSpawn = resolve; });
+  const runHoldingTheBoard = runs.run(boardId, ports);
+  await waitFor(() => hasHeldSpawnStarted, 'held plan run reached spawn for c', 5000);
+  const childCountBeforeLateRun = liveChildren.size;
+  const realNowMs = clock.nowMs;
+  let clockReadCount = 0;
+  clock.nowMs = () => realNowMs() + (clockReadCount++ === 0 ? 0 : SPAWN_START_WAIT_LIMIT_MS);
+  try {
+    const lateRun = await runs.run(boardId, ports);
+    assert.equal(lateRun.status, 409);
+    assert.match(String((lateRun.body as { error?: unknown }).error), /another whiteboard run or a landing is still starting steps on "Race it"; run glimmervoid whiteboard run \S+ again/);
+  } finally {
+    clock.nowMs = realNowMs;
+  }
+  assert.equal(liveChildren.size, childCountBeforeLateRun);
+  releaseSpawn();
+  await runHoldingTheBoard;
+  assert.deepEqual(await statuses(), ['a:building', 'b:building', 'c:building']);
 });
 
 test('a plan run spawns each planned step whose earlier steps landed, starts the next once a step merges unless it was added after the run, reopens a step the moment its session ends unlanded or once a restart forgot it, tells the runner each landing and reopening on that step session, and refuses a loop', async () => {
