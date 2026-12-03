@@ -12,6 +12,8 @@ import {
 import { ensureSessionTempFolder, removeSessionTempFolder } from '../server/session-temp/session-temp.ts';
 import { getAdapter, listAgentIds } from '../session/adapters/index.ts';
 import { agentHookGroupOf } from '../session/core/user-hooks-core.ts';
+import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
+import { PLAN_GATE_HOOK_EVENT } from '../shared/contracts/plan-gate.ts';
 
 function tempBase() {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-hook-modes-')), 'glimmervoid-hooks');
@@ -27,6 +29,16 @@ test('the written settings still contain the hooks the session needs', () => {
   } finally {
     written.cleanup();
   }
+});
+
+test('every Claude Code hook that waits on Glimmervoid routes to a hold Glimmervoid answers', () => {
+  const answeredHoldRoutes = new Set([CONVERSATION_PERMISSION_HOOK_EVENT, PLAN_GATE_HOOK_EVENT]);
+  const settings = buildHookSettings({ port: 3000, glimmervoidId: 'sess-held', token: 't' });
+  const heldRoutes = Object.values(settings.hooks).flat().flatMap((entry) => entry.hooks)
+    .filter((hook) => hook.type === 'http' && (hook.timeout ?? 0) > 600)
+    .map((hook) => new URL(hook.url ?? '', 'http://127.0.0.1').pathname.split('/').at(-1));
+  assert.ok(heldRoutes.length > 0, 'Claude Code installs held hooks');
+  assert.deepEqual(heldRoutes.filter((route) => !answeredHoldRoutes.has(route ?? '')), [], 'no held hook waits on a route nothing answers');
 });
 
 test('allow rules are written beside deny rules and the mode, and no permissions key appears without any', () => {

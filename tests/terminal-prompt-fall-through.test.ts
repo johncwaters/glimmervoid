@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createBackend } from '../server/backend/backend.ts';
-import { CONVERSATION_PERMISSION_HOOK_EVENT, ELICITATION_HOOK_EVENT } from '../shared/contracts/session.ts';
+import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
 import { PLAN_GATE_HOOK_EVENT } from '../shared/contracts/plan-gate.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
@@ -30,8 +30,8 @@ const TERMINAL_PROMPTS = [
   { name: 'a Claude Code Bash permission request', sessionId: CLAUDE_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: BASH_REQUEST },
   { name: 'a Claude Code question', sessionId: CLAUDE_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: QUESTION_REQUEST },
   { name: 'a Claude Code plan', sessionId: CLAUDE_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT, PLAN_GATE_HOOK_EVENT], payload: PLAN_REQUEST },
-  { name: 'a Claude Code MCP form', sessionId: CLAUDE_SESSION_ID, events: ['elicitation', ELICITATION_HOOK_EVENT], payload: MCP_FORM },
-  { name: 'a Claude Code MCP link', sessionId: CLAUDE_SESSION_ID, events: ['elicitation', ELICITATION_HOOK_EVENT], payload: MCP_LINK },
+  { name: 'a Claude Code MCP form', sessionId: CLAUDE_SESSION_ID, events: ['elicitation'], payload: MCP_FORM },
+  { name: 'a Claude Code MCP link', sessionId: CLAUDE_SESSION_ID, events: ['elicitation'], payload: MCP_LINK },
   { name: 'a Codex shell permission request', sessionId: CODEX_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: BASH_REQUEST },
 ];
 

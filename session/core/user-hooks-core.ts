@@ -1,7 +1,7 @@
 import { isRecord, textOr } from '../../shared/coerce.ts';
 import { HTTP_URL_RE, MAX_TIMEOUT_SEC } from '../../shared/contracts/hooks.ts';
 import type { AgentHookGroup } from '../../shared/contracts/hooks.ts';
-import { CONVERSATION_PERMISSION_HOOK_EVENT, CONVERSATION_TOOL_RESULT_HOOK_EVENT, ELICITATION_HOOK_EVENT } from '../../shared/contracts/session.ts';
+import { CONVERSATION_PERMISSION_HOOK_EVENT, CONVERSATION_TOOL_RESULT_HOOK_EVENT } from '../../shared/contracts/session.ts';
 import { PLAN_GATE_HOOK_EVENT } from '../../shared/contracts/plan-gate.ts';
 import { HOOK_TOOLS, isHookToolId } from './hook-tools.ts';
 import type { ResolvedHookTool } from './hook-tools.ts';
@@ -275,7 +275,6 @@ const BUILTIN_PURPOSE_BY_ROUTE: Readonly<Record<string, string>> = Object.freeze
   [CONVERSATION_PERMISSION_HOOK_EVENT]: 'Questions: hold a question so the parent session can answer it',
   [CONVERSATION_TOOL_RESULT_HOOK_EVENT]: 'Questions: release a held question the terminal answered',
   [PLAN_GATE_HOOK_EVENT]: 'Plan gate: hold a proposed plan until the dashboard approves or rejects it',
-  [ELICITATION_HOOK_EVENT]: 'MCP forms: leave a form an MCP server asks for to the terminal',
 });
 
 const BUILTIN_PURPOSE_BY_EVENT: Readonly<Record<string, string>> = Object.freeze({

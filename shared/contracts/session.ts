@@ -60,7 +60,6 @@ export const ConversationQuestion = z.object({
 });
 
 const ELICITATION_MAX_FIELDS = 12;
-export const ELICITATION_HOOK_EVENT = 'elicitation-conversation';
 
 export const ElicitationField = z.strictObject({
   name: z.string().min(1).max(100),
