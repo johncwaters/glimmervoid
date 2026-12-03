@@ -1337,14 +1337,16 @@ test('a server sends the 100 percent awake-hours alert while the cap is still wi
   assert.equal(newlyCrossedAlert(usageAt(31 * hour, 40 * hour), notified, lookaheadMs)?.threshold, 75);
 });
 
-test('a server starts one local doorman found by its port file, replaces it when Glimmervoid changes version, and hears the doorman stop through its lock once its tenant table is deleted', async (t) => {
+test('a server starts one local doorman found by its port file, replaces it when Glimmervoid changes version, and hears the doorman stop through its lock once its Glimmervoid home is moved to the Trash', async (t) => {
   const glimmervoidHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-local-doorman-'));
+  const trashedHome = `${glimmervoidHome}-trashed`;
   const stateDir = path.join(glimmervoidHome, 'doorman', '4999');
   const tablePath = path.join(stateDir, 'tenants.json');
   t.after(async () => {
     await fsp.rm(tablePath, { force: true });
     await eventually(async () => await localDoormanUrl(glimmervoidHome, 4999) === null ? true : undefined, 20_000).catch(() => {});
     await fsp.rm(glimmervoidHome, { recursive: true, force: true });
+    await fsp.rm(trashedHome, { recursive: true, force: true });
   });
   await fsp.mkdir(path.join(glimmervoidHome, 'watcher'));
   await fsp.writeFile(path.join(glimmervoidHome, 'watcher', 'probe-set.json'), '{}');
@@ -1370,10 +1372,11 @@ test('a server starts one local doorman found by its port file, replaces it when
 
   const replacementStop = whenLocalDoormanStops(glimmervoidHome, 4999);
   assert.ok(replacementStop !== null);
-  await fsp.rm(tablePath);
+  await fsp.rename(glimmervoidHome, trashedHome);
   await replacementStop;
-  await fsp.rm(glimmervoidHome, { recursive: true, force: true });
   await eventually(async () => fetch(new URL(HEALTH_PATH, replacementUrl)).then(() => undefined, () => true), 20_000);
+  const trashedLog = await fsp.readFile(path.join(trashedHome, 'doorman', '4999', 'doorman.log'), 'utf8');
+  assert.match(trashedLog.slice(trashedLog.lastIndexOf('[doorman] listening on')), /tenants\.json is gone, stopping/);
 });
 
 const webhookSecretHeld = { value: 'whsec-test' };

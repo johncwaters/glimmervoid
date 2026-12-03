@@ -43,6 +43,7 @@ const STATE_TABLE_OBJECT_NAME = 'tenants.json';
 const LINK_SECRET_PATTERN = /^[0-9a-f]{64}$/;
 const LINK_SECRET_VERSION_ALIAS = 'latest';
 const UNWATCHABLE_TABLE_RELOAD_MS = 2_000;
+const ANCESTOR_MOVE_CHECK_MS = 5_000;
 const STATE_SUBSCRIPTION_ID = 'doorman-state';
 const PUBSUB_ORIGIN = 'https://pubsub.googleapis.com';
 const MAX_PULLED_MESSAGES = 100;
@@ -139,7 +140,16 @@ async function readFileTable(tablePath: string): Promise<DoormanTenantTable> {
   return table;
 }
 
-function watchTableFile(tablePath: string, onChange: () => Promise<boolean>, log: DoormanStateLog): () => void {
+async function folderIdentityOf(folder: string): Promise<string | null> {
+  const stats = await fsp.stat(folder).catch(() => null);
+  return stats?.isDirectory() ? `${stats.dev}:${stats.ino}` : null;
+}
+
+function tableMovedAwayError(tablePath: string): Error {
+  return Object.assign(new Error(`${tablePath} is no longer in the folder this doorman started in`), { code: 'ENOENT' });
+}
+
+function watchTableFile(tablePath: string, onChange: () => Promise<boolean>, log: DoormanStateLog, isTableFolderMovedAway: () => Promise<boolean>): () => void {
   let fallbackReload: NodeJS.Timeout | null = null;
   const reload = () => { void onChange(); };
   const reloadOnInterval = (target: string, reason: string) => {
@@ -149,19 +159,36 @@ function watchTableFile(tablePath: string, onChange: () => Promise<boolean>, log
     fallbackReload.unref();
   };
   const stopWatching = watchPath(tablePath, reload, { onUnwatchable: reloadOnInterval, onArmed: reload });
+  const ancestorMoveCheck = setInterval(() => {
+    void isTableFolderMovedAway().then((isMovedAway) => { if (isMovedAway) reload(); });
+  }, ANCESTOR_MOVE_CHECK_MS);
+  ancestorMoveCheck.unref();
   return () => {
     stopWatching();
+    clearInterval(ancestorMoveCheck);
     if (fallbackReload !== null) clearInterval(fallbackReload);
     fallbackReload = null;
   };
 }
 
 function createFileDoormanState({ tablePath, log = console }: { tablePath: string; log?: DoormanStateLog }): DoormanState {
+  const tableFolder = path.dirname(path.resolve(tablePath));
+  let servedFolderIdentity: string | null = null;
+  async function isTableFolderMovedAway(): Promise<boolean> {
+    const identityNow = await folderIdentityOf(tableFolder);
+    return identityNow === null || (servedFolderIdentity !== null && identityNow !== servedFolderIdentity);
+  }
+  async function readServedTable(): Promise<DoormanTenantTable> {
+    if (await isTableFolderMovedAway()) throw tableMovedAwayError(tablePath);
+    const table = await readFileTable(tablePath);
+    servedFolderIdentity ??= await folderIdentityOf(tableFolder);
+    return table;
+  }
   return {
     where: tablePath,
-    lockFolder: path.dirname(path.resolve(tablePath)),
-    readTable: () => readFileTable(tablePath),
-    watchTable: (onChange) => watchTableFile(tablePath, onChange, log),
+    lockFolder: tableFolder,
+    readTable: readServedTable,
+    watchTable: (onChange) => watchTableFile(tablePath, onChange, log, isTableFolderMovedAway),
     tenantState: createFileTenantState({ log }),
     tenantRecords: null,
   };
