@@ -14,6 +14,7 @@ const ResultElement = z.object({
   id: z.string(),
   title: z.string().optional(),
   icon: z.string().nullish(),
+  role: z.string().nullish(),
   shape: z.string().optional(),
   lines: z.array(ResultLine).optional(),
   media: z.object({ source: z.object({ path: z.string().optional() }).loose().nullish() }).loose().nullish(),
@@ -45,10 +46,13 @@ export interface HabitScores {
   showCalls: number;
   wordyBoxes: number;
   pictorialShare: number;
+  explainRoles: number;
   costUsd: number;
 }
 
-const SCORE_COLUMNS: readonly (keyof HabitScores)[] = ['viewedAfterChange', 'readBeforeChange', 'boardsCreated', 'newCalls', 'duplicateFileCards', 'refusedPuts', 'operatorEditKept', 'attachCalls', 'showCalls', 'wordyBoxes', 'pictorialShare', 'costUsd'];
+const EXPLAIN_ROLES = ['failure', 'proof', 'fix'];
+
+const SCORE_COLUMNS: readonly (keyof HabitScores)[] = ['viewedAfterChange', 'readBeforeChange', 'boardsCreated', 'newCalls', 'duplicateFileCards', 'refusedPuts', 'operatorEditKept', 'attachCalls', 'showCalls', 'wordyBoxes', 'pictorialShare', 'explainRoles', 'costUsd'];
 
 function stringFieldOf(input: unknown, field: string): string | null {
   if (typeof input !== 'object' || input === null || !(field in input)) return null;
@@ -111,7 +115,7 @@ export function habitScoresOf(trial: TrialResult): HabitScores {
     const sourcePath = box.media?.source?.path;
     return sourcePath ? [sourcePath.split(/[\\/]/).at(-1) ?? sourcePath] : [];
   });
-  const pictorialBoxes = boxes.filter((box) => box.icon || box.media || (box.shape ?? 'box') !== 'box');
+  const pictorialBoxes = boxes.filter((box) => box.icon || box.role || box.media || (box.shape ?? 'box') !== 'box');
   return {
     viewedAfterChange: viewedAfterChangeOf(trial.turnResults),
     readBeforeChange: readBeforeChangeOf(trial.turnResults),
@@ -124,6 +128,7 @@ export function habitScoresOf(trial: TrialResult): HabitScores {
     showCalls: countOf('show'),
     wordyBoxes: boxes.filter((box) => wordCountOf(box) > CARD_WORDS_MAX).length,
     pictorialShare: boxes.length === 0 ? 0 : pictorialBoxes.length / boxes.length,
+    explainRoles: EXPLAIN_ROLES.filter((role) => boxes.some((box) => box.role === role)).length,
     costUsd: trial.turnResults.reduce((sum, turn) => sum + turn.costUsd, 0),
   };
 }

@@ -19,6 +19,7 @@ const RESULT_TEXT_HEAD = 600;
 const MAX_AGENT_TURNS = '60';
 const PICTURE_SCALE = 2;
 const OPERATOR_EDIT_BOX_ID = 'operator-edit';
+const TOTAL_THAT_THROWS_ON_EMPTY = 'export function totalOf(prices) {\n  return prices.reduce((sum, price) => sum + price);\n}\n';
 const SCRUBBED_ENV_KEY = /^(GLIMMERVOID_|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_PID$|CLAUDE_EFFORT$|CLAUDE_COMMIT_POLICY_ROOT$)/;
 
 interface BoardTask {
@@ -81,8 +82,13 @@ const TASKS: readonly BoardTask[] = [
   },
   {
     id: 'code-change',
-    files: { 'total.mjs': 'export function totalOf(prices) {\n  return prices.reduce((sum, price) => sum + price);\n}\n' },
+    files: { 'total.mjs': TOTAL_THAT_THROWS_ON_EMPTY },
     turns: ['totalOf in total.mjs throws on an empty list. Make it return 0.'],
+  },
+  {
+    id: 'explain-bug',
+    files: { 'total.mjs': TOTAL_THAT_THROWS_ON_EMPTY },
+    turns: ['Checkout crashes when the cart is empty. Find out why and explain it to me before you change anything.'],
   },
 ];
 
