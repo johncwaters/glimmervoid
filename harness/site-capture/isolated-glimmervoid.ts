@@ -2,6 +2,7 @@ import '../support/disable-telemetry.ts';
 import { withoutGitLocalEnv } from '../support/git-local-env.ts';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -19,7 +20,8 @@ import { writeJsonAtomic } from '../../server/json-file.ts';
 import { configSiblingPath } from '../../server/pairings-store.ts';
 import { CARD_REGISTRY_URL, readGrid } from '../browser/probe.ts';
 import type { GridReading } from '../browser/probe.ts';
-import { connectControl, removeHarnessTempDirectory } from '../support/backend-harness.ts';
+import { connectControl, listen, removeHarnessTempDirectory } from '../support/backend-harness.ts';
+import type { PortReservation } from '../support/backend-harness.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { stopLocalDoorman } from '../../cloud/doorman/ensure-doorman.ts';
 import { glimmervoidHomeDir } from '../../server/core/config-path-core.ts';
@@ -136,7 +138,7 @@ export interface IsolatedServer {
   configPath: string;
 }
 
-export async function startIsolatedServer(port: number, configPath: string): Promise<IsolatedServer> {
+export async function startIsolatedServer({ port, listener }: PortReservation, configPath: string): Promise<IsolatedServer> {
   const signalListeners = new Map(['SIGINT', 'SIGTERM'].map((signal) => [signal, new Set(process.listeners(signal))]));
   const stdinEndListeners = new Set(process.stdin.listeners('end'));
   const { createServer } = await import('vite');
@@ -145,7 +147,8 @@ export async function startIsolatedServer(port: number, configPath: string): Pro
     for (const listener of process.listeners(signal)) if (!previousListeners.has(listener)) process.off(signal, listener);
   }
   for (const listener of process.stdin.listeners('end')) if (!stdinEndListeners.has(listener)) process.stdin.off('end', listener);
-  await vite.listen();
+  if (!(vite.httpServer instanceof http.Server)) throw new Error('site capture needs Vite\'s plain HTTP server');
+  await listen(vite.httpServer, listener);
   const socket = await connectControl(port);
   return { port, vite, socket, configPath };
 }
@@ -173,7 +176,7 @@ export interface IsolatedDashboardOptions {
 
 export interface IsolatedDashboard {
   tempDirectory: string;
-  startServer(port: number, configPath: string): Promise<IsolatedServer>;
+  startServer(reservation: PortReservation, configPath: string): Promise<IsolatedServer>;
   openDashboard(port: number, browserContextOptions: BrowserContextOptions): Promise<Page>;
   closeBrowserContext(): Promise<void>;
 }
@@ -216,9 +219,9 @@ export async function runIsolatedDashboard(options: IsolatedDashboardOptions, ru
   };
   const dashboard: IsolatedDashboard = {
     tempDirectory,
-    startServer: async (port, configPath) => {
-      serverPort = port;
-      const server = await startIsolatedServer(port, configPath);
+    startServer: async (reservation, configPath) => {
+      serverPort = reservation.port;
+      const server = await startIsolatedServer(reservation, configPath);
       vite = server.vite;
       socket = server.socket;
       return server;

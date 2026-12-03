@@ -30,7 +30,8 @@ import type { PlacedLayout } from '../../shared/whiteboard-layout-core.ts';
 import { boardOutlineOf, defaultFocusOf, elementIdsTouching, elementPageOf, fitsOnePage, tileIndexOf } from '../../shared/contracts/whiteboard-tile-core.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { runCommand, snapshotEnvironment } from '../site-capture/isolated-glimmervoid.ts';
-import { connectControl, prepareIsolatedEnvironment, removeHarnessTempDirectory } from '../support/backend-harness.ts';
+import { connectControl, listen, prepareIsolatedEnvironment, removeHarnessTempDirectory, reserveListeningPort } from '../support/backend-harness.ts';
+import type { PortReservation } from '../support/backend-harness.ts';
 import { percentile, renderWhiteboardComparison, renderWhiteboardMarkdown, WhiteboardBenchResultSchema } from './report-core.ts';
 import type { WhiteboardBenchResult, WhiteboardMetric, WhiteboardMetricUnit } from './report-core.ts';
 import { median } from './shaping-core.ts';
@@ -686,14 +687,11 @@ interface RunningBackend {
   httpServer: http.Server;
 }
 
-async function bootBackend(port: number): Promise<RunningBackend> {
+async function bootBackend(reservation: PortReservation): Promise<RunningBackend> {
   const httpServer = http.createServer();
-  const backend = createBackend(httpServer, { staticDir: 'auto' });
+  const backend = createBackend(httpServer, { staticDir: 'auto', localPort: reservation.port });
   httpServer.on('request', backend.app);
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once('error', reject);
-    httpServer.listen(port, '127.0.0.1', () => resolve());
-  });
+  await listen(httpServer, reservation.listener);
   return { backend, httpServer };
 }
 
@@ -702,13 +700,13 @@ interface OpenedView {
   longestStallMs: number;
 }
 
-async function openWatchingTheLoop(port: number, boot: (port: number) => Promise<RunningBackend>, stepPrefix: string): Promise<{ running: RunningBackend; socket: WebSocket; opened: OpenedView }> {
+async function openWatchingTheLoop(reservation: PortReservation, boot: (reservation: PortReservation) => Promise<RunningBackend>, stepPrefix: string): Promise<{ running: RunningBackend; socket: WebSocket; opened: OpenedView }> {
   const loopDelay = monitorEventLoopDelay({ resolution: LOOP_DELAY_RESOLUTION_MS });
   loopDelay.enable();
   logStep(`${stepPrefix}: starting`);
-  const running = await boot(port);
+  const running = await boot(reservation);
   logStep(`${stepPrefix}: server booted`);
-  const socket = await connectControl(port);
+  const socket = await connectControl(reservation.port);
   logStep(`${stepPrefix}: control socket connected`);
   const view = await viewRequest(socket, OPEN_VIEW, null);
   logStep(`${stepPrefix}: open view answered`);
@@ -720,9 +718,8 @@ async function openWatchingTheLoop(port: number, boot: (port: number) => Promise
 const ReopenLineSchema = z.object({ elapsedMs: z.number(), longestStallMs: z.number(), firstPutMs: z.number() });
 
 async function runWhiteboardReopen(argv: string[]): Promise<number> {
-  const port = Number(process.env.GLIMMERVOID_PORT);
   const retitledBoxId = argv[argv.indexOf('--whiteboard-reopen') + 1] ?? '';
-  const { running, socket, opened } = await openWatchingTheLoop(port, bootBackend, 'reopen');
+  const { running, socket, opened } = await openWatchingTheLoop(await reserveListeningPort('127.0.0.1'), bootBackend, 'reopen');
   const { reply, elapsedMs: firstPutMs } = await controlRequest(socket, 'whiteboard-op', { boardId: BOARD_ID, ops: retitleOps([retitledBoxId], 1, 0, () => 0) });
   if (!reply.ok) throw new Error(`the first put after a restart was refused: ${reply.error ?? 'no reason'}`);
   logStep('reopen: first put answered');
@@ -749,11 +746,11 @@ async function measureSize(elementCount: number, options: WhiteboardBenchOptions
   let seeded: SeededBoard | undefined;
   try {
     isolateTranscriptHomes(tempDirectory);
-    const { port, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [], recordSessions: false });
+    const { port, reservedListener, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [], recordSessions: false });
     seeded = await seedAndMeasureStore(configPath, elementCount, options);
     const { metrics } = seeded;
     const rssBeforeBoot = process.memoryUsage().rss;
-    const firstOpen = await openWatchingTheLoop(port, bootBackend, 'first open');
+    const firstOpen = await openWatchingTheLoop({ port, listener: reservedListener }, bootBackend, 'first open');
     running = firstOpen.running;
     controlSocket = firstOpen.socket;
     const firstView = firstOpen.opened.view;

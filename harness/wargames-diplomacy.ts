@@ -16,7 +16,7 @@ import type { DiplomacyMetrics } from '../shared/wargames/analytics.ts';
 import { replayMatch, replayMatchAtTick, territoryCountOf } from '../shared/wargames/engine.ts';
 import type { MatchState } from '../shared/wargames/engine.ts';
 import { createWargamesStore, wargamesDirectoryOf } from '../server/wargames/wargames-store.ts';
-import { prepareIsolatedEnvironment } from './support/backend-harness.ts';
+import { listen, prepareIsolatedEnvironment } from './support/backend-harness.ts';
 
 const LAB_DIRECTORY = path.join(os.homedir(), '.glimmervoid', 'wargames-lab');
 const POLL_INTERVAL_MS = 15_000;
@@ -113,7 +113,7 @@ async function runLiveMatch(seats: readonly LabSeat[], seed: number, mapRadius: 
   const httpServer = http.createServer();
   const backend = createBackend(httpServer, { staticDir: null });
   httpServer.on('request', backend.app);
-  await new Promise<void>((resolve) => { httpServer.listen(isolated.port, '127.0.0.1', () => resolve()); });
+  await listen(httpServer, isolated.reservedListener);
   const { token } = await (await fetch(`http://127.0.0.1:${isolated.port}/control-token`)).json() as { token: string };
   const socket = new WebSocket(`ws://127.0.0.1:${isolated.port}/control?token=${token}`, { origin: `http://127.0.0.1:${isolated.port}` });
   await new Promise<void>((resolve, reject) => {

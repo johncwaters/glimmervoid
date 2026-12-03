@@ -12,7 +12,7 @@ import { createBackend } from '../../server/backend/backend.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { dashboardClient } from '../../tests/helpers/dashboard-ws.ts';
 import { addSession, createProject, listProcessesMentioning, quoteShell, runCommand, snapshotEnvironment } from '../site-capture/isolated-glimmervoid.ts';
-import { connectControl, prepareIsolatedEnvironment, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
+import { connectControl, listen, prepareIsolatedEnvironment, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import type { BrowserEngine } from '../support/browser-engines.ts';
 import { LoadCostResultSchema, T3_PROFILE_NAME, T3_ROWS, decideShellCheck, renderComparison, renderMarkdown, renderT3Markdown } from './report-core.ts';
@@ -913,14 +913,11 @@ async function withFleet<T>(options: HarnessOptions, work: (fleet: Fleet, browse
   try {
     isolateTranscriptHomes(tempDirectory);
     const projectPath = await createProject(tempDirectory, 'load-cost');
-    const { port } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [projectPath], recordSessions: false });
+    const { port, reservedListener } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [projectPath], recordSessions: false });
     await writeShim(tempDirectory);
     backend = createBackend(httpServer, { staticDir: 'auto' });
     httpServer.on('request', backend.app);
-    await new Promise<void>((resolve, reject) => {
-      httpServer.once('error', reject);
-      httpServer.listen(port, '127.0.0.1', () => resolve());
-    });
+    await listen(httpServer, reservedListener);
     controlSocket = await connectControl(port);
     const fleet: Fleet = { port, projectPath, sessionIdByKey: new Map() };
     for (const fixture of FIXTURES) {

@@ -3,6 +3,8 @@ import './support/git-local-env.ts';
 import http from 'node:http';
 import WebSocket from 'ws';
 
+import { listen, reserveListeningPort } from './support/backend-harness.ts';
+
 import { createBackend } from '../server/backend/backend.ts';
 import { claudeCommand } from '../session/sessions.ts';
 
@@ -18,9 +20,6 @@ interface ControlEvent {
   id?: string;
   transition?: { from?: string; to?: string };
 }
-
-const PORT = 3098;
-process.env.GLIMMERVOID_PORT = String(PORT);
 
 const logLines: string[] = [];
 const origConsoleLog = console.log.bind(console);
@@ -52,14 +51,15 @@ function assertSpawnStrategy(target: SnapshotSession): void {
 }
 
 async function main(): Promise<void> {
+  const { port, listener } = await reserveListeningPort('127.0.0.1');
   const httpServer = http.createServer();
-  const backend = createBackend(httpServer, { staticDir: null });
+  const backend = createBackend(httpServer, { staticDir: null, localPort: port });
 
   httpServer.on('request', backend.app);
-  await new Promise<void>((r) => { httpServer.listen(PORT, '127.0.0.1', () => r()); });
+  await listen(httpServer, listener);
 
-  const { token } = await (await fetch(`http://127.0.0.1:${PORT}/control-token`)).json() as { token: string };
-  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/control?token=${token}`, { origin: `http://127.0.0.1:${PORT}` });
+  const { token } = await (await fetch(`http://127.0.0.1:${port}/control-token`)).json() as { token: string };
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/control?token=${token}`, { origin: `http://127.0.0.1:${port}` });
   const events: ControlEvent[] = [];
   ws.on('message', (raw) => {
     try { events.push(JSON.parse(raw.toString())); } catch {}

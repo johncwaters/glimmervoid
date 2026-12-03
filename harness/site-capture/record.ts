@@ -418,7 +418,7 @@ async function main(): Promise<void> {
       hooks: { PostToolUse: [{ matcher: 'mcp__glimmervoid__.*', hooks: [{ type: 'command', command: mcpCallLogCommand }] }] },
     };
     await fs.writeFile(demoSettingsPath, `${JSON.stringify(demoSettings, null, 2)}\n`);
-    const { port, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [...projectPaths.values()], recordSessions: true });
+    const { port, reservedListener, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [...projectPaths.values()], recordSessions: true });
     if (manifest.boardSeed) await seedWhiteboard(configPath, path.resolve(manifestDirectory, manifest.boardSeed), projectPaths);
     processNeedles = [tempDirectory, `127.0.0.1:${port}`];
     const wrapperDirectory = path.join(tempDirectory, 'bin');
@@ -442,7 +442,7 @@ async function main(): Promise<void> {
     const glimmervoidWrapperScript = `#!/bin/sh\nexec ${callLogArguments} "$@"`;
     await fs.writeFile(path.join(wrapperDirectory, 'glimmervoid'), `${glimmervoidWrapperScript}\n`, { mode: 0o755 });
     process.env.PATH = `${wrapperDirectory}${path.delimiter}${savedPath}`;
-    const { socket } = await startServer(port, configPath);
+    const { socket } = await startServer({ port, listener: reservedListener }, configPath);
     const progressById = new Map<string, SessionProgress>();
     trackControlFrames(socket, progressById);
     const page = await openDashboard(port, { viewport: manifest.viewport });

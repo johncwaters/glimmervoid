@@ -94,7 +94,7 @@ async function main(): Promise<number> {
   const server = http.createServer();
   let backend: ReturnType<typeof createBackend> | null = null;
   try {
-    const { port, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [], recordSessions: false });
+    const { reservedListener, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [], recordSessions: false });
     const projectDirectory = path.join(tempDirectory, 'project');
     fs.mkdirSync(projectDirectory);
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8')) as Record<string, unknown>;
@@ -105,7 +105,7 @@ async function main(): Promise<number> {
     fs.writeFileSync(configPath, JSON.stringify(config));
     backend = createBackend(server, { staticDir: null });
     server.on('request', backend.app);
-    await listen(server, port);
+    await listen(server, reservedListener);
     const base = await agentIngressBaseOf(backend);
     const claudeSession = backend.getSession(CLAUDE_PROJECT_ID);
     const codexSession = backend.getSession(CODEX_PROJECT_ID);

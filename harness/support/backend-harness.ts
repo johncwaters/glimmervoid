@@ -455,6 +455,7 @@ async function listen(server: Server, target: number | Server, host = '127.0.0.1
     };
     const onListening = () => {
       server.off('error', onError);
+      server.ref();
       resolve();
     };
     server.once('error', onError);
@@ -470,19 +471,15 @@ async function closeServer(server: Server | null | undefined): Promise<void> {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
-async function findFreeHighPort(): Promise<number> {
-  const reservationServer = http.createServer();
-  await listen(reservationServer, 0);
-  const address = reservationServer.address();
-  const port = typeof address === 'object' && address ? address.port : null;
-  await closeServer(reservationServer);
-  if (port === null || !Number.isInteger(port) || port < 1024) throw new Error('could not reserve a free high port');
-  return port;
+export interface PortReservation {
+  port: number;
+  listener: Server;
 }
 
-async function reserveListeningPort(host: string): Promise<{ port: number; listener: Server }> {
+async function reserveListeningPort(host: string): Promise<PortReservation> {
   const listener = http.createServer();
   await listen(listener, 0, host);
+  listener.unref();
   const address = listener.address();
   if (typeof address === 'object' && address !== null) return { port: address.port, listener };
   await closeServer(listener);
@@ -530,7 +527,6 @@ export {
   connectControl,
   createProbeChecks,
   delay,
-  findFreeHighPort,
   HINT_PROBE_PROMPT,
   hookEventsOf,
   QUEUED_HINT_PROBE_PROMPT,
@@ -572,7 +568,7 @@ export interface IsolatedConfigOptions {
 }
 
 export async function prepareIsolatedEnvironment({ tempDirectory, repoRoots, recordSessions, mutateEnvironment = true }: IsolatedConfigOptions) {
-  const port = await findFreeHighPort();
+  const { port, listener: reservedListener } = await reserveListeningPort('127.0.0.1');
   const configPath = path.join(tempDirectory, 'config.json');
   await writeJsonAtomic(configPath, {
     port, projects: [], teams: [], repoRoots,
@@ -592,5 +588,5 @@ export async function prepareIsolatedEnvironment({ tempDirectory, repoRoots, rec
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: isolatedTemp,
   };
   if (mutateEnvironment) Object.assign(process.env, environment);
-  return { port, configPath, isolatedHome, isolatedTemp, environment };
+  return { port, reservedListener, configPath, isolatedHome, isolatedTemp, environment };
 }

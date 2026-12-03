@@ -288,7 +288,7 @@ async function main(): Promise<void> {
       const directoryName = seedDirectory ? session.project : `project-${projectPaths.size}`;
       projectPaths.set(session.project, await createProject(tempDirectory, directoryName, seedDirectory));
     }
-    const { port, configPath, isolatedHome } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [...projectPaths.values()], recordSessions: false });
+    const { port, reservedListener, configPath, isolatedHome } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [...projectPaths.values()], recordSessions: false });
     await seedCodemapSetups(isolatedHome, projectPaths, manifest.codemapModules);
     if (manifest.boardSeed) await seedWhiteboard(configPath, path.resolve(manifestDirectory, manifest.boardSeed), projectPaths);
     await settleStarHint(configPath);
@@ -302,7 +302,7 @@ async function main(): Promise<void> {
     await fs.writeFile(path.join(shimDirectory, 'claude'), `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(replayAgentPath)} --site-capture-owner ${quoteShell(tempDirectory)} "$@"\n`, { mode: 0o755 });
     await fs.writeFile(path.join(shimDirectory, 'glimmervoid'), `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(glimmervoidCliPath)} "$@"\n`, { mode: 0o755 });
     process.env.PATH = `${shimDirectory}${path.delimiter}${savedPath}`;
-    const { socket } = await startServer(port, configPath);
+    const { socket } = await startServer({ port, listener: reservedListener }, configPath);
     const sessionIds = new Map<string, string>();
     mapSpawnedChildren(socket, manifest.sessions.filter((session) => session.spawnedBy), sessionIds, environment, mapPath);
     for (const session of manifest.sessions.filter((candidate) => !candidate.spawnedBy)) {
