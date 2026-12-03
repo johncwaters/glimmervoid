@@ -2,6 +2,7 @@ import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import type { Duplex } from 'node:stream';
 import WebSocket from 'ws';
 
 import { createBackendWebSockets } from '../server/backend/backend-websockets.ts';
@@ -284,6 +285,44 @@ test('a control socket from a hub on an older release is refused and never count
   } finally {
     hubSocket.terminate();
     for (const client of webSockets.controlWss.clients) client.terminate();
+    webSockets.controlWss.close();
+    server.closeAllConnections();
+    await closeServer(server);
+  }
+});
+
+test('an upgrade to a path the backend has no route for is closed at once when no other listener shares the server', async () => {
+  const server = http.createServer();
+  const webSockets = createBackendWebSockets({
+    remote: { allowedOrigins: [] },
+    remoteAuth: { isUpgradeAuthorized: () => false },
+    remoteListenerPort: () => null,
+    allowedHosts: [],
+    listenerPortsFor: () => [boundPort(server)],
+    tokenMatches: () => false,
+    getSession: () => null,
+    logger: { warn: () => {} },
+  });
+  const upgradeSockets: Duplex[] = [];
+  server.on('upgrade', (request, socket, head) => {
+    upgradeSockets.push(socket);
+    webSockets.handleUpgrade(request, socket, head);
+  });
+  await listenOnLoopback(server);
+  const strayRequest = http.request({ host: '127.0.0.1', port: boundPort(server), path: '/no-such-route', headers: { connection: 'Upgrade', upgrade: 'websocket', host: 'attacker.example' } });
+  try {
+    const closedBy = await new Promise<string>((resolve) => {
+      const holdTimer = setTimeout(() => resolve('still open after 1 s'), 1000);
+      const settle = (outcome: string) => { clearTimeout(holdTimer); resolve(outcome); };
+      strayRequest.once('error', () => settle('closed by server'));
+      strayRequest.once('close', () => settle('closed by server'));
+      strayRequest.once('response', () => settle('closed by server'));
+      strayRequest.end();
+    });
+    assert.equal(closedBy, 'closed by server');
+  } finally {
+    strayRequest.destroy();
+    for (const socket of upgradeSockets) socket.destroy();
     webSockets.controlWss.close();
     server.closeAllConnections();
     await closeServer(server);

@@ -335,6 +335,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     allowedHosts,
     listenerPortsFor,
     tokenMatches,
+    hasOtherUpgradeListener: httpServer.listenerCount('upgrade') > 0,
     getSession: getSessionAny,
     recordOutcome,
     logger: console,

@@ -50,6 +50,7 @@ interface BackendWebSocketDependencies {
   allowedHosts: string[];
   listenerPortsFor: (socket: { localPort?: number | null } | null) => number[];
   tokenMatches: (token: string | null) => boolean;
+  hasOtherUpgradeListener?: boolean;
   getSession: (id: string) => Session | null;
   recordOutcome?: OutcomeRecorder;
   logger: Pick<Console, 'warn'>;
@@ -123,6 +124,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     allowedHosts,
     listenerPortsFor,
     tokenMatches,
+    hasOtherUpgradeListener = false,
     getSession,
     recordOutcome = () => {},
     logger,
@@ -437,7 +439,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     const route = classifyUpgradePath(request.url);
     const trust = classifyRequestOrigin({ localPort: socket.localPort, remoteListenerPort: remoteListenerPort() });
     if (route === 'unknown') {
-      if (trust === 'remote') socket.destroy();
+      if (trust === 'remote' || !hasOtherUpgradeListener) socket.destroy();
       return;
     }
     if (!decideHostAllowed(request.headers.host, allowedHosts)) {
