@@ -4,7 +4,7 @@ import { createJsonStateStore } from './json-file.ts';
 import { glimmervoidHomeDir } from './config-store.ts';
 import { appendRemovalRecord, removalsJournalPath } from './removal-journal.ts';
 import { sessionIdFromOwner } from './core/removal-guard-core.ts';
-import { OwnedPathsLedger } from '../shared/contracts/owned-paths.ts';
+import { OwnedPathEntry as OwnedPathEntrySchema, OwnedPathsLedger } from '../shared/contracts/owned-paths.ts';
 import type { OwnedPathEntry } from '../shared/contracts/owned-paths.ts';
 import { caseFoldedPathKey } from '../shared/paths.ts';
 import { errorMessage } from '../shared/text.ts';
@@ -39,24 +39,40 @@ async function canonicalOwnedPath(ownedPath: string): Promise<string> {
   }
 }
 
+function pathNamedBy(rawEntry: unknown): string | null {
+  if (typeof rawEntry !== 'object' || rawEntry === null || !('path' in rawEntry)) return null;
+  return typeof rawEntry.path === 'string' && rawEntry.path.length > 0 ? rawEntry.path : null;
+}
+
 function createOwnedPathsLedger({ filePath, log = console }: { filePath: string; log?: Pick<Console, 'warn'> }) {
   const entriesByPath = new Map<string, OwnedPathEntry>();
   const keysRecordedThisRun = new Set<string>();
   let isLoaded = false;
+  let loadedLedger: OwnedPathsLedger | null = null;
+  let entriesThisVersionCannotRead: unknown[] = [];
   const store = createJsonStateStore({
     name: 'owned paths ledger',
     filePath,
     parse: (raw) => OwnedPathsLedger.safeParse(raw).data ?? null,
     adopt: (ledger) => {
+      loadedLedger = ledger;
       entriesByPath.clear();
-      for (const entry of ledger?.entries ?? []) entriesByPath.set(ledgerKey(entry.path), entry);
+      entriesThisVersionCannotRead = [];
+      for (const rawEntry of ledger?.entries ?? []) {
+        const understoodEntry = OwnedPathEntrySchema.safeParse(rawEntry).data;
+        if (understoodEntry === undefined) {
+          entriesThisVersionCannotRead.push(rawEntry);
+          continue;
+        }
+        entriesByPath.set(ledgerKey(understoodEntry.path), understoodEntry);
+      }
       isLoaded = true;
     },
     warn: (message, fields) => log.warn(`[owned-paths] ${message} ${JSON.stringify(fields)}`),
   });
 
   async function persist(): Promise<void> {
-    const ledger: OwnedPathsLedger = { version: 1, entries: [...entriesByPath.values()] };
+    const ledger: OwnedPathsLedger = { ...loadedLedger, version: 1, entries: [...entriesThisVersionCannotRead, ...entriesByPath.values()] };
     await store.write(ledger, () => `${JSON.stringify(ledger, null, 2)}\n`);
   }
 
@@ -85,7 +101,8 @@ function createOwnedPathsLedger({ filePath, log = console }: { filePath: string;
     await store.load();
     if (!isLoaded) return true;
     const canonicalFolder = await canonicalOwnedPath(folderPath);
-    return [...entriesByPath.values()].some((entry) => holdsKeptPath(canonicalFolder, [entry.path]));
+    const unreadEntryPaths = entriesThisVersionCannotRead.map(pathNamedBy).filter((entryPath) => entryPath !== null);
+    return holdsKeptPath(canonicalFolder, [...unreadEntryPaths, ...[...entriesByPath.values()].map((entry) => entry.path)]);
   }
 
   async function entriesOwnedBy(owner: string): Promise<OwnedPathEntry[]> {

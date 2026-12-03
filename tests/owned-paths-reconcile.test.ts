@@ -58,6 +58,37 @@ async function provisionWorkspace(root: string, sessionId: string, repoPaths: st
   return planned.plan;
 }
 
+test('an owned-paths ledger a newer version wrote loads what this version reads, and keeps without sweeping what it cannot, while one of another version is set aside', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gv-ledger-newer-'));
+  try {
+    const ledgerPath = path.join(root, 'owned-paths.json');
+    const readableEntry = { path: path.join(root, 'readable'), owner: 'session:earlier', kind: 'folder', projectPath: null, branch: null };
+    const entryWithUnknownKey = { path: path.join(root, 'marked'), owner: 'session:earlier', kind: 'folder', projectPath: null, branch: null, keepUntil: 'a newer rule' };
+    const entryOfUnknownKind = { path: path.join(root, 'new-kind'), owner: 'pack:later', kind: 'pack-folder', projectPath: null, branch: null };
+    fs.writeFileSync(ledgerPath, JSON.stringify({ version: 1, writtenBy: 'a newer version', entries: [readableEntry, entryWithUnknownKey, entryOfUnknownKind] }));
+    const ledger = createOwnedPathsLedger({ filePath: ledgerPath, log: { warn: () => {} } });
+
+    assert.deepEqual(await ledger.loadEarlierRunEntries(), { ok: true, entries: [readableEntry] });
+    assert.equal(await ledger.ownsAtOrUnder(entryWithUnknownKey.path), true, 'a leftover sweep keeps a path only a newer version can read');
+    assert.equal(await ledger.ownsAtOrUnder(entryOfUnknownKind.path), true);
+    await ledger.record({ path: path.join(root, 'later'), owner: 'session:later', kind: 'folder', projectPath: null, branch: null });
+    await ledger.idle();
+    const written = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+    assert.equal(written.writtenBy, 'a newer version');
+    assert.deepEqual(written.entries.slice(0, 2), [entryWithUnknownKey, entryOfUnknownKind]);
+    assert.equal(written.entries.length, 4);
+    assert.deepEqual(fs.readdirSync(root).filter((name) => name.startsWith('owned-paths.json.')), []);
+
+    const nextVersionPath = path.join(root, 'next-version.json');
+    fs.writeFileSync(nextVersionPath, JSON.stringify({ version: 2, entries: [] }));
+    const nextVersionLedger = createOwnedPathsLedger({ filePath: nextVersionPath, log: { warn: () => {} } });
+    assert.deepEqual(await nextVersionLedger.loadEarlierRunEntries(), { ok: true, entries: [] });
+    assert.equal(fs.existsSync(nextVersionPath), false, 'a ledger of another version is set aside, not read');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a backend booted on a config outside its home sweeps only that config\'s ledger, never the home ledger', { skip: !hasGit() }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-foreign-config-')));
   const homeDirectory = path.join(root, 'home');

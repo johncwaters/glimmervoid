@@ -3,17 +3,17 @@ import { z } from 'zod';
 export const OwnedPathOwner = z.string().regex(/^(session|lane):[A-Za-z0-9._:#-]+$/);
 export type OwnedPathOwner = z.infer<typeof OwnedPathOwner>;
 
-export const OwnedPathEntry = z.object({
+export const OwnedPathEntry = z.strictObject({
   path: z.string().min(1),
   owner: OwnedPathOwner,
   kind: z.enum(['git-worktree', 'folder']),
   projectPath: z.string().min(1).nullable(),
   branch: z.string().min(1).nullable(),
-}).strict();
+});
 export type OwnedPathEntry = z.infer<typeof OwnedPathEntry>;
 
-export const OwnedPathsLedger = z.object({
+export const OwnedPathsLedger = z.looseObject({
   version: z.literal(1),
-  entries: z.array(OwnedPathEntry),
-}).strict();
+  entries: z.array(z.unknown()),
+});
 export type OwnedPathsLedger = z.infer<typeof OwnedPathsLedger>;
