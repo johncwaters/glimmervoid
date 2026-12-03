@@ -233,8 +233,6 @@ interface SessionOptions {
   integrationBranch?: string | null;
   startSha?: string | null;
   autoRebase?: boolean;
-  syncOnStart?: boolean;
-  liveWorktreeReview?: boolean;
   worktreeRoot?: string | null;
   worktreeShare?: string[] | null;
   workspaceRepos?: string[];
@@ -458,9 +456,6 @@ class Session extends EventEmitter {
     startSha = null,
 
     autoRebase,
-    syncOnStart,
-
-    liveWorktreeReview,
 
     worktreeRoot = null,
     worktreeShare = null,
@@ -748,8 +743,6 @@ class Session extends EventEmitter {
       startSha,
       gitWorkspace,
       autoRebase: autoRebase ?? true,
-      syncOnStart: syncOnStart ?? true,
-      liveWorktreeReview: liveWorktreeReview ?? true,
       worktreeRoot,
       worktreeShare,
       workspaceRepos,

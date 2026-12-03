@@ -347,11 +347,9 @@ class SessionRecorder {
 function createRecorder(
   sessionName: string,
   captureConfig?: CaptureConfig | null,
-  recordSignals = true,
-): SessionRecorder | null {
+): SessionRecorder {
   const cfg = captureConfig || {};
   const recordData = !!cfg.enabled;
-  if (!recordData && !recordSignals) return null;
 
   return new SessionRecorder({
     name: sessionName,

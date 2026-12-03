@@ -216,7 +216,7 @@ test('a projected recording replays with the same state transitions as its full 
 test('createRecorder honors a config-provided baseDir', async () => {
   const baseDir = makeBaseDir();
   try {
-    const recorder = createRecorder('configured-dir', { baseDir }, true);
+    const recorder = createRecorder('configured-dir', { baseDir });
     assert.ok(recorder, 'a configured recorder is created');
     recorder.writeHeader({});
     await closeAndFlush(recorder);

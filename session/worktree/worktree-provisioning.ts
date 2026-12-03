@@ -15,11 +15,10 @@ type WorktreeProvisioningDeps = {
 };
 
 function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: WorktreeProvisioningDeps) {
-  const { id, integrationBranch, gitWorkspace, syncOnStart, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, effectiveIntegrationBranch, setMergeStatus } = context;
+  const { id, integrationBranch, gitWorkspace, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, effectiveIntegrationBranch, setMergeStatus } = context;
   const { adoptWorktree, resolveCommonGitDir, runAutoRebase, api } = deps;
 
   function syncableGitWorkspace(): (GitWorkspace & Required<Pick<GitWorkspace, "syncIntegrationBranch">>) | null {
-    if (syncOnStart === false) return null;
     if (!gitWorkspace || typeof gitWorkspace.syncIntegrationBranch !== "function") return null;
     return gitWorkspace as GitWorkspace & Required<Pick<GitWorkspace, "syncIntegrationBranch">>;
   }

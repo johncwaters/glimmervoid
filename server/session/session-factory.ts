@@ -177,8 +177,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       gitWorkspace: isMachineShell || project.isStudioMain === true ? null : dependencies.getGitWorkspace(),
       integrationBranch: project.baseBranch || configuredIntegrationBranch(config),
       autoRebase: project.isStartPinned !== true,
-      syncOnStart: true,
-      liveWorktreeReview: config.liveWorktreeReview !== false,
       worktreeRoot: configuredWorktreeRoot(config, project.path),
       worktreeShare: config.worktree?.share ?? DEFAULT_CONFIG.worktree.share,
       seedDependencies: (seedArgs) => seedWorktreeDependencies({ ...seedArgs, hookConfigRelPaths: projectHookConfigRelPaths() }),
@@ -207,8 +205,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       ...(config.capture || {}),
       baseDir: glimmervoidStatePath('recordings'),
     };
-    const recorder = createRecorder(project.name, captureConfig, true);
-    if (recorder) session.setRecorder(recorder);
+    session.setRecorder(createRecorder(project.name, captureConfig));
     return session;
   };
 }

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The hidden `liveWorktreeReview` switch is gone.** Setting it to false in config.json used to stop a session watching its integration branch for new commits; sessions now always watch it. The switch was never in Settings or the docs.
+
 ## [0.70.1] - 2026-12-03
 
 ### Changed

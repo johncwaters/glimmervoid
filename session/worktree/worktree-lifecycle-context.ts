@@ -110,8 +110,6 @@ interface WorktreeLifecycleOptions {
   startSha?: string | null;
   gitWorkspace?: GitWorkspace | null;
   autoRebase?: boolean;
-  syncOnStart?: boolean;
-  liveWorktreeReview?: boolean;
   worktreeRoot?: string | null;
   worktreeShare?: string[] | null;
   workspaceRepos?: string[] | null;
@@ -196,7 +194,7 @@ function prefixRenameAndCopyHeaders(diffText: string, memberName: string): strin
   return diffText.replace(/^((?:rename|copy) (?:from|to) )("?)/gm, (_match, keyword: string, openingQuote: string) => `${keyword}${openingQuote}${memberName}/`);
 }
 
-type WorktreeLifecycleContext = Required<Pick<WorktreeLifecycleOptions, "id" | "projectPath" | "integrationBranch" | "startSha" | "gitWorkspace" | "syncOnStart" | "worktreeRoot" | "worktreeShare" | "seedDependencies" | "port">> & {
+type WorktreeLifecycleContext = Required<Pick<WorktreeLifecycleOptions, "id" | "projectPath" | "integrationBranch" | "startSha" | "gitWorkspace" | "worktreeRoot" | "worktreeShare" | "seedDependencies" | "port">> & {
   workspaceMembers: WorkspaceMembersSetup | null;
   lifecycleState: WorktreeLifecycleState;
   currentProjectPath(): string;

@@ -85,8 +85,6 @@ function createSessionWorktreeLifecycle({
   startSha = null,
   gitWorkspace = null,
   autoRebase = true,
-  syncOnStart = true,
-  liveWorktreeReview = true,
   worktreeRoot = null,
   worktreeShare = null,
   workspaceRepos = null,
@@ -292,7 +290,7 @@ function createSessionWorktreeLifecycle({
     lifecycleState.worktreeWatcher = createWorktreeWatcher({ worktreeDir: lifecycleState.worktreeDir, onChange });
     lifecycleState.worktreeWatcher.start();
     const watchedBranch = effectiveIntegrationBranch();
-    if (liveWorktreeReview === false || !lifecycleState.commonGitDir || !watchedBranch) return;
+    if (!lifecycleState.commonGitDir || !watchedBranch) return;
     lifecycleState.integrationWatcher = createIntegrationRefWatcher({
       commonGitDir: lifecycleState.commonGitDir,
       branch: watchedBranch,
@@ -328,7 +326,7 @@ function createSessionWorktreeLifecycle({
   }
 
   const context: WorktreeLifecycleContext = {
-    id, projectPath, integrationBranch, startSha, gitWorkspace, syncOnStart, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, gitOut, gitLookup, readUpstreamOf, effectiveIntegrationBranch, setMergeStatus,
+    id, projectPath, integrationBranch, startSha, gitWorkspace, worktreeRoot, worktreeShare, seedDependencies, port, workspaceMembers, lifecycleState, currentProjectPath, gitOut, gitLookup, readUpstreamOf, effectiveIntegrationBranch, setMergeStatus,
   };
   const { provision, stopSeeding } = createWorktreeProvisioning(context, { adoptWorktree, resolveCommonGitDir, runAutoRebase, api: { computeWorktreeSignature: () => api.computeWorktreeSignature() } });
   const { resolveEffectiveBase, resolveVerifiedBaseRef, diffGitOptions, getChangeScopes, getDiff, getDiffFileContents } = createWorktreeDiffScopes(context);

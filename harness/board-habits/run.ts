@@ -154,7 +154,7 @@ async function runTrial(arm: Arm, task: BoardTask, trialIndex: number, model: st
   for (const [fileName, text] of Object.entries(task.files ?? {})) fs.writeFileSync(path.join(projectDirectory, fileName), text);
   const sessionId = `habits-${arm.name}-${task.id}-${trialIndex}`;
   const configPath = path.join(scratchDirectory, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: sessionId, name: 'board habits', path: projectDirectory, agent: 'claude-code', dangerouslySkipPermissions: false }], teams: [], repoRoots: [], autoResume: false, worktree: { autoRebase: false } }));
+  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: sessionId, name: 'board habits', path: projectDirectory, agent: 'claude-code', dangerouslySkipPermissions: false }], teams: [], repoRoots: [], autoResume: false }));
   process.env.GLIMMERVOID_CONFIG = configPath;
   process.env.GLIMMERVOID_HOME = path.join(scratchDirectory, 'glimmervoid-home');
   const server = http.createServer();
