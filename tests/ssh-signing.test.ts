@@ -565,14 +565,14 @@ test('the gh shim ends every pull request comment a session posts with the Glimm
     "const fs = require('node:fs');",
     "const fileFlags = new Set(['--body-file', '--input']);",
     "const args = process.argv.slice(2);",
-    "const files = args.flatMap((word, index) => (fileFlags.has(args[index - 1]) ? [fs.readFileSync(word, 'utf8')] : word.startsWith('body=@') ? [fs.readFileSync(word.slice(6), 'utf8')] : []));",
+    "const files = args.flatMap((word, index) => (fileFlags.has(args[index - 1]) ? [fs.readFileSync(word, 'utf8')] : args[index - 1] === '-F' && /^\\w+=@/.test(word) ? [fs.readFileSync(word.slice(word.indexOf('@') + 1), 'utf8')] : []));",
     `fs.writeFileSync(${JSON.stringify(capturePath)}, JSON.stringify({ args, files }));`,
     '',
   ].join('\n'), { mode: 0o755 });
   installGhShim({ binDir: shimDir, cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')], ownsHome: true });
   const env = { ...process.env, PATH: [shimDir, realGhDir, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), GH_TOKEN: 'test-token' };
-  const ghCall = async (args: string[]) => {
-    await execFileAsync(path.join(shimDir, 'gh'), args, { env });
+  const ghCall = async (args: string[], stdinText = '') => {
+    await execFileAsync(path.join(shimDir, 'gh'), args, { env, input: stdinText });
     return JSON.parse(await fs.readFile(capturePath, 'utf8')) as { args: string[]; files: string[] };
   };
   const footed = (body: string) => withAutomatedNote(body, CREDITED_REVIEW_NOTE);
@@ -592,6 +592,21 @@ test('the gh shim ends every pull request comment a session posts with the Glimm
     await fs.writeFile(mentionPath, '@alice fixed');
     assert.deepEqual((await ghCall(['api', 'repos/o/r/issues/1/comments', '-F', `body=@${mentionPath}`])).files, [footed('@alice fixed')]);
     assert.deepEqual((await ghCall(['pr', 'comment', '7', '--body', footed('Already marked')])).args, ['pr', 'comment', '7', '--body', footed('Already marked')]);
+    const replyMutation = 'mutation($thread: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { id } } }';
+    assert.deepEqual((await ghCall(['api', 'graphql', '-f', `query=${replyMutation}`, '-f', 'thread=T1', '-f', 'body=Fixed'])).args, ['api', 'graphql', '-f', `query=${replyMutation}`, '-f', 'thread=T1', '-f', `body=${footed('Fixed')}`]);
+    assert.deepEqual((await ghCall(['api', 'graphql', '-f', 'query=query { viewer { login } }', '-f', 'body=x'])).args, ['api', 'graphql', '-f', 'query=query { viewer { login } }', '-f', 'body=x']);
+    const queryFilePath = path.join(root, 'reply.graphql');
+    await fs.writeFile(queryFilePath, replyMutation);
+    assert.deepEqual((await ghCall(['api', 'graphql', '-f', 'body=@alice fixed', '-F', `query=@${queryFilePath}`])).args.slice(0, 4), ['api', 'graphql', '-f', `body=${footed('@alice fixed')}`]);
+    const stdinMutation = await ghCall(['api', 'graphql', '-F', 'query=@-', '-f', 'body=Fixed'], replyMutation);
+    assert.deepEqual([stdinMutation.args.at(-1), stdinMutation.files], [`body=${footed('Fixed')}`, [replyMutation]]);
+    const stdinRead = await ghCall(['api', 'graphql', '-F', 'query=@-', '-f', 'body=x', '--jq', '.data'], 'query { viewer { login } }');
+    assert.deepEqual([stdinRead.args.at(-3), stdinRead.files], ['body=x', ['query { viewer { login } }']]);
+    const graphqlInputPath = path.join(root, 'graphql.json');
+    await fs.writeFile(graphqlInputPath, JSON.stringify({ query: replyMutation, variables: { thread: 'T1', body: 'Fixed' } }));
+    assert.deepEqual(JSON.parse((await ghCall(['api', 'graphql', '--input', graphqlInputPath])).files[0]).variables, { thread: 'T1', body: footed('Fixed') });
+    assert.deepEqual((await ghCall(['issue', 'comment', '3', '--body', 'Mine'])).args, ['issue', 'comment', '3', '--body', 'Mine']);
+    assert.deepEqual((await ghCall(['issue', 'close', '3', '--comment', 'Done'])).args, ['issue', 'close', '3', '--comment', 'Done']);
     assert.deepEqual((await ghCall(['pr', 'view', '7', '--json', 'body'])).args, ['pr', 'view', '7', '--json', 'body']);
   } finally {
     await fs.rm(root, { recursive: true, force: true });

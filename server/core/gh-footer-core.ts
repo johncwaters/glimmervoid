@@ -7,9 +7,12 @@ type BodyFileAccess = {
 
 type ValueRewrite = (flag: string, value: string) => string | null;
 
-const BODY_SUBCOMMANDS = new Set(['pr comment', 'pr review', 'issue comment']);
-const CLOSING_SUBCOMMANDS = new Set(['pr close', 'pr reopen', 'issue close', 'issue reopen']);
+const BODY_SUBCOMMANDS = new Set(['pr comment', 'pr review']);
+const CLOSING_SUBCOMMANDS = new Set(['pr close', 'pr reopen']);
 const COMMENT_API_PATH = /(?:^|\/)(?:comments|replies|reviews)(?:\/\d+(?:\/events)?)?(?:\?|$)/;
+const COMMENT_MUTATION = /\b(?:add|submit|update)\w*(?:Comment|Review)\w*/;
+const FIELD_FILE_VALUE = /^([^=]+)=@(.+)$/;
+const STDIN_PATH = '-';
 const API_FLAGS_TAKING_VALUE = new Set(['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--hostname', '-p', '--preview', '--cache']);
 
 function withFooter(body: string): string {
@@ -29,11 +32,42 @@ function apiEndpointOf(args: readonly string[]): string | null {
   return null;
 }
 
-function isCommentPost(args: readonly string[]): boolean {
+function withCachedReads(access: BodyFileAccess): BodyFileAccess {
+  const textByPath = new Map<string, string>();
+  return {
+    readText: (filePath) => {
+      const cachedText = textByPath.get(filePath);
+      if (cachedText !== undefined) return cachedText;
+      const text = access.readText(filePath);
+      textByPath.set(filePath, text);
+      return text;
+    },
+    writeTempText: access.writeTempText,
+  };
+}
+
+function apiFilePaths(args: readonly string[]): string[] {
+  const filePaths: string[] = [];
+  rewriteFlagValues(args, 1, (flag, value) => {
+    if (flag === '--input') filePaths.push(value);
+    const fieldFile = flag === '-F' || flag === '--field' ? FIELD_FILE_VALUE.exec(value) : null;
+    if (fieldFile) filePaths.push(fieldFile[2]);
+    return null;
+  }, ['-F']);
+  return filePaths;
+}
+
+function isGraphqlCommentMutation(args: readonly string[], access: BodyFileAccess): boolean {
+  if (args.some((word) => COMMENT_MUTATION.test(word))) return true;
+  return apiFilePaths(args).some((filePath) => COMMENT_MUTATION.test(access.readText(filePath)));
+}
+
+function isCommentPost(args: readonly string[], access: BodyFileAccess): boolean {
   const subcommand = `${args[0] ?? ''} ${args[1] ?? ''}`;
   if (BODY_SUBCOMMANDS.has(subcommand) || CLOSING_SUBCOMMANDS.has(subcommand)) return true;
   if (args[0] !== 'api') return false;
   const endpoint = apiEndpointOf(args);
+  if (endpoint === 'graphql') return isGraphqlCommentMutation(args, access);
   return endpoint !== null && COMMENT_API_PATH.test(endpoint);
 }
 
@@ -43,18 +77,30 @@ function footedComment(comment: unknown): unknown {
   return { ...comment, body: withFooter((comment as { body: string }).body) };
 }
 
+function footedGraphqlVariables(payload: Record<string, unknown>): Record<string, unknown> {
+  const isMutation = typeof payload.query === 'string' && COMMENT_MUTATION.test(payload.query);
+  if (!isMutation) return payload;
+  return { ...payload, variables: footedComment(payload.variables) };
+}
+
 function footedInputFile(filePath: string, access: BodyFileAccess): string {
   const text = access.readText(filePath);
   const payload: unknown = JSON.parse(text);
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return access.writeTempText(text);
-  const footedPayload = footedComment(payload) as Record<string, unknown>;
+  const footedPayload = footedGraphqlVariables(footedComment(payload) as Record<string, unknown>);
   const comments = footedPayload.comments;
   if (!Array.isArray(comments)) return access.writeTempText(JSON.stringify(footedPayload));
   return access.writeTempText(JSON.stringify({ ...footedPayload, comments: comments.map(footedComment) }));
 }
 
+function stdinFieldAsFile(field: string, access: BodyFileAccess): string | null {
+  const fieldFile = FIELD_FILE_VALUE.exec(field);
+  if (fieldFile?.[2] !== STDIN_PATH) return null;
+  return `${fieldFile[1]}=@${access.writeTempText(access.readText(STDIN_PATH))}`;
+}
+
 function footedField(field: string, access: BodyFileAccess, readsFiles: boolean): string {
-  if (!field.startsWith('body=')) return field;
+  if (!field.startsWith('body=')) return (readsFiles && stdinFieldAsFile(field, access)) || field;
   const value = field.slice('body='.length);
   if (readsFiles && value.startsWith('@')) return `body=@${access.writeTempText(withFooter(access.readText(value.slice(1))))}`;
   return `body=${withFooter(value)}`;
@@ -106,8 +152,13 @@ function rewriteSubcommandValue(access: BodyFileAccess, isClosing: boolean): Val
   };
 }
 
-function withAgentFooter(args: readonly string[], access: BodyFileAccess): string[] {
-  if (!isCommentPost(args)) return [...args];
+function withStdinFieldsAsFiles(args: readonly string[], access: BodyFileAccess): string[] {
+  return rewriteFlagValues(args, 1, (flag, value) => (flag === '-F' || flag === '--field' ? stdinFieldAsFile(value, access) : null), ['-F']);
+}
+
+function withAgentFooter(args: readonly string[], fileAccess: BodyFileAccess): string[] {
+  const access = withCachedReads(fileAccess);
+  if (!isCommentPost(args, access)) return args[0] === 'api' && apiEndpointOf(args) === 'graphql' ? withStdinFieldsAsFiles(args, access) : [...args];
   if (args[0] === 'api') return rewriteFlagValues(args, 1, rewriteApiValue(access), ['-f', '-F']);
   const isClosing = CLOSING_SUBCOMMANDS.has(`${args[0]} ${args[1]}`);
   return rewriteFlagValues(args, 2, rewriteSubcommandValue(access, isClosing), isClosing ? ['-b', '-c', '-F'] : ['-b', '-F']);
