@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Sandboxed sessions can no longer read Glimmervoid's secret files kept beside a config file outside the Glimmervoid home.**
 - **One oversized message to a closed terminal connection no longer stops the Glimmervoid server.** When the server turned down a terminal connection, for example for a session that had ended, a message over the size limit sent before the connection finished closing stopped the whole server. It is now logged and the connection closes.
 - **Clicks no longer wait for the server before the screen updates.** Opening Focus, sending from the chat dock and other actions that ask the server something now draw the rest of what the click changed at once, instead of holding it until the server answered.
 - **A message can no longer run twice after the clock changes or after many lists load.** When the dashboard reconnected, the server could forget it had already run a message, if the computer's clock jumped forward or the dashboard had fetched many lists in the meantime, and then run it a second time. It now keeps that record for its full window. One failed request also no longer makes the server refuse other messages that were resent after a reconnect.

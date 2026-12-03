@@ -9,6 +9,7 @@ import type { ControlBroadcast } from './backend-websockets.ts';
 import type { ConfigStore, GlimmervoidConfig, ProjectEntry } from '../config-store.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { configSiblingPath } from '../pairings-store.ts';
+import { HOST_SIGNING_KEY_FOLDER_NAME } from '../secrets/core/secret-files-core.ts';
 import { resolveHookTools } from '../hook-tools.ts';
 import { createSessionFactory } from '../session/session-factory.ts';
 import type { SessionIsolation } from '../session/session-factory.ts';
@@ -71,7 +72,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   const commitSigningProgram = ensureCommitSigningProgram();
   const gitCredentialProgram = ensureGitCredentialProgram();
   const ghShimDir = ensureGhShimDir();
-  const hostSigningKeys = createHostSigningKeyStore({ folder: configSiblingPath(dependencies.configStore.configPath, 'commit-signing') });
+  const hostSigningKeys = createHostSigningKeyStore({ folder: configSiblingPath(dependencies.configStore.configPath, HOST_SIGNING_KEY_FOLDER_NAME) });
   const sshSigner = commitSigningProgram ? createSshSigner({ hostSigningKeys }) : null;
   const launchAgentCommand = (agent: string, agentArgs: string[]) => {
     const adapter = getAdapter(agent);

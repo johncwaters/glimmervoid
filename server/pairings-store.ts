@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { glimmervoidHomeDir } from './config-store.ts';
+import { PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME } from './secrets/core/secret-files-core.ts';
 import { watchPath } from './path-watch.ts';
 import {
   decideRedemption, hashSecret, mintDeviceCredential, mintPairingToken,
@@ -80,11 +81,11 @@ function configSiblingPath(configPath: string | null | undefined, name: string):
 }
 
 function defaultPairingsPath(configPath?: string | null): string {
-  return configSiblingPath(configPath, 'pairings.json');
+  return configSiblingPath(configPath, PAIRINGS_FILENAME);
 }
 
 function defaultSeenPath(configPath?: string | null): string {
-  return configSiblingPath(configPath, 'pairings-seen.json');
+  return configSiblingPath(configPath, PAIRINGS_SEEN_FILENAME);
 }
 
 function coerceDoc(parsed: unknown): PairingsDocument {

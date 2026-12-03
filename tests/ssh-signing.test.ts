@@ -19,6 +19,9 @@ import { HookRouter } from '../detection/hook-source.ts';
 import { Session } from '../session/sessions.ts';
 import { fakePty } from './helpers/fake-pty.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
+import { buildSrtSettings } from '../server/sandbox/core/sandbox-policy-core.ts';
+import { HOST_SIGNING_KEY_FOLDER_NAME, glimmervoidSecretPaths } from '../server/secrets/core/secret-files-core.ts';
+import { configSiblingPath } from '../server/pairings-store.ts';
 
 const UNIX_SOCKET_PATH_MAX_BYTES = process.platform === 'darwin' ? 103 : 107;
 const SOCKET_WAIT_LIMIT_MS = 10_000;
@@ -454,6 +457,45 @@ test('a session start repairs commit signing, git credential, and gh shims after
     session.destroy();
     runtime.agentAccounts.stop();
     await closeServer(runtime.agentIngressServer);
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a sandboxed session cannot read the host signing key when the config file lives outside the Glimmervoid home, and still reads the other files of that folder', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'signing-key-sandbox-')));
+  try {
+    const homeDir = path.join(root, 'home');
+    const glimmervoidHome = path.join(homeDir, '.glimmervoid');
+    const configPath = path.join(root, 'config-folder', 'config.json');
+    const keyFolder = configSiblingPath(configPath, HOST_SIGNING_KEY_FOLDER_NAME);
+    await createHostSigningKeyStore({ folder: keyFolder }).setup();
+    const keyFiles = (await fs.readdir(keyFolder)).map((name) => path.join(keyFolder, name));
+    const operatorToolPath = configSiblingPath(configPath, path.join('.local', 'bin', 'agent'));
+    const { filesystem } = buildSrtSettings({
+      homeDir,
+      glimmervoidHome,
+      configFolder: path.dirname(configPath),
+      secretPaths: glimmervoidSecretPaths({ glimmervoidHome, configPath }),
+      agent: 'claude-code',
+      accountFolder: null,
+      sealedLoginHomes: [],
+      sealedLoginHomeCarveOuts: [],
+      userId: os.userInfo().uid,
+      worktree: path.join(root, 'worktree'),
+      gitRepositories: [],
+      sessionTempFolder: path.join(glimmervoidHome, 'session-temp'),
+      readableFiles: [],
+      extraAllowedHosts: [],
+      enableWeakerNetworkIsolation: false,
+      credentialProxy: null,
+      hiddenFolders: [],
+      ownFolders: [],
+    });
+    const isInside = (parent: string, child: string) => child === parent || child.startsWith(`${parent}${path.sep}`);
+    const readableKeyFiles = keyFiles.filter((keyFile) => !filesystem.denyRead.some((denied) => isInside(denied, keyFile)) || filesystem.allowRead.some((allowed) => isInside(allowed, keyFile)));
+    assert.deepEqual(readableKeyFiles, []);
+    assert.equal(filesystem.denyRead.some((denied) => isInside(denied, operatorToolPath)), false, 'a config kept beside the operator\'s own files leaves those files readable');
+  } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
 });

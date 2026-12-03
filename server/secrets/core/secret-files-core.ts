@@ -6,6 +6,9 @@ const SECRETS_DIRNAME = 'secrets';
 const CONFIG_SECRETS_FILENAME = 'config-secrets.json';
 const AGE_STORE_FILENAME = 'age-store.toml';
 const AGE_KEY_FILENAME = 'age-key.txt';
+const HOST_SIGNING_KEY_FOLDER_NAME = 'commit-signing';
+const PAIRINGS_FILENAME = 'pairings.json';
+const PAIRINGS_SEEN_FILENAME = 'pairings-seen.json';
 
 function configBackupPath(configPath: string): string {
   return `${configPath}.bak`;
@@ -55,10 +58,11 @@ function glimmervoidSecretPaths({ glimmervoidHome, configPath }: { glimmervoidHo
     configPath,
     configBackupPath(configPath),
     path.dirname(configSecretsPath(configPath)),
+    ...[HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME].map((name) => path.join(path.dirname(configPath), name)),
     path.join(glimmervoidHome, SECRETS_DIRNAME),
     legacyVaultCompanionPath(glimmervoidHome),
     legacyWatcherLinkKeyPath(glimmervoidHome),
   ])];
 }
 
-export { ageStorePaths, configBackupPath, configSecretsPath, glimmervoidSecretPaths, legacyVaultCompanionPath, legacyWatcherLinkKeyPath, movedSecretPath, retiredConfigBackupPaths, vaultCompanionPath, watcherLinkKeyPath };
+export { HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, ageStorePaths, configBackupPath, configSecretsPath, glimmervoidSecretPaths, legacyVaultCompanionPath, legacyWatcherLinkKeyPath, movedSecretPath, retiredConfigBackupPaths, vaultCompanionPath, watcherLinkKeyPath };
