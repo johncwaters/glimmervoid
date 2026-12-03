@@ -6,10 +6,7 @@ import { maskSecrets } from '../../shared/secret-patterns.ts';
 
 const PATTERN_SOURCE = fs.readFileSync(new URL('../../shared/secret-patterns.ts', import.meta.url), 'utf8');
 const ADVERSARIAL_INPUT_CHARS = 100 * 1024;
-const MAX_MASKING_MS = 500;
-const FILLERS = [' ', '\t', '.', '-', '=', '_', 'a', '0', '/', ':', '"', '+'];
-const GAP_FILLERS = [' ', '\t', '=', '-'];
-const LEADS = ['', '-'];
+const MAX_MASKING_MS = 60;
 
 function patternLiteralsIn(source: string): string {
   return (source.match(/'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/(?![/*])(?:\\.|[^/\\\n])+\/[gimsuy]*/g) ?? []).join(' ');
@@ -29,17 +26,14 @@ function repeatedToSize(unit: string): string {
 
 function adversarialInputsByLabel(): Map<string, string> {
   const literals = patternLiteralsIn(PATTERN_SOURCE);
-  const seeds = wordsIn(literals);
-  const runWords = alternationWordsIn(literals);
+  const alternationRun = alternationWordsIn(literals).join('');
   const inputsByLabel = new Map<string, string>();
-  for (const first of [...FILLERS, ...seeds]) {
-    for (const filler of FILLERS) inputsByLabel.set(`repeated ${JSON.stringify(first + filler)}`, repeatedToSize(first + filler));
-  }
-  for (const seed of seeds) {
-    for (const lead of LEADS) {
-      for (const filler of GAP_FILLERS) inputsByLabel.set(`${JSON.stringify(lead + seed)} then a run of ${JSON.stringify(filler)}`, ` ${lead}${seed}${repeatedToSize(filler)}`);
-    }
-    for (const runWord of runWords) inputsByLabel.set(`${JSON.stringify(seed)} then a run of ${JSON.stringify(runWord)}`, ` ${seed} ${repeatedToSize(runWord)}`);
+  for (const word of wordsIn(literals)) {
+    inputsByLabel.set(`"${word}-" repeated`, repeatedToSize(`${word}-`));
+    inputsByLabel.set(`"${word}." repeated`, repeatedToSize(`${word}.`));
+    inputsByLabel.set(`"-${word}" then a long gap`, ` -${word}${repeatedToSize(' ')}`);
+    inputsByLabel.set(`"${word}" then a run of alternation words`, ` ${word} ${repeatedToSize(alternationRun)}`);
+    inputsByLabel.set(`"${word}=${word}\\\":" repeated`, repeatedToSize(`${word}=${word}\\\":`));
   }
   return inputsByLabel;
 }

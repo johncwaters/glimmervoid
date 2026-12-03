@@ -2,12 +2,17 @@ const SECRET_WORD = '(?:password|passwd|pwd|token|api[_-]?key|secret|credential|
 const QUOTED_OR_BARE = '(?:"[^"\\r\\n]*"|\'[^\'\\r\\n]*\'|[^\\s\\r\\n]+)';
 const GAP = '[^\\S\\r\\n]';
 
-const ASSIGNMENT_PREFIX = `${SECRET_WORD}${GAP}*(?:=>|[:=])${GAP}*`;
+const ASSIGNMENT_OPERATOR = `${GAP}*(?:=>|[:=])${GAP}*`;
+const ASSIGNMENT_PREFIX = `${SECRET_WORD}${ASSIGNMENT_OPERATOR}`;
+const QUOTED_KEY_PREFIX = `${SECRET_WORD}\\\\*["']${ASSIGNMENT_OPERATOR}`;
+const JSON_LITERAL_CHAR = '[^\\s,:={}\\[\\]"\'\\\\]';
+const QUOTED_KEY_VALUE = `(?:(\\\\*)"(?:[^"\\\\\\r\\n]|\\\\.)*?\\2"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|(?!${JSON_LITERAL_CHAR}*[:=])${JSON_LITERAL_CHAR}+)`;
 const QUERY_PARAMETER_LEAD = '[?&][A-Za-z0-9_.-]*';
 const FLAG_REACH = '[^\\r\\n;&|]{0,200}?';
 const MYSQL_TOOLS = '(?:mysql|mysqldump|mysqladmin|mysqlshow|mariadb|mariadb-dump)';
 
 const SECRET_ASSIGNMENT_PATTERN = new RegExp(`(${ASSIGNMENT_PREFIX})${QUOTED_OR_BARE}`, 'gi');
+const QUOTED_KEY_ASSIGNMENT_PATTERN = new RegExp(`(${QUOTED_KEY_PREFIX})${QUOTED_KEY_VALUE}`, 'gi');
 const BEARER_VALUE_PATTERN = new RegExp(`(\\bBearer${GAP}+)[A-Za-z0-9._~+/=-]{8,}`, 'gi');
 
 const SECRET_SHAPE_PATTERNS = [
@@ -50,7 +55,7 @@ const SECRET_ENV_NAME = '(?=[A-Z0-9_]*(?:SECRET|TOKEN|KEY|PASSWORD))[A-Z][A-Z0-9
 const SECRET_ENV_NAME_PATTERN = new RegExp(`^${SECRET_ENV_NAME}$`);
 const ENV_NAME_ASSIGNMENT_PATTERN = new RegExp(`(\\b${SECRET_ENV_NAME}=)${QUOTED_OR_BARE}`, 'g');
 
-const PATTERNS_YIELDING_TO_QUERY_VALUES = [SECRET_ASSIGNMENT_PATTERN, ENV_NAME_ASSIGNMENT_PATTERN];
+const PATTERNS_YIELDING_TO_QUERY_VALUES = [SECRET_ASSIGNMENT_PATTERN, QUOTED_KEY_ASSIGNMENT_PATTERN, ENV_NAME_ASSIGNMENT_PATTERN];
 const INDEPENDENT_PATTERNS = [
   BEARER_VALUE_PATTERN,
   ...COMMAND_FLAG_SECRET_PATTERNS,

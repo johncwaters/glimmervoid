@@ -122,6 +122,24 @@ test('a delivered value split across PTY data chunks is masked, and every other 
   }
 });
 
+test('a secret-word key in a JSON line has its value masked in the recording, nested, escaped or holding an escaped quote', async () => {
+  const baseDir = makeBaseDir();
+  try {
+    const mask = String.fromCharCode(0x2022).repeat(8);
+    const recorder = new SessionRecorder({ name: 'json-key-session', baseDir, recordData: true });
+    recorder.open();
+    recorder.writeHeader({ cols: 80, rows: 24 });
+    recorder.writeData(String.raw`{"api_key":"zq-made-up-a","token": {"access_token": "zq-made-up-b"},"body":"{\"secret\":\"zq-made-up-c\"}","password":"zq-made-up-d\"zq-made-up-e","name":"zq"}`);
+    recorder.writeFooter('exit', 0);
+    await closeAndFlush(recorder);
+
+    const recordedData = readLines(findRecordingFile(baseDir, 'json-key-session')).filter((record) => record.type === 'data').map((record) => record.data).join('');
+    assert.equal(recordedData, String.raw`{"api_key":${mask},"token": {"access_token": ${mask}},"body":"{\"secret\":${mask}}","password":${mask},"name":"zq"}`);
+  } finally {
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
 test('signals mode records hooks and state transitions but no PTY bytes, input or resizes', async () => {
   const baseDir = makeBaseDir();
   try {
