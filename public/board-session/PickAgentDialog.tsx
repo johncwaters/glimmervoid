@@ -30,7 +30,7 @@ function PickAgentDialog(props: PickAgentDialogProps): JSX.Element {
   const [isAlive, setIsAlive] = createSignal(true);
   const [statusElement, setStatusElement] = createSignal<HTMLParagraphElement | null>(null);
   const [listElement, setListElement] = createSignal<HTMLFieldSetElement | null>(null);
-  const [hasFocusedRadio, setHasFocusedRadio] = createSignal(false);
+  let hasFocusedRadio = false;
 
   onCleanup(() => setIsAlive(false));
 
@@ -43,13 +43,13 @@ function PickAgentDialog(props: PickAgentDialogProps): JSX.Element {
   );
 
   createEffect(
-    () => ({ list: listElement(), currentState: state(), focused: hasFocusedRadio() }),
-    ({ list, currentState, focused }) => {
-      if (!list || !shouldFocusChosenAgentRadio(currentState, focused)) return;
+    () => ({ list: listElement(), currentState: state() }),
+    ({ list, currentState }) => {
+      if (!list || !shouldFocusChosenAgentRadio(currentState, hasFocusedRadio)) return;
       const checkedInput = list.querySelector<HTMLInputElement>('input[type="radio"]:checked');
       if (!checkedInput) return;
       checkedInput.focus();
-      setHasFocusedRadio(true);
+      hasFocusedRadio = true;
     },
   );
 
