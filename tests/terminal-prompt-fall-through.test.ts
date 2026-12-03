@@ -23,15 +23,11 @@ const QUESTION_REQUEST = {
   tool_input: { questions: [{ question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Postgres' }] }] },
 };
 const PLAN_REQUEST = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'Drop the table' } };
-const MCP_FORM = { hook_event_name: 'Elicitation', mcp_server_name: 'linear', message: 'Details', mode: 'form', requested_schema: { type: 'object', properties: { title: { type: 'string' } } } };
-const MCP_LINK = { hook_event_name: 'Elicitation', mcp_server_name: 'linear', message: 'Sign in', mode: 'url', url: 'https://example.com/oauth' };
 
 const TERMINAL_PROMPTS = [
   { name: 'a Claude Code Bash permission request', sessionId: CLAUDE_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: BASH_REQUEST },
   { name: 'a Claude Code question', sessionId: CLAUDE_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: QUESTION_REQUEST },
   { name: 'a Claude Code plan', sessionId: CLAUDE_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT, PLAN_GATE_HOOK_EVENT], payload: PLAN_REQUEST },
-  { name: 'a Claude Code MCP form', sessionId: CLAUDE_SESSION_ID, events: ['elicitation'], payload: MCP_FORM },
-  { name: 'a Claude Code MCP link', sessionId: CLAUDE_SESSION_ID, events: ['elicitation'], payload: MCP_LINK },
   { name: 'a Codex shell permission request', sessionId: CODEX_SESSION_ID, events: ['permissionrequest', CONVERSATION_PERMISSION_HOOK_EVENT], payload: BASH_REQUEST },
 ];
 

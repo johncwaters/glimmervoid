@@ -264,6 +264,18 @@ test('oversize body (>64KB) is aborted and the server survives', async () => {
   assert.equal(after.status, 404, 'server is still alive and routing after the aborted request');
 });
 
+test('a hook event or agent verb named after an Object prototype key gets the default body cap, not a refused connection', async () => {
+  const { base } = ctx();
+  for (const prototypeKey of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+    const smallBodyStatusOn = (route: string) => fetch(`${base}/${route}/no-such-session/${prototypeKey}`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
+      .then((reply) => reply.status, () => 'refused');
+    assert.equal(await smallBodyStatusOn('hook'), 404, `a small ${prototypeKey} hook body reaches the router`);
+    assert.notEqual(await smallBodyStatusOn('agent'), 'refused', `a small ${prototypeKey} agent body is answered, not dropped`);
+    const oversizeReply = await fetch(`${base}/hook/no-such-session/${prototypeKey}`, { method: 'POST', body: 'x'.repeat(70 * 1024) }).then((reply) => reply.status, () => 'refused');
+    assert.notEqual(oversizeReply, 404, `a ${prototypeKey} hook body over the default cap is refused`);
+  }
+});
+
 test('a PermissionRequest over 64 KB reaches the hook router on its plain route and on the held permission route', async () => {
   const routedEvents: string[] = [];
   const app = createAgentIngressApp({

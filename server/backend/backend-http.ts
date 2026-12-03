@@ -69,12 +69,12 @@ import { clock } from '../../shared/clock.ts';
 
 const AGENT_OVERSIZE_DRAIN_BYTES = 4 * 1024 * 1024;
 const PERMISSION_BODY_CAP_BYTES = 512 * 1024;
-const HOOK_BODY_CAP_BYTES_BY_EVENT: Readonly<Record<string, number>> = {
-  agentstate: PERMISSION_BODY_CAP_BYTES,
-  permissionrequest: PERMISSION_BODY_CAP_BYTES,
-  ...Object.fromEntries(HELD_HOOK_ROUTES.map(({ route }) => [route, PERMISSION_BODY_CAP_BYTES])),
-};
-const AGENT_BODY_CAP_BYTES_BY_VERB: Readonly<Record<string, number>> = { whiteboard: WHITEBOARD_LIMITS.putBytes + HOOK_BODY_CAP_BYTES };
+const HOOK_BODY_CAP_BYTES_BY_EVENT: ReadonlyMap<string, number> = new Map([
+  ['agentstate', PERMISSION_BODY_CAP_BYTES],
+  ['permissionrequest', PERMISSION_BODY_CAP_BYTES],
+  ...HELD_HOOK_ROUTES.map(({ route }) => [route, PERMISSION_BODY_CAP_BYTES] as const),
+]);
+const AGENT_BODY_CAP_BYTES_BY_VERB: ReadonlyMap<string, number> = new Map([['whiteboard', WHITEBOARD_LIMITS.putBytes + HOOK_BODY_CAP_BYTES]]);
 const UNNAMED_HOOK_EVENT = 'an unknown event';
 const KNOWN_HOOK_EVENTS: ReadonlySet<string> = new Set([
   ...HOOK_EVENTS.map((event) => event.toLowerCase()),
@@ -585,7 +585,7 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
       res.status(403).end();
       return;
     }
-    const bodyCapBytes = HOOK_BODY_CAP_BYTES_BY_EVENT[req.params.event.toLowerCase()] ?? HOOK_BODY_CAP_BYTES;
+    const bodyCapBytes = HOOK_BODY_CAP_BYTES_BY_EVENT.get(req.params.event.toLowerCase()) ?? HOOK_BODY_CAP_BYTES;
     const hookEventName = knownHookEventName(req.params.event);
     const overCap = (declaredBytes: string) => {
       if (SILENT_OVERSIZE_HOOK_EVENTS.has(hookEventName)) return;
@@ -703,7 +703,7 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
       expectedToken: session?.agentToken ?? null,
       isLoopback: isLoopbackRequest(req),
     });
-    const bodyCapBytes = AGENT_BODY_CAP_BYTES_BY_VERB[verb] ?? HOOK_BODY_CAP_BYTES;
+    const bodyCapBytes = AGENT_BODY_CAP_BYTES_BY_VERB.get(verb) ?? HOOK_BODY_CAP_BYTES;
     const overCap = (declaredBytes: string) => {
       logger.warn(`[agent] a ${declaredBytes} byte body is over the ${bodyCapBytes} byte cap and was refused`);
       if (res.headersSent || req.destroyed) return;
