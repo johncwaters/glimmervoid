@@ -48,8 +48,12 @@ export function canStartPickAgent(state: PickAgentDialogState): boolean {
   return !state.isStarting && state.chosenAgentId !== null;
 }
 
-export function shouldFocusChosenAgentRadio(state: PickAgentDialogState, hasFocusedOnce: boolean): boolean {
-  return !hasFocusedOnce && state.status === null && state.chosenAgentId !== null;
+export function createChosenAgentRadioFocuser(): (state: PickAgentDialogState, focusCheckedRadio: () => boolean) => void {
+  let hasFocusedOnce = false;
+  return (state, focusCheckedRadio) => {
+    if (hasFocusedOnce || state.status !== null || state.chosenAgentId === null) return;
+    hasFocusedOnce = focusCheckedRadio();
+  };
 }
 
 export function pickAgentStatusClassName(tone: PickAgentStatusTone): string {

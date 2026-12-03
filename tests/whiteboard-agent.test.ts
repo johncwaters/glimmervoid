@@ -253,7 +253,7 @@ test('an agent is refused a change to an element another writer changed since it
   assert.equal((await boardOf(PLANNER_ID, boardId)).board.elements.n1?.author, PLANNER_ID, 'any agent edit signs the note, not only a text edit');
 });
 
-test('an agent is refused every element another writer restacked, and past the change log threshold, even across a restart, it may still edit its own box and is told every element another writer changed', async () => {
+test('an agent is refused every element another writer restacked, and past the change log threshold, even across a restart, it must read the board again before it edits and is told older changes were dropped', async () => {
   const boardId = await newBoard('busy board');
   const boxAt = (id: string, x: number, y = 40) => ({ op: 'add', element: { kind: 'box', id, title: id, place: { at: { x, y } } } });
   await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [boxAt('a', 40), boxAt('b', 300), boxAt('c', 600)] });
@@ -273,10 +273,12 @@ test('an agent is refused every element another writer restacked, and past the c
   await shutDown(fixture.booted);
   fixture.booted = await boot();
 
-  assert.equal((await whiteboard(BUILDER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'mine', fields: { tone: 'green' } }] })).status, 200, 'a box nobody else touched stays editable past the threshold');
-  assert.equal((await whiteboard(BUILDER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'a', fields: { tone: 'green' } }] })).status, 409, 'the early edit is still checked after the log was compacted and reloaded');
+  assert.equal((await whiteboard(BUILDER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'mine', fields: { tone: 'green' } }] })).status, 409, 'past the threshold even its own box waits for a read');
+  assert.equal((await whiteboard(BUILDER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'a', fields: { tone: 'green' } }] })).status, 409, 'an element another writer changed waits for the read too');
   const summaries = ((await whiteboard(BUILDER_ID, { sub: 'get', board: boardId })).body.changes as { summary: string }[]).map((change) => change.summary);
-  assert.deepEqual([summaries.length, summaries.some((summary) => summary.includes('"early edit"'))], [fillerCount + 1, true], 'every element another writer changed is listed once');
+  assert.deepEqual([summaries.length, summaries.some((summary) => summary.includes('older changes were dropped'))], [fillerCount + 1, true], 'every kept change is listed once, behind a note that older ones were dropped');
+  assert.equal((await whiteboard(BUILDER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'mine', fields: { tone: 'green' } }] })).status, 200, 'one read lets it edit again');
+  assert.equal((await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'a', fields: { tone: 'violet' } }] })).status, 200, 'the writer of every dropped change keeps editing');
 });
 
 test('a malformed or over-limit put is refused whole with a reason and the board is unchanged', async () => {
@@ -2295,6 +2297,24 @@ test('sessions of a project share one board, each in an area of its own, even wh
   const own = await wiring.handleAgent(third, { sub: 'new', title: 'third alone' });
   assert.notEqual((own.body as { board: { id: string } }).board.id, sharedId);
   assert.equal(await showFrom(callerOf('area-fifth'), 'fifth.png'), sharedId, 'a newer board of one session does not draw the next session off the board in use');
+});
+
+test('a file card is not shown again in place over an operator edit the change log cap dropped', async () => {
+  const { default: sharp } = await import('sharp');
+  const showerDir = fs.mkdtempSync(path.join(fixture.tmpDir, 'capped-shower-'));
+  fs.writeFileSync(path.join(showerDir, 'login.png'), await sharp({ create: { width: 64, height: 32, channels: 3, background: '#38bdf8' } }).png().toBuffer());
+  const wiring = openWhiteboardWiring({ boardsRoot: fs.mkdtempSync(path.join(fixture.tmpDir, 'capped-show-')) });
+  const shower = { id: 'capped-show-agent', name: 'capped shower', project: showerDir, cwd: showerDir };
+  const first = await wiring.handleAgent(shower, { sub: 'show', path: 'login.png' });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const boardId = (first.body as { board: { id: string } }).board.id;
+  await wiring.handleAgent(shower, { sub: 'get', board: boardId });
+  assert.equal((await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'set', id: 'shown-1', fields: { title: 'operator retitled' } }]))).ok, true);
+  const operatorBoxes = Array.from({ length: WHITEBOARD_LIMITS.logEntries }, (_, boxIndex) => ({ op: 'add', element: { kind: 'box', id: `operator-${boxIndex}`, title: `operator ${boxIndex}`, place: { at: { x: (boxIndex % 50) * 300, y: 100000 + Math.floor(boxIndex / 50) * 200 } } } }));
+  assert.equal((await wiring.handleOperator.put(boardId, z.array(Op).parse(operatorBoxes))).ok, true);
+
+  const reshown = await wiring.handleAgent(shower, { sub: 'show', path: 'login.png' });
+  assert.equal(reshown.status, 409, JSON.stringify(reshown.body));
 });
 
 test('show puts each file on a board the session is connected to, creating one named after the first file title, placing a later card below the content with no operator view and in a free spot of the operator view lined up with a neighbour when one is open, updating the card of a file shown again in place, refusing an agent second card of that file, warning on wordy boxes, and numbering past an oversized shown id', async () => {

@@ -14,9 +14,9 @@ import {
   applyPickAgentStartFailure,
   beginPickAgentStart,
   canStartPickAgent,
+  createChosenAgentRadioFocuser,
   initialPickAgentDialogState,
   pickAgentStatusClassName,
-  shouldFocusChosenAgentRadio,
 } from './pick-agent-dialog-core.ts';
 import type { PickAgentDialogState } from './pick-agent-dialog-core.ts';
 
@@ -30,7 +30,7 @@ function PickAgentDialog(props: PickAgentDialogProps): JSX.Element {
   const [isAlive, setIsAlive] = createSignal(true);
   const [statusElement, setStatusElement] = createSignal<HTMLParagraphElement | null>(null);
   const [listElement, setListElement] = createSignal<HTMLFieldSetElement | null>(null);
-  let hasFocusedRadio = false;
+  const focusChosenAgentRadioOnce = createChosenAgentRadioFocuser();
 
   onCleanup(() => setIsAlive(false));
 
@@ -45,11 +45,12 @@ function PickAgentDialog(props: PickAgentDialogProps): JSX.Element {
   createEffect(
     () => ({ list: listElement(), currentState: state() }),
     ({ list, currentState }) => {
-      if (!list || !shouldFocusChosenAgentRadio(currentState, hasFocusedRadio)) return;
-      const checkedInput = list.querySelector<HTMLInputElement>('input[type="radio"]:checked');
-      if (!checkedInput) return;
-      checkedInput.focus();
-      hasFocusedRadio = true;
+      if (!list) return;
+      focusChosenAgentRadioOnce(currentState, () => {
+        const checkedInput = list.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+        checkedInput?.focus();
+        return checkedInput !== null;
+      });
     },
   );
 

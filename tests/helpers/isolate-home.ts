@@ -1,6 +1,6 @@
-import { describeOpenHandles } from './timer-trace.ts';
 import '../../harness/support/disable-telemetry.ts';
 import '../../harness/support/git-local-env.ts';
+import { describeOpenHandles } from './timer-trace.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

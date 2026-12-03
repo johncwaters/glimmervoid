@@ -23,6 +23,7 @@ import { buildSrtSettings } from '../server/sandbox/core/sandbox-policy-core.ts'
 import { HOST_SIGNING_KEY_FOLDER_NAME } from '../server/core/glimmervoid-state-core.ts';
 import { glimmervoidStatePath, glimmervoidStateRootOf, prepareConfigFolder, secretPathsOf } from '../server/glimmervoid-state.ts';
 import { CREDITED_REVIEW_NOTE, withAutomatedNote } from '../shared/team-review-markdown.ts';
+import { runGhPostCli } from '../server/gh-post-cli.ts';
 
 const UNIX_SOCKET_PATH_MAX_BYTES = process.platform === 'darwin' ? 103 : 107;
 const SOCKET_WAIT_LIMIT_MS = 10_000;
@@ -608,6 +609,7 @@ test('the gh shim ends every pull request comment a session posts with the Glimm
     assert.deepEqual((await ghCall(['issue', 'comment', '3', '--body', 'Mine'])).args, ['issue', 'comment', '3', '--body', 'Mine']);
     assert.deepEqual((await ghCall(['issue', 'close', '3', '--comment', 'Done'])).args, ['issue', 'close', '3', '--comment', 'Done']);
     assert.deepEqual((await ghCall(['pr', 'view', '7', '--json', 'body'])).args, ['pr', 'view', '7', '--json', 'body']);
+    assert.equal(await runGhPostCli([path.join(root, 'no-such-gh'), 'pr', 'comment', '7', '--body', 'Lost']), 127, 'a real gh that cannot start exits 127 like a shell');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

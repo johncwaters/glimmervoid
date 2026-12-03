@@ -4,5 +4,11 @@
     "digest": "60dca610e48963a7",
     "class": "data-loss",
     "summary": "usage-lanes.json written by a newer version lost its unknown keys and entries on the next lane record, and a ledger of another version was overwritten; unread entries and keys are now kept and written back, and another version's ledger is set aside"
+  },
+  {
+    "feature": "usage",
+    "digest": "5dedef7e570f1e63",
+    "class": "data-loss",
+    "summary": "the usage-lanes.json data-loss fix changed modules the scanner loads without moving the scan snapshot ingest digest, so snapshots built by the old code were reused; the digest now matches and they are rescanned"
   }
 ]

@@ -41,9 +41,10 @@ function adversarialInputsByLabel(): Map<string, string> {
 test('every secret pattern masks a 100 KB adversarial input in linear time', () => {
   const slowInputs: string[] = [];
   for (const [label, text] of adversarialInputsByLabel()) {
-    const startedAt = performance.now();
+    const cpuAtStart = process.cpuUsage();
     maskSecrets(text);
-    const elapsedMs = performance.now() - startedAt;
+    const { user, system } = process.cpuUsage(cpuAtStart);
+    const elapsedMs = (user + system) / 1000;
     if (elapsedMs > MAX_MASKING_MS) slowInputs.push(`${label}: ${Math.round(elapsedMs)} ms`);
   }
   assert.deepEqual(slowInputs, [], `shared/secret-patterns.ts backtracks on these inputs; anchor each pattern so a run is tried once`);

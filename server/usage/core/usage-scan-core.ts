@@ -84,7 +84,7 @@ function shouldPersistWarehouse(
 }
 
 const SCAN_SNAPSHOT_VERSION = 1;
-const SCAN_SNAPSHOT_INGEST_DIGEST = 'f8230d533d234ba9';
+const SCAN_SNAPSHOT_INGEST_DIGEST = '636f8cd1bec1e0d0';
 const SCAN_SNAPSHOT_MIN_INTERVAL_MS = 30 * 60 * 1000;
 
 function scanConfigKey(

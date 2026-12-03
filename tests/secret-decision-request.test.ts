@@ -132,7 +132,7 @@ test('a secret answer is refused in fixed words when unreadable, and no request 
     if (sleepPoint === 'before the resend arrives') beforeResendArrives = () => { clockOffsetMs += PAST_LEDGER_MS; };
     control.replaceControlSocket();
     await waitUntil(() => sentBoardCreates.length === 2);
-    assert.equal(await boardCreate, control.ANSWER_UNKNOWN_TEXT, `sleep ${sleepPoint}`);
+    assert.equal(await boardCreate, 'answered', `sleep ${sleepPoint}: the kept reply answers the resend`);
   }
 
   sentBoardCreates.length = 0;
