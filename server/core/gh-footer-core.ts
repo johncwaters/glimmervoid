@@ -1,4 +1,5 @@
 import { CREDITED_REVIEW_NOTE, hasAutomatedNote, withAutomatedNote } from '../../shared/team-review-markdown.ts';
+import { commentBodyVariableNames, withCommentBodiesRewritten } from './graphql-body-strings-core.ts';
 
 type BodyFileAccess = {
   readText: (filePath: string) => string;
@@ -13,11 +14,31 @@ const COMMENT_API_PATH = /(?:^|\/)(?:comments|replies|reviews)(?:\/\d+(?:\/event
 const COMMENT_MUTATION = /\b(?:add|submit|update)\w*(?:Comment|Review)\w*/;
 const FIELD_FILE_VALUE = /^([^=]+)=@(.+)$/;
 const STDIN_PATH = '-';
+const GLOBAL_FLAGS_TAKING_VALUE = new Set(['-R', '--repo', '--hostname']);
+const GLOBAL_FLAG_WITH_ATTACHED_VALUE = /^(?:-R.+|--repo=.*|--hostname=.*)$/;
 const API_FLAGS_TAKING_VALUE = new Set(['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--hostname', '-p', '--preview', '--cache']);
 
 function withFooter(body: string): string {
   if (body.trim() === '' || hasAutomatedNote(body)) return body;
   return withAutomatedNote(body, CREDITED_REVIEW_NOTE);
+}
+
+function afterGlobalFlags(args: readonly string[], start: number): number {
+  let index = start;
+  while (index < args.length) {
+    if (GLOBAL_FLAGS_TAKING_VALUE.has(args[index])) {
+      index += 2;
+      continue;
+    }
+    if (!GLOBAL_FLAG_WITH_ATTACHED_VALUE.test(args[index])) return index;
+    index += 1;
+  }
+  return Math.min(index, args.length);
+}
+
+function footedQueryText(query: string): string {
+  if (!COMMENT_MUTATION.test(query)) return query;
+  return withCommentBodiesRewritten(query, COMMENT_MUTATION, withFooter);
 }
 
 function apiEndpointOf(args: readonly string[]): string | null {
@@ -71,16 +92,24 @@ function isCommentPost(args: readonly string[], access: BodyFileAccess): boolean
   return endpoint !== null && COMMENT_API_PATH.test(endpoint);
 }
 
-function footedComment(comment: unknown): unknown {
-  const isCommentWithBody = typeof comment === 'object' && comment !== null && typeof (comment as { body?: unknown }).body === 'string';
-  if (!isCommentWithBody) return comment;
-  return { ...comment, body: withFooter((comment as { body: string }).body) };
+const BODY_FIELD_NAME = 'body';
+
+function bodyFieldNamesOfQuery(query: string): Set<string> {
+  if (!COMMENT_MUTATION.test(query)) return new Set([BODY_FIELD_NAME]);
+  return new Set([BODY_FIELD_NAME, ...commentBodyVariableNames(query, COMMENT_MUTATION)]);
+}
+
+function footedComment(comment: unknown, bodyFieldNames: ReadonlySet<string> = new Set([BODY_FIELD_NAME])): unknown {
+  if (typeof comment !== 'object' || comment === null || Array.isArray(comment)) return comment;
+  const footedEntries = Object.entries(comment).map(([name, value]) => [name, bodyFieldNames.has(name) && typeof value === 'string' ? withFooter(value) : value]);
+  return Object.fromEntries(footedEntries);
 }
 
 function footedGraphqlVariables(payload: Record<string, unknown>): Record<string, unknown> {
   const isMutation = typeof payload.query === 'string' && COMMENT_MUTATION.test(payload.query);
   if (!isMutation) return payload;
-  return { ...payload, variables: footedComment(payload.variables) };
+  const query = payload.query as string;
+  return { ...payload, query: footedQueryText(query), variables: footedComment(payload.variables, bodyFieldNamesOfQuery(query)) };
 }
 
 function footedInputFile(filePath: string, access: BodyFileAccess): string {
@@ -90,7 +119,7 @@ function footedInputFile(filePath: string, access: BodyFileAccess): string {
   const footedPayload = footedGraphqlVariables(footedComment(payload) as Record<string, unknown>);
   const comments = footedPayload.comments;
   if (!Array.isArray(comments)) return access.writeTempText(JSON.stringify(footedPayload));
-  return access.writeTempText(JSON.stringify({ ...footedPayload, comments: comments.map(footedComment) }));
+  return access.writeTempText(JSON.stringify({ ...footedPayload, comments: comments.map((comment) => footedComment(comment)) }));
 }
 
 function stdinFieldAsFile(field: string, access: BodyFileAccess): string | null {
@@ -99,11 +128,19 @@ function stdinFieldAsFile(field: string, access: BodyFileAccess): string | null 
   return `${fieldFile[1]}=@${access.writeTempText(access.readText(STDIN_PATH))}`;
 }
 
-function footedField(field: string, access: BodyFileAccess, readsFiles: boolean): string {
-  if (!field.startsWith('body=')) return (readsFiles && stdinFieldAsFile(field, access)) || field;
-  const value = field.slice('body='.length);
-  if (readsFiles && value.startsWith('@')) return `body=@${access.writeTempText(withFooter(access.readText(value.slice(1))))}`;
-  return `body=${withFooter(value)}`;
+function footedQueryField(field: string, access: BodyFileAccess, readsFiles: boolean): string {
+  const query = field.slice('query='.length);
+  if (readsFiles && query.startsWith('@')) return `query=@${access.writeTempText(footedQueryText(access.readText(query.slice(1))))}`;
+  return `query=${footedQueryText(query)}`;
+}
+
+function footedField(field: string, access: BodyFileAccess, readsFiles: boolean, bodyFieldNames: ReadonlySet<string>): string {
+  if (field.startsWith('query=')) return footedQueryField(field, access, readsFiles);
+  const name = field.slice(0, Math.max(field.indexOf('='), 0));
+  if (!bodyFieldNames.has(name)) return (readsFiles && stdinFieldAsFile(field, access)) || field;
+  const value = field.slice(name.length + 1);
+  if (readsFiles && value.startsWith('@')) return `${name}=@${access.writeTempText(withFooter(access.readText(value.slice(1))))}`;
+  return `${name}=${withFooter(value)}`;
 }
 
 function rewrittenWord(word: string, nextWord: string | undefined, rewriteValue: ValueRewrite, attachedFlags: readonly string[]): { word: string; nextWord?: string } {
@@ -134,10 +171,22 @@ function rewriteFlagValues(args: readonly string[], firstFlagIndex: number, rewr
   return rewritten;
 }
 
-function rewriteApiValue(access: BodyFileAccess): ValueRewrite {
+function queryTextOf(args: readonly string[], access: BodyFileAccess): string {
+  let queryText = '';
+  rewriteFlagValues(args, 1, (flag, value) => {
+    if (!value.startsWith('query=')) return null;
+    const query = value.slice('query='.length);
+    const readsFile = (flag === '-F' || flag === '--field') && query.startsWith('@');
+    queryText = readsFile ? access.readText(query.slice(1)) : query;
+    return null;
+  }, ['-f', '-F']);
+  return queryText;
+}
+
+function rewriteApiValue(access: BodyFileAccess, bodyFieldNames: ReadonlySet<string>): ValueRewrite {
   return (flag, value) => {
-    if (flag === '-f' || flag === '--raw-field') return footedField(value, access, false);
-    if (flag === '-F' || flag === '--field') return footedField(value, access, true);
+    if (flag === '-f' || flag === '--raw-field') return footedField(value, access, false, bodyFieldNames);
+    if (flag === '-F' || flag === '--field') return footedField(value, access, true, bodyFieldNames);
     if (flag === '--input') return footedInputFile(value, access);
     return null;
   };
@@ -156,12 +205,19 @@ function withStdinFieldsAsFiles(args: readonly string[], access: BodyFileAccess)
   return rewriteFlagValues(args, 1, (flag, value) => (flag === '-F' || flag === '--field' ? stdinFieldAsFile(value, access) : null), ['-F']);
 }
 
-function withAgentFooter(args: readonly string[], fileAccess: BodyFileAccess): string[] {
-  const access = withCachedReads(fileAccess);
+function footedCommand(args: readonly string[], access: BodyFileAccess): string[] {
   if (!isCommentPost(args, access)) return args[0] === 'api' && apiEndpointOf(args) === 'graphql' ? withStdinFieldsAsFiles(args, access) : [...args];
-  if (args[0] === 'api') return rewriteFlagValues(args, 1, rewriteApiValue(access), ['-f', '-F']);
+  if (args[0] === 'api') return rewriteFlagValues(args, 1, rewriteApiValue(access, bodyFieldNamesOfQuery(queryTextOf(args, access))), ['-f', '-F']);
   const isClosing = CLOSING_SUBCOMMANDS.has(`${args[0]} ${args[1]}`);
   return rewriteFlagValues(args, 2, rewriteSubcommandValue(access, isClosing), isClosing ? ['-b', '-c', '-F'] : ['-b', '-F']);
+}
+
+function withAgentFooter(args: readonly string[], fileAccess: BodyFileAccess): string[] {
+  const groupIndex = afterGlobalFlags(args, 0);
+  if (groupIndex >= args.length) return [...args];
+  const subcommandIndex = afterGlobalFlags(args, groupIndex + 1);
+  const [footedGroup, ...footedRest] = footedCommand([args[groupIndex], ...args.slice(subcommandIndex)], withCachedReads(fileAccess));
+  return [...args.slice(0, groupIndex), footedGroup, ...args.slice(groupIndex + 1, subcommandIndex), ...footedRest];
 }
 
 export { withAgentFooter };

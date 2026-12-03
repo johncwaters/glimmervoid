@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents draw plans and context instead of writing them out.** Agents are told to put plans and context on the board as tables, step chains and drawings and to keep prose in chat; showing a Markdown file that is all prose still works, and the agent is reminded to draw it next time unless it is a draft for you.
 - **Hovering a borderless box outlines it**, so you can see what you are about to pick.
 
+### Fixed
+
+- **Every agent pull request comment gets the Glimmervoid footer.** Three forms used to post without it: a GraphQL reply or comment whose body is written in the query itself, a GraphQL mutation read from a file with `-F query=@file`, and a gh call with `-R owner/repo` before or after `pr`. A GraphQL comment body passed in a variable gets the footer whatever the variable is named, and a block-string body keeps its text exactly, escaped triple quotes and indentation included. Only the comment gets the footer: a pull request description changed in the same request keeps its text. A gh call the shim wraps now stops when its caller stops it, and a script that runs it stops too.
+
 ## [0.70.0] - 2026-12-03
 
 ### Added
