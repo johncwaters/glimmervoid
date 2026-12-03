@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { BrowserConfig } from '../shared/contracts/config.ts';
+import { takeConfigWriteLock } from '../server/config/config-file.ts';
 
 import {
   createConfigStore, ensureProjectIds, validateConfig, loadConfigFile, DEFAULT_CONFIG,
@@ -980,13 +981,24 @@ async function withWatchedStore(cfg: ConfigFileContent, fn: (watched: WatchedSto
   }
 }
 
-test('watchForChanges still sees a hand-edit after a save replaced the file inode', async () => {
-  await withWatchedStore({ projects: [] }, async ({ store, configPath, reloads, readAfter, reloadAfter }) => {
+test('watchForChanges still sees a hand-edit after a save replaced the file inode, and one a save folded in before the reload fired', async () => {
+  await withWatchedStore({ projects: [{ name: 'given-an-id-at-start', path: 'C:/b' }] }, async ({ store, configPath, reloads, readAfter, reloadAfter }) => {
+    const lockHeldElsewhere = takeConfigWriteLock(configPath, 1);
+    assert.equal(store.save((cfg) => { cfg.projects.push({ id: 'refused', name: 'r', path: 'C:/r' }); }), null, 'a save refuses while another holder keeps the lock');
+    lockHeldElsewhere?.release();
     await readAfter(() => store.save((cfg) => { cfg.projects.push({ id: 'from-save', name: 's', path: 'C:/s' }); }));
-    assert.equal(reloads.length, 0, 'a self-write does not reload');
+    assert.equal(reloads.length, 0, 'a self-write does not reload, after a start that rewrote the file and a refused save');
 
     await reloadAfter(() => fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: 'hand-edit', name: 'h', path: 'C:/h' }] }, null, 2), 'utf8'), 'hand-edit after a save never reloaded');
     assert.equal(reloads[reloads.length - 1].projects[0].id, 'hand-edit', 'callback carries the edited content');
+
+    await reloadAfter(() => {
+      fs.writeFileSync(configPath, JSON.stringify({ port: 4125, projects: [{ id: 'hand-edit', name: 'h', path: 'C:/h' }] }, null, 2), 'utf8');
+      store.save((cfg) => { cfg.projects.push({ id: 'saved-after-edit', name: 'a', path: 'C:/a' }); });
+    }, 'a hand-edit a save folded in before the reload fired never reloaded');
+    const reloadedAfterFold = reloads[reloads.length - 1];
+    assert.equal(reloadedAfterFold.port, 4125, 'the reload carries the hand-edit');
+    assert.deepEqual(reloadedAfterFold.projects.map((project) => project.id), ['hand-edit', 'saved-after-edit'], 'the reload carries the save');
   });
 });
 

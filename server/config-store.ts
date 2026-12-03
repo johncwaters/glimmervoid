@@ -107,7 +107,7 @@ function createConfigStore({
     writeJsonAtomicSync(configPath, fileConfigOf(effectiveConfig), { mode: CONFIG_FILE_MODE });
   }
 
-  function tidyConfigAtStart(canWriteConfigFile: boolean): { loadedConfig: LoadedConfig; config: GlimmervoidConfig } {
+  function tidyConfigAtStart(canWriteConfigFile: boolean): GlimmervoidConfig {
     const loadedConfig = loadConfigFile(configPath, { envSecrets: [] });
     const secretsInConfigFile = secretsHeldIn(loadedConfig.config);
     const secretKeysInConfigFile = Object.keys(secretsInConfigFile);
@@ -143,22 +143,23 @@ function createConfigStore({
         console.warn('[config] Failed to persist auto-assigned project IDs:', errorMessage(err));
       }
     }
-    return { loadedConfig, config };
+    return config;
   }
 
-  function readAndTidyConfigAtStart(): { loadedConfig: LoadedConfig; config: GlimmervoidConfig } {
+  function readAndTidyConfigAtStart(): { config: GlimmervoidConfig; contentOnDiskAfterStart: string } {
     const startupLock = takeConfigWriteLock(configPath, CONFIG_START_LOCK_ATTEMPTS);
     try {
-      return tidyConfigAtStart(startupLock !== null);
+      const config = tidyConfigAtStart(startupLock !== null);
+      return { config, contentOnDiskAfterStart: fs.readFileSync(configPath, 'utf8') };
     } finally {
       startupLock?.release();
     }
   }
 
-  const { loadedConfig, config } = readAndTidyConfigAtStart();
+  const { config, contentOnDiskAfterStart } = readAndTidyConfigAtStart();
 
   let _lastWrittenContent: string | null = null;
-  let _lastAppliedContent: string | null = loadedConfig.loadedContent;
+  let _lastAppliedContent: string | null = contentOnDiskAfterStart;
   let synchronousWriteRevision = 0;
   let selfWriteRevision = 0;
   const recentSelfWrites: { revision: number; content: string }[] = [];
@@ -181,6 +182,10 @@ function createConfigStore({
     const mutatedValidation = validateConfig(effectiveConfig);
     if (!mutatedValidation.ok) return refuseSave(invalidConfigWarning('save config.json', mutatedValidation));
     return mutatedValidation.config;
+  }
+
+  function contentKnownOnDisk(): string | null {
+    return _lastWrittenContent ?? _lastAppliedContent;
   }
 
   function recordSelfWrite(content: string): void {
@@ -239,10 +244,7 @@ function createConfigStore({
       const nextContent = JSON.stringify(fileConfigOf(effectiveConfig), null, 2);
       if (freshContent !== nextContent) writeBackupContent(configBackupPath(configPath), backupContentOf(freshContent, loaded.config));
 
-      _lastWrittenContent = nextContent;
-
-      _lastAppliedContent = null;
-
+      const isFoldingInAnOutsideEdit = freshContent !== contentKnownOnDisk();
       const lock = takeConfigWriteLock(configPath, CONFIG_WRITE_LOCK_ATTEMPTS);
       if (lock === null) return refuseSave(CONFIG_LOCK_HELD_WARNING);
       try {
@@ -251,7 +253,9 @@ function createConfigStore({
       } finally {
         lock.release();
       }
-      recordSelfWrite(nextContent);
+      _lastWrittenContent = isFoldingInAnOutsideEdit ? null : nextContent;
+      _lastAppliedContent = null;
+      if (!isFoldingInAnOutsideEdit) recordSelfWrite(nextContent);
       synchronousWriteRevision++;
     } catch (err) {
       return refuseSave(`[config] Failed to write config.json: ${errorLabel(err)}`);
@@ -301,8 +305,9 @@ function createConfigStore({
             await staged.discard();
             continue;
           }
-          _lastWrittenContent = nextContent;
-          recordSelfWrite(nextContent);
+          const isFoldingInAnOutsideEdit = freshContent !== contentKnownOnDisk();
+          _lastWrittenContent = isFoldingInAnOutsideEdit ? null : nextContent;
+          if (!isFoldingInAnOutsideEdit) recordSelfWrite(nextContent);
           _lastAppliedContent = null;
           return effectiveConfig;
         } catch (error) {
