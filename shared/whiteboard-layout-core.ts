@@ -12,7 +12,8 @@ import { drained } from './generator-steps.ts';
 import { touchingPairsWithin } from './whiteboard-sweep-core.ts';
 import type { Point, RouteMemory, RouteResult, SoftObstacle, WarningList } from './whiteboard-route-core.ts';
 import { forEachSlotTouching, gridOfRects } from './spatial-grid-core.ts';
-import type { LayoutWarning, LaidOutBox, LaidOutDevice, LaidOutElement, LaidOutFrame, LaidOutLine, LaidOutMedia, LaidOutStep, LaidOutStroke, LaidOutWire, LegendRow, PlacedBox, PlacedElement, PlanBand, PlanColumn } from './contracts/whiteboard-tiles.ts';
+import { findUrls } from './link-detect-core.ts';
+import type { LayoutWarning, LaidOutBox, LaidOutDevice, LaidOutElement, LaidOutFrame, LaidOutLine, LaidOutMedia, LaidOutStep, LaidOutStroke, LaidOutWire, LegendRow, LineLink, PlacedBox, PlacedElement, PlanBand, PlanColumn } from './contracts/whiteboard-tiles.ts';
 
 const MARGIN = 40;
 const DEFAULT_BOX_WIDTH = 220;
@@ -123,11 +124,55 @@ interface MeasuredRows {
   isCutMidWord: boolean;
 }
 
+function sourceIndexesOfRows(sourceText: string, rowTexts: readonly string[]): (number | null)[][] {
+  let sourceIndex = 0;
+  const skipWhitespace = () => {
+    while (sourceIndex < sourceText.length && /\s/.test(sourceText.charAt(sourceIndex))) sourceIndex += 1;
+  };
+  return rowTexts.map((rowText) => {
+    skipWhitespace();
+    return [...rowText].map((character) => {
+      if (/\s/.test(character)) {
+        skipWhitespace();
+        return null;
+      }
+      const matchedIndex = sourceText.startsWith(character, sourceIndex) ? sourceIndex : null;
+      sourceIndex += character.length;
+      return matchedIndex;
+    });
+  });
+}
+
+function linksOfRows(sourceText: string, rowTexts: readonly string[]): LineLink[][] {
+  const urls = findUrls(sourceText);
+  if (urls.length === 0) return rowTexts.map(() => []);
+  return sourceIndexesOfRows(sourceText, rowTexts).map((sourceIndexes) => {
+    const links: LineLink[] = [];
+    sourceIndexes.forEach((sourceIndex, column) => {
+      const url = sourceIndex === null ? undefined : urls.find((detected) => sourceIndex >= detected.start && sourceIndex < detected.end);
+      if (!url) return;
+      const lastLink = links.at(-1);
+      if (lastLink && lastLink.url === url.url && lastLink.end === column) {
+        lastLink.end = column + 1;
+        return;
+      }
+      links.push({ start: column, end: column + 1, url: url.url });
+    });
+    return links;
+  });
+}
+
 function measuredRowsOfLine(line: BoxLine, bodyCharsPerLine: number): MeasuredRows {
+  const measured = unlinkedRowsOfLine(line, bodyCharsPerLine);
+  const linksByRow = linksOfRows(line.text, measured.rows.map((row) => row.text));
+  return { rows: measured.rows.map((row, rowIndex) => ({ ...row, links: linksByRow[rowIndex] ?? [] })), isCutMidWord: measured.isCutMidWord };
+}
+
+function unlinkedRowsOfLine(line: BoxLine, bodyCharsPerLine: number): MeasuredRows {
   const mutedIndentChars = line.muted ? 2 : 0;
   const marker = line.style === 'kv' ? line.key : null;
   const rowOf = (text: string, index: number, indentChars: number, rowMarker: string | null): LaidOutLine => ({
-    text, muted: line.muted, style: line.style, marker: index === 0 ? rowMarker : null, indentChars, isFirstRow: index === 0,
+    text, muted: line.muted, style: line.style, marker: index === 0 ? rowMarker : null, indentChars, isFirstRow: index === 0, links: [],
   });
   if (marker && marker.length + 1 > MAX_KEY_INDENT_CHARS) {
     const value = wrappedText(line.text, bodyCharsPerLine - mutedIndentChars - ITEM_INDENT_CHARS);

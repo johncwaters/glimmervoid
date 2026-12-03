@@ -387,6 +387,51 @@ async function verifyFrameDrag(open: OpenBoard): Promise<void> {
   await boardWithout(open, 'the frame drag check cleans up', (element) => [left.id, right.id, 'drag-frame', 'frame-drag-bystander'].includes(element.id));
 }
 
+async function verifyCardLinks(open: OpenBoard): Promise<void> {
+  const { page, panel, boardId } = open;
+  const linkUrl = 'https://github.com/PostHog/posthog.com/pull/23127';
+  await panel.locator('.wb-viewport').focus();
+  await page.keyboard.press('s');
+  const card = await placeBoxWithTool(open, { x: 80, y: 600 }, 'Linked card');
+  await controlReplyOf(page, 'whiteboard-op', { boardId, ops: [{ op: 'set', id: card.id, fields: { lines: [{ text: 'State merged', muted: false, style: 'text', key: null }, { text: linkUrl, muted: false, style: 'code', key: null }] } }] });
+  await elementWhere(open, 'the card takes its link line', (element) => element.id === card.id && element.kind === 'box' && element.lines.length === 2);
+  await panel.locator('.wb-viewport').focus();
+  await page.keyboard.press('Escape');
+  const cardRect = await screenRectOf(open, card.id);
+  const probeX = cardRect.x + cardRect.width * 0.2;
+  let linkPoint: { x: number; y: number } | null = null;
+  for (let probeY = cardRect.y + 4; probeY < cardRect.y + cardRect.height && !linkPoint; probeY += 3) {
+    if (await cursorAt(open, { x: probeX, y: probeY }) === 'pointer') linkPoint = { x: probeX, y: probeY };
+  }
+  assert.ok(linkPoint, 'a URL in a card line shows the pointer cursor');
+  await page.mouse.move(linkPoint.x, linkPoint.y + 1);
+  const popup = panel.locator('.wb-link-popup');
+  await popup.waitFor({ state: 'visible' });
+  assert.equal((await popup.locator('.terminal-link-popup-url').textContent())?.trim(), linkUrl, 'hovering a card URL shows where it goes');
+  assert.equal(await popup.getByRole('button', { name: 'Copy link', exact: true }).count(), 1, 'the link popup offers Copy link');
+  await page.screenshot({ path: process.env.CARD_LINK_SCREENSHOT ?? 'card-link-hover.png' });
+  await page.evaluate(() => {
+    const openedUrls: string[] = [];
+    Reflect.set(window, '__openedCardUrls', openedUrls);
+    window.open = (url) => {
+      openedUrls.push(String(url));
+      return null;
+    };
+  });
+  await page.route('**/open-external', async (route) => {
+    const requested: unknown = JSON.parse(route.request().postData() ?? '{}');
+    await page.evaluate((url) => (Reflect.get(window, '__openedCardUrls') as string[]).push(url), String(Reflect.get(requested as object, 'url')));
+    await route.fulfill({ status: 200, body: '{}' });
+  });
+  await page.mouse.click(linkPoint.x, linkPoint.y);
+  await page.waitForFunction((url) => (Reflect.get(window, '__openedCardUrls') as string[]).includes(url), linkUrl);
+  await page.unroute('**/open-external');
+  assert.equal(await popup.isVisible(), false, 'pressing a link closes its popup');
+  assert.equal(await panel.locator('.wb-inspect').isVisible(), false, 'clicking a card URL opens it without selecting the card');
+  await controlReplyOf(page, 'whiteboard-op', { boardId, ops: [{ op: 'remove', id: card.id }] });
+  await boardWithout(open, 'the card link check cleans up', (element) => element.id === card.id);
+}
+
 async function verifySnapping(open: OpenBoard): Promise<void> {
   const { page, panel, boardId } = open;
   await panel.locator('.wb-viewport').focus();
@@ -2331,6 +2376,7 @@ export async function verifyBoards(page: Page, layout: Layout, sessionId: string
     if (desktopBoard) await verifyClipboard(open);
     if (desktopBoard) await verifySnapping(open);
     if (desktopBoard) await verifyFrameDrag(open);
+    if (desktopBoard) await verifyCardLinks(open);
     if (desktopBoard) await verifyContextMenu(open, parseFeed.id);
     if (desktopBoard) await verifyEraser(open, parseFeed.id);
     if (desktopBoard) await verifyRemovedAuthoringEdits(open, parseFeed.id);

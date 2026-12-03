@@ -11,6 +11,8 @@ const LayoutPoint = z.object({ x: z.number(), y: z.number() });
 const rectShape = { x: z.number(), y: z.number(), width: z.number(), height: z.number() };
 export const LayoutRect = z.object(rectShape);
 
+export const LineLink = z.object({ start: z.number().int().min(0), end: z.number().int().min(0), url: z.string() });
+
 export const LaidOutLine = z.object({
   text: z.string(),
   muted: z.boolean(),
@@ -18,6 +20,7 @@ export const LaidOutLine = z.object({
   marker: z.string().nullable(),
   indentChars: z.number(),
   isFirstRow: z.boolean(),
+  links: z.array(LineLink),
 });
 
 export const LaidOutMedia = z.object({
@@ -140,6 +143,7 @@ export const TileDiff = z.object({
   chrome: BoardChrome.nullable(),
 });
 
+export type LineLink = z.infer<typeof LineLink>;
 export type LaidOutLine = z.infer<typeof LaidOutLine>;
 export type LaidOutMedia = z.infer<typeof LaidOutMedia>;
 export type LaidOutDevice = z.infer<typeof LaidOutDevice>;

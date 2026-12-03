@@ -12,7 +12,7 @@ const BOARD_INSPECT_PATH = 'public/whiteboard/board-inspect.ts';
 
 const ALLOWED_BOARD_TOOLS = ['eraser', 'hand', 'note', 'pen', 'select'];
 const ALLOWED_GESTURE_KINDS = ['drag', 'erase', 'ink', 'marquee', 'pan', 'pinch'];
-const ALLOWED_HIT_PARTS = ['body', 'media'];
+const ALLOWED_HIT_PARTS = ['body', 'link', 'media'];
 const ALLOWED_MENU_LABELS = new Set([
   'Bring forward',
   'Bring to front',
@@ -177,7 +177,7 @@ test('board-edit Gesture union, editTitle guard, and listeners expose no operato
   assert.match(editTitleBody, /titled\.shape\s*!==\s*['"]note['"]/, `${BOARD_EDIT_PATH} editTitle must stay restricted to note boxes. ${RULE_AND_FIX}`);
 });
 
-test('HitPart union exposes only body and media hit targets, with no authoring handles', () => {
+test('HitPart union exposes only body, link and media hit targets, with no authoring handles', () => {
   const source = readSource(BOARD_RENDERER_PATH);
   const hitPartMatch = /type HitPart\s*=\s*([^;]+);/.exec(source);
   assert.ok(hitPartMatch, `expected type HitPart in ${BOARD_RENDERER_PATH} so this gate cannot pass vacuously`);

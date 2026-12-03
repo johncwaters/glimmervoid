@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Links on board cards work like links in the terminal.** A web address in a card's lines is underlined; hover it to see where it goes, with a Copy link button, and click it to open it. A drag still moves the card and Shift click still selects it.
 - **Show me on the board finds an agent's latest change every time.** The board's agent-change notice now stays up whenever an agent has changed that board, whether the cards are on screen or off and even if the board was closed at the time. Its button, now Show me (was Go to card), brings the cards into view and rings them as often as you like; the X hides it until the next change.
 
 ### Changed

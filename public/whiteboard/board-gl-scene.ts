@@ -95,6 +95,13 @@ interface BoxTextRects {
   title: Rect;
   lines: readonly Rect[];
   emptyBody: Rect | null;
+  links: readonly BoxLink[];
+}
+
+interface BoxLink {
+  url: string;
+  rect: Rect;
+  minScale: number;
 }
 
 type HitShape =
@@ -114,6 +121,7 @@ const BOX_LAYER = 4;
 const LAYER_BY_KIND: Record<LaidOutElement['kind'], number> = { frame: 1, wire: 2, box: BOX_LAYER, stroke: 5 };
 const MIN_TEXT_PX = 4;
 const ROW_DESCENT = 5;
+const LINK_UNDERLINE_DROP = 2;
 const MIN_DETAIL_BOX_PX = 12;
 const MIN_WIRE_LABEL_PX = 8;
 const MIN_ARROWHEAD_PX = 4;
@@ -322,17 +330,29 @@ function lineTextColor(line: LaidOutLine, palette: BoardPalette): Rgba {
   return line.muted ? palette.muted : palette.inkDim;
 }
 
-function pushBodyLines(part: PartBuilder, context: SceneContext, lines: readonly LaidOutLine[], left: number, top: number, opacity: number, detailMinScale: number): void {
+function pushBodyLines(part: PartBuilder, context: SceneContext, lines: readonly LaidOutLine[], left: number, top: number, opacity: number, detailMinScale: number): BoxLink[] {
   const { palette } = context;
   const meta = palette.metaSize;
+  const links: BoxLink[] = [];
   lines.forEach((line, index) => {
     const baseline = top + index * BODY_LINE_HEIGHT;
     const rowLeft = left + BOX_TEXT_INSET + (line.muted ? MUTED_INDENT : 0);
     if (line.style === 'code') pushRect(part, codeBandRectOf(line, rowLeft, baseline), 3, faded(palette.codeBand, opacity), faded(palette.codeBand, opacity), 0, detailMinScale);
     if (line.style === 'item' && line.isFirstRow) pushCircle(part, { x: rowLeft + 4, y: baseline - 4 }, ITEM_DOT_RADIUS, faded(palette.inkDim, opacity), faded(palette.inkDim, opacity), 0, detailMinScale);
     if (line.marker !== null) pushText(part, line.marker, rowLeft, baseline, { size: meta, color: faded(palette.inkDim, opacity), isBold: line.style === 'kv' });
-    if (line.text) pushText(part, line.text, rowLeft + line.indentChars * MONO_CHAR_WIDTH, baseline, { size: meta, color: faded(lineTextColor(line, palette), opacity) });
+    const textStyle: TextStyle = { size: meta, color: faded(lineTextColor(line, palette), opacity) };
+    const textLeft = rowLeft + line.indentChars * MONO_CHAR_WIDTH;
+    if (line.text) pushText(part, line.text, textLeft, baseline, textStyle);
+    const advance = textAdvance(textStyle);
+    const linkMinScale = Math.max(detailMinScale, textMinScale(textStyle));
+    for (const link of line.links) {
+      const linkLeft = textLeft + link.start * advance;
+      const linkRight = textLeft + link.end * advance;
+      pushPolyline(part, [{ x: linkLeft, y: baseline + LINK_UNDERLINE_DROP }, { x: linkRight, y: baseline + LINK_UNDERLINE_DROP }], 1, textStyle.color, SOLID, linkMinScale);
+      links.push({ url: link.url, minScale: linkMinScale, rect: { x: linkLeft, y: baseline - BODY_LINE_HEIGHT + ROW_DESCENT, width: linkRight - linkLeft, height: BODY_LINE_HEIGHT } });
+    }
   });
+  return links;
 }
 
 function lineRectsOf(lines: readonly LaidOutLine[], box: Rect, bodyTop: number): Rect[] {
@@ -348,7 +368,7 @@ function lineRectsOf(lines: readonly LaidOutLine[], box: Rect, bodyTop: number):
   return lineRects;
 }
 
-function boxTextRectsOf(box: LaidOutBox, titleTop: number, bodyTop: number): BoxTextRects {
+function boxTextRectsOf(box: LaidOutBox, titleTop: number, bodyTop: number, links: readonly BoxLink[]): BoxTextRects {
   const titleLineHeight = titleLineHeightOf(box.textSize);
   const title = { x: box.x, y: titleTop - titleLineHeight + ROW_DESCENT, width: box.width, height: box.titleLines.length * titleLineHeight };
   const lines = lineRectsOf(box.bodyLines, box, bodyTop);
@@ -356,7 +376,7 @@ function boxTextRectsOf(box: LaidOutBox, titleTop: number, bodyTop: number): Box
   const textBottom = lastTextRect.y + lastTextRect.height;
   const boxBottom = box.y + box.height;
   const hasEmptyBody = SHAPE_TRAITS[box.shape].holdsLines && boxBottom > textBottom;
-  return { title, lines, emptyBody: hasEmptyBody ? { x: box.x, y: textBottom, width: box.width, height: boxBottom - textBottom } : null };
+  return { title, lines, links, emptyBody: hasEmptyBody ? { x: box.x, y: textBottom, width: box.width, height: boxBottom - textBottom } : null };
 }
 
 type OutlinedBox = Pick<LaidOutBox, 'change' | 'shape' | 'tone' | 'isBorderless'> & { step: unknown };
@@ -492,7 +512,7 @@ function boxGeometry(box: LaidOutBox, context: SceneContext): { part: PartBuilde
   });
   if (box.device) pushDevice(part, context, box, box.device, opacity, detailMinScale);
   const bodyTop = titleTop + box.titleLines.length * titleLineHeight;
-  pushBodyLines(part, context, box.bodyLines, box.x, bodyTop, opacity, detailMinScale);
+  const links = pushBodyLines(part, context, box.bodyLines, box.x, bodyTop, opacity, detailMinScale);
   const isTransparentPage = isTransparentPageBox(box);
   const hasDrawnMedia = box.media !== null && !isTransparentPage && context.hasDrawnMedia(box);
   if (box.media && !hasDrawnMedia && !isTransparentPage) {
@@ -502,7 +522,7 @@ function boxGeometry(box: LaidOutBox, context: SceneContext): { part: PartBuilde
     pushOutlinedRect(part, box.media, 6, faded(palette.placeholderFill, opacity), faded(palette.inkDim, opacity), 1, { on: 4, off: 4 }, detailMinScale);
     pushText(part, placeholderText, box.media.x + box.media.width / 2, box.media.y + box.media.height / 2 + 4, placeholderStyle);
   }
-  return { part, hitShape: { kind: 'rect', rect: box, mediaRect: box.media, hasDrawnMedia, text: boxTextRectsOf(box, titleTop, bodyTop) } };
+  return { part, hitShape: { kind: 'rect', rect: box, mediaRect: box.media, hasDrawnMedia, text: boxTextRectsOf(box, titleTop, bodyTop, links) } };
 }
 
 function stackGeometry(frame: LaidOutFrame, stackedBoxCount: number, context: SceneContext): { part: PartBuilder; hitShape: HitShape } {
@@ -762,4 +782,4 @@ export {
   BOX_LAYER, LAYER_COUNT, RECT_FLOATS, SEGMENT_FLOATS, TRIANGLE_VERTEX_FLOATS,
   decorationPart, sceneOf,
 };
-export type { BoardPalette, BoxTextRects, Decoration, ElementGeometry, GeometryPart, Point, Rgba, SceneContext, TextRun };
+export type { BoardPalette, BoxLink, BoxTextRects, Decoration, ElementGeometry, GeometryPart, Point, Rgba, SceneContext, TextRun };

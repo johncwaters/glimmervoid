@@ -1,5 +1,5 @@
 import { normalizedHttpUrl } from '#shared/http-url.ts';
-import { findUrls } from '../session-card/link-detect-core.ts';
+import { findUrls } from '#shared/link-detect-core.ts';
 
 const HEADING_SCAN_MAX_CHARS = 4096;
 const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/;

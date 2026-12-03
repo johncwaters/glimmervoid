@@ -84,7 +84,7 @@ function buildPreviewRow(loadedPreview: LoadedPreview | null, url: string) {
   return row;
 }
 
-function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<Anchor> {
+export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<Anchor> {
   const { host, boundsBoxOf, anchorBoxOf, copyControlOf } = popupHost;
   const { signal } = popupHost;
 

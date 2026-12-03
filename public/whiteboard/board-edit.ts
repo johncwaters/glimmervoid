@@ -5,6 +5,11 @@ import { createDragPreview, isFullBleedBox, isInStepBand, pinnedOffsetYAfterLeav
 import type { BoardLayout, DragPreview, LaidOutElement, Rect } from '#shared/whiteboard-layout-core.ts';
 import type { SlideChain } from '#shared/contracts/control/whiteboard-messages.ts';
 import type { BoardHit, BoardRenderer, Camera } from './board-gl-renderer.ts';
+import type { BoxLink } from './board-gl-scene.ts';
+import type { AnchorBox } from '../session-card/terminal-link-popup-core.ts';
+import { openExternalUrl } from '../external-link.ts';
+import { createLinkPopup } from '../session-card/terminal-link-popup.ts';
+import { copyButton } from '../ui/copy-button.ts';
 import type { BoardWheel } from './board-media-layer.ts';
 import { isCodemapOwnedId } from '#shared/contracts/whiteboard-ops-core.ts';
 import { clock } from '#shared/clock.ts';
@@ -123,8 +128,8 @@ function rectBetween(first: ViewPoint, second: ViewPoint): Rect {
 
 
 type Gesture =
-  | { kind: 'drag'; pointerId: number; boxId: string; origin: ViewPoint; start: Rect; movingBoxes: readonly MovingBox[]; pinnedOffsetY: number; latest: ViewPoint; hasMoved: boolean; isAdditive: boolean; pressedImage: PressedImage | null; preview: DragPreview | null; previewLayout: BoardLayout | null; laidOutOffset: ViewPoint; isDuplicating: boolean; snapTargets: SnapTargets | null }
-  | { kind: 'pan'; pointerId: number; lastClient: ViewPoint; hasMoved: boolean; pressedButton: PanButton; tappedBoxId: string | null; pressedImage: PressedImage | null }
+  | { kind: 'drag'; pointerId: number; boxId: string; origin: ViewPoint; start: Rect; movingBoxes: readonly MovingBox[]; pinnedOffsetY: number; latest: ViewPoint; hasMoved: boolean; isAdditive: boolean; pressedImage: PressedImage | null; pressedLink: BoxLink | null; preview: DragPreview | null; previewLayout: BoardLayout | null; laidOutOffset: ViewPoint; isDuplicating: boolean; snapTargets: SnapTargets | null }
+  | { kind: 'pan'; pointerId: number; lastClient: ViewPoint; hasMoved: boolean; pressedButton: PanButton; tappedBoxId: string | null; pressedImage: PressedImage | null; pressedLink: BoxLink | null }
   | { kind: 'marquee'; pointerId: number; origin: ViewPoint; latest: ViewPoint; hasMoved: boolean; isAdditive: boolean; baseSelection: ReadonlySet<string>; outline: SVGRectElement; placementTool: PlacementTool | null }
   | { kind: 'pinch'; distance: number; viewWidth: number }
   | { kind: 'ink'; pointerId: number; points: ViewPoint[]; spacingPx: number; draftLine: SVGPolylineElement }
@@ -161,6 +166,10 @@ function shiftedRectOf(rect: Rect, offset: ViewPoint): Rect {
   return { ...rect, x: rect.x + offset.x, y: rect.y + offset.y };
 }
 
+function pressedLinkOf(hit: BoardHit | null): BoxLink | null {
+  return hit?.part === 'link' ? hit.link : null;
+}
+
 function pressedImageOf(hit: BoardHit | null): PressedImage | null {
   if (hit?.part !== 'media' || !hit.media) return null;
   return { boxId: hit.id, href: hit.media.href, alt: hit.media.alt };
@@ -169,7 +178,7 @@ function pressedImageOf(hit: BoardHit | null): PressedImage | null {
 const INK_POINT_SPACING_PX = 2;
 const ERASER_SAMPLE_SPACING_PX = 4;
 const ERASER_TRAIL_POINTS = 24;
-const CURSOR_BY_HIT_PART: Readonly<Record<BoardHit['part'], string>> = { body: 'pointer', media: 'zoom-in' };
+const CURSOR_BY_HIT_PART: Readonly<Record<BoardHit['part'], string>> = { body: 'pointer', media: 'zoom-in', link: 'pointer' };
 const MIN_TITLE_EDITOR_WIDTH_PX = 160;
 
 interface InlineEditor {
@@ -203,6 +212,14 @@ function unitsPerPixelShowing(area: { width: number; height: number }, canvasWid
 
 export function createBoardEditor(options: BoardEditorOptions) {
   const { viewport, world, svg, canvas, renderer } = options;
+  let hoveredLink: BoxLink | null = null;
+  const linkPopup = createLinkPopup<BoxLink>({
+    host: canvas,
+    boundsBoxOf: () => viewport.getBoundingClientRect(),
+    anchorBoxOf: anchorBoxOfLink,
+    copyControlOf: (url) => copyButton({ text: () => url, label: 'Copy link', variant: 'secondary', size: 'small' }).element,
+    extraClassName: 'wb-link-popup',
+  });
   renderer.setLinkResolver((selectedBoxIds) => {
     const board = options.currentBoard();
     return board ? linkedIdsOf(board.elements, selectedBoxIds) : { wireIds: [], boxIds: [] };
@@ -600,7 +617,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
     event.preventDefault();
     activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     viewport.setPointerCapture(event.pointerId);
-    gesture = { kind: 'pan', pointerId: event.pointerId, lastClient: { x: event.clientX, y: event.clientY }, hasMoved: false, pressedButton: event.button === BOARD_CONTEXT_MOUSE_BUTTON ? 'context' : 'auxiliary', tappedBoxId: null, pressedImage: null };
+    gesture = { kind: 'pan', pointerId: event.pointerId, lastClient: { x: event.clientX, y: event.clientY }, hasMoved: false, pressedButton: event.button === BOARD_CONTEXT_MOUSE_BUTTON ? 'context' : 'auxiliary', tappedBoxId: null, pressedImage: null, pressedLink: null };
   }
 
   function startInk(event: PointerEvent): void {
@@ -716,6 +733,8 @@ export function createBoardEditor(options: BoardEditorOptions) {
 
   function onPointerDown(event: PointerEvent): void {
     phoneTappedBoxId = null;
+    hoveredLink = null;
+    linkPopup.close();
     if (inlineEditor) return;
     if (event.pointerType === 'mouse' && BOARD_MOUSE_PAN_BUTTONS.includes(event.button) && !gesture) {
       startButtonPan(event);
@@ -746,7 +765,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
       return;
     }
     if (hit && isCodemapOwnedId(hit.id)) {
-      gesture = { kind: 'pan', pointerId: event.pointerId, lastClient: { x: event.clientX, y: event.clientY }, hasMoved: false, pressedButton: 'primary', tappedBoxId: hit.id, pressedImage: pressedImageOf(hit) };
+      gesture = { kind: 'pan', pointerId: event.pointerId, lastClient: { x: event.clientX, y: event.clientY }, hasMoved: false, pressedButton: 'primary', tappedBoxId: hit.id, pressedImage: pressedImageOf(hit), pressedLink: pressedLinkOf(hit) };
       return;
     }
     const hitBoxRect = hit?.kind === 'box' ? renderer.boundsOf(hit.id) : null;
@@ -755,7 +774,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
     if (hit && boxRect) {
       const origin = toViewPoint(event.clientX, event.clientY);
       const pinnedOffsetY = renderer.layout()?.pinnedOffsetY ?? 0;
-      gesture = { kind: 'drag', pointerId: event.pointerId, boxId: hit.id, origin, start: boxRect, movingBoxes: movingBoxesFor(hit.id, event.shiftKey), pinnedOffsetY, latest: origin, hasMoved: false, isAdditive: event.shiftKey, pressedImage: pressedImageOf(hit), preview: null, previewLayout: null, laidOutOffset: { x: 0, y: 0 }, isDuplicating: event.altKey, snapTargets: null };
+      gesture = { kind: 'drag', pointerId: event.pointerId, boxId: hit.id, origin, start: boxRect, movingBoxes: movingBoxesFor(hit.id, event.shiftKey), pinnedOffsetY, latest: origin, hasMoved: false, isAdditive: event.shiftKey, pressedImage: pressedImageOf(hit), pressedLink: pressedLinkOf(hit), preview: null, previewLayout: null, laidOutOffset: { x: 0, y: 0 }, isDuplicating: event.altKey, snapTargets: null };
       return;
     }
     if (hit && !isPhoneLayout()) {
@@ -767,7 +786,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
       return;
     }
     const tappedBoxId = hit?.kind === 'box' ? hit.id : null;
-    const pan: Extract<Gesture, { kind: 'pan' }> = { kind: 'pan', pointerId: event.pointerId, lastClient: { x: event.clientX, y: event.clientY }, hasMoved: false, pressedButton: 'primary', tappedBoxId, pressedImage: pressedImageOf(hit) };
+    const pan: Extract<Gesture, { kind: 'pan' }> = { kind: 'pan', pointerId: event.pointerId, lastClient: { x: event.clientX, y: event.clientY }, hasMoved: false, pressedButton: 'primary', tappedBoxId, pressedImage: pressedImageOf(hit), pressedLink: pressedLinkOf(hit) };
     gesture = pan;
     if (!tappedBoxId) return;
     const pressedAt = toViewPoint(event.clientX, event.clientY);
@@ -779,7 +798,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
     if (gesture !== pan || pan.hasMoved || !boxRect) return;
     setSelection(new Set([boxId]));
     const pinnedOffsetY = renderer.layout()?.pinnedOffsetY ?? 0;
-    gesture = { kind: 'drag', pointerId: pan.pointerId, boxId, origin: pressedAt, start: boxRect, movingBoxes: movingBoxesFor(boxId, false), pinnedOffsetY, latest: pressedAt, hasMoved: false, isAdditive: false, pressedImage: null, preview: null, previewLayout: null, laidOutOffset: { x: 0, y: 0 }, isDuplicating: false, snapTargets: null };
+    gesture = { kind: 'drag', pointerId: pan.pointerId, boxId, origin: pressedAt, start: boxRect, movingBoxes: movingBoxesFor(boxId, false), pinnedOffsetY, latest: pressedAt, hasMoved: false, isAdditive: false, pressedImage: null, pressedLink: null, preview: null, previewLayout: null, laidOutOffset: { x: 0, y: 0 }, isDuplicating: false, snapTargets: null };
     navigator.vibrate?.(10);
   }
 
@@ -1044,12 +1063,33 @@ export function createBoardEditor(options: BoardEditorOptions) {
     zoomAround(midpoint, targetWidth / viewWidth());
   }
 
+  function anchorBoxOfLink(link: BoxLink): AnchorBox {
+    const viewportRect = viewport.getBoundingClientRect();
+    return {
+      topPx: viewportRect.top + (link.rect.y - camera.y) * camera.scale,
+      bottomPx: viewportRect.top + (link.rect.y + link.rect.height - camera.y) * camera.scale,
+      leftPx: viewportRect.left + (link.rect.x - camera.x) * camera.scale,
+    };
+  }
+
+  function hoverLink(link: BoxLink | null): void {
+    if (link === hoveredLink) return;
+    hoveredLink = link;
+    if (!link) {
+      linkPopup.leaveLink();
+      return;
+    }
+    linkPopup.enterLink({ url: link.url, linkText: null, anchor: link });
+  }
+
   function showHover(event: PointerEvent): void {
     if (event.pointerType !== 'mouse' || isPhoneLayout()) return;
     const hit = hitAt(event.clientX, event.clientY);
+    const isSelecting = (spaceHeldTool ?? activeTool) === 'select';
+    hoverLink(isSelecting && hit?.part === 'link' ? hit.link : null);
     renderer.setHover(hit?.kind === 'box' ? hit.id : null);
     viewport.dataset.hoverKind = hit?.kind ?? '';
-    viewport.style.cursor = (spaceHeldTool ?? activeTool) === 'select' ? hoverCursorOf(hit) : '';
+    viewport.style.cursor = isSelecting ? hoverCursorOf(hit) : '';
   }
 
   function onPointerMove(event: PointerEvent): void {
@@ -1153,6 +1193,10 @@ export function createBoardEditor(options: BoardEditorOptions) {
   }
 
   function finishClick(drag: Extract<Gesture, { kind: 'drag' }>): void {
+    if (drag.pressedLink && !drag.isAdditive) {
+      openExternalUrl(drag.pressedLink.url);
+      return;
+    }
     toggleSelected(drag.boxId, drag.isAdditive);
     const stack = drag.isAdditive ? undefined : stackTopped(drag.boxId);
     if (stack) {
@@ -1197,6 +1241,10 @@ export function createBoardEditor(options: BoardEditorOptions) {
       return;
     }
     if (finished?.kind !== 'pan' || finished.hasMoved || finished.pressedButton !== 'primary') return;
+    if (finished.pressedLink) {
+      openExternalUrl(finished.pressedLink.url);
+      return;
+    }
     if (finished.tappedBoxId && isCodemapOwnedId(finished.tappedBoxId) && finished.pressedImage) {
       options.onOpenImage(finished.pressedImage);
       return;
@@ -1237,6 +1285,8 @@ export function createBoardEditor(options: BoardEditorOptions) {
 
   function onWheel(event: WheelEvent): void {
     event.preventDefault();
+    hoveredLink = null;
+    linkPopup.close();
     if (event.ctrlKey || event.metaKey) {
       zoomAround(toViewPoint(event.clientX, event.clientY), wheelViewWidthFactor(event.deltaY, event.deltaMode, WHEEL_ZOOM_STEP));
       return;
@@ -1529,6 +1579,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   viewport.addEventListener('blur', () => holdSpace(false));
   viewport.addEventListener('pointerleave', () => {
     lastPointerClient = null;
+    hoverLink(null);
     if (gesture) return;
     renderer.setHover(null);
     viewport.dataset.hoverKind = '';

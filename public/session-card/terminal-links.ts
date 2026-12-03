@@ -1,7 +1,7 @@
 import type { IBuffer, IBufferCellPosition, IBufferRange, ILink, ILinkHandler, ILinkProvider, Terminal } from '@xterm/xterm';
 import { openExternalUrl } from '../external-link.ts';
 import { packNameOfApprovalUrl } from '#shared/pack-approval.ts';
-import { findUrls } from './link-detect-core.ts';
+import { findUrls } from '#shared/link-detect-core.ts';
 import type { TerminalLinkPopup } from './terminal-link-popup.ts';
 
 const MAX_WRAPPED_ROWS = 50;

@@ -16,7 +16,7 @@ import {
   BOX_LAYER,
   decorationPart, sceneOf,
 } from './board-gl-scene.ts';
-import type { BoardPalette, BoxTextRects, Decoration, ElementGeometry, GeometryPart, Point, Rgba, SceneContext } from './board-gl-scene.ts';
+import type { BoardPalette, BoxLink, BoxTextRects, Decoration, ElementGeometry, GeometryPart, Point, Rgba, SceneContext } from './board-gl-scene.ts';
 import { FANNED_STACK_SPREAD, STACK_FAN_MS, STACK_MOTION_MS, easedProgress, movedBoxesAt, stackFrameOfTopCard, stackMovesBetween } from './stack-motion-core.ts';
 import { STACK_SPREAD } from '#shared/whiteboard-layout-core.ts';
 import type { StackMove } from './stack-motion-core.ts';
@@ -35,13 +35,14 @@ interface ReviewMarks {
   agentChangedIds: ReadonlySet<string>;
 }
 
-type HitPart = 'body' | 'media';
+type HitPart = 'body' | 'media' | 'link';
 
 interface BoardHit {
   id: string;
   kind: LaidOutElement['kind'];
   part: HitPart;
   media: { href: string; alt: string } | null;
+  link: BoxLink | null;
 }
 
 interface BoardRenderer {
@@ -822,7 +823,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
   function hitPartOf(current: GlScene, geometry: ElementGeometry, point: Point, slop: number): BoardHit | null {
     const element = elementOf(current, geometry.id);
     if (!element) return null;
-    const hit: BoardHit = { id: geometry.id, kind: geometry.kind, part: 'body', media: null };
+    const hit: BoardHit = { id: geometry.id, kind: geometry.kind, part: 'body', media: null, link: null };
     const shape = geometry.hitShape;
     const boxCenter = element.kind === 'box' ? { x: element.x + element.width / 2, y: element.y + element.height / 2 } : null;
     const boxAngle = element.kind === 'box' ? element.angle : 0;
@@ -846,6 +847,8 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
       const href = element.media.kind === 'image' ? servedAssetHref(element.media) ?? '' : '';
       return { ...hit, part: 'media', media: { href, alt: element.media.alt } };
     }
+    const link = shape.kind === 'rect' ? shape.text.links.find((candidate) => camera.scale >= candidate.minScale && isInside(localPoint, candidate.rect)) : undefined;
+    if (link) return { ...hit, part: 'link', link };
     return hit;
   }
 
