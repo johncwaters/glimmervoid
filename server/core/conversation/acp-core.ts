@@ -5,6 +5,7 @@ import type { TraceRecord } from '../../../shared/contracts/trace.ts';
 import { boundedText, boundedToolCallInput } from '../trace-core.ts';
 import { textRecords } from './converter-parts.ts';
 import type { RecordBase } from './converter-parts.ts';
+import { isRecord } from '../../../shared/coerce.ts';
 
 type ChunkKind = 'prompt' | 'assistant' | 'thinking';
 
@@ -62,10 +63,6 @@ function createAcpTraceState(): AcpTraceState {
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isEmptyInput(rawInput: unknown): boolean {

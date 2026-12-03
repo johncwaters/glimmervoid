@@ -1,5 +1,6 @@
 import type { CatalogModel, ConfiguredDefault, ModelOption, ModelSelection, RecordedAgentSetup } from './contracts/agent-models.ts';
 import { runsOnRetiredProvider } from './contracts/agent-models.ts';
+import { isRecord } from './coerce.ts';
 
 export const EFFORT_OPTION_ID = 'effort';
 export const SAFE_LAUNCH_ARGUMENT_PATTERN = /^[A-Za-z0-9._:/[\]-]+$/;
@@ -7,10 +8,6 @@ export const SAFE_LAUNCH_ARGUMENT_PATTERN = /^[A-Za-z0-9._:/[\]-]+$/;
 const CLAUDE_DEFAULT_POINTER = 'default';
 const CODEX_HIDDEN_VISIBILITY = 'hide';
 const EFFORT_LABEL = 'Effort';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function trimmedText(value: unknown): string | null {
   if (typeof value !== 'string') return null;

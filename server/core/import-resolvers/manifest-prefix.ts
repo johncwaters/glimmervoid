@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isRecord } from '../../../shared/coerce.ts';
 
 interface ManifestPackage {
   manifestName: string;
@@ -62,10 +63,6 @@ function readCargoCrate(manifestText: string, manifestDirectory: string): Manife
 function readPubPackage(manifestText: string, manifestDirectory: string): ManifestPackage[] {
   const packageName = PUBSPEC_NAME.exec(manifestText)?.[1];
   return packageName ? [packageAt('pubspec.yaml', manifestDirectory, packageName, path.posix.join(manifestDirectory, 'lib'))] : [];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function parsedJsonOf(manifestText: string): unknown {
