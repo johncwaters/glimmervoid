@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Half-written state files left by a crash are cleaned up.** A `.tmp` file a crash left beside a Glimmervoid state file is deleted the next time Glimmervoid saves a file in that folder, once it is an hour old.
 - **The removals journal keeps only its last 30 days.** `logs/removals.jsonl` no longer grows forever: each start drops records older than 30 days.
 - **Usage lanes a newer Glimmervoid recorded are kept.** Recording a lane rewrote usage-lanes.json with only what this version understood, dropping what a newer version had added, and replaced a ledger of another version outright. What this version cannot read is now written back as it was, and a ledger of another version is set aside as a copy.
 - **A workspace session's AGENTS.md is written whole after a crash.** A crash while Glimmervoid wrote it left a cut-off map that later starts took for an edit of yours and kept. It is now written to a temporary file and moved into place.

@@ -80,6 +80,33 @@ function tmpPathFor(filePath: string): string {
   return `${filePath}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`;
 }
 
+const STAGING_FILE_NAME = /\.\d+\.[0-9a-f]{16}\.tmp$/;
+const ORPHANED_STAGING_AGE_MS = 60 * 60 * 1000;
+const foldersSweptForStaging = new Set<string>();
+
+async function deleteIfOrphanedStaging(stagingPath: string, oldestLiveMs: number): Promise<void> {
+  try {
+    const stagingStat = await fs.promises.lstat(stagingPath);
+    if (!stagingStat.isFile() || stagingStat.mtimeMs > oldestLiveMs) return;
+    await fs.promises.rm(stagingPath, { force: true });
+  } catch (error) {
+    if (isMissingFileError(error)) return;
+    console.warn(`[json-file] could not delete the leftover staging file ${stagingPath}: ${errorMessage(error)}`);
+  }
+}
+
+async function sweepOrphanedStagingIn(folderPath: string): Promise<void> {
+  if (foldersSweptForStaging.has(folderPath)) return;
+  foldersSweptForStaging.add(folderPath);
+  try {
+    const fileNames = await fs.promises.readdir(folderPath);
+    const oldestLiveMs = clock.nowMs() - ORPHANED_STAGING_AGE_MS;
+    for (const fileName of fileNames.filter((name) => STAGING_FILE_NAME.test(name))) await deleteIfOrphanedStaging(path.join(folderPath, fileName), oldestLiveMs);
+  } catch (error) {
+    console.warn(`[json-file] could not sweep leftover staging files in ${folderPath}: ${errorMessage(error)}`);
+  }
+}
+
 function writeOptions(mode: number | undefined, encoding: BufferEncoding, exclusive: boolean): AtomicWriteFileOptions {
   return { encoding, ...(mode == null ? {} : { mode }), ...(exclusive ? { flag: 'wx' } : {}) };
 }
@@ -236,6 +263,7 @@ function writeTextAtomicSync(filePath: string, content: string, {
     } catch {}
     throw error;
   }
+  void sweepOrphanedStagingIn(path.dirname(filePath));
   if (!enforceMode || mode == null || !fsSync.chmodSync) return;
   try {
     fsSync.chmodSync(filePath, mode);
@@ -290,6 +318,7 @@ async function writeTextAtomic(filePath: string, content: string, options: Async
     await staged.discard();
     throw error;
   }
+  await sweepOrphanedStagingIn(path.dirname(filePath));
   if (!enforceMode || mode == null || !fsPromises.chmod) return;
   try {
     await fsPromises.chmod(filePath, mode);

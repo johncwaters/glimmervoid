@@ -271,3 +271,23 @@ test('a state store without a path reads nothing and writes nothing', async () =
   assert.deepEqual(adopted, []);
   assert.deepEqual(warnings, []);
 });
+
+test('the first write into a folder sweeps the staging files a crashed write left there an hour ago or more', async () => {
+  const folderPath = tempDir();
+  const statePath = path.join(folderPath, 'state.json');
+  const stagingPathOf = (fileName: string, ageMs: number) => {
+    const stagingPath = path.join(folderPath, `${fileName}.4242.0123456789abcdef.tmp`);
+    fs.writeFileSync(stagingPath, '{');
+    const touchedAt = new Date(Date.now() - ageMs);
+    fs.utimesSync(stagingPath, touchedAt, touchedAt);
+    return stagingPath;
+  };
+  const oldOwnStaging = stagingPathOf('state.json', 2 * 60 * 60 * 1000);
+  const oldOtherStaging = stagingPathOf('other.json', 2 * 60 * 60 * 1000);
+  const freshStaging = stagingPathOf('fresh.json', 60 * 1000);
+
+  await writeTextAtomic(statePath, '{}');
+
+  assert.deepEqual([oldOwnStaging, oldOtherStaging, freshStaging].map((stagingPath) => fs.existsSync(stagingPath)), [false, false, true]);
+  assert.equal(fs.readFileSync(statePath, 'utf8'), '{}');
+});
