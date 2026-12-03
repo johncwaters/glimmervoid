@@ -3,6 +3,7 @@ import { FORGOTTEN_RESEND_SCOPE } from '#shared/contracts/control/control-fields
 import { nextReconnectDelayMs } from './reconnect-backoff.ts';
 import { createHandshakeRace } from './handshake-race-core.ts';
 import { buildWebSocketUrl } from './ws-url-core.ts';
+import { advanceSeq } from './state/seq.ts';
 import { clearPageToken, loadPageToken, pageToken, withPageToken } from './ws-token.ts';
 import { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { NOT_CONNECTED_TEXT, REQUEST_TIMED_OUT_TEXT } from './updates-view-core.ts';
@@ -48,6 +49,7 @@ interface ControlClientOptions {
   onSocketChange?(change: ControlSocketChange): void;
   onOpened?(adopted: AdoptedHandshake): void;
   onUnreadableMessage?(): void;
+  onAnswerSeq?(seq: number): void;
 }
 
 interface ControlClient {
@@ -221,6 +223,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
     const pending = requestId ? pendingRequests.get(requestId) : undefined;
     if (pending && msg.type === 'error' && msg.scope === FORGOTTEN_RESEND_SCOPE) return failRequest(requestId, ANSWER_UNKNOWN_TEXT);
     if (pending) {
+      if (typeof msg.seq === 'number') options.onAnswerSeq?.(msg.seq);
       clearRequestTimer(pending);
       pendingRequests.delete(requestId);
       pending.resolve(msg);
@@ -297,6 +300,7 @@ const localClient = createControlClient({
   onStateChange: (state, label) => _connectionStateCallback?.(state, label),
   onSocketChange: (change) => _controlSocketChangeListener?.(change),
   onUnreadableMessage: () => _unreadableServerMessageListener?.(),
+  onAnswerSeq: (seq) => advanceSeq(seq),
   onOpened: (adopted) => {
     lastAdoptedHandshake = adopted;
     clientLogReporter.flushUnsent();

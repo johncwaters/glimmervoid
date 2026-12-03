@@ -11,6 +11,7 @@ import NodeWebSocket from 'ws';
 
 import { NOT_CONNECTED_TEXT } from '../public/updates-view-core.ts';
 import { createBackend } from '../server/backend/backend.ts';
+import { currentSeq } from '../public/state/seq.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
 
@@ -104,6 +105,13 @@ test('a dashboard request whose control socket is replaced before the answer arr
     await waitUntil(() => openedSocketCount === 4);
     assert.equal(await decisionBeforeClose, control.ANSWER_UNKNOWN_TEXT);
     assert.equal(sentTypeCount('plan-decision'), 2);
+  });
+
+  await testContext.test('a stamped frame that answers a request moves the dashboard sequence the next applied reply is measured against', async () => {
+    const answer = await control.sendControlRequest('get-agent-accounts', {}, { timeoutMs: 3000 });
+    assert.equal(answer.type, 'agent-accounts');
+    assert.equal(typeof answer.seq, 'number');
+    assert.equal(currentSeq(), answer.seq);
   });
 
   await testContext.test('a request already sent when its socket drops for good is reported as maybe applied, never as unsent', async () => {

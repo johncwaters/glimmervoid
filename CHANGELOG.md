@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A change that applied no longer shows as failed after you loaded certain lists.** Once the dashboard had fetched a list such as your agent accounts, the next change you made could wait out its full time and then say it failed, though the server had applied it. The dashboard now counts that list's update, so the change confirms at once.
 - **A message that may already have reached the server is no longer reported as unsent.** When the connection dropped after a message went out and did not come back in time, the dashboard said it was not connected and dropped the message, so sending it again could post it twice. It now says the message may or may not have gone through, so you can check first.
 - **A paired device or a revoke saved while another write ran is kept.** Two writes to the paired devices file at once, such as the server and `glimmervoid pair` after a crash, could both get through when one judged the other's lock too old, so one saved pairing or revoke was lost. The write lock is now held by the system, which frees it when its holder exits, so a write waits for it or says nothing was written. A server and a `glimmervoid pair` from before this version still race each other until both are updated.
 - **A web page can no longer hold connections open on the Glimmervoid server.** A connection request to an address the server does not serve was left open with no check, so any page open in your browser could pile them up. The server now closes it at once.
