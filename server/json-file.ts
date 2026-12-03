@@ -436,4 +436,4 @@ export {
   writeTextAtomic,
   writeTextAtomicSync,
 };
-export type { AsyncWriteOptions, JsonStateWriter, SyncFileSystem, SyncWriteOptions };
+export type { AsyncWriteOptions, JsonStateWriter, StagedTextWrite, SyncFileSystem, SyncWriteOptions };

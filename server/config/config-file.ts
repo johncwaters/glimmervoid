@@ -8,6 +8,7 @@ import { heldSecrets, readEnvSecrets, secretsHeldIn, withEnvSecrets } from '../c
 import type { StoredSecrets } from '../core/config-secrets-core.ts';
 import { AGENT_ID_SHAPE_MESSAGE, BUILTIN_ACP_AGENT_IDS, Config } from '../../shared/contracts/index.ts';
 import { writeJsonAtomicSync, writeTextAtomicSync } from '../json-file.ts';
+import { takeFileWriteLock } from '../file-write-lock.ts';
 import { errorLabel, errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numbers-core.ts';
@@ -250,6 +251,8 @@ function loadConfigFile(
   }
 }
 
+const CONFIG_WRITE_LOCK_ATTEMPTS = 10;
+
 function writeMutatedConfigFile(configPath: string, mutatorFn: (config: GlimmervoidConfig) => void): ConfigFileSave {
   for (;;) {
     const loaded = loadConfigFile(configPath, { exitOnError: false, envSecrets: [] });
@@ -259,10 +262,20 @@ function writeMutatedConfigFile(configPath: string, mutatorFn: (config: Glimmerv
     if (!validation.ok) return { ok: false, message: `config.json at ${configPath} was not written; validation failed: ${validation.errors.join('; ')}` };
     const nextContent = JSON.stringify(validation.config, null, 2);
     if (nextContent !== loaded.loadedContent) writeBackupContent(configBackupPath(configPath), loaded.loadedContent);
-    if (fs.readFileSync(configPath, 'utf8') !== loaded.loadedContent) continue;
-    writeTextAtomicSync(configPath, nextContent, { mode: CONFIG_FILE_MODE });
-    return { ok: true, config: validation.config };
+    const lock = takeConfigWriteLock(configPath, CONFIG_WRITE_LOCK_ATTEMPTS);
+    if (lock === null) return { ok: false, message: `config.json at ${configPath} was not written: another Glimmervoid process is saving it. Try again.` };
+    try {
+      if (fs.readFileSync(configPath, 'utf8') !== loaded.loadedContent) continue;
+      writeTextAtomicSync(configPath, nextContent, { mode: CONFIG_FILE_MODE });
+      return { ok: true, config: validation.config };
+    } finally {
+      lock.release();
+    }
   }
+}
+
+function takeConfigWriteLock(configPath: string, attempts: number) {
+  return takeFileWriteLock(configPath, { attempts, label: 'config', warn: (message) => console.warn(message) });
 }
 
 function saveConfigFileOnce(configPath: string, mutatorFn: (config: GlimmervoidConfig) => void): ConfigFileSave {
@@ -308,5 +321,5 @@ function ensureProjectIds(projects: { id?: string }[]): boolean {
   return changed;
 }
 
-export { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds };
+export { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds };
 export type { LoadedConfig, FailedConfigLoad };

@@ -349,27 +349,57 @@ function projectIdsOnDisk(configPath: string): unknown[] {
   return onDiskProjects.map((project) => block(project).id);
 }
 
-test('save keeps a config.json edit another process writes between its read and its write', () => {
-  withStore({ projects: [] }, (store, configPath) => {
+async function rivalSaveDuringRenameOnto(configPath: string, ownSave: () => unknown): Promise<{ isRivalReportedSaved: boolean }> {
+  const untracedRenameSync = fs.renameSync;
+  let isRivalReportedSaved: boolean | null = null;
+  let hasRivalStarted = false;
+  fs.renameSync = (fromPath, toPath) => {
+    if (!hasRivalStarted && toPath === configPath) {
+      hasRivalStarted = true;
+      isRivalReportedSaved = saveConfigFileOnce(configPath, (cfg) => { cfg.projects.push({ id: 'rival', name: 'rival', path: 'C:/rival' }); }).ok;
+    }
+    untracedRenameSync(fromPath, toPath);
+  };
+  try {
+    await ownSave();
+  } finally {
+    fs.renameSync = untracedRenameSync;
+  }
+  assert.notEqual(isRivalReportedSaved, null, 'the rival saved while config.json was being renamed');
+  return { isRivalReportedSaved: isRivalReportedSaved === true };
+}
+
+async function assertNoReportedSaveLostToRival(configPath: string, ownSave: () => unknown): Promise<void> {
+  const { isRivalReportedSaved } = await rivalSaveDuringRenameOnto(configPath, ownSave);
+  const idsOnDisk = projectIdsOnDisk(configPath);
+  assert.ok(idsOnDisk.includes('x2'), 'the save reported as saved is on disk');
+  assert.equal(idsOnDisk.includes('rival'), isRivalReportedSaved, 'the rival save is on disk exactly when it was reported as saved');
+}
+
+test('save keeps a config.json edit another process writes between its read and its write, or during its rename', async () => {
+  await withStoreAsync({ projects: [] }, async (store, configPath) => {
     const writeExternalProject = writeExternalProjectOnce(configPath);
     store.save((cfg) => { writeExternalProject(); cfg.projects.push({ id: 'x1', name: 'x', path: 'C:/x' }); });
     assert.deepEqual(projectIdsOnDisk(configPath), ['ext', 'x1']);
+    await assertNoReportedSaveLostToRival(configPath, () => store.save((cfg) => { cfg.projects.push({ id: 'x2', name: 'x2', path: 'C:/x2' }); }));
   });
 });
 
-test('saveAsync keeps a config.json edit another process writes between its read and its commit', async () => {
+test('saveAsync keeps a config.json edit another process writes between its read and its commit, or during its commit', async () => {
   await withStoreAsync({ projects: [] }, async (store, configPath) => {
     const writeExternalProject = writeExternalProjectOnce(configPath);
     await store.saveAsync((cfg) => { writeExternalProject(); cfg.projects.push({ id: 'x1', name: 'x', path: 'C:/x' }); });
     assert.deepEqual(projectIdsOnDisk(configPath), ['ext', 'x1']);
+    await assertNoReportedSaveLostToRival(configPath, () => store.saveAsync((cfg) => { cfg.projects.push({ id: 'x2', name: 'x2', path: 'C:/x2' }); }));
   });
 });
 
-test('saveConfigFileOnce keeps a config.json edit another process writes between its read and its write', () => {
-  withStore({ projects: [] }, (_store, configPath) => {
+test('saveConfigFileOnce keeps a config.json edit another process writes between its read and its write, or during its rename', async () => {
+  await withStoreAsync({ projects: [] }, async (_store, configPath) => {
     const writeExternalProject = writeExternalProjectOnce(configPath);
     saveConfigFileOnce(configPath, (cfg) => { writeExternalProject(); cfg.projects.push({ id: 'x1', name: 'x', path: 'C:/x' }); });
     assert.deepEqual(projectIdsOnDisk(configPath), ['ext', 'x1']);
+    await assertNoReportedSaveLostToRival(configPath, () => saveConfigFileOnce(configPath, (cfg) => { cfg.projects.push({ id: 'x2', name: 'x2', path: 'C:/x2' }); }));
   });
 });
 

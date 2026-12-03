@@ -7,13 +7,13 @@ import {
   decideRedemption, hashSecret, mintDeviceCredential, mintPairingToken,
 } from './core/pairing-token.ts';
 import type { RandomBytes } from './core/pairing-token.ts';
-import { jsonStateLoadError, loadJsonStateFileSync, sleepSync, writeJsonAtomic, writeJsonAtomicSync } from './json-file.ts';
+import { jsonStateLoadError, loadJsonStateFileSync, writeJsonAtomic, writeJsonAtomicSync } from './json-file.ts';
 import { errorLabel, errorMessage } from '../shared/text.ts';
 import { isRecord } from '../shared/coerce.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../shared/timer-deps.ts';
 import type { ClearIntervalFn, SetIntervalFn } from '../shared/timer-deps.ts';
 import { clock } from '../shared/clock.ts';
-import { loadFileLocks } from './session-temp/session-temp-locks.ts';
+import { takeFileWriteLock } from './file-write-lock.ts';
 
 type PendingPairing = {
   tokenHash: string;
@@ -68,10 +68,7 @@ const SNAPSHOT_RELOAD_MS = 30000;
 
 const REVOCATION_PROPAGATION_SECONDS = Math.ceil(SNAPSHOT_RELOAD_MS / 1000);
 
-const LOCK_SUFFIX = '.flock';
-const LOCK_RETRY_MS = 50;
 const LOCK_MAX_ATTEMPTS = 10;
-const UNLOCKED_WRITE = 'unlocked';
 
 function emptyDoc(): PairingsDocument {
   return { version: 1, pending: [], devices: [] };
@@ -144,48 +141,8 @@ function createPairingsStore({
     return snapshot;
   }
 
-  const lockPath = `${pairingsPath}${LOCK_SUFFIX}`;
-
   function ensureDir(): void {
     fs.mkdirSync(path.dirname(pairingsPath), { recursive: true, mode: 0o700 });
-  }
-
-  let hasWarnedLocksUnavailable = false;
-
-  function acquireLock(): number | typeof UNLOCKED_WRITE | null {
-    const locks = loadFileLocks();
-    if (locks === null) {
-      if (!hasWarnedLocksUnavailable) warn('[pairings] Writing without a lock: fs-native-extensions could not load');
-      hasWarnedLocksUnavailable = true;
-      return UNLOCKED_WRITE;
-    }
-    let descriptor: number;
-    try {
-      descriptor = fs.openSync(lockPath, 'a+', 0o600);
-    } catch (err) {
-      warn(`[pairings] Could not take the write lock: ${errorLabel(err)}`);
-      return null;
-    }
-    for (let attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt += 1) {
-      if (locks.tryLock(descriptor)) return descriptor;
-      sleepSync(LOCK_RETRY_MS);
-    }
-    fs.closeSync(descriptor);
-    return null;
-  }
-
-  function releaseLock(lock: number | typeof UNLOCKED_WRITE): void {
-    if (lock === UNLOCKED_WRITE) return;
-    try {
-      loadFileLocks()?.unlock(lock);
-    } catch (err) {
-      warn(`[pairings] Could not release the write lock: ${errorLabel(err)}`);
-    }
-    try {
-      fs.closeSync(lock);
-    } catch (err) {
-      warn(`[pairings] Could not close the write lock file: ${errorLabel(err)}`);
-    }
   }
 
   function save(mutator: (document: PairingsDocument) => boolean): PairingsDocument | null {
@@ -195,7 +152,7 @@ function createPairingsStore({
       warn(`[pairings] Failed to create ${path.dirname(pairingsPath)}: ${errorLabel(err)}`);
       return null;
     }
-    const lock = acquireLock();
+    const lock = takeFileWriteLock(pairingsPath, { attempts: LOCK_MAX_ATTEMPTS, label: 'pairings', warn });
     if (lock === null) {
       warn('[pairings] Another process holds the pairings write lock - nothing was written');
       return null;
@@ -217,7 +174,7 @@ function createPairingsStore({
       warn(`[pairings] Failed to write ${pairingsPath}: ${errorLabel(err)}`);
       return null;
     } finally {
-      releaseLock(lock);
+      lock.release();
     }
   }
 

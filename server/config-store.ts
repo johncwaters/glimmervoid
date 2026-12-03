@@ -10,6 +10,9 @@ import { RUNTIME_CONFIG_SCALAR_KEYS } from '../shared/contracts/index.ts';
 import { vaultManagerOf } from '../shared/contracts/secrets.ts';
 import { SECRET_PRESENCE_SUFFIX, pickSettingsBlock, settingsBlockSpecFor } from './core/settings-block-core.ts';
 import { stageTextAtomic, writeJsonAtomicSync, writeTextAtomic, writeTextAtomicSync } from './json-file.ts';
+import { FILE_WRITE_LOCK_RETRY_MS } from './file-write-lock.ts';
+import type { HeldFileWriteLock } from './file-write-lock.ts';
+import type { StagedTextWrite } from './json-file.ts';
 import { errorLabel, errorMessage, isMissingFileError } from '../shared/text.ts';
 import { isRecord } from '../shared/coerce.ts';
 import { DEFAULT_TIMER_FNS } from '../shared/timer-deps.ts';
@@ -18,13 +21,14 @@ import type { ProjectEntry, GlimmervoidConfig } from './config/config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config/config-defaults.ts';
 import type { DefaultConfig } from './config/config-defaults.ts';
 import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, renameEmailNamedAccounts } from './config/config-migrations.ts';
-import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
+import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
 import type { LoadedConfig, FailedConfigLoad } from './config/config-file.ts';
 import { configBackupPath, configSecretsPath } from './secrets/core/secret-files-core.ts';
 
 const CONFIG_RELOAD_DEBOUNCE_MS = 500;
 const MAX_RECENT_SELF_WRITES = 8;
 const CONFIG_CHANGED_DURING_SAVE = Symbol('config changed during save');
+const CONFIG_LOCK_HELD_WARNING = '[config] Another Glimmervoid process is saving config.json - nothing was written';
 
 function secretSourcesOf(env: Record<string, string | undefined>): Record<string, string> {
   return Object.fromEntries(readEnvSecrets(env).map((secret) => [
@@ -179,6 +183,20 @@ function createConfigStore({
     return fs.readFileSync(configPath, 'utf8') !== contentAtRead;
   }
 
+  function isSameFileVersion(versionAtRead: fs.BigIntStats, versionNow: fs.BigIntStats): boolean {
+    return versionAtRead.ino === versionNow.ino && versionAtRead.size === versionNow.size && versionAtRead.mtimeNs === versionNow.mtimeNs && versionAtRead.ctimeNs === versionNow.ctimeNs;
+  }
+
+  function commitIfUnchangedSinceRead(staged: StagedTextWrite, versionAtRead: fs.BigIntStats, lock: HeldFileWriteLock): boolean {
+    try {
+      if (!isSameFileVersion(versionAtRead, fs.statSync(configPath, { bigint: true }))) return false;
+      staged.commit();
+      return true;
+    } finally {
+      lock.release();
+    }
+  }
+
   function save(mutatorFn: (config: GlimmervoidConfig) => unknown): GlimmervoidConfig | null {
     for (;;) {
       const attempt = attemptSave(mutatorFn);
@@ -210,8 +228,14 @@ function createConfigStore({
 
       _lastAppliedContent = null;
 
-      if (configFileChangedSince(freshContent)) return CONFIG_CHANGED_DURING_SAVE;
-      writeTextAtomicSync(configPath, nextContent, { mode: CONFIG_FILE_MODE });
+      const lock = takeConfigWriteLock(configPath, CONFIG_WRITE_LOCK_ATTEMPTS);
+      if (lock === null) return refuseSave(CONFIG_LOCK_HELD_WARNING);
+      try {
+        if (configFileChangedSince(freshContent)) return CONFIG_CHANGED_DURING_SAVE;
+        writeTextAtomicSync(configPath, nextContent, { mode: CONFIG_FILE_MODE });
+      } finally {
+        lock.release();
+      }
       recordSelfWrite(nextContent);
       synchronousWriteRevision++;
     } catch (err) {
@@ -222,9 +246,11 @@ function createConfigStore({
 
   function saveAsync(mutatorFn: (config: GlimmervoidConfig) => unknown): Promise<GlimmervoidConfig | null> {
     const scheduledSave = pendingSaves.then(async () => {
+      let lockAttemptsLeft = CONFIG_WRITE_LOCK_ATTEMPTS;
       for (;;) {
         const revision = synchronousWriteRevision;
         try {
+          const versionAtRead = await fs.promises.stat(configPath, { bigint: true });
           const freshContent = await fs.promises.readFile(configPath, 'utf8');
           if (revision !== synchronousWriteRevision) continue;
           const fileConfig = normalizeConfigFile(JSON.parse(freshContent));
@@ -243,12 +269,23 @@ function createConfigStore({
             }
           }
           const staged = await stageTextAtomic(configPath, nextContent, { mode: CONFIG_FILE_MODE });
-          const contentBeforeCommit = await fs.promises.readFile(configPath, 'utf8');
-          if (revision !== synchronousWriteRevision || contentBeforeCommit !== freshContent) {
+          if (revision !== synchronousWriteRevision) {
             await staged.discard();
             continue;
           }
-          staged.commit();
+          const lock = takeConfigWriteLock(configPath, 1);
+          if (lock === null) {
+            await staged.discard();
+            lockAttemptsLeft--;
+            if (lockAttemptsLeft === 0) return refuseSave(CONFIG_LOCK_HELD_WARNING);
+            await new Promise<void>((resolve) => setTimeoutFn(() => resolve(), FILE_WRITE_LOCK_RETRY_MS));
+            continue;
+          }
+          const isUnchangedSinceRead = commitIfUnchangedSinceRead(staged, versionAtRead, lock);
+          if (!isUnchangedSinceRead) {
+            await staged.discard();
+            continue;
+          }
           _lastWrittenContent = nextContent;
           recordSelfWrite(nextContent);
           _lastAppliedContent = null;
