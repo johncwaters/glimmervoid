@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
+import { BUILTIN_ACP_AGENT_IDS, BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
+import { isStudioProjectShape } from '../../shared/parent-link.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { vaultManagerOf } from '../../shared/contracts/secrets.ts';
@@ -333,6 +334,60 @@ function dropRetiredProjectFlags(config: Record<string, unknown>): string | null
   return '[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.';
 }
 
+function parentLinkOfBranchOf(branchOf: Record<string, unknown>): Record<string, unknown> {
+  return { sessionId: branchOf.parentId, box: { id: branchOf.aboutBoxId, title: branchOf.aboutTitle } };
+}
+
+function moveLegacyBranchLinks(config: Record<string, unknown>): string | null {
+  const projects = Array.isArray(config.projects) ? config.projects.filter(isRecord) : [];
+  const linkedProjects = projects.filter((project) => Object.hasOwn(project, 'branchOf'));
+  if (linkedProjects.length === 0) return null;
+  for (const project of linkedProjects) {
+    if (!Object.hasOwn(project, 'parent') && isRecord(project.branchOf)) project.parent = parentLinkOfBranchOf(project.branchOf);
+    delete project.branchOf;
+  }
+  return `[config] Moved projects[].branchOf to projects[].parent on ${linkedProjects.length} project(s).`;
+}
+
+function freeCustomAcpIdFor(builtinId: string, takenIds: ReadonlySet<string>): string {
+  const firstChoice = `${builtinId}-custom`;
+  if (!takenIds.has(firstChoice)) return firstChoice;
+  let suffix = 2;
+  while (takenIds.has(`${firstChoice}-${suffix}`)) suffix += 1;
+  return `${firstChoice}-${suffix}`;
+}
+
+function runsOverAcp(project: Record<string, unknown>): boolean {
+  return project.driverKind === 'acp' || isStudioProjectShape(project);
+}
+
+function isSignedInAs(project: Record<string, unknown>, agentId: string, accounts: readonly Record<string, unknown>[]): boolean {
+  return typeof project.accountId === 'string' && accounts.some((account) => account.id === project.accountId && account.agent === agentId);
+}
+
+function renamePromotedBuiltinAcpAgents(config: Record<string, unknown>): string | null {
+  if (!Array.isArray(config.acpAgents)) return null;
+  const accounts = Array.isArray(config.agentAccounts) ? config.agentAccounts.filter(isRecord) : [];
+  const builtinIds = new Set<string>(BUILTIN_ACP_AGENT_IDS);
+  const rows = config.acpAgents.filter(isRecord);
+  const takenIds = new Set<string>([...builtinIds, ...rows.map((row) => row.id).filter((id): id is string => typeof id === 'string')]);
+  const projects = Array.isArray(config.projects) ? config.projects.filter(isRecord) : [];
+  const renames: string[] = [];
+  for (const row of rows) {
+    if (typeof row.id !== 'string' || !builtinIds.has(row.id)) continue;
+    const promotedId = row.id;
+    const customId = freeCustomAcpIdFor(promotedId, takenIds);
+    takenIds.add(customId);
+    row.id = customId;
+    for (const project of projects) {
+      if (project.agent === promotedId && runsOverAcp(project) && !isSignedInAs(project, promotedId, accounts)) project.agent = customId;
+    }
+    renames.push(`${promotedId} to ${customId}`);
+  }
+  if (renames.length === 0) return null;
+  return `[config] Renamed acpAgents entries whose id is now built in, keeping their command: ${renames.join(', ')}.`;
+}
+
 function nestWorktreeKeys(config: Record<string, unknown>): string | null {
   if (!WORKTREE_KEY_MOVES.some((move) => Object.hasOwn(config, move.from))) return null;
   const outcome = moveKeysIntoBlock(config, blockOf(config, 'worktree'), WORKTREE_KEY_MOVES);
@@ -428,4 +483,4 @@ function renameEmailNamedAccounts(config: GlimmervoidConfig): string | null {
   return `[config] Renamed ${newLabels.length} agent account${newLabels.length === 1 ? '' : 's'} named by an email to ${newLabels.join(', ')}.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, renameEmailNamedAccounts };
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, renameEmailNamedAccounts };

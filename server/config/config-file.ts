@@ -14,7 +14,8 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredProjectFlags, dropRetiredSettings, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
+import { dropRetiredProjectFlags, dropRetiredSettings, moveLegacyBranchLinks, moveRenamedKeys, renamePromotedBuiltinAcpAgents, resolveBranchGc } from './config-migrations.ts';
+import { isStudioProjectShape } from '../../shared/parent-link.ts';
 import { configBackupPath, configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
 import { SETTINGS_REGISTRY } from '../../shared/settings/registry.ts';
@@ -115,20 +116,6 @@ function invalidValueFallbackOf(key: string, fallback: unknown): unknown {
   return fallback;
 }
 
-function dropPromotedBuiltinAcpAgents(draft: Record<string, unknown>): string | null {
-  if (!Array.isArray(draft.acpAgents)) return null;
-  const builtinIds = new Set<string>(BUILTIN_ACP_AGENT_IDS);
-  const droppedIds: string[] = [];
-  const keptRows = draft.acpAgents.filter((row) => {
-    if (!isRecord(row) || typeof row.id !== 'string' || !builtinIds.has(row.id)) return true;
-    droppedIds.push(row.id);
-    return false;
-  });
-  if (droppedIds.length === 0) return null;
-  draft.acpAgents = keptRows;
-  return `Removed acpAgents entries now built in: ${droppedIds.join(', ')}.`;
-}
-
 function clearMissingStudioAcpDrivers(draft: Record<string, unknown>): void {
   if (!Array.isArray(draft.projects)) return;
   const declaredAcpIds = new Set<string>(BUILTIN_ACP_AGENT_IDS);
@@ -139,8 +126,7 @@ function clearMissingStudioAcpDrivers(draft: Record<string, unknown>): void {
   }
   for (const project of draft.projects) {
     if (!isRecord(project) || project.driverKind !== 'acp') continue;
-    const isStudio = project.isStudioMain === true || (isRecord(project.parent) && project.parent.box != null);
-    if (!isStudio) continue;
+    if (!isStudioProjectShape(project)) continue;
     const effectiveAgent = typeof project.agent === 'string' && project.agent.length > 0 ? project.agent : BUILTIN_ACP_AGENT_IDS[0];
     if (!declaredAcpIds.has(effectiveAgent)) delete project.driverKind;
   }
@@ -154,7 +140,9 @@ function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = 
   if (retiredMessage !== null) renamedKeyMessages.push(retiredMessage);
   const retiredProjectFlagMessage = dropRetiredProjectFlags(draft);
   if (retiredProjectFlagMessage !== null) renamedKeyMessages.push(retiredProjectFlagMessage);
-  const promotedAcpMessage = dropPromotedBuiltinAcpAgents(draft);
+  const branchLinkMessage = moveLegacyBranchLinks(draft);
+  if (branchLinkMessage !== null) renamedKeyMessages.push(branchLinkMessage);
+  const promotedAcpMessage = renamePromotedBuiltinAcpAgents(draft);
   if (promotedAcpMessage !== null) renamedKeyMessages.push(promotedAcpMessage);
   clearMissingStudioAcpDrivers(draft);
   replaceInvalidWorktreeLeaves(draft);

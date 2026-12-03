@@ -1,5 +1,5 @@
 import type { ParentLink, SessionDriverKind } from '../../shared/contracts/session.ts';
-import { branchParentIdOf } from '../../shared/parent-link.ts';
+import { isStudioProjectShape } from '../../shared/parent-link.ts';
 import type { SessionDriverChoice } from '../drivers/driver.ts';
 import { buildAcpAgentTable } from './acp-agents-core.ts';
 import type { AcpAgentEntry } from './acp-agents-core.ts';
@@ -27,7 +27,7 @@ type SessionDriverDecision =
 const PTY_DRIVER: SessionDriverChoice = Object.freeze({ kind: 'pty' });
 
 function isStudioProject(project: StudioProjectCandidate): boolean {
-  return project.ephemeral !== true && (project.isStudioMain === true || branchParentIdOf(project.parent) !== null);
+  return project.ephemeral !== true && isStudioProjectShape(project);
 }
 
 function formatUsableAcpAgents(entries: readonly AcpAgentEntry[]): string {

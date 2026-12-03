@@ -493,6 +493,31 @@ test('a config saved with the question manager loses its rules, its lane account
   assert.ok(printedLines.includes('[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.'), printedLines.join('\n'));
 });
 
+test('a legacy branchOf Studio branch on an agent with no ACP row loads as a parent link with driverKind cleared, and a custom ACP row whose id is now built in keeps its command under a new id that its ACP projects follow unless signed in to the built-in agent', () => {
+  const savedConfig = {
+    projects: [
+      { id: 'branch-1', name: 'branch', path: '/repo/proj', agent: 'gemini', driverKind: 'acp', branchOf: { parentId: 'main-1', aboutBoxId: 'box-1', aboutTitle: 'src' } },
+      { id: 'main-1', name: 'Orchestrator', path: '/studio', agent: 'codex', isStudioMain: true },
+      { id: 'focus-1', name: 'focus', path: '/repo/proj', agent: 'codex' },
+      { id: 'main-2', name: 'Signed in', path: '/studio2', agent: 'codex', isStudioMain: true, accountId: 'codex-work' },
+    ],
+    agentAccounts: [{ id: 'codex-work', agent: 'codex', label: 'work', folder: '/accounts/codex-work' }],
+    acpAgents: [{ id: 'codex', label: 'My wrapped Codex', command: '/opt/wrap/codex-acp', args: ['--profile', 'work'] }],
+  };
+  withStore(savedConfig, (store, configPath) => {
+    for (const config of [store.config, readJson(configPath)]) {
+      const [branch, orchestrator, focus, signedIn] = (Array.isArray(config.projects) ? config.projects : []).map(block);
+      assert.deepEqual(branch.parent, { sessionId: 'main-1', box: { id: 'box-1', title: 'src', repoName: '' } });
+      assert.equal(Object.hasOwn(branch, 'branchOf'), false);
+      assert.equal(Object.hasOwn(branch, 'driverKind'), false);
+      assert.equal(orchestrator.agent, 'codex-custom');
+      assert.equal(focus.agent, 'codex');
+      assert.equal(signedIn.agent, 'codex');
+      assert.deepEqual(config.acpAgents, [{ id: 'codex-custom', label: 'My wrapped Codex', command: '/opt/wrap/codex-acp', args: ['--profile', 'work'] }]);
+    }
+  });
+});
+
 test('getSettings falls back to DEFAULT_CONFIG for absent keys', () => {
   withStore({ projects: [] }, (store) => {
     const s = store.getSettings();

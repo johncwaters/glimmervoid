@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { z } from 'zod';
 import { AttentionOwner, DONE_MEANS_MAX_LINES, ParentLink, SessionDriverKind, TaskTitle } from './session.ts';
-import { legacyParentLinkOf } from '../parent-link.ts';
+import { isStudioProjectShape } from '../parent-link.ts';
 import { SessionPrLinks } from './my-prs.ts';
 import { BranchGcControlSettings, GithubSettings,
   createBrowserConfig, optionalBoolean, optionalLooseObject, WorktreeControlSettings,
@@ -162,7 +162,7 @@ function withoutUnresumableConversation(raw: unknown): unknown {
   return project;
 }
 
-export const ProjectConfig = z.preprocess((raw) => withoutUnresumableConversation(legacyParentLinkOf(raw)), z.object({
+export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.object({
   id: z.string().optional(),
   name: z.string().optional(),
   customTitle: TaskTitle.optional(),
@@ -242,7 +242,7 @@ export const Config = z.object({
   for (const declaration of config.acpAgents ?? []) declaredAcpAgentIds.add(declaration.id);
   for (const [index, project] of config.projects.entries()) {
     const agent = project?.agent;
-    const isStudio = project?.isStudioMain === true || (project?.parent?.box !== null && project?.parent?.box !== undefined);
+    const isStudio = isStudioProjectShape(project ?? {});
     if (typeof agent === 'string' && AGENT_ID_RE.test(agent) && !declaredAgentIds.has(agent)) {
       if (isStudio && project?.driverKind !== 'acp') continue;
       ctx.addIssue({
