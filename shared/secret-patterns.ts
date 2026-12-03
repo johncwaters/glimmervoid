@@ -21,15 +21,15 @@ const SECRET_SHAPE_PATTERNS = [
   /\b1\/\/0[0-9A-Za-z_-]{20,}/g,
   /\bph[cx]_[A-Za-z0-9]{20,}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
-  /\beyJ[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{4,}/g,
+  /(?<![A-Za-z0-9_=-])(?=[A-Za-z0-9_=-]*\.[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{4})([A-Za-z0-9_=-]*?)\beyJ[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{4,}/g,
   /-----BEGIN(?:[A-Z0-9 ]+)? PRIVATE KEY-----/g,
 ];
 
 const COMMAND_FLAG_SECRET_PATTERNS = [
   new RegExp(`((?:^|\\s)--?${SECRET_WORD}${GAP}+)${QUOTED_OR_BARE}`, 'gi'),
-  new RegExp(`((?:^|\\s)-(?:pwd|pw)(?![a-z])${GAP}*=?${GAP}*)${QUOTED_OR_BARE}`, 'g'),
+  new RegExp(`((?:^|\\s)-(?:pwd|pw)(?![a-z])${GAP}*(?:=${GAP}*)?)${QUOTED_OR_BARE}`, 'g'),
   new RegExp(`(-AsPlainText${GAP}+)${QUOTED_OR_BARE}`, 'gi'),
-  new RegExp(`((?:^|\\s)setx${GAP}+[^\\s\\r\\n]*${SECRET_WORD}[^\\s\\r\\n]*${GAP}+)${QUOTED_OR_BARE}`, 'gi'),
+  new RegExp(`((?:^|\\s)setx${GAP}+(?=[^\\s\\r\\n]*${SECRET_WORD})[^\\s\\r\\n]+${GAP}+)${QUOTED_OR_BARE}`, 'gi'),
 ];
 
 const COMMAND_CREDENTIAL_PATTERNS = [
@@ -37,7 +37,7 @@ const COMMAND_CREDENTIAL_PATTERNS = [
   new RegExp(`(\\bdocker${GAP}+login\\b${FLAG_REACH}${GAP}-p(?:${GAP}+|=))${QUOTED_OR_BARE}`, 'gi'),
   new RegExp(`(\\bcurl\\b${FLAG_REACH}${GAP}(?:--user|-u)(?:${GAP}+|=)[^\\s:\\r\\n]+:)${QUOTED_OR_BARE}`, 'gi'),
   new RegExp(`(\\b${MYSQL_TOOLS}\\b${FLAG_REACH}${GAP}-p)${QUOTED_OR_BARE}`, 'g'),
-  /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+(?=@)/gi,
+  /(?<![a-z0-9+.-])([0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+(?=@)/gi,
 ];
 
 const PEM_KEY_LINE_PATTERNS = [
