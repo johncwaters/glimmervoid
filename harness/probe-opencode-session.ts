@@ -183,7 +183,7 @@ async function runProbe(tempDirectory: string): Promise<void> {
       return;
     }
     if (SHOULD_RUN_ONLY_PACK_AGENT_PROBE) {
-      await runPackAgentProbe({ session, configPath, hookRecords, fixtureTarget, check, answerWaiting: approveOnce });
+      await runPackAgentProbe({ session, hookRecords, fixtureTarget, check, answerWaiting: approveOnce });
       return;
     }
     if (SHOULD_RUN_ONLY_PACK_MCP_PROBE) {

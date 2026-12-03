@@ -26,7 +26,7 @@ import { createBranchGcWiring } from '../branch-gc-wiring.ts';
 import { ABORT_CONFIG_SAVE, glimmervoidHomeDir } from '../config-store.ts';
 import { PrFlowsSettings, prActionReportPath } from '../../shared/contracts/pr-flows.ts';
 import type { ConfigStore, GlimmervoidConfig } from '../config-store.ts';
-import { configSiblingPath } from '../pairings-store.ts';
+import { glimmervoidStatePath } from '../glimmervoid-state.ts';
 import { laneAccountHomeFor } from '../../session/core/agent-account-core.ts';
 import fs from 'node:fs';
 import { createGitWorkspace, createGitWorkspaceSync } from '../git/git-workspace.ts';
@@ -165,7 +165,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     warn: (message) => logger.warn(message),
   });
   const spawnGate = createSpawnGate({ memoryAdmission });
-  const ownedPaths = createOwnedPathsLedger({ filePath: configSiblingPath(configStore.configPath, 'owned-paths.json'), log: logger });
+  const ownedPaths = createOwnedPathsLedger({ filePath: glimmervoidStatePath('owned-paths.json'), log: logger });
   const protectedSessionIds = (): ReadonlySet<string> => new Set([
     ...config.projects.map((project) => project.id),
     ...allLiveSessions().map((session) => session.id),
@@ -178,7 +178,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   });
   const gitWorkspaceSync = createGitWorkspaceSync({ ownedPaths, removalGuard: { protectedSessionIds }, log: logger });
   const laneLedger = createLaneLedger({
-    ledgerPath: configSiblingPath(configStore.configPath, 'usage-lanes.json'),
+    ledgerPath: glimmervoidStatePath('usage-lanes.json'),
     retainDays: USAGE_WAREHOUSE_RETAIN_DAYS,
     logger,
   });
@@ -265,7 +265,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     accountHomeFor: laneAccountHomeFor(() => configStore.config, 'team-review'),
   });
   const sessionPrLink = createSessionPrLinkWiring({ store: githubStore.laneStore, git: gitWorkspace, log: logger });
-  const starHint = createStarHintWiring({ statePath: configSiblingPath(configStore.configPath, 'feature-hints.json'), broadcast: broadcastControl, log: logger, controlClientCount: viewerControlClientCount });
+  const starHint = createStarHintWiring({ statePath: glimmervoidStatePath('feature-hints.json'), broadcast: broadcastControl, log: logger, controlClientCount: viewerControlClientCount });
   const myPrsWorkRoot = path.join(glimmervoidHome, 'my-prs-work');
   const myPrs = createMyPrsWiring({
     config, github, store: githubStore.laneStore, log: logger, clock: githubClock,
@@ -428,12 +428,10 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   });
 
   const traceWiring = createTraceWiring({
-    configPath: configStore.configPath,
     logger,
     debug: () => configStore.getSettings().debugMode === true,
   });
   const uploadsWiring = createUploadsWiring({
-    configPath: configStore.configPath,
     liveSessionIds: () => new Set(allLiveSessions().map((session) => session.id)),
   });
   const traceChangeBroadcast = createTraceChangeBroadcast({ source: traceWiring, broadcast: broadcastControl });
@@ -470,12 +468,12 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     sessions,
     broadcast: broadcastControl,
     controlClientCount: viewerControlClientCount,
-    warehousePath: configSiblingPath(configStore.configPath, 'usage-warehouse.json'),
-    snapshotPath: configSiblingPath(configStore.configPath, 'usage-scan-snapshot.json'),
+    warehousePath: glimmervoidStatePath('usage-warehouse.json'),
+    snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),
     appVersion: dependencies.appVersion,
     laneMap: () => laneLedger.laneMap(),
     telemetry,
-    budgetStatePath: configSiblingPath(configStore.configPath, 'usage-budget-state.json'),
+    budgetStatePath: glimmervoidStatePath('usage-budget-state.json'),
     onBudgetHold: (phase) => {
       if (phase === 'end') for (const listener of budgetHoldReleaseListeners) listener();
       return pauseSessionsForBudget(phase);
@@ -532,9 +530,9 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       },
       () => workflows.startPoller(),
       () => void deleteRetiredBenchmarkRuns(glimmervoidHome, gitWorkspace, logger),
-      () => void deleteRetiredPlans(configSiblingPath(configStore.configPath, 'plans'), logger),
+      () => void deleteRetiredPlans(glimmervoidStatePath('plans'), logger),
       () => void deleteRetiredIssuesCache(glimmervoidHome, logger),
-      () => void deleteRetiredRemoteSessionData(glimmervoidHome, configSiblingPath(configStore.configPath, 'agent-logins'), logger),
+      () => void deleteRetiredRemoteSessionData(glimmervoidHome, glimmervoidStatePath('agent-logins'), logger),
       () => void races.loadRaces(raceIdsOf(configStore.config.projects)).then(() => races.startWatching()),
       () => void wargames.load().catch((error: unknown) => logger.warn(`[wargames] load failed: ${errorMessage(error)}`)),
       () => traceWiring?.start().catch((error: unknown) => logger.warn(`[trace] start failed: ${errorMessage(error)}`)),

@@ -17,6 +17,7 @@ import { capturingPty } from './helpers/fake-pty.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
+import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 
 const SESSION_ID = 'a0000000-0000-4000-8000-000000000001';
 
@@ -58,7 +59,7 @@ function detachFakePty(): void {
 }
 
 function uploadsDirFor(id: string): string {
-  return path.join(ctx().tmpDir, 'uploads', id);
+  return path.join(glimmervoidStatePath('uploads'), id);
 }
 
 function listUploads(id: string): string[] {

@@ -268,7 +268,7 @@ async function main(): Promise<void> {
       return;
     }
     if (SHOULD_RUN_ONLY_PACK_AGENT_PROBE) {
-      await runPackAgentProbe({ session, configPath, hookRecords, fixtureTarget, check, answerWaiting: async () => { await delay(1500); session.write('y'); } });
+      await runPackAgentProbe({ session, hookRecords, fixtureTarget, check, answerWaiting: async () => { await delay(1500); session.write('y'); } });
       return;
     }
     if (SHOULD_RUN_ONLY_PACK_MCP_PROBE) {

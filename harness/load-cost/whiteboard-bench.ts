@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { boardReading } from '../../mcp/core/board-reading.ts';
 import { toolResultFromReply } from '../../mcp/core/tool-result.ts';
 import { createBackend } from '../../server/backend/backend.ts';
+import { glimmervoidStatePath } from '../../server/glimmervoid-state.ts';
 import { createBoardStore } from '../../server/whiteboard/board-store-client.ts';
 import { BOARD_STORE_FILENAME } from '../../server/whiteboard/board-store-core.ts';
 import { LAYOUT_CACHE_FILENAME } from '../../server/whiteboard/layout-cache.ts';
@@ -535,8 +536,8 @@ function hasSavedLayoutHead(layoutCachePath: string): boolean {
   }
 }
 
-async function savedLayoutWrittenUnder(configPath: string): Promise<void> {
-  const layoutCachePath = path.join(path.dirname(configPath), WHITEBOARDS_FOLDER_NAME, LAYOUT_CACHE_FILENAME);
+async function savedLayoutWrittenUnder(): Promise<void> {
+  const layoutCachePath = path.join(glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME), LAYOUT_CACHE_FILENAME);
   const giveUpAt = performance.now() + SAVED_LAYOUT_WAIT_CAP_MS;
   while (!hasSavedLayoutHead(layoutCachePath)) {
     if (performance.now() > giveUpAt) throw new Error(`the saved layout was not written within ${SAVED_LAYOUT_WAIT_CAP_MS} ms`);
@@ -544,8 +545,8 @@ async function savedLayoutWrittenUnder(configPath: string): Promise<void> {
   }
 }
 
-async function seedAndMeasureStore(configPath: string, elementCount: number, options: WhiteboardBenchOptions): Promise<SeededBoard> {
-  const boardsRoot = path.join(path.dirname(configPath), WHITEBOARDS_FOLDER_NAME);
+async function seedAndMeasureStore(elementCount: number, options: WhiteboardBenchOptions): Promise<SeededBoard> {
+  const boardsRoot = glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME);
   const { record, mediaCount } = await benchBoardRecordOf(elementCount, boardsRoot, options.hasMedia);
   logStep('seed: board generated');
   const seedStore = createBoardStore(boardsRoot);
@@ -746,8 +747,8 @@ async function measureSize(elementCount: number, options: WhiteboardBenchOptions
   let seeded: SeededBoard | undefined;
   try {
     isolateTranscriptHomes(tempDirectory);
-    const { port, reservedListener, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [], recordSessions: false });
-    seeded = await seedAndMeasureStore(configPath, elementCount, options);
+    const { port, reservedListener } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [], recordSessions: false });
+    seeded = await seedAndMeasureStore(elementCount, options);
     const { metrics } = seeded;
     const rssBeforeBoot = process.memoryUsage().rss;
     const firstOpen = await openWatchingTheLoop({ port, listener: reservedListener }, bootBackend, 'first open');
@@ -765,7 +766,7 @@ async function measureSize(elementCount: number, options: WhiteboardBenchOptions
       ...await measurePuts(controlSocket, seeded),
     );
     if (browser && options.sections.includes('browser')) metrics.push(...await measureBrowser(browser, port));
-    await savedLayoutWrittenUnder(configPath);
+    await savedLayoutWrittenUnder();
     logStep('first open: saved layout written');
     controlSocket.terminate();
     await stopBackend(running.backend, running.httpServer);

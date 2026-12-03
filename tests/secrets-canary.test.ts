@@ -11,6 +11,7 @@ import type { Server } from 'node:http';
 
 import { createBackend } from '../server/backend/backend.ts';
 import { glimmervoidHomeDir } from '../server/config-store.ts';
+import { glimmervoidStateRoot } from '../server/glimmervoid-state.ts';
 import { execFileAsync } from '../server/child-process-safe.ts';
 import { resolveFnoxPath, selfLaunch } from '../server/runtime-paths.ts';
 import { mcpCredentialFor } from '../mcp/core/credentials.ts';
@@ -273,7 +274,7 @@ test('a value typed into a secret request reaches the saver and the env file onl
     session._recorder?.writeHook('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: `${CANARY_MARKER} ${TYPED_VALUE}` } });
     session.emit('conversation-records', { records: [{ ts: Date.now(), uuid: 'typed-prompt', parentUuid: null, vendorSessionId: 'typed-vendor', kind: 'prompt', text: `${CANARY_MARKER} ${TYPED_VALUE}` }] });
     const sinkDirectories = [context.tmpDir, glimmervoidHomeDir()];
-    const markedFiles = () => filesHoldingText(sinkDirectories, CANARY_MARKER, envFile).map((file) => path.relative(context.tmpDir, file).split(path.sep)[0]);
+    const markedFiles = () => filesHoldingText(sinkDirectories, CANARY_MARKER, envFile).map((file) => path.relative(glimmervoidStateRoot(), file).split(path.sep)[0]);
     await waitFor(() => new Set(markedFiles()).size >= 2, 'the trace and the recording both wrote the printed line', 10_000);
 
     const ageStoreFile = filesUnder(glimmervoidHomeDir()).find((file) => fs.readFileSync(file, 'utf8').includes('[providers'));

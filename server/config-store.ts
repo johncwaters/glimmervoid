@@ -20,10 +20,11 @@ import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-
 import type { ProjectEntry, GlimmervoidConfig } from './config/config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config/config-defaults.ts';
 import type { DefaultConfig } from './config/config-defaults.ts';
-import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, renameEmailNamedAccounts } from './config/config-migrations.ts';
+import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, pointAccountsAtMovedFolders, renameEmailNamedAccounts } from './config/config-migrations.ts';
 import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
 import type { LoadedConfig, FailedConfigLoad } from './config/config-file.ts';
-import { configBackupPath, configSecretsPath } from './secrets/core/secret-files-core.ts';
+import { configSecretsPath } from './secrets/core/secret-files-core.ts';
+import { configBackupPathOf, glimmervoidStatePath, glimmervoidStateRootOf } from './glimmervoid-state.ts';
 
 const CONFIG_RELOAD_DEBOUNCE_MS = 500;
 const MAX_RECENT_SELF_WRITES = 8;
@@ -89,7 +90,7 @@ function createConfigStore({
   }
 
   function removeSecretsFromBackup(): void {
-    const backupPath = configBackupPath(configPath);
+    const backupPath = configBackupPathOf(configPath);
     try {
       const backedUp: unknown = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
       if (!isRecord(backedUp) || Object.keys(secretsHeldIn(backedUp)).length === 0) return;
@@ -126,7 +127,7 @@ function createConfigStore({
     config.branchGc = resolveBranchGcAndWarn(config.branchGc);
     const retiredGuardrailKeys = retiredGuardrailKeysWarning(config);
     if (retiredGuardrailKeys !== null) console.warn(retiredGuardrailKeys);
-    const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunitySources(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config)].filter((migration) => migration !== null);
+    const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunitySources(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config), pointAccountsAtMovedFolders(config, { movedFrom: path.join(path.dirname(configPath), 'agent-accounts'), movedTo: glimmervoidStatePath('agent-accounts', glimmervoidStateRootOf({ configPath, glimmervoidHome: glimmervoidHomeDir() })), folderExists: fs.existsSync })].filter((migration) => migration !== null);
     if (configMigrations.length > 0) {
       try {
         writeConfigFileAtBoot(config, secretsInConfigFile, canWriteConfigFile);
@@ -232,7 +233,7 @@ function createConfigStore({
     } catch (err) {
       return refuseSave(`[config] Failed to read config.json for save: ${errorLabel(err)}`);
     }
-    if ('error' in loaded) return refuseSave(loaded.message, `${configPath} could not be read as a config file. Fix it, or restore from ${configBackupPath(configPath)}, then save again.`);
+    if ('error' in loaded) return refuseSave(loaded.message, `${configPath} could not be read as a config file. Fix it, or restore from ${configBackupPathOf(configPath)}, then save again.`);
     const secretsInConfigFile = secretsHeldIn(loaded.config);
     const freshConfig = withHeldSecrets(loaded.config);
     const freshContent = loaded.loadedContent;
@@ -242,7 +243,7 @@ function createConfigStore({
     if (storeFailure !== null) return refuseSave(`[config] ${storeFailure}`);
     try {
       const nextContent = JSON.stringify(fileConfigOf(effectiveConfig), null, 2);
-      if (freshContent !== nextContent) writeBackupContent(configBackupPath(configPath), backupContentOf(freshContent, loaded.config));
+      if (freshContent !== nextContent) writeBackupContent(configBackupPathOf(configPath), backupContentOf(freshContent, loaded.config));
 
       const isFoldingInAnOutsideEdit = freshContent !== contentKnownOnDisk();
       const lock = takeConfigWriteLock(configPath, CONFIG_WRITE_LOCK_ATTEMPTS);
@@ -282,9 +283,9 @@ function createConfigStore({
           const nextContent = JSON.stringify(fileConfigOf(effectiveConfig), null, 2);
           if (freshContent !== nextContent) {
             try {
-              await writeTextAtomic(configBackupPath(configPath), backupContentOf(freshContent, fileConfig), { mode: CONFIG_FILE_MODE, enforceMode: process.platform !== 'win32' });
+              await writeTextAtomic(configBackupPathOf(configPath), backupContentOf(freshContent, fileConfig), { mode: CONFIG_FILE_MODE, enforceMode: process.platform !== 'win32' });
             } catch (error) {
-              console.warn(`[config] Failed to write backup ${configPath}.bak:`, errorLabel(error));
+              console.warn(`[config] Failed to write backup ${configBackupPathOf(configPath)}:`, errorLabel(error));
             }
           }
           const staged = await stageTextAtomic(configPath, nextContent, { mode: CONFIG_FILE_MODE });

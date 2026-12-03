@@ -20,8 +20,8 @@ import { Session } from '../session/sessions.ts';
 import { fakePty } from './helpers/fake-pty.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { buildSrtSettings } from '../server/sandbox/core/sandbox-policy-core.ts';
-import { HOST_SIGNING_KEY_FOLDER_NAME, glimmervoidSecretPaths } from '../server/secrets/core/secret-files-core.ts';
-import { configSiblingPath } from '../server/pairings-store.ts';
+import { HOST_SIGNING_KEY_FOLDER_NAME } from '../server/core/glimmervoid-state-core.ts';
+import { glimmervoidStatePath, glimmervoidStateRootOf, prepareConfigFolder, secretPathsOf } from '../server/glimmervoid-state.ts';
 
 const UNIX_SOCKET_PATH_MAX_BYTES = process.platform === 'darwin' ? 103 : 107;
 const SOCKET_WAIT_LIMIT_MS = 10_000;
@@ -400,8 +400,8 @@ test('a host that cannot be prepared announces nothing, and a connection that ch
 test('a session start repairs commit signing, git credential, and gh shims after another server overwrote them, even in a repository with its own credential helper', async () => {
   if (process.platform === 'win32') return;
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gv-shim-heal-'));
-  const binDir = path.join(root, 'bin');
-  const ghBinDir = path.join(root, 'gh-bin');
+  const binDir = glimmervoidStatePath('bin');
+  const ghBinDir = glimmervoidStatePath('gh-bin');
   const repoDir = await newRepository(root, 'repo');
   await execFileAsync('git', ['config', 'credential.helper', 'store'], { cwd: repoDir });
   const configPath = path.join(root, 'config.json');
@@ -461,23 +461,62 @@ test('a session start repairs commit signing, git credential, and gh shims after
   }
 });
 
-test('a sandboxed session cannot read the host signing key when the config file lives outside the Glimmervoid home, and still reads the other files of that folder', async () => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'signing-key-sandbox-')));
+test('server state kept beside a config outside the Glimmervoid home moves into the home at start, and a sandboxed session cannot read it however it is written later', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'config-state-sandbox-')));
   try {
     const homeDir = path.join(root, 'home');
     const glimmervoidHome = path.join(homeDir, '.glimmervoid');
-    const configPath = path.join(root, 'config-folder', 'config.json');
-    const keyFolder = configSiblingPath(configPath, HOST_SIGNING_KEY_FOLDER_NAME);
-    await createHostSigningKeyStore({ folder: keyFolder }).setup();
-    const keyFiles = (await fs.readdir(keyFolder)).map((name) => path.join(keyFolder, name));
-    const operatorToolPath = configSiblingPath(configPath, path.join('.local', 'bin', 'agent'));
+    const configPath = path.join(homeDir, 'glimmervoid.json');
+    const configFolder = path.dirname(configPath);
+    const operatorToolPath = path.join(configFolder, '.local', 'bin', 'agent');
+    const operatorNote = path.join(configFolder, 'notes.txt');
+    await fs.mkdir(path.dirname(operatorToolPath), { recursive: true });
+    await fs.writeFile(operatorToolPath, 'tool');
+    await fs.writeFile(operatorNote, 'note');
+    await fs.writeFile(configPath, '{}');
+    await fs.writeFile(`${configPath}.bak`, JSON.stringify({ telegram: { botToken: 'bot-plain-in-old-backup' } }));
+    await createHostSigningKeyStore({ folder: path.join(configFolder, HOST_SIGNING_KEY_FOLDER_NAME) }).setup();
+    const glimmervoidMemory = JSON.stringify({ version: 1, entries: [] });
+    await fs.writeFile(path.join(configFolder, 'memory.json'), glimmervoidMemory);
+    const sessionTrace = '0f1e2d3c-4b5a-4968-8776-655443322110.jsonl';
+    await fs.mkdir(path.join(configFolder, 'traces'), { recursive: true });
+    await fs.writeFile(path.join(configFolder, 'traces', sessionTrace), 'session text');
+    await fs.writeFile(path.join(configFolder, 'traces', 'my-notes.md'), 'operator notes');
+    await fs.mkdir(path.join(configFolder, 'bin'), { recursive: true });
+    await fs.writeFile(path.join(configFolder, 'bin', 'my-own-tool'), 'tool');
+    await fs.mkdir(path.join(configFolder, 'plans'), { recursive: true });
+    await fs.writeFile(path.join(configFolder, 'plans', 'q1.md'), 'plan');
+    await fs.mkdir(path.join(configFolder, 'whiteboards'), { recursive: true });
+    await fs.writeFile(path.join(configFolder, 'whiteboards', 'boards.sqlite'), 'boards');
+    const stateRoot = glimmervoidStateRootOf({ configPath, glimmervoidHome });
+    assert.equal(path.dirname(path.dirname(stateRoot)), glimmervoidHome, 'a config outside the home keeps its state in its own folder under the home');
+    assert.equal(glimmervoidStateRootOf({ configPath: path.join(configFolder, 'renamed.json'), glimmervoidHome }), stateRoot, 'renaming the config keeps its state');
+    await fs.mkdir(stateRoot, { recursive: true });
+    await fs.writeFile(path.join(stateRoot, 'memory.json'), 'from-home');
+
+    prepareConfigFolder({ configPath, glimmervoidHome, log: { warn: () => {} } });
+
+    const leftBesideConfig = (await fs.readdir(configFolder)).filter((name) => name !== '.glimmervoid' && name !== '.local' && name !== 'secrets');
+    assert.deepEqual(leftBesideConfig.sort(), ['bin', 'glimmervoid.json', 'notes.txt', 'plans', 'traces']);
+    assert.deepEqual(await fs.readdir(path.join(configFolder, 'bin')), ['my-own-tool'], 'the operator\'s own folders keep their files');
+    assert.deepEqual(await fs.readdir(path.join(configFolder, 'plans')), ['q1.md']);
+    assert.deepEqual(await fs.readdir(path.join(configFolder, 'traces')), ['my-notes.md'], 'only files named by a session move out of a shared folder');
+    assert.equal(await fs.readFile(path.join(stateRoot, 'traces', sessionTrace), 'utf8'), 'session text');
+    assert.equal(await fs.readFile(path.join(stateRoot, 'whiteboards', 'boards.sqlite'), 'utf8'), 'boards');
+    assert.equal(await fs.readFile(path.join(stateRoot, 'memory.json'), 'utf8'), 'from-home');
+    const keptCopies = (await fs.readdir(stateRoot)).filter((name) => name.startsWith('memory.json.from-config-'));
+    assert.equal(keptCopies.length, 1);
+    assert.equal(await fs.readFile(path.join(stateRoot, keptCopies[0]), 'utf8'), glimmervoidMemory);
+    assert.equal((await fs.readdir(path.join(stateRoot, HOST_SIGNING_KEY_FOLDER_NAME))).length > 0, true);
+    assert.equal(await fs.readFile(path.join(stateRoot, 'glimmervoid.json.bak'), 'utf8'), JSON.stringify({ telegram: { botToken: 'bot-plain-in-old-backup' } }));
+
     const { filesystem } = buildSrtSettings({
       homeDir,
       glimmervoidHome,
-      configFolder: path.dirname(configPath),
-      secretPaths: glimmervoidSecretPaths({ glimmervoidHome, configPath }),
+      stateRoot,
+      secretPaths: secretPathsOf({ glimmervoidHome, configPath }),
       agent: 'claude-code',
-      accountFolder: null,
+      accountFolder: path.join(glimmervoidStatePath('agent-accounts', stateRoot), 'claude-own'),
       sealedLoginHomes: [],
       sealedLoginHomeCarveOuts: [],
       userId: os.userInfo().uid,
@@ -492,9 +531,22 @@ test('a sandboxed session cannot read the host signing key when the config file 
       ownFolders: [],
     });
     const isInside = (parent: string, child: string) => child === parent || child.startsWith(`${parent}${path.sep}`);
-    const readableKeyFiles = keyFiles.filter((keyFile) => !filesystem.denyRead.some((denied) => isInside(denied, keyFile)) || filesystem.allowRead.some((allowed) => isInside(allowed, keyFile)));
-    assert.deepEqual(readableKeyFiles, []);
-    assert.equal(filesystem.denyRead.some((denied) => isInside(denied, operatorToolPath)), false, 'a config kept beside the operator\'s own files leaves those files readable');
+    const isReadable = (filePath: string) => !filesystem.denyRead.some((denied) => isInside(denied, filePath)) || filesystem.allowRead.some((allowed) => isInside(allowed, filePath));
+    const isUnderDeniedFolder = (filePath: string) => filesystem.denyRead.some((denied) => denied !== filePath && isInside(denied, filePath));
+    const lateCreatedFile = glimmervoidStatePath('telegram-outbox.json', stateRoot);
+    const renamedOverFile = glimmervoidStatePath('pairings.json', stateRoot);
+    const stagedTempFile = `${glimmervoidStatePath('memory.json', stateRoot)}.4242.0123abcd.tmp`;
+    const backupFile = path.join(stateRoot, 'glimmervoid.json.bak');
+    for (const stateFile of [lateCreatedFile, renamedOverFile, stagedTempFile, backupFile]) {
+      assert.equal(isReadable(stateFile), false, `${stateFile} is hidden`);
+      assert.equal(isUnderDeniedFolder(stateFile), true, `${stateFile} is hidden by a folder, which survives a later create or rename`);
+    }
+    const otherAccountFile = path.join(glimmervoidStatePath('agent-accounts', stateRoot), 'codex-other', 'config.toml');
+    assert.equal(isReadable(otherAccountFile), false);
+    assert.equal(isReadable(path.join(glimmervoidStatePath('agent-accounts', stateRoot), 'claude-own', 'settings.json')), true);
+    const unsandboxedDenials = secretPathsOf({ glimmervoidHome, configPath });
+    for (const secretState of [HOST_SIGNING_KEY_FOLDER_NAME, 'pairings.json', 'pairings-seen.json']) assert.ok(unsandboxedDenials.includes(path.join(stateRoot, secretState)), `Sane YOLO still denies ${secretState}`);
+    assert.equal(isReadable(operatorToolPath), true, 'a config kept beside the operator\'s own files leaves those files readable');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

@@ -971,7 +971,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
       return;
     }
 
-    const dir = sessionUploadsDirectory(configStore.configPath, sess.id);
+    const dir = sessionUploadsDirectory(sess.id);
     const filename = buildUploadFilename({
       now: clock.nowMs(),
       randomSuffix: crypto.randomBytes(4).toString('hex'),
@@ -1004,7 +1004,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
       res.status(404).end();
       return;
     }
-    const savedPath = path.join(sessionUploadsDirectory(configStore.configPath, sessionId), filename);
+    const savedPath = path.join(sessionUploadsDirectory(sessionId), filename);
     fsp.lstat(savedPath)
       .then((savedStat) => {
         if (!savedStat.isFile()) {

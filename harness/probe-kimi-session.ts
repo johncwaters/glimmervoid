@@ -171,7 +171,7 @@ async function runProbe(tempDirectory: string): Promise<void> {
       await delay(BOOT_SETTLE_MS);
       session.kill();
       await waitForState(session, ["DONE", "FAILED"], "untrusted PTY reap");
-      await runPackAgentProbe({ session, configPath, hookRecords, fixtureTarget, check, answerWaiting: approveOnce, startSession: async () => { session.restart(); } });
+      await runPackAgentProbe({ session, hookRecords, fixtureTarget, check, answerWaiting: approveOnce, startSession: async () => { session.restart(); } });
       return;
     }
     if (SHOULD_RUN_ONLY_PACK_MCP_PROBE) {

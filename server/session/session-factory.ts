@@ -1,6 +1,6 @@
 import type { ResolvedHookTool } from '../../session/core/hook-tools.ts';
-import path from 'node:path';
 import { sessionUploadsDirectory } from '../uploads-wiring.ts';
+import { glimmervoidStatePath } from '../glimmervoid-state.ts';
 
 import type { HookRouter } from '../../detection/hook-source.ts';
 import type { UserHook } from '../../session/core/user-hooks-core.ts';
@@ -162,7 +162,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       path: project.path,
       workspaceRepos: project.repos,
       dangerouslySkipPermissions: skipPermissions,
-      chatUploadsDirectory: sessionUploadsDirectory(dependencies.configStore.configPath, project.id),
+      chatUploadsDirectory: sessionUploadsDirectory(project.id),
       agent: project.agent,
       agentSetup: project.agentSetup ?? null,
       isCleanHome: project.agentHome === 'clean',
@@ -205,7 +205,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
     });
     const captureConfig = {
       ...(config.capture || {}),
-      baseDir: path.join(path.dirname(dependencies.configStore.configPath), 'recordings'),
+      baseDir: glimmervoidStatePath('recordings'),
     };
     const recorder = createRecorder(project.name, captureConfig, true);
     if (recorder) session.setRecorder(recorder);

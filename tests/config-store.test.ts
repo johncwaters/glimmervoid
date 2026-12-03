@@ -9,11 +9,12 @@ import { BrowserConfig } from '../shared/contracts/config.ts';
 import { takeConfigWriteLock } from '../server/config/config-file.ts';
 
 import {
-  createConfigStore, ensureProjectIds, validateConfig, loadConfigFile, DEFAULT_CONFIG,
+  createConfigStore, ensureProjectIds, glimmervoidHomeDir, validateConfig, loadConfigFile, DEFAULT_CONFIG,
   CONFIG_FILE_MODE, SECRET_PRESENCE_SUFFIX, saveConfigFileOnce,
 } from '../server/config-store.ts';
 import type { ConfigStore, DefaultConfig, GlimmervoidConfig } from '../server/config-store.ts';
 import { ENV_SECRET_BINDINGS } from '../server/core/config-secrets-core.ts';
+import { configBackupPathOf, glimmervoidStatePath, prepareConfigFolder } from '../server/glimmervoid-state.ts';
 import { settingsBlockSpecFor } from '../server/core/settings-block-core.ts';
 import { getAdapter, setCustomAgents } from '../session/adapters/index.ts';
 import { SETTINGS_REGISTRY } from '../shared/settings/registry.ts';
@@ -501,7 +502,7 @@ test('save writes a rolling backup before replacing changed config content', () 
     const before = readJson(p);
     const out = store.save((cfg) => { cfg.port = 4124; });
     assert.equal(out?.port, 4124);
-    assert.deepEqual(readJson(`${p}.bak`), before);
+    assert.deepEqual(readJson(configBackupPathOf(p)), before);
     assert.equal(readJson(p).port, 4124);
   });
 });
@@ -791,17 +792,18 @@ test('a secrets file that cannot be written leaves config.json and its tokens as
 test('a token in config.json.bak or hand-written into config.json never survives in the backup', () => {
   withSecretEnv({}, () => {
     withStore({ projects: [] }, (store, configPath) => {
-      fs.writeFileSync(`${configPath}.bak`, JSON.stringify({ projects: [], telegram: { botToken: 'bot-stale-in-backup', chatId: '123' } }));
+      fs.writeFileSync(configBackupPathOf(configPath), JSON.stringify({ projects: [], telegram: { botToken: 'bot-stale-in-backup', chatId: '123' } }));
       createConfigStore();
 
-      assert.equal(fs.readFileSync(`${configPath}.bak`, 'utf8').includes('bot-stale-in-backup'), false, 'boot removes it from the backup');
-      assert.equal(block(readJson(`${configPath}.bak`).telegram).chatId, '123', 'and keeps the rest of the backup');
+      assert.equal(fs.readFileSync(configBackupPathOf(configPath), 'utf8').includes('bot-stale-in-backup'), false, 'boot removes it from the backup');
+      assert.equal(block(readJson(configBackupPathOf(configPath)).telegram).chatId, '123', 'and keeps the rest of the backup');
 
       fs.writeFileSync(configPath, JSON.stringify({ projects: [], telegram: { botToken: 'bot-hand-written', chatId: '123' } }));
       store.save((config) => { config.linkPreviews = false; });
 
-      assert.equal(fs.readFileSync(`${configPath}.bak`, 'utf8').includes('bot-hand-written'), false, 'a save backs up the file without it');
+      assert.equal(fs.readFileSync(configBackupPathOf(configPath), 'utf8').includes('bot-hand-written'), false, 'a save backs up the file without it');
       assert.deepEqual(storedSecretsAt(configPath), { 'telegram.botToken': 'bot-hand-written' });
+      assert.equal(block(readJson(configPath).telegram).botToken, undefined, 'the config file a sandboxed session may read holds no token');
     });
   });
 });
@@ -1101,7 +1103,7 @@ test('a saved config.json, and its backup, are owner-only', { skip: process.plat
     assert.ok(store.save((cfg) => { cfg.port = 4999; }), 'the save succeeded');
 
     assert.equal(fs.statSync(p).mode & 0o777, CONFIG_FILE_MODE, 'the save repairs a world-readable config');
-    assert.equal(fs.statSync(`${p}.bak`).mode & 0o777, CONFIG_FILE_MODE, 'the backup carries the same bytes, so the same mode');
+    assert.equal(fs.statSync(configBackupPathOf(p)).mode & 0o777, CONFIG_FILE_MODE, 'the backup carries the same bytes, so the same mode');
     assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).port, 4999, 'and the content still landed');
   });
 });
@@ -1145,7 +1147,7 @@ test('a session removed by a synchronous save while an async save is in flight s
   process.env.GLIMMERVOID_CONFIG = configPath;
   const originalWriteFile = fs.promises.writeFile;
   const stagedConfigPrefix = `${configPath}.${process.pid}.`;
-  const stagedBackupPrefix = `${configPath}.bak.${process.pid}.`;
+  const stagedBackupPrefix = `${configBackupPathOf(configPath)}.${process.pid}.`;
   let hasRemovedSession = false;
   let hasSavedSettingsAfterRemoval = false;
   try {
@@ -1217,4 +1219,27 @@ test('a codemap check an earlier codemap setup wrote into verification.repos is 
   withStore({ projects: [], verification: { repos } }, (_store, configPath) => {
     assert.deepEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')).verification.repos, { '/repos/mixed': { checks: [{ id: 'test', command: 'npm test' }], gate: { enabled: true, required: ['test'] } } });
   });
+});
+
+test('an agent account whose login folder moved from beside the config into the Glimmervoid home is pointed at its new folder', () => {
+  const configFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-moved-accounts-'));
+  const configPath = path.join(configFolder, 'config.json');
+  const oldAccountFolder = path.join(configFolder, 'agent-accounts', 'codex-work');
+  fs.mkdirSync(oldAccountFolder, { recursive: true });
+  fs.writeFileSync(path.join(oldAccountFolder, 'auth.json'), '{}');
+  fs.writeFileSync(configPath, JSON.stringify({ projects: [], agentAccounts: [{ id: 'codex-work', agent: 'codex', label: 'work', folder: oldAccountFolder }] }));
+  const previousConfigPath = process.env.GLIMMERVOID_CONFIG;
+  process.env.GLIMMERVOID_CONFIG = configPath;
+  try {
+    prepareConfigFolder({ configPath, glimmervoidHome: glimmervoidHomeDir(), log: { warn: () => {} } });
+    const store = createConfigStore();
+    const movedAccountFolder = path.join(glimmervoidStatePath('agent-accounts'), 'codex-work');
+    assert.equal(store.config.agentAccounts?.[0]?.folder, movedAccountFolder);
+    assert.deepEqual(readJson(configPath).agentAccounts, [{ id: 'codex-work', agent: 'codex', label: 'work', folder: movedAccountFolder }]);
+    assert.equal(fs.existsSync(path.join(movedAccountFolder, 'auth.json')), true);
+  } finally {
+    if (previousConfigPath === undefined) delete process.env.GLIMMERVOID_CONFIG;
+    if (previousConfigPath !== undefined) process.env.GLIMMERVOID_CONFIG = previousConfigPath;
+    fs.rmSync(configFolder, { recursive: true, force: true });
+  }
 });

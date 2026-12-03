@@ -17,7 +17,8 @@ import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } 
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
 import { dropRetiredProjectFlags, dropRetiredSettings, moveLegacyBranchLinks, moveRenamedKeys, renamePromotedBuiltinAcpAgents, resolveBranchGc } from './config-migrations.ts';
 import { isStudioProjectShape } from '../../shared/parent-link.ts';
-import { configBackupPath, configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
+import { configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
+import { configBackupPathOf } from '../glimmervoid-state.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
 import { SETTINGS_REGISTRY } from '../../shared/settings/registry.ts';
 import { settingsOf } from '../../shared/settings/registry-core.ts';
@@ -244,7 +245,7 @@ function loadConfigFile(
     const overlaidSecrets = heldSecrets({ ...storedSecrets, ...secretsInConfigFile }, readEnvSecrets(process.env));
     return { config: withEnvSecrets(parsed, overlaidSecrets), secretsFileKeys, loadedContent, renamedKeyMessages };
   } catch (err) {
-    const message = `[config] Could not load ${configPath}: ${errorMessage(err)}. The file was left as it is. Fix it, or restore from ${configBackupPath(configPath)}, then restart Glimmervoid.`;
+    const message = `[config] Could not load ${configPath}: ${errorMessage(err)}. The file was left as it is. Fix it, or restore from ${configBackupPathOf(configPath)}, then restart Glimmervoid.`;
     if (!exitOnError) return { error: err, message };
     console.error(message);
     process.exit(1);
@@ -261,7 +262,7 @@ function writeMutatedConfigFile(configPath: string, mutatorFn: (config: Glimmerv
     const validation = validateConfig(loaded.config);
     if (!validation.ok) return { ok: false, message: `config.json at ${configPath} was not written; validation failed: ${validation.errors.join('; ')}` };
     const nextContent = JSON.stringify(validation.config, null, 2);
-    if (nextContent !== loaded.loadedContent) writeBackupContent(configBackupPath(configPath), loaded.loadedContent);
+    if (nextContent !== loaded.loadedContent) writeBackupContent(configBackupPathOf(configPath), loaded.loadedContent);
     const lock = takeConfigWriteLock(configPath, CONFIG_WRITE_LOCK_ATTEMPTS);
     if (lock === null) return { ok: false, message: `config.json at ${configPath} was not written: another Glimmervoid process is saving it. Try again.` };
     try {

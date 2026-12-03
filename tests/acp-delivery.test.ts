@@ -258,7 +258,7 @@ for (const { agent, folder } of AGENTS) {
       buildTwoTurnRecording(folder, "setup.jsonl", { code: -32603, message: rateLimitMessage }),
     );
     const traceWiring = createTraceWiring({
-      configPath: path.join(dir, "config.json"),
+      stateRoot: dir,
       logger: { log: () => {}, warn: () => {} },
     });
     await traceWiring.start();
@@ -334,7 +334,7 @@ for (const { agent, folder } of AGENTS) {
     const dir = scratchDir(`acp-trace-resume-${folder}-`);
     const resumeRecordingPath = fixtures.recordingPath(folder, "resume.jsonl");
     const traceWiring = createTraceWiring({
-      configPath: path.join(dir, "config.json"),
+      stateRoot: dir,
       logger: { log: () => {}, warn: () => {} },
     });
     await traceWiring.start();
@@ -474,7 +474,7 @@ test("an ACP Session queues initialPrompt through the outbox, caps oversized Req
   const dir = scratchDir("acp-review-fixes-");
   const receivedLogPath = path.join(dir, "received.jsonl");
   const traceWiring = createTraceWiring({
-    configPath: path.join(dir, "config.json"),
+    stateRoot: dir,
     logger: { log: () => {}, warn: () => {} },
   });
   await traceWiring.start();

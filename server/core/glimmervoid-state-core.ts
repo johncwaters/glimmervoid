@@ -1,0 +1,120 @@
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { safePathSegment } from '../../shared/paths.ts';
+import { MemoryStoreFile } from '../../shared/contracts/memory.ts';
+import { BOARD_STORE_FILENAME } from '../whiteboard/board-store-core.ts';
+
+const CONFIG_STATE_FOLDER_NAME = 'configs';
+const CONFIG_STATE_HASH_HEX_LENGTH = 12;
+
+const GLIMMERVOID_STATE_NAMES = Object.freeze([
+  'agent-accounts',
+  'agent-logins',
+  'awake-usage-alerts.json',
+  'bin',
+  'codemap-board.json',
+  'codemap-boards.json',
+  'commit-sessions',
+  'commit-signing',
+  'feature-hints.json',
+  'gh-bin',
+  'github-connection-alerts.json',
+  'memory.json',
+  'owned-paths.json',
+  'pack-session-files',
+  'pairings-seen.json',
+  'pairings.json',
+  'plans',
+  'provenance-writer.json',
+  'recordings',
+  'reviews',
+  'shown',
+  'telegram-outbox.json',
+  'traces',
+  'uploads',
+  'usage-budget-state.json',
+  'usage-lanes.json',
+  'usage-scan-snapshot.json',
+  'usage-warehouse.json',
+  'wakes.json',
+  'whiteboards',
+] as const);
+
+type GlimmervoidStateName = typeof GLIMMERVOID_STATE_NAMES[number];
+
+const HOST_SIGNING_KEY_FOLDER_NAME: GlimmervoidStateName = 'commit-signing';
+const PAIRINGS_FILENAME: GlimmervoidStateName = 'pairings.json';
+const PAIRINGS_SEEN_FILENAME: GlimmervoidStateName = 'pairings-seen.json';
+
+const SESSION_ID_IN_NAME = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+type ConfigFolderMove =
+  | { kind: 'whole' }
+  | { kind: 'sessionEntries' }
+  | { kind: 'wholeWhenHolding'; markers: readonly string[] }
+  | { kind: 'wholeWhenParsing'; schema: { safeParse: (value: unknown) => { success: boolean } } }
+  | { kind: 'left' };
+
+const WHOLE: ConfigFolderMove = { kind: 'whole' };
+const SESSION_ENTRIES: ConfigFolderMove = { kind: 'sessionEntries' };
+
+const CONFIG_FOLDER_MOVE_BY_NAME: Readonly<Record<GlimmervoidStateName, ConfigFolderMove>> = Object.freeze({
+  'agent-accounts': WHOLE,
+  'agent-logins': WHOLE,
+  'awake-usage-alerts.json': WHOLE,
+  bin: { kind: 'left' },
+  'codemap-board.json': WHOLE,
+  'codemap-boards.json': WHOLE,
+  'commit-sessions': WHOLE,
+  'commit-signing': WHOLE,
+  'feature-hints.json': WHOLE,
+  'gh-bin': WHOLE,
+  'github-connection-alerts.json': WHOLE,
+  'memory.json': { kind: 'wholeWhenParsing', schema: MemoryStoreFile },
+  'owned-paths.json': WHOLE,
+  'pack-session-files': WHOLE,
+  'pairings-seen.json': WHOLE,
+  'pairings.json': WHOLE,
+  plans: SESSION_ENTRIES,
+  'provenance-writer.json': WHOLE,
+  recordings: SESSION_ENTRIES,
+  reviews: SESSION_ENTRIES,
+  shown: SESSION_ENTRIES,
+  'telegram-outbox.json': WHOLE,
+  traces: SESSION_ENTRIES,
+  uploads: SESSION_ENTRIES,
+  'usage-budget-state.json': WHOLE,
+  'usage-lanes.json': WHOLE,
+  'usage-scan-snapshot.json': WHOLE,
+  'usage-warehouse.json': WHOLE,
+  'wakes.json': WHOLE,
+  whiteboards: { kind: 'wholeWhenHolding', markers: [BOARD_STORE_FILENAME] },
+});
+
+function configFolderMoveOf(name: GlimmervoidStateName): ConfigFolderMove {
+  return CONFIG_FOLDER_MOVE_BY_NAME[name];
+}
+
+function isSessionEntryName(entryName: string): boolean {
+  return SESSION_ID_IN_NAME.test(entryName);
+}
+
+function configBackupName(configPath: string): string {
+  return `${path.basename(configPath)}.bak`;
+}
+
+function configBackupPath({ configPath, stateRoot }: { configPath: string; stateRoot: string }): string {
+  return path.join(stateRoot, configBackupName(configPath));
+}
+
+function configStateFolderOf({ realConfigFolder, glimmervoidHome }: { realConfigFolder: string; glimmervoidHome: string }): string {
+  const configFolderHash = createHash('sha256').update(realConfigFolder).digest('hex').slice(0, CONFIG_STATE_HASH_HEX_LENGTH);
+  return path.join(glimmervoidHome, CONFIG_STATE_FOLDER_NAME, `${safePathSegment(path.basename(realConfigFolder))}-${configFolderHash}`);
+}
+
+function nameForCopyFromConfigFolder(name: string, nowMs: number): string {
+  return `${name}.from-config-${nowMs}`;
+}
+
+export { GLIMMERVOID_STATE_NAMES, HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
+export type { ConfigFolderMove, GlimmervoidStateName };

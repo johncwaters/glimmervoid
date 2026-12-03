@@ -11,7 +11,7 @@ function seatSettings(root: string, hiddenFolders: readonly string[], ownFolders
   return buildSrtSettings({
     homeDir: path.join(root, 'home'),
     glimmervoidHome,
-    configFolder: glimmervoidHome,
+    stateRoot: glimmervoidHome,
     secretPaths: [],
     agent: 'claude-code',
     accountFolder: null,

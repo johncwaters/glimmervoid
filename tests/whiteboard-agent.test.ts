@@ -44,6 +44,7 @@ import { fitsOneUndoPut, undoPutOf, undoStepOf } from '../shared/contracts/white
 import type { DiffBefore } from '../shared/contracts/control/whiteboard-messages.ts';
 import { ClientMessage } from '../shared/contracts/control-messages.ts';
 import type { WhiteboardPatch } from '../shared/contracts/control/whiteboard-messages.ts';
+import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 
 const PLANNER_ID = 'whiteboard-planner';
 const BUILDER_ID = 'whiteboard-builder';
@@ -760,7 +761,7 @@ test('an agent attaches media once by content at full fidelity, a box shows it f
   fs.copyFileSync(path.join(plannerDir, 'mark.svg'), path.join(plannerDir, 'mark-as-page.html'));
   const svgAsPage = await whiteboard(PLANNER_ID, { sub: 'attach', path: 'mark-as-page.html' });
   assert.deepEqual({ ...(svgAsPage.body.media as object), source: null }, { ...(svg.body.media as object), source: null });
-  assert.deepEqual(fs.readdirSync(path.join(fixture.tmpDir, 'whiteboards', 'assets')).sort(), [`${media.asset}.png`, `${svgMedia.asset}.svg`, `${pageMedia.asset}.html`, `${longPreludeAsset}.html`, `${dialedMedia.asset}.html`, `${docMedia.asset}.md`, `${editedDocMedia.asset}.md`, `${screenplayMedia.asset}.fountain`, `${videoMedia.asset}.webm`, `${videoMedia.asset}.preview.webp`].sort());
+  assert.deepEqual(fs.readdirSync(path.join(glimmervoidStatePath('whiteboards'), 'assets')).sort(), [`${media.asset}.png`, `${svgMedia.asset}.svg`, `${pageMedia.asset}.html`, `${longPreludeAsset}.html`, `${dialedMedia.asset}.html`, `${docMedia.asset}.md`, `${editedDocMedia.asset}.md`, `${screenplayMedia.asset}.fountain`, `${videoMedia.asset}.webm`, `${videoMedia.asset}.preview.webp`].sort());
 
   const unstored = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'login', fields: { media: { ...media, asset: 'f'.repeat(64) } } }] });
   assert.equal(unstored.status, 400);
@@ -982,7 +983,7 @@ test('a board file carries its board id, so importing it overwrites that board i
   const withoutSource = (elements: Record<string, Record<string, unknown>>) => Object.fromEntries(Object.entries(elements).map(([id, element]) => [id, element.media ? { ...element, media: { ...element.media as object, source: null } } : element]));
   assert.deepEqual(withoutSource(versionTwoCopy.board.elements), withoutSource(originalWithoutSheet), 'a version 2 file, its files keyed by asset id alone, still imports');
 
-  const exportCopy = path.join(fixture.tmpDir, 'whiteboards', 'exports', `${boardId}.glimmerboard`);
+  const exportCopy = path.join(glimmervoidStatePath('whiteboards'), 'exports', `${boardId}.glimmerboard`);
   assert.equal(fs.existsSync(exportCopy), true);
   assert.equal((await whiteboard(PLANNER_ID, { sub: 'delete', board: boardId })).status, 200);
   await waitFor(() => !fs.existsSync(exportCopy), 'a deleted board leaves no board file of it behind');

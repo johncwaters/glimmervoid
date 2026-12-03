@@ -17,7 +17,7 @@ import { renderTable } from './core/ascii-figure-core.ts';
 import { OWNED_COMMAND_SPECS, parseCommand } from './core/cli-spec-core.ts';
 import type { ParsedCommand } from './core/cli-spec-core.ts';
 import { decideConfigPath, glimmervoidHomeDir } from './core/config-path-core.ts';
-import { glimmervoidSecretPaths } from './secrets/core/secret-files-core.ts';
+import { secretPathsOf } from './glimmervoid-state.ts';
 import { normalizeRemoteConfig, resolveLocalPort, validateRemoteConfig } from './core/remote-config.ts';
 import { ENV_SECRET_BINDINGS, readEnvSecrets, withEnvSecrets, withoutEnvSecrets } from './core/config-secrets-core.ts';
 import {
@@ -248,7 +248,7 @@ function realPathOrSelf(candidatePath: string): string {
 }
 
 function readPlannedKeys(filePath: string, view: ConfigFileView): Record<string, unknown> {
-  const secretPaths = glimmervoidSecretPaths({ glimmervoidHome: glimmervoidHomeDir(os.homedir(), process.env), configPath: view.configPath }).map(realPathOrSelf);
+  const secretPaths = secretPathsOf({ glimmervoidHome: glimmervoidHomeDir(os.homedir(), process.env), configPath: view.configPath }).map(realPathOrSelf);
   const plannedRealPath = realPathOrSelf(filePath);
   if (secretPaths.some((secretPath) => plannedRealPath === secretPath || plannedRealPath.startsWith(`${secretPath}${path.sep}`))) throw new Error(`${filePath} is one of Glimmervoid's own secret files, so set --file never reads it`);
   let planned: unknown;

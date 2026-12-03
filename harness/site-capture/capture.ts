@@ -290,8 +290,8 @@ async function main(): Promise<void> {
     }
     const { port, reservedListener, configPath, isolatedHome } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [...projectPaths.values()], recordSessions: false });
     await seedCodemapSetups(isolatedHome, projectPaths, manifest.codemapModules);
-    if (manifest.boardSeed) await seedWhiteboard(configPath, path.resolve(manifestDirectory, manifest.boardSeed), projectPaths);
-    await settleStarHint(configPath);
+    if (manifest.boardSeed) await seedWhiteboard(path.resolve(manifestDirectory, manifest.boardSeed), projectPaths);
+    await settleStarHint();
     const isolatedConfig = z.record(z.string(), z.unknown()).parse(JSON.parse(await fs.readFile(configPath, 'utf8')));
     await writeJsonAtomic(configPath, { ...isolatedConfig, sessionMemoryReserveMB: replayAgentMemoryReserveMB });
     const mapPath = path.join(tempDirectory, 'replay-map.json');

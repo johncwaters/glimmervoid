@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { TraceRecord } from '../shared/contracts/trace.ts';
 import { MAX_REMEMBERED_SUBAGENTS } from './core/trace-tail-core.ts';
 import { createLaneLog } from './lanes/lane-log.ts';
-import { configSiblingPath } from './pairings-store.ts';
+import { glimmervoidStatePath } from './glimmervoid-state.ts';
 import { sessionUploadsDirectory } from './uploads-wiring.ts';
 import { pruneAgedFiles } from './prune-files.ts';
 import { errorMessage } from '../shared/text.ts';
@@ -24,7 +24,7 @@ const TRACE_RETAIN_DAYS = 7;
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 interface TraceWiringOptions {
-  configPath?: string | null;
+  stateRoot?: string;
   logger?: Pick<Console, 'log' | 'warn'> | null;
   debug?: boolean | (() => boolean);
   nowFn?: () => number;
@@ -53,7 +53,7 @@ async function pruneTraceFiles({
 }
 
 function createTraceWiring({
-  configPath = null,
+  stateRoot,
   logger = console,
   debug = false,
   nowFn = clock.nowMs,
@@ -61,7 +61,7 @@ function createTraceWiring({
   clearIntervalFn = DEFAULT_TIMER_FNS.clearIntervalFn,
   maxRememberedSubagents = MAX_REMEMBERED_SUBAGENTS,
 }: TraceWiringOptions = {}) {
-  const traceDirectory = configSiblingPath(configPath, 'traces');
+  const traceDirectory = glimmervoidStatePath('traces', stateRoot);
   const emitter = new EventEmitter();
   const bindingByGlimmervoidSessionId = new Map<string, TraceBinding>();
   const awaitingTranscriptByGlimmervoidSessionId = new Map<string, Record<string, unknown>>();
@@ -80,7 +80,7 @@ function createTraceWiring({
 
   const context: TraceWiringContext = {
     traceDirectory,
-    uploadsDirectoryOf: (glimmervoidSessionId) => sessionUploadsDirectory(configPath, glimmervoidSessionId),
+    uploadsDirectoryOf: (glimmervoidSessionId) => sessionUploadsDirectory(glimmervoidSessionId, stateRoot),
     emitter,
     laneLog,
     nowFn,

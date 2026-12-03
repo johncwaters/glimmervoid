@@ -19,6 +19,7 @@ import { DEVICE_PAIRING_PATH } from '../shared/contracts/watcher-link.ts';
 import { boundPort, closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
+import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 
 interface RemoteOnContext {
   tmpDir: string;
@@ -85,8 +86,8 @@ function backendDestroyedUpgrade(server: Server, port: number, requestPath: stri
 }
 
 async function pairDevice(): Promise<string> {
-  const { tmpDir, remotePort } = ctx();
-  const minted = createPairingsStore({ filePath: path.join(tmpDir, 'pairings.json') })
+  const { remotePort } = ctx();
+  const minted = createPairingsStore({ filePath: glimmervoidStatePath('pairings.json') })
     .mintPending({ name: 'reconnect test device' });
   assert.ok(minted, 'the store minted a pending pairing');
   const res = await fetch(`http://127.0.0.1:${remotePort}/pair/${minted.token}`, { redirect: 'manual' });

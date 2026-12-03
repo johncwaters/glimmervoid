@@ -20,6 +20,7 @@ import {
 import { classifyClaudeStartup, hasRunSettled, isRecordingClosed, validateRecordManifest } from './manifest-core.ts';
 import type { RecordManifest } from './manifest-core.ts';
 import { choiceSelection, selectionArgs } from '../../shared/agent-models-core.ts';
+import { glimmervoidStatePath } from '../../server/glimmervoid-state.ts';
 
 type RecordSession = RecordManifest['sessions'][number];
 type HarnessGlobalConfig = { hasCompletedOnboarding: boolean; hasRunUltrareview: boolean; lastOnboardingVersion?: string };
@@ -419,7 +420,7 @@ async function main(): Promise<void> {
     };
     await fs.writeFile(demoSettingsPath, `${JSON.stringify(demoSettings, null, 2)}\n`);
     const { port, reservedListener, configPath } = await prepareIsolatedEnvironment({ tempDirectory, repoRoots: [...projectPaths.values()], recordSessions: true });
-    if (manifest.boardSeed) await seedWhiteboard(configPath, path.resolve(manifestDirectory, manifest.boardSeed), projectPaths);
+    if (manifest.boardSeed) await seedWhiteboard(path.resolve(manifestDirectory, manifest.boardSeed), projectPaths);
     processNeedles = [tempDirectory, `127.0.0.1:${port}`];
     const wrapperDirectory = path.join(tempDirectory, 'bin');
     await fs.mkdir(wrapperDirectory);
@@ -446,7 +447,7 @@ async function main(): Promise<void> {
     const progressById = new Map<string, SessionProgress>();
     trackControlFrames(socket, progressById);
     const page = await openDashboard(port, { viewport: manifest.viewport });
-    const recordingsDirectory = path.join(path.dirname(configPath), 'recordings');
+    const recordingsDirectory = glimmervoidStatePath('recordings');
     const context: RecordContext = { page, socket, port, projectPaths, recordingsDirectory, outputDirectory, progressById, terminalSize: null, runCallLogPath };
     const sessionsToRecord = manifest.sessions.filter((session) => !options.onlySessionNames || options.onlySessionNames.has(session.name));
     if (sessionsToRecord.length === 0) throw new Error('--only matched no session in the manifest');

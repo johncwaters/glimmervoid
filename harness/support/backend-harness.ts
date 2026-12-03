@@ -5,6 +5,7 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import os from 'node:os';
 import { writeJsonAtomic } from '../../server/json-file.ts';
+import { glimmervoidStatePath } from '../../server/glimmervoid-state.ts';
 import { projectHookPayload } from '../../session/core/hook-payload-projection.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { HookPayload } from '../../shared/contracts/index.ts';
@@ -249,8 +250,8 @@ async function installApprovedProbePack(glimmervoidHome: string): Promise<void> 
   fs.writeFileSync(packsStatePath(glimmervoidHome), JSON.stringify({ approvedFingerprints: [read.pack.fingerprint] }));
 }
 
-async function waitForPackSessionFiles(configPath: string): Promise<void> {
-  const root = path.join(path.dirname(configPath), 'pack-session-files');
+async function waitForPackSessionFiles(): Promise<void> {
+  const root = glimmervoidStatePath('pack-session-files');
   const deadline = Date.now() + PROBE_STEP_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const folders = fs.existsSync(root) ? fs.readdirSync(root) : [];
@@ -262,7 +263,6 @@ async function waitForPackSessionFiles(configPath: string): Promise<void> {
 
 interface PackAgentProbe {
   session: Session;
-  configPath: string;
   hookRecords: ProbeHookRecord[];
   fixtureTarget: ProbeFixtureTarget;
   check: (label: string, condition: boolean) => void;
@@ -271,9 +271,9 @@ interface PackAgentProbe {
   startSession?: () => Promise<void>;
 }
 
-async function runPackAgentProbe({ session, configPath, hookRecords, fixtureTarget, check, answerWaiting, afterStart = async () => {}, startSession = () => session.start() }: PackAgentProbe): Promise<void> {
+async function runPackAgentProbe({ session, hookRecords, fixtureTarget, check, answerWaiting, afterStart = async () => {}, startSession = () => session.start() }: PackAgentProbe): Promise<void> {
   console.log('\npack-agent-context-skills:');
-  await waitForPackSessionFiles(configPath);
+  await waitForPackSessionFiles();
   session._initialPrompt = PACK_AGENT_PROBE_PROMPT;
   const scenarioStart = hookRecords.length;
   const outputOffset = session.getOutputOffset();
@@ -357,7 +357,7 @@ async function startPackMcpProbeServer(): Promise<PackMcpProbeServer> {
   };
 }
 
-async function runPackMcpProbe({ session, hookRecords, fixtureTarget, check, answerWaiting, afterStart = async () => {}, startSession = () => session.start() }: Omit<PackAgentProbe, 'configPath'>): Promise<void> {
+async function runPackMcpProbe({ session, hookRecords, fixtureTarget, check, answerWaiting, afterStart = async () => {}, startSession = () => session.start() }: PackAgentProbe): Promise<void> {
   console.log('\npack-mcp-servers:');
   const packServer = await startPackMcpProbeServer();
   const packServers = [{ name: PACK_MCP_PROBE_SERVER_NAME, url: packServer.url, secret: PACK_MCP_PROBE_SECRET_NAME }];

@@ -162,7 +162,7 @@ async function runProbe(tempDirectory: string): Promise<void> {
     }
     if (SHOULD_RUN_ONLY_PACK_AGENT_PROBE) {
       session._extraClaudeArgs = PERMISSION_PROMPTING_MODE_ARGS;
-      await runPackAgentProbe({ session, configPath, hookRecords, fixtureTarget, check, answerWaiting: pressEnter });
+      await runPackAgentProbe({ session, hookRecords, fixtureTarget, check, answerWaiting: pressEnter });
       check("the launch added each pack's skill workspace with --add-dir", launches.at(-1)?.args.includes("--add-dir") === true);
       return;
     }

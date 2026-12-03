@@ -116,8 +116,8 @@ function runPairCli({ isListing, revokeDeviceId, deviceName }: PairRequest): num
   const configuredRemote = normalizeRemoteConfig(config.remote);
   const localPort = resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: config.port, defaultPort: DEFAULT_CONFIG.port });
   const remote = { ...configuredRemote, port: configuredRemote.port ?? readBoundRemotePort(localPort) };
-  const store = createPairingsStore({ filePath: defaultPairingsPath(configPath) });
-  const seenStore = createSeenStore({ filePath: defaultSeenPath(configPath) });
+  const store = createPairingsStore({ filePath: defaultPairingsPath() });
+  const seenStore = createSeenStore({ filePath: defaultSeenPath() });
 
   if (isListing) return runList(store, seenStore);
   if (revokeDeviceId !== null) return runRevoke(store, revokeDeviceId);

@@ -8,7 +8,6 @@ import { createRemoteAuth } from '../remote-auth.ts';
 interface BackendTrustDependencies {
   localPort: number;
   remoteConfig: unknown;
-  configPath: string;
   env: NodeJS.ProcessEnv;
 }
 
@@ -45,8 +44,8 @@ function createBackendTrust(dependencies: BackendTrustDependencies): BackendTrus
   const remoteAuth = createRemoteAuth({
     remote,
     remoteListenerPort,
-    pairingsStore: createPairingsStore({ filePath: defaultPairingsPath(dependencies.configPath) }),
-    seenStore: createSeenStore({ filePath: defaultSeenPath(dependencies.configPath) }),
+    pairingsStore: createPairingsStore({ filePath: defaultPairingsPath() }),
+    seenStore: createSeenStore({ filePath: defaultSeenPath() }),
   });
 
   function tokenMatches(presented: unknown): boolean {

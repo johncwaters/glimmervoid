@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { configSiblingPath } from './pairings-store.ts';
+import { glimmervoidStatePath } from './glimmervoid-state.ts';
 import { pruneAgedFiles } from './prune-files.ts';
 import { pruneLeftoverSessionTempFolders } from './session-temp/session-temp.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../shared/timer-deps.ts';
@@ -37,17 +37,17 @@ async function removeRetiredShownFiles(shownRoot: string): Promise<void> {
 }
 
 function createUploadsWiring({
-  configPath,
+  stateRoot,
   liveSessionIds,
   setIntervalFn = DEFAULT_TIMER_FNS.setIntervalFn,
   clearIntervalFn = DEFAULT_TIMER_FNS.clearIntervalFn,
 }: {
-  configPath: string | null;
+  stateRoot?: string;
   liveSessionIds: () => Set<string>;
   setIntervalFn?: SetIntervalFn;
   clearIntervalFn?: ClearIntervalFn;
 }) {
-  const uploadsRoot = uploadsRootOf(configPath);
+  const uploadsRoot = uploadsRootOf(stateRoot);
   let timer: NodeJS.Timeout | null = null;
   async function prune(): Promise<void> {
     const retainedSessionIds = liveSessionIds();
@@ -66,7 +66,7 @@ function createUploadsWiring({
     await prune();
     timer = setIntervalFn(() => { void prune(); }, PRUNE_INTERVAL_MS);
     unrefTimer(timer);
-    await removeRetiredShownFiles(configSiblingPath(configPath, RETIRED_SHOWN_FOLDER_NAME));
+    await removeRetiredShownFiles(glimmervoidStatePath(RETIRED_SHOWN_FOLDER_NAME, stateRoot));
   }
   function stop(): void {
     if (!timer) return;
@@ -76,12 +76,12 @@ function createUploadsWiring({
   return { start, stop, prune };
 }
 
-function uploadsRootOf(configPath: string | null | undefined): string {
-  return configSiblingPath(configPath, 'uploads');
+function uploadsRootOf(stateRoot?: string): string {
+  return glimmervoidStatePath('uploads', stateRoot);
 }
 
-function sessionUploadsDirectory(configPath: string | null | undefined, sessionId: string): string {
-  return path.join(uploadsRootOf(configPath), sessionId);
+function sessionUploadsDirectory(sessionId: string, stateRoot?: string): string {
+  return path.join(uploadsRootOf(stateRoot), sessionId);
 }
 
 export { createUploadsWiring, sessionUploadsDirectory };

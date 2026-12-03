@@ -10,7 +10,7 @@ import { createTelegramOutbox } from '../../notifications/telegram-outbox.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { ControlBroadcast, ControlConnectionHandler } from './backend-websockets.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
-import { configSiblingPath } from '../pairings-store.ts';
+import { glimmervoidStatePath } from '../glimmervoid-state.ts';
 import { sendTelegramMessage } from '../telegram-transport.ts';
 import { telegramSetupWarning, telegramTestRefusal } from '../core/telegram-delivery-core.ts';
 import type { TelegramDeliveryStatus } from '../../shared/contracts/control-messages.ts';
@@ -86,7 +86,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
   }
 
   const telegramOutbox = createTelegramOutbox({
-    filePath: configSiblingPath(configStore.configPath, 'telegram-outbox.json'),
+    filePath: glimmervoidStatePath('telegram-outbox.json'),
     recordOutcome,
     send: (entry) => sendAndRecordTelegram(entry.text),
   });

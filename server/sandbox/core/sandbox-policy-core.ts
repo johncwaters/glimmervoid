@@ -55,7 +55,7 @@ interface GitRepositoryLayout {
 interface SandboxPolicyInput {
   homeDir: string;
   glimmervoidHome: string;
-  configFolder: string;
+  stateRoot: string;
   secretPaths: readonly string[];
   agent: string;
   accountFolder: string | null;
@@ -119,7 +119,7 @@ function worktreeDeniedWrites(worktree: string): string[] {
 
 function buildSrtSettings(input: SandboxPolicyInput): SrtSettings {
   const underHome = (relativePath: string) => path.join(input.homeDir, relativePath);
-  const glimmervoidFolders = [...new Set([input.glimmervoidHome, input.configFolder])];
+  const glimmervoidFolders = [...new Set([input.glimmervoidHome, input.stateRoot])];
   const underGlimmervoidFolders = (relativePaths: readonly string[]) => glimmervoidFolders.flatMap((folder) => relativePaths.map((relativePath) => path.join(folder, relativePath)));
   const ownHomePaths = AGENT_HOME_PATHS_BY_AGENT[input.agent] ?? [];
   const otherAgentHomePaths = Object.entries(AGENT_HOME_PATHS_BY_AGENT).flatMap(([agent, homePaths]) => agent === input.agent ? [] : homePaths.filter((homePath) => !ownHomePaths.includes(homePath)));

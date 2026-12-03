@@ -30,7 +30,7 @@ function commitFile(worktreeDir: string, fileName: string): string {
 
 async function askWhy(target: string, cwd: string, configPath: string): Promise<{ answer: string; subcommands: string[] }> {
   const { runGitFn, subcommands } = countingGit();
-  const lookup = await lookupWhy({ target, cwd, configPath, runGitFn });
+  const lookup = await lookupWhy({ target, cwd, stateRoot: path.dirname(configPath), runGitFn });
   assert.ok(lookup.ok, lookup.ok ? '' : lookup.error);
   return { answer: lookup.text, subcommands };
 }
@@ -134,7 +134,7 @@ test('capture spends no git call on an unmoved HEAD, and why finds the session o
     await commitSessions.noteHeadChange({ ...change, sessionId: 'session-3', agent: 'codex', baseRef: 'main~1', headSha: secondSha });
     const originalAfterRecapture = await askWhy(firstSha, repoDir, elsewhereConfigPath);
     assert.ok(originalAfterRecapture.answer.endsWith(sharedSessionLine), originalAfterRecapture.answer);
-    const missingStore = await lookupWhy({ target: 'base.txt:1', cwd: worktreeDir, configPath: elsewhereConfigPath });
+    const missingStore = await lookupWhy({ target: 'base.txt:1', cwd: worktreeDir, stateRoot: path.dirname(elsewhereConfigPath) });
     assert.ok(!missingStore.ok && missingStore.status === 404);
     assert.match(missingStore.error, /no commit-session records for this repository at .*elsewhere/);
 

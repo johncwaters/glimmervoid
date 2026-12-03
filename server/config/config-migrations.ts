@@ -483,4 +483,19 @@ function renameEmailNamedAccounts(config: GlimmervoidConfig): string | null {
   return `[config] Renamed ${newLabels.length} agent account${newLabels.length === 1 ? '' : 's'} named by an email to ${newLabels.join(', ')}.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, renameEmailNamedAccounts };
+function isInsideFolder(folder: string, candidate: string): boolean {
+  const relativePath = path.relative(folder, candidate);
+  return relativePath !== '' && !relativePath.startsWith('..') && !path.isAbsolute(relativePath);
+}
+
+function pointAccountsAtMovedFolders(config: GlimmervoidConfig, { movedFrom, movedTo, folderExists }: { movedFrom: string; movedTo: string; folderExists: (folder: string) => boolean }): string | null {
+  if (path.resolve(movedFrom) === path.resolve(movedTo)) return null;
+  const accounts = config.agentAccounts ?? [];
+  const movedFolderOf = (folder: string) => path.join(movedTo, path.relative(movedFrom, folder));
+  const movedAccounts = accounts.filter((account) => isInsideFolder(movedFrom, account.folder) && folderExists(movedFolderOf(account.folder)));
+  if (movedAccounts.length === 0) return null;
+  config.agentAccounts = accounts.map((account) => movedAccounts.includes(account) ? { ...account, folder: movedFolderOf(account.folder) } : account);
+  return `[config] Pointed ${movedAccounts.length} agent account${movedAccounts.length === 1 ? '' : 's'} at ${movedTo}, where the login folders moved.`;
+}
+
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

@@ -94,7 +94,7 @@ async function launchSandboxedProbe(probeSource: string, probeArguments: (run: O
   const settings = buildSrtSettings({
     homeDir,
     glimmervoidHome,
-    configFolder: glimmervoidHome,
+    stateRoot: glimmervoidHome,
     secretPaths: [],
     agent: 'claude-code',
     accountFolder: null,

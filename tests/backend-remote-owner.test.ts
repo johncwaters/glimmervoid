@@ -13,6 +13,7 @@ import { createPairingsStore } from '../server/pairings-store.ts';
 import { closeServer, listenOnLoopback, reserveFreePort } from './helpers/http-server.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { settleBackendShutdown } from './helpers/lanes.ts';
+import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
 
 const OWNER_LOGIN = 'owner@example.com';
 const OWNER_HEADERS = { 'Tailscale-User-Login': OWNER_LOGIN };
@@ -39,7 +40,7 @@ function remoteUrl(requestPath: string): string {
 }
 
 async function pairOwnerDevice(): Promise<string> {
-  const minted = createPairingsStore({ filePath: path.join(ctx().tmpDir, 'pairings.json') })
+  const minted = createPairingsStore({ filePath: glimmervoidStatePath('pairings.json') })
     .mintPending({ name: 'owner device' });
   assert.ok(minted, 'the store minted a pending pairing');
   const res = await fetch(remoteUrl(`/pair/${minted.token}`), { redirect: 'manual', headers: OWNER_HEADERS });

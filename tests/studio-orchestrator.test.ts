@@ -168,7 +168,7 @@ test('the sandbox of the Orchestrator lets it write its Studio home and read a r
   const { filesystem } = buildSrtSettings({
     homeDir: path.join(root, 'home'),
     glimmervoidHome,
-    configFolder: glimmervoidHome,
+    stateRoot: glimmervoidHome,
     secretPaths: [],
     agent: 'claude-code',
     accountFolder: null,

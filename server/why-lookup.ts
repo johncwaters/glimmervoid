@@ -9,7 +9,7 @@ import {
 import type { CommitSessionRecord } from '../shared/contracts/commit-session.ts';
 import type { GitRunner } from './commit-sessions.ts';
 import { runGit } from './git/git-exec.ts';
-import { configSiblingPath } from './pairings-store.ts';
+import { glimmervoidStatePath } from './glimmervoid-state.ts';
 
 const TRACES_FOLDER_NAME = 'traces';
 const UNCOMMITTED_SHA = /^0{40}$/;
@@ -20,7 +20,7 @@ type WhyLookup = { ok: true; text: string } | { ok: false; status: 400 | 404; er
 interface WhyLookupOptions {
   target: string;
   cwd: string;
-  configPath: string | null;
+  stateRoot?: string;
   runGitFn?: GitRunner;
 }
 
@@ -61,7 +61,7 @@ async function findLocalRecord(storeText: string, sha: string, patchIdOfCommit: 
   return patchId ? findRecord(storeText, { patchId }) : null;
 }
 
-async function lookupWhy({ target: targetArgument, cwd: sessionDirectory, configPath, runGitFn = runGit }: WhyLookupOptions): Promise<WhyLookup> {
+async function lookupWhy({ target: targetArgument, cwd: sessionDirectory, stateRoot, runGitFn = runGit }: WhyLookupOptions): Promise<WhyLookup> {
   const target = parseWhyTarget(targetArgument);
   if ('error' in target) return { ok: false, status: 400, error: target.error };
   const cwd = 'file' in target ? path.dirname(path.resolve(sessionDirectory, target.file)) : sessionDirectory;
@@ -70,7 +70,7 @@ async function lookupWhy({ target: targetArgument, cwd: sessionDirectory, config
   const blamed = await blamedCommit(target, cwd, runGitFn);
   if ('failure' in blamed) return { ok: false, status: 404, error: blamed.failure };
   if ('uncommittedLocation' in blamed) return { ok: true, text: `${blamed.uncommittedLocation}\nnot committed yet` };
-  const storeRoot = configSiblingPath(configPath, COMMIT_SESSIONS_FOLDER_NAME);
+  const storeRoot = glimmervoidStatePath(COMMIT_SESSIONS_FOLDER_NAME, stateRoot);
   const storePath = storePathFor(storeRoot, gitCommonDirectory);
   const storeText = await fs.promises.readFile(storePath, 'utf8').catch(() => '');
   const { sha, committedAt } = blamed.commit;

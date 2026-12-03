@@ -9,7 +9,7 @@ import path from 'node:path';
 import { customAgentFingerprint, resolveAdapter, setCustomAgents } from '../../session/adapters/index.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { HintedCommand } from '../../session/core/session-routes.ts';
-import { ABORT_CONFIG_SAVE, createConfigStore, DEFAULT_CONFIG, generateProjectId, ensureProjectIds, glimmervoidHomeDir } from '../config-store.ts';
+import { ABORT_CONFIG_SAVE, createConfigStore, DEFAULT_CONFIG, generateProjectId, ensureProjectIds, glimmervoidHomeDir, resolveConfigPath } from '../config-store.ts';
 import { reconcileOwnedPaths } from '../owned-paths-ledger.ts';
 import type { GlimmervoidConfig } from '../config-store.ts';
 import { createLifecycle } from '../server-lifecycle.ts';
@@ -106,7 +106,7 @@ import { createDirector, isStudioSession } from '../board-session/director.ts';
 import { createStudioPrCards } from '../board-session/studio-pr-cards.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import { createSessionDocsWiring } from '../session/session-docs-wiring.ts';
-import { configSiblingPath } from '../pairings-store.ts';
+import { glimmervoidStatePath, prepareConfigFolder } from '../glimmervoid-state.ts';
 import { COMMIT_SESSIONS_FOLDER_NAME, PROVENANCE_WRITER_FILE_NAME, createCommitSessions, createProvenanceWriterId } from '../commit-sessions.ts';
 import { buildSettingsPayload, startLiveSettingsSources } from '../settings-payload.ts';
 import { onTeamReviewEnvironmentChanged } from '../github/team-review-environment.ts';
@@ -170,6 +170,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     glimmervoid?: { posthogReleaseId?: unknown };
   };
 
+  prepareConfigFolder({ configPath: resolveConfigPath(), glimmervoidHome: glimmervoidHomeDir() });
   const configStore = createConfigStore({ settingsDefaults, readTelemetryInstallId: () => telemetry.currentInstallId() });
   const { config } = configStore;
   setOperatorTimezoneSource(() => config.operatorTimezone);
@@ -186,7 +187,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const trust = createBackendTrust({
     localPort: port,
     remoteConfig: config.remote,
-    configPath: configStore.configPath,
     env: process.env,
   });
   const {
@@ -395,7 +395,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     return studioRepoPath === null ? null : codemap.mapBoardIdOfRepo(studioRepoPath);
   };
   const whiteboards = createWhiteboardWiring({
-    boardsRoot: configSiblingPath(configStore.configPath, WHITEBOARDS_FOLDER_NAME),
+    boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     broadcastControl: broadcastControlFromWebSockets,
     reportBoardOpened: (report) => telemetry.capture('board_opened', report),
     codeContextOf: (sessionId) => {
@@ -411,7 +411,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     drawPage: createPageDrawer({ servePageFile: (request, response, assetId, memberPath) => serveBoardPageFile(request, response, whiteboards.assets, assetId, memberPath) }),
   });
   const studioRepos = createStudioReposStore({ filePath: path.join(glimmervoidHomeDir(), 'studio-repos.json'), logger: console });
-  const codemap = createCodemapService({ detectDefaultBranch: (probe) => assembledGitWorkspace.detectDefaultBranch(probe), whiteboards, mapBoardFilePath: configSiblingPath(configStore.configPath, 'codemap-board.json'), perRepoMapBoardsFilePath: configSiblingPath(configStore.configPath, 'codemap-boards.json'), areas: studioRepos, isMappedDir: (repoDir) => repoDir !== studioHomeDir(), isAreaIdle: (repoDir) => !allLiveSessions().some((session) => branchParentIdOf(session.parent) !== null && session.path === repoDir && !session._destroyed), configuredMainlineBranch: () => configuredIntegrationBranch(configStore.config), homeDir: glimmervoidHomeDir(),
+  const codemap = createCodemapService({ detectDefaultBranch: (probe) => assembledGitWorkspace.detectDefaultBranch(probe), whiteboards, mapBoardFilePath: glimmervoidStatePath('codemap-board.json'), perRepoMapBoardsFilePath: glimmervoidStatePath('codemap-boards.json'), areas: studioRepos, isMappedDir: (repoDir) => repoDir !== studioHomeDir(), isAreaIdle: (repoDir) => !allLiveSessions().some((session) => branchParentIdOf(session.parent) !== null && session.path === repoDir && !session._destroyed), configuredMainlineBranch: () => configuredIntegrationBranch(configStore.config), homeDir: glimmervoidHomeDir(),
     changesOfSession: async (sessionId) => {
       const session = getSessionAny(sessionId);
       if (!session) return null;
@@ -432,7 +432,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
   });
   const reviews = createReviewWiring({
-    reviewsRoot: configSiblingPath(configStore.configPath, REVIEWS_FOLDER_NAME),
+    reviewsRoot: glimmervoidStatePath(REVIEWS_FOLDER_NAME),
     broadcastControl: broadcastControlFromWebSockets,
     findSession: (sessionId) => getSessionAny(sessionId),
   });
@@ -499,7 +499,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     return sessions.get(id) || agentSessions.get(id) || null;
   }
 
-  const provenanceWriterId = createProvenanceWriterId(configSiblingPath(configStore.configPath, PROVENANCE_WRITER_FILE_NAME), console);
+  const provenanceWriterId = createProvenanceWriterId(glimmervoidStatePath(PROVENANCE_WRITER_FILE_NAME), console);
   let githubAppGrantsOfLink: GithubAppGrants = NO_GITHUB_APP_GRANTS;
   const githubAppGrants: GithubAppGrants = {
     tokenFor: (owner) => githubAppGrantsOfLink.tokenFor(owner),
@@ -652,7 +652,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       previewPackPage: (packDir) => boardPackPreviews.pageFor(packDir, path.basename(packDir)),
     },
     whiteboards,
-    lookupWhy: (request) => lookupWhy({ ...request, configPath: configStore.configPath }),
+    lookupWhy: (request) => lookupWhy(request),
     reviewComments: reviews,
     repoClones: assembledGitWorkspace,
     secrets: secretsBroker,
@@ -661,8 +661,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     wargames: laneAssembly.wargames,
     startWargames: (spec, permissions) => (wargamesLauncher ? wargamesLauncher.start(spec, permissions) : Promise.resolve({ ok: false as const, error: 'Wargames is not running' })),
     startBranch: (request) => (branchLauncher ? branchLauncher.spawn(request) : Promise.resolve({ ok: false as const, error: 'Studio branches are not running' })),
-    wakesFilePath: configSiblingPath(configStore.configPath, 'wakes.json'),
-    memoryFilePath: configSiblingPath(configStore.configPath, 'memory.json'),
+    wakesFilePath: glimmervoidStatePath('wakes.json'),
+    memoryFilePath: glimmervoidStatePath('memory.json'),
     fileClaims,
     sessionPreviews,
     verification,
@@ -698,7 +698,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     loopGuard,
     reactions,
     commitSessions: createCommitSessions({
-      storeRoot: configSiblingPath(configStore.configPath, COMMIT_SESSIONS_FOLDER_NAME),
+      storeRoot: glimmervoidStatePath(COMMIT_SESSIONS_FOLDER_NAME),
       logger: console,
       writerIdFn: provenanceWriterId,
       unsignedCommitNotices: createUnsignedCommitNotices({ store: hostSigningKeys, notify: (name, category, message) => { notificationManager.trigger(name, category, message); } }),
@@ -783,7 +783,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     logger: console,
   });
   moveStudioToOneOrchestrator({ config, configStore, studioHome: studioHomeDir(), studioReposFilePath: path.join(glimmervoidHomeDir(), 'studio-repos.json'), logger: console });
-  migrateStudioToAcp({ config, configStore, tracesDir: configSiblingPath(configStore.configPath, 'traces'), logger: console });
+  migrateStudioToAcp({ config, configStore, tracesDir: glimmervoidStatePath('traces'), logger: console });
   void codemap.removePerRepoMapBoards();
   sessionRegistry.initialize();
   const reconcileProjectsOnReload = sessionRegistry.applyConfigReload;
@@ -961,14 +961,14 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const awakeUsageAlerts = startAwakeUsageAlerts({
     readAwakeUsage: watcherLink.readAwakeUsage,
     notify: (name, category, message) => { notificationManager.trigger(name, category, message); },
-    statePath: configSiblingPath(configStore.configPath, 'awake-usage-alerts.json'),
+    statePath: glimmervoidStatePath('awake-usage-alerts.json'),
   });
   watcherLink.whenLinked(awakeUsageAlerts.check);
   const githubConnectionAlerts = startGithubConnectionAlerts({
     githubConnection,
     noticeOfKeyGoneFromGithub: commitSigning.noticeOfKeyGoneFromGithub,
     notify: (name, category, message) => { notificationManager.trigger(name, category, message); },
-    statePath: configSiblingPath(configStore.configPath, 'github-connection-alerts.json'),
+    statePath: glimmervoidStatePath('github-connection-alerts.json'),
   });
   watcherLink.whenLinked(githubConnectionAlerts.check);
   const diskAlerts = startDiskAlerts({

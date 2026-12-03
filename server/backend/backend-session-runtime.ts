@@ -8,8 +8,8 @@ import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-con
 import type { ControlBroadcast } from './backend-websockets.ts';
 import type { ConfigStore, GlimmervoidConfig, ProjectEntry } from '../config-store.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
-import { configSiblingPath } from '../pairings-store.ts';
-import { HOST_SIGNING_KEY_FOLDER_NAME } from '../secrets/core/secret-files-core.ts';
+import { glimmervoidStatePath } from '../glimmervoid-state.ts';
+import { HOST_SIGNING_KEY_FOLDER_NAME } from '../core/glimmervoid-state-core.ts';
 import { resolveHookTools } from '../hook-tools.ts';
 import { createSessionFactory } from '../session/session-factory.ts';
 import type { SessionIsolation } from '../session/session-factory.ts';
@@ -63,8 +63,8 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   } catch {}
 
   const cliLaunch = selfLaunch('cli');
-  const shimBinDir = configSiblingPath(dependencies.configStore.configPath, 'bin');
-  const ghShimBinDir = configSiblingPath(dependencies.configStore.configPath, 'gh-bin');
+  const shimBinDir = glimmervoidStatePath('bin');
+  const ghShimBinDir = glimmervoidStatePath('gh-bin');
   const { ownsHome } = dependencies;
   const ensureCommitSigningProgram = () => installCommitSigningShim({ binDir: shimBinDir, cliLaunch, ownsHome, log: dependencies.logger });
   const ensureGitCredentialProgram = () => installGitCredentialShim({ binDir: shimBinDir, cliLaunch, ownsHome, log: dependencies.logger });
@@ -72,7 +72,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   const commitSigningProgram = ensureCommitSigningProgram();
   const gitCredentialProgram = ensureGitCredentialProgram();
   const ghShimDir = ensureGhShimDir();
-  const hostSigningKeys = createHostSigningKeyStore({ folder: configSiblingPath(dependencies.configStore.configPath, HOST_SIGNING_KEY_FOLDER_NAME) });
+  const hostSigningKeys = createHostSigningKeyStore({ folder: glimmervoidStatePath(HOST_SIGNING_KEY_FOLDER_NAME) });
   const sshSigner = commitSigningProgram ? createSshSigner({ hostSigningKeys }) : null;
   const launchAgentCommand = (agent: string, agentArgs: string[]) => {
     const adapter = getAdapter(agent);
@@ -82,7 +82,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     return { ...command, env: adapter.buildEnv(process.env, null) };
   };
   const agentAccounts = createAgentAccounts({
-    accountsRoot: configSiblingPath(dependencies.configStore.configPath, 'agent-accounts'),
+    accountsRoot: glimmervoidStatePath('agent-accounts'),
     configStore: dependencies.configStore,
     launchFor: launchAgentCommand,
     liveSessionNamesUsing: dependencies.liveSessionNamesUsing,
@@ -92,7 +92,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   void agentAccounts.refresh();
   let terminalColors: TerminalColors = DEFAULT_TERMINAL_COLORS;
   const setTerminalColors = (colors: TerminalColors) => { terminalColors = colors; };
-  const packSessionFiles = createPackSessionFiles({ root: configSiblingPath(dependencies.configStore.configPath, 'pack-session-files') });
+  const packSessionFiles = createPackSessionFiles({ root: glimmervoidStatePath('pack-session-files') });
   const sessionSandbox = createSessionSandbox({
     platform: process.platform,
     glimmervoidHome: glimmervoidHomeDir(),

@@ -8,8 +8,7 @@ import { runCommandSafely } from '../child-process-safe.ts';
 import { resolveAdapter } from '../../session/adapters/index.ts';
 import { runGit } from '../git/git-exec.ts';
 import { writeTextAtomic } from '../json-file.ts';
-import { configSiblingPath } from '../pairings-store.ts';
-import { glimmervoidSecretPaths } from '../secrets/core/secret-files-core.ts';
+import { glimmervoidStatePath, glimmervoidStateRootOf, secretPathsOf } from '../glimmervoid-state.ts';
 import { isPathInside } from '../../shared/paths.ts';
 import { errorMessage } from '../../shared/text.ts';
 import type { PrepareSandbox, SandboxLaunchFacts } from '../../session/sessions.ts';
@@ -164,7 +163,7 @@ async function existingRealPaths(filePaths: readonly string[]): Promise<string[]
 }
 
 async function modelLoginEntriesOf(dependencies: SessionSandboxDependencies, sessionAccountFolder: string | null): Promise<string[]> {
-  const ownedAccountFolders = await childFoldersOf(configSiblingPath(dependencies.configPath, 'agent-accounts'));
+  const ownedAccountFolders = await childFoldersOf(glimmervoidStatePath('agent-accounts'));
   const accountFolders = [...new Set([...ownedAccountFolders, ...dependencies.getAgentAccountFolders(), ...(sessionAccountFolder === null ? [] : [sessionAccountFolder])])];
   return everyModelLoginEntry(process.env, os.homedir(), accountFolders);
 }
@@ -313,8 +312,8 @@ async function launchWithin(dependencies: SessionSandboxDependencies, sessionTem
   const settings = buildSrtSettings({
     homeDir: os.homedir(),
     glimmervoidHome: dependencies.glimmervoidHome,
-    configFolder: path.dirname(dependencies.configPath),
-    secretPaths: [...glimmervoidSecretPaths({ glimmervoidHome: dependencies.glimmervoidHome, configPath: dependencies.configPath }), ...hiddenLoginEntries, ...sessionBusFilesToHide()],
+    stateRoot: glimmervoidStateRootOf({ configPath: dependencies.configPath, glimmervoidHome: dependencies.glimmervoidHome }),
+    secretPaths: [...secretPathsOf({ glimmervoidHome: dependencies.glimmervoidHome, configPath: dependencies.configPath }), ...hiddenLoginEntries, ...sessionBusFilesToHide()],
     agent: facts.agent,
     accountFolder: facts.accountFolder,
     ...sealedLoginHomes,

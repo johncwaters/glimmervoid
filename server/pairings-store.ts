@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { glimmervoidHomeDir } from './config-store.ts';
-import { PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME } from './secrets/core/secret-files-core.ts';
+import { glimmervoidStatePath } from './glimmervoid-state.ts';
+import { PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME } from './core/glimmervoid-state-core.ts';
 import { watchPath } from './path-watch.ts';
 import {
   decideRedemption, hashSecret, mintDeviceCredential, mintPairingToken,
@@ -75,17 +75,12 @@ function emptyDoc(): PairingsDocument {
   return { version: 1, pending: [], devices: [] };
 }
 
-function configSiblingPath(configPath: string | null | undefined, name: string): string {
-  if (configPath) return path.join(path.dirname(configPath), name);
-  return path.join(glimmervoidHomeDir(), name);
+function defaultPairingsPath(): string {
+  return glimmervoidStatePath(PAIRINGS_FILENAME);
 }
 
-function defaultPairingsPath(configPath?: string | null): string {
-  return configSiblingPath(configPath, PAIRINGS_FILENAME);
-}
-
-function defaultSeenPath(configPath?: string | null): string {
-  return configSiblingPath(configPath, PAIRINGS_SEEN_FILENAME);
+function defaultSeenPath(): string {
+  return glimmervoidStatePath(PAIRINGS_SEEN_FILENAME);
 }
 
 function coerceDoc(parsed: unknown): PairingsDocument {
@@ -339,7 +334,6 @@ function createSeenStore({
 
 export {
   REVOCATION_PROPAGATION_SECONDS,
-  configSiblingPath,
   createPairingsStore,
   createSeenStore,
   defaultPairingsPath,

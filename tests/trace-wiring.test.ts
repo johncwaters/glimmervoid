@@ -61,7 +61,7 @@ function createHarness(
 ) {
   const timers: { fn: () => void; ms: number }[] = [];
   const wiring = createTraceWiring({
-    configPath: path.join(configDirectory, 'config.json'),
+    stateRoot: configDirectory,
     logger,
     debug,
     nowFn: () => nowMs,
