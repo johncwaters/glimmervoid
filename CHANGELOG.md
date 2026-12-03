@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Pictures, pages and videos an agent shows sit right on the board.** A shown HTML page, image or video now lands with no card frame and no filename header: its caption, or the page title, is a small label above it. Turn Borderless off in the inspector to get the card back, and showing the file again keeps your choice. Markdown, sheets, decks and screenplays keep their card.
+- **A borderless page has no dark rectangle behind it.** The board's dots show through a frameless page that leaves its background unset, and a page that paints its own background keeps it.
+- **Small drawings fill their box.** An HTML page whose content is much smaller than its box is scaled up, up to three times, and centred, so a little sketch reads without opening it. A page taller or wider than its box still scrolls at its own size.
+- **Plain HTML pages look designed.** Headings, lists, tables, quotes and code in a page with no styles of its own now get the board's type and colours.
+- **Agents draw plans and context instead of writing them out.** Agents are told to put plans and context on the board as tables, step chains and drawings and to keep prose in chat; showing a Markdown file that is all prose still works, and the agent is reminded to draw it next time unless it is a draft for you.
+- **Hovering a borderless box outlines it**, so you can see what you are about to pick.
+
 ## [0.70.0] - 2026-12-03
 
 ### Added

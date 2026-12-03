@@ -571,10 +571,15 @@ interface CardOwner {
   name: string;
 }
 
-function shownCardFields(card: ShownCard): { title: string; caption: string | null; media: BoxMedia } {
+const VISUAL_MEDIA_KINDS: ReadonlySet<BoxMedia['kind']> = new Set(['page', 'image', 'video']);
+
+type ShownCardFields = { title: string; lines: { text: string }[] | null; media: BoxMedia; look: { borderless?: true; textSize?: 'S' }; isTitleKeptOnReshow: boolean };
+
+function shownCardFields(card: ShownCard): ShownCardFields {
   const caption = card.caption?.slice(0, WHITEBOARD_LIMITS.line) ?? null;
-  const title = card.title.slice(0, WHITEBOARD_LIMITS.title);
-  return { title, caption, media: { ...card.media, alt: caption ?? card.title.slice(0, WHITEBOARD_LIMITS.line) } };
+  const media = { ...card.media, alt: caption ?? card.title.slice(0, WHITEBOARD_LIMITS.line) };
+  if (VISUAL_MEDIA_KINDS.has(card.media.kind)) return { title: (caption ?? card.title).slice(0, WHITEBOARD_LIMITS.title), lines: null, media, look: { borderless: true, textSize: 'S' }, isTitleKeptOnReshow: caption === null };
+  return { title: card.title.slice(0, WHITEBOARD_LIMITS.title), lines: caption === null ? null : [{ text: caption }], media, look: {}, isTitleKeptOnReshow: false };
 }
 
 function showingSessionIdOf(element: Element | undefined): string | null {
@@ -704,21 +709,21 @@ function sessionFrameOp(board: Board, owner: CardOwner, newBoxId: string): Op | 
 function shownBoxOp(board: Board, context: ShowPlacementContext, card: ShownCard, owner: CardOwner): ShownBoxOp {
   const sameFileBoxId = familyBoxShowingSameFile(board, card, owner.id, context.isFamily);
   if (sameFileBoxId !== null) {
-    const { title, caption, media } = shownCardFields(card);
-    const captionFields = caption === null ? {} : { lines: [{ text: caption }] };
+    const { title, lines, media, isTitleKeptOnReshow } = shownCardFields(card);
     const nearFields = card.near === null ? {} : { place: { near: card.near } };
-    const fields = { title, media, ...captionFields, ...nearFields };
+    const fields = { media, ...(isTitleKeptOnReshow ? {} : { title }), ...(lines === null ? {} : { lines }), ...nearFields };
     return { ok: true, op: { op: 'set', id: sameFileBoxId, fields }, frameOp: null, boxId: sameFileBoxId, isUpdate: true };
   }
   const lastShownNumber = Math.max(0, ...shownBoxNumbers(board));
   const boxId = `shown-${lastShownNumber + 1}`;
-  const { title, caption, media } = shownCardFields(card);
+  const { title, lines, media, look } = shownCardFields(card);
   const placement = card.near === null ? { at: newShownCardPoint(board, context, media, lastShownNumber) } : { near: card.near };
   const box = BoxInput.safeParse({
     kind: 'box',
     id: boxId,
     title,
-    lines: caption ? [{ text: caption }] : [],
+    lines: lines ?? [],
+    ...look,
     media,
     width: SHOWN_BOX_WIDTH,
     place: placement,
@@ -792,7 +797,7 @@ function wordyCardRefusalOf(boardBefore: Board, afterById: ReadonlyMap<string, E
     if (isTextUnchanged(element, boardBefore.elements.get(boxId))) continue;
     const words = cardWordsOf(element);
     if (words <= CARD_WORD_LIMIT) continue;
-    return `box ${boxId} holds ${words} words; a card holds one idea in ${CARD_WORD_LIMIT} words or fewer with an icon, so split it into cards wired together with short labels, or show the explanation as a Markdown document`;
+    return `box ${boxId} holds ${words} words; a card holds one idea in ${CARD_WORD_LIMIT} words or fewer with an icon, so split it into cards wired together with short labels, or draw it as a table or an HTML page with show`;
   }
   return null;
 }

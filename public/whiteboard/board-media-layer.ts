@@ -244,7 +244,16 @@ function themeColorsOf(styleSource: Element): Record<string, string> {
 }
 
 function postTheme(frame: HTMLIFrameElement, styleSource: Element): void {
-  frame.contentWindow?.postMessage({ type: BOARD_PAGE_THEME_MESSAGE, colors: themeColorsOf(styleSource) }, '*');
+  const isSeeThrough = frame.closest('.is-transparent') !== null;
+  const colors = { ...themeColorsOf(styleSource), ...(isSeeThrough ? { 'page-background': 'transparent' } : {}) };
+  frame.contentWindow?.postMessage({ type: BOARD_PAGE_THEME_MESSAGE, colors }, '*');
+}
+
+function markTransparent(placed: Pick<PlacedPage, 'node' | 'frame'>, isTransparent: boolean): void {
+  if (placed.node.classList.contains('is-transparent') === isTransparent) return;
+  placed.node.classList.toggle('is-transparent', isTransparent);
+  const styleSource = placed.frame ? themeSourceByFrame.get(placed.frame) : undefined;
+  if (placed.frame && styleSource) postTheme(placed.frame, styleSource);
 }
 
 const themeSourceByFrame = new Map<HTMLIFrameElement, Element>();
@@ -532,7 +541,7 @@ export function createBoardMediaLayer(options: BoardMediaLayerOptions) {
       if (placed?.identity === page.identity) {
         placeNode(placed.node, page.media, page.viewportWidth, page.turn);
         applyMask(placed.node, page.maskImage);
-        placed.node.classList.toggle('is-transparent', page.isTransparent);
+        markTransparent(placed, page.isTransparent);
         postChangedDialValues(page, placed);
         postChangedFeed(page, placed);
         paintLinkChip(placed.node, linkStateByBoxId.get(page.boxId));
@@ -541,7 +550,7 @@ export function createBoardMediaLayer(options: BoardMediaLayerOptions) {
       const replacement = placedPageOf(page, () => latestDialValuesOf(page.boxId));
       if (replacement.frame) feedEveryLoadOf(replacement.frame, () => isBoxSessionFed(page.boxId), replacement);
       applyMask(replacement.node, page.maskImage);
-      replacement.node.classList.toggle('is-transparent', page.isTransparent);
+      markTransparent(replacement, page.isTransparent);
       markInteractive(page.boxId, replacement);
       paintLinkChip(replacement.node, linkStateByBoxId.get(page.boxId));
       if (placed) placed.node.replaceWith(replacement.node);

@@ -448,6 +448,8 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
       const element = elementOf(current, elementId);
       if (element) listed.push({ kind: 'selected', element });
     }
+    const hovered = hoveredBoxId && !selectedIds.has(hoveredBoxId) ? elementOf(current, hoveredBoxId) : undefined;
+    if (hovered?.kind === 'box' && hovered.isBorderless) listed.push({ kind: 'linked-box', box: hovered });
     const target = wireTargetId ? elementOf(current, wireTargetId) : undefined;
     if (target) listed.push({ kind: 'wire-target', element: target });
     for (const elementId of reviewMarks.worthALookIds) {
@@ -1007,6 +1009,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
       if (hoveredBoxId === boxId) return;
       hoveredBoxId = boxId;
       fanStack(hoveredStackFrameId(boxId));
+      refreshDecorations();
     },
     clear,
   };

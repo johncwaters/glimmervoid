@@ -416,6 +416,10 @@ test('show puts a file named relative to the session on a board as a card, count
   assert.notEqual(shown.isError, true, JSON.stringify(shown));
   assert.match(JSON.stringify(shown.structuredContent), /showed pixel\.png as box shown-1 on board/);
   assert.equal(bootedBackend().backend.getSession(SESSION_ID)?._ranCommands.has('show'), true);
+  const shownBoardId = (shown.structuredContent as { board: { id: string } }).board.id;
+  const queried = await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'query', board: shownBoardId, ids: ['shown-1'] } }, credential));
+  const [shownBox] = (queried.structuredContent as { elements: { title: string; borderless: boolean; lines?: unknown[] }[] }).elements;
+  assert.deepEqual([shownBox?.title, shownBox?.borderless, shownBox?.lines ?? []], ['one pixel', true, []]);
 
   for (const requestedPath of ['missing.png', '.']) {
     const refused = await resultOf(await callMcp('tools/call', { name: 'show', arguments: { path: requestedPath } }, credential));

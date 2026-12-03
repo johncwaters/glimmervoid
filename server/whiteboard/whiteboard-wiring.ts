@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
-import { BOARD_WORKBOOK_MIME, BoardAttachments, BoardSessionAreas, BoardRecord, BOX_ROLES, BoxInput, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
+import { BOARD_DOC_CAP_BYTES, BOARD_WORKBOOK_MIME, BoardAttachments, BoardSessionAreas, BoardRecord, BOX_ROLES, BoxInput, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
 import { caseFoldedPathKey } from '../../shared/paths.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import type { Board, BoardChange, BoardRegion, BoardReview, BoardSummary, BoxMedia, Element, MediaLink, Near, LinkStateOfBox, Op, OperatorOp, ReadElement, WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
@@ -82,7 +82,7 @@ const PUT_GUIDE = [
   '{"op":"add","element":{"kind":"wire","id":"w1","from":"parse","to":"store","dashed":true,"label":"on retry"}},',
   '{"op":"set","id":"parse","fields":{"title":"Parse and dedupe"}},{"op":"remove","id":"w1"}]\'.',
   'Pick the layout that fits what you draw; the example shows op syntax, not a preferred shape.',
-  'Draw in the board language: each card is one idea in a few words (24 at most, title and lines together, or the put is refused) with an icon; a relation is a wire with a one to three word label; a longer explanation is a Markdown document shown on the board; a tone means what the legend says.',
+  'Draw in the board language: each card is one idea in a few words (24 at most, title and lines together, or the put is refused) with an icon; a relation is a wire with a one to three word label; a plan or context too big for a few cards is drawn, as a table or an HTML page shown on the board, and prose stays in chat; a tone means what the legend says.',
   `Give a box the role it plays, as in "role":"proof", from ${BOX_ROLES.join(', ')}: the board draws that role's icon and tone and lists the role in the legend, and an icon or tone set on the box draws in its place.`,
   `Element kinds: box (title, icon, role, place, lines, refs, change none|added|removed|relabeled, was, order, shape ${BOX_SHAPES.join('|')}, tone ${NOTE_TONES.join('|')} as a fill tint on a box, decision, ellipse or note, textSize ${TEXT_SIZES.join('|')} for the title, titleGradient to draw the title in a gradient, fullBleed on a box with media to drop its title and padding so the media fills it, autoplay on a box showing a video to play it muted and looping while on screen, backdrop on a box showing a page, video or image to fill the board view behind everything with it, feeds ["sessions"] on a box showing a page to send it each session name, agent and state as window.glimmervoidFeed and a glimmervoid:feed event, width up to ${WHITEBOARD_LIMITS.boxWidthMax}, height, device, fit, borderless, params, step {status planned|building|landed} to make it a plan step), wire (from and to each a box id or a free point {"x","y"}, dashed, flow to animate a glow and particles along it, tone plain|fail|join, width thin|bold, arrows none|end|both, route elbow|sharp|curved where elbow routes around boxes and sharp or curved runs straight or bowed, label, fromSide and toSide left|right|top|bottom), frame (title, contains, collapsed).`,
   'To show a picture, video, HTML page, Markdown document, Fountain screenplay, CSV, TSV or XLSX sheet or PowerPoint deck, run glimmervoid whiteboard attach <path> (PNG, JPEG, WebP, GIF, SVG, MP4, WebM, HTML, Markdown, Fountain, CSV, TSV, XLSX or PPTX) and set the media it returns on a box unchanged except alt, as in "media":{"kind":"image","asset":"<id>","mime":"image/png","width":800,"height":600,"alt":"login screen","hasPreview":false}; a picture or video first frame draws under the box lines, a page runs live for the operator and draws as the page looks in whiteboard view and render when this machine has Chrome, Edge, Brave or Chromium installed (drawn with no network, so keep its scripts in its own files rather than loading them from the web), a video without a first frame shows as a labelled placeholder, a Markdown document shows the operator its rendered text, a Fountain screenplay shows laid out as a script, which they can edit and save on the board, and a CSV, TSV or XLSX sheet shows its rows as a grid, which the operator can edit for CSV and TSV and only read for XLSX, and a PowerPoint deck shows as a labelled card the operator opens to read slide by slide; whiteboard doc reads a document or sheet back as its text.',
@@ -171,6 +171,14 @@ const RELEASE_HOLD_MS = 60 * 60_000;
 type PutRefusalCheck = (recordBefore: BoardRecord, afterById: ReadonlyMap<string, Element | null>) => string | null;
 
 const noPutRefusal: PutRefusalCheck = () => null;
+
+const ALL_PROSE_MARKDOWN_NOTE = 'This card is all prose, which reads no better on the board than in chat: if it is a plan or context, draw it instead (boxes and wires, a table, a diagram); keep Markdown for a draft the operator reads or edits.';
+const MARKDOWN_VISUAL_PATTERN = /^[ \t]*\|.*\|[ \t]*$|!\[[^\]\n]*\]\(|^[ \t]*(```|~~~)|<(img|svg|table|figure)\b/im;
+
+async function isAllProseMarkdown(sourcePath: string): Promise<boolean> {
+  const text = await fsp.readFile(sourcePath, 'utf8').catch(() => null);
+  return text !== null && !MARKDOWN_VISUAL_PATTERN.test(text.slice(0, BOARD_DOC_CAP_BYTES));
+}
 
 const UNREADABLE_LAYOUT_WARNING = 'the board could not be laid out after this put, so its layout warnings are unknown and the dashboard may not show it';
 
@@ -1681,7 +1689,9 @@ function createWhiteboardWiring({
     if (reply.status === 200 && target.provisionalTitle !== null) {
       onBoardNamedProvisionally({ boardId: target.boardId, provisionalTitle: target.provisionalTitle, sessionId: caller.id, cardTitle: card.title, caption });
     }
-    return reply;
+    if (reply.status !== 200 || !('note' in reply.body) || media.mime !== 'text/markdown') return reply;
+    if (!await isAllProseMarkdown(sourcePath)) return reply;
+    return { ...reply, body: { ...reply.body, note: `${reply.body.note} ${ALL_PROSE_MARKDOWN_NOTE}` } };
   }
 
   function drawnStrokeRectOf(board: Board, elementId: string, pinnedOffsetY: number): Rect[] {

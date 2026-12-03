@@ -2344,7 +2344,7 @@ test('show puts each file on a board the session is connected to, creating one n
   const firstCard = elements.get('shown-1');
   const secondCard = elements.get('shown-2');
   assert.ok(firstCard?.kind === 'box' && firstCard.shape === 'box' && secondCard?.kind === 'box' && secondCard.shape === 'box');
-  assert.deepEqual([firstCard.title, firstCard.lines.map((line) => line.text), firstCard.media?.kind, firstCard.media?.alt], ['login.png', ['login after fix'], 'image', 'login after fix']);
+  assert.deepEqual([firstCard.title, firstCard.lines.map((line) => line.text), firstCard.borderless, firstCard.media?.kind, firstCard.media?.alt], ['login after fix', [], true, 'image', 'login after fix']);
   assert.deepEqual([secondCard.title, secondCard.media?.kind], ['Weekly report', 'page']);
   const drawnCards = layoutBoard(shownBoard).elements.filter((element) => element.kind === 'box');
   const drawnFirst = drawnCards.find((element) => element.id === 'shown-1');
@@ -2426,7 +2426,13 @@ test('show puts each file on a board the session is connected to, creating one n
   const reshownBoard = Board.parse(((await wiring.handleAgent(shower, { sub: 'get', board: boardId })).body as { board: unknown }).board);
   const reshownCard = reshownBoard.elements.get('shown-1');
   assert.ok(reshownCard?.kind === 'box');
-  assert.deepEqual([reshownBoard.elements.size - 1, reshownCard.place, reshownCard.media?.width, reshownCard.lines.map((line) => line.text)], [2, firstCard.place, 96, ['login after second fix']]);
+  assert.deepEqual([reshownBoard.elements.size - 1, reshownCard.place, reshownCard.media?.width, reshownCard.title], [2, firstCard.place, 96, 'login after second fix']);
+  assert.equal((await wiring.handleAgent(shower, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'set', id: 'shown-1', fields: { lines: [{ text: 'check spacing' }] } }]) })).status, 200);
+  assert.equal((await wiring.handleAgent(shower, { sub: 'show', path: 'login.png' })).status, 200);
+  const uncaptionedCard = Board.parse(((await wiring.handleAgent(shower, { sub: 'get', board: boardId })).body as { board: unknown }).board).elements.get('shown-1');
+  assert.ok(uncaptionedCard?.kind === 'box');
+  assert.deepEqual([uncaptionedCard.title, uncaptionedCard.lines.map((line) => line.text)], ['login after second fix', ['check spacing']]);
+  assert.equal((await wiring.handleAgent(shower, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'set', id: 'shown-1', fields: { lines: [] } }]) })).status, 200);
 
   const shownNear = await wiring.handleAgent(shower, { sub: 'show', path: 'report.html', near: { of: 'shown-1', side: 'right', gap: 60 } });
   assert.equal(shownNear.status, 200, JSON.stringify(shownNear.body));
