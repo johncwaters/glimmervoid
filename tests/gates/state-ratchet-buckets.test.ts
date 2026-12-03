@@ -242,3 +242,24 @@ test('a planted direct send is pending when its literal type is mutating, in the
     assert.ok(violations.some((entry) => entry.startsWith(`socketCalls.${bucket}`)), `${source}: ${violations.join(' | ')}`);
   }
 });
+
+const PLANTED_ALIAS_SENDS: readonly string[] = [
+  "const request = sendControlRequest;\nvoid request('dismiss', { id });\n",
+  "let send;\nsend = sendControlMsg;\nsend({ type: 'dismiss', id });\n",
+  "const { sendControlRequest: request } = await import('../control-ws.ts');\nvoid request('dismiss', { id });\n",
+  "const relay = sendControlMsg;\nconst send = relay;\nsend({ type: 'dismiss', id });\n",
+  "const request: typeof sendControlRequest = sendControlRequest;\nvoid request('dismiss', { id });\n",
+  "const request: (type: string, payload: unknown) => Promise<unknown> = sendControlRequest;\nvoid request('dismiss', { id });\n",
+  "const request = (sendControlRequest);\nvoid request('dismiss', { id });\n",
+  "const request = sendControlRequest ?? fallbackSender;\nvoid request('dismiss', { id });\n",
+  "const $send = sendControlMsg;\n$send({ type: 'dismiss', id });\n",
+];
+
+test('a send through a local name for the sender is pending when its literal type is mutating', () => {
+  const { sourceFiles, handlerFiles, sharedFiles } = readStateInventorySources();
+  for (const source of PLANTED_ALIAS_SENDS) {
+    const plantedPath = 'public/session-card/alias-planted.ts';
+    const planted = buildStateRatchetData(collectStateInventoryFromFiles([...sourceFiles, { path: plantedPath, content: source }], handlerFiles, sharedFiles));
+    assert.ok(Object.hasOwn(planted.socketCalls.pending, plantedPath), source);
+  }
+});

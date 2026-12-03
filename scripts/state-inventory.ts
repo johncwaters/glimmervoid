@@ -246,7 +246,27 @@ function controlWsAliasesBySymbol(sourceText: string): Record<keyof SocketCallMa
       }
     }
   }
+  const bodyWithoutImports = stripImportStatementsPreservingLines(sourceText);
+  for (const [symbol, aliases] of Object.entries(aliasesBySymbol) as [keyof SocketCallMatches, Set<string>][]) {
+    addLocalBindingsOf(bodyWithoutImports, symbol, aliases);
+  }
   return aliasesBySymbol;
+}
+
+function addLocalBindingsOf(bodyWithoutImports: string, symbol: string, aliases: Set<string>): void {
+  let namesToFollow = [symbol, ...aliases];
+  while (namesToFollow.length > 0) {
+    const boundNames = namesToFollow.flatMap((name) => localBindingsOf(bodyWithoutImports, name));
+    namesToFollow = boundNames.filter((boundName) => boundName !== symbol && !aliases.has(boundName));
+    for (const boundName of namesToFollow) aliases.add(boundName);
+  }
+}
+
+function localBindingsOf(bodyWithoutImports: string, name: string): string[] {
+  const escapedName = escapeRegExp(name);
+  const assignedPattern = new RegExp(`(?<![\\w$])([A-Za-z_$][\\w$]*)\\s*(?::[^;\\n]*?)?=\\s*\\(*\\s*${escapedName}(?![\\w$])(?!\\s*(?:[.(\\[]|\\?\\.))`, 'g');
+  const destructuredPattern = new RegExp(`(?<![\\w$.])${escapedName}\\s*:\\s*([A-Za-z_$][\\w$]*)`, 'g');
+  return [...bodyWithoutImports.matchAll(assignedPattern), ...bodyWithoutImports.matchAll(destructuredPattern)].map((match) => match[1] ?? '').filter(Boolean);
 }
 
 function matchesForSocketSymbol(
@@ -257,7 +277,7 @@ function matchesForSocketSymbol(
   const matches = socketCallMatchesOf(bodyWithoutImports, basePattern);
   if (aliases.size === 0) return matches;
   for (const alias of aliases) {
-    const aliasPattern = new RegExp(`(?<!\\b(?:function|typeof)\\s+)\\b${escapeRegExp(alias)}\\b`, 'g');
+    const aliasPattern = new RegExp(`(?<!\\b(?:function|typeof)\\s+)(?<![\\w$])${escapeRegExp(alias)}(?![\\w$])`, 'g');
     matches.push(...socketCallMatchesOf(bodyWithoutImports, aliasPattern));
   }
   return matches.sort((left, right) => left.line - right.line);
