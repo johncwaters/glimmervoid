@@ -25,4 +25,4 @@ function toolErrorResult(message: string): ToolTextResult {
 }
 
 export { toolErrorResult, toolResultFromReply };
-export type { ToolImageResult, ToolTextResult };
+export type { ToolImageResult };

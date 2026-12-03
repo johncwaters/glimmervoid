@@ -119,4 +119,4 @@ function withDrawnBoxRects(body: Record<string, unknown>, rectsByBoxId: Readonly
 }
 
 export { VIEW_PICTURE_LIMITS, boardPicture, boardReading, boxIdsInBoardReply, filePictureLimitsOf, pictureFrameOf, pictureImagesOf, withDrawnBoxRects };
-export type { BoardPicture, BoardReading, PictureLimits, PictureOptions };
+export type { PictureLimits, PictureOptions };

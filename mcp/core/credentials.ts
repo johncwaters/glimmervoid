@@ -19,4 +19,3 @@ function parsePresentedCredential(authorizationHeader: string | undefined): Pres
 }
 
 export { mcpCredentialFor, parsePresentedCredential };
-export type { PresentedCredential };

@@ -5,7 +5,7 @@ import { MessageChannel, OrderItem, SeatId, WARGAMES_NOTE_MAX_BYTES } from '../s
 import { ImprovementKind } from '../shared/contracts/wargames.ts';
 import type { WargamesRejection } from '../shared/contracts/wargames.ts';
 
-export const WARGAMES_TOOL_NAMES = [
+const WARGAMES_TOOL_NAMES = [
   'get_state',
   'get_reports',
   'read_messages',

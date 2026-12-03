@@ -6,7 +6,7 @@ import path from 'node:path';
 import { trackedFiles } from '../helpers/tracked-files.ts';
 
 const ROOT = path.join(import.meta.dirname, '../..');
-const EXPORTING_ROOTS = new Set(['server', 'session', 'detection', 'notifications', 'shared', 'public',]);
+const EXPORTING_ROOTS = new Set(['server', 'session', 'detection', 'notifications', 'shared', 'public', 'mcp']);
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|astro|html)$/;
 const MODULE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;

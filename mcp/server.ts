@@ -172,5 +172,4 @@ function mountAgentMcp(app: Express, dependencies: AgentMcpDependencies): void {
   app.get(MCP_ROUTE, answer);
 }
 
-export { MCP_ROUTE, mountAgentMcp };
-export type { AgentMcpDependencies };
+export { mountAgentMcp };

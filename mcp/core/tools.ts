@@ -515,4 +515,4 @@ function routeToolCall(tool: GroupedTool, toolArguments: ToolArguments, context:
 }
 
 export { GROUPED_TOOLS, allowedActionNames, combinedAnnotations, inputSchemaFor, routeToolCall };
-export type { CallContext, GroupedTool, Presenter, ToolArguments, ToolCallRoute };
+export type { CallContext, GroupedTool, Presenter, ToolArguments };
