@@ -19,7 +19,7 @@ import { generatedAgentHomePath, realAgentHome } from '../../session/agent-home.
 import kimi from '../../session/adapters/kimi.ts';
 import { KIMI_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
-import { findFreeHighPort, removeHarnessTempDirectory, safeTextTail } from '../support/backend-harness.ts';
+import { listen, removeHarnessTempDirectory, reserveListeningPort, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
 import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
@@ -453,6 +453,7 @@ async function main(): Promise<number> {
 
   let browser: Browser | null = null;
   let vite: { close: () => Promise<void> } | null = null;
+  let reservedListener: http.Server | null = null;
   let serverPort: number | null = null;
   let cleanUpRun: Promise<void> | null = null;
   let fakeAgentScan: FakeAgentScan = {
@@ -468,6 +469,11 @@ async function main(): Promise<number> {
         if (browser) await browser.close();
       } catch (error) {
         console.error(`browser cleanup failed: ${safeTextTail(error, 400)}`);
+      }
+      try {
+        reservedListener?.close();
+      } catch (error) {
+        console.error(`port reservation cleanup failed: ${safeTextTail(error, 400)}`);
       }
       try {
         if (vite) await vite.close();
@@ -517,10 +523,12 @@ async function main(): Promise<number> {
     const repoRoots = cases.some((harnessCase) => needsRepoScan(harnessCase.scenario)) ? [path.join(tempDirectory, 'projects')] : [];
     for (const scannedRepoName of repoRoots.length > 0 ? ['scan-alpha', 'scan-beta'] : []) await createProject(tempDirectory, scannedRepoName);
     const sessionIds = cases.map(() => crypto.randomUUID());
-    const port = await findFreeHighPort();
+    const servedHost = options.lanAddress ?? '127.0.0.1';
+    const reservation = await reserveListeningPort(servedHost);
+    reservedListener = reservation.listener;
+    const port = reservation.port;
     serverPort = port;
     const configPath = path.join(tempDirectory, 'config.json');
-    const servedHost = options.lanAddress ?? '127.0.0.1';
     const baseUrl = `http://${servedHost}:${port}/`;
     writeConfigDocument(configPath, port, cases, sessionIds, projectDirs, repoRoots, isLanRun ? baseUrl.slice(0, -1) : null);
 
@@ -543,8 +551,10 @@ async function main(): Promise<number> {
       logLevel: 'warn',
       clearScreen: false,
     });
-    await devServer.listen();
     vite = devServer;
+    if (!(devServer.httpServer instanceof http.Server)) throw new Error('the harness needs Vite\'s plain HTTP server');
+    await listen(devServer.httpServer, reservation.listener);
+    reservedListener = null;
     if (isLanRun) {
       printDeviceSteps(baseUrl, cases, deviceLogPath);
       await new Promise<never>(() => {});

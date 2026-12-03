@@ -447,7 +447,7 @@ function hookEventsOf(hooks: ProbeHookRecord[]): string[] {
   return hooks.map((hook) => hook.event.toLowerCase());
 }
 
-async function listen(server: Server, port: number): Promise<void> {
+async function listen(server: Server, target: number | Server, host = '127.0.0.1'): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const onError = (error: unknown) => {
       server.off('listening', onListening);
@@ -459,7 +459,8 @@ async function listen(server: Server, port: number): Promise<void> {
     };
     server.once('error', onError);
     server.once('listening', onListening);
-    server.listen(port, '127.0.0.1');
+    if (typeof target === 'number') server.listen(target, host);
+    if (typeof target !== 'number') server.listen(target);
   });
 }
 
@@ -477,6 +478,15 @@ async function findFreeHighPort(): Promise<number> {
   await closeServer(reservationServer);
   if (port === null || !Number.isInteger(port) || port < 1024) throw new Error('could not reserve a free high port');
   return port;
+}
+
+async function reserveListeningPort(host: string): Promise<{ port: number; listener: Server }> {
+  const listener = http.createServer();
+  await listen(listener, 0, host);
+  const address = listener.address();
+  if (typeof address === 'object' && address !== null) return { port: address.port, listener };
+  await closeServer(listener);
+  throw new Error('could not reserve a listening port');
 }
 
 async function connectControl(port: number): Promise<WebSocket> {
@@ -527,6 +537,7 @@ export {
   SPAWN_HINT_PROBE_PROMPT,
   listen,
   removeHarnessTempDirectory,
+  reserveListeningPort,
   queueWhiteboardEditFor,
   safeTextTail,
   sanitizeProbeText,
