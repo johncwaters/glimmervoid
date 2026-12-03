@@ -146,6 +146,10 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
     const { runGitCredentialCli } = await import('../server/git-credential-cli.ts');
     return runGitCredentialCli(rawArgs);
   },
+  'gh-post': async ({ rawArgs }) => {
+    const { runGhPostCli } = await import('../server/gh-post-cli.ts');
+    return runGhPostCli(rawArgs);
+  },
 };
 
 function applyTrailingGlobalOptions({ values }: ParsedRun): void {

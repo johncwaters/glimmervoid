@@ -22,6 +22,7 @@ import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.
 import { buildSrtSettings } from '../server/sandbox/core/sandbox-policy-core.ts';
 import { HOST_SIGNING_KEY_FOLDER_NAME } from '../server/core/glimmervoid-state-core.ts';
 import { glimmervoidStatePath, glimmervoidStateRootOf, prepareConfigFolder, secretPathsOf } from '../server/glimmervoid-state.ts';
+import { CREDITED_REVIEW_NOTE, withAutomatedNote } from '../shared/team-review-markdown.ts';
 
 const UNIX_SOCKET_PATH_MAX_BYTES = process.platform === 'darwin' ? 103 : 107;
 const SOCKET_WAIT_LIMIT_MS = 10_000;
@@ -547,6 +548,51 @@ test('server state kept beside a config outside the Glimmervoid home moves into 
     const unsandboxedDenials = secretPathsOf({ glimmervoidHome, configPath });
     for (const secretState of [HOST_SIGNING_KEY_FOLDER_NAME, 'pairings.json', 'pairings-seen.json']) assert.ok(unsandboxedDenials.includes(path.join(stateRoot, secretState)), `Sane YOLO still denies ${secretState}`);
     assert.equal(isReadable(operatorToolPath), true, 'a config kept beside the operator\'s own files leaves those files readable');
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('the gh shim ends every pull request comment a session posts with the Glimmervoid footer and leaves other gh calls as they were', async () => {
+  if (process.platform === 'win32') return;
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gv-gh-footer-'));
+  const shimDir = path.join(root, 'gh-bin');
+  const realGhDir = path.join(root, 'real-bin');
+  const capturePath = path.join(root, 'captured.json');
+  await fs.mkdir(realGhDir);
+  await fs.writeFile(path.join(realGhDir, 'gh'), [
+    `#!${process.execPath}`,
+    "const fs = require('node:fs');",
+    "const fileFlags = new Set(['--body-file', '--input']);",
+    "const args = process.argv.slice(2);",
+    "const files = args.flatMap((word, index) => (fileFlags.has(args[index - 1]) ? [fs.readFileSync(word, 'utf8')] : word.startsWith('body=@') ? [fs.readFileSync(word.slice(6), 'utf8')] : []));",
+    `fs.writeFileSync(${JSON.stringify(capturePath)}, JSON.stringify({ args, files }));`,
+    '',
+  ].join('\n'), { mode: 0o755 });
+  installGhShim({ binDir: shimDir, cliLaunch: [process.execPath, path.resolve('bin/glimmervoid.ts')], ownsHome: true });
+  const env = { ...process.env, PATH: [shimDir, realGhDir, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), GH_TOKEN: 'test-token' };
+  const ghCall = async (args: string[]) => {
+    await execFileAsync(path.join(shimDir, 'gh'), args, { env });
+    return JSON.parse(await fs.readFile(capturePath, 'utf8')) as { args: string[]; files: string[] };
+  };
+  const footed = (body: string) => withAutomatedNote(body, CREDITED_REVIEW_NOTE);
+  try {
+    assert.deepEqual((await ghCall(['pr', 'comment', '7', '--body', 'Looks good'])).args, ['pr', 'comment', '7', '--body', footed('Looks good')]);
+    assert.deepEqual((await ghCall(['api', 'repos/o/r/pulls/7/comments/9/replies', '-f', 'body=Fixed'])).args, ['api', 'repos/o/r/pulls/7/comments/9/replies', '-f', `body=${footed('Fixed')}`]);
+    const bodyFilePath = path.join(root, 'body.md');
+    await fs.writeFile(bodyFilePath, 'From a file');
+    assert.deepEqual((await ghCall(['pr', 'comment', '7', '--body-file', bodyFilePath])).files, [footed('From a file')]);
+    const inputPath = path.join(root, 'review.json');
+    await fs.writeFile(inputPath, JSON.stringify({ event: 'COMMENT', body: 'Review' }));
+    assert.deepEqual((await ghCall(['api', 'repos/o/r/pulls/7/reviews', '--input', inputPath])).files.map((text) => JSON.parse(text)), [{ event: 'COMMENT', body: footed('Review') }]);
+    assert.deepEqual((await ghCall(['pr', 'review', '7', '--comment', '--body', 'Nits inline'])).args, ['pr', 'review', '7', '--comment', '--body', footed('Nits inline')]);
+    assert.deepEqual((await ghCall(['pr', 'close', '7', '--comment', 'Superseded'])).args, ['pr', 'close', '7', '--comment', footed('Superseded')]);
+    assert.deepEqual((await ghCall(['api', '-f', 'body=Flag first', 'repos/o/r/issues/1/comments'])).args, ['api', '-f', `body=${footed('Flag first')}`, 'repos/o/r/issues/1/comments']);
+    const mentionPath = path.join(root, 'mention.md');
+    await fs.writeFile(mentionPath, '@alice fixed');
+    assert.deepEqual((await ghCall(['api', 'repos/o/r/issues/1/comments', '-F', `body=@${mentionPath}`])).files, [footed('@alice fixed')]);
+    assert.deepEqual((await ghCall(['pr', 'comment', '7', '--body', footed('Already marked')])).args, ['pr', 'comment', '7', '--body', footed('Already marked')]);
+    assert.deepEqual((await ghCall(['pr', 'view', '7', '--json', 'body'])).args, ['pr', 'view', '7', '--json', 'body']);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

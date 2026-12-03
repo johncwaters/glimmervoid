@@ -110,6 +110,10 @@ function ghShimText(cliLaunch: readonly string[], shimDir: string): string {
     '  [ -n "$GH_TOKEN" ] && export GH_TOKEN',
     '  [ -n "$GH_TOKEN" ] || unset GH_TOKEN',
     'fi',
+    'case "$1 $2" in',
+    `  'pr comment'|'pr review'|'pr close'|'pr reopen'|'issue comment'|'issue close'|'issue reopen') exec ${cliLaunch.map(posixSingleQuote).join(' ')} gh-post "$real_gh" "$@" ;;`,
+    `  api\\ *) case " $* " in *body*|*--input*) exec ${cliLaunch.map(posixSingleQuote).join(' ')} gh-post "$real_gh" "$@" ;; esac ;;`,
+    'esac',
     'exec "$real_gh" "$@"',
     '',
   ].join('\n');
