@@ -31,7 +31,7 @@ import { runGit } from '../../git/git-exec.ts';
 import { machineSkipsPermissionsByDefault } from '../../session/core/session-registry-core.ts';
 import { decidePermissions } from '../../../shared/session-permissions.ts';
 import { resolvePackageBin } from '../../runtime-paths.ts';
-import { studioHomeDir, wakeOrchestrator } from '../../board-session/studio-main.ts';
+import { makeStudioHome, studioHomeDir, wakeOrchestrator } from '../../board-session/studio-main.ts';
 import { isBranchWorkLanded } from '../../board-session/landed-branches.ts';
 import { branchParentIdOf } from '../../../shared/parent-link.ts';
 import { ORCHESTRATOR_NAME, ORCHESTRATOR_RUN_SETTINGS } from '../../core/studio-main-core.ts';
@@ -198,7 +198,11 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       reply({ ok: true, sessionId: orchestratorId });
       return;
     }
-    fs.mkdirSync(studioHomeDir(), { recursive: true });
+    const madeStudioHome = makeStudioHome();
+    if (!madeStudioHome.ok) {
+      refuseAddSession(msg, reply, { error: madeStudioHome.error });
+      return;
+    }
     createAddedSession({ ...msg, path: studioHomeDir(), name: ORCHESTRATOR_NAME }, reply, { ...runSettings, ...ORCHESTRATOR_RUN_SETTINGS });
   }
 

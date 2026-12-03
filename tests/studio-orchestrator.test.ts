@@ -191,3 +191,23 @@ test('the sandbox of the Orchestrator lets it write its Studio home and read a r
   assert.equal(filesystem.denyRead.some((denied) => isInside(denied, repoDir)), false, 'no read rule hides a repo');
   assert.equal(filesystem.allowWrite.some((allowed) => isInside(allowed, repoDir) || isInside(repoDir, allowed)), false, 'no write rule reaches a repo');
 });
+
+test('a Studio home that cannot be made fails the Orchestrator start with that error and starts no session', () => {
+  const isolatedHome = process.env.GLIMMERVOID_HOME;
+  const blockedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-home-blocked-'));
+  process.env.GLIMMERVOID_HOME = blockedHome;
+  try {
+    fs.writeFileSync(studioHomeDir(), 'a file where the Studio home should be');
+    const createdSessionNames: string[] = [];
+    const ensured = ensureOrchestrator([], (launch) => {
+      createdSessionNames.push(launch.name);
+      return { ok: false, error: 'not reached' };
+    }, {});
+    assert.equal(ensured.ok, false);
+    assert.match(ensured.ok ? '' : ensured.error, new RegExp(path.basename(studioHomeDir())));
+    assert.deepEqual(createdSessionNames, []);
+  } finally {
+    process.env.GLIMMERVOID_HOME = isolatedHome;
+    fs.rmSync(blockedHome, { recursive: true, force: true });
+  }
+});
