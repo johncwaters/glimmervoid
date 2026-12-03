@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AttentionOwner, DONE_MEANS_MAX_LINES, ParentLink, SessionDriverKind, TaskTitle } from './session.ts';
 import { isStudioProjectShape } from '../parent-link.ts';
 import { SessionPrLinks } from './my-prs.ts';
-import { BranchGcControlSettings, GithubSettings,
+import { BranchGcControlSettings,
   createBrowserConfig, optionalBoolean, optionalLooseObject, WorktreeControlSettings,
   TelemetryFileSettings, VaultFileSettings,
 } from './browser-config.ts';
@@ -192,10 +192,20 @@ export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.obje
   isDoneMeansOff: z.boolean().optional(),
   agentDoneLines: z.array(z.unknown()).transform(readablePersistedDoneLines).optional().catch(undefined),
 }).passthrough());
+function keepingUnknownKeys(schema: z.ZodType): z.ZodType {
+  if (schema instanceof z.ZodOptional) return keepingUnknownKeys(schema.unwrap()).optional();
+  if (schema instanceof z.ZodNullable) return keepingUnknownKeys(schema.unwrap()).nullable();
+  if (!(schema instanceof z.ZodObject)) return schema;
+  const innerShape = Object.fromEntries(Object.entries(schema.shape).map(([key, innerSchema]) => [key, keepingUnknownKeys(innerSchema)]));
+  return schema.safeExtend(innerShape).loose();
+}
+
+const FILE_BLOCKS_KEEPING_UNKNOWN_KEYS = Object.fromEntries(
+  Object.entries(BROWSER_CONFIG_SHAPE).map(([key, schema]) => [key, keepingUnknownKeys(schema)]),
+) as typeof BROWSER_CONFIG_SHAPE;
 const FILE_CONFIG_SHAPE = {
-  ...BROWSER_CONFIG_SHAPE,
+  ...FILE_BLOCKS_KEEPING_UNKNOWN_KEYS,
   branchGc: optionalLooseObject('branchGc'),
-  github: GithubSettings,
   teamReview: optionalLooseObject('teamReview'),
   community: optionalLooseObject('community'),
   posthog: optionalLooseObject('posthog'),

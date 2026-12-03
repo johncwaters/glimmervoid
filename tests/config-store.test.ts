@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { z } from 'zod';
+import { BrowserConfig } from '../shared/contracts/config.ts';
 
 import {
   createConfigStore, ensureProjectIds, validateConfig, loadConfigFile, DEFAULT_CONFIG,
@@ -29,6 +31,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function block(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) throw new Error('the settings projection carries no block here');
   return value;
+}
+
+function settingsBlockObjectOf(schema: z.ZodType): z.ZodObject | null {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) return settingsBlockObjectOf(schema.unwrap());
+  return schema instanceof z.ZodObject ? schema : null;
 }
 
 function readJson(filePath: string): Record<string, unknown> {
@@ -98,7 +105,7 @@ test('ensureProjectIds assigns ids only where missing and reports change', () =>
   assert.equal(ensureProjectIds(projects), false, 'second pass is a no-op');
 });
 
-test('validateConfig accepts lenient partial configs and unknown keys', () => {
+test('validateConfig accepts lenient partial configs and unknown keys, inside settings blocks too', () => {
   assert.deepEqual(validateConfig({ projects: [], custom: { any: true } }), {
     ok: true,
     config: { projects: [], custom: { any: true } },
@@ -108,12 +115,22 @@ test('validateConfig accepts lenient partial configs and unknown keys', () => {
     port: 65535,
     debugMode: true,
     linkPreviews: false,
-    worktree: { integrationBranch: 'develop', share: ['node_modules'] },
+    worktree: { integrationBranch: 'develop', share: ['node_modules'], laterKey: 1 },
+    taskTitle: { laterKey: 1, refiner: { enabled: true, laterKey: 1 } },
+    loopGuard: { onStuck: 'flag', laterKey: 1 },
+    github: { teams: ['org/team'], laterKey: 1 },
+    lanes: { fetchDomains: ['docs.example.com'], laterKey: 1 },
     repoRoots: ['/repo'],
     remote: {},
     unknownKey: 123,
   };
   assert.deepEqual(validateConfig(lenient), { ok: true, config: lenient });
+  const settingsBlockKeys = Object.entries(BrowserConfig.shape).filter(([, schema]) => settingsBlockObjectOf(schema) !== null).map(([key]) => key);
+  assert.ok(settingsBlockKeys.includes('worktree'));
+  for (const blockKey of settingsBlockKeys) {
+    const withLaterKey = { projects: [], [blockKey]: { laterKey: 1 } };
+    assert.deepEqual(validateConfig(withLaterKey), { ok: true, config: withLaterKey }, blockKey);
+  }
 });
 
 test('config file compatibility keeps port zero', () => {
