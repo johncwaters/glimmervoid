@@ -5,7 +5,6 @@ import { el } from '../dom-helpers.ts';
 import { fetchLinkPreview } from '../external-link.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { buildPackApprovalContent } from '../packs/pack-approval-content.ts';
-import { watchPacksCollection } from '../state/collections/packs.ts';
 import { button } from '../ui/button.ts';
 import { isModalOpen } from '../ui/modal-state.ts';
 import type { SessionUi } from './card-registry.ts';
@@ -99,7 +98,6 @@ function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<An
   let hideTimerId: ReturnType<typeof setTimeout> | null = null;
   let dwellTimerId: ReturnType<typeof setTimeout> | null = null;
   let loadedPreview: LoadedPreview | null = null;
-  let stopRepaintingOnPacksChange: (() => void) | null = null;
 
   function clearShowTimer() {
     if (showTimerId === null) return;
@@ -164,10 +162,6 @@ function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<An
     return hoveredLink === null ? null : packNameOfApprovalUrl(hoveredLink.url, location.host);
   }
 
-  function repaintWhileShown() {
-    if (state.phase === 'shown') render();
-  }
-
   function capHeightToRoomBesideLink(link: HoveredLink<Anchor>) {
     const measured = anchorWithinBounds(link);
     if (!measured) return;
@@ -176,7 +170,7 @@ function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<An
 
   function renderPackApproval(link: HoveredLink<Anchor>, packName: string) {
     popup.dataset.kind = 'pack';
-    popup.replaceChildren(buildPackApprovalContent(packName, { close: () => dispatch('escape'), repaint: repaintWhileShown }));
+    popup.replaceChildren(buildPackApprovalContent(packName, { close: () => dispatch('escape'), onRepainted: placeShownPackApproval }));
     popup.hidden = false;
     capHeightToRoomBesideLink(link);
     place(link);
@@ -189,14 +183,16 @@ function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<An
     dispatch('escape');
   }
 
-  function repaintPackApprovalOnPacksChange() {
-    if (state.phase === 'shown' && hoveredPackName() !== null) render();
+  function placeShownPackApproval() {
+    const link = hoveredLink;
+    if (state.phase !== 'shown' || link === null || hoveredPackName() === null) return;
+    capHeightToRoomBesideLink(link);
+    place(link);
   }
 
   function render() {
     const link = hoveredLink;
     if (!link) return;
-    stopRepaintingOnPacksChange ??= watchPacksCollection(repaintPackApprovalOnPacksChange);
     const packName = hoveredPackName();
     if (packName !== null) {
       renderPackApproval(link, packName);
@@ -214,8 +210,6 @@ function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<An
   }
 
   function remove() {
-    stopRepaintingOnPacksChange?.();
-    stopRepaintingOnPacksChange = null;
     popup.hidden = true;
     popup.replaceChildren();
     document.removeEventListener('keydown', closeOnEscape, { capture: true });
@@ -258,7 +252,6 @@ function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkPopup<An
     clearShowTimer();
     clearHideTimer();
     clearDwellTimer();
-    stopRepaintingOnPacksChange?.();
     popup.remove();
   }, { once: true });
 

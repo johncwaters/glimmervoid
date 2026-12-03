@@ -52,10 +52,158 @@ async function openPacksView(page: Page): Promise<string | null> {
   return null;
 }
 
+async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<PacksCheckResult> {
+  return page.evaluate(
+    async ({ packsUrl, ingestUrl, seqUrl }: { packsUrl: string; ingestUrl: string; seqUrl: string }) => {
+      const packsMod = (await import(packsUrl)) as Partial<PacksCollectionModule>;
+      const ingestMod = (await import(ingestUrl)) as Partial<IngestModule>;
+      const seqMod = (await import(seqUrl)) as Partial<SeqModule>;
+      if (typeof packsMod.packsSnapshot !== 'function' || typeof ingestMod.ingestControlMessage !== 'function' || typeof seqMod.currentSeq !== 'function') {
+        return { ok: false, detail: 'packs state modules are missing expected exports' };
+      }
+      const packsSnapshot = packsMod.packsSnapshot;
+      const ingestControlMessage = ingestMod.ingestControlMessage;
+      const currentSeq = seqMod.currentSeq;
+
+      const probePackName = 'probe-settings-pack';
+      const typedValue = 'typed before the change';
+      const currentStatus = packsSnapshot();
+      const originalStatus = currentStatus ? (JSON.parse(JSON.stringify(currentStatus)) as PacksStatus) : null;
+      const originalSend = WebSocket.prototype.send;
+
+      const waitForCondition = async (predicate: () => boolean, timeoutMs: number, description: string): Promise<string | null> => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (predicate()) return null;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return `timed out waiting for ${description}`;
+      };
+
+      const findProbeCard = (): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('.packs-card[data-pack-state]')]
+        .find((card) => card.querySelector('.packs-card-name')?.textContent?.startsWith(probePackName));
+
+      const statusWithProbe = (description: string): PacksStatus & { seq: number } => ({
+        type: 'packs-status',
+        seq: currentSeq() + 1,
+        packs: [
+          {
+            name: probePackName,
+            version: 1,
+            description,
+            dir: '/tmp/probe-settings-pack',
+            state: 'approved',
+            fingerprint: 'fp-probe-settings-approved',
+            files: ['pack.json'],
+            needs: [],
+            missingRequires: [],
+            prFlows: null,
+            themes: [],
+            previewDataUrl: null,
+            panels: [],
+            launchers: [],
+            sessions: null,
+            statusUrls: [],
+            agent: null,
+            mcpServers: [],
+            hooks: [],
+            settings: [{ key: 'PROBE_TOKEN', label: 'Probe token', kind: 'text', hint: null, commands: [] }],
+            jobs: [],
+            community: null,
+            errors: [],
+            isPlacedByHand: true,
+          },
+        ],
+        sources: [],
+        themes: [],
+        panels: [],
+        launchers: [],
+        providers: [],
+        warnings: [],
+      });
+
+      try {
+        WebSocket.prototype.send = function sendWithProbeSettings(this: WebSocket, outgoingMessage: Parameters<WebSocket['send']>[0]): void {
+          const outgoingFrame = typeof outgoingMessage === 'string' ? (JSON.parse(outgoingMessage) as { type?: unknown; pack?: unknown; requestId?: unknown }) : null;
+          if (outgoingFrame?.type !== 'pack-settings-get' || outgoingFrame.pack !== probePackName) {
+            originalSend.call(this, outgoingMessage);
+            return;
+          }
+          const settingsReply = {
+            type: 'pack-settings-result',
+            requestId: outgoingFrame.requestId,
+            ok: true,
+            settings: { manager: null, valuesByKey: {}, secretStateByKey: {}, vaultNameByKey: {}, missingKeys: ['PROBE_TOKEN'] },
+          };
+          setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(settingsReply) })), 0);
+        };
+
+        ingestControlMessage(statusWithProbe('Settings probe before the change') as ServerMessage);
+        const cardError = await waitForCondition(
+          () => (findProbeCard()?.querySelector('button[data-action="pack-details"]') ?? null) !== null,
+          2000,
+          `${probePackName} card with a Details button`,
+        );
+        if (cardError) return { ok: false, detail: cardError };
+        findProbeCard()?.querySelector<HTMLButtonElement>('button[data-action="pack-details"]')?.click();
+
+        const settingsInputSelector = '.packs-detail-dialog .pack-settings input';
+        const inputError = await waitForCondition(
+          () => document.querySelector<HTMLInputElement>(settingsInputSelector)?.disabled === false,
+          3000,
+          'the pack settings field to be enabled after its settings were read',
+        );
+        if (inputError) return { ok: false, detail: inputError };
+
+        const settingsInput = document.querySelector<HTMLInputElement>(settingsInputSelector);
+        const details = document.querySelector<HTMLDetailsElement>('.packs-detail-dialog details.pack-approval-details');
+        if (!settingsInput || !details) return { ok: false, detail: 'pack detail dialog is missing its settings field or its Exact commands and files disclosure' };
+        details.querySelector<HTMLElement>('summary')?.click();
+        if (!details.open) return { ok: false, detail: 'Exact commands and files did not open on a summary click' };
+        settingsInput.focus();
+        settingsInput.value = typedValue;
+        settingsInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+        const changedDescription = 'Settings probe after the change';
+        ingestControlMessage(statusWithProbe(changedDescription) as ServerMessage);
+        const changeError = await waitForCondition(
+          () => document.querySelector('.packs-detail-dialog .pack-approval-description')?.textContent === changedDescription,
+          2000,
+          'the pack detail to show the changed description',
+        );
+        if (changeError) return { ok: false, detail: changeError };
+
+        const inputAfterChange = document.querySelector<HTMLInputElement>(settingsInputSelector);
+        const detailsAfterChange = document.querySelector<HTMLDetailsElement>('.packs-detail-dialog details.pack-approval-details');
+        if (inputAfterChange !== settingsInput || !settingsInput.isConnected) return { ok: false, detail: 'a packs collection change replaced the pack settings field' };
+        if (settingsInput.value !== typedValue) return { ok: false, detail: `a packs collection change lost the typed setting value (now "${settingsInput.value}")` };
+        if (document.activeElement !== settingsInput) return { ok: false, detail: 'a packs collection change moved focus off the pack settings field' };
+        if (detailsAfterChange !== details || !details.open) return { ok: false, detail: 'a packs collection change closed or replaced Exact commands and files' };
+        return { ok: true, detail: 'pack detail kept a typed setting, its focus and the open disclosure across a packs collection change' };
+      } catch (caughtError) {
+        const message = caughtError instanceof Error ? `${caughtError.name}: ${caughtError.message}` : String(caughtError);
+        return { ok: false, detail: `uncaught error: ${message}` };
+      } finally {
+        WebSocket.prototype.send = originalSend;
+        document.querySelector<HTMLElement>('.dialog-overlay')?.click();
+        if (originalStatus) ingestControlMessage({ ...originalStatus, seq: currentSeq() + 1 } as ServerMessage);
+      }
+    },
+    { packsUrl: PACKS_COLLECTION_URL, ingestUrl: INGEST_MODULE_URL, seqUrl: SEQ_MODULE_URL },
+  );
+}
+
 export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   const openError = await openPacksView(page);
   if (openError) return { ok: false, detail: openError };
+  const flowCheck = await verifyPackFlows(page);
+  if (!flowCheck.ok) return flowCheck;
+  const detailCheck = await verifyDetailKeepsInputAcrossPacksChange(page);
+  if (!detailCheck.ok) return detailCheck;
+  return { ok: true, detail: `${flowCheck.detail}; ${detailCheck.detail}` };
+}
 
+async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
   return page.evaluate(
     async ({
       packsUrl,

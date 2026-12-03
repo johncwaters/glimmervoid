@@ -9,6 +9,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+    min-inline-size: 0;
   }
 
   .pack-approval-heading {
@@ -125,5 +126,17 @@
     padding: 12px 0 8px;
     border-top: 1px solid var(--border);
     background: var(--bg-surface);
+  }
+
+  .packs-detail-dialog {
+    align-self: flex-start;
+    width: min(560px, calc(100% - 32px));
+    max-height: min(80vh, 720px);
+    margin-block-start: 10vh;
+    overflow: auto;
+  }
+
+  html[data-layout="phone"] .packs-detail-dialog {
+    margin-block-start: 0;
   }
 }

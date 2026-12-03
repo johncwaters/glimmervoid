@@ -259,10 +259,4 @@
   gap: 8px;
 }
 
-.packs-detail-dialog {
-  width: min(560px, calc(100% - 32px));
-  max-height: min(80vh, 720px);
-  overflow: auto;
-}
-
 }
