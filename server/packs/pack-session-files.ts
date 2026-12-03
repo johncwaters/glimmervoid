@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { packAgentFolderName, packAgentLaunchOf, packNameOfFolder, planPackAgentFiles } from '../../session/core/pack-session-core.ts';
 import type { PackAgentContribution, PackAgentFile, PackAgentLaunch } from '../../session/core/pack-session-core.ts';
+import { errorMessage } from '../../shared/text.ts';
 
 const PARTIAL_FOLDER_MARKER = '.partial-';
 const FOLDER_MODE = 0o700;
@@ -12,10 +13,6 @@ type PackSessionFiles = {
   sync: (contributions: readonly PackAgentContribution[]) => Promise<{ warnings: string[] }>;
   launch: () => PackAgentLaunch | null;
 };
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 async function pathExists(target: string): Promise<boolean> {
   return fs.promises.lstat(target).then(() => true, () => false);

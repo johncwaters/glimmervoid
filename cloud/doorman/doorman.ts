@@ -14,7 +14,7 @@ import type { WatcherFiles } from '../watcher/watcher-home.ts';
 import { createWatcherListener } from '../watcher/watcher-listener.ts';
 import type { GithubConnectionControl } from '../watcher/watcher-listener.ts';
 import { DOORMAN_LOCK_FILE_NAME, DOORMAN_PORT_FILE_NAME, DOORMAN_WAKE_POLL_HEADER, DoormanTenantTable } from '../../shared/contracts/doorman.ts';
-import { isMissingFileError } from '../../shared/text.ts';
+import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { loadFileLocks } from '../../server/session-temp/session-temp-locks.ts';
 import { stampProcessOutputLines } from '../../server/log-stamp.ts';
 import type { DoormanGithubApp, DoormanTenant, DoormanTenantOwner, DoormanTenantTableInput, DoormanWakeStatus, WakeStartedBy } from '../../shared/contracts/doorman.ts';
@@ -73,10 +73,6 @@ const WEBHOOK_SECRET_ID = 'github-app-webhook-secret';
 const WEBHOOK_SECRET_VERSION_ALIAS = 'current';
 const WEBHOOK_SECRET_REREAD_AFTER_MS = 60_000;
 const SECRET_NAME_PROJECT_PATTERN = /^(projects\/[^/]+)\/secrets\/[^/]+$/;
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function answerStatus(response: http.ServerResponse, status: number, extraHeaders: Record<string, string> = {}): void {
   if (response.headersSent) {
