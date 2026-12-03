@@ -518,12 +518,12 @@ test('a region built from a whiteboard get reply pictures that box even when a p
   assert.deepEqual(regionBody.elements.find((element) => element.id === 'pinned-box')?.drawn, pinnedDrawn);
 });
 
-test('whiteboard view pictures only a named region at twice its size, and render writes the whole board to a PNG or SVG file at the named path', async () => {
+test('whiteboard view pictures only a named region at twice its size, and render writes the whole board to a PNG or SVG file at the named path, drawing each box role', async () => {
   const { credential, projectDir } = bootedBackend();
   await newBoardAfterLeavingOthers(credential, 'sharp board');
   const ops = [
-    { op: 'add', element: { kind: 'box', id: 'near', title: 'Near', place: { at: { x: 0, y: 0 } } } },
-    { op: 'add', element: { kind: 'box', id: 'far', title: 'Far', place: { at: { x: 900, y: 600 } } } },
+    { op: 'add', element: { kind: 'box', id: 'near', title: 'Near', role: 'failure', place: { at: { x: 0, y: 0 } } } },
+    { op: 'add', element: { kind: 'box', id: 'far', title: 'Far', role: 'fix', icon: 'bot', place: { at: { x: 900, y: 600 } } } },
   ];
   assert.notEqual((await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'put', board: 'sharp board', ops } }, credential))).isError, true);
   const pixelSizeOf = (png: Buffer) => [png.readUInt32BE(16), png.readUInt32BE(20)];
@@ -553,6 +553,17 @@ test('whiteboard view pictures only a named region at twice its size, and render
   assert.notEqual(drawn.isError, true, JSON.stringify(drawn));
   const svgPath = (drawn.structuredContent as { wrote: string }).wrote;
   assert.match(fs.readFileSync(svgPath, 'utf8'), /^<svg .*<\/svg>\n$/s);
+  const svgText = fs.readFileSync(svgPath, 'utf8');
+  const markupOfBox = (boxId: string) => {
+    const boxStart = svgText.lastIndexOf('<g class="wb-element', svgText.indexOf(`data-element-id="${boxId}"`));
+    return svgText.slice(boxStart, svgText.indexOf('<g class="wb-element', boxStart + 1));
+  };
+  assert.match(markupOfBox('near'), /wb-tone-pink[\s\S]*data-icon="error"/, 'a failure box draws the failure icon on a pink card');
+  assert.match(markupOfBox('far'), /data-icon="bot"/, 'an icon set on the box draws in place of its role icon');
+  assert.deepEqual(['failure', 'fix'].map((role) => svgText.includes(`>${role}</text>`)), [true, true], 'the legend lists each role in use');
+  const roleOnlyBoxes = ['claim', 'proof', 'patch'].map((id, column) => ({ op: 'add', element: { kind: 'box', id, title: id, role: 'proof', place: { at: { x: column * 300, y: 300 } } } }));
+  const roleOnlyPut = await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'put', board: 'sharp board', ops: roleOnlyBoxes } }, credential));
+  assert.doesNotMatch(JSON.stringify(roleOnlyPut), /with no icon/, 'a box with a role draws an icon, so a put of them earns no missing-icon warning');
   assert.equal(path.dirname(svgPath), path.dirname(renderedBody.wrote));
   assert.equal(fs.statSync(svgPath).mode & 0o077, 0, 'a render is readable by the server account only');
 

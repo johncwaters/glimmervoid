@@ -6,7 +6,7 @@ import type { BoardLayout, LaidOutBox, LaidOutDevice, LaidOutElement, LaidOutFra
 import { WIRE_CORNER_RADIUS, pointsOfPath, rotatedAbout, rotatedBoundsOf, roundedCornerPoints } from '#shared/whiteboard-route-core.ts';
 import { SHAPE_TRAITS, isTransparentPageBox } from '#shared/whiteboard-shapes.ts';
 import {
-  BODY_LINE_HEIGHT, BOX_TEXT_INSET, ITEM_DOT_RADIUS, LEGEND_SAMPLE_WIDTH,
+  BODY_LINE_HEIGHT, BOX_TEXT_INSET, ITEM_DOT_RADIUS, LEGEND_ICON_SIZE, LEGEND_SAMPLE_WIDTH,
   MONO_CHAR_WIDTH, MUTED_INDENT, PLAN_TITLE,
   STEP_HEADER_HEIGHT, STEP_LABEL_BASELINE, TITLE_BASELINE, TITLE_LINE_HEIGHT, codeBandRectOf, shapedOutlinePoints,
   ICON_BOX_TOP_INSET, STAND_FOOT_HEIGHT, STAND_FOOT_WIDTH, STAND_NECK_WIDTH, TITLE_CHAR_WIDTH, TITLE_ICON_RISE, TITLE_ICON_SIZE,
@@ -643,6 +643,13 @@ function legendSwatch(part: PartBuilder, entry: BoardLayout['legend'][number], p
     const colors = boxOutlineColors({ change: swatch.change, shape: 'box', tone: null, isBorderless: false, step: null }, palette);
     const opacity = swatch.change === 'removed' ? 0.6 : 1;
     pushOutlinedRect(part, sample, 3, faded(colors.fill, opacity), faded(colors.stroke, opacity), colors.width, colors.dash, ALWAYS);
+    return;
+  }
+  if (swatch.kind === 'role') {
+    const sample = { x: entry.x, y: entry.y, width: LEGEND_SAMPLE_WIDTH, height: 14 };
+    const colors = boxOutlineColors({ change: 'none', shape: 'box', tone: swatch.tone, isBorderless: false, step: null }, palette);
+    pushOutlinedRect(part, sample, 3, colors.fill, colors.stroke, colors.width, colors.dash, ALWAYS);
+    pushIcon(part, swatch.icon, entry.x + (LEGEND_SAMPLE_WIDTH - LEGEND_ICON_SIZE) / 2, entry.y + (14 - LEGEND_ICON_SIZE) / 2, LEGEND_ICON_SIZE, palette.ink, ALWAYS);
     return;
   }
   const color = wireColor(swatch, palette);

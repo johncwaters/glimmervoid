@@ -1,4 +1,5 @@
-import { BOX_CHANGES, boxIdsOfWire, WIRE_TONES } from './whiteboard-constants.ts';
+import { BOX_CHANGES, BOX_ROLES, boxIdsOfWire, WIRE_TONES } from './whiteboard-constants.ts';
+import type { BoxRole } from './whiteboard-constants.ts';
 import type { Board, Box, Element, Wire } from './contracts/whiteboard.ts';
 
 type ElementKind = Element['kind'];
@@ -16,6 +17,7 @@ interface BoardIndex {
   boxIdsByTitle: Map<string, Set<string>>;
   wireCountByStyleSlot: number[];
   boxCountByChangeSlot: number[];
+  boxCountByRoleSlot: number[];
   asideBoxCount: number;
 }
 
@@ -54,6 +56,7 @@ function countLayoutParts(index: BoardIndex, element: Element, step: number): vo
   }
   if (element.kind !== 'box') return;
   index.boxCountByChangeSlot[BOX_CHANGES.indexOf(element.change)] += step;
+  if (element.role !== null) index.boxCountByRoleSlot[BOX_ROLES.indexOf(element.role)] += step;
   if (element.place === 'aside') index.asideBoxCount += step;
 }
 
@@ -63,6 +66,10 @@ function usedWireStylesOf(index: BoardIndex): WireStyle[] {
 
 function usedBoxChangesOf(index: BoardIndex): Set<Box['change']> {
   return new Set(BOX_CHANGES.filter((_change, slot) => (index.boxCountByChangeSlot[slot] ?? 0) > 0));
+}
+
+function usedBoxRolesOf(index: BoardIndex): Set<BoxRole> {
+  return new Set(BOX_ROLES.filter((_role, slot) => (index.boxCountByRoleSlot[slot] ?? 0) > 0));
 }
 
 function boxIdsDependedOnBy(element: Element): readonly string[] {
@@ -199,7 +206,7 @@ function removeFromIndex(index: BoardIndex, element: Element): void {
 }
 
 function emptyIndex(): BoardIndex {
-  return { elementCount: 0, strokeCount: 0, assetRefCount: new Map(), dependentIdsByBoxId: new Map(), stepBoxIds: new Set(), anchoredIds: new Set(), linkedBoxIds: new Set(), boxIdsBySourcePath: new Map(), boxIdsByTitle: new Map(), wireCountByStyleSlot: WIRE_STYLES.map(() => 0), boxCountByChangeSlot: BOX_CHANGES.map(() => 0), asideBoxCount: 0 };
+  return { elementCount: 0, strokeCount: 0, assetRefCount: new Map(), dependentIdsByBoxId: new Map(), stepBoxIds: new Set(), anchoredIds: new Set(), linkedBoxIds: new Set(), boxIdsBySourcePath: new Map(), boxIdsByTitle: new Map(), wireCountByStyleSlot: WIRE_STYLES.map(() => 0), boxCountByChangeSlot: BOX_CHANGES.map(() => 0), boxCountByRoleSlot: BOX_ROLES.map(() => 0), asideBoxCount: 0 };
 }
 
 interface LinkedIds {
@@ -260,6 +267,7 @@ function copyOfIndex(index: BoardIndex): BoardIndex {
     boxIdsByTitle: new Map([...index.boxIdsByTitle].map(([titleKey, boxIds]) => [titleKey, new Set(boxIds)])),
     wireCountByStyleSlot: [...index.wireCountByStyleSlot],
     boxCountByChangeSlot: [...index.boxCountByChangeSlot],
+    boxCountByRoleSlot: [...index.boxCountByRoleSlot],
     asideBoxCount: index.asideBoxCount,
   };
 }
@@ -325,4 +333,4 @@ function assetIdsOf(board: Board): Set<string> {
 }
 
 export type { LinkedIds };
-export { appendElement, assetIdOf, assetIdsOf, boardIndexOf, boxIdsShowingFile, boxIdsTitled, linkedIdsOf, boxIdsDependedOnBy, copyOfElements, dropElement, elementsOfKind, indexBoardInSlices, storeElement, usedBoxChangesOf, usedWireStylesOf };
+export { appendElement, assetIdOf, assetIdsOf, boardIndexOf, boxIdsShowingFile, boxIdsTitled, linkedIdsOf, boxIdsDependedOnBy, copyOfElements, dropElement, elementsOfKind, indexBoardInSlices, storeElement, usedBoxChangesOf, usedBoxRolesOf, usedWireStylesOf };

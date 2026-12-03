@@ -38,6 +38,7 @@ const CODE_BAND_HEIGHT = 17;
 const CODE_BAND_PAD = 4;
 const ITEM_DOT_RADIUS = 2.2;
 const LEGEND_SAMPLE_WIDTH = 28;
+const LEGEND_ICON_SIZE = 12;
 const TITLE_CHAR_WIDTH = 9.6;
 const TITLE_ICON_SIZE = 14;
 const TITLE_ICON_RISE = 12;
@@ -441,6 +442,11 @@ function legendSwatchMarkup(entry: BoardLayout['legend'][number]): string {
   const { swatch } = entry;
   if (swatch.kind === 'status') return tag('rect', { x: entry.x, y: entry.y, width: 14, height: 14, rx: 3, class: `wb-legend-swatch wb-step-swatch wb-step-${swatch.status}` });
   if (swatch.kind === 'change') return tag('g', { class: `wb-change-${swatch.change}` }, tag('rect', { x: entry.x, y: entry.y, width: LEGEND_SAMPLE_WIDTH, height: 14, rx: 3, class: 'wb-legend-swatch wb-box-outline' }));
+  if (swatch.kind === 'role') {
+    const sample = tag('rect', { x: entry.x, y: entry.y, width: LEGEND_SAMPLE_WIDTH, height: 14, rx: 3, class: 'wb-legend-swatch wb-box-outline' });
+    const icon = iconMarkup(swatch.icon, entry.x + (LEGEND_SAMPLE_WIDTH - LEGEND_ICON_SIZE) / 2, entry.y + (14 - LEGEND_ICON_SIZE) / 2, LEGEND_ICON_SIZE, 'wb-title-icon');
+    return tag('g', { class: swatch.tone ? `wb-tone-${swatch.tone}` : '' }, sample + icon);
+  }
   const sample = tag('path', { d: `M${entry.x},${entry.y + 7} H${entry.x + LEGEND_SAMPLE_WIDTH}`, 'marker-end': 'url(#wb-arrow)', class: swatch.isDashed ? 'wb-wire-line wb-dashed' : 'wb-wire-line' });
   return tag('g', { class: `wb-tone-${swatch.tone}` }, sample);
 }
@@ -471,6 +477,7 @@ function iconNamesOf(layout: BoardLayout): IconName[] {
     if (element.kind !== 'box') continue;
     if (element.icon) iconNames.add(element.icon);
   }
+  for (const entry of layout.legend) if (entry.swatch.kind === 'role') iconNames.add(entry.swatch.icon);
   return [...iconNames];
 }
 
@@ -505,7 +512,7 @@ function textCardSvgDocument(sourceText: string, width: number, height: number):
 
 export type { AssetHref, PageOccluder, PageTurn };
 export {
-  BODY_LINE_HEIGHT, BOX_TEXT_INSET, ITEM_DOT_RADIUS, LEGEND_SAMPLE_WIDTH,
+  BODY_LINE_HEIGHT, BOX_TEXT_INSET, ITEM_DOT_RADIUS, LEGEND_ICON_SIZE, LEGEND_SAMPLE_WIDTH,
   MONO_CHAR_WIDTH, MUTED_INDENT, PLAN_TITLE,
   STEP_HEADER_HEIGHT, STEP_LABEL_BASELINE, TITLE_BASELINE, TITLE_LINE_HEIGHT,
   ICON_BOX_TOP_INSET, STAND_FOOT_HEIGHT, STAND_FOOT_WIDTH, STAND_NECK_WIDTH, TITLE_CHAR_WIDTH, TITLE_ICON_RISE, TITLE_ICON_SIZE,

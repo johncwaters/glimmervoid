@@ -1,7 +1,7 @@
 import { boxIdOfEnd, boxIdsOfWire, pointOfBox, WHITEBOARD_LIMITS } from './whiteboard-constants.ts';
 import type { Board, Element } from './contracts/whiteboard.ts';
 import type { LayoutWarning, PlacedBox, PlacedElement, LaidOutFrame, LaidOutStroke, LaidOutWire, PlanColumn } from './contracts/whiteboard-tiles.ts';
-import { boardIndexOf, usedBoxChangesOf, usedWireStylesOf } from './whiteboard-board-index.ts';
+import { boardIndexOf, usedBoxChangesOf, usedBoxRolesOf, usedWireStylesOf } from './whiteboard-board-index.ts';
 import {
   boxOverlapWarning, chromeAround, contentBoundsOf, coveredTitleWarning, elementSignature, frameTitleStripOf, headerRectOf, innerWireExtentsOf, isAsideBox, laidOutBox, laidOutFrameOf, laidOutStrokeOf, wireEndingAtCard, wireShiftedBy,
   placingBoardWithMemory, legendEntriesFrom, stepBandOf, titleCutWarningOf, titleObstacleOf, wireCeilingOf,
@@ -279,7 +279,7 @@ function recomputedAround(world: LayoutWorld): Rect | null {
 
 function chromeOfWorld(world: LayoutWorld, board: Board): Omit<PlacedLayout, 'elements' | 'warnings'> {
   const index = boardIndexOf(board.elements);
-  const legend = legendEntriesFrom(board.legend, usedWireStylesOf(index), usedBoxChangesOf(index), index.stepBoxIds.size > 0);
+  const legend = legendEntriesFrom(board.legend, usedWireStylesOf(index), usedBoxChangesOf(index), usedBoxRolesOf(index), index.stepBoxIds.size > 0);
   return chromeAround(board.caption, contentBoundsOf(world.around), legend, world.planColumns, world.pinnedOffsetY);
 }
 

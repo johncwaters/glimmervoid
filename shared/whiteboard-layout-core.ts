@@ -1,8 +1,9 @@
-import { BOX_CHANGES, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox, STEP_STATUSES, TEXT_SIZES, WHITEBOARD_LIMITS } from './whiteboard-constants.ts';
+import { BOX_CHANGES, BOX_ROLES, ROLE_LOOKS, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox, STEP_STATUSES, TEXT_SIZES, WHITEBOARD_LIMITS } from './whiteboard-constants.ts';
 import type { Board, Box, BoxLine, BoxMedia, DialValue, Element, Frame, Near, Stroke, TextSize, Wire, WireEnd } from './contracts/whiteboard.ts';
-import { BYLINE_PREFIX, isBorderlessBox, SHAPE_TRAITS } from './whiteboard-shapes.ts';
+import { BYLINE_PREFIX, drawnIconOf, drawnToneOf, isBorderlessBox, SHAPE_TRAITS } from './whiteboard-shapes.ts';
 import { DEVICE_CATALOG, deviceArtSizeOf } from './whiteboard-devices.ts';
 import type { DeviceFit, DeviceName } from './whiteboard-devices.ts';
+import type { BoxRole } from './whiteboard-constants.ts';
 import { ICON_BOX_GLYPH_GAP, ICON_BOX_GLYPH_SIZE, TITLE_ICON_CHARS } from './whiteboard-icons.ts';
 import { planSteps, stepBoxesOf } from './whiteboard-plan-core.ts';
 import type { PlanStep } from './whiteboard-plan-core.ts';
@@ -193,7 +194,7 @@ function drawnLinesOf(box: BoxWithoutPlace): readonly BoxLine[] {
 }
 
 function boxContentOf(box: BoxWithoutPlace): BoxContent {
-  const titleIconChars = box.icon ? TITLE_ICON_CHARS : 0;
+  const titleIconChars = drawnIconOf(box) ? TITLE_ICON_CHARS : 0;
   if (box.shape === 'icon') return { lines: [], media: null, device: null, fit: 'fit', glyphRoom: ICON_BOX_GLYPH_SIZE + ICON_BOX_GLYPH_GAP, titleIconChars: 0, dialValues: {} };
   const dialValues = dialValuesOfBox(box);
   if (box.shape === 'device') return { lines: [], media: box.media, device: box.device, fit: box.fit, glyphRoom: 0, titleIconChars, dialValues };
@@ -398,8 +399,8 @@ function laidOutBox(planStepById: ReadonlyMap<string, PlanStep>, box: BoxWithout
   const width = boxWidthOf(box);
   return {
     kind: 'box', id: box.id, x: position.x, y: position.y, width, height: shape.height,
-    icon: box.icon, change: box.change,
-    shape: box.shape, tone: box.tone, textSize: box.textSize, hasTitleGradient: box.titleGradient, isFullBleed: isFullBleedBox(box), isAutoplay: box.autoplay && box.media?.kind === 'video', isSessionFed: box.feeds.includes('sessions') && box.media?.kind === 'page', angle: box.angle, isBorderless: isBorderlessBox(box), headerHeight: shape.headerHeight, media: laidOutMedia(shape.content, position, shape.artLeft, shape.artTop, shape.art), device: laidOutDevice(shape.content, position, shape.artTop, shape.art), step: laidOutStep(planStepById, box),
+    icon: drawnIconOf(box), change: box.change,
+    shape: box.shape, tone: drawnToneOf(box), textSize: box.textSize, hasTitleGradient: box.titleGradient, isFullBleed: isFullBleedBox(box), isAutoplay: box.autoplay && box.media?.kind === 'video', isSessionFed: box.feeds.includes('sessions') && box.media?.kind === 'page', angle: box.angle, isBorderless: isBorderlessBox(box), headerHeight: shape.headerHeight, media: laidOutMedia(shape.content, position, shape.artLeft, shape.artTop, shape.art), device: laidOutDevice(shape.content, position, shape.artTop, shape.art), step: laidOutStep(planStepById, box),
   };
 }
 
@@ -758,20 +759,25 @@ function changeEntriesOf(usedChanges: ReadonlySet<Box['change']>): LegendEntry[]
   return BOX_CHANGES.flatMap((change) => (change === 'none' || !usedChanges.has(change) ? [] : [{ label: CHANGE_LEGEND_LABELS[change], swatch: { kind: 'change' as const, change } }]));
 }
 
+function roleEntriesOf(usedRoles: ReadonlySet<BoxRole | null>): LegendEntry[] {
+  return BOX_ROLES.flatMap((role) => (usedRoles.has(role) ? [{ label: role, swatch: { kind: 'role' as const, role, ...ROLE_LOOKS[role] } }] : []));
+}
+
 function statusEntriesOf(hasPlanSteps: boolean): LegendEntry[] {
   if (!hasPlanSteps) return [];
   return STEP_STATUSES.map((status) => ({ label: `plan step ${status}`, swatch: { kind: 'status' as const, status } }));
 }
 
 function legendEntriesOf(board: IndexedBoard): LegendEntry[] {
-  return legendEntriesFrom(board.legend, elementsOfKind(board, 'wire'), new Set(elementsOfKind(board, 'box').map((box) => box.change)), board.planStepById.size > 0);
+  const boxes = elementsOfKind(board, 'box');
+  return legendEntriesFrom(board.legend, elementsOfKind(board, 'wire'), new Set(boxes.map((box) => box.change)), new Set(boxes.map((box) => box.role)), board.planStepById.size > 0);
 }
 
 function customLegendLabelByKey(customLegend: Board['legend']): Map<string, string> {
   return new Map(customLegend.map((entry) => [wireStyleKey(entry.tone, entry.dashed), entry.label]));
 }
 
-function legendEntriesFrom(customLegend: Board['legend'], usedWireStyles: Iterable<WireStyle>, usedChanges: ReadonlySet<Box['change']>, hasPlanSteps: boolean): LegendEntry[] {
+function legendEntriesFrom(customLegend: Board['legend'], usedWireStyles: Iterable<WireStyle>, usedChanges: ReadonlySet<Box['change']>, usedRoles: ReadonlySet<BoxRole | null>, hasPlanSteps: boolean): LegendEntry[] {
   const customLabelByKey = customLegendLabelByKey(customLegend);
   const usedKeys = new Set<string>();
   const wireEntries = [...usedWireStyles].flatMap((wire) => {
@@ -784,7 +790,7 @@ function legendEntriesFrom(customLegend: Board['legend'], usedWireStyles: Iterab
   const unusedCustomEntries = customLegend
     .filter((entry) => !usedKeys.has(wireStyleKey(entry.tone, entry.dashed)))
     .map((entry) => ({ label: entry.label, swatch: { kind: 'wire' as const, tone: entry.tone, isDashed: entry.dashed } }));
-  return [...wireEntries.map(({ label, swatch }) => ({ label, swatch })), ...unusedCustomEntries, ...changeEntriesOf(usedChanges), ...statusEntriesOf(hasPlanSteps)];
+  return [...wireEntries.map(({ label, swatch }) => ({ label, swatch })), ...unusedCustomEntries, ...changeEntriesOf(usedChanges), ...roleEntriesOf(usedRoles), ...statusEntriesOf(hasPlanSteps)];
 }
 
 function dressedBox(placed: PlacedBox, record: Element | undefined): LaidOutBox {

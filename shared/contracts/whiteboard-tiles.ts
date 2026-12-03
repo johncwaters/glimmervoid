@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DEVICE_FITS } from '../whiteboard-devices.ts';
 import { BOX_SHAPES } from '../whiteboard-shapes.ts';
 import { BLOCK_RASTER_PX } from '../whiteboard-constants.ts';
-import { BOX_CHANGES, BoxMedia, DeviceName, DialValue, Element, IconName, LINE_STYLES, NOTE_TONES, STEP_STATUSES, STROKE_TONES, TEXT_SIZES, Wire } from './whiteboard.ts';
+import { BOX_CHANGES, BOX_ROLES, BoxMedia, DeviceName, DialValue, Element, IconName, LINE_STYLES, NOTE_TONES, STEP_STATUSES, STROKE_TONES, TEXT_SIZES, Wire } from './whiteboard.ts';
 
 export const TILE_LODS = ['full', 'titles', 'blocks'] as const;
 export { BLOCK_RASTER_PX };
@@ -88,6 +88,7 @@ const LegendSwatch = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('wire'), tone: Wire.shape.tone.unwrap(), isDashed: z.boolean() }),
   z.object({ kind: z.literal('change'), change: z.enum(['added', 'removed', 'relabeled']) }),
   z.object({ kind: z.literal('status'), status: z.enum(STEP_STATUSES) }),
+  z.object({ kind: z.literal('role'), role: z.enum(BOX_ROLES), icon: IconName, tone: z.enum(NOTE_TONES).nullable() }),
 ]);
 
 export const LegendRow = z.object({ label: z.string(), x: z.number(), y: z.number(), swatch: LegendSwatch });

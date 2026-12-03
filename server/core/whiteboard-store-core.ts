@@ -16,6 +16,7 @@ import { boxIdsShowingFile, boxIdsTitled } from '../../shared/whiteboard-board-i
 import { caseFoldedPathKey } from '../../shared/paths.ts';
 import { gridOfRects, hasSlotTouching } from '../../shared/spatial-grid-core.ts';
 import { SHOWN_BOX_ID_RE } from '../../shared/whiteboard-constants.ts';
+import { drawnIconOf } from '../../shared/whiteboard-shapes.ts';
 
 function elementWithMediaForImage(element: unknown): unknown {
   if (!isRecord(element) || !('image' in element)) return element;
@@ -784,7 +785,7 @@ function agentPutRefusalOf(boardBefore: Board, afterById: ReadonlyMap<string, El
 }
 
 function isPictorial(box: BoxInput): boolean {
-  return box.icon !== null || box.media !== null || box.shape !== 'box';
+  return drawnIconOf(box) !== null || box.media !== null || box.shape !== 'box';
 }
 
 function allWordsWarnings(ops: readonly Op[], addedBoxes: readonly BoxInput[]): string[] {

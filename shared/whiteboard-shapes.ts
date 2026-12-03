@@ -1,4 +1,6 @@
 import type { IconName } from './whiteboard-icons.ts';
+import { ROLE_LOOKS } from './whiteboard-constants.ts';
+import type { BoxRole, NoteTone } from './whiteboard-constants.ts';
 
 export const BYLINE_PREFIX = 'from ';
 
@@ -32,4 +34,15 @@ export function isTransparentPageBox(box: { isBorderless: boolean; device: unkno
 
 export function isBorderlessBox(box: { shape: BoxShape; borderless: boolean | null }): boolean {
   return box.borderless ?? SHAPE_TRAITS[box.shape].isBorderlessByDefault;
+}
+
+type LookedBox = { shape: BoxShape; icon: IconName | null; tone: NoteTone | null; role: BoxRole | null };
+
+export function drawnIconOf(box: LookedBox): IconName | null {
+  return box.icon ?? (box.role ? ROLE_LOOKS[box.role].icon : null);
+}
+
+export function drawnToneOf(box: LookedBox): NoteTone | null {
+  if (!SHAPE_TRAITS[box.shape].takesTone) return null;
+  return box.tone ?? (box.role ? ROLE_LOOKS[box.role].tone : null);
 }

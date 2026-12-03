@@ -2,13 +2,13 @@ import { z } from 'zod';
 import { DEVICE_FITS, DEVICE_NAMES } from '../whiteboard-devices.ts';
 import { ICON_NAMES } from '../whiteboard-icons.ts';
 import { BOX_SHAPES, SHAPE_TRAITS } from '../whiteboard-shapes.ts';
-import { BOX_CHANGES, NOTE_TONE_HEX, NOTE_TONES, STEP_STATUSES, TEXT_SIZES, TITLE_GRADIENT_HEX, WHITEBOARD_LIMITS, WIRE_TONES, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox } from '../whiteboard-constants.ts';
+import { BOX_CHANGES, BOX_ROLES, NOTE_TONE_HEX, NOTE_TONES, STEP_STATUSES, TEXT_SIZES, TITLE_GRADIENT_HEX, WHITEBOARD_LIMITS, WIRE_TONES, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox } from '../whiteboard-constants.ts';
 import type { NoteTone, TextSize } from '../whiteboard-constants.ts';
 import { elementTableOf, isElementTable } from './whiteboard-element-table.ts';
 import { STATES } from '../states.ts';
 import type { ElementTable } from './whiteboard-element-table.ts';
 
-export { BOX_CHANGES, NOTE_TONE_HEX, NOTE_TONES, STEP_STATUSES, TEXT_SIZES, TITLE_GRADIENT_HEX, WHITEBOARD_LIMITS, WIRE_TONES, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox };
+export { BOX_CHANGES, BOX_ROLES, NOTE_TONE_HEX, NOTE_TONES, STEP_STATUSES, TEXT_SIZES, TITLE_GRADIENT_HEX, WHITEBOARD_LIMITS, WIRE_TONES, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox };
 export type { NoteTone, TextSize };
 
 
@@ -223,6 +223,7 @@ const boxFields = {
   height: BoxHeight.nullable().default(null),
   borderless: z.boolean().nullable().default(null),
   tone: z.enum(NOTE_TONES).nullable().default(null),
+  role: z.enum(BOX_ROLES, { error: `a box role is ${BOX_ROLES.join(', ')}` }).nullable().default(null),
   textSize: z.enum(TEXT_SIZES).default('M'),
   titleGradient: z.boolean().default(false),
   fullBleed: z.boolean().default(false),
@@ -245,12 +246,12 @@ const boxFields = {
   refHashes: RefHashes,
 };
 
-type ShapeCheckedBox = Pick<z.infer<z.ZodObject<typeof boxFields>>, 'id' | 'shape' | 'icon' | 'device' | 'fit' | 'tone' | 'borderless' | 'lines' | 'media' | 'step' | 'author' | 'ask'> & { place: unknown };
+type ShapeCheckedBox = Pick<z.infer<z.ZodObject<typeof boxFields>>, 'id' | 'shape' | 'icon' | 'role' | 'device' | 'fit' | 'tone' | 'borderless' | 'lines' | 'media' | 'step' | 'author' | 'ask'> & { place: unknown };
 
 function boxShapeProblemsOf(box: ShapeCheckedBox): string[] {
   const traits = SHAPE_TRAITS[box.shape];
   const problems = [
-    traits.needsIcon && box.icon === null && `an ${box.shape} box needs an icon`,
+    traits.needsIcon && box.icon === null && box.role === null && `an ${box.shape} box needs an icon`,
     traits.needsDevice && box.device === null && 'a device box needs a device',
     !traits.needsDevice && box.device !== null && 'only a device box takes device',
     !traits.needsDevice && box.fit !== 'fill' && 'only a device box takes fit',
@@ -367,8 +368,8 @@ export const BoardHead = Board.omit({ elements: true });
 export const BOARD_FILE_EXTENSION = '.glimmerboard';
 export const BOARD_FILE_DOWNLOAD_NAME = `board${BOARD_FILE_EXTENSION}`;
 export const BOARD_FILE_FORMAT = 'glimmervoid-board';
-export const BOARD_FILE_VERSION = 5;
-const READABLE_BOARD_FILE_VERSIONS = [1, 2, 3, 4, BOARD_FILE_VERSION] as const;
+export const BOARD_FILE_VERSION = 6;
+const READABLE_BOARD_FILE_VERSIONS = [1, 2, 3, 4, 5, BOARD_FILE_VERSION] as const;
 const ASSET_ID_KEYED_BOARD_FILE_VERSIONS: ReadonlySet<number> = new Set([1, 2]);
 export const BOARD_FILE_CAP_BYTES = 256 * 1024 * 1024;
 export const BOARD_FILE_ELEMENTS_MAX = 20_000;
@@ -693,7 +694,7 @@ export function filledBox(box: SparseBox): Box {
   return {
     kind: 'box', id: box.id, shape: box.shape ?? 'box', title: box.title, icon: box.icon ?? null, place: box.place,
     order: box.order ?? 0, width: box.width ?? null, height: box.height ?? null,
-    borderless: box.borderless ?? null, tone: box.tone ?? null, textSize: box.textSize ?? 'M', titleGradient: box.titleGradient ?? false, fullBleed: box.fullBleed ?? false, autoplay: box.autoplay ?? false, backdrop: box.backdrop ?? false, feeds: box.feeds ?? [], angle: box.angle ?? 0, device: box.device ?? null, fit: box.fit ?? 'fill',
+    borderless: box.borderless ?? null, tone: box.tone ?? null, role: box.role ?? null, textSize: box.textSize ?? 'M', titleGradient: box.titleGradient ?? false, fullBleed: box.fullBleed ?? false, autoplay: box.autoplay ?? false, backdrop: box.backdrop ?? false, feeds: box.feeds ?? [], angle: box.angle ?? 0, device: box.device ?? null, fit: box.fit ?? 'fill',
     lines: (box.lines ?? []).map(filledLine), media: filledMedia(box.media), params: box.params ?? {},
     refs: box.refs ?? [], change: box.change ?? 'none', was: box.was ?? null,
     step: box.step ? { status: box.step.status ?? 'planned' } : null, author: box.author ?? null, ask: box.ask ?? null, pullRequest: box.pullRequest ?? null, refHashes: box.refHashes ?? {},
