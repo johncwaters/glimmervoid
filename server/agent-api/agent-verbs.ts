@@ -324,8 +324,8 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
         const reply = await boards.putWithoutReadCheck(caller, boardId, [{ op: 'set', id: stepId, fields: { step: { status } } }]);
         if (!reply.body.ok) throw new Error(`could not mark ${stepId} ${status}: ${reply.body.error}`);
       },
-      spawnStep: async (name, prompt) => {
-        const outcome = await spawn(session, { prompt, name });
+      spawnStep: async (name, prompt, startDeadlineMs) => {
+        const outcome = await spawn(session, { prompt, name }, startDeadlineMs);
         if (!outcome.ok) return { ok: false, error: outcome.error };
         return {
           ok: true,

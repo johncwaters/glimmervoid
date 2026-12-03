@@ -11,6 +11,8 @@ import { decideSpawnAllowance, deriveChildSessionName } from '../core/agent-api-
 import type { ChildWorktree } from '../core/agent-api-core.ts';
 import { registerEphemeralSession } from '../lanes/ephemeral-session.ts';
 import { errorMessage } from '../../shared/text.ts';
+import { isQueueAdmissionTimeout } from '../spawn-gate.ts';
+import { clock } from '../../shared/clock.ts';
 import { SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime } from './agent-api-context.ts';
@@ -21,6 +23,8 @@ const SPAWN_FAILED_MESSAGE = 'could not spawn the session';
 const PARENT_ENDED_MESSAGE = 'this session ended before its child could start, so nothing was spawned';
 
 const BYTES_PER_MEGABYTE = 1024 * 1024;
+
+const SPAWN_START_WAIT_LIMIT_MS = 30_000;
 
 type SpawnOutcome =
   | { ok: true; sessionId: string; name: string }
@@ -69,7 +73,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
     }
   }
 
-  async function spawn(parent: Session, request: AgentSpawnRequest): Promise<SpawnOutcome> {
+  async function spawn(parent: Session, request: AgentSpawnRequest, startDeadlineMs = clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS): Promise<SpawnOutcome> {
     const budgetRefusal = await refuseByBudget(parent);
     if (budgetRefusal) return budgetRefusal;
     if (request.agent && !isKnownAgentId(request.agent)) {
@@ -120,12 +124,16 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       broadcastControl({ type: 'session-removed', id, session: name });
       if (child) void settleChildWorktree(parent.id, child, name, startAttempt, worktreeAtStart);
     };
-    const abandonChild = (reason: string): SpawnOutcome => {
+    const abandonChild = (reason: string, outcome: SpawnOutcome = { ok: false, status: 500, error: SPAWN_FAILED_MESSAGE }): SpawnOutcome => {
       logger.warn(`[${AGENT_LANE_TAG} ${name}] ${reason}`);
       child?.destroy();
       releaseChildSlot();
       forgetLink(id);
-      return { ok: false, status: 500, error: SPAWN_FAILED_MESSAGE };
+      return outcome;
+    };
+    const abandonOutwaitedChild = async (): Promise<SpawnOutcome> => {
+      const roomShortfall = await describeMemoryShortfall() ?? 'other sessions are still starting. Try again once they have';
+      return abandonChild(`the child waited ${SPAWN_START_WAIT_LIMIT_MS / 1000} s to start`, { ok: false, status: 503, error: `the new session could not start within ${SPAWN_START_WAIT_LIMIT_MS / 1000} s: ${roomShortfall}` });
     };
 
     parent.beginAgentSpawn();
@@ -149,19 +157,23 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       spawned.on('teardown', () => { if (!released) noteEndCause(id, 'operator'); });
       spawned.on('exit', releaseChildSlot);
       spawned.on('teardown', releaseChildSlot);
-      startAttempt = spawnGate.run(() => {
-        if (spawned._destroyed) return undefined;
+      const isStartStillWanted = () => !spawned._destroyed && clock.nowMs() < startDeadlineMs;
+      const gatedStart = spawnGate.run(async () => {
+        if (!isStartStillWanted()) return spawned._destroyed ? 'gone' : 'outwaited';
         broadcastControl({
           type: 'session-added',
           ...projectSessionCard(spawned, { id, name }),
         });
-        return spawned.start();
-      }, { claimant: spawned });
-      await startAttempt;
+        await spawned.start();
+        return 'started';
+      }, { claimant: spawned, isStillWanted: isStartStillWanted, admissionTimeoutMs: Math.max(0, startDeadlineMs - clock.nowMs()) });
+      startAttempt = gatedStart;
+      if (await gatedStart === 'outwaited') return await abandonOutwaitedChild();
       if (!spawned.hasLivePty) return abandonChild('the child never reached a live terminal');
       worktreeAtStart = spawned.getWorktreeCarry();
       return { ok: true, sessionId: id, name };
     } catch (error) {
+      if (isQueueAdmissionTimeout(error)) return await abandonOutwaitedChild();
       return abandonChild(`spawn failed: ${errorMessage(error)}`);
     } finally {
       parent.finishAgentSpawn();
@@ -174,5 +186,5 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
 
 type AgentSpawner = ReturnType<typeof createAgentSpawner>;
 
-export { createAgentSpawner };
+export { createAgentSpawner, SPAWN_START_WAIT_LIMIT_MS };
 export type { AgentSpawner };

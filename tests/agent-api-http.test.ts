@@ -704,6 +704,25 @@ test('the child card is withheld until the spawn gate admits the start', async (
   }
 });
 
+test('a spawn the gate holds past 30 s is refused with why it could not start, starts no child and frees its slot', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const fixture = wiringFixture({ holdSpawnGate: true });
+  try {
+    const pending = fixture.spawn(fixture.parent, { prompt: 'review the diff' });
+    await fixture.untilSpawnGateHolds();
+    t.mock.timers.tick(30_000);
+    fixture.releaseSpawnGate();
+    const reply = await pending;
+    assert.equal(reply.status, 503);
+    assert.match(String(reply.body.error), /could not start within 30 s: other sessions are still starting/);
+    assert.equal(fixture.broadcasts.filter((message) => message.type === 'session-added').length, 0);
+    assert.equal(fixture.created[0].hasLivePty, false);
+    assert.deepEqual(fixture.parent.agentSpawnBudget(), { liveChildren: 0, lifetimeSpawns: 1, inFlight: 0, depth: 0 });
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
 test('a child destroyed while the gate holds it is never carded and is still cleared from the dashboard', async () => {
   const fixture = wiringFixture({ holdSpawnGate: true });
   try {

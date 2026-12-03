@@ -3132,15 +3132,17 @@ test('a plan run spawns each planned step whose earlier steps landed, starts the
   const toldRunner: string[] = [];
   const toldRunnerBy: string[] = [];
   let refuseSpawnsAfter = Number.POSITIVE_INFINITY;
+  const startDeadlinesMs: (number | undefined)[] = [];
   const portsFor = (): PlanRunPorts => ({
     readPlanBoard: (boardRef) => wiring.readPlanBoard(runner, boardRef),
     setStepStatus: async (id, stepId, status) => {
       const reply = await wiring.handleAgent(runner, { sub: 'put', board: id, ops: [{ op: 'set', id: stepId, fields: { step: { status } } }] });
       assert.equal(reply.status, 200);
     },
-    spawnStep: async (name, prompt) => {
+    spawnStep: async (name, prompt, startDeadlineMs) => {
       if (prompts.length >= refuseSpawnsAfter) return { ok: false, error: 'this session already runs 3 spawned sessions' };
       prompts.push(prompt);
+      startDeadlinesMs.push(startDeadlineMs);
       const childId = `child-${prompts.length}`;
       const events = new EventEmitter();
       childEvents.set(childId, events);
@@ -3157,6 +3159,9 @@ test('a plan run spawns each planned step whose earlier steps landed, starts the
 
   assert.equal((await runs.run('Ship it', ports)).status, 200);
   assert.deepEqual(await statuses(), ['a:building', 'b:building', 'c:planned']);
+  const [firstStartDeadlineMs] = startDeadlinesMs;
+  assert.equal(typeof firstStartDeadlineMs, 'number', 'a run bounds its starts so its reply lands inside the agent tool limit');
+  assert.deepEqual(startDeadlinesMs.splice(0), [firstStartDeadlineMs, firstStartDeadlineMs], 'every start of one run shares one deadline');
   assert.match(prompts[0] ?? '', /Build a.*\n- details of a\n.*glimmervoid push/s);
 
   await putOps([stepOp('late')]);

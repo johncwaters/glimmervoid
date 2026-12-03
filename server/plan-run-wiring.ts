@@ -3,6 +3,8 @@ import { readySteps, stepBoxesOf } from '../shared/whiteboard-plan-core.ts';
 import type { StepBox } from '../shared/whiteboard-plan-core.ts';
 import { createKeyedSerialQueue } from './spawn-gate.ts';
 import type { WhiteboardReply } from './whiteboard/whiteboard-wiring.ts';
+import { SPAWN_START_WAIT_LIMIT_MS } from './agent-api/agent-spawn.ts';
+import { clock } from '../shared/clock.ts';
 
 type StepStatus = Step['status'];
 type PlanBoardRead = { ok: true; board: Board; summary: BoardSummary } | { ok: false; reply: WhiteboardReply };
@@ -11,7 +13,7 @@ type SpawnedStep = { ok: true; childId: string; childName: string; onLanded: (li
 interface PlanRunPorts {
   readPlanBoard(boardRef: string): Promise<PlanBoardRead>;
   setStepStatus(boardId: string, stepId: string, status: StepStatus): Promise<void>;
-  spawnStep(name: string, prompt: string): Promise<SpawnedStep>;
+  spawnStep(name: string, prompt: string, startDeadlineMs?: number): Promise<SpawnedStep>;
   isLive(sessionId: string): boolean;
   tellRunner(childId: string, text: string): void;
 }
@@ -93,7 +95,7 @@ function createPlanRuns({ warn }: { warn: (message: string) => void }): PlanRuns
     }).catch((error: unknown) => warn(`[plan run ${boardId}] could not reopen ${stepId} after its session ended: ${String(error)}`));
   }
 
-  async function startReadySteps(boardId: string, ports: PlanRunPorts, authorizedPromptByStepId: ReadonlyMap<string, string>): Promise<StartedSteps> {
+  async function startReadySteps(boardId: string, ports: PlanRunPorts, authorizedPromptByStepId: ReadonlyMap<string, string>, replyStartDeadlineMs?: number): Promise<StartedSteps> {
     const firstRead = await ports.readPlanBoard(boardId);
     if (!firstRead.ok) return { reply: firstRead.reply, startedLines: [], problem: 'the board could not be read' };
     const read = await reopenAbandonedSteps(firstRead.board, ports) ? await ports.readPlanBoard(boardId) : firstRead;
@@ -103,7 +105,7 @@ function createPlanRuns({ warn }: { warn: (message: string) => void }): PlanRuns
     const authorizedSteps = plan.ready.filter((step) => authorizedPromptByStepId.get(step.id) === stepPrompt(read.board, step));
     const startedLines: string[] = [];
     for (const [index, step] of authorizedSteps.entries()) {
-      const spawned = await ports.spawnStep(step.title, stepPrompt(read.board, step));
+      const spawned = await ports.spawnStep(step.title, stepPrompt(read.board, step), replyStartDeadlineMs);
       if (!spawned.ok) return { reply: { status: 200, body: { ok: true, board: read.summary, note: describeRun(read.board, startedLines, spawned.error, authorizedSteps.length - index) } }, startedLines, problem: spawned.error };
       childIdByStepKey.set(stepKeyOf(boardId, step.id), spawned.childId);
       spawned.onLanded(() => landStep(boardId, step.id, spawned.childId, ports));
@@ -121,6 +123,7 @@ function createPlanRuns({ warn }: { warn: (message: string) => void }): PlanRuns
   }
 
   async function run(boardRef: string, ports: PlanRunPorts): Promise<WhiteboardReply> {
+    const replyStartDeadlineMs = clock.nowMs() + SPAWN_START_WAIT_LIMIT_MS;
     const located = await ports.readPlanBoard(boardRef);
     if (!located.ok) return located.reply;
     const boardId = located.board.id;
@@ -129,7 +132,7 @@ function createPlanRuns({ warn }: { warn: (message: string) => void }): PlanRuns
       if (!current.ok) return current.reply;
       const authorizedPromptByStepId = new Map(stepBoxesOf(current.board).map((step) => [step.id, stepPrompt(current.board, step)]));
       promptByStepIdByBoardId.set(boardId, authorizedPromptByStepId);
-      return (await startReadySteps(boardId, ports, authorizedPromptByStepId)).reply;
+      return (await startReadySteps(boardId, ports, authorizedPromptByStepId, replyStartDeadlineMs)).reply;
     });
   }
 

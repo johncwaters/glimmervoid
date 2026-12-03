@@ -15,7 +15,7 @@ const JOB_RESULT_FILENAME = 'result.json';
 const ABORT_REAP_CAP_MS = 3000;
 
 interface SpawnGate {
-  run: (task: () => unknown, options?: { claimant?: Session }) => Promise<unknown>;
+  run: (task: () => unknown, options?: { claimant?: Session; isStillWanted?: () => boolean; admissionTimeoutMs?: number }) => Promise<unknown>;
 }
 
 async function awaitSessionExit(sess: Session, { signal = null, spawnGate = null, reapCapMs = ABORT_REAP_CAP_MS }: {
