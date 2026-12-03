@@ -7,7 +7,7 @@ import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { writeTextAtomic } from '../json-file.ts';
 import { checkPack, packCheckHasProblem, packReportText } from './pack-check.ts';
-import { PACKS_DIR_NAME, readPackDir } from './pack-files.ts';
+import { PACKS_DIR_NAME, pathExists, readPackDir } from './pack-files.ts';
 
 export const PACKS_INSTALLED_FILE_NAME = 'packs-installed.json';
 const PACK_STAGING_DIR_NAME = 'pack-staging';
@@ -58,10 +58,6 @@ async function isInstalledCopy(targetDir: string, recordedFingerprint: string | 
   if (recordedFingerprint === undefined) return false;
   const read = await readPackDir(targetDir, env);
   return read.ok && read.pack.fingerprint === recordedFingerprint;
-}
-
-async function pathExists(target: string): Promise<boolean> {
-  return fs.promises.lstat(target).then(() => true, () => false);
 }
 
 async function stageCopy(stagingDir: string, filesByPath: ReadonlyMap<string, Buffer>): Promise<void> {

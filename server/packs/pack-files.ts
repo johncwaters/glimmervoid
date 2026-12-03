@@ -14,6 +14,10 @@ export const PACK_MAX_TOTAL_BYTES = 1024 * 1024;
 export const PACKS_DIR_NAME = 'packs';
 const PACKS_STATE_FILE_NAME = 'packs-state.json';
 
+export async function pathExists(target: string): Promise<boolean> {
+  return fs.promises.lstat(target).then(() => true, () => false);
+}
+
 export function packsStatePath(homeDir: string): string {
   return path.join(homeDir, PACKS_STATE_FILE_NAME);
 }

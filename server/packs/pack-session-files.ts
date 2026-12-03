@@ -4,6 +4,7 @@ import path from 'node:path';
 import { packAgentFolderName, packAgentLaunchOf, packNameOfFolder, planPackAgentFiles } from '../../session/core/pack-session-core.ts';
 import type { PackAgentContribution, PackAgentFile, PackAgentLaunch } from '../../session/core/pack-session-core.ts';
 import { errorMessage } from '../../shared/text.ts';
+import { pathExists } from './pack-files.ts';
 
 const PARTIAL_FOLDER_MARKER = '.partial-';
 const FOLDER_MODE = 0o700;
@@ -13,10 +14,6 @@ type PackSessionFiles = {
   sync: (contributions: readonly PackAgentContribution[]) => Promise<{ warnings: string[] }>;
   launch: () => PackAgentLaunch | null;
 };
-
-async function pathExists(target: string): Promise<boolean> {
-  return fs.promises.lstat(target).then(() => true, () => false);
-}
 
 function scratchPathBeside(folder: string): string {
   return `${folder}${PARTIAL_FOLDER_MARKER}${crypto.randomBytes(6).toString('hex')}`;
