@@ -49,6 +49,14 @@ function formatHomeLockRefusal({ homeDir, holder }: { homeDir: string; holder: H
   return `Refusing to start: Glimmervoid home ${homeDir} is already held by a live server (${formatHomeLockHolderSummary(holder)}). Stop that server, pass a separate GLIMMERVOID_HOME, or set ${ALLOW_SHARED_HOME_ENV}=1 to share the live home on purpose.`;
 }
 
+function formatConfigFolderLockRefusal({ configFolder, holder }: { configFolder: string; holder: HomeLockHolder | null }): string {
+  return `Refusing to start: the config folder ${configFolder} is already held by a live server (${formatHomeLockHolderSummary(holder)}). Stop that server, pass a separate GLIMMERVOID_CONFIG, or set ${ALLOW_SHARED_HOME_ENV}=1 to share it on purpose.`;
+}
+
+function formatUnlockableConfigFolderNotice({ configFolder, reason }: { configFolder: string; reason: string }): string {
+  return `[home-lock] The config folder ${configFolder} cannot be locked (${reason}); a server that cannot write there keeps no state there, so start-up goes on.`;
+}
+
 function sessionMarkerIn(env: Record<string, string | undefined>): string | null {
   return SESSION_MARKER_ENVS.find((name) => (env[name] ?? '').trim() !== '') ?? null;
 }
@@ -72,9 +80,11 @@ export {
   HOME_LOCK_FILE_NAME,
   HOME_LOCK_HANDOFF_WAIT_MS,
   HOME_LOCK_METADATA_FILE_NAME,
+  formatConfigFolderLockRefusal,
   formatHomeLockRefusal,
   formatSessionHomeRefusal,
   formatSharedHomeNotice,
+  formatUnlockableConfigFolderNotice,
   isOperatorDefaultHome,
   isSharedHomeAllowed,
   parseHandoffFromPid,

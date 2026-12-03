@@ -9,9 +9,11 @@ import {
   HOME_LOCK_FILE_NAME,
   HOME_LOCK_HANDOFF_WAIT_MS,
   HOME_LOCK_METADATA_FILE_NAME,
+  formatConfigFolderLockRefusal,
   formatHomeLockRefusal,
   formatSessionHomeRefusal,
   formatSharedHomeNotice,
+  formatUnlockableConfigFolderNotice,
   isOperatorDefaultHome,
   isSharedHomeAllowed,
   parseHandoffFromPid,
@@ -69,8 +71,11 @@ function writeHomeLockHolder(homeDir: string, holder: HomeLockHolder): void {
   writeJsonAtomicSync(metadataFilePath(homeDir), holder, { mode: LOCK_METADATA_MODE, enforceMode: true });
 }
 
-function homeLockRefusalError(homeDir: string, holder: HomeLockHolder | null): Error & { glimmervoidBoot: true; code: string } {
-  return Object.assign(new Error(formatHomeLockRefusal({ homeDir, holder })), {
+function homeLockRefusalError(heldDir: HeldStateDir, holder: HomeLockHolder | null): Error & { glimmervoidBoot: true; code: string } {
+  const message = heldDir.isConfigFolder
+    ? formatConfigFolderLockRefusal({ configFolder: heldDir.stateDir, holder })
+    : formatHomeLockRefusal({ homeDir: heldDir.stateDir, holder });
+  return Object.assign(new Error(message), {
     glimmervoidBoot: true as const,
     code: HOME_LOCKED_ERROR_CODE,
   });
@@ -138,6 +143,69 @@ function tryAcquireExclusiveDescriptor(locks: FileLocks, homeDir: string): numbe
   return null;
 }
 
+interface HeldStateDir {
+  stateDir: string;
+  isConfigFolder: boolean;
+}
+
+interface LockedStateDir {
+  stateDir: string;
+  descriptor: number;
+}
+
+const UNWRITABLE_FOLDER_ERROR_CODES = new Set(['EACCES', 'EPERM', 'EROFS']);
+
+function folderIdentityOf(folder: string): string {
+  try {
+    return fs.realpathSync(folder);
+  } catch {
+    return path.resolve(folder);
+  }
+}
+
+function stateDirsToLock(homeDir: string, env: Record<string, string | undefined>): HeldStateDir[] {
+  const homeIdentity = folderIdentityOf(homeDir);
+  const configFolders = stateDirsOf(homeDir, env).slice(1).filter((stateDir) => folderIdentityOf(stateDir) !== homeIdentity);
+  return [{ stateDir: homeDir, isConfigFolder: false }, ...configFolders.map((stateDir) => ({ stateDir, isConfigFolder: true }))];
+}
+
+function isUnwritableFolderError(error: unknown): error is Error & { code: string } {
+  return error instanceof Error && 'code' in error && typeof error.code === 'string' && UNWRITABLE_FOLDER_ERROR_CODES.has(error.code);
+}
+
+function tryAcquireStateDir(locks: FileLocks, stateDir: HeldStateDir, log: Pick<Console, 'warn'>): number | null | 'skipped' {
+  try {
+    return tryAcquireExclusiveDescriptor(locks, stateDir.stateDir);
+  } catch (error) {
+    if (!stateDir.isConfigFolder || !isUnwritableFolderError(error)) throw error;
+    log.warn(formatUnlockableConfigFolderNotice({ configFolder: stateDir.stateDir, reason: error.code }));
+    return 'skipped';
+  }
+}
+
+function tryAcquireStateDirs(locks: FileLocks, stateDirs: readonly HeldStateDir[], log: Pick<Console, 'warn'>): { lockedDirs: LockedStateDir[] } | { heldDir: HeldStateDir } {
+  const lockedDirs: LockedStateDir[] = [];
+  const releaseTaken = () => {
+    for (const lockedDir of lockedDirs) releaseDescriptor(locks, lockedDir.descriptor);
+  };
+  for (const stateDir of stateDirs) {
+    let descriptor: number | null | 'skipped';
+    try {
+      descriptor = tryAcquireStateDir(locks, stateDir, log);
+    } catch (error) {
+      releaseTaken();
+      throw error;
+    }
+    if (descriptor === 'skipped') continue;
+    if (descriptor === null) {
+      releaseTaken();
+      return { heldDir: stateDir };
+    }
+    lockedDirs.push({ stateDir: stateDir.stateDir, descriptor });
+  }
+  return { lockedDirs };
+}
+
 function createLocklessHomeHandle(mode: 'shared' | 'unlocked'): HomeLockHandle {
   return {
     mode,
@@ -163,13 +231,27 @@ function releaseDescriptor(locks: FileLocks, descriptor: number): void {
   }
 }
 
-function createExclusiveHomeHandle(locks: FileLocks, homeDir: string, descriptor: number, initialPort: number | null, startedAt: string): HomeLockHandle {
+function releaseStateDirs(locks: FileLocks, lockedDirs: readonly LockedStateDir[]): void {
+  for (const { stateDir, descriptor } of lockedDirs) {
+    try {
+      fs.rmSync(metadataFilePath(stateDir), { force: true });
+    } catch {
+    }
+    releaseDescriptor(locks, descriptor);
+  }
+}
+
+function writeHolderInEach(lockedDirs: readonly LockedStateDir[], holder: HomeLockHolder): void {
+  for (const { stateDir } of lockedDirs) writeHomeLockHolder(stateDir, holder);
+}
+
+function createExclusiveHomeHandle(locks: FileLocks, lockedDirs: readonly LockedStateDir[], initialPort: number | null, startedAt: string): HomeLockHandle {
   let isReleased = false;
   let currentPort = initialPort;
   try {
-    writeHomeLockHolder(homeDir, { pid: process.pid, port: currentPort, startedAt });
+    writeHolderInEach(lockedDirs, { pid: process.pid, port: currentPort, startedAt });
   } catch (error) {
-    releaseDescriptor(locks, descriptor);
+    releaseStateDirs(locks, lockedDirs);
     throw error;
   }
 
@@ -179,18 +261,14 @@ function createExclusiveHomeHandle(locks: FileLocks, homeDir: string, descriptor
       if (isReleased || nextPort === currentPort) return;
       currentPort = nextPort;
       try {
-        writeHomeLockHolder(homeDir, { pid: process.pid, port: currentPort, startedAt });
+        writeHolderInEach(lockedDirs, { pid: process.pid, port: currentPort, startedAt });
       } catch {
       }
     },
     release(): void {
       if (isReleased) return;
       isReleased = true;
-      try {
-        fs.rmSync(metadataFilePath(homeDir), { force: true });
-      } catch {
-      }
-      releaseDescriptor(locks, descriptor);
+      releaseStateDirs(locks, lockedDirs);
     },
   };
 }
@@ -206,13 +284,13 @@ function shouldWaitForPredecessor(handoffFromPid: number | null, holder: HomeLoc
   return holder === null || holder.pid === handoffFromPid;
 }
 
-function handleHeldHomeLock(homeDir: string, env: Record<string, string | undefined>, log: Pick<Console, 'warn'>): HomeLockHandle {
-  const holder = readHomeLockHolder(homeDir);
+function handleHeldHomeLock(heldDir: HeldStateDir, env: Record<string, string | undefined>, log: Pick<Console, 'warn'>): HomeLockHandle {
+  const holder = readHomeLockHolder(heldDir.stateDir);
   if (isSharedHomeAllowed(env)) {
-    log.warn(formatSharedHomeNotice({ homeDir, holder }));
+    log.warn(formatSharedHomeNotice({ homeDir: heldDir.stateDir, holder }));
     return createLocklessHomeHandle('shared');
   }
-  throw homeLockRefusalError(homeDir, holder);
+  throw homeLockRefusalError(heldDir, holder);
 }
 
 function acquireHomeLockSync({
@@ -229,20 +307,21 @@ function acquireHomeLockSync({
   const locks = loadFileLocks();
   if (locks === null) return sharedHandleWhenLocksUnavailable(log);
 
-  let descriptor = tryAcquireExclusiveDescriptor(locks, resolvedHomeDir);
-  if (descriptor !== null) return createExclusiveHomeHandle(locks, resolvedHomeDir, descriptor, port, startedAt);
+  const stateDirs = stateDirsToLock(resolvedHomeDir, env);
+  let attempt = tryAcquireStateDirs(locks, stateDirs, log);
+  if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
 
   if (handoffFromPid !== null) {
     const deadlineMs = clock.nowMs() + handoffWaitMs;
     while (clock.nowMs() < deadlineMs) {
-      if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(resolvedHomeDir))) break;
+      if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(attempt.heldDir.stateDir))) break;
       Atomics.wait(SYNC_SLEEP_BUFFER, 0, 0, HANDOFF_POLL_INTERVAL_MS);
-      descriptor = tryAcquireExclusiveDescriptor(locks, resolvedHomeDir);
-      if (descriptor !== null) return createExclusiveHomeHandle(locks, resolvedHomeDir, descriptor, port, startedAt);
+      attempt = tryAcquireStateDirs(locks, stateDirs, log);
+      if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
     }
   }
 
-  return handleHeldHomeLock(resolvedHomeDir, env, log);
+  return handleHeldHomeLock(attempt.heldDir, env, log);
 }
 
 async function acquireHomeLockAsync({
@@ -259,20 +338,21 @@ async function acquireHomeLockAsync({
   const locks = loadFileLocks();
   if (locks === null) return sharedHandleWhenLocksUnavailable(log);
 
-  let descriptor = tryAcquireExclusiveDescriptor(locks, resolvedHomeDir);
-  if (descriptor !== null) return createExclusiveHomeHandle(locks, resolvedHomeDir, descriptor, port, startedAt);
+  const stateDirs = stateDirsToLock(resolvedHomeDir, env);
+  let attempt = tryAcquireStateDirs(locks, stateDirs, log);
+  if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
 
   if (handoffFromPid !== null) {
     const deadlineMs = clock.nowMs() + handoffWaitMs;
     while (clock.nowMs() < deadlineMs) {
-      if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(resolvedHomeDir))) break;
+      if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(attempt.heldDir.stateDir))) break;
       await sleep(HANDOFF_POLL_INTERVAL_MS);
-      descriptor = tryAcquireExclusiveDescriptor(locks, resolvedHomeDir);
-      if (descriptor !== null) return createExclusiveHomeHandle(locks, resolvedHomeDir, descriptor, port, startedAt);
+      attempt = tryAcquireStateDirs(locks, stateDirs, log);
+      if ('lockedDirs' in attempt) return createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt);
     }
   }
 
-  return handleHeldHomeLock(resolvedHomeDir, env, log);
+  return handleHeldHomeLock(attempt.heldDir, env, log);
 }
 
 function registerBootHomeLock(homeDir: string, handle: HomeLockHandle): void {

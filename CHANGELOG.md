@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A record written after a crash cut off a log line is kept.** Session traces, commit-to-session records, the removal journal and wargames logs appended the next record onto the cut-off line, so both were unreadable and that record was lost. An append now starts on a fresh line, and only the cut-off line is lost.
+- **A second server that shares a running server's config file now refuses to start, even with a different Glimmervoid home.** Two servers no longer both write the tool shims and state kept beside that config.
 - **Sandboxed sessions can no longer read Glimmervoid's secret files kept beside a config file outside the Glimmervoid home.**
 - **One oversized message to a closed terminal connection no longer stops the Glimmervoid server.** When the server turned down a terminal connection, for example for a session that had ended, a message over the size limit sent before the connection finished closing stopped the whole server. It is now logged and the connection closes.
 - **Clicks no longer wait for the server before the screen updates.** Opening Focus, sending from the chat dock and other actions that ask the server something now draw the rest of what the click changed at once, instead of holding it until the server answered.

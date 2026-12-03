@@ -338,3 +338,44 @@ test('an unsupervised restart handoff keeps the lock through handoff and lets th
     await fs.rm(homeDir, { recursive: true, force: true });
   }
 });
+
+test('a second server on another home that shares the held config folder refuses, since the shims and signing key live beside the config', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gv-shared-config-'));
+  const sharedConfigEnv = { GLIMMERVOID_CONFIG: path.join(root, 'config-folder', 'config.json') };
+  const firstLock = acquireHomeLockSync({ homeDir: path.join(root, 'first-home'), port: 43211, env: sharedConfigEnv, log: { warn: () => {} } });
+  try {
+    assert.equal(firstLock.mode, 'exclusive');
+    assert.throws(
+      () => acquireHomeLockSync({ homeDir: path.join(root, 'second-home'), port: 43212, env: sharedConfigEnv, log: { warn: () => {} } }).release(),
+      { code: 'GLIMMERVOID_HOME_LOCKED', message: /config folder .* pass a separate GLIMMERVOID_CONFIG/ },
+    );
+  } finally {
+    firstLock.release();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a lone server starts when its config folder is its home reached by a symlink, or a folder it cannot write', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'gv-config-folder-')));
+  const warnings: string[] = [];
+  const log = { warn: (line: string) => { warnings.push(line); } };
+  try {
+    await fs.mkdir(path.join(root, 'real-home'));
+    await fs.symlink(path.join(root, 'real-home'), path.join(root, 'home-link'));
+    const symlinkedLock = acquireHomeLockSync({ homeDir: path.join(root, 'home-link'), port: 43213, env: { GLIMMERVOID_CONFIG: path.join(root, 'real-home', 'config.json') }, log });
+    assert.equal(symlinkedLock.mode, 'exclusive');
+    symlinkedLock.release();
+
+    await fs.mkdir(path.join(root, 'read-only-config'), { mode: 0o555 });
+    const readOnlyEnv = { GLIMMERVOID_CONFIG: path.join(root, 'read-only-config', 'config.json') };
+    const readOnlyLock = acquireHomeLockSync({ homeDir: path.join(root, 'own-home'), port: 43214, env: readOnlyEnv, log });
+    assert.equal(readOnlyLock.mode, 'exclusive');
+    assert.match(warnings.join('\n'), /read-only-config cannot be locked \(EACCES\)/);
+    readOnlyLock.release();
+    const relockedHome = acquireHomeLockSync({ homeDir: path.join(root, 'own-home'), port: 43215, env: readOnlyEnv, log });
+    relockedHome.release();
+  } finally {
+    await fs.chmod(path.join(root, 'read-only-config'), 0o755).catch(() => {});
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
