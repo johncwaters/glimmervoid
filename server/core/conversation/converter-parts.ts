@@ -24,5 +24,11 @@ function boundedToolOutput(agent: SpillWrappingAgent, output: string): { content
   return { content: bounded.text, truncated: bounded.truncated || unwrapped.isSpilled };
 }
 
-export { boundedToolOutput, parsedJson, textRecords };
+function toolErrorText(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
+  return JSON.stringify(error ?? null);
+}
+
+export { boundedToolOutput, parsedJson, textRecords, toolErrorText };
 export type { RecordBase };

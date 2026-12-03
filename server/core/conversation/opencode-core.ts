@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import type { TraceRecord } from '../../../shared/contracts/trace.ts';
 import { boundedText, boundedToolCallInput } from '../trace-core.ts';
-import { textRecords } from './converter-parts.ts';
+import { textRecords, toolErrorText } from './converter-parts.ts';
 import type { RecordBase } from './converter-parts.ts';
 
 const FALLBACK_TOOL_NAME = 'tool';
@@ -37,12 +37,6 @@ type RelayedEvent = z.infer<typeof RelayedEvent>;
 
 function joinedText(parts: readonly z.infer<typeof TextPart>[]): string {
   return parts.map((part) => part.text ?? '').join('');
-}
-
-function errorText(error: unknown): string {
-  if (typeof error === 'string') return error;
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
-  return JSON.stringify(error ?? null);
 }
 
 function toolResultRecord(base: RecordBase, toolUseId: string, output: string, isError: boolean): TraceRecord {
@@ -80,7 +74,7 @@ function recordsOfEvent(base: RecordBase, event: RelayedEvent): TraceRecord[] {
     case 'session.tool.failed': {
       const failure = ToolFailed.safeParse(event.properties);
       if (!failure.success) return [];
-      const output = failure.data.error == null ? joinedText(failure.data.content) : errorText(failure.data.error);
+      const output = failure.data.error == null ? joinedText(failure.data.content) : toolErrorText(failure.data.error);
       return [toolResultRecord(base, failure.data.id, output, true)];
     }
     default:

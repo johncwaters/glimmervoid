@@ -5,7 +5,7 @@ import type { TraceRecord } from '../../../shared/contracts/trace.ts';
 import { MAX_RAW_LINE_CHARS } from '../../../shared/contracts/trace.ts';
 import { boundedText, boundedToolCallInput, parseTimestamp } from '../trace-core.ts';
 import type { TraceLineContext } from '../trace-core.ts';
-import { parsedJson, textRecords } from './converter-parts.ts';
+import { parsedJson, textRecords, toolErrorText } from './converter-parts.ts';
 import type { RecordBase } from './converter-parts.ts';
 
 const ITEM_COMPLETED_MARKER = '"item_completed"';
@@ -52,12 +52,6 @@ function joinedText(parts: readonly z.infer<typeof TextPart>[]): string {
   return parts.map((part) => part.text ?? '').join('');
 }
 
-function errorText(error: unknown): string {
-  if (typeof error === 'string') return error;
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
-  return JSON.stringify(error ?? null);
-}
-
 function toolCallAndResult(base: RecordBase, toolUseId: string, name: string, input: unknown, output: string, isError: boolean): TraceRecord[] {
   const boundedOutput = boundedText(output);
   return [
@@ -93,7 +87,7 @@ function recordsOfItem(base: RecordBase, item: ItemCompleted['payload']['item'],
       const toolCall = McpToolCallItem.safeParse(item);
       if (!toolCall.success) return rawRecord(base, rawLine);
       const isError = toolCall.data.status !== 'completed' || toolCall.data.error != null;
-      const output = isError && toolCall.data.error != null ? errorText(toolCall.data.error) : joinedText(toolCall.data.result?.content ?? []);
+      const output = isError && toolCall.data.error != null ? toolErrorText(toolCall.data.error) : joinedText(toolCall.data.result?.content ?? []);
       const images = traceImagesField(toolCall.data.result?.content ?? [], base.ts);
       return toolCallAndResult(base, item.id, `mcp__${toolCall.data.server}__${toolCall.data.tool}`, toolCall.data.arguments ?? {}, output, isError)
         .map((record) => (record.kind === 'tool_result' ? { ...record, ...images } : record));
