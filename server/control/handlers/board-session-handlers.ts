@@ -21,7 +21,7 @@ type MainAgentOutcome = { ok: true; mainId: string } | { ok: false; error: strin
 
 function createBoardSessionHandlers(context: ControlContext, deps: ControlHandlerDeps, branches: BranchWiring): ControlHandlerGroup {
   const { findSession, createProjectSession, findConfiguredProject, sessions, replyApplied } = context;
-  const { codemap = null, studioRepos = null, boardAsks = null, director = null, studioGuide = null } = deps;
+  const { codemap = null, studioRepos = null, boardAsks = null, director = null, studioGuide = null, noteStudioShown = null } = deps;
 
   function ensureMainAgent(anchor: Session): MainAgentOutcome {
     if (findConfiguredProject(anchor.id)?.repos) return { ok: false, error: WORKSPACE_MAIN_TEXT };
@@ -167,6 +167,9 @@ function createBoardSessionHandlers(context: ControlContext, deps: ControlHandle
       } catch (error) {
         replyApplied(ws, message, 'studio-guide-result', { ok: false, error: `${message.step === null ? 'The Studio guide did not load' : 'The Studio guide was not saved'}: ${errorMessage(error)}` });
       }
+    },
+    'studio-shown': (message: ClientMessageOf<'studio-shown'>, ws: ControlSocket) => {
+      noteStudioShown?.(ws, message.isShown);
     },
   } satisfies ControlHandlerTable;
 

@@ -196,6 +196,7 @@ interface ControlHandlerDeps {
   whiteboards?: Pick<WhiteboardPort, 'handleOperator' | 'tiles'> | null;
   director?: Pick<Director, 'verdictsOf' | 'answerProgress' | 'progressAnswersFor'> | null;
   studioGuide?: StudioGuideStore | null;
+  noteStudioShown?: ((socket: ControlSocket, isShown: boolean) => void) | null;
   studioRepos?: Pick<StudioReposStore, 'repos' | 'setBranchAgent'> | null;
   codemap?: Pick<CodemapService, 'boxesOfSession' | 'boxRectsOf' | 'setFolderOpen' | 'branchTargetOf' | 'openArea' | 'repoOfBox' | 'listedRepos' | 'mapBoardIdOfRepo' | 'studioAreas' | 'boxesOfStudioPaths'> | null;
   boardAsks?: Pick<BoardAsks, 'answer' | 'openAsksOf'> | null;

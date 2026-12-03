@@ -4,7 +4,7 @@ import type { DataSocketViewerState, MemoryReading } from '../core/memory-admiss
 import { hasOpenSessionViewer, isWithinHibernationGrace } from '../core/memory-admission-core.ts';
 import type { MemoryGateStatus } from '../spawn-gate.ts';
 import { STATES } from '../../shared/states.ts';
-import type { ControlBroadcast } from './backend-websockets.ts';
+import type { ControlBroadcast, StudioViewerState } from './backend-websockets.ts';
 import { clock } from '../../shared/clock.ts';
 
 const HEALTH_SNAPSHOT_INTERVAL_MS = 10000;
@@ -47,6 +47,7 @@ interface BackendHealthDependencies {
   sessionDataClients: Map<string, Map<WebSocket, unknown>>;
   sessionViewerStates?: (id: string) => readonly DataSocketViewerState[];
   lastTerminalViewerLeftAtMs?: Map<string, number>;
+  studioViewerState?: () => StudioViewerState;
   nowMs?: () => number;
   getMemoryGateStatus: () => MemoryGateStatus;
   idleHibernation?: IdleHibernationOptions;
@@ -149,6 +150,12 @@ function createBackendHealth(dependencies: BackendHealthDependencies): BackendHe
     logger.log(`[health] snoozed session ${id} (path=${path}, headroom=${formatHeadroomSummary(reading)})`);
   }
 
+  function isStudioViewed(session: HealthSession, nowMs: number): boolean {
+    const studio = dependencies.studioViewerState?.() ?? { viewerCount: 0, lastViewerLeftAtMs: null };
+    if (studio.viewerCount > 0) return true;
+    return isWithinHibernationGrace({ stateSinceMs: session.stateSince, lastViewerLeftAtMs: studio.lastViewerLeftAtMs, nowMs });
+  }
+
   function isEligibleForHibernation(id: string, session: HealthSession, nowMs: number): boolean {
     if (session.ephemeral || !session.hasLivePty || !session.resumeSessionId) return false;
     if (session.state !== STATES.IDLE && session.state !== STATES.COMPLETE) return false;
@@ -158,7 +165,7 @@ function createBackendHealth(dependencies: BackendHealthDependencies): BackendHe
       lastViewerLeftAtMs: dependencies.lastTerminalViewerLeftAtMs?.get(id),
       nowMs,
     })) return false;
-    if (!session.hasTerminal && dependencies.viewerControlClientCount() > 0) return false;
+    if (!session.hasTerminal && isStudioViewed(session, nowMs)) return false;
     if (session.hasBackgroundWork) return false;
     if (session.hasLiveChildren) return false;
     return true;

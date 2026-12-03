@@ -166,6 +166,7 @@ export const CLIENT_MESSAGE_CLASS = {
   'start-repository-clones': 'mutating',
   'start-session': 'mutating',
   'studio-guide': 'mutating',
+  'studio-shown': 'signal',
   'studio-main-ensure': 'mutating',
   'studio-progress-ask': 'mutating',
   'switch-session-account': 'mutating',

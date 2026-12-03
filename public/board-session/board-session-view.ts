@@ -5,7 +5,7 @@ import { chatPhaseOf, shownChatPhaseOf } from '../chat/chat-activity-core.ts';
 import type { ActivityBeat, ChatPhase } from '../chat/chat-activity-core.ts';
 import { createChatFeed } from '../chat/chat-feed.ts';
 import type { ChatFeed } from '../chat/chat-feed.ts';
-import { sendControlRequest } from '../control-ws.ts';
+import { reportStudioShown, sendControlRequest } from '../control-ws.ts';
 import { clock } from '#shared/clock.ts';
 import { sessionAccountIdOf, sessionModelSelectionOf, sessionWorkingDirectoryOf } from '../session-card/card-model.ts';
 import { accountPlanLimitsOf, planLimitsOf, sessionCostOf, sessionMeterOf } from '../usage/usage-store.ts';
@@ -1071,6 +1071,7 @@ function mountBoardSessionView(panel: HTMLElement): void {
 
 function activateBoardSessionView(): void {
   isActive = true;
+  reportStudioShown(true);
   if (!parts) return;
   const host = mountBoardHost();
   if (host.parentElement !== parts.root) parts.root.replaceChildren(host);
@@ -1088,6 +1089,7 @@ function activateBoardSessionView(): void {
 
 function deactivateBoardSessionView(): void {
   isActive = false;
+  reportStudioShown(false);
   if (inFlightBoxesSessionId !== null || missingMap !== null) {
     inFlightBoxesSessionId = null;
     staleRequests.add('boxes');

@@ -136,6 +136,7 @@ interface BackendControlDependencies {
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles'>;
   director: Pick<Director, 'verdictsOf' | 'answerProgress' | 'progressAnswersFor'> | null;
   studioRepos: Pick<StudioReposStore, 'repos' | 'setBranchAgent'> | null;
+  noteStudioShown: (socket: WebSocket, isShown: boolean) => void;
   codemap: Pick<CodemapService, 'boxesOfSession' | 'boxRectsOf' | 'setFolderOpen' | 'branchTargetOf' | 'openArea' | 'repoOfBox' | 'listedRepos' | 'mapBoardIdOfRepo' | 'studioAreas' | 'boxesOfStudioPaths'> | null;
   boardAsks: Pick<BoardAsks, 'answer' | 'openAsksOf'> | null;
   reviews: ReviewPort;
@@ -237,6 +238,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     whiteboards: dependencies.whiteboards,
     codemap: dependencies.codemap,
     studioRepos: dependencies.studioRepos,
+    noteStudioShown: dependencies.noteStudioShown,
     boardAsks: dependencies.boardAsks,
     director: dependencies.director,
     reviews: dependencies.reviews,

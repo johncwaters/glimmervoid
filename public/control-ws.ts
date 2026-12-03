@@ -287,6 +287,7 @@ function createControlClient(options: ControlClientOptions): ControlClient {
 }
 
 let _messageHandler: ControlMessageHandler | null = null;
+let lastStudioShownFrame: { type: 'studio-shown'; isShown: boolean } | null = null;
 let lastAdoptedHandshake: AdoptedHandshake | null = null;
 let _connectionStateCallback: ConnectionStateCallback | null = null;
 let _controlSocketChangeListener: ControlSocketChangeListener | null = null;
@@ -302,6 +303,7 @@ const localClient = createControlClient({
     clientLogReporter.flushUnsent();
     noticeTelemetryReporter.flushUnsent();
     dashboardTelemetrySender.flushUnsent();
+    if (lastStudioShownFrame?.isShown) localClient.send(lastStudioShownFrame);
   },
 });
 
@@ -342,6 +344,11 @@ export function readLastAdoptedHandshake(): AdoptedHandshake | null {
 export function reportToServerLog(scope: string, text: string): void {
   console.warn(`[${scope}] ${text}`);
   clientLogReporter.report(scope, text);
+}
+
+export function reportStudioShown(isShown: boolean): void {
+  lastStudioShownFrame = { type: 'studio-shown', isShown };
+  localClient.send(lastStudioShownFrame);
 }
 
 export function reportNoticeShown(report: NoticeShownReport): void {

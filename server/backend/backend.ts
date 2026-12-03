@@ -350,6 +350,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     broadcastControl: broadcastControlFromWebSockets,
     closeSessionDataClients,
     viewerControlClientCount,
+    noteStudioShown,
+    studioViewerState,
     isViewerConnected,
   } = webSockets;
   function forgetSessionInSavedOrder(sessionId: string) {
@@ -454,6 +456,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     sessionDataClients,
     sessionViewerStates,
     lastTerminalViewerLeftAtMs,
+    studioViewerState,
     getMemoryGateStatus: () => laneAssembly.memoryAdmission.gateStatus(),
     idleHibernation: {
       idleHibernateMs: hostResourceProfile.idleHibernateMs,
@@ -1162,6 +1165,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     whiteboards,
     codemap,
     studioRepos,
+    noteStudioShown,
     boardAsks,
     director,
     reviews,

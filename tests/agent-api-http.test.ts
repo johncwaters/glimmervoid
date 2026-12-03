@@ -1535,7 +1535,7 @@ test('a session open in Chat with no terminal grid claim is protected from memor
   }
 });
 
-test('non-terminal ACP sessions stay awake while a dashboard viewer is connected, hibernate when unviewed, and wake when chat-send arrives', async () => {
+test('non-terminal ACP sessions stay awake while a dashboard shows Studio and for the grace after it leaves, hibernate when no dashboard shows Studio, and wake when chat-send arrives', async (t) => {
   const acpSession = new Session({
     id: 'acp-studio-main',
     name: 'Orchestrator',
@@ -1548,30 +1548,48 @@ test('non-terminal ACP sessions stay awake while a dashboard viewer is connected
       clientVersion: 'test',
     },
   });
-  let viewerCount = 1;
   const liveSessions = new Map([[acpSession.id, acpSession]]);
+  const webSockets = createBackendWebSockets({
+    remote: { allowedOrigins: [] },
+    remoteAuth: { isUpgradeAuthorized: () => false },
+    remoteListenerPort: () => null,
+    allowedHosts: ['127.0.0.1', 'localhost'],
+    listenerPortsFor: () => [],
+    tokenMatches: () => true,
+    getSession: (id) => liveSessions.get(id) ?? null,
+    logger: { warn: () => {} },
+  });
   const health = createBackendHealth({
     sessions: liveSessions,
     getAllSessions: () => [...liveSessions.values()],
     sessionDataClients: new Map(),
-    nowMs: () => Date.now() + 60_000,
+    studioViewerState: webSockets.studioViewerState,
+    nowMs: () => Date.now(),
     getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
     idleHibernation: { idleHibernateMs: null, headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
     controlWss: { clients: new Set() },
-    viewerControlClientCount: () => viewerCount,
+    viewerControlClientCount: () => 1,
     dataWss: { clients: new Set() },
     broadcastControl: () => {},
   });
   const config: GlimmervoidConfig = { projects: [] };
-  const control = connectControl<{ type: string; ok?: boolean; id?: string }>(createControlServer(controlDeps(config, { sessions: liveSessions })));
+  const control = connectControl<{ type: string; ok?: boolean; id?: string }>(createControlServer(controlDeps(config, { sessions: liveSessions, noteStudioShown: webSockets.noteStudioShown })));
   try {
     await acpSession.start();
     await waitFor(() => acpSession.state === STATES.IDLE && acpSession.resumeSessionId !== null, 'ACP session to reach IDLE with resume id', 10_000);
-    assert.deepEqual(await health.runIdleHibernationSweep(), [], 'a viewed non-terminal ACP session is not snoozed under memory pressure');
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    t.mock.timers.tick(60_000);
+    control.send({ type: 'studio-shown', isShown: true });
+    assert.deepEqual(await health.runIdleHibernationSweep(), [], 'a non-terminal ACP session is not snoozed under memory pressure while a dashboard shows Studio');
     assert.equal(acpSession.state, STATES.IDLE);
 
-    viewerCount = 0;
-    assert.deepEqual(await health.runIdleHibernationSweep(), [acpSession.id], 'an unviewed idle ACP session still hibernates under memory pressure');
+    control.send({ type: 'studio-shown', isShown: false });
+    t.mock.timers.tick(59_000);
+    assert.deepEqual(await health.runIdleHibernationSweep(), [], 'the last dashboard leaving Studio keeps the session awake for the hibernation grace');
+
+    t.mock.timers.tick(1_000);
+    assert.deepEqual(await health.runIdleHibernationSweep(), [acpSession.id], 'an idle ACP session hibernates once the grace passes, though a dashboard is still connected on another page');
+    t.mock.timers.reset();
     await waitFor(() => acpSession.state === STATES.DORMANT, 'ACP session to enter DORMANT after snooze', 5_000);
 
     const replyTexts: string[] = [];
@@ -1596,6 +1614,8 @@ test('non-terminal ACP sessions stay awake while a dashboard viewer is connected
     assert.deepEqual(pauseForBudget('continue'), [], 'budget-hold continue recognizes chat-send as an operator wake');
   } finally {
     clearInterval(health.healthInterval);
+    webSockets.controlWss.close();
+    webSockets.dataWss.close();
     acpSession.destroy();
   }
 });

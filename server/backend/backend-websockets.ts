@@ -57,6 +57,11 @@ interface BackendWebSocketDependencies {
 
 type ControlConnectionHandler = (socket: WebSocket, request: IncomingMessage) => void;
 
+interface StudioViewerState {
+  viewerCount: number;
+  lastViewerLeftAtMs: number | null;
+}
+
 interface BackendWebSockets {
   controlWss: WebSocketServer;
   onControlConnection(handleConnection: ControlConnectionHandler): void;
@@ -68,6 +73,8 @@ interface BackendWebSockets {
   broadcastControl: ControlBroadcast;
   broadcastControlFlushed: FlushedControlBroadcast;
   viewerControlClientCount(): number;
+  noteStudioShown(socket: WebSocket, isShown: boolean): void;
+  studioViewerState(): StudioViewerState;
   isViewerConnected(): boolean;
   closeSessionDataClients(sessionId: string): void;
   attachDataConnection(): void;
@@ -124,7 +131,10 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   const dataWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024, perMessageDeflate: true });
   const controlConnectionHandlers: ControlConnectionHandler[] = [(socket) => {
     recordOutcome('controlWsOpened');
-    socket.on('close', () => recordOutcome('controlWsClosed'));
+    socket.on('close', () => {
+      recordOutcome('controlWsClosed');
+      noteStudioShown(socket, false);
+    });
   }];
   const controlReplayLog = createReplayLog();
   controlWss.on('connection', (socket, request) => {
@@ -134,6 +144,8 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   const sessionDataClients = new Map<string, Map<WebSocket, ViewerSizeRecord | null>>();
   const pausedDataSockets = new WeakSet<WebSocket>();
   const lastTerminalViewerLeftAtMs = new Map<string, number>();
+  const studioShowingSockets = new Set<WebSocket>();
+  let lastStudioViewerLeftAtMs: number | null = null;
 
   function viewerStatesOf(clients: ReadonlyMap<WebSocket, ViewerSizeRecord | null> | undefined): DataSocketViewerState[] {
     if (!clients) return [];
@@ -175,6 +187,19 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
 
   function viewerControlClientCount(): number {
     return controlWss.clients.size;
+  }
+
+  function noteStudioShown(socket: WebSocket, isShown: boolean): void {
+    if (isShown) {
+      studioShowingSockets.add(socket);
+      return;
+    }
+    if (!studioShowingSockets.delete(socket)) return;
+    if (studioShowingSockets.size === 0) lastStudioViewerLeftAtMs = clock.nowMs();
+  }
+
+  function studioViewerState(): StudioViewerState {
+    return { viewerCount: studioShowingSockets.size, lastViewerLeftAtMs: lastStudioViewerLeftAtMs };
   }
 
   function isViewerConnected(): boolean {
@@ -467,6 +492,8 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     broadcastControl,
     broadcastControlFlushed,
     viewerControlClientCount,
+    noteStudioShown,
+    studioViewerState,
     isViewerConnected,
     closeSessionDataClients,
     attachDataConnection,
@@ -475,4 +502,4 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
 }
 
 export { createBackendWebSockets };
-export type { ControlBroadcast, ControlConnectionHandler, ControlSocket, FlushedControlBroadcast };
+export type { StudioViewerState, ControlBroadcast, ControlConnectionHandler, ControlSocket, FlushedControlBroadcast };

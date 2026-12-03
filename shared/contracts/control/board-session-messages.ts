@@ -44,6 +44,7 @@ export const boardSessionClientVariants = [
   loose('director-digests', { id: sessionId, requestId, sessionIds: z.array(z.string().min(1).max(200)).max(DIRECTOR_DIGEST_SESSIONS_MAX).default([]) }),
   loose('studio-progress-ask', { id: sessionId, requestId, text: z.string().trim().min(1).max(PROGRESS_QUESTION_MAX_CHARS) }),
   loose('studio-guide', { requestId, step: StudioGuideStep.nullable().default(null) }),
+  loose('studio-shown', { isShown: z.boolean() }),
 ] as const;
 
 export const boardSessionServerVariants = [
