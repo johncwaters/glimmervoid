@@ -215,7 +215,10 @@ export function buildPackApprovalContent(packName: string, controls: PackApprova
     requestSettings,
     approve: (row) => { void approve(row, controls, closeContent); },
     dismiss: (row) => dismiss(row, closeContent),
-    openPanel: openFirstPackPanel,
+    openPanel: () => {
+      closeContent();
+      openFirstPackPanel(packName);
+    },
   });
   const stopWatchingPacks = watchPacksCollection(() => {
     if (!content.isConnected) {

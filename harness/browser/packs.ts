@@ -5,13 +5,11 @@ import type { clearHeaderError } from '../../public/action-status.ts';
 import type { packsSnapshot } from '../../public/state/collections/packs.ts';
 import type { ingestControlMessage } from '../../public/state/ingest.ts';
 import type { currentSeq } from '../../public/state/seq.ts';
-import type { openFirstPackPanel } from '../../public/packs/pack-views.ts';
 
 const PACKS_COLLECTION_URL = '/state/collections/packs.ts';
 const INGEST_MODULE_URL = '/state/ingest.ts';
 const SEQ_MODULE_URL = '/state/seq.ts';
 const ACTION_STATUS_MODULE_URL = '/action-status.ts';
-const PACK_VIEWS_MODULE_URL = '/packs/pack-views.ts';
 
 export interface PacksCheckResult {
   ok: boolean;
@@ -336,12 +334,11 @@ async function verifyCatalogKeepsInputAcrossPacksChange(page: Page): Promise<Pac
 
 async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult> {
   return page.evaluate(
-    async ({ packsUrl, ingestUrl, seqUrl, packViewsUrl }: { packsUrl: string; ingestUrl: string; seqUrl: string; packViewsUrl: string }) => {
+    async ({ packsUrl, ingestUrl, seqUrl }: { packsUrl: string; ingestUrl: string; seqUrl: string }) => {
       const packsMod = (await import(packsUrl)) as Partial<PacksCollectionModule>;
       const ingestMod = (await import(ingestUrl)) as Partial<IngestModule>;
       const seqMod = (await import(seqUrl)) as Partial<SeqModule>;
-      const packViewsMod = (await import(packViewsUrl)) as Partial<{ openFirstPackPanel: typeof openFirstPackPanel }>;
-      if (typeof packsMod.packsSnapshot !== 'function' || typeof ingestMod.ingestControlMessage !== 'function' || typeof seqMod.currentSeq !== 'function' || typeof packViewsMod.openFirstPackPanel !== 'function') {
+      if (typeof packsMod.packsSnapshot !== 'function' || typeof ingestMod.ingestControlMessage !== 'function' || typeof seqMod.currentSeq !== 'function') {
         return { ok: false, detail: 'packs state modules are missing expected exports' };
       }
       const ingestControlMessage = ingestMod.ingestControlMessage;
@@ -404,9 +401,22 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
 
       try {
         ingestControlMessage(statusWithPanel('Panel probe before the change', 'about:blank#probe-first') as ServerMessage);
-        packViewsMod.openFirstPackPanel(probePackName);
+        const findOpenPanelButton = (): HTMLButtonElement | undefined => [...document.querySelectorAll<HTMLButtonElement>('.packs-detail-dialog button')]
+          .find((candidate) => candidate.textContent?.trim() === 'Open panel');
+        const detailsError = await waitForCondition(() => {
+          const card = [...document.querySelectorAll<HTMLElement>('.packs-card[data-pack-state]')]
+            .find((candidate) => candidate.querySelector('.packs-card-name')?.textContent?.startsWith(probePackName));
+          if (findOpenPanelButton() === undefined) card?.querySelector<HTMLButtonElement>('button[data-action="pack-details"]')?.click();
+          return findOpenPanelButton() !== undefined;
+        }, 3000, `${probePackName} detail dialog with an Open panel button`);
+        if (detailsError) return { ok: false, detail: detailsError };
+        findOpenPanelButton()?.click();
         const frameError = await waitForCondition(() => document.querySelector(frameSelector) !== null, 3000, 'the probe panel frame');
         if (frameError) return { ok: false, detail: frameError };
+        if (document.querySelector('.packs-detail-dialog') !== null) return { ok: false, detail: 'Open panel opened the pack panel but left the pack detail dialog open over it' };
+        const isPhoneLayout = document.documentElement.dataset.layout === 'phone';
+        const shownError = isPhoneLayout ? null : await waitForCondition(() => document.querySelector<HTMLIFrameElement>(frameSelector)?.checkVisibility() === true, 3000, 'the probe panel frame to show');
+        if (shownError) return { ok: false, detail: `Open panel left the probe panel frame hidden: ${shownError}` };
         const firstFrame = document.querySelector<HTMLIFrameElement>(frameSelector);
         if (!firstFrame) return { ok: false, detail: 'the probe panel frame is missing' };
 
@@ -441,7 +451,7 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
         location.hash = '#packs';
       }
     },
-    { packsUrl: PACKS_COLLECTION_URL, ingestUrl: INGEST_MODULE_URL, seqUrl: SEQ_MODULE_URL, packViewsUrl: PACK_VIEWS_MODULE_URL },
+    { packsUrl: PACKS_COLLECTION_URL, ingestUrl: INGEST_MODULE_URL, seqUrl: SEQ_MODULE_URL },
   );
 }
 
