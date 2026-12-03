@@ -230,7 +230,7 @@ const REPLY_LEDGER_MAX_ENTRIES = 512;
 function registerControlHandlers(onControlConnection: (handleConnection: ControlConnectionHandler) => void, deps: ControlHandlerDeps) {
   const { serverBuild = () => null, controlReplayLog = null } = deps;
   const seqLog = controlReplayLog ?? createReplayLog();
-  const replyLedger = createReplyLedger({ nowMs: () => clock.nowMs(), monotonicNowMs: () => performance.now(), keepMs: REPLY_LEDGER_KEEP_MS, maxEntries: REPLY_LEDGER_MAX_ENTRIES });
+  const replyLedger = createReplyLedger({ monotonicNowMs: () => performance.now(), keepMs: REPLY_LEDGER_KEEP_MS, maxEntries: REPLY_LEDGER_MAX_ENTRIES });
   const context = createControlContext(deps, replyLedger.answeringSocketOf);
   const session = createSessionHandlers(context, deps);
   const branches = createBranchWiring({
@@ -349,9 +349,10 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
       const ledgerRequestId = typeof request.requestId === 'string' && request.requestId.length > 0 ? request.requestId : null;
       if (ledgerRequestId !== null) {
         const resentRequest = ResentRequest.safeParse(msg);
-        const admission = replyLedger.admit(ledgerRequestId, ws, resentRequest.success
-          ? { madeAgoMs: (resentRequest.data.madeAgoMs ?? Number.POSITIVE_INFINITY) + connectedForMs(), canRunTwice: CLIENT_MESSAGE_CLASS[request.type] === 'read' || request.type === 'ping' }
-          : null);
+        const admission = replyLedger.admit(ledgerRequestId, ws, {
+          canRunTwice: CLIENT_MESSAGE_CLASS[request.type] === 'read' || request.type === 'ping',
+          madeAgoMs: resentRequest.success ? (resentRequest.data.madeAgoMs ?? Number.POSITIVE_INFINITY) + connectedForMs() : null,
+        });
         if (admission === 'forgotten') ws.send(JSON.stringify({ type: 'error', requestId: ledgerRequestId, scope: FORGOTTEN_RESEND_SCOPE, message: 'The server no longer knows whether this request ran.' }));
         if (admission !== 'run') return;
       }
