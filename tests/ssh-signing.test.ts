@@ -583,8 +583,8 @@ test('the gh shim ends every pull request comment a session posts with the Glimm
     await fs.writeFile(bodyFilePath, 'From a file');
     assert.deepEqual((await ghCall(['pr', 'comment', '7', '--body-file', bodyFilePath])).files, [footed('From a file')]);
     const inputPath = path.join(root, 'review.json');
-    await fs.writeFile(inputPath, JSON.stringify({ event: 'COMMENT', body: 'Review' }));
-    assert.deepEqual((await ghCall(['api', 'repos/o/r/pulls/7/reviews', '--input', inputPath])).files.map((text) => JSON.parse(text)), [{ event: 'COMMENT', body: footed('Review') }]);
+    await fs.writeFile(inputPath, JSON.stringify({ event: 'COMMENT', body: 'Review', comments: [{ path: 'a.ts', line: 3, body: 'Inline' }, { path: 'b.ts', line: 4, body: footed('Marked') }] }));
+    assert.deepEqual((await ghCall(['api', 'repos/o/r/pulls/7/reviews', '--input', inputPath])).files.map((text) => JSON.parse(text)), [{ event: 'COMMENT', body: footed('Review'), comments: [{ path: 'a.ts', line: 3, body: footed('Inline') }, { path: 'b.ts', line: 4, body: footed('Marked') }] }]);
     assert.deepEqual((await ghCall(['pr', 'review', '7', '--comment', '--body', 'Nits inline'])).args, ['pr', 'review', '7', '--comment', '--body', footed('Nits inline')]);
     assert.deepEqual((await ghCall(['pr', 'close', '7', '--comment', 'Superseded'])).args, ['pr', 'close', '7', '--comment', footed('Superseded')]);
     assert.deepEqual((await ghCall(['api', '-f', 'body=Flag first', 'repos/o/r/issues/1/comments'])).args, ['api', '-f', `body=${footed('Flag first')}`, 'repos/o/r/issues/1/comments']);

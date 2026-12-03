@@ -37,12 +37,20 @@ function isCommentPost(args: readonly string[]): boolean {
   return endpoint !== null && COMMENT_API_PATH.test(endpoint);
 }
 
+function footedComment(comment: unknown): unknown {
+  const isCommentWithBody = typeof comment === 'object' && comment !== null && typeof (comment as { body?: unknown }).body === 'string';
+  if (!isCommentWithBody) return comment;
+  return { ...comment, body: withFooter((comment as { body: string }).body) };
+}
+
 function footedInputFile(filePath: string, access: BodyFileAccess): string {
   const text = access.readText(filePath);
   const payload: unknown = JSON.parse(text);
-  const hasStringBody = typeof payload === 'object' && payload !== null && !Array.isArray(payload) && typeof (payload as { body?: unknown }).body === 'string';
-  if (!hasStringBody) return access.writeTempText(text);
-  return access.writeTempText(JSON.stringify({ ...payload, body: withFooter((payload as { body: string }).body) }));
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return access.writeTempText(text);
+  const footedPayload = footedComment(payload) as Record<string, unknown>;
+  const comments = footedPayload.comments;
+  if (!Array.isArray(comments)) return access.writeTempText(JSON.stringify(footedPayload));
+  return access.writeTempText(JSON.stringify({ ...footedPayload, comments: comments.map(footedComment) }));
 }
 
 function footedField(field: string, access: BodyFileAccess, readsFiles: boolean): string {
