@@ -123,7 +123,9 @@ export function defineAction<Input = Record<string, unknown>>(
     try {
       options.optimistic?.(input, applyOptimistic);
       flush();
-      const reply = await runTransaction(input);
+      const transaction = runTransaction(input);
+      flush();
+      const reply = await transaction;
       options.onReply?.(reply, input);
       return { ok: true, reply };
     } catch (reason) {
