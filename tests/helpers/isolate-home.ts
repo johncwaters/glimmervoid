@@ -1,3 +1,4 @@
+import { describeOpenHandles } from './timer-trace.ts';
 import '../../harness/support/disable-telemetry.ts';
 import '../../harness/support/git-local-env.ts';
 import fs from 'node:fs';
@@ -112,7 +113,7 @@ if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
 }
 
 function failFileLeftOpen(): void {
-  process.stderr.write(`a test file left a handle open after its last test: ${process.argv[1]}\n`);
+  process.stderr.write(`a test file left a handle open after its last test: ${process.argv[1]}\n${describeOpenHandles().join('\n')}\n`);
   process.exit(1);
 }
 
