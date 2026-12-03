@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createJsonStateStore } from './json-file.ts';
+import { splitEntriesByReadability } from './core/unread-entries-core.ts';
 import { glimmervoidHomeDir } from './config-store.ts';
 import { appendRemovalRecord, removalsJournalPath } from './removal-journal.ts';
 import { sessionIdFromOwner } from './core/removal-guard-core.ts';
@@ -57,15 +58,9 @@ function createOwnedPathsLedger({ filePath, log = console }: { filePath: string;
     adopt: (ledger) => {
       loadedLedger = ledger;
       entriesByPath.clear();
-      entriesThisVersionCannotRead = [];
-      for (const rawEntry of ledger?.entries ?? []) {
-        const understoodEntry = OwnedPathEntrySchema.safeParse(rawEntry).data;
-        if (understoodEntry === undefined) {
-          entriesThisVersionCannotRead.push(rawEntry);
-          continue;
-        }
-        entriesByPath.set(ledgerKey(understoodEntry.path), understoodEntry);
-      }
+      const { understood, unread } = splitEntriesByReadability(ledger?.entries ?? [], (rawEntry) => OwnedPathEntrySchema.safeParse(rawEntry).data ?? null);
+      entriesThisVersionCannotRead = unread;
+      for (const understoodEntry of understood) entriesByPath.set(ledgerKey(understoodEntry.path), understoodEntry);
       isLoaded = true;
     },
     warn: (message, fields) => log.warn(`[owned-paths] ${message} ${JSON.stringify(fields)}`),

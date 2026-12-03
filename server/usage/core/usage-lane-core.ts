@@ -119,4 +119,4 @@ function compareEntries(a: LaneLedgerEntry, b: LaneLedgerEntry): number {
   return laneKey(a.vendor, a.sessionId).localeCompare(laneKey(b.vendor, b.sessionId));
 }
 
-export { INTERACTIVE_LANE, laneMapFromLedger, laneRollup, pruneLedger };
+export { INTERACTIVE_LANE, laneMapFromLedger, laneRollup, normalizeLedgerEntry, pruneLedger };

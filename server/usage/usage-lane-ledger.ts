@@ -1,16 +1,18 @@
 import nodeFsPromises from 'node:fs/promises';
 
-import { laneMapFromLedger, pruneLedger } from './core/usage-lane-core.ts';
+import { laneMapFromLedger, normalizeLedgerEntry, pruneLedger } from './core/usage-lane-core.ts';
 import type { LaneLedgerEntry } from './core/usage-lane-core.ts';
 import type { RecordLane } from '../lanes/ephemeral-session.ts';
 import { createJsonStateStore } from '../json-file.ts';
+import { splitEntriesByReadability } from '../core/unread-entries-core.ts';
+import { VersionOneEntriesDocument } from '../../shared/contracts/versioned-entries.ts';
+import { isRecord } from '../../shared/coerce.ts';
 import { createLaneLog } from '../lanes/lane-log.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { createSerialQueue } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
 
 type LedgerFileSystem = Pick<typeof nodeFsPromises, 'readFile' | 'mkdir' | 'writeFile' | 'rename' | 'rm' | 'appendFile'>;
-type StoredLedgerEntries = NonNullable<Parameters<typeof pruneLedger>[0]>;
 
 interface LaneLedgerOptions {
   ledgerPath?: string | null;
@@ -28,6 +30,20 @@ interface LaneLedger {
   whenIdle(): Promise<void>;
 }
 
+interface LoadedLedgerEntry {
+  entry: LaneLedgerEntry;
+  rawEntry: unknown;
+}
+
+function readLedgerEntry(rawEntry: unknown): LoadedLedgerEntry | null {
+  const entry = isRecord(rawEntry) ? normalizeLedgerEntry(rawEntry) : null;
+  return entry === null ? null : { entry, rawEntry };
+}
+
+function isSameLedgerEntry(first: LaneLedgerEntry, second: LaneLedgerEntry): boolean {
+  return first.vendor === second.vendor && first.sessionId === second.sessionId && first.lane === second.lane && first.ts === second.ts;
+}
+
 function createLaneLedger({
   ledgerPath = null,
   fsPromises = nodeFsPromises,
@@ -37,20 +53,24 @@ function createLaneLedger({
 }: LaneLedgerOptions = {}): LaneLedger {
   const laneLog = createLaneLog({ prefix: '[usage]', logger });
   let entries: LaneLedgerEntry[] = [];
+  let loadedLedger: VersionOneEntriesDocument | null = null;
+  let entriesThisVersionCannotRead: unknown[] = [];
+  let loadedEntries: LoadedLedgerEntry[] = [];
   const opsQueue = createSerialQueue();
 
-  const store = createJsonStateStore<StoredLedgerEntries>({
+  const store = createJsonStateStore<VersionOneEntriesDocument>({
     name: 'ledger',
     filePath: ledgerPath,
     fsPromises,
     nowMs: nowFn,
     warn: laneLog.warn,
-    parse: (raw) => {
-      const rawEntries = raw && typeof raw === 'object' ? (raw as { entries?: unknown }).entries : null;
-      return Array.isArray(rawEntries) ? rawEntries : [];
-    },
-    adopt: (loadedEntries) => {
-      entries = loadedEntries ? pruneLedger(loadedEntries, { now: nowFn(), retainDays }) : [];
+    parse: (raw) => VersionOneEntriesDocument.safeParse(raw).data ?? null,
+    adopt: (ledger) => {
+      loadedLedger = ledger;
+      const { understood, unread } = splitEntriesByReadability(ledger?.entries ?? [], readLedgerEntry);
+      entriesThisVersionCannotRead = unread;
+      loadedEntries = understood;
+      entries = pruneLedger(understood.map((loaded) => loaded.entry), { now: nowFn(), retainDays });
     },
   });
 
@@ -59,7 +79,9 @@ function createLaneLedger({
   }
 
   async function persist(): Promise<void> {
-    await store.write(entries, () => `${JSON.stringify({ version: 1, updatedAt: new Date(nowFn()).toISOString(), entries }, null, 2)}\n`);
+    const entriesAsWritten = entries.map((entry) => loadedEntries.find((loaded) => isSameLedgerEntry(loaded.entry, entry))?.rawEntry ?? entry);
+    const ledger = { ...loadedLedger, version: 1, updatedAt: new Date(nowFn()).toISOString(), entries: [...entriesThisVersionCannotRead, ...entriesAsWritten] };
+    await store.write(ledger, () => `${JSON.stringify(ledger, null, 2)}\n`);
   }
 
   const record: RecordLane = (sessionId, lane, vendor = 'claude') => {

@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "feature": "usage",
+    "digest": "60dca610e48963a7",
+    "class": "data-loss",
+    "summary": "usage-lanes.json written by a newer version lost its unknown keys and entries on the next lane record, and a ledger of another version was overwritten; unread entries and keys are now kept and written back, and another version's ledger is set aside"
+  }
+]

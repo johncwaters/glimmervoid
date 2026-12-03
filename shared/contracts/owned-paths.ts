@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VersionOneEntriesDocument } from './versioned-entries.ts';
 
 export const OwnedPathOwner = z.string().regex(/^(session|lane):[A-Za-z0-9._:#-]+$/);
 export type OwnedPathOwner = z.infer<typeof OwnedPathOwner>;
@@ -12,8 +13,5 @@ export const OwnedPathEntry = z.strictObject({
 });
 export type OwnedPathEntry = z.infer<typeof OwnedPathEntry>;
 
-export const OwnedPathsLedger = z.looseObject({
-  version: z.literal(1),
-  entries: z.array(z.unknown()),
-});
-export type OwnedPathsLedger = z.infer<typeof OwnedPathsLedger>;
+export const OwnedPathsLedger = VersionOneEntriesDocument;
+export type OwnedPathsLedger = VersionOneEntriesDocument;
