@@ -1,9 +1,9 @@
 import '../helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { trackedFiles } from '../helpers/tracked-files.ts';
 
 import { claudeConfiguredDefault, codexConfiguredDefault, parseAntigravityModels, parseClaudeInitialize, parseCodexModels, parseKimiModels, selectionArgs } from '../../shared/agent-models-core.ts';
 import { CATALOG_AGENT_IDS, EFFORT_OPTION_ID } from '../../shared/contracts/agent-models.ts';
@@ -21,8 +21,7 @@ const MODEL_FLAG_OR_NAME = [
 ];
 
 function trackedSourceFiles(): string[] {
-  const listed = execFileSync('git', ['ls-files', '*.ts', '*.tsx', '*.mts', '*.cts', '*.mjs', '*.cjs', '*.js'], { cwd: REPO_ROOT, encoding: 'utf8' });
-  return listed.split('\n').filter((file) => file !== '' && !file.startsWith('tests/') && !file.startsWith('site/') && !file.startsWith('examples/') && !/\.test\.[cm]?[jt]sx?$/.test(file) && fs.existsSync(path.join(REPO_ROOT, file)));
+  return trackedFiles(/\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/).filter((file) => !file.startsWith('tests/') && !file.startsWith('site/') && !file.startsWith('examples/') && !/\.test\.[cm]?[jt]sx?$/.test(file));
 }
 
 test('model flags and model names live only in the agent model catalog', () => {

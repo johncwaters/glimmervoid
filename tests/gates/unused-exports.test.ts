@@ -1,9 +1,9 @@
 import '../helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { trackedFiles } from '../helpers/tracked-files.ts';
 
 const ROOT = path.join(import.meta.dirname, '../..');
 const EXPORTING_ROOTS = new Set(['server', 'session', 'detection', 'notifications', 'shared', 'public',]);
@@ -16,9 +16,7 @@ const EXPORT_STATEMENT = /^export\b/gm;
 const NAMELESS_EXPORT = /^export\s+(?:default\b|(?:type\s+)?\*\s+from\b)/;
 
 function trackedSourceFiles(): string[] {
-  return execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-    .split('\0')
-    .filter((repoPath) => SOURCE_FILE.test(repoPath) && fs.existsSync(path.join(ROOT, repoPath)));
+  return trackedFiles(SOURCE_FILE);
 }
 
 function exportedNamesIn(sourceText: string): string[] {
