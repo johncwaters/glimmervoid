@@ -28,7 +28,7 @@ const SECRET_SHAPE_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{20,}/g,
   /\bAIza[0-9A-Za-z_-]{35}/g,
   /\bya29\.[0-9A-Za-z._-]{20,}/g,
-  /\b1\/\/0[0-9A-Za-z_-]{20,}/g,
+  /1\/\/0[0-9A-Za-z_-]{20,}/g,
   /\bph[cx]_[A-Za-z0-9]{20,}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
   /(?<![A-Za-z0-9_=-])(?=[A-Za-z0-9_=-]*\.[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{4})([A-Za-z0-9_=-]*?)\beyJ[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{6,}\.[A-Za-z0-9_=-]{4,}/g,
@@ -48,6 +48,7 @@ const COMMAND_CREDENTIAL_PATTERNS = [
   new RegExp(`(\\bcurl\\b${FLAG_REACH}${GAP}(?:--user|-u)(?:${GAP}+|=)[^\\s:\\r\\n]+:)${QUOTED_OR_BARE}`, 'gi'),
   new RegExp(`(\\b${MYSQL_TOOLS}\\b${FLAG_REACH}${GAP}-p)${QUOTED_OR_BARE}`, 'g'),
   /(?<![a-z0-9+.-])([0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+(?=@)/gi,
+  /(?<![a-z0-9+.-])([0-9+.-]*[a-z][a-z0-9+.-]*:\/\/(\\*)"[^"\r\n]*?\2":)[^\s@/]+(?=@)/gi,
 ];
 
 const PEM_KEY_LINE_PATTERNS = [

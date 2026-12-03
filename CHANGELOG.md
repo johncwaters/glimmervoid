@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **More passwords and tokens are masked in recordings and traces.** A password in a URL whose user name is quoted and holds a space or @, such as `smtp://"ann lee":...@host`, and a Google refresh token written right after a letter or number are now masked.
 - **Paired phones a newer Glimmervoid stores survive going back to this version.** Glimmervoid used to rewrite the pairings file in its own shape, dropping whatever a newer version stored there. From this version on, it leaves a newer version's pairings file untouched and trusts no device in it until you upgrade again, and it keeps anything it cannot read in a file of its own version.
 
 ## [0.70.1] - 2026-12-03
