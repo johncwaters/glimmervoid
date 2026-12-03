@@ -46,7 +46,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/onboarding/setup-step.ts': { el: 9, addEventListener: 0 },
     'public/packs/pack-bridge-host.ts': { el: 0, addEventListener: 1 },
     'public/packs/pack-views.ts': { el: 2, addEventListener: 0 },
-    'public/packs/packs-catalog.ts': { el: 36, addEventListener: 1 },
     'public/page-registry.ts': { el: 3, addEventListener: 2 },
     'public/phone/board-row-reorder.ts': { el: 0, addEventListener: 7 },
     'public/phone/phone-shell.ts': { el: 0, addEventListener: 5 },

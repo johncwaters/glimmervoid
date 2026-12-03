@@ -193,6 +193,145 @@ async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<Pack
   );
 }
 
+async function verifyCatalogKeepsInputAcrossPacksChange(page: Page): Promise<PacksCheckResult> {
+  return page.evaluate(
+    async ({ packsUrl, ingestUrl, seqUrl }: { packsUrl: string; ingestUrl: string; seqUrl: string }) => {
+      const packsMod = (await import(packsUrl)) as Partial<PacksCollectionModule>;
+      const ingestMod = (await import(ingestUrl)) as Partial<IngestModule>;
+      const seqMod = (await import(seqUrl)) as Partial<SeqModule>;
+      if (typeof packsMod.packsSnapshot !== 'function' || typeof ingestMod.ingestControlMessage !== 'function' || typeof seqMod.currentSeq !== 'function') {
+        return { ok: false, detail: 'packs state modules are missing expected exports' };
+      }
+      const packsSnapshot = packsMod.packsSnapshot;
+      const ingestControlMessage = ingestMod.ingestControlMessage;
+      const currentSeq = seqMod.currentSeq;
+
+      const probePackName = 'probe-catalog-pack';
+      const typedSearch = 'probe-catalog';
+      const typedSourceUrl = 'https://github.com/example/half-typed';
+      const currentStatus = packsSnapshot();
+      const originalStatus = currentStatus ? (JSON.parse(JSON.stringify(currentStatus)) as PacksStatus) : null;
+      const searchSelector = '.packs-header input.packs-search';
+      const sourceUrlSelector = '.packs-sources .settings-view-pack-source-add input';
+      const sourcesSelector = 'details.packs-sources';
+
+      const waitForCondition = async (predicate: () => boolean, timeoutMs: number, description: string): Promise<string | null> => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (predicate()) return null;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return `timed out waiting for ${description}`;
+      };
+
+      const typeInto = (input: HTMLInputElement, text: string): void => {
+        input.focus();
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+
+      const findProbeCard = (): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('.packs-card[data-pack-state]')]
+        .find((card) => card.querySelector('.packs-card-name')?.textContent?.startsWith(probePackName));
+
+      const statusWithProbe = (description: string): PacksStatus & { seq: number } => ({
+        type: 'packs-status',
+        seq: currentSeq() + 1,
+        packs: [
+          {
+            name: probePackName,
+            version: 1,
+            description,
+            dir: '/tmp/probe-catalog-pack',
+            state: 'approved',
+            fingerprint: 'fp-probe-catalog-approved',
+            files: ['pack.json'],
+            needs: [],
+            missingRequires: [],
+            prFlows: null,
+            themes: [],
+            previewDataUrl: null,
+            panels: [],
+            launchers: [],
+            sessions: null,
+            statusUrls: [],
+            agent: null,
+            mcpServers: [],
+            hooks: [],
+            settings: [],
+            jobs: [],
+            community: null,
+            errors: [],
+            isPlacedByHand: true,
+          },
+        ],
+        sources: [
+          {
+            url: 'https://github.com/example/probe-catalog-packs',
+            slug: 'probe-catalog-source',
+            dir: '/tmp/probe-catalog-source',
+            isBuiltIn: false,
+            packs: [],
+            error: null,
+          },
+        ],
+        themes: [],
+        panels: [],
+        launchers: [],
+        providers: [],
+        warnings: [],
+      });
+
+      const sourcesDisclosure = document.querySelector<HTMLDetailsElement>(sourcesSelector);
+      const wasSourcesOpen = sourcesDisclosure?.open ?? false;
+      try {
+        ingestControlMessage(statusWithProbe('Catalog probe before the change') as ServerMessage);
+        const cardError = await waitForCondition(() => findProbeCard() !== undefined, 2000, `${probePackName} card on the Packs tab`);
+        if (cardError) return { ok: false, detail: cardError };
+
+        const searchInput = document.querySelector<HTMLInputElement>(searchSelector);
+        const sources = document.querySelector<HTMLDetailsElement>(sourcesSelector);
+        if (!searchInput || !sources) return { ok: false, detail: 'Packs tab is missing its search box or its Sources disclosure' };
+        typeInto(searchInput, typedSearch);
+        if (!sources.open) sources.querySelector<HTMLElement>('summary')?.click();
+        if (!sources.open) return { ok: false, detail: 'Sources did not open on a summary click' };
+        const sourceUrlInput = document.querySelector<HTMLInputElement>(sourceUrlSelector);
+        if (!sourceUrlInput) return { ok: false, detail: 'Sources is missing its Git URL field' };
+        typeInto(sourceUrlInput, typedSourceUrl);
+
+        const changedDescription = 'Catalog probe after the change';
+        ingestControlMessage(statusWithProbe(changedDescription) as ServerMessage);
+        const changeError = await waitForCondition(
+          () => findProbeCard()?.querySelector('.packs-card-description')?.textContent === changedDescription,
+          2000,
+          'the probe card to show the changed description',
+        );
+        if (changeError) return { ok: false, detail: changeError };
+
+        if (document.querySelector(searchSelector) !== searchInput || !searchInput.isConnected) return { ok: false, detail: 'a packs collection change replaced the Packs search box' };
+        if (searchInput.value !== typedSearch) return { ok: false, detail: `a packs collection change lost the typed search (now "${searchInput.value}")` };
+        if (document.querySelector(sourceUrlSelector) !== sourceUrlInput || !sourceUrlInput.isConnected) return { ok: false, detail: 'a packs collection change replaced the Sources Git URL field' };
+        if (sourceUrlInput.value !== typedSourceUrl) return { ok: false, detail: `a packs collection change lost the half-typed source URL (now "${sourceUrlInput.value}")` };
+        if (document.activeElement !== sourceUrlInput) return { ok: false, detail: 'a packs collection change moved focus off the Sources Git URL field' };
+        if (document.querySelector(sourcesSelector) !== sources || !sources.open) return { ok: false, detail: 'a packs collection change closed or replaced the Sources disclosure' };
+        return { ok: true, detail: 'Packs tab kept the typed search, a half-typed source URL with its focus and the open Sources across a packs collection change' };
+      } catch (caughtError) {
+        const message = caughtError instanceof Error ? `${caughtError.name}: ${caughtError.message}` : String(caughtError);
+        return { ok: false, detail: `uncaught error: ${message}` };
+      } finally {
+        const searchInput = document.querySelector<HTMLInputElement>(searchSelector);
+        if (searchInput) typeInto(searchInput, '');
+        const sourceUrlInput = document.querySelector<HTMLInputElement>(sourceUrlSelector);
+        if (sourceUrlInput) typeInto(sourceUrlInput, '');
+        sourceUrlInput?.blur();
+        const sources = document.querySelector<HTMLDetailsElement>(sourcesSelector);
+        if (sources && sources.open !== wasSourcesOpen) sources.querySelector<HTMLElement>('summary')?.click();
+        if (originalStatus) ingestControlMessage({ ...originalStatus, seq: currentSeq() + 1 } as ServerMessage);
+      }
+    },
+    { packsUrl: PACKS_COLLECTION_URL, ingestUrl: INGEST_MODULE_URL, seqUrl: SEQ_MODULE_URL },
+  );
+}
+
 export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   const openError = await openPacksView(page);
   if (openError) return { ok: false, detail: openError };
@@ -200,7 +339,9 @@ export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   if (!flowCheck.ok) return flowCheck;
   const detailCheck = await verifyDetailKeepsInputAcrossPacksChange(page);
   if (!detailCheck.ok) return detailCheck;
-  return { ok: true, detail: `${flowCheck.detail}; ${detailCheck.detail}` };
+  const catalogCheck = await verifyCatalogKeepsInputAcrossPacksChange(page);
+  if (!catalogCheck.ok) return catalogCheck;
+  return { ok: true, detail: `${flowCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}` };
 }
 
 async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {

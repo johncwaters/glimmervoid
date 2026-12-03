@@ -18,7 +18,6 @@
   "public/notifications.ts",
   "public/onboarding/setup-step.ts",
   "public/packs/pack-views.ts",
-  "public/packs/packs-catalog.ts",
   "public/page-registry.ts",
   "public/plan/plan-gate-panel.ts",
   "public/plan/plan-render.ts",
