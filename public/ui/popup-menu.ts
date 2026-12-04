@@ -26,15 +26,19 @@ export function buildMenuItem(
 }
 
 function focusAdjacentMenuItem(menuItems: readonly HTMLElement[], event: KeyboardEvent) {
-  const focusedElement = document.activeElement;
-  const focusedIndex = focusedElement instanceof HTMLElement ? menuItems.indexOf(focusedElement) : -1;
+  const focusedIndex = focusedMenuItemIndex(menuItems);
   const nextIndex = nextMenuItemIndex(event.key, focusedIndex, menuItems.length);
   if (nextIndex === null) return;
   menuItems[nextIndex].focus();
 }
 
-function hasShortcutModifier(event: KeyboardEvent) {
+export function hasShortcutModifier(event: KeyboardEvent) {
   return event.metaKey || event.altKey || event.ctrlKey;
+}
+
+export function focusedMenuItemIndex(items: readonly HTMLElement[]) {
+  const focusedElement = document.activeElement;
+  return focusedElement instanceof HTMLElement ? items.indexOf(focusedElement) : -1;
 }
 
 function isFocusLeaving(event: FocusEvent, menu: HTMLElement, trigger: HTMLElement) {
@@ -115,7 +119,25 @@ type PopupMenu = {
   isOpen: () => boolean;
 };
 
-function shownMenuItems(menu: HTMLElement) {
+let pagePointerHoldCount = 0;
+let pagePointerEventsBeforeHold = '';
+
+export function holdPagePointerEvents(): () => void {
+  if (pagePointerHoldCount === 0) {
+    pagePointerEventsBeforeHold = document.body.style.pointerEvents;
+    document.body.style.pointerEvents = 'none';
+  }
+  pagePointerHoldCount += 1;
+  let isReleased = false;
+  return () => {
+    if (isReleased) return;
+    isReleased = true;
+    pagePointerHoldCount -= 1;
+    if (pagePointerHoldCount === 0) document.body.style.pointerEvents = pagePointerEventsBeforeHold;
+  };
+}
+
+export function shownMenuItems(menu: HTMLElement) {
   return [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].filter((item) => {
     if (item instanceof HTMLButtonElement && item.disabled) return false;
     if (item.getAttribute('aria-disabled') === 'true') return false;
@@ -158,8 +180,7 @@ export function popupMenu({ trigger, menu, onOpen, onClose, signal }: PopupMenuO
     const elapsedMs = lastTypeaheadAt > 0 ? event.timeStamp - lastTypeaheadAt : Number.POSITIVE_INFINITY;
     typeaheadQuery = nextTypeaheadQuery(typeaheadQuery, event.key, elapsedMs);
     lastTypeaheadAt = event.timeStamp;
-    const focusedElement = document.activeElement;
-    const focusedIndex = focusedElement instanceof HTMLElement ? items.indexOf(focusedElement) : -1;
+    const focusedIndex = focusedMenuItemIndex(items);
     const matchedIndex = findTypeaheadIndex(items.map((item) => item.textContent ?? ''), typeaheadQuery, focusedIndex);
     if (matchedIndex === null) return;
     event.preventDefault();

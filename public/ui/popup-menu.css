@@ -84,6 +84,15 @@
     }
   }
 
+  .action-menu {
+    color: inherit;
+    pointer-events: auto;
+  }
+
+  .action-menu > hr.menu-divider {
+    border: 0;
+  }
+
   .action-menu-trigger[aria-expanded='true'] {
     background: color-mix(in srgb, var(--text) 8%, transparent);
     color: var(--text-head);

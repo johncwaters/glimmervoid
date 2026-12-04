@@ -34,6 +34,7 @@ import { closeCardDialog, openCardDialog, writeCardDialogBehavior } from './card
 import { verifyHooks } from './hooks.ts';
 import { verifySettingsSecrets } from './settings-secrets.ts';
 import { verifyUiPrimitivesParity } from './ui-primitives-parity.ts';
+import { verifyActionMenuCallers } from './action-menu-callers.ts';
 import { verifyAddSessionPicker } from './add-session-picker.ts';
 import { verifyFirstRun } from './first-run.ts';
 import { verifyHealthMonitor } from './health-monitor.ts';
@@ -1869,6 +1870,7 @@ export async function runCase({
       if (!check.ok) return failedOutcome('ui-primitives-parity', check.detail);
       return passedOutcome('ui-primitives-parity', check.detail);
     }
+    if (step.kind === 'assert-action-menu-callers') return passedOutcome('action-menu-callers', await verifyActionMenuCallers(viewer.page, path.join(artifacts.shotsDir, key)));
     if (step.kind === 'assert-confirm-dialog') {
       const check = await verifyConfirmDialog(viewer.page);
       if (!check.ok) return failedOutcome('confirm-dialog', check.detail);

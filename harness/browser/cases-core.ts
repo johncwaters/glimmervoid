@@ -16,6 +16,7 @@ export type Step =
   | { kind: 'assert-hooks'; viewer?: ViewerId }
   | { kind: 'assert-settings-secrets'; viewer?: ViewerId }
   | { kind: 'assert-ui-primitives-parity'; viewer?: ViewerId }
+  | { kind: 'assert-action-menu-callers' }
   | { kind: 'assert-confirm-dialog'; viewer?: ViewerId }
   | { kind: 'assert-add-session-picker'; viewer?: ViewerId }
   | { kind: 'assert-first-run'; viewer?: ViewerId }
@@ -857,6 +858,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'ui-primitives-parity',
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-ui-primitives-parity' }],
+  },
+  {
+    name: 'action-menu-callers',
+    viewports: ['desktop-1280', 'phone-393'],
+    steps: [{ kind: 'open' }, { kind: 'assert-action-menu-callers' }],
   },
   {
     name: 'confirm-dialog',

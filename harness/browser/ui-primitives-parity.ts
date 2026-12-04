@@ -3,7 +3,6 @@ import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
 import type { mountIsland } from '../../public/ui/island.ts';
 
 const SOLID_DIAGNOSTIC_PATTERN = /^\[[A-Z][A-Z0-9_]+\]/;
-const MENU_PACKAGE_DIAGNOSTIC_PATTERN = /^\[(?:EFFECT_WRITES_OWN_SOURCE|EFFECT_RELAY_TEAR)\][\s\S]*^\s*at \S*\/node_modules\//m;
 
 export interface UiPrimitivesParityResult {
   ok: boolean;
@@ -101,12 +100,10 @@ interface LoadedParityModules {
 
 export async function verifyUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResult> {
   const solidDiagnostics: string[] = [];
-  let isDrivingActionMenu = false;
   const onConsole = (message: ConsoleMessage): void => {
     const type = message.type();
     if (type !== 'warning' && type !== 'error') return;
     const text = message.text().trim();
-    if (isDrivingActionMenu && MENU_PACKAGE_DIAGNOSTIC_PATTERN.test(text)) return;
     if (SOLID_DIAGNOSTIC_PATTERN.test(text)) solidDiagnostics.push(text);
   };
   page.on('console', onConsole);
@@ -115,7 +112,6 @@ export async function verifyUiPrimitivesParity(page: Page): Promise<UiPrimitives
     if (!parityOutcome.ok) return parityOutcome;
     const pressableSpanOutcome = await verifyPressableSpanBehavior(page);
     if (!pressableSpanOutcome.ok) return pressableSpanOutcome;
-    isDrivingActionMenu = true;
     const actionMenuOutcome = await verifyActionMenuBehavior(page);
     if (!actionMenuOutcome.ok) return actionMenuOutcome;
     if (solidDiagnostics.length > 0) {
@@ -1064,7 +1060,7 @@ async function verifyActionMenuBehavior(page: Page): Promise<UiPrimitivesParityR
 
   try {
     if (!await open()) return await failure(`opens with the focus on ${await focusedAction()}`);
-    const marks = await host.getByRole('menu').evaluate((menu) => [...menu.querySelectorAll('[role^="menuitem"], [role="separator"]')].map((row) => [row.getAttribute('role'), row.getAttribute('aria-checked'), row.getAttribute('aria-haspopup')].join(' ')));
+    const marks = await host.getByRole('menu').evaluate((menu) => [...menu.querySelectorAll('[role^="menuitem"], [role="separator"], hr')].map((row) => [row.getAttribute('role') ?? (row instanceof HTMLHRElement ? 'separator' : ''), row.getAttribute('aria-checked'), row.getAttribute('aria-haspopup')].join(' ')));
     const expectedMarks = ['menuitemcheckbox true ', 'menuitemcheckbox false ', 'menuitem  dialog', 'separator  ', 'menuitem  '];
     if (marks.join('|') !== expectedMarks.join('|')) return await failure(`rows carry ${JSON.stringify(marks)}`);
 

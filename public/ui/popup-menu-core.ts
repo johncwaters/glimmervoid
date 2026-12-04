@@ -119,3 +119,81 @@ export function findTypeaheadIndex(
   if (!isRepeatedCharacter) return null;
   return findPrefixMatch(normalizedLabels, firstCharacter, nextStart);
 }
+
+interface MenuAnchorRect {
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+interface MenuBoxSize {
+  width: number;
+  height: number;
+}
+
+interface MenuPosition {
+  top: number;
+  left: number;
+}
+
+const MENU_GUTTER_PX = 2;
+const MENU_END_OVERHANG_PX = 4;
+const MENU_VIEWPORT_MARGIN_PX = 8;
+
+function clampToRange(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(value, max));
+}
+
+export function placeMenu(anchor: MenuAnchorRect, menu: MenuBoxSize, viewport: MenuBoxSize): MenuPosition {
+  const roomBelow = viewport.height - MENU_VIEWPORT_MARGIN_PX - anchor.bottom - MENU_GUTTER_PX;
+  const roomAbove = anchor.top - MENU_GUTTER_PX - MENU_VIEWPORT_MARGIN_PX;
+  const shouldOpenAbove = menu.height > roomBelow && roomAbove > roomBelow;
+  const preferredTop = shouldOpenAbove ? anchor.top - MENU_GUTTER_PX - menu.height : anchor.bottom + MENU_GUTTER_PX;
+  return {
+    top: clampToRange(preferredTop, MENU_VIEWPORT_MARGIN_PX, viewport.height - MENU_VIEWPORT_MARGIN_PX - menu.height),
+    left: clampToRange(anchor.right + MENU_END_OVERHANG_PX - menu.width, MENU_VIEWPORT_MARGIN_PX, viewport.width - MENU_VIEWPORT_MARGIN_PX - menu.width),
+  };
+}
+
+export type MenuOpeningRow = 'first' | 'last';
+
+export type MenuKeyIntent = 'close' | 'leave' | 'swallow' | 'move' | 'typeahead';
+
+interface MenuTypeahead {
+  query: string;
+  lastKeyAt: number;
+}
+
+export const EMPTY_MENU_TYPEAHEAD: MenuTypeahead = { query: '', lastKeyAt: 0 };
+
+const OPENING_ROW_BY_TRIGGER_KEY: ReadonlyMap<string, MenuOpeningRow> = new Map([['ArrowDown', 'first'], ['ArrowUp', 'last']]);
+
+const MENU_KEY_INTENT_BY_KEY: ReadonlyMap<string, MenuKeyIntent> = new Map([
+  ['Escape', 'close'],
+  ['Tab', 'leave'],
+  ['PageUp', 'swallow'],
+  ['PageDown', 'swallow'],
+]);
+
+export function openingRowForTriggerKey(key: string, hasModifier: boolean): MenuOpeningRow | null {
+  if (hasModifier) return null;
+  return OPENING_ROW_BY_TRIGGER_KEY.get(key) ?? null;
+}
+
+export function menuKeyIntent(key: string, hasModifier: boolean): MenuKeyIntent | null {
+  if (hasModifier) return null;
+  const namedKeyIntent = MENU_KEY_INTENT_BY_KEY.get(key);
+  if (namedKeyIntent !== undefined) return namedKeyIntent;
+  if (isMenuArrowKey(key) || isMenuJumpKey(key)) return 'move';
+  return isTypeaheadKey(key, false) ? 'typeahead' : null;
+}
+
+export function advanceMenuTypeahead(typeahead: MenuTypeahead, key: string, keyAt: number): MenuTypeahead {
+  const elapsedMs = typeahead.lastKeyAt > 0 ? keyAt - typeahead.lastKeyAt : Number.POSITIVE_INFINITY;
+  return { query: nextTypeaheadQuery(typeahead.query, key, elapsedMs), lastKeyAt: keyAt };
+}
+
+export function restoredMenuRowIndex(lastFocusedRowIndex: number, rowCount: number): number | null {
+  if (lastFocusedRowIndex < 0 || rowCount === 0) return null;
+  return Math.min(lastFocusedRowIndex, rowCount - 1);
+}
