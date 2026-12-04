@@ -15,6 +15,7 @@ import {
   textWithoutMention,
 } from './branch-core.ts';
 import type { BoxChoice, BoxMention, DockAddress } from './branch-core.ts';
+import { unknownOutcomeText } from '../updates-view-core.ts';
 
 type ChatOutboxProjection = ReturnType<typeof createChatOutboxProjection>;
 
@@ -967,10 +968,10 @@ export function decideBranchSpawnReply(
 export function decideCancelReply(
   outcome:
     | { ok: true; reply: { type: string; cancelledTexts?: readonly string[] } }
-    | { ok: false; error: { message: string } },
+    | { ok: false; error: { message: string }; isTimedOut: boolean; cause: string },
 ): { failureText: string | null; restoredText: string | null } {
   if (!outcome.ok) {
-    return { failureText: `Could not cancel the message: ${outcome.error.message}`, restoredText: null };
+    return { failureText: unknownOutcomeText(outcome) ?? `Could not cancel the message: ${outcome.error.message}`, restoredText: null };
   }
   if (outcome.reply.type !== 'chat-cancel-result' || !outcome.reply.cancelledTexts?.length) {
     return { failureText: null, restoredText: null };

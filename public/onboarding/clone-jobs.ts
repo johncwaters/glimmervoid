@@ -1,6 +1,7 @@
 import type { RepositoryCloneJob } from '#shared/contracts/control/settings-messages.ts';
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { sendControlRequest } from '../control-ws.ts';
+import { unknownOutcomeText } from '../updates-view-core.ts';
 import cancelRepositoryCloneAction from '../state/actions/cancel-repository-clone.ts';
 import startRepositoryClonesAction from '../state/actions/start-repository-clones.ts';
 import { repositoryCloneJobs, watchRepositoryClones } from '../state/collections/repository-clones.ts';
@@ -69,7 +70,7 @@ export async function requestGithubRepos(): Promise<GithubRepoListing> {
 
 function cloneFailureText(prefix: string, failure: ActionFailure): string {
   const reply = failure.refusedReply;
-  if (reply === null) return `${prefix}: ${failure.cause}`;
+  if (reply === null) return unknownOutcomeText(failure) ?? `${prefix}: ${failure.cause}`;
   if (reply.type !== 'repository-clones-result') return `${prefix}: the server gave no answer`;
   return reply.error ?? `${prefix}: the server gave no answer`;
 }
@@ -81,7 +82,7 @@ export async function requestRepositoryClones(sources: readonly string[]): Promi
 }
 
 export async function cancelRepositoryClone(source: string): Promise<string | null> {
-  const describeFailure = (failure: ActionFailure): string => `Could not cancel the clone: ${failure.cause}`;
+  const describeFailure = (failure: ActionFailure): string => unknownOutcomeText(failure) ?? `Could not cancel the clone: ${failure.cause}`;
   const outcome = await cancelRepositoryCloneAction({ source, describeFailure });
   return outcome.ok ? null : describeFailure(outcome);
 }

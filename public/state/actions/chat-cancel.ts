@@ -1,6 +1,7 @@
 import { defineAction } from '../define-action.ts';
 import chatOutboxCollection from '../collections/chat-outbox.ts';
 import { applyOptimisticChatCancel } from '../chat-outbox-core.ts';
+import { unknownOutcomeText } from '../../updates-view-core.ts';
 
 const CHAT_CANCEL_TIMEOUT_MS = 10000;
 
@@ -20,9 +21,9 @@ const chatCancelAction = defineAction<ChatCancelInput>({
   },
   isReplyOk: (reply) => reply.type === 'chat-cancel-result',
   noticeSource: 'Chat',
-  rollbackNotice: (error) => {
+  rollbackNotice: (error, _input, failure) => {
     const detail = error instanceof Error ? error.message : String(error);
-    return `Could not cancel the message: ${detail}`;
+    return unknownOutcomeText(failure) ?? `Could not cancel the message: ${detail}`;
   },
 });
 

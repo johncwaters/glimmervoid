@@ -70,6 +70,12 @@ const CHECK_FAILURE_TEXT: Readonly<Record<string, string>> = Object.freeze({
 const INSTALL_SHAPE_REFUSALS: readonly string[] = Object.freeze(['unsupported-flavor', 'unsupported-platform', 'supervised-install']);
 export const NOT_CONNECTED_TEXT = 'Not connected to the server. Reconnecting.';
 export const REQUEST_TIMED_OUT_TEXT = 'Request timed out';
+const ANSWER_LATE_TEXT = 'The server did not answer in time, so this may or may not have gone through. Check before you try again.';
+
+export function unknownOutcomeText(failure: { isTimedOut: boolean; cause: string }): string | null {
+  if (!failure.isTimedOut) return null;
+  return failure.cause === REQUEST_TIMED_OUT_TEXT ? ANSWER_LATE_TEXT : failure.cause;
+}
 
 export const IDLE_UPDATE_REQUEST: UpdateRequestState = Object.freeze({ requested: false, failure: null });
 
