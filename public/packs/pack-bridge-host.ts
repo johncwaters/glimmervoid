@@ -6,6 +6,7 @@ import { clock } from '#shared/clock.ts';
 import { errorMessage } from '#shared/text.ts';
 import { didServerMaybeRun, sendControlMsg, sendControlRequest } from '../control-ws.ts';
 import { countAttentionByKind } from '../attention-core.ts';
+import { unknownOutcomeText } from '../updates-view-core.ts';
 import { onReviewQueueRebuilt, reviewsSnapshot } from '../github/review-queue-store.ts';
 import { onSessionCardsChanged, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import { currentThemeColors, onThemeShown } from '../theme.ts';
@@ -238,7 +239,7 @@ function panelActionTimedOutText(type: string): string {
 function panelSessionFailureText(type: string, failure: ActionFailure): string {
   if (failure.refusedReply !== null) return replyErrorOf(type, { ...failure.refusedReply }) ?? `${type} was refused`;
   if (failure.isTimedOut) return panelActionTimedOutText(type);
-  return `${type} failed: ${failure.cause}`;
+  return unknownOutcomeText(failure) ?? `${type} failed: ${failure.cause}`;
 }
 
 async function runPanelSessionAction(bridged: BridgedFrame, actionId: string, type: keyof typeof PANEL_SESSION_ACTIONS, payload: Record<string, unknown>): Promise<void> {
@@ -273,7 +274,7 @@ async function runPanelAction(bridged: BridgedFrame, actionId: string, request: 
     return;
   }
   if (typeof reply === 'string') {
-    postActionResult(bridged, actionId, null, `${decision.type} failed: ${reply}`);
+    postActionResult(bridged, actionId, null, unknownOutcomeText({ isTimedOut: false, cause: reply }) ?? `${decision.type} failed: ${reply}`);
     return;
   }
   const result: Record<string, unknown> = { ...reply };
