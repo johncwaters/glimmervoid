@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 
 export const FALLBACK_GIT_LOCAL_ENV_VARS: readonly string[] = [
   'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -26,6 +27,7 @@ export function gitLocalEnvVars(): readonly string[] {
     const stdout = execFileSync('git', ['rev-parse', '--local-env-vars'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' },
     });
     const parsed = stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
     cachedGitLocalEnvVars = parsed.length > 0 ? parsed : FALLBACK_GIT_LOCAL_ENV_VARS;

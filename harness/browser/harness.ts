@@ -190,6 +190,8 @@ function readPlaywrightVersion(): string {
   }
 }
 
+const XDG_BASE_FOLDER_VARIABLES = ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME'];
+
 function isInsideFolder(folder: string, candidate: string): boolean {
   const relativePath = path.relative(path.resolve(folder), path.resolve(candidate));
   return relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
@@ -197,8 +199,9 @@ function isInsideFolder(folder: string, candidate: string): boolean {
 
 function assertKimiHomesInsideRun(runTempRoot: string): void {
   assert.ok(process.env.KIMI_CODE_HOME, 'the harness sets KIMI_CODE_HOME before a Kimi session can start');
-  assert.notEqual(path.resolve(runTempRoot), path.resolve(os.homedir()), 'the run\'s temp folder is not the operator\'s home');
-  const operatorKimiHome = realAgentHome(KIMI_HOME_PROFILE, {}, os.homedir());
+  const operatorHome = os.userInfo().homedir;
+  assert.notEqual(path.resolve(runTempRoot), path.resolve(operatorHome), 'the run\'s temp folder is not the operator\'s home');
+  const operatorKimiHome = realAgentHome(KIMI_HOME_PROFILE, {}, operatorHome);
   const kimiHomesTheServerUses = [realAgentHome(KIMI_HOME_PROFILE, process.env), generatedAgentHomePath(KIMI_HOME_PROFILE, process.env)];
   for (const kimiHome of kimiHomesTheServerUses) {
     assert.ok(isInsideFolder(runTempRoot, kimiHome), `the Kimi home ${kimiHome} lies inside the run's temp folder ${runTempRoot}`);
@@ -444,6 +447,11 @@ async function main(): Promise<number> {
     GLIMMERVOID_CONFIG: process.env.GLIMMERVOID_CONFIG,
     GLIMMERVOID_PORT: process.env.GLIMMERVOID_PORT,
     PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    GIT_CONFIG_SYSTEM: process.env.GIT_CONFIG_SYSTEM,
+    GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+    GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+    ...Object.fromEntries(XDG_BASE_FOLDER_VARIABLES.map((name) => [name, process.env[name]])),
     [FAKE_PR_STATE_ENV]: process.env[FAKE_PR_STATE_ENV],
     ...Object.fromEntries(agentCredentialEnvNames().map((name) => [name, process.env[name]])),
   };
@@ -512,6 +520,20 @@ async function main(): Promise<number> {
   let browserVersion = 'unknown';
 
   try {
+    const runBrowser = isLanRun ? null : await (await browserTypeOf(browserEngine)).launch({
+      headless: !options.headed,
+      ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+    });
+    browser = runBrowser;
+    browserVersion = runBrowser?.version() ?? browserVersion;
+    const runHome = path.join(tempDirectory, 'user-home');
+    fs.mkdirSync(runHome);
+    fs.writeFileSync(path.join(runHome, '.zshrc'), '');
+    process.env.HOME = runHome;
+    for (const name of XDG_BASE_FOLDER_VARIABLES) delete process.env[name];
+    delete process.env.GIT_CONFIG_SYSTEM;
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+    process.env.GIT_CONFIG_GLOBAL = os.devNull;
     const projectDirs = cases.map((_, index) => path.join(tempDirectory, 'projects', `case-${index}`));
     for (const projectDirectory of projectDirs) fs.mkdirSync(projectDirectory, { recursive: true });
     for (const [index, harnessCase] of cases.entries()) {
@@ -535,6 +557,7 @@ async function main(): Promise<number> {
     process.env.GLIMMERVOID_HOME = glimmervoidHome;
     process.env.GLIMMERVOID_CONFIG = configPath;
     process.env.GLIMMERVOID_PORT = String(port);
+    if (!isInsideFolder(tempDirectory, os.homedir())) throw new Error(`the harness backend's home ${os.homedir()} is outside the run's temp folder ${tempDirectory}`);
     const shimDirectory = path.join(tempDirectory, 'shim');
     writeAgentShim(shimDirectory);
     process.env[FAKE_PR_STATE_ENV] = fakePrStatePathIn(shimDirectory);
@@ -563,19 +586,14 @@ async function main(): Promise<number> {
       await new Promise<never>(() => {});
     }
 
-    const browserType = await browserTypeOf(browserEngine);
-    browser = await browserType.launch({
-      headless: !options.headed,
-      ...(options.executablePath ? { executablePath: options.executablePath } : {}),
-    });
-    browserVersion = browser.version();
+    if (runBrowser === null) throw new Error('a run that drives cases needs a browser');
 
     for (const [index, harnessCase] of cases.entries()) {
       const sessionId = sessionIds[index] ?? '';
       const deadlines = index === 0
         ? { ...DEFAULT_DEADLINES, pageReadyMs: COLD_START_PAGE_READY_MS }
         : DEFAULT_DEADLINES;
-      const record = await runCase({ browser, harnessCase, sessionId, projectDirectory: projectDirs[index] ?? '', baseUrl, artifacts, deadlines, typingSearch: { seed: options.typingSearchSeed, budgetSeconds: options.typingSearchBudgetSeconds, deviceLogPath: options.typingSearchDeviceLogPath } });
+      const record = await runCase({ browser: runBrowser, harnessCase, sessionId, projectDirectory: projectDirs[index] ?? '', baseUrl, artifacts, deadlines, typingSearch: { seed: options.typingSearchSeed, budgetSeconds: options.typingSearchBudgetSeconds, deviceLogPath: options.typingSearchDeviceLogPath } });
       records.push(record);
       console.log(`${record.outcome.padEnd(7)} ${record.viewport} / ${record.scenario} (${record.durationMs}ms)`);
     }
