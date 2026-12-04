@@ -153,6 +153,7 @@ interface CaseLog {
   lines: string[];
   consoleErrors: string[];
   pageErrors: string[];
+  relayTears: string[];
 }
 
 interface StepOutcome {
@@ -1600,6 +1601,7 @@ async function createViewer(
     const line = `[${viewerId}] ${message.type()}: ${safeTextTail(message.text(), 500)}`;
     pushBoundedLine(log.lines, line);
     if (message.type() === 'error') pushBoundedLine(log.consoleErrors, line);
+    if (message.text().includes('[EFFECT_RELAY_TEAR]')) pushBoundedLine(log.relayTears, `[${viewerId}] ${message.text().slice(0, 300)}`);
   });
   page.on('pageerror', (error: Error) => {
     const line = `[${viewerId}] ${safeTextTail(error.stack ?? error.message, 800)}`;
@@ -1643,7 +1645,7 @@ export async function runCase({
   typingSearch,
 }: RunCaseOptions): Promise<CaseRecord> {
   const key = caseKey({ viewport: harnessCase.viewport.name, scenario: harnessCase.scenario.name });
-  const log: CaseLog = { lines: [], consoleErrors: [], pageErrors: [] };
+  const log: CaseLog = { lines: [], consoleErrors: [], pageErrors: [], relayTears: [] };
   const startedAt = Date.now();
   const steps: StepRecord[] = [];
   const shots: string[] = [];
@@ -1858,6 +1860,7 @@ export async function runCase({
       return passedOutcome('hooks', check.detail);
     }
     if (step.kind === 'assert-ui-primitives-parity') {
+      if (log.relayTears.length > 0) return failedOutcome('no-relay-tear', `the first load logged ${log.relayTears.length} EFFECT_RELAY_TEAR: ${log.relayTears.join(' | ')}`);
       const check = await verifyUiPrimitivesParity(viewer.page);
       if (!check.ok) return failedOutcome('ui-primitives-parity', check.detail);
       return passedOutcome('ui-primitives-parity', check.detail);

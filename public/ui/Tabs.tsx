@@ -1,8 +1,8 @@
-import { Tabs as KobalteTabs } from '@kobalte/core/tabs';
 import { For, createMemo } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { isClickSelection, isTabListKey, tabChangeSource, tabsDescriptor } from './tabs-core.ts';
+import { nextRovingIndex } from '../roving-keys-core.ts';
+import { tabsDescriptor } from './tabs-core.ts';
 import type { TabItem } from './tabs-core.ts';
 
 interface TabsDrag {
@@ -27,78 +27,43 @@ interface TabsProps<Item extends TabItem> {
   drag?: TabsDrag;
 }
 
-type TabListElementProps = JSX.HTMLAttributes<HTMLDivElement> & { onKeyDown?: (event: KeyboardEvent) => void };
-
 export function Tabs<Item extends TabItem>(props: TabsProps<Item>): JSX.Element {
-  let isInsideListKeyDown = false;
-  let isInsideTriggerClick = false;
-  let pressedValue: string | null = null;
   const descriptor = createMemo(() => tabsDescriptor({ items: props.items, activeValue: props.activeValue }));
+  const selectByKey = (fromValue: string, event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const fromIndex = props.items.findIndex((item) => item.value === fromValue);
+    const nextIndex = nextRovingIndex(event.key, fromIndex, props.items.length, 'horizontal');
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextValue = props.items[nextIndex].value;
+    if (nextValue !== props.activeValue) props.onChange(nextValue);
+  };
   return (
-    <KobalteTabs
-      as={(rootProps: { children?: JSX.Element }) => rootProps.children}
-      value={descriptor().shownValue}
-      onChange={(value: string) => {
-        if (value === props.activeValue) return;
-        const source = tabChangeSource(isInsideListKeyDown, isInsideTriggerClick);
-        if (source === 'key') props.onChange(value);
-        if (source === 'click') props.onClickSelect(value);
-        if (source === 'press') pressedValue = value;
-      }}
-      activationMode="automatic"
-    >
-      <KobalteTabs.List
-        as={(listProps: TabListElementProps) => (
-          <div
-            role="tablist"
-            {...listProps}
-            onKeyDown={(event: KeyboardEvent) => {
-              if (!isTabListKey(event.key, event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) return;
-              isInsideListKeyDown = true;
-              try {
-                listProps.onKeyDown?.(event);
-              } finally {
-                isInsideListKeyDown = false;
-              }
-            }}
-          />
+    <div role="tablist" id={props.listId} class={props.listClass} aria-label={props.listLabel}>
+      <For each={props.items} keyed={(item: Item) => item.value}>
+        {(item: Accessor<Item>) => (
+          <button
+            type="button"
+            role="tab"
+            id={item().triggerId}
+            aria-controls={item().panelId}
+            aria-selected={descriptor().shownValue === item().value ? 'true' : 'false'}
+            tabindex={descriptor().shownValue === item().value ? 0 : -1}
+            class={props.triggerClass}
+            draggable={props.drag === undefined ? undefined : 'true'}
+            data-drop-target={props.drag?.dropTargetValue === item().value ? 'true' : undefined}
+            onClick={() => props.onClickSelect(item().value)}
+            onKeyDown={(event: KeyboardEvent) => selectByKey(item().value, event)}
+            onDragStart={(event: DragEvent) => props.drag?.onDragStart(item().value, event)}
+            onDragOver={(event: DragEvent) => props.drag?.onDragOver(item().value, event)}
+            onDragLeave={() => props.drag?.onDragLeave()}
+            onDrop={(event: DragEvent) => props.drag?.onDrop(item().value, event)}
+            onDragEnd={() => props.drag?.onDragEnd()}
+          >
+            {props.renderTrigger(item)}
+          </button>
         )}
-        id={props.listId}
-        class={props.listClass}
-        aria-label={props.listLabel}
-      >
-        <For each={props.items} keyed={(item: Item) => item.value}>
-          {(item: Accessor<Item>) => (
-            <KobalteTabs.Trigger
-              value={item().value}
-              id={item().triggerId}
-              aria-controls={item().panelId}
-              class={props.triggerClass}
-              draggable={props.drag === undefined ? undefined : 'true'}
-              onPointerDown={() => {
-                pressedValue = null;
-              }}
-              onClick={() => {
-                const isSelection = isClickSelection(pressedValue, props.activeValue, item().value);
-                pressedValue = null;
-                isInsideTriggerClick = true;
-                queueMicrotask(() => {
-                  isInsideTriggerClick = false;
-                });
-                if (isSelection) props.onClickSelect(item().value);
-              }}
-              data-drop-target={props.drag?.dropTargetValue === item().value ? 'true' : undefined}
-              onDragStart={(event: DragEvent) => props.drag?.onDragStart(item().value, event)}
-              onDragOver={(event: DragEvent) => props.drag?.onDragOver(item().value, event)}
-              onDragLeave={() => props.drag?.onDragLeave()}
-              onDrop={(event: DragEvent) => props.drag?.onDrop(item().value, event)}
-              onDragEnd={() => props.drag?.onDragEnd()}
-            >
-              {props.renderTrigger(item)}
-            </KobalteTabs.Trigger>
-          )}
-        </For>
-      </KobalteTabs.List>
-    </KobalteTabs>
+      </For>
+    </div>
   );
 }
