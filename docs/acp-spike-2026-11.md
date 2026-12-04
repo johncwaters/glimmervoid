@@ -21,7 +21,7 @@ The Claude fallback driver is not needed: over ACP the Claude subscription login
 | Protocol | `protocolVersion: 1`. All of these methods exist in the current schema at agentclientprotocol.com and were used: `initialize`, `session/new`, `session/prompt`, `session/update`, `session/request_permission`, `session/cancel`, `session/load`, `session/set_mode`, `session/set_config_option`, `elicitation/create` |
 | Recorded exchanges (P2.2, P2.3, P2.4) | `harness/acp-spike/recordings/<agent>/<scenario>.jsonl`, one JSON line per wire message (`elapsedMs`, `direction`, `message`), with a matching `<scenario>.summary.json` |
 
-The scenarios are `setup`, `mcp`, `resume`, `permissions`, `question`, `cancel`, `model`, `updates`, `subagents` and `hooks`. The extra Antigravity run `subagents-tmprepo` used a scratch repository under the temp folder. In the recordings, the MCP bearer token, API keys, JWTs, emails and account plan, label and organization are redacted; the home folder is written as `~` and the OS user name as `<user>`.
+The scenarios are `setup`, `mcp`, `resume`, `permissions`, `question`, `cancel`, `model`, `updates`, `subagents` and `hooks`. The extra Antigravity run `subagents-tmprepo` used a scratch repository under the temp folder. In the recordings, the MCP bearer token, API keys, JWTs, emails, account plan, label and organization, and Antigravity's account tier are redacted (`tests/gates/acp-recordings-redacted.test.ts` fails on a tier or an email left in); the home folder is written as `~` and the OS user name as `<user>`.
 
 ## Results
 
@@ -169,7 +169,7 @@ Run on Linux x64, against commit c38e67eed plus the e2e case below.
 | `recordings/<agent>/mcp.jsonl`, `mcp-toplevel.jsonl` | MCP server attached in session/new, Glimmervoid tool calls, and the top-level `session spawn` rerun |
 | `recordings/<agent>/subagents.jsonl` | `subagent_update`, `session_message`, and updates after a turn ends |
 | `recordings/<agent>/updates.jsonl`, `hooks.jsonl` | thinking, plan tools, hook denials |
-| `recordings/antigravity/mcp-agy-1.5.23.jsonl`, `subagents-agy-1.5.23.jsonl` | the 2026-12-03 reruns of rows 2 and 10 on `agy` 1.5.23; the account tier in `session/new` `_meta.antigravity.tier` was redacted by hand after the run, because `redact` in `acp-client.ts` does not cover it |
+| `recordings/antigravity/mcp-agy-1.5.23.jsonl`, `subagents-agy-1.5.23.jsonl` | the 2026-12-03 reruns of rows 2 and 10 on `agy` 1.5.23 |
 
 ## Running it
 

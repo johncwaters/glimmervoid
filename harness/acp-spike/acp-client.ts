@@ -33,14 +33,57 @@ const secretValues = [process.env.GLIMMERVOID_MCP_TOKEN, process.env.ANTHROPIC_A
 
 const osUserName = userInfo().username;
 
+const ACCOUNT_PLACEHOLDER = '<redacted:account>';
+const EMAIL_PATTERN = /(?:[A-Za-z0-9._%+-]|<[a-z:]+>)+@(?:[A-Za-z0-9-]+|<[a-z:]+>)(?:\.(?:[A-Za-z0-9-]+|<[a-z:]+>))*\.[A-Za-z]{2,}/g;
+
+function parsedJsonContainer(text: string): unknown {
+  if (!/^\s*[[{]/.test(text)) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function withoutTierFields(value: unknown): unknown {
+  if (typeof value === 'string') return withoutTierFieldsInText(value);
+  if (Array.isArray(value)) return value.map(withoutTierFields);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, key === 'tier' ? redactedTier(child) : withoutTierFields(child)]));
+}
+
+function redactedTier(tier: unknown): unknown {
+  const walkedTier = withoutTierFields(tier);
+  if (walkedTier === null || typeof walkedTier !== 'object' || Array.isArray(walkedTier)) return walkedTier;
+  const tierFields = { ...(walkedTier as Record<string, unknown>) };
+  for (const field of ['name', 'id']) {
+    if (field in tierFields) tierFields[field] = ACCOUNT_PLACEHOLDER;
+  }
+  return tierFields;
+}
+
+function withoutTierFieldsInText(text: string): string {
+  if (!text.includes('tier')) return text;
+  const parsed = parsedJsonContainer(text);
+  if (parsed === undefined) {
+    return text
+      .replace(/"tier"\s*:\s*\{[^{}]*\}/g, (tierObject) => tierObject.replace(/("(?:name|id)"\s*:\s*")[^"]*"/g, `$1${ACCOUNT_PLACEHOLDER}"`))
+      .replace(/\\"tier\\"\s*:\s*\{[^{}]*\}/g, (tierObject) => tierObject.replace(/(\\"(?:name|id)\\"\s*:\s*\\")[^"\\]*\\"/g, `$1${ACCOUNT_PLACEHOLDER}\\"`));
+  }
+  const redacted = withoutTierFields(parsed);
+  if (JSON.stringify(redacted) === JSON.stringify(parsed)) return text;
+  const indentWidth = /^[[{]\n( +)/.exec(text)?.[1].length ?? 0;
+  return JSON.stringify(redacted, null, indentWidth);
+}
+
 export function redact(text: string): string {
   const withoutKnownSecrets = secretValues.reduce((current, secret) => current.split(secret).join('<redacted:secret>'), text);
-  return withoutKnownSecrets
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, '<redacted:email>')
+  return withoutTierFieldsInText(withoutKnownSecrets)
     .split(homedir())
     .join('~')
     .split(osUserName)
     .join('<user>')
+    .replace(EMAIL_PATTERN, '<redacted:email>')
     .replace(/("kind"\s*:\s*"account"\s*,\s*"(?:label|plan)"\s*:\s*")[^"]*"/g, '$1<redacted:account>"')
     .replace(/("label"\s*:\s*")[^"]*("\s*,\s*"(?:active|account)")/g, '$1<redacted:account>$2')
     .replace(/("account"\s*:\s*\{[^}]*?"plan"\s*:\s*")[^"]*"/g, '$1<redacted:account>"')
