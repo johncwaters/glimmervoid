@@ -923,10 +923,8 @@ async function verifyMenuDebugItem({ page, sessionId }: CardChromeOptions): Prom
 }
 
 async function selectOtherSession(page: Page, id: string): Promise<void> {
-  await page.evaluate((rowId) => {
-    document.querySelector<HTMLElement>('[data-action="back-to-board"]')?.click();
-    document.querySelector<HTMLElement>(`.session-row[data-id="${rowId}"]`)?.click();
-  }, id);
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-action="back-to-board"]')?.click());
+  await page.locator(`.session-row[data-id="${id}"]`).first().dispatchEvent('click');
 }
 
 function readFocusedElement(page: Page): Promise<{ cardId: string | null; isTextInput: boolean; isInMenu: boolean; name: string }> {
