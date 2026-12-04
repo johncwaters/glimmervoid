@@ -978,20 +978,25 @@ async function verifyMenuOnMovedCard({ page, sessionId }: CardChromeOptions): Pr
 }
 
 async function verifySessionMenu(options: CardChromeOptions): Promise<void> {
-  const { page, sessionId, shotPrefix } = options;
+  const { page, faults, sessionId, shotPrefix } = options;
   const live = await page.evaluate(async ({ url, id }) => {
     const { sessionUIs } = await import(url) as { sessionUIs: Map<string, MenuCardFields> };
     return sessionUIs.get(id)?.currentState ?? '';
   }, { url: MODULE_URLS.registry, id: sessionId });
-  await changeMenuCard(page, sessionId, { state: 'IDLE' });
-  await verifyMenuKeys(page, shotPrefix);
-  await verifyMenuItems(options);
-  await verifyMenuPushes(options);
-  await verifyMenuDialogs(options);
-  await verifyMenuDebugItem(options);
-  await verifyMenuOnMovedCard(options);
-  await verifyMenuTypeAhead(page);
-  await changeMenuCard(page, sessionId, { state: live });
+  const releaseServerPushes = faults.holdCollectionPushesUntilReleased();
+  try {
+    await changeMenuCard(page, sessionId, { state: 'IDLE' });
+    await verifyMenuKeys(page, shotPrefix);
+    await verifyMenuItems(options);
+    await verifyMenuPushes(options);
+    await verifyMenuDialogs(options);
+    await verifyMenuDebugItem(options);
+    await verifyMenuOnMovedCard(options);
+    await verifyMenuTypeAhead(page);
+    await changeMenuCard(page, sessionId, { state: live });
+  } finally {
+    releaseServerPushes();
+  }
 }
 
 export async function verifyCardChrome(options: CardChromeOptions): Promise<string> {
