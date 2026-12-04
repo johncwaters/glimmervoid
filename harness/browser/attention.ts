@@ -76,7 +76,7 @@ async function shootBothSchemes(page: Page, pathStem: string): Promise<void> {
   await showTheme(page, darkThemeId);
 }
 
-async function ingest(page: Page, messages: readonly Record<string, unknown>[]): Promise<void> {
+export async function ingest(page: Page, messages: readonly Record<string, unknown>[]): Promise<void> {
   await page.evaluate(async ({ ingestUrl, frames }) => {
     const ingestModule = await import(ingestUrl);
     for (const frame of frames) ingestModule.ingestControlMessage(frame);

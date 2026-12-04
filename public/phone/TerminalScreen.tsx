@@ -17,6 +17,7 @@ type ShownSessionStatus = {
   pendingPromptKind: string | null;
   agentId: string | null;
   elapsedText: string;
+  limitResetText: string | null;
 };
 
 type TerminalChromeState = {
@@ -67,7 +68,8 @@ function TerminalBar(props: TerminalScreenProps & { topBar: HTMLElement; slots: 
   const statusLabel = () => {
     const session = shownSession();
     if (!session) return '';
-    return promptStatusLabel(session.pendingPromptKind, null) ?? chip()?.label ?? '';
+    const limitResetText = session.limitResetText;
+    return promptStatusLabel(session.pendingPromptKind, limitResetText === null ? null : () => limitResetText) ?? chip()?.label ?? '';
   };
   let glyph: HTMLSpanElement | undefined;
   let agentMark: HTMLSpanElement | undefined;

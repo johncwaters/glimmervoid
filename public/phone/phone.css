@@ -102,7 +102,8 @@ html[data-layout="phone"] .session-row-item:has(> .session-row.focused) { outlin
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.phone-terminal-bar:not([data-prompt="plan"]) .phone-terminal-label { display: none; }
+.phone-terminal-bar:not([data-prompt="plan"]):not([data-prompt="rate-limit"]) .phone-terminal-label { display: none; }
+.phone-terminal-label { flex: none; white-space: nowrap; }
 .phone-terminal-badge {
   display: flex;
   align-items: center;

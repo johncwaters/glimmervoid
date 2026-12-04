@@ -15,6 +15,7 @@ import { sendTerminalInput } from '../session-card/terminal-input.ts';
 import { createSessionPageButtons } from '../page-registry.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
+import { resetClockText } from '../usage-limit-text.ts';
 import { decideStripContext } from '../mobile-keys.ts';
 import type { TerminalTextAction } from '../mobile-keys.ts';
 import { createMobileKeyStrip } from './mobile-key-strip.ts';
@@ -180,7 +181,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     setStripContext(decideStripContext({ pendingPromptKind: ui.pendingPromptKind, state, bufferType: ui.term?.buffer.active.type, agentDrawsAlternateScreen: ui.agentDrawsAlternateScreen === true }));
     chrome.update((current) => ({
       ...current,
-      shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui) },
+      shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs) : null },
     }));
     const sessionName = ui.card?.dataset.session || shownId;
     nameField.show(sessionName ?? '');

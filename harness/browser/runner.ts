@@ -24,6 +24,7 @@ import type { ControlFaultController } from './continuity.ts';
 import { controlServerFrameDelayMs, isControlPushFrame } from './control-faults-core.ts';
 import { SCREEN_KEEPER_ATTACH_SCROLLBACK } from '../../session/core/screen-keeper-core.ts';
 import { verifyPacks } from './packs.ts';
+import { verifyPhoneLimitReset } from './phone-limit-reset.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
 import { writeCardDialogParity, writeOverlayFocus, writeSecondEnter, writeSecondViewerParity } from './card-dialog-parity.ts';
 import { assertRailFocusKept, writeRailParity } from './rail-parity.ts';
@@ -1767,6 +1768,7 @@ export async function runCase({
     if (step.kind === 'back') return runBack(viewer, sessionId, deadlines);
     if (step.kind === 'assert-settings-back') return runAssertSettingsBack(viewer, deadlines);
     if (step.kind === 'assert-phone-more-menu-reach') return passedOutcome('phone-more-menu-reach', await verifyPhoneMoreMenuReach(viewer.page, artifacts.shotsDir, key));
+    if (step.kind === 'assert-phone-limit-reset') return passedOutcome('phone-limit-reset', await verifyPhoneLimitReset(viewer.page, sessionId, artifacts.shotsDir, key));
     if (step.kind === 'resize') {
       await viewer.page.setViewportSize({ width: step.width, height: step.height });
       viewer.width = step.width;
