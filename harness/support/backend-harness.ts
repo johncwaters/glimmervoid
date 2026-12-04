@@ -26,6 +26,8 @@ const CREDENTIALS_COPY_NAME = '.credentials.json';
 const PROBE_FIXTURE_DIRECTORY = path.join(import.meta.dirname, '..', '..', 'tests', 'fixtures');
 const PROBE_STEP_TIMEOUT_MS = 120000;
 const EMAIL_ADDRESS_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const PLAN_TIER_VALUE_PATTERN = /(\\*"plan_tier\\*"\s*:\s*\\*")(?:[^"\\]|\\[^"])*(\\*")/g;
+const PROBE_PLAN_NAME = 'Example Plan';
 
 export interface ProbeHookRecord {
   event: string;
@@ -92,6 +94,7 @@ function sanitizeProbeText(text: string, target: ProbeFixtureTarget): string {
     .split(encodedProjectPrefix).join(placeholder)
     .split(os.homedir()).join('<home>')
     .replace(EMAIL_ADDRESS_PATTERN, '<email>')
+    .replace(PLAN_TIER_VALUE_PATTERN, `$1${PROBE_PLAN_NAME}$2`)
     .replace(operatorUsernamePattern(), '<user>');
 }
 

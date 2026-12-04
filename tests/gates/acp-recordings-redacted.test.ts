@@ -5,6 +5,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const RECORDINGS_DIR = path.join(import.meta.dirname, '..', '..', 'harness', 'acp-spike', 'recordings');
+const FIXTURES_DIR = path.join(import.meta.dirname, '..', 'fixtures');
+const MADE_UP_PLAN_NAME = 'Example Plan';
+const PLAN_TIER_VALUE = /\\*"plan_tier\\*"\s*:\s*\\*"((?:[^"\\]|\\[^"])*)\\*"/g;
+const RFC_2606_EXAMPLE_DOMAIN = /@(?:[A-Za-z0-9-]+\.)*example\.(?:com|net|org)$/;
 const ACCOUNT_PLACEHOLDER = '<redacted:account>';
 const EMAIL_SHAPE = /(?:[A-Za-z0-9._%+-]|<[a-z:]+>)+@(?:[A-Za-z0-9-]+|<[a-z:]+>)(?:\.(?:[A-Za-z0-9-]+|<[a-z:]+>))*\.[A-Za-z]{2,}/;
 
@@ -58,4 +62,19 @@ test('ACP spike recordings hold no account tier name or id and no email address'
     if (leakedFields.length > 0) leaks.push(`${relativePath}: unredacted ${[...new Set(leakedFields)].join(', ')}`);
   }
   assert.deepEqual(leaks, [], `recordings are public: redact these with redact() in harness/acp-spike/acp-client.ts: ${leaks.join('; ')}`);
+});
+
+test('test fixtures hold no real account plan and no email address outside the RFC 2606 example domains', () => {
+  const fixtures = recordingPaths(FIXTURES_DIR);
+  assert.ok(fixtures.length > 0, `no fixtures found under ${FIXTURES_DIR}`);
+  const leaks: string[] = [];
+  for (const fixturePath of fixtures) {
+    const text = readFileSync(fixturePath, 'utf8');
+    const relativePath = path.relative(FIXTURES_DIR, fixturePath);
+    const emails = [...text.matchAll(new RegExp(EMAIL_SHAPE, 'g'))].map(([email]) => email);
+    if (emails.some((email) => !RFC_2606_EXAMPLE_DOMAIN.test(email))) leaks.push(`${relativePath}: email-shaped string`);
+    const planNames = [...text.matchAll(PLAN_TIER_VALUE)].map(([, planName]) => planName);
+    if (planNames.some((planName) => planName !== MADE_UP_PLAN_NAME)) leaks.push(`${relativePath}: plan_tier other than ${MADE_UP_PLAN_NAME}`);
+  }
+  assert.deepEqual(leaks, [], `fixtures are public: replace these with made-up values: ${leaks.join('; ')}`);
 });
