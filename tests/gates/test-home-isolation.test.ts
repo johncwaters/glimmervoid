@@ -53,17 +53,30 @@ test('every test file imports the isolation helper first', () => {
   assert.deepEqual(offenders, [], `A test file run as bare node --test resolves the operator's own home and temp folder unless its first import isolates them:\n  ${offenders.join('\n  ')}`);
 });
 
-test('a test file sees no gh login of the machine running it', () => {
+function ghFoldersOnPathOf(childOutput: string): string[] {
+  return JSON.parse(childOutput.split('\n').find((line) => line.startsWith('{')) ?? '{}').ghFolders;
+}
+
+const PRINT_GH_FOLDERS_ON_PATH = 'const ghFolders = (process.env.PATH ?? "").split(path.delimiter).filter((folder) => fs.existsSync(path.join(folder, "gh"))); console.log(JSON.stringify({ ghFolders }))';
+
+test('a test file and a harness backend see no gh login and cannot run a gh of the machine running them', () => {
   const madeUpLoginFolder = fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'made-up-gh-login-'));
   fs.writeFileSync(path.join(madeUpLoginFolder, 'hosts.yml'), 'github.com:\n    oauth_token: made-up-token\n');
   const madeUpTokens = Object.fromEntries(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GLIMMERVOID_GIT_CREDENTIAL_URL'].map((name) => [name, 'made-up-token']));
+  const madeUpHostGhFolder = fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'made-up-host-gh-'));
+  fs.writeFileSync(path.join(madeUpHostGhFolder, 'gh'), '#!/bin/sh\necho made-up host gh\n', { mode: 0o755 });
+  const hostEnvironment: NodeJS.ProcessEnv = { ...process.env, ...madeUpTokens, GH_CONFIG_DIR: madeUpLoginFolder, PATH: [madeUpHostGhFolder, process.env.PATH].join(path.delimiter) };
+  delete hostEnvironment.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS;
   const printGhEnvironment = 'console.log(JSON.stringify({ home: process.env.GLIMMERVOID_HOME, ghConfig: process.env.GH_CONFIG_DIR, tokens: ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GLIMMERVOID_GIT_CREDENTIAL_URL"].filter((name) => process.env[name] !== undefined) }))';
-  const childOutput = execFileSync(process.execPath, ['--import', path.join(TESTS_DIR, 'helpers', 'isolate-home.ts'), '--input-type=module', '-e', printGhEnvironment], {
-    encoding: 'utf8',
-    env: { ...process.env, ...madeUpTokens, GH_CONFIG_DIR: madeUpLoginFolder },
-  });
-  const seen = JSON.parse(childOutput.split('\n').find((line) => line.startsWith('{')) ?? '{}');
+  const childOutput = execFileSync(process.execPath, ['--import', path.join(TESTS_DIR, 'helpers', 'isolate-home.ts'), '--input-type=module', '-e', `import fs from "node:fs"; import path from "node:path"; ${printGhEnvironment}; ${PRINT_GH_FOLDERS_ON_PATH}`], { encoding: 'utf8', env: hostEnvironment });
+  const seen = JSON.parse(childOutput.split('\n').find((line) => line.startsWith('{"home"')) ?? '{}');
   assert.deepEqual(seen.tokens, [], 'isolate-home clears every gh token variable');
   assert.ok(typeof seen.ghConfig === 'string' && seen.ghConfig.startsWith(`${seen.home}${path.sep}`), `isolate-home points gh at a folder inside the test home, not ${seen.ghConfig}`);
   assert.equal(fs.readdirSync(seen.ghConfig).length, 0, 'the gh config folder a test sees holds no login');
+  assert.deepEqual(ghFoldersOnPathOf(childOutput.split('\n').filter((line) => line.startsWith('{"ghFolders"')).join('\n')), [], 'isolate-home leaves no gh on PATH, since gh reads a keyring login no config folder controls');
+
+  const harnessTempFolder = fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'harness-backend-'));
+  const prepareHarnessBackend = `import fs from "node:fs"; import path from "node:path"; import { prepareIsolatedEnvironment } from ${JSON.stringify(path.join(TESTS_DIR, '..', 'harness', 'support', 'backend-harness.ts'))}; const prepared = await prepareIsolatedEnvironment({ tempDirectory: ${JSON.stringify(harnessTempFolder)}, repoRoots: [], recordSessions: false }); prepared.reservedListener.close(); ${PRINT_GH_FOLDERS_ON_PATH}`;
+  const harnessOutput = execFileSync(process.execPath, ['--input-type=module', '-e', prepareHarnessBackend], { encoding: 'utf8', env: hostEnvironment });
+  assert.deepEqual(ghFoldersOnPathOf(harnessOutput), [], 'prepareIsolatedEnvironment leaves no gh on the harness backend PATH');
 });

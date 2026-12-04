@@ -52,6 +52,8 @@ export function listAgentCommandsOnPath(pathValue: string, agentCommandNames: Re
     .flatMap((folder) => agentCommandsIn(folder, agentCommandNames));
 }
 
+export const HOST_LOGIN_COMMAND_NAMES: readonly string[] = ['gh'];
+
 export const GITHUB_LOGIN_VARIABLES: readonly string[] = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', GIT_CREDENTIAL_URL_ENV];
 
 export function isolateGithubLogin(env: NodeJS.ProcessEnv, emptyGhConfigFolder: string): void {

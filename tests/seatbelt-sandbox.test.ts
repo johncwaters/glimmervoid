@@ -10,6 +10,9 @@ import { spawn } from '../server/child-process-safe.ts';
 import { SHORT_SOCKET_FOLDER_PREFIX, buildSrtSettings, srtSettingsPathIn } from '../server/sandbox/core/sandbox-policy-core.ts';
 
 const LAUNCHER_PATH = path.join(import.meta.dirname, '..', 'server', 'sandbox', 'seatbelt-launcher.ts');
+const LIVE_GH_PATH_VARIABLE = 'GLIMMERVOID_SEATBELT_GH_PATH';
+const LIVE_PROBE_SKIPPED = `skipped without ${LIVE_GH_PATH_VARIABLE}`;
+const liveGhPath = process.env[LIVE_GH_PATH_VARIABLE];
 
 const PROBE_SOURCE = `
 import fs from 'node:fs';
@@ -37,8 +40,8 @@ const reachesProxyAfterTheLauncherIsInterrupted = async () => {
   return connects(new URL(process.env.HTTP_PROXY).port);
 };
 const fetchesOverHttps = (command, args) => {
-  if (!process.env.GH_TOKEN) return 'skipped without GH_TOKEN';
-  try { execFileSync(command, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000 }); return 'ok'; } catch (error) { return String(error.stderr ?? '').trim().split('\\n').at(-1) || [error.code, error.signal, error.message].filter(Boolean).join(' '); }
+  if (!process.env.${LIVE_GH_PATH_VARIABLE}) return '${LIVE_PROBE_SKIPPED}';
+  try { execFileSync(command, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000, env: { ...process.env, GH_TOKEN: 'made-up-token' } }); return 'ok'; } catch (error) { return String(error.stderr ?? '').trim().replace(/\\s+/g, ' ') || [error.code, error.signal, error.message].filter(Boolean).join(' '); }
 };
 const reads = (filePath) => { try { fs.readFileSync(filePath, 'utf8'); return 'read'; } catch (error) { return error.code; } };
 process.stdout.write(JSON.stringify({
@@ -52,7 +55,7 @@ process.stdout.write(JSON.stringify({
   protectedFileInOtherCase: writes(path.dirname(worktreeFile) + '/.MCP.JSON'),
   protectedFolderRenamedIntoPlace: renamesIntoPlace(path.dirname(worktreeFile) + '/staged', path.dirname(worktreeFile) + '/.claude'),
   gitOverHttps: fetchesOverHttps('git', ['ls-remote', 'https://github.com/git/git.git', 'HEAD']),
-  ghOverHttps: fetchesOverHttps('gh', ['api', '/zen']),
+  ghOverHttps: fetchesOverHttps(process.env.${LIVE_GH_PATH_VARIABLE}, ['api', '/zen']),
   proxyAfterInterrupt: await reachesProxyAfterTheLauncherIsInterrupted(),
 }) + '\\n');
 `;
@@ -156,7 +159,7 @@ test('a process under the generated Seatbelt profile reaches only its allowed lo
   dashboard.close();
   assert.equal(exitCode, 0);
   const { ghOverHttps, ...probeResults } = JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
-  if (process.env.GH_TOKEN) assert.match(ghOverHttps, /tls: failed to verify certificate/);
+  assert.match(ghOverHttps, liveGhPath ? /tls: failed to verify certificate/ : new RegExp(`^${LIVE_PROBE_SKIPPED}$`));
   assert.deepEqual(probeResults, {
     allowedPort: 'connected',
     dashboardPort: 'EPERM',
@@ -167,7 +170,7 @@ test('a process under the generated Seatbelt profile reaches only its allowed lo
     secretReadInOtherCase: 'EPERM',
     protectedFileInOtherCase: 'EPERM',
     protectedFolderRenamedIntoPlace: 'EPERM',
-    gitOverHttps: process.env.GH_TOKEN ? 'ok' : 'skipped without GH_TOKEN',
+    gitOverHttps: liveGhPath ? 'ok' : LIVE_PROBE_SKIPPED,
     proxyAfterInterrupt: 'connected',
   });
   assert.equal(fs.existsSync(path.join(run.outsideFolder, 'escaped.txt')), false);
@@ -176,17 +179,17 @@ test('a process under the generated Seatbelt profile reaches only its allowed lo
 
 const GH_PROBE_SOURCE = `
 import { execFileSync } from 'node:child_process';
-try { execFileSync('gh', ['api', '/zen'], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000 }); process.stdout.write('ok\\n'); } catch (error) { process.stdout.write(String(error.stderr ?? error.message).trim().split('\\n').at(-1) + '\\n'); }
+try { execFileSync(process.env.${LIVE_GH_PATH_VARIABLE}, ['api', '/zen'], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 15000, env: { ...process.env, GH_TOKEN: 'made-up-token' } }); process.stdout.write('ok\\n'); } catch (error) { process.stdout.write(String(error.stderr ?? error.message).trim().replace(/\\s+/g, ' ') + '\\n'); }
 `;
 
-test('with weaker network isolation on, gh verifies TLS through trustd inside the Seatbelt sandbox', { skip: (process.platform !== 'darwin' && 'Seatbelt runs only on macOS') || (!process.env.GH_TOKEN && 'needs GH_TOKEN') }, async () => {
+test('with weaker network isolation on, gh verifies TLS through trustd inside the Seatbelt sandbox and reaches GitHub, which refuses its made-up token', { skip: (process.platform !== 'darwin' && 'Seatbelt runs only on macOS') || (!liveGhPath && `set ${LIVE_GH_PATH_VARIABLE} to a gh binary to run this live probe; it never uses a login`) }, async () => {
   const run = await launchSandboxedProbe(GH_PROBE_SOURCE, () => [], { detached: false, enableWeakerNetworkIsolation: true });
   let stdout = '';
   run.launcher.stdout?.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
   const exitCode = await new Promise<number | null>((resolve) => run.launcher.on('exit', resolve));
   run.removeFolders();
   assert.equal(exitCode, 0);
-  assert.equal(stdout.trim().split('\n').at(-1), 'ok');
+  assert.match(stdout.trim().split('\n').at(-1) ?? '', /HTTP 401/);
 });
 
 const ESCAPEE_PROBE_SOURCE = `

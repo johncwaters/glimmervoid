@@ -280,7 +280,6 @@ async function main(): Promise<void> {
     waitForAgentExit: waitForReplayExit,
   }, async ({ tempDirectory, startServer, openDashboard, closeBrowserContext }) => {
     const environment: ReplayEnvironment = { manifest, sessionsById: {}, tempDirectory };
-    const savedPath = process.env.PATH ?? '';
     const projectPaths = new Map<string, string>();
     for (const session of manifest.sessions) {
       if (projectPaths.has(session.project)) continue;
@@ -301,7 +300,7 @@ async function main(): Promise<void> {
     await fs.mkdir(shimDirectory);
     await fs.writeFile(path.join(shimDirectory, 'claude'), `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(replayAgentPath)} --site-capture-owner ${quoteShell(tempDirectory)} "$@"\n`, { mode: 0o755 });
     await fs.writeFile(path.join(shimDirectory, 'glimmervoid'), `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(glimmervoidCliPath)} "$@"\n`, { mode: 0o755 });
-    process.env.PATH = `${shimDirectory}${path.delimiter}${savedPath}`;
+    process.env.PATH = `${shimDirectory}${path.delimiter}${process.env.PATH ?? ''}`;
     const { socket } = await startServer({ port, listener: reservedListener }, configPath);
     const sessionIds = new Map<string, string>();
     mapSpawnedChildren(socket, manifest.sessions.filter((session) => session.spawnedBy), sessionIds, environment, mapPath);

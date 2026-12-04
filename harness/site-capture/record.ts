@@ -404,7 +404,6 @@ async function main(): Promise<void> {
     isolateEnvironment: (tempDirectory) => isolateClaudeConfig(tempDirectory, operatorCredentialsPath, onboardingState),
     waitForAgentExit: (tempDirectory) => waitForAgentExit(processNeedles.length > 0 ? processNeedles : [tempDirectory]),
   }, async ({ tempDirectory, startServer, openDashboard }) => {
-    const savedPath = process.env.PATH ?? '';
     const projectPaths = new Map<string, string>();
     for (const [projectName, seedDirectory] of seedDirectories) projectPaths.set(projectName, await createProject(tempDirectory, projectName, seedDirectory));
     for (const projectPath of projectPaths.values()) await excludeDemoSettings(projectPath);
@@ -442,7 +441,7 @@ async function main(): Promise<void> {
     const callLogArguments = [process.execPath, glimmervoidCallLogPath, runCallLogPath, glimmervoidCliPath].map(quoteShell).join(' ');
     const glimmervoidWrapperScript = `#!/bin/sh\nexec ${callLogArguments} "$@"`;
     await fs.writeFile(path.join(wrapperDirectory, 'glimmervoid'), `${glimmervoidWrapperScript}\n`, { mode: 0o755 });
-    process.env.PATH = `${wrapperDirectory}${path.delimiter}${savedPath}`;
+    process.env.PATH = `${wrapperDirectory}${path.delimiter}${process.env.PATH ?? ''}`;
     const { socket } = await startServer({ port, listener: reservedListener }, configPath);
     const progressById = new Map<string, SessionProgress>();
     trackControlFrames(socket, progressById);
