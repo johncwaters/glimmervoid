@@ -122,13 +122,14 @@ function reloadCustomSounds() {
   void loadCustomSounds().then(refreshSoundOptions);
 }
 
-function refreshSoundOptions() {
+function applySoundOptions() {
   rebuildSettingsViewMap();
   storedValues['pref:soundId'] = resolveSoundId(getSoundId());
-  if (currentPanelState().searchQuery) {
-    rerenderContent();
-    return;
-  }
+}
+
+function refreshSoundOptions() {
+  if (applyRedrawingChangedSearch(applySoundOptions)) return;
+  applySoundOptions();
   const setting = settingById('alert-sound');
   if (setting && isAlertSoundPage(selectedPage())) refreshRow(setting);
 }
@@ -264,16 +265,24 @@ function searchRowsTextOf(query: string): string {
   return JSON.stringify(rows, (key, value) => (key === 'searchResult' ? undefined : value));
 }
 
-function showBroadcastSettings() {
-  const previousIds = shownSettingIdsOf(selectedPage());
+function applyRedrawingChangedSearch(applyChange: () => void): boolean {
   const { searchQuery } = currentPanelState();
-  const previousSearchRows = searchQuery ? searchRowsTextOf(searchQuery) : '';
+  if (!searchQuery) return false;
+  const previousSearchRows = searchRowsTextOf(searchQuery);
+  applyChange();
+  if (searchRowsTextOf(searchQuery) !== previousSearchRows) rerenderKeepingRowFocus();
+  return true;
+}
+
+function applyBroadcastPayload() {
   setSettingsPayload(settingsPayloadSnapshot());
   hydrate(settingsPayload);
-  if (searchQuery) {
-    if (searchRowsTextOf(searchQuery) !== previousSearchRows) rerenderKeepingRowFocus();
-    return;
-  }
+}
+
+function showBroadcastSettings() {
+  if (applyRedrawingChangedSearch(applyBroadcastPayload)) return;
+  const previousIds = shownSettingIdsOf(selectedPage());
+  applyBroadcastPayload();
   if (!isSameStringList(previousIds, shownSettingIdsOf(selectedPage()))) {
     rerenderKeepingRowFocus();
     return;
@@ -303,7 +312,9 @@ function applySettingsUiEvent(change: SettingsUiEvent) {
 
 function syncSoundEnabledValue(isEnabled: boolean) {
   if (storedValues['pref:soundEnabled'] === isEnabled) return;
-  storedValues['pref:soundEnabled'] = isEnabled;
+  const applySoundEnabled = () => { storedValues['pref:soundEnabled'] = isEnabled; };
+  if (applyRedrawingChangedSearch(applySoundEnabled)) return;
+  applySoundEnabled();
   const setting = settingById('alert-sounds-enabled');
   if (setting) refreshRow(setting);
 }

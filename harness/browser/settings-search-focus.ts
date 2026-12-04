@@ -13,6 +13,7 @@ const SETTINGS_COLLECTION_URL = '/state/collections/settings.ts';
 const STEP_TIMEOUT_MS = 10_000;
 const SETTLE_MS = 300;
 const LIST_MARK = 'harnessListMark';
+const SETTINGS_VIEW_SHELL = '.settings-view-shell';
 
 interface FocusReading {
   focusedSettingId: string | null;
@@ -41,7 +42,49 @@ async function broadcastSettings(page: Page, patch: Record<string, unknown>): Pr
   await page.waitForTimeout(SETTLE_MS);
 }
 
+interface ObservedTarget {
+  target: Element;
+  callback: IntersectionObserverCallback;
+  observer: IntersectionObserver;
+}
+
+type HarnessWindow = Window & { harnessVisibilityObservers?: ObservedTarget[] };
+
+function recordVisibilityObservers(): void {
+  const observedTargets: ObservedTarget[] = [];
+  (window as HarnessWindow).harnessVisibilityObservers = observedTargets;
+  const NativeObserver = window.IntersectionObserver;
+  window.IntersectionObserver = class extends NativeObserver {
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      super(callback, options);
+      const observer = this;
+      const nativeObserve = this.observe.bind(this);
+      this.observe = (target: Element) => {
+        observedTargets.push({ target, callback, observer });
+        nativeObserve(target);
+      };
+    }
+  };
+}
+
+async function showSettingsAgain(page: Page): Promise<void> {
+  const calledCount = await page.evaluate((shellSelector) => {
+    const observedTargets = (window as HarnessWindow).harnessVisibilityObservers ?? [];
+    const settingsObservers = observedTargets.filter(({ target }) => target.querySelector(shellSelector) !== null);
+    for (const { target, callback, observer } of settingsObservers) {
+      const bounds = target.getBoundingClientRect();
+      const entry: IntersectionObserverEntry = { target, isIntersecting: true, intersectionRatio: 1, boundingClientRect: bounds, intersectionRect: bounds, rootBounds: null, time: performance.now() };
+      callback([entry], observer);
+    }
+    return settingsObservers.length;
+  }, SETTINGS_VIEW_SHELL);
+  assert.ok(calledCount > 0, 'the settings view registered its visibility observer');
+  await page.waitForTimeout(SETTLE_MS);
+}
+
 export async function verifySettingsSearchFocus(page: Page, captureDirectory: string, capturePrefix: string): Promise<string> {
+  await page.addInitScript(recordVisibilityObservers);
+  await page.reload();
   await page.locator('#header-tabs button', { hasText: /^Settings$/ }).first().click();
   await page.locator(SEARCH_BOX).fill(QUERY);
   await page.locator(OPEN_BUTTON).first().waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -57,6 +100,11 @@ export async function verifySettingsSearchFocus(page: Page, captureDirectory: st
   assert.ok(afterEqualBroadcast.isFocusOnOpenButton, 'a broadcast that leaves the results equal keeps the open button focused');
   assert.equal(afterEqualBroadcast.focusedSettingId, beforeBroadcast.focusedSettingId, 'focus stays on the same result');
 
+  await showSettingsAgain(page);
+  const afterSoundReload = await readFocus(page);
+  assert.ok(afterSoundReload.isSameList, 'reloading the alert sounds with equal results keeps the result list mounted');
+  assert.equal(afterSoundReload.focusedSettingId, beforeBroadcast.focusedSettingId, 'reloading the alert sounds keeps focus on the same result');
+
   const currentBefore = await page.locator(FILE_ONLY_CURRENT).textContent().catch(() => null);
   await broadcastSettings(page, { spawnedSessionsMax: 7 });
   await page.screenshot({ path: path.join(captureDirectory, `${capturePrefix}--search-focus.png`) });
@@ -65,5 +113,5 @@ export async function verifySettingsSearchFocus(page: Page, captureDirectory: st
   const afterChangedBroadcast = await readFocus(page);
   assert.ok(afterChangedBroadcast.isFocusOnOpenButton, 'a broadcast that changes the results keeps an open button focused');
   assert.equal(afterChangedBroadcast.focusedSettingId, beforeBroadcast.focusedSettingId, 'focus stays on the same setting after the results change');
-  return `focus held on ${beforeBroadcast.focusedSettingId} through an equal and a changed broadcast`;
+  return `focus held on ${beforeBroadcast.focusedSettingId} through an equal broadcast, a sound reload and a changed broadcast`;
 }
