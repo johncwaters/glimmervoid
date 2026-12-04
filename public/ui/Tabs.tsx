@@ -2,6 +2,7 @@ import { For, createMemo } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { nextRovingIndex } from '../roving-keys-core.ts';
+import { Pressable } from './Pressable.tsx';
 import { tabsDescriptor } from './tabs-core.ts';
 import type { TabItem } from './tabs-core.ts';
 
@@ -42,8 +43,7 @@ export function Tabs<Item extends TabItem>(props: TabsProps<Item>): JSX.Element 
     <div role="tablist" id={props.listId} class={props.listClass} aria-label={props.listLabel}>
       <For each={props.items} keyed={(item: Item) => item.value}>
         {(item: Accessor<Item>) => (
-          <button
-            type="button"
+          <Pressable
             role="tab"
             id={item().triggerId}
             aria-controls={item().panelId}
@@ -61,7 +61,7 @@ export function Tabs<Item extends TabItem>(props: TabsProps<Item>): JSX.Element 
             onDragEnd={() => props.drag?.onDragEnd()}
           >
             {props.renderTrigger(item)}
-          </button>
+          </Pressable>
         )}
       </For>
     </div>
