@@ -1211,15 +1211,27 @@ async function verifyWideTableDoc(open: OpenBoard): Promise<void> {
   const tableWrap = editor.locator('.doc-preview-block .plan-table-wrap');
   await tableWrap.waitFor();
   await untilAnimationsSettle(editor);
-  const widths = await editor.evaluate((sheet) => ({
+  const measureSheet = () => editor.evaluate((sheet) => ({
     sheet: sheet.getBoundingClientRect().width,
+    boardHost: sheet.parentElement?.querySelector(':scope > .wb-canvas')?.getBoundingClientRect().width ?? 0,
     prose: sheet.querySelector('.doc-markup-line')?.getBoundingClientRect().width ?? 0,
     readingWidth: parseFloat(getComputedStyle(document.documentElement).fontSize) * 60,
     tableOverflow: [...sheet.querySelectorAll('.plan-table-wrap')].map((wrap) => wrap.scrollWidth - wrap.clientWidth),
   }));
-  assert.ok(widths.sheet > widths.readingWidth + 100, `a doc with a wide table grows past its reading width (sheet ${widths.sheet})`);
-  assert.ok(widths.prose <= widths.readingWidth + 1, `prose keeps its reading width (line ${widths.prose})`);
-  assert.deepEqual(widths.tableOverflow, [0], 'the wide table fits its sheet with no horizontal scroll');
+  const paneWidths = await measureSheet();
+  assert.ok(Math.abs(paneWidths.sheet - paneWidths.boardHost) <= 1, `a doc with a wide table fills the board pane (sheet ${paneWidths.sheet}, pane ${paneWidths.boardHost})`);
+  assert.ok(paneWidths.prose <= paneWidths.readingWidth + 1, `prose keeps its reading width in the pane (line ${paneWidths.prose})`);
+  assert.deepEqual(paneWidths.tableOverflow, [0], 'the wide table fits the pane with no horizontal scroll');
+  const fullScreenButton = editor.getByRole('button', { name: 'Full screen', exact: true });
+  await fullScreenButton.click();
+  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('doc-editor') ?? false);
+  await untilAnimationsSettle(editor);
+  const fullScreenWidths = await measureSheet();
+  assert.ok(fullScreenWidths.sheet > fullScreenWidths.readingWidth + 100, `a doc with a wide table grows past its reading width in Full screen (sheet ${fullScreenWidths.sheet})`);
+  assert.ok(fullScreenWidths.prose <= fullScreenWidths.readingWidth + 1, `prose keeps its reading width in Full screen (line ${fullScreenWidths.prose})`);
+  assert.deepEqual(fullScreenWidths.tableOverflow, [0], 'the wide table fits the Full screen sheet with no horizontal scroll');
+  await fullScreenButton.click();
+  await page.waitForFunction(() => document.fullscreenElement === null);
   await page.keyboard.press('Escape');
   await editor.waitFor({ state: 'detached' });
   await controlReplyOf(page, 'whiteboard-op', { boardId, ops: [{ op: 'remove', id: WIDE_TABLE_DOC_BOX_ID }] });
