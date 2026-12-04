@@ -16,6 +16,7 @@ import { currentAgentModelCatalog } from '../../server/agent-models/agent-models
 import { AUTO_CONTINUE_PROMPT } from '../../session/core/auto-resume.ts';
 import { packsStatePath, PACKS_DIR_NAME, readPackDir } from '../../server/packs/pack-files.ts';
 import { packSecretEnvName } from '../../mcp/core/agent-config.ts';
+import { isolateGithubLogin } from './host-isolation.ts';
 
 import WebSocket from 'ws';
 
@@ -590,6 +591,9 @@ export async function prepareIsolatedEnvironment({ tempDirectory, repoRoots, rec
     GLIMMERVOID_HOME: isolatedHome, GLIMMERVOID_CONFIG: configPath, GLIMMERVOID_PORT: String(port),
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: isolatedTemp,
   };
-  if (mutateEnvironment) Object.assign(process.env, environment);
+  if (mutateEnvironment) {
+    Object.assign(process.env, environment);
+    isolateGithubLogin(process.env, path.join(isolatedHome, 'gh-config'));
+  }
   return { port, reservedListener, configPath, isolatedHome, isolatedTemp, environment };
 }

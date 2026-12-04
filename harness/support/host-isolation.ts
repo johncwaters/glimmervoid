@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { GIT_CREDENTIAL_URL_ENV } from '../../shared/contracts/session.ts';
 
 function commandNameOf(entryName: string): string {
   return process.platform === 'win32' ? path.parse(entryName).name : entryName;
@@ -49,4 +50,12 @@ export function listAgentCommandsOnPath(pathValue: string, agentCommandNames: Re
   return pathFoldersOf(pathValue)
     .filter((folder) => path.resolve(folder) !== allowedFolderResolved)
     .flatMap((folder) => agentCommandsIn(folder, agentCommandNames));
+}
+
+export const GITHUB_LOGIN_VARIABLES: readonly string[] = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', GIT_CREDENTIAL_URL_ENV];
+
+export function isolateGithubLogin(env: NodeJS.ProcessEnv, emptyGhConfigFolder: string): void {
+  for (const name of GITHUB_LOGIN_VARIABLES) delete env[name];
+  fs.mkdirSync(emptyGhConfigFolder, { recursive: true });
+  env.GH_CONFIG_DIR = emptyGhConfigFolder;
 }

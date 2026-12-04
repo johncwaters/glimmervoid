@@ -1,6 +1,7 @@
 import '../helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -50,4 +51,19 @@ test('every test file imports the isolation helper first', () => {
     if (firstImport !== isolationImportFor(file)) offenders.push(`${file}: first import must be ${isolationImportFor(file)}`);
   }
   assert.deepEqual(offenders, [], `A test file run as bare node --test resolves the operator's own home and temp folder unless its first import isolates them:\n  ${offenders.join('\n  ')}`);
+});
+
+test('a test file sees no gh login of the machine running it', () => {
+  const madeUpLoginFolder = fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'made-up-gh-login-'));
+  fs.writeFileSync(path.join(madeUpLoginFolder, 'hosts.yml'), 'github.com:\n    oauth_token: made-up-token\n');
+  const madeUpTokens = Object.fromEntries(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GLIMMERVOID_GIT_CREDENTIAL_URL'].map((name) => [name, 'made-up-token']));
+  const printGhEnvironment = 'console.log(JSON.stringify({ home: process.env.GLIMMERVOID_HOME, ghConfig: process.env.GH_CONFIG_DIR, tokens: ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GLIMMERVOID_GIT_CREDENTIAL_URL"].filter((name) => process.env[name] !== undefined) }))';
+  const childOutput = execFileSync(process.execPath, ['--import', path.join(TESTS_DIR, 'helpers', 'isolate-home.ts'), '--input-type=module', '-e', printGhEnvironment], {
+    encoding: 'utf8',
+    env: { ...process.env, ...madeUpTokens, GH_CONFIG_DIR: madeUpLoginFolder },
+  });
+  const seen = JSON.parse(childOutput.split('\n').find((line) => line.startsWith('{')) ?? '{}');
+  assert.deepEqual(seen.tokens, [], 'isolate-home clears every gh token variable');
+  assert.ok(typeof seen.ghConfig === 'string' && seen.ghConfig.startsWith(`${seen.home}${path.sep}`), `isolate-home points gh at a folder inside the test home, not ${seen.ghConfig}`);
+  assert.equal(fs.readdirSync(seen.ghConfig).length, 0, 'the gh config folder a test sees holds no login');
 });

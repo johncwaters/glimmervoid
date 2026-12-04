@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
-import { pathWithoutAgentCommands } from '../../harness/support/host-isolation.ts';
+import { isolateGithubLogin, pathWithoutAgentCommands } from '../../harness/support/host-isolation.ts';
 import { ENV_SECRET_BINDINGS } from '../../server/core/config-secrets-core.ts';
 import { GIT_CREDENTIAL_URL_ENV } from '../../shared/contracts/session.ts';
 import { TRANSCRIPT_LOCATION_VARIABLES } from './transcript-homes.ts';
@@ -75,6 +75,7 @@ if (!fs.existsSync(isolatedGitConfig)) fs.writeFileSync(isolatedGitConfig, '[use
 process.env.GIT_CONFIG_GLOBAL = isolatedGitConfig;
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 process.env.GIT_TERMINAL_PROMPT = '0';
+isolateGithubLogin(process.env, path.join(process.env.GLIMMERVOID_HOME, 'gh-config'));
 
 if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
   const { BUILT_IN_AGENTS } = await import('../../session/adapters/index.ts');

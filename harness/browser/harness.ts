@@ -21,7 +21,7 @@ import { KIMI_HOME_PROFILE } from '../../session/core/agent-home-core.ts';
 import { isolateTranscriptHomes } from '../../tests/helpers/transcript-homes.ts';
 import { listen, removeHarnessTempDirectory, reserveListeningPort, safeTextTail } from '../support/backend-harness.ts';
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
-import { listAgentCommandsOnPath, pathWithoutAgentCommands } from '../support/host-isolation.ts';
+import { GITHUB_LOGIN_VARIABLES, isolateGithubLogin, listAgentCommandsOnPath, pathWithoutAgentCommands } from '../support/host-isolation.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
 import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
@@ -452,6 +452,8 @@ async function main(): Promise<number> {
     GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
     GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
     ...Object.fromEntries(XDG_BASE_FOLDER_VARIABLES.map((name) => [name, process.env[name]])),
+    GH_CONFIG_DIR: process.env.GH_CONFIG_DIR,
+    ...Object.fromEntries(GITHUB_LOGIN_VARIABLES.map((name) => [name, process.env[name]])),
     [FAKE_PR_STATE_ENV]: process.env[FAKE_PR_STATE_ENV],
     ...Object.fromEntries(agentCredentialEnvNames().map((name) => [name, process.env[name]])),
   };
@@ -534,6 +536,7 @@ async function main(): Promise<number> {
     delete process.env.GIT_CONFIG_SYSTEM;
     process.env.GIT_CONFIG_NOSYSTEM = '1';
     process.env.GIT_CONFIG_GLOBAL = os.devNull;
+    isolateGithubLogin(process.env, path.join(runHome, 'gh-config'));
     const projectDirs = cases.map((_, index) => path.join(tempDirectory, 'projects', `case-${index}`));
     for (const projectDirectory of projectDirs) fs.mkdirSync(projectDirectory, { recursive: true });
     for (const [index, harnessCase] of cases.entries()) {
