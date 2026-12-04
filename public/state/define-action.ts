@@ -5,7 +5,6 @@ import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { CLIENT_MESSAGE_CLASS } from '#shared/contracts/control/message-classes.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, reportHeaderError, requestFailureText } from '../action-status.ts';
 import { ANSWER_UNKNOWN_TEXT, didServerMaybeRun, sendControlRequest } from '../control-ws.ts';
-import { REQUEST_TIMED_OUT_TEXT } from '../updates-view-core.ts';
 import { addCollectionOptimisticOverlay } from './define-collection.ts';
 import type { CollectionHandle, OptimisticDraftUpdater } from './define-collection.ts';
 import { whenSeqReached } from './seq.ts';
@@ -71,14 +70,18 @@ function payloadForInput<Input>(input: Input, buildPayload?: (value: Input) => R
   return {};
 }
 
+const APPLIED_SEQ_BUDGET_SPENT = new Error('The applied seq did not arrive within the action budget.');
+
 async function awaitAppliedSeqWithBudget(appliedSeq: number, startedAtMs: number, timeoutMs: number): Promise<void> {
   const remainingMs = Math.max(1, timeoutMs - (clock.nowMs() - startedAtMs));
   const abortController = new AbortController();
   const timer = setTimeout(() => {
-    abortController.abort(new Error(REQUEST_TIMED_OUT_TEXT));
+    abortController.abort(APPLIED_SEQ_BUDGET_SPENT);
   }, remainingMs);
   try {
     await whenSeqReached(appliedSeq, { signal: abortController.signal });
+  } catch (reason) {
+    if (reason !== APPLIED_SEQ_BUDGET_SPENT) throw reason;
   } finally {
     clearTimeout(timer);
   }

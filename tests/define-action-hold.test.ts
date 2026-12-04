@@ -59,20 +59,28 @@ test('a write made in the tick an action starts paints before the reply, and the
 const CANCEL_OUTCOME_RUN = `${BROWSER_FAKES}const { defineAction } = await import('./public/state/define-action.ts');
 const { decideCancelReply } = await import('./public/board-session/dock-core.ts');
 const { ANSWER_UNKNOWN_TEXT } = await import('./public/control-ws.ts');
-const { REQUEST_TIMED_OUT_TEXT } = await import('./public/updates-view-core.ts');
-const cancelAnswering = (answer) => defineAction({ type: 'chat-cancel', timeoutMs: 10000, request: answer, rollbackNotice: 'refused' });
+const { REQUEST_TIMED_OUT_TEXT, UNREADABLE_SERVER_MESSAGE_TEXT } = await import('./public/updates-view-core.ts');
+let repliesSeen = 0;
+const cancelAnswering = (answer) => defineAction({ type: 'chat-cancel', timeoutMs: 300, request: answer, rollbackNotice: 'refused', onReply: () => { repliesSeen += 1; } });
 const failureTextOf = async (answer) => decideCancelReply(await cancelAnswering(answer)({})).failureText;
+const confirmedBehindStream = await cancelAnswering(() => Promise.resolve({ type: 'chat-cancel-result', appliedSeq: Number.MAX_SAFE_INTEGER }))({});
 console.log(JSON.stringify({
   timedOut: await failureTextOf(() => Promise.reject(new Error(REQUEST_TIMED_OUT_TEXT))),
   dropped: await failureTextOf(() => Promise.reject(new Error(ANSWER_UNKNOWN_TEXT))),
+  unreadable: await failureTextOf(() => Promise.reject(new Error(UNREADABLE_SERVER_MESSAGE_TEXT))),
   refused: await failureTextOf(() => Promise.resolve({ type: 'error', error: 'entry already sent' })),
+  confirmedBehindStreamIsOk: confirmedBehindStream.ok,
+  repliesSeenForConfirmed: repliesSeen,
 }));
 `;
 
-test('a cancel with no answer says it may or may not have gone through, and a refused cancel still says it could not', () => {
+test('a cancel with no answer or an unreadable answer says it may or may not have gone through, a refused cancel still says it could not, and a confirmed cancel stays confirmed when the state stream lags', () => {
   const output = execFileSync(process.execPath, ['--conditions=browser', '--conditions=development', '--input-type=module', '--eval', CANCEL_OUTCOME_RUN], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30_000 });
   const failureTexts = JSON.parse(output.trim().split('\n').at(-1) ?? '{}');
   assert.match(failureTexts.timedOut, /^The server did not answer in time, so this may or may not have gone through/);
   assert.match(failureTexts.dropped, /^The connection dropped before the server answered, so this may or may not have gone through/);
+  assert.match(failureTexts.unreadable, /may or may not have gone through/);
   assert.match(failureTexts.refused, /^Could not cancel the message: /);
+  assert.equal(failureTexts.confirmedBehindStreamIsOk, true);
+  assert.equal(failureTexts.repliesSeenForConfirmed, 1);
 });

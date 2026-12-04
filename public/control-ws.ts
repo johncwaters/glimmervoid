@@ -6,7 +6,7 @@ import { buildWebSocketUrl } from './ws-url-core.ts';
 import { advanceSeq } from './state/seq.ts';
 import { clearPageToken, loadPageToken, pageToken, withPageToken } from './ws-token.ts';
 import { ServerMessage } from '#shared/contracts/control-messages.ts';
-import { NOT_CONNECTED_TEXT, REQUEST_TIMED_OUT_TEXT } from './updates-view-core.ts';
+import { NOT_CONNECTED_TEXT, REQUEST_TIMED_OUT_TEXT, UNREADABLE_SERVER_MESSAGE_TEXT } from './updates-view-core.ts';
 import { createClientLogReporter, createHoldingSender, createNoticeTelemetryReporter, describeSchemaIssues, frameTypeOf } from './client-error-core.ts';
 import type { NoticeShownReport } from './client-error-core.ts';
 import type { AdoptedHandshake } from './reconnect-report-core.ts';
@@ -20,7 +20,6 @@ type UnreadableServerMessageListener = () => void;
 
 export const ANSWER_UNKNOWN_TEXT = 'The connection dropped before the server answered, so this may or may not have gone through. Check before you try again.';
 const UNKNOWN_OUTCOME_CAUSES: readonly string[] = [ANSWER_UNKNOWN_TEXT, REQUEST_TIMED_OUT_TEXT];
-export const UNREADABLE_SERVER_MESSAGE_TEXT = 'The server sent a message this dashboard could not read. Reload the page to pick up the current version.';
 
 interface PendingRequest {
   type: string;

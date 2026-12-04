@@ -70,9 +70,12 @@ const CHECK_FAILURE_TEXT: Readonly<Record<string, string>> = Object.freeze({
 const INSTALL_SHAPE_REFUSALS: readonly string[] = Object.freeze(['unsupported-flavor', 'unsupported-platform', 'supervised-install']);
 export const NOT_CONNECTED_TEXT = 'Not connected to the server. Reconnecting.';
 export const REQUEST_TIMED_OUT_TEXT = 'Request timed out';
+export const UNREADABLE_SERVER_MESSAGE_TEXT = 'The server sent a message this dashboard could not read. Reload the page to pick up the current version.';
+const ANSWER_UNREADABLE_TEXT = 'The server answered, but this dashboard could not read the answer, so this may or may not have gone through. Reload the page, then check before you try again.';
 const ANSWER_LATE_TEXT = 'The server did not answer in time, so this may or may not have gone through. Check before you try again.';
 
 export function unknownOutcomeText(failure: { isTimedOut: boolean; cause: string }): string | null {
+  if (failure.cause === UNREADABLE_SERVER_MESSAGE_TEXT) return ANSWER_UNREADABLE_TEXT;
   if (!failure.isTimedOut) return null;
   return failure.cause === REQUEST_TIMED_OUT_TEXT ? ANSWER_LATE_TEXT : failure.cause;
 }

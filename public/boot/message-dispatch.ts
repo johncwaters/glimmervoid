@@ -1,5 +1,6 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import { UNREADABLE_SERVER_MESSAGE_TEXT, onUnreadableServerMessage } from '../control-ws.ts';
+import { onUnreadableServerMessage } from '../control-ws.ts';
+import { UNREADABLE_SERVER_MESSAGE_TEXT } from '../updates-view-core.ts';
 import { reportHeaderError } from '../action-status.ts';
 import { startIngest } from '../state/ingest.ts';
 import { mergeMessageHandlerGroups } from './core/message-dispatch-core.ts';
