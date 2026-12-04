@@ -6,8 +6,8 @@ import { branchParentIdOf } from '../../shared/parent-link.ts';
 import type { AgentReadReply, ConversationApproval } from '../../shared/contracts/session.ts';
 import { describeChildEndNote, describeKeptChildAttention } from '../core/agent-api-core.ts';
 import type { ChildEndCause, ChildWorktree } from '../core/agent-api-core.ts';
-import { decideWake, describeQuestionNote, describeStopNote, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq, isWakeLineAwaitingTurnStart, matchesMailboxCursor, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, shouldStopNoteWake, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
-import type { AgentChannel, ChannelEntry, ChannelKind, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
+import { childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq, isWakeLineAwaitingTurnStart, matchesMailboxCursor, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, shouldStopNoteWake, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
+import type { AgentChannel, ChannelEntry, ChildToolRequest, ChannelKind, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
@@ -15,6 +15,7 @@ import { unrefTimer } from '../../shared/timer-deps.ts';
 import type { TimerHandle } from '../../shared/timer-deps.ts';
 import { SUBMIT_DELAY_MS } from '../../session/core/input-delivery-core.ts';
 import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
+import { getAdapter } from '../../session/adapters/index.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime, ChannelLink } from './agent-api-context.ts';
 
@@ -84,6 +85,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (endCauseByChildId.get(childId) !== 'parent-closed') return;
     const channel = channelsByChildId.get(childId);
     if (!channel) return;
+    if (hasWakingUnread(channel.toParent)) logger.warn(`[child-channels] parent ${channel.parentId} closed child ${childId}: its unread news no longer wakes the parent`);
     channelsByChildId.set(childId, quietUnread(channel, 'toParent'));
     syncUnreadFlag(channel.parentId);
   }
@@ -384,7 +386,9 @@ function createChildChannels(runtime: AgentApiRuntime) {
   function withdrawWaitingStopNote(childId: string, link: ChannelLink): void {
     const channel = channelsByChildId.get(childId);
     if (!channel || link.waitingStopNoteText === null) return;
-    channelsByChildId.set(childId, withdrawUnreadNote(channel, 'toParent', link.waitingStopNoteText));
+    const waitingStopNoteText = link.waitingStopNoteText;
+    if (channel.toParent.unread.some((entry) => entry.wakes && entry.text === waitingStopNoteText)) logger.warn(`[child-channels] the waiting note from child ${childId} to parent ${channel.parentId} was withdrawn unread, replaced by its question`);
+    channelsByChildId.set(childId, withdrawUnreadNote(channel, 'toParent', waitingStopNoteText));
     link.waitingStopNoteText = null;
     syncUnreadFlag(channel.parentId);
   }
@@ -406,9 +410,20 @@ function createChildChannels(runtime: AgentApiRuntime) {
       const text = describeQuestionNote(link.child.name, childId, conversationApproval);
       post(childId, 'toParent', { author: 'glimmervoid', text, at: now(), wakes: true });
     };
-    const keepLastMessage = ({ event, payload }: HookEvent) => {
-      if (event.toLowerCase() !== 'stop') return;
-      link.lastChildMessage = readLastAssistantMessage(payload);
+    let lastToolRequest: ChildToolRequest | null = null;
+    const keepHookFacts = ({ event, payload }: HookEvent) => {
+      const eventKey = event.toLowerCase();
+      if (eventKey === 'stop') link.lastChildMessage = readLastAssistantMessage(payload);
+      if (eventKey === 'posttooluse' || eventKey === 'posttoolusefailure') lastToolRequest = null;
+      const toolRequest = childToolRequestOf(event, payload);
+      if (toolRequest === null || (lastToolRequest?.isHeldRequest === true && !toolRequest.isHeldRequest)) return;
+      lastToolRequest = toolRequest;
+    };
+    const describeStateChangeNote = (to: SessionState) => {
+      const stopNote = describeStopNote({ childName: link.child.name, state: to, lastMessage: link.lastChildMessage });
+      if (to !== STATES.WAITING || link.child._pendingPromptKind !== 'permission') return stopNote;
+      const agentLabel = getAdapter(link.child.agentId)?.label ?? link.child.agentId;
+      return [stopNote, describeWaitingRequest({ childName: link.child.name, agentLabel, toolRequest: lastToolRequest, isSaneYoloOn: link.child.saneYolo })].join('\n');
     };
     const wakeBothSides = () => {
       wakeRecipient(childId, 'toParent');
@@ -417,22 +432,23 @@ function createChildChannels(runtime: AgentApiRuntime) {
     const relayStateChange = ({ from, to, event }: StateChange) => {
       const isHeldQuestionWaiting = to === STATES.WAITING && link.child._conversationApproval?.kind === 'question';
       if (!isHeldQuestionWaiting && shouldPostStopNote(from, to, event)) {
-        const text = describeStopNote({ childName: link.child.name, state: to, lastMessage: link.lastChildMessage });
+        const text = describeStateChangeNote(to);
         withdrawStateOnlyStopNote(childId, link);
         post(childId, 'toParent', { author: 'glimmervoid', text, at: now(), wakes: endCauseByChildId.get(childId) !== 'parent-closed' && shouldStopNoteWake(to, link.hasParentRead) });
         link.stateOnlyStopNoteText = link.lastChildMessage === null ? text : null;
         link.lastChildMessage = null;
         link.waitingStopNoteText = to === STATES.WAITING ? text : null;
       }
+      if (from === STATES.WAITING) lastToolRequest = null;
       wakeBothSides();
     };
     link.child.on('conversation-change', relayQuestion);
-    link.child.on('hook-event', keepLastMessage);
+    link.child.on('hook-event', keepHookFacts);
     link.child.on('state-change', relayStateChange);
     link.child.on('turn-end-held', wakeBothSides);
     return () => {
       link.child.off('conversation-change', relayQuestion);
-      link.child.off('hook-event', keepLastMessage);
+      link.child.off('hook-event', keepHookFacts);
       link.child.off('state-change', relayStateChange);
       link.child.off('turn-end-held', wakeBothSides);
     };

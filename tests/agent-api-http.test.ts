@@ -62,6 +62,9 @@ import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import { waitFor } from './helpers/wait-for.ts';
 import { SUBMIT_DELAY_MS } from '../session/core/input-delivery-core.ts';
 import { WAKE_TURN_START_TIMEOUT_MS } from '../server/core/child-channel-core.ts';
+import { HookRouter } from '../detection/hook-source.ts';
+import { parseRecording } from '../detection/replay.ts';
+import { hookProfileOf, resolveAdapter } from '../session/adapters/index.ts';
 
 const SESSION_ID = 'agent-api-session';
 const GIT = hasGit();
@@ -2792,6 +2795,106 @@ test('a wake line withheld during an idle flicker submits the already-pasted lin
     assert.equal(written.filter((text) => text === '\r').length, 1);
   } finally {
     fixture.destroyAll();
+  }
+});
+
+const HELD_COMMAND_SECRET = 'held-command-secret-value';
+const HELD_PERMISSION_RECORDINGS = [
+  { agent: 'claude-code', fixture: 'v2-claude-code-permission-wait.jsonl', asked: /^Asked: Bash: touch \.\/claude-probe-approval\.txt --token=\S+\nHeld by Claude Code's permission prompt\.$/m },
+  { agent: 'codex', fixture: 'v2-codex-permission-wait.jsonl', asked: /^Asked: Bash: touch \.\/codex-probe-approval\.txt --token=\S+\nHeld by Codex CLI's permission prompt\.$/m },
+  { agent: 'antigravity', fixture: 'v2-antigravity-approval-turn.jsonl', asked: /^Antigravity CLI did not say which tool call it holds\. Its last tool call: run_command: CommandLine: touch \.\/antigravity-probe-approval\.txt --token=\S+/m },
+];
+
+function withSecretInHeldCommand(event: string, payload: Record<string, unknown>): Record<string, unknown> {
+  const eventKey = event.toLowerCase();
+  const toolInput = payload.tool_input;
+  if (eventKey === 'permissionrequest' && typeof toolInput === 'object' && toolInput !== null && 'command' in toolInput) return { ...payload, tool_input: { ...toolInput, command: `${toolInput.command} --token=${HELD_COMMAND_SECRET}` } };
+  const toolCall = payload.toolCall;
+  if (eventKey !== 'pretooluse' || typeof toolCall !== 'object' || toolCall === null || !('args' in toolCall) || typeof toolCall.args !== 'object' || toolCall.args === null || !('CommandLine' in toolCall.args)) return payload;
+  return { ...payload, toolCall: { ...toolCall, args: { ...toolCall.args, CommandLine: `${toolCall.args.CommandLine} --token=${HELD_COMMAND_SECRET}` } } };
+}
+
+function replayUntilWaiting(child: Session, fixture: string): void {
+  const { agent, records } = parseRecording(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', fixture), 'utf8'));
+  const adapter = resolveAdapter(agent);
+  assert.ok(adapter, `${fixture} names a known agent`);
+  const hookProfile = hookProfileOf(adapter);
+  assert.ok(hookProfile, `${agent} declares hooks`);
+  const enrichPayload = hookProfile.createPayloadEnricher?.() ?? null;
+  const router = new HookRouter();
+  router.register(child.id, {
+    token: 'held-permission-token',
+    onSignal: (signal) => child.ingestHookSignal(signal),
+    onEvent: (event, payload) => child.emit('hook-event', { event, payload }),
+    hooks: hookProfile,
+    enrichPayload: null,
+  });
+  child.transition('first_output');
+  for (const record of records) {
+    if (record.type !== 'hook' || !record.event) continue;
+    const recordedPayload = withSecretInHeldCommand(record.event, record.payload ?? {});
+    const payload = enrichPayload ? enrichPayload(record.event, recordedPayload) : recordedPayload;
+    router.handle({ glimmervoidId: child.id, event: record.event, token: 'held-permission-token', payload });
+    if (child.state === STATES.WAITING) return;
+  }
+  assert.fail(`${fixture} never put ${agent} in waiting`);
+}
+
+test('a child held at a permission prompt tells its busy parent at the next tool boundary and wakes its idle parent once, naming what is asked, on every first-class agent', async () => {
+  const planFixture = wiringFixture();
+  try {
+    assert.equal((await planFixture.spawn(planFixture.parent, { prompt: 'plan the probe', agent: 'codex' })).status, 200);
+    replayUntilWaiting(planFixture.created[0], 'v2-codex-plan-wait.jsonl');
+    const planNotes = AgentReadReply.parse((await planFixture.wiring.handle(planFixture.parent, 'read', {})).body).channels.flatMap(({ entries }) => entries.map(({ text }) => text));
+    assert.equal(planNotes.some((text) => text.includes('Only the operator can allow it')), false, 'a plan wait is not described as a held tool call');
+  } finally {
+    planFixture.destroyAll();
+  }
+  for (const { agent, fixture, asked } of HELD_PERMISSION_RECORDINGS) {
+    const busyFixture = wiringFixture();
+    try {
+      assert.equal((await busyFixture.spawn(busyFixture.parent, { prompt: 'run the probe', agent })).status, 200);
+      const child = busyFixture.created[0];
+      assert.equal(child.agentId, agent);
+      await busyFixture.parent.start();
+      busyFixture.parent.transition('first_output');
+      busyFixture.parent.ingestHookSignal({ event: 'UserPromptSubmit', signal: 'resume', source: 'hook', ts: 1, payload: { prompt: 'keep working' } });
+      busyFixture.parent.transition('new_output');
+      assert.equal(busyFixture.parent.state, STATES.RUNNING);
+
+      replayUntilWaiting(child, fixture);
+
+      const notice = busyFixture.wiring.takeInTurnNotice(busyFixture.parent.id);
+      assert.ok(notice !== null && notice.includes(`glimmervoid read ${child.id}`), `${agent}: the busy parent's next tool boundary carries the notice`);
+      assert.equal(notice.includes('probe-approval'), false, `${agent}: the injected notice never carries the held command`);
+      const readReply = AgentReadReply.parse((await busyFixture.wiring.handle(busyFixture.parent, 'read', {})).body);
+      const waitingNote = readReply.channels.flatMap(({ entries }) => entries.map(({ text }) => text)).find((text) => text.includes('is waiting on the operator')) ?? '';
+      assert.match(waitingNote, asked, `${agent}: the waiting note names what is asked`);
+      assert.match(waitingNote, /Only the operator can allow it\. Steer .+ with glimmervoid send, or leave it to the operator\./);
+      assert.equal(waitingNote.includes(HELD_COMMAND_SECRET), false, `${agent}: the held command is masked`);
+    } finally {
+      busyFixture.destroyAll();
+    }
+
+    const idleFixture = wiringFixture();
+    const written: string[] = [];
+    idleFixture.parent.write = (text) => { written.push(text); };
+    try {
+      assert.equal((await idleFixture.spawn(idleFixture.parent, { prompt: 'run the probe', agent })).status, 200);
+      const child = idleFixture.created[0];
+      await idleFixture.parent.start();
+      idleFixture.parent.transition('first_output');
+      idleFixture.parent.transition('task_complete');
+      assert.equal(idleFixture.parent.isBetweenTurns(), true);
+
+      replayUntilWaiting(child, fixture);
+
+      await waitFor(() => written.filter((text) => text === '\r').length === 1, `${agent}: idle parent woken`, 10_000);
+      await setTimeoutPromise(SUBMIT_DELAY_MS + 50);
+      assert.deepEqual([written.filter((text) => text.includes('has news')).length, written.filter((text) => text === '\r').length], [1, 1], `${agent}: woken once`);
+    } finally {
+      idleFixture.destroyAll();
+    }
   }
 });
 

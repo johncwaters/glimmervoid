@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **A parent session that only acted on its spawned agent's news finishes quietly.** When a child agent's news starts a turn in its parent and you did not type or send anything into that turn, the parent no longer sends a finished notification (browser, sound, Telegram or Slack) and adds no new finished mark to look at. A question, an approval, a limit or a failure in that turn still notifies, the finish after you answer one notifies, and every other turn, including ones you start or send into and wakes the agent scheduled, notifies as before.
+- **A parent session learns what its stuck child is asked.** When a spawned agent stops at a permission prompt, the note its parent reads now names the tool and its command (passwords and tokens masked), whose prompt holds it, and whether Sane YOLO is on. It also tells the parent that only you can allow it, and that the parent can steer the child or leave it to you. Antigravity does not say which call it holds, so for an Antigravity child the note names its last tool call. Your own notice for the waiting child is unchanged.
 
 ### Removed
 

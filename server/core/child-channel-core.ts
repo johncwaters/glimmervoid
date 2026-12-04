@@ -4,6 +4,8 @@ import { isCompactionRestoreEvent } from '../../shared/compaction-restore-events
 import type { ConversationApproval } from '../../shared/contracts/session.ts';
 import { shellQuote } from '../../shared/text.ts';
 import { relayNewsLine, SIBLING_MESSAGE_LINE } from '../../shared/glimmervoid-lines.ts';
+import { maskSecrets, maskSecretStrings } from '../../shared/secret-patterns.ts';
+import { parseClaudePermissionRequest } from '../../session/core/claude-approval-core.ts';
 
 const MAX_UNREAD_ENTRIES_PER_SIDE = 50;
 const READ_PAGE_CHARS = 8000;
@@ -266,6 +268,40 @@ function describeStopNote({ childName, state, lastMessage }: { childName: string
   return `${summary}. Its last message:\n${shownMessage}`;
 }
 
+interface ChildToolRequest {
+  toolName: string;
+  input: string;
+  isHeldRequest: boolean;
+}
+
+function childToolRequestOf(event: string, payload: Record<string, unknown>): ChildToolRequest | null {
+  const eventKey = event.toLowerCase();
+  if (eventKey !== 'permissionrequest' && eventKey !== 'pretooluse') return null;
+  const request = parseClaudePermissionRequest(payload);
+  if (request === null) return null;
+  const command = request.toolInput.command;
+  return { toolName: request.toolName, input: typeof command === 'string' ? command : toolInputLines(request.toolInput), isHeldRequest: eventKey === 'permissionrequest' };
+}
+
+function toolInputLines(toolInput: Record<string, unknown>): string {
+  return Object.entries(toolInput).map(([field, value]) => `${field}: ${typeof value === 'string' ? value : JSON.stringify(maskSecretStrings(value))}`).join('\n');
+}
+
+function shownToolInput(input: string): string {
+  const masked = maskSecrets(input);
+  if (masked.length <= MAX_STOP_NOTE_MESSAGE_CHARS) return masked;
+  return `${masked.slice(0, MAX_STOP_NOTE_MESSAGE_CHARS)} [truncated ${masked.length - MAX_STOP_NOTE_MESSAGE_CHARS} characters]`;
+}
+
+function describeWaitingRequest({ childName, agentLabel, toolRequest, isSaneYoloOn }: { childName: string; agentLabel: string; toolRequest: ChildToolRequest | null; isSaneYoloOn: boolean }): string {
+  const operatorLine = `Only the operator can allow it. Steer ${childName} with glimmervoid send, or leave it to the operator.`;
+  if (toolRequest === null) return [`${agentLabel} did not tell Glimmervoid what ${childName} is asked.`, operatorLine].join('\n');
+  const toolLine = `${toolRequest.toolName}: ${shownToolInput(toolRequest.input)}`;
+  if (!toolRequest.isHeldRequest) return [`${agentLabel} did not say which tool call it holds. Its last tool call: ${toolLine}`, operatorLine].join('\n');
+  const holder = isSaneYoloOn ? `${agentLabel}'s permission prompt, with Sane YOLO on for ${childName}` : `${agentLabel}'s permission prompt`;
+  return [`Asked: ${toolLine}`, `Held by ${holder}.`, operatorLine].join('\n');
+}
+
 const FREE_TEXT_OPTION_TEXT = 'answer in your own words';
 const FREE_TEXT_EXAMPLE_ANSWER = '<your answer>';
 
@@ -314,7 +350,7 @@ function decideWake(facts: WakeFacts): WakeDecision {
 }
 
 export {
-  WAKE_TURN_START_TIMEOUT_MS, decideWake, describeQuestionNote, describeStopNote, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq,
+  WAKE_TURN_START_TIMEOUT_MS, childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq,
   isWakeLineAwaitingTurnStart, matchesMailboxCursor, openChannel, parseChannelReadCursor, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, shouldStopNoteWake, takeSessionInTurnNotices, withdrawUnreadNote,
 };
-export type { AgentChannel, ChannelEntry, ChannelKind, ChannelPageCursor, ChannelSide };
+export type { AgentChannel, ChannelEntry, ChildToolRequest, ChannelKind, ChannelPageCursor, ChannelSide };
