@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
-import { HOST_LOGIN_COMMAND_NAMES, isolateGithubLogin, pathWithoutAgentCommands } from '../../harness/support/host-isolation.ts';
+import { HOST_LOGIN_COMMAND_NAMES, isolateGithubLogin, pathWithoutAgentCommands, refuseReachableHostCommands } from '../../harness/support/host-isolation.ts';
 import { ENV_SECRET_BINDINGS } from '../../server/core/config-secrets-core.ts';
 import { GIT_CREDENTIAL_URL_ENV } from '../../shared/contracts/session.ts';
 import { TRANSCRIPT_LOCATION_VARIABLES } from './transcript-homes.ts';
@@ -81,6 +81,7 @@ if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
   const { BUILT_IN_AGENTS } = await import('../../session/adapters/index.ts');
   const agentCommandNames = new Set([...BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName), ...HOST_LOGIN_COMMAND_NAMES]);
   process.env.PATH = pathWithoutAgentCommands(process.env.PATH ?? '', agentCommandNames, mintFolderRemovedOnExit);
+  refuseReachableHostCommands(process.env.PATH, agentCommandNames, 'isolate-home');
   process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS = '1';
 }
 

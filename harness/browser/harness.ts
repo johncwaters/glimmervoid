@@ -567,7 +567,7 @@ async function main(): Promise<number> {
     const agentCommandNames = new Set([...BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName), ...HOST_LOGIN_COMMAND_NAMES]);
     const makeFolderInRunTemp = (prefix: string): string => fs.mkdtempSync(path.join(tempDirectory, prefix));
     process.env.PATH = `${shimDirectory}${path.delimiter}${pathWithoutAgentCommands(previousEnvironment.PATH ?? '', agentCommandNames, makeFolderInRunTemp)}`;
-    const reachableAgentCommands = listAgentCommandsOnPath(process.env.PATH, agentCommandNames, shimDirectory);
+    const reachableAgentCommands = listAgentCommandsOnPath(process.env.PATH, agentCommandNames, [shimDirectory]);
     if (reachableAgentCommands.length > 0) throw new Error(`the harness PATH still reaches a real agent or gh command: ${reachableAgentCommands.join(', ')}`);
     seedKimiModelList(tempDirectory);
 

@@ -45,14 +45,19 @@ function agentCommandsIn(folder: string, agentCommandNames: ReadonlySet<string>)
   return [...new Set([...commandsListed, ...commandsRunnableFromAnUnlistableFolder])].map((entryName) => path.join(folder, entryName));
 }
 
-export function listAgentCommandsOnPath(pathValue: string, agentCommandNames: ReadonlySet<string>, allowedFolder: string): string[] {
-  const allowedFolderResolved = path.resolve(allowedFolder);
+export function listAgentCommandsOnPath(pathValue: string, agentCommandNames: ReadonlySet<string>, allowedFolders: readonly string[]): string[] {
+  const allowedFoldersResolved = new Set(allowedFolders.map((folder) => path.resolve(folder)));
   return pathFoldersOf(pathValue)
-    .filter((folder) => path.resolve(folder) !== allowedFolderResolved)
+    .filter((folder) => !allowedFoldersResolved.has(path.resolve(folder)))
     .flatMap((folder) => agentCommandsIn(folder, agentCommandNames));
 }
 
 export const HOST_LOGIN_COMMAND_NAMES: readonly string[] = ['gh'];
+
+export function refuseReachableHostCommands(pathValue: string, strippedCommandNames: ReadonlySet<string>, isolatingStep: string): void {
+  const reachableCommands = listAgentCommandsOnPath(pathValue, strippedCommandNames, []);
+  if (reachableCommands.length > 0) throw new Error(`${isolatingStep} could not strip a host command from PATH, so a run would reach it: ${reachableCommands.join(', ')}`);
+}
 
 export const GITHUB_LOGIN_VARIABLES: readonly string[] = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', GIT_CREDENTIAL_URL_ENV];
 

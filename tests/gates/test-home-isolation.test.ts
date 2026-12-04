@@ -1,7 +1,7 @@
 import '../helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -57,9 +57,24 @@ function ghFoldersOnPathOf(childOutput: string): string[] {
   return JSON.parse(childOutput.split('\n').find((line) => line.startsWith('{')) ?? '{}').ghFolders;
 }
 
+const BACKEND_HARNESS_PATH = path.join(TESTS_DIR, '..', 'harness', 'support', 'backend-harness.ts');
+
+function harnessBackendScriptIn(harnessTempFolder: string): string {
+  return `import fs from "node:fs"; import path from "node:path"; import { prepareIsolatedEnvironment } from ${JSON.stringify(BACKEND_HARNESS_PATH)}; const prepared = await prepareIsolatedEnvironment({ tempDirectory: ${JSON.stringify(harnessTempFolder)}, repoRoots: [], recordSessions: false }); prepared.reservedListener.close(); ${PRINT_GH_FOLDERS_ON_PATH}`;
+}
+
+function canListFolder(folder: string): boolean {
+  try {
+    fs.readdirSync(folder);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const PRINT_GH_FOLDERS_ON_PATH = 'const ghFolders = (process.env.PATH ?? "").split(path.delimiter).filter((folder) => fs.existsSync(path.join(folder, "gh"))); console.log(JSON.stringify({ ghFolders }))';
 
-test('a test file and a harness backend see no gh login and cannot run a gh of the machine running them', () => {
+test('a test file and a harness backend see no gh login, cannot run a gh of the machine running them, and refuse to start when they cannot strip one', () => {
   const madeUpLoginFolder = fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'made-up-gh-login-'));
   fs.writeFileSync(path.join(madeUpLoginFolder, 'hosts.yml'), 'github.com:\n    oauth_token: made-up-token\n');
   const madeUpTokens = Object.fromEntries(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GLIMMERVOID_GIT_CREDENTIAL_URL'].map((name) => [name, 'made-up-token']));
@@ -76,7 +91,26 @@ test('a test file and a harness backend see no gh login and cannot run a gh of t
   assert.deepEqual(ghFoldersOnPathOf(childOutput.split('\n').filter((line) => line.startsWith('{"ghFolders"')).join('\n')), [], 'isolate-home leaves no gh on PATH, since gh reads a keyring login no config folder controls');
 
   const harnessTempFolder = fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'harness-backend-'));
-  const prepareHarnessBackend = `import fs from "node:fs"; import path from "node:path"; import { prepareIsolatedEnvironment } from ${JSON.stringify(path.join(TESTS_DIR, '..', 'harness', 'support', 'backend-harness.ts'))}; const prepared = await prepareIsolatedEnvironment({ tempDirectory: ${JSON.stringify(harnessTempFolder)}, repoRoots: [], recordSessions: false }); prepared.reservedListener.close(); ${PRINT_GH_FOLDERS_ON_PATH}`;
-  const harnessOutput = execFileSync(process.execPath, ['--input-type=module', '-e', prepareHarnessBackend], { encoding: 'utf8', env: hostEnvironment });
+  const harnessOutput = execFileSync(process.execPath, ['--input-type=module', '-e', harnessBackendScriptIn(harnessTempFolder)], { encoding: 'utf8', env: hostEnvironment });
   assert.deepEqual(ghFoldersOnPathOf(harnessOutput), [], 'prepareIsolatedEnvironment leaves no gh on the harness backend PATH');
+
+  const unlistableHostGhFolder = fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'unlistable-host-gh-'));
+  fs.writeFileSync(path.join(unlistableHostGhFolder, 'gh'), '#!/bin/sh\necho made-up host gh\n', { mode: 0o755 });
+  fs.chmodSync(unlistableHostGhFolder, 0o111);
+  try {
+    const isListableByThisRun = canListFolder(unlistableHostGhFolder);
+    const unlistableEnvironment = { ...hostEnvironment, PATH: [unlistableHostGhFolder, hostEnvironment.PATH].join(path.delimiter) };
+    const isolatedChild = spawnSync(process.execPath, ['--import', path.join(TESTS_DIR, 'helpers', 'isolate-home.ts'), '--input-type=module', '-e', `import fs from "node:fs"; import path from "node:path"; ${PRINT_GH_FOLDERS_ON_PATH}`], { encoding: 'utf8', env: unlistableEnvironment });
+    const harnessChild = spawnSync(process.execPath, ['--input-type=module', '-e', harnessBackendScriptIn(fs.mkdtempSync(path.join(process.env.TMPDIR ?? TESTS_DIR, 'harness-backend-')))], { encoding: 'utf8', env: unlistableEnvironment });
+    for (const [isolatingStep, child] of [['isolate-home', isolatedChild], ['prepareIsolatedEnvironment', harnessChild]] as const) {
+      if (isListableByThisRun) {
+        assert.deepEqual([child.status, ghFoldersOnPathOf(child.stdout)], [0, []], `${isolatingStep} strips gh from a folder this run can list`);
+        continue;
+      }
+      assert.notEqual(child.status, 0, `${isolatingStep} refuses to go on when gh sits in a PATH folder it cannot list`);
+      assert.ok(child.stderr.includes(`${isolatingStep} could not strip a host command from PATH`) && child.stderr.includes(path.join(unlistableHostGhFolder, 'gh')), `${isolatingStep} names the reachable gh: ${child.stderr}`);
+    }
+  } finally {
+    fs.chmodSync(unlistableHostGhFolder, 0o755);
+  }
 });

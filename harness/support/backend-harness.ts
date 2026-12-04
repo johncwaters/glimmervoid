@@ -16,7 +16,7 @@ import { currentAgentModelCatalog } from '../../server/agent-models/agent-models
 import { AUTO_CONTINUE_PROMPT } from '../../session/core/auto-resume.ts';
 import { packsStatePath, PACKS_DIR_NAME, readPackDir } from '../../server/packs/pack-files.ts';
 import { packSecretEnvName } from '../../mcp/core/agent-config.ts';
-import { HOST_LOGIN_COMMAND_NAMES, isolateGithubLogin, pathWithoutAgentCommands } from './host-isolation.ts';
+import { HOST_LOGIN_COMMAND_NAMES, isolateGithubLogin, pathWithoutAgentCommands, refuseReachableHostCommands } from './host-isolation.ts';
 
 import WebSocket from 'ws';
 
@@ -595,6 +595,7 @@ export async function prepareIsolatedEnvironment({ tempDirectory, repoRoots, rec
     Object.assign(process.env, environment);
     isolateGithubLogin(process.env, path.join(isolatedHome, 'gh-config'));
     process.env.PATH = pathWithoutAgentCommands(process.env.PATH ?? '', new Set(HOST_LOGIN_COMMAND_NAMES), (prefix) => fs.mkdtempSync(path.join(tempDirectory, prefix)));
+    refuseReachableHostCommands(process.env.PATH, new Set(HOST_LOGIN_COMMAND_NAMES), 'prepareIsolatedEnvironment');
   }
   return { port, reservedListener, configPath, isolatedHome, isolatedTemp, environment };
 }
