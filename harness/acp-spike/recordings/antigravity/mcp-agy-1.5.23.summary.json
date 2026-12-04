@@ -1,0 +1,170 @@
+{
+  "agent": "antigravity",
+  "scenario": "mcp",
+  "durationMs": 45857,
+  "initialize": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "loadSession": true,
+      "load_session": true,
+      "promptCapabilities": {
+        "image": true,
+        "audio": false,
+        "embeddedContext": true
+      },
+      "sessionCapabilities": {
+        "resume": {},
+        "close": {},
+        "load": {},
+        "list": {},
+        "additionalDirectories": {},
+        "fork": {}
+      },
+      "session_capabilities": {
+        "resume": {},
+        "close": {},
+        "load": {},
+        "list": {},
+        "additionalDirectories": {},
+        "fork": {}
+      },
+      "auth": {
+        "logout": {}
+      },
+      "_meta": {
+        "antigravity": {
+          "tier": true,
+          "systemPrompt": {
+            "append": true
+          }
+        }
+      }
+    },
+    "agentInfo": {
+      "name": "Antigravity ACP Server",
+      "version": "1.5.23"
+    },
+    "authMethods": [
+      {
+        "id": "oauth-personal",
+        "name": "Log in with Google",
+        "description": "Log in with your Google account"
+      },
+      {
+        "id": "oauth-business",
+        "name": "Log in with Gemini Enterprise",
+        "description": "Log in with your Gemini Enterprise account"
+      },
+      {
+        "id": "gemini-api-key",
+        "name": "Gemini API key",
+        "description": "Use an API key with Gemini Developer API"
+      },
+      {
+        "id": "agent-platform",
+        "name": "Gemini Enterprise Agent Platform",
+        "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials"
+      }
+    ]
+  },
+  "authenticateResult": null,
+  "boxId": "acp-spike-antigravity-1796352675246",
+  "outcome": {
+    "stopReason": "end_turn",
+    "error": null,
+    "agentText": "Step 1: `mcp_glimmervoid_whiteboard` — Encountered error in tool execution: no board is called acp-spike-no-such-board: whiteboard list names the boards, and whiteboard new creates one\nStep 2: `mcp_glimmervoid_whiteboard` — Encountered error in tool execution: no board is called acp-spike-no-such-board: whiteboard list names the boards, and whiteboard new creates one\nStep 3: `mcp_glimmervoid_session` — {\"commands\":[{\"name\":\"push\",\"answers\":true},{\"name\":\"spawn\",\"answers\":false,\"reason\":\"a spawned session may not spawn another\"},{\"name\":\"send\",\"answers\":true},{\"name\":\"read\",\"answers\":true},{\"name\":\"c\nStep 4: `mcp_glimmervoid_session` — Encountered error in tool validation: invalid arguments: - at '/action': value must be one of 'send', 'read', 'sessions', 'edit', 'done', 'check', 'limits'\n16 tools: mcp_glimmervoid_session, mcp_glimmervoid_whiteboard, mcp_glimmervoid_review, mcp_glimmervoid_show, mcp_glimmervoid_push, mcp_glimmervoid_attention, mcp_glimmervoid_secrets, mcp_glimmervoid_settings, mcp_glimmervoid_packs, mcp_glimmervoid_why, mcp_glimmervoid_arena, mcp_glimmervoid_wargames, mcp_glimmervoid_wake, mcp_glimmervoid_memory, mcp_glimmervoid_claim, mcp_glimmervoid_preview",
+    "updateKinds": [
+      "available_commands_update",
+      "usage_update",
+      "session_info_update",
+      "agent_thought_chunk",
+      "agent_thought_chunk",
+      "usage_update",
+      "tool_call",
+      "tool_call_update",
+      "tool_call_update",
+      "tool_call_update",
+      "usage_update",
+      "tool_call",
+      "tool_call_update",
+      "tool_call_update",
+      "tool_call_update",
+      "usage_update",
+      "tool_call",
+      "tool_call_update",
+      "tool_call_update",
+      "tool_call_update",
+      "agent_thought_chunk",
+      "usage_update",
+      "tool_call",
+      "agent_thought_chunk",
+      "agent_thought_chunk",
+      "agent_thought_chunk",
+      "agent_thought_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "usage_update"
+    ],
+    "durationMs": 44542
+  },
+  "toolCalls": [
+    {
+      "toolCallId": "call_7985888745411950288",
+      "title": "Run mcp_glimmervoid_whiteboard",
+      "kind": "other",
+      "status": "in_progress"
+    },
+    {
+      "toolCallId": "call_9271609541110140914",
+      "title": "Run mcp_glimmervoid_whiteboard",
+      "kind": "other",
+      "status": "in_progress"
+    },
+    {
+      "toolCallId": "call_3425217108917532214",
+      "title": "Run mcp_glimmervoid_session",
+      "kind": "other",
+      "status": "in_progress"
+    },
+    {
+      "toolCallId": "call_17614162601168161202",
+      "title": "Run mcp_glimmervoid_session",
+      "kind": "other",
+      "status": "failed"
+    }
+  ],
+  "finalToolStatuses": {
+    "call_7985888745411950288": "failed",
+    "call_9271609541110140914": "failed",
+    "call_3425217108917532214": "completed",
+    "call_17614162601168161202": "failed"
+  },
+  "updateKindCounts": {
+    "available_commands_update": 1,
+    "usage_update": 6,
+    "session_info_update": 1,
+    "agent_thought_chunk": 7,
+    "tool_call": 4,
+    "tool_call_update": 9,
+    "agent_message_chunk": 15
+  },
+  "clientRequestMethods": [
+    "session/request_permission",
+    "session/request_permission",
+    "session/request_permission"
+  ],
+  "stderrTail": []
+}

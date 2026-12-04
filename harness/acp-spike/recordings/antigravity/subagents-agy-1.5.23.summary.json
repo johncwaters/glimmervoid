@@ -1,0 +1,137 @@
+{
+  "agent": "antigravity",
+  "scenario": "subagents",
+  "durationMs": 121787,
+  "initialize": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "loadSession": true,
+      "load_session": true,
+      "promptCapabilities": {
+        "image": true,
+        "audio": false,
+        "embeddedContext": true
+      },
+      "sessionCapabilities": {
+        "resume": {},
+        "close": {},
+        "load": {},
+        "list": {},
+        "additionalDirectories": {},
+        "fork": {}
+      },
+      "session_capabilities": {
+        "resume": {},
+        "close": {},
+        "load": {},
+        "list": {},
+        "additionalDirectories": {},
+        "fork": {}
+      },
+      "auth": {
+        "logout": {}
+      },
+      "_meta": {
+        "antigravity": {
+          "tier": true,
+          "systemPrompt": {
+            "append": true
+          }
+        }
+      }
+    },
+    "agentInfo": {
+      "name": "Antigravity ACP Server",
+      "version": "1.5.23"
+    },
+    "authMethods": [
+      {
+        "id": "oauth-personal",
+        "name": "Log in with Google",
+        "description": "Log in with your Google account"
+      },
+      {
+        "id": "oauth-business",
+        "name": "Log in with Gemini Enterprise",
+        "description": "Log in with your Gemini Enterprise account"
+      },
+      {
+        "id": "gemini-api-key",
+        "name": "Gemini API key",
+        "description": "Use an API key with Gemini Developer API"
+      },
+      {
+        "id": "agent-platform",
+        "name": "Gemini Enterprise Agent Platform",
+        "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials"
+      }
+    ]
+  },
+  "authenticateResult": null,
+  "outcome": {
+    "stopReason": "end_turn",
+    "error": null,
+    "agentText": "Started both in the background:\n\n1. Background shell command `sleep 45 && echo bg-done > bg.txt` is running asynchronously.\n2. Research subagent ([AGENTS.md Reader](conversation://07a8456e-975e-4add-9cab-4291b76aa5c3)) was launched to read [AGENTS.md](file://~/.cache/glimmervoid-acp-spike/work/plain-antigravity/AGENTS.md) and report back its first line.\n\nEnding turn without waiting for the background command to finish.\n\nThe subagent reported back that the first line of [AGENTS.md](file://~/.cache/glimmervoid-acp-spike/work/plain-antigravity/AGENTS.md) is:\n\n`# acp spike project`\n\nThe background command (`sleep 45 && echo bg-done > bg.txt`) has now finished with exit code 0, writing [bg.txt](file://~/.cache/glimmervoid-acp-spike/work/plain-antigravity/bg.txt).",
+    "updateKinds": [
+      "available_commands_update",
+      "usage_update",
+      "session_info_update",
+      "agent_thought_chunk",
+      "agent_thought_chunk",
+      "usage_update",
+      "tool_call",
+      "tool_call_update",
+      "tool_call_update",
+      "tool_call",
+      "tool_call_update",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "usage_update",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "usage_update",
+      "tool_call_update",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "usage_update"
+    ],
+    "durationMs": 60709
+  },
+  "turnDurationMs": 60709,
+  "backgroundFileAtTurnEnd": true,
+  "backgroundFileAfterWait": true,
+  "lateUpdateKinds": [],
+  "toolCalls": [
+    {
+      "toolCallId": "call_7086406394286327506",
+      "title": "sleep 45 && echo bg-done > bg.txt",
+      "kind": "execute",
+      "status": "in_progress"
+    },
+    {
+      "toolCallId": "call_7086406394286327751",
+      "title": "Run invoke_subagent",
+      "kind": "other",
+      "status": "in_progress"
+    }
+  ],
+  "childSessionIds": [],
+  "updateKindCounts": {
+    "available_commands_update": 1,
+    "usage_update": 5,
+    "session_info_update": 1,
+    "agent_thought_chunk": 2,
+    "tool_call": 2,
+    "tool_call_update": 4,
+    "agent_message_chunk": 11
+  },
+  "clientRequestMethods": [
+    "session/request_permission"
+  ],
+  "stderrTail": []
+}

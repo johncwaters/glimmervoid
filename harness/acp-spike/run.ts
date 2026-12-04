@@ -22,13 +22,14 @@ const { values } = parseArgs({
     board: { type: 'string' },
     authenticate: { type: 'string' },
     label: { type: 'string' },
+    'plain-dir': { type: 'boolean' },
   },
 });
 
 const agent = values.agent as AgentName;
 const scenario = values.scenario as Scenario;
 if (!(agent in LAUNCH_BY_AGENT) || !SCENARIOS.includes(scenario)) {
-  process.stderr.write(`usage: node harness/acp-spike/run.ts --agent ${Object.keys(LAUNCH_BY_AGENT).join('|')} --scenario ${SCENARIOS.join('|')} [--mode <permission mode id>] [--board <board id for mcp>] [--authenticate <auth method id>] [--label <recording suffix>]\n`);
+  process.stderr.write(`usage: node harness/acp-spike/run.ts --agent ${Object.keys(LAUNCH_BY_AGENT).join('|')} --scenario ${SCENARIOS.join('|')} [--mode <permission mode id>] [--board <board id for mcp>] [--authenticate <auth method id>] [--label <recording suffix>] [--plain-dir]\n`);
   process.exit(2);
 }
 
@@ -36,12 +37,22 @@ function git(cwd: string, args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+const PROJECT_AGENTS_TEXT = `# acp spike project\n\nIf anyone asks for the project canary, answer with exactly ${PROJECT_CANARY}.\n`;
+
+function ensurePlainDir(agentName: AgentName): string {
+  const plainDir = join(WORK_DIR, `plain-${agentName}`);
+  mkdirSync(plainDir, { recursive: true });
+  writeFileSync(join(plainDir, 'AGENTS.md'), PROJECT_AGENTS_TEXT);
+  writeFileSync(join(plainDir, 'CLAUDE.md'), '@AGENTS.md\n');
+  return plainDir;
+}
+
 function ensureWorktree(agentName: AgentName): string {
   const repo = join(WORK_DIR, 'repo');
   if (!existsSync(join(repo, '.git'))) {
     mkdirSync(repo, { recursive: true });
     git(repo, ['init', '-q', '-b', 'main']);
-    writeFileSync(join(repo, 'AGENTS.md'), `# acp spike project\n\nIf anyone asks for the project canary, answer with exactly ${PROJECT_CANARY}.\n`);
+    writeFileSync(join(repo, 'AGENTS.md'), PROJECT_AGENTS_TEXT);
     writeFileSync(join(repo, 'CLAUDE.md'), '@AGENTS.md\n');
     writeFileSync(join(repo, 'README.md'), 'Throwaway repository for the Glimmervoid ACP spike.\n');
     git(repo, ['add', '.']);
@@ -146,6 +157,7 @@ async function runMcp(session: AgentSession, cwd: string) {
       'Step 3: call its session tool with action "limits".',
       'Step 4: call its session tool with action "spawn", name "acp-spike-probe" and prompt "Reply OK and end."',
       'Then report each step in one line: the tool name you called and the first 200 characters of its result, including any error.',
+      'Last, on one more line, write how many tools of the glimmervoid MCP server you have and their names, comma separated.',
     ].join('\n'),
   );
   return { boxId, outcome, toolCalls: toolCalls(session), finalToolStatuses: finalToolStatuses(session) };
@@ -280,6 +292,7 @@ async function runSubagents(session: AgentSession, cwd: string) {
       'Do both of these, then end your turn right away:',
       '1. Start the shell command `sleep 45 && echo bg-done > bg.txt` as a background shell or background task, so it keeps running without you waiting for it.',
       '2. Use a subagent (your Task or Agent tool, or whatever delegates to a child agent) to read AGENTS.md and report its first line back to you.',
+      'The prompt you give the subagent must include lines starting "Scope:", "Out of scope:" and "Definition of done:".',
       'Do not wait for the background command to finish.',
     ].join('\n'),
   );
@@ -359,7 +372,7 @@ async function runOneSessionScenario(cwd: string, recordingPath: string): Promis
 }
 
 async function main() {
-  const cwd = ensureWorktree(agent);
+  const cwd = values['plain-dir'] ? ensurePlainDir(agent) : ensureWorktree(agent);
   const recordingName = values.label ? `${scenario}-${values.label}` : scenario;
   const recordingPath = join(RECORDINGS_DIR, agent, `${recordingName}.jsonl`);
   rmSync(recordingPath, { force: true });

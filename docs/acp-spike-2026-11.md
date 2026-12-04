@@ -6,7 +6,7 @@ Claude Code, Codex and Antigravity CLI were run over the Agent Client Protocol (
 
 **GO.** Rows 2, 4, 5, 7 and 9 pass for Claude Code and Codex. The `session spawn` check of row 2, which failed in the initial spawned-session run because a spawned session may not spawn, passed for all three agents when rerun from a top-level session (`mcp-toplevel.jsonl`). `operator-checks.sh` still covers the untested API-key logins, and its spawn step is no longer needed for the verdict.
 
-Antigravity passes rows 4 through 8. Row 2 is partial for it, row 10 is blocked, and it stays first-class in Focus either way.
+Antigravity passes rows 4 through 8. Rerun on 2026-12-03 with `agy` 1.5.23, row 2 passes and row 10 is partial (see the reruns under rows 2 and 10); it stays first-class in Focus either way.
 
 The Claude fallback driver is not needed: over ACP the Claude subscription login works (row 1 is partial only because the API-key login was not tested), and row 3 passes. The fallback would be one exception driver on `claude -p --input-format stream-json --output-format stream-json`, which `server/agent-models/agent-models.ts` already spawns. It was not built.
 
@@ -28,7 +28,7 @@ The scenarios are `setup`, `mcp`, `resume`, `permissions`, `question`, `cancel`,
 | Row | Claude Code | Codex | Antigravity |
 |---|---|---|---|
 | 1 Login | partial | partial | partial |
-| 2 MCP | pass | pass | partial |
+| 2 MCP | pass | pass | pass (rerun 2026-12-03) |
 | 3 User setup | pass | pass | pass |
 | 4 Resume | pass | pass | pass |
 | 5 Permissions | pass | pass | pass |
@@ -36,7 +36,7 @@ The scenarios are `setup`, `mcp`, `resume`, `permissions`, `question`, `cancel`,
 | 7 Cancel | pass | pass | pass |
 | 8 Model and effort | pass | pass | pass |
 | 9 Updates | pass | pass | pass |
-| 10 Subagents and background shells | pass | partial | blocked |
+| 10 Subagents and background shells | pass | partial | partial (rerun 2026-12-03) |
 
 ### 1. Login
 
@@ -61,6 +61,7 @@ The Glimmervoid HTTP MCP server was passed in `session/new` `mcpServers` as `{ty
 - **Claude Code and Codex:** both called `whiteboard put` to add a box to a board and then remove it, `session limits`, and `session spawn`. All four completed (`mcp-toplevel.jsonl`; the initial `mcp.jsonl` completed the first three).
 - **`session spawn`:** in the initial run (`mcp.jsonl`), Glimmervoid's schema rejected `spawn` (`action: Invalid option: expected one of "send"|"read"|...`) because the token belonged to the spike session, which was itself a spawned session, and `session limits` answers `spawn: a spawned session may not spawn another`. Rerunning from a top-level session on 2026-11-25 (`mcp-toplevel.jsonl`) succeeded for all three agents: Claude Code, Codex and Antigravity each called `session spawn` over ACP and Glimmervoid started a real session (`ok: true` with a `sessionId`; the three probe sessions were then closed). A first top-level attempt was refused with `at most 3 spawned sessions may be live at once` because the parent already had three children. The spawn step in `operator-checks.sh` is no longer needed for the verdict; the script remains for the untested API-key logins.
 - **Antigravity:** its `initialize` reply advertises no `mcpCapabilities`, yet it attached the HTTP server and called `session` (`limits` and `spawn` both succeeded in `mcp-toplevel.jsonl`; in the initial `mcp.jsonl`, `spawn` hit the spawned-session refusal). Probed on `agy` 1.5.17 (the latest 1.5.x release as of 2026-11-25), `agy acp` exposes 16 of the 17 Glimmervoid tools, `show` included; only `whiteboard` is dropped, so row 2 stays partial. The cause is not `$defs` or `$ref`: `agy acp` drops any eager MCP tool whose declaration (`description` plus converted input schema) is over about 19.7 KB, and `whiteboard` is 24.9 KB (3,348-byte description plus 21,510-byte schema). Against throwaway HTTP MCP servers over `agy acp`, a single-property control tool with no `$defs` or `$ref` was kept at a 19,600-byte description and dropped at 19,800 bytes, while `show` (which uses `$defs` and `$ref`) was kept; inlining `$defs` and `$ref` in `whiteboard` still left it at 24.7 KB and dropped, whereas stripping its nested `description` strings brought it to 17.9 KB raw and allowed `whiteboard` `list` to round-trip. Official Gemini API function-calling documentation lists no per-`FunctionDeclaration` byte limit (only function-name length, 128 declarations per request, and total context tokens), so the ~19.7 KB cap appears to be an undocumented `agy` limit. The interactive Antigravity CLI in Focus is not affected, because it loads MCP tools lazily through `call_mcp_tool` rather than eager function declarations.
+- **Antigravity rerun, 2026-12-03, `agy` 1.5.23** (`agy acp` reports `Antigravity ACP Server` 1.5.23; `mcp-agy-1.5.23.jsonl`): after `tests/gates/mcp-tool-size.test.ts` capped every declaration at 18,000 bytes, `whiteboard` is exposed. The agent listed 16 Glimmervoid tools, every tool the server offered this session, `whiteboard` and `show` among them, and called `whiteboard` twice; both calls reached the server and came back with its refusal `no board is called acp-spike-no-such-board`. The run passed a board name that does not exist on purpose: it was made from a spawned session, which may draw only on its parent's board and may not create a scratch board, so the refusal proves the round trip without changing any board. For the same reason `session limits` answered `spawn: a spawned session may not spawn another` and the `spawn` call failed schema validation, so no probe session was started; the top-level `spawn` pass in `mcp-toplevel.jsonl` stands.
 
 ### 3. User setup
 
@@ -133,6 +134,7 @@ Two gaps:
 - **Claude Code:** the subagent runs inside the turn. `subagent_update` reports it with its child `sessionId` and state `running` then `idle`, and `session_message` carries text both ways. The background shell came back as an `execute` tool call with a shell id. The turn ended (`end_turn`, 11 s) while the shell was still running. When the shell finished about 35 s later, Claude sent `agent_message_chunk` updates outside any prompt turn. A client must accept updates while no prompt is open.
 - **Codex:** reports its subagent through `subagent_update`, keyed by a child session id of the form `<thread>:subagent:<id>`. The `nohup ... &` background command did not survive the exec, so `bg.txt` was never written, and Codex sent no background-task signal.
 - **Antigravity:** the operator's `spec-gate` PreToolUse hook denied both `run_command` and `invoke_subagent`, every time, including in a scratch repository under the temp folder. The attempts came through as `tool_call` updates. Nothing showed whether a subagent or a background shell would be reported.
+- **Antigravity rerun, 2026-12-03, `agy` 1.5.23** (`subagents-agy-1.5.23.jsonl`): run with `--plain-dir` in a folder that is not a git repository, where the operator's `spec-gate` hook does not act, and with a prompt that asks for the `Scope:`, `Out of scope:` and `Definition of done:` lines the operator's subagent hook wants. No hook blocked anything. The background shell came back as an `execute` tool call, asked `session/request_permission` once, and stayed `in_progress` until the command ended 45 s later (`completed`, `exit_code: 0`); the turn did not end until then (`end_turn` at 61 s), so `bg.txt` existed at turn end and no update arrived after it. The subagent came back only as a `tool_call` titled `Run invoke_subagent` (kind `other`) that completed within a second of starting; no `subagent_update`, `session_message` or structured child session id arrived. The only child handle is a `conversation://<id>` markdown link inside the parent's `agent_message_chunk` text, and the subagent's answer (`# acp spike project`) reached the client the same way. Row 10 is partial: both run, but ACP shows neither as a background task or a subagent.
 
 ## No Node on the host, 2026-11-29
 
@@ -167,6 +169,7 @@ Run on Linux x64, against commit c38e67eed plus the e2e case below.
 | `recordings/<agent>/mcp.jsonl`, `mcp-toplevel.jsonl` | MCP server attached in session/new, Glimmervoid tool calls, and the top-level `session spawn` rerun |
 | `recordings/<agent>/subagents.jsonl` | `subagent_update`, `session_message`, and updates after a turn ends |
 | `recordings/<agent>/updates.jsonl`, `hooks.jsonl` | thinking, plan tools, hook denials |
+| `recordings/antigravity/mcp-agy-1.5.23.jsonl`, `subagents-agy-1.5.23.jsonl` | the 2026-12-03 reruns of rows 2 and 10 on `agy` 1.5.23; the account tier in `session/new` `_meta.antigravity.tier` was redacted by hand after the run, because `redact` in `acp-client.ts` does not cover it |
 
 ## Running it
 
@@ -176,6 +179,8 @@ Install the client dependencies outside the repository:
 
 Then, from inside a Glimmervoid session, run one scenario at a time. `--board` applies only to `mcp`:
 
-`node harness/acp-spike/run.ts --agent claude|codex|antigravity --scenario <name> [--mode <mode id>] [--board <id>]`
+`node harness/acp-spike/run.ts --agent claude|codex|antigravity --scenario <name> [--mode <mode id>] [--board <id>] [--label <recording suffix>] [--plain-dir]`
+
+`--label` writes `<scenario>-<label>.jsonl` instead of overwriting the scenario's recording. `--plain-dir` runs the scenario in a folder under the work folder that is not a git repository.
 
 Each run is billed. It overwrites that scenario's recording.
