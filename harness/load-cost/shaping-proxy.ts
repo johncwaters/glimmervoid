@@ -52,6 +52,7 @@ const ADDRESS_IPV6 = 4;
 const SOCKS_SUCCEEDED = Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
 const SOCKS_REFUSED = Buffer.from([5, 2, 0, 1, 0, 0, 0, 0, 0, 0]);
 const LOOPBACK_TARGETS = new Set(['127.0.0.1', 'localhost']);
+const LIVE_REQUEST_SEND_GRACE_MS = 100;
 
 function emptyTally(): ChannelTally {
   return { connections: 0, wireBytesDown: 0, wireBytesUp: 0, gzipBytesDown: 0, serverWaitMs: 0, serverTurns: 0 };
@@ -136,6 +137,7 @@ export async function createShapingProxy({ targetPort, profile }: { targetPort: 
   const upLink: SharedLink = { freeAtMs: 0 };
   const openSockets = new Set<net.Socket>();
   const stalledSockets = new Set<net.Socket>();
+  const neverUsedClientsChromeWouldReuse = new Map<net.Socket, number>();
   const wedgedSockets = new Set<net.Socket>();
   let isWedgingNewConnections = false;
   let upgradeDelayMs = 0;
@@ -153,6 +155,7 @@ export async function createShapingProxy({ targetPort, profile }: { targetPort: 
     });
     const toClient = createDeliveryQueue(profile, downLink, openCongestionWindow(profile, establishedAtMs), (bytes) => { client.write(bytes); });
     const fromClient = (bytes: Buffer): void => {
+      neverUsedClientsChromeWouldReuse.delete(client);
       const isFirstRequest = channel === null;
       if (channel === null) {
         channel = classifyChannel(bytes.toString('latin1'));
@@ -225,6 +228,7 @@ export async function createShapingProxy({ targetPort, profile }: { targetPort: 
         return;
       }
       client.pause();
+      client.on('close', () => neverUsedClientsChromeWouldReuse.delete(client));
       const server = net.connect({ host: '127.0.0.1', port: targetPort });
       openSockets.add(server);
       server.on('close', () => openSockets.delete(server));
@@ -232,6 +236,7 @@ export async function createShapingProxy({ targetPort, profile }: { targetPort: 
       server.once('connect', () => {
         setTimeout(() => {
           client.write(SOCKS_SUCCEEDED);
+          if (leftover.length === 0) neverUsedClientsChromeWouldReuse.set(client, performance.now());
           tunnel(client, server, performance.now(), leftover);
           client.resume();
         }, 2 * profile.oneWayDelayMs);
@@ -264,6 +269,11 @@ export async function createShapingProxy({ targetPort, profile }: { targetPort: 
       return { http: finished.http.tally, control: finished.control.tally, data: finished.data.tally };
     },
     stallOpenConnections() {
+      const stalledAtMs = performance.now();
+      for (const [parked, connectedAtMs] of neverUsedClientsChromeWouldReuse) {
+        if (stalledAtMs - connectedAtMs >= LIVE_REQUEST_SEND_GRACE_MS) parked.destroy();
+      }
+      neverUsedClientsChromeWouldReuse.clear();
       for (const socket of openSockets) {
         socket.pause();
         socket.removeAllListeners('data');

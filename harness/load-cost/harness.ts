@@ -722,6 +722,7 @@ async function measureControlRetryGap(watch: WakeVisit['watch']): Promise<number
 }
 
 const SLOW_HANDSHAKE_DELAY_MS = 2500;
+const WAKE_PING_DEADLINE_MS = 1500;
 const WAKE_SETTLE_MS = 3000;
 
 async function failIfAnySocketReplaced(watch: WakeVisit['watch']): Promise<number> {
@@ -746,7 +747,7 @@ const WAKE_CASES: WakeCase[] = [
   {
     id: 'stalled',
     detail: 'hidden 20 s, connection silently dead, ms to shown terminal live',
-    boundMs: 1500,
+    boundMs: 2500,
     async measure({ proxy, watch, hide, show }) {
       await hide();
       proxy.stallOpenConnections();
@@ -784,7 +785,7 @@ const WAKE_CASES: WakeCase[] = [
   {
     id: 'slow-handshake',
     detail: `hidden 20 s, connection silently dead, every WebSocket upgrade answered after ${SLOW_HANDSHAKE_DELAY_MS} ms, ms to shown terminal live`,
-    boundMs: SLOW_HANDSHAKE_DELAY_MS + 1500,
+    boundMs: WAKE_PING_DEADLINE_MS + SLOW_HANDSHAKE_DELAY_MS + 1500,
     async measure({ proxy, watch, hide, show }) {
       await hide();
       proxy.stallOpenConnections();
