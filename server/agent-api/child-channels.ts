@@ -229,6 +229,10 @@ function createChildChannels(runtime: AgentApiRuntime) {
     return lastOperatorInputAtBySession.get(session) ?? Number.NEGATIVE_INFINITY;
   }
 
+  function hasOperatorDraftOf(session: Session): boolean {
+    return session._driver.terminal?.output.hasOperatorDraft() ?? false;
+  }
+
   function msSinceOperatorInputOf(session: Session): number {
     return now() - lastOperatorInputAtOf(session);
   }
@@ -369,6 +373,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
       hasUnread: hasWakingUnread(channel[side]),
       isWakePending: link.pendingWakeSides.has(side),
       msSinceOperatorInput: msSinceOperatorInputOf(recipient),
+      hasOperatorDraft: hasOperatorDraftOf(recipient),
     });
     switch (decision.kind) {
       case 'none':
@@ -639,7 +644,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     return notices.length === 0 ? null : notices.join('\n');
   }
 
-  return { noteBudgetHoldReleased, noteEndCause, forgetLink, openChildChannel, linkBranchSession, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
+  return { noteBudgetHoldReleased, noteEndCause, forgetLink, openChildChannel, linkBranchSession, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
 }
 
 type ChildChannels = ReturnType<typeof createChildChannels>;

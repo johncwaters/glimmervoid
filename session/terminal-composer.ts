@@ -97,6 +97,7 @@ function createTerminalComposer(port: TerminalComposerPort) {
     if (isWritingStop || !isOperatorKeystroke(input)) return;
     const output = port.output();
     output?.noteInputText(input);
+    if (isInputOpen()) output?.noteOperatorKeystrokes(input);
     drainOnceTypingPauses();
   }
 

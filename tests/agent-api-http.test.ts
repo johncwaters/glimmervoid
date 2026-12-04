@@ -2040,11 +2040,23 @@ test('a spawned child that stops wakes its idle parent with one submitted line e
     assert.deepEqual([pasted().length, enters().length], [12, 12], 'the held wake fires after the hold-off');
 
     advanceBy(WAKE_TURN_START_TIMEOUT_MS);
+    fixture.parent.noteOperatorInput('2. not right now 4.');
+    triggerChildIdle();
+    advanceBy(120_000);
+    await waitNegativeSubmitWindow();
+    assert.equal(pasted().length, 12, 'no wake lands in an unsent operator draft, however long the operator pauses');
+    fixture.parent.noteOperatorInput('\x15');
+    await waitNegativeSubmitWindow();
+    advanceBy(31_000);
+    await waitFor(() => enters().length === 13, 'held wake submitted once the draft is cleared', wakeDeliveryDeadlineMs);
+    assert.deepEqual([pasted().length, enters().length], [13, 13], 'the held wake fires once the draft is cleared');
+
+    advanceBy(WAKE_TURN_START_TIMEOUT_MS);
     child.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
     advanceBy(1000);
     fixture.parent.noteOperatorInput('r');
     await waitFor(() => !fixture.parent.isDeliveryInFlight(), 'interrupted wake settled without submit', wakeDeliveryDeadlineMs);
-    assert.deepEqual([pasted().length, enters().length], [13, 12], 'a keystroke between the paste and the Enter leaves the wake line unsubmitted');
+    assert.deepEqual([pasted().length, enters().length], [14, 13], 'a keystroke between the paste and the Enter leaves the wake line unsubmitted');
   } finally {
     fixture.destroyAll();
   }

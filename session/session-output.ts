@@ -1,7 +1,7 @@
 import { createOutputRing } from "./core/output-ring.ts";
 import type { OutputRingSlice, OutputRingStats } from "./core/output-ring.ts";
-import { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, clearInputKeys, EMPTY_TEXT_EXTENT, extentWithText, framePaste, terminalRowCountOf } from "./core/input-delivery-core.ts";
-import type { DeliverOptions, DeliveryOutcome, DeliverySettlement, DeliveryWhen, LandingFacts } from "./core/input-delivery-core.ts";
+import { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, clearInputKeys, draftAfterKeystrokes, EMPTY_OPERATOR_DRAFT, EMPTY_TEXT_EXTENT, extentWithText, framePaste, isDraftHeld, terminalRowCountOf } from "./core/input-delivery-core.ts";
+import type { DeliverOptions, DeliveryOutcome, DeliverySettlement, DeliveryWhen, LandingFacts, OperatorDraft } from "./core/input-delivery-core.ts";
 import { SCREEN_KEEPER_SEED_LIMIT, SCREEN_RESET } from "./core/screen-keeper-core.ts";
 import { createScreenKeeper } from "./screen-keeper.ts";
 import type { ScreenKeeperFactory } from "./screen-keeper.ts";
@@ -75,7 +75,9 @@ interface SessionOutput {
   onDeliveryIdle(listener: () => void): void;
   forgetUnsubmittedComposerPaste(): void;
   holdsUnsentServerText(): boolean;
+  hasOperatorDraft(): boolean;
   noteInputText(text: string): void;
+  noteOperatorKeystrokes(input: string): void;
   noteDialog(dialog: "none" | "seen"): void;
   canEnterSendInput(): boolean;
   rememberSize(cols: number, rows: number): boolean;
@@ -102,6 +104,7 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
   let unsentExtent = EMPTY_TEXT_EXTENT;
   let longestTextRowCount = 0;
   let inputEmptiedCount = 0;
+  let operatorDraft: OperatorDraft = EMPTY_OPERATOR_DRAFT;
   let dialogInTurn: "none" | "seen" = "none";
   let submittedTurnGraceEndsAt = 0;
   let graceEndTimer: NodeJS.Timeout | null = null;
@@ -191,6 +194,7 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     if (holdsUnsentServerText() || !options.isBetweenTurns() || !options.emptiesInputOnLineKill?.()) return;
     options.write(clearInputKeys(longestTextRowCount));
     forgetUnsubmittedComposerPaste();
+    operatorDraft = EMPTY_OPERATOR_DRAFT;
   }
 
   function pasteIntoComposer({ text, when, submit, replacesUnsentText }: Landing): boolean {
@@ -205,7 +209,7 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
   }
 
   function landingFacts(): LandingFacts {
-    return { state: options.getState(), isBetweenTurns: options.isBetweenTurns() };
+    return { state: options.getState(), isBetweenTurns: options.isBetweenTurns(), hasOperatorDraft: hasOperatorDraft() };
   }
 
   function submitIfStillAllowed({ when, replacesUnsentText }: Landing, pastedAt: number, emptiedCountAtPaste: number): DeliverySettlement {
@@ -266,7 +270,7 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
   }
 
   function onStateChangeWhilePasteQueued({ to }: StateChange): void {
-    if (!canLandNow("ready", { state: to, isBetweenTurns: options.isBetweenTurns() })) return;
+    if (!canLandNow("ready", { ...landingFacts(), state: to })) return;
     stopWatchingForReady();
     startDrainingQueue();
   }
@@ -319,6 +323,10 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     if (when === "idle" && !isReadyToLand) return { ok: false, kind: "refused", reason: "not-idle" };
     landPaste({ text, when, submit: submit && !hasPastesAhead(), replacesUnsentText, onSettled });
     return { ok: true, kind: "pasted" };
+  }
+
+  function hasOperatorDraft(): boolean {
+    return isDraftHeld(operatorDraft, clock.nowMs());
   }
 
   function ptySize(): { cols: number; rows: number } {
@@ -379,6 +387,7 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
   options.on("exit", disposeScreenKeeper);
   options.on("exit", clearPendingPaste);
   options.on("exit", forgetUnsubmittedComposerPaste);
+  options.on("exit", () => { operatorDraft = EMPTY_OPERATOR_DRAFT; });
   options.on("state-change", ({ to }: StateChange) => {
     if (to === STATES.RUNNING || to === STATES.WAITING) endSubmittedTurnGrace();
   });
@@ -398,7 +407,9 @@ function createSessionOutput(options: SessionOutputOptions): SessionOutput {
     onDeliveryIdle: (listener) => { deliveryIdleListeners.add(listener); },
     forgetUnsubmittedComposerPaste,
     holdsUnsentServerText,
+    hasOperatorDraft,
     noteInputText: noteTextRows,
+    noteOperatorKeystrokes: (input) => { operatorDraft = draftAfterKeystrokes(operatorDraft, input, clock.nowMs()); },
     noteDialog: (dialog) => { dialogInTurn = dialog; },
     canEnterSendInput: () => dialogInTurn === "none" || options.isBetweenTurns(),
     rememberSize,

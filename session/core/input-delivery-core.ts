@@ -1,5 +1,6 @@
 import { STATES } from "../../shared/states.ts";
 import type { SessionState } from "../../shared/states.ts";
+import { isPromptSubmit, LONE_ESCAPE } from "./waiting-input-core.ts";
 
 type DeliveryWhen = "now" | "idle" | "ready";
 
@@ -33,6 +34,29 @@ const READY_LANDING_STATES: readonly SessionState[] = [STATES.IDLE, STATES.RUNNI
 interface LandingFacts {
   state: SessionState;
   isBetweenTurns: boolean;
+  hasOperatorDraft: boolean;
+}
+
+interface OperatorDraft {
+  lastKeystrokeAtMs: number | null;
+  endsWithEscape: boolean;
+  endsWithLineContinuation: boolean;
+}
+
+const OPERATOR_DRAFT_STALE_MS = 10 * 60_000;
+const EMPTY_OPERATOR_DRAFT: OperatorDraft = { lastKeystrokeAtMs: null, endsWithEscape: false, endsWithLineContinuation: false };
+const DRAFT_CLEARING_KEYS = /[\x03\x15]/;
+
+function draftAfterKeystrokes(draft: OperatorDraft, input: string, nowMs: number): OperatorDraft {
+  if (input === LONE_ESCAPE) return draft.endsWithEscape ? EMPTY_OPERATOR_DRAFT : { ...draft, endsWithEscape: true };
+  if (DRAFT_CLEARING_KEYS.test(input)) return EMPTY_OPERATOR_DRAFT;
+  const isLineContinuation = draft.endsWithLineContinuation && input.startsWith("\r");
+  if (isPromptSubmit(input) && !isLineContinuation) return EMPTY_OPERATOR_DRAFT;
+  return { lastKeystrokeAtMs: nowMs, endsWithEscape: false, endsWithLineContinuation: input.endsWith("\\") };
+}
+
+function isDraftHeld(draft: OperatorDraft, nowMs: number): boolean {
+  return draft.lastKeystrokeAtMs !== null && nowMs - draft.lastKeystrokeAtMs < OPERATOR_DRAFT_STALE_MS;
 }
 
 function cleanPastedText(text: string): string {
@@ -65,7 +89,7 @@ function terminalRowCountOf({ lineBreakCount, characterCount }: TextExtent): num
 
 function canLandNow(when: DeliveryWhen, landing: LandingFacts): boolean {
   if (when === "now") return true;
-  if (when === "idle") return landing.isBetweenTurns;
+  if (when === "idle") return landing.isBetweenTurns && !landing.hasOperatorDraft;
   return READY_LANDING_STATES.includes(landing.state);
 }
 
@@ -74,5 +98,5 @@ function canSubmit({ when, landing, pastedAt, lastOperatorInputAt }: { when: Del
   return canLandNow(when, landing);
 }
 
-export { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, cleanPastedText, clearInputKeys, EMPTY_TEXT_EXTENT, extentWithText, framePaste, terminalRowCountOf };
-export type { DeliverOptions, DeliveryOutcome, DeliverySettlement, DeliveryWhen, LandingFacts };
+export { QUEUED_DELIVERY_TIMEOUT_MS, SUBMIT_DELAY_MS, SUBMITTED_TURN_GRACE_MS, canLandNow, canSubmit, cleanPastedText, clearInputKeys, draftAfterKeystrokes, EMPTY_OPERATOR_DRAFT, EMPTY_TEXT_EXTENT, extentWithText, framePaste, isDraftHeld, terminalRowCountOf };
+export type { DeliverOptions, DeliveryOutcome, DeliverySettlement, DeliveryWhen, LandingFacts, OperatorDraft };

@@ -78,6 +78,7 @@ interface WakeFacts {
   hasUnread: boolean;
   isWakePending: boolean;
   msSinceOperatorInput: number;
+  hasOperatorDraft: boolean;
 }
 
 type WakeDecision =
@@ -358,6 +359,7 @@ function shouldReuseWithheldWakeLine({ pastedAt, lastOperatorInputAt }: { pasted
 function decideWake(facts: WakeFacts): WakeDecision {
   if (!facts.hasUnread || facts.isWakePending) return { kind: 'none' };
   if (!facts.isRecipientBetweenTurns) return { kind: 'none' };
+  if (facts.hasOperatorDraft) return { kind: 'hold', retryInMs: OPERATOR_TYPING_HOLD_OFF_MS };
   if (facts.msSinceOperatorInput < OPERATOR_TYPING_HOLD_OFF_MS) return { kind: 'hold', retryInMs: OPERATOR_TYPING_HOLD_OFF_MS - facts.msSinceOperatorInput };
   return { kind: 'wake' };
 }

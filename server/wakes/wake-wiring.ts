@@ -19,7 +19,7 @@ interface WakeSpawnGate {
 
 type ResumeOutcome = 'started' | 'start-failed' | 'not-wanted';
 
-type WakeLinePort = Pick<ChildChannels, 'watchOperatorInput' | 'msSinceOperatorInputOf' | 'isWakeLineInFlight' | 'submitWakeLine'>;
+type WakeLinePort = Pick<ChildChannels, 'watchOperatorInput' | 'msSinceOperatorInputOf' | 'hasOperatorDraftOf' | 'isWakeLineInFlight' | 'submitWakeLine'>;
 
 interface WakeWiringOptions {
   filePath: string | null;
@@ -251,7 +251,7 @@ function createWakeWiring({ filePath, findLiveSession, wakeLines, limits = DEFAU
     const lastRateLimitedAtMs = lastRateLimitedAtMsBySessionId.get(session.id) ?? Number.NEGATIVE_INFINITY;
     const limitAnchoredWake = graceAnchoredWake.nextFireAt < lastRateLimitedAtMs ? { ...graceAnchoredWake, nextFireAt: lastRateLimitedAtMs } : graceAnchoredWake;
     const decision = decideDueWake(limitAnchoredWake, {
-      nowMs, sessionState: session.state, isBetweenTurns: session.isBetweenTurns(), isWaitingOnRateLimit: session.isWaitingOnRateLimit, rateLimitResetsAtMs, hasConversationId: Boolean(session._resumeSessionId), isDelivering: wakeLines.isWakeLineInFlight(session), msSinceOperatorInput: wakeLines.msSinceOperatorInputOf(session),
+      nowMs, sessionState: session.state, isBetweenTurns: session.isBetweenTurns(), isWaitingOnRateLimit: session.isWaitingOnRateLimit, rateLimitResetsAtMs, hasConversationId: Boolean(session._resumeSessionId), isDelivering: wakeLines.isWakeLineInFlight(session), msSinceOperatorInput: wakeLines.msSinceOperatorInputOf(session), hasOperatorDraft: wakeLines.hasOperatorDraftOf(session),
     }, limits);
     switch (decision.kind) {
       case 'wait':

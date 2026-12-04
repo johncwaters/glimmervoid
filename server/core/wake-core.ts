@@ -24,6 +24,7 @@ interface DueWakeFacts {
   hasConversationId: boolean;
   isDelivering: boolean;
   msSinceOperatorInput: number;
+  hasOperatorDraft: boolean;
 }
 
 type ParsedWhen = { ok: true; schedule: WakeSchedule; nextFireAt: number } | { ok: false; reason: string };
@@ -141,6 +142,7 @@ function decideDueWake(wake: Wake, facts: DueWakeFacts, limits: WakeLimits): Due
     hasUnread: true,
     isWakePending: facts.isDelivering,
     msSinceOperatorInput: facts.msSinceOperatorInput,
+    hasOperatorDraft: facts.hasOperatorDraft,
   });
   if (decision.kind === 'none') return { kind: 'wait', untilMs: recheckAt };
   if (decision.kind === 'hold') return { kind: 'wait', untilMs: facts.nowMs + decision.retryInMs };
