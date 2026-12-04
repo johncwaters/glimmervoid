@@ -2,6 +2,8 @@ import { isCompactionRestoreEvent } from '../../shared/compaction-restore-events
 import { STATES } from '../../shared/states.ts';
 import type { AttentionOwner } from '../../shared/contracts/session.ts';
 
+const GLIMMERVOID_CYCLE_SILENT_REASON = 'glimmervoid-cycle-silent';
+
 interface NotifyGate {
   reset(): void;
   fire(category?: string | null): boolean;
@@ -12,6 +14,7 @@ interface NotifyOptions {
   hookSeen?: boolean;
   attentionOwner?: AttentionOwner;
   isMachineShell?: boolean;
+  isGlimmervoidCycle?: boolean;
 }
 
 interface NotifyDecision {
@@ -61,6 +64,7 @@ function explainNotification(
   if (event === 'user_kill') return { category: null, reason: 'user-kill-silent' };
   if (to === STATES.WAITING) return { category: 'waiting', reason: 'waiting-not-gated' };
   if (to === STATES.COMPLETE || to === STATES.DONE) {
+    if (opts?.isGlimmervoidCycle) return { category: null, reason: GLIMMERVOID_CYCLE_SILENT_REASON };
     if (gate.fire('complete')) return { category: 'complete', reason: 'first-this-cycle' };
     return { category: null, reason: 'already-notified-this-cycle' };
   }
@@ -90,4 +94,4 @@ function decideAcknowledge(
   return { shouldAcknowledge: isLeavingNotifiedState || isAcknowledgeDeferred, isAcknowledgeDeferred: false };
 }
 
-export { createNotifyGate, decideAcknowledge, explainNotification };
+export { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, explainNotification };

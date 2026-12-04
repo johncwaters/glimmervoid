@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A parent session that only acted on its spawned agent's news finishes quietly.** When a child agent's news starts a turn in its parent and you did not type or send anything into that turn, the parent no longer sends a finished notification (browser, sound, Telegram or Slack) and adds no new finished mark to look at. A question, an approval, a limit or a failure in that turn still notifies, the finish after you answer one notifies, and every other turn, including ones you start or send into and wakes the agent scheduled, notifies as before.
+
 ### Removed
 
 - **The hidden `liveWorktreeReview` switch is gone.** Setting it to false in config.json used to stop a session watching its integration branch for new commits; sessions now always watch it. The switch was never in Settings or the docs.

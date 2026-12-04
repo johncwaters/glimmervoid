@@ -14,6 +14,7 @@ import type { SessionState } from '../../shared/states.ts';
 import { unrefTimer } from '../../shared/timer-deps.ts';
 import type { TimerHandle } from '../../shared/timer-deps.ts';
 import { SUBMIT_DELAY_MS } from '../../session/core/input-delivery-core.ts';
+import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
 import { AGENT_LANE_TAG } from './agent-api-context.ts';
 import type { AgentApiRuntime, ChannelLink } from './agent-api-context.ts';
 
@@ -279,6 +280,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (!submitWakeLine(recipient, describeWakeLine(channel, side), (isSubmitted) => {
       link.pendingWakeSides.delete(side);
       if (!isSubmitted) return;
+      if (side === 'toParent') recipient.emit(CHILD_NEWS_TURN_EVENT);
       const current = channelsByChildId.get(childId);
       if (!current) return;
       channelsByChildId.set(childId, quietUnread(current, side, submittedSeq));
@@ -319,6 +321,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
           return;
         }
         if (outcome !== 'started') return;
+        if (side === 'toParent') recipient.emit(CHILD_NEWS_TURN_EVENT);
         const current = channelsByChildId.get(childId);
         if (!current) return;
         channelsByChildId.set(childId, quietUnread(current, side, submittedSeq));

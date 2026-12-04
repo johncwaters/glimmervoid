@@ -2047,6 +2047,100 @@ test('a spawned child that stops wakes its idle parent with one submitted line e
   }
 });
 
+test('a parent turn started only by its child news finishes without asking for the operator, while operator turns and questions still notify', async () => {
+  const { clock, advanceBy } = manualClock();
+  const fixture = wiringFixture({ clock });
+  const written: string[] = [];
+  fixture.parent.write = (text) => { written.push(text); };
+  const enters = () => written.filter((text) => text === '\r').length;
+  const triggered: { category: string; message: string }[] = [];
+  const categories = () => triggered.map(({ category }) => category);
+  const wakeDeliveryDeadlineMs = 10_000;
+  try {
+    await fixture.spawn(fixture.parent, { prompt: 'build U2' });
+    const child = fixture.created[0];
+    notificationWiring(triggered)(fixture.parent);
+    await fixture.parent.start();
+    fixture.parent.transition('first_output');
+    const deliverChildNews = async () => {
+      const entersBefore = enters();
+      child.emit('hook-event', { event: 'Stop', payload: { last_assistant_message: 'U2 landed' } });
+      child.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
+      advanceBy(1000);
+      await waitFor(() => enters() === entersBefore + 1, 'child news submitted', wakeDeliveryDeadlineMs);
+    };
+    const startTurn = () => {
+      fixture.parent.emit('user-prompt', { state: fixture.parent.state, stateSince: fixture.parent.stateSince, ts: clock.now(), isSelfWake: false });
+      fixture.parent.transition('new_output');
+    };
+    const runOperatorTurn = () => {
+      fixture.parent.noteOperatorChatSend();
+      startTurn();
+      fixture.parent.transition('task_complete');
+      advanceBy(31_000);
+    };
+
+    await deliverChildNews();
+    startTurn();
+    fixture.parent.transition('task_complete');
+    assert.deepEqual(categories(), [], 'a turn the child news started finishes silently');
+    assert.equal(fixture.parent.unseenOutcome, null, 'and leaves no finished mark to look at');
+
+    await deliverChildNews();
+    startTurn();
+    fixture.parent.transition('task_complete');
+    assert.deepEqual(categories(), [], 'the next news turn right after it stays silent too');
+
+    startTurn();
+    fixture.parent.transition('task_complete');
+    assert.deepEqual(categories(), ['complete'], 'the next turn, started by a wake with no news, notifies');
+    advanceBy(31_000);
+
+    runOperatorTurn();
+    assert.deepEqual(categories(), ['complete', 'complete'], 'a turn the operator started notifies');
+    assert.equal(fixture.parent.unseenOutcome, 'finished');
+
+    await deliverChildNews();
+    startTurn();
+    fixture.parent.transition('task_complete');
+    assert.deepEqual(categories(), ['complete', 'complete'], 'a second news turn stays silent');
+    assert.equal(fixture.parent.unseenOutcome, 'finished', 'and keeps the unseen finish the operator has not looked at');
+
+    await deliverChildNews();
+    startTurn();
+    fixture.parent.noteOperatorChatSend();
+    fixture.parent.transition('task_complete');
+    assert.deepEqual(categories(), ['complete', 'complete', 'complete'], 'a news turn the operator sent into notifies');
+    advanceBy(31_000);
+
+    await deliverChildNews();
+    startTurn();
+    fixture.parent.transition('prompt_detected');
+    assert.deepEqual(categories(), ['complete', 'complete', 'complete', 'waiting'], 'a news turn that ends on a question notifies');
+    fixture.parent.transition('user_input');
+    fixture.parent.transition('task_complete');
+    assert.deepEqual(categories(), ['complete', 'complete', 'complete', 'waiting', 'complete'], 'and its finish after the answer notifies');
+    advanceBy(31_000);
+
+    fixture.parent.start = async () => {
+      fixture.parent.transition('user_start');
+      fixture.parent.transition('spawn_success', { spawnCwdExists: true });
+      fixture.parent.transition('first_output');
+    };
+    fixture.parent._resumeSessionId = 'parent-conversation';
+    assert.equal(fixture.parent.transition('user_snooze'), true);
+    child.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
+    advanceBy(1000);
+    await waitFor(() => fixture.parent.state === STATES.IDLE, 'asleep parent restarted for the child news', wakeDeliveryDeadlineMs);
+    await new Promise((resolve) => setImmediate(resolve));
+    startTurn();
+    fixture.parent.transition('task_complete');
+    assert.deepEqual(categories(), ['complete', 'complete', 'complete', 'waiting', 'complete'], 'a parent restarted from asleep for child news finishes silently');
+  } finally {
+    fixture.destroyAll();
+  }
+});
+
 test('a child that stops while its parent works wakes the parent once the parent turn ends with a background shell still running', async () => {
   const { clock, advanceBy } = manualClock();
   const fixture = wiringFixture({ clock });
