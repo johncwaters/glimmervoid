@@ -409,7 +409,6 @@ async function verifyCardLinks(open: OpenBoard): Promise<void> {
   await popup.waitFor({ state: 'visible' });
   assert.equal((await popup.locator('.terminal-link-popup-url').textContent())?.trim(), linkUrl, 'hovering a card URL shows where it goes');
   assert.equal(await popup.getByRole('button', { name: 'Copy link', exact: true }).count(), 1, 'the link popup offers Copy link');
-  await page.screenshot({ path: process.env.CARD_LINK_SCREENSHOT ?? 'card-link-hover.png' });
   await page.evaluate(() => {
     const openedUrls: string[] = [];
     Reflect.set(window, '__openedCardUrls', openedUrls);
