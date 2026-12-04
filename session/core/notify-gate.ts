@@ -4,6 +4,19 @@ import type { AttentionOwner } from '../../shared/contracts/session.ts';
 
 const GLIMMERVOID_CYCLE_SILENT_REASON = 'glimmervoid-cycle-silent';
 
+type GlimmervoidCyclePhase = 'operator' | 'news-running' | 'news-finished';
+type GlimmervoidCycleEvent = 'news-delivered' | 'cycle-start' | 'quiet-finish' | 'cycle-cleared';
+
+const NEXT_GLIMMERVOID_CYCLE_PHASE: Readonly<Record<GlimmervoidCyclePhase, Readonly<Record<GlimmervoidCycleEvent, GlimmervoidCyclePhase>>>> = {
+  operator: { 'news-delivered': 'news-running', 'cycle-start': 'operator', 'quiet-finish': 'operator', 'cycle-cleared': 'operator' },
+  'news-running': { 'news-delivered': 'news-running', 'cycle-start': 'news-running', 'quiet-finish': 'news-finished', 'cycle-cleared': 'operator' },
+  'news-finished': { 'news-delivered': 'news-running', 'cycle-start': 'operator', 'quiet-finish': 'news-finished', 'cycle-cleared': 'operator' },
+};
+
+function nextGlimmervoidCyclePhase(phase: GlimmervoidCyclePhase, event: GlimmervoidCycleEvent): GlimmervoidCyclePhase {
+  return NEXT_GLIMMERVOID_CYCLE_PHASE[phase][event];
+}
+
 interface NotifyGate {
   reset(): void;
   fire(category?: string | null): boolean;
@@ -94,4 +107,5 @@ function decideAcknowledge(
   return { shouldAcknowledge: isLeavingNotifiedState || isAcknowledgeDeferred, isAcknowledgeDeferred: false };
 }
 
-export { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, explainNotification };
+export { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, explainNotification, nextGlimmervoidCyclePhase };
+export type { GlimmervoidCycleEvent, GlimmervoidCyclePhase };
