@@ -25,6 +25,7 @@ import { controlServerFrameDelayMs, isControlPushFrame } from './control-faults-
 import { SCREEN_KEEPER_ATTACH_SCROLLBACK } from '../../session/core/screen-keeper-core.ts';
 import { verifyPacks } from './packs.ts';
 import { verifyPhoneLimitReset } from './phone-limit-reset.ts';
+import { verifySettingsSearchFocus } from './settings-search-focus.ts';
 import { verifyPhoneMoreMenuReach } from './phone-more-menu.ts';
 import { writeCardDialogParity, writeOverlayFocus, writeSecondEnter, writeSecondViewerParity } from './card-dialog-parity.ts';
 import { assertRailFocusKept, writeRailParity } from './rail-parity.ts';
@@ -1855,6 +1856,7 @@ export async function runCase({
       if (!check.ok) return failedOutcome('packs', check.detail);
       return passedOutcome('packs', check.detail);
     }
+    if (step.kind === 'assert-settings-search-focus') return passedOutcome('settings-search-focus', await verifySettingsSearchFocus(viewer.page, artifacts.shotsDir, key));
     if (step.kind === 'assert-settings-secrets') return passedOutcome('settings-secrets', await verifySettingsSecrets({ page: viewer.page, faults: viewer.controlFaults, shotPrefix: path.join(artifacts.shotsDir, key) }));
     if (step.kind === 'assert-hooks') {
       const check = await verifyHooks(viewer.page);

@@ -58,6 +58,7 @@ export type Step =
   | { kind: 'assert-settings-back'; viewer?: ViewerId }
   | { kind: 'assert-phone-more-menu-reach'; viewer?: ViewerId }
   | { kind: 'assert-phone-limit-reset'; viewer?: ViewerId }
+  | { kind: 'assert-settings-search-focus'; viewer?: ViewerId }
   | { kind: 'resize'; width: number; height: number; viewer?: ViewerId }
   | { kind: 'resize-by'; deltaWidth?: number; deltaHeight?: number; viewer?: ViewerId }
   | { kind: 'keyboard'; state: 'up' | 'down'; viewer?: ViewerId }
@@ -841,6 +842,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'hooks',
     viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'assert-hooks' }],
+  },
+  {
+    name: 'settings-search-focus',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'assert-settings-search-focus' }],
   },
   {
     name: 'settings-secrets',

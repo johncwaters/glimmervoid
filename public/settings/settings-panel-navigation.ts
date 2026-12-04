@@ -21,6 +21,7 @@ import {
   decideNavigationKeydown,
   expandAdvancedTransition,
   isAlertSoundPage,
+  searchResultsDisplayOf,
   selectSectionTransition,
   setFileOnlyOpenTransition,
   setSearchQueryTransition,
@@ -86,11 +87,11 @@ function rerenderContent() {
 }
 
 function focusControl(row: HTMLElement) {
-  const control = row.querySelector<HTMLElement>('.settings-view-setting-control');
-  if (!control) return;
+  const control = row.querySelector<HTMLElement>('.settings-view-setting-control') ?? row;
   const target = control.querySelector<HTMLElement>('[data-restores-focus="true"]:not([disabled])')
     ?? control.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
-    ?? control.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])');
+    ?? control.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])')
+    ?? (control === row ? row : null);
   target?.focus();
 }
 
@@ -258,12 +259,19 @@ function isSameStringList(left: readonly string[], right: readonly string[]): bo
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
+function searchRowsTextOf(query: string): string {
+  const rows = searchResultsDisplayOf(viewMap, searchResultsOf(query), settingsPayload);
+  return JSON.stringify(rows, (key, value) => (key === 'searchResult' ? undefined : value));
+}
+
 function showBroadcastSettings() {
   const previousIds = shownSettingIdsOf(selectedPage());
+  const { searchQuery } = currentPanelState();
+  const previousSearchRows = searchQuery ? searchRowsTextOf(searchQuery) : '';
   setSettingsPayload(settingsPayloadSnapshot());
   hydrate(settingsPayload);
-  if (currentPanelState().searchQuery) {
-    rerenderContent();
+  if (searchQuery) {
+    if (searchRowsTextOf(searchQuery) !== previousSearchRows) rerenderKeepingRowFocus();
     return;
   }
   if (!isSameStringList(previousIds, shownSettingIdsOf(selectedPage()))) {

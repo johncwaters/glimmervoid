@@ -52,7 +52,7 @@ export function SettingsSearchResults(props: { query: string }): JSX.Element {
             {(row) => {
               const title = <span class="settings-view-setting-title"><HighlightedParts parts={row.titleParts} /></span>;
               return (
-                <li class={row.isFileOnly ? 'settings-view-search-result settings-view-search-file-only' : 'settings-view-search-result'} tabindex="-1">
+                <li class={row.isFileOnly ? 'settings-view-search-result settings-view-search-file-only' : 'settings-view-search-result'} data-setting-id={row.searchResult.setting.id} tabindex="-1">
                   <p class="settings-view-search-breadcrumb"><HighlightedParts parts={row.breadcrumbParts} /></p>
                   <Show when={!row.isFileOnly} fallback={title}>
                     <Pressable class="settings-view-search-open" onClick={() => chooseSearchResult(row.searchResult)}>{title}</Pressable>
