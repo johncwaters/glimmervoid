@@ -103,7 +103,7 @@ function registerGroupedTool(server: McpServer, tool: GroupedTool, session: Sess
     if (!route.ok) return toolErrorResult(route.error);
     const toolResult = toolResultOf(await PRESENTERS[route.presenter]({ session, agentApi, getWhiteboardAssets: stores.getWhiteboardAssets, getWhiteboardLayouts: stores.getWhiteboardLayouts }, route.verb, route.payload));
     if (route.verb === 'read' || ('isError' in toolResult && toolResult.isError) || isResponseClosed() || toolContext?.mcpReq?.signal?.aborted) return toolResult;
-    const unreadNotice = agentApi.takeInTurnNotice(session.id);
+    const unreadNotice = agentApi.takeInTurnNotice(session.id, { path: 'mcp', via: `${tool.name}.${route.verb}` });
     if (unreadNotice === null) return toolResult;
     return { ...toolResult, content: [...toolResult.content, { type: 'text' as const, text: unreadNotice }] };
   });

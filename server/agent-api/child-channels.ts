@@ -30,6 +30,11 @@ interface StateChange {
   event?: string;
 }
 
+interface InTurnNoticeOrigin {
+  path: 'hook' | 'mcp';
+  via: string;
+}
+
 interface HookEvent {
   event: string;
   payload: Record<string, unknown>;
@@ -286,6 +291,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
       const current = channelsByChildId.get(childId);
       if (!current) return;
       channelsByChildId.set(childId, quietUnread(current, side, submittedSeq));
+      logger.warn(`[child-channels] wake line submitted to ${recipient.id}: child ${childId} ${side} quieted through seq ${submittedSeq}`);
       syncUnreadFlag(recipientIdOf(current, side));
     })) {
       if (isWakeLineInFlight(recipient)) {
@@ -327,6 +333,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
         const current = channelsByChildId.get(childId);
         if (!current) return;
         channelsByChildId.set(childId, quietUnread(current, side, submittedSeq));
+        logger.warn(`[child-channels] resumed ${recipient.id} with a wake: child ${childId} ${side} quieted through seq ${submittedSeq}`);
         syncUnreadFlag(recipientIdOf(current, side));
       }, (error: unknown) => {
         link.pendingWakeSides.delete(side);
@@ -571,7 +578,9 @@ function createChildChannels(runtime: AgentApiRuntime) {
   function post(childId: string, side: ChannelSide, entry: ChannelEntry): void {
     const channel = channelsByChildId.get(childId);
     if (!channel) return;
-    channelsByChildId.set(childId, postToChannel(channel, side, entry));
+    const posted = postToChannel(channel, side, entry);
+    channelsByChildId.set(childId, posted);
+    logger.warn(`[child-channels] posted to ${recipientIdOf(channel, side)}: child ${childId} ${side} seq ${posted[side].nextSeq - 1} by ${entry.author} wakes ${entry.wakes}`);
     syncUnreadFlag(recipientIdOf(channel, side));
     wakeRecipient(childId, side);
   }
@@ -621,10 +630,12 @@ function createChildChannels(runtime: AgentApiRuntime) {
     return findSibling([...channelsByChildId.values()], child.id, target);
   }
 
-  function takeInTurnNotice(sessionId: string): string | null {
-    const { updatedChannels, notices } = takeSessionInTurnNotices([...channelsByChildId.values()], sessionId);
+  function takeInTurnNotice(sessionId: string, { path, via }: InTurnNoticeOrigin): string | null {
+    const quiets = path === 'hook';
+    const { updatedChannels, notices, taken } = takeSessionInTurnNotices([...channelsByChildId.values()], sessionId, { quiets });
     for (const channel of updatedChannels) channelsByChildId.set(channel.childId, channel);
-    syncUnreadFlag(sessionId);
+    for (const { childId, side, seqs } of taken) logger.warn(`[child-channels] in-turn notice to ${sessionId} by ${path} ${via}: child ${childId} ${side} seqs ${seqs.join(',')} ${quiets ? 'quieted' : 'left waking'}`);
+    if (quiets) syncUnreadFlag(sessionId);
     return notices.length === 0 ? null : notices.join('\n');
   }
 
@@ -634,4 +645,4 @@ function createChildChannels(runtime: AgentApiRuntime) {
 type ChildChannels = ReturnType<typeof createChildChannels>;
 
 export { createChildChannels };
-export type { ChildChannels };
+export type { ChildChannels, InTurnNoticeOrigin };

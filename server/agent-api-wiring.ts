@@ -6,7 +6,7 @@ import type { AgentChannel } from './core/child-channel-core.ts';
 import { deliveredValueMasker, maskSecretStrings } from '../shared/secret-patterns.ts';
 import { DEFAULT_TIMER_FNS } from '../shared/timer-deps.ts';
 import type { AgentApiRuntime, AgentApiWiringOptions, AgentVerbHandlers, ChannelLink } from './agent-api/agent-api-context.ts';
-import { createChildChannels } from './agent-api/child-channels.ts';
+import { createChildChannels, type InTurnNoticeOrigin } from './agent-api/child-channels.ts';
 import { createAgentSpawner } from './agent-api/agent-spawn.ts';
 import { createAgentVerbHandlers } from './agent-api/agent-verbs.ts';
 import { createWakeWiring } from './wakes/wake-wiring.ts';
@@ -32,7 +32,7 @@ interface AgentApiPort {
   watchSessionWakes(session: Session): void;
   linkBranchSession(session: Session): void;
   tellParent(childId: string, text: string): boolean;
-  takeInTurnNotice(sessionId: string): string | null;
+  takeInTurnNotice(sessionId: string, origin: InTurnNoticeOrigin): string | null;
   sessionWakes: Pick<WakeWiring, 'pendingWakesBySession' | 'cancelForOperator' | 'scheduleAtLimitReset' | 'alarms' | 'onAlarm' | 'onAlarmsMayHaveChanged' | 'noteBudgetHoldReleased'>;
   operatorRules(): string[];
 }

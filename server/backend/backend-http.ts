@@ -589,7 +589,7 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
       payload,
       hasToolHookContext: adapter?.capabilities.toolHookContext === true,
       promptContextReply: adapter?.promptContextReply ?? null,
-      takeNotice: () => agentApi.takeInTurnNotice(session.id),
+      takeNotice: () => agentApi.takeInTurnNotice(session.id, { path: 'hook', via: event }),
     });
   }
 

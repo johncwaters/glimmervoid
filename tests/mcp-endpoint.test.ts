@@ -809,3 +809,20 @@ test('codemap check ignores pre-existing unallowed mainline imports on touched f
   const newAstroFileCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha });
   assert.ok(newAstroFileCheck.ok && !newAstroFileCheck.isRefusing, JSON.stringify(newAstroFileCheck));
 });
+
+test('an MCP reply shows the in-turn notice of a waking message without quieting it, so the next reply shows it again until the recipient reads', async () => {
+  const { credential, studioBranchCredential } = bootedBackend();
+  const sent = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'send', child: STUDIO_BRANCH_SESSION_ID, text: 'main changed the plan' } }, credential));
+  assert.notEqual(sent.isError, true, JSON.stringify(sent));
+  const noticesOf = (toolReply: Record<string, unknown>) => JSON.stringify(toolReply.content).match(/Run glimmervoid read/g) ?? [];
+
+  const firstReply = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, studioBranchCredential));
+  const secondReply = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, studioBranchCredential));
+  assert.deepEqual([noticesOf(firstReply).length, noticesOf(secondReply).length], [1, 1]);
+  assert.equal(JSON.stringify(secondReply.content).includes('main changed the plan'), false);
+
+  const read = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'read' } }, studioBranchCredential));
+  assert.match(JSON.stringify(read.content), /main changed the plan/);
+  const afterRead = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, studioBranchCredential));
+  assert.equal(noticesOf(afterRead).length, 0);
+});

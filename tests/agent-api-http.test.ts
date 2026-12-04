@@ -2864,7 +2864,7 @@ test('a child held at a permission prompt tells its busy parent at the next tool
 
       replayUntilWaiting(child, fixture);
 
-      const notice = busyFixture.wiring.takeInTurnNotice(busyFixture.parent.id);
+      const notice = busyFixture.wiring.takeInTurnNotice(busyFixture.parent.id, { path: 'hook', via: 'PostToolUse' });
       assert.ok(notice !== null && notice.includes(`glimmervoid read ${child.id}`), `${agent}: the busy parent's next tool boundary carries the notice`);
       assert.equal(notice.includes('probe-approval'), false, `${agent}: the injected notice never carries the held command`);
       const readReply = AgentReadReply.parse((await busyFixture.wiring.handle(busyFixture.parent, 'read', {})).body);
@@ -2898,7 +2898,7 @@ test('a child held at a permission prompt tells its busy parent at the next tool
   }
 });
 
-test('an in-turn notice delivered to a busy child quiets unread so turn end does not wake it a second time, while read still drains the message', async () => {
+test('an in-turn notice shown by an MCP reply leaves the message waking, one delivered by a hook quiets unread so turn end does not wake the child a second time, and read still drains the message', async () => {
   const fixture = wiringFixture();
   try {
     await fixture.spawn(fixture.parent, { prompt: 'long work' });
@@ -2912,10 +2912,12 @@ test('an in-turn notice delivered to a busy child quiets unread so turn end does
     assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [child.id, 'stop', 'and', 'change', 'plan'] })).status, 200);
     assert.equal(childWritten.length, 0, 'no PTY wake line is typed while child is mid-turn');
 
-    const notice = fixture.wiring.takeInTurnNotice(child.id);
+    const mcpNotice = fixture.wiring.takeInTurnNotice(child.id, { path: 'mcp', via: 'whiteboard.whiteboard' });
+    assert.ok(mcpNotice !== null && mcpNotice.includes('glimmervoid read'), 'an MCP reply shows the notice');
+    const notice = fixture.wiring.takeInTurnNotice(child.id, { path: 'hook', via: 'PostToolUse' });
     assert.ok(notice !== null && notice.includes('glimmervoid read'), 'in-turn notice instructs child to read');
     assert.equal(notice.includes('change plan'), false, 'in-turn notice never carries message body');
-    assert.equal(fixture.wiring.takeInTurnNotice(child.id), null, 'in-turn notice is taken at most once');
+    assert.equal(fixture.wiring.takeInTurnNotice(child.id, { path: 'hook', via: 'PostToolUse' }), null, 'a hook takes the in-turn notice at most once');
 
     child.transition('task_complete');
     assert.equal(child.state, STATES.COMPLETE);

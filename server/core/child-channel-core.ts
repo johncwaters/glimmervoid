@@ -218,21 +218,34 @@ function hasWakingUnread(mailbox: Mailbox): boolean {
   return mailbox.unread.some((entry) => entry.wakes);
 }
 
-function takeSessionInTurnNotices(channels: readonly AgentChannel[], sessionId: string): { updatedChannels: AgentChannel[]; notices: string[] } {
+interface TakenInTurnNotice {
+  childId: string;
+  side: ChannelSide;
+  seqs: number[];
+}
+
+function wakingSeqsOf(mailbox: Mailbox): number[] {
+  return mailbox.unread.filter((entry) => entry.wakes).map((entry) => entry.seq);
+}
+
+function wakingSideFor(channel: AgentChannel, sessionId: string): ChannelSide | null {
+  if (channel.childId === sessionId && hasWakingUnread(channel.toChild)) return 'toChild';
+  if (channel.parentId === sessionId && hasWakingUnread(channel.toParent)) return 'toParent';
+  return null;
+}
+
+function takeSessionInTurnNotices(channels: readonly AgentChannel[], sessionId: string, { quiets }: { quiets: boolean }): { updatedChannels: AgentChannel[]; notices: string[]; taken: TakenInTurnNotice[] } {
   const updatedChannels: AgentChannel[] = [];
   const notices: string[] = [];
+  const taken: TakenInTurnNotice[] = [];
   for (const channel of channels) {
-    if (channel.childId === sessionId && hasWakingUnread(channel.toChild)) {
-      notices.push(describeWakeLine(channel, 'toChild'));
-      updatedChannels.push(quietUnread(channel, 'toChild'));
-      continue;
-    }
-    if (channel.parentId === sessionId && hasWakingUnread(channel.toParent)) {
-      notices.push(describeWakeLine(channel, 'toParent'));
-      updatedChannels.push(quietUnread(channel, 'toParent'));
-    }
+    const side = wakingSideFor(channel, sessionId);
+    if (side === null) continue;
+    notices.push(describeWakeLine(channel, side));
+    taken.push({ childId: channel.childId, side, seqs: wakingSeqsOf(channel[side]) });
+    if (quiets) updatedChannels.push(quietUnread(channel, side));
   }
-  return { updatedChannels, notices };
+  return { updatedChannels, notices, taken };
 }
 
 function shouldStopNoteWake(state: SessionState, hasParentRead: boolean): boolean {
