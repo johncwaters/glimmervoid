@@ -121,7 +121,14 @@ export function noteNetworkMark(name: NetworkMarkName) {
   pushMark(currentTimeline, name === 'link' ? ['link', ...readConnectionFacts()].join('-') : name);
 }
 
+const wakeStartListeners: ((hiddenForMs: number) => void)[] = [];
+
+export function onWakeStarted(listener: (hiddenForMs: number) => void) {
+  wakeStartListeners.push(listener);
+}
+
 export function startWakeTimeline(name: 'shown' | 'resumed', hiddenForMs: number) {
+  for (const listener of wakeStartListeners) listener(hiddenForMs);
   if (currentTimeline) {
     noteWakeMark(name);
     return;

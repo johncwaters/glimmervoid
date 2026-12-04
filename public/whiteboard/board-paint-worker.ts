@@ -5,7 +5,7 @@ import { createFlowPainter } from './board-flow-layer.ts';
 import type { FlowPainter } from './board-flow-layer.ts';
 import { BOX_LAYER, LAYER_COUNT } from './board-gl-scene.ts';
 import type { GeometryPart, Rgba } from './board-gl-scene.ts';
-import type { DrawnMedia, PaintCamera, PaintCommand, PaintedBlock, PaintReport, PreviewEntry } from './board-paint-protocol.ts';
+import type { DrawnMedia, PaintCamera, PaintCommand, PaintedBlock, PaintedCanvas, PaintReport, PreviewEntry } from './board-paint-protocol.ts';
 
 interface PaintEntry {
   parts: GeometryPart[];
@@ -21,8 +21,6 @@ interface WorkerCanvases {
   decorationContext: OffscreenCanvasRenderingContext2D;
   flowPainter: FlowPainter;
 }
-
-type PaintedCanvas = 'board' | 'decorations' | 'flow';
 
 interface TintedBlock {
   raster: Uint8Array;
@@ -205,7 +203,7 @@ function reportPainted(): void {
   const reportKey = `${report.drawnElements}:${report.drawnBlocks}:${report.mediaTextures}`;
   if (reportKey === lastReportKey) return;
   lastReportKey = reportKey;
-  self.postMessage(report);
+  postReport(report);
 }
 
 function paintFrame(nowMs: number): void {
@@ -260,12 +258,23 @@ function adoptCanvases(command: Extract<PaintCommand, { kind: 'canvases' }>): vo
   const decorationContext = command.decorations.getContext('2d');
   if (!boardContext || !decorationContext) return;
   canvases = { board: command.board, boardContext, decorations: command.decorations, decorationContext, flowPainter: createFlowPainter(command.flow) };
-  command.board.addEventListener('contextrestored', () => {
-    tintedBlocks.clear();
-    markAllDirty();
-  });
-  command.decorations.addEventListener('contextrestored', markAllDirty);
-  command.flow.addEventListener('contextrestored', markAllDirty);
+  const surfaceByName: [PaintedCanvas, OffscreenCanvas][] = [['board', command.board], ['decorations', command.decorations], ['flow', command.flow]];
+  for (const [canvasName, surface] of surfaceByName) {
+    for (const event of ['contextlost', 'contextrestored'] as const) {
+      surface.addEventListener(event, () => noteContextEvent(canvasName, event));
+    }
+  }
+}
+
+function noteContextEvent(canvasName: PaintedCanvas, event: 'contextlost' | 'contextrestored'): void {
+  postReport({ kind: 'canvas-event', canvas: canvasName, event });
+  if (event === 'contextlost') return;
+  if (canvasName === 'board') tintedBlocks.clear();
+  markAllDirty();
+}
+
+function postReport(report: PaintReport): void {
+  self.postMessage(report);
 }
 
 function adoptScene(command: Extract<PaintCommand, { kind: 'scene' }>): void {
@@ -368,7 +377,17 @@ function apply(command: PaintCommand): void {
       clearAll();
       markAllDirty();
       return;
+    case 'probe':
+      postReport({ kind: 'probe-reply', probeId: command.probeId, canvasWidth: canvases?.board.width ?? 0, canvasHeight: canvases?.board.height ?? 0, isFramePending: frameRequest !== null });
+      return;
   }
+}
+
+for (const failure of ['error', 'unhandledrejection'] as const) {
+  self.addEventListener(failure, (event: ErrorEvent | PromiseRejectionEvent) => {
+    const detail = event instanceof ErrorEvent ? `${event.message} at ${event.filename}:${event.lineno}` : String(event.reason);
+    postReport({ kind: 'worker-error', message: `${failure}: ${detail}`.slice(0, 400) });
+  });
 }
 
 self.addEventListener('message', (event: MessageEvent<PaintCommand>) => {

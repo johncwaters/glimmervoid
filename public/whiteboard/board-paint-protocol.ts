@@ -47,13 +47,15 @@ type PaintCommand =
   | { kind: 'flows'; wires: FlowWire[]; isMotionReduced: boolean }
   | { kind: 'media'; href: string; bitmap: ImageBitmap }
   | { kind: 'media-dropped'; hrefs: string[] }
-  | { kind: 'clear' };
+  | { kind: 'clear' }
+  | { kind: 'probe'; probeId: number };
 
-interface PaintReport {
-  kind: 'painted';
-  drawnElements: number;
-  drawnBlocks: number;
-  mediaTextures: number;
-}
+type PaintedCanvas = 'board' | 'decorations' | 'flow';
 
-export type { DrawnMedia, PaintCamera, PaintCommand, PaintedBlock, PaintedGeometry, PaintReport, PreviewEntry };
+type PaintReport =
+  | { kind: 'painted'; drawnElements: number; drawnBlocks: number; mediaTextures: number }
+  | { kind: 'canvas-event'; canvas: PaintedCanvas; event: 'contextlost' | 'contextrestored' }
+  | { kind: 'worker-error'; message: string }
+  | { kind: 'probe-reply'; probeId: number; canvasWidth: number; canvasHeight: number; isFramePending: boolean };
+
+export type { DrawnMedia, PaintCamera, PaintCommand, PaintedBlock, PaintedCanvas, PaintedGeometry, PaintReport, PreviewEntry };

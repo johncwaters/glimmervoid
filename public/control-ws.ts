@@ -1,5 +1,5 @@
 import { clock } from '#shared/clock.ts';
-import { FORGOTTEN_RESEND_SCOPE } from '#shared/contracts/control/control-fields.ts';
+import { CLIENT_LOG_SCOPE_MAX_CHARS, CLIENT_LOG_TEXT_MAX_CHARS, FORGOTTEN_RESEND_SCOPE } from '#shared/contracts/control/control-fields.ts';
 import { nextReconnectDelayMs } from './reconnect-backoff.ts';
 import { createHandshakeRace } from './handshake-race-core.ts';
 import { buildWebSocketUrl } from './ws-url-core.ts';
@@ -325,6 +325,7 @@ const localClient = createControlClient({
     clientLogReporter.flushUnsent();
     noticeTelemetryReporter.flushUnsent();
     dashboardTelemetrySender.flushUnsent();
+    everyLogLineSender.flushUnsent();
     if (lastStudioShownFrame?.isShown) localClient.send(lastStudioShownFrame);
   },
 });
@@ -352,6 +353,7 @@ export function sendControlMsg(msg: Record<string, unknown>): boolean {
 const clientLogReporter = createClientLogReporter(localClient.send);
 const noticeTelemetryReporter = createNoticeTelemetryReporter(localClient.send);
 const dashboardTelemetrySender = createHoldingSender(localClient.send);
+const everyLogLineSender = createHoldingSender(localClient.send);
 
 type DashboardTelemetryEvent = Exclude<(typeof DASHBOARD_TELEMETRY_EVENTS)[number], 'notice_shown'>;
 
@@ -366,6 +368,11 @@ export function readLastAdoptedHandshake(): AdoptedHandshake | null {
 export function reportToServerLog(scope: string, text: string): void {
   console.warn(`[${scope}] ${text}`);
   clientLogReporter.report(scope, text);
+}
+
+export function reportEveryLineToServerLog(scope: string, text: string): void {
+  console.warn(`[${scope}] ${text}`);
+  everyLogLineSender.sendOrHold({ type: 'client-log', scope: scope.slice(0, CLIENT_LOG_SCOPE_MAX_CHARS), text: text.slice(0, CLIENT_LOG_TEXT_MAX_CHARS) });
 }
 
 export function reportStudioShown(isShown: boolean): void {

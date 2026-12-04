@@ -154,7 +154,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/session-card/touch-scroll.ts': { el: 0, addEventListener: 5 },
     'public/session-card/webgl-pool.ts': { el: 0, addEventListener: 1 },
     'public/whiteboard/board-gl-renderer.ts': { el: 0, addEventListener: 2 },
-    'public/whiteboard/board-paint-worker.ts': { el: 0, addEventListener: 4 },
+    'public/whiteboard/board-paint-worker.ts': { el: 0, addEventListener: 3 },
   },
 };
 

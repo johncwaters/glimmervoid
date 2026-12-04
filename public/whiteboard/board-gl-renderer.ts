@@ -21,6 +21,8 @@ import { FANNED_STACK_SPREAD, STACK_FAN_MS, STACK_MOTION_MS, easedProgress, move
 import { STACK_SPREAD } from '#shared/whiteboard-layout-core.ts';
 import type { StackMove } from './stack-motion-core.ts';
 import { prefersReducedMotion } from '../attention-banner.ts';
+import { reportEveryLineToServerLog, reportToServerLog } from '../control-ws.ts';
+import { onWakeStarted } from '../wake-timeline.ts';
 import type { DrawnMedia, PaintCommand, PaintedGeometry, PaintReport, PreviewEntry } from './board-paint-protocol.ts';
 
 interface Camera {
@@ -109,6 +111,7 @@ const GRID_HIDDEN_PITCH_PX = 8;
 const GRID_FULL_PITCH_PX = 16;
 const GATHER_MARGIN_FACTOR = 0.75;
 const LOD_STEPS_PER_OCTAVE = 4;
+const WAKE_PROBE_TIMEOUT_MS = 2000;
 const HIT_TOLERANCE_PX = 7;
 const FRAME_EDGE_TOLERANCE_PX = 6;
 
@@ -949,10 +952,49 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
     requestDraw();
   });
 
+  let nextProbeId = 1;
+  let pendingWakeProbe: { probeId: number; hiddenSeconds: number; timeoutId: ReturnType<typeof setTimeout> } | null = null;
+
+  function boardStateText(): string {
+    const { width, height } = canvasSizeOf();
+    return `view ${Math.round(width)}x${Math.round(height)}, drawn ${canvas.dataset.drawnElements ?? 'none'}, camera ${camera.x.toFixed(1)},${camera.y.toFixed(1)},${camera.scale.toFixed(4)}`;
+  }
+
+  function finishWakeProbe(workerText: string): void {
+    if (!pendingWakeProbe) return;
+    clearTimeout(pendingWakeProbe.timeoutId);
+    reportEveryLineToServerLog('board', `wake: hidden ${pendingWakeProbe.hiddenSeconds} s, ${boardStateText()}, worker ${workerText}`);
+    pendingWakeProbe = null;
+  }
+
+  onWakeStarted((hiddenForMs) => {
+    if (!canvas.isConnected || canvas.clientWidth === 0) return;
+    finishWakeProbe('superseded by a later wake');
+    const probeId = nextProbeId;
+    nextProbeId += 1;
+    pendingWakeProbe = { probeId, hiddenSeconds: Math.round(hiddenForMs / 1000), timeoutId: setTimeout(() => finishWakeProbe(`no reply in ${WAKE_PROBE_TIMEOUT_MS / 1000} s`), WAKE_PROBE_TIMEOUT_MS) };
+    postPaint({ kind: 'probe', probeId });
+  });
+
   paintWorker.addEventListener('message', (event: MessageEvent<PaintReport>) => {
-    canvas.dataset.drawnElements = String(event.data.drawnElements);
-    canvas.dataset.drawnBlocks = String(event.data.drawnBlocks);
-    canvas.dataset.mediaTextures = String(event.data.mediaTextures);
+    const report = event.data;
+    switch (report.kind) {
+      case 'painted':
+        canvas.dataset.drawnElements = String(report.drawnElements);
+        canvas.dataset.drawnBlocks = String(report.drawnBlocks);
+        canvas.dataset.mediaTextures = String(report.mediaTextures);
+        return;
+      case 'canvas-event':
+        reportToServerLog('board', `${report.canvas} canvas ${report.event}; ${boardStateText()}`);
+        return;
+      case 'worker-error':
+        reportToServerLog('board', `paint worker ${report.message}; ${boardStateText()}`);
+        return;
+      case 'probe-reply':
+        if (pendingWakeProbe?.probeId !== report.probeId) return;
+        finishWakeProbe(`canvas ${report.canvasWidth}x${report.canvasHeight}, frame ${report.isFramePending ? 'pending' : 'idle'}`);
+        return;
+    }
   });
   reducedMotion.addEventListener('change', syncFlowLayer);
   canvasResizeObserver.observe(canvas);
@@ -973,6 +1015,7 @@ export function createBoardRenderer(options: RendererOptions): BoardRenderer {
       paintElements(elements);
     },
     setCamera: (nextCamera) => {
+      if (![nextCamera.x, nextCamera.y, nextCamera.scale].every(Number.isFinite) || nextCamera.scale <= 0) reportToServerLog('board', `bad camera ${nextCamera.x},${nextCamera.y},${nextCamera.scale}`);
       camera = nextCamera;
       placeGrid();
       reportView();
