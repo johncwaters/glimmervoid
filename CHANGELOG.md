@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Routine dependency updates.** Sane YOLO's risky-command catcher is now `cc-safety-net` 2.8.3, which no longer hangs on a path that links to itself. The Changes diff uses `@pierre/diffs` 1.7.2, which shows a line longer than 1,000 characters cut short with a button to show all of it. Board sheets use `@revolist/revogrid` 4.32.1 and file locks use `fs-native-extensions` 1.5.5. The build tools move too: `vite` 8.4.0, `@yao-pkg/pkg` 6.26.0 for the standalone app, `@biomejs/biome` 2.6.9, `@types/node` 26.6.11 and `@posthog/coherence` 1.15.1.
+
 ### Fixed
 
 - `glimmervoid doctor` shows the npm and pnpm global bin rows only on an npm install, so the standalone app, Homebrew and a clone no longer read NO about a folder they never use. When node-pty fails to load, an npx install is told to rebuild it inside its own npx folder instead of the global install, and a clone or npm install gets only the command that fits it.
