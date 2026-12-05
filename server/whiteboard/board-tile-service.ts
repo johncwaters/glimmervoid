@@ -4,7 +4,7 @@ import type { UnsentServerMessageOf } from '../../shared/contracts/control-messa
 import type { LaidOutMedia, Rect } from '../../shared/whiteboard-layout-core.ts';
 import type { PictureOptions } from '../../mcp/core/board-reading.ts';
 import type { Author, PinPositions } from '../../shared/contracts/whiteboard-ops-core.ts';
-import { OPERATOR_AUTHOR } from '../../shared/contracts/whiteboard-ops-core.ts';
+import { CODEMAP_AUTHOR, OPERATOR_AUTHOR } from '../../shared/contracts/whiteboard-ops-core.ts';
 import { AGENT_CHANGE_BOXES_MAX } from '../../shared/contracts/control/whiteboard-messages.ts';
 import type { AgentChange } from '../../shared/contracts/control/whiteboard-messages.ts';
 import { backdropOfBoard, tileIdOf, tileKeysFor } from '../../shared/contracts/whiteboard-tile-core.ts';
@@ -236,7 +236,7 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
   }
 
   async function agentChangeOf(board: Board, changes: readonly ChangedElement[], author: Author | null): Promise<AgentChange | null> {
-    if (!author || author.id === OPERATOR_AUTHOR.id) return null;
+    if (!author || author.id === OPERATOR_AUTHOR.id || author.id === CODEMAP_AUTHOR.id) return null;
     const changedBoxes = changes.flatMap(({ after }) => (after?.kind === 'box' ? [after] : [])).slice(0, AGENT_CHANGE_BOXES_MAX);
     if (changedBoxes.length === 0) return null;
     const pins = await pinPositionsOf(board, changedBoxes.map((box) => box.id));
