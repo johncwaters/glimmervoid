@@ -12,15 +12,20 @@ export function startQuietVoidPainter(host: HTMLElement, canvas: HTMLCanvasEleme
   const worker = new Worker(new URL('./quiet-void-worker.ts', import.meta.url), { type: 'module', name: 'quiet-void' });
   const post = (message: QuietVoidMessage, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
   let hasStarted = false;
+  let isShown = false;
+  worker.onmessage = (event: MessageEvent<unknown>) => {
+    if (event.data === 'painted' && isShown) host.dataset.painted = '';
+  };
   const stopThemeListener = onThemeShown(() => post({ kind: 'theme', tokens: readThemeTokens() }));
   const resizeObserver = new ResizeObserver(([entry]) => {
     if (!host.isConnected) return;
     if (!hasStarted) startWorker();
     const cssWidth = entry?.contentRect.width ?? 0;
     const cssHeight = entry?.contentRect.height ?? 0;
-    const hasArea = cssWidth > 0 && cssHeight > 0;
-    if (hasArea) placeCanvas(cssWidth, cssHeight);
-    post({ kind: 'run', isRunning: hasArea });
+    isShown = cssWidth > 0 && cssHeight > 0;
+    if (!isShown) delete host.dataset.painted;
+    if (isShown) placeCanvas(cssWidth, cssHeight);
+    post({ kind: 'run', isRunning: isShown });
   });
   function startWorker() {
     hasStarted = true;

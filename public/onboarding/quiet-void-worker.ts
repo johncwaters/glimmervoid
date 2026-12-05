@@ -56,6 +56,7 @@ function resize(width: number, height: number) {
   surface.width = width;
   surface.height = height;
   repaintBase(width, height);
+  self.postMessage('painted');
 }
 
 self.onmessage = (event: MessageEvent<QuietVoidMessage>) => {

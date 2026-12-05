@@ -27,4 +27,15 @@
 .quiet-void canvas {
   position: absolute;
   image-rendering: pixelated;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .quiet-void canvas {
+    transition: opacity 600ms ease-out;
+  }
+}
+
+.quiet-void[data-painted] canvas {
+  opacity: 1;
 }
