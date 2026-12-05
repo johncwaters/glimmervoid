@@ -41,7 +41,7 @@ import type { AskCards } from './ask-card.ts';
 import { createAgentMarks } from './AgentMarks.tsx';
 import type { AgentMarksHandle } from './AgentMarks.tsx';
 import { restPointAbove, rosterOf, sessionStateOf, shownTintsOf, tierByBoxIdOf } from './agent-marks-core.ts';
-import type { AgentRow, AgentSource } from './agent-marks-core.ts';
+import type { AgentRow, AgentSource, MessageSender } from './agent-marks-core.ts';
 import { NO_WIRE_GRAPH } from '../whiteboard/wire-paths-core.ts';
 import { mountInspectorIsland } from './Inspector.tsx';
 import type { InspectorHandle, InspectorModel } from './Inspector.tsx';
@@ -97,6 +97,7 @@ interface SessionWatch {
   turnOpenedAts: number[];
   waits: AgentWaits;
   stopOutboxWatch: () => void;
+  hasLoadedHistory: boolean;
 }
 
 interface ViewParts {
@@ -277,7 +278,12 @@ function openWatch(sessionId: string): SessionWatch {
     stopOutboxWatch: watchChatOutbox(sessionId, () => {
       if (isActive) paintPresence();
     }),
+    hasLoadedHistory: false,
   };
+  watch.feed.whenCaughtUp(() => {
+    watch.hasLoadedHistory = true;
+    paintPresence();
+  });
   return watch;
 }
 
@@ -576,8 +582,16 @@ function inspectorPresencesOf(): Map<string, InspectorPresence> {
   ]));
 }
 
+function messagesSentBy(sessionId: string, watch: SessionWatch): AgentMessage[] {
+  return watch.presence.sentMessages.map((message) => ({ fromSessionId: sessionId, toSessionId: message.toSessionId, at: message.at }));
+}
+
 function agentMessagesOf(): AgentMessage[] {
-  return [...watchBySessionId].flatMap(([sessionId, watch]) => watch.presence.sentMessages.map((message) => ({ fromSessionId: sessionId, toSessionId: message.toSessionId, at: message.at })));
+  return [...watchBySessionId].flatMap(([sessionId, watch]) => messagesSentBy(sessionId, watch));
+}
+
+function messageSendersOf(): MessageSender[] {
+  return [...watchBySessionId].flatMap(([sessionId, watch]) => watch.hasLoadedHistory ? [{ sessionId, messages: messagesSentBy(sessionId, watch) }] : []);
 }
 
 function inspectorModelOf(roster: readonly AgentRow[], agentId: string | null): InspectorModel | null {
@@ -633,6 +647,7 @@ function paintAgentMarks(tiled: ReturnType<typeof tiledBoardOf>, roster: readonl
     places: { boxRectOf: shownBoundsOf, restPoint: restPointAbove(tiled?.layout.plan?.titleAt ?? null, shownMapBoundsOfBoard(board, boundsOfHostBox)) },
     wireGraph: tiled?.wireGraph() ?? NO_WIRE_GRAPH,
     selectedAgentId,
+    messageSenders: messageSendersOf(),
   });
 }
 

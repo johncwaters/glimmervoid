@@ -631,6 +631,10 @@ const PLANTED_RESET_PROMPT = 'harness presence reset';
 const MARK_CHAIN_MAX_MS = 2000;
 const MARK_FRAME_SLACK_MS = 100;
 const STUDIO_MAP_SHOT_PATH = process.env.GLIMMERVOID_STUDIO_MAP_SHOT ?? null;
+const STUDIO_PULSE_SHOT_PATH = process.env.GLIMMERVOID_STUDIO_PULSE_SHOT ?? null;
+const PULSE_SHOT_WAIT_MS = 3000;
+const PULSE_SHOT_MARGIN_PX = 120;
+const PulseLog = z.array(z.object({ atMs: z.number(), event: z.enum(['pulse', 'ping']), agentId: z.string() }));
 const TraceReply = z.looseObject({ type: z.literal('session-trace-response'), id: z.string(), records: z.array(z.looseObject({ vendorSessionId: z.string() })) });
 const MarkPhaseLog = z.array(z.object({ atMs: z.number(), agentId: z.string(), phase: z.string() }));
 
@@ -840,6 +844,117 @@ async function verifyRestingMarkLeavesForLiveWork(page: Page, root: Locator, pla
   await verifyBranchMarkRestsOnItsStep(page, root, branchSessionId);
 }
 
+async function recordPulses(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const pulseLog: { atMs: number; event: 'pulse' | 'ping'; agentId: string }[] = [];
+    Reflect.set(window, 'harnessPulseLog', pulseLog);
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        const isPing = mutation.type === 'attributes' && mutation.target instanceof Element && mutation.target.hasAttribute('data-pinged');
+        if (isPing && mutation.target instanceof Element) pulseLog.push({ atMs: performance.now(), event: 'ping', agentId: mutation.target.getAttribute('data-agent-id') ?? '' });
+        for (const added of mutation.addedNodes) {
+          if (added instanceof Element && added.matches('.bs-pulse')) pulseLog.push({ atMs: performance.now(), event: 'pulse', agentId: '' });
+        }
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-pinged'] });
+  });
+}
+
+async function pulseLogOf(page: Page): Promise<z.infer<typeof PulseLog>> {
+  return PulseLog.parse(await page.evaluate(() => Reflect.get(window, 'harnessPulseLog') ?? []));
+}
+
+function agentMessageRecordOf(vendorSessionId: string, toSessionId: string, sentAt: number): Record<string, unknown> {
+  return { ts: sentAt, uuid: null, parentUuid: null, vendorSessionId, kind: 'agent-message', toSessionId, direction: 'toParent' };
+}
+
+async function plantLiveRecords(plantedRoute: PlantedTraceRoute, sessionId: string, plantedRecordsOf: (vendorSessionId: string) => Record<string, unknown>[]): Promise<void> {
+  plantedRoute.plantInLiveReplies({ sessionId, plantedRecordsOf });
+  plantedRoute.announceTraceChanged(sessionId);
+  await pollFor('the harness to plant live records in the running turn', BOARD_SESSION_TIMEOUT_MS, async () => plantedRoute.livePlantCount() > 0 ? true : null);
+}
+
+async function dimmedAgentIdsOf(root: Locator): Promise<string[]> {
+  return root.locator('.bs-mark[data-dimmed]').evaluateAll((marks) => marks.map((mark) => mark.getAttribute('data-agent-id') ?? ''));
+}
+
+async function verifyPipsLineageAndMessagePulse(page: Page, root: Locator, plantedRoute: PlantedTraceRoute, branchSessionId: string, branchWorkingDirectory: string, filePaths: readonly [string, string], recordBaseOf: (vendorSessionId: string) => Record<string, unknown>): Promise<void> {
+  const orchestratorId = await orchestratorIdOf(root);
+  const [firstSubagentId, secondSubagentId] = ['harness-sub-a', 'harness-sub-b'].map((subagentId) => `${branchSessionId}/${subagentId}`) as [string, string];
+  await recordMarkPhases(page);
+  await recordPulses(page);
+  await controlReplyOf(page, 'chat-send', { id: branchSessionId, text: 'work', attachments: [] });
+  await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-state="RUNNING"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const sentAt = Date.now();
+  await plantLiveRecords(plantedRoute, branchSessionId, (vendorSessionId) => [
+    ...filePaths.map((filePath, index) => ({ ...recordBaseOf(vendorSessionId), toolUseId: `harness-sub-read-${index}`, agentId: index === 0 ? 'harness-sub-a' : 'harness-sub-b', name: 'Read', input: null, toolKind: 'read', locations: [{ path: `${branchWorkingDirectory}/${filePath}` }] })),
+    agentMessageRecordOf(vendorSessionId, orchestratorId, sentAt),
+  ]);
+  const firstSubagentMark = root.locator(`.bs-mark[data-kind="subagent"][data-agent-id="${firstSubagentId}"]`);
+  const secondSubagentMark = root.locator(`.bs-mark[data-kind="subagent"][data-agent-id="${secondSubagentId}"]`);
+  await firstSubagentMark.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await secondSubagentMark.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  if (STUDIO_PULSE_SHOT_PATH !== null) {
+    await root.locator('.bs-pulse').first().waitFor({ timeout: PULSE_SHOT_WAIT_MS }).catch(() => undefined);
+    const markBounds = await root.locator('.bs-mark').evaluateAll((marks) => marks.map((mark) => mark.getBoundingClientRect()).map(({ left, top, right, bottom }) => ({ left, top, right, bottom })));
+    const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    const left = Math.max(0, Math.min(...markBounds.map((bounds) => bounds.left)) - PULSE_SHOT_MARGIN_PX);
+    const top = Math.max(0, Math.min(...markBounds.map((bounds) => bounds.top)) - PULSE_SHOT_MARGIN_PX);
+    const right = Math.min(viewport.width, Math.max(...markBounds.map((bounds) => bounds.right)) + PULSE_SHOT_MARGIN_PX);
+    const bottom = Math.min(viewport.height, Math.max(...markBounds.map((bounds) => bounds.bottom)) + PULSE_SHOT_MARGIN_PX);
+    await page.screenshot({ path: STUDIO_PULSE_SHOT_PATH, clip: { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) } });
+  }
+  const pulseLog = await pollFor('the Orchestrator to ping when a message from its branch arrives', BOARD_SESSION_TIMEOUT_MS, async () => {
+    const loggedPulses = await pulseLogOf(page);
+    return loggedPulses.some((entry) => entry.event === 'ping' && entry.agentId === orchestratorId) ? loggedPulses : null;
+  });
+  const pulseAt = pulseLog.find((entry) => entry.event === 'pulse')?.atMs;
+  const pingAt = pulseLog.find((entry) => entry.event === 'ping' && entry.agentId === orchestratorId)?.atMs;
+  assert.ok(pulseAt !== undefined && pingAt !== undefined && pingAt >= pulseAt, `a message travels as a pulse before its receiver pings (${JSON.stringify(pulseLog)})`);
+  await root.locator('.bs-pulse').first().waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  const branchPips = await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"] .bs-mark-pip`).evaluateAll((pips) => pips.map((pip) => pip.getAttribute('data-state')));
+  assert.deepEqual(branchPips, ['RUNNING', 'RUNNING'], 'a branch with two live subagents shows two pips in their state color');
+  const orchestratorPips = await root.locator(`.bs-mark[data-agent-id="${orchestratorId}"] .bs-mark-pip`).evaluateAll((pips) => pips.map((pip) => pip.getAttribute('data-state')));
+  assert.ok(orchestratorPips.includes('RUNNING'), `the Orchestrator shows a pip for its working branch (${JSON.stringify(orchestratorPips)})`);
+  const assertLineageDim = async (reason: string) => {
+    const dimmedAgentIds = await dimmedAgentIdsOf(root);
+    const lineageIds = [firstSubagentId, branchSessionId, orchestratorId];
+    assert.ok(dimmedAgentIds.includes(secondSubagentId) && lineageIds.every((agentId) => !dimmedAgentIds.includes(agentId)), `${reason} (dimmed ${JSON.stringify(dimmedAgentIds)})`);
+  };
+  await closeInspector(root);
+  await firstSubagentMark.hover();
+  await assertLineageDim('hovering a subagent dims its sibling and keeps its session and the Orchestrator lit');
+  await page.mouse.move(0, 0);
+  assert.deepEqual(await dimmedAgentIdsOf(root), [], 'leaving a mark with none picked undims every mark');
+  await firstSubagentMark.click();
+  await page.mouse.move(0, 0);
+  await assertLineageDim('a picked subagent keeps the marks outside its lineage dimmed');
+  await closeInspector(root);
+  await plantLiveRecords(plantedRoute, branchSessionId, (vendorSessionId) => [{ ...recordBaseOf(vendorSessionId), kind: 'subagent', phase: 'stop', subagentId: 'harness-sub-b', subagentType: null, task: null }]);
+  await secondSubagentMark.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.ok((await markPhasesOf(page, secondSubagentId)).some((entry) => entry.phase === 'travelling'), 'a subagent that stops mid-turn travels back into its session before it leaves');
+  assert.equal(await firstSubagentMark.count(), 1, 'a sibling subagent still working stays out on its box');
+  const pipsAfterStop = await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"] .bs-mark-pip`).evaluateAll((pips) => pips.map((pip) => pip.getAttribute('data-state')));
+  assert.deepEqual(pipsAfterStop, ['RUNNING'], 'a subagent that stops mid-turn drops its pip from its session');
+  plantedRoute.plantInLiveReplies(null);
+  await stopAgentTurn(page, branchSessionId);
+  await firstSubagentMark.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.ok((await markPhasesOf(page, firstSubagentId)).some((entry) => entry.phase === 'travelling'), 'a stopped subagent travels back into its session before it leaves');
+  await verifyBranchMarkRestsOnItsStep(page, root, branchSessionId);
+}
+
+async function verifyReducedMotionMessagePings(page: Page, root: Locator, plantedRoute: PlantedTraceRoute, branchSessionId: string): Promise<void> {
+  const orchestratorId = await orchestratorIdOf(root);
+  await recordPulses(page);
+  await controlReplyOf(page, 'chat-send', { id: branchSessionId, text: 'work', attachments: [] });
+  await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-state="RUNNING"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const sentAt = Date.now();
+  await plantLiveRecords(plantedRoute, branchSessionId, (vendorSessionId) => [agentMessageRecordOf(vendorSessionId, orchestratorId, sentAt)]);
+  await pollFor('the receiver to ping under reduced motion', BOARD_SESSION_TIMEOUT_MS, async () => (await pulseLogOf(page)).some((entry) => entry.event === 'ping' && entry.agentId === orchestratorId) ? true : null);
+  assert.deepEqual((await pulseLogOf(page)).filter((entry) => entry.event === 'pulse'), [], 'under reduced motion a message lands without a travelling pulse');
+  plantedRoute.plantInLiveReplies(null);
+}
+
 async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): Promise<void> {
   verifyShellCommandPresenceCases();
   const branchMark = root.locator('.bs-mark[data-kind="branch"]').first();
@@ -904,10 +1019,10 @@ async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): 
   assertTravelledWithinChain(await markPhasesOf(page, branchSessionId), 'resting', `the branch mark travels home from the box of ${editedPath} when its turn ends`);
   assert.deepEqual(await editedTiersNow(), [], `the box of ${editedPath} untints once the branch turn ends`);
   await verifyRestingMarkLeavesForLiveWork(page, root, plantedRoute, branchSessionId, readPath, recordBaseOf);
+  await verifyPipsLineageAndMessagePulse(page, root, plantedRoute, branchSessionId, branchWorkingDirectory, [readPath, editedPath], recordBaseOf);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await recordMarkPhases(page);
-  await controlReplyOf(page, 'chat-send', { id: branchSessionId, text: 'work', attachments: [] });
-  await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-state="RUNNING"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await verifyReducedMotionMessagePings(page, root, plantedRoute, branchSessionId);
   await stopAgentTurn(page, branchSessionId);
   await verifyBranchMarkRestsOnItsStep(page, root, branchSessionId);
   assert.deepEqual((await markPhasesOf(page, branchSessionId)).filter((entry) => entry.phase === 'travelling'), [], 'under reduced motion a mark never shows travelling');
