@@ -357,7 +357,6 @@ async function handlePrompt(id: JsonRpcId, command: string): Promise<void> {
       toolCall: {
         toolCallId: `toolu_${randomUUID().replaceAll('-', '')}`,
         title: 'Fetch the rollout notes',
-        kind: 'fetch',
         status: 'pending',
         rawInput: { url: 'https://example.invalid/rollout-notes' },
       },
