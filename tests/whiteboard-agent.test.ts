@@ -387,7 +387,10 @@ test('a dashboard viewing one region of a board past the incremental layout floo
 
     const movedIn = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'far', fields: { place: { at: { x: 400, y: 300 } } } }] });
     assert.equal(movedIn.status, 200);
-    assert.match(String(movedIn.body.note), new RegExp(`end your message to the operator with http://localhost:${boundPort(running().server)}/#board/${boardId} `));
+    const boardLinkSentence = new RegExp(`end your message to the operator about this board with http://localhost:${boundPort(running().server)}/#board/${boardId} `);
+    assert.match(String(movedIn.body.boardLinkNote), boardLinkSentence);
+    const readByAnotherAgent = await whiteboard(BUILDER_ID, { sub: 'get', board: boardId });
+    assert.match(String(readByAnotherAgent.body.boardLinkNote), boardLinkSentence);
     const moveDiff = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === operatorDiff.toVersion, 'the move diff');
     assert.deepEqual(moveDiff.diff?.changed.map((painted) => [painted.element.id, painted.element.x]), [['far', 400]]);
     await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === movedIn.body.version, 'the move agent change');

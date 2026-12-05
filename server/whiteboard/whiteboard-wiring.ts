@@ -1135,13 +1135,21 @@ function createWhiteboardWiring({
   }
 
   function boardLinkSentenceOf(boardId: string): string {
-    return dashboardPort === null ? '' : `; end your message to the operator with ${boardLinkUrl(dashboardPort(), boardId)} so they can jump to it`;
+    return dashboardPort === null ? '' : `end your message to the operator about this board with ${boardLinkUrl(dashboardPort(), boardId)} so they can jump to it`;
   }
 
   function withBoardLink(reply: WhiteboardReply, boardId: string): WhiteboardReply {
     const linkSentence = boardLinkSentenceOf(boardId);
-    if (!linkSentence || !reply.body.ok || !('version' in reply.body) || 'elements' in reply.body) return reply;
-    return { ...reply, body: { ...reply.body, note: `board changed${linkSentence}` } };
+    const { body } = reply;
+    if (!linkSentence || !body.ok) return reply;
+    const isBoardReply = 'board' in body || ('version' in body && !('elements' in body));
+    if (!isBoardReply) return reply;
+    return { ...reply, body: { ...body, boardLinkNote: linkSentence } };
+  }
+
+  function withLinkToItsBoard(reply: WhiteboardReply): WhiteboardReply {
+    if (!reply.body.ok || !('board' in reply.body)) return reply;
+    return withBoardLink(reply, reply.body.board.id);
   }
 
   async function reviewedPut(boardId: string, ops: readonly Op[], author: Author, { isAgentWritten }: { isAgentWritten: boolean }): Promise<WhiteboardReply> {
@@ -1865,7 +1873,7 @@ function createWhiteboardWiring({
       if (unreadRefusal) return { ok: false, reply: refusal(409, `${unreadRefusal}, so nothing changed`) };
       const { board } = applied.record;
       const linkNote = card.media.link ? `, linked to ${card.media.link.path}: the card follows every change to that file live, and an operator save writes it` : '';
-      const note = withUnloadedNote(`${isUpdate ? 'updated' : 'showed'} ${card.title} ${isUpdate ? 'in place in' : 'as'} box ${boxId} on board "${board.title}" (${board.id})${linkNote}, where the operator sees it; show the same file again to update this card, or change it with whiteboard put${boardLinkSentenceOf(board.id)}`, unloaded);
+      const note = withUnloadedNote(`${isUpdate ? 'updated' : 'showed'} ${card.title} ${isUpdate ? 'in place in' : 'as'} box ${boxId} on board "${board.title}" (${board.id})${linkNote}, where the operator sees it; show the same file again to update this card, or change it with whiteboard put`, unloaded);
       return { ok: true, record: applied.record, reply: { status: 200, body: { ok: true, board: summaryOf(applied.record, now()), note } }, patch: applied.patch, staged: applied.staged };
     });
   }
@@ -2075,9 +2083,9 @@ function createWhiteboardWiring({
 
   async function handleAgent(caller: WhiteboardCaller, request: BoardAgentRequest): Promise<WhiteboardReply> {
     await loaded;
-    if (request.sub === 'new') return createUnlessOnBoard(caller, request.title);
+    if (request.sub === 'new') return withLinkToItsBoard(await createUnlessOnBoard(caller, request.title));
     if (request.sub === 'attach') return attachMedia(caller, request.path);
-    if (request.sub === 'show') return showOnBoard(caller, request.path, request.caption?.trim() || null, request.link === true, request.near ?? null);
+    if (request.sub === 'show') return withLinkToItsBoard(await showOnBoard(caller, request.path, request.caption?.trim() || null, request.link === true, request.near ?? null));
     if (request.sub === 'import') return importBoardForAgent(caller, request.path);
     if (request.sub === 'list') {
       const nowMs = now();
@@ -2090,9 +2098,9 @@ function createWhiteboardWiring({
     if (request.sub !== 'delete') await adoptIfUnfiled(found.boardId, caller.project);
     const author: Author = { id: caller.id, name: caller.name };
     switch (request.sub) {
-      case 'connect': return connectBoard(found.boardId, caller.id, caller.project);
+      case 'connect': return withBoardLink(await connectBoard(found.boardId, caller.id, caller.project), found.boardId);
       case 'disconnect': return disconnectBoard(found.boardId, caller.id);
-      case 'get': return readBoard(found.boardId, caller.id, request);
+      case 'get': return withBoardLink(await readBoard(found.boardId, caller.id, request), found.boardId);
       case 'query': return queryBoard(found.boardId, request);
       case 'put': return withBoardLink(await reviewedPut(found.boardId, request.ops, author, { isAgentWritten: true }), found.boardId);
       case 'doc': return readDocOf(found.boardId, request.box);

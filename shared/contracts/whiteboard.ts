@@ -559,13 +559,13 @@ const ElementPage = {
 };
 
 export const WhiteboardAgentReply = z.union([
-  z.object({ ok: z.literal(true), board: BoardSummary, outline: BoardOutline, focus: BoardRegion, ...ElementPage, changes: z.array(BoardChange), review: BoardReview.optional() }).strict(),
+  z.object({ ok: z.literal(true), board: BoardSummary, outline: BoardOutline, focus: BoardRegion, ...ElementPage, changes: z.array(BoardChange), review: BoardReview.optional(), boardLinkNote: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), version: z.number().int(), ...ElementPage, missingIds: z.array(z.string()) }).strict(),
-  z.object({ ok: z.literal(true), board: BoardSummary, note: z.string() }).strict(),
-  z.object({ ok: z.literal(true), board: BoardSummary, wrote: z.string(), note: z.string() }).strict(),
+  z.object({ ok: z.literal(true), board: BoardSummary, note: z.string(), boardLinkNote: z.string().optional() }).strict(),
+  z.object({ ok: z.literal(true), board: BoardSummary, wrote: z.string(), note: z.string(), boardLinkNote: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), boards: z.array(BoardSummary) }).strict(),
-  z.object({ ok: z.literal(true), board: Board, changes: z.array(BoardChange), review: BoardReview.optional() }).strict(),
-  z.object({ ok: z.literal(true), version: z.number().int(), warnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings).optional(), note: z.string().optional() }).strict(),
+  z.object({ ok: z.literal(true), board: Board, changes: z.array(BoardChange), review: BoardReview.optional(), boardLinkNote: z.string().optional() }).strict(),
+  z.object({ ok: z.literal(true), version: z.number().int(), warnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings).optional(), boardLinkNote: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), media: BoxMedia, note: z.string() }).strict(),
   z.object({ ok: z.literal(true), box: ElementId, text: z.string().max(BOARD_DOC_CAP_BYTES) }).strict(),
   z.object({ ok: z.literal(true), boardId: z.string(), ask: ElementId, note: z.string() }).strict(),
