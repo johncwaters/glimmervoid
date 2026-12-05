@@ -57,7 +57,6 @@ interface BackendShutdownDependencies {
   telemetry?: Stoppable | null;
   watcherLink?: Stoppable | null;
   idleStop?: Stoppable | null;
-  awakeUsageAlerts?: Stoppable | null;
   githubConnectionAlerts?: Stoppable | null;
   diskAlerts?: Stoppable | null;
   telegramInbound?: Stoppable | null;
@@ -119,8 +118,6 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     if (watcherLink) stoppers.add('watcher-link', () => watcherLink.stop());
     const idleStop = dependencies.idleStop;
     if (idleStop) stoppers.add('idle-stop', () => idleStop.stop());
-    const awakeUsageAlerts = dependencies.awakeUsageAlerts;
-    if (awakeUsageAlerts) stoppers.add('awake-usage-alerts', () => awakeUsageAlerts.stop());
     const githubConnectionAlerts = dependencies.githubConnectionAlerts;
     if (githubConnectionAlerts) stoppers.add('github-connection-alerts', () => githubConnectionAlerts.stop());
     const diskAlerts = dependencies.diskAlerts;

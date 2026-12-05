@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import type http from 'node:http';
 import { nextBackoffMs } from '../../shared/backoff.ts';
-import { ALARMS_FEATURE, AWAKE_USAGE_PATH, AwakeUsageAnswer, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, DEVICE_PAIRING_PATH, DevicePairingRequest, GithubConnectionAnswer, GithubTokenAnswer, HOST_STOP_PATH, HostStopAnswer, isGraphqlProbe, MAX_ALARMS, MAX_LINK_BODY_BYTES, Nudge, NUDGES_PATH, OWNER_LINK_PATH, OwnerLinkRequest, PROBE_SET_PATH, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherStatus } from '../../shared/contracts/watcher-link.ts';
+import { ALARMS_FEATURE, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, DEVICE_PAIRING_PATH, DevicePairingRequest, GithubConnectionAnswer, GithubTokenAnswer, HOST_STOP_PATH, HostStopAnswer, isGraphqlProbe, MAX_ALARMS, MAX_LINK_BODY_BYTES, Nudge, NUDGES_PATH, OWNER_LINK_PATH, OwnerLinkRequest, PROBE_SET_PATH, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherStatus } from '../../shared/contracts/watcher-link.ts';
 import type { Alarm, DevicePairingAnswer, GithubTokenGrant, GithubUserGrant, HostStopOutcome, Probe, ProbeFailure, ProbeSet, WatcherCredentials } from '../../shared/contracts/watcher-link.ts';
 import type { Telemetry } from '../../server/telemetry.ts';
 import type { WatcherRollup } from '../../shared/contracts/telemetry.ts';
-import type { AwakeUsage, GithubConnection, GithubConnectionAction } from '../../shared/contracts/watcher-link.ts';
+import type { GithubConnection, GithubConnectionAction } from '../../shared/contracts/watcher-link.ts';
 import { failureKindOf, telemetryLaneOf } from './watcher-telemetry-core.ts';
 import { createRecentRequestIds, directionKey, signedHeaders, signedRequestFromHeaders, verifyRequest } from './core/link-signing-core.ts';
 import type { WatcherStarter } from './remote-watcher-starter.ts';
@@ -484,28 +484,6 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     }
   }
 
-  async function readAwakeUsage(): Promise<AwakeUsage | null> {
-    if (watcherUrl === null) return null;
-    try {
-      const response = await fetchFn(new URL(AWAKE_USAGE_PATH, watcherUrl), {
-        method: 'GET',
-        headers: signedHeaders(commandKey, { method: 'GET', path: AWAKE_USAGE_PATH, body: '' }, now()),
-        signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return null;
-      }
-      const answer = AwakeUsageAnswer.safeParse(await response.json());
-      if (answer.success) return answer.data.awakeUsage;
-      log.warn(`[watcher] ${AWAKE_USAGE_PATH} answered an unreadable usage: ${answer.error.message}`);
-      return null;
-    } catch (usageError) {
-      log.warn(`[watcher] could not read awake usage: ${(usageError as Error).message}`);
-      return null;
-    }
-  }
-
   async function adoptWatcherStatus(): Promise<boolean> {
     const status = await readWatcherStatus();
     if (status === null) return false;
@@ -772,7 +750,7 @@ function createWatcherLink({ credentials, linkSecret, fetchFn = fetch, now = clo
     probesMayHaveChanged();
   }
 
-  return { start, stop, registerProbeSource, registerAlarmSource, probesMayHaveChanged, credentialsMayHaveChanged: () => void deliver(), takeRollup, answerNudgeRequest, answerDevicePairingRequest, answerOwnerLinkRequest, requestHostStop, nextAlarmDueAt, githubAppTokenFor, githubAppTokens, hasGithubAppGrants, githubUserCredential, githubConnection, readAwakeUsage, whenLinked, hostWoke };
+  return { start, stop, registerProbeSource, registerAlarmSource, probesMayHaveChanged, credentialsMayHaveChanged: () => void deliver(), takeRollup, answerNudgeRequest, answerDevicePairingRequest, answerOwnerLinkRequest, requestHostStop, nextAlarmDueAt, githubAppTokenFor, githubAppTokens, hasGithubAppGrants, githubUserCredential, githubConnection, whenLinked, hostWoke };
 }
 
 type WatcherLink = ReturnType<typeof createWatcherLink>;

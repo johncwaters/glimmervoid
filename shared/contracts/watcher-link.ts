@@ -13,7 +13,6 @@ export const STATUS_PATH = `${WATCHER_PATH_PREFIX}status`;
 export const HEALTH_PATH = `${WATCHER_PATH_PREFIX}healthz`;
 export const HOST_STOP_PATH = `${WATCHER_PATH_PREFIX}host-stop`;
 export const GITHUB_TOKEN_PATH = `${WATCHER_PATH_PREFIX}github-token`;
-export const AWAKE_USAGE_PATH = `${WATCHER_PATH_PREFIX}awake-usage`;
 export const GITHUB_CONNECT_PATH = `${WATCHER_PATH_PREFIX}github-connect`;
 export const GITHUB_CONNECTION_PATH = `${WATCHER_PATH_PREFIX}github-connection`;
 export const GITHUB_DISCONNECT_PATH = `${WATCHER_PATH_PREFIX}github-disconnect`;
@@ -108,15 +107,6 @@ export const AwakeUsage = z.strictObject({
   periodEndsAt: z.iso.datetime(),
 });
 export type AwakeUsage = z.infer<typeof AwakeUsage>;
-
-export const AwakeUsageAnswer = z.strictObject({ awakeUsage: AwakeUsage.nullable() });
-
-export const AwakeUsageNotified = z.strictObject({
-  periodStartAt: z.iso.datetime(),
-  capMs: z.number().int().positive(),
-  threshold: z.number().int().positive(),
-});
-export type AwakeUsageNotified = z.infer<typeof AwakeUsageNotified>;
 
 export const WatcherStatus = z.strictObject({
   probeSetRevision: z.string().nullable(),

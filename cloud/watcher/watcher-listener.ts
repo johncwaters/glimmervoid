@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { createRecentRequestIds, signedRequestFromHeaders, verifyRequest } from '../link/core/link-signing-core.ts';
-import { ALARMS_FEATURE, AWAKE_USAGE_PATH, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, HEALTH_PATH, HOST_STOP_PATH, MAX_LINK_BODY_BYTES, PROBE_SET_PATH, ProbeSet, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherCredentials } from '../../shared/contracts/watcher-link.ts';
-import type { AwakeUsage, GithubConnection, GithubTokenAnswer, HostStopOutcome } from '../../shared/contracts/watcher-link.ts';
+import { ALARMS_FEATURE, CREDENTIALS_PATH, GITHUB_CONNECT_PATH, GITHUB_CONNECTION_PATH, GITHUB_DISCONNECT_PATH, GITHUB_TOKEN_PATH, HEALTH_PATH, HOST_STOP_PATH, MAX_LINK_BODY_BYTES, PROBE_SET_PATH, ProbeSet, STATUS_PATH, WATCHER_FEATURES_HEADER, WatcherCredentials } from '../../shared/contracts/watcher-link.ts';
+import type { GithubConnection, GithubTokenAnswer, HostStopOutcome } from '../../shared/contracts/watcher-link.ts';
 import type { ProbeRunner } from './probe-runner.ts';
 import { clock } from '../../shared/clock.ts';
 
@@ -51,13 +51,12 @@ function answer(response: http.ServerResponse, status: number, payload: unknown)
   response.end(JSON.stringify(payload));
 }
 
-function createWatcherListener({ runner, signingKey, stopHost = async () => 'no-adapter', mintGithubToken = async () => ({ grants: [], user: null }), githubConnection = () => NO_GITHUB_CONNECTION_CONTROL, awakeUsage = () => null, now = clock.nowMs, log = console }: {
+function createWatcherListener({ runner, signingKey, stopHost = async () => 'no-adapter', mintGithubToken = async () => ({ grants: [], user: null }), githubConnection = () => NO_GITHUB_CONNECTION_CONTROL, now = clock.nowMs, log = console }: {
   runner: Pick<ProbeRunner, 'applyProbeSet' | 'applyCredentials' | 'status'>;
   signingKey: Buffer;
   stopHost?: () => Promise<HostStopOutcome>;
   mintGithubToken?: () => Promise<GithubTokenAnswer | null>;
   githubConnection?: () => GithubConnectionControl;
-  awakeUsage?: () => AwakeUsage | null;
   now?: () => number;
   log?: Pick<Console, 'warn'>;
 }) {
@@ -78,7 +77,6 @@ function createWatcherListener({ runner, signingKey, stopHost = async () => 'no-
       return { status: 200, payload: {} };
     }
     if (method === 'GET' && path === STATUS_PATH) return { status: 200, payload: runner.status() };
-    if (method === 'GET' && path === AWAKE_USAGE_PATH) return { status: 200, payload: { awakeUsage: awakeUsage() } };
     if (method === 'POST' && path === HOST_STOP_PATH) {
       const outcome = await stopHost();
       return { status: outcome === 'stopping' ? 202 : 200, payload: { outcome } };

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - **No more usage budget notifications.** Glimmervoid no longer sends a desktop notification or Telegram message when estimated spend reaches 50%, 75% or 100% of a daily or monthly budget. Budgets still show on the Usage tab, and Pause at budget still pauses sessions at 100%.
+- **No more awake hours notifications on Glimmervoid Cloud.** A hosted server no longer notifies you as it nears or reaches its monthly awake hours. The cap itself is unchanged: the host still stops when it reaches it.
 
 ### Changed
 

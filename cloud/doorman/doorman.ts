@@ -236,11 +236,11 @@ function causeOf(error: unknown): unknown {
   return error instanceof Error && error.cause !== undefined ? error.cause : error;
 }
 
-async function createTenantWatcher(tenant: DoormanTenant, watcherFiles: WatcherFiles, linkSecret: Buffer, { forwardFetch, probeFetch, stopHost, githubTokenFallback, mintGithubToken, githubConnection, awakeUsage, now, log }: { forwardFetch: typeof fetch; probeFetch: typeof fetch; stopHost: () => Promise<HostStopOutcome>; githubTokenFallback: () => readonly { accountLogin: string; token: string }[]; mintGithubToken: () => Promise<GithubTokenAnswer | null>; githubConnection: () => GithubConnectionControl; awakeUsage: () => AwakeUsage | null; now: () => number; log: DoormanLog }): Promise<TenantWatcher> {
+async function createTenantWatcher(tenant: DoormanTenant, watcherFiles: WatcherFiles, linkSecret: Buffer, { forwardFetch, probeFetch, stopHost, githubTokenFallback, mintGithubToken, githubConnection, now, log }: { forwardFetch: typeof fetch; probeFetch: typeof fetch; stopHost: () => Promise<HostStopOutcome>; githubTokenFallback: () => readonly { accountLogin: string; token: string }[]; mintGithubToken: () => Promise<GithubTokenAnswer | null>; githubConnection: () => GithubConnectionControl; now: () => number; log: DoormanLog }): Promise<TenantWatcher> {
   const home = createWatcherHome({ files: watcherFiles, credentialKey: credentialStoreKey(linkSecret), log });
   const nudges = createNudgeSender({ serverUrl: tenant.serverUrl, signingKey: directionKey(linkSecret, 'watcher-to-server'), fetchFn: forwardFetch, now, log });
   const runner = createProbeRunner({ home, nudges, fetchFn: probeFetch, now, log, githubTokenFallback });
-  const listener = createWatcherListener({ runner, signingKey: directionKey(linkSecret, 'server-to-watcher'), stopHost, mintGithubToken, githubConnection, awakeUsage, now, log });
+  const listener = createWatcherListener({ runner, signingKey: directionKey(linkSecret, 'server-to-watcher'), stopHost, mintGithubToken, githubConnection, now, log });
   await runner.start();
   return {
     handle: listener.handle,
@@ -934,7 +934,7 @@ function createDoorman({ table: initialTable, tenantState = createFileTenantStat
     entry.githubUser = createGithubUserLink({ slug: entry.tenant.slug, app: () => githubApp?.app ?? null, store: records, sealKey: credentialStoreKey(linkSecret), fetchFn: githubAppFetch, now, log, onChange: () => rebindGithub(entry) });
     const githubUser = entry.githubUser;
     await mintGithubTokens(entry);
-    const watcher = await createTenantWatcher(entry.tenant, tenantState.watcherFilesOf(entry.tenant), linkSecret, { forwardFetch, probeFetch, stopHost, githubTokenFallback, mintGithubToken: () => githubTokensForServer(entry), githubConnection: () => githubUser, awakeUsage: () => entry.meter?.usage(entry.tenant.awakeHoursPerMonth) ?? null, now, log }).catch((startError: unknown) => {
+    const watcher = await createTenantWatcher(entry.tenant, tenantState.watcherFilesOf(entry.tenant), linkSecret, { forwardFetch, probeFetch, stopHost, githubTokenFallback, mintGithubToken: () => githubTokensForServer(entry), githubConnection: () => githubUser, now, log }).catch((startError: unknown) => {
       log.warn(`[doorman] tenant ${entry.tenant.slug} watcher did not start: ${errorMessage(startError)}`);
       return null;
     });

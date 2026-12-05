@@ -47,7 +47,6 @@ import { createBackendLanes } from './backend-lanes.ts';
 import { createWatcherLink } from '../../cloud/link/watcher-link.ts';
 import { startIdleStop } from '../idle-stop-wiring.ts';
 import { isSessionBusy } from '../core/idle-stop-core.ts';
-import { startAwakeUsageAlerts } from '../awake-usage-wiring.ts';
 import { startGithubConnectionAlerts } from '../github-connection-alerts.ts';
 import { createGithubSource } from '../github/github-source.ts';
 import { startDiskAlerts } from '../disk-headroom.ts';
@@ -961,12 +960,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     nextWakeAt: watcherLink.nextAlarmDueAt,
   });
-  const awakeUsageAlerts = startAwakeUsageAlerts({
-    readAwakeUsage: watcherLink.readAwakeUsage,
-    notify: (name, category, message) => { notificationManager.trigger(name, category, message); },
-    statePath: glimmervoidStatePath('awake-usage-alerts.json'),
-  });
-  watcherLink.whenLinked(awakeUsageAlerts.check);
   const githubConnectionAlerts = startGithubConnectionAlerts({
     githubConnection,
     noticeOfKeyGoneFromGithub: commitSigning.noticeOfKeyGoneFromGithub,
@@ -1038,7 +1031,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     telemetry,
     watcherLink,
     idleStop,
-    awakeUsageAlerts,
     githubConnectionAlerts,
     diskAlerts,
     telegramInbound: notifications.telegramInbound,

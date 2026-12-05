@@ -10,7 +10,6 @@ const CONFIG_STATE_HASH_HEX_LENGTH = 12;
 const GLIMMERVOID_STATE_NAMES = Object.freeze([
   'agent-accounts',
   'agent-logins',
-  'awake-usage-alerts.json',
   'bin',
   'codemap-board.json',
   'codemap-boards.json',
@@ -61,7 +60,6 @@ const SESSION_ENTRIES: ConfigFolderMove = { kind: 'sessionEntries' };
 const CONFIG_FOLDER_MOVE_BY_NAME: Readonly<Record<GlimmervoidStateName, ConfigFolderMove>> = Object.freeze({
   'agent-accounts': WHOLE,
   'agent-logins': WHOLE,
-  'awake-usage-alerts.json': WHOLE,
   bin: { kind: 'left' },
   'codemap-board.json': WHOLE,
   'codemap-boards.json': WHOLE,
