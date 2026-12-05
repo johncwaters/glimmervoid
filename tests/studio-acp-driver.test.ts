@@ -121,7 +121,7 @@ test('Studio spawns land on the ACP driver through the real session factory, ref
     path: repoDir,
     agent: 'antigravity',
     requireExistingPath: true,
-    runSettings: { parent: { sessionId: orchestrator.id, box: { id: 'box-1', title: 'lib', repoName: 'repo' } } },
+    runSettings: { parent: { sessionId: orchestrator.id, box: { id: 'box-1', title: 'lib', repoName: 'repo', stepId: null } } },
   });
   assert.equal(createdBranch.ok, true);
   assert.equal(createdBranch.project.driverKind, 'acp');

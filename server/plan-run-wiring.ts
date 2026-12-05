@@ -15,6 +15,7 @@ interface PlanRunPorts {
   setStepStatus(boardId: string, stepId: string, status: StepStatus): Promise<void>;
   spawnStep(name: string, prompt: string, startDeadlineMs?: number): Promise<SpawnedStep>;
   isLive(sessionId: string): boolean;
+  isStepHeldByBranch(boardId: string, stepId: string): Promise<boolean>;
   tellRunner(childId: string, text: string): void;
 }
 
@@ -60,6 +61,7 @@ function createPlanRuns({ warn }: { warn: (message: string) => void }): PlanRuns
       if (childId !== undefined && ports.isLive(childId)) continue;
       childIdByStepKey.delete(stepKey);
       if (step.step.status !== 'building') continue;
+      if (await ports.isStepHeldByBranch(board.id, step.id)) continue;
       await ports.setStepStatus(board.id, step.id, 'planned');
       hasReopened = true;
     }

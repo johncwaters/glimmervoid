@@ -3123,6 +3123,7 @@ test('a step session that ends while another plan run waits in the queue leaves 
       return { ok: true, childId, childName: name, onLanded: (listener) => { events.once('commits-landed', listener); }, onEnded: (listener) => { events.once('teardown', listener); } };
     },
     isLive: (sessionId) => liveChildren.has(sessionId),
+    isStepHeldByBranch: async () => false,
     tellRunner: () => {},
   };
   const runs = createPlanRuns({ warn: (message) => assert.fail(message) });
@@ -3200,6 +3201,7 @@ test('a plan run spawns each planned step whose earlier steps landed, starts the
       return { ok: true, childId, childName: name, onLanded: (listener) => { events.once('commits-landed', listener); }, onEnded: (listener) => { events.once('teardown', listener); } };
     },
     isLive: (sessionId) => childEvents.has(sessionId),
+    isStepHeldByBranch: async () => false,
     tellRunner: (childId, text) => { toldRunnerBy.push(childId); toldRunner.push(text); },
   });
   const ports = portsFor();

@@ -598,7 +598,7 @@ test('a legacy branchOf Studio branch on an agent with no ACP row loads as a par
   withStore(savedConfig, (store, configPath) => {
     for (const config of [store.config, readJson(configPath)]) {
       const [branch, orchestrator, focus, signedIn] = (Array.isArray(config.projects) ? config.projects : []).map(block);
-      assert.deepEqual(branch.parent, { sessionId: 'main-1', box: { id: 'box-1', title: 'src', repoName: '' } });
+      assert.deepEqual(branch.parent, { sessionId: 'main-1', box: { id: 'box-1', title: 'src', repoName: '', stepId: null } });
       assert.equal(Object.hasOwn(branch, 'branchOf'), false);
       assert.equal(Object.hasOwn(branch, 'driverKind'), false);
       assert.equal(orchestrator.agent, 'codex-custom');

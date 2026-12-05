@@ -75,7 +75,7 @@ interface AgentApiWiringOptions {
   fileClaims?: Pick<FileClaims, 'handle'> | null;
   sessionPreviews?: Pick<SessionPreviews, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow'> | null;
-  codemap?: Pick<CodemapService, 'handle' | 'listedRepos'> | null;
+  codemap?: Pick<CodemapService, 'handle' | 'listedRepos' | 'mapBoardIdOfRepo'> | null;
   boardAsks?: Pick<BoardAsks, 'ask'> | null;
   budgetHoldReason?: () => string | null;
   readBudgetHoldReason?: () => Promise<string | null>;

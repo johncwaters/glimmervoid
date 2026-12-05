@@ -22,7 +22,7 @@ export const SessionDriverKind = z.enum(['pty', 'acp']);
 
 export const ParentLink = z.object({
   sessionId: z.string().min(1),
-  box: z.object({ id: z.string().min(1).max(40), title: z.string().max(80), repoName: z.string().max(STUDIO_REPO_NAME_MAX).default('') }).nullable().default(null),
+  box: z.object({ id: z.string().min(1).max(40), title: z.string().max(80), repoName: z.string().max(STUDIO_REPO_NAME_MAX).default(''), stepId: z.string().min(1).max(40).nullable().default(null) }).nullable().default(null),
 });
 export type ParentLink = z.infer<typeof ParentLink>;
 
@@ -275,6 +275,7 @@ export const AgentSpawnRequest = z.object({
   account: z.string({ error: 'account must be a string' }).trim().min(1, { error: 'account must not be empty' }).max(60, { error: 'account must be at most 60 characters' }).optional(),
   repo: z.string({ error: 'repo must be a string' }).min(1, { error: 'repo must not be empty' }).max(4096, { error: 'repo must be at most 4096 characters' }).optional(),
   about: z.string({ error: 'about must be a string' }).min(1, { error: 'about must not be empty' }).max(4096, { error: 'about must be at most 4096 characters' }).optional(),
+  step: z.string({ error: 'step must be a string' }).min(1, { error: 'step must not be empty' }).max(40, { error: 'step must be at most 40 characters' }).optional(),
 }).strict();
 
 const SessionTarget = z.string({ error: 'the session must be a string' }).min(1, { error: 'the session must not be empty' }).max(300, { error: 'the session must be at most 300 characters' });

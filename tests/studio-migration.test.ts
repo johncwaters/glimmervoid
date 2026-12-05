@@ -52,9 +52,9 @@ test('a repo opened in Studio before one Orchestrator keeps its main session as 
     projects: [
       { ...mainBeforeStudio, isStudioMain: true },
       { id: 'main-fork', name: 'shop main 2', path: forkDir, isStudioMain: true },
-      { id: 'branch-payments', name: 'payments', path: shopDir, parent: { sessionId: 'main-shop', box: { id: unscopedMapBoxIdOf(LONG_MODULE_ID, LONG_MODULE_ID), title: LONG_MODULE_ID, repoName: '' } } },
-      { id: 'branch-file', name: 'tax test', path: shopDir, parent: { sessionId: 'main-shop', box: { id: unscopedMapBoxIdOf(LONG_MODULE_ID, LONG_MODULE_ID), title: FILE_IN_MODULE, repoName: '' } } },
-      { id: 'branch-folder', name: 'storefront', path: shopDir, parent: { sessionId: 'main-shop', box: { id: unscopedMapBoxIdOf('packages/storefront folder', 'folder\npackages/storefront'), title: 'packages/storefront', repoName: '' } } },
+      { id: 'branch-payments', name: 'payments', path: shopDir, parent: { sessionId: 'main-shop', box: { id: unscopedMapBoxIdOf(LONG_MODULE_ID, LONG_MODULE_ID), title: LONG_MODULE_ID, repoName: '', stepId: null } } },
+      { id: 'branch-file', name: 'tax test', path: shopDir, parent: { sessionId: 'main-shop', box: { id: unscopedMapBoxIdOf(LONG_MODULE_ID, LONG_MODULE_ID), title: FILE_IN_MODULE, repoName: '', stepId: null } } },
+      { id: 'branch-folder', name: 'storefront', path: shopDir, parent: { sessionId: 'main-shop', box: { id: unscopedMapBoxIdOf('packages/storefront folder', 'folder\npackages/storefront'), title: 'packages/storefront', repoName: '', stepId: null } } },
       { id: 'child-of-main', name: 'helper', path: shopDir, parent: { sessionId: 'main-shop', box: null } },
       { id: 'plain', name: 'plain session', path: shopDir },
     ],
@@ -78,9 +78,9 @@ test('a repo opened in Studio before one Orchestrator keeps its main session as 
     assert.ok(fs.statSync(studioHome).isDirectory());
 
     const movedMain = config.projects.find((project) => project.id === 'main-shop');
-    assert.deepEqual(movedMain, { ...mainBeforeStudio, parent: { sessionId: orchestrator.id, box: { id: rootBoxIdOf(shopRepo.repoKey), title: 'repo root', repoName: 'shop' } } }, 'the former main keeps its id, folder, agent and conversation, and is now a branch on the root of its repo');
+    assert.deepEqual(movedMain, { ...mainBeforeStudio, parent: { sessionId: orchestrator.id, box: { id: rootBoxIdOf(shopRepo.repoKey), title: 'repo root', repoName: 'shop', stepId: null } } }, 'the former main keeps its id, folder, agent and conversation, and is now a branch on the root of its repo');
     assert.equal(config.projects.find((project) => project.id === 'main-fork')?.parent?.box?.repoName, 'shop-2');
-    assert.deepEqual(config.projects.find((project) => project.id === 'branch-payments')?.parent, { sessionId: orchestrator.id, box: { id: moduleBoxIdOf(shopRepo.repoKey, LONG_MODULE_ID), title: LONG_MODULE_ID, repoName: 'shop' } }, 'a branch of the former main follows to the Orchestrator, on the same box in the area of its repo');
+    assert.deepEqual(config.projects.find((project) => project.id === 'branch-payments')?.parent, { sessionId: orchestrator.id, box: { id: moduleBoxIdOf(shopRepo.repoKey, LONG_MODULE_ID), title: LONG_MODULE_ID, repoName: 'shop', stepId: null } }, 'a branch of the former main follows to the Orchestrator, on the same box in the area of its repo');
     assert.equal(config.projects.find((project) => project.id === 'branch-file')?.parent?.box?.id, moduleBoxIdOf(shopRepo.repoKey, LONG_MODULE_ID), 'a branch started on a file stays on the box of the module that holds it');
     assert.equal(config.projects.find((project) => project.id === 'branch-folder')?.parent?.box?.id, folderCardIdOf(shopRepo.repoKey, 'packages/storefront'), 'a branch started on a folder stays on that folder card');
     assert.deepEqual(config.projects.find((project) => project.id === 'child-of-main')?.parent, { sessionId: 'main-shop', box: null }, 'an agent child of the former main stays its child');
@@ -152,7 +152,7 @@ test('pre-P3.1 Studio sessions migrate onto ACP in one write, non-ACP Studio pro
         path: repoDir,
         agent: 'codex',
         driverKind: 'pty',
-        parent: { sessionId: 'studio-orch', box: { id: 'cm-lib', title: 'lib', repoName: 'repo' } },
+        parent: { sessionId: 'studio-orch', box: { id: 'cm-lib', title: 'lib', repoName: 'repo', stepId: null } },
         resumeSessionId: '550e8400-e29b-41d4-a716-446655440002',
         wasActive: true,
       },
@@ -162,7 +162,7 @@ test('pre-P3.1 Studio sessions migrate onto ACP in one write, non-ACP Studio pro
         path: repoDir,
         agent: 'kimi',
         driverKind: 'pty',
-        parent: { sessionId: 'studio-orch', box: { id: 'cm-app', title: 'app', repoName: 'repo' } },
+        parent: { sessionId: 'studio-orch', box: { id: 'cm-app', title: 'app', repoName: 'repo', stepId: null } },
         wasActive: true,
         wasWorking: true,
       },
@@ -372,7 +372,7 @@ test('a stopped Orchestrator with no ACP row offers runnable ACP agents, starts 
         name: 'repo lib',
         path: repoDir,
         agent: 'kimi',
-        parent: { sessionId: 'studio-orch', box: { id: 'cm-lib', title: 'lib', repoName: 'repo' } },
+        parent: { sessionId: 'studio-orch', box: { id: 'cm-lib', title: 'lib', repoName: 'repo', stepId: null } },
       },
     ],
   };
