@@ -150,7 +150,7 @@ async function requestCheckedSessionRemoval(ui: SessionUi, id: string, discardWo
   reportRemovalRefusal(ui, id, outcome.reply);
 }
 
-export const SESSION_CLOSE_UNDO_WINDOW_MS = 8000;
+export const SESSION_CLOSE_UNDO_WINDOW_MS = 5000;
 export const CLOSING_ROW_STATE = 'CLOSING';
 export const CONFIRM_REMOVE_ROW_STATE = 'CONFIRM_REMOVE';
 

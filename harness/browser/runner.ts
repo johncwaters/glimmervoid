@@ -986,9 +986,9 @@ async function runRemoveFromPhoneTerminal(viewer: Viewer, sessionId: string, dea
   return outcomeFor('returned-to-board', returnedToBoard);
 }
 
-const UNDO_CLOSE_WINDOW_MS = 8000;
+const UNDO_CLOSE_WINDOW_MS = 5000;
 const UNDO_CLOSE_SCALE_TOLERANCE = 0.1;
-const UNDO_CLOSE_AWAY_MS = 3000;
+const UNDO_CLOSE_AWAY_MS = 2000;
 const UNDO_CLOSE_REMOVAL_SLACK_MS = 4000;
 
 function rosterItemSelector(viewer: Viewer, sessionId: string): string {
