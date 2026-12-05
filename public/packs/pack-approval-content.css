@@ -92,6 +92,10 @@
     color: var(--state-failed);
   }
 
+  .pack-approval-off {
+    color: var(--state-waiting);
+  }
+
   .pack-approval-details-summary {
     cursor: pointer;
     color: var(--text-dim);

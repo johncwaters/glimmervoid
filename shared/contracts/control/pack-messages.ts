@@ -10,7 +10,6 @@ export const PackSettingsView = z.strictObject({
   manager: z.enum(['1password', 'age']).nullable(),
   valuesByKey: z.record(z.string(), z.string()),
   secretStateByKey: z.record(z.string(), z.enum(['found', 'missing', 'unreadable'])),
-  vaultNameByKey: z.record(z.string(), z.string()),
   missingKeys: z.array(z.string()),
 });
 export type PackSettingsView = z.infer<typeof PackSettingsView>;

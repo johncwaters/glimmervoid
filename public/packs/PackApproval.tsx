@@ -23,6 +23,7 @@ export interface PackApprovalView {
   stateLabel: string;
   stateTone: TagTone;
   isApproved: boolean;
+  isOffHere: boolean;
   isApprovable: boolean;
   hasPanel: boolean;
   grantSections: readonly PackGrantSection[];
@@ -92,7 +93,9 @@ function PackApproval(props: PackApprovalProps): JSX.Element {
               </>
             }
           >
-            <p class="pack-approval-note">{props.packName} is approved and in use.</p>
+            <Show when={view().isOffHere} fallback={<p class="pack-approval-note">{props.packName} is approved and in use.</p>}>
+              <p class="pack-approval-note pack-approval-off">Off until this machine has {view().row.missingRequires.join(', ')}. Settings still save.</p>
+            </Show>
             <Show when={view().settingsKey} keyed>
               {(_settingsKey) => <PackSettings row={view().row} requestSettings={props.requestSettings} />}
             </Show>

@@ -51,7 +51,7 @@ export function PackSettings(props: PackSettingsProps): JSX.Element {
       <div class="pack-settings-fields">
         <For each={props.row.settings} keyed={(setting) => setting.key}>
           {(setting) => (
-            <Field label={setting().label} hint={settingHint(props.row.name, setting(), settingsView())}>
+            <Field label={setting().label} hint={settingHint(setting(), settingsView())}>
               <TextInput
                 type={setting().kind === 'secret' ? 'password' : 'text'}
                 size="small"

@@ -95,7 +95,6 @@ export function createPackSettings({ homeDir, vault, approvedPack, now = clock.n
         manager: vault.source()?.manager ?? null,
         valuesByKey: Object.fromEntries(Object.entries(plain.values).filter(([key]) => textKeys.has(key))),
         secretStateByKey: Object.fromEntries([...readsByKey].map(([key, read]) => [key, read.state])),
-        vaultNameByKey: Object.fromEntries(secretKeysOf(settings).map((key) => [key, packVaultName(packName, key)])),
         missingKeys: missingSettingKeys(settings, plain.values, new Set(Object.keys(foundValues(readsByKey)))),
       },
     };

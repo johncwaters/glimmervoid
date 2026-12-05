@@ -1,6 +1,5 @@
 import type { PackRow, PackSettingsView } from '#shared/contracts/control/pack-messages.ts';
 import { settingReachesCommand } from '#shared/contracts/pack-bridge.ts';
-import { packVaultName } from '#shared/contracts/secrets.ts';
 
 type SettingRow = PackRow['settings'][number];
 export type SettingsStatus = { tone: 'busy' | 'error' | null; text: string };
@@ -8,23 +7,21 @@ export type SettingsStatus = { tone: 'busy' | 'error' | null; text: string };
 
 const SECRET_PLACEHOLDER = 'Paste a key to save it';
 
-function vaultText(vaultName: string, view: PackSettingsView | null, state: string): string {
-  const isOnePassword = view?.manager === '1password';
+function vaultState(view: PackSettingsView, state: string): string {
+  const isOnePassword = view.manager === '1password';
   const isFound = state === 'found';
-  return view === null ? `Checking your vault for ${vaultName}`
-    : view.manager === null ? `Set up a vault in Settings to keep ${vaultName}`
-    : state === 'unreadable' ? `Your vault could not be read for ${vaultName}; check the vault in Settings`
-    : isOnePassword && isFound ? `Found in 1Password as ${vaultName}`
-    : isOnePassword ? `Create ${vaultName} in 1Password; Glimmervoid never writes there`
-    : isFound ? `Kept in your vault as ${vaultName}`
-    : `Saved to your vault as ${vaultName}`;
+  return view.manager === null ? 'Set up a vault in Settings to keep it'
+    : state === 'unreadable' ? 'Your vault could not be read; check the vault in Settings'
+    : isOnePassword && isFound ? 'Found in 1Password'
+    : isOnePassword ? 'Create it in 1Password under the vault key in the details below'
+    : isFound ? 'Saved in your vault'
+    : 'Not saved yet';
 }
 
-export function settingHint(packName: string, setting: SettingRow, view: PackSettingsView | null): string {
+export function settingHint(setting: SettingRow, view: PackSettingsView | null): string {
   if (setting.kind !== 'secret') return setting.hint ?? setting.key;
-  const vaultName = view?.vaultNameByKey[setting.key] ?? packVaultName(packName, setting.key);
-  const vaultLine = vaultText(vaultName, view, view?.secretStateByKey[setting.key] ?? 'missing');
-  return setting.hint === null ? vaultLine : `${setting.hint}. ${vaultLine}`;
+  const vaultLine = view === null ? null : vaultState(view, view.secretStateByKey[setting.key] ?? 'missing');
+  return [setting.hint, vaultLine].filter((part): part is string => part !== null).join('. ');
 }
 
 export function settingPlaceholder(setting: SettingRow, view: PackSettingsView | null): string {

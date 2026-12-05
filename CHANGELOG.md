@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- An approved pack that is missing something on this machine, such as `node` on the PATH Glimmervoid runs with, no longer fails to save its settings with "is not an approved pack". You can fill in its settings while you fix what is missing.
+- An approved pack that is missing something on this machine, such as `node` on the PATH Glimmervoid runs with, no longer fails to save its settings with "is not an approved pack". You can fill in its settings while you fix what is missing. Its details now say "Off here" and name what is missing at the top, instead of "approved and in use", and a secret setting's hint just says whether the key is saved; the vault key name moved to Exact commands and files.
 - `glimmervoid doctor` shows the npm and pnpm global bin rows only on an npm install, so the standalone app, Homebrew and a clone no longer read NO about a folder they never use. When node-pty fails to load, an npx install is told to rebuild it inside its own npx folder instead of the global install, and a clone or npm install gets only the command that fits it.
 
 ## [0.70.3] - 2026-12-04

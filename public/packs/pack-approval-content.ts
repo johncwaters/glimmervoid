@@ -2,6 +2,7 @@ import { flush } from 'solid-js';
 import type { PackRow } from '#shared/contracts/control/pack-messages.ts';
 import { SESSIONS_ACT_GRANT_TEXT } from '#shared/contracts/pack-bridge.ts';
 import { REVIEW_ACTIONS_GRANT_TEXT } from '#shared/contracts/reviews.ts';
+import { packVaultName } from '#shared/contracts/secrets.ts';
 import { packGrantSections, packKindLabels } from '#shared/pack-approval.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
@@ -167,6 +168,7 @@ function packLines(row: PackRow): PackDetailLine[] {
     ...(row.files.length === 0 ? [] : [`Files: ${row.files.join(', ')}`]),
     ...(row.needs.length === 0 ? [] : [`Needs: ${row.needs.join(', ')}`]),
     ...(row.missingRequires.length === 0 ? [] : [`Missing here: ${row.missingRequires.join(', ')}; the pack stays off until this machine has them`]),
+    ...row.settings.filter((setting) => setting.kind === 'secret').map((setting) => `Vault key: ${setting.label} as ${packVaultName(row.name, setting.key)}`),
   ];
   const commands = commandsText(row);
   return [
@@ -187,13 +189,15 @@ function packApprovalViewOf(packName: string, controls: PackApprovalControls): P
   const row = status?.packs.find((candidate) => candidate.name === packName);
   if (!row) return null;
   const showsSettings = controls.showsSettings === true && row.state === 'approved' && row.settings.length > 0;
+  const isOffHere = row.state === 'approved' && row.missingRequires.length > 0;
   return {
     row,
     title: row.version === null ? row.name : `${row.name} v${row.version}`,
     glyphPath: kindGlyphPath(packKindLabels({ ...row, communitySources: row.community?.sources ?? [] })),
-    stateLabel: STATE_LABELS[row.state],
-    stateTone: STATE_TONES[row.state],
+    stateLabel: isOffHere ? 'Off here' : STATE_LABELS[row.state],
+    stateTone: isOffHere ? 'warning' : STATE_TONES[row.state],
     isApproved: row.state === 'approved',
+    isOffHere,
     isApprovable: row.fingerprint !== null && row.state === 'pending' && row.errors.length === 0,
     hasPanel: status?.panels.some((panel) => panel.pack === row.name) ?? false,
     grantSections: packGrantSections(row),

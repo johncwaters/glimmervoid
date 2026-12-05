@@ -133,7 +133,7 @@ async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<Pack
             type: 'pack-settings-result',
             requestId: outgoingFrame.requestId,
             ok: true,
-            settings: { manager: null, valuesByKey: {}, secretStateByKey: {}, vaultNameByKey: {}, missingKeys: ['PROBE_TOKEN'] },
+            settings: { manager: null, valuesByKey: {}, secretStateByKey: {}, missingKeys: ['PROBE_TOKEN'] },
           };
           setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(settingsReply) })), 0);
         };
