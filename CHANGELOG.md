@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.3] - 2026-12-04
+
 ### Changed
 
 - **Closing every session no longer brings back the setup checklist.** Once a browser has shown you a session, an empty dashboard is a quiet pixel-art night sky with a nebula, a thin crescent moon, twinkling stars and a small Glimmervoid mark off to one side, on the desktop and on the phone Board; start the next session from the Session button as usual. Its pixels stay crisp at any screen size, it is drawn off the main thread so the dashboard stays responsive, and it holds still when your system asks for reduced motion. The first-run checklist still greets a browser that has never shown a session.
