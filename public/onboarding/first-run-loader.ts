@@ -13,7 +13,7 @@ interface ChecklistPlacement {
 let loadedChecklist: FirstRunChecklistModule | null = null;
 let pendingChecklistLoad: Promise<FirstRunChecklistModule | null> | null = null;
 let pendingBackdropLoad: Promise<QuietVoidModule | null> | null = null;
-let backdrop: HTMLElement | null = null;
+let backdrop: ReturnType<QuietVoidModule['createQuietVoidBackdrop']> | null = null;
 let isBoardRevealed = false;
 let latestPlacement: ChecklistPlacement | null = null;
 
@@ -46,17 +46,18 @@ function rememberSessionsShown() {
 }
 
 function hideBackdrop() {
-  if (backdrop && !backdrop.hidden) backdrop.hidden = true;
+  if (backdrop && !backdrop.element.hidden) backdrop.element.hidden = true;
 }
 
 function placeBackdrop(host: HTMLElement, quietVoid: QuietVoidModule) {
-  if (backdrop?.isConnected && backdrop.parentElement === host) {
-    backdrop.hidden = false;
+  if (backdrop?.element.isConnected && backdrop.element.parentElement === host) {
+    backdrop.element.hidden = false;
     return;
   }
-  backdrop?.remove();
+  backdrop?.stop();
+  backdrop?.element.remove();
   backdrop = quietVoid.createQuietVoidBackdrop();
-  host.append(backdrop);
+  host.append(backdrop.element);
 }
 
 function showBackdrop() {

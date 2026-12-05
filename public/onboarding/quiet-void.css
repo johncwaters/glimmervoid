@@ -24,52 +24,7 @@
   display: none;
 }
 
-.quiet-void svg {
-  width: 100%;
-  height: 100%;
-  shape-rendering: crispEdges;
-}
-
-.quiet-void-far { fill: var(--border-hover); }
-.quiet-void-star { fill: var(--text-muted); }
-.quiet-void-bright { fill: var(--text-head); }
-.quiet-void-violet { fill: var(--accent-dim); }
-.quiet-void-nebula-thin { fill: var(--accent-dim); fill-opacity: 0.12; }
-.quiet-void-nebula-dense { fill: var(--accent-dim); fill-opacity: 0.22; }
-.quiet-void-mark-line { fill: var(--border-dim); }
-.quiet-void-core-light { fill: var(--accent); }
-.quiet-void-core-glow { fill: var(--accent-dim); fill-opacity: 0.5; }
-
-@keyframes quiet-void-twinkle { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.85; } }
-@keyframes quiet-void-flare { 0%, 72%, 100% { opacity: 0; } 80% { opacity: 0.9; } 88% { opacity: 0; } }
-@keyframes quiet-void-drift { from { transform: translateX(0); } to { transform: translateX(-200px); } }
-@keyframes quiet-void-shoot { 0%, 92% { opacity: 0; transform: translate(0, 0); } 93% { opacity: 1; } 100% { opacity: 0; transform: translate(-60px, 30px); } }
-@keyframes quiet-void-breathe { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
-@keyframes quiet-void-glow { 0%, 100% { opacity: 0.8; } 50% { opacity: 1; } }
-
-.quiet-void-twinkle { animation: quiet-void-twinkle 7s ease-in-out infinite; }
-.quiet-void-flare { opacity: 0; animation: quiet-void-flare 9s ease-in-out infinite; }
-.quiet-void-drift { animation: quiet-void-drift 240s linear infinite; }
-.quiet-void-shooting { opacity: 0; animation: quiet-void-shoot 40s linear infinite; }
-.quiet-void-core { animation: quiet-void-breathe 8s ease-in-out infinite; }
-.quiet-void-nebula { animation: quiet-void-glow 20s ease-in-out infinite; }
-
-
-.quiet-void-delay-0 { animation-delay: 0s; }
-.quiet-void-delay-1 { animation-delay: -1s; }
-.quiet-void-delay-2 { animation-delay: -2s; }
-.quiet-void-delay-3 { animation-delay: -3s; }
-.quiet-void-delay-4 { animation-delay: -4s; }
-.quiet-void-delay-5 { animation-delay: -5s; }
-.quiet-void-delay-6 { animation-delay: -6s; }
-
-@media (prefers-reduced-motion: reduce) {
-  .quiet-void-twinkle,
-  .quiet-void-flare,
-  .quiet-void-drift,
-  .quiet-void-shooting,
-  .quiet-void-core,
-  .quiet-void-nebula {
-    animation: none;
-  }
+.quiet-void canvas {
+  position: absolute;
+  image-rendering: pixelated;
 }

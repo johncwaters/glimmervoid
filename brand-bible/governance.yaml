@@ -11,7 +11,7 @@ exemptions:
   - paths: [public/merge-celebration/**, public/*animal*.ts, public/flying-animals.css, public/update-banner.css, public/nyan*.ts, site/src/lib/animal-*.ts, site/src/components/Animals.astro]
     kinds: [motion, color]
     why: Merge celebrations, flying animals and the nyan cat are choreography, art-directed timing rather than state signals; their rules inside public/style.css stay flagged until they move to their own stylesheets.
-  - paths: [public/onboarding/quiet-void.css, public/onboarding/quiet-void-core.ts, public/onboarding/QuietVoidBackdrop.tsx]
+  - paths: [public/onboarding/quiet-void.css, public/onboarding/quiet-void-core.ts, public/onboarding/QuietVoidBackdrop.tsx, public/onboarding/quiet-void-painter.ts, public/onboarding/quiet-void-worker.ts]
     kinds: [motion, asset]
     why: The quiet void is the operator-approved art for an empty dashboard after first run (2026-12-04), slow ambient choreography with nothing else on screen to drown out, drawn in theme tokens and still under reduced motion.
   - paths: [public/whiteboard/**, shared/contracts/whiteboard.ts, shared/whiteboard-svg-core.ts]

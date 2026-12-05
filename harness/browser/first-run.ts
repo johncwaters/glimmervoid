@@ -8,6 +8,7 @@ const STEP_TIMEOUT_MS = 20_000;
 const POLL_MS = 50;
 const SETTLE_MS = 400;
 const LOADER_URL = '/onboarding/first-run-loader.ts';
+const QUIET_VOID_WORKER_URL = '/onboarding/quiet-void-worker.ts';
 const DEFINE_COLLECTION_URL = '/state/define-collection.ts';
 const CONTROL_WS_URL = '/control-ws.ts';
 const HOST_READY_CHANGES_URL = '/host-ready/host-ready-changes.ts';
@@ -289,7 +290,9 @@ async function verifyReturningBackdrop(page: Page, shotPrefix: string): Promise<
     assert.fail('with no sessions in a browser that has shown one, the empty state shows the quiet void backdrop');
   });
   assert.equal(await page.locator('.first-run-checklist').isVisible(), false, 'a returning browser gets no first-run checklist');
-  assert.ok(await backdrop.locator('rect').count() > 0, 'the backdrop draws its stars');
+  const canvasBox = await backdrop.locator('canvas').boundingBox();
+  assert.ok(canvasBox && canvasBox.width > 200 && canvasBox.height > 200, `the backdrop canvas covers the empty area at art scale, got ${JSON.stringify(canvasBox)}`);
+  assert.ok(page.workers().some((worker) => worker.url().includes(QUIET_VOID_WORKER_URL)), 'the backdrop paints in its own worker, off the main thread');
   const backdropBox = await backdrop.boundingBox();
   assert.ok(backdropBox && backdropBox.width > 200 && backdropBox.height > 200, `the backdrop fills the empty area, got ${JSON.stringify(backdropBox)}`);
   assert.equal(await page.locator('[data-action="add-session"]').first().isVisible(), true, 'the header Session button stays visible over the backdrop');
