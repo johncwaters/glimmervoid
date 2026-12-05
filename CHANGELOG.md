@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Every Studio branch gets a step card on the map.** A branch the Orchestrator starts for a planned step takes that step's card; any other branch gets a new step card wired to the box it works on. The card shows building while the branch works and landed once its work lands.
+- **Studio map sees more agent work.** The map now lights the boxes of files agents read or edit through shell commands (such as `cat`, `sed -i` or a `>` redirect) and through subagents, and Codex reads light their files too.
 - **Routine dependency updates.** Sane YOLO's risky-command catcher is now `cc-safety-net` 2.8.3, which no longer hangs on a path that links to itself. The Changes diff uses `@pierre/diffs` 1.7.2, which shows a line longer than 1,000 characters cut short with a button to show all of it. Board sheets use `@revolist/revogrid` 4.32.1 and file locks use `fs-native-extensions` 1.5.5. The build tools move too: `vite` 8.4.1, `@yao-pkg/pkg` 6.26.1 for the standalone app, whose child processes now get their options handled the way Node handles them, `@biomejs/biome` 2.6.9, `@types/node` 26.6.11, `@posthog/coherence` 1.16.0, and `playwright-core` 1.65.2 for the browser checks, with the same browsers as before.
 
 ### Fixed
