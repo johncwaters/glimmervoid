@@ -39,6 +39,7 @@ type PackStore = EventEmitter & {
   isRequestDismissed(packName: string): boolean;
   panelPackDir(packName: string): string | null;
   packInUse(packName: string): PackOnDisk | null;
+  approvedPack(packName: string): PackOnDisk | null;
   packsInUse(): PackOnDisk[];
   packDirInUse(packName: string): string | null;
   setLauncherResolver(resolve: (project: string) => LauncherProjectResolution): void;
@@ -205,8 +206,12 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
     return withinPreviewBudget(currentReads().map(({ packDir, read }) => packRow(packDir, read, approvedFingerprints, isPlacedByHand(packDir, read), operatorMcpServerNames)));
   }
 
+  function approvedEntries(): { packDir: string; pack: PackOnDisk }[] {
+    return currentReads().flatMap(({ packDir, read }) => (read.ok && approvedFingerprints.has(read.pack.fingerprint) ? [{ packDir, pack: read.pack }] : []));
+  }
+
   function packEntriesInUse(): { packDir: string; pack: PackOnDisk }[] {
-    return currentReads().flatMap(({ packDir, read }) => (read.ok && approvedFingerprints.has(read.pack.fingerprint) && read.pack.missingRequires.length === 0 ? [{ packDir, pack: read.pack }] : []));
+    return approvedEntries().filter(({ pack }) => pack.missingRequires.length === 0);
   }
 
   function packsInUse(): PackOnDisk[] {
@@ -343,7 +348,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
   }
 
   return Object.assign(emitter, {
-    start, stop, rescanHomePacks, setListedPaths, statusFrame, servableFile, approvedPacks, approve, panelPackDir, packsInUse, packInUse: (packName: string) => packsInUse().find((pack) => pack.header.name === packName) ?? null, packDirInUse: (packName: string) => packEntriesInUse().find(({ pack }) => pack.header.name === packName)?.packDir ?? null, isApproved: (fingerprint: string) => approvedFingerprints.has(fingerprint),
+    start, stop, rescanHomePacks, setListedPaths, statusFrame, servableFile, approvedPacks, approve, panelPackDir, packsInUse, packInUse: (packName: string) => packsInUse().find((pack) => pack.header.name === packName) ?? null, approvedPack: (packName: string) => approvedEntries().find(({ pack }) => pack.header.name === packName)?.pack ?? null, packDirInUse: (packName: string) => packEntriesInUse().find(({ pack }) => pack.header.name === packName)?.packDir ?? null, isApproved: (fingerprint: string) => approvedFingerprints.has(fingerprint),
     dismissRequest, reopenRequest: (packName: string) => { dismissedFingerprintByPackName.delete(packName); }, isRequestDismissed,
     setLauncherResolver: (resolve: (project: string) => LauncherProjectResolution) => { resolveLauncherProject = resolve; },
     setProviderStatuses: (statusesOf: (urls: readonly string[]) => ProviderStatus[]) => { providerStatusesOf = statusesOf; },

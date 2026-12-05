@@ -461,7 +461,7 @@ test('a scheduled pack launcher starts a session on its cron in the operator tim
   }
 });
 
-test('a scheduled pack job runs on its cron with its pack secret, saves the JSON it prints under job:<id>, waits while a setting it needs is unset, never holds up the scheduler, and skips its next run while one is still going', async () => {
+test('a scheduled pack job runs on its cron with its pack secret, saves the JSON it prints under job:<id>, waits while a setting it needs is unset, never holds up the scheduler, and skips its next run while one is still going, while an approved pack this machine cannot run still saves its settings', async () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-jobs-'));
   const packDir = path.join(homeDir, PACKS_DIR_NAME, 'poller');
   fs.mkdirSync(packDir, { recursive: true });
@@ -474,6 +474,9 @@ test('a scheduled pack job runs on its cron with its pack secret, saves the JSON
       { id: 'feed', label: 'Feed', schedule: '*/15 * * * *', command: [process.execPath, '{packDir}/poll.mjs'] },
     ],
   }));
+  const offPackDir = path.join(homeDir, PACKS_DIR_NAME, 'offline');
+  fs.mkdirSync(offPackDir, { recursive: true });
+  fs.writeFileSync(path.join(offPackDir, 'pack.json'), JSON.stringify({ name: 'offline', version: 1, requires: { programs: ['glimmervoid-no-such-program'] }, settings: [{ key: 'OFF_HOST', label: 'Off host' }] }));
   const fireAt = Date.parse('2026-11-13T03:15:00Z');
   let nowMs = fireAt - 60_000;
   const armedTimers: { fire: () => void; delayMs: number }[] = [];
@@ -482,7 +485,7 @@ test('a scheduled pack job runs on its cron with its pack secret, saves the JSON
   const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const vaultValues = new Map<string, string>();
   const packSettings = createPackSettings({
-    homeDir, approvedPack: (packName) => packStore.packInUse(packName),
+    homeDir, approvedPack: (packName) => packStore.approvedPack(packName),
     vault: { source: () => ({ manager: 'age' }), read: async (_source, name) => (vaultValues.has(name) ? { value: vaultValues.get(name) ?? '' } : { failure: { kind: 'not-found', message: 'missing', detail: '' } }), saveToAgeFile: async (name, value) => { vaultValues.set(name, value); return null; } },
   });
   const packData = createPackData({ homeDir, panelPackDir: () => null, packDirInUse: (packName) => packStore.packDirInUse(packName) });
@@ -525,6 +528,13 @@ test('a scheduled pack job runs on its cron with its pack secret, saves the JSON
     assert.deepEqual(await packStore.approve(pendingRow?.fingerprint ?? ''), { ok: true });
     await packLaunchers.refresh();
     assert.equal(armedTimers.at(-1)?.delayMs, 60_000);
+
+    const offRow = packStore.statusFrame().packs.find((row) => row.name === 'offline');
+    assert.deepEqual(await packStore.approve(offRow?.fingerprint ?? ''), { ok: true });
+    assert.equal(packStore.packInUse('offline'), null, 'a pack missing a program stays off');
+    assert.deepEqual(await packSettings.save('offline', { OFF_HOST: 'off.example' }), { ok: true });
+    const offView = await packSettings.view('offline');
+    assert.ok(offView.ok && offView.settings.valuesByKey.OFF_HOST === 'off.example', JSON.stringify(offView));
 
     await fireArmedTimer(fireAt);
     await feedJobRuns.at(-1);

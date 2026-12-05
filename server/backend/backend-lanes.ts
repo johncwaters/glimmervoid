@@ -296,7 +296,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     },
   });
   packStore.setSourceRows(packSources.rows);
-  const packSettings = createPackSettings({ homeDir: glimmervoidHome, vault: packVault, approvedPack: (packName) => packStore.packInUse(packName) });
+  const packSettings = createPackSettings({ homeDir: glimmervoidHome, vault: packVault, approvedPack: (packName) => packStore.approvedPack(packName) });
   const packCommandSettings = async (kind: PackCommandKind, commandId: string) => {
     const owner = packEntryOwner(commandId);
     const pack = owner === null ? null : packStore.packInUse(owner.packName);
