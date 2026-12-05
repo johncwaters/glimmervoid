@@ -197,16 +197,50 @@
 
   .bs-dock > .bs-pill { width: auto; margin: 0; font-size: var(--type-body); box-shadow: 0 6px 20px rgb(0 0 0 / 0.3); }
 
-  .bs-presence { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
-  .bs-presence-glow { position: absolute; top: 0; left: 0; box-sizing: border-box; }
-  .bs-presence-glow { border: 2px solid color-mix(in srgb, var(--agent-brand, #ff7a59) 70%, transparent); border-radius: 10px; animation: bs-glow 1.6s ease-in-out infinite alternate; }
-  .bs-presence-glow[data-tier='read'] { border: 1px dashed color-mix(in srgb, var(--agent-brand, #ff7a59) 45%, transparent); animation: none; }
-  .bs-presence-glow[data-tier='edited'] { border-width: 3px; border-color: var(--agent-brand, #ff7a59); }
-  @keyframes bs-glow { from { opacity: 0.55; } to { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .bs-presence-glow { animation: none; } }
-  .bs-repo-agent { position: absolute; top: 0; left: 0; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--bg-card); pointer-events: auto; cursor: pointer; }
-  .bs-repo-agent:hover, .bs-repo-agent:focus-visible { border-color: var(--bs-branch); outline: none; }
-  .bs-repo-agent-face { display: grid; place-items: center; width: 14px; height: 14px; }
+  .bs-agent-marks { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+  .bs-mark-tint, .bs-mark { position: absolute; top: 0; left: 0; box-sizing: border-box; }
+  .bs-mark-tint { --tint-color: var(--state-running); border: 1px dashed color-mix(in oklab, var(--tint-color) 55%, transparent); border-radius: 2px; }
+  .bs-mark-tint[data-waiting] { --tint-color: var(--state-waiting); }
+  .bs-mark-tint[data-tier='edited'] { border-style: solid; border-color: color-mix(in oklab, var(--tint-color) 75%, transparent); background: color-mix(in oklab, var(--tint-color) 10%, transparent); }
+  .bs-mark { --mark-color: var(--state-dormant); display: grid; place-items: center; width: 20px; height: 20px; color: var(--mark-color); pointer-events: auto; transition: opacity var(--transition-fast); }
+  .bs-mark[data-state='RUNNING'] { --mark-color: var(--state-running); }
+  .bs-mark[data-state='WAITING'] { --mark-color: var(--state-waiting); }
+  .bs-mark[data-state='IDLE'] { --mark-color: var(--state-idle); }
+  .bs-mark[data-state='COMPLETE'] { --mark-color: var(--state-complete); }
+  .bs-mark[data-state='DONE'] { --mark-color: var(--state-done); }
+  .bs-mark[data-state='FAILED'] { --mark-color: var(--state-failed); }
+  .bs-mark:is([data-state='STARTING'], [data-state='INITIALIZING']) { --mark-color: var(--state-starting); }
+  .bs-mark[data-dimmed] { opacity: 0.25; }
+  .bs-mark-chip { display: grid; place-items: center; box-sizing: border-box; width: 20px; height: 20px; padding: 3px; border: 1px solid color-mix(in oklab, var(--mark-color) 70%, transparent); border-radius: 2px; background: var(--bg-card); }
+  .bs-mark[data-kind='subagent'] { width: 14px; height: 14px; }
+  .bs-mark[data-kind='subagent'] .bs-mark-chip { width: 14px; height: 14px; padding: 2px; }
+  .bs-mark-brand { width: 28px; height: 28px; overflow: visible; }
+  .bs-mark-dial { transform-box: view-box; transform-origin: 50px 50px; }
+  .bs-mark-bracket { fill: none; stroke: var(--text-head); stroke-width: 11; stroke-linejoin: miter; stroke-linecap: butt; }
+  .bs-mark-bracket[data-side='top'] { --dx: 0; --dy: 1; }
+  .bs-mark-bracket[data-side='right'] { --dx: -1; --dy: 0; animation-delay: 325ms; }
+  .bs-mark-bracket[data-side='bottom'] { --dx: 0; --dy: -1; animation-delay: 650ms; }
+  .bs-mark-bracket[data-side='left'] { --dx: 1; --dy: 0; animation-delay: 975ms; }
+  .bs-mark-light { fill: var(--mark-color); }
+  .bs-mark-pips { position: absolute; top: calc(100% + 2px); left: 50%; display: flex; gap: 2px; translate: -50% 0; }
+  .bs-mark-pip { width: 4px; height: 4px; border-radius: 1px; background: var(--state-running); }
+  .bs-mark-pip[data-state='WAITING'] { background: var(--state-waiting); }
+  @media (prefers-reduced-motion: no-preference) {
+    .bs-mark-dial { animation: bs-mark-dial-spin 950ms cubic-bezier(0.5, 0, 0.15, 1); }
+    .bs-mark:is([data-state='STARTING'], [data-state='INITIALIZING']) .bs-mark-bracket { animation: bs-mark-scan 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) infinite; }
+    .bs-mark[data-state='RUNNING'] .bs-mark-light { animation: bs-mark-breathe 1.4s ease-in-out infinite; }
+  }
+  @keyframes bs-mark-dial-spin {
+    0% { transform: rotate(0deg); }
+    86% { transform: rotate(360deg); animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1); }
+    93% { transform: rotate(354deg); animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1); }
+    100% { transform: rotate(360deg); }
+  }
+  @keyframes bs-mark-scan {
+    0%, 30%, 100% { transform: none; stroke: var(--text-head); }
+    12% { transform: translate(calc(var(--dx) * 6px), calc(var(--dy) * 6px)); stroke: var(--accent); }
+  }
+  @keyframes bs-mark-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
   .bs-cards { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .bs-card-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -253,7 +287,7 @@
   .bs-card .chat-card { margin: 0; width: auto; }
   .bs-card:has(.bs-card-menu:not([hidden])) { z-index: 1; }
   .bs-card-menu { top: 40px; right: 8px; left: auto; min-width: 180px; }
-  .board-session-view:has(.bs-card-menu[data-expanded]) :is(.bs-card, .bs-card-shrunk, .bs-ask, .bs-guide, .bs-repo-agent, .bs-changes, .bs-diff-panel, .wb-top-left > *, .wb-bottom-left > *, .wb-top-right, .wb-top-right > *, .wb-media, .wb-media-page) { pointer-events: none; }
+  .board-session-view:has(.bs-card-menu[data-expanded]) :is(.bs-card, .bs-card-shrunk, .bs-ask, .bs-guide, .bs-mark, .bs-changes, .bs-diff-panel, .wb-top-left > *, .wb-bottom-left > *, .wb-top-right, .wb-top-right > *, .wb-media, .wb-media-page) { pointer-events: none; }
   .board-session-view:has(.bs-card-menu[data-expanded]) [data-action='board-session-agent-menu'] { pointer-events: auto; }
   .bs-repo-menu { right: auto; left: 40px; min-width: 240px; }
   .bs-top-left > .bs-repo-menu { top: 38px; left: 0; }

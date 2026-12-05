@@ -592,45 +592,148 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   await verifyWorkingBranchKeepsWholeCard(page, root, foldedBranchId);
   await pillInput.fill('edit-shop');
   await pillInput.press('Enter');
-  const hasEditedGlow = await root.locator('.bs-presence-glow[data-tier="edited"]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
-  assert.equal(hasEditedGlow, true, 'a box the branch agent edited glows at the edited tier');
+  await verifyBranchMarkRestsOnItsStep(page, root, foldedBranchId);
   await verifyBranchTurnWithoutChatLineShowsNoReply(root, foldedBranchId);
   assertSameBox(pillBefore, await boxOf(page, '.board-session-view .bs-pill'), 'the pill after the branch agent edits');
 }
 
 type PlantedRecordsOf = (sessionId: string, vendorSessionId: string) => Record<string, unknown>[];
 
-const PLANTED_GLOW_REACH_PX = 3;
+const PLANTED_TINT_REACH_PX = 3;
 const PLANTED_RESET_PROMPT = 'harness presence reset';
+const MARK_CHAIN_MAX_MS = 2000;
+const MARK_FRAME_SLACK_MS = 100;
+const STUDIO_MAP_SHOT_PATH = process.env.GLIMMERVOID_STUDIO_MAP_SHOT ?? null;
 const TraceReply = z.looseObject({ type: z.literal('session-trace-response'), id: z.string(), records: z.array(z.looseObject({ vendorSessionId: z.string() })) });
+const MarkPhaseLog = z.array(z.object({ atMs: z.number(), agentId: z.string(), phase: z.string() }));
 
-async function glowTiersAt(root: Locator, rect: Box): Promise<string[]> {
-  const glows = await root.locator('.bs-presence-glow').evaluateAll((elements) => elements.map((element) => {
+async function tintTiersAt(root: Locator, rect: Box): Promise<string[]> {
+  const tints = await root.locator('.bs-mark-tint').evaluateAll((elements) => elements.map((element) => {
     const bounds = element.getBoundingClientRect();
     return { tier: element.getAttribute('data-tier') ?? '', x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
   }));
   const center = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  return glows.filter((glow) => Math.hypot(glow.x - center.x, glow.y - center.y) <= PLANTED_GLOW_REACH_PX).map((glow) => glow.tier);
+  return tints.filter((tint) => Math.hypot(tint.x - center.x, tint.y - center.y) <= PLANTED_TINT_REACH_PX).map((tint) => tint.tier);
 }
 
-async function routePlantedTraceRecords(page: Page): Promise<{ plantOnNextLoad: (plantedRecordsOf: PlantedRecordsOf | null) => void; plantedSessionIds: () => ReadonlySet<string> }> {
+async function recordMarkPhases(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const phaseLog: { atMs: number; agentId: string; phase: string }[] = [];
+    Reflect.set(window, 'harnessMarkPhaseLog', phaseLog);
+    const note = (mark: Element) => phaseLog.push({ atMs: performance.now(), agentId: mark.getAttribute('data-agent-id') ?? '', phase: mark.getAttribute('data-phase') ?? '' });
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.type === 'attributes' && mutation.target instanceof Element) note(mutation.target);
+        for (const added of mutation.addedNodes) {
+          if (!(added instanceof Element)) continue;
+          for (const mark of [added, ...added.querySelectorAll('.bs-mark')].filter((element) => element.matches('.bs-mark'))) note(mark);
+        }
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] });
+  });
+}
+
+async function markPhasesOf(page: Page, agentId: string): Promise<z.infer<typeof MarkPhaseLog>> {
+  const phaseLog = MarkPhaseLog.parse(await page.evaluate(() => Reflect.get(window, 'harnessMarkPhaseLog') ?? []));
+  return phaseLog.filter((entry) => entry.agentId === agentId);
+}
+
+async function homeBoxIdOf(page: Page, branchSessionId: string): Promise<string> {
+  const homeBoxId = await page.evaluate(async (sessionId) => {
+    const sessionsUrl = '/state/collections/sessions.ts';
+    const { default: sessionsCollection } = await import(sessionsUrl);
+    const parentBox: unknown = Reflect.get(Reflect.get(sessionsCollection.state.byId[sessionId] ?? {}, 'parent') ?? {}, 'box');
+    if (typeof parentBox !== 'object' || parentBox === null) return null;
+    const stepId: unknown = Reflect.get(parentBox, 'stepId');
+    const boxId: unknown = Reflect.get(parentBox, 'id');
+    return typeof stepId === 'string' ? stepId : typeof boxId === 'string' ? boxId : null;
+  }, branchSessionId);
+  assert.ok(homeBoxId, `the branch ${branchSessionId} names the step card it rests on`);
+  return homeBoxId;
+}
+
+async function verifyBranchMarkRestsOnItsStep(page: Page, root: Locator, branchSessionId: string): Promise<void> {
+  const homeBoxId = await homeBoxIdOf(page, branchSessionId);
+  const restingMark = root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-phase="resting"][data-box-id="${homeBoxId}"]`);
+  const hasRested = await restingMark.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
+  assert.equal(hasRested, true, `a branch whose turn ended rests its mark on its plan step card ${homeBoxId}`);
+  assert.equal(await root.locator('.bs-mark[data-kind="orchestrator"] .bs-mark-brand').count(), 1, 'the Orchestrator shows on the map as the brand mark');
+  assert.equal(await root.locator('.bs-repo-agent').count(), 0, 'repo cards carry no branch agent mark');
+}
+
+async function assertMarkOnBox(root: Locator, agentId: string, boxRect: Box, reason: string): Promise<void> {
+  const mark = root.locator(`.bs-mark[data-agent-id="${agentId}"][data-phase="working"]`);
+  const isWorking = await mark.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS }).then(() => true, () => false);
+  const shownMarks = await root.locator(`.bs-mark[data-agent-id="${agentId}"]`).evaluateAll((elements) => elements.map((element) => ({ phase: element.getAttribute('data-phase'), state: element.getAttribute('data-state'), boxId: element.getAttribute('data-box-id') })));
+  assert.equal(isWorking, true, `${reason}: the mark shows working (marks ${JSON.stringify(shownMarks)})`);
+  const markBounds = await mark.boundingBox();
+  assert.ok(markBounds, `the mark of ${agentId} is laid out`);
+  const center = { x: markBounds.x + markBounds.width / 2, y: markBounds.y + markBounds.height / 2 };
+  const isOnBoxTop = center.x >= boxRect.x && center.x <= boxRect.x + boxRect.width && Math.abs(center.y - boxRect.y) <= markBounds.height;
+  assert.equal(isOnBoxTop, true, `${reason} (mark ${JSON.stringify(center)}, box ${JSON.stringify(boxRect)})`);
+}
+
+function assertTravelledWithinChain(phases: z.infer<typeof MarkPhaseLog>, arrivalPhase: string, reason: string): void {
+  const arrivalIndex = phases.findLastIndex((entry) => entry.phase === arrivalPhase);
+  const departure = phases.slice(0, arrivalIndex).findLast((entry) => entry.phase === 'travelling');
+  const arrival = phases[arrivalIndex];
+  assert.ok(departure && arrival, `${reason}: the mark travelled then arrived (${JSON.stringify(phases)})`);
+  assert.ok(arrival.atMs - departure.atMs <= MARK_CHAIN_MAX_MS + MARK_FRAME_SLACK_MS, `${reason}: the move lands within ${MARK_CHAIN_MAX_MS} ms (${arrival.atMs - departure.atMs} ms)`);
+}
+
+interface LivePlant {
+  sessionId: string;
+  plantedRecordsOf: (vendorSessionId: string) => Record<string, unknown>[];
+}
+
+interface PlantedTraceRoute {
+  plantOnNextLoad: (plantedRecordsOf: PlantedRecordsOf | null) => void;
+  plantInLiveReplies: (livePlant: LivePlant | null) => void;
+  announceTraceChanged: (sessionId: string) => void;
+  livePlantCount: () => number;
+  plantedSessionIds: () => ReadonlySet<string>;
+}
+
+async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> {
   let armedRecordsOf: PlantedRecordsOf | null = null;
+  let armedLivePlant: LivePlant | null = null;
+  let livePlantCount = 0;
   const plantedSessionIds = new Set<string>();
+  const vendorSessionIdBySessionId = new Map<string, string>();
+  const sendToPageSides = new Set<(frameText: string) => void>();
   await page.routeWebSocket((url) => url.pathname === '/control', (pageSide) => {
     const serverSide = pageSide.connectToServer();
+    const sendToPage = (frameText: string) => pageSide.send(frameText);
+    sendToPageSides.add(sendToPage);
     pageSide.onMessage((message) => serverSide.send(message));
     serverSide.onMessage((message) => {
       const frameText = typeof message === 'string' ? message : message.toString('utf8');
-      const traceReply = armedRecordsOf !== null && frameText.includes('"session-trace-response"') ? TraceReply.safeParse(JSON.parse(frameText)) : null;
-      const vendorSessionId = traceReply?.success === true && !plantedSessionIds.has(traceReply.data.id) ? traceReply.data.records.at(-1)?.vendorSessionId : undefined;
-      if (armedRecordsOf === null || traceReply?.success !== true || vendorSessionId === undefined) {
+      const traceReply = frameText.includes('"session-trace-response"') ? TraceReply.safeParse(JSON.parse(frameText)) : null;
+      if (traceReply?.success !== true) {
+        pageSide.send(message);
+        return;
+      }
+      const lastVendorSessionId = traceReply.data.records.at(-1)?.vendorSessionId;
+      if (lastVendorSessionId !== undefined) vendorSessionIdBySessionId.set(traceReply.data.id, lastVendorSessionId);
+      const livePlant = armedLivePlant;
+      const liveVendorSessionId = livePlant?.sessionId === traceReply.data.id ? vendorSessionIdBySessionId.get(traceReply.data.id) : undefined;
+      if (livePlant !== null && liveVendorSessionId !== undefined) {
+        livePlantCount += 1;
+        pageSide.send(JSON.stringify({ ...traceReply.data, records: [...traceReply.data.records, ...livePlant.plantedRecordsOf(liveVendorSessionId)] }));
+        return;
+      }
+      const vendorSessionId = !plantedSessionIds.has(traceReply.data.id) ? lastVendorSessionId : undefined;
+      if (armedRecordsOf === null || vendorSessionId === undefined) {
         pageSide.send(message);
         return;
       }
       plantedSessionIds.add(traceReply.data.id);
       pageSide.send(JSON.stringify({ ...traceReply.data, records: [...traceReply.data.records, ...armedRecordsOf(traceReply.data.id, vendorSessionId)] }));
     });
-    pageSide.onClose(() => serverSide.close());
+    pageSide.onClose(() => {
+      sendToPageSides.delete(sendToPage);
+      serverSide.close();
+    });
     serverSide.onClose(() => pageSide.close());
   });
   return {
@@ -638,6 +741,14 @@ async function routePlantedTraceRecords(page: Page): Promise<{ plantOnNextLoad: 
       plantedSessionIds.clear();
       armedRecordsOf = plantedRecordsOf;
     },
+    plantInLiveReplies: (livePlant) => {
+      armedLivePlant = livePlant;
+      livePlantCount = 0;
+    },
+    announceTraceChanged: (sessionId) => {
+      for (const sendToPage of sendToPageSides) sendToPage(JSON.stringify({ type: 'session-trace-changed', id: sessionId }));
+    },
+    livePlantCount: () => livePlantCount,
     plantedSessionIds: () => plantedSessionIds,
   };
 }
@@ -673,6 +784,35 @@ function verifyShellCommandPresenceCases(): void {
   }
 }
 
+async function verifyRestingMarkLeavesForLiveWork(page: Page, root: Locator, plantedRoute: PlantedTraceRoute, branchSessionId: string, workedPath: string, recordBaseOf: (vendorSessionId: string) => Record<string, unknown>): Promise<void> {
+  const mapBoxes = await studioMapBoxesOf(page, root, { [branchSessionId]: [workedPath] });
+  const boxId = mapBoxes.boxesBySessionId[branchSessionId]?.boxIdByPath[workedPath];
+  assert.ok(mapBoxes.boardId && boxId, `the map has a box for ${workedPath}`);
+  const branchWorkingDirectory = await page.evaluate(async (sessionId) => {
+    const cardModelUrl = '/session-card/card-model.ts';
+    const cardModel = await import(cardModelUrl);
+    const workingDirectory: unknown = cardModel.sessionWorkingDirectoryOf(sessionId);
+    return typeof workingDirectory === 'string' ? workingDirectory : null;
+  }, branchSessionId);
+  assert.ok(branchWorkingDirectory, 'the branch names its working directory');
+  await recordMarkPhases(page);
+  await controlReplyOf(page, 'chat-send', { id: branchSessionId, text: 'work', attachments: [] });
+  await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-state="RUNNING"][data-phase="resting"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  plantedRoute.plantInLiveReplies({
+    sessionId: branchSessionId,
+    plantedRecordsOf: (vendorSessionId) => [{ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-live-read', name: 'Read', input: null, toolKind: 'read', locations: [{ path: `${branchWorkingDirectory}/${workedPath}` }] }],
+  });
+  plantedRoute.announceTraceChanged(branchSessionId);
+  await pollFor('the harness to plant live work in the running turn', BOARD_SESSION_TIMEOUT_MS, async () => plantedRoute.livePlantCount() > 0 ? true : null);
+  const boxRect = await shownScreenRectOfBox(page, root, mapBoxes.boardId, boxId);
+  assert.ok(boxRect, `the box of ${workedPath} is shown`);
+  await assertMarkOnBox(root, branchSessionId, boxRect, `a mark resting on its step card leaves for the box of ${workedPath} when its next turn works there`);
+  assertTravelledWithinChain(await markPhasesOf(page, branchSessionId), 'working', `the resting branch mark travels to the box of ${workedPath}`);
+  plantedRoute.plantInLiveReplies(null);
+  await stopAgentTurn(page, branchSessionId);
+  await verifyBranchMarkRestsOnItsStep(page, root, branchSessionId);
+}
+
 async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): Promise<void> {
   verifyShellCommandPresenceCases();
   const foldedBranchFace = root.locator('.bs-card-shrunk:not([hidden])').first();
@@ -692,6 +832,10 @@ async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): 
   }, branchSessionId);
   assert.ok(branchWorkingDirectory, 'the branch names its working directory');
   const plantedRoute = await routePlantedTraceRecords(page);
+  const isReducedMotionAtStart = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await controlReplyOf(page, 'chat-send', { id: branchSessionId, text: 'work', attachments: [] });
+  await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-state="RUNNING"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   const plantThenReadTiers = async (plantedPath: string, branchWorkOf: (vendorSessionId: string) => Record<string, unknown>) => {
     plantedRoute.plantOnNextLoad((sessionId, vendorSessionId) => {
       const resetPrompt = { ts: Date.now(), uuid: null, parentUuid: null, vendorSessionId, kind: 'prompt', text: PLANTED_RESET_PROMPT };
@@ -705,19 +849,38 @@ async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): 
     const boardId = mapBoxes.boardId;
     const tiersNow = async (): Promise<string[]> => {
       const rect = await shownScreenRectOfBox(page, root, boardId, boxId);
-      return rect === null ? [] : glowTiersAt(root, rect);
+      return rect === null ? [] : tintTiersAt(root, rect);
     };
-    return pollFor(`the planted work on ${plantedPath} to light its box`, BOARD_SESSION_TIMEOUT_MS, async () => {
-      const tiers = await tiersNow();
-      return tiers.length > 0 ? tiers : null;
+    const tiers = await pollFor(`the planted work on ${plantedPath} to tint its box`, BOARD_SESSION_TIMEOUT_MS, async () => {
+      const tintTiers = await tiersNow();
+      return tintTiers.length > 0 ? tintTiers : null;
     }).catch(tiersNow);
+    const boxRect = await shownScreenRectOfBox(page, root, boardId, boxId);
+    assert.ok(boxRect, `the box of ${plantedPath} is shown`);
+    await assertMarkOnBox(root, branchSessionId, boxRect, `the working branch's mark moves onto the box of ${plantedPath}`);
+    return { tiers, tiersNow };
   };
   const recordBaseOf = (vendorSessionId: string) => ({ ts: Date.now(), uuid: null, parentUuid: null, vendorSessionId, kind: 'tool_call' });
-  const readTiers = await plantThenReadTiers(readPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-located-read', name: 'Read', input: null, toolKind: 'read', locations: [{ path: `${branchWorkingDirectory}/${readPath}` }] }));
-  assert.deepEqual(readTiers, ['read'], `a Codex located read with no input glows the box of ${readPath} at the read tier`);
-  const editedTiers = await plantThenReadTiers(editedPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-shell-edit', name: 'Bash', input: { command: `sed -i 's/charge/payment/' ${editedPath}` }, toolKind: 'execute' }));
-  assert.deepEqual(editedTiers, ['edited'], `a shell sed -i glows the box of ${editedPath} at the edited tier`);
+  const { tiers: readTiers } = await plantThenReadTiers(readPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-located-read', name: 'Read', input: null, toolKind: 'read', locations: [{ path: `${branchWorkingDirectory}/${readPath}` }] }));
+  assert.deepEqual(readTiers, ['read'], `a Codex located read with no input tints the box of ${readPath} at the read tier`);
+  const { tiers: editedTiers, tiersNow: editedTiersNow } = await plantThenReadTiers(editedPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-shell-edit', name: 'Bash', input: { command: `sed -i 's/charge/payment/' ${editedPath}` }, toolKind: 'execute' }));
+  assert.deepEqual(editedTiers, ['edited'], `a shell sed -i tints the box of ${editedPath} at the edited tier`);
+  if (STUDIO_MAP_SHOT_PATH !== null) await root.screenshot({ path: STUDIO_MAP_SHOT_PATH });
   plantedRoute.plantOnNextLoad(null);
+  await recordMarkPhases(page);
+  await stopAgentTurn(page, branchSessionId);
+  await verifyBranchMarkRestsOnItsStep(page, root, branchSessionId);
+  assertTravelledWithinChain(await markPhasesOf(page, branchSessionId), 'resting', `the branch mark travels home from the box of ${editedPath} when its turn ends`);
+  assert.deepEqual(await editedTiersNow(), [], `the box of ${editedPath} untints once the branch turn ends`);
+  await verifyRestingMarkLeavesForLiveWork(page, root, plantedRoute, branchSessionId, readPath, recordBaseOf);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await recordMarkPhases(page);
+  await controlReplyOf(page, 'chat-send', { id: branchSessionId, text: 'work', attachments: [] });
+  await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-state="RUNNING"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await stopAgentTurn(page, branchSessionId);
+  await verifyBranchMarkRestsOnItsStep(page, root, branchSessionId);
+  assert.deepEqual((await markPhasesOf(page, branchSessionId)).filter((entry) => entry.phase === 'travelling'), [], 'under reduced motion a mark never shows travelling');
+  await page.emulateMedia({ reducedMotion: isReducedMotionAtStart ? 'reduce' : 'no-preference' });
 }
 
 async function clearFoldedFaceOfMessageBar(page: Page, face: Locator): Promise<void> {
@@ -2144,17 +2307,6 @@ async function verifyBoardSessionBody(
   await barInput.press('Enter');
   await root.locator('.bs-failure:not([hidden])', { hasText: 'already works on repo root' }).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.match(String(await barAddress.textContent()), /^New branch on \S+ repo root$/, 'a refused box address stays in the bar to retarget');
-
-  const [studioArea] = (await studioMapBoxesOf(page, root)).areas;
-  assert.ok(studioArea, 'Studio has a repo area');
-  const repoAgentMark = root.locator(`.bs-repo-agent[data-repo-key="${studioArea.repoKey}"]`);
-  assert.equal(await repoAgentMark.getAttribute('aria-label'), `Branch agent of ${studioArea.repoName}`, 'the repo card carries the agent its branches run');
-  await repoAgentMark.click();
-  const repoDialog = page.locator('.add-session-dialog');
-  await repoDialog.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
-  assert.equal(await repoDialog.locator('#add-session-path').inputValue(), studioArea.repoDir, 'the agent mark of a repo opens the repo dialog on that repo, to change its branch agent');
-  await repoDialog.getByRole('button', { name: 'Cancel' }).click();
-  await repoDialog.waitFor({ state: 'hidden', timeout: BOARD_SESSION_TIMEOUT_MS });
 
   const mainCard = root.locator('.bs-card[data-main]').first();
   const studioMainId = await mainCard.getAttribute('data-session-id');
