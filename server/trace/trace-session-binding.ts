@@ -6,7 +6,7 @@ import { createTailState } from '../core/transcript-tail-core.ts';
 import { createJsonStateWriter } from '../json-file.ts';
 import { watchPath } from '../path-watch.ts';
 import { errorMessage } from '../../shared/text.ts';
-import { ADAPTER_DOWNLOAD_NOTICE_EVENT, AdapterDownloadNotice, BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, MAX_RAW_LINE_CHARS, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal } from '../../shared/contracts/trace.ts';
+import { ADAPTER_DOWNLOAD_NOTICE_EVENT, AGENT_MESSAGE_SENT_EVENT, AdapterDownloadNotice, AgentMessageSignal, BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, MAX_RAW_LINE_CHARS, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal } from '../../shared/contracts/trace.ts';
 import { MAX_REMEMBERED_CLOSED_SESSIONS, stopFollowingBinding, trimOldest } from './trace-wiring-context.ts';
 import { SESSION_DRIVER_EVENTS } from '../../session/drivers/driver.ts';
 import type { DriverEvent, DriverListener, SessionDriverEventPayloads } from '../../session/drivers/driver.ts';
@@ -463,6 +463,12 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     appendSessionRecord(glimmervoidSessionId, { uuid: null, parentUuid: null, kind: 'subagent', ...parsed.data });
   }
 
+  function appendAgentMessage(glimmervoidSessionId: string, payload: Record<string, unknown>): void {
+    const parsed = AgentMessageSignal.safeParse(payload);
+    if (!parsed.success) return;
+    appendSessionRecord(glimmervoidSessionId, { uuid: null, parentUuid: null, kind: 'agent-message', ...parsed.data });
+  }
+
   function appendBackgroundTaskSignal(glimmervoidSessionId: string, payload: Record<string, unknown>): void {
     const parsed = BackgroundTaskSignal.safeParse(payload);
     if (!parsed.success) return;
@@ -518,6 +524,7 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
       appendRestartRecord(session.id, payload);
     });
     session.on(SUBAGENT_SIGNAL_EVENT, (payload) => { appendSubagentSignal(session.id, payload); });
+    session.on(AGENT_MESSAGE_SENT_EVENT, (payload) => { appendAgentMessage(session.id, payload); });
     session.on(BACKGROUND_TASK_SIGNAL_EVENT, (payload) => { appendBackgroundTaskSignal(session.id, payload); });
     session.on('exit', () => { detachSession(session.id); });
     session.on('teardown', () => { closeSession(session.id); });

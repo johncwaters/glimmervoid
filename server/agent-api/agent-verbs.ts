@@ -26,6 +26,8 @@ import type { AgentArenaRequest } from '../../shared/contracts/race.ts';
 import { WargamesMatchSpec } from '../../shared/contracts/wargames.ts';
 import type { AgentWargamesRequest } from '../../shared/contracts/wargames.ts';
 import { clock } from '../../shared/clock.ts';
+import { AGENT_MESSAGE_SENT_EVENT } from '../../shared/contracts/trace.ts';
+import type { AgentMessageSignal } from '../../shared/contracts/trace.ts';
 import { githubRepoSlugFromRemote, remoteMatchesGithubRepo } from '../github/core/team-review-core.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { createKeyedSerialQueue } from '../spawn-gate.ts';
@@ -420,6 +422,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (!sibling.ok) return refusal(404, sibling.error);
     if (!agentSessions.has(sibling.channel.childId)) return refusal(409, `${sibling.channel.childName} has ended, so nothing was sent`);
     post(sibling.channel.childId, 'toChild', { author: 'sibling', text: `${session.name} (${session.id}): ${text}`, at: clock.nowMs(), wakes: true });
+    noteAgentMessage(session, sibling.channel.childId, 'toSibling');
     return { status: 200, body: { ok: true } };
   }
 
@@ -428,6 +431,8 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     const [target = ''] = words;
     if (!channelsByChildId.has(session.id) || findChildOf(session, target).ok) return sendToChild(session, words);
     post(session.id, 'toParent', { author: 'child', text: words.join(' '), at: clock.nowMs(), wakes: true });
+    const parentId = channelsByChildId.get(session.id)?.parentId;
+    if (parentId) noteAgentMessage(session, parentId, 'toParent');
     return { status: 200, body: { ok: true } };
   }
 
@@ -440,7 +445,13 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (!owned.ok) return refusal(404, owned.error);
     if (!liveSessionOf(owned.channel.childId)) return refusal(409, `${owned.channel.childName} has ended, so nothing was sent`);
     post(owned.channel.childId, 'toChild', { author: 'parent', text, at, wakes: true });
+    noteAgentMessage(session, owned.channel.childId, 'toChild');
     return { status: 200, body: { ok: true } };
+  }
+
+  function noteAgentMessage(sender: Session, toSessionId: string, direction: AgentMessageSignal['direction']): void {
+    const signal: AgentMessageSignal = { toSessionId, direction, ts: clock.nowMs() };
+    sender.emit(AGENT_MESSAGE_SENT_EVENT, signal);
   }
 
   const INVALID_READ_CURSOR_ERROR = 'read cursor does not match an active page on a channel this session may read';

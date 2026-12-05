@@ -48,6 +48,8 @@ import { Session } from '../session/sessions.ts';
 import type { SessionOptions } from '../session/sessions.ts';
 import { SessionCardFields } from '../shared/contracts/index.ts';
 import { DEFAULT_CONFIG, glimmervoidHomeDir } from '../server/config-store.ts';
+import { glimmervoidStatePath } from '../server/glimmervoid-state.ts';
+import { TraceRecord } from '../shared/contracts/trace.ts';
 import type { GlimmervoidConfig, ProjectEntry } from '../server/config-store.ts';
 import type { AgentAccount } from '../shared/contracts/agent-accounts.ts';
 import { STATES } from '../shared/states.ts';
@@ -67,6 +69,7 @@ import { parseRecording } from '../detection/replay.ts';
 import { hookProfileOf, resolveAdapter } from '../session/adapters/index.ts';
 
 const SESSION_ID = 'agent-api-session';
+const STAND_IN_AGENT_ID = 'stand-in';
 const GIT = hasGit();
 
 interface BootedBackend {
@@ -96,6 +99,7 @@ async function boot(prefix: string): Promise<BootedBackend> {
     projects: [{ id: SESSION_ID, name: 'agent api', path: projectDir }],
     repoRoots: [],
     autoResume: false,
+    customAgents: [{ id: STAND_IN_AGENT_ID, label: 'Stand-in', command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] }],
     secrets: { byProject: { [projectDir]: { RUN_TOKEN: { isAllowed: true }, UNWRITTEN_TOKEN: { isAllowed: true }, DENIED_TOKEN: { isAllowed: false } } } },
   }, null, 2), 'utf8');
   process.env.GLIMMERVOID_CONFIG = cfgPath;
@@ -120,6 +124,11 @@ async function teardown(context: BootedBackend | null): Promise<void> {
   context.server.closeAllConnections();
   await closeServer(context.server);
   fs.rmSync(context.tmpDir, { recursive: true, force: true });
+}
+
+function readTraceRecords(filePath: string): TraceRecord[] {
+  if (!fs.existsSync(filePath)) return [];
+  return fs.readFileSync(filePath, 'utf8').split('\n').filter(Boolean).map((line) => TraceRecord.parse(JSON.parse(line)));
 }
 
 function post(base: string, verb: string, body: unknown, token: string | null): Promise<Response> {
@@ -249,6 +258,29 @@ test('a malformed request body is refused as a bad request, never as a spawn', a
   assert.equal(extra.status, 400);
   const flagShaped = await post(base, 'spawn', { prompt: '--dangerously-skip-permissions' }, token);
   assert.equal(flagShaped.status, 400);
+});
+
+test('a parent sending to its spawned child over HTTP leaves one agent-message record naming the child in the parent trace, without the text', async () => {
+  const { base, token, backend } = enabledBackend();
+  const parent = backend.getSession(SESSION_ID);
+  assert.ok(parent);
+  parent.emit('conversation-records', { records: [{ ts: Date.now(), uuid: 'agent-message-prompt', parentUuid: null, vendorSessionId: 'agent-message-vendor', kind: 'prompt', text: 'hand the slice to a child' }] });
+  const spawned = await post(base, 'spawn', { prompt: 'build the slice', agent: STAND_IN_AGENT_ID }, token);
+  assert.equal(spawned.status, 200);
+  const { sessionId: childId } = await spawned.json() as { sessionId: string };
+  try {
+    const sent = await post(base, 'send', { words: [childId, 'rebase', 'first'] }, token);
+    assert.equal(sent.status, 200);
+    const tracePath = path.join(glimmervoidStatePath('traces'), `${SESSION_ID}.jsonl`);
+    const agentMessagesInTrace = () => readTraceRecords(tracePath).filter((record) => record.kind === 'agent-message');
+    await waitFor(() => agentMessagesInTrace().length > 0, 'the parent trace gained the agent-message record', 10_000);
+    const agentMessages = agentMessagesInTrace();
+    assert.deepEqual(agentMessages.map(({ ts: _ts, ...record }) => record), [{
+      uuid: null, parentUuid: null, vendorSessionId: 'agent-message-vendor', kind: 'agent-message', toSessionId: childId, direction: 'toChild',
+    }]);
+  } finally {
+    backend.getSession(childId)?.destroy();
+  }
 });
 
 test('attention raises the normal waiting notification path with an agent prompt kind', async () => {
