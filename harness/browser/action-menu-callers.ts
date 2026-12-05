@@ -3,7 +3,7 @@ import type { Page } from 'playwright-core';
 const MODULE_URLS = {
   island: '/ui/island.ts',
   sessionMenu: '/session-card/SessionMenu.tsx',
-  agentCards: '/board-session/AgentCards.tsx',
+  inspector: '/board-session/Inspector.tsx',
   accountMenu: '/settings/SettingsAccountMenu.tsx',
 } as const;
 
@@ -17,16 +17,16 @@ interface CallerMenu {
 
 const CALLER_MENUS: readonly CallerMenu[] = [
   { name: 'session-menu', trigger: '#action-menu-callers [data-action="session-menu"]', menu: '#action-menu-callers .session-menu' },
-  { name: 'agent-card-menu', trigger: '#action-menu-callers [data-action="board-session-agent-menu"]', menu: '#action-menu-callers .bs-card-menu' },
+  { name: 'inspector-menu', trigger: '#action-menu-callers [data-action="board-session-agent-menu"]', menu: '#action-menu-callers .bs-inspector-menu' },
   { name: 'account-menu', trigger: '#action-menu-callers [data-action="agent-account-menu"]', menu: '#action-menu-callers .settings-accounts-menu-panel' },
 ];
 
 async function mountCallerMenus(page: Page): Promise<void> {
   await page.evaluate(async (urls: typeof MODULE_URLS) => {
-    const [islandMod, sessionMenuMod, agentCardsMod, accountMenuMod] = await Promise.all([
+    const [islandMod, sessionMenuMod, inspectorMod, accountMenuMod] = await Promise.all([
       import(urls.island),
       import(urls.sessionMenu),
-      import(urls.agentCards),
+      import(urls.inspector),
       import(urls.accountMenu),
     ]);
     const stage = document.createElement('div');
@@ -49,18 +49,17 @@ async function mountCallerMenus(page: Page): Promise<void> {
       run: ignore,
     });
 
-    const cardsHost = document.createElement('div');
-    cardsHost.className = 'bs-cards';
-    const cardsStage = document.createElement('div');
-    cardsStage.className = 'board-session-view';
-    cardsStage.style.cssText = 'position:absolute;inset:0;pointer-events:none';
-    cardsStage.append(cardsHost);
-    stage.append(cardsStage);
-    const waits = { element: document.createElement('div'), sync: ignore, isAsking: () => false, answer: ignore, close: ignore };
-    const cards = agentCardsMod.mountAgentCardsIsland(cardsHost, cardsStage, { address: ignore, restart: ignore, switchAccount: ignore, pickAgent: ignore, close: async () => null, toggleOpened: ignore, toggleRepoMenu: ignore, answer: ignore });
-    const box = { x: window.innerWidth - 180, y: window.innerHeight - 140, width: 160, height: 60 };
-    const model = { sessionId: 'edge', name: 'edge', agentId: 'claude-code', isMain: false, repoLabel: null, isBranch: true, boxIds: ['edge'], phase: 'working', beat: null, digest: null, misfit: null, failure: null, canPickAgent: false, waits, isAsking: false, isOpened: true };
-    cards.paint([model], () => box, [box], { x: 0, y: 0, scale: 1 }, () => []);
+    const inspectorHost = document.createElement('div');
+    inspectorHost.className = 'bs-inspector-host';
+    const inspectorStage = document.createElement('div');
+    inspectorStage.className = 'board-session-view';
+    inspectorStage.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+    inspectorStage.append(inspectorHost);
+    stage.append(inspectorStage);
+    const inspector = inspectorMod.mountInspectorIsland(inspectorHost, inspectorStage, { select: ignore, close: ignore, message: ignore, restart: ignore, switchAccount: ignore, pickAgent: ignore, closeBranch: async () => null, openRepo: ignore, answer: ignore });
+    const view = { agentId: 'edge', name: 'edge', state: 'RUNNING', icon: 'working', kind: 'branch', stateText: 'Running', parent: null, children: [], recentPaths: [], messages: [], hasWait: false };
+    const facts = { phase: 'working', beat: null, digest: null, misfit: null, failure: null, canPickAgent: false, repos: [] };
+    inspector.paint({ view, facts, waitsElement: null });
 
     const accountHost = document.createElement('div');
     accountHost.className = 'settings-accounts-menu';

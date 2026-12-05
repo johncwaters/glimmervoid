@@ -1,6 +1,4 @@
 {
-  "public/board-session/AgentCard.tsx": 7,
-  "public/board-session/AgentCards.tsx": 23,
   "public/board-session/AgentWaits.tsx": 15,
   "public/board-session/Dock.tsx": 88,
   "public/board-session/PickAgentDialog.tsx": 13,

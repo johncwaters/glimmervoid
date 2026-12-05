@@ -11,7 +11,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
   pending: {
     'public/action-status.ts': { el: 4, addEventListener: 0 },
     'public/attention-banner.ts': { el: 8, addEventListener: 3 },
-    'public/board-session/AgentCard.tsx': { el: 0, addEventListener: 3 },
     'public/board-session/Dock.tsx': { el: 0, addEventListener: 3 },
     'public/board-session/ask-card.ts': { el: 6, addEventListener: 4 },
     'public/board-session/board-session-view.ts': { el: 0, addEventListener: 4 },
