@@ -67,6 +67,17 @@ const BackgroundTaskSignalFields = {
 export const BackgroundTaskSignal = z.strictObject({ ...BackgroundTaskSignalFields, ts: z.number() });
 export type BackgroundTaskSignal = z.infer<typeof BackgroundTaskSignal>;
 
+export const MAX_LOCATIONS = 16;
+
+export const TraceToolKind = z.enum(['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other']);
+export type TraceToolKind = z.infer<typeof TraceToolKind>;
+
+export const TraceToolLocation = z.strictObject({
+  path: z.string().min(1).max(MAX_RAW_LINE_CHARS),
+  line: z.number().int().nonnegative().optional(),
+});
+export type TraceToolLocation = z.infer<typeof TraceToolLocation>;
+
 export const TraceRecord = z.discriminatedUnion('kind', [
   TraceRecordBase.extend({
     kind: z.literal('prompt'),
@@ -91,6 +102,8 @@ export const TraceRecord = z.discriminatedUnion('kind', [
     toolUseId: z.string().min(1),
     name: z.string().min(1),
     input: z.unknown(),
+    toolKind: TraceToolKind.optional(),
+    locations: z.array(TraceToolLocation).min(1).max(MAX_LOCATIONS).optional(),
   }),
   TraceRecordBase.extend({
     kind: z.literal('tool_result'),

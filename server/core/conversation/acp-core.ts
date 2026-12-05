@@ -1,7 +1,7 @@
-import type { ContentBlock, SessionConfigOption, SessionUpdate, ToolCallContent } from '@agentclientprotocol/sdk';
+import type { ContentBlock, SessionConfigOption, SessionUpdate, ToolCallContent, ToolCallLocation, ToolKind } from '@agentclientprotocol/sdk';
 import type { DriverEvent } from '../../../session/drivers/driver.ts';
-import { MAX_RAW_LINE_CHARS, PermissionMode } from '../../../shared/contracts/trace.ts';
-import type { TraceRecord } from '../../../shared/contracts/trace.ts';
+import { MAX_LOCATIONS, MAX_RAW_LINE_CHARS, PermissionMode, TraceToolLocation } from '../../../shared/contracts/trace.ts';
+import type { TraceRecord, TraceToolKind } from '../../../shared/contracts/trace.ts';
 import { boundedText, boundedToolCallInput } from '../trace-core.ts';
 import { textRecords } from './converter-parts.ts';
 import type { RecordBase } from './converter-parts.ts';
@@ -22,6 +22,8 @@ interface PendingToolCall {
   toolUseId: string;
   name: string;
   input: unknown;
+  toolKind: TraceToolKind | null;
+  locations: TraceToolLocation[] | null;
   vendorSessionId: string;
   ts: number;
 }
@@ -69,6 +71,46 @@ function isEmptyInput(rawInput: unknown): boolean {
   if (rawInput === undefined || rawInput === null) return true;
   if (!isRecord(rawInput)) return false;
   return Object.keys(rawInput).length === 0;
+}
+
+const TRACE_TOOL_KIND_BY_ACP_KIND: Readonly<Record<ToolKind, TraceToolKind>> = {
+  read: 'read',
+  edit: 'edit',
+  delete: 'delete',
+  move: 'move',
+  search: 'search',
+  execute: 'execute',
+  think: 'think',
+  fetch: 'fetch',
+  switch_mode: 'switch_mode',
+  other: 'other',
+};
+
+function toolKindOf(acpKind: ToolKind | null | undefined): TraceToolKind | null {
+  if (acpKind === null || acpKind === undefined) return null;
+  return TRACE_TOOL_KIND_BY_ACP_KIND[acpKind] ?? null;
+}
+
+function traceLocationOf(location: Pick<ToolCallLocation, 'path' | 'line'>): TraceToolLocation | null {
+  const line = typeof location.line === 'number' ? location.line : undefined;
+  const parsed = TraceToolLocation.safeParse(line === undefined ? { path: location.path } : { path: location.path, line });
+  return parsed.success ? parsed.data : null;
+}
+
+function traceLocationsOf(locations: readonly Pick<ToolCallLocation, 'path' | 'line'>[] | null | undefined): TraceToolLocation[] | null {
+  if (!Array.isArray(locations)) return null;
+  const traceLocations = locations
+    .map(traceLocationOf)
+    .filter((location): location is TraceToolLocation => location !== null)
+    .slice(0, MAX_LOCATIONS);
+  return traceLocations.length === 0 ? null : traceLocations;
+}
+
+function toolPlaceFieldsOf(toolKind: TraceToolKind | null, locations: TraceToolLocation[] | null): { toolKind?: TraceToolKind; locations?: TraceToolLocation[] } {
+  return {
+    ...(toolKind === null ? {} : { toolKind }),
+    ...(locations === null ? {} : { locations }),
+  };
 }
 
 function textOfContentBlock(block: ContentBlock): string {
@@ -129,6 +171,7 @@ function toolCallRecordOf(pending: PendingToolCall): TraceRecord {
     toolUseId: pending.toolUseId,
     name: pending.name,
     ...boundedToolCallInput(pending.input),
+    ...toolPlaceFieldsOf(pending.toolKind, pending.locations),
   };
 }
 
@@ -202,12 +245,16 @@ function handleToolCall(
   if (toolUseId === null) return [];
   const flushed = flushOpenChunk(state);
   const name = toolNameOf(update);
+  const toolKind = toolKindOf(update.kind);
+  const locations = traceLocationsOf(update.locations);
   const isTerminal = update.status === 'completed' || update.status === 'failed';
   if (!isTerminal && update.status === 'pending' && isEmptyInput(update.rawInput)) {
     state.pendingToolCalls.set(toolUseId, {
       toolUseId,
       name,
       input: update.rawInput ?? null,
+      toolKind,
+      locations,
       vendorSessionId: context.vendorSessionId,
       ts: context.now,
     });
@@ -221,6 +268,7 @@ function handleToolCall(
     toolUseId,
     name,
     ...boundedToolCallInput(update.rawInput ?? null),
+    ...toolPlaceFieldsOf(toolKind, locations),
   };
   if (!isTerminal) return [...flushed, callRecord];
   const resultRecord = toolResultRecordOf(base, toolUseId, update.content, update.rawOutput, update.status === 'failed');
@@ -239,6 +287,8 @@ function handleToolCallUpdate(
     if (!isEmptyInput(update.rawInput)) pending.input = update.rawInput;
     const explicitName = claudeMetaToolNameOf(update._meta) ?? nonEmptyString(update.name);
     if (explicitName !== null) pending.name = explicitName;
+    pending.toolKind = toolKindOf(update.kind) ?? pending.toolKind;
+    pending.locations = traceLocationsOf(update.locations) ?? pending.locations;
   }
   if (update.status !== 'completed' && update.status !== 'failed') return [];
   const flushed = flushOpenChunk(state);
@@ -395,6 +445,8 @@ function acpRecordsFromDriverEvent(state: AcpTraceState, event: DriverEvent, now
     const pending = state.pendingToolCalls.get(toolUseId);
     if (pending === undefined) return [];
     if (!isEmptyInput(event.request.rawInput)) pending.input = event.request.rawInput;
+    pending.toolKind = toolKindOf(event.request.toolKind) ?? pending.toolKind;
+    pending.locations = pending.locations ?? traceLocationsOf(event.request.locationPaths.map((locationPath) => ({ path: locationPath })));
     const flushed = flushOpenChunk(state);
     const emittedCall = flushPendingToolCall(state, toolUseId);
     return emittedCall === null ? flushed : [...flushed, emittedCall];
