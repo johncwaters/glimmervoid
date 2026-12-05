@@ -15,7 +15,7 @@ const NEBULA_STEPS = [0.22, 0.36, 0.5, 0.64, 0.8];
 const NEBULA_MIX = [0.07, 0.11, 0.16, 0.22, 0.32];
 const DITHER_START = 0.7;
 const BAYER_4X4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-const DRIFT_MS_PER_PIXEL = 940;
+const DRIFT_MS_PER_PIXEL = 1000;
 const DIM_TWINKLE_MS = 9000;
 const TWINKLE_MS_BY_TINT: Record<StarTint, number> = { white: 7000, cool: 6000, warm: 8000 };
 const FLARE_MS = 11000;
@@ -33,8 +33,8 @@ const SHOOTING_STAR_START_PHASE = 0.95;
 const SHOOTING_STAR_TRAIL_LENGTH = 9;
 const SHOOTING_STAR_TRAVEL = { x: -48, y: 24 };
 const SHOOTING_STAR_VIEW_POSITION = { x: 0.72, y: 0.18 };
-const IDLE_FRAME_MS = 250;
-const SHOOTING_FRAME_MS = 33;
+const IDLE_FRAME_MS = 1000;
+const SHOOTING_FRAME_MS = 66;
 const COOL_TINT: Rgb = [0x8e, 0xa2, 0xff];
 const WARM_TINT: Rgb = [0xff, 0xb0, 0x70];
 
@@ -185,7 +185,7 @@ export function buildQuietVoidWorld(): QuietVoidWorld {
     const position = { x: Math.floor(random() * WORLD_WIDTH), y: Math.floor(random() * WORLD_HEIGHT) };
     if (random() > 0.18 + (densities[position.y * WORLD_WIDTH + position.x] ?? 0) * 1.6) continue;
     const kind = starKindOf(random());
-    stars.push({ ...position, kind, tint: tintOf(random), phaseMs: Math.floor(random() * 11000) });
+    stars.push({ ...position, kind, tint: tintOf(random), phaseMs: Math.floor(random() * 11) * IDLE_FRAME_MS });
   }
   return { bands, stars, farStars };
 }
@@ -400,5 +400,6 @@ export function paintQuietVoidFrame(view: QuietVoidView, world: QuietVoidWorld, 
 export function nextFrameDelayMs(timeMs: number): number {
   const msUntilShootingStar = (SHOOTING_STAR_START_PHASE - cyclePhase(timeMs, SHOOTING_STAR_MS, 0)) * SHOOTING_STAR_MS;
   if (shootingStarProgress(timeMs) !== null) return SHOOTING_FRAME_MS;
-  return Math.max(SHOOTING_FRAME_MS, Math.min(IDLE_FRAME_MS, msUntilShootingStar));
+  const msUntilNextBeat = IDLE_FRAME_MS - (timeMs % IDLE_FRAME_MS);
+  return Math.max(1, Math.min(msUntilNextBeat, msUntilShootingStar));
 }
