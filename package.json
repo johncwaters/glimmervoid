@@ -123,7 +123,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "@posthog/coherence": "1.16.0",
+    "@posthog/coherence": "1.16.1",
     "@solidjs/vite-plugin": "3.0.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.11",
