@@ -28,7 +28,6 @@ import {
   scaleBoardPuts,
   sceneBuildsOf,
   screenRectOn,
-  showPhoneBoardsScreen,
   shownBoardOf,
   startFrameRecorder,
   stopFrameRecorder,
@@ -254,7 +253,7 @@ async function openFeelBoard(page: Page, viewport: Viewport): Promise<FeelBoard>
   for (const ops of scaleBoardPuts(BOARD_FEEL_ELEMENT_COUNT)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
   const panelSelector = isPhone ? '.boards-view' : '#focus-center';
-  if (isPhone) await showPhoneBoardsScreen(page);
+  if (isPhone) await page.locator('.phone-nav > .phone-nav-item[data-screen="boards"]').click();
   if (!isPhone) await page.locator(`.focus-rail .session-row[data-board-id="${boardId}"]`).click();
   const panel = page.locator(panelSelector);
   await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor();

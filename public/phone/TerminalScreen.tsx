@@ -4,7 +4,7 @@ import { stateChip } from '../dom-helpers.ts';
 import { paintAgentMark } from '../session-card/agent-mark.ts';
 import { promptStatusLabel } from '../session-row/core/session-row-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
-import { BACK_ICON_PATH, BOARDS_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { BACK_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -23,7 +23,6 @@ type ShownSessionStatus = {
 type TerminalChromeState = {
   shownSession: ShownSessionStatus | null;
   keyStatusText: string;
-  shownBoardId: string | null;
 };
 
 type TerminalScreenProps = {
@@ -31,7 +30,6 @@ type TerminalScreenProps = {
   pageButtons: HTMLElement;
   keyStrip: HTMLElement;
   onBack: () => void;
-  onOpenBoard: (boardId: string) => void;
   onCardSlotFocusChange: () => void;
 };
 
@@ -95,12 +93,6 @@ function TerminalBar(props: TerminalScreenProps & { topBar: HTMLElement; slots: 
           <span class="phone-terminal-elapsed" aria-hidden="true">{shownSession()?.elapsedText ?? ''}</span>
         </span>
       </div>
-      <span class="session-page-button" data-slot-held={props.state.read().shownBoardId === null ? '' : undefined}>
-        <Button variant="icon" label="Board" icon={createLineIcon(BOARDS_ICON_PATH)} action="open-session-board" onClick={() => {
-          const boardId = props.state.read().shownBoardId;
-          if (boardId) props.onOpenBoard(boardId);
-        }} />
-      </span>
       {props.pageButtons}
       <div ref={(element) => { props.slots.actionSlot = element; }} class="phone-terminal-actions" />
     </>

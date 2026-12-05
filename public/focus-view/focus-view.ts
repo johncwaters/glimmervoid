@@ -292,7 +292,7 @@ function currentLiveSplits() {
   return liveSplits(splitBoardBySession, boardSummariesOf(), isLiveSession);
 }
 
-export function splitBoardIdOf(sessionId: string | null): string | null {
+function splitBoardIdOf(sessionId: string | null): string | null {
   if (!sessionId) return null;
   return currentLiveSplits()[sessionId] ?? null;
 }

@@ -746,10 +746,6 @@ async function probePhoneMatchesRail(page: Page, realSessionId: string, connectB
   await page.waitForTimeout(SETTLE_MS);
   const screenAfterShellTap = await shownPhoneScreen(page);
   assert.equal(screenAfterShellTap, 'terminal', 'tapping the attached shell on the phone opens it in Terminal');
-  await returnToPhoneBoard(page);
-  await page.locator(`.phone-board .session-row[data-id="${realSessionId}"] .session-row-name`).click();
-  await page.locator('section.phone-screen[data-screen="terminal"] [data-action="open-session-board"]').waitFor({ state: 'visible' });
-  await shot('phone-terminal-board-button');
   await saveShellSplits(page, []);
   await returnToPhoneBoard(page);
   return { listed, screenAfterBoardTap, screenAfterShellTap };

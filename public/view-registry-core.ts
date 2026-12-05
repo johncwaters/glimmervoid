@@ -35,7 +35,7 @@ interface ViewDefinitionFields {
   onAvailabilityChange?: (isAvailable: boolean) => void;
   onConnectionChange?: (isConnected: boolean) => void;
   hasOwnPhoneScreen?: boolean;
-  isPhoneHiddenScreen?: boolean;
+  isPhoneNavScreen?: boolean;
   isPhoneOnly?: boolean;
   isDesktopOnly?: boolean;
   hasPanelChrome?: boolean;

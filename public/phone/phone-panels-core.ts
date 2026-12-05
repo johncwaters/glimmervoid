@@ -1,13 +1,13 @@
 import type { PrimaryView } from '../view-registry-core.ts';
 
-type DesktopView<PanelElement> = Pick<PrimaryView<PanelElement>, 'view' | 'label' | 'iconPath' | 'el' | 'hasOwnPhoneScreen' | 'isPhoneHiddenScreen' | 'isDesktopOnly'>;
+type DesktopView<PanelElement> = Pick<PrimaryView<PanelElement>, 'view' | 'label' | 'iconPath' | 'el' | 'hasOwnPhoneScreen' | 'isPhoneNavScreen' | 'isDesktopOnly'>;
 
 export interface PhonePanel<PanelElement> {
   id: string;
   label: string;
   iconPath: string;
   iconUrl: string | null;
-  isHidden: boolean;
+  isNavScreen: boolean;
   el: PanelElement;
 }
 
@@ -19,7 +19,7 @@ export function phonePanelsFromDesktopViews<PanelElement>(desktopViews: readonly
       label: desktopView.label.trim(),
       iconPath: desktopView.iconPath,
       iconUrl: null,
-      isHidden: desktopView.isPhoneHiddenScreen === true,
+      isNavScreen: desktopView.isPhoneNavScreen === true,
       el: desktopView.el,
     }));
 }
