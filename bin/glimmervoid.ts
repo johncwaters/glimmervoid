@@ -314,12 +314,15 @@ async function runDoctor(): Promise<boolean> {
 
   switchSection('PATH registration');
 
-  const envNpmBin = npmGlobalBinDir({ env: process.env, platform, homedir });
-  const npmBin = envNpmBin || npmGlobalBinDir({ env: process.env, platform, homedir, resolvedPrefix: resolveNpmGlobalPrefix(execSync) });
+  const isGlobalPackageInstall = installFlavor === 'npm-global';
+  const resolveNpmBin = () => npmGlobalBinDir({ env: process.env, platform, homedir }) || npmGlobalBinDir({ env: process.env, platform, homedir, resolvedPrefix: resolveNpmGlobalPrefix(execSync) });
+  const npmBin = isGlobalPackageInstall ? resolveNpmBin() : null;
   const npmOn = npmBin ? onPath(npmBin, { pathEnv, platform }) : false;
-  line('npm global bin', npmBin || '(unknown)');
-  line('on PATH', npmBin ? (npmOn ? 'yes' : 'NO') : 'unknown');
-  const pnpmBin = pnpmGlobalBinDir({ env: process.env, platform, homedir });
+  if (isGlobalPackageInstall) {
+    line('npm global bin', npmBin || '(unknown)');
+    line('on PATH', npmBin ? (npmOn ? 'yes' : 'NO') : 'unknown');
+  }
+  const pnpmBin = isGlobalPackageInstall ? pnpmGlobalBinDir({ env: process.env, platform, homedir }) : null;
   if (pnpmBin && fs.existsSync(pnpmBin)) {
     line('pnpm global bin', pnpmBin);
     line('on PATH', onPath(pnpmBin, { pathEnv, platform }) ? 'yes' : 'NO');
@@ -329,6 +332,7 @@ async function runDoctor(): Promise<boolean> {
     const target = command.installPath === command.commandPath ? '' : ` -> ${command.installPath}`;
     line('glimmervoid on PATH', `${command.commandPath}${target}`);
   }
+  if (glimmervoidCommands.length === 0) line('glimmervoid on PATH', 'not found');
 
   switchSection('Package managers');
   try {
@@ -410,7 +414,7 @@ async function runDoctor(): Promise<boolean> {
   if (!nodePty.ok) {
     line('node-pty', 'FAILED to load');
     line('reason', nodePty.reason);
-    line('hint', nodePtyRebuildHint(platform, installFlavor));
+    line('hint', nodePtyRebuildHint({ platform, flavor: installFlavor, installPath: packageRoot }));
   }
   const { isEveryProbeLoading, probeNativeModules } = await import('../server/native-probes.ts');
   const nativeProbeRows = await probeNativeModules();
@@ -423,7 +427,7 @@ async function runDoctor(): Promise<boolean> {
   line('resolved config', resolveConfigPathReadOnly());
   flush();
 
-  if (npmBin && !npmOn && installFlavor === 'npm-global') {
+  if (npmBin && !npmOn) {
     console.log(`\n${formatPathNotice({ installedBinDir: npmBin, onPathFlag: false, platform })}`);
   }
   const duplicateInstallWarning = formatDuplicateInstallWarning(glimmervoidCommands);

@@ -29,6 +29,7 @@ test('doctor reports every builtin agent and a loading node-pty', () => {
     assert.match(stdout, /inactive; run glimmervoid agent setup grok/);
     assert.match(stdout, /node-pty\s+loads OK/);
     assert.doesNotMatch(stdout, /NOT on your PATH/);
+    assert.doesNotMatch(stdout, /(npm|pnpm) global bin/);
     assert.match(stdout, /ACP AGENTS[\s\S]*claude-code \(Claude Code\)[\s\S]*codex \(Codex CLI\)/);
     assert.match(stdout, /PACKAGE MANAGERS[\s\S]*npm\s+(\S+ \((on PATH|from your login shell PATH|in a usual install folder)\)|not found)/);
   } finally {

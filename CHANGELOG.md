@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `glimmervoid doctor` shows the npm and pnpm global bin rows only on an npm install, so the standalone app, Homebrew and a clone no longer read NO about a folder they never use. When node-pty fails to load, an npx install is told to rebuild it inside its own npx folder instead of the global install, and a clone or npm install gets only the command that fits it.
+
 ## [0.70.3] - 2026-12-04
 
 ### Changed
