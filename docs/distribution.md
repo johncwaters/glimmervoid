@@ -1,6 +1,6 @@
 # Distributing Glimmervoid
 
-Glimmervoid ships as standalone binaries for five targets, built from one release tag. The npm package stopped at 0.54.0: an npm or npx install of that version switches itself to the standalone app through the dashboard's Update, and every older npm version is deprecated with a message pointing at the installer. Ending npm removed the Node prerequisite and the node-pty compile step every npm install needed.
+Glimmervoid ships as standalone binaries for five targets, built from one release tag. The npm package stopped at 0.54.0: an npm or npx install of that version switches itself to the standalone app through the dashboard's Update, and every npm version, 0.54.0 included, is deprecated with a message pointing at the installer. Ending npm removed the Node prerequisite and the node-pty compile step every npm install needed.
 
 Install and update commands are in the [README Quickstart](../README.md#quickstart).
 

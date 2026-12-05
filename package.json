@@ -20,11 +20,9 @@
     "scripts/recover-handoff.mjs",
     "scripts/prepare-build.js"
   ],
+  "private": true,
   "engines": {
     "node": ">=24.15.0"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "author": "John C. Waters <john@johncwaters.com>",
   "license": "MIT",

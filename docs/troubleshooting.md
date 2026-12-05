@@ -24,71 +24,19 @@ Studio runs agents over ACP only (Claude Code, Codex and Antigravity CLI are bui
 - Check that the browser allowed notifications for the dashboard, and that **Desktop notifications** is on under **Settings**, **Notifications**.
 - With no dashboard tab open anywhere, only Telegram can reach you. Set it up under **Settings**, **Notifications**, **Telegram**.
 
-## `EACCES` on a global install
+## `glimmervoid` is not recognized after install
 
-npm's global prefix is a system directory (NodeSource and distro Node use `/usr`). Never fix that with `sudo npm`. Either install Node through [nvm](https://github.com/nvm-sh/nvm), whose prefix lives in your home directory, or give npm a home-owned prefix and reinstall:
-
-```bash
-mkdir -p ~/.npm-global
-npm config set prefix ~/.npm-global
-echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile
-source ~/.profile
-```
-
-npm's own guide covers the same fix: [Resolving EACCES permissions errors when installing packages globally](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
-
-## `glimmervoid` is not recognized after a global install
-
-The install worked, but npm's global command directory is not on PATH (common with a zip or standalone Node, a locked-down corporate image, or pnpm without `pnpm setup`).
-
-1. Confirm it installed: `npm ls -g glimmervoid`.
-2. Find the directory: `npm config get prefix`. On Windows the `glimmervoid.cmd` and `glimmervoid.ps1` shims live directly in it; on Linux they are in its `bin/`.
-3. Add that directory to PATH. The official Node.js Windows installer does this for you. For a zip install on Windows, run this in PowerShell and open a new terminal:
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable("PATH", [Environment]::GetEnvironmentVariable("PATH","User") + ";$(npm config get prefix)", "User")
-   ```
-
-4. Using pnpm? Run `pnpm setup` once, then reinstall.
-5. Run `glimmervoid doctor` to confirm.
+The curl and PowerShell installers put `glimmervoid` in `~/.glimmervoid/bin` and add that folder to PATH for new terminals. Open a new terminal; if it is still not found, add `~/.glimmervoid/bin` (on Windows, `%USERPROFILE%\.glimmervoid\bin`) to PATH yourself, then run `glimmervoid doctor`.
 
 ## The server refuses to start: node-pty did not load
 
-Glimmervoid checks the node-pty native module before it boots and refuses to start without it, printing the repair command. node-pty ships a Linux binary built for glibc 2.28 or newer, so the usual cause on Linux is a host that cannot load it: a musl system such as Alpine, or an older glibc. There node-pty has to be compiled, and `npm_config_build_from_source=true` is what makes npm compile it instead of keeping the shipped binary. npm 12 also blocks dependency install scripts unless `--allow-scripts=node-pty` allows them. npm 10 and 11 still run install scripts, so the flag is harmless there.
-
-The commands below are the Linux ones. On macOS and Windows, leave `npm_config_build_from_source=true` off each of them: the shipped binary is the right one there, and the variable deletes it.
-
-1. Install the build tools: `sudo apt install build-essential python3` (Windows: Visual Studio Build Tools, rarely needed because Windows prebuilds ship).
-2. Rebuild node-pty inside the global install:
-
-   ```bash
-   npm_config_build_from_source=true npm rebuild -g node-pty --allow-scripts=node-pty
-   ```
-
-Two spellings look right and are not:
-
-- Run it from outside the installed package. From inside `$(npm root -g)/glimmervoid` the same command is project-scoped, and npm rejects `--allow-scripts` there with `EALLOWSCRIPTS`.
-- Name `node-pty`, not `glimmervoid`. `npm rebuild -g glimmervoid` exits 0 and rebuilds nothing nested.
-
-If that still fails, the in-place form works too, and only node-pty's scripts run because the rebuild is scoped to it:
+Glimmervoid checks the node-pty native module before it boots and refuses to start without it, printing the repair command. The standalone app ships node-pty built in, so this hits a source checkout. node-pty ships a Linux binary built for glibc 2.28 or newer, so the usual cause on Linux is a host that cannot load it: a musl system such as Alpine, or an older glibc. There node-pty has to be compiled: install the build tools (`sudo apt install build-essential python3`), then run this from the checkout root:
 
 ```bash
-cd "$(npm root -g)/glimmervoid" && npm_config_build_from_source=true npm rebuild node-pty --dangerously-allow-all-scripts
+npm_config_build_from_source=true npm rebuild node-pty --dangerously-allow-all-scripts
 ```
 
-For a source checkout, run `npm_config_build_from_source=true npm rebuild node-pty --dangerously-allow-all-scripts` from the checkout root.
-
-## `npx npm@12` or npm 12 fails its engine check
-
-npm 12 needs Node 22.22.2, 24.15.0 or 26 and newer. On an older Node, either upgrade Node or install with the npm that ships with it, which runs install scripts by default.
-
-## `EPERM` when retrying a failed install on Windows
-
-A failed attempt can leave a partial `glimmervoid` directory under the global prefix. Remove it, then install again:
-
-```powershell
-Remove-Item -Recurse -Force "$(npm root -g)\glimmervoid"
-```
+On macOS and Windows, leave `npm_config_build_from_source=true` off: the shipped binary is the right one there, and the variable deletes it.
 
 ## Port already in use
 

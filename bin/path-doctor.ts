@@ -131,7 +131,6 @@ function formatPathNotice({ installedBinDir, onPathFlag, platform }: PathNoticeS
     lines.push(`  Add to your shell profile:  export PATH="$PATH:${dir}"`);
     lines.push('  Then open a new terminal and run "glimmervoid".');
   }
-  lines.push('See the README "Troubleshooting" section for more, including pnpm setups.');
   return lines.join('\n');
 }
 
