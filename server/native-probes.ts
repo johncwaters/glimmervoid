@@ -17,7 +17,7 @@ type NativeProbeRow = [label: string, outcome: string];
 
 const LOADS_OK = 'loads OK';
 const FFMPEG_LABEL = 'ffmpeg';
-const FFMPEG_MISSING = 'missing: board videos get no poster. Reinstall with npm install -g glimmervoid --allow-scripts=node-pty,ffmpeg-static';
+const FFMPEG_MISSING = 'missing: board videos get no poster. Reinstall Glimmervoid';
 const OPTIONAL_PROBE_LABELS = new Set([FFMPEG_LABEL]);
 
 function isEveryProbeLoading(rows: readonly NativeProbeRow[]): boolean {

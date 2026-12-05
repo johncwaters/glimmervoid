@@ -15,7 +15,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 | `server/runtime-paths.ts` | The ONLY derivation of where a shipped asset lives (pure core in `server/core/runtime-paths.ts`); nothing else may guess from `import.meta` |
 | `package.json`, `biome.json`, `socket.yml` | Runtime/dev config; package, lint and scan policy |
 | `brand-bible/`, `DESIGN.md` | Brand source of truth, validated by the auditing-brand skill; component and state rationale |
-| `docs/`, `bin/` | Design records and npm CLI |
+| `docs/`, `bin/` | Design records and CLI |
 | `Glimmervoid.spec.md`, `*.spec.md`, `coherence.config.json`, `lexicon.json` | Coherence's files, kept so one revert turns it back on. It is off: its hooks cost each session up to 1.5 GB at every turn end, so nothing runs or checks these |
 | `mcp/` | Agent MCP endpoint; all MCP code (`mcp/AGENTS.md`) |
 | `cloud/` | The watcher and the server's link to it (`cloud/AGENTS.md`) |

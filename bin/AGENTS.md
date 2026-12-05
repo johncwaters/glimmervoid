@@ -4,7 +4,7 @@
 # bin
 
 ## Purpose
-The globally-installed CLI entry point for Glimmervoid (`npm install -g glimmervoid` from the npm registry, see `../docs/distribution.md`). Parses CLI flags and boots the production server.
+The CLI entry point for Glimmervoid, shipped inside the standalone binary (see `../docs/distribution.md`). Parses CLI flags and boots the production server.
 
 ## Key Files
 

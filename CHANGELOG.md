@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Remote setup installs the standalone app instead of the old npm package, and its service starts that binary directly. `glimmervoid doctor` no longer suggests an npm command when ffmpeg is missing.
+
 ## [0.70.2] - 2026-12-04
 
 ### Changed

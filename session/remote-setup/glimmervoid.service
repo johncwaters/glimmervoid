@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=simple
 Slice=app-glimmervoid.slice
-ExecStart=__NODE__ __GLIMMERVOID__
+ExecStart=__GLIMMERVOID__
 EnvironmentFile=-%h/.glimmervoid/secrets.env
 Environment=PATH=__PATH__
 KillMode=control-group

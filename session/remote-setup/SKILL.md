@@ -30,27 +30,25 @@ The end state:
 
 ## 2. Prerequisites on the host
 
-- Node.js 24.15.0 or newer (`node --version`). If missing, propose a user-level install (nvm or fnm) rather than a system package, and note the absolute `node` path for the unit file.
-- Build tools for `node-pty`: `make`, `g++`, `python3`. On Debian or Ubuntu that is `sudo apt-get install -y build-essential python3`.
+- Node.js 24.15.0 or newer (`node --version`) only for agent CLIs installed with npm. If missing, propose a user-level install (nvm or fnm) rather than a system package.
 - `git`.
 - The agent CLIs the operator chose: `npm install -g @anthropic-ai/claude-code` and or `npm install -g @openai/codex`. Logging in is interactive: hand the operator `ssh -t <host> claude` and `ssh -t <host> codex login` and wait.
 
 ## 3. Install Glimmervoid
 
 ```bash
-npm install -g glimmervoid --allow-scripts=node-pty,ffmpeg-static
-glimmervoid doctor
+curl -LsSf https://github.com/johncwaters/glimmervoid/releases/latest/download/glimmervoid-installer.sh | sh
+~/.glimmervoid/bin/glimmervoid doctor
 ```
 
-`glimmervoid doctor` must pass before you go on. If `glimmervoid` is not on `PATH`, check `npm prefix -g`.
+`glimmervoid doctor` must pass before you go on. The installer puts the standalone binary, which needs no Node, at `~/.glimmervoid/bin/glimmervoid`.
 
 ## 4. Run it as a service
 
 `glimmervoid.service` beside this file is the unit template. Fill its placeholders on the host:
 
-- `__NODE__`: absolute path of `node` (`command -v node` on the host).
-- `__GLIMMERVOID__`: absolute path of the installed `glimmervoid` bin script (`command -v glimmervoid`).
-- `__PATH__`: a `PATH` that reaches `node`, `glimmervoid`, `git` and the agent CLIs, built from absolute directories, never `$PATH`.
+- `__GLIMMERVOID__`: absolute path of the installed binary (`$HOME/.glimmervoid/bin/glimmervoid` expanded).
+- `__PATH__`: a `PATH` that reaches `glimmervoid`, `git`, the agent CLIs and the `node` they need, built from absolute directories, never `$PATH`.
 
 Write it to `~/.config/systemd/user/glimmervoid.service`, and copy `app-glimmervoid.slice` beside this file unchanged to `~/.config/systemd/user/app-glimmervoid.slice`: the memory and task caps live on that slice so they cover the server and every session scope under it. Then:
 
