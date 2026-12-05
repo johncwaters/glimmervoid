@@ -18,14 +18,19 @@ export function packNameOfApprovalHash(hash: string): string | null {
   return PACK_NAME_PATTERN.test(packName) ? packName : null;
 }
 
-export function packNameOfApprovalUrl(url: string, dashboardHost: string): string | null {
+export function dashboardHashOfUrl(url: string, dashboardHost: string): string | null {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return null;
   const dashboard = URL.parse(`http://${dashboardHost}`);
   const isLoopbackOnDashboardPort = dashboard !== null && isLoopbackHostname(parsed.hostname) && parsed.port === dashboard.port;
   const isThisDashboard = parsed.host === dashboardHost || isLoopbackOnDashboardPort;
   if (!isThisDashboard || parsed.pathname !== '/') return null;
-  return packNameOfApprovalHash(parsed.hash);
+  return parsed.hash;
+}
+
+export function packNameOfApprovalUrl(url: string, dashboardHost: string): string | null {
+  const hash = dashboardHashOfUrl(url, dashboardHost);
+  return hash === null ? null : packNameOfApprovalHash(hash);
 }
 
 export function capitalized(text: string): string {

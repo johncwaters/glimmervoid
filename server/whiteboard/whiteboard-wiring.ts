@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { BOARD_DOC_CAP_BYTES, BOARD_WORKBOOK_MIME, BoardAttachments, BoardSessionAreas, BoardRecord, BOX_ROLES, BoxInput, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
 import { caseFoldedPathKey } from '../../shared/paths.ts';
+import { boardLinkUrl } from '../../shared/board-link.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import type { Board, BoardChange, BoardRegion, BoardReview, BoardSummary, BoxMedia, Element, MediaLink, Near, LinkStateOfBox, Op, OperatorOp, ReadElement, WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { isCodeMapBoardTitle } from '../../shared/contracts/control/board-session-messages.ts';
@@ -197,6 +198,7 @@ interface WhiteboardWiringOptions {
   reachesCodeMap?: (sessionId: string) => boolean;
   reportBoardOpened?: (report: TelemetryEventProperties<'board_opened'>) => void;
   drawPage?: PageDrawer | null;
+  dashboardPort?: (() => number) | null;
 }
 
 interface ProvisionalBoardNaming {
@@ -356,7 +358,7 @@ function operatorReplyOf(reply: WhiteboardReply): OperatorReply {
 }
 
 function createWhiteboardWiring({
-  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null,
+  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null, dashboardPort = null,
 }: WhiteboardWiringOptions): WhiteboardPort {
   const recordsByBoardId = new Map<string, BoardRecord>();
   const linkedFolderKeeperIdByKey = new Map<string, string>();
@@ -1132,6 +1134,16 @@ function createWhiteboardWiring({
     return { status: 200, body: { ok: true, box: boxId, text } };
   }
 
+  function boardLinkSentenceOf(boardId: string): string {
+    return dashboardPort === null ? '' : `; end your message to the operator with ${boardLinkUrl(dashboardPort(), boardId)} so they can jump to it`;
+  }
+
+  function withBoardLink(reply: WhiteboardReply, boardId: string): WhiteboardReply {
+    const linkSentence = boardLinkSentenceOf(boardId);
+    if (!linkSentence || !reply.body.ok || !('version' in reply.body) || 'elements' in reply.body) return reply;
+    return { ...reply, body: { ...reply.body, note: `board changed${linkSentence}` } };
+  }
+
   async function reviewedPut(boardId: string, ops: readonly Op[], author: Author, { isAgentWritten }: { isAgentWritten: boolean }): Promise<WhiteboardReply> {
     const agentRefusalOf: PutRefusalCheck = (recordBefore, afterById) => unreadChangeRefusalOf(recordBefore, author.id, afterById) ?? agentPutRefusalOf(recordBefore.board, afterById, isFamilyOf(author.id));
     const reply = await putOps(boardId, ops, author, isAgentWritten ? agentRefusalOf : noPutRefusal);
@@ -1853,7 +1865,7 @@ function createWhiteboardWiring({
       if (unreadRefusal) return { ok: false, reply: refusal(409, `${unreadRefusal}, so nothing changed`) };
       const { board } = applied.record;
       const linkNote = card.media.link ? `, linked to ${card.media.link.path}: the card follows every change to that file live, and an operator save writes it` : '';
-      const note = withUnloadedNote(`${isUpdate ? 'updated' : 'showed'} ${card.title} ${isUpdate ? 'in place in' : 'as'} box ${boxId} on board "${board.title}" (${board.id})${linkNote}, where the operator sees it; show the same file again to update this card, or change it with whiteboard put`, unloaded);
+      const note = withUnloadedNote(`${isUpdate ? 'updated' : 'showed'} ${card.title} ${isUpdate ? 'in place in' : 'as'} box ${boxId} on board "${board.title}" (${board.id})${linkNote}, where the operator sees it; show the same file again to update this card, or change it with whiteboard put${boardLinkSentenceOf(board.id)}`, unloaded);
       return { ok: true, record: applied.record, reply: { status: 200, body: { ok: true, board: summaryOf(applied.record, now()), note } }, patch: applied.patch, staged: applied.staged };
     });
   }
@@ -2082,7 +2094,7 @@ function createWhiteboardWiring({
       case 'disconnect': return disconnectBoard(found.boardId, caller.id);
       case 'get': return readBoard(found.boardId, caller.id, request);
       case 'query': return queryBoard(found.boardId, request);
-      case 'put': return reviewedPut(found.boardId, request.ops, author, { isAgentWritten: true });
+      case 'put': return withBoardLink(await reviewedPut(found.boardId, request.ops, author, { isAgentWritten: true }), found.boardId);
       case 'doc': return readDocOf(found.boardId, request.box);
       case 'delete': return deleteProjectBoard(found.boardId, caller);
       case 'export': return exportBoardForAgent(found.boardId);

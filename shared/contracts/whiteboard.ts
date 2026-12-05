@@ -565,7 +565,7 @@ export const WhiteboardAgentReply = z.union([
   z.object({ ok: z.literal(true), board: BoardSummary, wrote: z.string(), note: z.string() }).strict(),
   z.object({ ok: z.literal(true), boards: z.array(BoardSummary) }).strict(),
   z.object({ ok: z.literal(true), board: Board, changes: z.array(BoardChange), review: BoardReview.optional() }).strict(),
-  z.object({ ok: z.literal(true), version: z.number().int(), warnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings).optional() }).strict(),
+  z.object({ ok: z.literal(true), version: z.number().int(), warnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings).optional(), note: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), media: BoxMedia, note: z.string() }).strict(),
   z.object({ ok: z.literal(true), box: ElementId, text: z.string().max(BOARD_DOC_CAP_BYTES) }).strict(),
   z.object({ ok: z.literal(true), boardId: z.string(), ask: ElementId, note: z.string() }).strict(),

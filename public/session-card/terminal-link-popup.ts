@@ -1,6 +1,11 @@
 import type { IBufferRange, Terminal } from '@xterm/xterm';
 import type { LinkPreview } from '#shared/contracts/link-preview.ts';
 import { packNameOfApprovalUrl } from '#shared/pack-approval.ts';
+import { boardIdOfLinkUrl } from '#shared/board-link.ts';
+import { boardSummariesOf, requestBoardFocus } from '../whiteboard/board-store.ts';
+import { openBoardForSession } from '../whiteboard/board-chips.ts';
+import { latestAgentChangeOf } from '../whiteboard/board-tile-store.ts';
+import { mountBoardLinkPopup } from './BoardLinkPopup.tsx';
 import { el } from '../dom-helpers.ts';
 import { fetchLinkPreview } from '../external-link.ts';
 import { isPhoneLayout } from '../form-factor.ts';
@@ -35,6 +40,7 @@ type LinkPopupHost<Anchor> = {
   boundsBoxOf(): DOMRect;
   anchorBoxOf(anchor: Anchor): AnchorBox | null;
   copyControlOf(url: string): HTMLElement;
+  sessionId?: string | null;
   extraClassName?: string;
   signal?: AbortSignal;
 };
@@ -168,14 +174,18 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
     popup.style.maxHeight = `${roomBesideAnchorPx(measured.anchor, measured.boundsBox.height)}px`;
   }
 
-  function renderPackApproval(link: HoveredLink<Anchor>, packName: string) {
-    popup.dataset.kind = 'pack';
-    popup.replaceChildren(buildPackApprovalContent(packName, { close: () => dispatch('escape'), onRepainted: placeShownPackApproval }));
+  function showPinnedContent(link: HoveredLink<Anchor>, kind: 'pack' | 'board', content: HTMLElement) {
+    popup.dataset.kind = kind;
+    popup.replaceChildren(content);
     popup.hidden = false;
     capHeightToRoomBesideLink(link);
     place(link);
     document.addEventListener('keydown', closeOnEscape, { capture: true, signal });
     document.addEventListener('pointerdown', closeOnOutsidePointer, { capture: true, signal });
+  }
+
+  function renderPackApproval(link: HoveredLink<Anchor>, packName: string) {
+    showPinnedContent(link, 'pack', buildPackApprovalContent(packName, { close: () => dispatch('escape'), onRepainted: placeShownPackApproval }));
   }
 
   function closeOnOutsidePointer(event: PointerEvent) {
@@ -190,12 +200,29 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
     place(link);
   }
 
+  function showBoardChange(boardId: string) {
+    const change = latestAgentChangeOf(boardId);
+    if (change) requestBoardFocus({ boardId, change });
+    openBoardForSession(boardId, popupHost.sessionId ?? null);
+    dispatch('escape');
+  }
+
+  function renderBoardLink(link: HoveredLink<Anchor>, boardId: string) {
+    const boardTitle = boardSummariesOf().find((summary) => summary.id === boardId)?.title ?? 'Board';
+    showPinnedContent(link, 'board', mountBoardLinkPopup({ boardTitle, copyControl: copyControlOf(link.url), showBoardChange: () => showBoardChange(boardId) }));
+  }
+
   function render() {
     const link = hoveredLink;
     if (!link) return;
     const packName = hoveredPackName();
     if (packName !== null) {
       renderPackApproval(link, packName);
+      return;
+    }
+    const boardId = boardIdOfLinkUrl(link.url, location.host);
+    if (boardId !== null) {
+      renderBoardLink(link, boardId);
       return;
     }
     delete popup.dataset.kind;
@@ -296,6 +323,7 @@ export function createTerminalLinkPopup(term: Terminal, ui: SessionUi): Terminal
     boundsBoxOf: () => screen.getBoundingClientRect(),
     anchorBoxOf: (range) => terminalAnchorBoxOf(term, screen, range),
     copyControlOf: (url) => button({ variant: 'secondary', size: 'small', label: 'Copy link', onClick: () => copyTextToClipboard(ui, url, 'link copy', 'Copied the link.') }),
+    sessionId: ui.card.dataset.id ?? null,
     extraClassName: 'xterm-hover',
     signal: ui.abortController.signal,
   });
