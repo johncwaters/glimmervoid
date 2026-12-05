@@ -26,7 +26,7 @@ function StudioMenu(props: { entries: readonly StudioMenuEntry[] }): JSX.Element
 }
 
 export function createStudioMenu(): StudioMenuHandle {
-  const element = (<div class="bs-menu bs-card-menu bs-repo-menu" role="menu" hidden />) as HTMLElement;
+  const element = (<div class="bs-menu bs-repo-menu" role="menu" hidden />) as HTMLElement;
   const entries = createSyncedSignal<readonly StudioMenuEntry[]>([]);
   mountIsland(element, () => <StudioMenu entries={entries.read()} />, { lifecycleHost: document.documentElement });
   return {

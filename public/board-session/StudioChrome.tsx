@@ -12,7 +12,7 @@ export interface StudioChrome {
   noRepoChip: HTMLButtonElement;
   notice: HTMLElement;
   dockSlot: HTMLElement;
-  agentCardsHost: HTMLElement;
+  inspectorHost: HTMLElement;
 }
 
 function NoRepoChip(props: { onPress: () => void; takeChip: (element: HTMLButtonElement) => void }): JSX.Element {
@@ -34,6 +34,6 @@ export function createStudioChrome(onChipPress: () => void): StudioChrome {
     noRepoChip,
     notice: (<p class="bs-notice" role="status" hidden />) as HTMLElement,
     dockSlot: (<div class="bs-dock-slot" />) as HTMLElement,
-    agentCardsHost: (<div class="bs-cards" />) as HTMLElement,
+    inspectorHost: (<div class="bs-inspector-host" />) as HTMLElement,
   };
 }

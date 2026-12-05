@@ -202,7 +202,10 @@
   .bs-mark-tint { --tint-color: var(--state-running); border: 1px dashed color-mix(in oklab, var(--tint-color) 55%, transparent); border-radius: 2px; }
   .bs-mark-tint[data-waiting] { --tint-color: var(--state-waiting); }
   .bs-mark-tint[data-tier='edited'] { border-style: solid; border-color: color-mix(in oklab, var(--tint-color) 75%, transparent); background: color-mix(in oklab, var(--tint-color) 10%, transparent); }
-  .bs-mark { --mark-color: var(--state-dormant); display: grid; place-items: center; width: 20px; height: 20px; color: var(--mark-color); pointer-events: auto; transition: opacity var(--transition-fast); }
+  .bs-mark { --mark-color: var(--state-dormant); display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--mark-color); font: inherit; pointer-events: auto; cursor: pointer; transition: opacity var(--transition-fast); }
+  .bs-mark:focus-visible, .bs-mark[data-selected] { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .bs-mark-name { position: absolute; top: calc(100% + 10px); left: 50%; display: none; padding: 2px 6px; border-radius: 4px; background: var(--bg-card); color: var(--text-head); font-size: var(--type-meta); white-space: nowrap; translate: -50% 0; pointer-events: none; }
+  .bs-mark:is(:hover, :focus-visible, [data-selected]) .bs-mark-name { display: block; }
   .bs-mark[data-state='RUNNING'] { --mark-color: var(--state-running); }
   .bs-mark[data-state='WAITING'] { --mark-color: var(--state-waiting); }
   .bs-mark[data-state='IDLE'] { --mark-color: var(--state-idle); }
@@ -242,70 +245,41 @@
   }
   @keyframes bs-mark-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-  .bs-cards { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .bs-card-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .bs-card-wire { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 4; }
-  .bs-card-wire[data-branch] { stroke: var(--bs-branch); }
-  .bs-card-wire[data-hidden] { display: none; }
-  .bs-card {
-    position: absolute;
-    top: 0;
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    width: 250px;
-    padding: 10px 12px 12px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--bg-card);
-    color: var(--text);
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
-    pointer-events: auto;
-    box-sizing: border-box;
-  }
-  .bs-card[hidden] { display: none; }
   .bs-row[hidden] { display: none; }
-  .bs-card[data-branch] { border-color: color-mix(in srgb, var(--bs-branch) 55%, var(--border)); }
-  .bs-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .bs-card-head .bs-face { cursor: pointer; }
-  .bs-card-head .bs-face:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .bs-card-head .bs-face-main { outline: 1.5px solid var(--accent); outline-offset: 2px; }
-  .bs-card-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-head); font-weight: 700; }
-  .bs-card .chat-activity { margin: 0; padding: 0; }
-  .bs-card .chat-activity[data-idle], .bs-card[data-main] .chat-activity { display: none; }
-  .bs-card-digest { margin: 0; color: var(--text-head); font-size: var(--type-meta); line-height: 1.4; }
-  .bs-card-digest[hidden] { display: none; }
-  .bs-card-misfit { display: flex; gap: 6px; align-items: flex-start; color: var(--state-waiting); }
-  .bs-card-misfit svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
-  .bs-card-failure { color: var(--state-failed); }
-  .bs-card[data-failed] { border-color: var(--state-failed); }
-  .bs-card-shrunk[data-flagged] .bs-card-shrunk-face { opacity: 1; outline: 1.5px solid var(--state-waiting); outline-offset: 2px; }
-  .bs-card[data-asking] { width: 340px; border-color: var(--state-waiting); }
-  .bs-card-approvals { display: flex; flex-direction: column; gap: 6px; }
-  .bs-card-approvals-slot:has(> .bs-card-approvals:empty) { display: none; }
-  .bs-card .chat-card { margin: 0; width: auto; }
-  .bs-card:has(.bs-card-menu:not([hidden])) { z-index: 1; }
-  .bs-card-menu { top: 40px; right: 8px; left: auto; min-width: 180px; }
-  .board-session-view:has(.bs-card-menu[data-expanded]) :is(.bs-card, .bs-card-shrunk, .bs-ask, .bs-guide, .bs-mark, .bs-changes, .bs-diff-panel, .wb-top-left > *, .wb-bottom-left > *, .wb-top-right, .wb-top-right > *, .wb-media, .wb-media-page) { pointer-events: none; }
-  .board-session-view:has(.bs-card-menu[data-expanded]) [data-action='board-session-agent-menu'] { pointer-events: auto; }
-  .bs-repo-menu { right: auto; left: 40px; min-width: 240px; }
+  .bs-inspector-host { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .bs-inspector { position: absolute; top: 56px; left: 12px; z-index: 2; display: flex; flex-direction: column; gap: 8px; width: 300px; max-height: calc(100% - 68px); overflow-y: auto; padding: 12px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--text); box-shadow: 0 6px 18px rgb(0 0 0 / 0.35); pointer-events: auto; }
+  .bs-inspector:focus { outline: none; }
+  .bs-inspector[data-asking] { border-color: var(--state-waiting); }
+  .bs-inspector[data-failed] { border-color: var(--state-failed); }
+  .bs-inspector-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .bs-inspector-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-head); font-size: inherit; font-weight: 700; }
+  .bs-inspector-glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
+  .bs-inspector-state, .bs-inspector-label { margin: 0; color: var(--text-muted); font-size: var(--type-meta); font-weight: 400; }
+  .bs-inspector-line { margin: 0; color: var(--text-head); font-size: var(--type-meta); line-height: 1.4; }
+  .bs-inspector :is(.bs-inspector-line, .bs-inspector-group, .bs-inspector-actions, div)[hidden] { display: none; }
+  .bs-inspector-misfit { display: flex; gap: 6px; align-items: flex-start; color: var(--state-waiting); }
+  .bs-inspector-misfit svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
+  .bs-inspector-failure { color: var(--state-failed); }
+  .bs-inspector .chat-activity { margin: 0; padding: 0; }
+  .bs-inspector .chat-activity[data-idle] { display: none; }
+  .bs-inspector-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .bs-agent-waits { display: flex; flex-direction: column; gap: 6px; }
+  .bs-inspector-waits:has(> .bs-agent-waits:empty), .bs-inspector-waits:empty { display: none; }
+  .bs-inspector .chat-card { margin: 0; width: auto; }
+  .bs-inspector-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .bs-inspector-ref { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--text-head); font: inherit; text-align: left; cursor: pointer; }
+  .bs-inspector-ref:hover { background: var(--bg-surface); }
+  .bs-inspector-ref:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bs-inspector-ref-name, .bs-inspector-path { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .bs-inspector-path { color: var(--text); font-size: var(--type-meta); }
+  .bs-inspector-repo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .board-session-view:has(.bs-inspector-menu[data-expanded]) :is(.bs-inspector, .bs-ask, .bs-guide, .bs-mark, .bs-changes, .bs-diff-panel, .wb-top-left > *, .wb-bottom-left > *, .wb-top-right, .wb-top-right > *, .wb-media, .wb-media-page) { pointer-events: none; }
+  .board-session-view:has(.bs-inspector-menu[data-expanded]) [data-action='board-session-agent-menu'] { pointer-events: auto; }
+  .bs-repo-menu { min-width: 240px; }
   .bs-top-left > .bs-repo-menu { top: 38px; left: 0; }
-  .bs-card-repo { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px; margin-left: -4px; border: 0; border-radius: 6px; background: none; color: var(--text-head); font: inherit; font-weight: 700; cursor: pointer; }
-  .bs-card-repo[hidden] { display: none; }
-  .bs-card-repo:hover, .bs-card-repo[aria-expanded='true'] { background: var(--bg-surface); }
-  .bs-card-repo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .bs-card-repo > svg { width: 14px; height: 14px; flex: none; color: var(--text-muted); }
-  .bs-card-repo-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .bs-card-name[hidden] { display: none; }
   .bs-menu-state { margin-left: auto; padding-left: 12px; flex: none; color: var(--text-muted); font-size: var(--type-meta); font-weight: 400; }
   .bs-menu-rule { height: 1px; margin: 4px 2px; background: var(--border); }
   .bs-chip[hidden] { display: none; }
-  .bs-card-shrunk { position: absolute; top: 0; left: 0; pointer-events: auto; }
-  .bs-card-shrunk[hidden] { display: none; }
-  .bs-card-shrunk-face { width: 28px; height: 28px; border: 0; opacity: 0.7; cursor: pointer; }
-  .bs-card-shrunk-face:hover, .bs-card-shrunk-face:focus-visible { opacity: 1; outline: 2px solid var(--bs-branch); outline-offset: 2px; }
-
 
   .bs-asks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .bs-ask { position: absolute; top: 0; left: 0; display: flex; transform-origin: 0 0; pointer-events: auto; }

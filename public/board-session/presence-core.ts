@@ -19,6 +19,12 @@ export interface Presence extends AgentPaths {
   turnWorkedPath: string | null;
   namedPaths: readonly string[];
   pathsBySubagentId: ReadonlyMap<string, SubagentPaths>;
+  sentMessages: readonly SentMessage[];
+}
+
+interface SentMessage {
+  toSessionId: string;
+  at: number;
 }
 
 interface TouchedPath {
@@ -47,6 +53,7 @@ interface ShellWord {
 }
 
 const MAX_NAMED_PATHS = 20;
+const MAX_SENT_MESSAGES = 20;
 const MAX_COMMAND_PATHS = 50;
 const MAX_AGENT_TURN_PATHS = 200;
 const NAMED_PATH = /(?:^|[\s`'"([])(\/?(?:[\w.@-]+\/)+[\w.@-]*)/g;
@@ -65,7 +72,7 @@ const EDITING_SHELL_COMMANDS: ReadonlySet<string> = new Set(['tee', 'mv', 'rm'])
 const SED_IN_PLACE_FLAG = /^(?:-[a-zA-Z]*i|--in-place)/;
 const SED_SCRIPT_FLAGS: ReadonlySet<string> = new Set(['-e', '-f', '--expression', '--file']);
 
-export const NO_PRESENCE: Presence = { workedPath: null, turnWorkedPath: null, namedPaths: [], readPaths: [], editedPaths: [], pathsBySubagentId: new Map() };
+export const NO_PRESENCE: Presence = { workedPath: null, turnWorkedPath: null, namedPaths: [], readPaths: [], editedPaths: [], pathsBySubagentId: new Map(), sentMessages: [] };
 
 function cleanedPathOf(rawPath: string): string | null {
   const cleanedPath = rawPath.replace(TRAILING_PUNCTUATION, '').replace(/^\.\//, '');
@@ -379,6 +386,7 @@ export function foldPresence(presence: Presence, appendedRecords: readonly Trace
   let sessionPaths = pathSetsOf(presence);
   let subagentPathsById = new Map(presence.pathsBySubagentId);
   const foldedSubagentPathsById = new Map<string, SubagentPathSets>();
+  const sentMessages = [...presence.sentMessages];
   for (const record of appendedRecords) {
     if (record.kind === 'tool_call') {
       const touchedPaths = touchedPathsOf(record, workingDirectory, keepsOutsidePaths);
@@ -394,6 +402,7 @@ export function foldPresence(presence: Presence, appendedRecords: readonly Trace
       }
     }
     if (record.agentId !== undefined) continue;
+    if (record.kind === 'agent-message') sentMessages.push({ toSessionId: record.toSessionId, at: record.ts });
     if (record.kind === 'assistant') namedPaths = namedPathsOf(record.text);
     if (record.kind === 'prompt') {
       namedPaths = [];
@@ -406,7 +415,7 @@ export function foldPresence(presence: Presence, appendedRecords: readonly Trace
   for (const [subagentId, subagentPaths] of foldedSubagentPathsById) {
     subagentPathsById.set(subagentId, { readPaths: [...subagentPaths.readPaths], editedPaths: [...subagentPaths.editedPaths], workedPath: subagentPaths.workedPath });
   }
-  return { workedPath, turnWorkedPath, namedPaths, readPaths: [...sessionPaths.readPaths], editedPaths: [...sessionPaths.editedPaths], pathsBySubagentId: subagentPathsById };
+  return { workedPath, turnWorkedPath, namedPaths, readPaths: [...sessionPaths.readPaths], editedPaths: [...sessionPaths.editedPaths], pathsBySubagentId: subagentPathsById, sentMessages: sentMessages.slice(-MAX_SENT_MESSAGES) };
 }
 
 export function presencePathsOf(presence: Presence): string[] {

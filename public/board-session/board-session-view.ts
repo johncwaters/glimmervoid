@@ -41,11 +41,12 @@ import type { AskCards } from './ask-card.ts';
 import { createAgentMarks } from './AgentMarks.tsx';
 import type { AgentMarksHandle } from './AgentMarks.tsx';
 import { restPointAbove, rosterOf, sessionStateOf, shownTintsOf, tierByBoxIdOf } from './agent-marks-core.ts';
-import type { AgentSource } from './agent-marks-core.ts';
+import type { AgentRow, AgentSource } from './agent-marks-core.ts';
 import { NO_WIRE_GRAPH } from '../whiteboard/wire-paths-core.ts';
-import { mountAgentCardsIsland } from './AgentCards.tsx';
-import type { AgentCardModel, AgentCards } from './AgentCards.tsx';
-import { PICK_AGENT_TEXT, isBusyPhase } from './agent-card-core.ts';
+import { mountInspectorIsland } from './Inspector.tsx';
+import type { InspectorHandle, InspectorModel } from './Inspector.tsx';
+import { PICK_AGENT_TEXT, branchIdOfStepBox, inspectorViewOf, selectedAgentIdIn } from './inspector-core.ts';
+import type { AgentMessage, InspectorFacts, InspectorPresence } from './inspector-core.ts';
 import { openSwitchAccountDialog } from '../session-card/card-account.ts';
 import { planVendorOfAgent, railFieldsOf } from '../chat/status-rail-core.ts';
 import type { RailField } from '../chat/status-rail-core.ts';
@@ -111,7 +112,7 @@ interface ViewParts {
   changesPeek: ChangesPeekHandle;
   diffPanel: DiffPanelHandle;
   guide: StudioGuideHandle;
-  agentCards: AgentCards;
+  inspector: InspectorHandle;
   guest: BoardHostGuest;
 }
 
@@ -129,7 +130,7 @@ let askGlide: { askBoxIds: ReadonlySet<string>; returnArea: Rect; shownArea: Rec
 const ASK_VIEW_TOP_MARGIN_PX = 64;
 const ASK_VIEW_SIDE_MARGIN_PX = 24;
 let hostCamera: Camera = { x: 0, y: 0, scale: 1 };
-let shownFixedAreas: readonly Rect[] = [];
+let selectedAgentId: string | null = null;
 let dock: DockHandle | null = null;
 let boxesRequestSerial = 0;
 let inFlightBoxesSessionId: string | null = null;
@@ -143,7 +144,6 @@ let inFlightDigestsKey: string | null = null;
 const staleRequests = new Set<'boxes' | 'dock'>();
 const dirtyTraceSessionIds = new Set<string>();
 const watchBySessionId = new Map<string, SessionWatch>();
-const openedBranchIds = new Set<string>();
 
 function isBranchOfShownSession(sessionId: string): boolean {
   const shownId = studioCollection.state.shownSessionId;
@@ -234,7 +234,6 @@ function paintChangesPeek(): void {
 
 function moveOverlaysWithCamera(): void {
   if (!parts) return;
-  parts.agentCards.place(hostCamera);
   parts.askCards.place(hostCamera);
   const peekBounds = peekedBoxId === null ? null : boundsOfHostBox(peekedBoxId);
   if (peekBounds === null) return;
@@ -313,25 +312,35 @@ function syncWatches(): void {
   }
 }
 
-function addressAgent(model: AgentCardModel): void {
-  dock?.addressSession(model.sessionId, model.name);
-}
-
-function answerAgentCard(sessionId: string, cardId: string, action: string, value: string): void {
+function answerAgent(sessionId: string, cardId: string, action: string, value: string): void {
   watchBySessionId.get(sessionId)?.waits.answer(cardId, action, value);
   paintPresence();
 }
 
+function selectAgent(agentId: string | null): void {
+  selectedAgentId = agentId;
+  paintPresence();
+}
+
+function branchStepBoxes(): { sessionId: string; stepBoxId: string | null }[] {
+  const currentBoardId = studioCollection.state.boardId;
+  const shownIdOf = shownIdOfBoard(currentBoardId === null ? null : tiledBoardOf(currentBoardId)?.board ?? null);
+  return [...watchBySessionId.keys()].map((sessionId) => {
+    const stepBoxId = sessionUIs.get(sessionId)?.parent?.box?.stepId;
+    return { sessionId, stepBoxId: typeof stepBoxId === 'string' ? shownIdOf(stepBoxId) : null };
+  });
+}
+
 function addressBox(clickedBoardId: string, boxId: string): void {
   if (clickedBoardId !== studioCollection.state.boardId || studioCollection.state.shownSessionId === null) return;
+  const steppedBranchId = branchIdOfStepBox(branchStepBoxes(), boxId);
+  if (steppedBranchId !== null) {
+    selectAgent(steppedBranchId);
+    return;
+  }
   const choice = studioCollection.state.boxChoiceById[boxId];
   if (choice === undefined) return;
   dock?.addressBox(choice.boxId, placeTitleOf(choice.repoName, choice.title));
-}
-
-function toggleOpenedBranch(sessionId: string): void {
-  if (!openedBranchIds.delete(sessionId)) openedBranchIds.add(sessionId);
-  paintPresence();
 }
 
 function shownBranchIds(): string[] {
@@ -542,53 +551,39 @@ function agentFailureOf(sessionId: string, isAsking: boolean): string | null {
   return null;
 }
 
-function agentCardModelOf(sessionId: string, watch: SessionWatch): AgentCardModel | null {
-  const ui = sessionUIs.get(sessionId);
-  if (!ui) return null;
-  const shownId = studioCollection.state.shownSessionId;
-  const phase = phaseOfSession(sessionId);
-  if (isBusyPhase(phase)) openedBranchIds.delete(sessionId);
-  watch.waits.sync();
-  const isAsking = watch.waits.isAsking();
+const NO_FACTS: InspectorFacts = { phase: 'quiet', beat: null, digest: null, misfit: null, failure: null, canPickAgent: false, repos: [] };
+
+function inspectorFactsOf(agentId: string): InspectorFacts {
+  const watch = watchBySessionId.get(agentId);
+  if (watch === undefined) return NO_FACTS;
+  const isOrchestrator = agentId === studioCollection.state.shownSessionId;
+  const phase = phaseOfSession(agentId);
   return {
-    sessionId,
-    name: sessionId === shownId ? ORCHESTRATOR_TEXT : ui.parent?.box?.title ?? (sessionName(ui) || sessionId.slice(0, 8)),
-    agentId: ui.agent ?? null,
-    isMain: sessionId === shownId,
-    repoLabel: sessionId === shownId ? ORCHESTRATOR_TEXT : null,
-    isBranch: branchParentIdOf(ui.parent) !== null,
-    boxIds: [ui.parent?.box?.id ?? null, studioCollection.state.boxesBySessionId[sessionId]?.fallbackBoxId ?? null].flatMap((candidate) => candidate ?? []),
     phase,
     beat: phase === 'working' ? watch.lastBeat : null,
-    digest: sessionId === shownId ? null : latestDigestOf(sessionId, watch),
-    misfit: latestMisfitOf(sessionId, watch),
-    failure: agentFailureOf(sessionId, isAsking),
-    canPickAgent: sessionId === shownId && stoppedReasonOf(sessionId) !== null,
-    waits: watch.waits,
-    isAsking,
-    isOpened: openedBranchIds.has(sessionId),
+    digest: isOrchestrator ? null : latestDigestOf(agentId, watch),
+    misfit: latestMisfitOf(agentId, watch),
+    failure: agentFailureOf(agentId, watch.waits.isAsking()),
+    canPickAgent: isOrchestrator && stoppedReasonOf(agentId) !== null,
+    repos: isOrchestrator ? studioCollection.state.areas.map(({ repoName, repoDir }) => ({ repoName, repoDir })) : [],
   };
 }
 
-function shownAreaIn(overlay: HTMLElement, shown: HTMLElement): Rect[] {
-  if (shown.hidden || shown.offsetHeight === 0) return [];
-  const shownRect = shown.getBoundingClientRect();
-  const overlayRect = overlay.getBoundingClientRect();
-  return [{ x: shownRect.left - overlayRect.left, y: shownRect.top - overlayRect.top, width: shownRect.width, height: shownRect.height }];
+function inspectorPresencesOf(): Map<string, InspectorPresence> {
+  return new Map([...watchBySessionId].flatMap(([sessionId, watch]): [string, InspectorPresence][] => [
+    [sessionId, { ...watch.presence, hasWait: watch.waits.isAsking() }],
+    ...[...watch.presence.pathsBySubagentId].map(([subagentId, subagentPaths]): [string, InspectorPresence] => [`${sessionId}/${subagentId}`, { ...subagentPaths, hasWait: false }]),
+  ]));
 }
 
-function fixedAreasIn(overlay: HTMLElement): Rect[] {
-  if (!parts) return [];
-  return [...shownAreaIn(overlay, parts.dockSlot), ...shownAreaIn(overlay, parts.guide.element)];
+function agentMessagesOf(): AgentMessage[] {
+  return [...watchBySessionId].flatMap(([sessionId, watch]) => watch.presence.sentMessages.map((message) => ({ fromSessionId: sessionId, toSessionId: message.toSessionId, at: message.at })));
 }
 
-function observeFixedAreas(observed: readonly HTMLElement[]): void {
-  const observer = new ResizeObserver(() => {
-    if (!parts) return;
-    shownFixedAreas = fixedAreasIn(parts.agentCards.element);
-    parts.agentCards.place(hostCamera);
-  });
-  for (const target of observed) observer.observe(target);
+function inspectorModelOf(roster: readonly AgentRow[], agentId: string | null): InspectorModel | null {
+  const view = agentId === null ? null : inspectorViewOf(roster, inspectorPresencesOf(), agentMessagesOf(), agentId);
+  if (view === null) return null;
+  return { view, facts: inspectorFactsOf(view.agentId), waitsElement: watchBySessionId.get(view.agentId)?.waits.element ?? null };
 }
 
 function sessionStateOfId(sessionId: string) {
@@ -626,17 +621,18 @@ function shownBoxIdsOfPaths(sessionId: string, paths: readonly string[], shownId
   return [...new Set(paths.flatMap((presencePath) => shownBoxIdOfPath(sessionId, presencePath, shownIdOf) ?? []))];
 }
 
-function paintAgentMarks(tiled: ReturnType<typeof tiledBoardOf>): void {
+function paintAgentMarks(tiled: ReturnType<typeof tiledBoardOf>, roster: readonly AgentRow[]): void {
   if (!parts) return;
   const board = tiled?.board ?? null;
   const shownBoundsOf = shownBoundsOfBoard(board, boundsOfHostBox);
   const shownIdOf = shownIdOfBoard(board);
   const presences = [...watchBySessionId].map(([sessionId, watch]) => ({ state: sessionStateOfId(sessionId), readBoxIds: shownBoxIdsOfPaths(sessionId, watch.presence.readPaths, shownIdOf), editedBoxIds: shownBoxIdsOfPaths(sessionId, watch.presence.editedPaths, shownIdOf) }));
   parts.agentMarks.paint({
-    roster: rosterOf(agentSourcesOf(shownIdOf)),
+    roster,
     tints: shownTintsOf(tierByBoxIdOf(presences), shownBoundsOf),
     places: { boxRectOf: shownBoundsOf, restPoint: restPointAbove(tiled?.layout.plan?.titleAt ?? null, shownMapBoundsOfBoard(board, boundsOfHostBox)) },
     wireGraph: tiled?.wireGraph() ?? NO_WIRE_GRAPH,
+    selectedAgentId,
   });
 }
 
@@ -644,10 +640,11 @@ function paintPresence(): void {
   if (!parts || !isActive) return;
   const currentBoardId = studioCollection.state.boardId;
   const tiled = currentBoardId === null ? null : tiledBoardOf(currentBoardId);
-  const board = tiled?.board ?? null;
-  paintAgentMarks(tiled);
-  const models = [...watchBySessionId].flatMap(([sessionId, watch]) => agentCardModelOf(sessionId, watch) ?? []);
-  parts.agentCards.paint(models, shownBoundsOfBoard(board, boundsOfHostBox), shownMapBoundsOfBoard(board, boundsOfHostBox), hostCamera, () => shownFixedAreas);
+  for (const watch of watchBySessionId.values()) watch.waits.sync();
+  const roster = rosterOf(agentSourcesOf(shownIdOfBoard(tiled?.board ?? null)));
+  selectedAgentId = selectedAgentIdIn(roster, selectedAgentId);
+  paintAgentMarks(tiled, roster);
+  parts.inspector.paint(inspectorModelOf(roster, selectedAgentId));
   dock?.paintActivity();
   paintAsks();
 }
@@ -949,15 +946,6 @@ async function closeBranchAgent(sessionId: string): Promise<string | null> {
   return outcome.reply.error ?? null;
 }
 
-function toggleRepoMenu(card: HTMLElement, repoButton: HTMLButtonElement): void {
-  if (!parts) return;
-  const isOpenHere = parts.menuOpener === repoButton && !parts.menu.element.hidden;
-  closeMenu();
-  if (isOpenHere) return;
-  card.append(parts.menu.element);
-  openMenu(repoButton);
-}
-
 function openMenu(opener: HTMLButtonElement): void {
   if (!parts) return;
   const openRepoItem = menuActionItem(OPEN_REPO_TEXT, 'board-session-open-repo', () => openStudioRepo());
@@ -977,14 +965,24 @@ function openMenu(opener: HTMLButtonElement): void {
 
 function mountBoardSessionView(panel: HTMLElement): void {
   const menu = createStudioMenu();
-  const { root, topLeft, noRepoChip, notice, dockSlot, agentCardsHost } = createStudioChrome(() => {
+  const { root, topLeft, noRepoChip, notice, dockSlot, inspectorHost } = createStudioChrome(() => {
     if (parts?.menuOpener === parts?.noRepoChip) return closeMenu();
     closeMenu();
     parts?.topLeft.append(menu.element);
     if (parts) openMenu(parts.noRepoChip);
   });
-  const agentMarks = createAgentMarks();
-  const agentCards = mountAgentCardsIsland(agentCardsHost, root, { address: addressAgent, restart: restartAgent, switchAccount: openSwitchAccountDialog, pickAgent: openPickAgentDialog, close: closeBranchAgent, toggleOpened: toggleOpenedBranch, toggleRepoMenu, answer: answerAgentCard });
+  const agentMarks = createAgentMarks(selectAgent);
+  const inspector = mountInspectorIsland(inspectorHost, root, {
+    select: selectAgent,
+    close: () => selectAgent(null),
+    message: (sessionId, name) => dock?.addressSession(sessionId, name),
+    restart: restartAgent,
+    switchAccount: openSwitchAccountDialog,
+    pickAgent: openPickAgentDialog,
+    closeBranch: closeBranchAgent,
+    openRepo: openStudioRepo,
+    answer: answerAgent,
+  });
   const askCards = createAskCards();
   const diffPanel = createDiffPanel();
   const guide = createStudioGuide();
@@ -1007,7 +1005,7 @@ function mountBoardSessionView(panel: HTMLElement): void {
   panel.replaceChildren(root);
   const guest: BoardHostGuest = {
     chrome: topLeft,
-    overlays: [notice, guide.element, dockSlot, agentCards.element, askCards.element, changesPeek.element, diffPanel.element],
+    overlays: [notice, guide.element, dockSlot, inspector.element, askCards.element, changesPeek.element, diffPanel.element],
     worldLayer: agentMarks.element,
     markedBoxIds: () => new Set(studioCollection.state.changedBoxIds),
     firstView,
@@ -1024,8 +1022,7 @@ function mountBoardSessionView(panel: HTMLElement): void {
       moveOverlaysWithCamera();
     },
   };
-  parts = { root, menu, menuOpener: null, topLeft, noRepoChip, notice, dockSlot, agentMarks, askCards, agentCards, changesPeek, diffPanel, guide, guest };
-  observeFixedAreas([dockSlot, guide.element, agentCards.element]);
+  parts = { root, menu, menuOpener: null, topLeft, noRepoChip, notice, dockSlot, agentMarks, askCards, inspector, changesPeek, diffPanel, guide, guest };
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || menu.element.hidden || isModalOpen()) return;
     closeMenu();
@@ -1132,7 +1129,7 @@ function deactivateBoardSessionView(): void {
   for (const watch of watchBySessionId.values()) watch.waits.close();
   ensuredAnchorId = null;
   closeMenu();
-  parts?.agentCards.closeMenu();
+  parts?.inspector.closeMenu();
   if (parts) leaveBoardHost(parts.guest);
 }
 

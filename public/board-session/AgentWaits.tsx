@@ -58,7 +58,7 @@ function syncWaitsHostChildren(host: HTMLElement, nextElements: readonly HTMLEle
 
 export function createAgentWaitsHandle(sessionId: string, showFailure: (failureText: string) => void): AgentWaits {
   const hostElement = document.createElement('div');
-  hostElement.className = 'bs-card-approvals';
+  hostElement.className = 'bs-agent-waits';
   const partElementById = new Map<string, HTMLElement>();
   const stateSignal = createSyncedSignal<AgentWaitsState>(INITIAL_AGENT_WAITS_STATE);
 
