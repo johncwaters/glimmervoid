@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening Studio now shows the persisted code map immediately and refreshes stale repo maps in the background instead of blocking on full extraction across every Studio repo. When no branch is active, Studio's initial view now fits the whole map centered above the dock instead of zooming into the top-left corner.
 - Studio ACP sessions no longer stall waiting for manual approval on Glimmervoid's own MCP tools (such as `codemap`, `whiteboard` and `session`) or on non-shell, non-file tools under Sane YOLO when skip-permissions is enabled; shell and file tools with missing command or path inputs still hold for approval. ACP open, turn-end, prompt-error, masked adapter stderr, and permission/question decisions now log to `server.log`, and held asks record their tool and reason in the session recording.
 - The star backdrop that shows once you clear your last session now fades in, instead of a blank beat followed by the whole sky snapping in at once. With reduced motion turned on it still appears without a fade.
 - An approved pack that is missing something on this machine, such as `node` on the PATH Glimmervoid runs with, no longer fails to save its settings with "is not an approved pack". You can fill in its settings while you fix what is missing. Its details now say "Off here" and name what is missing at the top, instead of "approved and in use", and a secret setting's hint just says whether the key is saved; the vault key name moved to Exact commands and files.

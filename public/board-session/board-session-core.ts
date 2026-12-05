@@ -40,9 +40,9 @@ export function firstViewCamera({ mapBounds, sessionArea, viewWidthPx, viewHeigh
   reservedBottomPx: number;
   floorScale: number;
 }): Camera | null {
+  if (!sessionArea) return null;
   if (!isBelowFloor(mapBounds, viewWidthPx, viewHeightPx, reservedBottomPx, floorScale)) return null;
-  if (sessionArea) return fittedCamera(sessionArea, viewWidthPx, viewHeightPx, reservedBottomPx, floorScale, NATURAL_SCALE);
-  return fittedCamera(mapBounds, viewWidthPx, viewHeightPx, reservedBottomPx, floorScale);
+  return fittedCamera(sessionArea, viewWidthPx, viewHeightPx, reservedBottomPx, floorScale, NATURAL_SCALE);
 }
 
 function shiftToFit(start: number, length: number, clearStart: number, clearLength: number): number {
