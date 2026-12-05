@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Remote setup installs the standalone app instead of the old npm package, and its service starts that binary directly. `glimmervoid doctor` no longer suggests an npm command when ffmpeg is missing.
 
+### Security
+
+- **Dependencies with known security advisories are updated.** The agent endpoint's web server (`@hono/node-server` 2.1.6) no longer crashes Glimmervoid when a connection resets during a WebSocket upgrade, and a backslash in a request path can no longer slip past path rules at a reverse proxy. The sandbox's certificate library is now `node-forge` 1.4.4, the standalone app build unpacks Node with `tar` 8.0.2, and glimmervoid.dev builds with `astro` 7.4.7 and `dompurify` 3.5.0. One advisory stays open: the sandbox runtime's own copy of `zod` has no fixed release, and it only reads settings and messages Glimmervoid writes itself.
+
 ## [0.70.2] - 2026-12-04
 
 ### Changed

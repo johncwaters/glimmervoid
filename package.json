@@ -135,6 +135,11 @@
     "typescript": "7.0.2",
     "vite": "8.3.8"
   },
+  "overrides": {
+    "@yao-pkg/pkg": {
+      "tar": "8.0.2"
+    }
+  },
   "pkg": {
     "scripts": [
       "dist/**/*.mjs",
