@@ -250,7 +250,6 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   },
   { type: 'plan-limits', ts: NOW, fiveHour: { pct: 10, resetsAtMs: NOW + 1000 }, sevenDay: null, source: 'statusline' },
   { type: 'account-plan-limits', ts: NOW, fiveHour: { pct: 40, resetsAtMs: NOW + 1000 }, sevenDay: null, source: 'statusline', vendor: 'claude', accountId: 'claude-a1b2c3' },
-  { type: 'usage-budget-alert', scope: 'daily', periodKey: '2026-08-26', threshold: 50, spentUsd: 5, budgetUsd: 10, text: 'budget crossed', ts: NOW },
   { type: 'client-trust', trust: 'local' },
   { type: 'whiteboards-snapshot', boards: [{ id: 'board-1', title: 'Ingest plan', version: 3, updatedAt: NOW, project: null, isArchived: false, connectedSessionIds: ['session-1'], queuedBySessionId: { 'session-1': 2 }, link: { path: 'boards/ingest', state: 'in-sync', text: 'In sync with the folder' } }] },
   { type: 'whiteboard-removed', boardId: 'board-1' },

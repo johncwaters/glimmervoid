@@ -2,10 +2,9 @@ import nodeFsPromises from 'node:fs/promises';
 import type { YourDay } from '../../shared/contracts/your-day.ts';
 import path from 'node:path';
 
-import { decideTelegramNotification } from '../../notifications/channels/telegram.ts';
 import { USAGE_RETAIN_DAYS_RANGE } from '../../shared/settings-ranges.ts';
-import { budgetScopesAtLimit, evaluateBudget, markFired, pausedPeriodsAfter, pausedScopesInPeriod, readPausedPeriods, mergeFiredState, normalizeBudgetConfig } from './core/usage-budget-core.ts';
-import type { BudgetAlert, BudgetConfig, BudgetFiredState, BudgetPausedPeriods } from './core/usage-budget-core.ts';
+import { budgetScopesAtLimit, pausedPeriodsAfter, pausedScopesInPeriod, readPausedPeriods, normalizeBudgetConfig } from './core/usage-budget-core.ts';
+import type { BudgetConfig, BudgetPausedPeriods } from './core/usage-budget-core.ts';
 import type { BudgetHoldPhase } from '../session/session-budget-pause.ts';
 import { continuationDelayMs, shouldEvaluateDespiteIoFailures } from './core/usage-scan-core.ts';
 import type { PassOutcome } from './core/usage-scan-core.ts';
@@ -25,7 +24,6 @@ import { createKimiPlanLimitsReader } from './usage-kimi-limits.ts';
 import type { KimiPlanLimitsSnapshot } from './core/usage-kimi-limits-core.ts';
 import { createJsonStateStore } from '../json-file.ts';
 import { createLaneLog } from '../lanes/lane-log.ts';
-import { sendTelegramMessage } from '../telegram-transport.ts';
 import { loadPricing } from './usage-pricing.ts';
 import { costForEntry, lookupModelPrice } from './core/usage-pricing-core.ts';
 import type { SessionMeterReading } from '../../shared/contracts/control/lane-messages.ts';
@@ -62,7 +60,6 @@ const NUDGE_DEBOUNCE_MS = 2000;
 
 const PARTIAL_CONTINUE_MS = 15000;
 const FORCE_PASS_MIN_INTERVAL_MS = 3000;
-const TELEGRAM_TIMEOUT_MS = 10000;
 const IO_FAILURE_EVALUATION_LIMIT = 3;
 
 const KIMI_IDLE_POLL_MS = 15 * 60 * 1000;
@@ -122,7 +119,6 @@ interface UsageWiringOptions {
   config: WiringConfig;
   sessions?: Map<string, WiringSession>;
   broadcast?: (message: Record<string, unknown>) => void;
-  controlClientCount?: () => number;
   warehousePath?: string | null;
   snapshotPath?: string | null;
   appVersion?: string;
@@ -130,8 +126,6 @@ interface UsageWiringOptions {
   onBudgetHold?: (phase: BudgetHoldPhase) => string[];
   laneMap?: (() => Map<string, string>) | null;
   telemetry?: Pick<Telemetry, 'captureAiGenerations'> | null;
-  sendTelegram?: typeof sendTelegramMessage;
-  telegramTimeoutMs?: number;
   fsPromises?: typeof nodeFsPromises;
   createScanner?: (deps?: UsageScannerOptions) => UsageScannerApi;
   loadPricingFn?: typeof loadPricing;
@@ -184,13 +178,6 @@ function formatBudgetUsd(value: unknown): string {
   return `$${number.toFixed(2)}`;
 }
 
-function budgetAlertText(
-  { scope, threshold, spentUsd, budgetUsd }: { scope?: unknown; threshold?: unknown; spentUsd?: unknown; budgetUsd?: unknown },
-): string {
-  const period = scope === 'monthly' ? 'monthly' : 'daily';
-  return `Usage budget: ${period} spend ${formatBudgetUsd(spentUsd)} reached ${threshold}% of ${formatBudgetUsd(budgetUsd)}`;
-}
-
 interface StoredSessionMeter {
   message: UnsentServerMessageOf<'session-meter'>;
   pricingModelId: string | null;
@@ -205,7 +192,6 @@ function createUsageWiring({
   config,
   sessions = new Map(),
   broadcast = () => {},
-  controlClientCount = () => 0,
 
   warehousePath = null,
   snapshotPath = null,
@@ -216,8 +202,6 @@ function createUsageWiring({
 
   laneMap = null,
   telemetry = null,
-  sendTelegram = sendTelegramMessage,
-  telegramTimeoutMs = TELEGRAM_TIMEOUT_MS,
   fsPromises = nodeFsPromises,
   createScanner = createUsageScanner,
   loadPricingFn = loadPricing,
@@ -262,25 +246,22 @@ function createUsageWiring({
   let kimiPollInFlight: Promise<void> | null = null;
   const officialCostByClaudeId = new Map<string, number>();
   const sessionMeterById = new Map<string, StoredSessionMeter>();
-  let budgetFiredState: BudgetFiredState = { daily: {}, monthly: {} };
   let budgetEvaluation:
     | { kind: 'idle' }
     | { kind: 'running'; settled: Promise<void> }
     | { kind: 'running-queued'; settled: Promise<void>; queued: Promise<void> } = { kind: 'idle' };
 
-  const budgetStateStore = createJsonStateStore<{ fired: BudgetFiredState; paused: BudgetPausedPeriods }>({
+  const budgetStateStore = createJsonStateStore<{ paused: BudgetPausedPeriods }>({
     name: 'budget state',
     filePath: budgetStatePath,
     fsPromises,
     nowMs: nowFn,
     warn: laneLog.warn,
     parse: (raw) => {
-      const stored = raw && typeof raw === 'object' ? raw as { fired?: unknown; paused?: unknown } : {};
-      const fired = stored.fired && typeof stored.fired === 'object' ? stored.fired as BudgetFiredState : { daily: {}, monthly: {} };
-      return { fired, paused: readPausedPeriods(stored.paused) };
+      const stored = raw && typeof raw === 'object' ? raw as { paused?: unknown } : {};
+      return { paused: readPausedPeriods(stored.paused) };
     },
     adopt: (loaded) => {
-      budgetFiredState = mergeFiredState(budgetFiredState, loaded?.fired ?? {});
       const loadedPaused = loaded?.paused ?? { daily: null, monthly: null };
       budgetPausedPeriods = { daily: budgetPausedPeriods.daily ?? loadedPaused.daily, monthly: budgetPausedPeriods.monthly ?? loadedPaused.monthly };
     },
@@ -721,34 +702,8 @@ function createUsageWiring({
   }
 
   async function saveBudgetState(): Promise<void> {
-    const stored = { fired: budgetFiredState, paused: budgetPausedPeriods };
+    const stored = { paused: budgetPausedPeriods };
     await budgetStateStore.write(stored, () => `${JSON.stringify({ version: 1, ...stored }, null, 2)}\n`);
-  }
-
-  async function deliverBudgetTelegram(alert: BudgetAlert): Promise<boolean> {
-    const decision = decideTelegramNotification({
-      botToken: config.telegram?.botToken || '',
-      chatId: config.telegram?.chatId || '',
-      connectionCount: controlClientCount(),
-    });
-    if (!decision.send) return true;
-    const telegram = config.telegram;
-    if (!telegram?.botToken || !telegram.chatId) return true;
-    const message = {
-      botToken: telegram.botToken,
-      chatId: telegram.chatId,
-      text: budgetAlertText(alert),
-      timeoutMs: telegramTimeoutMs,
-    };
-    try {
-      const outcome = await sendTelegram(message);
-      if (outcome.ok) return true;
-      laneLog.warn('budget telegram failed', { scope: alert.scope, period: alert.periodKey, error: outcome.error || 'delivery declined' });
-      return false;
-    } catch (error) {
-      laneLog.warn('budget telegram failed', { scope: alert.scope, period: alert.periodKey, error: errorMessage(error) });
-      return false;
-    }
   }
 
   async function evaluateBudgetsOnce(): Promise<void> {
@@ -759,30 +714,7 @@ function createUsageWiring({
       return;
     }
     await loadBudgetState();
-    const spend = scanner.budgetSpend();
-    holdAtLimit(spend, lastPassOutcome === 'complete');
-    const { alerts, firedState } = evaluateBudget({
-      budget: cfg.budget,
-      todayUsd: spend.todayUsd,
-      monthUsd: spend.monthUsd,
-      todayKey: spend.todayKey,
-      monthKey: spend.monthKey,
-    }, budgetFiredState);
-    for (const alert of alerts) {
-      broadcast({
-        type: 'usage-budget-alert',
-        scope: alert.scope,
-        threshold: alert.threshold,
-        spentUsd: alert.spentUsd,
-        budgetUsd: alert.budgetUsd,
-        periodKey: alert.periodKey,
-        text: budgetAlertText(alert),
-        ts: nowFn(),
-      });
-      if (!await deliverBudgetTelegram(alert)) continue;
-      for (const threshold of alert.thresholds) markFired(firedState, alert.scope, alert.periodKey, threshold);
-    }
-    budgetFiredState = firedState;
+    holdAtLimit(scanner.budgetSpend(), lastPassOutcome === 'complete');
     await saveBudgetState();
   }
 

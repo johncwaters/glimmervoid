@@ -447,7 +447,6 @@ export const SERVER_MESSAGE_CLASS = {
   'update-action-result': 'reply',
   'update-progress': 'collection',
   'update-status': 'collection',
-  'usage-budget-alert': 'event',
   'usage-report': 'collection',
   'usage-sessions': 'collection',
   'verification-run': 'collection',

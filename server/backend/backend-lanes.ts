@@ -467,7 +467,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     config,
     sessions,
     broadcast: broadcastControl,
-    controlClientCount: viewerControlClientCount,
     warehousePath: glimmervoidStatePath('usage-warehouse.json'),
     snapshotPath: glimmervoidStatePath('usage-scan-snapshot.json'),
     appVersion: dependencies.appVersion,

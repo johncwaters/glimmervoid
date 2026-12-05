@@ -125,8 +125,8 @@ Token accounting and estimated-cost budgets.
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
 | `usage.enabled` | Track token usage | `true` | Read local agent transcripts for the Usage tab and session cards. |
-| `usage.budget.dailyUsd` | Daily budget | `null` | Alert at 50%, 75% and 100% of this estimated daily spend, or never at zero. |
-| `usage.budget.monthlyUsd` | Monthly budget | `null` | Alert at 50%, 75% and 100% of this estimated monthly spend, or never at zero. |
+| `usage.budget.dailyUsd` | Daily budget | `null` | Estimated daily spend to track in Usage and pause at, or none at zero. |
+| `usage.budget.monthlyUsd` | Monthly budget | `null` | Estimated monthly spend to track in Usage and pause at, or none at zero. |
 | `usage.budget.pauseAtLimit` | Pause at budget | `false` | At 100% of a budget, snooze live sessions and hold agent spawns and wakes until the day or month rolls over. |
 | `usage.retainDays` | Retain transcript detail | `90` | How long detailed usage is kept. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `usage.extraProjectsDirs` | Extra transcript folders | `[]` | Absolute paths of additional Claude projects folders the usage scan reads. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |

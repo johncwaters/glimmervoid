@@ -10,5 +10,11 @@
     "digest": "5dedef7e570f1e63",
     "class": "data-loss",
     "summary": "the usage-lanes.json data-loss fix changed modules the scanner loads without moving the scan snapshot ingest digest, so snapshots built by the old code were reused; the digest now matches and they are rescanned"
+  },
+  {
+    "feature": "usage",
+    "digest": "1457dde998228bec",
+    "class": "removal",
+    "summary": "the operator asked to remove usage budget notifications as unhelpful; the 50, 75 and 100 percent desktop and Telegram budget alerts and their fired-threshold state are gone, while budget standing and Pause at budget stay"
   }
 ]

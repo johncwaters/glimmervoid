@@ -1,7 +1,6 @@
 import { applyRaceHistory, applyRaceStatus } from '../../arena/race-store.ts';
 import { applyWargamesEvents, applyWargamesHistory, applyWargamesStatus } from '../../wargames/wargames-store.ts';
 import { applyCommunityStatus } from '../../community/community-store.ts';
-import { showDesktopNotification } from '../../notifications.ts';
 import { applyInvestigationActivity, applyInvestigationFinished, applyRadarStatus } from '../../radar/radar-store.ts';
 import { refreshSettingsStatus } from '../../settings/settings-panel-bridge.ts';
 import { applyAccountPlanLimits, applyPlanLimits, applySessionMeter, applyUsageReport, applyUsageSessions } from '../../usage/usage-store.ts';
@@ -23,13 +22,6 @@ const messageHandlers = {
   'plan-limits':        (msg) => applyPlanLimits(msg),
   'account-plan-limits': (msg) => { applyAccountPlanLimits(msg); refreshSettingsStatus(); },
   'session-meter':      (msg) => applySessionMeter(msg),
-
-  'usage-budget-alert': (msg) => showDesktopNotification({
-    session: `budget-${msg.scope}-${msg.periodKey}`,
-    category: `threshold-${msg.threshold}`,
-    message: msg.text,
-    ignoreFocus: true,
-  }),
 } satisfies DashboardHandlerTable;
 
 export { messageHandlers as laneHandlers };

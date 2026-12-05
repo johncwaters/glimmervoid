@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **No more usage budget notifications.** Glimmervoid no longer sends a desktop notification or Telegram message when estimated spend reaches 50%, 75% or 100% of a daily or monthly budget. Budgets still show on the Usage tab, and Pause at budget still pauses sessions at 100%.
+
 ### Changed
 
 - **Every Studio branch gets a step card on the map.** A branch the Orchestrator starts for a planned step takes that step's card; any other branch gets a new step card wired to the box it works on. The card shows building while the branch works and landed once its work lands.

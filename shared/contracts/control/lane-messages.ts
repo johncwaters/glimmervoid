@@ -73,11 +73,4 @@ export const laneServerVariants = [
     accountId: AgentAccountId.nullable(),
   }),
   looseCollection('session-meter', { id: sessionId, ts: timestamp, ...SessionMeterReading.shape }),
-  loose('usage-budget-alert', {
-    scope: z.string(),
-    periodKey: z.string(),
-    threshold: z.number(),
-    text: z.string(),
-    ts: timestamp,
-  }),
 ] as const;

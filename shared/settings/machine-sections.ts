@@ -288,14 +288,14 @@ export const MACHINE_USAGE: SettingsSection = {
     },
     {
       id: 'usage-daily-budget', path: 'usage.budget.dailyUsd', title: 'Daily budget',
-      description: 'Alert at 50%, 75% and 100% of this estimated daily spend, or never at zero.',
-      control: 'number', range: USAGE_BUDGET_RANGE, unit: USD, keywords: ['spend', 'alert'], defaultValue: null,
+      description: 'Estimated daily spend to track in Usage and pause at, or none at zero.',
+      control: 'number', range: USAGE_BUDGET_RANGE, unit: USD, keywords: ['spend', 'limit'], defaultValue: null,
       integer: false, nullable: true, zeroIsNull: true, step: 0.01, ...MACHINE_NOW,
     },
     {
       id: 'usage-monthly-budget', path: 'usage.budget.monthlyUsd', title: 'Monthly budget',
-      description: 'Alert at 50%, 75% and 100% of this estimated monthly spend, or never at zero.',
-      control: 'number', range: USAGE_BUDGET_RANGE, unit: USD, keywords: ['spend', 'alert'], defaultValue: null,
+      description: 'Estimated monthly spend to track in Usage and pause at, or none at zero.',
+      control: 'number', range: USAGE_BUDGET_RANGE, unit: USD, keywords: ['spend', 'limit'], defaultValue: null,
       integer: false, nullable: true, zeroIsNull: true, step: 0.01, ...MACHINE_NOW,
     },
     {

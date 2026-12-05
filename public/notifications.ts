@@ -218,7 +218,7 @@ export function alertFromNotify(msg: ServerMessageOf<'notify'>) {
   if (isSoundEnabled()) playAlertChime();
 }
 
-export function showDesktopNotification({
+function showDesktopNotification({
   session,
   category,
   message,

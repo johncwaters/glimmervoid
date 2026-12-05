@@ -11,7 +11,7 @@ import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 const REPO_ROOT = path.join(import.meta.dirname, '../..');
 const FREEZE_DIGESTS_FILE = 'tests/gates/frozen-digests.json';
 const FROZEN_CHANGES_FILE = 'tests/gates/frozen-changes.json';
-const ALLOWED_CHANGE_CLASSES = ['crash', 'data-loss', 'security'];
+const ALLOWED_CHANGE_CLASSES = ['crash', 'data-loss', 'security', 'removal'];
 const ALLOWED_CLASSES_PHRASE = `${ALLOWED_CHANGE_CLASSES.slice(0, -1).join(', ')} or ${ALLOWED_CHANGE_CLASSES.at(-1)}`;
 const DIGEST_PATTERN = /^[0-9a-f]{16}$/;
 const NUL_BYTE = 0;
@@ -65,9 +65,9 @@ function changeRecordProblemsIn(changeRecords: readonly Partial<FrozenChangeReco
     if (!frozenFeatures.includes(feature)) problems.push(`${recordLabel}: "${feature}" is not a frozen feature (${frozenFeatures.join(', ')})`);
     if (!DIGEST_PATTERN.test(digest)) problems.push(`${recordLabel}: digest "${digest}" is not the 16 hex characters this gate prints`);
     if (!ALLOWED_CHANGE_CLASSES.includes(changeClass)) {
-      problems.push(`${recordLabel}: class "${changeClass}" is not accepted; a frozen feature takes only a ${ALLOWED_CLASSES_PHRASE} fix`);
+      problems.push(`${recordLabel}: class "${changeClass}" is not accepted; a frozen feature takes only a ${ALLOWED_CLASSES_PHRASE} change`);
     }
-    if (summary.trim() === '') problems.push(`${recordLabel}: summary must say what broke and what the fix does`);
+    if (summary.trim() === '') problems.push(`${recordLabel}: summary must say what broke and what the fix does, or what was removed`);
   });
   return problems;
 }
@@ -85,8 +85,8 @@ function frozenChangeViolationsIn(frozenState: {
     const acceptedDigest = latestChangeRecord?.digest ?? freezeDigest;
     if (currentDigest === acceptedDigest) continue;
     violations.push(
-      `${feature}: frozen files changed, digest is now ${currentDigest}. A frozen feature takes only a ${ALLOWED_CLASSES_PHRASE} fix: ` +
-        `append {"feature":"${feature}","digest":"${currentDigest}","class":"<one of those three>","summary":"<what broke and what the fix does>"} ` +
+      `${feature}: frozen files changed, digest is now ${currentDigest}. A frozen feature takes only a ${ALLOWED_CLASSES_PHRASE} change, and a removal only on the operator's word: ` +
+        `append {"feature":"${feature}","digest":"${currentDigest}","class":"<one of those>","summary":"<what broke and what the fix does, or what was removed>"} ` +
         `to ${FROZEN_CHANGES_FILE}. For any other change, stop and tell the operator. ` +
         `Never edit ${FREEZE_DIGESTS_FILE} or ${FROZEN_PATHS_FILE} to pass: only the operator changes what is frozen.`,
     );
@@ -124,7 +124,7 @@ test('every frozen change record names a frozen feature, a digest, an allowed cl
   assert.deepEqual(changeRecordProblemsIn(changeRecords, Object.keys(prefixesByFeature)), []);
 });
 
-test('no frozen feature changed without a crash, data-loss or security change record', () => {
+test('no frozen feature changed without a crash, data-loss, security or removal change record', () => {
   assert.deepEqual(frozenChangeViolationsIn({ currentDigestByFeature, freezeDigestByFeature, changeRecords }), []);
 });
 
