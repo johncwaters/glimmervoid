@@ -7,8 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readableFloorScale } from '../../public/board-session/board-session-core.ts';
+import { NO_PRESENCE, foldPresence } from '../../public/board-session/presence-core.ts';
 import { PROGRESS_QUESTION_MAX_CHARS } from '../../shared/contracts/control/board-session-messages.ts';
-import { boardElementsOf, boardOf, boxBoardRectsOf, boxScreenRectsOf, cameraOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, hoverBoardBoxWhere, screenRectOn, showBoardInFocus, shownBoardOf } from './boards.ts';
+import { boardElementsOf, boardOf, boxBoardRectsOf, boxScreenRectsOf, cameraOf, clickBoardBoxWhere, controlReplyOf, createBoardOverControl, screenRectOn, showBoardInFocus, shownBoardOf } from './boards.ts';
 import { layoutBoard } from '../../shared/whiteboard-layout-core.ts';
 import type { ControlFaultController } from './continuity.ts';
 import { DRAFT_PR_STATE, FAKE_PR_NUMBER, FAKE_PR_STATE_ENV, FAKE_PR_URL, READY_PR_STATE } from './fake-pr.ts';
@@ -79,23 +80,24 @@ const StudioMapBoxes = z.object({
   boardId: z.string().nullable().default(null),
   areas: z.array(z.object({ anchorBoxId: z.string(), repoKey: z.string(), repoName: z.string(), repoDir: z.string() })).default([]),
   boxRectById: z.record(z.string(), z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })).default({}),
+  boxesBySessionId: z.record(z.string(), z.object({ boxIdByPath: z.record(z.string(), z.string()).default({}) })).default({}),
 });
 
 async function studioMapBoardIdOf(page: Page, root: Locator): Promise<string | null> {
   return (await studioMapBoxesOf(page, root)).boardId;
 }
 
-async function studioMapBoxesOf(page: Page, root: Locator): Promise<z.infer<typeof StudioMapBoxes>> {
+async function studioMapBoxesOf(page: Page, root: Locator, pathsBySessionId: Readonly<Record<string, readonly string[]>> = {}): Promise<z.infer<typeof StudioMapBoxes>> {
   const mapSessionId = await root.locator('.bs-card[data-main]').first().getAttribute('data-session-id');
   assert.ok(mapSessionId, 'the main card names its session');
   const cardSessionIds = await root.locator('.bs-card[data-session-id]').evaluateAll((cards) => cards.flatMap((card) => card.getAttribute('data-session-id') ?? []));
-  return StudioMapBoxes.parse(await page.evaluate(async ({ sessionId, watchedIds }) => {
+  return StudioMapBoxes.parse(await page.evaluate(async ({ sessionId, watchedIds, askedPathsBySessionId }) => {
     const tokenReply: unknown = await fetch('/control-token', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json());
     const token = typeof tokenReply === 'object' && tokenReply !== null && 'token' in tokenReply && typeof tokenReply.token === 'string' ? tokenReply.token : '';
     const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/control?token=${encodeURIComponent(token)}`);
     const requestId = `harness-boxes-${Date.now()}`;
     return new Promise<unknown>((resolve) => {
-      socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'codemap-boxes-of', requestId, id: sessionId, pathsBySessionId: Object.fromEntries(watchedIds.map((watchedId) => [watchedId, []])) })));
+      socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'codemap-boxes-of', requestId, id: sessionId, pathsBySessionId: Object.fromEntries(watchedIds.map((watchedId) => [watchedId, askedPathsBySessionId[watchedId] ?? []])) })));
       socket.addEventListener('message', (event) => {
         const reply: unknown = JSON.parse(String(event.data));
         if (typeof reply !== 'object' || reply === null || Reflect.get(reply, 'requestId') !== requestId) return;
@@ -103,7 +105,7 @@ async function studioMapBoxesOf(page: Page, root: Locator): Promise<z.infer<type
         resolve(reply);
       });
     });
-  }, { sessionId: mapSessionId, watchedIds: cardSessionIds }));
+  }, { sessionId: mapSessionId, watchedIds: [...new Set([...cardSessionIds, ...Object.keys(pathsBySessionId)])], askedPathsBySessionId: pathsBySessionId }));
 }
 
 async function shownPageBoundsOf(page: Page): Promise<Box> {
@@ -594,6 +596,128 @@ async function verifyBranch(page: Page, pillBefore: Box): Promise<void> {
   assert.equal(hasEditedGlow, true, 'a box the branch agent edited glows at the edited tier');
   await verifyBranchTurnWithoutChatLineShowsNoReply(root, foldedBranchId);
   assertSameBox(pillBefore, await boxOf(page, '.board-session-view .bs-pill'), 'the pill after the branch agent edits');
+}
+
+type PlantedRecordsOf = (sessionId: string, vendorSessionId: string) => Record<string, unknown>[];
+
+const PLANTED_GLOW_REACH_PX = 3;
+const PLANTED_RESET_PROMPT = 'harness presence reset';
+const TraceReply = z.looseObject({ type: z.literal('session-trace-response'), id: z.string(), records: z.array(z.looseObject({ vendorSessionId: z.string() })) });
+
+async function glowTiersAt(root: Locator, rect: Box): Promise<string[]> {
+  const glows = await root.locator('.bs-presence-glow').evaluateAll((elements) => elements.map((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { tier: element.getAttribute('data-tier') ?? '', x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  }));
+  const center = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  return glows.filter((glow) => Math.hypot(glow.x - center.x, glow.y - center.y) <= PLANTED_GLOW_REACH_PX).map((glow) => glow.tier);
+}
+
+async function routePlantedTraceRecords(page: Page): Promise<{ plantOnNextLoad: (plantedRecordsOf: PlantedRecordsOf | null) => void; plantedSessionIds: () => ReadonlySet<string> }> {
+  let armedRecordsOf: PlantedRecordsOf | null = null;
+  const plantedSessionIds = new Set<string>();
+  await page.routeWebSocket((url) => url.pathname === '/control', (pageSide) => {
+    const serverSide = pageSide.connectToServer();
+    pageSide.onMessage((message) => serverSide.send(message));
+    serverSide.onMessage((message) => {
+      const frameText = typeof message === 'string' ? message : message.toString('utf8');
+      const traceReply = armedRecordsOf !== null && frameText.includes('"session-trace-response"') ? TraceReply.safeParse(JSON.parse(frameText)) : null;
+      const vendorSessionId = traceReply?.success === true && !plantedSessionIds.has(traceReply.data.id) ? traceReply.data.records.at(-1)?.vendorSessionId : undefined;
+      if (armedRecordsOf === null || traceReply?.success !== true || vendorSessionId === undefined) {
+        pageSide.send(message);
+        return;
+      }
+      plantedSessionIds.add(traceReply.data.id);
+      pageSide.send(JSON.stringify({ ...traceReply.data, records: [...traceReply.data.records, ...armedRecordsOf(traceReply.data.id, vendorSessionId)] }));
+    });
+    pageSide.onClose(() => serverSide.close());
+    serverSide.onClose(() => pageSide.close());
+  });
+  return {
+    plantOnNextLoad: (plantedRecordsOf) => {
+      plantedSessionIds.clear();
+      armedRecordsOf = plantedRecordsOf;
+    },
+    plantedSessionIds: () => plantedSessionIds,
+  };
+}
+
+async function reloadStudio(page: Page, root: Locator): Promise<void> {
+  await page.reload();
+  await page.locator('#tab-board-session').click();
+  await root.locator('.bs-card[data-main]').first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  await page.waitForFunction(() => {
+    const world = document.querySelector('.board-session-view .wb-viewport .wb-world');
+    return world instanceof HTMLElement && world.style.transform.includes('scale(');
+  }, undefined, { timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
+const SHELL_PRESENCE_CASES: readonly { command: string; field?: string; keepsOutsidePaths?: boolean; worked: string | null; read: string[]; edited: string[] }[] = [
+  { command: "sed -i 's/a/b/' src/app.js", field: 'CommandLine', worked: 'src/app.js', read: [], edited: ['src/app.js'] },
+  { command: "sed -i 's/1.0/1.1/' package.json", worked: 'package.json', read: [], edited: ['package.json'] },
+  { command: "echo '- note' >> CHANGELOG.md", worked: null, read: [], edited: ['CHANGELOG.md'] },
+  { command: "sed -i 's|a|b|' src/app.js", worked: 'src/app.js', read: [], edited: ['src/app.js'] },
+  { command: "sed -i 's/a/b/;s/c/d/' src/app.js", worked: 'src/app.js', read: [], edited: ['src/app.js'] },
+  { command: "cat > src/new.ts <<'EOF'\nimport { x } from './lib/util.ts';\nrm src/legacy.ts\nEOF\ncat src/after.ts", worked: null, read: ['src/after.ts'], edited: ['src/new.ts'] },
+  { command: "git commit -m \"$(cat <<'EOF'\nfix: drop dead helper\n\nrm src/legacy.ts was unused\nEOF\n)\"", worked: null, read: ['commit'], edited: [] },
+  { command: 'npm test 2>/dev/null >&2 2>&1', keepsOutsidePaths: true, worked: null, read: ['test'], edited: [] },
+  { command: 'cat ../other/secret.js /repo/../etc/passwd.d/x ~/notes.md', worked: null, read: [], edited: [] },
+  { command: `cat ${'a/'.repeat(600)}b ${Array.from({ length: 300 }, (_, index) => `lib/mod${index}.js`).join(' ')}`, worked: null, read: Array.from({ length: 50 }, (_, index) => `lib/mod${index}.js`), edited: [] },
+];
+
+function verifyShellCommandPresenceCases(): void {
+  for (const { command, field = 'command', keepsOutsidePaths = false, worked, read, edited } of SHELL_PRESENCE_CASES) {
+    const shellRecord = { ts: 1, uuid: null, parentUuid: null, vendorSessionId: 'harness', kind: 'tool_call', toolUseId: 'harness-shell', name: 'Bash', input: { [field]: command }, toolKind: 'execute' } as const;
+    const presence = foldPresence(NO_PRESENCE, [shellRecord], '/repo', keepsOutsidePaths);
+    assert.deepEqual({ worked: presence.workedPath, read: presence.readPaths, edited: presence.editedPaths }, { worked, read, edited }, `presence of shell command ${JSON.stringify(command.slice(0, 80))}`);
+  }
+}
+
+async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): Promise<void> {
+  verifyShellCommandPresenceCases();
+  const foldedBranchFace = root.locator('.bs-card-shrunk:not([hidden])').first();
+  await foldedBranchFace.waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+  const branchSessionId = await foldedBranchFace.getAttribute('data-session-id');
+  assert.ok(branchSessionId, 'the folded branch names its session');
+  const [studioArea] = (await studioMapBoxesOf(page, root)).areas;
+  assert.ok(studioArea, 'Studio has a repo area');
+  const [readPath, editedPath] = (await git(studioArea.repoDir, ['ls-files'])).split('\n').filter((line) => line.includes('/') && line.endsWith('.js'));
+  assert.ok(readPath && editedPath, 'the repo has two nested files to plant work on');
+  await reloadStudio(page, root);
+  const branchWorkingDirectory = await page.evaluate(async (sessionId) => {
+    const cardModelUrl = '/session-card/card-model.ts';
+    const cardModel = await import(cardModelUrl);
+    const workingDirectory: unknown = cardModel.sessionWorkingDirectoryOf(sessionId);
+    return typeof workingDirectory === 'string' ? workingDirectory : null;
+  }, branchSessionId);
+  assert.ok(branchWorkingDirectory, 'the branch names its working directory');
+  const plantedRoute = await routePlantedTraceRecords(page);
+  const plantThenReadTiers = async (plantedPath: string, branchWorkOf: (vendorSessionId: string) => Record<string, unknown>) => {
+    plantedRoute.plantOnNextLoad((sessionId, vendorSessionId) => {
+      const resetPrompt = { ts: Date.now(), uuid: null, parentUuid: null, vendorSessionId, kind: 'prompt', text: PLANTED_RESET_PROMPT };
+      return sessionId === branchSessionId ? [resetPrompt, branchWorkOf(vendorSessionId)] : [resetPrompt];
+    });
+    await reloadStudio(page, root);
+    await pollFor('the harness to plant work in the branch trace', BOARD_SESSION_TIMEOUT_MS, async () => plantedRoute.plantedSessionIds().has(branchSessionId) ? true : null);
+    const mapBoxes = await studioMapBoxesOf(page, root, { [branchSessionId]: [plantedPath] });
+    const boxId = mapBoxes.boxesBySessionId[branchSessionId]?.boxIdByPath[plantedPath];
+    assert.ok(mapBoxes.boardId && boxId, `the map has a box for ${plantedPath}`);
+    const boardId = mapBoxes.boardId;
+    const tiersNow = async (): Promise<string[]> => {
+      const rect = await shownScreenRectOfBox(page, root, boardId, boxId);
+      return rect === null ? [] : glowTiersAt(root, rect);
+    };
+    return pollFor(`the planted work on ${plantedPath} to light its box`, BOARD_SESSION_TIMEOUT_MS, async () => {
+      const tiers = await tiersNow();
+      return tiers.length > 0 ? tiers : null;
+    }).catch(tiersNow);
+  };
+  const recordBaseOf = (vendorSessionId: string) => ({ ts: Date.now(), uuid: null, parentUuid: null, vendorSessionId, kind: 'tool_call' });
+  const readTiers = await plantThenReadTiers(readPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-located-read', name: 'Read', input: null, toolKind: 'read', locations: [{ path: `${branchWorkingDirectory}/${readPath}` }] }));
+  assert.deepEqual(readTiers, ['read'], `a Codex located read with no input glows the box of ${readPath} at the read tier`);
+  const editedTiers = await plantThenReadTiers(editedPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-shell-edit', name: 'Bash', input: { command: `sed -i 's/charge/payment/' ${editedPath}` }, toolKind: 'execute' }));
+  assert.deepEqual(editedTiers, ['edited'], `a shell sed -i glows the box of ${editedPath} at the edited tier`);
+  plantedRoute.plantOnNextLoad(null);
 }
 
 async function clearFoldedFaceOfMessageBar(page: Page, face: Locator): Promise<void> {
@@ -1326,6 +1450,7 @@ function isPointOnRectEdge(point: { x: number; y: number }, rect: Box): boolean 
 }
 
 async function branchWireAndCardOf(page: Page): Promise<{ start: { x: number; y: number }; end: { x: number; y: number }; card: Box } | null> {
+  await nextFrames(page);
   return page.evaluate(() => {
     const wire = document.querySelector<SVGPathElement>('.board-session-view .bs-card-wire[data-branch]:not([data-hidden])');
     const card = document.querySelector('.board-session-view .bs-card[data-branch]:not([hidden])');
@@ -1380,6 +1505,34 @@ async function verifyWireStartsMidEdgeFacingCard(page: Page, root: Locator, boar
   assert.ok(startMissPx <= POSITION_TOLERANCE_PX, `the branch wire starts at the middle of its box's ${expectedSide} edge, the one facing its card (start ${JSON.stringify(wireStart)}, expected ${JSON.stringify(expectedStart)}, box ${JSON.stringify(branchBoxRect)}, card ${JSON.stringify(cardBounds)})`);
 }
 
+async function panMapBy(page: Page, root: Locator, deltaY: number): Promise<void> {
+  const viewport = await root.locator('.wb-viewport').boundingBox();
+  assert.ok(viewport, 'the map is laid out');
+  const clearPoint = await clearMapPointIn(page, viewport);
+  assert.ok(clearPoint, 'the map shows a clear point to pan from');
+  await page.mouse.move(clearPoint.x, clearPoint.y);
+  await page.mouse.wheel(0, deltaY);
+  await delay(MAP_GLIDE_SETTLE_MS);
+}
+
+async function shownPointOfBoxWhere(page: Page, root: Locator, boardId: string, isMatch: (element: BoardElement) => boolean): Promise<{ x: number; y: number }> {
+  return pollFor('a matching map box with a point not covered by Studio overlays', BOARD_SESSION_TIMEOUT_MS, async () => {
+    const matched = (await boardElementsOf(page, root, boardId)).find(isMatch);
+    const boxRect = matched === undefined ? undefined : (await boxScreenRectsOf(page, root, boardId)).get(matched.id);
+    return boxRect === undefined ? null : clearMapPointIn(page, boxRect);
+  });
+}
+
+async function panBoxToMiddleOfShortView(page: Page, root: Locator, boardId: string, boxId: string, originalViewport: { width: number; height: number }): Promise<number> {
+  const viewport = await root.locator('.wb-viewport').boundingBox();
+  const boxRect = await shownScreenRectOfBox(page, root, boardId, boxId);
+  assert.ok(viewport && boxRect, 'the map and the branch box are laid out');
+  const shortViewHeight = viewport.height - (originalViewport.height - SHORT_VIEWPORT.height);
+  const panY = boxRect.y - (viewport.y + shortViewHeight / 2 - boxRect.height / 2);
+  await panMapBy(page, root, panY);
+  return panY;
+}
+
 async function verifyWireStartWithCardBesideBox(page: Page, root: Locator, boardId: string, branchBoxId: string): Promise<void> {
   const originalViewport = page.viewportSize() ?? { width: 1280, height: 720 };
   const branchCard = root.locator('.bs-card[data-branch]:not([hidden])').first();
@@ -1388,12 +1541,14 @@ async function verifyWireStartWithCardBesideBox(page: Page, root: Locator, board
     const boxRect = await shownScreenRectOfBox(page, root, boardId, branchBoxId);
     return cardBounds !== null && boxRect !== null && wireStartFacingCard(boxRect, cardBounds).side === 'right';
   };
+  const mapPanY = await panBoxToMiddleOfShortView(page, root, boardId, branchBoxId, originalViewport);
   await page.setViewportSize(SHORT_VIEWPORT);
   try {
     await pollFor('the opened branch card to move beside its box in a short view', BOARD_SESSION_TIMEOUT_MS, async () => await isCardBesideBox() ? true : null).catch(() => undefined);
     const { card: cardBounds, ...wireEnds } = await pollFor('the branch wire to draw in a short view', BOARD_SESSION_TIMEOUT_MS, () => branchWireAndCardOf(page));
     await verifyWireStartsMidEdgeFacingCard(page, root, boardId, branchBoxId, wireEnds.start, cardBounds, 'right');
   } finally {
+    await panMapBy(page, root, -mapPanY);
     await page.setViewportSize(originalViewport);
   }
   await pollFor('the opened branch card to move back below its box', BOARD_SESSION_TIMEOUT_MS, async () => await isCardBesideBox() ? null : true);
@@ -1948,8 +2103,10 @@ async function verifyBoardSessionBody(
 
   const mapReply = await studioMapBoardIdOf(page, root);
   assert.ok(mapReply, 'the Studio map has a board');
-  await clickBoardBoxWhere(page, root, mapReply, (element) => element.kind === 'box' && element.title === 'repo root' && element.lines.some((line) => line.text.includes('crossed wires')));
-  await hoverBoardBoxWhere(page, root, mapReply, (element) => element.kind === 'box' && element.title === 'repo root' && element.lines.some((line) => line.text.includes('imported by')));
+  const repoRootStackPoint = await shownPointOfBoxWhere(page, root, mapReply, (element) => element.kind === 'box' && element.title === 'repo root' && element.lines.some((line) => line.text.includes('crossed wires')));
+  await page.mouse.click(repoRootStackPoint.x, repoRootStackPoint.y);
+  const changedRepoRootPoint = await shownPointOfBoxWhere(page, root, mapReply, (element) => element.kind === 'box' && element.title === 'repo root' && element.lines.some((line) => line.text.includes('imported by')));
+  await page.mouse.move(changedRepoRootPoint.x, changedRepoRootPoint.y);
   const changedFile = root.locator('.bs-changes:not([hidden]) .bs-changes-row', { has: page.locator('.bs-changes-path', { hasText: 'src/payments/refund-policy.js' }) });
   await changedFile.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
   assert.match(String(await changedFile.locator('.bs-changes-counts').innerText()), /^\+\d+\s+-\d+$/, 'hovering a changed box lists each file with lines added and removed');
@@ -1970,7 +2127,8 @@ async function verifyBoardSessionBody(
   const addressRepoRoot = async () => {
     const deadline = Date.now() + BOARD_SESSION_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      await clickBoardBoxWhere(page, root, mapReply, (element) => element.kind === 'box' && element.title === 'repo root');
+      const repoRootPoint = await shownPointOfBoxWhere(page, root, mapReply, (element) => element.kind === 'box' && element.title === 'repo root');
+      await page.mouse.click(repoRootPoint.x, repoRootPoint.y);
       const isAddressed = await repoRootAddress.waitFor({ timeout: ADDRESS_SETTLE_MS }).then(() => true, () => false);
       if (isAddressed) return;
     }
@@ -2025,6 +2183,7 @@ async function verifyBoardSessionBody(
   await verifyShowOnBoardFramesLatestMapChange(page);
   await verifyPrCardOnMap(page);
   await verifyBranchNewsTurnShowsNoReply(page, studioMainId);
+  await verifyLocatedAndShellWorkLightsBoxes(page, root);
   await verifyBranchCardFollowsNextBoxWhenItsBoxLeaves(page, root, projectDirectory);
   await verifyClosedBranchReturnsAddressToMain(page, root);
   await verifyBoardAnswerLeavesSentMessageShown(page, root, studioMainId);
