@@ -32,6 +32,7 @@ import { githubRepoSlugFromRemote, remoteMatchesGithubRepo } from '../github/cor
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { createKeyedSerialQueue } from '../spawn-gate.ts';
 import { createPlanRuns } from '../plan-run-wiring.ts';
+import { liveBranchesHoldingStep } from '../board-session/branch-wiring.ts';
 import type { PlanRunPorts } from '../plan-run-wiring.ts';
 import type { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import type { AgentCodemapRequest } from '../../shared/contracts/codemap.ts';
@@ -345,6 +346,12 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
         };
       },
       isLive: (sessionId) => agentSessions.has(sessionId),
+      isStepHeldByBranch: async (boardId, stepId) => {
+        for (const branch of liveBranchesHoldingStep(listAllSessions(), stepId)) {
+          if (await codemap?.mapBoardIdOfRepo(branch.path).catch(() => null) === boardId) return true;
+        }
+        return false;
+      },
       tellRunner: (childId, text) => {
         if (tellParent(childId, text)) return;
         runtime.logger?.warn(`[plan run] ${text}`);
@@ -372,7 +379,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (session.isStudioMain && request.account !== undefined) return refusal(400, "account picks a spawned session's account, and a Studio branch runs on its repo's agent account or the Orchestrator's: drop account");
     if (session.isStudioMain) return branchSpawnReply(session, request);
     if (branchParentIdOf(session.parent) !== null) return refusal(403, 'a Studio branch starts no sessions: tell the Orchestrator what is needed with session send, and it starts the branch');
-    if (request.repo !== undefined || request.about !== undefined) return refusal(400, 'repo and about place a Studio branch, and only the Studio Orchestrator starts those: drop repo and about');
+    if (request.repo !== undefined || request.about !== undefined || request.step !== undefined) return refusal(400, 'repo, about and step place a Studio branch, and only the Studio Orchestrator starts those: drop repo, about and step');
     const outcome = await spawn(session, request);
     if (!outcome.ok) return { status: outcome.status, body: { ok: false, error: outcome.error } };
     const note = `this session owns ${outcome.name} until the task is done: glimmervoid read ${outcome.sessionId} reads its messages, glimmervoid send ${outcome.sessionId} <text> steers it, and glimmervoid close ${outcome.sessionId} ends it and discards its worktree, refusing while it holds work that is not on the integration branch unless you add --discard`;
@@ -384,16 +391,16 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     if (!request.repo || !request.about) return refusal(400, 'the Orchestrator starts a branch in one repo and box: give repo (a key or name from codemap map) and about (a folder, module or file path in that repo, or repo root)');
     if (!startBranch) return refusal(503, 'Studio branches are not available in this Glimmervoid');
     const place = { repo: request.repo, about: request.about };
-    return branchSpawns.run(orchestrator.id, () => gatedBranchSpawnReply(startBranch, orchestrator, place, request.prompt));
+    return branchSpawns.run(orchestrator.id, () => gatedBranchSpawnReply(startBranch, orchestrator, place, request.prompt, request.step));
   }
 
-  async function gatedBranchSpawnReply(start: NonNullable<typeof startBranch>, orchestrator: Session, place: { repo: string; about: string }, prompt: string): Promise<AgentReplyOf<'spawn'>> {
+  async function gatedBranchSpawnReply(start: NonNullable<typeof startBranch>, orchestrator: Session, place: { repo: string; about: string }, prompt: string, step: string | undefined): Promise<AgentReplyOf<'spawn'>> {
     const holdReason = await readBudgetHoldReason();
     if (holdReason !== null) return refusal(429, `no new sessions: ${holdReason}`);
     const liveBranchCount = listAllSessions().filter((candidate) => branchParentIdOf(candidate.parent) === orchestrator.id && !candidate._destroyed).length;
     const memoryShortfall = await describeMemoryShortfall();
     if (memoryShortfall) return refusal(503, memoryShortfall);
-    const outcome = await start({ orchestratorId: orchestrator.id, place, prompt });
+    const outcome = await start({ orchestratorId: orchestrator.id, place, prompt, ...(step === undefined ? {} : { step }) });
     if (!outcome.ok) return refusal(409, outcome.error);
     const note = `${outcome.name} works in ${outcome.repoName} on ${outcome.title}, on a worktree cut from that repo's integration branch: session read ${outcome.sessionId} reads its messages and session send ${outcome.sessionId} <text> steers it. It lands nothing until you tell it to, and its session closes once its work has landed`;
     const advice = crowdedSpawnNote(liveBranchCount + 1, config.spawnedSessionsMax ?? SPAWNED_SESSIONS_DEFAULT, 'branches');

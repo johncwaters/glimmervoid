@@ -34,7 +34,7 @@ test('a branch with no work yet stays open, one whose commits change files outsi
   commitAll(repo, 'base');
   git(['worktree', 'add', '-q', '-b', 'agent-branch', branchDir, 'main'], repo);
 
-  const branch = new Session({ id: 'branch', name: 'repo notes', path: repo, parent: { sessionId: 'orchestrator', box: { id: 'notes-box', title: 'notes', repoName: 'repo' } }, ptySpawn: () => fakePty(), gitWorkspace: createGitWorkspace() });
+  const branch = new Session({ id: 'branch', name: 'repo notes', path: repo, parent: { sessionId: 'orchestrator', box: { id: 'notes-box', title: 'notes', repoName: 'repo', stepId: null } }, ptySpawn: () => fakePty(), gitWorkspace: createGitWorkspace() });
   branch.adoptWorktree({ worktreeDir: branchDir, branch: 'agent-branch', base: 'main', hasUnmergedWork: false, watch: false, emit: false });
   const closedBranchIds: string[] = [];
   const landedBranches = createLandedBranches({

@@ -1301,7 +1301,7 @@ test('session read pages long messages whole with cut counts across parent, chil
 });
 
 test('a Studio branch and its main message each other on a channel opened from the branch link, which a replaced main takes over with one copy of each note, neither starts a session, the branch reaches no other session, and close leaves a branch alone', async () => {
-  const branch = new Session({ id: 'branch-server', name: 'parent server', path: process.cwd(), ptySpawn: () => fakePty(), parent: { sessionId: 'parent', box: { id: 'box-server', title: 'server', repoName: 'glimmervoid' } } });
+  const branch = new Session({ id: 'branch-server', name: 'parent server', path: process.cwd(), ptySpawn: () => fakePty(), parent: { sessionId: 'parent', box: { id: 'box-server', title: 'server', repoName: 'glimmervoid', stepId: null } } });
   const fixture = wiringFixture({ parentIsStudioMain: true, laneSessions: [branch] });
   try {
     fixture.wiring.linkBranchSession(fixture.parent);
@@ -1656,7 +1656,7 @@ test('non-terminal ACP sessions stay awake while a dashboard shows Studio and fo
 });
 
 test('a Studio main refuses snooze while a branch agent is live, and a budget hold pauses its branches first, snoozing one and stopping one with no conversation, so the main ends dormant, not killed, and once restarted waits for a branch the operator is using', async () => {
-  const studioBranch = (id: string, title: string) => new Session({ id, name: `parent ${title}`, path: process.cwd(), ptySpawn: () => fakePty(), parent: { sessionId: 'parent', box: { id: `box-${title}`, title, repoName: 'glimmervoid' } } });
+  const studioBranch = (id: string, title: string) => new Session({ id, name: `parent ${title}`, path: process.cwd(), ptySpawn: () => fakePty(), parent: { sessionId: 'parent', box: { id: `box-${title}`, title, repoName: 'glimmervoid', stepId: null } } });
   const resumableBranch = studioBranch('branch-server', 'server');
   const branchWithoutConversation = studioBranch('branch-ui', 'ui');
   const studioSessions = [resumableBranch, branchWithoutConversation];

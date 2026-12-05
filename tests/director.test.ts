@@ -23,7 +23,7 @@ function recordOf(kind: 'prompt' | 'assistant', text: string, ts = Date.now()): 
 }
 
 const ORCHESTRATOR_SESSION = { id: 'main-1', name: 'repo main', ephemeral: false, isStudioMain: true, parent: null, _destroyed: false };
-const BRANCH_SESSION = { id: 'branch-1', name: 'shop checkout', ephemeral: false, isStudioMain: false, parent: { sessionId: 'main-1', box: { id: 'cm-box', title: 'src/checkout', repoName: 'shop' } }, _destroyed: false };
+const BRANCH_SESSION = { id: 'branch-1', name: 'shop checkout', ephemeral: false, isStudioMain: false, parent: { sessionId: 'main-1', box: { id: 'cm-box', title: 'src/checkout', repoName: 'shop', stepId: null } }, _destroyed: false };
 const DIGEST_RESULT = { chatLine: null, digest: DIGEST, points: [] };
 
 async function runDirector(settleMs: number, finalReply: string | null, afterTurnEnd: (records: TraceRecord[]) => { opensOperatorTurn: boolean }, session: typeof ORCHESTRATOR_SESSION | typeof BRANCH_SESSION = ORCHESTRATOR_SESSION, laneResult: Record<string, unknown> | 'lane fails' = DIGEST_RESULT, sharedHome: string | null = null) {

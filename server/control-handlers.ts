@@ -193,7 +193,7 @@ interface ControlHandlerDeps {
   githubConnection?: ((action: GithubConnectionAction) => Promise<GithubConnection | null>) | null;
   commitSigning?: Pick<CommitSigning, 'act'> | null;
   hostReady?: HostReadyReader | null;
-  whiteboards?: Pick<WhiteboardPort, 'handleOperator' | 'tiles'> | null;
+  whiteboards?: Pick<WhiteboardPort, 'handleOperator' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'> | null;
   director?: Pick<Director, 'verdictsOf' | 'answerProgress' | 'progressAnswersFor'> | null;
   studioGuide?: StudioGuideStore | null;
   noteStudioShown?: ((socket: ControlSocket, isShown: boolean) => void) | null;
@@ -241,6 +241,9 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     branchAgentOf: async (repoKey) => (await deps.studioRepos?.repos())?.find((listed) => listed.repoKey === repoKey)?.branchAgent ?? null,
     resolveTarget: async (repoDir, about) => deps.codemap ? deps.codemap.branchTargetOf(repoDir, about) : { ok: false, error: 'the code map is not running, so a branch has no box to work on' },
     createProjectSession: context.createProjectSession,
+    boards: deps.whiteboards ?? null,
+    mapBoardIdOfRepo: async (repoDir) => deps.codemap ? deps.codemap.mapBoardIdOfRepo(repoDir) : null,
+    warn: (message) => console.warn(message),
   });
   const github = createGithubHandlers(context, deps);
   const race = createRaceHandlers(context, deps, { discardSession: session.discardSession });
