@@ -1,4 +1,4 @@
-import { CANCELLED_PERMISSION, CANCELLED_QUESTION, DECLINED_QUESTION, canOperatorDecide, doesQuestionSurviveTurnEnd, isPlanExitPermission, permissionApprovalOf, permissionChoicesOf, permissionOutcomeFor, permissionOutcomeOfDecision, questionAnswerOf, questionAnswerOfDecision, questionApprovalOf, questionFormOf, saneYoloDenialOf, saneYoloPayloadsOf } from "./core/acp-ask-core.ts";
+import { CANCELLED_PERMISSION, CANCELLED_QUESTION, DECLINED_QUESTION, canOperatorDecide, doesQuestionSurviveTurnEnd, isGlimmervoidMcpTool, isPlanExitPermission, permissionApprovalOf, permissionChoicesOf, permissionOutcomeFor, permissionOutcomeOfDecision, questionAnswerOf, questionAnswerOfDecision, questionApprovalOf, questionFormOf, saneYoloDenialOf, saneYoloPlanOf } from "./core/acp-ask-core.ts";
 import type { AcpPermissionChoices } from "./core/acp-ask-core.ts";
 import { CLAUDE_SANE_YOLO_FLAVOR, saneYoloHostFlag } from "./core/sane-yolo.ts";
 import { HOOK_TOOLS } from "./core/hook-tools.ts";
@@ -164,17 +164,25 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
       open.respond(permissionOutcomeFor(choices, "deny"));
       return;
     }
+    if (isGlimmervoidMcpTool(options.agentId, request) && !isPlanExitPermission(choices)) {
+      open.respond(permissionOutcomeFor(choices, "allow"));
+      return;
+    }
     const saneYoloTool = options.saneYoloTool();
     if (saneYoloTool === undefined) {
       settleAllowedPermission(request, open, choices, true);
       return;
     }
-    const payloads = saneYoloPayloadsOf(request, options.cwd());
-    if (payloads.length === 0) {
-      settleAllowedPermission(request, open, choices, false);
+    const plan = saneYoloPlanOf(request, options.cwd());
+    if (plan.kind === "outside-scope") {
+      settleAllowedPermission(request, open, choices, true);
       return;
     }
-    void judgeSaneYolo(saneYoloTool, payloads, options.cwd()).then((judgement) => {
+    if (plan.kind === "unjudgable") {
+      holdPermissionForOperator(request, open, choices);
+      return;
+    }
+    void judgeSaneYolo(saneYoloTool, plan.payloads, options.cwd()).then((judgement) => {
       if (open.answered.aborted) return;
       if (judgement.kind === "allowed") {
         settleAllowedPermission(request, open, choices, true);

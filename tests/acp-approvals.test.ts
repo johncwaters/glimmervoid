@@ -9,6 +9,7 @@ import { Session } from "../session/sessions.ts";
 import type { SessionOptions } from "../session/sessions.ts";
 import { resolveHookTools } from "../server/hook-tools.ts";
 import { HOOK_TOOLS } from "../session/core/hook-tools.ts";
+import { isGlimmervoidMcpTool, saneYoloPlanOf } from "../session/core/acp-ask-core.ts";
 import { waitFor } from "./helpers/wait-for.ts";
 import { STATES } from "../shared/states.ts";
 import type { ConversationAnswers, ConversationApproval, PermissionDecision } from "../shared/contracts/session.ts";
@@ -306,6 +307,76 @@ test("Claude over ACP with Sane YOLO and skip-permissions injects PreToolUse hoo
   assert.ok(sessionNew?.params?._meta?.claudeCode?.options?.env?.CC_SAFETY_NET_HOME);
   const setMode = replay.requestsOnWire.find((message) => message.method === "session/set_mode") as { params?: { modeId?: string } } | undefined;
   assert.equal(setMode?.params?.modeId, "default");
+});
+
+test("Claude over ACP auto-allows Glimmervoid MCP tools regardless of skip-permissions, auto-allows outside-scope tools under skip-permissions, and still holds unjudgable execute asks", { timeout: 30_000 }, async () => {
+  const claudePermissions = path.join(RECORDINGS, "claude", "permissions.jsonl");
+  const hookTools = resolveHookTools({});
+
+  const glimmervoidMcpAsk = derivedRecording(claudePermissions, (lines) => lines.map((line) => {
+    if (!line.includes("session/request_permission") || !line.includes("perm-test.txt")) return line;
+    const record = JSON.parse(line) as { message: { params: { toolCall: Record<string, unknown> } } };
+    record.message.params.toolCall = {
+      toolCallId: "toolu_mcp_codemap_1",
+      name: "mcp__glimmervoid__codemap",
+      title: "mcp__glimmervoid__codemap",
+      kind: "other",
+      status: "pending",
+      rawInput: { action: "map" },
+    };
+    return JSON.stringify(record);
+  }));
+  const mcpReplay = await replayWithOperator("claude-code", glimmervoidMcpAsk, decideInOrder(["allow", "deny"]), {
+    hookTools,
+    dangerouslySkipPermissions: false,
+    wireAnswerCount: 3,
+  });
+  assert.equal(mcpReplay.approvals.length, 2);
+  assert.deepEqual(mcpReplay.answersOnWire, recordedClientAnswers(claudePermissions));
+
+  const outsideScopeAndUnjudgable = derivedRecording(claudePermissions, (lines) => lines.map((line) => {
+    if (!line.includes("session/request_permission")) return line;
+    const record = JSON.parse(line) as { message: { params: { toolCall: Record<string, unknown> } } };
+    if (line.includes("perm-test.txt")) {
+      record.message.params.toolCall = {
+        toolCallId: "toolu_other_skill_1",
+        name: "Skill",
+        title: "Run skill",
+        kind: "other",
+        status: "pending",
+        rawInput: { skill: "specifying" },
+      };
+      return JSON.stringify(record);
+    }
+    if (line.includes("rm perm-shell.txt")) {
+      record.message.params.toolCall = {
+        toolCallId: "toolu_exec_missing_cmd_1",
+        name: "Bash",
+        title: "Run mystery shell",
+        kind: "execute",
+        status: "pending",
+        rawInput: {},
+      };
+      return JSON.stringify(record);
+    }
+    return line;
+  }));
+  const skipReplay = await replayWithOperator("claude-code", outsideScopeAndUnjudgable, decideInOrder(["deny"]), {
+    hookTools,
+    dangerouslySkipPermissions: true,
+    wireAnswerCount: 3,
+  });
+  assert.equal(skipReplay.approvals.length, 1);
+  assert.equal(skipReplay.approvals[0]?.toolName, "Run mystery shell");
+  assert.deepEqual(skipReplay.answersOnWire, recordedClientAnswers(claudePermissions));
+
+  assert.equal(isGlimmervoidMcpTool("claude-code", { toolName: "mcp__glimmervoid__evil__delete_prod", rawInput: {} }), false);
+  assert.equal(isGlimmervoidMcpTool("antigravity", { toolName: "mcp_glimmervoid_whiteboard", rawInput: {} }), true);
+  assert.equal(isGlimmervoidMcpTool("antigravity", { toolName: "mcp_glimmervoid_evil_tool", rawInput: {} }), false);
+  assert.equal(isGlimmervoidMcpTool("codex", { toolName: null, rawInput: { server: "glimmervoid", tool: "whiteboard" } }), true);
+  assert.deepEqual(saneYoloPlanOf({ toolName: null, title: "Read secret", toolKind: null, rawInput: { file_path: "/home/user/.ssh/id_rsa" }, locationPaths: ["/home/user/.ssh/id_rsa"] }, "/tmp"), { kind: "unjudgable" });
+  assert.deepEqual(saneYoloPlanOf({ toolName: "exec_command", title: "Run", toolKind: "other", rawInput: { cmd: "git stash" }, locationPaths: [] }, "/tmp"), { kind: "unjudgable" });
+  assert.deepEqual(saneYoloPlanOf({ toolName: "run_command", title: "Run", toolKind: "other", rawInput: {}, locationPaths: [] }, "/tmp"), { kind: "unjudgable" });
 });
 
 test("Codex over ACP fails closed with saneYolo false when the adapter does not list or trust the Sane YOLO hook", { timeout: 30_000 }, async () => {

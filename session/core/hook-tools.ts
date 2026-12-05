@@ -61,13 +61,17 @@ function saneYoloClaudeCommand(tool: ResolvedHookTool): string {
   return [launcherText, ...launchArguments.map(doubleQuoted), 'hook', '--coding-cli'].join(' ');
 }
 
+const CLAUDE_SANE_YOLO_GUARDED_TOOLS: readonly string[] = Object.freeze([
+  'Bash', 'PowerShell', 'Monitor', 'Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep',
+]);
+
 const HOOK_TOOLS: Record<HookToolId, HookToolDescriptor> = {
   saneYolo: {
     capability: 'saneYolo',
     purpose: 'Sane YOLO catastrophic command protection',
     env: (tool, homeDir) => ({ [SANE_YOLO_PATH_ENV]: tool.binPath, ...saneYoloEnv(homeDir) }),
     claudeEntry: (tool) => ({
-      matcher: 'Bash|PowerShell|Monitor|Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep',
+      matcher: CLAUDE_SANE_YOLO_GUARDED_TOOLS.join('|'),
       hooks: [{ type: 'command', command: saneYoloClaudeCommand(tool) }],
     }),
     codexEntry: (tool) => codexEntry(buildHookCommand(tool.launch, 'hook', ['--codex'])),
@@ -97,5 +101,5 @@ function isHookToolId(name: string): name is HookToolId {
   return Object.hasOwn(HOOK_TOOLS, name);
 }
 
-export { HOOK_TOOLS, isHookToolId, mergeCodexPreToolUse };
+export { CLAUDE_SANE_YOLO_GUARDED_TOOLS, HOOK_TOOLS, isHookToolId, mergeCodexPreToolUse };
 export type { ResolvedHookTool };

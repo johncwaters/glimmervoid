@@ -2,8 +2,12 @@ import { z } from "zod";
 import type { PermissionOption, PermissionOptionKind, ToolKind } from "@agentclientprotocol/sdk";
 import { ConversationQuestion } from "../../shared/contracts/session.ts";
 import type { ConversationAnswers, ConversationApproval, PermissionDecision } from "../../shared/contracts/session.ts";
+import { GROUPED_TOOLS } from "../../mcp/core/tools.ts";
+import { GLIMMERVOID_MCP_SERVER_NAME } from "../../shared/contracts/pack.ts";
 import { isRecord, parseJsonOrNull } from "../../shared/coerce.ts";
 import { claudePermissionApprovalFor, isMarkedSecret } from "./claude-approval-core.ts";
+import { CLAUDE_SANE_YOLO_GUARDED_TOOLS } from "./hook-tools.ts";
+import { packHookToolNamesOf } from "./pack-hook-core.ts";
 import type { DriverPermissionOutcome, DriverQuestionAnswer } from "../drivers/driver.ts";
 
 type AcpPermissionChoice = "allow" | "deny";
@@ -12,11 +16,17 @@ type RecordedOption = Readonly<{ optionId: string; kind: PermissionOptionKind }>
 type QuestionTextSource = "message" | "title";
 
 interface AcpPermissionFacts {
+  toolName?: string | null;
   title: string | null;
   toolKind: ToolKind | null;
   rawInput: unknown;
   locationPaths: readonly string[];
 }
+
+type SaneYoloPlan =
+  | { kind: "judge"; payloads: Record<string, unknown>[] }
+  | { kind: "unjudgable" }
+  | { kind: "outside-scope" };
 
 interface AcpQuestionFacts {
   message: string | null;
@@ -61,6 +71,12 @@ const COMMAND_INPUT_KEYS = ["command", "CommandLine"];
 const PATH_INPUT_KEYS = ["file_path", "path", "Path"];
 const CWD_INPUT_KEYS = ["cwd"];
 const SANE_YOLO_TOOL_BY_KIND: Readonly<Partial<Record<ToolKind, string>>> = Object.freeze({ edit: "Write", delete: "Write", move: "Write", read: "Read", search: "Grep" });
+const SANE_YOLO_GUARDED_TOOL_NAMES: ReadonlySet<string> = new Set(
+  [...CLAUDE_SANE_YOLO_GUARDED_TOOLS, ...packHookToolNamesOf("codex"), ...packHookToolNamesOf("antigravity")].map((name) => name.toLowerCase()),
+);
+const GLIMMERVOID_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(GROUPED_TOOLS.map((tool) => tool.name));
+const CLAUDE_MCP_PREFIX = `mcp__${GLIMMERVOID_MCP_SERVER_NAME}__`;
+const ANTIGRAVITY_MCP_PREFIX = `mcp_${GLIMMERVOID_MCP_SERVER_NAME}_`;
 
 const ChoiceProperty = z.object({
   type: z.literal("string"),
@@ -109,15 +125,41 @@ function firstTextOf(input: Record<string, unknown>, keys: readonly string[]): s
   return typeof value === "string" ? value : null;
 }
 
+function isGlimmervoidMcpTool(agentId: string, facts: Pick<AcpPermissionFacts, "toolName" | "rawInput">): boolean {
+  const toolName = facts.toolName;
+  if (agentId === "claude-code" && typeof toolName === "string" && toolName.startsWith(CLAUDE_MCP_PREFIX)) {
+    return GLIMMERVOID_MCP_TOOL_NAMES.has(toolName.slice(CLAUDE_MCP_PREFIX.length));
+  }
+  if (agentId === "antigravity" && typeof toolName === "string" && toolName.startsWith(ANTIGRAVITY_MCP_PREFIX)) {
+    return GLIMMERVOID_MCP_TOOL_NAMES.has(toolName.slice(ANTIGRAVITY_MCP_PREFIX.length));
+  }
+  if (agentId === "codex" && isRecord(facts.rawInput)) {
+    return facts.rawInput.server === GLIMMERVOID_MCP_SERVER_NAME && typeof facts.rawInput.tool === "string" && GLIMMERVOID_MCP_TOOL_NAMES.has(facts.rawInput.tool);
+  }
+  return false;
+}
+
 function saneYoloPayloadsOf(facts: AcpPermissionFacts, sessionCwd: string): Record<string, unknown>[] {
   const input = isRecord(facts.rawInput) ? facts.rawInput : {};
   const cwd = firstTextOf(input, CWD_INPUT_KEYS) ?? sessionCwd;
   const command = firstTextOf(input, COMMAND_INPUT_KEYS);
   if (command !== null) return [{ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd }];
-  const toolName = facts.toolKind === null ? undefined : SANE_YOLO_TOOL_BY_KIND[facts.toolKind];
+  const toolName = facts.toolKind !== null && Object.hasOwn(SANE_YOLO_TOOL_BY_KIND, facts.toolKind) ? SANE_YOLO_TOOL_BY_KIND[facts.toolKind] : undefined;
   if (toolName === undefined) return [];
   const paths = new Set([firstTextOf(input, PATH_INPUT_KEYS), ...facts.locationPaths].filter((path): path is string => path !== null));
   return [...paths].map((filePath) => ({ hook_event_name: "PreToolUse", tool_name: toolName, tool_input: { file_path: filePath }, cwd }));
+}
+
+function saneYoloPlanOf(facts: AcpPermissionFacts, sessionCwd: string): SaneYoloPlan {
+  const payloads = saneYoloPayloadsOf(facts, sessionCwd);
+  if (payloads.length > 0) return { kind: "judge", payloads };
+  if (facts.toolKind === null) return { kind: "unjudgable" };
+  const isGuardedKind = facts.toolKind === "execute" || Object.hasOwn(SANE_YOLO_TOOL_BY_KIND, facts.toolKind);
+  const isGuardedName = typeof facts.toolName === "string" && SANE_YOLO_GUARDED_TOOL_NAMES.has(facts.toolName.toLowerCase());
+  const input = isRecord(facts.rawInput) ? facts.rawInput : {};
+  const hasFilePaths = facts.locationPaths.length > 0 || firstTextOf(input, PATH_INPUT_KEYS) !== null;
+  if (isGuardedKind || isGuardedName || hasFilePaths) return { kind: "unjudgable" };
+  return { kind: "outside-scope" };
 }
 
 function saneYoloDenialOf(hookOutput: string): string | null {
@@ -197,6 +239,7 @@ export {
   DECLINED_QUESTION,
   canOperatorDecide,
   doesQuestionSurviveTurnEnd,
+  isGlimmervoidMcpTool,
   isPlanExitPermission,
   permissionApprovalOf,
   permissionChoicesOf,
@@ -207,6 +250,6 @@ export {
   questionApprovalOf,
   questionFormOf,
   saneYoloDenialOf,
-  saneYoloPayloadsOf,
+  saneYoloPlanOf,
 };
 export type { AcpPermissionChoices };

@@ -52,6 +52,7 @@ type DriverPermissionOutcome = { outcome: "selected"; optionId: string } | { out
 
 interface DriverPermissionRequest {
   toolCallId: string;
+  toolName: string | null;
   title: string | null;
   toolKind: ToolKind | null;
   rawInput: unknown;

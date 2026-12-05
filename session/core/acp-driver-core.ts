@@ -412,15 +412,32 @@ function questionFieldsOf(request: CreateElicitationRequest): AcpQuestionFields 
 
 interface AcpPermissionFields {
   toolCallId: string;
+  toolName: string | null;
   title: string | null;
   toolKind: ToolKind | null;
   rawInput: unknown;
   locationPaths: string[];
 }
 
+function nonEmptyTrimmed(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function permissionToolNameOf(toolCall: RequestPermissionRequest["toolCall"]): string | null {
+  const meta = "_meta" in toolCall ? toolCall._meta : undefined;
+  const claudeCode = isRecord(meta) ? meta.claudeCode : undefined;
+  const metaToolName = isRecord(claudeCode) ? nonEmptyTrimmed(claudeCode.toolName) : null;
+  if (metaToolName !== null) return metaToolName;
+  const directName = "name" in toolCall ? nonEmptyTrimmed(toolCall.name) : null;
+  return directName;
+}
+
 function permissionFieldsOf(request: RequestPermissionRequest): AcpPermissionFields {
   return {
     toolCallId: request.toolCall.toolCallId,
+    toolName: permissionToolNameOf(request.toolCall),
     title: request.toolCall.title ?? null,
     toolKind: request.toolCall.kind ?? null,
     rawInput: request.toolCall.rawInput,
