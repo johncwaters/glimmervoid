@@ -18,18 +18,20 @@ import { STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
 import { decideTurnWorkingFromHook, decideWasActiveFlip, decideWasWorkingFlip } from './core/session-registry-core.ts';
-import type { HintedCommand } from '../../session/core/session-routes.ts';
+import type { CommandNoteOutcome } from '../../session/session-prompt-notes.ts';
+import type { AgentCommand } from '../../shared/contracts/session.ts';
 import { adapterBucket, classifySessionExit } from '../core/telemetry-core.ts';
 import { INTERACTIVE_LANE } from '../usage/core/usage-lane-core.ts';
 import type { Telemetry } from '../telemetry.ts';
 import type { CommitSessions } from '../commit-sessions.ts';
-import type { SessionEndCause, SessionExitKind, TelemetryEventProperties } from '../../shared/contracts/telemetry.ts';
+import type { SessionEndCause, SessionExitKind, TelemetryEventName, TelemetryEventProperties } from '../../shared/contracts/telemetry.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { clock } from '../../shared/clock.ts';
 import { readLastAssistantMessage } from '../core/child-channel-core.ts';
 import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
 
 const IDLE_COMPACTION_CONFIRM_MS = 10000;
+const COMMAND_NOTE_EVENTS = Object.freeze({ shown: 'command_hint_shown', ran: 'agent_command_used', followed: 'command_hint_followed' } as const satisfies Record<CommandNoteOutcome, TelemetryEventName>);
 
 interface WiringProject extends Record<string, unknown> {
   id?: string;
@@ -368,8 +370,8 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       if (agentNoteForCopy !== null) pendingAgentNote = null;
     });
 
-    session.on('command-hint', ({ command, outcome }: { command: HintedCommand; outcome: 'shown' | 'followed' }) => {
-      dependencies.telemetry?.capture(outcome === 'shown' ? 'command_hint_shown' : 'command_hint_followed', { command, adapter: adapterBucket(session.agentId) });
+    session.on('command-note', ({ command, outcome }: { command: AgentCommand; outcome: CommandNoteOutcome }) => {
+      dependencies.telemetry?.capture(COMMAND_NOTE_EVENTS[outcome], { command, adapter: adapterBucket(session.agentId) });
     });
     session.on('agent-attention', ({ note }: { note: string }) => {
       pendingAgentNote = pendingAgentNote === null ? note : `${pendingAgentNote}${AGENT_ATTENTION_NOTE_SEPARATOR}${note}`;

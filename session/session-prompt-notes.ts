@@ -1,10 +1,13 @@
 import { unrefTimer } from '../shared/timer-deps.ts';
 import { hintFor, promptHintsFor, supervisionLine, toolHookFactsOf } from './core/session-routes.ts';
 import type { CommandHint, HintedCommand, PromptHint } from './core/session-routes.ts';
+import type { AgentCommand } from '../shared/contracts/session.ts';
+
+type CommandNoteOutcome = 'shown' | 'followed' | 'ran';
 
 interface SessionPromptNotesPort {
   canUseToolHookContext: () => boolean;
-  onCommandHint: (command: HintedCommand, outcome: 'shown' | 'followed') => void;
+  onCommandNote: (command: AgentCommand, outcome: CommandNoteOutcome) => void;
 }
 
 interface SessionPromptNotes {
@@ -17,7 +20,7 @@ interface SessionPromptNotes {
   dropResumeNote(): void;
   pendingResumeNote(): string | null;
   takeResumeNote(): string | null;
-  noteCommandRan(command: string): void;
+  noteCommandRan(command: AgentCommand): void;
   takeCommandHint(event: string, payload: Record<string, unknown>, answers: (command: HintedCommand) => boolean): CommandHint | null;
   queuePromptHint(prompt: unknown): void;
   takePromptNotes(keepsHint: (command: HintedCommand) => boolean): string[];
@@ -45,7 +48,7 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
 
   function noteCommandHint(command: HintedCommand, outcome: 'shown' | 'followed'): void {
     if (outcome === 'shown') shownHintCommands.add(command);
-    port.onCommandHint(command, outcome);
+    port.onCommandNote(command, outcome);
   }
 
   function armSupervision(canRunHelpCommand: boolean, isEphemeral: boolean, packContextLines: readonly string[]): void {
@@ -87,9 +90,11 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
     unrefTimer(fallbackTimer);
   }
 
-  function noteCommandRan(command: string): void {
-    const followedHint = ranCommands.has(command) ? undefined : [...shownHintCommands].find((shown) => shown === command);
+  function noteCommandRan(command: AgentCommand): void {
+    if (ranCommands.has(command)) return;
+    const followedHint = [...shownHintCommands].find((shown) => shown === command);
     ranCommands.add(command);
+    port.onCommandNote(command, 'ran');
     if (followedHint !== undefined) noteCommandHint(followedHint, 'followed');
   }
 
@@ -163,4 +168,4 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
 }
 
 export { createSessionPromptNotes };
-export type { SessionPromptNotes };
+export type { CommandNoteOutcome, SessionPromptNotes };

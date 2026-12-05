@@ -424,8 +424,8 @@ test('an accepted UserPromptSubmit prints the pending prompt context in the shap
 
 test('a tool hook names a Glimmervoid command once per conversation to the main agent, never one the session already ran, and reports it shown and followed', async () => {
   const { base, token } = ctx();
-  const commandHintOutcomes: string[] = [];
-  ctx().session.on('command-hint', ({ command, outcome }: { command: string; outcome: string }) => commandHintOutcomes.push(`${command} ${outcome}`));
+  const commandNotes: string[] = [];
+  ctx().session.on('command-note', ({ command, outcome }: { command: string; outcome: string }) => commandNotes.push(`${command} ${outcome}`));
   async function postToolHook(event: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     const response = await fetch(`${base}/hook/${SESSION_ID}/${event}?t=${encodeURIComponent(token)}`, {
       method: 'POST',
@@ -448,8 +448,10 @@ test('a tool hook names a Glimmervoid command once per conversation to the main 
   assert.equal((await postToolHook('PostToolUse', screenshotCall)).hookSpecificOutput, undefined);
   ctx().session.noteCommandRan('show');
   ctx().session.noteCommandRan('show');
-  assert.deepEqual(commandHintOutcomes, ['show shown', 'show followed']);
+  assert.deepEqual(commandNotes, ['show shown', 'show ran', 'show followed']);
   ctx().session.noteCommandRan('push');
+  ctx().session.noteCommandRan('push');
+  assert.deepEqual(commandNotes, ['show shown', 'show ran', 'show followed', 'push ran']);
   const failedPush = { tool_name: 'Bash', tool_input: { command: 'git push origin HEAD' }, error: 'Exit code 1' };
   assert.equal((await postToolHook('PostToolUseFailure', failedPush)).hookSpecificOutput, undefined);
   const handMadeWorktree = { tool_name: 'Bash', tool_input: { command: 'git -c core.autocrlf=false -C "/Users/me/my projects/dotfiles" worktree add ../.glimmervoid-worktrees/dotfiles-fix -b fix/thing' } };
@@ -494,11 +496,11 @@ test('a Kimi agent that starts a subagent gets the spawn hint with its next prom
   assert.ok(recordedNextPrompt, 'the live capture holds the UserPromptSubmit that carried the queued hint');
   assert.ok(recordedAgentCall, 'the live capture holds the PostToolUse of the Agent tool call');
   const mainAgentCallAsKimiSendsIt = { ...recordedAgentCall, agent_id: 'main' };
-  const commandHintOutcomes: string[] = [];
-  kimiSession.on('command-hint', ({ command, outcome }: { command: string; outcome: string }) => commandHintOutcomes.push(`${command} ${outcome}`));
+  const commandNotes: string[] = [];
+  kimiSession.on('command-note', ({ command, outcome }: { command: string; outcome: string }) => commandNotes.push(`${command} ${outcome}`));
   assert.equal((await postKimiHook('PostToolUse', mainAgentCallAsKimiSendsIt)).hookSpecificOutput, undefined);
   kimiSession.noteCommandRan('spawn');
-  assert.deepEqual(commandHintOutcomes, []);
+  assert.deepEqual(commandNotes, ['spawn ran']);
   const promptReply = await postKimiHook('UserPromptSubmit', recordedNextPrompt);
   assert.match(String(promptReply.message), /glimmervoid spawn <prompt> is also available/);
   assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, undefined);
@@ -508,7 +510,7 @@ test('a Kimi agent that starts a subagent gets the spawn hint with its next prom
   const talkPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }] };
   assert.match(String((await postKimiHook('UserPromptSubmit', talkPrompt)).message), /never publish a Claude artifact/);
   assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, undefined);
-  assert.deepEqual(commandHintOutcomes, ['spawn shown', 'whiteboard shown', 'show shown']);
+  assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'whiteboard shown', 'show shown']);
 });
 
 test('a Claude conversation gets the Glimmervoid start line with its first prompt after /clear, once, whatever its launch arguments', async () => {

@@ -64,6 +64,11 @@ interface CallTarget extends FileStores {
 
 type PresentedReply = AgentReply | ToolImageResult;
 
+function notedAsRan(session: Session, verb: AgentApiVerb): true {
+  session.noteCommandRan(verb);
+  return true;
+}
+
 function reshapedReply(reshape: (body: Record<string, unknown>) => Record<string, unknown>) {
   return async ({ session, agentApi }: CallTarget, verb: AgentApiVerb, payload: Record<string, unknown>): Promise<AgentReply> => {
     const reply = await agentApi.handle(session, verb, payload);
@@ -74,8 +79,8 @@ function reshapedReply(reshape: (body: Record<string, unknown>) => Record<string
 const PRESENTERS: Readonly<Record<Presenter, (target: CallTarget, verb: AgentApiVerb, payload: Record<string, unknown>) => Promise<PresentedReply>>> = {
   'agent-reply': ({ session, agentApi }, verb, payload) => agentApi.handle(session, verb, payload),
   'board-with-reading': ({ session, agentApi, getWhiteboardLayouts }, _verb, payload) => boardReplyWithReading(session, agentApi, getWhiteboardLayouts(), payload),
-  'board-picture': ({ session, agentApi, getWhiteboardAssets, getWhiteboardLayouts }, _verb, payload) => boardPictureResult(session, agentApi, getWhiteboardAssets(), getWhiteboardLayouts(), payload),
-  'board-render': ({ session, getWhiteboardAssets, getWhiteboardLayouts }, _verb, payload) => boardRenderResult(session, getWhiteboardAssets(), getWhiteboardLayouts(), payload),
+  'board-picture': ({ session, agentApi, getWhiteboardAssets, getWhiteboardLayouts }, verb, payload) => notedAsRan(session, verb) && boardPictureResult(session, agentApi, getWhiteboardAssets(), getWhiteboardLayouts(), payload),
+  'board-render': ({ session, getWhiteboardAssets, getWhiteboardLayouts }, verb, payload) => notedAsRan(session, verb) && boardRenderResult(session, getWhiteboardAssets(), getWhiteboardLayouts(), payload),
   'spawn-reply': reshapedReply(spawnReplyForMcp),
   'board-without-command-guide': reshapedReply(boardReplyWithoutCommandGuide),
   'settings-list': reshapedReply(settingsListForMcp),

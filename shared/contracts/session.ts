@@ -257,6 +257,8 @@ export type GitCredentialReply = z.infer<typeof GitCredentialReply>;
 const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'wargames', 'comments', 'wake', 'memory', 'claim', 'preview', 'done', 'check', 'codemap'] as const;
 export const SESSION_COMMANDS = [...CLI_SESSION_COMMANDS, 'show'] as const;
 export const AGENT_API_VERBS = [...CLI_SESSION_COMMANDS, 'limits', 'answer'] as const;
+export const AGENT_COMMANDS = [...AGENT_API_VERBS, 'show'] as const;
+export type AgentCommand = (typeof AGENT_COMMANDS)[number];
 export type AgentApiVerb = (typeof AGENT_API_VERBS)[number];
 
 export const STILL_RUNNING_VERBS: readonly AgentApiVerb[] = ['push', 'checkout', 'packs'];

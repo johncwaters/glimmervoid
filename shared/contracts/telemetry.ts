@@ -4,7 +4,7 @@ import { DASHBOARD_VIEWS, InstallFailureKind, NoticeId, NoticeTone, ONBOARDING_S
 import type { OperatorAction, OperatorSurface } from './control-messages.ts';
 import { DashboardReconnectedProperties } from './control/control-fields.ts';
 import { UpdateDownloadReport, UpdateInstallReport } from './update-journal.ts';
-import { SESSION_COMMANDS } from './session.ts';
+import { AGENT_COMMANDS } from './session.ts';
 import { PROBE_CREDENTIALS, WATCHER_LANE_IDS, WorkosUserId } from './watcher-link.ts';
 
 const TELEMETRY_ADAPTERS = Object.freeze([...BUILTIN_AGENT_IDS, 'custom'] as const);
@@ -145,8 +145,8 @@ const SessionEndedProperties = z.object({
   duration_seconds: nonNegativeInteger,
 }).strict();
 
-const CommandHintProperties = z.object({
-  command: z.enum(SESSION_COMMANDS),
+const AgentCommandProperties = z.object({
+  command: z.enum(AGENT_COMMANDS),
   adapter: z.enum(TELEMETRY_ADAPTERS),
 }).strict();
 
@@ -258,8 +258,9 @@ export const TELEMETRY_EVENT_SCHEMAS = Object.freeze({
   session_ended: SessionEndedProperties,
   $exception: ExceptionProperties,
   $ai_generation: AiGenerationProperties,
-  command_hint_shown: CommandHintProperties,
-  command_hint_followed: CommandHintProperties,
+  command_hint_shown: AgentCommandProperties,
+  command_hint_followed: AgentCommandProperties,
+  agent_command_used: AgentCommandProperties,
   view_shown: ViewShownProperties,
   operator_action: OperatorActionProperties,
   onboarding_step: OnboardingStepProperties,
@@ -296,6 +297,7 @@ export const TELEMETRY_EVENTS: readonly { name: TelemetryEventName; description:
   { name: '$ai_generation', description: 'Per agent session and model, after each usage scan, for usage recorded in the last 24 hours: token counts, the model name and estimated cost, under a one-way hash of the session. A model name outside the shipped pricing table is sent as unknown. No prompts or output.' },
   { name: 'command_hint_shown', description: 'An agent was handed a one-time line naming a Glimmervoid command when its tool call made the command fit, with which command and which kind of agent. Never the tool call.' },
   { name: 'command_hint_followed', description: 'An agent ran a Glimmervoid command it had been handed a one-time line about earlier in the same conversation, with which command and which kind of agent.' },
+  { name: 'agent_command_used', description: 'An agent ran a Glimmervoid command for the first time in its conversation, over the glimmervoid CLI or the MCP tools, with which command from a fixed list and which kind of agent. Sent once per command per conversation. Never the arguments or the reply.' },
   { name: 'view_shown', description: 'A dashboard tab opened, on desktop or phone, with which tab. Sent on every open.' },
   { name: 'operator_action', description: 'An action taken in the Usage, Radar or Reviews tab, the first-run checklist or the GitHub star request: which surface and which action, from a fixed list. Never which repository, pull request, issue or session it was taken on.' },
   { name: 'onboarding_step', description: 'The first-run checklist moved a step to current or done, with which step. Sent once per change while the page is open.' },

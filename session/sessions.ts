@@ -9,7 +9,7 @@ import type { TerminalColors } from "./core/terminal-color-query.ts";
 import type { ResolvedHookTool } from './core/hook-tools.ts';
 import { isSelfWakePrompt } from "./core/task-title-core.ts";
 import type { PersistedTaskTitle } from "../shared/contracts/config.ts";
-import type { ParentLink } from "../shared/contracts/session.ts";
+import type { AgentCommand, ParentLink } from "../shared/contracts/session.ts";
 import { ownerIdOf } from "../shared/parent-link.ts";
 import type { SessionEndCause } from "../shared/contracts/telemetry.ts";
 import type { LinkedPr, SessionPrLinks } from "../shared/contracts/my-prs.ts";
@@ -507,7 +507,7 @@ class Session extends EventEmitter {
     });
     this._promptNotes = createSessionPromptNotes({
       canUseToolHookContext: () => this._can("toolHookContext"),
-      onCommandHint: (command, outcome) => this.emit("command-hint", { command, outcome }),
+      onCommandNote: (command, outcome) => this.emit("command-note", { command, outcome }),
     });
     this._prLinks = seedSessionPrLinks(prLinks);
     this.path = projectPath;
@@ -1976,7 +1976,7 @@ class Session extends EventEmitter {
     return this._adapter.promptContextReply ?? null;
   }
 
-  noteCommandRan(command: string): void {
+  noteCommandRan(command: AgentCommand): void {
     this._promptNotes.noteCommandRan(command);
   }
 
