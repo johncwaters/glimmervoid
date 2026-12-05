@@ -22,7 +22,7 @@ import { configSecretsPath } from '../server/secrets/core/secret-files-core.ts';
 import { buildSettingsPayload } from '../server/settings-payload.ts';
 import { TeamReviewEnvironment } from '../shared/contracts/team-review-environment.ts';
 import { currentTeamReviewEnvironment, onTeamReviewEnvironmentChanged, teamReviewScanSettled } from '../server/github/team-review-environment.ts';
-import { cachedAgentResolvability, commandFor, resetCommandCache, setCustomAgents } from '../session/adapters/index.ts';
+import { cachedAgentResolvability, commandFor, getAdapter, resetCommandCache, setCustomAgents, spawnableCommandFor } from '../session/adapters/index.ts';
 import { CustomAgentDeclaration } from '../shared/contracts/index.ts';
 import { connectControl, controlDeps, createControlServer, testConfigStore } from './helpers/control-harness.ts';
 import { decideAgentPicker } from '../public/session-card/agent-core.ts';
@@ -445,6 +445,10 @@ test('a settings payload build reads the resolution cache and spawns no PATH pro
     const installedLater = commandFor('ghostcode', { platform: process.platform, execFile: () => '/usr/local/bin/ghostcode\n' });
     assert.equal(installedLater.path, '/usr/local/bin/ghostcode');
     assert.equal(cachedAgentResolvability('ghostcode').resolvable, true);
+    const ghostcode = getAdapter('ghostcode');
+    assert.ok(ghostcode);
+    const movedLater = spawnableCommandFor(ghostcode, { platform: process.platform, execFile: () => '/opt/ghostcode/bin/ghostcode\n', pathExists: (candidate) => candidate !== '/usr/local/bin/ghostcode' });
+    assert.equal(movedLater.path, '/opt/ghostcode/bin/ghostcode', 'a spawn looks up an agent again once its cached program is gone');
   } finally {
     childProcess.execFileSync = realExecFileSync;
     setCustomAgents([]);

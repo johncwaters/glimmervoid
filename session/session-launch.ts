@@ -7,7 +7,7 @@ import { clock } from '../shared/clock.ts';
 import type { PackMcpLaunch, PackMcpLaunchHold, PackMcpServer } from '../shared/contracts/pack.ts';
 import { AGENT_URL_ENV } from '../shared/contracts/session.ts';
 import { errorMessage } from '../shared/text.ts';
-import { commandFor, hookProfileOf } from './adapters/index.ts';
+import { hookProfileOf, spawnableCommandFor } from './adapters/index.ts';
 import type { AgentAdapter } from './adapters/index.ts';
 import { holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, realAgentHome, releaseAgentHome, sessionAgentHomePath } from './agent-home.ts';
 import { CODEX_HOME_PROFILE, renderCodexHooksBlock } from './core/agent-home-core.ts';
@@ -221,7 +221,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
   function spawnCommandFor({ settingsArgs, agentArgs }: { settingsArgs: string[]; agentArgs: string[] }): SpawnCommand {
     const command = adapter.buildSpawnCommand({
       platform: port.platform(),
-      resolved: port.spawnCommand() || commandFor(adapter),
+      resolved: port.spawnCommand() || spawnableCommandFor(adapter),
       settingsArgs,
       agentArgs,
     });

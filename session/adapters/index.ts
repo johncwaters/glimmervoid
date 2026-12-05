@@ -1,3 +1,5 @@
+import fs from "node:fs";
+
 import type { ResolvedHookTool } from '../core/hook-tools.ts';
 import type { InputReadyCondition } from '../core/input-ready-core.ts';
 import type { InstalledHookFlags, InstalledHooks, UserHook } from '../core/user-hooks-core.ts';
@@ -320,6 +322,13 @@ function commandFor(adapterOrId: AgentAdapter | string, options?: AgentCommandOp
   return resolved;
 }
 
+function spawnableCommandFor(adapter: AgentAdapter, options?: AgentCommandOptions): ResolvedCommand {
+  const cachedPath = resolvedCommands.get(adapter.id)?.path;
+  const pathExists = options?.pathExists ?? fs.existsSync;
+  if (cachedPath && !pathExists(cachedPath)) resolvedCommands.delete(adapter.id);
+  return commandFor(adapter, options);
+}
+
 function describeAgentResolvability(agentId: string): { label: string; path: string | null; resolvable: boolean } {
   const adapter = getAdapter(agentId);
   if (!adapter) return { label: agentId, path: null, resolvable: false };
@@ -355,6 +364,7 @@ export {
   describeAgentResolvability,
   resetCommandCache,
   setCustomAgents,
+  spawnableCommandFor,
   isBuiltInAgentId,
   isFirstClassAgent,
 };

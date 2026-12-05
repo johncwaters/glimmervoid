@@ -11,7 +11,7 @@ import { errorMessage } from "../../shared/text.ts";
 import { unrefTimer } from "../../shared/timer-deps.ts";
 import { NO_INPUT_READY_SCAN, scanInputReady } from "../core/input-ready-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
-import { isBenignPtySocketError } from "../core/pty-socket-error-core.ts";
+import { isBenignPtySocketError, withPtySpawnFailureCode } from "../core/pty-error-core.ts";
 import { claudePluginArgs } from "../core/pack-session-core.ts";
 import { scopedLaunch, sessionScopeUnitName } from "../core/session-scope-core.ts";
 import { DETACHED_DESKTOP_BUS_ADDRESS } from "../core/spawn-env.ts";
@@ -105,7 +105,11 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     requireExecutableSpawnHelper();
     requireRelayExecutable();
     assertLaunchable(file);
-    return pty.spawn(file, args, spawnOptions);
+    try {
+      return pty.spawn(file, args, spawnOptions);
+    } catch (error) {
+      throw withPtySpawnFailureCode(error);
+    }
   };
   let spawnFunction: PtySpawn = options.spawn || spawnWithNodePty;
 
