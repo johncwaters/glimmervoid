@@ -370,6 +370,55 @@ test("Claude over ACP auto-allows Glimmervoid MCP tools regardless of skip-permi
   assert.equal(skipReplay.approvals[0]?.toolName, "Run mystery shell");
   assert.deepEqual(skipReplay.answersOnWire, recordedClientAnswers(claudePermissions));
 
+  const heldTransitions: Record<string, unknown>[] = [];
+  const originalLog = console.log;
+  const loggedLines: string[] = [];
+  console.log = (...args: unknown[]) => { loggedLines.push(args.map(String).join(" ")); };
+  try {
+    const session = new Session({
+      id: "acp-ask-recording-detail",
+      name: "acp-ask-recording-detail",
+      path: ROOT,
+      agent: "claude-code",
+      hookTools,
+      dangerouslySkipPermissions: true,
+      driver: {
+        kind: "acp",
+        command: { file: process.execPath, args: [REPLAY_AGENT, outsideScopeAndUnjudgable, "1", "carbon.unit@example.test", "plan-marker-7c1f", path.join(scratchFolder(), "received.jsonl")] },
+        mcpServers: [],
+        clientVersion: "test",
+      },
+    });
+    session.on("state-change", (change: { event: string; detail: Record<string, unknown> | null }) => {
+      if (change.event === "prompt_detected" && change.detail !== null) heldTransitions.push(change.detail);
+    });
+    session.on("conversation-change", ({ conversationApproval }: { conversationApproval: ConversationApproval | null }) => {
+      if (conversationApproval !== null) session.decideConversationApproval(conversationApproval.requestId, "deny");
+    });
+    const exited = new Promise<void>((resolve) => session.once("exit", () => resolve()));
+    const done = new Promise<void>((resolve) => {
+      let turns = 0;
+      const prompt = () => { if (turns < 2) session.deliver(`p${turns + 1}`, { when: "now", submit: true }); };
+      session.on(SESSION_DRIVER_EVENTS.agentSession, prompt);
+      session.on(SESSION_DRIVER_EVENTS.turnEnd, () => {
+        turns += 1;
+        if (turns >= 2) return resolve();
+        prompt();
+      });
+    });
+    await session.start();
+    await done;
+    session.kill();
+    await exited;
+    session.destroy();
+  } finally {
+    console.log = originalLog;
+  }
+  assert.equal(heldTransitions.length, 1);
+  assert.deepEqual(heldTransitions[0], { source: "acp", signal: "ask-raised", askKind: "permission", tool: "Bash", toolKind: "execute", reason: "sane-yolo-unjudgable" });
+  assert.equal(loggedLines.some((line) => line.includes("acp permission auto-allowed: tool=Skill kind=other reason=outside-sane-yolo")), true);
+  assert.equal(loggedLines.some((line) => line.includes("acp permission held: tool=Bash kind=execute reason=sane-yolo-unjudgable")), true);
+
   assert.equal(isGlimmervoidMcpTool("claude-code", { toolName: "mcp__glimmervoid__evil__delete_prod", rawInput: {} }), false);
   assert.equal(isGlimmervoidMcpTool("antigravity", { toolName: "mcp_glimmervoid_whiteboard", rawInput: {} }), true);
   assert.equal(isGlimmervoidMcpTool("antigravity", { toolName: "mcp_glimmervoid_evil_tool", rawInput: {} }), false);

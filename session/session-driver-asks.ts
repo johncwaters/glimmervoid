@@ -1,5 +1,6 @@
 import { CANCELLED_PERMISSION, CANCELLED_QUESTION, DECLINED_QUESTION, canOperatorDecide, doesQuestionSurviveTurnEnd, isGlimmervoidMcpTool, isPlanExitPermission, permissionApprovalOf, permissionChoicesOf, permissionOutcomeFor, permissionOutcomeOfDecision, questionAnswerOf, questionAnswerOfDecision, questionApprovalOf, questionFormOf, saneYoloDenialOf, saneYoloPlanOf } from "./core/acp-ask-core.ts";
 import type { AcpPermissionChoices } from "./core/acp-ask-core.ts";
+import { agentErrorTextOf } from "./core/acp-driver-core.ts";
 import { CLAUDE_SANE_YOLO_FLAVOR, saneYoloHostFlag } from "./core/sane-yolo.ts";
 import { HOOK_TOOLS } from "./core/hook-tools.ts";
 import type { ResolvedHookTool } from "./core/hook-tools.ts";
@@ -11,6 +12,13 @@ import type { DriverPermissionOutcome, DriverPermissionRequest, DriverQuestion }
 import type { SessionApprovalHolds } from "./session-approval-holds.ts";
 import type { ConversationAnswers, PermissionDecision } from "../shared/contracts/session.ts";
 
+type DriverAskDetail = Readonly<{
+  askKind: "permission" | "question";
+  tool: string;
+  toolKind: string | null;
+  reason: string;
+}>;
+
 interface DriverAsksOptions {
   agentId: string;
   logName: () => string;
@@ -18,8 +26,8 @@ interface DriverAsksOptions {
   skipPermissions: () => boolean;
   saneYoloTool: () => ResolvedHookTool | undefined;
   holds: Pick<SessionApprovalHolds, "holdDriverAsk">;
-  raisePermission(request: DriverPermissionRequest): DriverPermissionRequest;
-  raiseQuestion(question: DriverQuestion): DriverQuestion;
+  raisePermission(request: DriverPermissionRequest, detail?: DriverAskDetail): DriverPermissionRequest;
+  raiseQuestion(question: DriverQuestion, detail?: DriverAskDetail): DriverQuestion;
 }
 
 interface DriverAsks {
@@ -138,9 +146,27 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
     };
   }
 
-  function holdPermissionForOperator(request: DriverPermissionRequest, open: OpenAsk<DriverPermissionOutcome>, choices: AcpPermissionChoices): void {
+  const PERMISSION_LOG_TOOL_MAX_CHARS = 200;
+
+  function safeToolLabelOf(request: DriverPermissionRequest): string {
+    return agentErrorTextOf(request.toolName ?? request.title ?? request.toolCallId).slice(0, PERMISSION_LOG_TOOL_MAX_CHARS);
+  }
+
+  function logPermissionDecision(outcome: "auto-allowed" | "held" | "denied", request: DriverPermissionRequest, reason: string): string {
+    const tool = safeToolLabelOf(request);
+    const line = `[session:${options.logName()}] acp permission ${outcome}: tool=${tool} kind=${request.toolKind ?? "none"} reason=${reason}`;
+    if (outcome === "denied") {
+      console.warn(line);
+      return tool;
+    }
+    console.log(line);
+    return tool;
+  }
+
+  function holdPermissionForOperator(request: DriverPermissionRequest, open: OpenAsk<DriverPermissionOutcome>, choices: AcpPermissionChoices, reason: string): void {
     open.markHeldForOperator();
-    const raised = options.raisePermission({ ...request, respond: open.respond });
+    const tool = logPermissionDecision("held", request, reason);
+    const raised = options.raisePermission({ ...request, respond: open.respond }, { askKind: "permission", tool, toolKind: request.toolKind, reason });
     open.cancelThrough(raised.respond);
     if (open.answered.aborted) return;
     const replies = { toAnswers: () => null, toDecision: (decision: PermissionDecision) => permissionOutcomeOfDecision(choices, decision) };
@@ -148,12 +174,17 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
       .then((outcome) => raised.respond(outcome ?? CANCELLED_PERMISSION));
   }
 
-  function settleAllowedPermission(request: DriverPermissionRequest, open: OpenAsk<DriverPermissionOutcome>, choices: AcpPermissionChoices, canAutoAllow: boolean): void {
-    if (canAutoAllow && options.skipPermissions() && !isPlanExitPermission(choices)) {
+  function settleAllowedPermission(request: DriverPermissionRequest, open: OpenAsk<DriverPermissionOutcome>, choices: AcpPermissionChoices, allowReason: string): void {
+    if (isPlanExitPermission(choices)) {
+      holdPermissionForOperator(request, open, choices, "plan-exit");
+      return;
+    }
+    if (options.skipPermissions()) {
+      logPermissionDecision("auto-allowed", request, allowReason);
       open.respond(permissionOutcomeFor(choices, "allow"));
       return;
     }
-    holdPermissionForOperator(request, open, choices);
+    holdPermissionForOperator(request, open, choices, "skip-permissions-off");
   }
 
   function takePermission(request: DriverPermissionRequest): void {
@@ -161,39 +192,41 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
     if (open.answered.aborted) return;
     const choices = permissionChoicesOf(options.agentId, request.options);
     if (!canOperatorDecide(choices)) {
+      logPermissionDecision("denied", request, "unmapped-options");
       open.respond(permissionOutcomeFor(choices, "deny"));
       return;
     }
     if (isGlimmervoidMcpTool(options.agentId, request) && !isPlanExitPermission(choices)) {
+      logPermissionDecision("auto-allowed", request, "glimmervoid-mcp");
       open.respond(permissionOutcomeFor(choices, "allow"));
       return;
     }
     const saneYoloTool = options.saneYoloTool();
     if (saneYoloTool === undefined) {
-      settleAllowedPermission(request, open, choices, true);
+      settleAllowedPermission(request, open, choices, "skip-permissions");
       return;
     }
     const plan = saneYoloPlanOf(request, options.cwd());
     if (plan.kind === "outside-scope") {
-      settleAllowedPermission(request, open, choices, true);
+      settleAllowedPermission(request, open, choices, "outside-sane-yolo");
       return;
     }
     if (plan.kind === "unjudgable") {
-      holdPermissionForOperator(request, open, choices);
+      holdPermissionForOperator(request, open, choices, "sane-yolo-unjudgable");
       return;
     }
     void judgeSaneYolo(saneYoloTool, plan.payloads, options.cwd()).then((judgement) => {
       if (open.answered.aborted) return;
       if (judgement.kind === "allowed") {
-        settleAllowedPermission(request, open, choices, true);
+        settleAllowedPermission(request, open, choices, "sane-yolo-allowed");
         return;
       }
       if (judgement.kind === "error") {
-        console.warn(`[session:${options.logName()}] Sane YOLO could not judge ${request.title ?? request.toolCallId} (${judgement.reason}); holding for operator`);
-        holdPermissionForOperator(request, open, choices);
+        console.warn(`[session:${options.logName()}] Sane YOLO could not judge ${safeToolLabelOf(request)} (${judgement.reason}); holding for operator`);
+        holdPermissionForOperator(request, open, choices, "sane-yolo-error");
         return;
       }
-      console.warn(`[session:${options.logName()}] Sane YOLO denied ${request.title ?? request.toolCallId}: ${judgement.reason.split("\n").find((line) => line.startsWith("Reason:")) ?? judgement.reason}`);
+      console.warn(`[session:${options.logName()}] Sane YOLO denied ${safeToolLabelOf(request)}: ${judgement.reason.split("\n").find((line) => line.startsWith("Reason:")) ?? judgement.reason}`);
       open.respond(permissionOutcomeFor(choices, "deny"));
     });
   }
@@ -204,6 +237,7 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
     if (open.answered.aborted) return;
     const form = questionFormOf(options.agentId, question);
     if (form === null) {
+      console.warn(`[session:${options.logName()}] acp question declined: reason=unsupported-schema`);
       open.respond(DECLINED_QUESTION);
       return;
     }
@@ -212,7 +246,8 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
     const onHeldForOperator = (): void => {
       if (open.answered.aborted) return;
       open.markHeldForOperator();
-      const raised = options.raiseQuestion({ ...question, respond: open.respond });
+      console.log(`[session:${options.logName()}] acp question held: count=${form.questions.length}`);
+      const raised = options.raiseQuestion({ ...question, respond: open.respond }, { askKind: "question", tool: "question", toolKind: null, reason: "operator-question" });
       respondForAsk = raised.respond;
       open.cancelThrough(raised.respond);
     };

@@ -1182,3 +1182,65 @@ test("a long ACP agent error is cut outside a quoted secret, so no word of the s
   const shownPastScan = agentErrorTextOf(new Error(`${"x ".repeat(2000)}password="${"SECRETWORD ".repeat(1500)}" tail`));
   assert.equal(shownPastScan.includes("SECRETWORD"), false, "a word of a quoted secret closing past the scan window showed");
 });
+
+test("ACP driver logs opened, turn-end, and masked bounded stderr lines", { timeout: 30_000 }, async () => {
+  const agentScript = `
+import readline from "node:readline";
+process.stderr.write("adapter warning for " + ["operator", "example.test"].join("@") + " key " + ["sk-ant-api03", "SECRET1234567890"].join("-") + "\\n");
+process.stderr.write(" ".repeat(4080) + 'password="ALPHA ' + ["TOP", "SECRET_VALUE"].join("") + '"\\n');
+const input = readline.createInterface({ input: process.stdin });
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+input.on("line", (line) => {
+  if (!line.trim()) return;
+  const message = JSON.parse(line);
+  if (message.method === "initialize") {
+    send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+    return;
+  }
+  if (message.method === "session/new") {
+    send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "stderr-log-session-1" } });
+    return;
+  }
+  if (message.method === "session/prompt") {
+    send({ jsonrpc: "2.0", id: message.id, result: { stopReason: "end_turn" } });
+  }
+});
+`;
+  const session = new Session({
+    id: "acp-logging-test",
+    name: "acp-logging-test",
+    path: ROOT,
+    agent: "claude-code",
+    driver: {
+      kind: "acp",
+      command: { file: process.execPath, args: ["--input-type=module", "-e", agentScript] },
+      mcpServers: [],
+      clientVersion: "test",
+    },
+  });
+  const consoleCapture = captureConsole();
+  const exited = new Promise<void>((resolve) => session.once("exit", () => resolve()));
+  const turnDone = new Promise<void>((resolve) => {
+    session.once(SESSION_DRIVER_EVENTS.agentSession, () => {
+      session.deliver("hello", { when: "now", submit: true });
+    });
+    session.once(SESSION_DRIVER_EVENTS.turnEnd, () => resolve());
+  });
+  try {
+    await session.start();
+    await turnDone;
+  } finally {
+    session.kill();
+    await exited;
+    session.destroy();
+    consoleCapture.restore();
+  }
+  const output = consoleCapture.text();
+  assert.match(output, /\[session acp-logging-test\] acp opened: agent=claude-code session=stderr-log-session-1/);
+  assert.match(output, /\[session acp-logging-test\] acp turn-end: stopReason=end_turn/);
+  assert.match(output, /\[session acp-logging-test\] acp stderr: adapter warning for <email>/);
+  assert.match(output, /\[session acp-logging-test\] acp stderr: \[overlong stderr line omitted\]/);
+  assert.equal(output.includes("operator@example.test"), false);
+  assert.equal(output.includes("sk-ant-api03-SECRET1234567890"), false);
+  assert.equal(output.includes("TOPSECRET_VALUE"), false);
+});

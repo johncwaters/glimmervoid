@@ -588,8 +588,8 @@ class Session extends EventEmitter {
       skipPermissions: () => this.dangerouslySkipPermissions,
       saneYoloTool: () => this._hookTools.find((tool) => tool.id === "saneYolo"),
       holds: this._approvals,
-      raisePermission: (request) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.permission, request),
-      raiseQuestion: (question) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.question, question),
+      raisePermission: (request, detail) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.permission, request, detail),
+      raiseQuestion: (question, detail) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.question, question, detail),
     });
     this._titleQuietFallbackMs = titleQuietFallbackMs;
     this._titleQuietFallbackTimer = null;
@@ -2153,20 +2153,20 @@ class Session extends EventEmitter {
     }
   }
 
-  _stepAcpStatus(input: AcpStatusInput): void {
+  _stepAcpStatus(input: AcpStatusInput, extraDetail?: Record<string, unknown>): void {
     const { turn, signal } = stepAcpStatus(this._acpTurn, input);
     this._acpTurn = turn;
     const event = acpStatusEventFor(signal, this.state);
-    if (event !== null) this.transition(event, { source: "acp", signal });
+    if (event !== null) return void this.transition(event, { source: "acp", signal, ...extraDetail });
+    if (extraDetail !== undefined) this._recordDecision({ ts: clock.nowMs(), kind: "acp-ask", signal, state: this.state, ...extraDetail });
   }
-
   _cancelDriverAsks(): void {
     this._stepAcpStatus({ kind: "asks-closed" });
     this._driverAsks.cancelOpenAsks();
   }
 
-  _raiseDriverAsk<Ask extends DriverPermissionRequest | DriverQuestion>(event: typeof SESSION_DRIVER_EVENTS.permission | typeof SESSION_DRIVER_EVENTS.question, ask: Ask): Ask {
-    this._stepAcpStatus({ kind: "ask" });
+  _raiseDriverAsk<Ask extends DriverPermissionRequest | DriverQuestion>(event: typeof SESSION_DRIVER_EVENTS.permission | typeof SESSION_DRIVER_EVENTS.question, ask: Ask, detail?: Record<string, unknown>): Ask {
+    this._stepAcpStatus({ kind: "ask" }, detail);
     const tracked = this._answerTracked(ask);
     this.emit(event, event === SESSION_DRIVER_EVENTS.permission ? { request: tracked } : { question: tracked });
     return tracked;

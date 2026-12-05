@@ -95,6 +95,55 @@ function dropAccountPrivateExtensionNotification(): void {}
 const ACP_SPAWN_DIR_MODE = 0o700;
 const ACP_INITIALIZE_DEADLINE_MS = 600_000;
 const ACP_OPEN_DEADLINE_MS = 120_000;
+const ACP_STDERR_LINE_LIMIT = 40;
+const ACP_STDERR_LINE_MAX_CHARS = 512;
+const ACP_STDERR_BUFFER_MAX_CHARS = 4096;
+const ACP_STDERR_OVERLONG_LINE = "[overlong stderr line omitted]";
+
+function attachStderrLogger(stderr: NodeJS.ReadableStream | null, prefix: string, isCurrent: () => boolean): void {
+  if (stderr === null) return;
+  let pending: string | null = "";
+  let loggedLines = 0;
+  const emitSafeLine = (safeLine: string): void => {
+    if (!isCurrent() || safeLine.length === 0 || loggedLines > ACP_STDERR_LINE_LIMIT) return;
+    loggedLines += 1;
+    if (loggedLines > ACP_STDERR_LINE_LIMIT) {
+      console.warn(`${prefix} acp stderr: suppressed further stderr lines after ${ACP_STDERR_LINE_LIMIT}`);
+      return;
+    }
+    console.warn(`${prefix} acp stderr: ${safeLine}`);
+  };
+  const emitRawLine = (rawLine: string | null): void => {
+    if (rawLine === null || rawLine.length > ACP_STDERR_BUFFER_MAX_CHARS) {
+      emitSafeLine(ACP_STDERR_OVERLONG_LINE);
+      return;
+    }
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0) return;
+    emitSafeLine(agentErrorTextOf(trimmed).slice(0, ACP_STDERR_LINE_MAX_CHARS));
+  };
+  stderr.setEncoding("utf8");
+  stderr.on("data", (chunk: string) => {
+    if (!isCurrent()) return;
+    const parts = chunk.split(/\r?\n/);
+    if (parts.length === 1) {
+      if (pending === null) return;
+      pending = pending.length + parts[0].length > ACP_STDERR_BUFFER_MAX_CHARS ? null : pending + parts[0];
+      return;
+    }
+    emitRawLine(pending === null ? null : pending + parts[0]);
+    for (let index = 1; index < parts.length - 1; index += 1) emitRawLine(parts[index]);
+    const trailing = parts[parts.length - 1];
+    pending = trailing.length > ACP_STDERR_BUFFER_MAX_CHARS ? null : trailing;
+  });
+  stderr.on("end", () => {
+    const tail = pending;
+    pending = "";
+    if (tail === "") return;
+    emitRawLine(tail);
+  });
+  stderr.on("error", () => {});
+}
 
 function ensureAcpSpawnCwd(): string {
   const spawnCwd = path.join(glimmervoidHomeDir(os.homedir(), process.env), "acp");
@@ -147,6 +196,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
   let isPromptOpen = false;
   let activePrompt: ActivePrompt | null = null;
   let runGeneration = 0;
+  const logPrefix = options.startPort?.sessionId ? `[session ${options.startPort.sessionId}]` : "[acp-driver]";
 
   function emit(event: DriverEvent): void {
     for (const listener of listeners) listener(event);
@@ -181,6 +231,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
         confirmActivePrompt();
         activePrompt = null;
         isPromptOpen = false;
+        console.log(`${logPrefix} acp turn-end: stopReason=${response.stopReason}`);
         emit({ kind: "turn-end", stopReason: response.stopReason });
       },
       (error: unknown) => {
@@ -193,6 +244,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
         isPromptOpen = false;
         dropActivePrompt(decision.failureMessage ?? undefined);
         if (decision.action === "end-turn") {
+          console.warn(`${logPrefix} acp prompt-error: ${decision.failureMessage}`);
           emit({ kind: "prompt-error", message: decision.failureMessage });
           return;
         }
@@ -336,7 +388,9 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     phase = "ready";
     const hasHookConfig = agentId === "codex" ? codexHookCommand !== null : hasClaudeSaneYoloMeta;
     const isConfirmed = agentId === "codex" ? isCodexHookTrusted : modeOutcome === "confirmed";
-    options.onSaneYoloCoverageChange?.(isAcpSaneYoloCovered(agentId, saneYoloConfig !== null, hasHookConfig, isConfirmed));
+    const isSaneYoloCovered = isAcpSaneYoloCovered(agentId, saneYoloConfig !== null, hasHookConfig, isConfirmed);
+    options.onSaneYoloCoverageChange?.(isSaneYoloCovered);
+    console.log(`${logPrefix} acp opened: agent=${agentId} session=${openedSessionId} resumed=${didResume} mode=${modeOutcome} saneYolo=${isSaneYoloCovered}`);
     emit({ kind: "agent-session", agentSessionId: openedSessionId, isResumed: didResume });
   }
 
@@ -360,7 +414,10 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
       .onRequest(methods.client.elicitation.create, ({ params, signal }) => new Promise<CreateElicitationResponse>((resolve) => {
         if (generation !== runGeneration || phase === "closed") return resolve({ action: "cancel" });
         const fields = questionFieldsOf(params);
-        if (fields === null) return resolve({ action: "decline" });
+        if (fields === null) {
+          console.warn(`${logPrefix} acp question declined: reason=unsupported-mode`);
+          return resolve({ action: "decline" });
+        }
         if (isPromptOpen) confirmActivePrompt();
         emit({ kind: "question", question: { ...fields, withdrawn: signal, respond: (answer) => resolve(answer as CreateElicitationResponse) } });
       }))
@@ -389,7 +446,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
     child = agentProcess;
     scopeUnit = launch.scopeUnit;
     phase = "opening";
-    agentProcess.stderr?.resume();
+    attachStderrLogger(agentProcess.stderr, logPrefix, () => generation === runGeneration);
     agentProcess.on("error", (error) => {
       if (generation !== runGeneration) return;
       reportFailure(generation, "open", error);
