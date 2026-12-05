@@ -94,6 +94,7 @@ const TRACE_TAG_BY_KIND: Record<TraceRecord['kind'], string> = {
   usage_limit: 'LIMIT',
   attachments: 'ATTACHED',
   'board-answer': 'BOARD ANSWER',
+  'agent-message': 'MESSAGE',
   subagent: 'SUBAGENT',
   'background-task': 'BACKGROUND',
   'command-output': 'OUTPUT',
@@ -126,6 +127,7 @@ function traceLabelParts(record: TraceRecord, toolCallByUseId: ReadonlyMap<strin
   if (record.kind === 'hook-message') return { prefix: `${hookLabelOf(record)}: `, text: firstDetailLine(record.text) };
   if (record.kind === 'attachments') return { prefix: 'Attached: ', text: record.files.join(', ') };
   if (record.kind === 'board-answer') return { prefix: '', text: 'Board question answered' };
+  if (record.kind === 'agent-message') return { prefix: 'Message: ', text: `${record.direction} ${record.toSessionId}` };
   if (record.kind === 'restart') return { prefix: '', text: restartText(record) };
   if (record.kind === 'session') return { prefix: 'Session: ', text: `${record.vendor} ${record.vendorSessionId}` };
   if (record.kind === 'subagent') return { prefix: 'Subagent: ', text: `${record.phase} ${record.subagentType ?? record.subagentId}${record.task ? ` ${record.task}` : ''}` };

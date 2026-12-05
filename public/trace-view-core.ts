@@ -18,6 +18,7 @@ export function traceRecordBody(record: TraceRecord): string {
   if (record.kind === 'attachments') return record.files.join('\n');
   if (record.kind === 'board-answer') return 'The next prompt answers a board question, so chat hides it.';
   if (record.kind === 'restart') return restartText(record);
+  if (record.kind === 'agent-message') return `${record.direction} ${record.toSessionId}`;
   if (record.kind === 'subagent') return [`${record.phase} ${record.subagentType ?? 'subagent'} ${record.subagentId}`, record.task ?? ''].filter(Boolean).join('\n');
   if (record.kind === 'background-task') return `${record.phase} ${record.taskType ?? 'background task'} ${record.taskId}`;
   if (record.kind === 'tool_call') return JSON.stringify(record.input, null, 2) ?? String(record.input ?? '');
