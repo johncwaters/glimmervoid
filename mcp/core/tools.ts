@@ -132,6 +132,7 @@ const SESSION_TOOL: GroupedTool = {
     account: AgentSpawnRequest.shape.account.describe("spawn: the agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account"),
     repo: AgentSpawnRequest.shape.repo.describe('spawn, from the Studio Orchestrator: the Studio repo the branch works in, by the key or name codemap map lists'),
     about: AgentSpawnRequest.shape.about.describe('spawn, from the Studio Orchestrator: the folder, module or file path in that repo the branch works on, or repo root'),
+    step: AgentSpawnRequest.shape.step.describe('spawn, from the Studio Orchestrator: the id of the plan step box on the map the branch works; left out, the branch gets a new step card'),
     child: ChildField.optional(),
     cursor: AgentReadRequest.shape.cursor.describe('read: nextCursor from a cut message page'),
     text: z.string().min(1).max(20000).optional().describe('send: the message'),
@@ -144,7 +145,7 @@ const SESSION_TOOL: GroupedTool = {
     lines: AgentDoneRequest.shape.lines.optional().describe("done: what finished means for the operator's request, one line each, every line with the command that proves it (a plain program and arguments, no shell syntax, exiting 0 when the line holds); session check runs them in the worktree and returns each result, and a later done call replaces these lines"),
   },
   actions: {
-    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'repo', 'about'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
+    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'repo', 'about', 'step'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
     send: { verb: 'send', required: ['text'], accepts: ['child', 'text', 'to'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),

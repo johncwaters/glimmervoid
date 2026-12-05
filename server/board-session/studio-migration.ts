@@ -79,12 +79,12 @@ function studioMoveOf({ projects, studioHome, listedRepos, newProjectId, newRepo
     if (project === keptOrchestrator) return { ...project, ...ORCHESTRATOR_RUN_SETTINGS };
     if (perRepoMains.includes(project) && ownRepo) {
       const { isStudioMain: _wasMain, ...formerMain } = project;
-      return { ...formerMain, parent: { sessionId: orchestratorId, box: { id: rootBoxIdOf(ownRepo.repoKey), title: REPO_ROOT_BRANCH_TITLE, repoName: ownRepo.repoName } } };
+      return { ...formerMain, parent: { sessionId: orchestratorId, box: { id: rootBoxIdOf(ownRepo.repoKey), title: REPO_ROOT_BRANCH_TITLE, repoName: ownRepo.repoName, stepId: null } } };
     }
     const mainRepo = repoOfMainId.get(branchParentIdOf(project.parent) ?? '');
     const box = project.parent?.box;
     if (!mainRepo || !box) return project;
-    return { ...project, parent: { sessionId: orchestratorId, box: { id: box.title === REPO_ROOT_BRANCH_TITLE ? rootBoxIdOf(mainRepo.repoKey) : repoBoxIdOfUnscopedBox(mainRepo.repoKey, box), title: box.title, repoName: mainRepo.repoName } } };
+    return { ...project, parent: { sessionId: orchestratorId, box: { id: box.title === REPO_ROOT_BRANCH_TITLE ? rootBoxIdOf(mainRepo.repoKey) : repoBoxIdOfUnscopedBox(mainRepo.repoKey, box), title: box.title, repoName: mainRepo.repoName, stepId: null } } };
   });
   return { projects: keptOrchestrator ? movedProjects : [...movedProjects, orchestrator], repos, movedMainNames: perRepoMains.map((main) => main.name ?? main.path) };
 }

@@ -20,7 +20,7 @@ const STUDIO_PLAYBOOK: readonly PlaybookBehavior[] = [
   {
     id: 'plan-on-map',
     roles: ['orchestrator'],
-    text: "When a task needs a plan, put it on the map instead of in chat: with a design spec under ~/.agents/specs/<repo>/, run the codemap tool's overlay action with layer spec and the spec's slug, so each step shows as a card wired to the module it changes and ticks off as it lands; without one, add each step to the map board as a plan step box (whiteboard put with place plan and step), wired to the module box it changes.",
+    text: "When a task needs a plan, put it on the map instead of in chat: with a design spec under ~/.agents/specs/<repo>/, run the codemap tool's overlay action with layer spec and the spec's slug, so each step shows as a card wired to the module it changes and ticks off as it lands; without one, add each step to the map board as a plan step box (whiteboard put with place plan and step), wired to the module box it changes. When you start a branch for a planned step, pass that step box's id as step in session spawn, so the branch takes that card and it ticks building then landed; a branch started without step gets a new step card of its own.",
   },
   {
     id: 'ask-on-board',

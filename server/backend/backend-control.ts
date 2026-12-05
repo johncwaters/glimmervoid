@@ -133,7 +133,7 @@ interface BackendControlDependencies {
   githubConnection: (action: GithubConnectionAction) => Promise<GithubConnection | null>;
   commitSigning: Pick<CommitSigning, 'act'>;
   hostReady: HostReadyReader;
-  whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles'>;
+  whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
   director: Pick<Director, 'verdictsOf' | 'answerProgress' | 'progressAnswersFor'> | null;
   studioRepos: Pick<StudioReposStore, 'repos' | 'setBranchAgent'> | null;
   noteStudioShown: (socket: WebSocket, isShown: boolean) => void;

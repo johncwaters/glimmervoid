@@ -97,6 +97,7 @@ import { createSessionPreviews } from '../session/session-previews.ts';
 import { createCodemapService } from '../codemap/codemap-wiring.ts';
 import { createCodemapClient } from '../codemap/codemap-client.ts';
 import { createLandedBranches } from '../board-session/landed-branches.ts';
+import { createBranchStepCards } from '../board-session/branch-wiring.ts';
 import type { BranchWiring } from '../board-session/branch-wiring.ts';
 import { studioHomeDir } from '../board-session/studio-main.ts';
 import { migrateStudioToAcp, moveStudioToOneOrchestrator } from '../board-session/studio-migration.ts';
@@ -721,6 +722,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     logger: console,
   });
 
+  const branchStepCards = createBranchStepCards({ boards: whiteboards, mapBoardIdOfRepo: (repoDir) => codemap.mapBoardIdOfRepo(repoDir), warn: (message) => console.warn(message) });
   const landedBranches = createLandedBranches({ findSession: getSessionAny, closeBranch: async (branchId) => closeSession ? closeSession(branchId) : { ok: false, error: 'the control handlers are not ready' }, logger: console });
 
   function wireSessionEvents(session: Session): void {
@@ -731,6 +733,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       session.on('teardown', () => codemap.noteBranchesChanged());
     }
     landedBranches.attachSession(session);
+    branchStepCards.attachSession(session);
     laneAssembly.races.attachSession(session);
     const noteIfBusy = (): void => {
       if (isSessionBusy(session)) idleStop.noteBusy();
