@@ -201,6 +201,16 @@ test('Claude Code ACP permissions scenario builds the same chat-part structure a
   assert.equal(permissionModes[0].mode, 'default');
 });
 
+test('a Codex shell read keeps its ACP kind and locations on the tool_call record despite a null rawInput', () => {
+  const records = replayThroughDriverSource(readRecordingEvents('codex', 'permissions.jsonl'));
+  const shellRead = records.find((record) => record.kind === 'tool_call' && record.toolUseId === 'exec-b88f30b2-fc23-40d6-aa9c-21243b789f92');
+  assert.ok(shellRead !== undefined && shellRead.kind === 'tool_call');
+  assert.equal(shellRead.input, null);
+  assert.equal(shellRead.toolKind, 'read');
+  assert.deepEqual(shellRead.locations, [{ path: '~/.cache/glimmervoid-acp-spike/work/wt-codex/perm-test.txt' }]);
+  assert.ok(TraceRecord.safeParse(shellRead).success);
+});
+
 test('boundary and lifecycle invariants hold for malformed ids, unknown updates, stacked calls, and stop()', () => {
   const source = driverSource();
   let capturedListener: DriverListener | null = null;
