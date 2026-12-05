@@ -24,7 +24,7 @@ Every result carries a typed `next`; do what it names. This file holds only the 
    `--ours`/`--theirs`: read both sides, keep both intents where they are independent, pick the
    semantically correct result where they collide, and retain changes you cannot account for.
 3. Stage the resolutions and continue the rebase.
-4. Re-review the rewritten feature range before it reaches mainline.
+4. Review through the `/gating-reviews` `commits` path.
 5. Re-run `land.ts` with the same flags so it finishes the fast-forward and push.
    `NOTHING_TO_COMMIT` there is expected.
 

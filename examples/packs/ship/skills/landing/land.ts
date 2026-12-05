@@ -12,7 +12,7 @@ import {
 import { isCoherenceOnly, startJournalFollower, tracksCoherence } from "./lib/journal-follower.ts";
 import { resolveChangelogConflicts } from "./lib/changelog-merge.ts";
 import { isTreeContained } from "./lib/merge-proof.ts";
-import { normalizeMessage, validateMessage } from "./lib/message.ts";
+import { normalizeMessage, validateMessage, withGeneratedScopeRisk } from "./lib/message.ts";
 import {
   branchForbidden,
   committed,
@@ -31,6 +31,9 @@ import {
   pushFailed,
   pushWithheld,
   type Result,
+  editedOutsideStamp,
+  ignoredFilesInTheWay,
+  untrackedOutsideStamp,
 } from "./lib/outcome.ts";
 import {
   configuredMainline,
@@ -51,13 +54,24 @@ import {
 } from "./lib/push.ts";
 import { repoRequiresSignoff } from "./lib/signoff.ts";
 import {
+  fastForwardCheckedOutTree,
+  listIgnoredFilesInTheWay,
+  moveCurrentTreeCarryingEdits,
+  resetCheckedOutTree,
+  type IgnoredListing,
+  type TreeMove,
+} from "./lib/tree-move.ts";
+import {
   branchBlockingFindings,
   clearReviewStamps,
   clearStampLedger,
   commitsNotLandedSince,
   gateToRerun,
+  isReviewGate,
   lastStamp,
   recordLandedCommit,
+  recordReviewedCommit,
+  type StampRow,
   verifyStamp,
 } from "./lib/stamp.ts";
 import { readGithubRemote } from "./lib/visibility.ts";
@@ -71,6 +85,7 @@ import {
   localPathPrefixes,
   secretMatches,
   resolveMainline,
+  isFollowerOwnedJournal,
   withNewJournalFiles,
 } from "./lib/workspace.ts";
 
@@ -88,7 +103,8 @@ type FailureOutcome =
   | "PROMOTE_FAILED"
   | "MAINLINE_UNVERIFIED"
   | "PROMOTE_WITHHELD"
-  | "PUSH_WITHHELD";
+  | "PUSH_WITHHELD"
+  | "IGNORED_FILES_IN_THE_WAY";
 
 const MERGE_TREE_CONFLICT_EXIT_CODE = 1;
 const WRITTEN_TREE_LINE = /^[0-9a-f]{40,64}$/;
@@ -108,6 +124,7 @@ const PARKED_OUTCOMES = new Set<FailureOutcome>([
   "PROMOTE_CONFLICT",
   "PROMOTE_FAILED",
   "MAINLINE_UNVERIFIED",
+  "IGNORED_FILES_IN_THE_WAY",
 ]);
 
 function unreviewedCommitFindings(git: Git, revisionArgs: string[]): string[] {
@@ -177,6 +194,7 @@ class Landing {
   private mainline: string | null = null;
   private pushed = false;
   private commitHash: string | null = null;
+  private landedStamp: StampRow | null = null;
   private deferredFeatureBranch: string | null = null;
   private parkedFeatureBranch: string | null = null;
   private featurePushRemote: string | null = null;
@@ -186,6 +204,7 @@ class Landing {
   private stampedPaths: string[] = [];
   private scopePaths: string[] = [];
   private withheldFindings: string[] = [];
+  private ignoredFilesBlockingPromotion: string[] = [];
 
   constructor(repo: string, config: Arguments) {
     this.git = new Git(repo);
@@ -233,8 +252,17 @@ class Landing {
         ...(stamp ? { stampTree: stamp.tree } : {}),
       });
     }
+    this.landedStamp = verification.stamp;
     this.scopePaths = withNewJournalFiles(this.git, this.stampedPaths);
     const { untracked } = computeScope(this.git, this.scopePaths);
+    const newFilesLeftBehind = this.newFilesLeftBehindOnPromotion(untracked, this.git.diffNameOnly({ cached: true, paths: this.scopePaths }));
+    if (newFilesLeftBehind.length > 0) {
+      return untrackedOutsideStamp({ files: newFilesLeftBehind, warnings: this.warnings });
+    }
+    const editsLeftBehind = this.trackedEditsLeftBehindOnPromotion(computeScope(this.git, this.scopePaths).changed);
+    if (editsLeftBehind.length > 0) {
+      return editedOutsideStamp({ files: editsLeftBehind, warnings: this.warnings });
+    }
 
     const commitOutcome = this.commit(message, untracked);
     if (commitOutcome) {
@@ -287,6 +315,22 @@ class Landing {
     this.warnings.push("journal follower started: lands the next .coherence run journal within 30 minutes unless other files are uncommitted");
   }
 
+  private newFilesLeftBehindOnPromotion(landedUntracked: string[], landedStagedFiles: string[]): string[] {
+    if (!this.config.promote) {
+      return [];
+    }
+    const untrackedLeftBehind = computeScope(this.git, []).untracked.filter((filePath) => !landedUntracked.includes(filePath));
+    const stagedAdditionsLeftBehind = this.git.stagedAdditions().filter((filePath) => !isDenylisted(filePath) && !landedStagedFiles.includes(filePath));
+    return [...untrackedLeftBehind, ...stagedAdditionsLeftBehind];
+  }
+
+  private trackedEditsLeftBehindOnPromotion(landedTrackedFiles: Set<string>): string[] {
+    if (!this.config.promote) {
+      return [];
+    }
+    return [...computeScope(this.git, []).changed].filter((filePath) => !landedTrackedFiles.has(filePath) && !isFollowerOwnedJournal(filePath));
+  }
+
   private landNothing(): Result {
     if (!this.config.promote) {
       const pushOutcome = this.pushFeatureBranch();
@@ -294,6 +338,14 @@ class Landing {
         return this.failure(pushOutcome);
       }
       return nothingToCommit({ branchPushed: this.pushed, warnings: this.warnings });
+    }
+    const newFilesLeftBehind = this.newFilesLeftBehindOnPromotion([], []);
+    if (newFilesLeftBehind.length > 0) {
+      return untrackedOutsideStamp({ files: newFilesLeftBehind, warnings: this.warnings });
+    }
+    const editsLeftBehind = this.trackedEditsLeftBehindOnPromotion(new Set());
+    if (editsLeftBehind.length > 0) {
+      return editedOutsideStamp({ files: editsLeftBehind, warnings: this.warnings });
     }
     const promoteOutcome = this.promote();
     if (promoteOutcome) {
@@ -337,6 +389,9 @@ class Landing {
     }
     if (outcome === "PUSH_WITHHELD") {
       return pushWithheld({ ...state, findings: this.withheldFindings });
+    }
+    if (outcome === "IGNORED_FILES_IN_THE_WAY") {
+      return ignoredFilesInTheWay({ ...state, files: this.ignoredFilesBlockingPromotion });
     }
     if (outcome === "NOTHING_TO_COMMIT") {
       return nothingToCommit({ branchPushed: this.pushed, promoted: this.promoted, warnings: this.warnings });
@@ -421,7 +476,7 @@ class Landing {
       return "DENYLISTED_FILE_STAGED";
     }
 
-    const commitMessage = normalizeMessage(message);
+    const commitMessage = this.commitMessageOf(message);
     const stagedScanOutcome = this.refuseLocalPaths(this.git.stagedAddedLines(), commitMessage);
     if (stagedScanOutcome) {
       return stagedScanOutcome;
@@ -453,7 +508,23 @@ class Landing {
     }
     this.commitHash = committedHash;
     recordLandedCommit(this.git, committedHash);
+    this.recordReviewedCommit(committedHash);
     return null;
+  }
+
+  private commitMessageOf(message: string): string {
+    const stamp = this.landedStamp;
+    if (stamp === null || !isReviewGate(stamp.gate)) return normalizeMessage(message);
+    return withGeneratedScopeRisk(message, this.git.diffNameOnly({ cached: true }).length);
+  }
+
+  private recordReviewedCommit(committedHash: string): void {
+    if (this.landedStamp === null) return;
+    try {
+      recordReviewedCommit(this.git, committedHash, this.landedStamp);
+    } catch (error) {
+      this.warnings.push(`review ledger not written: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private refuseLocalPaths(addedLinesScan: AddedLinesScan, messageText: string | null): FailureOutcome | null {
@@ -612,8 +683,8 @@ class Landing {
       this.pushFeatureAfterFailedMainlinePromotion(featureBranch, foundingOutcome);
       return foundingOutcome;
     }
-    const mainlineTipBeforePromotion = this.git.revParseRef(`refs/heads/${mainline}`);
-    const promoteOutcome = this.promoteHop(current, mainline);
+    const pushesFirst = originHasMainline && !this.config.noPush;
+    const promoteOutcome = this.promoteHop(current, mainline, pushesFirst);
     if (promoteOutcome) {
       this.pushFeatureAfterFailedMainlinePromotion(featureBranch, promoteOutcome);
       return promoteOutcome;
@@ -629,9 +700,11 @@ class Landing {
 
     const pushOutcome = this.pushMainline(mainline);
     if (pushOutcome) {
-      this.restoreMainlineAfterFailedPush(mainline, mainlineTipBeforePromotion);
       this.pushFeatureAfterFailedMainlinePromotion(featureBranch, pushOutcome);
       return pushOutcome;
+    }
+    if (pushesFirst && this.readOnlyHolderMainlineTip !== null) {
+      this.fastForwardLocalMainlineAfterPush(mainline, this.readOnlyHolderMainlineTip);
     }
 
     this.promoted.push(mainline);
@@ -656,30 +729,22 @@ class Landing {
     return "PROMOTE_FAILED";
   }
 
-  private restoreMainlineAfterFailedPush(mainline: string, mainlineTipBeforePromotion: string | null): void {
-    if (mainlineTipBeforePromotion === null || this.readOnlyHolderMainlineTip !== null) {
+  private fastForwardLocalMainlineAfterPush(mainline: string, pushedTip: string): void {
+    const localRef = `refs/heads/${mainline}`;
+    const localTip = this.git.revParseRef(localRef);
+    if (localTip === null || this.git.isAncestor(pushedTip, localRef)) {
       return;
     }
-    const promotedTip = this.git.revParseRef(`refs/heads/${mainline}`);
-    if (promotedTip === null || promotedTip === mainlineTipBeforePromotion || promotedTip !== this.git.revParseHead()) {
+    if (!this.git.isAncestor(localRef, pushedTip)) {
+      this.warnings.push(`origin/${mainline} holds the landing; local ${mainline} has commits origin/${mainline} lacks, so it was left at ${localTip}`);
       return;
     }
-    const worktrees = this.git.worktreeListPorcelain();
-    const holder = worktrees.code === 0 ? findWorktreeForBranch(worktrees.stdout, mainline) : null;
-    const restore =
-      holder === null
-        ? this.git.updateRef(`refs/heads/${mainline}`, mainlineTipBeforePromotion, promotedTip)
-        : this.git.resetKeepIn(holder, mainlineTipBeforePromotion);
-    if (restore.code === 0) {
-      this.warnings.push(
-        `local ${mainline} was reset to ${mainlineTipBeforePromotion} after its push failed, so a rerun promotes again`,
-      );
+    const warningCountBefore = this.warnings.length;
+    if (this.fastForwardDestination(pushedTip, mainline) === null) {
       return;
     }
-    const failureText = (restore.stderr || restore.stdout || "unknown error").trim();
-    this.warnings.push(
-      `could not reset local ${mainline} to ${mainlineTipBeforePromotion} after its push failed; a rerun moves its local-only commits to a rescue branch: ${failureText}`,
-    );
+    const failureText = this.warnings.splice(warningCountBefore).join("; ");
+    this.warnings.push(`origin/${mainline} holds the landing; local ${mainline} was left at ${localTip} because it could not be fast-forwarded: ${failureText}`);
   }
 
   private pushDeferredFeatureBranch(): FailureOutcome | null {
@@ -733,7 +798,7 @@ class Landing {
     if (remoteFeatureTip === null) {
       return;
     }
-    const mainlineRef = this.readOnlyHolderMainlineTip === null ? `refs/heads/${mainline}` : `refs/remotes/origin/${mainline}`;
+    const mainlineRef = this.readOnlyHolderMainlineTip ?? `refs/heads/${mainline}`;
     const mainlineTip = this.git.revParseRef(mainlineRef);
     if (mainlineTip === null) {
       this.warnings.push(`could not verify merged remote branch ${featureBranch}: ${mainline} is unavailable`);
@@ -927,7 +992,7 @@ class Landing {
     );
   }
 
-  private promoteHop(source: string, destination: string): FailureOutcome | null {
+  private promoteHop(source: string, destination: string, pushesFirst: boolean): FailureOutcome | null {
     const featureTipBeforeRebase = this.git.revParseHead();
     if (featureTipBeforeRebase === null) {
       this.warnings.push(
@@ -935,69 +1000,75 @@ class Landing {
       );
       return "PROMOTE_FAILED";
     }
-    const rebaseBase = this.readOnlyHolderMainlineTip ?? destination;
+    const rebaseBase = this.readOnlyHolderMainlineTip ?? (pushesFirst ? `refs/remotes/origin/${destination}` : destination);
     const rebase = this.rebaseInTemporaryWorktree(source, rebaseBase, featureTipBeforeRebase);
     if (rebase.failure !== null) {
       return rebase.failure;
     }
-    const moveBranch = this.git.resetKeep(rebase.rebasedTip);
-    if (moveBranch.code !== 0 && !this.carryUncommittedOnto(rebase.rebasedTip, featureTipBeforeRebase)) {
-      const failureText = (moveBranch.stderr || moveBranch.stdout || "unknown error").trim();
+    const filesInTheWay = this.ignoredFilesThePromotionWouldLose(destination, rebase.rebasedTip);
+    if ("failureText" in filesInTheWay) {
+      this.warnings.push(`could not list the ignored files promoting ${source} onto ${destination} would overwrite; promotion stopped: ${filesInTheWay.failureText}`);
+      return "PROMOTE_FAILED";
+    }
+    if (filesInTheWay.files.length > 0) {
+      return this.refuseForIgnoredFiles(filesInTheWay.files);
+    }
+    const moveBranch = moveCurrentTreeCarryingEdits(this.git, rebase.rebasedTip, featureTipBeforeRebase);
+    if (moveBranch.outcome === "ignoredFilesInTheWay") {
+      return this.refuseForIgnoredFiles(moveBranch.files);
+    }
+    if (moveBranch.outcome === "failed") {
       this.warnings.push(
-        `could not move ${source} onto its rebase over ${destination} without overwriting uncommitted changes; promotion stopped: ${failureText}`,
+        `could not move ${source} onto its rebase over ${destination} without overwriting uncommitted changes; promotion stopped: ${moveBranch.failureText}`,
       );
       return "PROMOTE_FAILED";
+    }
+    if (moveBranch.warning !== null) {
+      this.warnings.push(moveBranch.warning);
     }
     if (this.commitHash !== null) {
       this.commitHash = rebase.rebasedTip;
     }
+    if (pushesFirst) {
+      this.readOnlyHolderMainlineTip = rebase.rebasedTip;
+      return null;
+    }
     return this.fastForwardDestination(source, destination);
   }
 
-  private carryUncommittedOnto(rebasedTip: string, featureTip: string): boolean {
-    const scratchDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "commit-skill-snapshot-"));
-    try {
-      return this.carryUncommittedWith(rebasedTip, featureTip, path.join(scratchDirectory, "index"));
-    } finally {
-      fs.rmSync(scratchDirectory, { recursive: true, force: true });
+  private ignoredFilesThePromotionWouldLose(destination: string, rebasedTip: string): IgnoredListing {
+    const featureListing = listIgnoredFilesInTheWay(this.git, this.git.repo, rebasedTip);
+    if ("failureText" in featureListing) {
+      return featureListing;
     }
+    const holder = this.holderThatWouldFastForward(destination, rebasedTip);
+    const holderListing = holder === null ? { files: [] } : listIgnoredFilesInTheWay(this.git, holder, rebasedTip);
+    if ("failureText" in holderListing) {
+      return holderListing;
+    }
+    return { files: [...featureListing.files, ...holderListing.files] };
   }
 
-  private carryUncommittedWith(rebasedTip: string, featureTip: string, scratchIndexPath: string): boolean {
-    const uncommittedTree = this.git.workingTreeOid(scratchIndexPath);
-    if (uncommittedTree === null) {
-      return false;
+  private holderThatWouldFastForward(destination: string, tip: string): string | null {
+    const worktrees = this.git.worktreeListPorcelain();
+    const holder = worktrees.code === 0 ? findWorktreeForBranch(worktrees.stdout, destination) : null;
+    if (holder === null) {
+      return null;
     }
-    const snapshot = this.git.commitTree(uncommittedTree, featureTip, "land.ts uncommitted snapshot");
-    if (snapshot === null) {
-      return false;
+    const holderTip = this.git.revParseHeadIn(holder);
+    if (holderTip === null || holderTip === tip || !this.git.isAncestor(holderTip, tip)) {
+      return null;
     }
-    const rebasedTree = this.git.treeOid(rebasedTip);
-    const rebasedOverFeature = rebasedTree === null ? null : this.git.commitTree(rebasedTree, featureTip, "land.ts rebased tree over the feature tip");
-    if (rebasedOverFeature === null) {
-      return false;
+    if (!this.isHolderWritable(holder, tip, destination)) {
+      return null;
     }
-    const merged = this.git.mergeTree(rebasedOverFeature, snapshot);
-    if (merged.code !== 0) {
-      return false;
-    }
-    const mergedTree = (merged.stdout.split("\n")[0] ?? "").trim();
-    const mainlineChangedPaths = this.git.changedPathsBetween(uncommittedTree, mergedTree);
-    if (mainlineChangedPaths === null) {
-      return false;
-    }
-    if (this.git.workingTreeOid(scratchIndexPath) !== uncommittedTree) {
-      return false;
-    }
-    if (this.git.resetMixed(rebasedTip).code !== 0) {
-      return false;
-    }
-    if (mainlineChangedPaths.length > 0 && this.git.restoreWorkingTreeFrom(mergedTree, mainlineChangedPaths).code !== 0) {
-      this.warnings.push(`the branch moved to ${rebasedTip} but mainline's changes to uncommitted files were not written; the uncommitted snapshot is ${snapshot}`);
-      return true;
-    }
-    this.warnings.push("uncommitted changes outside the stamped paths were carried onto the promoted branch and left unstaged");
-    return true;
+    const hasUncommittedChanges = this.git.statusShortIn(holder).some((line) => !line.startsWith("??"));
+    return hasUncommittedChanges ? null : holder;
+  }
+
+  private refuseForIgnoredFiles(files: string[]): FailureOutcome {
+    this.ignoredFilesBlockingPromotion = files;
+    return "IGNORED_FILES_IN_THE_WAY";
   }
 
   private rebaseInTemporaryWorktree(
@@ -1140,15 +1211,29 @@ class Landing {
       this.warnings.push(`local ${mainline} moved in ${holder} during the rescue; nothing was reset, so a rerun rescues its new tip`);
       return "PROMOTE_FAILED";
     }
-    const reset = holder === null
-      ? this.git.updateRef(`refs/heads/${mainline}`, remoteTip, localTip)
-      : this.git.resetKeepIn(holder, remoteTip);
-    if (reset.code !== 0) {
-      this.warnings.push(`kept local ${mainline}'s local-only commits on ${rescueBranch} but could not reset ${mainline} to origin/${mainline}; promotion stopped: ${(reset.stderr || reset.stdout).trim()}`);
+    const reset = this.resetLocalMainline(mainline, holder, localTip, remoteTip);
+    if (reset.outcome === "ignoredFilesInTheWay") {
+      this.git.run(["branch", "-D", rescueBranch]);
+      this.warnings.push(`local ${mainline} holds commits absent from origin/${mainline}; it was not reset in ${holder} because ignored files are in the way`);
+      return this.refuseForIgnoredFiles(reset.files);
+    }
+    if (reset.outcome === "failed") {
+      this.warnings.push(`kept local ${mainline}'s local-only commits on ${rescueBranch} but could not reset ${mainline} to origin/${mainline}; promotion stopped: ${reset.failureText}`);
       return "PROMOTE_FAILED";
     }
     this.warnings.push(`local ${mainline} held commits absent from origin/${mainline}; kept them on ${rescueBranch} and reset ${mainline} to origin/${mainline}`);
     return null;
+  }
+
+  private resetLocalMainline(mainline: string, holder: string | null, localTip: string, remoteTip: string): TreeMove {
+    if (holder !== null) {
+      return resetCheckedOutTree(this.git, holder, remoteTip);
+    }
+    const update = this.git.updateRef(`refs/heads/${mainline}`, remoteTip, localTip);
+    if (update.code !== 0) {
+      return { outcome: "failed", failureText: (update.stderr || update.stdout).trim() };
+    }
+    return { outcome: "moved", warning: null };
   }
 
   private fastForwardDestination(source: string, destination: string): FailureOutcome | null {
@@ -1193,10 +1278,14 @@ class Landing {
       return "PROMOTE_FAILED";
     }
 
-    const merge = this.git.mergeFfOnlyIn(holder, source);
-    if (merge.code !== 0) {
+    const merge = fastForwardCheckedOutTree(this.git, holder, source);
+    if (merge.outcome === "ignoredFilesInTheWay") {
+      this.warnings.push(`${destination} was not fast-forwarded in ${holder}: ignored files are in the way: ${merge.files.join(", ")}`);
+      return this.refuseForIgnoredFiles(merge.files);
+    }
+    if (merge.outcome === "failed") {
       this.warnings.push(
-        `could not fast-forward ${destination} from ${source} in ${holder}; promotion stopped: ${merge.stderr.trim()}`,
+        `could not fast-forward ${destination} from ${source} in ${holder}; promotion stopped: ${merge.failureText}`,
       );
       this.reportPathsLeftByFailedMerge(holder, statusBeforeMerge);
       return "PROMOTE_FAILED";

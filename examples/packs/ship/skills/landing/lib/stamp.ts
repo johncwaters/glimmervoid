@@ -21,7 +21,11 @@ export type StampFindings = {
   droppedUnproven: number;
 };
 
-export type StampRow = StampFindings & {
+export type ReviewedFinding = { severity: string; reviewer: string; disposition: string };
+
+export type ReviewRecord = { lanes: string[]; reviewedFindings: ReviewedFinding[] };
+
+export type StampRow = StampFindings & Partial<ReviewRecord> & {
   v: 1;
   at: string;
   gate: StampGate;
@@ -32,7 +36,7 @@ export type StampRow = StampFindings & {
   uiEvidence?: string;
 };
 
-export type UiEvidence = { kind: "report"; file: string } | { kind: "waived"; reason: string } | { kind: "none" };
+export type UiEvidence = { kind: "report"; file: string; failureWaiver?: string } | { kind: "waived"; reason: string } | { kind: "none" };
 
 export type StampVerification =
   | { matches: true; stamp: StampRow }
@@ -102,7 +106,7 @@ export function parseStampFindings(raw: unknown): StampFindings {
   return findings;
 }
 
-function isReviewGate(gate: string): boolean {
+export function isReviewGate(gate: string): boolean {
   return (REVIEW_GATES as readonly string[]).includes(gate);
 }
 
@@ -146,11 +150,24 @@ export function changedPathsOutside(git: Git, allowedPaths: string[]): string[] 
   return changedPaths.filter((changedPath) => !isAllowed(changedPath));
 }
 
-export function uiEvidenceFromFlags(reportFile: string | undefined, waiverReason: string | undefined): UiEvidence | string {
+export function uiEvidenceFromFlags(reportFile: string | undefined, waiverReason: string | undefined, failureWaiver?: string): UiEvidence | string {
   if (reportFile !== undefined && waiverReason !== undefined) return "pass --ui-evidence or --no-ui-evidence, not both";
+  if (failureWaiver !== undefined && reportFile === undefined) return "--no-failure-states goes with --ui-evidence; --no-ui-evidence already waives the whole check";
+  if (failureWaiver !== undefined && failureWaiver.trim() === "") return "--no-failure-states needs a reason";
   if (waiverReason !== undefined) return waiverReason.trim() === "" ? "--no-ui-evidence needs a reason" : { kind: "waived", reason: waiverReason.trim() };
-  if (reportFile !== undefined) return reportFile === "" ? "--ui-evidence needs the layout-shift report path" : { kind: "report", file: path.resolve(reportFile) };
+  if (reportFile !== undefined) return reportFile === "" ? "--ui-evidence needs the layout-shift report path" : { kind: "report", file: path.resolve(reportFile), ...(failureWaiver === undefined ? {} : { failureWaiver: failureWaiver.trim() }) };
   return { kind: "none" };
+}
+
+function isPinnablePath(git: Git, stampPath: string): boolean {
+  if (fs.existsSync(path.join(git.repo, stampPath))) return true;
+  const trackedPaths = git.run(["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", stampPath]).stdout.split("\0");
+  return trackedPaths.some((trackedPath) => trackedPath === stampPath || trackedPath.startsWith(`${stampPath}/`));
+}
+
+function refuseUnresolvedPaths(git: Git, paths: string[]): void {
+  const unresolvedPaths = paths.filter((stampPath) => !isPinnablePath(git, stampPath));
+  if (unresolvedPaths.length > 0) throw new Error(`no file, folder, or tracked path is named ${unresolvedPaths.join(", ")}; name each path relative to the working directory, not a pattern`);
 }
 
 function changedPathsMatching(git: Git, pathspecs: string[]): string[] {
@@ -192,7 +209,8 @@ function readLayoutShiftReport(reportFile: string): { shifts: unknown[]; screens
   try {
     const report = JSON.parse(fs.readFileSync(reportFile, "utf8"));
     const hasScreenshots = Array.isArray(report?.screenshots) && report.screenshots.length > 0 && report.screenshots.every((screenshot: unknown) => typeof screenshot === "string");
-    return Array.isArray(report?.shifts) && hasScreenshots ? report : null;
+    if (!Array.isArray(report?.shifts) || !hasScreenshots) return null;
+    return { shifts: report.shifts, screenshots: report.screenshots };
   } catch {
     return null;
   }
@@ -215,9 +233,11 @@ function uiEvidenceOutcome(git: Git, paths: string[], uiEvidence: UiEvidence): {
     return { waiverFindings: [{ severity: "LOW", file: path.relative(git.run(["rev-parse", "--show-toplevel"]).stdout.trim(), uiFiles[0] ?? ""), summary: `UI change not rendered: ${uiEvidence.reason}` }] };
   }
   if (uiEvidence.kind === "none") throw new UiEvidenceMissing("no --ui-evidence layout-shift report of the changed UI was named", uiFiles);
-  const refusal = layoutShiftReportRefusal(git.run(["rev-parse", "--show-toplevel"]).stdout.trim(), uiEvidence.file, uiFiles);
+  const repoRoot = git.run(["rev-parse", "--show-toplevel"]).stdout.trim();
+  const refusal = layoutShiftReportRefusal(repoRoot, uiEvidence.file, uiFiles);
   if (refusal !== null) throw new UiEvidenceMissing(refusal, uiFiles);
-  return { recordedEvidence: uiEvidence.file, waiverFindings: [] };
+  if (uiEvidence.failureWaiver === undefined) return { recordedEvidence: uiEvidence.file, waiverFindings: [] };
+  return { recordedEvidence: uiEvidence.file, waiverFindings: [{ severity: "LOW", file: path.relative(repoRoot, uiFiles[0] ?? ""), summary: `UI failure states not forced: ${uiEvidence.failureWaiver}` }] };
 }
 
 function readStampRows(git: Git): StampRow[] {
@@ -246,7 +266,7 @@ export function recordLandedCommit(git: Git, commit: string): void {
   fs.appendFileSync(landedFile, `${patchId}\n`);
 }
 
-function readLandedEntries(git: Git): Set<string> {
+export function readLandedEntries(git: Git): Set<string> {
   const landedFile = landedLedgerPath(git);
   return new Set(fs.existsSync(landedFile) ? fs.readFileSync(landedFile, "utf8").split("\n").filter(Boolean) : []);
 }
@@ -299,12 +319,56 @@ export class UiEvidenceMissing extends Error {
   }
 }
 
-export function writeStamp(git: Git, gate: StampGate, paths: string[], findings: StampFindings, uiEvidence: UiEvidence = { kind: "none" }): StampRow {
+export function parseReviewFile(reviewText: string): ReviewRecord {
+  const lanes = reviewText.match(/^LANES: (.+)$/m)?.[1]?.split(",").map((lane) => lane.trim()).filter(Boolean) ?? [];
+  const reviewedFindings = reviewText.split("\n").flatMap((line) => {
+    const severity = line.match(/\| severity: ([A-Z]+) \|/)?.[1];
+    const reviewer = line.match(/\| reviewer: ([^|]+?) \|/)?.[1];
+    const disposition = line.match(/\| disposition: ([A-Z]+) \|/)?.[1];
+    if (!line.startsWith("- file:") || !severity || !reviewer || !disposition) return [];
+    return [{ severity, reviewer, disposition }];
+  });
+  return { lanes, reviewedFindings };
+}
+
+export type ReviewLedgerRow = ReviewRecord & { v: 1; at: string; repo: string; commit: string; patchId: string | null };
+
+export function readReviewLedger(): ReviewLedgerRow[] {
+  const ledgerFile = reviewLedgerPath();
+  if (!fs.existsSync(ledgerFile)) return [];
+  return fs.readFileSync(ledgerFile, "utf8").split("\n").filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as ReviewLedgerRow).filter((row) => row.v === 1);
+}
+
+export function reviewLedgerPath(): string {
+  const configuredPath = process.env.REVIEW_LEDGER;
+  if (configuredPath && path.isAbsolute(configuredPath)) return configuredPath;
+  return path.join(os.homedir(), ".local", "state", "ship", "review-ledger.jsonl");
+}
+
+export function recordReviewedCommit(git: Git, commit: string, stamp: StampRow): void {
+  if (!isReviewGate(stamp.gate) || stamp.reviewedFindings === undefined) return;
+  const mainCheckoutPath = path.dirname(path.resolve(git.repo, git.commonDir()));
+  const row: ReviewLedgerRow = {
+    v: 1,
+    at: new Date().toISOString(),
+    repo: path.basename(mainCheckoutPath),
+    commit,
+    patchId: git.patchIdsByCommit(["-1", commit]).get(commit) ?? null,
+    lanes: stamp.lanes ?? [],
+    reviewedFindings: stamp.reviewedFindings,
+  };
+  const ledgerFile = reviewLedgerPath();
+  fs.mkdirSync(path.dirname(ledgerFile), { recursive: true });
+  fs.appendFileSync(ledgerFile, `${JSON.stringify(row)}\n`);
+}
+
+export function writeStamp(git: Git, gate: StampGate, paths: string[], findings: StampFindings, uiEvidence: UiEvidence = { kind: "none" }, reviewRecord?: ReviewRecord): StampRow {
   const tree = pinScopedTree(git, paths);
   if (tree === null) {
     throw new Error(`could not pin the tree over ${paths.join(", ")}`);
   }
   const { recordedEvidence, waiverFindings } = isReviewGate(gate) ? uiEvidenceOutcome(git, paths, uiEvidence) : { waiverFindings: [] };
+  if (isReviewGate(gate)) refuseUnresolvedPaths(git, paths);
   const preexistingFailures = [...findings.preexistingFailures];
   const prefix = git.run(["rev-parse", "--show-prefix"]).stdout.trim();
   const unverifiedFindings = [...findings.unverifiedFindings, ...waiverFindings];
@@ -320,6 +384,7 @@ export function writeStamp(git: Git, gate: StampGate, paths: string[], findings:
     unverifiedFindings,
     preexistingFailures,
     ...(recordedEvidence === undefined ? {} : { uiEvidence: recordedEvidence }),
+    ...reviewRecord,
   };
   const ledgerFile = stampLedgerPath(git);
   fs.mkdirSync(path.dirname(ledgerFile), { recursive: true });

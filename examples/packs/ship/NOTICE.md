@@ -1,6 +1,7 @@
 The skills, workflows, lane briefs and gate logic in this pack are adapted from
 https://github.com/johncwaters/dotfiles (ai/skills, ai/workflows, ai/agents, ai/hooks)
-at commit dd7aaa7b379ff8b9ba3dc8789a16664f73f49524, under the MIT License below.
+at commit dd7aaa7b379ff8b9ba3dc8789a16664f73f49524, and skills/landing from ai/skills/landing
+at commit dae8a68c1373f2f89502782e598cf214b0cf732a, under the MIT License below.
 
 MIT License
 

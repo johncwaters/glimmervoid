@@ -21,12 +21,13 @@ export const TRAILER_LABELS = [
   "Ticket",
 ] as const;
 
-export const REQUIRED_TRAILER_LABELS = ["Confidence", "Scope-risk"] as const;
-
 const TRAILER_VALUES: Record<string, readonly string[]> = {
   Confidence: ["high", "medium", "low"],
   "Scope-risk": ["narrow", "moderate", "broad"],
 };
+
+const MAX_NARROW_FILES = 7;
+const MAX_MODERATE_FILES = 60;
 
 const MAX_DESCRIPTION_LENGTH = 72;
 
@@ -101,11 +102,6 @@ function validateTrailers(block: string[], errors: string[]): void {
     }
     values.set(label, value.trim());
   }
-  for (const label of REQUIRED_TRAILER_LABELS) {
-    if (!values.has(label)) {
-      errors.push(`${label} trailer is required when the message carries trailers`);
-    }
-  }
   for (const [label, allowed] of Object.entries(TRAILER_VALUES)) {
     const value = values.get(label);
     if (value !== undefined && !allowed.includes(value)) {
@@ -140,4 +136,19 @@ export function validateMessage(message: string): string[] {
 
 export function normalizeMessage(message: string): string {
   return `${message.replace(/\r\n/g, "\n").replace(/\n+$/, "")}\n`;
+}
+
+function scopeRiskOf(changedFileCount: number): string {
+  if (changedFileCount <= MAX_NARROW_FILES) return "narrow";
+  return changedFileCount <= MAX_MODERATE_FILES ? "moderate" : "broad";
+}
+
+export function withGeneratedScopeRisk(message: string, changedFileCount: number): string {
+  const normalized = normalizeMessage(message);
+  const lines = normalized.trimEnd().split("\n");
+  if (lines.slice(1).every((line) => line.trim() === "")) return normalized;
+  const statedTrailers = trailerBlockLines(lines);
+  if (statedTrailers.some((stated) => stated.startsWith("Scope-risk:"))) return normalized;
+  const separator = statedTrailers.length === 0 ? [""] : [];
+  return `${[...lines, ...separator, `Scope-risk: ${scopeRiskOf(changedFileCount)}`].join("\n")}\n`;
 }

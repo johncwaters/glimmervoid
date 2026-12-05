@@ -69,6 +69,10 @@ function isNewFileStatus(statusCode: string): boolean {
   return statusCode === "??" || statusCode.includes("A");
 }
 
+export function isFollowerOwnedJournal(filePath: string): boolean {
+  return filePath.startsWith(`${COHERENCE_DIR}/`) && filePath.endsWith(".jsonl");
+}
+
 export function withNewJournalFiles(git: Git, paths: string[]): string[] {
   if (paths.length === 0) {
     return paths;
@@ -77,7 +81,7 @@ export function withNewJournalFiles(git: Git, paths: string[]): string[] {
     .statusShort([COHERENCE_DIR])
     .filter((line) => isNewFileStatus(line.slice(0, 2)))
     .map((line) => line.slice(3).trim())
-    .filter((filePath) => filePath.endsWith(".jsonl") && !paths.includes(filePath));
+    .filter((filePath) => isFollowerOwnedJournal(filePath) && !paths.includes(filePath));
   return [...paths, ...newJournalFiles];
 }
 

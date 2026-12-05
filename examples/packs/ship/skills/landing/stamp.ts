@@ -3,8 +3,10 @@ import {
   changedPathsOutside,
   EMPTY_FINDINGS,
   isStampGate,
+  parseReviewFile,
   parseStampFindings,
   releaseBranch,
+  type ReviewRecord,
   STAMP_GATES,
   type StampFindings,
   UiEvidenceMissing,
@@ -15,13 +17,14 @@ import {
   verifyStamp,
   writeStamp,
 } from "./lib/stamp.ts";
+import { resolutionsOf } from "./lib/resolutions.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readResolvedPolicy } from "./lib/visibility.ts";
 
 const UI_EVIDENCE_MISSING_EXIT_CODE = 31;
-const USAGE = `usage: stamp.ts write --gate <${STAMP_GATES.join("|")}> (--paths | --only) <path>... [--findings <file>] [--ui-evidence <layout-shift report> | --no-ui-evidence <reason>] | verify | clear | pin`;
+const USAGE = `usage: stamp.ts write --gate <${STAMP_GATES.join("|")}> (--paths | --only) <path>... [--findings <file>] [--review-file <file>] [--ui-evidence <layout-shift report> [--no-failure-states <reason>] | --no-ui-evidence <reason>] | verify | resolutions | clear | pin`;
 
 function releaseBaseRef(git: Git): string | null {
   const { mainline } = readResolvedPolicy(git);
@@ -36,19 +39,21 @@ function fail(reason: string): never {
   process.exit(2);
 }
 
-type WriteArguments = { gate: string; paths: string[]; findingsFile: string | null; refusesOtherChanges: boolean; uiEvidence: UiEvidence };
+type WriteArguments = { gate: string; paths: string[]; findingsFile: string | null; reviewFile: string | null; refusesOtherChanges: boolean; uiEvidence: UiEvidence };
 
 function parseWriteArguments(argv: string[]): WriteArguments {
-  const parsed = { gate: "", paths: [] as string[], findingsFile: null as string | null, refusesOtherChanges: false };
+  const parsed = { gate: "", paths: [] as string[], findingsFile: null as string | null, reviewFile: null as string | null, refusesOtherChanges: false };
   let reportFile: string | undefined;
   let waiverReason: string | undefined;
+  let failureWaiver: string | undefined;
   let collectingPaths = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] ?? "";
-    if (argument === "--ui-evidence" || argument === "--no-ui-evidence") {
+    if (argument === "--ui-evidence" || argument === "--no-ui-evidence" || argument === "--no-failure-states") {
       const value = argv[index + 1] ?? "";
       if (argument === "--ui-evidence") reportFile = value;
       if (argument === "--no-ui-evidence") waiverReason = value;
+      if (argument === "--no-failure-states") failureWaiver = value;
       index += 1;
       collectingPaths = false;
       continue;
@@ -69,6 +74,13 @@ function parseWriteArguments(argv: string[]): WriteArguments {
       collectingPaths = false;
       continue;
     }
+    if (argument === "--review-file") {
+      parsed.reviewFile = argv[index + 1] ?? "";
+      if (parsed.reviewFile === "") fail("--review-file takes the REVIEW_FILE path reviewing-code returned");
+      index += 1;
+      collectingPaths = false;
+      continue;
+    }
     if (argument === "--paths" || argument === "--only") {
       collectingPaths = true;
       parsed.refusesOtherChanges ||= argument === "--only";
@@ -79,7 +91,7 @@ function parseWriteArguments(argv: string[]): WriteArguments {
     }
     parsed.paths.push(argument);
   }
-  const uiEvidence = uiEvidenceFromFlags(reportFile, waiverReason);
+  const uiEvidence = uiEvidenceFromFlags(reportFile, waiverReason, failureWaiver);
   if (typeof uiEvidence === "string") {
     fail(uiEvidence);
   }
@@ -87,7 +99,7 @@ function parseWriteArguments(argv: string[]): WriteArguments {
 }
 
 function writeCommand(git: Git, argv: string[]): void {
-  const { gate, paths, findingsFile, refusesOtherChanges, uiEvidence } = parseWriteArguments(argv);
+  const { gate, paths, findingsFile, reviewFile, refusesOtherChanges, uiEvidence } = parseWriteArguments(argv);
   if (!isStampGate(gate)) {
     fail(`--gate must be one of ${STAMP_GATES.join(", ")}`);
   }
@@ -104,12 +116,13 @@ function writeCommand(git: Git, argv: string[]): void {
     }
   }
   const findings: StampFindings = findingsFile === null ? EMPTY_FINDINGS : parseStampFindings(JSON.parse(fs.readFileSync(findingsFile, "utf8")));
-  process.stdout.write(`${JSON.stringify(writeStampOrExit(git, gate, paths, findings, uiEvidence))}\n`);
+  const reviewRecord = reviewFile === null ? undefined : parseReviewFile(fs.readFileSync(reviewFile, "utf8"));
+  process.stdout.write(`${JSON.stringify(writeStampOrExit(git, gate, paths, findings, uiEvidence, reviewRecord))}\n`);
 }
 
-function writeStampOrExit(git: Git, gate: StampGate, paths: string[], findings: StampFindings, uiEvidence: UiEvidence): StampRow {
+function writeStampOrExit(git: Git, gate: StampGate, paths: string[], findings: StampFindings, uiEvidence: UiEvidence, reviewRecord: ReviewRecord | undefined): StampRow {
   try {
-    return writeStamp(git, gate, paths, findings, uiEvidence);
+    return writeStamp(git, gate, paths, findings, uiEvidence, reviewRecord);
   } catch (error) {
     if (error instanceof UiEvidenceMissing) {
       process.stderr.write(`UI_EVIDENCE_MISSING: render the changed UI in a browser and check it, then pass --no-ui-evidence <how it was checked>\n${error.message}\n`);
@@ -130,6 +143,10 @@ if (command === "verify") {
   const { profile, policy, remoteVisibility, warnings } = readResolvedPolicy(git);
   process.stdout.write(`${JSON.stringify({ ...verification, ...(profile ? { profile } : {}), ...(policy ? { policy } : {}), remoteVisibility, warnings })}\n`);
   process.exit(verification.matches ? 0 : 1);
+}
+if (command === "resolutions") {
+  process.stdout.write(`${JSON.stringify(resolutionsOf(git, releaseBaseRef(git)))}\n`);
+  process.exit(0);
 }
 if (command === "clear") {
   releaseBranch(git, releaseBaseRef(git));

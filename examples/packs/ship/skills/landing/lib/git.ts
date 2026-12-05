@@ -328,10 +328,6 @@ export class Git {
     return proc.stdout.trim();
   }
 
-  resetKeep(commit: string): GitResult {
-    return this.run(["reset", "--keep", commit]);
-  }
-
   workingTreeOid(scratchIndexPath: string): string | null {
     fs.copyFileSync(this.gitPath("index"), scratchIndexPath);
     const env = { GIT_INDEX_FILE: scratchIndexPath };
@@ -373,26 +369,8 @@ export class Git {
     return diff.stdout.split("\0").filter(Boolean);
   }
 
-  restoreWorkingTreeFrom(tree: string, paths: string[]): GitResult {
-    return this.run(["restore", `--source=${tree}`, "--worktree", "--no-overlay", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-      input: paths.map((changedPath) => `${changedPath}\0`).join(""),
-    });
-  }
-
-  resetMixed(commit: string): GitResult {
-    return this.run(["reset", "-q", "--mixed", commit]);
-  }
-
-  resetKeepIn(worktreePath: string, commit: string): GitResult {
-    return this.run(["reset", "-q", "--keep", commit], { cwd: worktreePath });
-  }
-
   updateRef(ref: string, newTip: string, expectedOldTip: string): GitResult {
     return this.run(["update-ref", ref, newTip, expectedOldTip]);
-  }
-
-  mergeFfOnlyIn(worktreePath: string, ref: string): GitResult {
-    return this.run(["merge", "--ff-only", ref], { cwd: worktreePath });
   }
 
   conflictingFilesIn(worktreePath: string): string[] {
@@ -493,10 +471,10 @@ export class Git {
 
   diffNameOnly(options: { cached?: boolean; paths?: string[] } = {}): string[] {
     if (options.cached) {
-      return nonEmptyLines(this.run(scoped(["diff", "--cached", "--name-only"], options.paths ?? [])).stdout);
+      return nonEmptyLines(this.run(scoped(["diff", "--cached", "--name-only", "--no-renames"], options.paths ?? [])).stdout);
     }
     const base = this.isHeadUnborn() ? this.emptyTreeOid() : "HEAD";
-    return nonEmptyLines(this.run(scoped(["diff", "--name-only", base], options.paths ?? [])).stdout);
+    return nonEmptyLines(this.run(scoped(["diff", "--name-only", "--no-renames", base], options.paths ?? [])).stdout);
   }
 
   // Collapsed untracked directories would hide secrets from the scope denylist.

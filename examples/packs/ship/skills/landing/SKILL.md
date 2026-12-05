@@ -32,8 +32,8 @@ a withheld landing) needs no stamp or message: after the Step 3 disclosure check
 ## Step 2: write the message
 
 Write a conventional-commit message; `node "<landing-dir>/preflight.ts" --check-message <file>`
-names each format and trailer rule it breaks without committing, so send `land.ts` only the final
-message. It does not check the Step 1 stamp mapping, so apply it yourself: `unverifiedFindings` go in `Not-tested`, which keeps `Confidence` below `high`;
+names each rule it breaks without committing, so send `land.ts` only the final
+message; it adds a missing `Scope-risk`. Map the Step 1 stamp yourself: `unverifiedFindings` go in `Not-tested`;
 `preexistingFailures` in `Constraint`; each live MEDIUM+ in the body. `Ticket: <spec-slug>/<ticket-id>`
 goes only on the commit that lands one ticket of an intent, where a resumed build reads it to find the
 tickets left.
@@ -100,8 +100,8 @@ Flags:
 Exit code carries the outcome; the JSON carries the detail and a typed `next`. Act on it:
 `proceed` continues to the next step; `done` reports; `runGate` runs `gate`, then lands again, except that with `commits` (oldest first) it passes them to the gate, which reruns `land.ts --promote` itself; `rerun` reruns `script` with the same flags once `after` is done;
 `fixAndRerun` fixes each of `items`, then reruns; `resolveConflicts` follows
-[Conflict resolution](subskills/recovery.md#conflict-resolution); `relay` passes `report` on verbatim, then continues the caller's flow; `stop` relays `report`. Report one line with the outcome, short hash, and
-message subject, then one line per finding fixed.
+[Conflict resolution](subskills/recovery.md#conflict-resolution); `relay` passes `report` on verbatim, then continues the caller's flow; `stop` relays `report`. Report one line with the outcome, short hash,
+and subject, then one per fix.
 
 Report safety-push failures from `warnings`; the outcome stays unchanged.
 
@@ -112,7 +112,8 @@ Read `policy.afterCommit`:
 - `promote`: promotion already ran inside `land.ts`. Even when asked to "just merge it
   quickly", re-run `land.ts`.
 - `pull-request`: keep the feature branch unmerged everywhere. When the disclosure check held
-  the change back, stop after reporting; a public pull request discloses it too. Otherwise
+  the change back, stop after reporting; a public pull request discloses it too. When the operator
+  or caller asked for commit-only, report the pushed branch and stop. Otherwise
   offer to open a pull request against the repository's mainline with `gh pr create`. If the
   operator declines, or the remote is not on GitHub, report the pushed branch and stop; leave merging to the PR host.
 - `unresolved`: GitHub could not say who owns the repo and no earlier answer was saved. Report

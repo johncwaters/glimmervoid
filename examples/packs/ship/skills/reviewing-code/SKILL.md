@@ -85,6 +85,7 @@ State the verdict and the count of surviving `ACTIONABLE` findings at HIGH or hi
 VERDICT: <APPROVE|APPROVE WITH NITS|REQUEST CHANGES|BLOCKED|FAILED>
 ACTIONABLE: <count>
 TRUNCATED: <lane list or "none">
+LANES: <lanes run>
 REVIEW_FILE: <path>
 
 STRUCTURED_FINDINGS:
