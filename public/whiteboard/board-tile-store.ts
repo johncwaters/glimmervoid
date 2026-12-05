@@ -75,6 +75,7 @@ interface LatestAgentChange extends AgentChip {
 
 let agentRing: AgentRing | null = null;
 const latestAgentChangeByBoardId = new Map<string, LatestAgentChange>();
+const dismissedAgentChangeAtByBoardId = new Map<string, number>();
 let agentRingTimer: ReturnType<typeof setTimeout> | null = null;
 const agentChangeListeners: ((sessionId: string, boardChange: AgentChip) => void)[] = [];
 const unshownAgentChangeBySessionId = new Map<string, AgentChip>();
@@ -188,11 +189,17 @@ function applyBoardTiles(message: ServerMessageOf<'whiteboard-tiles'>): void {
   current.backdrop = message.backdrop;
   current.version = message.version;
   dropUntrackedAgentChange(message.boardId, message.version);
+  recordLatestAgentChange(message);
   for (const tile of message.tiles) holdTile(current, tile);
   evictUnsentTiles(current, () => true);
   current.assembled = null;
   notifyTilesChanged();
   followElementCountDetail(current);
+}
+
+function recordLatestAgentChange({ boardId, version, latestAgentChange }: ServerMessageOf<'whiteboard-tiles'>): void {
+  if (!latestAgentChange || dismissedAgentChangeAtByBoardId.get(boardId) === latestAgentChange.at) return;
+  latestAgentChangeByBoardId.set(boardId, { boardId, at: latestAgentChange.at, change: latestAgentChange.change, trackedVersion: version });
 }
 
 function dropUntrackedAgentChange(boardId: string, snapshotVersion: number): void {
@@ -335,7 +342,10 @@ function latestAgentChangeOf(boardId: string): AgentChange | null {
 }
 
 function dismissAgentChange(): void {
-  if (!state || !latestAgentChangeByBoardId.delete(state.boardId)) return;
+  const dismissed = state ? latestAgentChangeByBoardId.get(state.boardId) : undefined;
+  if (!dismissed) return;
+  dismissedAgentChangeAtByBoardId.set(dismissed.boardId, dismissed.at);
+  latestAgentChangeByBoardId.delete(dismissed.boardId);
   notifyTilesChanged();
 }
 
@@ -376,6 +386,7 @@ function resendTilesView(): void {
 
 function forgetTilesOf(boardId: string): void {
   latestAgentChangeByBoardId.delete(boardId);
+  dismissedAgentChangeAtByBoardId.delete(boardId);
   if (state?.boardId !== boardId) return;
   if (sendTimer !== null) clearTimeout(sendTimer);
   sendTimer = null;

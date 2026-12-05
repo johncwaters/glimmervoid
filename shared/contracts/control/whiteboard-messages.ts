@@ -83,7 +83,7 @@ const whiteboardResultShape = {
 export const whiteboardServerVariants = [
   looseCollection('whiteboards-snapshot', { boards: z.array(BoardSummary) }),
   looseCollection('whiteboard-removed', { boardId: z.string() }),
-  looseCollection('whiteboard-tiles', { boardId: z.string(), version: z.number().int(), head: BoardHead, elementCount: z.number().int().nonnegative(), backdrop: BoardBackdrop.nullable().default(null), chrome: BoardChrome.nullable(), elementsInView: z.number().int().nonnegative().nullable().default(null), tiles: z.array(Tile) }),
+  looseCollection('whiteboard-tiles', { boardId: z.string(), version: z.number().int(), head: BoardHead, elementCount: z.number().int().nonnegative(), backdrop: BoardBackdrop.nullable().default(null), chrome: BoardChrome.nullable(), elementsInView: z.number().int().nonnegative().nullable().default(null), latestAgentChange: z.object({ at: z.number().finite(), change: AgentChange }).nullable().default(null), tiles: z.array(Tile) }),
   looseCollection('whiteboard-tile-diff', { boardId: z.string(), fromVersion: z.number().int(), toVersion: z.number().int(), head: BoardHead, elementCount: z.number().int().nonnegative(), backdrop: BoardBackdrop.nullable().default(null), diff: TileDiff }),
   looseCollection('whiteboard-agent-change', { boardId: z.string(), version: z.number().int(), at: z.number().finite(), change: AgentChange }),
   loose('whiteboard-read-result', whiteboardResultShape),

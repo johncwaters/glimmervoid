@@ -360,7 +360,7 @@ test('a dashboard viewing one region of a board past the incremental layout floo
     { op: 'set', id: 'far', fields: { place: { at: { x: 40000, y: 80 } } } },
   ] });
   assert.equal(placed.status, 200);
-  type TileFrame = { type: string; boardId?: string; version?: number; fromVersion?: number; chrome?: unknown; tiles?: { elements: { element: { id: string } }[] }[]; diff?: { changed: { element: { id: string; titleLines?: string[]; x?: number }; record?: { title?: string } }[]; removedIds: string[] }; toVersion?: number; change?: { author: { id: string }; boxes: { id: string; title: string; rect: { x: number } }[] } };
+  type TileFrame = { type: string; boardId?: string; version?: number; fromVersion?: number; chrome?: unknown; tiles?: { elements: { element: { id: string } }[] }[]; diff?: { changed: { element: { id: string; titleLines?: string[]; x?: number }; record?: { title?: string } }[]; removedIds: string[] }; toVersion?: number; change?: { author: { id: string }; boxes: { id: string; title: string; rect: { x: number } }[] }; latestAgentChange?: { at: number; change: { author: { id: string }; boxes: { id: string; title: string; rect: { x: number } }[] } } | null };
   const client = await dashboardClient(boundPort(running().server));
   const control = await openRecordingSocket<TileFrame>(client);
   const chatOnly = await openRecordingSocket<TileFrame>(await dashboardClient(boundPort(running().server)));
@@ -391,6 +391,15 @@ test('a dashboard viewing one region of a board past the incremental layout floo
     assert.deepEqual(moveDiff.diff?.changed.map((painted) => [painted.element.id, painted.element.x]), [['far', 400]]);
     await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === movedIn.body.version, 'the move agent change');
     assert.equal([...control.received, ...chatOnly.received].some((frame) => frame.type === 'whiteboard-agent-change' && frame.version === operatorDiff.toVersion), false);
+
+    const lateOpener = await openRecordingSocket<TileFrame>(await dashboardClient(boundPort(running().server)));
+    try {
+      lateOpener.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: { x: 0, y: 0, width: 1200, height: 800 }, lod: 'full', knownVersion: null }));
+      const lateTiles = await waitForMessage(lateOpener.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles of a dashboard that opens the board after the change');
+      assert.deepEqual([lateTiles.version, lateTiles.latestAgentChange?.change.author.id, lateTiles.latestAgentChange?.change.boxes.map((box) => [box.id, box.title, box.rect.x])], [movedIn.body.version, PLANNER_ID, [['far', 'Far now', 400]]]);
+    } finally {
+      await closeSocket(lateOpener.ws);
+    }
   } finally {
     await closeSocket(control.ws);
     await closeSocket(chatOnly.ws);

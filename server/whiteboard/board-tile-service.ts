@@ -45,6 +45,16 @@ interface TileSource {
   version: number;
   fetch(keys: TileKey[], withChrome: boolean, sight: TileSight): Promise<LayoutAnswer>;
   framing(answer: LayoutAnswer): BoardFraming;
+  latestAgentChange(): Promise<LatestAgentChange | null>;
+}
+
+interface LatestAgentChange {
+  at: number;
+  change: AgentChange;
+}
+
+interface TrackedAgentChange extends LatestAgentChange {
+  version: number;
 }
 
 interface BoardView {
@@ -120,6 +130,7 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
   const stateByViewer = new Map<TileViewer, ViewerState>();
   const viewerById = new Map<number, TileViewer>();
   const lastViewByBoardId = new Map<string, BoardView>();
+  const latestAgentChangeByBoardId = new Map<string, TrackedAgentChange>();
   let nextViewerId = 1;
 
   function viewerTilesOf(boardId: string): ViewerTiles[] {
@@ -142,7 +153,7 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
         viewer.send({ type: 'whiteboard-tile-diff', boardId, fromVersion: message.fromVersion, toVersion: version, head, elementCount, backdrop, diff: message.diff });
         continue;
       }
-      viewer.send({ type: 'whiteboard-tiles', boardId, version, head, elementCount, backdrop, chrome: message.chrome, elementsInView: null, tiles: message.tiles });
+      viewer.send({ type: 'whiteboard-tiles', boardId, version, head, elementCount, backdrop, chrome: message.chrome, elementsInView: null, latestAgentChange: null, tiles: message.tiles });
     }
   }
 
@@ -164,7 +175,7 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
     stateByViewer.set(viewer, { viewerId, boardId: request.boardId, version: source.version, heldKeys: wantedKeys });
     if (isInSync && missingKeys.length === 0) return true;
     const sight = request.scale === null ? null : { view: request.view, scale: request.scale };
-    const answer = await source.fetch(missingKeys, !isInSync, sight);
+    const [answer, latestAgentChange] = await Promise.all([source.fetch(missingKeys, !isInSync, sight), isInSync ? null : source.latestAgentChange()]);
     if (answer.openSteps) openSteps?.addWorkerSteps(answer.openSteps);
     if (answer.isCacheMiss) {
       forgetViewer(viewer);
@@ -175,7 +186,7 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
     if (viewerState?.boardId !== request.boardId) return true;
     const tiles = answer.tiles ?? [];
     if (tiles.length < missingKeys.length) viewerState.heldKeys = [];
-    viewer.send({ type: 'whiteboard-tiles', boardId: request.boardId, version: source.version, ...source.framing(answer), chrome: answer.chrome ?? null, elementsInView: answer.elementsInView ?? null, tiles });
+    viewer.send({ type: 'whiteboard-tiles', boardId: request.boardId, version: source.version, ...source.framing(answer), chrome: answer.chrome ?? null, elementsInView: answer.elementsInView ?? null, latestAgentChange, tiles });
     openSteps?.mark('tiles sent');
     return true;
   }
@@ -185,6 +196,7 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
       version: board.version,
       fetch: (keys, withChrome, sight) => layouts.ask(board, { kind: 'tiles', boardId: board.id, keys, withChrome, sight }),
       framing: () => headOf(board),
+      latestAgentChange: () => latestAgentChangeOf(board, true),
     };
   }
 
@@ -194,7 +206,33 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
       version: board.version,
       fetch: (keys, withChrome, sight) => layouts.cachedTiles(board.id, board, keys, withChrome, sight),
       framing: (answer) => ({ head, elementCount: answer.elementCount ?? 0, backdrop: backdropOfBoard(board) }),
+      latestAgentChange: () => latestAgentChangeOf(board, false),
     };
+  }
+
+  async function latestAgentChangeOf(board: Board, canRelocate: boolean): Promise<LatestAgentChange | null> {
+    const tracked = latestAgentChangeByBoardId.get(board.id);
+    if (!tracked) return null;
+    if (tracked.version === board.version) return { at: tracked.at, change: tracked.change };
+    if (!canRelocate) return null;
+    const pins = await pinPositionsOf(board, tracked.change.boxes.map((box) => box.id)).catch((error: unknown) => {
+      logger.warn(`[whiteboard] board ${board.id} could not locate its latest agent change: ${errorMessage(error)}`);
+      return null;
+    });
+    if (!pins) return null;
+    const current = latestAgentChangeByBoardId.get(board.id);
+    if (current !== tracked) return current?.version === board.version ? { at: current.at, change: current.change } : null;
+    const boxes = tracked.change.boxes.flatMap((box) => {
+      const laidOut = pins.laidOutBoxOf(box.id);
+      return laidOut ? [{ ...box, rect: { x: laidOut.x, y: laidOut.y, width: laidOut.width, height: laidOut.height } }] : [];
+    });
+    if (boxes.length === 0) {
+      latestAgentChangeByBoardId.delete(board.id);
+      return null;
+    }
+    const relocated = { at: tracked.at, version: board.version, change: { ...tracked.change, boxes } };
+    latestAgentChangeByBoardId.set(board.id, relocated);
+    return { at: relocated.at, change: relocated.change };
   }
 
   async function agentChangeOf(board: Board, changes: readonly ChangedElement[], author: Author | null): Promise<AgentChange | null> {
@@ -214,7 +252,10 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
       logger.warn(`[whiteboard] board ${board.id} could not locate the boxes an agent changed: ${errorMessage(error)}`);
       return null;
     });
-    if (agentChange) broadcastAgentChange({ type: 'whiteboard-agent-change', boardId: board.id, version: board.version, at: clock.nowMs(), change: agentChange });
+    if (!agentChange) return;
+    const at = clock.nowMs();
+    latestAgentChangeByBoardId.set(board.id, { at, version: board.version, change: agentChange });
+    broadcastAgentChange({ type: 'whiteboard-agent-change', boardId: board.id, version: board.version, at, change: agentChange });
   }
 
   async function advance(board: Board, changes: readonly ChangedElement[] | null, author: Author | null): Promise<LayoutSummary | null> {
@@ -234,6 +275,7 @@ function createBoardTileService({ boardOf, unloadedBoardOf, layoutCachePath, log
 
   function forgetBoard(boardId: string): void {
     layouts.forget(boardId);
+    latestAgentChangeByBoardId.delete(boardId);
     for (const [viewer, state] of stateByViewer) {
       if (state.boardId !== boardId) continue;
       stateByViewer.delete(viewer);
