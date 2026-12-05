@@ -51,6 +51,18 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     fileOnlyReason: 'Set by dragging sessions in the sidebar, or pressing and holding them on the phone Board.', ...FILE_ONLY,
   },
   {
+    id: 'file-split-boards', path: 'splitBoards', title: 'Boards beside sessions', group: 'machine-sessions',
+    description: 'Boards shown beside a session in the sidebar on every device, as session id and board id pairs.',
+    control: 'json', keywords: ['sidebar', 'rail', 'board', 'split', 'beside'], defaultValue: [], takesEffect: 'now',
+    fileOnlyReason: 'Set when a session connects to a board, or by dropping a board onto a session in the sidebar.', ...FILE_ONLY,
+  },
+  {
+    id: 'file-split-shells', path: 'splitShells', title: 'Shells beside sessions', group: 'machine-sessions',
+    description: 'Shells shown beside a session in the sidebar on every device, as session id and shell id pairs.',
+    control: 'json', keywords: ['sidebar', 'rail', 'shell', 'terminal', 'split', 'beside'], defaultValue: [], takesEffect: 'now',
+    fileOnlyReason: 'Set by dropping a shell onto a session in the sidebar.', ...FILE_ONLY,
+  },
+  {
     id: 'file-operator-timezone', path: 'operatorTimezone', title: 'Operator timezone', group: 'machine-sessions',
     description: 'Timezone that wake times, day boundaries and shown times use; until a dashboard reports one, the machine timezone.',
     control: 'text', keywords: ['timezone', 'time zone', 'clock', 'wake', 'day'], defaultValue: null, nullable: true, takesEffect: 'now',

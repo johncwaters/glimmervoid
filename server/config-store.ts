@@ -343,6 +343,8 @@ function createConfigStore({
       operatorTimezone: config.operatorTimezone ?? DEFAULT_CONFIG.operatorTimezone,
       sessionOrder: config.sessionOrder ?? DEFAULT_CONFIG.sessionOrder,
       hiddenAgents: config.hiddenAgents ?? DEFAULT_CONFIG.hiddenAgents,
+      splitBoards: config.splitBoards ?? DEFAULT_CONFIG.splitBoards,
+      splitShells: config.splitShells ?? DEFAULT_CONFIG.splitShells,
       telemetry: pickBlock('telemetry', { ...DEFAULT_CONFIG.telemetry, ...config.telemetry }),
       vault: pickBlock('vault', { ...DEFAULT_CONFIG.vault, ...config.vault, manager: vaultManagerOf(config.vault) }),
       telemetryForcedOff: isTelemetryForcedOff(process.env),

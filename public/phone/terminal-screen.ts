@@ -13,6 +13,10 @@ import { onSessionTick, sessionElapsedText } from '../session-card/session-tick.
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { sendTerminalInput } from '../session-card/terminal-input.ts';
 import { createSessionPageButtons } from '../page-registry.ts';
+import { splitBoardIdOf } from '../focus-view/focus-view.ts';
+import { boardsConnectedTo, onBoardListChanged } from '../whiteboard/board-store.ts';
+import { openBoardForSession } from '../whiteboard/board-chips.ts';
+import { onSettingsPayloadChanged } from '../state/collections/settings.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import { resetClockText } from '../usage-limit-text.ts';
@@ -23,7 +27,7 @@ import { mountTerminalScreen } from './TerminalScreen.tsx';
 import type { TerminalChromeState } from './TerminalScreen.tsx';
 
 export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
-  const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null, keyStatusText: '' });
+  const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null, keyStatusText: '', shownBoardId: null });
   const setKeyStatusText = (text: string) => { chrome.update((current) => ({ ...current, keyStatusText: text })); };
   const { element: keyStrip, takeModifiedCharacter, setKeyboardOpen, setContext: setStripContext } = createMobileKeyStrip({
     send: sendToShownTerminal,
@@ -34,11 +38,14 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     runTextAction: runTerminalTextAction,
   });
   const pageButtons = createSessionPageButtons({ style: 'phone' });
+  onBoardListChanged(paintBoardButton);
+  onSettingsPayloadChanged(paintBoardButton);
   const { screen, topBar, badge, nameHost, titleHost, actionSlot, cardSlot } = mountTerminalScreen({
     state: chrome,
     pageButtons: pageButtons.element,
     keyStrip,
     onBack: () => onBack?.(),
+    onOpenBoard: (boardId) => { if (shownId) openBoardForSession(boardId, shownId); },
     onCardSlotFocusChange: syncKeyboardOpen,
   });
   const nameField = mountSessionName(nameHost, '', { className: 'phone-terminal-name', beginEdit: () => (shownId ? beginRename(shownId, { returnsFocusToTerminal: false }) : null) });
@@ -165,12 +172,23 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     ui?._resetSoftKeyboardBuffer?.();
   }, true);
 
+  function boardIdOfShownSession(): string | null {
+    if (!shownId) return null;
+    return splitBoardIdOf(shownId) ?? boardsConnectedTo(shownId)[0]?.id ?? null;
+  }
+
+  function paintBoardButton() {
+    const shownBoardId = boardIdOfShownSession();
+    chrome.update((current) => (current.shownBoardId === shownBoardId ? current : { ...current, shownBoardId }));
+  }
+
   function paint() {
     const ui = shownId ? sessionUIs.get(shownId) : null;
     const hasSession = !!ui;
     keyStrip.hidden = !hasSession;
     pageButtons.element.hidden = !hasSession;
     pageButtons.showSession(hasSession ? shownId : null);
+    paintBoardButton();
     syncKeyboardOpen();
     if (!hasSession) {
       chrome.update((current) => ({ ...current, shownSession: null }));

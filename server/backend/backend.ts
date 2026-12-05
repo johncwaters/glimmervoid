@@ -10,6 +10,7 @@ import { customAgentFingerprint, resolveAdapter, setCustomAgents } from '../../s
 import type { Session } from '../../session/sessions.ts';
 import type { HintedCommand } from '../../session/core/session-routes.ts';
 import { ABORT_CONFIG_SAVE, createConfigStore, DEFAULT_CONFIG, generateProjectId, ensureProjectIds, glimmervoidHomeDir, resolveConfigPath } from '../config-store.ts';
+import { configNamesSession, configWithoutSession } from '../core/forget-session-core.ts';
 import { reconcileOwnedPaths } from '../owned-paths-ledger.ts';
 import type { GlimmervoidConfig } from '../config-store.ts';
 import { createLifecycle } from '../server-lifecycle.ts';
@@ -357,14 +358,14 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     isViewerConnected,
   } = webSockets;
   function forgetSessionInSavedOrder(sessionId: string) {
-    if (!config.sessionOrder?.includes(sessionId)) return;
+    if (!configNamesSession(config, sessionId)) return;
     configStore.saveAsync((savedConfig) => {
-      if (!savedConfig.sessionOrder?.includes(sessionId)) return ABORT_CONFIG_SAVE;
-      savedConfig.sessionOrder = savedConfig.sessionOrder.filter((id) => id !== sessionId);
+      if (!configNamesSession(savedConfig, sessionId)) return ABORT_CONFIG_SAVE;
+      Object.assign(savedConfig, configWithoutSession(savedConfig, sessionId));
       return undefined;
     })
-      .then((saved) => { if (saved) config.sessionOrder = saved.sessionOrder; })
-      .catch((error: unknown) => console.warn(`[config] Failed to drop a removed session from sessionOrder: ${errorMessage(error)}`));
+      .then((saved) => { if (saved) Object.assign(config, configWithoutSession(saved, sessionId)); })
+      .catch((error: unknown) => console.warn(`[config] Failed to drop a removed session from sessionOrder and pairings: ${errorMessage(error)}`));
   }
   broadcastControl = (message) => {
     broadcastControlFromWebSockets(message);

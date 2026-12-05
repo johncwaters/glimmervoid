@@ -1,5 +1,6 @@
 import { DEFAULT_BRANCH_GC_PREFIXES } from '../core/branch-gc-core.ts';
 import type { AcpAgentDeclaration, CustomAgentDeclaration } from '../../shared/contracts/index.ts';
+import type { SplitBoardPair, SplitShellPair } from '../../shared/contracts/browser-config.ts';
 import { DEFAULT_WORKFLOW_MAX_CONCURRENT_SESSIONS } from '../../shared/contracts/workflows.ts';
 import type { WorkflowRule } from '../../shared/contracts/workflows.ts';
 import { DEFAULT_SESSION_MEMORY_RESERVE_MB } from '../core/memory-admission-core.ts';
@@ -15,6 +16,8 @@ const DEFAULT_CONFIG = {
   operatorTimezone: null as string | null,
   sessionOrder: [] as string[],
   hiddenAgents: [] as string[],
+  splitBoards: [] as SplitBoardPair[],
+  splitShells: [] as SplitShellPair[],
 
   sessionMemoryReserveMB: DEFAULT_SESSION_MEMORY_RESERVE_MB,
 

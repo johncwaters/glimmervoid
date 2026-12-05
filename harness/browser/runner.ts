@@ -1750,7 +1750,8 @@ export async function runCase({
         const boardId = await createBoardOverControl(viewer.page, 'Rail parity board');
         await controlReplyOf(viewer.page, 'whiteboard-connect', { boardId, sessionId });
       };
-      return passedOutcome('rail-parity', await writeRailParity({ page: viewer.page, sessionId, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key), connectBoard }));
+      const createBoard = async (title: string) => { await createBoardOverControl(viewer.page, title); };
+      return passedOutcome('rail-parity', await writeRailParity({ page: viewer.page, sessionId, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key), connectBoard, createBoard }));
     }
     if (step.kind === 'assert-card-chrome') return passedOutcome('card-chrome', await verifyCardChrome({ page: viewer.page, faults: viewer.controlFaults, sessionId, shotPrefix: path.join(artifacts.shotsDir, key) }));
     if (step.kind === 'assert-pane-layout') return passedOutcome('pane-layout', await verifyPaneLayout({ page: viewer.page, sessionId, projectDirectory, shotPrefix: path.join(artifacts.shotsDir, key) }));

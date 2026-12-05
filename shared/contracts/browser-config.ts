@@ -8,6 +8,11 @@ import type { SettingsRange } from '../settings-ranges.ts';
 import { USAGE_BUDGET_KEYS } from '../usage-config.ts';
 import { WorkflowsSettings } from './workflows.ts';
 import { PrFlowsSettings } from './pr-flows.ts';
+
+export const SplitBoardPair = z.object({ sessionId: z.string(), boardId: z.string() });
+export type SplitBoardPair = z.infer<typeof SplitBoardPair>;
+export const SplitShellPair = z.object({ sessionId: z.string(), shellId: z.string() });
+export type SplitShellPair = z.infer<typeof SplitShellPair>;
 import { repoParts } from './github-ids.ts';
 import { SKILL_NAME_RE } from './community.ts';
 import { isKnownTimezone } from '../clock.ts';
@@ -245,6 +250,8 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   operatorTimezone: z.string({ error: 'operatorTimezone must be a timezone name' }).refine(isKnownTimezone, { error: 'operatorTimezone must be a known timezone name, such as Europe/Berlin' }).nullable().optional(),
   sessionOrder: z.array(z.string({ error: 'sessionOrder must be an array of session ids' }), { error: 'sessionOrder must be an array of session ids' }).optional(),
   hiddenAgents: z.array(z.string({ error: 'hiddenAgents must be an array of agent ids' }), { error: 'hiddenAgents must be an array of agent ids' }).optional(),
+  splitBoards: z.array(SplitBoardPair, { error: 'splitBoards must be an array of { sessionId, boardId }' }).optional(),
+  splitShells: z.array(SplitShellPair, { error: 'splitShells must be an array of { sessionId, shellId }' }).optional(),
   saneYolo: optionalBoolean('saneYolo'),
   saneYoloUnreadablePaths: absoluteOrHomePathList('saneYoloUnreadablePaths', isAbsolutePath),
   sandboxAllowedHosts: sandboxHostList('sandboxAllowedHosts'),

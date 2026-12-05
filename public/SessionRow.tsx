@@ -73,7 +73,8 @@ interface SessionEntryView {
   key: string;
   source: SessionRowSource;
   isFocused: boolean;
-  rail: { isViewed: boolean; split: SessionRowSplit } | null;
+  rail: { isViewed: boolean } | null;
+  split: SessionRowSplit | null;
 }
 
 export type SessionRowView = SessionEntryView | BoardRowView | PillRowView;
@@ -188,7 +189,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   const sessionId = () => source()?.sessionId ?? null;
   const railPlacement = () => (props.view.variant === 'session' ? props.view.rail : null);
   const isRailRow = () => props.view.variant === 'board' || railPlacement() !== null;
-  const split = () => railPlacement()?.split ?? null;
+  const split = () => (props.view.variant === 'session' ? props.view.split : null);
   const splitBoard = () => split()?.board ?? null;
   const splitShell = () => split()?.shell ?? null;
   const isSplit = createMemo(() => splitBoard() !== null || splitShell() !== null);
@@ -273,8 +274,8 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
       data-merge={source()?.mergeStatus}
       data-attention-head={display().isAttentionHead ? '' : undefined}
       aria-label={display().accessibleLabel}
-      data-split={railPlacement() && isSplit() ? '' : undefined}
-      data-active-pane={railPlacement() ? split()?.activePane ?? '' : undefined}
+      data-split={isSplit() ? '' : undefined}
+      data-active-pane={split()?.activePane ?? undefined}
       data-split-board-id={splitBoardId() ?? undefined}
       onClick={(event) => props.onPress(event)}
     >

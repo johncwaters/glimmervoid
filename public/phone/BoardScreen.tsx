@@ -1,4 +1,4 @@
-import { For } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import { RosterGroupHeader } from '../focus-view/RosterGroupHeader.tsx';
@@ -7,12 +7,12 @@ import type { createSyncedSignal } from '../ui/store-signal.ts';
 import { SessionRow } from '../SessionRow.tsx';
 import type { SessionRowView } from '../SessionRow.tsx';
 
-type BoardGroupView = { header: RosterGroupHeaderModel; items: SessionRowView[] };
+type BoardGroupView = { header: RosterGroupHeaderModel; items: SessionRowView[]; boards: SessionRowView[]; archivedBoards: SessionRowView[] };
 
 type BoardRowEvents = {
-  onPress: (sessionId: string) => void;
-  onRemove: (sessionId: string) => void;
-  onUndoRemove: (sessionId: string) => void;
+  onPress: (view: SessionRowView, event: MouseEvent) => void;
+  onRemove: (view: SessionRowView) => void;
+  onUndoRemove: (view: SessionRowView) => void;
   onRowMounted: (sessionId: string, row: HTMLButtonElement) => void;
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
 };
@@ -32,6 +32,20 @@ function withSessionIdOf(view: SessionRowView, act: (sessionId: string) => void)
 
 type BoardScreenSlots = { screen: HTMLElement; topBar: HTMLElement; list: HTMLElement; empty: HTMLElement };
 
+function BoardRow(props: { view: SessionRowView; rows: BoardRowEvents }): JSX.Element {
+  return (
+    <SessionRow
+      view={props.view}
+      itemTag="li"
+      onPress={(event) => props.rows.onPress(props.view, event)}
+      onRemove={() => props.rows.onRemove(props.view)}
+      onUndoRemove={() => props.rows.onUndoRemove(props.view)}
+      rowRef={(row) => withSessionIdOf(props.view, (sessionId) => props.rows.onRowMounted(sessionId, row))}
+      itemRef={(item) => withSessionIdOf(props.view, (sessionId) => props.rows.onItemMounted(sessionId, item))}
+    />
+  );
+}
+
 function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots> }): JSX.Element {
   const groups = () => props.state.read().groups;
   const hasGroups = () => groups().length > 0;
@@ -46,19 +60,22 @@ function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots
               <RosterGroupHeader group={group().header} onAdd={props.onAdd} />
               <ul class="phone-board-group-rows" aria-label={`${group().header.label} sessions`}>
                 <For each={group().items} keyed={(view) => view.key}>
-                  {(view) => (
-                    <SessionRow
-                      view={view()}
-                      itemTag="li"
-                      onPress={() => withSessionIdOf(view(), props.rows.onPress)}
-                      onRemove={() => withSessionIdOf(view(), props.rows.onRemove)}
-                      onUndoRemove={() => withSessionIdOf(view(), props.rows.onUndoRemove)}
-                      rowRef={(row) => withSessionIdOf(view(), (sessionId) => props.rows.onRowMounted(sessionId, row))}
-                      itemRef={(item) => withSessionIdOf(view(), (sessionId) => props.rows.onItemMounted(sessionId, item))}
-                    />
-                  )}
+                  {(view) => <BoardRow view={view()} rows={props.rows} />}
+                </For>
+                <For each={group().boards} keyed={(view) => view.key}>
+                  {(view) => <BoardRow view={view()} rows={props.rows} />}
                 </For>
               </ul>
+              <Show when={group().archivedBoards.length > 0}>
+                <details class="focus-board-archive phone-board-archive">
+                  <summary class="focus-board-archive-summary">Archived</summary>
+                  <ul class="phone-board-group-rows" aria-label={`${group().header.label} archived boards`}>
+                    <For each={group().archivedBoards} keyed={(view) => view.key}>
+                      {(view) => <BoardRow view={view()} rows={props.rows} />}
+                    </For>
+                  </ul>
+                </details>
+              </Show>
             </section>
           )}
         </For>

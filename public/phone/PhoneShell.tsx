@@ -8,7 +8,7 @@ import type { createSyncedSignal } from '../ui/store-signal.ts';
 
 type DotAttention = string | boolean;
 
-type PhoneShellPanel = { id: string; label: string; iconPath: string; iconUrl: string | null; isNavScreen: boolean };
+type PhoneShellPanel = { id: string; label: string; iconPath: string; iconUrl: string | null; isHidden: boolean };
 
 type PhoneShellView = {
   screenId: string | null;
@@ -19,7 +19,7 @@ type PhoneShellView = {
   panels: readonly PhoneShellPanel[];
 };
 
-type PhoneNavButton = { id: string; label: string; iconPath: string; iconUrl?: string | null; dot: 'focus' | 'none' | 'attention' };
+type PhoneNavButton = { id: string; label: string; iconPath: string; iconUrl?: string | null; dot: 'focus' | 'none' };
 
 type PhoneShellScreen = { id: string; label: string; content: 'page' | 'panel' | HTMLElement };
 
@@ -56,19 +56,13 @@ function NavButtonContent(props: { label: string; iconPath: string; iconUrl?: st
 function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> & Pick<PhoneShellSlots, 'mountById' | 'barSlotById'> }): JSX.Element {
   const view = () => props.state.read();
   const isUnavailable = (screenId: string) => view().unavailableIds.includes(screenId);
-  const navPanels = () => view().panels.filter((panel) => panel.isNavScreen);
-  const menuPanels = () => view().panels.filter((panel) => !panel.isNavScreen);
-  const panelButtonOf = (panel: PhoneShellPanel): PhoneNavButton => ({ id: panel.id, label: panel.label, iconPath: panel.iconPath, iconUrl: panel.iconUrl, dot: 'attention' });
+  const menuPanels = () => view().panels.filter((panel) => !panel.isHidden);
   const rootScreenId = () => {
     const screenId = view().screenId;
     return screenId === null ? null : props.rootScreenOf(screenId);
   };
   const attentionOf = (screenId: string): DotAttention => (isUnavailable(screenId) ? false : view().attentionById[screenId] || false);
-  const dotOf = (button: PhoneNavButton): DotAttention => {
-    if (button.dot === 'focus') return view().isFocusDotShown;
-    if (button.dot === 'none') return false;
-    return attentionOf(button.id);
-  };
+  const dotOf = (button: PhoneNavButton): DotAttention => button.dot === 'focus' && view().isFocusDotShown;
   const moreDot = () => pickStrongestAttention(menuPanels().filter((panel) => !isUnavailable(panel.id)).map((panel) => attentionOf(panel.id)));
   const screenContent = (screen: PhoneShellScreen): JSX.Element => {
     if (screen.content instanceof HTMLElement) return screen.content;
@@ -110,9 +104,6 @@ function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> &
       <nav class="phone-nav" aria-label="Screens">
         <For each={props.navButtons}>
           {(button) => <NavItem button={button} />}
-        </For>
-        <For each={navPanels()}>
-          {(panel) => <NavItem button={panelButtonOf(panel)} />}
         </For>
         <Pressable
           ref={(element) => { props.slots.moreButton = element; }}

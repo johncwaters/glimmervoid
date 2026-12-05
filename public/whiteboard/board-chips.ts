@@ -10,7 +10,7 @@ export function setBoardsViewOpener(open: () => void): void {
   openBoardsView = open;
 }
 
-function openBoardForSession(boardId: string, sessionId: string | null): void {
+export function openBoardForSession(boardId: string, sessionId: string | null): void {
   requestOpenBoard(boardId, sessionId);
   openBoardsView();
 }

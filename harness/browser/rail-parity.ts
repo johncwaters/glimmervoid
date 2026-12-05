@@ -699,9 +699,63 @@ export interface RailParityOptions {
   isPhone: boolean;
   shotPrefix: string;
   connectBoard: () => Promise<void>;
+  createBoard: (title: string) => Promise<void>;
 }
 
-export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, connectBoard }: RailParityOptions): Promise<string> {
+const PHONE_SHELL_FIXTURE_ID = 'rail-fixture-11';
+const STANDALONE_BOARD_TITLE = 'Phone list board';
+
+async function saveShellSplits(page: Page, splitShells: { sessionId: string; shellId: string }[]): Promise<void> {
+  await page.evaluate(async ({ pairs, updateUrl }) => {
+    const update = await import(updateUrl) as { default: (input: { settings: { splitShells: typeof pairs } }) => Promise<unknown> };
+    await update.default({ settings: { splitShells: pairs } });
+  }, { pairs: splitShells, updateUrl: UPDATE_SETTINGS_MODULE_URL });
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function phoneListReading(page: Page, realSessionId: string) {
+  return page.evaluate(({ realId, shellId, boardTitle }) => {
+    const list = document.querySelector('.phone-board');
+    const realRow = list?.querySelector(`.session-row[data-id="${realId}"]`);
+    return {
+      isShellOwnRow: !!list?.querySelector(`.session-row[data-id="${shellId}"]`),
+      shellMemberId: realRow?.querySelector<HTMLElement>('[data-member="shell"]')?.dataset.memberId ?? null,
+      boardMemberId: realRow?.querySelector<HTMLElement>('[data-member="board"]')?.dataset.memberId ?? null,
+      standaloneBoardId: [...(list?.querySelectorAll<HTMLElement>('.session-row[data-board-id]') ?? [])].find((row) => row.textContent?.includes(boardTitle))?.dataset.boardId ?? null,
+    };
+  }, { realId: realSessionId, shellId: PHONE_SHELL_FIXTURE_ID, boardTitle: STANDALONE_BOARD_TITLE });
+}
+
+async function probePhoneMatchesRail(page: Page, realSessionId: string, connectBoard: () => Promise<void>, createBoard: (title: string) => Promise<void>, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
+  await connectBoard();
+  await createBoard(STANDALONE_BOARD_TITLE);
+  await saveShellSplits(page, [{ sessionId: realSessionId, shellId: PHONE_SHELL_FIXTURE_ID }]);
+  await returnToPhoneBoard(page);
+  const listed = await phoneListReading(page, realSessionId);
+  assert.equal(listed.isShellOwnRow, false, 'a shell attached beside a session folds into that session row on the phone, as on desktop');
+  assert.equal(listed.shellMemberId, PHONE_SHELL_FIXTURE_ID, 'the attached shell shows as a member of its session row on the phone');
+  assert.ok(listed.boardMemberId, 'the board a session connected to shows as a member of its session row on the phone');
+  assert.ok(listed.standaloneBoardId, 'a board beside no session shows as its own row on the phone');
+  await shot('phone-matches-rail');
+  await page.locator(`.phone-board .session-row[data-board-id="${listed.standaloneBoardId}"]`).click();
+  await page.waitForTimeout(SETTLE_MS);
+  const screenAfterBoardTap = await shownPhoneScreen(page);
+  assert.equal(screenAfterBoardTap, 'boards', 'tapping a board row on the phone opens that board');
+  await returnToPhoneBoard(page);
+  await page.locator(`.phone-board .session-row[data-id="${realSessionId}"] [data-member="shell"]`).click();
+  await page.waitForTimeout(SETTLE_MS);
+  const screenAfterShellTap = await shownPhoneScreen(page);
+  assert.equal(screenAfterShellTap, 'terminal', 'tapping the attached shell on the phone opens it in Terminal');
+  await returnToPhoneBoard(page);
+  await page.locator(`.phone-board .session-row[data-id="${realSessionId}"] .session-row-name`).click();
+  await page.locator('section.phone-screen[data-screen="terminal"] [data-action="open-session-board"]').waitFor({ state: 'visible' });
+  await shot('phone-terminal-board-button');
+  await saveShellSplits(page, []);
+  await returnToPhoneBoard(page);
+  return { listed, screenAfterBoardTap, screenAfterShellTap };
+}
+
+export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, connectBoard, createBoard }: RailParityOptions): Promise<string> {
   const hasMoveBefore = await removeMoveBeforeWhenAsked(page);
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
   await page.addStyleTag({ content: FROZEN_MOTION_STYLE });
@@ -736,6 +790,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
     await shot('twelve-sessions');
     assert.deepEqual(await listMarkupFaults(page, isPhone), [], 'phone Board rows are li in a ul with no roles, flush with the list; the rail listbox holds no li');
     if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
+    if (isPhone) recorded.phoneMatchesRail = await probePhoneMatchesRail(page, sessionId, connectBoard, createBoard, shot);
     if (!isPhone) {
       recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
       recorded.fold = await probeFold(page, shot);

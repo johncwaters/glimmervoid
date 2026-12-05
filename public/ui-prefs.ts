@@ -32,8 +32,6 @@ interface UiPrefs {
   boardInspectMoreOpen: boolean;
   railFoldedProjectKeys: string[];
   focusLayout: FocusLayout;
-  splitBoardBySession: SplitBoardBySession;
-  splitShellBySession: SplitBoardBySession;
   prsQueueWidth: number | null;
   reviewsLayout: ReviewsLayout;
   reviewsBoardDetailWidth: number | null;
@@ -90,8 +88,6 @@ const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   boardInspectMoreOpen: asBoolean(false),
   railFoldedProjectKeys: asStringList,
   focusLayout: parseFocusLayout,
-  splitBoardBySession: parseSplitBoardBySession,
-  splitShellBySession: parseSplitShellBySession,
   prsQueueWidth: asNullableNumber,
   reviewsLayout: (value: unknown): ReviewsLayout => (value === 'list' ? 'list' : 'board'),
   reviewsBoardDetailWidth: asNullableNumber,
@@ -130,10 +126,17 @@ function read<Key extends keyof UiPrefs>(key: Key): UiPrefs[Key] {
   return load()[key];
 }
 
+const SPLIT_KEYS_SAVED_BEFORE_SERVER_SETTINGS = ['splitBoardBySession', 'splitShellBySession'];
+
+function storedSplitEntriesOf(stored: Record<string, unknown> | null) {
+  if (!stored) return {};
+  return Object.fromEntries(SPLIT_KEYS_SAVED_BEFORE_SERVER_SETTINGS.filter((key) => key in stored).map((key) => [key, stored[key]]));
+}
+
 function write<Key extends keyof UiPrefs>(key: Key, value: unknown) {
   const prefs = load();
   normalizeInto(prefs, key, value);
-  setJSON(STORAGE_KEY, prefs);
+  setJSON(STORAGE_KEY, { ...storedSplitEntriesOf(getJSON<Record<string, unknown>>(STORAGE_KEY, {})), ...prefs });
 }
 
 export const isSoundEnabled = () => read('soundEnabled');
@@ -182,10 +185,16 @@ export const setRailFoldedProjectKeys = (projectKeys: readonly string[]) => writ
 
 export const getFocusLayout = () => read('focusLayout');
 export const setFocusLayout = (layout: FocusLayout) => write('focusLayout', layout);
-export const getSplitBoardBySession = () => read('splitBoardBySession');
-export const setSplitBoardBySession = (splits: SplitBoardBySession) => write('splitBoardBySession', splits);
-export const getSplitShellBySession = () => read('splitShellBySession');
-export const setSplitShellBySession = (splits: SplitBoardBySession) => write('splitShellBySession', splits);
+
+export function splitsSavedInThisBrowser(): { boards: SplitBoardBySession; shells: SplitBoardBySession } {
+  const stored = getJSON<Record<string, unknown>>(STORAGE_KEY, {});
+  return { boards: parseSplitBoardBySession(stored?.splitBoardBySession), shells: parseSplitShellBySession(stored?.splitShellBySession) };
+}
+
+export function forgetSplitsSavedInThisBrowser() {
+  if (Object.keys(storedSplitEntriesOf(getJSON<Record<string, unknown>>(STORAGE_KEY, {}))).length === 0) return;
+  setJSON(STORAGE_KEY, load());
+}
 
 export const getPrsQueueWidth = () => read('prsQueueWidth');
 export const setPrsQueueWidth = (px: number | null) => write('prsQueueWidth', px);
