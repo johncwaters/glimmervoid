@@ -43,7 +43,7 @@ function createProbeOps(context: GitWorkspaceContext, origin: OriginOps) {
   }
 
   async function hasUnmergedWorkBody({ projectPath, workspace, integrationBranch, configuredIntegrationBranch }: WorktreeArgs): Promise<boolean> {
-    if (!workspace || !workspace.isGit || !workspace.cwd || !workspace.branch) return true;
+    if (!workspace?.isGit || !workspace.cwd || !workspace.branch) return true;
     const { dirty, ahead } = await probeWorktreeWork({
       projectPath, cwd: workspace.cwd, branch: workspace.branch,
       integrationBranch: integrationBranch || workspace.base,
@@ -51,7 +51,7 @@ function createProbeOps(context: GitWorkspaceContext, origin: OriginOps) {
     });
     if (!dirty.ok) return true;
     if (isDirtyResult(dirty)) return true;
-    if (!ahead || !ahead.ok) return true;
+    if (!ahead?.ok) return true;
     return hasWorkFrom(dirty, ahead);
   }
 

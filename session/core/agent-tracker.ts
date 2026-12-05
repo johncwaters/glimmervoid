@@ -180,7 +180,7 @@ function declaredActiveCount(
   let teammateCount = 0;
   for (const entry of entries) {
     const entryAgeMs = typeof ageMs === 'function' ? ageMs(entry) : ageMs;
-    if (entry.id && idleIds && idleIds.has(entry.id)) continue;
+    if (entry.id && idleIds?.has(entry.id)) continue;
     if (isNonGatingEntry(entry, serviceShellIds)) continue;
     if (entryAgeMs >= declaredEntryTtlMs(entry.type, weakTtlMs, teammateTtlMs, agentTtlMs)) continue;
     activeCount++;
@@ -269,7 +269,7 @@ function msUntilNextDrain({
   }
   if (declaredEntries) {
     for (const e of declaredEntries) {
-      if (e.id && idleIds && idleIds.has(e.id)) continue;
+      if (e.id && idleIds?.has(e.id)) continue;
       if (isNonGatingEntry(e, serviceShellIds)) continue;
       const ageStartTs = declaredEntryAgeStartTs(e, declaredTs, declaredFirstSeenTs);
       consider(ageStartTs + declaredEntryTtlMs(e.type, weakTtlMs, teammateTtlMs, agentTtlMs));

@@ -33,7 +33,7 @@ function adversarialInputsByLabel(): Map<string, string> {
     inputsByLabel.set(`"${word}." repeated`, repeatedToSize(`${word}.`));
     inputsByLabel.set(`"-${word}" then a long gap`, ` -${word}${repeatedToSize(' ')}`);
     inputsByLabel.set(`"${word}" then a run of alternation words`, ` ${word} ${repeatedToSize(alternationRun)}`);
-    inputsByLabel.set(`"${word}=${word}\\\":" repeated`, repeatedToSize(`${word}=${word}\\\":`));
+    inputsByLabel.set(`"${word}=${word}\\":" repeated`, repeatedToSize(`${word}=${word}\\":`));
   }
   return inputsByLabel;
 }

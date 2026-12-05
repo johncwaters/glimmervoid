@@ -230,7 +230,7 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
       const hasToolError = typeof payload.error === "string" && payload.error.length > 0;
       if (name === ANTIGRAVITY_SUBAGENT_TOOL_NAME && hasToolError && pendingSubagentQueue.length > 0) {
         const failedIndex = id === null ? 0 : pendingSubagentQueue.findIndex((entry) => entry.callId === id);
-        pendingSubagentQueue.splice(failedIndex >= 0 ? failedIndex : 0, 1);
+        pendingSubagentQueue.splice(Math.max(failedIndex, 0), 1);
       }
     }
   }

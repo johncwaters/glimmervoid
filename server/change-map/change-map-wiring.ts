@@ -141,7 +141,7 @@ function createFileFactCache<Value>(derive: (text: string) => Value | null, over
 
   async function read(absolutePath: string): Promise<Value | null> {
     const stats = await fs.promises.stat(absolutePath).catch(() => null);
-    if (!stats || !stats.isFile()) return null;
+    if (!stats?.isFile()) return null;
     const cached = factByAbsolutePath.get(absolutePath);
     if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) return cached.value;
     const value = await deriveFromFile(absolutePath, stats.size);
@@ -189,7 +189,7 @@ function createSpecifierCache(scanFiles: ScanFiles) {
       const statsInBatch = await Promise.all(batch.map((repoPath) => fs.promises.stat(path.join(root, repoPath)).catch(() => null)));
       batch.forEach((repoPath, index) => {
         const stats = statsInBatch[index];
-        if (!stats || !stats.isFile()) return;
+        if (!stats?.isFile()) return;
         const cached = factByAbsolutePath.get(path.join(root, repoPath));
         if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
           importsByPath.set(repoPath, cached.value);

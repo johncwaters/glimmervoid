@@ -140,7 +140,7 @@ let fetchedDigestsKey: string | null = null;
 let inFlightDigestsKey: string | null = null;
 const staleRequests = new Set<'boxes' | 'dock'>();
 const dirtyTraceSessionIds = new Set<string>();
-let watchBySessionId = new Map<string, SessionWatch>();
+const watchBySessionId = new Map<string, SessionWatch>();
 const openedBranchIds = new Set<string>();
 
 function isBranchOfShownSession(sessionId: string): boolean {

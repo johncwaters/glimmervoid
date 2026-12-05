@@ -420,7 +420,7 @@ function createHeavyCommandGate({
     if (gateState === 'stopped') return;
     while (activeById.size < slotLimit && waiters.length > 0) {
       const next = waiters.shift();
-      if (!next || next.state !== 'queued') continue;
+      if (next?.state !== 'queued') continue;
       next.state = 'done';
       cleanupWaiter(next);
       next.resolve({ status: 'granted', lease: grant(next.request) });

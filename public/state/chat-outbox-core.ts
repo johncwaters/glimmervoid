@@ -170,7 +170,7 @@ function adoptOptimisticStandIns(
 
   for (const optimisticId of orphanedOptimisticIds) {
     const standIn = projection.standInByEntryId.get(optimisticId);
-    if (!standIn || standIn.kind !== 'prompt') continue;
+    if (standIn?.kind !== 'prompt') continue;
     const matchingServerEntry = entries.find((entry) => (
       !isOptimisticOutboxEntryId(entry.entryId)
       && !projection.isSentOutsideTurnByEntryId.has(entry.entryId)

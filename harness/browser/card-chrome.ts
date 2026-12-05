@@ -208,7 +208,7 @@ async function verifyCardLines({ page, sessionId, shotPrefix }: CardChromeOption
   }, { id: sessionId, urls: MODULE_URLS });
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--card-lines.png` });
-  assert.equal(await card.locator('> .session-failure-reason').innerText(), 'The agent exited with code 1');
+  assert.equal(await card.locator('> .session-failure-reason').textContent(), 'The agent exited with code 1');
   assert.match(await card.locator('> .session-attention-note').innerText(), /newest note\s+1 more/);
   const noteDismissButton = card.locator('> .session-attention-note').getByRole('button', { name: 'Dismiss' });
   await noteDismissButton.focus();

@@ -179,7 +179,7 @@ function createRebaseOps(context: GitWorkspaceContext, origin: OriginOps) {
     target?: string;
     error?: MergeOutcome;
   }> {
-    if (!workspace || !workspace.isGit) return { error: { merged: false, committed: false, branch: null, reason: 'not-git' } };
+    if (!workspace?.isGit) return { error: { merged: false, committed: false, branch: null, reason: 'not-git' } };
     const branch = workspace.branch;
     if (!branch) return { error: { merged: false, committed: false, branch: null, reason: 'no-branch' } };
     const target = workspace.base || targetBranch;

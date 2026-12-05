@@ -890,7 +890,7 @@ function warningsNamingOfWorld(world: LayoutWorld, elementIds: readonly string[]
     [...book.textsById.get(elementId) ?? []].filter((text) => {
       if (askIds.size === 0) return true;
       const warning = book.warningByText.get(text);
-      return !warning || !warning.elementIds.some((id) => askIds.has(id));
+      return !warning?.elementIds.some((id) => askIds.has(id));
     }),
   )))];
 }

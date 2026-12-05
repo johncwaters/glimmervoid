@@ -110,7 +110,7 @@ export function findTypeaheadIndex(
     return findPrefixMatch(normalizedLabels, normalizedQuery, nextStart);
   }
 
-  const keepCurrentStart = currentIndex >= 0 ? currentIndex : 0;
+  const keepCurrentStart = Math.max(currentIndex, 0);
   const exactPrefixMatch = findPrefixMatch(normalizedLabels, normalizedQuery, keepCurrentStart);
   if (exactPrefixMatch !== null) return exactPrefixMatch;
 

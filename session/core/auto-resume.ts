@@ -61,7 +61,7 @@ function pickAutoResume(
   if (config && config.autoResume === false) return [];
   const picked: string[] = [];
   for (const project of projects) {
-    if (!project || !project.wasActive) continue;
+    if (!project?.wasActive) continue;
     if (project.agent === SHELL_AGENT_ID) {
       picked.push(project.id);
       continue;

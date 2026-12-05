@@ -1375,7 +1375,8 @@ const TERMINAL_HISTORY = TERMINAL_HISTORY_ENTRIES.reduce((laidOut, entry) => {
   const y = previous ? previous.bottom + TERMINAL_BLOCK_GAP + TERMINAL_TEXT.lineHeight : TERMINAL_TEXT.firstBlockY;
   const bottom = y + (terminalRowsOf(entry) - 1) * TERMINAL_ROW;
   const shownAt = entry.kind === "prompt" ? entry.end + 0.15 : entry.start;
-  return [...laidOut, { ...entry, y, bottom, shownAt }];
+  laidOut.push({ ...entry, y, bottom, shownAt });
+  return laidOut;
 }, []);
 const TERMINAL_VISIBLE_BOTTOM = TERMINAL_TEXT.inputY - 62;
 function terminalScrollAt(time) {

@@ -39,7 +39,7 @@ export function removeKeysWithPrefix(prefix: string, shouldKeepKey: (key: string
     const keysToRemove: string[] = [];
     for (let index = 0; index < localStorage.length; index += 1) {
       const key = localStorage.key(index);
-      if (key !== null && key.startsWith(prefix) && !shouldKeepKey(key)) keysToRemove.push(key);
+      if (key?.startsWith(prefix) && !shouldKeepKey(key)) keysToRemove.push(key);
     }
     for (const key of keysToRemove) localStorage.removeItem(key);
   } catch {

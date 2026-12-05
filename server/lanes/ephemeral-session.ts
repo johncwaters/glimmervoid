@@ -156,7 +156,7 @@ function readResultFile(
       return failedRead('rejected', validated?.summary || 'result file was rejected');
     }
     const verdict = String(obj.verdict || '').toUpperCase();
-    if (!allowed || !allowed.has(verdict)) return failedRead('rejected', 'invalid verdict in result file');
+    if (!allowed?.has(verdict)) return failedRead('rejected', 'invalid verdict in result file');
     const result = { verdict, summary: String(obj.summary || '') };
     if (!decorate) return result;
     return { ...result, ...decorate(obj) };

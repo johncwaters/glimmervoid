@@ -692,7 +692,7 @@ test('codemap answers map, where, impact and check from the project mainline com
   assert.ok(allowedCycleCheck.ok, JSON.stringify(allowedCycleCheck));
   assert.doesNotMatch(allowedCycleCheck.text, /crossed wire/);
   assert.match(allowedCycleCheck.text, /module cycle lib, tools holds .*: lib -> tools, tools -> lib$/m);
-  assert.doesNotMatch(allowedCycleCheck.text, /^    /m);
+  assert.doesNotMatch(allowedCycleCheck.text, /^ {4}/m);
   fs.writeFileSync(path.join(branchDir, 'lib', 'again.ts'), "import { data } from '../tools/data.ts';\nexport const again = data;\n");
   const grownWireCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: headSha });
   assert.ok(grownWireCheck.ok && grownWireCheck.isRefusing, JSON.stringify(grownWireCheck));

@@ -1680,7 +1680,7 @@ test('siblings the same parent spawned message each other and see each other\'s 
     assert.ok('claimed' in firstClaim && /until it ends/.test(firstClaim.note));
     const secondClaim = AgentClaimReply.parse((await fixture.wiring.handle(secondChild, 'claim', { sub: 'add', path: 'server/api.ts' })).body);
     assert.ok('claimed' in secondClaim);
-    assert.match(secondClaim.note, new RegExp(`already claimed server/api.ts`));
+    assert.match(secondClaim.note, /already claimed server\/api.ts/);
     assert.equal((await fixture.wiring.handle(secondChild, 'claim', { sub: 'add', path: '../outside.ts' })).status, 400);
     assert.equal((await fixture.wiring.handle(secondChild, 'claim', { sub: 'release', path: 'server/api.ts' })).status, 404);
     fixture.agentSessions.delete(firstId);
@@ -2925,7 +2925,7 @@ test('an in-turn notice shown by an MCP reply leaves the message waking, one del
     assert.equal(childWritten.length, 0, 'no PTY wake line is typed while child is mid-turn');
 
     const mcpNotice = fixture.wiring.takeInTurnNotice(child.id, { path: 'mcp', via: 'whiteboard.whiteboard' });
-    assert.ok(mcpNotice !== null && mcpNotice.includes('glimmervoid read'), 'an MCP reply shows the notice');
+    assert.ok(mcpNotice?.includes('glimmervoid read'), 'an MCP reply shows the notice');
     const notice = fixture.wiring.takeInTurnNotice(child.id, { path: 'hook', via: 'PostToolUse' });
     assert.ok(notice !== null && notice.includes('glimmervoid read'), 'in-turn notice instructs child to read');
     assert.equal(notice.includes('change plan'), false, 'in-turn notice never carries message body');

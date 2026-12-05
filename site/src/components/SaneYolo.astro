@@ -46,7 +46,7 @@ const FIGURE_LABEL = `A session in Sane YOLO mode runs commands without permissi
           <path class="yolo-mesh is-strained" />
           <path class="yolo-net-edge" />
         </svg>
-        {CAUGHT_COMMANDS.map(({ command, step }) => (
+        {CAUGHT_COMMANDS.map(({ step }) => (
           <span class="yolo-ball" data-yolo-ball={step}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={CREASE_PATHS[step % CREASE_PATHS.length]} /></svg>
           </span>

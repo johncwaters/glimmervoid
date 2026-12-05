@@ -16,7 +16,7 @@
     (function paintSavedThemeColors() {
       var savedPrefs;
       try { savedPrefs = JSON.parse(localStorage.getItem('glimmervoid-ui-prefs') || '{}'); } catch { return; }
-      var themeColors = savedPrefs && savedPrefs.themeColors;
+      var themeColors = savedPrefs?.themeColors;
       if (!themeColors || typeof themeColors !== 'object') return;
       for (var propertyName in themeColors) {
         if (propertyName.indexOf('--') === 0 && typeof themeColors[propertyName] === 'string') document.documentElement.style.setProperty(propertyName, themeColors[propertyName]);

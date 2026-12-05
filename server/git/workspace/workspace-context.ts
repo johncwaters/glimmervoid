@@ -289,7 +289,7 @@ function doesFetchWriteLocalBranches(refspecs: GitResult): boolean {
 function hasWorkFrom(dirty: GitResult, ahead: GitResult | null): boolean {
   if (!dirty.ok) return true;
   if (isDirtyResult(dirty)) return true;
-  if (!ahead || !ahead.ok) return true;
+  if (!ahead?.ok) return true;
   return !!(ahead.out && ahead.out !== '0');
 }
 

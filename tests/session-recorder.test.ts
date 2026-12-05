@@ -427,7 +427,7 @@ test('records written after a finished run are dropped until the next run header
 
 function whenStreamOpen(recorder: SessionRecorder): Promise<void> {
   const stream = recorder._stream;
-  if (!stream || !stream.pending) return Promise.resolve();
+  if (!stream?.pending) return Promise.resolve();
   return new Promise<void>((resolve) => {
     stream.once('open', () => resolve());
   });

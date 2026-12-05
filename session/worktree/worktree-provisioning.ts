@@ -194,8 +194,8 @@ function createWorktreeProvisioning(context: WorktreeLifecycleContext, deps: Wor
       lifecycleState.worktreeNotice = `session branch already checked out at ${workspace.conflictPath}; running in place`;
       port.emit("worktree-blocked", { id, branch: effectiveIntegrationBranch(), notice: lifecycleState.worktreeNotice });
     }
-    if (pinnedStartSha && (!workspace || !workspace.isGit)) return refusePinnedStartInPlace(`Could not create this session's worktree at start commit ${pinnedStartSha}. It never runs in the main checkout, so fix the worktree folder, then start this session.`);
-    if (!workspace || !workspace.isGit) {
+    if (pinnedStartSha && !workspace?.isGit) return refusePinnedStartInPlace(`Could not create this session's worktree at start commit ${pinnedStartSha}. It never runs in the main checkout, so fix the worktree folder, then start this session.`);
+    if (!workspace?.isGit) {
       lifecycleState.worktreeDir = null;
       lifecycleState.isWorktree = false;
       return true;

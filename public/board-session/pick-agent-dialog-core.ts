@@ -70,7 +70,7 @@ export function applyPickAgentSelection(state: PickAgentDialogState, agentId: st
 
 export function applyPickAgentListReply(state: PickAgentDialogState, reply: unknown): PickAgentDialogState {
   const listedReply = typeof reply === 'object' && reply !== null ? (reply as { type?: unknown; error?: unknown; agents?: unknown }) : null;
-  if (!listedReply || listedReply.type !== 'agents-listed') {
+  if (listedReply?.type !== 'agents-listed') {
     return { ...state, options: [], chosenAgentId: null, status: { tone: 'error', text: PICK_AGENT_LIST_LOAD_ERROR } };
   }
   if (typeof listedReply.error === 'string' && listedReply.error.length > 0) {

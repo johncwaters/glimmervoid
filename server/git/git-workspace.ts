@@ -622,7 +622,7 @@ function createGitWorkspace(opts: {
       if ((await run(['check-ignore', '-q', '--', rel], wtDir)).ok) continue;
       const target = path.join(wtDir, rel);
       const stat = await fsp.lstat(target).catch(() => null);
-      if (!stat || !stat.isSymbolicLink()) continue;
+      if (!stat?.isSymbolicLink()) continue;
       console.warn(`[git-workspace] not sharing ${rel}: git does not ignore it as a link, so a commit in the worktree would carry it (use a slash-free .gitignore entry)`);
       try { await fsp.rm(target, { force: true }); } catch {}
     }
@@ -652,7 +652,7 @@ function createGitWorkspace(opts: {
   }
 
   async function discardBody({ projectPath, workspace, cause }: RemovalArgs): Promise<void> {
-    if (!workspace || !workspace.isGit) return;
+    if (!workspace?.isGit) return;
     const admission = await admitRemoval({ cause, kind: 'worktree', projectPath, path: workspace.cwd || null, branch: workspace.branch || null });
     if (!admission.admitted) return;
     if (workspace.cwd) {
@@ -729,7 +729,7 @@ function createGitWorkspace(opts: {
       if (!rel || String(rel).includes('..')) continue;
       const linkPath = path.join(wtDir, rel);
       const stat = await fsp.lstat(linkPath).catch(() => null);
-      if (!stat || !stat.isSymbolicLink()) continue;
+      if (!stat?.isSymbolicLink()) continue;
       if (!(await run(['check-ignore', '-q', '--', rel], wtDir)).ok) continue;
       await fsp.rm(linkPath, { recursive: false, force: true }).catch(() => fsp.rmdir(linkPath)).catch(() => {});
     }
