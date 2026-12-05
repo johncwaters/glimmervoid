@@ -377,9 +377,34 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
     return (await areas.repos()).find((listed) => areaPrefixesOf(listed.repoKey).some((areaPrefix) => boxId.startsWith(areaPrefix))) ?? null;
   }
 
+  async function persistedRepoKeysOf(boardId: string | null, listedRepos: readonly MapAreaRepo[]): Promise<Set<string>> {
+    if (!whiteboards || boardId === null || listedRepos.length === 0) return new Set();
+    const read = await whiteboards.readPlanBoard({ id: CODEMAP_AUTHOR.id, name: CODEMAP_AUTHOR.name, project: listedRepos[0].repoDir }, boardId);
+    if (!read.ok) return new Set();
+    return new Set(listedRepos.filter((listed) => read.board.elements.has(areaCardIdOf(listed.repoKey))).map((listed) => listed.repoKey));
+  }
+
+  function queueAreaRefresh(repoDir: string): void {
+    if (stateOf(repoDir).refreshesInFlight > 0) return;
+    void runStudioRefresh(repoDir).catch((error: unknown) => {
+      logger.warn(`[codemap] the map of ${repoDir} was not refreshed: ${errorMessage(error)}`);
+    });
+  }
+
   async function studioAreas(): Promise<{ boardId: string | null; areas: { repoKey: string; repoName: string; repoDir: string; isFolded: boolean; anchorBoxId: string; boxChoices: { boxId: string; title: string }[]; mapError: string | null; isMapFailed: boolean }[] }> {
     const listedRepos = await areas.repos();
+    const boardId = whiteboards && listedRepos.length > 0 ? await mapBoardIdOf(whiteboards, listedRepos[0]?.repoDir ?? '') : mapBoardId;
+    const persistedRepoKeys = await persistedRepoKeysOf(boardId, listedRepos);
     const drawnAreas = await Promise.all(listedRepos.map(async (listed) => {
+      const state = stateOf(listed.repoDir);
+      const isWarmOrPersisted = state.drawnModel !== null || persistedRepoKeys.has(listed.repoKey);
+      if (isWarmOrPersisted) {
+        queueAreaRefresh(listed.repoDir);
+        const model = state.model;
+        const isFolded = shownPlaceByRepoDir.get(listed.repoDir)?.isFolded ?? isAreaFolded(listed.repoDir);
+        const boxChoices = model ? branchBoxChoicesOf(listed.repoKey, model, (repoPath) => drawnBoxIdOfPath(listed.repoKey, model, repoPath)).slice(0, CODEMAP_BOX_CHOICES_MAX) : [];
+        return { repoKey: listed.repoKey, repoName: listed.repoName, repoDir: listed.repoDir, isFolded, anchorBoxId: areaCardIdOf(listed.repoKey), boxChoices, mapError: null, isMapFailed: false };
+      }
       const map = await currentMap({ repoDir: listed.repoDir });
       const model = 'error' in map ? null : map.model;
       const isFolded = shownPlaceByRepoDir.get(listed.repoDir)?.isFolded ?? isAreaFolded(listed.repoDir);
@@ -389,7 +414,6 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
       const isMapFailed = 'error' in map || (!model && map.status.state === 'failed');
       return { repoKey: listed.repoKey, repoName: listed.repoName, repoDir: listed.repoDir, isFolded, anchorBoxId: areaCardIdOf(listed.repoKey), boxChoices, mapError, isMapFailed };
     }));
-    const boardId = whiteboards && listedRepos.length > 0 ? await mapBoardIdOf(whiteboards, listedRepos[0]?.repoDir ?? '') : mapBoardId;
     return { boardId, areas: drawnAreas };
   }
 
@@ -795,13 +819,20 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
     if (reloaded.ok && specPlanByRepoDir.get(repoDir) === shown) specPlanByRepoDir.set(repoDir, reloaded.plan);
   }
 
-  async function refreshStudioMap(repoDir: string): Promise<void> {
-    if (!(await isStudioListed(repoDir))) return;
+  async function runStudioRefresh(repoDir: string): Promise<void> {
     const state = stateOf(repoDir);
     state.refreshesInFlight += 1;
-    await reloadSpecPlan(repoDir).then(() => currentMap({ repoDir })).finally(() => {
+    try {
+      await reloadSpecPlan(repoDir);
+      await currentMap({ repoDir });
+    } finally {
       state.refreshesInFlight -= 1;
-    });
+    }
+  }
+
+  async function refreshStudioMap(repoDir: string): Promise<void> {
+    if (!(await isStudioListed(repoDir))) return;
+    await runStudioRefresh(repoDir);
   }
 
   function refresh(session: MappedSession): void {
@@ -884,10 +915,18 @@ function createCodemapService({ client = createCodemapClient(), detectDefaultBra
   }
 
   async function boxesOfSession(repoDir: string, sessionId: string, paths: readonly string[]): Promise<{ ok: true; boardId: string | null; boxIdByPath: Record<string, string>; fallbackBoxId: string; changedBoxIds: string[]; boxChoices: { boxId: string; title: string }[]} | { ok: false; error: string; isMapFailed: boolean; boardId: string | null }> {
-    const map = await currentMap({ repoDir });
-    if ('error' in map) return { ok: false, error: map.error, isMapFailed: true, boardId: mapBoardId };
-    const model = map.model;
-    if (!model) return { ok: false, error: `the code map of ${path.basename(repoDir)} is not built yet`, isMapFailed: map.status.state === 'failed', boardId: mapBoardId };
+    const existingState = stateByRepoDir.get(repoDir);
+    let model: CodemapModel | null = null;
+    if (existingState && existingState.refreshesInFlight > 0) {
+      if (existingState.model === null) return { ok: false, error: `the code map of ${path.basename(repoDir)} is refreshing`, isMapFailed: false, boardId: mapBoardId };
+      model = existingState.model;
+    }
+    if (model === null) {
+      const map = await currentMap({ repoDir });
+      if ('error' in map) return { ok: false, error: map.error, isMapFailed: true, boardId: mapBoardId };
+      if (!map.model) return { ok: false, error: `the code map of ${path.basename(repoDir)} is not built yet`, isMapFailed: map.status.state === 'failed', boardId: mapBoardId };
+      model = map.model;
+    }
     if (!(await isStudioListed(repoDir))) return { ok: false, error: `${path.basename(repoDir)} is not open in Studio, and only a repo open in Studio has an area on the code map`, isMapFailed: false, boardId: mapBoardId };
     const { repoKey } = await areaRepoOf(repoDir);
     const boxIdOfPath = (repoPath: string) => drawnBoxIdOfPath(repoKey, model, repoPath);

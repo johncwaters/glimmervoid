@@ -392,3 +392,53 @@ test('an overlay asked back while its removal is being drawn is on the board onc
   assert.equal(reposReads, reposReadsAtRelease, 'the ask had read the repo list for the last time before the removal was released');
   assert.equal(await isOverlayOnBoard(), true, 'the overlay asked last is the one on the board');
 });
+
+test('studioAreas returns persisted repos immediately without awaiting extraction and refreshes them in the background', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codemap-fast-open-'));
+  const repoDir = await createRepo(tmpDir, 'fast-repo', ['.']);
+  const wiring = openWhiteboardWiring({ boardsRoot: path.join(tmpDir, 'boards') });
+  const areasFilePath = path.join(tmpDir, 'studio-repos.json');
+  const mapBoardFilePath = path.join(tmpDir, 'map-board.json');
+  const firstService = createCodemapService({ whiteboards: wiring, areas: createStudioReposStore({ filePath: areasFilePath, logger: console }), mapBoardFilePath, specsRoot: path.join(tmpDir, 'specs') });
+  assert.ok(await firstService.openArea(repoDir));
+  assert.equal((await firstService.handle({ repoDir }, { sub: 'map' })).ok, true);
+
+  const extractStarted = createGate();
+  const extractRelease = createGate();
+  let extractCalls = 0;
+  const slowClient = createCodemapClient();
+  const gatedClient: typeof slowClient = {
+    ...slowClient,
+    extract: async (dir, sha, base) => {
+      extractCalls += 1;
+      extractStarted.open();
+      await extractRelease.passed;
+      return slowClient.extract(dir, sha, base);
+    },
+  };
+  const restartedService = createCodemapService({ client: gatedClient, whiteboards: wiring, areas: createStudioReposStore({ filePath: areasFilePath, logger: console }), mapBoardFilePath, specsRoot: path.join(tmpDir, 'specs') });
+
+  const [firstReply, secondReply] = await Promise.all([restartedService.studioAreas(), restartedService.studioAreas()]);
+  assert.ok(firstReply.boardId !== null);
+  assert.equal(firstReply.areas.length, 1);
+  assert.equal(firstReply.areas[0]?.mapError, null);
+  assert.equal(secondReply.boardId, firstReply.boardId);
+
+  const boxesWhileRefreshing = await restartedService.boxesOfSession(repoDir, 'branch-1', []);
+  assert.equal(boxesWhileRefreshing.ok, false);
+  assert.equal(boxesWhileRefreshing.isMapFailed, false);
+
+  await extractStarted.passed;
+  assert.equal(extractCalls, 1, 'concurrent studioAreas and boxesOfSession calls deduplicate the background refresh');
+  extractRelease.open();
+  await waitFor(async () => (await restartedService.studioAreas()).areas[0]?.boxChoices.length > 0, 'background refresh warms boxChoices', MAP_REDRAW_DEADLINE_MS);
+
+  const failingRepoDir = await createRepo(tmpDir, 'broken-repo', ['.']);
+  const failingClient: typeof slowClient = { ...slowClient, extract: async () => { throw new Error('extract boom'); } };
+  const failingService = createCodemapService({ client: failingClient, whiteboards: openWhiteboardWiring({ boardsRoot: path.join(tmpDir, 'broken-boards') }), areas: createStudioReposStore({ filePath: path.join(tmpDir, 'broken-repos.json'), logger: console }), mapBoardFilePath: path.join(tmpDir, 'broken-map-board.json'), specsRoot: path.join(tmpDir, 'specs') });
+  assert.ok(await failingService.openArea(failingRepoDir));
+  const firstFailed = (await failingService.studioAreas()).areas[0];
+  const secondFailed = (await failingService.studioAreas()).areas[0];
+  assert.equal(firstFailed?.isMapFailed, true);
+  assert.equal(secondFailed?.isMapFailed, true, 'a failure-only stamp box does not trick studioAreas into skipping failure reporting');
+});
