@@ -3,16 +3,22 @@ import type { Board } from '#shared/contracts/whiteboard.ts';
 import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import { fileEditsOf, shownPathOf } from '#shared/file-edits-core.ts';
 import { REPO_PATH_MAX_CHARS } from '#shared/contracts/control/board-session-messages.ts';
+import { collapsedFrameIdByBoxIdOf } from '../whiteboard/wire-paths-core.ts';
 
 interface AgentPaths {
   readPaths: readonly string[];
   editedPaths: readonly string[];
 }
 
+interface SubagentPaths extends AgentPaths {
+  workedPath: string | null;
+}
+
 export interface Presence extends AgentPaths {
   workedPath: string | null;
+  turnWorkedPath: string | null;
   namedPaths: readonly string[];
-  pathsBySubagentId: ReadonlyMap<string, AgentPaths>;
+  pathsBySubagentId: ReadonlyMap<string, SubagentPaths>;
 }
 
 interface TouchedPath {
@@ -27,6 +33,10 @@ type ToolKind = NonNullable<ToolCallRecord['toolKind']>;
 interface PathSets {
   readPaths: Set<string>;
   editedPaths: Set<string>;
+}
+
+interface SubagentPathSets extends PathSets {
+  workedPath: string | null;
 }
 
 type ShellRedirect = 'out' | 'in' | 'text';
@@ -55,7 +65,7 @@ const EDITING_SHELL_COMMANDS: ReadonlySet<string> = new Set(['tee', 'mv', 'rm'])
 const SED_IN_PLACE_FLAG = /^(?:-[a-zA-Z]*i|--in-place)/;
 const SED_SCRIPT_FLAGS: ReadonlySet<string> = new Set(['-e', '-f', '--expression', '--file']);
 
-export const NO_PRESENCE: Presence = { workedPath: null, namedPaths: [], readPaths: [], editedPaths: [], pathsBySubagentId: new Map() };
+export const NO_PRESENCE: Presence = { workedPath: null, turnWorkedPath: null, namedPaths: [], readPaths: [], editedPaths: [], pathsBySubagentId: new Map() };
 
 function cleanedPathOf(rawPath: string): string | null {
   const cleanedPath = rawPath.replace(TRAILING_PUNCTUATION, '').replace(/^\.\//, '');
@@ -365,18 +375,21 @@ function pathSetsOf(agentPaths: AgentPaths | undefined): PathSets {
 }
 
 export function foldPresence(presence: Presence, appendedRecords: readonly TraceRecord[], workingDirectory: string | null, keepsOutsidePaths = false): Presence {
-  let { workedPath, namedPaths } = presence;
+  let { workedPath, turnWorkedPath, namedPaths } = presence;
   let sessionPaths = pathSetsOf(presence);
   let subagentPathsById = new Map(presence.pathsBySubagentId);
-  const foldedSubagentPathsById = new Map<string, PathSets>();
+  const foldedSubagentPathsById = new Map<string, SubagentPathSets>();
   for (const record of appendedRecords) {
     if (record.kind === 'tool_call') {
       const touchedPaths = touchedPathsOf(record, workingDirectory, keepsOutsidePaths);
       addTouchedPaths(sessionPaths, touchedPaths);
-      if (record.agentId === undefined) workedPath = touchedPaths.find((touched) => touched.marksWorkedPath)?.path ?? workedPath;
+      if (record.agentId === undefined) turnWorkedPath = touchedPaths.find((touched) => touched.marksWorkedPath)?.path ?? turnWorkedPath;
+      workedPath = turnWorkedPath ?? workedPath;
       if (record.agentId !== undefined && touchedPaths.length > 0) {
-        const subagentPaths = foldedSubagentPathsById.get(record.agentId) ?? pathSetsOf(subagentPathsById.get(record.agentId));
+        const knownPaths = subagentPathsById.get(record.agentId);
+        const subagentPaths = foldedSubagentPathsById.get(record.agentId) ?? { ...pathSetsOf(knownPaths), workedPath: knownPaths?.workedPath ?? null };
         addTouchedPaths(subagentPaths, touchedPaths);
+        subagentPaths.workedPath = touchedPaths.find((touched) => touched.marksWorkedPath)?.path ?? subagentPaths.workedPath;
         foldedSubagentPathsById.set(record.agentId, subagentPaths);
       }
     }
@@ -384,59 +397,20 @@ export function foldPresence(presence: Presence, appendedRecords: readonly Trace
     if (record.kind === 'assistant') namedPaths = namedPathsOf(record.text);
     if (record.kind === 'prompt') {
       namedPaths = [];
+      turnWorkedPath = null;
       sessionPaths = pathSetsOf(undefined);
       subagentPathsById = new Map();
       foldedSubagentPathsById.clear();
     }
   }
   for (const [subagentId, subagentPaths] of foldedSubagentPathsById) {
-    subagentPathsById.set(subagentId, { readPaths: [...subagentPaths.readPaths], editedPaths: [...subagentPaths.editedPaths] });
+    subagentPathsById.set(subagentId, { readPaths: [...subagentPaths.readPaths], editedPaths: [...subagentPaths.editedPaths], workedPath: subagentPaths.workedPath });
   }
-  return { workedPath, namedPaths, readPaths: [...sessionPaths.readPaths], editedPaths: [...sessionPaths.editedPaths], pathsBySubagentId: subagentPathsById };
+  return { workedPath, turnWorkedPath, namedPaths, readPaths: [...sessionPaths.readPaths], editedPaths: [...sessionPaths.editedPaths], pathsBySubagentId: subagentPathsById };
 }
 
 export function presencePathsOf(presence: Presence): string[] {
   return [...new Set([...(presence.workedPath === null ? [] : [presence.workedPath]), ...presence.namedPaths, ...presence.readPaths, ...presence.editedPaths])];
-}
-
-
-export type GlowTier = 'read' | 'named' | 'edited';
-export const GLOW_TIER_RANK: Readonly<Record<GlowTier, number>> = { read: 0, named: 1, edited: 2 };
-
-const GLOW_PADDING = 6;
-const REPO_MARK_SIZE = 24;
-const REPO_MARK_INSET = 8;
-
-interface RepoAgentMark {
-  repoKey: string;
-  repoName: string;
-  anchorBoxId: string;
-  agentId: string | null;
-}
-
-export interface PresenceMarks {
-  glows: readonly { boxId: string; tier: GlowTier }[];
-  repoAgents: readonly RepoAgentMark[];
-}
-
-export interface ShownGlow {
-  tier: GlowTier;
-  rect: Rect;
-}
-
-export interface ShownRepoAgent {
-  mark: RepoAgentMark & { agentId: string };
-  rect: Rect;
-}
-
-function collapsedFrameIdByBoxIdOf(board: Board | null): Map<string, string> {
-  const frameIdByBoxId = new Map<string, string>();
-  if (!board) return frameIdByBoxId;
-  for (const element of board.elements.values()) {
-    if (element.kind !== 'frame' || !element.collapsed) continue;
-    for (const boxId of element.contains) frameIdByBoxId.set(boxId, element.id);
-  }
-  return frameIdByBoxId;
 }
 
 export function shownBoundsOfBoard(board: Board | null, boundsOf: (boxId: string) => Rect | null): (boxId: string) => Rect | null {
@@ -447,6 +421,11 @@ export function shownBoundsOfBoard(board: Board | null, boundsOf: (boxId: string
   };
 }
 
+export function shownIdOfBoard(board: Board | null): (boxId: string) => string {
+  const frameIdByBoxId = collapsedFrameIdByBoxIdOf(board);
+  return (boxId) => frameIdByBoxId.get(boxId) ?? boxId;
+}
+
 export function shownMapBoundsOfBoard(board: Board | null, boundsOf: (boxId: string) => Rect | null): Rect[] {
   if (!board) return [];
   const frameIdByBoxId = collapsedFrameIdByBoxIdOf(board);
@@ -455,27 +434,4 @@ export function shownMapBoundsOfBoard(board: Board | null, boundsOf: (boxId: str
     if (element.kind === 'box') shownIds.add(frameIdByBoxId.get(element.id) ?? element.id);
   }
   return [...shownIds].flatMap((shownId) => boundsOf(shownId) ?? []);
-}
-
-export function shownRepoAgentsOf(marks: readonly RepoAgentMark[], shownBoundsOf: (boxId: string) => Rect | null): ShownRepoAgent[] {
-  return marks.flatMap((mark) => {
-    const card = shownBoundsOf(mark.anchorBoxId);
-    if (card === null || mark.agentId === null) return [];
-    return [{ mark: { ...mark, agentId: mark.agentId }, rect: { x: card.x + card.width - REPO_MARK_SIZE - REPO_MARK_INSET, y: card.y - REPO_MARK_SIZE / 2, width: REPO_MARK_SIZE, height: REPO_MARK_SIZE } }];
-  });
-}
-
-export function shownGlowsOf(glows: PresenceMarks['glows'], shownBoundsOf: (boxId: string) => Rect | null): ShownGlow[] {
-  return glows.flatMap(({ boxId, tier }) => {
-    const rect = shownBoundsOf(boxId);
-    return rect === null ? [] : [{ tier, rect: { x: rect.x - GLOW_PADDING, y: rect.y - GLOW_PADDING, width: rect.width + GLOW_PADDING * 2, height: rect.height + GLOW_PADDING * 2 } }];
-  });
-}
-
-export function repoAgentsKeyOf(shownRepoAgents: readonly ShownRepoAgent[]): string {
-  return shownRepoAgents.map(({ mark, rect }) => `${mark.repoKey} ${mark.agentId} ${mark.repoName} ${rect.x} ${rect.y}`).join('|');
-}
-
-export function glowsKeyOf(shownGlows: readonly ShownGlow[]): string {
-  return shownGlows.map(({ tier, rect }) => `${tier} ${rect.x} ${rect.y} ${rect.width} ${rect.height}`).join('|');
 }

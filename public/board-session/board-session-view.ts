@@ -26,7 +26,7 @@ import { unionOf } from '#shared/whiteboard-route-core.ts';
 import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import type { TraceRecord } from '#shared/contracts/trace.ts';
 import { mountDockIsland } from './Dock.tsx';
-import { GLOW_TIER_RANK, NO_PRESENCE, foldPresence, presencePathsOf, shownBoundsOfBoard, shownMapBoundsOfBoard } from './presence-core.ts';
+import { NO_PRESENCE, foldPresence, presencePathsOf, shownBoundsOfBoard, shownIdOfBoard, shownMapBoundsOfBoard } from './presence-core.ts';
 import type { Presence } from './presence-core.ts';
 import { asksOfSessions, createAskCards } from './ask-card.ts';
 import { createChangesPeek } from './ChangesPeek.tsx';
@@ -38,9 +38,11 @@ import type { ChangesPeekHandle } from './ChangesPeek.tsx';
 import type { DiffPanelHandle } from './StudioDiffPanel.tsx';
 import { onReviewChange, reloadReview, reviewOf } from '../review/review-store.ts';
 import type { AskCards } from './ask-card.ts';
-import { createPresenceLayer } from './PresenceLayer.tsx';
-import type { PresenceLayerHandle } from './PresenceLayer.tsx';
-import type { GlowTier } from './presence-core.ts';
+import { createAgentMarks } from './AgentMarks.tsx';
+import type { AgentMarksHandle } from './AgentMarks.tsx';
+import { restPointAbove, rosterOf, sessionStateOf, shownTintsOf, tierByBoxIdOf } from './agent-marks-core.ts';
+import type { AgentSource } from './agent-marks-core.ts';
+import { NO_WIRE_GRAPH } from '../whiteboard/wire-paths-core.ts';
 import { mountAgentCardsIsland } from './AgentCards.tsx';
 import type { AgentCardModel, AgentCards } from './AgentCards.tsx';
 import { PICK_AGENT_TEXT, isBusyPhase } from './agent-card-core.ts';
@@ -104,7 +106,7 @@ interface ViewParts {
   noRepoChip: HTMLButtonElement;
   notice: HTMLElement;
   dockSlot: HTMLElement;
-  presenceLayer: PresenceLayerHandle;
+  agentMarks: AgentMarksHandle;
   askCards: AskCards;
   changesPeek: ChangesPeekHandle;
   diffPanel: DiffPanelHandle;
@@ -589,27 +591,61 @@ function observeFixedAreas(observed: readonly HTMLElement[]): void {
   for (const target of observed) observer.observe(target);
 }
 
+function sessionStateOfId(sessionId: string) {
+  return sessionStateOf(sessionsCollection.state.byId[sessionId]?.state ?? sessionUIs.get(sessionId)?.currentState);
+}
+
+function shownBoxIdOfPath(sessionId: string, sessionPath: string | null, shownIdOf: (boxId: string) => string): string | null {
+  const boxId = boxIdOfPresencePath(sessionId, sessionPath);
+  return boxId === null ? null : shownIdOf(boxId);
+}
+
+function agentSourcesOf(shownIdOf: (boxId: string) => string): AgentSource[] {
+  const shownId = studioCollection.state.shownSessionId;
+  return [...watchBySessionId].flatMap(([sessionId, watch]) => {
+    const ui = sessionUIs.get(sessionId);
+    if (!ui) return [];
+    const branchBox = ui.parent?.box ?? null;
+    const homeBoxIds = branchBox === null ? [] : [...new Set([branchBox.stepId, branchBox.id].flatMap((boxId) => typeof boxId === 'string' ? [shownIdOf(boxId)] : []))];
+    const subagents = [...watch.presence.pathsBySubagentId].map(([subagentId, subagentPaths]) => ({ subagentId, workedBoxId: shownBoxIdOfPath(sessionId, subagentPaths.workedPath, shownIdOf) }));
+    return [{
+      sessionId,
+      parentId: branchParentIdOf(ui.parent),
+      isOrchestrator: sessionId === shownId,
+      name: sessionId === shownId ? ORCHESTRATOR_TEXT : branchBox?.title ?? (sessionName(ui) || sessionId.slice(0, 8)),
+      state: sessionStateOfId(sessionId),
+      isAwaitingBackgroundTasks: ui.awaitingBackgroundTasks === true,
+      homeBoxIds,
+      workedBoxId: shownBoxIdOfPath(sessionId, watch.presence.turnWorkedPath, shownIdOf),
+      subagents,
+    }];
+  });
+}
+
+function shownBoxIdsOfPaths(sessionId: string, paths: readonly string[], shownIdOf: (boxId: string) => string): string[] {
+  return [...new Set(paths.flatMap((presencePath) => shownBoxIdOfPath(sessionId, presencePath, shownIdOf) ?? []))];
+}
+
+function paintAgentMarks(tiled: ReturnType<typeof tiledBoardOf>): void {
+  if (!parts) return;
+  const board = tiled?.board ?? null;
+  const shownBoundsOf = shownBoundsOfBoard(board, boundsOfHostBox);
+  const shownIdOf = shownIdOfBoard(board);
+  const presences = [...watchBySessionId].map(([sessionId, watch]) => ({ state: sessionStateOfId(sessionId), readBoxIds: shownBoxIdsOfPaths(sessionId, watch.presence.readPaths, shownIdOf), editedBoxIds: shownBoxIdsOfPaths(sessionId, watch.presence.editedPaths, shownIdOf) }));
+  parts.agentMarks.paint({
+    roster: rosterOf(agentSourcesOf(shownIdOf)),
+    tints: shownTintsOf(tierByBoxIdOf(presences), shownBoundsOf),
+    places: { boxRectOf: shownBoundsOf, restPoint: restPointAbove(tiled?.layout.plan?.titleAt ?? null, shownMapBoundsOfBoard(board, boundsOfHostBox)) },
+    wireGraph: tiled?.wireGraph() ?? NO_WIRE_GRAPH,
+  });
+}
+
 function paintPresence(): void {
   if (!parts || !isActive) return;
-  const tierByBoxId = new Map<string, GlowTier>();
-  const markPaths = (sessionId: string, paths: readonly string[], tier: GlowTier) => {
-    for (const boxId of paths.flatMap((presencePath) => boxIdOfPresencePath(sessionId, presencePath) ?? [])) {
-      const shownTier = tierByBoxId.get(boxId);
-      if (shownTier === undefined || GLOW_TIER_RANK[tier] > GLOW_TIER_RANK[shownTier]) tierByBoxId.set(boxId, tier);
-    }
-  };
-  for (const [sessionId, watch] of watchBySessionId) {
-    markPaths(sessionId, watch.presence.readPaths, 'read');
-    markPaths(sessionId, watch.presence.editedPaths, 'edited');
-    markPaths(sessionId, watch.presence.namedPaths, 'named');
-  }
-  const glows = [...tierByBoxId].map(([boxId, tier]) => ({ boxId, tier }));
   const currentBoardId = studioCollection.state.boardId;
-  const board = currentBoardId === null ? null : tiledBoardOf(currentBoardId)?.board ?? null;
-  const shownId = studioCollection.state.shownSessionId;
-  const orchestratorAgentId = shownId === null ? null : sessionUIs.get(shownId)?.agent ?? null;
-  const repoAgents = studioCollection.state.areas.map((area) => ({ repoKey: area.repoKey, repoName: area.repoName, anchorBoxId: area.anchorBoxId, agentId: area.branchAgentId ?? orchestratorAgentId }));
-  parts.presenceLayer.paint({ glows, repoAgents }, board);
+  const tiled = currentBoardId === null ? null : tiledBoardOf(currentBoardId);
+  const board = tiled?.board ?? null;
+  paintAgentMarks(tiled);
   const models = [...watchBySessionId].flatMap(([sessionId, watch]) => agentCardModelOf(sessionId, watch) ?? []);
   parts.agentCards.paint(models, shownBoundsOfBoard(board, boundsOfHostBox), shownMapBoundsOfBoard(board, boundsOfHostBox), hostCamera, () => shownFixedAreas);
   dock?.paintActivity();
@@ -886,11 +922,6 @@ function openStudioRepo(repoDir: string | null = null): void {
   }, repoDir);
 }
 
-function pickRepoAgent(repoKey: string): void {
-  const area = studioCollection.state.areaByRepoKey[repoKey];
-  if (area) openStudioRepo(area.repoDir);
-}
-
 function menuActionItem(label: string, action: string, onPick: () => void): StudioMenuEntry {
   return {
     kind: 'item',
@@ -952,7 +983,7 @@ function mountBoardSessionView(panel: HTMLElement): void {
     parts?.topLeft.append(menu.element);
     if (parts) openMenu(parts.noRepoChip);
   });
-  const presenceLayer = createPresenceLayer(boundsOfHostBox, pickRepoAgent);
+  const agentMarks = createAgentMarks();
   const agentCards = mountAgentCardsIsland(agentCardsHost, root, { address: addressAgent, restart: restartAgent, switchAccount: openSwitchAccountDialog, pickAgent: openPickAgentDialog, close: closeBranchAgent, toggleOpened: toggleOpenedBranch, toggleRepoMenu, answer: answerAgentCard });
   const askCards = createAskCards();
   const diffPanel = createDiffPanel();
@@ -977,7 +1008,7 @@ function mountBoardSessionView(panel: HTMLElement): void {
   const guest: BoardHostGuest = {
     chrome: topLeft,
     overlays: [notice, guide.element, dockSlot, agentCards.element, askCards.element, changesPeek.element, diffPanel.element],
-    worldLayer: presenceLayer.element,
+    worldLayer: agentMarks.element,
     markedBoxIds: () => new Set(studioCollection.state.changedBoxIds),
     firstView,
     setStackOpen: setFolderOpen,
@@ -993,7 +1024,7 @@ function mountBoardSessionView(panel: HTMLElement): void {
       moveOverlaysWithCamera();
     },
   };
-  parts = { root, menu, menuOpener: null, topLeft, noRepoChip, notice, dockSlot, presenceLayer, askCards, agentCards, changesPeek, diffPanel, guide, guest };
+  parts = { root, menu, menuOpener: null, topLeft, noRepoChip, notice, dockSlot, agentMarks, askCards, agentCards, changesPeek, diffPanel, guide, guest };
   observeFixedAreas([dockSlot, guide.element, agentCards.element]);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || menu.element.hidden || isModalOpen()) return;
