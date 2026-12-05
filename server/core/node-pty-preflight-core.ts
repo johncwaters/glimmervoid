@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { buildInstallerCommand, type InstallFlavor } from './update-core.ts';
 
 interface NativeBindingScope {
   packageDir: string;
@@ -10,6 +11,7 @@ interface BootRefusalScope {
   platform: NodeJS.Platform;
   packageDir: string;
   reason: string;
+  flavor: InstallFlavor;
 }
 
 interface RepairCommands {
@@ -65,17 +67,37 @@ function nativeToolchainHint(platform: NodeJS.Platform): string {
   return 'install the native build tools for this platform';
 }
 
-function nodePtyRebuildHint(platform: NodeJS.Platform): string {
+function reinstallCommandFor(flavor: InstallFlavor, platform: NodeJS.Platform): string | null {
+  if (flavor === 'binary') return buildInstallerCommand(null, platform);
+  if (flavor === 'homebrew') return 'brew reinstall glimmervoid';
+  return null;
+}
+
+function nodePtyRebuildHint(platform: NodeJS.Platform, flavor: InstallFlavor): string {
+  const reinstallCommand = reinstallCommandFor(flavor, platform);
+  if (reinstallCommand) return `this install ships node-pty built in; reinstall it: ${reinstallCommand}`;
   const repairCommands = repairCommandsFor(platform);
   return `${nativeToolchainHint(platform)}; then rebuild. global install: ${repairCommands.globalInstall} (the flag is required on npm 12, unknown-but-harmless on older npm). clone or source checkout, from the checkout root: ${repairCommands.checkout}`;
 }
 
-function formatNodePtyBootRefusal({ platform, packageDir, reason }: BootRefusalScope): string {
-  const repairCommands = repairCommandsFor(platform);
-  return [
+function formatNodePtyBootRefusal({ platform, packageDir, reason, flavor }: BootRefusalScope): string {
+  const refusalHeader = [
     'Refusing to start: the node-pty native binding did not load, so Glimmervoid cannot spawn a terminal for any session.',
     `  reason: ${reason}`,
     `  node-pty package: ${packageDir}`,
+  ];
+  const reinstallCommand = reinstallCommandFor(flavor, platform);
+  if (reinstallCommand) {
+    return [
+      ...refusalHeader,
+      '  This install ships node-pty built in, so a clean reinstall repairs it:',
+      `  ${reinstallCommand}`,
+      '  Run "glimmervoid doctor" for the same check plus the rest of your install.',
+    ].join('\n');
+  }
+  const repairCommands = repairCommandsFor(platform);
+  return [
+    ...refusalHeader,
     '  npm 12 blocks dependency install scripts by default, so a global install from a git spec leaves node-pty uncompiled.',
     ...prebuiltBinaryNote(platform),
     `  repair (global install): ${repairCommands.globalInstall}`,

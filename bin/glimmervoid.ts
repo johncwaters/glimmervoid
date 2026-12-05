@@ -309,6 +309,8 @@ async function runDoctor(): Promise<boolean> {
   switchSection('This CLI');
   line('running from', process.argv[1] || '(unknown)');
   line('package dir', packageRoot);
+  const { detectInstallFlavor } = await import('../server/update-check.ts');
+  const installFlavor = detectInstallFlavor(packageRoot).flavor;
 
   switchSection('PATH registration');
 
@@ -408,7 +410,7 @@ async function runDoctor(): Promise<boolean> {
   if (!nodePty.ok) {
     line('node-pty', 'FAILED to load');
     line('reason', nodePty.reason);
-    line('hint', nodePtyRebuildHint(platform));
+    line('hint', nodePtyRebuildHint(platform, installFlavor));
   }
   const { isEveryProbeLoading, probeNativeModules } = await import('../server/native-probes.ts');
   const nativeProbeRows = await probeNativeModules();
@@ -421,7 +423,7 @@ async function runDoctor(): Promise<boolean> {
   line('resolved config', resolveConfigPathReadOnly());
   flush();
 
-  if (npmBin && !npmOn) {
+  if (npmBin && !npmOn && installFlavor === 'npm-global') {
     console.log(`\n${formatPathNotice({ installedBinDir: npmBin, onPathFlag: false, platform })}`);
   }
   const duplicateInstallWarning = formatDuplicateInstallWarning(glimmervoidCommands);

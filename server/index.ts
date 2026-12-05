@@ -26,10 +26,12 @@ recoverHandoff(packageRoot);
 const nodePty = await probeNodePty();
 if (!nodePty.ok) {
   bootHomeLock.release();
+  const { detectInstallFlavor } = await import('./update-check.ts');
   console.error(formatNodePtyBootRefusal({
     platform: process.platform,
     packageDir: nodePty.packageDir,
     reason: nodePty.reason,
+    flavor: detectInstallFlavor(packageRoot).flavor,
   }));
   process.exit(1);
 }

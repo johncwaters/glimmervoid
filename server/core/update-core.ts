@@ -210,4 +210,4 @@ function decideUpdateStatus({ installedSha, latestSha: remoteSha, currentVersion
 }
 
 export type { InstallFlavor };
-export { BINARY_UPDATER_NAME, HOMEBREW_COMMAND, isBinarySwitchFlavor, installerFileName, installerUrl, normalizeManagedBy, normalizeSha, normalizeUpdateChannel, shortSha, parseResolvedSha, parseRemoteTagSha, decideInstallFlavor, buildUpdateCommand, compareSemver, parseLatestRelease, decideUpdateStatus };
+export { BINARY_UPDATER_NAME, HOMEBREW_COMMAND, isBinarySwitchFlavor, buildInstallerCommand, installerFileName, installerUrl, normalizeManagedBy, normalizeSha, normalizeUpdateChannel, shortSha, parseResolvedSha, parseRemoteTagSha, decideInstallFlavor, buildUpdateCommand, compareSemver, parseLatestRelease, decideUpdateStatus };

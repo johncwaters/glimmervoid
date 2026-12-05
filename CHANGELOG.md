@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Remote setup installs the standalone app instead of the old npm package, and its service starts that binary directly. `glimmervoid doctor` no longer suggests an npm command when ffmpeg is missing, and its PATH notice no longer points at a README section that is gone.
+- `glimmervoid doctor` shows its npm PATH notice only on an npm install, and when node-pty fails to load, a standalone or Homebrew install is told to reinstall instead of being given npm rebuild commands.
 
 ### Security
 
