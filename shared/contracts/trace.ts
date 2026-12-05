@@ -67,6 +67,16 @@ const BackgroundTaskSignalFields = {
 export const BackgroundTaskSignal = z.strictObject({ ...BackgroundTaskSignalFields, ts: z.number() });
 export type BackgroundTaskSignal = z.infer<typeof BackgroundTaskSignal>;
 
+export const AGENT_MESSAGE_SENT_EVENT = 'agent-message-sent';
+
+const AgentMessageFields = {
+  toSessionId: z.string().min(1).max(200),
+  direction: z.enum(['toChild', 'toParent', 'toSibling']),
+};
+
+export const AgentMessageSignal = z.strictObject({ ...AgentMessageFields, ts: z.number() });
+export type AgentMessageSignal = z.infer<typeof AgentMessageSignal>;
+
 export const MAX_LOCATIONS = 16;
 
 export const TraceToolKind = z.enum(['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other']);
@@ -133,6 +143,7 @@ export const TraceRecord = z.discriminatedUnion('kind', [
     fromTranscript: z.literal(true).optional(),
   }),
   TraceRecordBase.extend({ kind: z.literal('board-answer') }),
+  TraceRecordBase.extend({ kind: z.literal('agent-message'), ...AgentMessageFields }),
   TraceRecordBase.extend({
     kind: z.literal('usage_limit'),
     text: z.string().max(MAX_RAW_LINE_CHARS),
