@@ -228,7 +228,12 @@
   .bs-mark-pips { position: absolute; top: calc(100% + 2px); left: 50%; display: flex; gap: 2px; translate: -50% 0; }
   .bs-mark-pip { width: 4px; height: 4px; border-radius: 1px; background: var(--state-running); }
   .bs-mark-pip[data-state='WAITING'] { background: var(--state-waiting); }
+  .bs-pulse, .bs-pulse-segment, .bs-pulse-head { position: absolute; top: 0; left: 0; }
+  .bs-pulse-segment { height: 2px; margin-top: -1px; background: var(--accent); transform-origin: 0 50%; }
+  .bs-pulse-head { width: 6px; height: 6px; border-radius: 1px; background: var(--accent); }
+  .bs-mark[data-pinged]::after { content: ''; position: absolute; inset: -3px; border: 1.5px solid var(--accent); border-radius: 4px; opacity: 0.75; pointer-events: none; }
   @media (prefers-reduced-motion: no-preference) {
+    .bs-mark[data-pinged]::after { animation: bs-mark-ping 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
     .bs-mark-dial { animation: bs-mark-dial-spin 950ms cubic-bezier(0.5, 0, 0.15, 1); }
     .bs-mark:is([data-state='STARTING'], [data-state='INITIALIZING']) .bs-mark-bracket { animation: bs-mark-scan 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) infinite; }
     .bs-mark[data-state='RUNNING'] .bs-mark-light { animation: bs-mark-breathe 1.4s ease-in-out infinite; }
@@ -244,6 +249,7 @@
     12% { transform: translate(calc(var(--dx) * 6px), calc(var(--dy) * 6px)); stroke: var(--accent); }
   }
   @keyframes bs-mark-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @keyframes bs-mark-ping { 0% { transform: scale(1); opacity: 0.75; } 100% { transform: scale(1.75); opacity: 0; } }
 
   .bs-row[hidden] { display: none; }
   .bs-inspector-host { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }

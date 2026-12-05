@@ -69,6 +69,10 @@ interface BoxTint {
 }
 
 const ARRIVE_MS = 480;
+const STATUS_PING_MS = 1600;
+const FADE_OUT_MS = 2000;
+const MESSAGE_FRESH_MS = 60000;
+const PULSE_HEAD_SIZE = 6;
 const CHAIN_MAX_MS = 2000;
 const SHORTEST_LEG_MS = 150;
 const MARK_CHIP_SIZE = 20;
@@ -287,6 +291,7 @@ export function tierByBoxIdOf(presences: readonly { state: SessionState; readBox
 
 export interface MarkTrack {
   queue: MoveQueue;
+  row: AgentRow;
 }
 
 export interface ShownMark {
@@ -308,6 +313,7 @@ export interface MarkPlaces {
 
 const BOX_KEY_PREFIX = 'box:';
 const REST_KEY = 'rest';
+const RETURN_KEY_PREFIX = 'return:';
 
 function boxIdOfKey(key: string): string | null {
   return key.startsWith(BOX_KEY_PREFIX) ? key.slice(BOX_KEY_PREFIX.length) : null;
@@ -376,12 +382,31 @@ export function stepMarks(tracks: ReadonlyMap<string, MarkTrack>, roster: readon
     const queue = queueToward(track, target, homeTarget ?? target, nowMs, routeFrom, isReducedMotion);
     const position = markAt(queue, nowMs);
     const phase = markPhaseOf(row.state, position.isMoving, target === homeTarget);
-    nextTracks.set(row.agentId, { queue });
+    nextTracks.set(row.agentId, { queue, row });
     pointByAgentId.set(row.agentId, position.point);
     isMoving = isMoving || position.isMoving;
     marks.push({ agentId: row.agentId, kind: row.kind, name: row.name, state: row.state, icon: row.icon, phase, point: position.point, boxId: position.isMoving ? null : target.boxId, pipStates: pipStatesOf(roster, row.agentId, childIdsByParentId) });
   }
+  for (const [agentId, track] of tracks) {
+    if (nextTracks.has(agentId) || isReducedMotion) continue;
+    const returning = returningSubagentOf(track, nextTracks, routeFrom, nowMs);
+    if (returning === null) continue;
+    nextTracks.set(agentId, returning.track);
+    isMoving = true;
+    marks.push(returning.mark);
+  }
   return { tracks: nextTracks, marks, isMoving };
+}
+
+function returningSubagentOf(track: MarkTrack, nextTracks: ReadonlyMap<string, MarkTrack>, routeFrom: (fromKey: string, toKey: string) => readonly Point[], nowMs: number): { track: MarkTrack; mark: ShownMark } | null {
+  const { row } = track;
+  const sessionTarget = row.kind === 'subagent' && row.parentId !== null ? lastTargetOf(nextTracks.get(row.parentId)) : null;
+  if (row.parentId === null || sessionTarget === null) return null;
+  const target: MarkTarget = { key: `${RETURN_KEY_PREFIX}${row.parentId}`, boxId: null, point: sessionTarget.point };
+  const queue = queueToward(track, target, target, nowMs, routeFrom, false);
+  const position = markAt(queue, nowMs);
+  if (!position.isMoving) return null;
+  return { track: { queue, row }, mark: { agentId: row.agentId, kind: row.kind, name: row.name, state: row.state, icon: row.icon, phase: 'travelling', point: position.point, boxId: null, pipStates: [] } };
 }
 
 export interface ShownTint extends BoxTint {
@@ -401,10 +426,132 @@ export function placementOf(area: Point | Rect): { transform: string; width: str
   return { transform: `translate(${area.x - MARK_CHIP_SIZE / 2}px, ${area.y - MARK_CHIP_SIZE / 2}px)`, width: '', height: '' };
 }
 
-export function isDimmedMark(roster: readonly AgentRow[], hoveredAgentId: string | null): (agentId: string) => boolean {
-  if (hoveredAgentId === null || !roster.some((row) => row.agentId === hoveredAgentId)) return () => false;
-  const lineage = lineageOf(roster, hoveredAgentId);
+export function isDimmedMark(roster: readonly AgentRow[], hoveredAgentId: string | null, selectedAgentId: string | null): (agentId: string) => boolean {
+  const focusedAgentId = [hoveredAgentId, selectedAgentId].find((agentId): agentId is string => agentId !== null && roster.some((row) => row.agentId === agentId));
+  if (focusedAgentId === undefined) return () => false;
+  const lineage = lineageOf(roster, focusedAgentId);
   return (agentId) => !lineage.has(agentId);
+}
+
+interface SentAgentMessage {
+  fromSessionId: string;
+  toSessionId: string;
+  at: number;
+}
+
+interface Pulse {
+  key: string;
+  toAgentId: string;
+  route: readonly Point[];
+  routeLength: number;
+  startMs: number;
+  isDrawn: boolean;
+}
+
+export interface MessageSender {
+  sessionId: string;
+  messages: readonly SentAgentMessage[];
+}
+
+export interface PulseState {
+  pulses: readonly Pulse[];
+  senderIds: ReadonlySet<string>;
+  seenKeys: ReadonlySet<string>;
+  unresolvedSinceMsByKey: ReadonlyMap<string, number>;
+}
+
+export const NO_PULSES: PulseState = { pulses: [], senderIds: new Set(), seenKeys: new Set(), unresolvedSinceMsByKey: new Map() };
+
+interface PulseSegment {
+  transform: string;
+  width: string;
+}
+
+export interface ShownPulse {
+  key: string;
+  segments: readonly PulseSegment[];
+  headTransform: string;
+  opacity: number;
+}
+
+interface PulseClock {
+  nowMs: number;
+  isReducedMotion: boolean;
+}
+
+function pulseKeyOf(message: SentAgentMessage): string {
+  return `${message.fromSessionId}>${message.toSessionId}@${message.at}`;
+}
+
+function pulseEndMsOf(pulse: Pulse): number {
+  return pulse.startMs + ARRIVE_MS + (pulse.isDrawn ? FADE_OUT_MS : STATUS_PING_MS);
+}
+
+function pulseFor(message: SentAgentMessage, tracks: ReadonlyMap<string, MarkTrack>, pointByAgentId: ReadonlyMap<string, Point>, routeFrom: (fromKey: string, toKey: string) => readonly Point[], clock: PulseClock): Pulse | null {
+  const fromPoint = pointByAgentId.get(message.fromSessionId);
+  const toPoint = pointByAgentId.get(message.toSessionId);
+  const fromTrack = tracks.get(message.fromSessionId);
+  const toTrack = tracks.get(message.toSessionId);
+  if (fromPoint === undefined || toPoint === undefined || fromTrack === undefined || toTrack === undefined) return null;
+  const key = pulseKeyOf(message);
+  if (clock.isReducedMotion) return { key, toAgentId: message.toSessionId, route: [], routeLength: 0, startMs: clock.nowMs - ARRIVE_MS, isDrawn: false };
+  const route = [fromPoint, ...routeFrom(lastTargetKeyOf(fromTrack.queue), lastTargetKeyOf(toTrack.queue)), toPoint];
+  return { key, toAgentId: message.toSessionId, route, routeLength: pathLengthOf(route), startMs: clock.nowMs, isDrawn: true };
+}
+
+function segmentsDrawnTo(route: readonly Point[], drawnLength: number): PulseSegment[] {
+  let segmentStart = 0;
+  return route.slice(1).flatMap((to, index) => {
+    const from = route[index] as Point;
+    const segmentLength = Math.hypot(to.x - from.x, to.y - from.y);
+    const drawnShare = segmentLength === 0 ? 0 : Math.min(1, Math.max(0, (drawnLength - segmentStart) / segmentLength));
+    segmentStart += segmentLength;
+    if (segmentLength === 0) return [];
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    return [{ transform: `translate(${from.x}px, ${from.y}px) rotate(${angle}rad) scaleX(${drawnShare})`, width: `${segmentLength}px` }];
+  });
+}
+
+function shownPulseOf(pulse: Pulse, nowMs: number): ShownPulse {
+  const elapsedMs = nowMs - pulse.startMs;
+  const drawnLength = pulse.routeLength * easeOutQuart(Math.min(1, elapsedMs / ARRIVE_MS));
+  const head = pointAlong(pulse.route, drawnLength);
+  const opacity = 1 - Math.min(1, Math.max(0, (elapsedMs - ARRIVE_MS) / FADE_OUT_MS));
+  return { key: pulse.key, segments: segmentsDrawnTo(pulse.route, drawnLength), headTransform: `translate(${head.x - PULSE_HEAD_SIZE / 2}px, ${head.y - PULSE_HEAD_SIZE / 2}px)`, opacity };
+}
+
+function isPinging(pulse: Pulse, nowMs: number): boolean {
+  const arrivedMs = pulse.startMs + ARRIVE_MS;
+  return nowMs >= arrivedMs && nowMs < arrivedMs + STATUS_PING_MS;
+}
+
+export function stepPulses(state: PulseState, senders: readonly MessageSender[], tracks: ReadonlyMap<string, MarkTrack>, marks: readonly ShownMark[], routeFrom: (fromKey: string, toKey: string) => readonly Point[], clock: PulseClock): { state: PulseState; pulses: ShownPulse[]; pingedAgentIds: Set<string>; isAnimating: boolean } {
+  const pointByAgentId = new Map(marks.map((mark) => [mark.agentId, mark.point]));
+  const seenKeys = new Set<string>();
+  const unresolvedSinceMsByKey = new Map<string, number>();
+  const freshPulses: Pulse[] = [];
+  for (const sender of senders) {
+    const isNewSender = !state.senderIds.has(sender.sessionId);
+    for (const message of sender.messages) {
+      const key = pulseKeyOf(message);
+      const unresolvedSinceMs = state.unresolvedSinceMsByKey.get(key) ?? clock.nowMs;
+      const isStale = isNewSender || state.seenKeys.has(key) || clock.nowMs - unresolvedSinceMs > MESSAGE_FRESH_MS;
+      const pulse = isStale ? null : pulseFor(message, tracks, pointByAgentId, routeFrom, clock);
+      if (!isStale && pulse === null) {
+        unresolvedSinceMsByKey.set(key, unresolvedSinceMs);
+        continue;
+      }
+      seenKeys.add(key);
+      if (pulse !== null) freshPulses.push(pulse);
+    }
+  }
+  const livePulses = [...state.pulses, ...freshPulses].filter((pulse) => pulseEndMsOf(pulse) > clock.nowMs);
+  return {
+    state: { pulses: livePulses, senderIds: new Set(senders.map((sender) => sender.sessionId)), seenKeys, unresolvedSinceMsByKey },
+    pulses: livePulses.filter((pulse) => pulse.isDrawn).map((pulse) => shownPulseOf(pulse, clock.nowMs)),
+    pingedAgentIds: new Set(livePulses.filter((pulse) => isPinging(pulse, clock.nowMs)).map((pulse) => pulse.toAgentId)),
+    isAnimating: livePulses.length > 0,
+  };
 }
 
 const SESSION_STATES: ReadonlySet<string> = new Set(Object.values(STATES));

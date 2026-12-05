@@ -401,6 +401,10 @@ export function foldPresence(presence: Presence, appendedRecords: readonly Trace
         foldedSubagentPathsById.set(record.agentId, subagentPaths);
       }
     }
+    if (record.kind === 'subagent' && record.phase === 'stop') {
+      subagentPathsById.delete(record.subagentId);
+      foldedSubagentPathsById.delete(record.subagentId);
+    }
     if (record.agentId !== undefined) continue;
     if (record.kind === 'agent-message') sentMessages.push({ toSessionId: record.toSessionId, at: record.ts });
     if (record.kind === 'assistant') namedPaths = namedPathsOf(record.text);
