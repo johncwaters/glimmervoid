@@ -25,6 +25,7 @@ const GITHUB_REPOS = ['harness/one', 'harness/two'].map((fullName) => ({ fullNam
 const CLAUDE_AGENT = { id: 'claude-code', label: 'Claude Code', resolvable: true };
 const SCANNED_NAMES = ['one', 'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
 const EFFECT_RELAY_TEAR = 'EFFECT_RELAY_TEAR';
+const UI_PREFS_KEY = 'glimmervoid-ui-prefs';
 
 export interface FirstRunCheckResult {
   ok: boolean;
@@ -265,6 +266,39 @@ async function verifyNoSessionSelected(page: Page, shotPrefix: string): Promise<
   if (startingThemeId !== null) await saveTheme(page, startingThemeId);
 }
 
+async function emptyStateSelectorOf(page: Page): Promise<string> {
+  const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
+  return isPhone ? '.phone-empty' : '#focus-center .focus-empty';
+}
+
+async function showEmptyStateAsShownSessions(page: Page, hasShownSessions: boolean): Promise<string> {
+  const emptySelector = await emptyStateSelectorOf(page);
+  await page.evaluate(async ({ url, key, selector, hasShown }) => {
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, hasShownSessions: hasShown }));
+    const loader = await import(url);
+    loader.showFirstRunChecklist(document.querySelector(selector), true);
+  }, { url: LOADER_URL, key: UI_PREFS_KEY, selector: emptySelector, hasShown: hasShownSessions });
+  return emptySelector;
+}
+
+async function verifyReturningBackdrop(page: Page, shotPrefix: string): Promise<void> {
+  const emptySelector = await showEmptyStateAsShownSessions(page, true);
+  const backdrop = page.locator(`${emptySelector} > .quiet-void`);
+  await backdrop.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS }).catch(() => {
+    assert.fail('with no sessions in a browser that has shown one, the empty state shows the quiet void backdrop');
+  });
+  assert.equal(await page.locator('.first-run-checklist').isVisible(), false, 'a returning browser gets no first-run checklist');
+  assert.ok(await backdrop.locator('rect').count() > 0, 'the backdrop draws its stars');
+  const backdropBox = await backdrop.boundingBox();
+  assert.ok(backdropBox && backdropBox.width > 200 && backdropBox.height > 200, `the backdrop fills the empty area, got ${JSON.stringify(backdropBox)}`);
+  assert.equal(await page.locator('[data-action="add-session"]').first().isVisible(), true, 'the header Session button stays visible over the backdrop');
+  await page.waitForTimeout(SETTLE_MS);
+  await page.screenshot({ path: `${shotPrefix}--first-run-returning-backdrop.png` });
+  await showEmptyStateAsShownSessions(page, false);
+  await backdrop.waitFor({ state: 'hidden', timeout: STEP_TIMEOUT_MS });
+}
+
 export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }: FirstRunOptions): Promise<FirstRunCheckResult> {
   const relayTearPhases: string[] = [];
   let phase = 'load';
@@ -306,6 +340,7 @@ export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }
     phase = 'load';
     assert.equal(await removeSession(), true, 'the seeded session is removed');
     await removeCards(page, false, '');
+    await showEmptyStateAsShownSessions(page, false);
     await checklist.waitFor({ timeout: STEP_TIMEOUT_MS });
     phase = 'agent step';
     await verifyRescan(checklist, rescanFlags);
@@ -329,11 +364,13 @@ export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }
     await verifyStartKeptAcrossRefresh(page, checklist, () => scans, differences);
     await shoot('4-start');
     await verifyTaskStart(checklist, startFrames);
+    phase = 'returning backdrop';
+    await verifyReturningBackdrop(page, shotPrefix);
     const duplicates = duplicateStepReports(await telemetryFrames(page));
     if (duplicates.length > 0) differences.push(`step changes reported more than once: ${duplicates.join(', ')}`);
     const relayTearText = relayTearPhases.length === 0 ? '' : `; ${EFFECT_RELAY_TEAR} on ${[...new Set(relayTearPhases)].join(', ')}`;
     if (differences.length > 0) return { ok: false, detail: `${differences.join('; ')}${relayTearText}` };
-    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, ${notificationsDetail}, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, each step change reported once${relayTearText}` };
+    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, ${notificationsDetail}, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, each step change reported once, a returning browser gets the quiet void backdrop and keeps the header Session button${relayTearText}` };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, detail: `${phase}: ${message}${differences.length > 0 ? `; also ${differences.join('; ')}` : ''}` };
