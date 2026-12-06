@@ -42,22 +42,51 @@ async function generateProxyCertificateAuthority(): Promise<ProxyCertificateAuth
   return { certificatePem: generated.certPem, privateKeyPem: generated.keyPem };
 }
 
+const REMEMBERED_LOGIN_MAX_AGE_MS = 30_000;
+
+interface RememberedLogin {
+  login: AntigravityLogin | null;
+  readAtMs: number;
+}
+
+const rememberedLoginByAgent = new Map<string, RememberedLogin>();
+
+function loginOfRead(read: KeyringRead): AntigravityLogin | null {
+  return 'refusal' in read ? null : antigravityLoginOf(read.secret);
+}
+
 async function readKeyringLogin(agent: string): Promise<KeyringRead> {
   const keyringEntry = keyringEntryFor(agent);
   if (keyringEntry === null) return { refusal: `${agent} keeps no keyring login Glimmervoid reads` };
-  return readKeyringSecret(keyringEntry);
+  const read = await readKeyringSecret(keyringEntry);
+  const isAnswer = !('refusal' in read) || read.isLinkFailure !== true;
+  if (isAnswer) rememberedLoginByAgent.set(agent, { login: loginOfRead(read), readAtMs: clock.nowMs() });
+  return read;
 }
 
-async function readKeyringLoginNow(agent: string): Promise<AntigravityLogin | null> {
-  const login = await readKeyringLogin(agent);
-  return 'refusal' in login ? null : antigravityLoginOf(login.secret);
+async function rereadRememberedLogin(agent: string): Promise<AntigravityLogin | null> {
+  await readKeyringLogin(agent);
+  return rememberedLoginByAgent.get(agent)?.login ?? null;
+}
+
+function isLoginFresh(agent: string, login: AntigravityLogin | null): login is AntigravityLogin {
+  return login !== null && clock.nowMs() < nextRefreshAtMs(agent, login.expiresAtMs, 0);
+}
+
+function rememberedFreshLogin(agent: string): AntigravityLogin | null {
+  const remembered = rememberedLoginByAgent.get(agent);
+  if (remembered === undefined || clock.nowMs() - remembered.readAtMs >= REMEMBERED_LOGIN_MAX_AGE_MS) return null;
+  return isLoginFresh(agent, remembered.login) ? remembered.login : null;
 }
 
 async function readKeyringToken(login: ModelLogin, refreshIfDue: (login: ModelLogin) => Promise<void>): Promise<string | null> {
-  const current = await readKeyringLoginNow(login.agent);
-  if (current === null || clock.nowMs() < nextRefreshAtMs(login.agent, current.expiresAtMs, 0)) return current?.accessToken ?? null;
+  const remembered = rememberedFreshLogin(login.agent);
+  if (remembered !== null) return remembered.accessToken;
+  const current = await rereadRememberedLogin(login.agent);
+  if (current === null || isLoginFresh(login.agent, current)) return current?.accessToken ?? null;
   await refreshIfDue(login);
-  return (await readKeyringLoginNow(login.agent))?.accessToken ?? null;
+  const afterRefresh = await rereadRememberedLogin(login.agent);
+  return afterRefresh !== null && clock.nowMs() < afterRefresh.expiresAtMs ? afterRefresh.accessToken : null;
 }
 
 async function readModelToken(login: ModelLogin, refreshIfDue: (login: ModelLogin) => Promise<void>): Promise<string | null> {

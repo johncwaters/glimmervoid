@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Antigravity sessions no longer swell your system keyring.** On Linux, a sandboxed Antigravity session made the GNOME keyring service grow with every model request, reaching about 1 GB after two weeks. Glimmervoid now reuses one keyring connection instead of opening a new one for every request, and keeps your Antigravity login in memory for up to 30 seconds, so signing out or switching accounts still reaches running sessions within half a minute. If the keyring service restarts, the next read reconnects on its own.
+
 ### Changed
 
 - **Agents explain on the board, in few words.** Ask an agent how something works and it now draws the answer on the board instead of writing it out in chat, with a few words per box. A short reminder goes out with every prompt, so other instructions repeated each turn no longer crowd it out. Chat keeps a one-line answer and a link to the board, shown with the board's name instead of a bare localhost address.
