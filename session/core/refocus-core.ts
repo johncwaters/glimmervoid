@@ -9,12 +9,16 @@ interface RefocusContext {
   taskTitle: string | null;
 }
 
+interface PromptTurn {
+  opensTurn: boolean;
+}
+
 interface RefocusReplyInput {
   accepted: boolean;
   event: string;
   payload: Record<string, unknown>;
   readContext: () => RefocusContext;
-  takePromptSupervision?: () => UserPromptSubmitHookResponse | null;
+  takePromptSupervision?: (turn: PromptTurn) => UserPromptSubmitHookResponse | null;
   takeResumeNote?: () => string | null;
 }
 
@@ -50,8 +54,12 @@ function promptContextReplyOf(shape: PromptContextReply, text: string): UserProm
   return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } };
 }
 
-function promptSupervisionReply(takePromptSupervision: (() => UserPromptSubmitHookResponse | null) | undefined): UserPromptSubmitHookResponse | null {
-  return takePromptSupervision?.() ?? null;
+function opensTurn(eventLower: string, payload: Record<string, unknown>): boolean {
+  return eventLower !== 'preinvocation' || payload.invocationNum === 0;
+}
+
+function promptSupervisionReply(takePromptSupervision: ((turn: PromptTurn) => UserPromptSubmitHookResponse | null) | undefined, turn: PromptTurn): UserPromptSubmitHookResponse | null {
+  return takePromptSupervision?.(turn) ?? null;
 }
 
 function resumeNoteReply(takeResumeNote: (() => string | null) | undefined): ResumeNoteHookResponse | null {
@@ -65,7 +73,7 @@ function isSubagentPayload(payload: Record<string, unknown>): boolean {
 
 function refocusReplyFor({ accepted, event, payload, readContext, takePromptSupervision, takeResumeNote }: RefocusReplyInput): SessionStartHookResponse | UserPromptSubmitHookResponse | ResumeNoteHookResponse | null {
   if (!accepted) return null;
-  if (PROMPT_CONTEXT_EVENTS.has(event.toLowerCase())) return isSubagentPayload(payload) ? null : promptSupervisionReply(takePromptSupervision);
+  if (PROMPT_CONTEXT_EVENTS.has(event.toLowerCase())) return isSubagentPayload(payload) ? null : promptSupervisionReply(takePromptSupervision, { opensTurn: opensTurn(event.toLowerCase(), payload) });
   if (event.toLowerCase() === RESUME_NOTE_HOOK_EVENT) return resumeNoteReply(takeResumeNote);
   if (event.toLowerCase() !== 'sessionstart') return null;
   if (payload.source !== 'compact') return null;
@@ -174,4 +182,4 @@ function mergeHookAgentReplies(replies: readonly (Record<string, unknown> | null
 }
 
 export { REFOCUS_NOTE, inTurnNoticeReplyFor, mergeHookAgentReplies, toolHookContextReplyOf, promptContextReplyOf, refocusReplyFor, resumeNoteOf, sessionStartContextOutput, relayedHookContextOutput };
-export type { RefocusContext };
+export type { PromptTurn, RefocusContext };

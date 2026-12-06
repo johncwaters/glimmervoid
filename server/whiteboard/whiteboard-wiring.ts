@@ -1135,7 +1135,9 @@ function createWhiteboardWiring({
   }
 
   function boardLinkSentenceOf(boardId: string): string {
-    return dashboardPort === null ? '' : `end your message to the operator about this board with ${boardLinkUrl(dashboardPort(), boardId)} so they can jump to it`;
+    if (dashboardPort === null) return '';
+    const boardTitle = (recordsByBoardId.get(boardId)?.board.title ?? 'Board').replace(/[[\]\\]/g, '\\$&');
+    return `end your message to the operator about this board with the Markdown link [${boardTitle}](${boardLinkUrl(dashboardPort(), boardId)}) so they can jump to it`;
   }
 
   function withBoardLink(reply: WhiteboardReply, boardId: string): WhiteboardReply {

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Agents explain on the board, in few words.** Ask an agent how something works and it now draws the answer on the board instead of writing it out in chat, with a few words per box. A short reminder goes out with every prompt, so other instructions repeated each turn no longer crowd it out. Chat keeps a one-line answer and a link to the board, shown with the board's name instead of a bare localhost address.
+
 ## [0.71.0] - 2026-12-06
 
 ### Removed

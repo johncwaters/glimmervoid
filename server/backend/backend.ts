@@ -117,6 +117,7 @@ import { onTeamReviewEnvironmentChanged } from '../github/team-review-environmen
 import { glimmervoidHomeDir as resolveGlimmervoidHomeDir, isOperatorHomeUnderTest } from '../core/config-path-core.ts';
 import { buildSetupSnapshot, decideIsDevInstall, parsePosthogReleaseId } from '../core/telemetry-core.ts';
 import { promptContextReplyOf } from '../../session/core/refocus-core.ts';
+import { BOARD_EXPLAIN_LINE } from '../../mcp/core/instructions.ts';
 import { lookupWhy } from '../why-lookup.ts';
 import { createSecretsBroker } from '../secrets/secrets-broker.ts';
 import { createAgeStore } from '../secrets/age-store.ts';
@@ -281,13 +282,14 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     refocusContextFor: (glimmervoidId) => ({
       taskTitle: getSessionAny(glimmervoidId)?.refocusTaskTitle ?? null,
     }),
-    takePromptSupervision: (glimmervoidId) => {
+    takePromptSupervision: (glimmervoidId, { opensTurn }) => {
       const session = getSessionAny(glimmervoidId);
       const replyShape = session?.promptContextReply() ?? null;
       if (!session || !replyShape) return null;
       const isConnectedToBoard = whiteboards.isConnected(glimmervoidId);
-      const keepsHint = (command: HintedCommand) => (agentApi?.refuseRole(session, command) ?? null) === null && !(command === 'whiteboard' && isConnectedToBoard);
-      const promptMessages = [...session.takePromptNotes(keepsHint), whiteboards.takeBoardNotice(glimmervoidId, session.path)];
+      const mayRun = (command: HintedCommand) => (agentApi?.refuseRole(session, command) ?? null) === null;
+      const keepsHint = (command: HintedCommand) => mayRun(command) && !(command === 'whiteboard' && isConnectedToBoard);
+      const promptMessages = [...session.takePromptNotes(keepsHint), whiteboards.takeBoardNotice(glimmervoidId, session.path), opensTurn && mayRun('whiteboard') ? BOARD_EXPLAIN_LINE : null];
       const deliverable = promptMessages.filter((promptMessage) => promptMessage !== null);
       return deliverable.length === 0 ? null : promptContextReplyOf(replyShape, deliverable.join('\n\n'));
     },

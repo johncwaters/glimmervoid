@@ -387,7 +387,7 @@ test('a dashboard viewing one region of a board past the incremental layout floo
 
     const movedIn = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'far', fields: { place: { at: { x: 400, y: 300 } } } }] });
     assert.equal(movedIn.status, 200);
-    const boardLinkSentence = new RegExp(`end your message to the operator about this board with http://localhost:${boundPort(running().server)}/#board/${boardId} `);
+    const boardLinkSentence = new RegExp(`end your message to the operator about this board with the Markdown link \\[streamed region\\]\\(http://localhost:${boundPort(running().server)}/#board/${boardId}\\) `);
     assert.match(String(movedIn.body.boardLinkNote), boardLinkSentence);
     const readByAnotherAgent = await whiteboard(BUILDER_ID, { sub: 'get', board: boardId });
     assert.match(String(readByAnotherAgent.body.boardLinkNote), boardLinkSentence);

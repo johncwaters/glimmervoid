@@ -11,6 +11,7 @@ import type { AgentHookGroup } from '../../../shared/contracts/hooks.ts';
 import { PackApproveRequest } from '../../../shared/contracts/control/pack-messages.ts';
 import { routeAgentNotes } from '../../../session/core/session-routes.ts';
 import { REFOCUS_NOTE } from '../../../session/core/refocus-core.ts';
+import { BOARD_EXPLAIN_NOTE } from '../../../mcp/core/instructions.ts';
 import { ATTACHED_BOARD_NOTE, BOARD_CONTEXT_NOTE } from '../../core/whiteboard-store-core.ts';
 import { DEFAULT_AGENT_ID, describeAgentResolvability, getAdapter, listAgentIds, resetCommandCache } from '../../../session/adapters/index.ts';
 import { buildAcpAgentTable, describeAcpAgentResolvability } from '../../../session/drivers/acp-agents.ts';
@@ -504,7 +505,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
       ts: clock.nowMs(),
       hooks: readStoredHooks(config.hooks),
       builtinByAgent: builtinHookGroups(),
-      agentNotes: [...routeAgentNotes(), BOARD_CONTEXT_NOTE, ATTACHED_BOARD_NOTE, REFOCUS_NOTE],
+      agentNotes: [...routeAgentNotes(), BOARD_CONTEXT_NOTE, ATTACHED_BOARD_NOTE, BOARD_EXPLAIN_NOTE, REFOCUS_NOTE],
       events: HOOK_EVENT_CATALOG,
       projects: hooksReportProjects(),
 

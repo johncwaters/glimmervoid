@@ -22,6 +22,7 @@ import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import type { UserPromptSubmitHookResponse } from '../shared/contracts/refocus.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_TOOL_NAME } from '../shared/contracts/session.ts';
+import { BOARD_EXPLAIN_LINE } from '../mcp/core/instructions.ts';
 
 const SESSION_ID = 'hook-route-session';
 
@@ -503,13 +504,13 @@ test('a Kimi agent that starts a subagent gets the spawn hint with its next prom
   assert.deepEqual(commandNotes, ['spawn ran']);
   const promptReply = await postKimiHook('UserPromptSubmit', recordedNextPrompt);
   assert.match(String(promptReply.message), /glimmervoid spawn <prompt> is also available/);
-  assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, undefined);
+  assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, BOARD_EXPLAIN_LINE);
   const diagramPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: 'create a graph showing how state can transition' }] };
   assert.match(String((await postKimiHook('UserPromptSubmit', diagramPrompt)).message), /glimmervoid whiteboard new <title>/);
-  assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, undefined);
+  assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, BOARD_EXPLAIN_LINE);
   const talkPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }] };
   assert.match(String((await postKimiHook('UserPromptSubmit', talkPrompt)).message), /never publish a Claude artifact/);
-  assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, undefined);
+  assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, BOARD_EXPLAIN_LINE);
   assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'whiteboard shown', 'show shown']);
 });
 
@@ -527,7 +528,7 @@ test('a Claude conversation gets the Glimmervoid start line with its first promp
   await postHook('SessionStart', { source: 'clear' });
   const firstPromptReply = await postHook('UserPromptSubmit', { prompt: 'first' });
   assert.match(String(firstPromptReply.hookSpecificOutput?.additionalContext), /^Glimmervoid supervises this session\./);
-  assert.equal((await postHook('UserPromptSubmit', { prompt: 'second' })).hookSpecificOutput, undefined);
+  assert.equal((await postHook('UserPromptSubmit', { prompt: 'second' })).hookSpecificOutput?.additionalContext, BOARD_EXPLAIN_LINE);
 });
 
 

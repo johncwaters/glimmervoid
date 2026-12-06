@@ -19,7 +19,7 @@ import { sparseBoardReply } from '../../shared/contracts/whiteboard.ts';
 import type { Session } from '../../session/sessions.ts';
 import { inTurnNoticeReplyFor, mergeHookAgentReplies, refocusReplyFor, toolHookContextReplyOf } from '../../session/core/refocus-core.ts';
 import { getAdapter } from '../../session/adapters/index.ts';
-import type { RefocusContext } from '../../session/core/refocus-core.ts';
+import type { PromptTurn, RefocusContext } from '../../session/core/refocus-core.ts';
 import type { ToolHookContextResponse, UserPromptSubmitHookResponse } from '../../shared/contracts/refocus.ts';
 import { RESUME_NOTE_HOOK_EVENT } from '../../shared/contracts/refocus.ts';
 import type { AgentApiPort } from '../agent-api-wiring.ts';
@@ -132,7 +132,7 @@ interface BackendHttpDependencies {
   getSession: (id: string) => Session | null;
   getUsage: () => { ingestStatusline: (payload: object, glimmervoidId: string) => void };
   refocusContextFor?: (glimmervoidId: string) => RefocusContext;
-  takePromptSupervision?: (glimmervoidId: string) => UserPromptSubmitHookResponse | null;
+  takePromptSupervision?: (glimmervoidId: string, turn: PromptTurn) => UserPromptSubmitHookResponse | null;
   getAgentApi?: () => AgentApiPort | null;
   getWargames?: () => WargamesSeatPort | null;
   getPackFile?: PackFileSource;
@@ -642,7 +642,7 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
         event: req.params.event,
         payload,
         readContext: () => refocusContextFor(req.params.glimmervoidId),
-        takePromptSupervision: () => takePromptSupervision(req.params.glimmervoidId),
+        takePromptSupervision: (turn) => takePromptSupervision(req.params.glimmervoidId, turn),
         takeResumeNote: () => getSession(req.params.glimmervoidId)?.takeResumeNote() ?? null,
       });
       const isResponseClosed = res.destroyed || res.closed || res.writableEnded || abandonedByClaudeCode.signal.aborted;
