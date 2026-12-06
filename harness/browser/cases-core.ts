@@ -1030,6 +1030,7 @@ export function selectCases(options: CasesForOptions = {}): CaseSelection {
 }
 
 export const RESUMED_AFTER_QUESTION_TEXT = 'Going with the rollout you picked.';
+export const KEPT_WORKING_AFTER_QUESTION_TEXT = 'Posted the rollout question and kept working.';
 export const BOARD_ASK_QUESTION = 'Should refunds go through the card module too, or keep their own charge path so the two can change apart later?';
 export const DIRECTOR_DIGEST_TEXT = 'Checkout totals now add tax before the card charge';
 export const DIRECTOR_MISFIT_TEXT = 'It committed a refund policy file the task never asked for.';

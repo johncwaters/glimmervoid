@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Locator, Page, WebSocket as PageWebSocket } from 'playwright-core';
-import { BOARD_ASK_QUESTION, DIRECTOR_DIGEST_TEXT, DIRECTOR_MISFIT_TEXT, RESUMED_AFTER_QUESTION_TEXT, SHOWN_PAGE_REPLY, SHOWN_PAGE_TICKED_TEXT, SHOW_CARD_BELOW_COMMAND, STUDIO_PROGRESS_ANSWER } from './cases-core.ts';
+import { BOARD_ASK_QUESTION, DIRECTOR_DIGEST_TEXT, DIRECTOR_MISFIT_TEXT, KEPT_WORKING_AFTER_QUESTION_TEXT, RESUMED_AFTER_QUESTION_TEXT, SHOWN_PAGE_REPLY, SHOWN_PAGE_TICKED_TEXT, SHOW_CARD_BELOW_COMMAND, STUDIO_PROGRESS_ANSWER } from './cases-core.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1695,6 +1695,20 @@ async function verifyAllowedPermissionReachesAgent(page: Page, root: Locator, co
   await askingMainCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
+async function verifyPostedQuestionKeepsAgentWorking(root: Locator): Promise<void> {
+  const pillInput = root.locator(MESSAGE_BAR_SELECTOR);
+  await pillInput.fill('ask-question-post');
+  await pillInput.press('Enter');
+  await root.locator('.bs-row-agent', { hasText: KEPT_WORKING_AFTER_QUESTION_TEXT }).first().waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const postedCard = root.locator('.bs-ask', { hasText: 'Which rollout?' });
+  await postedCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await postedCard.locator('.chat-card-topic').textContent(), 'Orchestrator', 'a posted question card names the agent that asked it');
+  assert.equal(await root.locator('.bs-inspector[data-kind="orchestrator"][data-asking]').count(), 0, 'a posted question holds nothing in the inspector');
+  await postedCard.getByRole('button', { name: /^Run both for a week/ }).click();
+  await postedCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  await root.locator('.bs-row-you[hidden]', { hasText: 'Run both for a week' }).first().waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
+}
+
 async function verifyRefusedAnswerRollsBack(page: Page, root: Locator, heldQuestion: Locator, controlFaults: StudioControlFaults): Promise<void> {
   await pressAndBeRefused(page, root, 'answer-approval', REFUSED_ANSWER_TEXT, controlFaults, () => heldQuestion.getByRole('button', { name: /^Run both for a week/ }).click());
   await heldQuestion.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
@@ -2190,8 +2204,9 @@ async function verifyBoardSessionBody(
     for (let step = 0; step < MAP_PAN_STEPS; step += 1) await page.mouse.wheel(0, deltaY);
   };
 
+  await verifyPostedQuestionKeepsAgentWorking(root);
   await openOrchestratorInspector(root);
-  await pillInput.fill('ask-question-resume');
+  await pillInput.fill('ask-question-held');
   await pillInput.press('Enter');
   const askingMainCard = root.locator('.bs-inspector[data-kind="orchestrator"][data-asking]');
   const heldQuestion = askingMainCard.locator('.chat-card[data-card-type="question"][data-resolved="false"]');

@@ -513,7 +513,7 @@ export const WhiteboardAgentRequest = z.discriminatedUnion('sub', [
   z.object({ sub: z.literal('run'), board: BoardRef }).strict(),
   z.object({
     sub: z.literal('ask'),
-    about: z.string().trim().min(1, { error: 'ask needs about, a box id or a repo path' }).max(WHITEBOARD_LIMITS.ref),
+    about: z.string().trim().min(1, { error: 'ask about names a box id or a repo path' }).max(WHITEBOARD_LIMITS.ref).optional(),
     question: AskQuestion,
     options: AskOptions.default([]),
   }).strict(),

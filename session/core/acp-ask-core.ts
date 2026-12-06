@@ -225,6 +225,19 @@ function questionAnswerOf(form: AcpQuestionForm, answers: ConversationAnswers): 
   return { action: "accept", content };
 }
 
+function canReleaseQuestion(form: AcpQuestionForm): boolean {
+  return form.fields.every((field) => field.freeTextKey !== null);
+}
+
+function releaseNoteOf(askId: string): string {
+  return `Posted to the operator as card ${askId}. Keep working on what does not depend on it; the answer arrives as a later message.`;
+}
+
+function releaseAnswerOf(form: AcpQuestionForm, askIds: readonly string[]): DriverQuestionAnswer | null {
+  if (askIds.length !== form.fields.length) return null;
+  return questionAnswerOf(form, Object.fromEntries(form.fields.map((field, index) => [field.questionText, releaseNoteOf(askIds[index])])));
+}
+
 function questionAnswerOfDecision(decision: PermissionDecision): DriverQuestionAnswer | null {
   return decision === "deny" ? DECLINED_QUESTION : null;
 }
@@ -238,6 +251,7 @@ export {
   CANCELLED_QUESTION,
   DECLINED_QUESTION,
   canOperatorDecide,
+  canReleaseQuestion,
   doesQuestionSurviveTurnEnd,
   isGlimmervoidMcpTool,
   isPlanExitPermission,
@@ -249,6 +263,7 @@ export {
   questionAnswerOfDecision,
   questionApprovalOf,
   questionFormOf,
+  releaseAnswerOf,
   saneYoloDenialOf,
   saneYoloPlanOf,
 };

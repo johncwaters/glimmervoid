@@ -1,4 +1,4 @@
-import { CANCELLED_PERMISSION, CANCELLED_QUESTION, DECLINED_QUESTION, canOperatorDecide, doesQuestionSurviveTurnEnd, isGlimmervoidMcpTool, isPlanExitPermission, permissionApprovalOf, permissionChoicesOf, permissionOutcomeFor, permissionOutcomeOfDecision, questionAnswerOf, questionAnswerOfDecision, questionApprovalOf, questionFormOf, saneYoloDenialOf, saneYoloPlanOf } from "./core/acp-ask-core.ts";
+import { CANCELLED_PERMISSION, CANCELLED_QUESTION, DECLINED_QUESTION, canOperatorDecide, canReleaseQuestion, doesQuestionSurviveTurnEnd, isGlimmervoidMcpTool, isPlanExitPermission, permissionApprovalOf, permissionChoicesOf, permissionOutcomeFor, permissionOutcomeOfDecision, questionAnswerOf, questionAnswerOfDecision, questionApprovalOf, questionFormOf, releaseAnswerOf, saneYoloDenialOf, saneYoloPlanOf } from "./core/acp-ask-core.ts";
 import type { AcpPermissionChoices } from "./core/acp-ask-core.ts";
 import { agentErrorTextOf } from "./core/acp-driver-core.ts";
 import { CLAUDE_SANE_YOLO_FLAVOR, saneYoloHostFlag } from "./core/sane-yolo.ts";
@@ -10,7 +10,7 @@ import { scriptLaunch } from "../server/runtime-paths.ts";
 import { saneYoloHomeDir } from "../server/hook-tools.ts";
 import type { DriverPermissionOutcome, DriverPermissionRequest, DriverQuestion } from "./drivers/driver.ts";
 import type { SessionApprovalHolds } from "./session-approval-holds.ts";
-import type { ConversationAnswers, PermissionDecision } from "../shared/contracts/session.ts";
+import type { ConversationAnswers, ConversationQuestion, PermissionDecision } from "../shared/contracts/session.ts";
 
 type DriverAskDetail = Readonly<{
   askKind: "permission" | "question";
@@ -18,6 +18,9 @@ type DriverAskDetail = Readonly<{
   toolKind: string | null;
   reason: string;
 }>;
+
+type PostedQuestions = { ok: true; askIds: readonly string[] } | { ok: false; reason: string };
+type OffloadQuestions = (questions: readonly ConversationQuestion[], answered: AbortSignal) => Promise<PostedQuestions>;
 
 interface DriverAsksOptions {
   agentId: string;
@@ -28,6 +31,7 @@ interface DriverAsksOptions {
   holds: Pick<SessionApprovalHolds, "holdDriverAsk">;
   raisePermission(request: DriverPermissionRequest, detail?: DriverAskDetail): DriverPermissionRequest;
   raiseQuestion(question: DriverQuestion, detail?: DriverAskDetail): DriverQuestion;
+  offloadQuestions?: OffloadQuestions;
 }
 
 interface DriverAsks {
@@ -241,18 +245,42 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
       open.respond(DECLINED_QUESTION);
       return;
     }
-    let respondForAsk = open.respond;
-    const replies = { toAnswers: (answers: ConversationAnswers) => questionAnswerOf(form, answers), toDecision: questionAnswerOfDecision };
-    const onHeldForOperator = (): void => {
-      if (open.answered.aborted) return;
-      open.markHeldForOperator();
-      console.log(`[session:${options.logName()}] acp question held: count=${form.questions.length}`);
-      const raised = options.raiseQuestion({ ...question, respond: open.respond }, { askKind: "question", tool: "question", toolKind: null, reason: "operator-question" });
-      respondForAsk = raised.respond;
-      open.cancelThrough(raised.respond);
+    const holdQuestionForOperator = (): void => {
+      let respondForAsk = open.respond;
+      const replies = { toAnswers: (answers: ConversationAnswers) => questionAnswerOf(form, answers), toDecision: questionAnswerOfDecision };
+      const onHeldForOperator = (): void => {
+        if (open.answered.aborted) return;
+        open.markHeldForOperator();
+        console.log(`[session:${options.logName()}] acp question held: count=${form.questions.length}`);
+        const raised = options.raiseQuestion({ ...question, respond: open.respond }, { askKind: "question", tool: "question", toolKind: null, reason: "operator-question" });
+        respondForAsk = raised.respond;
+        open.cancelThrough(raised.respond);
+      };
+      void options.holds.holdDriverAsk((requestId) => questionApprovalOf(form, requestId), replies, open.answered, { onHeldForOperator })
+        .then((answer) => respondForAsk(answer ?? CANCELLED_QUESTION));
     };
-    void options.holds.holdDriverAsk((requestId) => questionApprovalOf(form, requestId), replies, open.answered, { onHeldForOperator })
-      .then((answer) => respondForAsk(answer ?? CANCELLED_QUESTION));
+    if (options.offloadQuestions === undefined) {
+      holdQuestionForOperator();
+      return;
+    }
+    if (!canReleaseQuestion(form)) {
+      console.log(`[session:${options.logName()}] acp question not posted: reason=no-free-text-field`);
+      holdQuestionForOperator();
+      return;
+    }
+    void options.offloadQuestions(form.questions, open.answered)
+      .catch((error: unknown): PostedQuestions => ({ ok: false, reason: agentErrorTextOf(error) }))
+      .then((posted) => {
+        if (open.answered.aborted) return;
+        const releaseAnswer = posted.ok ? releaseAnswerOf(form, posted.askIds) : null;
+        if (releaseAnswer === null) {
+          console.log(`[session:${options.logName()}] acp question not posted: reason=${posted.ok ? "ask-count-mismatch" : posted.reason}`);
+          holdQuestionForOperator();
+          return;
+        }
+        console.log(`[session:${options.logName()}] acp question posted: count=${form.questions.length}`);
+        open.respond(releaseAnswer);
+      });
   }
 
   function cancelTurnAsks(): number {
@@ -275,4 +303,4 @@ function createDriverAsks(options: DriverAsksOptions): DriverAsks {
 }
 
 export { createDriverAsks };
-export type { DriverAsks };
+export type { DriverAsks, OffloadQuestions, PostedQuestions };

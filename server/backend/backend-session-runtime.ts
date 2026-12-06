@@ -29,6 +29,8 @@ import { WARGAMES_SEAT_ROOT_DIR, isWargamesSeatProject } from '../wargames/warga
 import { listenAgentIngressSocket } from './backend-http.ts';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import type { PackMcpServer } from '../../shared/contracts/pack.ts';
+import type { ConversationQuestion } from '../../shared/contracts/session.ts';
+import type { PostedQuestions } from '../../session/session-driver-asks.ts';
 
 interface BackendSessionRuntimeDependencies {
   config: GlimmervoidConfig;
@@ -44,6 +46,7 @@ interface BackendSessionRuntimeDependencies {
   onConfigSaved: (config: GlimmervoidConfig) => void;
   packMcpServersFor?: (agentId: string, cwd: string) => Promise<PackMcpServer[]>;
   sharedPackMcpServersFor?: (agentId: string) => PackMcpServer[];
+  offloadQuestions?: (sessionId: string, questions: readonly ConversationQuestion[], answered: AbortSignal) => Promise<PostedQuestions>;
 }
 
 const SHARED_AGENT_SKILLS_FOLDER = path.join(os.homedir(), '.agents');
@@ -138,6 +141,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     getTerminalColors: () => terminalColors,
     packMcpServers: dependencies.packMcpServersFor ?? null,
     sharedPackMcpServers: dependencies.sharedPackMcpServersFor ?? null,
+    offloadQuestions: dependencies.offloadQuestions ?? null,
   });
 
   const recheckSandboxLogins = () => { sessionSandbox?.recheckLogins(); };

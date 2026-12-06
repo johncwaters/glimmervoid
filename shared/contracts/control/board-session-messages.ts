@@ -25,6 +25,7 @@ const BOARD_ID_MAX_CHARS = 200;
 export const OpenBoardAsk = z.object({
   askBoxId: z.string().min(1),
   ask: BoardAsk,
+  askerName: z.string().nullable().default(null),
   rect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
 });
 export type OpenBoardAsk = z.infer<typeof OpenBoardAsk>;

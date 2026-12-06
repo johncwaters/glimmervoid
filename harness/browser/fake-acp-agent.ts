@@ -11,6 +11,7 @@ import { isRelayNewsLine } from '../../shared/glimmervoid-lines.ts';
 import {
   BOARD_ASK_QUESTION,
   LONG_CHECKOUT_REPLY,
+  KEPT_WORKING_AFTER_QUESTION_TEXT,
   RESUMED_AFTER_QUESTION_TEXT,
   SHOWN_CARD_SVG,
   SHOWN_PAGE_FILE_NAME,
@@ -327,27 +328,21 @@ async function handlePrompt(id: JsonRpcId, command: string): Promise<void> {
     send({ id, result: { stopReason: 'end_turn' } });
     return;
   }
-  if (command === 'ask-question-resume') {
-    await requestClient('elicitation/create', {
-      sessionId,
-      mode: 'form',
-      message: 'Which rollout?',
-      requestedSchema: {
-        type: 'object',
-        properties: {
-          answer: {
-            type: 'string',
-            title: 'Which rollout?',
-            oneOf: [
-              { const: 'Move now', title: 'Move now', description: 'The old path stops today' },
-              { const: 'Run both for a week (Recommended)', title: 'Run both for a week (Recommended)', description: 'The old path stays as a fallback' },
-            ],
-          },
-          answer_other: { type: 'string' },
-        },
-      },
-    });
-    sendAssistantText(RESUMED_AFTER_QUESTION_TEXT);
+  if (command === 'ask-question-held' || command === 'ask-question-post') {
+    const choiceField = {
+      type: 'string',
+      title: 'Which rollout?',
+      oneOf: [
+        { const: 'Move now', title: 'Move now', description: 'The old path stops today' },
+        { const: 'Run both for a week (Recommended)', title: 'Run both for a week (Recommended)', description: 'The old path stays as a fallback' },
+      ],
+    };
+    const properties = command === 'ask-question-post' ? { answer: choiceField, answer_other: { type: 'string' } } : { answer: choiceField };
+    const questionReply = await requestClient('elicitation/create', { sessionId, mode: 'form', message: 'Which rollout?', requestedSchema: { type: 'object', properties } });
+    const content = typeof questionReply === 'object' && questionReply !== null ? Reflect.get(questionReply, 'content') : null;
+    const freeText = typeof content === 'object' && content !== null ? Reflect.get(content, 'answer_other') : null;
+    const isReleased = typeof freeText === 'string' && freeText.startsWith('Posted to the operator as card ');
+    sendAssistantText(isReleased ? KEPT_WORKING_AFTER_QUESTION_TEXT : RESUMED_AFTER_QUESTION_TEXT);
     send({ id, result: { stopReason: 'end_turn' } });
     return;
   }
