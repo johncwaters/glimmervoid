@@ -53,6 +53,16 @@ if (process.argv.includes('--input-format')) {
   process.exit(0);
 }
 
+function triageVerdictOf(payloadText: string): { asks: Record<string, string | null>[] } {
+  const [questionsItem, answersItem] = (JSON.parse(payloadText) as { items: { text: string }[] }).items;
+  const questions = JSON.parse(questionsItem?.text ?? '[]') as { id: string; question: string }[];
+  const earlierAnswers = JSON.parse(answersItem?.text ?? '[]') as { question: string; answer: string }[];
+  return { asks: questions.map((asked) => {
+    const earlier = earlierAnswers.findLast((answered) => answered.question === asked.question) ?? null;
+    return { id: asked.id, answer: earlier?.answer ?? null, source: earlier === null ? null : `earlier answer: ${earlier.question}`, question: null, meanwhile: null };
+  }) };
+}
+
 if (process.argv.includes('-p') && process.argv.at(-1) === DIRECTOR_LANE_PROMPT) {
   const directorPrompt = fs.readFileSync(path.join(process.cwd(), 'director-prompt.txt'), 'utf8');
   const resultPath = /^Write (.+) with the Write tool/m.exec(directorPrompt)?.[1] ?? '';
@@ -62,6 +72,7 @@ if (process.argv.includes('-p') && process.argv.at(-1) === DIRECTOR_LANE_PROMPT)
   const isRelayedBranchNews = payloadText.includes('its own line already reached you');
   const replyLine = /"text":\s*"([^"]{1,160})/.exec(payloadText)?.[1]?.trim() ?? null;
   const verdictOf = () => {
+    if (payloadText.includes('"studio-questions"')) return triageVerdictOf(payloadText);
     if (payloadText.includes('"studio-progress"')) return /how is it going/i.test(payloadText) ? { isProgress: true, answer: STUDIO_PROGRESS_ANSWER } : { isProgress: false, answer: null };
     if (isLongReply) return { chatLine: DIRECTOR_DIGEST_TEXT, digest: DIRECTOR_DIGEST_TEXT, points: ['Tax rounds to cents'] };
     if (isUnimportantReply || isRelayedBranchNews) return { chatLine: null, digest: null, points: [] };

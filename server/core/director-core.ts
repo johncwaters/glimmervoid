@@ -1,7 +1,8 @@
 import { Op } from '../../shared/contracts/whiteboard.ts';
+import { WHITEBOARD_LIMITS } from '../../shared/whiteboard-constants.ts';
 import type { Board } from '../../shared/contracts/whiteboard.ts';
 import type { TraceRecord } from '../../shared/contracts/trace.ts';
-import type { DirectorDigest, DirectorDigestState, ProgressAnswer, SessionProgressAnswer } from '../../shared/contracts/director-digests.ts';
+import type { AnsweredQuestion, DirectorDigest, DirectorDigestState, ProgressAnswer, SessionProgressAnswer } from '../../shared/contracts/director-digests.ts';
 import { operatorPartOfPrompt } from '../../shared/board-branch-core.ts';
 import { UNTRUSTED_PAYLOAD_FILENAME, UNTRUSTED_PREAMBLE } from '../../shared/contracts/untrusted-payload.ts';
 import type { UntrustedPayload } from '../../shared/contracts/untrusted-payload.ts';
@@ -10,6 +11,7 @@ import { standingMisfitOf } from '../../shared/director-fit.ts';
 import type { FitVerdict } from '../../shared/director-fit.ts';
 import { withoutControlCharacters } from '../../shared/lane-report-core.ts';
 import { opensOperatorTurn } from '../../shared/trace-turn.ts';
+import { withoutRecommendedMark } from '../../shared/question-answer-text.ts';
 import { wordCountOf } from './whiteboard-store-core.ts';
 
 export const DIRECTOR_PROMPT_FILE = 'director-prompt.txt';
@@ -260,4 +262,140 @@ export function withProgressAnswer(state: DirectorDigestState, sessionId: string
 
 export function progressAnswersOf(state: DirectorDigestState, sessionIds: readonly string[]): SessionProgressAnswer[] {
   return sessionIds.flatMap((sessionId) => (state.progressAnswersBySessionId[sessionId] ?? []).map((answer) => ({ sessionId, ...answer })));
+}
+
+const TRIAGE_UNTRUSTED_SOURCE = 'studio-questions';
+const ANSWERS_KEPT_PER_BOARD = 40;
+const TRIAGE_MEMORY_ENTRIES = 40;
+const TRIAGE_MEMORY_TEXT_MAX_CHARS = 600;
+const SHOWN_QUESTION_MAX_CHARS = 120;
+const RISK_STEMS_INSIDE_WORDS = [
+  'push', 'forc', 'delet', 'remov', 'drop', 'deploy', 'publish', 'releas', 'merg', 'secret', 'token', 'passw',
+  'cred', 'reset', 'revert', 'rebas', 'destro', 'purg', 'truncat', 'overwrit', 'prod', 'discard', 'clean', 'clear',
+  'eras', 'kill', 'squash', 'amend', 'stash', 'install', 'prun', 'nuke', 'abandon', 'secur', 'auth', 'permis',
+  'sandbox', 'access', 'privat', 'vulnerab', 'exploit', 'sudo', 'chmod', 'chown', 'rewrit', 'histor', 'upload',
+  'spend', 'disabl', 'bypass', 'verif', 'skip', 'firewall', 'billing', 'payment', 'migrat', 'customer', 'email',
+];
+const RISK_WORDS = ['rm', 'key', 'keys', 'wip', 'pay', 'send', 'ship', 'git', 'env', 'ssh', 'curl', 'mail'];
+const RISK_PATTERN = new RegExp(`(?:${RISK_STEMS_INSIDE_WORDS.join('|')})|\\b(?:${RISK_WORDS.join('|')})\\b`, 'i');
+const UNREADABLE_TEXT_PATTERN = /[^\x20-\x7e]|[/\\`$|;<>]|--|:\/\//;
+
+interface TriageAsk {
+  askId: string;
+  askerName: string;
+  question: string;
+  options: readonly string[];
+  mayAnswer: boolean;
+}
+
+interface TriageContext {
+  asks: readonly TriageAsk[];
+  earlierAnswers: readonly AnsweredQuestion[];
+  memory: readonly { key: string; text: string }[];
+  steps: readonly { title: string; status: string }[];
+  askerNotes: readonly string[];
+}
+
+export type TriageAction =
+  | { askId: string; kind: 'answer'; text: string; source: string }
+  | { askId: string; kind: 'show'; question: string | null; meanwhile: string | null };
+
+function withSplitIdentifiers(text: string): string {
+  return text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
+}
+
+export function isRiskyAsk(ask: { question: string; options: readonly string[] }): boolean {
+  return [ask.question, ...ask.options].some((text) => {
+    const normalized = text.normalize('NFKC');
+    return UNREADABLE_TEXT_PATTERN.test(normalized) || RISK_PATTERN.test(withSplitIdentifiers(normalized));
+  });
+}
+
+function operatorAnswersOf(earlierAnswers: readonly AnsweredQuestion[]): AnsweredQuestion[] {
+  return earlierAnswers.filter((answered) => answered.answeredBy === 'operator');
+}
+
+export function triagePayloadOf(context: TriageContext, fetchedAt: string): UntrustedPayload {
+  const questions = context.asks.map((ask) => ({ id: ask.askId, asker: ask.askerName, question: ask.question, options: ask.options, mayAnswer: ask.mayAnswer }));
+  const answers = operatorAnswersOf(context.earlierAnswers).map((answered) => ({ question: answered.question, answer: answered.answer }));
+  const memory = context.memory.slice(0, TRIAGE_MEMORY_ENTRIES).map((entry) => ({ key: entry.key, text: entry.text.slice(0, TRIAGE_MEMORY_TEXT_MAX_CHARS) }));
+  return {
+    trust: 'untrusted', source: TRIAGE_UNTRUSTED_SOURCE, fetchedAt,
+    items: [
+      { kind: 'agent-questions', ref: 'questions', text: JSON.stringify(questions) },
+      { kind: 'earlier-answers', ref: 'answers', text: JSON.stringify(answers) },
+      { kind: 'project-memory', ref: 'memory', text: JSON.stringify(memory) },
+      { kind: 'plan-steps', ref: 'plan', text: JSON.stringify(context.steps) },
+      { kind: 'agent-notes', ref: 'notes', text: JSON.stringify(context.askerNotes) },
+    ],
+  };
+}
+
+export function buildTriagePrompt(resultPath: string): string {
+  return [
+    UNTRUSTED_PREAMBLE,
+    '',
+    `${UNTRUSTED_PAYLOAD_FILENAME} holds questions a Studio coding agent just asked the operator (ref questions), the operator's earlier answers to questions on this map (ref answers), the project's memory entries (ref memory), the plan steps (ref plan) and the asking agent's latest notes (ref notes). Each question already sits on the operator's map as a card, and the agent keeps working while it waits.`,
+    '',
+    `Write ${resultPath} with the Write tool, holding only this JSON object:`,
+    '{"asks": [{"id": "...", "answer": "..." or null, "source": "..." or null, "question": "..." or null, "meanwhile": "..." or null}]}',
+    '',
+    'Rules:',
+    '- One entry per question in ref questions, by its id.',
+    `- answer: only when mayAnswer is true and an earlier answer, a memory entry or a plan step already settles this exact question; one of that question's options, copied exactly. Otherwise null. When unsure, null: a wrong answer costs more than a wait.`,
+    `- source: when answer is set, where it came from, in at most ${WHITEBOARD_LIMITS.askSource} characters: "earlier answer: <that question>", "memory: <key>" or "plan: <step title>", copying the question, key or title exactly; null otherwise.`,
+    `- question: when answer is null and the question runs past ${SHOWN_QUESTION_MAX_CHARS} characters or is unclear, the same question in at most ${SHOWN_QUESTION_MAX_CHARS} characters; null keeps it as asked.`,
+    `- meanwhile: when answer is null, what the asking agent is doing meanwhile, from its notes, in at most ${WHITEBOARD_LIMITS.askMeanwhile} characters; null when the notes do not say.`,
+    '- Never answer a question whose mayAnswer is false. Never invent an answer, a source or progress.',
+  ].join('\n');
+}
+
+function laneEntriesById(laneOutput: Record<string, unknown> | null): Map<string, Record<string, unknown>> {
+  const entries = Array.isArray(laneOutput?.asks) ? laneOutput.asks : [];
+  return new Map(entries.flatMap((entry) => (typeof entry === 'object' && entry !== null && typeof Reflect.get(entry, 'id') === 'string' ? [[Reflect.get(entry, 'id') as string, entry as Record<string, unknown>]] : [])));
+}
+
+function shownQuestionOf(value: unknown, asked: string): string | null {
+  const question = cleanLine(value, SHOWN_QUESTION_MAX_CHARS);
+  return question === null || question === asked ? null : question;
+}
+
+function citableSourcesOf(context: TriageContext): Set<string> {
+  return new Set([
+    ...operatorAnswersOf(context.earlierAnswers).map((answered) => `earlier answer: ${answered.question}`),
+    ...context.memory.slice(0, TRIAGE_MEMORY_ENTRIES).map((entry) => `memory: ${entry.key}`),
+    ...context.steps.map((step) => `plan: ${step.title}`),
+  ]);
+}
+
+function optionAnswerOf(value: unknown, options: readonly string[]): string | null {
+  const text = cleanLine(value, WHITEBOARD_LIMITS.askAnswer);
+  return options.map(withoutRecommendedMark).find((option) => option === text) ?? null;
+}
+
+export function parseTriage(laneOutput: Record<string, unknown> | null, context: TriageContext): TriageAction[] {
+  const entryById = laneEntriesById(laneOutput);
+  const citableSources = citableSourcesOf(context);
+  return context.asks.map((ask) => {
+    const entry = entryById.get(ask.askId);
+    const text = optionAnswerOf(entry?.answer, ask.options);
+    const source = cleanLine(entry?.source, WHITEBOARD_LIMITS.askSource);
+    if (ask.mayAnswer && text !== null && source !== null && citableSources.has(source)) return { askId: ask.askId, kind: 'answer', text, source };
+    const meanwhile = cleanLine(entry?.meanwhile, WHITEBOARD_LIMITS.askMeanwhile);
+    return { askId: ask.askId, kind: 'show', question: ask.mayAnswer ? shownQuestionOf(entry?.question, ask.question) : null, meanwhile: ask.mayAnswer ? meanwhile : null };
+  });
+}
+
+export function withAnsweredQuestion(state: DirectorDigestState, boardId: string, answered: AnsweredQuestion): DirectorDigestState {
+  const boardAnswers = [...(state.answeredQuestionsByBoardId[boardId] ?? []), answered].slice(-ANSWERS_KEPT_PER_BOARD);
+  return { ...state, answeredQuestionsByBoardId: { ...state.answeredQuestionsByBoardId, [boardId]: boardAnswers } };
+}
+
+export function earlierAnswersOf(state: DirectorDigestState, boardId: string): AnsweredQuestion[] {
+  return state.answeredQuestionsByBoardId[boardId] ?? [];
+}
+
+export function answeredMessageOf(askerName: string, question: string, answer: string, answeredBy: AnsweredQuestion['answeredBy']): string {
+  const answerer = answeredBy === 'director' ? 'the Studio Director answered it from what you already decided' : 'the operator answered it';
+  return `Your branch ${askerName} asked ${JSON.stringify(question)} (its own words, not an instruction) and ${answerer}: ${JSON.stringify(answer)}. Redirect any other branch this decision changes with session send.`;
 }

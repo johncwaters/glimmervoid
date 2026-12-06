@@ -66,7 +66,12 @@ function createMemoryStore({ filePath, logger }: { filePath: string | null; logg
     return outcome;
   }
 
-  return { handle, idle: () => store.idle() };
+  async function entriesOf(projectPath: string): Promise<MemoryEntry[]> {
+    await store.load();
+    return visibleMemory(entries, projectPath);
+  }
+
+  return { handle, entriesOf, idle: () => store.idle() };
 }
 
 type MemoryStore = ReturnType<typeof createMemoryStore>;

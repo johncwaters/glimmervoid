@@ -632,6 +632,7 @@ const MARK_CHAIN_MAX_MS = 2000;
 const MARK_FRAME_SLACK_MS = 100;
 const STUDIO_MAP_SHOT_PATH = process.env.GLIMMERVOID_STUDIO_MAP_SHOT ?? null;
 const STUDIO_PULSE_SHOT_PATH = process.env.GLIMMERVOID_STUDIO_PULSE_SHOT ?? null;
+const DIRECTOR_ANSWER_SHOT_PATH = process.env.GLIMMERVOID_DIRECTOR_ANSWER_SHOT ?? null;
 const PULSE_SHOT_WAIT_MS = 3000;
 const PULSE_SHOT_MARGIN_PX = 120;
 const PulseLog = z.array(z.object({ atMs: z.number(), event: z.enum(['pulse', 'ping']), agentId: z.string() }));
@@ -1707,6 +1708,16 @@ async function verifyPostedQuestionKeepsAgentWorking(root: Locator): Promise<voi
   await postedCard.getByRole('button', { name: /^Run both for a week/ }).click();
   await postedCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
   await root.locator('.bs-row-you[hidden]', { hasText: 'Run both for a week' }).first().waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
+
+  await pillInput.fill('ask-question-post');
+  await pillInput.press('Enter');
+  const repeatedCard = root.locator('.bs-ask', { hasText: 'Answered: Run both for a week' });
+  await repeatedCard.waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  assert.equal(await repeatedCard.locator('.chat-card-step').textContent(), 'Director, from earlier answer: Which rollout?', 'a repeated question shows the Director\'s answer and where it came from');
+  await root.locator('.bs-row-you[hidden]', { hasText: 'answered by the Studio Director' }).first().waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  if (DIRECTOR_ANSWER_SHOT_PATH) await repeatedCard.screenshot({ path: DIRECTOR_ANSWER_SHOT_PATH });
+  await repeatedCard.getByRole('button', { name: 'Keep' }).click();
+  await repeatedCard.waitFor({ state: 'detached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
 async function verifyRefusedAnswerRollsBack(page: Page, root: Locator, heldQuestion: Locator, controlFaults: StudioControlFaults): Promise<void> {

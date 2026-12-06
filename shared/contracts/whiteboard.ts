@@ -22,7 +22,19 @@ const AskQuestion = z.string().trim().min(1, { error: 'an ask needs a question' 
 const AskOptions = z.array(z.string().trim().min(1).max(WHITEBOARD_LIMITS.askOption, { error: `an ask option is at most ${WHITEBOARD_LIMITS.askOption} characters` }))
   .max(WHITEBOARD_LIMITS.askOptions, { error: `an ask offers at most ${WHITEBOARD_LIMITS.askOptions} options` });
 
-export const BoardAsk = z.object({ sessionId: z.string().min(1), question: AskQuestion, options: AskOptions }).strict();
+const DirectorAnswer = z.object({
+  text: z.string().trim().min(1).max(WHITEBOARD_LIMITS.askAnswer),
+  source: z.string().trim().min(1).max(WHITEBOARD_LIMITS.askSource),
+}).strict();
+
+export const BoardAsk = z.object({
+  sessionId: z.string().min(1),
+  question: AskQuestion,
+  options: AskOptions,
+  askedQuestion: AskQuestion.nullable().default(null),
+  directorAnswer: DirectorAnswer.nullable().default(null),
+  meanwhile: z.string().trim().min(1).max(WHITEBOARD_LIMITS.askMeanwhile).nullable().default(null),
+}).strict();
 export type BoardAsk = z.infer<typeof BoardAsk>;
 
 export const BoxPullRequest = z.object({ url: z.url({ protocol: /^https$/, hostname: /^github\.com$/ }).max(WHITEBOARD_LIMITS.ref) }).strict();
@@ -685,6 +697,10 @@ function filledSource(source: z.input<typeof MediaSource> | null | undefined): M
   return { from: 'file', path: source.path, sessionId: source.sessionId ?? null };
 }
 
+function filledAsk(ask: z.input<typeof BoardAsk> | null | undefined): BoardAsk | null {
+  return ask ? BoardAsk.parse(ask) : null;
+}
+
 function filledMedia(media: z.input<typeof BoxMedia> | null | undefined): BoxMedia | null {
   if (!media) return null;
   return { kind: media.kind, asset: media.asset, mime: media.mime, width: media.width, height: media.height, alt: media.alt ?? '', hasPreview: media.hasPreview ?? false, dials: media.dials?.length ? DialManifest.parse(media.dials) : [], sheets: media.sheets ?? [], link: media.link ? { path: media.link.path, sessionId: media.link.sessionId ?? null, syncedHash: media.link.syncedHash ?? null } : null, source: filledSource(media.source) };
@@ -697,7 +713,7 @@ export function filledBox(box: SparseBox): Box {
     borderless: box.borderless ?? null, tone: box.tone ?? null, role: box.role ?? null, textSize: box.textSize ?? 'M', titleGradient: box.titleGradient ?? false, fullBleed: box.fullBleed ?? false, autoplay: box.autoplay ?? false, backdrop: box.backdrop ?? false, feeds: box.feeds ?? [], angle: box.angle ?? 0, device: box.device ?? null, fit: box.fit ?? 'fill',
     lines: (box.lines ?? []).map(filledLine), media: filledMedia(box.media), params: box.params ?? {},
     refs: box.refs ?? [], change: box.change ?? 'none', was: box.was ?? null,
-    step: box.step ? { status: box.step.status ?? 'planned' } : null, author: box.author ?? null, ask: box.ask ?? null, pullRequest: box.pullRequest ?? null, refHashes: box.refHashes ?? {},
+    step: box.step ? { status: box.step.status ?? 'planned' } : null, author: box.author ?? null, ask: filledAsk(box.ask), pullRequest: box.pullRequest ?? null, refHashes: box.refHashes ?? {},
   };
 }
 

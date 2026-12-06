@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { Op, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
-import type { Board, BoardAsk } from '../../shared/contracts/whiteboard.ts';
+import { BoardAsk, Op, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
+import type { Board } from '../../shared/contracts/whiteboard.ts';
 import { isRecommendedOptionLabel } from '../../shared/question-answer-text.ts';
 import { OPERATOR_AUTHOR } from '../../shared/contracts/whiteboard-ops-core.ts';
 import type { Author } from '../../shared/contracts/whiteboard-ops-core.ts';
 import type { WhiteboardPort } from './whiteboard-wiring.ts';
 import type { OpenBoardAsk } from '../../shared/contracts/control/board-session-messages.ts';
 import type { PostedQuestions } from '../../session/session-driver-asks.ts';
+import type { TriageAction } from '../core/director-core.ts';
 
 type AskBoards = Pick<WhiteboardPort, 'putAsks' | 'boardOf' | 'openAsksOf'>;
 
@@ -23,6 +24,12 @@ type AnswerOutcome = { ok: true } | { ok: false; error: string };
 type AskPlace = { ok: true; boardId: string; aboutBoxId: string | null } | { ok: false; status: number; error: string };
 type AskRequest = { question: string; options: readonly string[] };
 
+type PostedAskCards = { boardId: string; sessionId: string; askIds: readonly string[]; questions: readonly string[]; raisesNote: boolean };
+type OperatorAnswered = { boardId: string; sessionId: string; question: string; answer: string };
+type TriageOutcome = { waitingAskIds: string[]; answered: { askId: string; question: string; answer: string }[] };
+
+const DIRECTOR_AUTHOR: Author = Object.freeze({ id: 'director', name: 'Director' });
+
 const KEEP_WORKING_NOTE = 'the operator sees the question as a card on the code map; keep working on what does not depend on the answer, which arrives as a later message';
 
 interface BoardAskDeps {
@@ -30,6 +37,8 @@ interface BoardAskDeps {
   mapOf: (repoDir: string, sessionId: string, paths: readonly string[]) => Promise<MapLookup>;
   sendToSession: (sessionId: string, text: string) => Sent;
   sessionNameOf: (sessionId: string) => string | null;
+  onPosted?: (posted: PostedAskCards) => void;
+  onAnswered?: (answered: OperatorAnswered) => void;
 }
 
 const ASK_ID_PREFIX = 'ask-';
@@ -74,8 +83,30 @@ function askBoxOps(askId: string, aboutBoxId: string | null, ask: BoardAsk): Op[
   return [card, Op.parse({ op: 'add', element: { kind: 'wire', id: `${askId}-about`, from: askId, to: aboutBoxId, dashed: true } })];
 }
 
+function askedQuestionOf(ask: BoardAsk): string {
+  return ask.askedQuestion ?? ask.question;
+}
+
 function askAnswerText(ask: BoardAsk, answer: string): string {
-  return `Answer to your board question "${ask.question}": ${answer}`;
+  if (ask.directorAnswer !== null) return `The operator changed the answer to your board question "${askedQuestionOf(ask)}": ${answer}`;
+  return `Answer to your board question "${askedQuestionOf(ask)}": ${answer}`;
+}
+
+function directorAnswerText(ask: BoardAsk, answer: string, source: string): string {
+  return `Answer to your board question "${askedQuestionOf(ask)}": ${answer} (answered by the Studio Director from ${source}; the operator may still change it, which reaches you as a later message)`;
+}
+
+function recommendedFirst(options: readonly string[]): string[] {
+  return [...options.filter((option) => isRecommendedOptionLabel(option)), ...options.filter((option) => !isRecommendedOptionLabel(option))];
+}
+
+function shownAskOf(ask: BoardAsk, action: Extract<TriageAction, { kind: 'show' }>): BoardAsk {
+  const question = action.question ?? ask.question;
+  return { ...ask, question, askedQuestion: question === ask.question ? ask.askedQuestion : askedQuestionOf(ask), options: recommendedFirst(ask.options), meanwhile: action.meanwhile ?? ask.meanwhile };
+}
+
+function setAskOp(askId: string, ask: BoardAsk): Op {
+  return Op.parse({ op: 'set', id: askId, fields: { ask, title: ask.question.slice(0, WHITEBOARD_LIMITS.title), lines: ask.options.map((option) => ({ text: option, style: 'item' })), height: askCardHeightOf(ask) } });
 }
 
 function askOf(board: Board | null, askBoxId: string): BoardAsk | null {
@@ -84,7 +115,7 @@ function askOf(board: Board | null, askBoxId: string): BoardAsk | null {
   return element.ask;
 }
 
-function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf }: BoardAskDeps) {
+function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf, onPosted, onAnswered }: BoardAskDeps) {
   async function placeOf(session: AskingSession, about: string | undefined): Promise<AskPlace> {
     const lookup = await mapOf(session.path, session.id, about === undefined ? [] : [about]);
     if (!lookup.ok) return { ok: false, status: 409, error: `ask goes on the code map, and ${lookup.error}` };
@@ -100,7 +131,7 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf }: BoardA
   async function putAskCards(session: AskingSession, place: { boardId: string; aboutBoxId: string | null }, requests: readonly AskRequest[]): Promise<{ ok: true; askIds: string[] } | { ok: false; status: number; error: string }> {
     const askIds = requests.map(() => newAskId());
     const author: Author = { id: session.id, name: session.name };
-    const ops = requests.flatMap((request, index) => askBoxOps(askIds[index], place.aboutBoxId, { sessionId: session.id, question: request.question, options: [...request.options] }));
+    const ops = requests.flatMap((request, index) => askBoxOps(askIds[index], place.aboutBoxId, BoardAsk.parse({ sessionId: session.id, question: request.question, options: [...request.options] })));
     const reply = await boards.putAsks(place.boardId, ops, author);
     if (!reply.body.ok) return { ok: false, status: reply.status, error: reply.body.error };
     return { ok: true, askIds };
@@ -111,6 +142,7 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf }: BoardA
     if (!place.ok) return refused(place.status, place.error);
     const put = await putAskCards(session, place, [request]);
     if (!put.ok) return refused(put.status, put.error);
+    onPosted?.({ boardId: place.boardId, sessionId: session.id, askIds: put.askIds, questions: [request.question], raisesNote: false });
     return { status: 200, body: { ok: true, boardId: place.boardId, ask: put.askIds[0], note: KEEP_WORKING_NOTE } };
   }
 
@@ -120,7 +152,10 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf }: BoardA
     if (answered.aborted) return { ok: false, reason: 'withdrawn' };
     const put = await putAskCards(session, place, requests).catch((error: unknown) => ({ ok: false as const, status: 400, error: error instanceof Error ? error.message : String(error) }));
     if (!put.ok) return { ok: false, reason: put.error };
-    if (!answered.aborted) return { ok: true, askIds: put.askIds };
+    if (!answered.aborted) {
+      onPosted?.({ boardId: place.boardId, sessionId: session.id, askIds: put.askIds, questions: requests.map((request) => request.question), raisesNote: true });
+      return { ok: true, askIds: put.askIds };
+    }
     await boards.putAsks(place.boardId, put.askIds.map((askId) => ({ op: 'remove', id: askId })), OPERATOR_AUTHOR);
     return { ok: false, reason: 'withdrawn' };
   }
@@ -129,20 +164,65 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf }: BoardA
     return (await boards.openAsksOf(boardId)).map((shown) => ({ ...shown, askerName: sessionNameOf(shown.ask.sessionId) }));
   }
 
-  async function answer(boardId: string, askBoxId: string, answerText: string): Promise<AnswerOutcome> {
-    const boardAsk = askOf(await boards.boardOf(boardId), askBoxId);
-    if (boardAsk === null) return { ok: false, error: 'That question is no longer on the board.' };
-    const sent = sendToSession(boardAsk.sessionId, askAnswerText(boardAsk, answerText));
-    if (!sent.ok) return sent;
+  async function removeCard(boardId: string, askBoxId: string, failurePrefix: string): Promise<AnswerOutcome> {
     const removed = await boards.putAsks(boardId, [{ op: 'remove', id: askBoxId }], OPERATOR_AUTHOR);
-    if (!removed.body.ok) return { ok: false, error: `The answer was sent, but the question stayed on the board: ${removed.body.error}` };
+    if (!removed.body.ok) return { ok: false, error: `${failurePrefix}: ${removed.body.error}` };
     return { ok: true };
   }
 
-  return { ask, postMany, answer, openAsksOf };
+  async function answer(boardId: string, askBoxId: string, answerText: string): Promise<AnswerOutcome> {
+    const boardAsk = askOf(await boards.boardOf(boardId), askBoxId);
+    if (boardAsk === null) return { ok: false, error: 'That question is no longer on the board.' };
+    if (boardAsk.directorAnswer?.text === answerText) return removeCard(boardId, askBoxId, 'The question stayed on the board');
+    const sent = sendToSession(boardAsk.sessionId, askAnswerText(boardAsk, answerText));
+    if (!sent.ok) return sent;
+    onAnswered?.({ boardId, sessionId: boardAsk.sessionId, question: askedQuestionOf(boardAsk), answer: answerText });
+    return removeCard(boardId, askBoxId, 'The answer was sent, but the question stayed on the board');
+  }
+
+  async function asksOf(boardId: string, askIds: readonly string[]): Promise<{ askId: string; ask: BoardAsk }[]> {
+    const board = await boards.boardOf(boardId);
+    return askIds.flatMap((askId) => {
+      const boardAsk = askOf(board, askId);
+      return boardAsk === null ? [] : [{ askId, ask: boardAsk }];
+    });
+  }
+
+  async function applyTriage(boardId: string, actions: readonly TriageAction[]): Promise<TriageOutcome> {
+    const board = await boards.boardOf(boardId);
+    const ops: Op[] = [];
+    const answers: { askId: string; boardAsk: BoardAsk; text: string; source: string }[] = [];
+    const waitingAskIds: string[] = [];
+    for (const action of actions) {
+      const boardAsk = askOf(board, action.askId);
+      if (boardAsk === null || boardAsk.directorAnswer !== null) continue;
+      if (action.kind === 'answer') {
+        ops.push(setAskOp(action.askId, { ...boardAsk, options: recommendedFirst(boardAsk.options), directorAnswer: { text: action.text, source: action.source } }));
+        answers.push({ askId: action.askId, boardAsk, text: action.text, source: action.source });
+        continue;
+      }
+      ops.push(setAskOp(action.askId, shownAskOf(boardAsk, action)));
+      waitingAskIds.push(action.askId);
+    }
+    if (ops.length === 0) return { waitingAskIds, answered: [] };
+    const reply = await boards.putAsks(boardId, ops, DIRECTOR_AUTHOR);
+    if (!reply.body.ok) return { waitingAskIds: actions.flatMap((action) => (askOf(board, action.askId) === null ? [] : [action.askId])), answered: [] };
+    const outcome: TriageOutcome = { waitingAskIds, answered: [] };
+    for (const answer of answers) {
+      const isSent = sendToSession(answer.boardAsk.sessionId, directorAnswerText(answer.boardAsk, answer.text, answer.source)).ok;
+      if (!isSent) {
+        outcome.waitingAskIds.push(answer.askId);
+        continue;
+      }
+      outcome.answered.push({ askId: answer.askId, question: askedQuestionOf(answer.boardAsk), answer: answer.text });
+    }
+    return outcome;
+  }
+
+  return { ask, postMany, answer, openAsksOf, asksOf, applyTriage };
 }
 
 type BoardAsks = ReturnType<typeof createBoardAsks>;
 
 export { createBoardAsks };
-export type { BoardAsks };
+export type { BoardAsks, PostedAskCards };

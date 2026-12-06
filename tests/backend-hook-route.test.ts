@@ -623,6 +623,7 @@ test('hook route formats in-turn channel notices per adapter, skips subagents an
       noteBudgetHoldReleased: () => {},
     },
     operatorRules: () => [],
+    memoryEntriesOf: async () => [],
   };
   let responseClosed!: () => void;
   const responseClosedPromise = new Promise<void>((resolve) => { responseClosed = resolve; });

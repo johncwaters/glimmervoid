@@ -12,6 +12,7 @@ import { createAgentVerbHandlers } from './agent-api/agent-verbs.ts';
 import { createWakeWiring } from './wakes/wake-wiring.ts';
 import type { WakeWiring } from './wakes/wake-wiring.ts';
 import { createMemoryStore } from './memory-store.ts';
+import type { MemoryEntry } from '../shared/contracts/memory.ts';
 import { readAgentRules } from './core/memory-core.ts';
 import { clock } from '../shared/clock.ts';
 
@@ -35,6 +36,7 @@ interface AgentApiPort {
   takeInTurnNotice(sessionId: string, origin: InTurnNoticeOrigin): string | null;
   sessionWakes: Pick<WakeWiring, 'pendingWakesBySession' | 'cancelForOperator' | 'scheduleAtLimitReset' | 'alarms' | 'onAlarm' | 'onAlarmsMayHaveChanged' | 'noteBudgetHoldReleased'>;
   operatorRules(): string[];
+  memoryEntriesOf(projectPath: string): Promise<MemoryEntry[]>;
 }
 
 function createAgentApiWiring({
@@ -123,7 +125,7 @@ function createAgentApiWiring({
     return describeRoleRefusal(verb, roleFactsOf(session));
   }
 
-  return { handle, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, linkBranchSession: channels.linkBranchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
+  return { handle, memoryEntriesOf: memory.entriesOf, refuseRole, markChildWorktreeDiscard, watchSessionWakes: wakes.watchSession, linkBranchSession: channels.linkBranchSession, tellParent: channels.tellParent, takeInTurnNotice: channels.takeInTurnNotice, sessionWakes: { ...wakes, noteBudgetHoldReleased: () => { wakes.noteBudgetHoldReleased(); channels.noteBudgetHoldReleased(); } }, operatorRules: () => readAgentRules(config.agentRules) };
 }
 
 export { createAgentApiWiring };

@@ -11,10 +11,12 @@ import { clock } from '../../shared/clock.ts';
 import { errorMessage } from '../../shared/text.ts';
 import {
   DIRECTOR_PROMPT_FILE, DIRECTOR_REPLY_MAX_CHARS, DIRECTOR_RESULT_FILE, buildDirectorPrompt, directorPayloadOf, directorTurnOf,
-  buildProgressPrompt, directorVerdictsOf, fallbackVerdictOf, hasReply, isProgressShaped, isSessionFlagged, latestNotesOf, leftoverDirectorCardOps, misfitMessageOf, parseDirectorVerdict,
+  buildProgressPrompt, buildTriagePrompt, answeredMessageOf, directorVerdictsOf, earlierAnswersOf, isRiskyAsk, parseTriage, triagePayloadOf, withAnsweredQuestion, fallbackVerdictOf, hasReply, isProgressShaped, isSessionFlagged, latestNotesOf, leftoverDirectorCardOps, misfitMessageOf, parseDirectorVerdict,
   parseProgressAnswer, planStepsOf, progressAnswersOf, progressPayloadOf, withDirectorDigest, withFinalReply, withProgressAnswer,
 } from '../core/director-core.ts';
-import type { DirectorTurn } from '../core/director-core.ts';
+import type { DirectorTurn, TriageAction } from '../core/director-core.ts';
+import type { BoardAsk } from '../../shared/contracts/whiteboard.ts';
+import type { AnsweredQuestion } from '../../shared/contracts/director-digests.ts';
 import type { UntrustedPayload } from '../../shared/contracts/untrusted-payload.ts';
 import { createJsonStateStore } from '../json-file.ts';
 import { readLaneResultFile } from '../lanes/lane-spawn.ts';
@@ -30,9 +32,29 @@ const DIRECTOR_AUTHOR = Object.freeze({ id: 'director', name: 'Director' });
 const BOOTSTRAP_PROMPT = `Read ${DIRECTOR_PROMPT_FILE} and follow its instructions`;
 const DIRECTOR_TIMEOUT_MS = 120_000;
 const PROGRESS_DEADLINE_MS = 90_000;
+const TRIAGE_DEADLINE_MS = 120_000;
 const DIRECTOR_SETTLE_MS = 5_000;
 const SETTLE_REARMS_MAX = 6;
 const MAX_TRACE_PAGES = 8;
+
+interface QuestionAnswered {
+  boardId: string;
+  asker: { id: string; name: string; isBranch: boolean };
+  question: string;
+  answer: string;
+  answeredBy: AnsweredQuestion['answeredBy'];
+}
+
+interface AskTriagePort {
+  asksOf: (boardId: string, askIds: readonly string[]) => Promise<{ askId: string; ask: BoardAsk }[]>;
+  applyTriage: (boardId: string, actions: readonly TriageAction[]) => Promise<{ waitingAskIds: string[]; answered: { askId: string; question: string; answer: string }[] }>;
+}
+
+interface PostedAsks {
+  boardId: string;
+  asker: { id: string; name: string; path: string; isBranch: boolean };
+  askIds: readonly string[];
+}
 
 interface DirectorDeps {
   spawnLane: LaneSpawn;
@@ -42,6 +64,8 @@ interface DirectorDeps {
   announceDigest: (sessionId: string) => void;
   tellOrchestrator: (branchId: string, text: string) => void;
   boards: Pick<WhiteboardPort, 'loaded' | 'boardOf' | 'putWithoutReadCheck' | 'snapshotMessage'>;
+  questions?: AskTriagePort;
+  memoryOf?: (projectPath: string) => Promise<readonly { key: string; text: string }[]>;
   settleMs?: number;
   logger?: Pick<Console, 'warn'>;
 }
@@ -58,7 +82,7 @@ function isStudioSession(session: DirectedSession): boolean {
   return !session.ephemeral && (session.isStudioMain || branchParentIdOf(session.parent) !== null);
 }
 
-function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, announceDigest, tellOrchestrator, boards, settleMs = DIRECTOR_SETTLE_MS, logger = console }: DirectorDeps) {
+function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, announceDigest, tellOrchestrator, boards, questions, memoryOf = async () => [], settleMs = DIRECTOR_SETTLE_MS, logger = console }: DirectorDeps) {
   const queuedBySessionId = new Map<string, QueuedTurn>();
   const settlingBySessionId = new Map<string, { session: DirectedSession; endedAtMs: number; settleDeadlineMs: number; timer: ReturnType<typeof setTimeout> }>();
   const directedOpenedAtBySessionId = new Map<string, number>();
@@ -149,6 +173,48 @@ function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, ann
     if (answer === null || signal.aborted) return false;
     await keepChange(request.mainSessionId, (state) => withProgressAnswer(state, request.mainSessionId, { askedAt, question: request.question, answer }));
     return true;
+  }
+
+  async function noteAnswered(answered: QuestionAnswered): Promise<void> {
+    await keepChange(answered.asker.id, (state) => withAnsweredQuestion(state, answered.boardId, { answeredAt: clock.nowMs(), question: answered.question, answer: answered.answer, answeredBy: answered.answeredBy }));
+    if (answered.asker.isBranch) tellOrchestrator(answered.asker.id, answeredMessageOf(answered.asker.name, answered.question, answered.answer, answered.answeredBy));
+  }
+
+  async function triage(posted: PostedAsks, signal: AbortSignal): Promise<string[]> {
+    if (questions === undefined || signal.aborted) return [...posted.askIds];
+    const shownAsks = await questions.asksOf(posted.boardId, posted.askIds);
+    if (shownAsks.length === 0) return [];
+    await loadWithUnsavedVerdicts();
+    const board = await boards.boardOf(posted.boardId);
+    const asks = shownAsks.map(({ askId, ask }) => ({ askId, askerName: posted.asker.name, question: ask.question, options: ask.options, mayAnswer: !isRiskyAsk(ask) }));
+    const context = {
+      asks,
+      earlierAnswers: earlierAnswersOf(digestState, posted.boardId),
+      memory: await memoryOf(posted.asker.path),
+      steps: board === null ? [] : planStepsOf(board),
+      askerNotes: latestNotesOf(digestState, posted.asker.id),
+    };
+    if (signal.aborted) return shownAsks.map(({ askId }) => askId);
+    const laneOutput = await runLane(triagePayloadOf(context, clock.now().toISOString()), buildTriagePrompt, signal).catch((error: unknown) => {
+      logger.warn(`[director] question triage for ${posted.asker.name}: ${errorMessage(error)}`);
+      return null;
+    });
+    if (laneOutput === null || signal.aborted) return shownAsks.map(({ askId }) => askId);
+    const applied = await questions.applyTriage(posted.boardId, parseTriage(laneOutput, context));
+    for (const answered of applied.answered) await noteAnswered({ boardId: posted.boardId, asker: posted.asker, question: answered.question, answer: answered.answer, answeredBy: 'director' });
+    return applied.waitingAskIds;
+  }
+
+  let triageChain: Promise<unknown> = Promise.resolve();
+
+  function triageAsks(posted: PostedAsks): Promise<string[]> {
+    const signal = AbortSignal.any([shutdownController.signal, AbortSignal.timeout(TRIAGE_DEADLINE_MS)]);
+    const triaged = triageChain.then(() => triage(posted, signal)).catch((error: unknown) => {
+      logger.warn(`[director] question triage for ${posted.asker.name}: ${errorMessage(error)}`);
+      return [...posted.askIds];
+    });
+    triageChain = triaged;
+    return triaged;
   }
 
   async function progressAnswersFor(sessionIds: readonly string[]) {
@@ -271,10 +337,11 @@ function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, ann
     settlingBySessionId.clear();
     queuedBySessionId.clear();
     await running;
+    await triageChain;
     await store.idle();
   }
 
-  return { onTurnEnd, onTraceAppended, verdictsOf, answerProgress, progressAnswersFor, stop };
+  return { onTurnEnd, onTraceAppended, verdictsOf, answerProgress, progressAnswersFor, triageAsks, noteAnswered, stop };
 }
 
 type Director = ReturnType<typeof createDirector>;

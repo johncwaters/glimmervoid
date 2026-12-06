@@ -28,6 +28,7 @@ export interface AskCards {
 interface ShownAskCard {
   card: HTMLElement;
   rect: OpenBoardAsk['rect'];
+  askText: string;
 }
 
 export function asksOfSessions(openAsks: readonly OpenBoardAsk[], sessionIds: ReadonlySet<string>): OpenBoardAsk[] {
@@ -60,25 +61,42 @@ function answerFormOf(onSubmit: (answer: string) => void): { form: HTMLFormEleme
   return { form, answerInput, sendButton, failure };
 }
 
+function questionModelOf(shown: OpenBoardAsk, isChanging: boolean): QuestionCardModel {
+  const directorAnswer = isChanging ? null : shown.ask.directorAnswer;
+  return {
+    cardType: 'question',
+    heading: shown.ask.question,
+    detail: shown.askerName ?? BOARD_QUESTION_TOPIC,
+    step: directorAnswer === null ? shown.ask.meanwhile ?? undefined : `Director, from ${directorAnswer.source}`,
+    options: shown.ask.options.map((option) => ({ label: option, note: '' })),
+    answer: directorAnswer?.text ?? null,
+    canChangeAnswer: directorAnswer !== null,
+    isDismissed: false,
+  };
+}
+
 function createAskCard(boardId: string, shown: OpenBoardAsk): HTMLElement {
   const element = el('div', 'bs-ask');
   element.dataset.askBoxId = shown.askBoxId;
   const answerForm = answerFormOf((answer) => sendAnswer(answer));
-  const question: QuestionCardModel = {
-    cardType: 'question',
-    heading: shown.ask.question,
-    detail: shown.askerName ?? BOARD_QUESTION_TOPIC,
-    options: shown.ask.options.map((option) => ({ label: option, note: '' })),
-    answer: null,
-    canChangeAnswer: false,
-    isDismissed: false,
+  let card = questionCardOf(questionModelOf(shown, false), { onAnswer: (label) => sendAnswer(withoutRecommendedMark(label)), onChange: () => showOptions() }, answerForm.form);
+
+  const keepButtonOf = (directorAnswer: string) => button({ variant: 'quiet', size: 'small', textCase: 'inline', label: 'Keep', action: 'board-ask-keep', onClick: () => sendAnswer(directorAnswer) });
+  const showCard = (shownCard: HTMLElement) => {
+    shownCard.setAttribute('aria-label', shown.ask.question);
+    const directorAnswer = shownCard.querySelector('.chat-card-answer-row') === null ? null : shown.ask.directorAnswer;
+    if (directorAnswer !== null) shownCard.querySelector('.chat-card-answer-row')?.append(keepButtonOf(directorAnswer.text), answerForm.failure);
+    element.replaceChildren(shownCard);
+    card = shownCard;
   };
-  const card = questionCardOf(question, { onAnswer: (label) => sendAnswer(withoutRecommendedMark(label)), onChange: () => {} }, answerForm.form);
-  card.setAttribute('aria-label', shown.ask.question);
-  element.append(card);
+  const showOptions = () => {
+    answerForm.form.append(answerForm.failure);
+    showCard(questionCardOf(questionModelOf(shown, true), { onAnswer: (label) => sendAnswer(withoutRecommendedMark(label)), onChange: () => {} }, answerForm.form));
+  };
+  showCard(card);
 
   const setBusy = (isBusy: boolean) => {
-    for (const optionButton of card.querySelectorAll<HTMLButtonElement>('.chat-card-option')) optionButton.disabled = isBusy;
+    for (const actionButton of card.querySelectorAll<HTMLButtonElement>('.chat-card-option, .chat-card-answer-row button')) actionButton.disabled = isBusy;
     answerForm.answerInput.disabled = isBusy;
     answerForm.sendButton.disabled = isBusy || answerForm.answerInput.value.trim().length === 0;
   };
@@ -121,12 +139,13 @@ export function createAskCards(): AskCards {
         const key = `${boardId}:${shown.askBoxId}`;
         shownKeys.add(key);
         const known = shownByKey.get(key);
-        const card = known?.card ?? createAskCard(boardId, shown);
-        if (!known) {
-          newAsks.push(shown);
-          element.append(card);
-        }
-        shownByKey.set(key, { card, rect });
+        const askText = JSON.stringify([shown.ask, shown.askerName]);
+        const isUnchanged = known?.askText === askText;
+        const card = known && isUnchanged ? known.card : createAskCard(boardId, shown);
+        if (!known) newAsks.push(shown);
+        if (known && !isUnchanged) known.card.replaceWith(card);
+        if (!known) element.append(card);
+        shownByKey.set(key, { card, rect, askText });
         card.style.width = `${rect.width + CARD_RING_COVER * 2}px`;
         card.style.height = `${rect.height + CARD_RING_COVER * 2}px`;
       }

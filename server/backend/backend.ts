@@ -103,6 +103,7 @@ import { studioHomeDir } from '../board-session/studio-main.ts';
 import { migrateStudioToAcp, moveStudioToOneOrchestrator } from '../board-session/studio-migration.ts';
 import { branchParentIdOf } from '../../shared/parent-link.ts';
 import { createBoardAsks } from '../whiteboard/board-ask.ts';
+import type { PostedAskCards } from '../whiteboard/board-ask.ts';
 import type { ConversationQuestion } from '../../shared/contracts/session.ts';
 import type { PostedQuestions } from '../../session/session-driver-asks.ts';
 import { createDirector, isStudioSession } from '../board-session/director.ts';
@@ -435,13 +436,28 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       session.resumeIfSnoozed();
       return { ok: true };
     },
+    onPosted: (posted) => void triagePostedAsks(posted),
+    onAnswered: (answered) => {
+      const asker = askerOf(answered.sessionId);
+      if (asker && director) void director.noteAnswered({ boardId: answered.boardId, asker, question: answered.question, answer: answered.answer, answeredBy: 'operator' });
+    },
   });
+  const askerOf = (sessionId: string) => {
+    const session = getSessionAny(sessionId);
+    if (!session) return null;
+    return { id: session.id, name: session.name, path: session.path, isBranch: branchParentIdOf(session.parent) !== null };
+  };
+  const triagePostedAsks = async (posted: PostedAskCards): Promise<void> => {
+    const asker = askerOf(posted.sessionId);
+    const waitingAskIds = asker && director ? await director.triageAsks({ boardId: posted.boardId, asker, askIds: posted.askIds }) : posted.askIds;
+    const waitingQuestions = posted.questions.filter((_question, index) => waitingAskIds.includes(posted.askIds[index] ?? ''));
+    if (!posted.raisesNote || waitingQuestions.length === 0) return;
+    getSessionAny(posted.sessionId)?.raiseAttention('question-posted', `Asked on the map: ${waitingQuestions.join(' ')}`);
+  };
   const offloadStudioQuestions = async (sessionId: string, questions: readonly ConversationQuestion[], answered: AbortSignal): Promise<PostedQuestions> => {
     const session = getSessionAny(sessionId);
     if (!session) return { ok: false, reason: 'session-gone' };
-    const posted = await boardAsks.postMany(session, questions.map((question) => ({ question: question.question, options: question.options.map((option) => option.label) })), answered);
-    if (posted.ok) session.raiseAttention('question-posted', `Asked on the map: ${questions.map((question) => question.question).join(' ')}`);
-    return posted;
+    return boardAsks.postMany(session, questions.map((question) => ({ question: question.question, options: question.options.map((option) => option.label) })), answered);
   };
   const reviews = createReviewWiring({
     reviewsRoot: glimmervoidStatePath(REVIEWS_FOLDER_NAME),
@@ -590,6 +606,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       if (!queued?.ok) console.warn(`[director] the Orchestrator was not told about ${branchId}: ${queued?.error ?? 'it is gone'}`);
     },
     boards: whiteboards,
+    questions: { asksOf: boardAsks.asksOf, applyTriage: boardAsks.applyTriage },
+    memoryOf: (projectPath) => agentApi?.memoryEntriesOf(projectPath) ?? Promise.resolve([]),
   }) : null;
   if (director && traceWiring) traceWiring.on('trace-appended', (appended) => director.onTraceAppended(appended));
   const vaultSourceFor = (lookIn: unknown) => {
