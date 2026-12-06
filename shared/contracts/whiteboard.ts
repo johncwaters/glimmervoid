@@ -32,6 +32,7 @@ export const BoardAsk = z.object({
   question: AskQuestion,
   options: AskOptions,
   askedQuestion: AskQuestion.nullable().default(null),
+  alsoAskedBy: z.array(z.object({ sessionId: z.string().min(1), question: AskQuestion }).strict()).max(WHITEBOARD_LIMITS.askAlsoAskedBy).default([]),
   directorAnswer: DirectorAnswer.nullable().default(null),
   meanwhile: z.string().trim().min(1).max(WHITEBOARD_LIMITS.askMeanwhile).nullable().default(null),
 }).strict();

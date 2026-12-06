@@ -32,7 +32,7 @@ interface ShownAskCard {
 }
 
 export function asksOfSessions(openAsks: readonly OpenBoardAsk[], sessionIds: ReadonlySet<string>): OpenBoardAsk[] {
-  return openAsks.filter((shown) => sessionIds.has(shown.ask.sessionId));
+  return openAsks.filter((shown) => shown.askerSessionIds.some((sessionId) => sessionIds.has(sessionId)));
 }
 
 function answerFormOf(onSubmit: (answer: string) => void): { form: HTMLFormElement; answerInput: HTMLInputElement; sendButton: HTMLButtonElement; failure: HTMLElement } {
@@ -61,13 +61,19 @@ function answerFormOf(onSubmit: (answer: string) => void): { form: HTMLFormEleme
   return { form, answerInput, sendButton, failure };
 }
 
+function stepOf(shown: OpenBoardAsk, directorAnswer: OpenBoardAsk['ask']['directorAnswer']): string | undefined {
+  if (directorAnswer !== null) return `Director, from ${directorAnswer.source}`;
+  if (shown.ask.alsoAskedBy.length > 0) return shown.ask.alsoAskedBy.map((also) => also.question).join(' | ');
+  return shown.ask.meanwhile ?? undefined;
+}
+
 function questionModelOf(shown: OpenBoardAsk, isChanging: boolean): QuestionCardModel {
   const directorAnswer = isChanging ? null : shown.ask.directorAnswer;
   return {
     cardType: 'question',
     heading: shown.ask.question,
-    detail: shown.askerName ?? BOARD_QUESTION_TOPIC,
-    step: directorAnswer === null ? shown.ask.meanwhile ?? undefined : `Director, from ${directorAnswer.source}`,
+    detail: [shown.askerName ?? BOARD_QUESTION_TOPIC, ...shown.alsoAskedByNames].join(', '),
+    step: stepOf(shown, directorAnswer),
     options: shown.ask.options.map((option) => ({ label: option, note: '' })),
     answer: directorAnswer?.text ?? null,
     canChangeAnswer: directorAnswer !== null,
@@ -139,7 +145,7 @@ export function createAskCards(): AskCards {
         const key = `${boardId}:${shown.askBoxId}`;
         shownKeys.add(key);
         const known = shownByKey.get(key);
-        const askText = JSON.stringify([shown.ask, shown.askerName]);
+        const askText = JSON.stringify([shown.ask, shown.askerName, shown.alsoAskedByNames]);
         const isUnchanged = known?.askText === askText;
         const card = known && isUnchanged ? known.card : createAskCard(boardId, shown);
         if (!known) newAsks.push(shown);

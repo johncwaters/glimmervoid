@@ -11,10 +11,10 @@ import { clock } from '../../shared/clock.ts';
 import { errorMessage } from '../../shared/text.ts';
 import {
   DIRECTOR_PROMPT_FILE, DIRECTOR_REPLY_MAX_CHARS, DIRECTOR_RESULT_FILE, buildDirectorPrompt, directorPayloadOf, directorTurnOf,
-  buildProgressPrompt, buildTriagePrompt, answeredMessageOf, directorVerdictsOf, earlierAnswersOf, isRiskyAsk, parseTriage, triagePayloadOf, withAnsweredQuestion, fallbackVerdictOf, hasReply, isProgressShaped, isSessionFlagged, latestNotesOf, leftoverDirectorCardOps, misfitMessageOf, parseDirectorVerdict,
+  buildProgressPrompt, buildTriagePrompt, answeredMessageOf, directorVerdictsOf, earlierAnswersOf, isRiskyAsk, parseTriage, settledAskIdsOf, settledMessageOf, triagePayloadOf, withAnsweredQuestion, fallbackVerdictOf, hasReply, isProgressShaped, isSessionFlagged, latestNotesOf, leftoverDirectorCardOps, misfitMessageOf, parseDirectorVerdict,
   parseProgressAnswer, planStepsOf, progressAnswersOf, progressPayloadOf, withDirectorDigest, withFinalReply, withProgressAnswer,
 } from '../core/director-core.ts';
-import type { DirectorTurn, TriageAction } from '../core/director-core.ts';
+import type { DirectorTurn, TriageAction, WaitingQuestion } from '../core/director-core.ts';
 import type { BoardAsk } from '../../shared/contracts/whiteboard.ts';
 import type { AnsweredQuestion } from '../../shared/contracts/director-digests.ts';
 import type { UntrustedPayload } from '../../shared/contracts/untrusted-payload.ts';
@@ -47,6 +47,9 @@ interface QuestionAnswered {
 
 interface AskTriagePort {
   asksOf: (boardId: string, askIds: readonly string[]) => Promise<{ askId: string; ask: BoardAsk }[]>;
+  openAsksOf: (boardId: string) => Promise<readonly { askBoxId: string; ask: BoardAsk }[]>;
+  waitingQuestionsOf: (sessionId: string) => Promise<{ boardId: string; questions: WaitingQuestion[] } | null>;
+  withdrawAsker: (boardId: string, askId: string, sessionId: string) => Promise<boolean>;
   applyTriage: (boardId: string, actions: readonly TriageAction[]) => Promise<{ waitingAskIds: string[]; answered: { askId: string; question: string; answer: string }[] }>;
 }
 
@@ -187,8 +190,12 @@ function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, ann
     await loadWithUnsavedVerdicts();
     const board = await boards.boardOf(posted.boardId);
     const asks = shownAsks.map(({ askId, ask }) => ({ askId, askerName: posted.asker.name, question: ask.question, options: ask.options, mayAnswer: !isRiskyAsk(ask) }));
+    const openAsks = (await questions.openAsksOf(posted.boardId))
+      .filter(({ askBoxId, ask }) => !untriagedAskIds.has(askBoxId) && ask.directorAnswer === null)
+      .map(({ askBoxId, ask }) => ({ askId: askBoxId, question: ask.question, options: ask.options, mayMerge: !isRiskyAsk(ask) && ask.alsoAskedBy.every((also) => !isRiskyAsk({ question: also.question, options: ask.options })) }));
     const context = {
       asks,
+      openAsks,
       earlierAnswers: earlierAnswersOf(digestState, posted.boardId),
       memory: await memoryOf(posted.asker.path),
       steps: board === null ? [] : planStepsOf(board),
@@ -206,12 +213,16 @@ function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, ann
   }
 
   let triageChain: Promise<unknown> = Promise.resolve();
+  const untriagedAskIds = new Set<string>();
 
   function triageAsks(posted: PostedAsks): Promise<string[]> {
     const signal = AbortSignal.any([shutdownController.signal, AbortSignal.timeout(TRIAGE_DEADLINE_MS)]);
+    for (const askId of posted.askIds) untriagedAskIds.add(askId);
     const triaged = triageChain.then(() => triage(posted, signal)).catch((error: unknown) => {
       logger.warn(`[director] question triage for ${posted.asker.name}: ${errorMessage(error)}`);
       return [...posted.askIds];
+    }).finally(() => {
+      for (const askId of posted.askIds) untriagedAskIds.delete(askId);
     });
     triageChain = triaged;
     return triaged;
@@ -220,6 +231,13 @@ function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, ann
   async function progressAnswersFor(sessionIds: readonly string[]) {
     await loadWithUnsavedVerdicts();
     return progressAnswersOf(digestState, sessionIds);
+  }
+
+  async function withdrawSettled(session: DirectedSession, boardId: string, settledQuestions: readonly WaitingQuestion[]): Promise<void> {
+    for (const settled of settledQuestions) {
+      const isWithdrawn = await questions?.withdrawAsker(boardId, settled.askId, session.id).catch(() => false);
+      if (isWithdrawn && branchParentIdOf(session.parent) !== null) tellOrchestrator(session.id, settledMessageOf(session.name, settled.question));
+    }
   }
 
   async function direct({ session, endedAtMs, finalReply }: QueuedTurn): Promise<void> {
@@ -231,11 +249,14 @@ function createDirector({ spawnLane, drainTrace, readTracePage, digestsPath, ann
     const branchBox = branchParentIdOf(session.parent) === null ? null : session.parent?.box ?? null;
     const branchTask = branchBox === null ? null : { repoName: branchBox.repoName, boxTitle: branchBox.title };
     const checksFit = branchTask !== null;
-    const laneOutput = await runLane(directorPayloadOf(turn, clock.now().toISOString(), branchTask), (resultPath) => buildDirectorPrompt(resultPath, checksFit), signal).catch((error: unknown) => {
+    const waiting = (await questions?.waitingQuestionsOf(session.id).catch(() => null)) ?? null;
+    const waitingQuestions = waiting?.questions ?? [];
+    const laneOutput = await runLane(directorPayloadOf(turn, clock.now().toISOString(), branchTask, waitingQuestions), (resultPath) => buildDirectorPrompt(resultPath, checksFit, waitingQuestions.length > 0), signal).catch((error: unknown) => {
       logger.warn(`[director] ${session.name}: ${errorMessage(error)}`);
       return null;
     });
     if (shutdownController.signal.aborted) return;
+    if (waiting !== null) await withdrawSettled(session, waiting.boardId, waitingQuestions.filter((question) => settledAskIdsOf(laneOutput, waitingQuestions).includes(question.askId)));
     const parsedVerdict = parseDirectorVerdict(laneOutput, checksFit);
     if (parsedVerdict === null) logger.warn(`[director] ${session.name}: the lane returned no usable verdict, keeping the reply's first sentence`);
     const verdict = parsedVerdict ?? fallbackVerdictOf(turn);

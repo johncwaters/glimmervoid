@@ -26,6 +26,8 @@ export const OpenBoardAsk = z.object({
   askBoxId: z.string().min(1),
   ask: BoardAsk,
   askerName: z.string().nullable().default(null),
+  alsoAskedByNames: z.array(z.string()).default([]),
+  askerSessionIds: z.array(z.string()).default([]),
   rect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
 });
 export type OpenBoardAsk = z.infer<typeof OpenBoardAsk>;

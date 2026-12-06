@@ -87,9 +87,24 @@ function askedQuestionOf(ask: BoardAsk): string {
   return ask.askedQuestion ?? ask.question;
 }
 
-function askAnswerText(ask: BoardAsk, answer: string): string {
-  if (ask.directorAnswer !== null) return `The operator changed the answer to your board question "${askedQuestionOf(ask)}": ${answer}`;
-  return `Answer to your board question "${askedQuestionOf(ask)}": ${answer}`;
+function askAnswerText(ask: BoardAsk, question: string, answer: string): string {
+  if (ask.directorAnswer !== null) return `The operator changed the answer to your board question "${question}": ${answer}`;
+  return `Answer to your board question "${question}": ${answer}`;
+}
+
+function askersOf(ask: BoardAsk): { sessionId: string; question: string }[] {
+  const askers = [{ sessionId: ask.sessionId, question: askedQuestionOf(ask) }, ...ask.alsoAskedBy];
+  return askers.filter((asker, index) => askers.findIndex((earlier) => isSameAsker(earlier, asker)) === index);
+}
+
+function isSameAsker(left: { sessionId: string; question: string }, right: { sessionId: string; question: string }): boolean {
+  return left.sessionId === right.sessionId && left.question === right.question;
+}
+
+function withoutAskers(ask: BoardAsk, leavingSessionIds: ReadonlySet<string>): BoardAsk | null {
+  const [owner, ...others] = askersOf(ask).filter((asker) => !leavingSessionIds.has(asker.sessionId));
+  if (owner === undefined) return null;
+  return { ...ask, sessionId: owner.sessionId, askedQuestion: owner.question === ask.question ? null : owner.question, alsoAskedBy: others };
 }
 
 function directorAnswerText(ask: BoardAsk, answer: string, source: string): string {
@@ -161,7 +176,12 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf, onPosted
   }
 
   async function openAsksOf(boardId: string): Promise<OpenBoardAsk[]> {
-    return (await boards.openAsksOf(boardId)).map((shown) => ({ ...shown, askerName: sessionNameOf(shown.ask.sessionId) }));
+    return (await boards.openAsksOf(boardId)).map((shown) => ({
+      ...shown,
+      askerName: sessionNameOf(shown.ask.sessionId),
+      alsoAskedByNames: shown.ask.alsoAskedBy.flatMap((also) => sessionNameOf(also.sessionId) ?? []),
+      askerSessionIds: askersOf(shown.ask).map((asker) => asker.sessionId),
+    }));
   }
 
   async function removeCard(boardId: string, askBoxId: string, failurePrefix: string): Promise<AnswerOutcome> {
@@ -170,13 +190,42 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf, onPosted
     return { ok: true };
   }
 
-  async function answer(boardId: string, askBoxId: string, answerText: string): Promise<AnswerOutcome> {
+  const askWritesByBoardId = new Map<string, Promise<unknown>>();
+
+  function oneAtATimeOn<T>(boardId: string, write: () => Promise<T>): Promise<T> {
+    const written = (askWritesByBoardId.get(boardId) ?? Promise.resolve()).then(write, write);
+    const settled = written.catch(() => {});
+    askWritesByBoardId.set(boardId, settled);
+    void settled.then(() => {
+      if (askWritesByBoardId.get(boardId) === settled) askWritesByBoardId.delete(boardId);
+    });
+    return written;
+  }
+
+  function answer(boardId: string, askBoxId: string, answerText: string): Promise<AnswerOutcome> {
+    return oneAtATimeOn(boardId, () => answerNow(boardId, askBoxId, answerText));
+  }
+
+  function applyTriage(boardId: string, actions: readonly TriageAction[]): Promise<TriageOutcome> {
+    return oneAtATimeOn(boardId, () => applyTriageNow(boardId, actions));
+  }
+
+  async function keepCardForMissed(boardId: string, askBoxId: string, boardAsk: BoardAsk, reachedSessionIds: ReadonlySet<string>, error: string): Promise<AnswerOutcome> {
+    const missedAsk = withoutAskers(boardAsk, reachedSessionIds);
+    if (missedAsk === null || reachedSessionIds.size === 0) return { ok: false, error };
+    await boards.putAsks(boardId, [setAskOp(askBoxId, missedAsk)], OPERATOR_AUTHOR);
+    return { ok: false, error: `The answer reached some askers, and the card stays for the rest: ${error}` };
+  }
+
+  async function answerNow(boardId: string, askBoxId: string, answerText: string): Promise<AnswerOutcome> {
     const boardAsk = askOf(await boards.boardOf(boardId), askBoxId);
     if (boardAsk === null) return { ok: false, error: 'That question is no longer on the board.' };
     if (boardAsk.directorAnswer?.text === answerText) return removeCard(boardId, askBoxId, 'The question stayed on the board');
-    const sent = sendToSession(boardAsk.sessionId, askAnswerText(boardAsk, answerText));
-    if (!sent.ok) return sent;
-    onAnswered?.({ boardId, sessionId: boardAsk.sessionId, question: askedQuestionOf(boardAsk), answer: answerText });
+    const sends = askersOf(boardAsk).map((asker) => ({ asker, sent: sendToSession(asker.sessionId, askAnswerText(boardAsk, asker.question, answerText)) }));
+    const reached = sends.filter(({ sent }) => sent.ok);
+    for (const { asker } of reached) onAnswered?.({ boardId, sessionId: asker.sessionId, question: asker.question, answer: answerText });
+    const missed = sends.find(({ sent }) => !sent.ok)?.sent;
+    if (missed !== undefined && !missed.ok) return keepCardForMissed(boardId, askBoxId, boardAsk, new Set(reached.map(({ asker }) => asker.sessionId)), missed.error);
     return removeCard(boardId, askBoxId, 'The answer was sent, but the question stayed on the board');
   }
 
@@ -188,14 +237,29 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf, onPosted
     });
   }
 
-  async function applyTriage(boardId: string, actions: readonly TriageAction[]): Promise<TriageOutcome> {
+  async function applyTriageNow(boardId: string, actions: readonly TriageAction[]): Promise<TriageOutcome> {
     const board = await boards.boardOf(boardId);
     const ops: Op[] = [];
     const answers: { askId: string; boardAsk: BoardAsk; text: string; source: string }[] = [];
     const waitingAskIds: string[] = [];
+    const mergedAskById = new Map<string, BoardAsk>();
     for (const action of actions) {
       const boardAsk = askOf(board, action.askId);
       if (boardAsk === null || boardAsk.directorAnswer !== null) continue;
+      if (action.kind === 'merge') {
+        const kept = mergedAskById.get(action.intoAskId) ?? askOf(board, action.intoAskId);
+        const canMerge = kept !== null && kept.directorAnswer === null && kept.alsoAskedBy.length < WHITEBOARD_LIMITS.askAlsoAskedBy;
+        if (canMerge) {
+          const keptAskers = askersOf(kept);
+          const newAskers = askersOf(boardAsk).filter((asker) => !keptAskers.some((keptAsker) => isSameAsker(keptAsker, asker)));
+          mergedAskById.set(action.intoAskId, { ...kept, alsoAskedBy: [...kept.alsoAskedBy, ...newAskers].slice(0, WHITEBOARD_LIMITS.askAlsoAskedBy) });
+          ops.push({ op: 'remove', id: action.askId });
+          continue;
+        }
+        ops.push(setAskOp(action.askId, shownAskOf(boardAsk, { askId: action.askId, kind: 'show', question: null, meanwhile: null })));
+        waitingAskIds.push(action.askId);
+        continue;
+      }
       if (action.kind === 'answer') {
         ops.push(setAskOp(action.askId, { ...boardAsk, options: recommendedFirst(boardAsk.options), directorAnswer: { text: action.text, source: action.source } }));
         answers.push({ askId: action.askId, boardAsk, text: action.text, source: action.source });
@@ -204,6 +268,7 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf, onPosted
       ops.push(setAskOp(action.askId, shownAskOf(boardAsk, action)));
       waitingAskIds.push(action.askId);
     }
+    for (const [keptAskId, kept] of mergedAskById) ops.push(setAskOp(keptAskId, kept));
     if (ops.length === 0) return { waitingAskIds, answered: [] };
     const reply = await boards.putAsks(boardId, ops, DIRECTOR_AUTHOR);
     if (!reply.body.ok) return { waitingAskIds: actions.flatMap((action) => (askOf(board, action.askId) === null ? [] : [action.askId])), answered: [] };
@@ -219,7 +284,29 @@ function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf, onPosted
     return outcome;
   }
 
-  return { ask, postMany, answer, openAsksOf, asksOf, applyTriage };
+  async function waitingQuestionsOf(session: AskingSession): Promise<{ boardId: string; questions: { askId: string; question: string }[] } | null> {
+    const lookup = await mapOf(session.path, session.id, []);
+    if (!lookup.ok || lookup.boardId === null) return null;
+    const questions = (await boards.openAsksOf(lookup.boardId)).filter(({ ask }) => ask.directorAnswer === null).flatMap(({ askBoxId, ask }) => askersOf(ask).flatMap((asker) => (asker.sessionId === session.id ? [{ askId: askBoxId, question: asker.question }] : [])));
+    return { boardId: lookup.boardId, questions };
+  }
+
+  function withoutAskerOp(askBoxId: string, ask: BoardAsk, sessionId: string): Op | null {
+    if (ask.directorAnswer !== null || !askersOf(ask).some((asker) => asker.sessionId === sessionId)) return null;
+    const remainingAsk = withoutAskers(ask, new Set([sessionId]));
+    return remainingAsk === null ? { op: 'remove', id: askBoxId } : setAskOp(askBoxId, remainingAsk);
+  }
+
+  function withdrawAsker(boardId: string, askBoxId: string, sessionId: string): Promise<boolean> {
+    return oneAtATimeOn(boardId, async () => {
+      const boardAsk = askOf(await boards.boardOf(boardId), askBoxId);
+      const op = boardAsk === null ? null : withoutAskerOp(askBoxId, boardAsk, sessionId);
+      if (op === null) return false;
+      return (await boards.putAsks(boardId, [op], DIRECTOR_AUTHOR)).body.ok;
+    });
+  }
+
+  return { ask, postMany, answer, openAsksOf, asksOf, applyTriage, waitingQuestionsOf, withdrawAsker };
 }
 
 type BoardAsks = ReturnType<typeof createBoardAsks>;

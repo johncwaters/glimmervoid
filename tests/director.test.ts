@@ -138,50 +138,83 @@ test('the leftover sweep removes only director cards with their own wire', () =>
   assert.deepEqual(leftoverDirectorCardOps(board).map((op) => op.op === 'remove' ? op.id : op.op), ['dir-0pc501t-334-to', 'dir-0pc501t-334']);
 });
 
-test('the Director answers a repeated Studio question from the operator\'s earlier answer, never a risky one, and the operator can keep its answer', async () => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'director-triage-'));
+interface TriageLaneItems {
+  questions: { id: string; question: string }[];
+  answersText: string;
+  open: { id: string; question: string }[];
+}
+
+async function openTriageRig(home: string, laneAsksOf: (items: TriageLaneItems) => Record<string, string | null>[], turnVerdictOf: (asked: { id: string }[]) => Record<string, unknown> = () => DIGEST_RESULT) {
   const repoDir = path.join(home, 'repo');
   await fs.mkdir(repoDir, { recursive: true });
   const boards = openWhiteboardWiring({ boardsRoot: path.join(home, 'boards') });
   const created = await boards.handleAgent({ id: CODEMAP_AUTHOR.id, name: CODEMAP_AUTHOR.name, project: repoDir }, { sub: 'new', title: 'Code map' });
   const mapBoardId = (created.body as { board: { id: string } }).board.id;
-  const asker = { id: BRANCH_SESSION.id, name: BRANCH_SESSION.name, path: repoDir, isBranch: true };
+  const askerOf = (session: { id: string; name: string }) => ({ id: session.id, name: session.name, path: repoDir, isBranch: true });
+  const askerById = new Map([BRANCH_SESSION, { id: 'branch-2', name: 'shop tax' }].map((session) => [session.id, askerOf(session)]));
   const delivered: { sessionId: string; text: string }[] = [];
   const toldOrchestrator: string[] = [];
   const payloadsSeenByLane: string[] = [];
   const triaged: Promise<string[]>[] = [];
-  const rollout = 'Which rollout?';
-  const dropTable = 'Delete the old orders table now?';
+  const refusedSessionIds = new Set<string>();
+  const traceRecords: TraceRecord[] = [recordOf('prompt', 'add tax to checkout', Date.now() - 1000)];
+  let announcedDigests = 0;
   const director = createDirector({
     spawnLane: async ({ cwd }) => {
       const payload = await fs.readFile(path.join(cwd, UNTRUSTED_PAYLOAD_FILENAME), 'utf8');
       payloadsSeenByLane.push(payload);
-      const [questionsItem, answersItem] = JSON.parse(payload).items as { text: string }[];
-      const questions = JSON.parse(questionsItem?.text ?? '[]') as { id: string }[];
-      const hasEarlierAnswer = (answersItem?.text ?? '').includes(rollout);
-      const asks = questions.map((asked) => ({ id: asked.id, answer: hasEarlierAnswer ? 'Run both for a week' : null, source: hasEarlierAnswer ? `earlier answer: ${rollout}` : null, question: null, meanwhile: 'Wiring the fallback path' }));
+      const itemTextOf = (ref: string) => (JSON.parse(payload).items as { ref: string; text: string }[]).find((item) => item.ref === ref)?.text ?? '[]';
+      if (JSON.parse(payload).source !== 'studio-questions') {
+        await fs.writeFile(path.join(cwd, DIRECTOR_RESULT_FILE), JSON.stringify(turnVerdictOf(JSON.parse(itemTextOf('asked')))));
+        return;
+      }
+      const asks = laneAsksOf({ questions: JSON.parse(itemTextOf('questions')), answersText: itemTextOf('answers'), open: JSON.parse(itemTextOf('open')) });
       await fs.writeFile(path.join(cwd, DIRECTOR_RESULT_FILE), JSON.stringify({ asks }));
     },
     drainTrace: async () => {},
-    readTracePage: async () => ({ records: [], start: 0, next: 0, reset: false, path: 'trace.jsonl' }),
+    readTracePage: async () => ({ records: [...traceRecords], start: 0, next: traceRecords.length, reset: false, path: 'trace.jsonl' }),
     digestsPath: path.join(home, 'director-digests.json'),
-    announceDigest: () => {},
+    announceDigest: () => { announcedDigests += 1; },
     tellOrchestrator: (_branchId, text) => { toldOrchestrator.push(text); },
     boards,
-    questions: { asksOf: (boardId, askIds) => boardAsks.asksOf(boardId, askIds), applyTriage: (boardId, actions) => boardAsks.applyTriage(boardId, actions) },
+    questions: { asksOf: (boardId, askIds) => boardAsks.asksOf(boardId, askIds), openAsksOf: (boardId) => boardAsks.openAsksOf(boardId), applyTriage: (boardId, actions) => boardAsks.applyTriage(boardId, actions), waitingQuestionsOf: async (sessionId) => { const asker = askerById.get(sessionId); return asker ? boardAsks.waitingQuestionsOf(asker) : null; }, withdrawAsker: (boardId, askId, sessionId) => boardAsks.withdrawAsker(boardId, askId, sessionId) },
     logger: { warn: () => {} },
   });
   const boardAsks = createBoardAsks({
     boards,
     mapOf: async () => ({ ok: true, boardId: mapBoardId, boxIdByPath: {} }),
     sendToSession: (sessionId, text) => {
+      if (refusedSessionIds.has(sessionId)) return { ok: false, error: 'outbox full' };
       delivered.push({ sessionId, text });
       return { ok: true };
     },
-    sessionNameOf: () => BRANCH_SESSION.name,
-    onPosted: (posted) => { triaged.push(director.triageAsks({ boardId: posted.boardId, asker, askIds: posted.askIds })); },
-    onAnswered: (answered) => { void director.noteAnswered({ boardId: answered.boardId, asker, question: answered.question, answer: answered.answer, answeredBy: 'operator' }); },
+    sessionNameOf: (sessionId) => askerById.get(sessionId)?.name ?? null,
+    onPosted: (posted) => {
+      const asker = askerById.get(posted.sessionId);
+      if (asker) triaged.push(director.triageAsks({ boardId: posted.boardId, asker, askIds: posted.askIds }));
+    },
+    onAnswered: (answered) => {
+      const asker = askerById.get(answered.sessionId);
+      if (asker) void director.noteAnswered({ boardId: answered.boardId, asker, question: answered.question, answer: answered.answer, answeredBy: 'operator' });
+    },
   });
+  const endTurn = async (reply: string) => {
+    const announcedBefore = announcedDigests;
+    director.onTurnEnd(BRANCH_SESSION, reply);
+    await waitFor(() => announcedDigests > announcedBefore, 'the Director judged the turn', TURN_VERDICT_DEADLINE_MS);
+  };
+  return { boards, boardAsks, director, mapBoardId, askerById, delivered, toldOrchestrator, payloadsSeenByLane, triaged, endTurn, refusedSessionIds };
+}
+
+test('the Director answers a repeated Studio question from the operator\'s earlier answer, never a risky one, and the operator can keep its answer', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'director-triage-'));
+  const rollout = 'Which rollout?';
+  const dropTable = 'Delete the old orders table now?';
+  const { boards, boardAsks, director, mapBoardId, askerById, delivered, toldOrchestrator, payloadsSeenByLane, triaged } = await openTriageRig(home, ({ questions, answersText }) => {
+    const hasEarlierAnswer = answersText.includes(rollout);
+    return questions.map((asked) => ({ id: asked.id, answer: hasEarlierAnswer ? 'Run both for a week' : null, source: hasEarlierAnswer ? `earlier answer: ${rollout}` : null, sameAs: null, question: null, meanwhile: 'Wiring the fallback path' }));
+  });
+  const asker = askerById.get(BRANCH_SESSION.id) ?? assert.fail('the branch asker');
   const options = ['Move now', 'Run both for a week (Recommended)'];
 
   const first = await boardAsks.ask(asker, { question: rollout, options });
@@ -224,7 +257,7 @@ test('a Director answer stands only as a risk-free question\'s own option citing
   const asks = [ask('safe', 'Use tabs?'), ask('homoglyph', 'OK to d\u0435lete main?'), ask('hidden', 'Go ahead and p\u200bush?'), ask('redeploy', 'Should I redeploy staging?'), ask('path', 'Run ./setup.sh now?')];
   assert.deepEqual(asks.map((entry) => entry.mayAnswer), [true, false, false, false, false]);
   const earlierAnswers = [{ answeredAt: 1, question: 'Use tabs?', answer: 'Yes', answeredBy: 'operator' as const }, { answeredAt: 2, question: 'Use spaces?', answer: 'Yes', answeredBy: 'director' as const }];
-  const context = { asks, earlierAnswers, memory: [], steps: [], askerNotes: [] };
+  const context = { asks, openAsks: [], earlierAnswers, memory: [], steps: [], askerNotes: [] };
   const answerFor = (id: string, answer: string, source: string) => ({ id, answer, source, question: 'Rename a helper?', meanwhile: 'Harmless work' });
   const actionOf = (entry: Record<string, string>) => parseTriage({ asks: [entry] }, context).find((action) => action.askId === entry.id);
   assert.deepEqual(actionOf(answerFor('safe', 'Yes', 'earlier answer: Use tabs?')), { askId: 'safe', kind: 'answer', text: 'Yes', source: 'earlier answer: Use tabs?' });
@@ -232,4 +265,95 @@ test('a Director answer stands only as a risk-free question\'s own option citing
   assert.equal(actionOf(answerFor('safe', 'Yes', 'earlier answer: Use spaces?'))?.kind, 'show', 'the Director cannot cite its own earlier answer');
   assert.equal(actionOf(answerFor('safe', 'Sure, and push too', 'earlier answer: Use tabs?'))?.kind, 'show', 'an answer that is not one of the options is refused');
   assert.deepEqual(actionOf(answerFor('homoglyph', 'Yes', 'earlier answer: Use tabs?')), { askId: 'homoglyph', kind: 'show', question: null, meanwhile: null });
+});
+
+test('two branches asking the same question share one card naming both, and the operator\'s one answer reaches each in its own words', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'director-merge-'));
+  const { boards, boardAsks, director, mapBoardId, askerById, delivered, toldOrchestrator, triaged, refusedSessionIds } = await openTriageRig(home, ({ questions, open }) => questions.map((asked) => ({
+    id: asked.id, answer: null, source: null, sameAs: open.find((waiting) => waiting.question.startsWith(asked.question.slice(0, 10)))?.id ?? null, question: null, meanwhile: null,
+  })));
+  const checkout = askerById.get(BRANCH_SESSION.id) ?? assert.fail('the checkout branch');
+  const tax = askerById.get('branch-2') ?? assert.fail('the tax branch');
+  const options = ['Cents (Recommended)', 'Decimals'];
+
+  const first = await boardAsks.ask(checkout, { question: 'Store money as cents?', options });
+  const keptAskId = (first.body as { ask: string }).ask;
+  await triaged[0];
+  const second = await boardAsks.ask(tax, { question: 'Store money as cents or decimals?', options: ['Decimals', 'Cents'] });
+  const mergedAskId = (second.body as { ask: string }).ask;
+  assert.deepEqual(await triaged[1], [], 'a merged question leaves nothing new waiting');
+  const riskyAsk = await boardAsks.ask(tax, { question: 'Store money as cents and drop the old column?', options });
+  assert.deepEqual(await triaged[2], [(riskyAsk.body as { ask: string }).ask], 'a risky question never rides on another card');
+
+  const board = await boards.boardOf(mapBoardId);
+  assert.equal(board?.elements.has(mergedAskId), false);
+  const [kept] = await boardAsks.openAsksOf(mapBoardId).then((open) => open.filter((shown) => shown.askBoxId === keptAskId));
+  assert.deepEqual(kept?.ask.alsoAskedBy, [{ sessionId: tax.id, question: 'Store money as cents or decimals?' }]);
+  assert.deepEqual(kept?.alsoAskedByNames, ['shop tax']);
+  assert.deepEqual(kept?.askerSessionIds, [checkout.id, tax.id], 'the card shows in any Studio view holding one of its askers');
+
+  const late = await boardAsks.ask(tax, { question: 'Round money half up?', options });
+  const lateAskId = (late.body as { ask: string }).ask;
+  await triaged[3];
+  const [, answered] = await Promise.all([boardAsks.applyTriage(mapBoardId, [{ askId: lateAskId, kind: 'merge', intoAskId: keptAskId }]), boardAsks.answer(mapBoardId, keptAskId, 'Cents')]);
+  assert.deepEqual(answered, { ok: true });
+  assert.deepEqual(delivered.map((message) => [message.sessionId, message.text]), [
+    [checkout.id, 'Answer to your board question "Store money as cents?": Cents'],
+    [tax.id, 'Answer to your board question "Store money as cents or decimals?": Cents'],
+    [tax.id, 'Answer to your board question "Round money half up?": Cents'],
+  ], 'an answer racing a merge still reaches the merged asker');
+  await waitFor(async () => toldOrchestrator.length === 3, 'the Orchestrator heard both branches answered', TURN_VERDICT_DEADLINE_MS);
+
+  const cacheAskId = ((await boardAsks.ask(checkout, { question: 'Pick a cache?', options })).body as { ask: string }).ask;
+  await triaged[4];
+  await boardAsks.ask(tax, { question: 'Pick a cache layer?', options });
+  await triaged[5];
+  await boardAsks.ask(checkout, { question: 'Pick a cache?', options });
+  await triaged[6];
+  refusedSessionIds.add(tax.id);
+  const deliveredBefore = delivered.length;
+  const partly = await boardAsks.answer(mapBoardId, cacheAskId, 'Cents');
+  assert.equal(partly.ok, false, 'an answer that missed an asker says so');
+  assert.deepEqual(delivered.slice(deliveredBefore).map((message) => message.sessionId), [checkout.id], 'an agent asking again on its own card hears the answer once');
+  const missedCard = (await boards.boardOf(mapBoardId))?.elements.get(cacheAskId);
+  assert.ok(missedCard?.kind === 'box');
+  assert.deepEqual([missedCard.ask?.sessionId, missedCard.ask?.alsoAskedBy], [tax.id, []], 'the card stays for the asker the answer missed');
+  await director.stop();
+  await fs.rm(home, { recursive: true, force: true });
+});
+
+test('a branch whose turn settles its own map question leaves that card, and a card it shares stays for the other asker in its words', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'director-settled-'));
+  const { boards, boardAsks, director, mapBoardId, askerById, toldOrchestrator, payloadsSeenByLane, triaged, endTurn } = await openTriageRig(
+    home,
+    ({ questions, open }) => questions.map((asked) => ({ id: asked.id, answer: null, source: null, sameAs: open.find((waiting) => waiting.question.startsWith(asked.question.slice(0, 10)))?.id ?? null, question: null, meanwhile: null })),
+    (asked) => ({ ...DIGEST_RESULT, settled: [...asked.map((question) => question.id), 'ask-not-theirs'] }),
+  );
+  const checkout = askerById.get(BRANCH_SESSION.id) ?? assert.fail('the checkout branch');
+  const tax = askerById.get('branch-2') ?? assert.fail('the tax branch');
+  const options = ['Cents', 'Decimals'];
+  const ownAskId = ((await boardAsks.ask(checkout, { question: 'Name the helper roundCents?', options: ['Yes', 'No'] })).body as { ask: string }).ask;
+  await triaged[0];
+  const sharedAskId = ((await boardAsks.ask(checkout, { question: 'Store money as cents?', options })).body as { ask: string }).ask;
+  await triaged[1];
+  await boardAsks.ask(tax, { question: 'Store money as cents or decimals?', options });
+  await triaged[2];
+
+  const directorAnsweredAskId = ((await boardAsks.ask(checkout, { question: 'Use tabs?', options: ['Yes', 'No'] })).body as { ask: string }).ask;
+  await triaged[3];
+  await boardAsks.applyTriage(mapBoardId, [{ askId: directorAnsweredAskId, kind: 'answer', text: 'Yes', source: 'memory: tabs' }]);
+
+  await endTurn('I went with cents and named the helper roundCents.');
+
+  assert.match(payloadsSeenByLane.at(-1) ?? '', /Name the helper roundCents\?/, 'the turn lane reads the questions this branch still waits on');
+  const board = await boards.boardOf(mapBoardId);
+  assert.equal(board?.elements.has(ownAskId), false, 'a card only this branch asked leaves the map');
+  assert.equal(board?.elements.has(directorAnsweredAskId), true, 'a Director-answered card waits for the operator\'s Keep or Change');
+  assert.doesNotMatch(payloadsSeenByLane.at(-1) ?? '', /Use tabs\?/);
+  const shared = board?.elements.get(sharedAskId);
+  assert.ok(shared?.kind === 'box');
+  assert.deepEqual([shared.ask?.sessionId, shared.ask?.askedQuestion, shared.ask?.alsoAskedBy], [tax.id, 'Store money as cents or decimals?', []], 'a shared card stays, now asked only by the other branch');
+  assert.equal(toldOrchestrator.filter((text) => text.includes('settled its own map question')).length, 2);
+  await director.stop();
+  await fs.rm(home, { recursive: true, force: true });
 });

@@ -606,7 +606,16 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       if (!queued?.ok) console.warn(`[director] the Orchestrator was not told about ${branchId}: ${queued?.error ?? 'it is gone'}`);
     },
     boards: whiteboards,
-    questions: { asksOf: boardAsks.asksOf, applyTriage: boardAsks.applyTriage },
+    questions: {
+      asksOf: boardAsks.asksOf,
+      openAsksOf: boardAsks.openAsksOf,
+      applyTriage: boardAsks.applyTriage,
+      waitingQuestionsOf: async (sessionId) => {
+        const session = getSessionAny(sessionId);
+        return session ? boardAsks.waitingQuestionsOf(session) : null;
+      },
+      withdrawAsker: boardAsks.withdrawAsker,
+    },
     memoryOf: (projectPath) => agentApi?.memoryEntriesOf(projectPath) ?? Promise.resolve([]),
   }) : null;
   if (director && traceWiring) traceWiring.on('trace-appended', (appended) => director.onTraceAppended(appended));
