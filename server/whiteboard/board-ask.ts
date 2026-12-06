@@ -5,6 +5,8 @@ import { isRecommendedOptionLabel } from '../../shared/question-answer-text.ts';
 import { OPERATOR_AUTHOR } from '../../shared/contracts/whiteboard-ops-core.ts';
 import type { Author } from '../../shared/contracts/whiteboard-ops-core.ts';
 import type { WhiteboardPort } from './whiteboard-wiring.ts';
+import type { OpenBoardAsk } from '../../shared/contracts/control/board-session-messages.ts';
+import type { PostedQuestions } from '../../session/session-driver-asks.ts';
 
 type AskBoards = Pick<WhiteboardPort, 'putAsks' | 'boardOf' | 'openAsksOf'>;
 
@@ -18,11 +20,16 @@ type MapLookup = { ok: true; boardId: string | null; boxIdByPath: Record<string,
 type Sent = { ok: true } | { ok: false; error: string };
 type AskReply = { status: number; body: { ok: true; boardId: string; ask: string; note: string } | { ok: false; error: string } };
 type AnswerOutcome = { ok: true } | { ok: false; error: string };
+type AskPlace = { ok: true; boardId: string; aboutBoxId: string | null } | { ok: false; status: number; error: string };
+type AskRequest = { question: string; options: readonly string[] };
+
+const KEEP_WORKING_NOTE = 'the operator sees the question as a card on the code map; keep working on what does not depend on the answer, which arrives as a later message';
 
 interface BoardAskDeps {
   boards: AskBoards;
   mapOf: (repoDir: string, sessionId: string, paths: readonly string[]) => Promise<MapLookup>;
   sendToSession: (sessionId: string, text: string) => Sent;
+  sessionNameOf: (sessionId: string) => string | null;
 }
 
 const ASK_ID_PREFIX = 'ask-';
@@ -60,12 +67,11 @@ function askCardHeightOf(ask: BoardAsk): number {
   return ASK_CARD_CHROME_HEIGHT + ASK_CARD_META_HEIGHT + headingHeight + ASK_CARD_GAP + optionsHeight + ASK_ANSWER_ROW_HEIGHT + ASK_STATUS_ROW_HEIGHT;
 }
 
-function askBoxOps(askId: string, aboutBoxId: string, ask: BoardAsk): Op[] {
+function askBoxOps(askId: string, aboutBoxId: string | null, ask: BoardAsk): Op[] {
   const lines = ask.options.map((option) => ({ text: option, style: 'item' }));
-  return [
-    Op.parse({ op: 'add', element: { kind: 'box', id: askId, shape: 'note', title: ask.question.slice(0, WHITEBOARD_LIMITS.title), lines, ask, width: ASK_CARD_WIDTH, height: askCardHeightOf(ask), place: 'aside' } }),
-    Op.parse({ op: 'add', element: { kind: 'wire', id: `${askId}-about`, from: askId, to: aboutBoxId, dashed: true } }),
-  ];
+  const card = Op.parse({ op: 'add', element: { kind: 'box', id: askId, shape: 'note', title: ask.question.slice(0, WHITEBOARD_LIMITS.title), lines, ask, width: ASK_CARD_WIDTH, height: askCardHeightOf(ask), place: 'aside' } });
+  if (aboutBoxId === null) return [card];
+  return [card, Op.parse({ op: 'add', element: { kind: 'wire', id: `${askId}-about`, from: askId, to: aboutBoxId, dashed: true } })];
 }
 
 function askAnswerText(ask: BoardAsk, answer: string): string {
@@ -78,21 +84,49 @@ function askOf(board: Board | null, askBoxId: string): BoardAsk | null {
   return element.ask;
 }
 
-function createBoardAsks({ boards, mapOf, sendToSession }: BoardAskDeps) {
-  async function ask(session: AskingSession, request: { about: string; question: string; options: readonly string[] }): Promise<AskReply> {
-    const lookup = await mapOf(session.path, session.id, [request.about]);
-    if (!lookup.ok) return refused(409, `ask goes on the code map, and ${lookup.error}`);
-    if (lookup.boardId === null) return refused(409, 'ask goes on the code map, and this repo has no map board yet');
+function createBoardAsks({ boards, mapOf, sendToSession, sessionNameOf }: BoardAskDeps) {
+  async function placeOf(session: AskingSession, about: string | undefined): Promise<AskPlace> {
+    const lookup = await mapOf(session.path, session.id, about === undefined ? [] : [about]);
+    if (!lookup.ok) return { ok: false, status: 409, error: `ask goes on the code map, and ${lookup.error}` };
+    if (lookup.boardId === null) return { ok: false, status: 409, error: 'ask goes on the code map, and this repo has no map board yet' };
+    if (about === undefined) return { ok: true, boardId: lookup.boardId, aboutBoxId: null };
     const board = await boards.boardOf(lookup.boardId);
-    if (board === null) return refused(404, 'the code map board is gone');
-    const aboutBoxId = board.elements.get(request.about)?.kind === 'box' ? request.about : lookup.boxIdByPath[request.about] ?? null;
-    if (aboutBoxId === null || board.elements.get(aboutBoxId)?.kind !== 'box') return refused(400, `about names no box on the code map: ${request.about}`);
-    const askId = newAskId();
+    if (board === null) return { ok: false, status: 404, error: 'the code map board is gone' };
+    const aboutBoxId = board.elements.get(about)?.kind === 'box' ? about : lookup.boxIdByPath[about] ?? null;
+    if (aboutBoxId === null || board.elements.get(aboutBoxId)?.kind !== 'box') return { ok: false, status: 400, error: `about names no box on the code map: ${about}` };
+    return { ok: true, boardId: lookup.boardId, aboutBoxId };
+  }
+
+  async function putAskCards(session: AskingSession, place: { boardId: string; aboutBoxId: string | null }, requests: readonly AskRequest[]): Promise<{ ok: true; askIds: string[] } | { ok: false; status: number; error: string }> {
+    const askIds = requests.map(() => newAskId());
     const author: Author = { id: session.id, name: session.name };
-    const boardAsk: BoardAsk = { sessionId: session.id, question: request.question, options: [...request.options] };
-    const reply = await boards.putAsks(lookup.boardId, askBoxOps(askId, aboutBoxId, boardAsk), author);
-    if (!reply.body.ok) return refused(reply.status, reply.body.error);
-    return { status: 200, body: { ok: true, boardId: lookup.boardId, ask: askId, note: 'the operator sees the question as a card right of the map, wired to the box; their answer arrives as your next message, so end the turn and wait for it' } };
+    const ops = requests.flatMap((request, index) => askBoxOps(askIds[index], place.aboutBoxId, { sessionId: session.id, question: request.question, options: [...request.options] }));
+    const reply = await boards.putAsks(place.boardId, ops, author);
+    if (!reply.body.ok) return { ok: false, status: reply.status, error: reply.body.error };
+    return { ok: true, askIds };
+  }
+
+  async function ask(session: AskingSession, request: AskRequest & { about?: string }): Promise<AskReply> {
+    const place = await placeOf(session, request.about);
+    if (!place.ok) return refused(place.status, place.error);
+    const put = await putAskCards(session, place, [request]);
+    if (!put.ok) return refused(put.status, put.error);
+    return { status: 200, body: { ok: true, boardId: place.boardId, ask: put.askIds[0], note: KEEP_WORKING_NOTE } };
+  }
+
+  async function postMany(session: AskingSession, requests: readonly AskRequest[], answered: AbortSignal): Promise<PostedQuestions> {
+    const place = await placeOf(session, undefined);
+    if (!place.ok) return { ok: false, reason: place.error };
+    if (answered.aborted) return { ok: false, reason: 'withdrawn' };
+    const put = await putAskCards(session, place, requests).catch((error: unknown) => ({ ok: false as const, status: 400, error: error instanceof Error ? error.message : String(error) }));
+    if (!put.ok) return { ok: false, reason: put.error };
+    if (!answered.aborted) return { ok: true, askIds: put.askIds };
+    await boards.putAsks(place.boardId, put.askIds.map((askId) => ({ op: 'remove', id: askId })), OPERATOR_AUTHOR);
+    return { ok: false, reason: 'withdrawn' };
+  }
+
+  async function openAsksOf(boardId: string): Promise<OpenBoardAsk[]> {
+    return (await boards.openAsksOf(boardId)).map((shown) => ({ ...shown, askerName: sessionNameOf(shown.ask.sessionId) }));
   }
 
   async function answer(boardId: string, askBoxId: string, answerText: string): Promise<AnswerOutcome> {
@@ -105,7 +139,7 @@ function createBoardAsks({ boards, mapOf, sendToSession }: BoardAskDeps) {
     return { ok: true };
   }
 
-  return { ask, answer, openAsksOf: boards.openAsksOf };
+  return { ask, postMany, answer, openAsksOf };
 }
 
 type BoardAsks = ReturnType<typeof createBoardAsks>;

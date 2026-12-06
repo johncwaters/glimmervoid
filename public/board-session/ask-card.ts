@@ -67,7 +67,7 @@ function createAskCard(boardId: string, shown: OpenBoardAsk): HTMLElement {
   const question: QuestionCardModel = {
     cardType: 'question',
     heading: shown.ask.question,
-    detail: BOARD_QUESTION_TOPIC,
+    detail: shown.askerName ?? BOARD_QUESTION_TOPIC,
     options: shown.ask.options.map((option) => ({ label: option, note: '' })),
     answer: null,
     canChangeAnswer: false,

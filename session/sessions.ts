@@ -92,7 +92,7 @@ import type { SeedDependencies } from "../server/git/dependency-clone.ts";
 import type { GitWorkspace } from "./worktree/worktree-lifecycle-context.ts";
 import { createSessionApprovalHolds } from "./session-approval-holds.ts";
 import { createDriverAsks } from "./session-driver-asks.ts";
-import type { DriverAsks } from "./session-driver-asks.ts";
+import type { DriverAsks, OffloadQuestions } from "./session-driver-asks.ts";
 import type { SessionApprovalHolds } from "./session-approval-holds.ts";
 import { createSessionBackgroundTracking } from "./session-background-tracking.ts";
 import { createSessionLaunch } from "./session-launch.ts";
@@ -106,23 +106,12 @@ import type { PackAgentLaunch } from "./core/pack-session-core.ts";
 import type { AgentSetup } from "../shared/contracts/agent-models.ts";
 import { clock } from '../shared/clock.ts';
 import { cleanPastedText } from './core/input-delivery-core.ts';
+import { describeSpawnFailure } from './core/spawn-failure-core.ts';
 import type { DeliverOptions, DeliveryOutcome } from './core/input-delivery-core.ts';
-
-const SPAWN_FAILURE_TEXT_BY_REASON: Record<string, string> = {
-  spawn_cwd_missing: "The session folder no longer exists. Re-add the session on a folder that exists.",
-};
-const SPAWN_FAILURE_FALLBACK_TEXT = "The agent could not be started. The server log has the cause.";
 
 function stopReasonOf(detail: unknown): string | null {
   if (typeof detail !== "object" || detail === null || !("error" in detail)) return null;
   return typeof detail.error === "string" && detail.error ? detail.error : null;
-}
-
-function describeSpawnFailure(detail: unknown): string {
-  if (typeof detail !== "object" || detail === null) return SPAWN_FAILURE_FALLBACK_TEXT;
-  if ("error" in detail && typeof detail.error === "string" && detail.error) return detail.error;
-  const reason = "reason" in detail && typeof detail.reason === "string" ? detail.reason : "";
-  return SPAWN_FAILURE_TEXT_BY_REASON[reason] ?? SPAWN_FAILURE_FALLBACK_TEXT;
 }
 
 async function holdAllWorktreeReaders(holds: Iterable<() => Promise<() => void>>): Promise<() => void> {
@@ -196,6 +185,7 @@ interface SessionOptions {
   adapter?: AgentAdapter | null;
   bypassHookTrust?: boolean;
   holdsQuestionsForParent?: boolean;
+  offloadQuestions?: OffloadQuestions | null;
   chatUploadsDirectory?: string | null;
   titleQuietFallbackMs?: number;
   spawnCommand?: ResolvedCommand | null;
@@ -400,6 +390,7 @@ class Session extends EventEmitter {
 
     bypassHookTrust,
     holdsQuestionsForParent,
+    offloadQuestions = null,
     chatUploadsDirectory = null,
 
     titleQuietFallbackMs = 30000,
@@ -590,6 +581,7 @@ class Session extends EventEmitter {
       holds: this._approvals,
       raisePermission: (request, detail) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.permission, request, detail),
       raiseQuestion: (question, detail) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.question, question, detail),
+      offloadQuestions: offloadQuestions ?? undefined,
     });
     this._titleQuietFallbackMs = titleQuietFallbackMs;
     this._titleQuietFallbackTimer = null;

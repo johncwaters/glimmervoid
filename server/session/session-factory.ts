@@ -29,6 +29,8 @@ import { resolveUsageConfig } from '../usage/usage-wiring.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
 import type { PackMcpLaunchHold, PackMcpServer } from '../../shared/contracts/pack.ts';
 import { packMcpLaunchOf, packSecretNamesOf } from '../packs/core/pack-core.ts';
+import type { ConversationQuestion } from '../../shared/contracts/session.ts';
+import type { PostedQuestions } from '../../session/session-driver-asks.ts';
 
 type SessionSpawnOverrides = Pick<SessionOptions,
   'requireWorktree' | 'gitWorkspace' | 'settingsPermissions' | 'hookTools' | 'dangerouslySkipPermissions' | 'agent' | 'agentDepth' | 'parent' | 'holdsQuestionsForParent' | 'ephemeral' | 'initialPrompt' | 'doneMeans' | 'extraClaudeArgs' | 'extraUserHooks' | 'prependPathDirs' | 'spawnEnv'>;
@@ -54,6 +56,7 @@ interface SessionFactoryDependencies {
   isolationForProject?: ((project: ProjectEntry, sessionTempFolder: string | null) => SessionIsolation | null) | null;
   packMcpServers?: ((agentId: string, cwd: string) => Promise<PackMcpServer[]>) | null;
   sharedPackMcpServers?: ((agentId: string) => PackMcpServer[]) | null;
+  offloadQuestions?: ((sessionId: string, questions: readonly ConversationQuestion[], answered: AbortSignal) => Promise<PostedQuestions>) | null;
 }
 
 const PACK_SERVER_LAUNCH_REASON = 'a pack MCP server sends it as a bearer token';
@@ -147,6 +150,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       acpAgents: config.acpAgents,
     });
     const driver = driverDecision.ok ? driverDecision.driver : { kind: 'stopped' as const, reason: driverDecision.error };
+    const offloadQuestionsOf = dependencies.offloadQuestions ?? null;
     const packMcpServersOf = isMachineShell || overrides.ephemeral ? null : dependencies.packMcpServers ?? null;
     const sessionTempFolder = ensureSessionTempFolder(project.id);
     const isolation = dependencies.isolationForProject?.(project, sessionTempFolder) ?? null;
@@ -196,6 +200,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       getPackAgentLaunch: isMachineShell ? null : dependencies.getPackAgentLaunch ?? null,
       prepareSandbox,
       privateHomeKey: isolation?.privateHomeKey ?? null,
+      offloadQuestions: isStudio && offloadQuestionsOf !== null ? (questions, answered) => offloadQuestionsOf(project.id, questions, answered) : null,
       ...overrides,
       prependPathDirs: [...ghShimDirsForSpawn(), ...(overrides.prependPathDirs ?? [])],
       extraClaudeArgs: [...(isolation?.extraClaudeArgs ?? []), ...(overrides.extraClaudeArgs ?? [])],

@@ -3315,6 +3315,7 @@ test('whiteboard ask and server-placed pull request cards do not fail the owning
       delivered.push({ sessionId, text });
       return { ok: true };
     },
+    sessionNameOf: () => null,
   });
 
   const asked = await boardAsks.ask(asker, { about: 'server/whiteboard/board-ask.ts', question: 'Keep the dashed about wire?', options: ['Yes', 'No'] });

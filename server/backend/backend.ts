@@ -103,6 +103,8 @@ import { studioHomeDir } from '../board-session/studio-main.ts';
 import { migrateStudioToAcp, moveStudioToOneOrchestrator } from '../board-session/studio-migration.ts';
 import { branchParentIdOf } from '../../shared/parent-link.ts';
 import { createBoardAsks } from '../whiteboard/board-ask.ts';
+import type { ConversationQuestion } from '../../shared/contracts/session.ts';
+import type { PostedQuestions } from '../../session/session-driver-asks.ts';
 import { createDirector, isStudioSession } from '../board-session/director.ts';
 import { createStudioPrCards } from '../board-session/studio-pr-cards.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
@@ -253,6 +255,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     githubUserToken: async () => (await githubUserCredentialOfLink())?.token ?? null,
     packMcpServersFor: (agentId, cwd) => laneAssembly.packStore.mcpServersForSession(agentId, cwd),
     sharedPackMcpServersFor: (agentId) => laneAssembly.packStore.sharedMcpServers(agentId),
+    offloadQuestions: (sessionId, questions, answered) => offloadStudioQuestions(sessionId, questions, answered),
     getBroadcastControl: () => broadcastControl,
     recordOutcome,
     logger: console,
@@ -422,6 +425,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   });
   const boardAsks = createBoardAsks({
     boards: whiteboards,
+    sessionNameOf: (sessionId) => getSessionAny(sessionId)?.name ?? null,
     mapOf: (repoDir, sessionId, paths) => (repoDir === studioHomeDir() ? codemap.boxesOfStudioPaths(sessionId, paths) : codemap.boxesOfSession(repoDir, sessionId, paths)),
     sendToSession: (sessionId, text) => {
       const session = getSessionAny(sessionId);
@@ -432,6 +436,13 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       return { ok: true };
     },
   });
+  const offloadStudioQuestions = async (sessionId: string, questions: readonly ConversationQuestion[], answered: AbortSignal): Promise<PostedQuestions> => {
+    const session = getSessionAny(sessionId);
+    if (!session) return { ok: false, reason: 'session-gone' };
+    const posted = await boardAsks.postMany(session, questions.map((question) => ({ question: question.question, options: question.options.map((option) => option.label) })), answered);
+    if (posted.ok) session.raiseAttention('question-posted', `Asked on the map: ${questions.map((question) => question.question).join(' ')}`);
+    return posted;
+  };
   const reviews = createReviewWiring({
     reviewsRoot: glimmervoidStatePath(REVIEWS_FOLDER_NAME),
     broadcastControl: broadcastControlFromWebSockets,

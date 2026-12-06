@@ -236,7 +236,7 @@ interface WhiteboardPort {
   putWithoutReadCheck(caller: WhiteboardCaller, boardRef: string, ops: readonly Op[]): Promise<WhiteboardReply>;
   putAsks(boardId: string, ops: readonly Op[], author: Author): Promise<WhiteboardReply>;
   putPrCard(boardId: string, card: ServerCard): Promise<WhiteboardReply>;
-  openAsksOf(boardId: string): Promise<OpenBoardAsk[]>;
+  openAsksOf(boardId: string): Promise<Omit<OpenBoardAsk, 'askerName'>[]>;
   boardOf(boardId: string): Promise<Board | null>;
   boxRectsOf(boardId: string, boxIds: readonly string[]): Promise<Record<string, Rect>>;
   readPlanBoard(caller: WhiteboardCaller, boardRef: string): Promise<{ ok: true; board: Board; summary: BoardSummary } | { ok: false; reply: WhiteboardReply }>;
@@ -2208,7 +2208,7 @@ function createWhiteboardWiring({
     await tiles.view(viewer, latestView ? { ...request, view: latestView.view, lod: latestView.lod, scale: latestView.scale } : request, openSteps);
   }
 
-  async function openAsksOf(boardId: string): Promise<OpenBoardAsk[]> {
+  async function openAsksOf(boardId: string): Promise<Omit<OpenBoardAsk, 'askerName'>[]> {
     const board = await loadedBoardOf(boardId);
     if (!board) return [];
     const askBoxes = [...board.elements.valuesOfKind('box')].flatMap((box) => (box.ask === null ? [] : [{ askBoxId: box.id, ask: box.ask }]));
