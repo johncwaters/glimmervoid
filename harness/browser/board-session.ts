@@ -723,6 +723,8 @@ interface PlantedTraceRoute {
   plantInLiveReplies: (livePlant: LivePlant | null) => void;
   announceTraceChanged: (sessionId: string) => void;
   delayMapBoxesReplies: (delayMs: number) => void;
+  delayPlantedReplyOf: (sessionId: string | null, delayMs: number) => void;
+  plantInEveryLoadReply: (shouldPlantEveryReply: boolean) => void;
   livePlantCount: () => number;
   plantedSessionIds: () => ReadonlySet<string>;
 }
@@ -732,6 +734,8 @@ async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> 
   let armedLivePlant: LivePlant | null = null;
   let livePlantCount = 0;
   let mapBoxesReplyDelayMs = 0;
+  let plantedReplyDelay: { sessionId: string; delayMs: number } | null = null;
+  let plantsEveryLoadReply = false;
   const plantedSessionIds = new Set<string>();
   const vendorSessionIdBySessionId = new Map<string, string>();
   const sendToPageSides = new Set<(frameText: string) => void>();
@@ -763,13 +767,20 @@ async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> 
         pageSide.send(JSON.stringify({ ...traceReply.data, records: [...traceReply.data.records, ...livePlant.plantedRecordsOf(liveVendorSessionId)] }));
         return;
       }
-      const vendorSessionId = !plantedSessionIds.has(traceReply.data.id) ? lastVendorSessionId : undefined;
+      const vendorSessionId = plantsEveryLoadReply || !plantedSessionIds.has(traceReply.data.id) ? lastVendorSessionId : undefined;
       if (armedRecordsOf === null || vendorSessionId === undefined) {
         pageSide.send(message);
         return;
       }
       plantedSessionIds.add(traceReply.data.id);
-      pageSide.send(JSON.stringify({ ...traceReply.data, records: [...traceReply.data.records, ...armedRecordsOf(traceReply.data.id, vendorSessionId)] }));
+      const plantedFrameText = JSON.stringify({ ...traceReply.data, records: [...traceReply.data.records, ...armedRecordsOf(traceReply.data.id, vendorSessionId)] });
+      if (plantedReplyDelay?.sessionId !== traceReply.data.id) {
+        pageSide.send(plantedFrameText);
+        return;
+      }
+      void delay(plantedReplyDelay.delayMs).then(() => {
+        if (isPageSideOpen) pageSide.send(plantedFrameText);
+      });
     });
     pageSide.onClose(() => {
       isPageSideOpen = false;
@@ -793,12 +804,43 @@ async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> 
     delayMapBoxesReplies: (delayMs) => {
       mapBoxesReplyDelayMs = delayMs;
     },
+    delayPlantedReplyOf: (sessionId, delayMs) => {
+      plantedReplyDelay = sessionId === null ? null : { sessionId, delayMs };
+    },
+    plantInEveryLoadReply: (shouldPlantEveryReply) => {
+      plantsEveryLoadReply = shouldPlantEveryReply;
+    },
     livePlantCount: () => livePlantCount,
     plantedSessionIds: () => plantedSessionIds,
   };
 }
 
 const SLOW_MAP_BOXES_REPLY_MS = 1500;
+const LATE_BRANCH_TRACE_REPLY_MS = 1500;
+const OLD_BRANCH_PROMPT = 'harness old branch question';
+const OLD_BRANCH_NOTICE = 'harness old branch notice';
+const OLD_BRANCH_AGE_MS = 24 * 60 * 60 * 1000;
+
+async function verifyLateOldBranchHistoryStaysAboveNewerChat(page: Page, root: Locator, plantedRoute: PlantedTraceRoute, branchSessionId: string): Promise<void> {
+  const oldBranchAt = Date.now() - OLD_BRANCH_AGE_MS;
+  plantedRoute.delayPlantedReplyOf(branchSessionId, LATE_BRANCH_TRACE_REPLY_MS);
+  plantedRoute.plantInEveryLoadReply(true);
+  plantedRoute.plantOnNextLoad((sessionId, vendorSessionId) => sessionId !== branchSessionId ? [] : [
+    { ts: oldBranchAt, uuid: null, parentUuid: null, vendorSessionId, kind: 'prompt', text: OLD_BRANCH_PROMPT },
+    { ts: oldBranchAt + 1, uuid: null, parentUuid: null, vendorSessionId, kind: 'notice', text: OLD_BRANCH_NOTICE },
+  ]);
+  await reloadStudio(page, root);
+  await root.locator('.bs-log .bs-row-card', { hasText: OLD_BRANCH_NOTICE }).waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
+  const shownRows = await root.locator('.bs-log').evaluate((log) => [...log.querySelectorAll<HTMLElement>('.bs-row[data-session-id]')].map((row) => ({ sessionId: row.dataset.sessionId ?? '', text: row.textContent ?? '' })));
+  plantedRoute.delayPlantedReplyOf(null, 0);
+  plantedRoute.plantInEveryLoadReply(false);
+  plantedRoute.plantOnNextLoad(null);
+  const firstOtherSessionIndex = shownRows.findIndex((row) => row.sessionId !== branchSessionId);
+  const oldPromptIndex = shownRows.findIndex((row) => row.text.includes(OLD_BRANCH_PROMPT));
+  const oldNoticeIndex = shownRows.findIndex((row) => row.text.includes(OLD_BRANCH_NOTICE));
+  assert.ok(firstOtherSessionIndex >= 0, 'the Studio log shows the Orchestrator beside the branch');
+  assert.deepEqual([oldPromptIndex, oldNoticeIndex].map((index) => index >= 0 && index < firstOtherSessionIndex), [true, true], `an old branch history loading after the Orchestrator's stays above the Orchestrator's newer messages, its notice with it (rows ${JSON.stringify(shownRows.map((row) => row.sessionId === branchSessionId ? 'branch' : 'other'))})`);
+}
 const BUSY_TRACE_BATCH_MS = 300;
 
 async function verifyBusyAgentLeavesMapDrawn(page: Page, root: Locator, plantedRoute: PlantedTraceRoute, branchSessionId: string, branchWorkingDirectory: string, workedPath: string, recordBaseOf: (vendorSessionId: string) => Record<string, unknown>): Promise<void> {
@@ -1088,6 +1130,7 @@ async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): 
   await verifyBranchMarkRestsOnItsStep(page, root, branchSessionId);
   assert.deepEqual((await markPhasesOf(page, branchSessionId)).filter((entry) => entry.phase === 'travelling'), [], 'under reduced motion a mark never shows travelling');
   await page.emulateMedia({ reducedMotion: isReducedMotionAtStart ? 'reduce' : 'no-preference' });
+  await verifyLateOldBranchHistoryStaysAboveNewerChat(page, root, plantedRoute, branchSessionId);
 }
 
 async function verifyStepCardOpensBranchInspector(page: Page, root: Locator, branchId: string): Promise<void> {

@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Studio's chat log shows your latest messages at the bottom again.** Messages from older branches no longer pile up below your recent Orchestrator chat when Studio opens, so earlier conversation stays where you left it instead of looking gone.
 - Opening Studio now shows the persisted code map immediately and refreshes stale repo maps in the background instead of blocking on full extraction across every Studio repo. When no branch is active, Studio's initial view now fits the whole map centered above the dock instead of zooming into the top-left corner.
 - Studio's map could stay blank with "Request timed out" while agents were busy; it now draws and picks up new files as answers arrive.
 - Studio ACP sessions no longer stall waiting for manual approval on Glimmervoid's own MCP tools (such as `codemap`, `whiteboard` and `session`) or on non-shell, non-file tools under Sane YOLO when skip-permissions is enabled; shell and file tools with missing command or path inputs still hold for approval. ACP open, turn-end, prompt-error, masked adapter stderr, and permission/question decisions now log to `server.log`, and held asks record their tool and reason in the session recording.

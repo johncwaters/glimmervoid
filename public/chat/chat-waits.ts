@@ -43,7 +43,7 @@ interface ChatWaits {
 const WAKE_NOT_SET_TEXT = 'The wake at reset was not set.';
 
 function cardPartOf(card: ChatCard): ChatPart {
-  return { kind: 'card', id: card.cardId, card };
+  return { kind: 'card', id: card.cardId, card, at: null };
 }
 
 function shownApprovalOf(approval: ConversationApproval): ShownApproval {

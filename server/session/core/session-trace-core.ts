@@ -18,9 +18,9 @@ interface SessionTracePageRequest {
   readBytes: (offset: number, byteCount: number) => Promise<Uint8Array>;
 }
 
-function unreadableRecordNotice(request: SessionTracePageRequest, lineByteCount: number): TraceRecord {
+function unreadableRecordNotice(request: SessionTracePageRequest, lineByteCount: number, ts: number): TraceRecord {
   return {
-    ts: request.now,
+    ts,
     uuid: null,
     parentUuid: null,
     vendorSessionId: request.vendorSessionId,
@@ -29,16 +29,26 @@ function unreadableRecordNotice(request: SessionTracePageRequest, lineByteCount:
   };
 }
 
-function parseTraceLine(request: SessionTracePageRequest, line: string, lineByteCount: number): TraceRecord {
+function parseTraceLine(line: string): TraceRecord | null {
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(line);
   } catch {
-    return unreadableRecordNotice(request, lineByteCount);
+    return null;
   }
   const parsedRecord = TraceRecordSchema.safeParse(parsedJson);
-  if (parsedRecord.success) return parsedRecord.data;
-  return unreadableRecordNotice(request, lineByteCount);
+  return parsedRecord.success ? parsedRecord.data : null;
+}
+
+type ParsedTraceLine = { record: TraceRecord | null; lineByteCount: number };
+
+function recordsWithUnreadableNotices(request: SessionTracePageRequest, parsedLines: readonly ParsedTraceLine[]): TraceRecord[] {
+  let neighbourTs = parsedLines.find((parsedLine) => parsedLine.record !== null)?.record?.ts ?? request.now;
+  return parsedLines.map(({ record, lineByteCount }) => {
+    if (record === null) return unreadableRecordNotice(request, lineByteCount, neighbourTs);
+    neighbourTs = record.ts;
+    return record;
+  });
 }
 
 function sessionTracePageFromBytes(
@@ -51,7 +61,7 @@ function sessionTracePageFromBytes(
   if (completeByteLength === 0) return { records: [], start: after, next: after };
 
   const decoder = new TextDecoder();
-  const records: TraceRecord[] = [];
+  const parsedLines: ParsedTraceLine[] = [];
   let lineStart = 0;
   while (lineStart < completeByteLength) {
     const newlineIndex = bytes.indexOf(0x0a, lineStart);
@@ -59,14 +69,23 @@ function sessionTracePageFromBytes(
     const line = decoder.decode(bytes.subarray(lineStart, newlineIndex));
     lineStart += lineByteCount;
     if (!line.trim()) continue;
-    records.push(parseTraceLine(request, line, lineByteCount));
+    parsedLines.push({ record: parseTraceLine(line), lineByteCount });
   }
-  return { records, start: after, next: after + completeByteLength };
+  return { records: recordsWithUnreadableNotices(request, parsedLines), start: after, next: after + completeByteLength };
 }
 
-function skippedRecordNotice(request: SessionTracePageRequest, skippedBytes: number): TraceRecord {
+const LEADING_TRACE_TS_PATTERN = /^\{"ts":(\d+(?:\.\d+)?)[,}]/;
+const LEADING_TRACE_TS_BYTES = 40;
+
+function leadingTraceTsOf(recordStartBytes: Uint8Array): number | null {
+  const leadingText = new TextDecoder().decode(recordStartBytes.subarray(0, LEADING_TRACE_TS_BYTES));
+  const leadingTs = LEADING_TRACE_TS_PATTERN.exec(leadingText)?.[1];
+  return leadingTs === undefined ? null : Number(leadingTs);
+}
+
+function skippedRecordNotice(request: SessionTracePageRequest, skippedBytes: number, recordStartBytes: Uint8Array): TraceRecord {
   return {
-    ts: request.now,
+    ts: leadingTraceTsOf(recordStartBytes) ?? request.now,
     uuid: null,
     parentUuid: null,
     vendorSessionId: request.vendorSessionId,
@@ -99,7 +118,7 @@ async function readPageAfter(request: SessionTracePageRequest): Promise<SessionT
   const offsetPastRecord = await offsetAfterNextLine(request, startOffset + windowBytes.length);
   if (offsetPastRecord === null) return { records: [], start: startOffset, next: startOffset };
   return {
-    records: [skippedRecordNotice(request, offsetPastRecord - startOffset)],
+    records: [skippedRecordNotice(request, offsetPastRecord - startOffset, windowBytes)],
     start: startOffset,
     next: offsetPastRecord,
   };
@@ -138,7 +157,7 @@ async function readPageEndingAt(request: SessionTracePageRequest, endingAt: numb
   const skippedRecordStart = await previousLineStart(request, windowStart);
   const endsOnLineBoundary = windowBytes[windowBytes.length - 1] === 0x0a;
   return {
-    records: [skippedRecordNotice(request, endOffset - skippedRecordStart)],
+    records: [skippedRecordNotice(request, endOffset - skippedRecordStart, await request.readBytes(skippedRecordStart, LEADING_TRACE_TS_BYTES))],
     start: skippedRecordStart,
     next: endsOnLineBoundary ? endOffset : skippedRecordStart,
   };

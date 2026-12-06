@@ -192,7 +192,8 @@ function rowKeyOf(sessionId: string, partId: string): string {
 
 function partTimeOf(part: ChatPart): number | null {
   if (part.kind === 'prompt') return part.at;
-  if (part.kind === 'turn') return part.openedAt;
+  if (part.kind === 'turn') return part.openedAt ?? part.firstRecordAt;
+  if (part.kind === 'card') return part.at;
   return null;
 }
 
@@ -222,6 +223,18 @@ function shownTextOfTurn(
   return lastReplyText === null ? null : { kind: 'last-reply', text: lastReplyText };
 }
 
+function isLogRowPart(part: ChatPart): boolean {
+  return part.kind === 'prompt' || part.kind === 'turn' || part.kind === 'card';
+}
+
+function sortTimesOf(entries: readonly { at: number | null }[]): (number | null)[] {
+  let carriedAt = entries.find((entry) => entry.at !== null)?.at ?? null;
+  return entries.map((entry) => {
+    if (entry.at !== null) carriedAt = entry.at;
+    return carriedAt;
+  });
+}
+
 function upsertPartEntries<Branch extends DockBranchDescriptor>(
   previous: readonly PartRowEntry<Branch>[],
   sessionId: string,
@@ -229,45 +242,45 @@ function upsertPartEntries<Branch extends DockBranchDescriptor>(
   parts: readonly ChatPart[],
   droppedPartIds: readonly string[],
 ): PartRowEntry<Branch>[] {
-  const next: (PartRowEntry<Branch> | null)[] = [...previous];
-  const indexByKey = new Map<string, number>();
-  for (let i = 0; i < next.length; i += 1) {
-    const entry = next[i];
-    if (entry !== null) indexByKey.set(entry.key, i);
-  }
+  const previousKeys = new Set(previous.map((entry) => entry.key));
+  const removedKeys = new Set<string>();
+  const updatedEntryByKey = new Map<string, PartRowEntry<Branch>>();
+  const addedEntries: PartRowEntry<Branch>[] = [];
   for (const part of parts) {
     const key = rowKeyOf(sessionId, part.id);
-    const existingIndex = indexByKey.get(key);
-    if (part.kind !== 'prompt' && part.kind !== 'turn' && part.kind !== 'card') {
-      if (existingIndex !== undefined) {
-        next[existingIndex] = null;
-        indexByKey.delete(key);
-      }
+    if (!isLogRowPart(part)) {
+      removedKeys.add(key);
       continue;
     }
-    const entry: PartRowEntry<Branch> = {
-      kind: 'part',
-      key,
-      sessionId,
-      part,
-      speaker,
-      at: partTimeOf(part),
-    };
-    if (existingIndex !== undefined) {
-      next[existingIndex] = entry;
+    const entry: PartRowEntry<Branch> = { kind: 'part', key, sessionId, part, speaker, at: partTimeOf(part) };
+    removedKeys.delete(key);
+    if (previousKeys.has(key)) {
+      updatedEntryByKey.set(key, entry);
       continue;
     }
-    indexByKey.set(key, next.length);
-    next.push(entry);
+    addedEntries.push(entry);
   }
-  for (const partId of droppedPartIds) {
-    const key = rowKeyOf(sessionId, partId);
-    const existingIndex = indexByKey.get(key);
-    if (existingIndex === undefined) continue;
-    next[existingIndex] = null;
-    indexByKey.delete(key);
+  for (const partId of droppedPartIds) removedKeys.add(rowKeyOf(sessionId, partId));
+
+  const addedSortTimes = sortTimesOf(addedEntries);
+  const sortedAdded = addedEntries
+    .map((entry, order) => ({ entry, sortAt: addedSortTimes[order] ?? null, order }))
+    .filter(({ entry }) => !removedKeys.has(entry.key))
+    .sort((left, right) => (left.sortAt ?? Infinity) - (right.sortAt ?? Infinity) || left.order - right.order);
+  const merged: PartRowEntry<Branch>[] = [];
+  let addedIndex = 0;
+  for (const previousEntry of previous) {
+    if (removedKeys.has(previousEntry.key)) continue;
+    const updatedEntry = updatedEntryByKey.get(previousEntry.key);
+    const entry = updatedEntry === undefined ? previousEntry : { ...updatedEntry, at: previousEntry.at ?? updatedEntry.at };
+    while (entry.at !== null && addedIndex < sortedAdded.length && (sortedAdded[addedIndex]?.sortAt ?? Infinity) < entry.at) {
+      merged.push(sortedAdded[addedIndex].entry);
+      addedIndex += 1;
+    }
+    merged.push(entry);
   }
-  return next.filter((entry): entry is PartRowEntry<Branch> => entry !== null);
+  for (const { entry } of sortedAdded.slice(addedIndex)) merged.push(entry);
+  return merged;
 }
 
 function updateTurnStartsForParts(

@@ -32,6 +32,7 @@ interface ChatTurn {
   thinkingChars: number;
   thinkingFrom: number | null;
   previousRecordAt: number | null;
+  firstAt: number | null;
   lastAt: number;
   taskList: TaskItem[] | null;
   outputTokensByMessageId: Map<string, number>;
@@ -94,7 +95,7 @@ export function createChatPartsState(workingDirectory: string | null = null): Ch
 }
 
 function freshTurn(promptAt: number | null): ChatTurn {
-  return { promptAt, partId: null, segments: [], droppedSegmentCount: 0, toolCount: 0, skillCount: 0, failedCount: 0, callByToolUseId: new Map(), editedPaths: new Set(), fileEdits: { fileCount: 0, added: 0, removed: 0, hasLineCounts: true }, filePatches: [], unshownPatchCount: 0, thinkingMs: null, thinkingTexts: [], thinkingChars: 0, thinkingFrom: null, previousRecordAt: null, lastAt: 0, taskList: null, outputTokensByMessageId: new Map(), isOver: false };
+  return { promptAt, partId: null, segments: [], droppedSegmentCount: 0, toolCount: 0, skillCount: 0, failedCount: 0, callByToolUseId: new Map(), editedPaths: new Set(), fileEdits: { fileCount: 0, added: 0, removed: 0, hasLineCounts: true }, filePatches: [], unshownPatchCount: 0, thinkingMs: null, thinkingTexts: [], thinkingChars: 0, thinkingFrom: null, previousRecordAt: null, firstAt: null, lastAt: 0, taskList: null, outputTokensByMessageId: new Map(), isOver: false };
 }
 
 function durationTextOf(turn: ChatTurn): string | null {
@@ -117,6 +118,7 @@ function turnPartOf(turn: ChatTurn, partId: string): TurnPart {
     kind: 'turn',
     id: partId,
     openedAt: turn.promptAt,
+    firstRecordAt: turn.firstAt,
     segments: turn.segments,
     droppedSegmentCount: turn.droppedSegmentCount,
     toolCount: turn.toolCount,
@@ -313,6 +315,7 @@ function noteTurnRecord(state: ChatPartsState, record: TraceRecord, emit: (part:
   if (touch === 'untouched') return;
   const { turn } = state;
   const wasOver = turn.isOver;
+  turn.firstAt ??= record.ts;
   turn.lastAt = Math.max(turn.lastAt, record.ts);
   turn.isOver = false;
   if (turn.segments.length === 0 || (touch === 'ran' && !wasOver)) return;
@@ -327,8 +330,8 @@ function nextPartId(state: ChatPartsState, kind: string): string {
   return partId;
 }
 
-function noticeCardPartOf(id: string, text: string): ChatPart {
-  return { kind: 'card', id, card: { cardType: 'notice', cardId: id, data: { text }, resolution: null } };
+function noticeCardPartOf(id: string, text: string, at: number): ChatPart {
+  return { kind: 'card', id, card: { cardType: 'notice', cardId: id, data: { text }, resolution: null }, at };
 }
 
 function promptWithAttachments(prompt: PromptPart, sent: SentAttachments | null): PromptPart {
@@ -387,14 +390,14 @@ function usageLimitCardPartOf(state: ChatPartsState, record: Extract<TraceRecord
   const cardId = nextPartId(state, 'usage-limit');
   const card: UsageLimitCard = { cardType: 'usage-limit', cardId, data: { resetsAtMs: record.resetsAtMs, window: record.window }, resolution: null };
   state.openUsageLimitCard = card;
-  return { kind: 'card', id: cardId, card };
+  return { kind: 'card', id: cardId, card, at: record.ts };
 }
 
 function passedUsageLimitPartOf(state: ChatPartsState, record: TraceRecord): ChatPart | null {
   const openCard = state.openUsageLimitCard;
   if (openCard === null || record.kind !== 'prompt' || record.agentId !== undefined) return null;
   state.openUsageLimitCard = null;
-  return { kind: 'card', id: openCard.cardId, card: { ...openCard, resolution: { isPassed: true } } };
+  return { kind: 'card', id: openCard.cardId, card: { ...openCard, resolution: { isPassed: true } }, at: null };
 }
 
 function systemLineLabelOf(record: TraceRecord): string | null {
@@ -470,7 +473,7 @@ function nonPromptPartOf(state: ChatPartsState, record: TraceRecord): ChatPart |
   if (record.kind === 'model-change') return { kind: 'system-line', id: nextPartId(state, 'system-line'), label: `Model set to ${record.model}`, at: record.ts, isRelayNews: false };
   const systemLinePart = systemLinePartOf(state, record);
   if (systemLinePart !== null) return systemLinePart;
-  if (record.kind === 'notice') return noticeCardPartOf(nextPartId(state, 'notice'), record.text);
+  if (record.kind === 'notice') return noticeCardPartOf(nextPartId(state, 'notice'), record.text, record.ts);
   if (record.kind === 'usage_limit') return usageLimitCardPartOf(state, record);
   return null;
 }
