@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-06
+
 ### Removed
 
 - **No more usage budget notifications.** Glimmervoid no longer sends a desktop notification or Telegram message when estimated spend reaches 50%, 75% or 100% of a daily or monthly budget. Budgets still show on the Usage tab, and Pause at budget still pauses sessions at 100%.
