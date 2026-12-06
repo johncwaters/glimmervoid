@@ -721,6 +721,7 @@ interface PlantedTraceRoute {
   plantOnNextLoad: (plantedRecordsOf: PlantedRecordsOf | null) => void;
   plantInLiveReplies: (livePlant: LivePlant | null) => void;
   announceTraceChanged: (sessionId: string) => void;
+  delayMapBoxesReplies: (delayMs: number) => void;
   livePlantCount: () => number;
   plantedSessionIds: () => ReadonlySet<string>;
 }
@@ -729,6 +730,7 @@ async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> 
   let armedRecordsOf: PlantedRecordsOf | null = null;
   let armedLivePlant: LivePlant | null = null;
   let livePlantCount = 0;
+  let mapBoxesReplyDelayMs = 0;
   const plantedSessionIds = new Set<string>();
   const vendorSessionIdBySessionId = new Map<string, string>();
   const sendToPageSides = new Set<(frameText: string) => void>();
@@ -736,9 +738,16 @@ async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> 
     const serverSide = pageSide.connectToServer();
     const sendToPage = (frameText: string) => pageSide.send(frameText);
     sendToPageSides.add(sendToPage);
+    let isPageSideOpen = true;
     pageSide.onMessage((message) => serverSide.send(message));
     serverSide.onMessage((message) => {
       const frameText = typeof message === 'string' ? message : message.toString('utf8');
+      if (mapBoxesReplyDelayMs > 0 && frameText.includes('"codemap-boxes-of-response"') && !frameText.includes('harness-boxes-')) {
+        void delay(mapBoxesReplyDelayMs).then(() => {
+          if (isPageSideOpen) pageSide.send(message);
+        });
+        return;
+      }
       const traceReply = frameText.includes('"session-trace-response"') ? TraceReply.safeParse(JSON.parse(frameText)) : null;
       if (traceReply?.success !== true) {
         pageSide.send(message);
@@ -762,6 +771,7 @@ async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> 
       pageSide.send(JSON.stringify({ ...traceReply.data, records: [...traceReply.data.records, ...armedRecordsOf(traceReply.data.id, vendorSessionId)] }));
     });
     pageSide.onClose(() => {
+      isPageSideOpen = false;
       sendToPageSides.delete(sendToPage);
       serverSide.close();
     });
@@ -779,9 +789,58 @@ async function routePlantedTraceRecords(page: Page): Promise<PlantedTraceRoute> 
     announceTraceChanged: (sessionId) => {
       for (const sendToPage of sendToPageSides) sendToPage(JSON.stringify({ type: 'session-trace-changed', id: sessionId }));
     },
+    delayMapBoxesReplies: (delayMs) => {
+      mapBoxesReplyDelayMs = delayMs;
+    },
     livePlantCount: () => livePlantCount,
     plantedSessionIds: () => plantedSessionIds,
   };
+}
+
+const SLOW_MAP_BOXES_REPLY_MS = 1500;
+const BUSY_TRACE_BATCH_MS = 300;
+
+async function verifyBusyAgentLeavesMapDrawn(page: Page, root: Locator, plantedRoute: PlantedTraceRoute, branchSessionId: string, branchWorkingDirectory: string, workedPath: string, recordBaseOf: (vendorSessionId: string) => Record<string, unknown>): Promise<void> {
+  const mapBoxes = await studioMapBoxesOf(page, root, { [branchSessionId]: [workedPath] });
+  const boxId = mapBoxes.boxesBySessionId[branchSessionId]?.boxIdByPath[workedPath];
+  assert.ok(mapBoxes.boardId && boxId, `the map has a box for ${workedPath}`);
+  const boardId = mapBoxes.boardId;
+  const readRecordOf = (vendorSessionId: string, readPath: string, toolUseId: string) => ({ ...recordBaseOf(vendorSessionId), toolUseId, name: 'Read', input: null, toolKind: 'read', locations: [{ path: `${branchWorkingDirectory}/${readPath}` }] });
+  let busyReadCount = 0;
+  let isWorkedPathPlanted = false;
+  plantedRoute.plantInLiveReplies({
+    sessionId: branchSessionId,
+    plantedRecordsOf: (vendorSessionId) => {
+      busyReadCount += 1;
+      const busyRead = readRecordOf(vendorSessionId, `harness-busy/file-${busyReadCount}.js`, `harness-busy-read-${busyReadCount}`);
+      return isWorkedPathPlanted ? [busyRead, readRecordOf(vendorSessionId, workedPath, `harness-busy-worked-${busyReadCount}`)] : [busyRead];
+    },
+  });
+  plantedRoute.delayMapBoxesReplies(SLOW_MAP_BOXES_REPLY_MS);
+  let isBusy = true;
+  const keepAnnouncingNewReads = (async () => {
+    while (isBusy) {
+      plantedRoute.announceTraceChanged(branchSessionId);
+      await delay(BUSY_TRACE_BATCH_MS);
+    }
+  })();
+  try {
+    await page.reload();
+    await page.locator('#tab-board-session').click();
+    const studioRoot = root.locator('.bs-root');
+    const mapState = await pollFor('Studio to draw its map while a branch reads new files faster than the map answers', BOARD_SESSION_TIMEOUT_MS, async () => await studioRoot.getAttribute('data-map') === 'shown' ? 'shown' : null).catch(() => studioRoot.getAttribute('data-map'));
+    assert.ok(plantedRoute.livePlantCount() > SLOW_MAP_BOXES_REPLY_MS / BUSY_TRACE_BATCH_MS, `the harness planted new reads faster than the map answered (${plantedRoute.livePlantCount()} batches)`);
+    assert.equal(mapState, 'shown', 'Studio draws its map while a busy branch keeps reading new files faster than each map answer arrives');
+    assert.equal(await root.locator('.wb-viewport').isVisible(), true, 'the map boxes show while the branch stays busy');
+    isWorkedPathPlanted = true;
+    const boxRect = await pollFor(`the box of ${workedPath} to show`, BOARD_SESSION_TIMEOUT_MS, () => shownScreenRectOfBox(page, root, boardId, boxId));
+    await assertMarkOnBox(root, branchSessionId, boxRect, `while answers keep arriving late, the busy branch's mark reaches the box of ${workedPath}`);
+  } finally {
+    isBusy = false;
+    await keepAnnouncingNewReads;
+    plantedRoute.delayMapBoxesReplies(0);
+    plantedRoute.plantInLiveReplies(null);
+  }
 }
 
 async function reloadStudio(page: Page, root: Locator): Promise<void> {
@@ -978,6 +1037,8 @@ async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await controlReplyOf(page, 'chat-send', { id: branchSessionId, text: 'work', attachments: [] });
   await root.locator(`.bs-mark[data-agent-id="${branchSessionId}"][data-state="RUNNING"]`).waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
+  const recordBaseOf = (vendorSessionId: string) => ({ ts: Date.now(), uuid: null, parentUuid: null, vendorSessionId, kind: 'tool_call' });
+  await verifyBusyAgentLeavesMapDrawn(page, root, plantedRoute, branchSessionId, branchWorkingDirectory, readPath, recordBaseOf);
   const plantThenReadTiers = async (plantedPath: string, branchWorkOf: (vendorSessionId: string) => Record<string, unknown>) => {
     plantedRoute.plantOnNextLoad((sessionId, vendorSessionId) => {
       const resetPrompt = { ts: Date.now(), uuid: null, parentUuid: null, vendorSessionId, kind: 'prompt', text: PLANTED_RESET_PROMPT };
@@ -1002,7 +1063,6 @@ async function verifyLocatedAndShellWorkLightsBoxes(page: Page, root: Locator): 
     await assertMarkOnBox(root, branchSessionId, boxRect, `the working branch's mark moves onto the box of ${plantedPath}`);
     return { tiers, tiersNow };
   };
-  const recordBaseOf = (vendorSessionId: string) => ({ ts: Date.now(), uuid: null, parentUuid: null, vendorSessionId, kind: 'tool_call' });
   const { tiers: readTiers } = await plantThenReadTiers(readPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-located-read', name: 'Read', input: null, toolKind: 'read', locations: [{ path: `${branchWorkingDirectory}/${readPath}` }] }));
   assert.deepEqual(readTiers, ['read'], `a Codex located read with no input tints the box of ${readPath} at the read tier`);
   const { tiers: editedTiers, tiersNow: editedTiersNow } = await plantThenReadTiers(editedPath, (vendorSessionId) => ({ ...recordBaseOf(vendorSessionId), toolUseId: 'harness-shell-edit', name: 'Bash', input: { command: `sed -i 's/charge/payment/' ${editedPath}` }, toolKind: 'execute' }));

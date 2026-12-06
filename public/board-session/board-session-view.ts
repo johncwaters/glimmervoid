@@ -133,8 +133,8 @@ const ASK_VIEW_SIDE_MARGIN_PX = 24;
 let hostCamera: Camera = { x: 0, y: 0, scale: 1 };
 let selectedAgentId: string | null = null;
 let dock: DockHandle | null = null;
-let boxesRequestSerial = 0;
-let inFlightBoxesSessionId: string | null = null;
+type BoxesFlight = { sessionId: string; isEveryPathAsked: boolean };
+let boxesFlight: BoxesFlight | null = null;
 let lastSeenBoardVersion: number | null = null;
 type MissingMap = { boardId: string | null; boardVersion: number | null; knownBoardIds: ReadonlySet<string> };
 
@@ -142,7 +142,7 @@ let missingMap: MissingMap | null = null;
 let digestsRequestSerial = 0;
 let fetchedDigestsKey: string | null = null;
 let inFlightDigestsKey: string | null = null;
-const staleRequests = new Set<'boxes' | 'dock'>();
+const staleRequests = new Set<'boxes' | 'box-ids' | 'dock'>(['box-ids']);
 const dirtyTraceSessionIds = new Set<string>();
 const watchBySessionId = new Map<string, SessionWatch>();
 
@@ -199,8 +199,12 @@ function watchedPathsOf(sessionId: string, watch: SessionWatch): string[] {
   return [...new Set([...presencePathsOf(watch.presence), ...changedFilesOf(sessionId).map((file) => file.path)])];
 }
 
+function pathsToAskBySessionId(isEveryPathAsked: boolean): Record<string, string[]> {
+  return Object.fromEntries([...watchBySessionId].map(([sessionId, watch]) => [sessionId, watchedPathsOf(sessionId, watch).filter((sessionPath) => isEveryPathAsked || isUnaskedPath(sessionId, sessionPath)).slice(0, CODEMAP_BOXES_MAX_PATHS)]));
+}
+
 function unaskedPathsBySessionId(): Record<string, string[]> {
-  return Object.fromEntries([...watchBySessionId].map(([sessionId, watch]) => [sessionId, watchedPathsOf(sessionId, watch).filter((sessionPath) => isUnaskedPath(sessionId, sessionPath)).slice(0, CODEMAP_BOXES_MAX_PATHS)]));
+  return pathsToAskBySessionId(false);
 }
 
 function hasUnaskedPaths(): boolean {
@@ -778,49 +782,69 @@ function showMapMissing(text: string, isMapFailed: boolean, mapBoardId: string |
 }
 
 function shouldRequestBoxes(sessionId: string): boolean {
-  if (inFlightBoxesSessionId === sessionId && !staleRequests.has('boxes')) return false;
+  if (boxesFlight?.sessionId === sessionId && !staleRequests.has('boxes')) return false;
   if (studioCollection.state.boxesAnsweredSessionId !== sessionId) return true;
   if (missingMap !== null) return true;
   if (staleRequests.has('boxes')) return true;
   return hasUnaskedPaths();
 }
 
+function settleBoxesFlight(flight: BoxesFlight): boolean {
+  if (boxesFlight === flight) boxesFlight = null;
+  const isApplied = isActive && flight.sessionId === studioCollection.state.shownSessionId;
+  if (!isApplied && flight.isEveryPathAsked) staleRequests.add('box-ids');
+  return isApplied;
+}
+
+function askAgainIfWanted(): void {
+  if (boxesFlight !== null) return;
+  if (!staleRequests.has('boxes') && !hasUnaskedPaths()) return;
+  requestBoxes();
+}
+
 function requestBoxes(): void {
   const sessionId = studioCollection.state.shownSessionId;
   if (sessionId === null) return;
-  boxesRequestSerial += 1;
-  const serial = boxesRequestSerial;
-  inFlightBoxesSessionId = sessionId;
+  if (boxesFlight?.sessionId === sessionId) {
+    staleRequests.add('boxes');
+    return;
+  }
   staleRequests.delete('boxes');
-  const askedPathsBySessionId = unaskedPathsBySessionId();
+  const isEveryPathAsked = staleRequests.delete('box-ids');
+  const flight: BoxesFlight = { sessionId, isEveryPathAsked };
+  boxesFlight = flight;
+  const askedPathsBySessionId = pathsToAskBySessionId(isEveryPathAsked);
   const showMissingAndFirstView = (text: string, isMapFailed: boolean) => {
     showMapMissing(text, isMapFailed, studioCollection.state.boardId ?? titledMapBoardIdOf());
     paintBoard();
   };
+  const finishUnanswered = (showWhy: () => void) => {
+    if (isEveryPathAsked) staleRequests.add('box-ids');
+    showWhy();
+    if (staleRequests.has('boxes')) requestBoxes();
+  };
   sendControlRequest('codemap-boxes-of', { id: sessionId, pathsBySessionId: askedPathsBySessionId }, { timeoutMs: BOXES_TIMEOUT_MS })
     .then((reply) => {
-      if (serial !== boxesRequestSerial) return;
-      inFlightBoxesSessionId = null;
-      if (reply.type !== 'codemap-boxes-of-response') return paintBoard();
-      applyStudioReply(reply, { watchedSessionIds: new Set(watchBySessionId.keys()) });
-      if (!reply.ok) return showMissingAndFirstView(reply.error ?? NO_MAP_TEXT, reply.isMapFailed);
-      if (reply.boardId === null || reply.areas.length === 0) return showMissingAndFirstView(NO_MAP_TEXT, false);
+      if (!settleBoxesFlight(flight)) return;
+      if (reply.type !== 'codemap-boxes-of-response') return finishUnanswered(paintBoard);
+      applyStudioReply(reply, { watchedSessionIds: new Set(watchBySessionId.keys()), isEveryPathAsked });
+      if (!reply.ok) return finishUnanswered(() => showMissingAndFirstView(reply.error ?? NO_MAP_TEXT, reply.isMapFailed));
+      if (reply.boardId === null || reply.areas.length === 0) return finishUnanswered(() => showMissingAndFirstView(NO_MAP_TEXT, false));
       missingMap = null;
       lastSeenBoardVersion = boardSummariesOf().find((summary) => summary.id === reply.boardId)?.version ?? null;
       const unmappedArea = reply.areas.find((area) => area.mapError !== null);
       showNotice(unmappedArea ? `${unmappedArea.repoName}: ${unmappedArea.mapError}` : null);
       showMapState('drawn');
+      if (isEveryPathAsked) answeredPathKeys = new Set();
       for (const [askedId, askedPaths] of Object.entries(askedPathsBySessionId)) {
         for (const askedPath of askedPaths) answeredPathKeys.add(pathKeyOf(askedId, askedPath));
       }
       seatOnHost();
       paintBoard();
-      if (hasUnaskedPaths()) requestBoxes();
+      askAgainIfWanted();
     })
     .catch(() => {
-      if (serial !== boxesRequestSerial) return;
-      inFlightBoxesSessionId = null;
-      staleRequests.add('boxes');
+      if (!settleBoxesFlight(flight)) return;
       applyStudioReply({
         type: 'codemap-boxes-of-response',
         id: sessionId,
@@ -834,7 +858,8 @@ function requestBoxes(): void {
         isMapFailed: true,
         error: NO_MAP_TEXT,
       });
-      showMissingAndFirstView(NO_MAP_TEXT, true);
+      finishUnanswered(() => showMissingAndFirstView(NO_MAP_TEXT, true));
+      if (boxesFlight === null) staleRequests.add('boxes');
     });
 }
 
@@ -873,8 +898,7 @@ function showSession(sessionId: string | null): void {
   const isSameSession = sessionId === mountedDockSessionId;
   if (parts) parts.noRepoChip.hidden = sessionId !== null;
   if (sessionId === null) {
-    boxesRequestSerial += 1;
-    inFlightBoxesSessionId = null;
+    boxesFlight = null;
     staleRequests.clear();
     lastSeenBoardVersion = null;
     digestsRequestSerial += 1;
@@ -890,6 +914,7 @@ function showSession(sessionId: string | null): void {
   if (!isSameSession) {
     mountedDockSessionId = sessionId;
     answeredPathKeys = new Set();
+    staleRequests.add('box-ids');
     fetchedDigestsKey = null;
     peekedBoxId = null;
     parts?.changesPeek.hide();
@@ -1050,7 +1075,10 @@ function mountBoardSessionView(panel: HTMLElement): void {
     const currentBoardId = studioCollection.state.boardId;
     if (currentBoardId !== null) {
       const currentVersion = boardSummariesOf().find((summary) => summary.id === currentBoardId)?.version ?? null;
-      if (lastSeenBoardVersion !== null && currentVersion !== lastSeenBoardVersion) staleRequests.add('boxes');
+      if (lastSeenBoardVersion !== null && currentVersion !== lastSeenBoardVersion) {
+        staleRequests.add('boxes');
+        staleRequests.add('box-ids');
+      }
       lastSeenBoardVersion = currentVersion;
     }
     followMissingMap();
@@ -1059,6 +1087,7 @@ function mountBoardSessionView(panel: HTMLElement): void {
     if (message.type === 'snapshot') {
       fetchedDigestsKey = null;
       staleRequests.add('boxes');
+      staleRequests.add('box-ids');
       staleRequests.add('dock');
       for (const sessionId of watchBySessionId.keys()) dirtyTraceSessionIds.add(sessionId);
       return;
@@ -1133,11 +1162,11 @@ function activateBoardSessionView(): void {
 function deactivateBoardSessionView(): void {
   isActive = false;
   reportStudioShown(false);
-  if (inFlightBoxesSessionId !== null || missingMap !== null) {
-    inFlightBoxesSessionId = null;
+  if (boxesFlight !== null || missingMap !== null) {
+    if (boxesFlight?.isEveryPathAsked) staleRequests.add('box-ids');
+    boxesFlight = null;
     staleRequests.add('boxes');
   }
-  boxesRequestSerial += 1;
   digestsRequestSerial += 1;
   inFlightDigestsKey = null;
   missingMap = null;

@@ -36,6 +36,7 @@ export interface StudioCollectionState {
 
 export interface StudioApplyContext {
   watchedSessionIds?: ReadonlySet<string>;
+  isEveryPathAsked?: boolean;
   liveSessionIds?: ReadonlySet<string>;
   confirmedFolderBoxId?: string;
   confirmedRepoBranchAgent?: { repoDir: string; agentId: string };
@@ -154,7 +155,7 @@ function matchesAreaFoldBoxId(anchorBoxId: string, boxId: string): boolean {
 function applyStudioBoxesReply(
   draft: StudioCollectionState,
   reply: ServerMessageOf<'codemap-boxes-of-response'>,
-  watchedSessionIds?: ReadonlySet<string>,
+  { watchedSessionIds, isEveryPathAsked = false }: StudioApplyContext,
 ): void {
   if (draft.shownSessionId !== reply.id) return;
   draft.boxesAnsweredSessionId = reply.id;
@@ -170,7 +171,7 @@ function applyStudioBoxesReply(
       fallbackBoxId: boxes.fallbackBoxId,
       changedBoxIds: [...boxes.changedBoxIds],
       boxIdByPath: {
-        ...draft.boxesBySessionId[answeredId]?.boxIdByPath,
+        ...(isEveryPathAsked ? {} : draft.boxesBySessionId[answeredId]?.boxIdByPath),
         ...boxes.boxIdByPath,
       },
     };
@@ -226,7 +227,7 @@ export function applyStudioServerMessage(
       return;
     }
     case 'codemap-boxes-of-response': {
-      applyStudioBoxesReply(draft, message, context.watchedSessionIds);
+      applyStudioBoxesReply(draft, message, context);
       return;
     }
     case 'director-digests-result': {
