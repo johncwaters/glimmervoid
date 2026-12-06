@@ -363,18 +363,13 @@ export function applySessionRebuilt<Branch extends DockBranchDescriptor>(
   const clearedStarts = new Map(state.turnStartsBySessionId);
   clearedStarts.delete(sessionId);
   const turnStartsBySessionId = updateTurnStartsForParts(clearedStarts, sessionId, rebuiltParts, []);
+  const replacedKeys = new Set(replacedPartIds.map((partId) => rowKeyOf(sessionId, partId)));
+  const otherSessionEntries = state.partEntries.filter(
+    (entry) => entry.sessionId !== sessionId && !replacedKeys.has(entry.key),
+  );
+  const partEntries = upsertPartEntries(otherSessionEntries, sessionId, speaker, rebuiltParts, []);
 
-  if (speaker.branch !== null) {
-    const replacedKeys = new Set(replacedPartIds.map((partId) => rowKeyOf(sessionId, partId)));
-    const remaining = state.partEntries.filter(
-      (entry) => entry.sessionId !== sessionId && !replacedKeys.has(entry.key),
-    );
-    return {
-      ...state,
-      partEntries: upsertPartEntries(remaining, sessionId, speaker, rebuiltParts, []),
-      turnStartsBySessionId,
-    };
-  }
+  if (speaker.branch !== null) return { ...state, partEntries, turnStartsBySessionId };
 
   const nextShown = new Set<string>();
   for (const part of rebuiltParts) {
@@ -382,7 +377,7 @@ export function applySessionRebuilt<Branch extends DockBranchDescriptor>(
   }
   return {
     ...state,
-    partEntries: upsertPartEntries([], sessionId, speaker, rebuiltParts, []),
+    partEntries,
     progressAnswers: [...progressAnswers],
     turnStartsBySessionId,
     shownPromptPartIds: nextShown,

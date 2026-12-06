@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Agents explain on the board, in few words.** Ask an agent how something works and it now draws the answer on the board instead of writing it out in chat, with a few words per box. A short reminder goes out with every prompt, so other instructions repeated each turn no longer crowd it out. Chat keeps a one-line answer and a link to the board, shown with the board's name instead of a bare localhost address.
 
+### Fixed
+
+- **Branch messages stay in the Studio log when you scroll up.** Scrolling the Studio log up to read earlier Orchestrator messages used to clear every branch's messages from the log until each branch reloaded. They now stay, in time order with the earlier messages.
+
 ## [0.71.0] - 2026-12-06
 
 ### Removed

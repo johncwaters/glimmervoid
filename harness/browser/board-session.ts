@@ -2060,6 +2060,10 @@ async function verifyFloodedHistoryTrimsAndRebuilds(page: Page, root: Locator, s
   const hasEarliestRowLeft = await root.locator('[data-harness-earliest-row]').waitFor({ state: 'detached', timeout: DIRECTOR_TIMEOUT_MS }).then(() => true, () => false);
   assert.equal(hasEarliestRowLeft, true, 'a log row the chat trimmed from a flooded history leaves the log');
   await sendPromptsUntilLogScrolls(root);
+  const branchRows = root.locator(`.bs-log .bs-row[data-part-id][data-session-id]:not([data-session-id="${studioMainId}"])`);
+  const rowKeysOf = (rows: Locator) => rows.evaluateAll((elements) => elements.map((row) => `${row.getAttribute('data-session-id')}:${row.getAttribute('data-part-id')}`));
+  let branchRowKeysBeforeRebuild: string[] = [];
+  let branchRowKeysAfterRebuild: string[] = [];
   const earlierTraceReplies = watchEarlierTraceReplies(page, studioMainId);
   try {
     await page.reload();
@@ -2068,6 +2072,8 @@ async function verifyFloodedHistoryTrimsAndRebuilds(page: Page, root: Locator, s
     await root.locator('.bs-log').waitFor({ timeout: BOARD_SESSION_TIMEOUT_MS });
     await waitForLogAtNewest(page, 'a flooded Studio chat opens on its newest message');
     await progressRow.first().waitFor({ timeout: DIRECTOR_TIMEOUT_MS });
+    await branchRows.first().waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
+    branchRowKeysBeforeRebuild = await rowKeysOf(branchRows);
     await root.locator('.bs-log').evaluate((log) => {
       if (!(log instanceof HTMLElement)) return;
       new MutationObserver(() => {
@@ -2077,12 +2083,15 @@ async function verifyFloodedHistoryTrimsAndRebuilds(page: Page, root: Locator, s
     });
     await pollFor('Studio to read the earlier history of a flooded chat', DIRECTOR_TIMEOUT_MS, async () => earlierTraceReplies.earlierReplyCount() > 0 ? true : null);
     await nextFrames(page);
+    branchRowKeysAfterRebuild = await rowKeysOf(branchRows);
     await delay(ADDRESS_SETTLE_MS);
   } finally {
     earlierTraceReplies.stopWatching();
   }
   assert.equal(await root.locator('.bs-log').getAttribute('data-progress-row-left'), null, 'a log rebuilt from earlier history keeps its progress answers');
   assert.ok(await progressRow.count() > 0, 'the progress answer still shows after the log is rebuilt');
+  const missingBranchRowKeys = branchRowKeysBeforeRebuild.filter((key) => !branchRowKeysAfterRebuild.includes(key));
+  assert.deepEqual(missingBranchRowKeys, [], `a log rebuilt from earlier Orchestrator history keeps every branch row (${branchRowKeysBeforeRebuild.length} before, ${branchRowKeysAfterRebuild.length} after)`);
 }
 
 export async function verifyBoardSession(
@@ -2458,10 +2467,10 @@ async function verifyBoardSessionBody(
   await verifyBranchNewsTurnShowsNoReply(page, studioMainId);
   await verifyLocatedAndShellWorkLightsBoxes(page, root);
   await verifyBranchMarkFollowsNextBoxWhenItsBoxLeaves(page, root, projectDirectory);
-  await verifyClosedBranchReturnsAddressToMain(page, root);
   await verifyBoardAnswerLeavesSentMessageShown(page, root, studioMainId);
   await verifyMentionHeadingPerRepo(page, root, projectDirectory);
   await verifyFloodedHistoryTrimsAndRebuilds(page, root, studioMainId);
+  await verifyClosedBranchReturnsAddressToMain(page, root);
   await verifyStalledAgentShowsFailureWithoutTerminal(root);
   await collectStudioSessionIds(root);
   assertNoStudioTerminalAttach('across model switch, branch, reload, restart, and stall');
