@@ -191,6 +191,10 @@ test('the Cloud Storage doorman state routes each routes/<slug>.json beside the 
   storage.remove('routes/routedtenant0001.json');
 
   storage.store('routes/routedtenant0001.json', JSON.stringify(routedTenant));
+  storage.store('tenants.json', JSON.stringify({ tenantDomain: 'tenants.example', tenants: [] }));
+  assert.deepEqual(await tenantsOf(), [['operatortenant01', 'user_01ROUTED'], ['routedtenant0001', 'user_01ROUTED']]);
+  storage.store('tenants.json', JSON.stringify({ tenantDomain: null, tenants: [] }));
+  await assert.rejects(state.readTable(), /exactly one tenant/);
   storage.store('tenants.json', JSON.stringify({ tenantDomain: null, tenants: [operatorTenant] }));
   assert.deepEqual(await tenantsOf(), [['operatortenant01', null]]);
 });
