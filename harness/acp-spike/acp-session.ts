@@ -71,7 +71,16 @@ export function acceptSecondChoice(request: JsonObject): JsonObject {
   return { action: 'accept', content };
 }
 
-export async function openAgentSession(agent: AgentName, cwd: string, recordingPath: string): Promise<AgentSession> {
+export function acceptFreeTextOnly(note: string): (request: JsonObject) => JsonObject {
+  return (request) => {
+    const schema = (request.requestedSchema ?? {}) as JsonObject;
+    const properties = (schema.properties ?? {}) as Record<string, JsonObject>;
+    const freeTextNames = Object.entries(properties).filter(([, property]) => property.type === 'string' && property.oneOf === undefined && property.enum === undefined).map(([name]) => name);
+    return { action: 'accept', content: Object.fromEntries(freeTextNames.map((name) => [name, note])) };
+  };
+}
+
+export async function openAgentSession(agent: AgentName, cwd: string, recordingPath: string, answerQuestion: (request: JsonObject) => JsonObject = acceptSecondChoice): Promise<AgentSession> {
   const sdk = await loadSdk();
   const recorder = createRecorder(recordingPath);
   const launched = launchAgent(agent, cwd, recorder);
@@ -92,7 +101,7 @@ export async function openAgentSession(agent: AgentName, cwd: string, recordingP
       return answer;
     })
     .onRequest('elicitation/create', ({ params }: { params: JsonObject }) => {
-      const answer = acceptSecondChoice(params);
+      const answer = answerQuestion(params);
       observedRequests.push({ method: 'elicitation/create', params, answer });
       return answer;
     })

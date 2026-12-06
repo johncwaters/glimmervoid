@@ -91,6 +91,8 @@ The client answered the second choice each time. Every agent asked through `elic
 - **Codex:** adds a "None of the above" option and sets `_meta.codex.delivery: "async"` ("Codex keeps working while you answer"). It does not send a `toolCallId`.
 - **Antigravity:** uses option values such as `"1"` and `"2"`, with the text in `title`. It does not set `message` to the question.
 
+Released question, 2026-12-05 (`question-release.jsonl`): the client answered with only each question's free-text field (`question_0_custom`, `question_0_note`, `q1_other`) holding a note that the question was posted elsewhere. All three agents took the note as the answer without asking again and ended the turn cleanly quoting it, so Studio can answer a native ask at once and post the question elsewhere. The prompt told each agent to stop after quoting the note, so the recordings do not show it doing further work in that turn.
+
 ### 7. Cancel
 
 `session/cancel` was sent 3 s after the `tool_call` for `sleep 90`. Each `session/prompt` then returned `stopReason: "cancelled"` within 6 to 11 s, and the next prompt answered `AFTER-CANCEL-OK` (`cancel.jsonl`).

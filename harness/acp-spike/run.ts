@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type AgentName, DEPS_DIR, LAUNCH_BY_AGENT, redact } from './acp-client.ts';
-import { type AgentSession, type JsonObject, openAgentSession } from './acp-session.ts';
+import { type AgentSession, type JsonObject, acceptFreeTextOnly, openAgentSession } from './acp-session.ts';
 
-const SCENARIOS = ['setup', 'mcp', 'resume', 'permissions', 'question', 'cancel', 'model', 'subagents', 'hooks', 'updates'] as const;
+const SCENARIOS = ['setup', 'mcp', 'resume', 'permissions', 'question', 'question-release', 'cancel', 'model', 'subagents', 'hooks', 'updates'] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
 const RECORDINGS_DIR = join(import.meta.dirname, 'recordings');
@@ -233,6 +233,17 @@ async function runQuestion(session: AgentSession, cwd: string) {
   return { outcome, answerReachedAgent: outcome.agentText.includes('CHOSEN=Blue'), clientRequests: session.observedRequests, toolCalls: toolCalls(session) };
 }
 
+const RELEASE_NOTE = 'Posted to the operator as card ask-7f3a. Keep working on what does not depend on it; the answer arrives as a later message.';
+
+async function runQuestionRelease(session: AgentSession, cwd: string) {
+  const created = await newSession(session, cwd);
+  const outcome = await session.prompt(
+    created.sessionId,
+    'Ask me a multiple-choice question with your built-in tool for asking the user a question (such as AskUserQuestion or request_user_input), not in plain text: the question is "Which color?" with the options Red and Blue, in that order. Then, without asking again, reply with exactly NOTE=<the full text of the answer you received> and nothing else.',
+  );
+  return { outcome, releaseReachedAgent: outcome.agentText.includes('ask-7f3a'), clientRequests: session.observedRequests, toolCalls: toolCalls(session) };
+}
+
 async function runCancel(session: AgentSession, cwd: string) {
   const created = await newSession(session, cwd);
   let cancelSentAtMs: number | null = null;
@@ -343,6 +354,7 @@ const RUNNERS: Record<Exclude<Scenario, 'resume'>, (scenarioSession: AgentSessio
   mcp: runMcp,
   permissions: runPermissions,
   question: runQuestion,
+  'question-release': runQuestionRelease,
   cancel: runCancel,
   model: runModel,
   subagents: runSubagents,
@@ -351,7 +363,7 @@ const RUNNERS: Record<Exclude<Scenario, 'resume'>, (scenarioSession: AgentSessio
 };
 
 async function runOneSessionScenario(cwd: string, recordingPath: string): Promise<JsonObject> {
-  const session = await openAgentSession(agent, cwd, recordingPath);
+  const session = await openAgentSession(agent, cwd, recordingPath, scenario === 'question-release' ? acceptFreeTextOnly(RELEASE_NOTE) : undefined);
   const authenticateResult = values.authenticate
     ? await session
         .request('authenticate', { methodId: values.authenticate })
@@ -374,6 +386,7 @@ async function runOneSessionScenario(cwd: string, recordingPath: string): Promis
 async function main() {
   const cwd = values['plain-dir'] ? ensurePlainDir(agent) : ensureWorktree(agent);
   const recordingName = values.label ? `${scenario}-${values.label}` : scenario;
+  if (values.label && (SCENARIOS as readonly string[]).includes(recordingName)) throw new Error(`--label ${values.label} would overwrite the ${recordingName} scenario's recording`);
   const recordingPath = join(RECORDINGS_DIR, agent, `${recordingName}.jsonl`);
   rmSync(recordingPath, { force: true });
   mkdirSync(dirname(recordingPath), { recursive: true });

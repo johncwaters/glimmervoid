@@ -1,0 +1,169 @@
+{
+  "agent": "claude",
+  "scenario": "question-release",
+  "durationMs": 6139,
+  "initialize": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "_meta": {
+        "claudeCode": {
+          "promptQueueing": true
+        },
+        "authStatus": {}
+      },
+      "promptCapabilities": {
+        "image": true,
+        "embeddedContext": true
+      },
+      "mcpCapabilities": {
+        "http": true,
+        "sse": true,
+        "acp": true
+      },
+      "auth": {
+        "logout": {},
+        "status": {}
+      },
+      "providers": {},
+      "loadSession": true,
+      "sessionCapabilities": {
+        "additionalDirectories": {},
+        "close": {},
+        "delete": {},
+        "fork": {},
+        "list": {},
+        "options": {},
+        "resume": {},
+        "status": {},
+        "systemPrompt": {
+          "mode": {
+            "override": {}
+          }
+        },
+        "title": {}
+      }
+    },
+    "agentInfo": {
+      "name": "@agentclientprotocol/claude-agent-acp",
+      "title": "Claude Agent",
+      "version": "0.112.0"
+    },
+    "authMethods": [],
+    "_meta": {
+      "steering": {
+        "supported": true
+      }
+    }
+  },
+  "authenticateResult": null,
+  "outcome": {
+    "stopReason": "end_turn",
+    "error": null,
+    "agentText": "NOTE=Posted to the operator as card ask-7f3a. Keep working on what does not depend on it; the answer arrives as a later message.",
+    "updateKinds": [
+      "available_commands_update",
+      "available_commands_update",
+      "available_commands_update",
+      "session_info_update",
+      "available_commands_update",
+      "usage_update",
+      "tool_call",
+      "tool_call_update",
+      "usage_update",
+      "usage_update",
+      "tool_call_update",
+      "tool_call_update",
+      "usage_update",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "agent_message_chunk",
+      "usage_update",
+      "usage_update"
+    ],
+    "durationMs": 4054
+  },
+  "releaseReachedAgent": true,
+  "clientRequests": [
+    {
+      "method": "elicitation/create",
+      "params": {
+        "sessionId": "5c0d0174-bca6-4c35-a63e-91985b31f0bf",
+        "toolCallId": "toolu_01QGwJyr67UVWvNoUKY8UWdB",
+        "requestedSchema": {
+          "type": "object",
+          "properties": {
+            "question_0": {
+              "title": "Color",
+              "oneOf": [
+                {
+                  "const": "Red",
+                  "title": "Red",
+                  "description": "Red"
+                },
+                {
+                  "const": "Blue",
+                  "title": "Blue",
+                  "description": "Blue"
+                }
+              ],
+              "type": "string"
+            },
+            "question_0_custom": {
+              "title": "Other",
+              "description": "Type your own answer, or add a note to the option you chose above (optional).",
+              "type": "string"
+            }
+          }
+        },
+        "mode": "form",
+        "message": "Which color?"
+      },
+      "answer": {
+        "action": "accept",
+        "content": {
+          "question_0_custom": "Posted to the operator as card ask-7f3a. Keep working on what does not depend on it; the answer arrives as a later message."
+        }
+      }
+    }
+  ],
+  "toolCalls": [
+    {
+      "toolCallId": "toolu_01QGwJyr67UVWvNoUKY8UWdB",
+      "title": "Asking for your input",
+      "kind": "other",
+      "status": "pending",
+      "meta": {
+        "claudeCode": {
+          "toolName": "AskUserQuestion"
+        }
+      }
+    }
+  ],
+  "updateKindCounts": {
+    "available_commands_update": 4,
+    "session_info_update": 1,
+    "usage_update": 6,
+    "tool_call": 1,
+    "tool_call_update": 3,
+    "agent_message_chunk": 6
+  },
+  "clientRequestMethods": [
+    "elicitation/create"
+  ],
+  "stderrTail": [
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=validate-cwd durationMs=0 totalMs=0",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=settings durationMs=21 totalMs=21",
+    "[session/query] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf resume=none apiType=native baseUrl=native",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=prepare-query durationMs=11 totalMs=32",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=sdk-initialize durationMs=1153 totalMs=1185",
+    "[session/models] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=set-model durationMs=7 model=opus outcome=success",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=models durationMs=9 totalMs=1194",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=modes durationMs=0 totalMs=1194",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=agents durationMs=0 totalMs=1195",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=ultracode durationMs=7 totalMs=1202",
+    "[session/create] sessionId=5c0d0174-bca6-4c35-a63e-91985b31f0bf phase=register durationMs=1 totalMs=1203"
+  ]
+}
