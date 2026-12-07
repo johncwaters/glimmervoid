@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The doorman logs that it is alive once an hour.** A healthy doorman used to log about one line a day, so an alert that waits for a quiet log (such as Glimmervoid Cloud's doorman health alert, which fires after 6 hours with no line) went off on most healthy days. The doorman now logs `[doorman] alive, N tenant(s)` every hour, with no `kind=` field, so failure alerts never count it.
 - **Branch messages stay in the Studio log when you scroll up.** Scrolling the Studio log up to read earlier Orchestrator messages used to clear every branch's messages from the log until each branch reloaded. They now stay, in time order with the earlier messages.
 
 ## [0.71.0] - 2026-12-06

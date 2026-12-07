@@ -1084,6 +1084,23 @@ test('a woken host that never answers logs kind=wake-timed-out, and the failure 
   assert.deepEqual(warnLines, ['[doorman] kind=wake-timed-out tenant silenttenant001 did not answer within 200 ms of waking it']);
 });
 
+test('a listening doorman logs the alive line the cloud doorman health alert silence check waits for every hour, and stops once closed', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { tenant } = await doormanTenant(t, 'alivetenant0001', 'http://127.0.0.1:9');
+  const logLines: string[] = [];
+  const doorman = createDoorman({ table: { tenantDomain: null, tenants: [tenant] }, log: { log: (line: string) => logLines.push(line), warn: () => {} } });
+  await doorman.listen(0);
+  t.after(() => doorman.close());
+  logLines.length = 0;
+
+  t.mock.timers.tick(60 * 60 * 1000);
+  assert.deepEqual(logLines, ['[doorman] alive, 1 tenant(s)']);
+
+  await doorman.close();
+  t.mock.timers.tick(2 * 60 * 60 * 1000);
+  assert.deepEqual(logLines, ['[doorman] alive, 1 tenant(s)'], 'a closed doorman logs no further alive line');
+});
+
 function fakeWorkos(authkitClientId: string) {
   const signingKeys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const strangerKeys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });

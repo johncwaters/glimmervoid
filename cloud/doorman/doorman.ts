@@ -57,6 +57,7 @@ type DoormanLog = Pick<Console, 'log' | 'warn'>;
 
 const DEFAULT_TUNABLES: DoormanTunables = Object.freeze({ holdTimeoutMs: 60_000, wakeCooldownMs: 30_000, maxHeldPerTenant: 64, readinessPollMs: 500, meterTickMs: 60_000, maxEdgeWakesPerHour: 4 });
 const READINESS_ATTEMPT_TIMEOUT_MS = 2000;
+const HEARTBEAT_EVERY_MS = 60 * 60 * 1000;
 const RETRY_AFTER_SECONDS = '5';
 const LOOPBACK_HOST = '127.0.0.1';
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
@@ -253,7 +254,7 @@ async function createTenantWatcher(tenant: DoormanTenant, watcherFiles: WatcherF
   };
 }
 
-function createDoorman({ table: initialTable, tenantState = createFileTenantState(), hostAdapter = null, tunables = DEFAULT_TUNABLES, probeFetch = fetch, githubAppFetch = fetch, authkitFetch = fetch, recordStore = null, now = clock.nowMs, log = console }: {
+function createDoorman({ table: initialTable, tenantState = createFileTenantState(), hostAdapter = null, tunables = DEFAULT_TUNABLES, probeFetch = fetch, githubAppFetch = fetch, authkitFetch = fetch, recordStore = null, now = clock.nowMs, log = console, heartbeatEveryMs = HEARTBEAT_EVERY_MS }: {
   table: DoormanTenantTableInput;
   tenantState?: DoormanTenantState;
   recordStore?: TenantRecordStore | null;
@@ -264,6 +265,7 @@ function createDoorman({ table: initialTable, tenantState = createFileTenantStat
   authkitFetch?: typeof fetch;
   now?: () => number;
   log?: DoormanLog;
+  heartbeatEveryMs?: number;
 }) {
   const proxy = createProxyServer({ xfwd: false, changeOrigin: false });
   const entriesBySlug = new Map<string, TenantEntry>();
@@ -272,6 +274,7 @@ function createDoorman({ table: initialTable, tenantState = createFileTenantStat
   proxy.on('proxyRes', (_upstreamResponse, request) => noteAnsweredFor(request));
   proxy.on('proxyReqWs', (upstreamRequest, request) => upstreamRequest.once('upgrade', () => noteAnsweredFor(request)));
   let meterTimer: NodeJS.Timeout | null = null;
+  let heartbeatTimer: NodeJS.Timeout | null = null;
   let table = DoormanTenantTable.parse(initialTable);
   let githubApp: { app: DoormanGithubApp; minter: GithubAppMinter | null; webhookSecret: Promise<WebhookSecretRead> | null } | null = null;
   const seenDeliveries = createSeenDeliveries(MAX_REMEMBERED_DELIVERIES);
@@ -1026,6 +1029,7 @@ function createDoorman({ table: initialTable, tenantState = createFileTenantStat
   async function listen(port: number): Promise<number> {
     await applyTable(table);
     if (hostAdapter !== null && meterTimer === null) meterTimer = setInterval(runMeterTick, tunables.meterTickMs);
+    heartbeatTimer ??= setInterval(() => log.log(`[doorman] alive, ${entriesBySlug.size} tenant(s)`), heartbeatEveryMs);
     return new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(port, LOOPBACK_HOST, () => {
@@ -1039,6 +1043,8 @@ function createDoorman({ table: initialTable, tenantState = createFileTenantStat
     isClosed = true;
     if (meterTimer !== null) clearInterval(meterTimer);
     meterTimer = null;
+    if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
     for (const entry of entriesBySlug.values()) stopWatcher(entry);
     entriesBySlug.clear();
     server.closeAllConnections();
