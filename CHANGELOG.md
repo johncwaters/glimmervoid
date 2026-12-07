@@ -7,9 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **Antigravity sessions no longer swell your system keyring.** On Linux, a sandboxed Antigravity session made the GNOME keyring service grow with every model request, reaching about 1 GB after two weeks. Glimmervoid now reuses one keyring connection instead of opening a new one for every request, and keeps your Antigravity login in memory for up to 30 seconds, so signing out or switching accounts still reaches running sessions within half a minute. If the keyring service restarts, the next read reconnects on its own.
+## [0.71.1] - 2026-12-07
 
 ### Changed
 
@@ -17,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Antigravity sessions no longer swell your system keyring.** On Linux, a sandboxed Antigravity session made the GNOME keyring service grow with every model request, reaching about 1 GB after two weeks. Glimmervoid now reuses one keyring connection instead of opening a new one for every request, and keeps your Antigravity login in memory for up to 30 seconds, so signing out or switching accounts still reaches running sessions within half a minute. If the keyring service restarts, the next read reconnects on its own.
 - **The doorman logs that it is alive once an hour.** A healthy doorman used to log about one line a day, so an alert that waits for a quiet log (such as Glimmervoid Cloud's doorman health alert, which fires after 6 hours with no line) went off on most healthy days. The doorman now logs `[doorman] alive, N tenant(s)` every hour, with no `kind=` field, so failure alerts never count it.
 - **Branch messages stay in the Studio log when you scroll up.** Scrolling the Studio log up to read earlier Orchestrator messages used to clear every branch's messages from the log until each branch reloaded. They now stay, in time order with the earlier messages.
 
