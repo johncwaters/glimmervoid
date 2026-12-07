@@ -697,39 +697,46 @@ async function verifyKeyboardEditing(open: OpenBoard, boxId: string): Promise<vo
     x: (zoomAnchor.x - viewportBox.x - cameraBeforePinch.translateX) / cameraBeforePinch.scale,
     y: (zoomAnchor.y - viewportBox.y - cameraBeforePinch.translateY) / cameraBeforePinch.scale,
   };
-  await viewport.evaluate((node, { clientX, clientY }) => {
+  const pinchOverBoard = (deltaY: number) => viewport.evaluate((node, { clientX, clientY, deltaY }) => {
     for (let tick = 0; tick < 20; tick += 1) {
-      node.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -5, deltaMode: 0, clientX, clientY, bubbles: true, cancelable: true }));
+      node.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY, deltaMode: 0, clientX, clientY, bubbles: true, cancelable: true }));
     }
-  }, { clientX: zoomAnchor.x, clientY: zoomAnchor.y });
+  }, { clientX: zoomAnchor.x, clientY: zoomAnchor.y, deltaY });
+  await pinchOverBoard(-5);
   const cameraAfterPinch = await cameraOf(open);
   const boardPointAfterPinch = {
     x: (zoomAnchor.x - viewportBox.x - cameraAfterPinch.translateX) / cameraAfterPinch.scale,
     y: (zoomAnchor.y - viewportBox.y - cameraAfterPinch.translateY) / cameraAfterPinch.scale,
   };
   assert.ok(
-    Math.abs(cameraAfterPinch.scale - 1.1) < 0.02,
-    `20 small Ctrl+wheel pinch events totaling -100 px zoom by ~1.1x (got ${cameraAfterPinch.scale.toFixed(4)}x)`,
+    Math.abs(cameraAfterPinch.scale - Math.E) < 0.05,
+    `20 small Ctrl+wheel pinch events totaling -100 px zoom by ~e like a browser pinch (got ${cameraAfterPinch.scale.toFixed(4)}x)`,
   );
   assert.ok(
     Math.abs(boardPointAfterPinch.x - boardPointBeforePinch.x) < 1 && Math.abs(boardPointAfterPinch.y - boardPointBeforePinch.y) < 1,
     'trackpad pinch zoom keeps the board point under the cursor fixed',
   );
+  await pinchOverBoard(5);
+  const cameraAfterPinchBack = await cameraOf(open);
+  assert.ok(
+    Math.abs(cameraAfterPinchBack.scale - 1) < 0.02,
+    `20 small Ctrl+wheel pinch events totaling +100 px zoom back to ~1.0x (got ${cameraAfterPinchBack.scale.toFixed(4)}x)`,
+  );
   await viewport.evaluate((node, { clientX, clientY }) => {
-    node.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: 100, deltaMode: 0, clientX, clientY, bubbles: true, cancelable: true }));
+    node.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, deltaMode: 0, clientX, clientY, bubbles: true, cancelable: true }));
   }, { clientX: zoomAnchor.x, clientY: zoomAnchor.y });
   const cameraAfterNotch = await cameraOf(open);
   assert.ok(
-    Math.abs(cameraAfterNotch.scale - 1) < 0.02,
-    `a single +100 px Ctrl+wheel notch zooms back to ~1.0x (got ${cameraAfterNotch.scale.toFixed(4)}x)`,
+    Math.abs(cameraAfterNotch.scale - 1.1) < 0.001,
+    `a single -100 px Ctrl+wheel notch zooms one 1.1x step (got ${cameraAfterNotch.scale.toFixed(4)}x)`,
   );
   await viewport.evaluate((node, { clientX, clientY }) => {
-    node.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -3, deltaMode: 1, clientX, clientY, bubbles: true, cancelable: true }));
+    node.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: 3, deltaMode: 1, clientX, clientY, bubbles: true, cancelable: true }));
   }, { clientX: zoomAnchor.x, clientY: zoomAnchor.y });
   const cameraAfterLineNotch = await cameraOf(open);
   assert.ok(
-    Math.abs(cameraAfterLineNotch.scale - 1.1) < 0.02,
-    `a 3-line DOM_DELTA_LINE Ctrl+wheel notch zooms by ~1.1x (got ${cameraAfterLineNotch.scale.toFixed(4)}x)`,
+    Math.abs(cameraAfterLineNotch.scale - 1) < 0.001,
+    `a 3-line DOM_DELTA_LINE Ctrl+wheel notch zooms back one 1.1x step (got ${cameraAfterLineNotch.scale.toFixed(4)}x)`,
   );
   await page.keyboard.press('ControlOrMeta+0');
   await pollFor('Ctrl+0 resets zoom after wheel checks', BOARD_TIMEOUT_MS, async () => (Math.abs((await cameraOf(open)).scale - 1) < 0.001 ? true : null));
@@ -1769,22 +1776,21 @@ async function verifyCtrlWheelOverInteractivePageZoomsBoard({ page, panel }: Ope
   const waitForFrameFlush = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const scaleBefore = await worldScale();
   const pageBody = page.frameLocator(`.wb-media[data-box-id="${await pageMedia.getAttribute('data-box-id')}"] iframe`).locator('body');
-  await pageBody.evaluate((body) => {
+  const pinchOverPage = (deltaY: number) => pageBody.evaluate((body, deltaY) => {
     for (let tick = 0; tick < 20; tick += 1) {
-      body.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -5, deltaMode: 0, clientX: 20, clientY: 20, bubbles: true, cancelable: true }));
+      body.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY, deltaMode: 0, clientX: 20, clientY: 20, bubbles: true, cancelable: true }));
     }
-  });
-  await pollFor('ctrl wheel pinch over an interactive page zooms the board in', BOARD_TIMEOUT_MS, async () => ((await worldScale()) > scaleBefore ? true : null));
+  }, deltaY);
+  await pinchOverPage(-2);
+  await pollFor('ctrl wheel pinch over an interactive page zooms the board in', BOARD_TIMEOUT_MS, async () => ((await worldScale()) > scaleBefore * 1.45 ? true : null));
   await waitForFrameFlush();
   const scaleAfterPinch = await worldScale();
   assert.ok(
-    Math.abs(scaleAfterPinch / scaleBefore - 1.1) < 0.02,
-    `20 small Ctrl+wheel pinch events over a page card totaling -100 px zoom by ~1.1x (got ${(scaleAfterPinch / scaleBefore).toFixed(4)}x)`,
+    Math.abs(scaleAfterPinch / scaleBefore - Math.exp(0.4)) < 0.02,
+    `20 small Ctrl+wheel pinch events over a page card totaling -40 px zoom by ~exp(0.4) like a browser pinch (got ${(scaleAfterPinch / scaleBefore).toFixed(4)}x)`,
   );
-  await pageBody.evaluate((body) => {
-    body.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: 100, deltaMode: 0, clientX: 20, clientY: 20, bubbles: true, cancelable: true }));
-  });
-  await pollFor('a +100 px ctrl wheel back inside the page zooms the board out to where it was', BOARD_TIMEOUT_MS, async () => (Math.abs((await worldScale()) / scaleBefore - 1) < 0.02 ? true : null));
+  await pinchOverPage(2);
+  await pollFor('a +40 px ctrl wheel pinch back inside the page zooms the board out to where it was', BOARD_TIMEOUT_MS, async () => (Math.abs((await worldScale()) / scaleBefore - 1) < 0.02 ? true : null));
   await pageBody.evaluate((body) => {
     body.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -3, deltaMode: 1, clientX: 20, clientY: 20, bubbles: true, cancelable: true }));
   });

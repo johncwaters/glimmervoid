@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pinching a trackpad zooms a board at full speed.** A pinch on a board, over a page card or in the full-screen viewer now zooms as far as the same pinch zooms a web page, instead of about a tenth as far. A Ctrl+mouse-wheel notch still zooms one step.
+
 ## [0.71.1] - 2026-12-07
 
 ### Changed

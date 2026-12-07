@@ -40,16 +40,14 @@ export function stagePointOf(zoom: MediaZoom, mediaPoint: StagePoint): StagePoin
   return { x: zoom.offsetX + mediaPoint.x * zoom.scale, y: zoom.offsetY + mediaPoint.y * zoom.scale };
 }
 
-const WHEEL_NOTCH_PX = 100;
 const WHEEL_LINE_PX = 33;
 const WHEEL_PAGE_PX = 800;
-const MAX_WHEEL_DELTA_PX = 400;
+const BROWSER_PINCH_PX_PER_NATURAL_LOG_SCALE = 100;
 
 export function wheelViewWidthFactor(deltaY: number, deltaMode: number, wheelZoomStep: number): number {
-  if (deltaY === 0) return 1;
   const pixelsPerUnit = deltaMode === 1 ? WHEEL_LINE_PX : deltaMode === 2 ? WHEEL_PAGE_PX : 1;
-  const clampedDeltaPx = Math.max(-MAX_WHEEL_DELTA_PX, Math.min(MAX_WHEEL_DELTA_PX, deltaY * pixelsPerUnit));
-  return Math.pow(wheelZoomStep, clampedDeltaPx / WHEEL_NOTCH_PX);
+  const browserPinchFactor = Math.exp((deltaY * pixelsPerUnit) / BROWSER_PINCH_PX_PER_NATURAL_LOG_SCALE);
+  return Math.min(wheelZoomStep, Math.max(1 / wheelZoomStep, browserPinchFactor));
 }
 
 export function wheelZoomFactor(deltaY: number, wheelZoomStep: number, deltaMode = 0): number {
