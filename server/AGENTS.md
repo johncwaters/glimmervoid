@@ -50,7 +50,8 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 - It rides the existing change funnel (no timer) and runs BEFORE the signature dedup, since a moved integration branch leaves the signature byte-identical. Every guard is pure in `session/core/rebase-gate.ts`, and the guard ORDER is the order of its checks.
 - WAITING is the load-bearing exclusion: it is a permission prompt PAUSING a turn, and the agent resumes into the files an unattended rebase would have rewritten under it.
 - `rebaseOnly` never stashes and merges nothing back: it runs unattended under a live agent, so a dirty tree is a hard refusal.
-- A conflict is never escalated: the worktree is left byte-identical for the operator's own Merge. A cooldown key of both shas stops the retry loop; a sibling's resolution retriggers it.
+- A conflict is never escalated: the worktree is left byte-identical for the operator's own Merge. Any failed attempt, not only a conflict, sets the cooldown key of both shas, since a stop with no unmerged path (an unsignable commit) retried every check; a sibling's resolution retriggers it.
+- `rebaseOnly` rewrites only the session's own branch: a branch the agent checked out (a pull request) has a base Glimmervoid does not know.
 - Which paths rerere replayed is deliberately unreported: git clears `MERGE_RR` as it resolves, so any list would be a guess, and a guess in a forensic trace is worse than a silence.
 - rerere config is seeded only when UNSET, an operator who disabled it meaning it. A rebase suppresses the change funnel while it runs, or the review gate self-heals to none mid-rebase.
 

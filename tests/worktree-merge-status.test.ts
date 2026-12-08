@@ -10,6 +10,8 @@ import { createSessionWorktreeLifecycle } from '../session/session-worktree-life
 import { STATES, type SessionState } from '../shared/states.ts';
 import type { GitWorkspace, MergeResult } from '../session/worktree/worktree-lifecycle-context.ts';
 import { createVerificationWiring } from '../server/verification/verification-wiring.ts';
+import { createGitWorkspace } from '../server/git/git-workspace.ts';
+import { git } from './helpers/git-fixture.ts';
 
 function lifecycleWithHeldMerge(hasUnmergedWork = true) {
   const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-merge-status-'));
@@ -239,4 +241,62 @@ test('stopping verification kills a running check and the processes it started',
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.throws(() => process.kill(grandchildPid, 0), { code: 'ESRCH' });
   run.cleanup();
+});
+
+function autoRebasingSession(rebaseSigningArgs: string[]) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-auto-rebase-'));
+  const commit = (cwd: string, file: string, message: string) => {
+    fs.writeFileSync(path.join(cwd, file), `${message}\n`);
+    git(['add', '-A'], cwd);
+    git(['-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', message], cwd);
+  };
+  git(['init', '--quiet', '-b', 'main'], repo);
+  git(['config', 'user.email', 'test@example.com'], repo);
+  git(['config', 'user.name', 'Glimmervoid Test'], repo);
+  commit(repo, 'README.md', 'init');
+  const gitWorkspace = createGitWorkspace({ rebaseSigningArgs: async () => rebaseSigningArgs });
+  let isSessionEnded = false;
+  const startSession = async () => {
+    const workspace = await gitWorkspace.create({ owner: 'lane:test', projectPath: repo, teamId: 'session', label: 'loop', baseBranch: 'main' });
+    const lifecycle = createSessionWorktreeLifecycle({
+      id: 'auto-rebase-test',
+      projectPath: repo,
+      gitWorkspace,
+      port: {
+        state: () => ({ state: STATES.IDLE, isDestroyed: isSessionEnded, isTeardownPending: false, hasLivePty: true }),
+        emit: () => {},
+        recordDecision: () => {},
+        deliver: () => ({ ok: true, kind: "pasted" }),
+      },
+    });
+    lifecycle.adoptWorktree({ worktreeDir: workspace.cwd, branch: workspace.branch ?? null, base: 'main', watch: false, emit: false });
+    return { workspace, lifecycle };
+  };
+  const rebaseStartsIn = (worktree: string) => git(['reflog', 'show', '--format=%gs', 'HEAD'], worktree).split('\n').filter((entry) => entry.startsWith('rebase (start)')).length;
+  return { repo, commit, startSession, rebaseStartsIn, cleanup: () => { isSessionEnded = true; fs.rmSync(repo, { recursive: true, force: true }); } };
+}
+
+const UNSIGNABLE_REBASE_ARGS = ['gpg.format=ssh', 'gpg.ssh.program=ssh-keygen', `user.signingkey=${path.join(os.tmpdir(), 'glimmervoid-missing-signing-key')}`, 'commit.gpgsign=true'].flatMap((setting) => ['-c', setting]);
+
+test('an auto-rebase the server cannot sign is tried once per HEAD and target, not again on every worktree check', async () => {
+  const session = autoRebasingSession(UNSIGNABLE_REBASE_ARGS);
+  try {
+    const { workspace, lifecycle } = await session.startSession();
+    session.commit(workspace.cwd, 'session.txt', 'session work');
+    session.commit(session.repo, 'main.txt', 'main advances');
+    for (let check = 0; check < 3; check += 1) await lifecycle.checkWorktreeChange();
+    assert.equal(session.rebaseStartsIn(workspace.cwd), 1);
+  } finally { session.cleanup(); }
+});
+
+test('auto-rebase never rewrites a branch the agent checked out in place of the session branch', async () => {
+  const session = autoRebasingSession([]);
+  try {
+    const { workspace, lifecycle } = await session.startSession();
+    git(['checkout', '--quiet', '-b', 'operator/pull-request'], workspace.cwd);
+    session.commit(workspace.cwd, 'pr.txt', 'pull request work');
+    session.commit(session.repo, 'main.txt', 'main advances');
+    for (let check = 0; check < 3; check += 1) await lifecycle.checkWorktreeChange();
+    assert.equal(session.rebaseStartsIn(workspace.cwd), 0);
+  } finally { session.cleanup(); }
 });

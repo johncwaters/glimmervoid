@@ -326,7 +326,10 @@ function createRebaseOps(context: GitWorkspaceContext, origin: OriginOps) {
   async function rebaseOnlyBody({ projectPath, workspace, targetBranch }: WorktreeArgs): Promise<RebaseOutcome> {
     const g = await resolveMergeBack({ projectPath, workspace, targetBranch });
     if (g.error) return { ok: false, reason: g.error.reason ?? undefined };
-    const { wt = '', target = '' } = g;
+    const { wt = '', branch = '', target = '' } = g;
+
+    const checkedOutBranch = await run(['symbolic-ref', '--quiet', 'HEAD'], wt);
+    if (checkedOutBranch.out !== `refs/heads/${branch}`) return { ok: false, reason: 'foreign-branch' };
 
     const uncommitted = await readUncommittedWork(wt);
     if (!uncommitted.ok) return { ok: false, reason: 'unreadable' };

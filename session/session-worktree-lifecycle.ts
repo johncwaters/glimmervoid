@@ -596,8 +596,8 @@ function createSessionWorktreeLifecycle({
         });
         return;
       }
+      if (!rebase?.ok) lifecycleState.rebaseConflictKey = currentKey;
       if (rebase?.reason === "rebase-conflict") {
-        lifecycleState.rebaseConflictKey = currentKey;
         port.recordDecision({ kind: "rebase", ts: clock.nowMs(), decision: "conflict", trigger, conflicts: rebase.conflicts || [] });
       }
     } catch (error) {
