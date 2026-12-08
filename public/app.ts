@@ -25,7 +25,7 @@ import { sessionRowBoardSignals, setBoardsViewOpener } from './whiteboard/board-
 import { loadPageToken } from './ws-token.ts';
 
 import { wireViewerFocus } from './boot/viewer-focus.ts';
-import { mountViewTabs, openBoardsSurface, openView } from './boot/view-tabs.ts';
+import { mountViewTabs, openBoardsSurface } from './boot/view-tabs.ts';
 import { wireHashRouting } from './boot/hash-routes.ts';
 import { mountHeaderControls, mountHeaderTrays } from './boot/header-controls.ts';
 import { mountConnectionScreen, scheduleServerUnreachableHint } from './boot/connection-screen.ts';
@@ -56,10 +56,6 @@ wireSessionsCollection();
 wireSettingsCollection();
 
 setUsageRequestSender(sendControlMsg);
-void import('./your-day-tip.ts').then(
-  (yourDayTip) => yourDayTip.startYourDayTips({ openUsage: () => openView('usage') }),
-  (error: unknown) => reportToServerLog('your-day-tip', `your day tips failed to load: ${describeFailure(error)}`),
-);
 setTraceRequestSender({
   readAfter: (id, after) => sendControlMsg({ type: 'session-trace', id, after }),
   readEndingAt: (id, endingAt) => sendControlMsg({ type: 'session-trace', id, endingAt }),

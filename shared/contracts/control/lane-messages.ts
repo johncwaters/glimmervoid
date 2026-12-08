@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { YourDay } from '../your-day.ts';
 import { UsageBudget, UsageCoverageRow, UsagePricing, UsageReportRanges, UsageScanSummary } from '../usage-report.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
 import { requestId, sessionId, loose, looseCollection, openObject, nullableString, timestamp, optionalTimestamp, optionalError, PlanLimitsVendor } from './control-fields.ts';
@@ -29,7 +28,6 @@ export const laneServerVariants = [
   looseCollection('usage-sessions', {
     ts: timestamp,
     pricingSource: nullableString,
-    yourDay: YourDay.nullable().default(null),
     sessions: z.array(openObject({
       id: sessionId,
       name: z.string().optional(),
@@ -49,7 +47,6 @@ export const laneServerVariants = [
     ranges: UsageReportRanges.optional(),
     coverage: z.array(UsageCoverageRow).optional(),
     budget: UsageBudget.nullable().optional(),
-    yourDay: YourDay.nullable().optional(),
     pricing: UsagePricing.optional(),
     scan: UsageScanSummary.optional(),
     warning: optionalError,

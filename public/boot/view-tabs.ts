@@ -412,7 +412,6 @@ export {
   mountViewTabs,
   openBoardsSurface,
   openSettings,
-  openView,
   refreshViewOnShow,
   refreshViewsIfVisible,
   resendUnsentShownView,

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The Your day tip is gone.** The banner offering Open usage, with lines like "Agents get your fastest answers 12:00 to 15:00", kept appearing after you turned it off, because the setting that hid it had been retired. The tip is now removed rather than given a new switch. The Usage tab is unchanged, and Glimmervoid no longer tracks the prompt and turn times that only this tip used, so it rescans its usage data once after the update.
+
 ### Fixed
 
 - **The server no longer freezes for half a second every few seconds.** Tallying usage worked out the calendar day of every recorded agent turn from scratch, which held up the dashboard and every session for about 500 ms at a time and sometimes made the dashboard report that the server was not answering. Days are now remembered, so the same tally takes a few milliseconds.

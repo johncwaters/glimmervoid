@@ -41,11 +41,9 @@ const telemetryNotice = createNotice({
 });
 
 let dismissShownTip = () => {};
-let showAfterTipCloses: (() => void) | null = null;
 const starNotice = createNotice({ id: 'star-notice', isTip: true, dismissLabel: 'Dismiss', onDismiss: () => dismissShownTip() });
-const yourDayNotice = createNotice({ id: 'your-day-notice', isTip: true, dismissLabel: 'Dismiss', onDismiss: () => dismissShownTip() });
 
-noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element, starNotice.element, yourDayNotice.element);
+noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element, starNotice.element);
 
 function noticeLink(label: string, href: string, isExternal: boolean) {
   const link = el('a', 'notice-link', label);
@@ -136,10 +134,6 @@ type TipNoticeContent = {
   claimOnSight: () => boolean;
 };
 
-function isTipNoticeShown() {
-  return starNotice.isShown() || yourDayNotice.isShown();
-}
-
 function watchUntilSeen(element: HTMLElement, onSeen: () => void) {
   let isIntersecting = false;
   const checkSeen = () => {
@@ -165,9 +159,6 @@ function showTipNotice(notice: Notice, { text, meta = '', actionLabel, onAction,
   const closeTip = () => {
     stopWatching();
     notice.hide();
-    const showWaitingTip = showAfterTipCloses;
-    showAfterTipCloses = null;
-    showWaitingTip?.();
   };
   const actionButton = button({ variant: 'primary', size: 'small', label: actionLabel, action: 'open-tip', onClick: () => { closeTip(); onAction(); } });
   dismissShownTip = () => {
@@ -180,20 +171,12 @@ function showTipNotice(notice: Notice, { text, meta = '', actionLabel, onAction,
   });
 }
 
-function showYourDayNotice(content: TipNoticeContent) {
-  showTipNotice(yourDayNotice, content);
-}
-
 function reportStarAction(action: 'shown' | 'open' | 'dismiss') {
   reportDashboardTelemetry('operator_action', { surface: 'star', action });
 }
 
 function showStarNotice() {
   if (starNotice.isShown()) return;
-  if (isTipNoticeShown()) {
-    showAfterTipCloses = showStarNotice;
-    return;
-  }
   if (isStarRequestClaimed(clock.nowMs())) {
     reportStarAction('shown');
     return;
@@ -214,4 +197,4 @@ function showStarNotice() {
   });
 }
 
-export { isTipNoticeShown, showPostTurnLeftoversBanner, showStarNotice, showYourDayNotice, syncTelemetryBanner };
+export { showPostTurnLeftoversBanner, showStarNotice, syncTelemetryBanner };

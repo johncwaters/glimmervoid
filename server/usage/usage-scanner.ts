@@ -43,9 +43,6 @@ import type { PiUsageState } from './core/usage-pi-core.ts';
 import { laneRollup } from './core/usage-lane-core.ts';
 import type { UsageCoverageRow } from '../../shared/contracts/usage-report.ts';
 import { costForEntry, lookupModelPrice } from './core/usage-pricing-core.ts';
-import { activityKey, buildYourDay, parseClaudeActivityLine, parseCodexActivityLine, pruneActivity } from './core/usage-your-day-core.ts';
-import type { ActivityEvent, ParsedActivity } from './core/usage-your-day-core.ts';
-import type { YourDay } from '../../shared/contracts/your-day.ts';
 import type { UsageScanSnapshot, UsageScanSnapshotEntry } from '../../shared/contracts/usage-scan-snapshot.ts';
 import type { ModelPrice } from './core/usage-pricing-core.ts';
 import {
@@ -567,8 +564,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   const primaryIndex = new Map<string, number>();
   const collisionIndex = new Map<string, number>();
   const entries: StoredEntry[] = [];
-  const activityByKey = new Map<string, ActivityEvent>();
-  let cachedYourDay: { computedForMinute: number; yourDay: YourDay | null } | null = null;
   const missingModels = new Set<string>();
   let claudeDirs: string[] = [];
   let dirs: string[] = [];
@@ -623,10 +618,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       loadedSnapshot = loaded ? decodeScanSnapshot(loaded.raw, snapshotConfigKey) : null;
     },
   });
-
-  function markDirty(): void {
-    cachedYourDay = null;
-  }
 
   function addEntryToSessionTotals(totalsMap: Map<string, SessionTotal>, entry: StoredEntry): void {
     const key = sessionKeyOf(entry);
@@ -701,9 +692,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     collisionIndex.clear();
     entries.length = 0;
     sessionTotalsByVendorKey = new Map();
-    activityByKey.clear();
     missingModels.clear();
-    markDirty();
   }
 
   function rollbackCurrentFile(): boolean {
@@ -719,7 +708,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       reindexReplacement(action.index, action.newKeys, action.oldKeys, action.oldEntry);
     }
     sessionTotalsByVendorKey = null;
-    markDirty();
     return true;
   }
 
@@ -762,7 +750,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     reindexReplacement(hitIndex, oldKeys, keys, entry);
     sessionTotalsByVendorKey = null;
     if (currentFileGenerationRollup && isWithinGenerationRecencyWindow(entry, nowFn())) foldReplacementIntoGenerationRollup(currentFileGenerationRollup, oldEntry, entry, pricedModelKeyOf(entry));
-    markDirty();
     return false;
   }
 
@@ -806,16 +793,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     return drained;
   }
 
-  function noteActivity(vendor: string, activity: ParsedActivity, fallbackSessionId: string | null): void {
-    const sessionId = activity.sessionId ?? fallbackSessionId;
-    if (!sessionId) return;
-    const event: ActivityEvent = { vendor, sessionId, ts: activity.ts, kind: activity.kind };
-    const key = activityKey(event);
-    if (activityByKey.has(key)) return;
-    activityByKey.set(key, event);
-    cachedYourDay = null;
-  }
-
   function ingestVendorLine(parsed: UsageEntry | null, file: string): number {
     if (!parsed) return 0;
     const project = parsed.project ?? parsed.cwd ?? path.dirname(file);
@@ -838,8 +815,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       const codexRateLimits = parseCodexRateLimitsLine(line);
       noteCodexRateLimits(codexRateLimits);
       noteCodexSessionRateLimits(codexRateLimits, codexSessionIdFromPath(file));
-      const codexActivity = parseCodexActivityLine(line);
-      if (codexActivity) noteActivity('codex', codexActivity, codexSessionIdFromPath(file));
       const parsedCodexEntry = parseCodexUsageLine(line, vendorState ?? createCodexUsageState());
       if (!parsedCodexEntry) return 0;
       return ingestVendorLine({ ...parsedCodexEntry, sessionId: codexSessionIdFromPath(file) }, file);
@@ -852,8 +827,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       if (applyPiHeaderLine(line, activePiState)) return 0;
       return ingestVendorLine(parsePiUsageLine(line, file, activePiState), file);
     }
-    const activity = parseClaudeActivityLine(line);
-    if (activity) noteActivity('claude', activity, identityFromRelPath(relativeToProjects(file, claudeRoots)).sessionId);
     const parsed = parseUsageLine(line);
     if (!parsed) return 0;
     const relPath = relativeToProjects(file, claudeRoots);
@@ -986,12 +959,10 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       if (syntheticPrimary) storedEntry[SYNTHETIC_PRIMARY] = syntheticPrimary;
       entries.push(storedEntry);
     }
-    for (const event of snapshot.activity) activityByKey.set(activityKey(event), event);
     noteCodexRateLimits(snapshot.codexRateLimits);
     rebuildIndexes();
     sessionTotalsByVendorKey = null;
     rebuildMissingModels();
-    markDirty();
     const savedAtMs = Date.parse(snapshot.savedAt);
     lastSnapshotAttemptMs = Number.isFinite(savedAtMs) ? savedAtMs : null;
   }
@@ -1031,7 +1002,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       files,
       openCodeCursors: serializedOpenCodeCursors,
       entries: entries.map(snapshotEntryOf),
-      activity: [...activityByKey.values()],
       codexRateLimits: latestCodexRateLimits(),
     };
   }
@@ -1054,7 +1024,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   }
 
   function pruneStoredEntries(): void {
-    if (pruneActivity(activityByKey, nowFn())) cachedYourDay = null;
     const pruned = pruneEntries(entries, { now: nowFn(), retainDays: entryRetentionDays() });
     if (pruned.kept.length === entries.length) return;
     entries.length = 0;
@@ -1062,7 +1031,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     rebuildIndexes();
     sessionTotalsByVendorKey = null;
     rebuildMissingModels();
-    markDirty();
   }
 
 
@@ -1178,14 +1146,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     return lanes;
   }
 
-  function yourDayAt(now: number): YourDay | null {
-    const minute = Math.floor(now / 60_000);
-    if (cachedYourDay && cachedYourDay.computedForMinute === minute) return cachedYourDay.yourDay;
-    const yourDay = buildYourDay([...activityByKey.values()], { now, laneByKey: getRecordedLanes() });
-    cachedYourDay = { computedForMinute: minute, yourDay };
-    return yourDay;
-  }
-
   function buildLaneRows(reportRetainDays: number, now: number) {
     const lanes = getRecordedLanes();
     if (!lanes) return null;
@@ -1212,7 +1172,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       coverage: buildCoverage(),
       budget: buildBudget(),
       byLane: buildLaneRows(reportRetainDays, now),
-      yourDay: yourDayAt(now),
       pricing: { missing: Array.from(missingModels).sort() },
       scan: {
         dirs: dirs.slice(),
@@ -1395,7 +1354,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     pruneStoredEntries();
     lastScanMs = nowFn();
     lastPartial = partial;
-    if (newEntryCount > 0) markDirty();
     const outcome = passOutcome({ byteLimited: partial, ioFailures });
     lastOutcome = outcome;
     if (outcome === 'complete') isHistoryCaughtUp = true;
@@ -1454,7 +1412,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   const api = {
     runPass,
     buildReport,
-    yourDay: () => yourDayAt(nowFn()),
     sessionTotals,
     liveSessionStats,
     stats,

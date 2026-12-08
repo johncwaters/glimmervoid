@@ -22,5 +22,11 @@
     "digest": "f93ee3d62db1cad4",
     "class": "performance",
     "summary": "usage rollups ran an Intl formatToParts for every entry through clock.dayKeyOf, freezing the server for about 500 ms every few seconds; the shared clock now caches day keys, and the scan snapshot ingest digest moves because the scanner imports the clock"
+  },
+  {
+    "feature": "usage",
+    "digest": "dadb948cdc13c7c2",
+    "class": "removal",
+    "summary": "the operator asked to remove the Your day tip, which had lost its off switch; the dashboard notice, the yourDay field of the usage pushes and the scanner's activity tracking and snapshot list that only fed it are gone, and the scan snapshot ingest digest moves"
   }
 ]

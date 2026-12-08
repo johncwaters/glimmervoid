@@ -232,8 +232,7 @@
       "public/notifications.ts": 1,
       "public/review/review-reader.ts": 1,
       "public/ui-prefs.ts": 1,
-      "public/ui/store-signal.ts": 1,
-      "public/your-day-tip.ts": 1
+      "public/ui/store-signal.ts": 1
     }
   },
   "subscribeModules": {

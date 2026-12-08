@@ -16,7 +16,6 @@ export const LOCAL_STORE_IMPORT_REASONS: Readonly<Record<string, string>> = {
   'public/boot/client-errors.ts': 'runs before the collection store exists',
   'public/boot/connection-screen.ts': 'runs before the collection store exists',
   'public/notifications.ts': 'claims a notification across tabs, which a collection of one tab cannot',
-  'public/your-day-tip.ts': 'claims a tip across tabs, which a collection of one tab cannot',
   'public/ui/store-signal.ts': 'is the adapter over the local store itself',
   'public/ui-prefs.ts': 'holds local preferences of this browser with no server state',
   'public/review/review-reader.ts': 'holds the diff layout, a local preference with no server state',

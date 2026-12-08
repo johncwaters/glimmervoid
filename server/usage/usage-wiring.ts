@@ -1,5 +1,4 @@
 import nodeFsPromises from 'node:fs/promises';
-import type { YourDay } from '../../shared/contracts/your-day.ts';
 import path from 'node:path';
 
 import { USAGE_RETAIN_DAYS_RANGE } from '../../shared/settings-ranges.ts';
@@ -98,7 +97,6 @@ type SessionsMessage = {
   type: string;
   ts: number;
   pricingSource: string | null;
-  yourDay: YourDay | null;
   sessions: {
     id: string;
     name?: string;
@@ -501,7 +499,7 @@ function createUsageWiring({
   function getSessionsMessage(): SessionsMessage | null {
     const rows = sessionUsageRows();
     if (!rows) return null;
-    return { type: 'usage-sessions', ts: nowFn(), pricingSource: pricing?.source || null, yourDay: scanner?.yourDay() ?? null, sessions: rows };
+    return { type: 'usage-sessions', ts: nowFn(), pricingSource: pricing?.source || null, sessions: rows };
   }
 
   function sessionUsageLookup(): (sessionId: string) => { tokens: number; costUSD: number } | null {
@@ -512,7 +510,7 @@ function createUsageWiring({
   function pushSessions(): void {
     const message = getSessionsMessage();
     if (!message) return;
-    const signature = JSON.stringify([message.sessions, message.yourDay]);
+    const signature = JSON.stringify(message.sessions);
     if (signature === lastSessionsSignature) return;
     lastSessionsSignature = signature;
     broadcast(message);
@@ -814,7 +812,6 @@ function createUsageWiring({
       ranges: report.ranges,
       coverage: report.coverage,
       budget: report.budget,
-      yourDay: report.yourDay,
       pricing: { source: pricing.source, fetchedAt: pricing.fetchedAt, missing: report.pricing.missing },
       scan: {
         dirs: report.scan.dirs,

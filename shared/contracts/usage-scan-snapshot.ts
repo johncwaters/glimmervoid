@@ -57,13 +57,6 @@ const UsageScanSnapshotCursor = z.object({
   piState: PiUsageStateSnapshot.nullable().optional(),
 });
 
-const UsageScanSnapshotActivity = z.object({
-  vendor: z.string(),
-  sessionId: z.string(),
-  ts: z.number(),
-  kind: z.enum(['prompt', 'turnEnd']),
-});
-
 const RateLimitWindowSnapshot = z.object({
   pct: z.number().nullable(),
   resetsAtMs: z.number().nullable(),
@@ -86,7 +79,6 @@ export const UsageScanSnapshot = z.object({
   files: z.record(z.string(), UsageScanSnapshotCursor),
   openCodeCursors: z.record(z.string(), OpenCodeDbCursorSnapshot).optional(),
   entries: z.array(UsageScanSnapshotEntry),
-  activity: z.array(UsageScanSnapshotActivity),
   codexRateLimits: z.object({
     ts: z.number(),
     rateLimits: z.object({

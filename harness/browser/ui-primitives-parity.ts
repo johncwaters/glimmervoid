@@ -779,7 +779,7 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       };
       const runMarker = `parity-${Date.now()}`;
       const updateNotice = modules.createNotice({ id: 'update-notice', dismissLabel: 'Dismiss', onDismiss: () => {} });
-      const tipNotice = modules.createNotice({ id: 'your-day-notice', dismissLabel: 'Dismiss', onDismiss: () => {}, isTip: true });
+      const tipNotice = modules.createNotice({ id: 'star-notice', dismissLabel: 'Dismiss', onDismiss: () => {}, isTip: true });
       document.body.append(updateNotice.element, tipNotice.element);
       try {
         updateNotice.show({ text: `Update ${runMarker}` });

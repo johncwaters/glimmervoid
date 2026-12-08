@@ -2489,10 +2489,11 @@ const NOTICE_VIEWPORTS = [
 ] as const;
 const NOTICE_CHANGES_FILE_NAME = 'notice-shift.txt';
 const NOTICE_DOCS_PATH = 'notice-shift.md';
-export const TIP_NOTICE = '#your-day-notice';
+export const TIP_NOTICE = '#star-notice';
+const STAR_CLAIM_KEY = 'glimmervoid-notify-claim-star-hint-card';
 
 declare global {
-  interface Window { harnessTipSeenCount?: number }
+  interface Window { harnessTipSeenCount?: number; harnessStarClaimCounterInstalled?: boolean }
 }
 
 interface NoticeView {
@@ -2536,22 +2537,21 @@ export async function dismissOrdinaryNotice(page: Page): Promise<void> {
 }
 
 export async function showTipNoticeUnseen(page: Page): Promise<void> {
-  await page.evaluate(async () => {
+  await page.evaluate(async (starClaimKey) => {
     window.harnessTipSeenCount = 0;
+    localStorage.removeItem(starClaimKey);
+    if (!window.harnessStarClaimCounterInstalled) {
+      window.harnessStarClaimCounterInstalled = true;
+      const setItemBeforeHarness = Storage.prototype.setItem;
+      Storage.prototype.setItem = function countStarClaim(key: string, value: string) {
+        if (key === starClaimKey) window.harnessTipSeenCount = (window.harnessTipSeenCount ?? 0) + 1;
+        setItemBeforeHarness.call(this, key, value);
+      };
+    }
     const bannersUrl = '/boot/banners.ts';
-    const { showYourDayNotice } = await import(bannersUrl);
-    showYourDayNotice({
-      text: 'Agents get your fastest answers 10:00 to 11:00',
-      meta: 'Yesterday: 4 sessions, 3h 20m active, 1h 5m longest run',
-      actionLabel: 'Open usage',
-      onAction: () => {},
-      onDismiss: () => {},
-      claimOnSight: () => {
-        window.harnessTipSeenCount = (window.harnessTipSeenCount ?? 0) + 1;
-        return true;
-      },
-    });
-  });
+    const { showStarNotice } = await import(bannersUrl);
+    showStarNotice();
+  }, STAR_CLAIM_KEY);
   await page.locator(TIP_NOTICE).waitFor({ state: 'attached', timeout: BOARD_SESSION_TIMEOUT_MS });
 }
 
