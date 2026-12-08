@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Glimmervoid no longer rebases a session worktree over and over.** When the server could not finish a background rebase without a conflict, for example because it could not sign a commit, it started the same rebase again every few seconds and undid it each time, so a dev server watching the worktree rebuilt nonstop. A failed rebase now waits until the branch or its base moves. The background rebase also leaves alone any branch you check out in a session worktree in place of the session's own branch, such as a pull request branch, since its base may not be the session's base.
+- **Opening a board card no longer blanks the board pane when you switch away and back.** Switching to a session without a board while an image, page, sheet or document card was open over the board pane used to clear the card's header, close button and content, leaving an empty dark box covering the board until you refreshed the page. Open card viewers now stay intact across pane hides and clean up when closed.
 - **Pinching a trackpad zooms a board at full speed.** A pinch on a board, over a page card or in the full-screen viewer now zooms as far as the same pinch zooms a web page, instead of about a tenth as far. A Ctrl+mouse-wheel notch still zooms one step.
 
 ## [0.71.1] - 2026-12-07

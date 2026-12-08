@@ -43,7 +43,7 @@ import { followBoardSessionFeed } from './board-session-feed.ts';
 import { createBoardMediaLayer, fetchBoardDocText, fetchBoardSheetText, tunePageOnLoad } from './board-media-layer.ts';
 import type { BoardMediaLayer } from './board-media-layer.ts';
 import { applyPageGesture, attachMediaZoom } from './media-zoom.ts';
-import { mountMediaViewerHeader } from './MediaViewerHeader.tsx';
+import { disposeMediaViewerIslands, mountMediaViewerHeader } from './MediaViewerHeader.tsx';
 import type { MediaZoomControl } from './media-zoom.ts';
 import { MAX_MEDIA_SCALE } from './media-zoom-core.ts';
 import { applyDocsToOpenEditor, openDocEditorOn } from '../doc-editor/doc-editor.ts';
@@ -1137,6 +1137,7 @@ function openPaneViewer(host: HTMLElement, onClosed: () => void, panelClass = 'd
     externalCloseHandler?.();
     onClosed();
     panel.remove();
+    disposeMediaViewerIslands(panel);
     if (hadFocus) editor?.focusCanvas();
   }
 
@@ -1848,6 +1849,7 @@ export function placeBoardTitle(titleSlot: HTMLElement | null): void {
 
 function seatGuest(nextGuest: BoardHostGuest | null): void {
   if (nextGuest === guest) return;
+  openViewer?.close();
   gatherClickOpenedStacksOfSelectedBoard();
   for (const layer of guest ? [guest.chrome, guest.worldLayer, ...guest.overlays] : []) layer.remove();
   guest = nextGuest;

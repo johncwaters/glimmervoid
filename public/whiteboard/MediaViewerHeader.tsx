@@ -46,14 +46,30 @@ function renderFullScreenButton(target: HTMLElement, size?: 'small') {
   );
 }
 
+const disposeByPanel = new WeakMap<HTMLElement, () => void>();
+
+function rememberPanelDisposer(panel: HTMLElement, dispose: () => void): void {
+  const previous = disposeByPanel.get(panel);
+  disposeByPanel.set(panel, () => {
+    previous?.();
+    dispose();
+  });
+}
+
+export function disposeMediaViewerIslands(panel: HTMLElement): void {
+  const dispose = disposeByPanel.get(panel);
+  disposeByPanel.delete(panel);
+  dispose?.();
+}
+
 export function mountFullScreenButton(host: HTMLElement, target: HTMLElement, size?: 'small'): void {
-  mountIsland(host, () => renderFullScreenButton(target, size));
+  rememberPanelDisposer(target, mountIsland(host, () => renderFullScreenButton(target, size), { lifecycleHost: document.body }));
 }
 
 export function mountMediaViewerHeader(viewerPanel: HTMLElement, titleId: string, actions: MediaViewerHeaderActions): MediaViewerHeaderHandle {
   const handle: MediaViewerHeaderHandle = { showTitle: () => {}, showDownload: () => {}, showStatus: () => {}, showSave: () => {} };
   const hasSaveAction = Boolean(actions.onSave);
-  mountIsland(viewerPanel, () => {
+  rememberPanelDisposer(viewerPanel, mountIsland(viewerPanel, () => {
     const [title, setTitle] = createSignal('');
     const [isDownloadShown, setDownloadShown] = createSignal(false);
     const [statusText, setStatusText] = createSignal('');
@@ -74,6 +90,6 @@ export function mountMediaViewerHeader(viewerPanel: HTMLElement, titleId: string
         <Button variant="secondary" label="Close" onClick={actions.onClose} />
       </div>
     );
-  });
+  }, { lifecycleHost: document.body }));
   return handle;
 }

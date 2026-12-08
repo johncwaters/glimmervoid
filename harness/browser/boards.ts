@@ -2712,8 +2712,89 @@ export async function verifyBoardPane(page: Page, sessionId: string, projectDire
   await verifyBoardWorkbook(open);
   await verifyBoardDeck(open);
   await verifyPresentWiredCards(open);
+  await verifyViewerSurvivesBoardPaneDetach(open, sessionId, projectDirectory);
   await verifyBoardSplitFollowsPicks(page, panel, sessionId, boardTitle);
   await verifyBoardRowsInRail(page, panel, sessionId);
+}
+
+async function verifyViewerSurvivesBoardPaneDetach(open: OpenBoard, sessionId: string, projectDirectory: string): Promise<void> {
+  const { page, panel, boardId } = open;
+  const otherSessionName = `viewer-detach-${sessionId.slice(0, 8)}`;
+  const addedReply = await controlReplyOf(page, 'add-session', { name: otherSessionName, path: projectDirectory, agent: 'shell' });
+  const otherSessionId = AddedSessionReply.parse(addedReply).sessionId;
+  const otherRow = page.locator(`.focus-rail .session-row[data-id="${otherSessionId}"] .session-row-glyph`).first();
+  const boardSessionRow = page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first();
+  await otherRow.waitFor();
+  const detachCardId = 'viewer-detach-deck';
+  const detachDocId = 'viewer-detach-doc';
+  const deckMedia = await uploadBoardFile(page, fs.readFileSync(DECK_FIXTURE_PATH).toString('base64'), 'board-deck.pptx');
+  const docMedia = await uploadBoardDoc(page, '# Detach doc\n\nStill closable.\n', 'detach-doc.md');
+  await controlReplyOf(page, 'whiteboard-op', {
+    boardId,
+    ops: [
+      { op: 'add', element: { kind: 'box', id: detachCardId, title: 'Detach viewer deck', place: { at: { x: 40, y: 1700 } }, media: deckMedia } },
+      { op: 'add', element: { kind: 'box', id: detachDocId, title: 'Detach viewer doc', place: { at: { x: 420, y: 1700 } }, media: docMedia } },
+    ],
+  });
+  await page.evaluate(() => {
+    const tracker = { delta: 0, add: document.addEventListener.bind(document), remove: document.removeEventListener.bind(document) };
+    document.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+      if (type === 'fullscreenchange') tracker.delta += 1;
+      return tracker.add(type, listener, options);
+    }) as typeof document.addEventListener;
+    document.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
+      if (type === 'fullscreenchange') tracker.delta -= 1;
+      return tracker.remove(type, listener, options);
+    }) as typeof document.removeEventListener;
+    Reflect.set(window, '__viewerFullscreenTracker', tracker);
+  });
+  const detachAndReturn = async () => {
+    await otherRow.click();
+    await page.locator('#focus-pane-board').waitFor({ state: 'detached' });
+    await page.evaluate(() => Promise.resolve().then(() => Promise.resolve()));
+    await boardSessionRow.click();
+    await page.locator('#focus-pane-board').waitFor({ state: 'visible' });
+  };
+  try {
+    await panel.getByRole('button', { name: 'Fit', exact: true }).click();
+    await deselectAll(open);
+    await clickElement(open, detachCardId);
+    const viewer = page.locator('.wb-image-viewer');
+    await viewer.locator('iframe.wb-image-viewer-deck').waitFor();
+    await detachAndReturn();
+    assert.equal(await viewer.locator('.wb-image-viewer-header').isVisible(), true, 'media viewer header survives board pane detach');
+    assert.equal(await viewer.locator('iframe.wb-image-viewer-deck').isVisible(), true, 'media viewer content survives board pane detach');
+    await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+    await viewer.waitFor({ state: 'detached' });
+    assert.equal(await panel.locator('.wb-top-left').isVisible(), true, 'closing the recovered media viewer reveals the board toolbar');
+
+    await panel.getByRole('button', { name: 'Fit', exact: true }).click();
+    await deselectAll(open);
+    await clickElement(open, detachDocId);
+    const docEditor = page.locator('.doc-editor');
+    await docEditor.locator('.doc-markup-paper').waitFor();
+    await detachAndReturn();
+    assert.equal(await docEditor.getByRole('button', { name: 'Full screen', exact: true }).isVisible(), true, 'doc editor Full screen button survives board pane detach');
+    await docEditor.getByRole('button', { name: 'Close', exact: true }).click();
+    await docEditor.waitFor({ state: 'detached' });
+    assert.equal(await panel.locator('.wb-top-left').isVisible(), true, 'closing the recovered doc editor reveals the board toolbar');
+
+    const leakedFullscreenListeners = await page.evaluate(() => {
+      const tracker = Reflect.get(window, '__viewerFullscreenTracker') as { delta: number } | undefined;
+      return tracker?.delta ?? -1;
+    });
+    assert.equal(leakedFullscreenListeners, 0, 'closing pane viewers disposes all fullscreenchange listeners');
+  } finally {
+    await page.evaluate(() => {
+      const tracker = Reflect.get(window, '__viewerFullscreenTracker') as { add: typeof document.addEventListener; remove: typeof document.removeEventListener } | undefined;
+      if (!tracker) return;
+      document.addEventListener = tracker.add;
+      document.removeEventListener = tracker.remove;
+      Reflect.deleteProperty(window, '__viewerFullscreenTracker');
+    });
+    await controlReplyOf(page, 'whiteboard-op', { boardId, ops: [{ op: 'remove', id: detachCardId }, { op: 'remove', id: detachDocId }] });
+    await controlReplyOf(page, 'remove-session', { id: otherSessionId, discardWork: true });
+  }
 }
 
 export async function verifyRailDrag(page: Page, sessionId: string, projectDirectory: string): Promise<string> {

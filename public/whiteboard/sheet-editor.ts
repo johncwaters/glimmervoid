@@ -13,6 +13,7 @@ interface SheetPaneHost {
   panel: HTMLElement;
   titleId: string;
   close: () => void;
+  isClosed: () => boolean;
   onExternalClose: (handler: () => void) => void;
 }
 
@@ -114,7 +115,8 @@ function relativeLuminanceOf(cssColor: string): number {
 }
 
 function gridThemeFor(styleSource: Element): string {
-  const background = getComputedStyle(styleSource).backgroundColor;
+  const resolvedSource = styleSource.isConnected ? styleSource : document.body;
+  const background = getComputedStyle(resolvedSource).backgroundColor;
   return relativeLuminanceOf(background) < DARK_BACKGROUND_LUMINANCE ? 'darkCompact' : 'compact';
 }
 
@@ -211,7 +213,7 @@ export function openSheetEditor(source: SheetSource, pane: SheetPaneHost): void 
   async function showSheet(media: BoxMedia, sheetIndex: number): Promise<void> {
     latestSheetIndex = sheetIndex;
     const sheetText = await source.readText(media, sheetIndex);
-    if (latestSheetIndex !== sheetIndex || !panel.isConnected) return;
+    if (latestSheetIndex !== sheetIndex || pane.isClosed()) return;
     if (sheetText === null) {
       showStatus(SHEET_UNREAD_TEXT);
       return;
@@ -219,7 +221,7 @@ export function openSheetEditor(source: SheetSource, pane: SheetPaneHost): void 
     const parsed = parseSheetText(sheetText, sheetDelimiterOfMime(media.mime));
     const readOnlyText = media.mime === BOARD_WORKBOOK_MIME ? WORKBOOK_READ_ONLY_TEXT : source.unsaveableText();
     const grid = await createSheetGrid(parsed, readOnlyText !== null, panel);
-    if (latestSheetIndex !== sheetIndex || !panel.isConnected) return;
+    if (latestSheetIndex !== sheetIndex || pane.isClosed()) return;
     grid.addEventListener('afteredit', () => {
       unsavedEditCount += 1;
       isClosePending = false;
