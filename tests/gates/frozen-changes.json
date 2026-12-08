@@ -16,5 +16,11 @@
     "digest": "1457dde998228bec",
     "class": "removal",
     "summary": "the operator asked to remove usage budget notifications as unhelpful; the 50, 75 and 100 percent desktop and Telegram budget alerts and their fired-threshold state are gone, while budget standing and Pause at budget stay"
+  },
+  {
+    "feature": "usage",
+    "digest": "f93ee3d62db1cad4",
+    "class": "performance",
+    "summary": "usage rollups ran an Intl formatToParts for every entry through clock.dayKeyOf, freezing the server for about 500 ms every few seconds; the shared clock now caches day keys, and the scan snapshot ingest digest moves because the scanner imports the clock"
   }
 ]

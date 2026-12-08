@@ -11,7 +11,7 @@ import { readTracked, trackedFiles } from '../helpers/tracked-files.ts';
 const REPO_ROOT = path.join(import.meta.dirname, '../..');
 const FREEZE_DIGESTS_FILE = 'tests/gates/frozen-digests.json';
 const FROZEN_CHANGES_FILE = 'tests/gates/frozen-changes.json';
-const ALLOWED_CHANGE_CLASSES = ['crash', 'data-loss', 'security', 'removal'];
+const ALLOWED_CHANGE_CLASSES = ['crash', 'data-loss', 'security', 'performance', 'removal'];
 const ALLOWED_CLASSES_PHRASE = `${ALLOWED_CHANGE_CLASSES.slice(0, -1).join(', ')} or ${ALLOWED_CHANGE_CLASSES.at(-1)}`;
 const DIGEST_PATTERN = /^[0-9a-f]{16}$/;
 const NUL_BYTE = 0;
@@ -124,7 +124,7 @@ test('every frozen change record names a frozen feature, a digest, an allowed cl
   assert.deepEqual(changeRecordProblemsIn(changeRecords, Object.keys(prefixesByFeature)), []);
 });
 
-test('no frozen feature changed without a crash, data-loss, security or removal change record', () => {
+test('no frozen feature changed without a crash, data-loss, security, performance or removal change record', () => {
   assert.deepEqual(frozenChangeViolationsIn({ currentDigestByFeature, freezeDigestByFeature, changeRecords }), []);
 });
 

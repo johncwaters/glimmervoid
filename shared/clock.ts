@@ -28,9 +28,14 @@ interface ClockOptions {
 }
 
 const MS_PER_SECOND = 1000;
+const DAY_KEY_BUCKET_MS = 15 * 60 * 1000;
+const DAY_KEY_CACHE_LIMIT = 50_000;
+const SYSTEM_TIMEZONE_REFRESH_MS = 60_000;
 const DAY_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const partsFormatterByTimezone = new Map<string, Intl.DateTimeFormat>();
 const styleFormatterByKey = new Map<string, Intl.DateTimeFormat>();
+const dayKeyByBucketByZone = new Map<string, Map<number, string>>();
+let systemTimezoneMemo: { zone: string; resolvedAtMs: number } | null = null;
 
 const LOCALE_STYLE_OPTIONS: Record<Exclude<ClockStyle, 'hour-minute' | 'hour-minute-second'>, { locale: string | undefined; options: Intl.DateTimeFormatOptions }> = {
   'short-time': { locale: undefined, options: { hour: '2-digit', minute: '2-digit' } },
@@ -55,7 +60,11 @@ function isKnownTimezone(candidate: unknown): candidate is string {
 }
 
 function systemTimezone(): string {
-  return new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const nowMs = Date.now();
+  if (systemTimezoneMemo && nowMs - systemTimezoneMemo.resolvedAtMs < SYSTEM_TIMEZONE_REFRESH_MS) return systemTimezoneMemo.zone;
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  systemTimezoneMemo = { zone, resolvedAtMs: nowMs };
+  return zone;
 }
 
 function partsFormatterFor(timezone: string): Intl.DateTimeFormat {
@@ -86,6 +95,27 @@ function wallClockPartsIn(timezone: string, moment: Moment): WallClockParts {
   }
   parts.weekday = weekdayOfDate(parts.year, parts.month, parts.day);
   return parts;
+}
+
+function uncachedDayKeyIn(timezone: string, moment: Moment): string {
+  const parts = wallClockPartsIn(timezone, moment);
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`;
+}
+
+function dayKeyIn(timezone: string, moment: Moment): string {
+  const ms = typeof moment === 'number' ? moment : moment.getTime();
+  if (!Number.isFinite(ms)) return uncachedDayKeyIn(timezone, moment);
+  const bucket = Math.floor(ms / DAY_KEY_BUCKET_MS);
+  const zoneBuckets = dayKeyByBucketByZone.get(timezone) ?? new Map<number, string>();
+  const cached = zoneBuckets.get(bucket);
+  if (cached) return cached;
+  const bucketStartKey = uncachedDayKeyIn(timezone, bucket * DAY_KEY_BUCKET_MS);
+  const bucketEndKey = uncachedDayKeyIn(timezone, (bucket + 1) * DAY_KEY_BUCKET_MS - 1);
+  if (bucketStartKey !== bucketEndKey) return uncachedDayKeyIn(timezone, ms);
+  if (zoneBuckets.size >= DAY_KEY_CACHE_LIMIT) zoneBuckets.clear();
+  zoneBuckets.set(bucket, bucketStartKey);
+  dayKeyByBucketByZone.set(timezone, zoneBuckets);
+  return bucketStartKey;
 }
 
 function styleFormatterFor(timezone: string, style: keyof typeof LOCALE_STYLE_OPTIONS): Intl.DateTimeFormat {
@@ -140,8 +170,7 @@ function createClock(options: ClockOptions): Clock {
   }
 
   function dayKeyOf(moment: Moment, inTimezone?: string): string {
-    const parts = partsOf(moment, inTimezone);
-    return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`;
+    return dayKeyIn(zoneOrOperator(inTimezone), moment);
   }
 
   function startOfDay(ms: number, daysAgo = 0): number {
