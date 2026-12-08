@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.2] - 2026-12-08
+
 ### Removed
 
 - **The Your day tip is gone.** The banner offering Open usage, with lines like "Agents get your fastest answers 12:00 to 15:00", kept appearing after you turned it off, because the setting that hid it had been retired. The tip is now removed rather than given a new switch. The Usage tab is unchanged, and Glimmervoid no longer tracks the prompt and turn times that only this tip used, so it rescans its usage data once after the update.
