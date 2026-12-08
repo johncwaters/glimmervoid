@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - **The Your day tip is gone.** The banner offering Open usage, with lines like "Agents get your fastest answers 12:00 to 15:00", kept appearing after you turned it off, because the setting that hid it had been retired. The tip is now removed rather than given a new switch. The Usage tab is unchanged, and Glimmervoid no longer tracks the prompt and turn times that only this tip used, so it rescans its usage data once after the update.
+- **Boards no longer list connected sessions in their header.** The pills naming each other session connected to a board, and the "no sessions connected" text, took up a row of the header without telling you anything you act on. The board header now holds just the title, when it was last edited and the board menu. The session paired with the board still shows its own disconnect control.
 
 ### Fixed
 

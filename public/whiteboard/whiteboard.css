@@ -272,35 +272,6 @@
   left: 0;
 }
 
-.wb-presence {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.wb-presence-pill {
-  --presence-pill-height: 22px;
-  --presence-pill-padding-inline: 8px;
-  --presence-glyph-size: 10px;
-  --presence-control-size: 16px;
-  --presence-inner-height: calc(var(--presence-pill-height) - 2px);
-  display: inline-flex;
-  align-items: center;
-  gap: max((var(--presence-inner-height) - 1lh) / 2, var(--presence-pill-padding-inline) - (1lh - 1cap) / 2);
-  max-width: 32ch;
-  box-sizing: border-box;
-  height: var(--presence-pill-height);
-  padding-block: 0;
-  padding-inline: calc(var(--presence-pill-padding-inline) + var(--presence-pill-height) / 2 * var(--optical-corner)) calc((var(--presence-inner-height) - var(--presence-control-size)) / 2);
-  border: 1px solid var(--state-running);
-  border-radius: calc(var(--presence-pill-height) / 2);
-  color: var(--state-running);
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.wb-presence-name { overflow: hidden; text-overflow: ellipsis; }
-
 .wb-presence-disconnect {
   display: inline-flex;
   align-items: center;
@@ -320,8 +291,6 @@
 @media (hover: hover) {
   .wb-presence-disconnect:hover { color: var(--text-head); }
 }
-
-.wb-presence-none { color: var(--text-muted); }
 
 .wb-status { margin: 0; }
 
@@ -881,8 +850,6 @@
   flex: 1 1 0;
   min-width: 0;
 }
-
-[data-layout='phone'] .wb-presence { display: none; }
 
 [data-layout='phone'] .wb-top-left > .wb-island-view {
   position: absolute;

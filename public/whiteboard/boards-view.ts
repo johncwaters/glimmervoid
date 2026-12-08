@@ -110,7 +110,6 @@ interface BoardsViewParts {
   boardTitle: HTMLButtonElement;
   boardMeta: HTMLElement;
   boardLink: HTMLButtonElement;
-  presence: HTMLElement;
   host: HTMLElement;
   chrome: HTMLElement;
   canvas: HTMLElement;
@@ -547,24 +546,10 @@ function disconnectControl(sessionName: string, onChoose: () => void): HTMLEleme
   return disconnect;
 }
 
-function presencePill(boardId: string, sessionId: string): HTMLElement {
-  const name = sessionLabel(sessionId);
-  const pill = el('span', 'wb-presence-pill');
-  pill.append(el('span', 'wb-presence-name', name), disconnectControl(name, () => confirmDisconnectSession(boardId, sessionId)));
-  return pill;
-}
-
 function disconnectPairedSession(): void {
   const summary = selectedSummary();
   if (!summary || !pairedSessionId) return;
   confirmDisconnectSession(summary.id, pairedSessionId);
-}
-
-function paintPresence(boardId: string | null, connectedSessionIds: readonly string[]): void {
-  if (!parts) return;
-  const pills = boardId === null ? [] : connectedSessionIds.filter((sessionId) => sessionId !== pairedSessionId).map((sessionId) => presencePill(boardId, sessionId));
-  parts.presence.replaceChildren(...pills);
-  if (connectedSessionIds.length === 0) parts.presence.append(el('span', 'wb-presence-none', 'no sessions connected'));
 }
 
 function queuedForSessionText(summary: BoardSummary | null, sessionId: string): string {
@@ -583,7 +568,6 @@ function paintAgentIslandVisibility(): void {
 function paintPairedSession(): void {
   if (!parts) return;
   const summary = selectedSummary();
-  paintPresence(summary?.id ?? null, summary?.connectedSessionIds ?? []);
   paintAgentIslandVisibility();
   if (!pairedSessionId) return;
   parts.agentIsland.toggleAttribute('data-idle', !hasNewsForPairedSession(summary, pairedSessionId));
@@ -1677,8 +1661,7 @@ export function mountBoardHost(): HTMLElement {
   const boardLink = createPressable('wb-board-link pane-header-subtitle');
   boardLink.addEventListener('click', linkBoardFromDialog);
   boardLink.hidden = true;
-  const presence = el('div', 'wb-presence');
-  const boardIsland = island('wb-island-board', 'Board', boardMenu.menuRoot, boardTitle, boardMeta, boardLink, presence, status.element);
+  const boardIsland = island('wb-island-board', 'Board', boardMenu.menuRoot, boardTitle, boardMeta, boardLink, status.element);
 
   const toolButtons = new Map(TOOLBAR_TOOLS.map((tool) => [tool, toolButton(tool)]));
   const toolGroup = el('div', 'wb-tools');
@@ -1757,7 +1740,7 @@ export function mountBoardHost(): HTMLElement {
   empty.classList.add('wb-empty');
 
   host.replaceChildren(canvas, empty);
-  parts = { boardIsland, boardMenu, boardTitle, boardMeta, boardLink, presence, host, chrome, canvas, empty, emptyText, agentIsland, agentChangeIsland, agentChangeText, queuedForSession, pairedDisconnect, buttons, toolButtons, toolLockButton: lockButton, toolHint, emptyBoardHint, mediaLayer, viewport, world };
+  parts = { boardIsland, boardMenu, boardTitle, boardMeta, boardLink, host, chrome, canvas, empty, emptyText, agentIsland, agentChangeIsland, agentChangeText, queuedForSession, pairedDisconnect, buttons, toolButtons, toolLockButton: lockButton, toolHint, emptyBoardHint, mediaLayer, viewport, world };
   onSessionTick(paintBoardEditedAge);
   const boardRenderer = createBoardRenderer({
     canvas: glCanvas,
