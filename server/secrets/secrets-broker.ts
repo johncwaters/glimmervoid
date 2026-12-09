@@ -68,8 +68,8 @@ function deliveredNote(envFile: string): string {
 
 const NOTE_BY_STATUS: Readonly<Record<NeedStatus, string>> = Object.freeze({
   delivered: deliveredNote('the env file'),
-  pending: "waiting on the operator's approval card in Glimmervoid; ask again later or pass --wait",
-  denied: 'the operator denied it; do not ask again today',
+  pending: "waiting on the operator's card in this session, where they approve it, typing its value there when Glimmervoid's age file lacks it (a 1Password vault gets the item added in 1Password); ask again once they answer, or run glimmervoid need --wait <names> to wait",
+  denied: 'the operator denied it for this project; they lift a denial with Revoke in Settings > Vault, so ask again only once they say they did',
   'no-source': "no password manager is chosen in Glimmervoid yet; the operator was asked to pick one on this session's card, so ask again later",
   failed: 'the password manager could not read it',
 });
