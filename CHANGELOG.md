@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Merge celebrations are back, and a merged pull request no longer vanishes from Your PRs.** Since the watcher started telling Glimmervoid about GitHub changes, a pull request that merged dropped out of Your PRs for up to 15 minutes before coming back as merged, so its merge celebration never queued. Glimmervoid now checks your open and merged pull requests together, so the pull request moves straight to merged and its celebration waits in the trophy tray.
 - **A Claude Code session whose subagents ran background commands shows done as soon as it finishes.** A background command a subagent started, such as a reviewer in a review run, kept a finished session marked working for up to an hour, because Glimmervoid waited for a completion notice that only that subagent ever receives. Glimmervoid now waits only on background commands the session itself started, and still counts a subagent's command as work while it runs.
 
+### Changed
+
+- **One Minimize button on the board beside a session.** Minimize and Turn off boards both closed the pane and were hard to tell apart, so the board pane now has only Minimize. It closes the pane and keeps it closed, even when the agent connects another board, while the agent goes on using its boards. Opening the session's board from its row in the sidebar brings the pane back.
+- **Menus use a three-dot icon, and the board menu sits at the left of the board pane.** The three-line icon looked like a drag handle and landed mid-header beside a session; every menu button now shows three dots, and the board pane's edit time sits next to its Minimize icon.
+
 ## [0.71.3] - 2026-12-09
 
 ### Added
@@ -39,7 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Menus use a three-dot icon, and the board menu sits at the left of the board pane.** The three-line icon looked like a drag handle and landed mid-header beside a session; every menu button now shows three dots, and the board pane's edit time sits next to its Minimize and Turn off boards icons.
 - **Agents explain on the board, in few words.** Ask an agent how something works and it now draws the answer on the board instead of writing it out in chat, with a few words per box. A short reminder goes out with every prompt, so other instructions repeated each turn no longer crowd it out. Chat keeps a one-line answer and a link to the board, shown with the board's name instead of a bare localhost address.
 
 ### Fixed

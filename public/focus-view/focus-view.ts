@@ -261,7 +261,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
-  mountBoardPaneControls(paneLayout.windowOf('board').trailSlot, areBoardPaneControlsShown.read, { onMinimize: minimizeFocusedBoard, onTurnOff: turnOffFocusedBoards });
+  mountBoardPaneControls(paneLayout.windowOf('board').trailSlot, areBoardPaneControlsShown.read, { onMinimize: minimizeFocusedBoardAndKeepClosed });
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();
@@ -487,7 +487,7 @@ function saveBoardsOff(nextBoardsOffSessionIds: ReadonlySet<string>) {
   void updateSettingsAction({ settings: { boardsOffSessions: [...nextBoardsOffSessionIds] } });
 }
 
-function turnOffFocusedBoards() {
+function minimizeFocusedBoardAndKeepClosed() {
   const sessionId = getFocusedSessionId();
   if (!sessionId) return;
   if (!isBoardsOff(sessionId)) saveBoardsOff(new Set([...boardsOffSessionIds, sessionId]));
