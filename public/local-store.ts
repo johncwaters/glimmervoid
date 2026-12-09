@@ -15,39 +15,65 @@ export function setJSON(key: string, value: unknown) {
   }
 }
 
-export function getString(key: string): string {
+function readStringFrom(storage: Storage, key: string): string {
   try {
-    return localStorage.getItem(key) ?? '';
+    return storage.getItem(key) ?? '';
   } catch {
     return '';
   }
 }
 
-export function setString(key: string, value: string): void {
+function writeStringTo(storage: Storage, key: string, value: string): void {
   try {
     if (value === '') {
-      localStorage.removeItem(key);
+      storage.removeItem(key);
       return;
     }
-    localStorage.setItem(key, value);
+    storage.setItem(key, value);
   } catch {
   }
 }
 
-export function removeKeysWithPrefix(prefix: string, shouldKeepKey: (key: string) => boolean): void {
+function removeKeysWithPrefixFrom(storage: Storage, prefix: string, shouldKeepKey: (key: string) => boolean): void {
   try {
     const keysToRemove: string[] = [];
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
       if (key?.startsWith(prefix) && !shouldKeepKey(key)) keysToRemove.push(key);
     }
-    for (const key of keysToRemove) localStorage.removeItem(key);
+    for (const key of keysToRemove) storage.removeItem(key);
   } catch {
   }
+}
+
+export function getString(key: string): string {
+  return readStringFrom(localStorage, key);
+}
+
+export function setString(key: string, value: string): void {
+  writeStringTo(localStorage, key, value);
+}
+
+export function removeKeysWithPrefix(prefix: string, shouldKeepKey: (key: string) => boolean): void {
+  removeKeysWithPrefixFrom(localStorage, prefix, shouldKeepKey);
 }
 
 export function getSessionStorage(): Storage {
   return window.sessionStorage;
+}
+
+export function getSessionString(key: string): string {
+  return typeof sessionStorage === 'undefined' ? '' : readStringFrom(sessionStorage, key);
+}
+
+export function setSessionString(key: string, value: string): void {
+  if (typeof sessionStorage === 'undefined') return;
+  writeStringTo(sessionStorage, key, value);
+}
+
+export function removeSessionKeysWithPrefix(prefix: string, shouldKeepKey: (key: string) => boolean): void {
+  if (typeof sessionStorage === 'undefined') return;
+  removeKeysWithPrefixFrom(sessionStorage, prefix, shouldKeepKey);
 }
 
 export const localStorageBackend: Pick<Storage, 'getItem' | 'setItem'> = {

@@ -19,7 +19,7 @@ import { reportToServerLog } from '../control-ws.ts';
 import { describeDataAttach, FAST_TERMINAL_CLOSE_MS, LOGGED_FAST_CLOSE_COUNTS, SCREEN_RESET } from '#shared/contracts/data-messages.ts';
 import { BRAND_MARK_BRACKETS, BRAND_MARK_VIEWBOX } from '#shared/brand-mark.ts';
 import { createSvgShape } from '../svg-dom.ts';
-import { disposeTerminalNotices, isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
+import { isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
 import { cleanupTerminalInput, handleTerminalInputAck, isInputHeldForWakeCheck, resetTerminalInputInFlight, sendQueuedInput } from './terminal-input.ts';
 
 let nextDataSocketId = 0;
@@ -550,7 +550,6 @@ function closeDataWs(ui: SessionUi, sessionId: string) {
   ui.dataWs = null;
   delete ui._dataWsId;
   cleanupTerminalInput(ui);
-  disposeTerminalNotices(ui);
   clearSnapshotDrain(ui);
   renderScheduler.unregister(sessionId);
   if (closingSocket && closingSocket.readyState <= WebSocket.OPEN) closingSocket.close();

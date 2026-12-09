@@ -10,11 +10,12 @@ import type { Server } from 'node:http';
 import { createBackend } from '../server/backend/backend.ts';
 import { createWsSender } from '../server/ws-sender.ts';
 import { InputAckFrame } from '../shared/contracts/data-messages.ts';
-import { decideInputBufferMode, inputBufferViewModelOf } from '../public/session-card/input-buffer-core.ts';
 import {
   acknowledgeTerminalInput,
   createTerminalInputQueue,
   enqueueTerminalInput,
+  localEchoSequenceFor,
+  prepareRestoredDraftInput,
   renderHeldInputPreview,
   resetInFlightEntries,
   takeUnsentEntries,
@@ -133,22 +134,9 @@ test('held input preview applies backspaces, word deletes, and newlines cleanly'
   assert.equal(preview, 'hello mobile\nnext line');
 });
 
-test('input buffer bar distinguishes holding while offline from post-reload recovery', () => {
-  const holdingMode = decideInputBufferMode({ hasPendingEntries: true, isHoldingVisible: true, recoveredText: '' });
-  assert.equal(holdingMode, 'holding');
-  const holdingView = inputBufferViewModelOf({ mode: holdingMode, previewText: 'typed offline' });
-  assert.equal(holdingView.isVisible, true);
-  assert.equal(holdingView.canSend, false);
-
-  const recoveredMode = decideInputBufferMode({ hasPendingEntries: false, isHoldingVisible: false, recoveredText: 'before reload' });
-  assert.equal(recoveredMode, 'recovered');
-  const recoveredView = inputBufferViewModelOf({ mode: recoveredMode, previewText: 'before reload' });
-  assert.equal(recoveredView.isVisible, true);
-  assert.equal(recoveredView.canSend, true);
-
-  const hiddenMode = decideInputBufferMode({ hasPendingEntries: false, isHoldingVisible: false, recoveredText: '' });
-  assert.equal(hiddenMode, 'hidden');
-  assert.equal(inputBufferViewModelOf({ mode: hiddenMode, previewText: '' }).isVisible, false);
+test('offline local echo dims printable typing, handles backspace and enter, and strips CSI, SS3, and C1 controls', () => {
+  assert.equal(localEchoSequenceFor('hi\x7fo\r\x1b[A\x1bOP\x9d52;c;YQ==\x9c'), '\x1b[2mhi\x1b[22m\b \b\x1b[2mo\x1b[22m\r\n\x1b[2m52;c;YQ==\x1b[22m');
+  assert.equal(prepareRestoredDraftInput('keep typing\nsecond line\r\n\n'), 'keep typing second line');
 });
 
 test('ws-sender preserves both pty-size and input-ack out-of-band frames under backpressure', async () => {

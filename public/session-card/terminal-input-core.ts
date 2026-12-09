@@ -46,10 +46,6 @@ export function resetInFlightEntries(state: TerminalInputQueueState): void {
   for (const entry of state.entries) entry.sentOnSocketId = null;
 }
 
-export function clearTerminalInputQueue(state: TerminalInputQueueState): void {
-  state.entries.length = 0;
-}
-
 function popLastWord(chars: string[]): void {
   while (chars.length > 0 && chars[chars.length - 1] === ' ') chars.pop();
   while (chars.length > 0 && chars[chars.length - 1] !== ' ' && chars[chars.length - 1] !== '\n') chars.pop();
@@ -100,4 +96,62 @@ export function renderHeldInputPreview(entries: readonly Pick<QueuedTerminalInpu
     }
   }
   return chars.join('');
+}
+
+const DIM_ON = '\x1b[2m';
+const DIM_OFF = '\x1b[22m';
+
+export function localEchoSequenceFor(inputBytes: string): string {
+  const parts: string[] = [];
+  let pendingPrintable = '';
+  const flushPrintable = () => {
+    if (pendingPrintable === '') return;
+    parts.push(`${DIM_ON}${pendingPrintable}${DIM_OFF}`);
+    pendingPrintable = '';
+  };
+  let index = 0;
+  while (index < inputBytes.length) {
+    const char = inputBytes[index];
+    if (char === '\x1b') {
+      flushPrintable();
+      const next = inputBytes[index + 1];
+      if (next === '[') {
+        index += 2;
+        while (index < inputBytes.length && !(inputBytes.charCodeAt(index) >= 0x40 && inputBytes.charCodeAt(index) <= 0x7e)) index += 1;
+        index += 1;
+        continue;
+      }
+      if (next === 'O') {
+        index += inputBytes[index + 2] === undefined ? 2 : 3;
+        continue;
+      }
+      index += next === undefined ? 1 : 2;
+      continue;
+    }
+    if (char === '\x7f' || char === '\b') {
+      flushPrintable();
+      parts.push('\b \b');
+      index += 1;
+      continue;
+    }
+    if (char === '\r' || char === '\n') {
+      flushPrintable();
+      parts.push('\r\n');
+      index += char === '\r' && inputBytes[index + 1] === '\n' ? 2 : 1;
+      continue;
+    }
+    const code = char.charCodeAt(0);
+    if ((code >= 0x20 && code < 0x7f) || code >= 0xa0) {
+      pendingPrintable += char;
+    }
+    index += 1;
+  }
+  flushPrintable();
+  return parts.join('');
+}
+
+export function prepareRestoredDraftInput(draftText: string): string {
+  let end = draftText.length;
+  while (end > 0 && (draftText[end - 1] === '\r' || draftText[end - 1] === '\n')) end -= 1;
+  return draftText.slice(0, end).replace(/\r\n|\r|\n/g, ' ');
 }

@@ -353,8 +353,8 @@
   color: var(--text-head);
 }
 
-.session-card:is([data-link="connecting"], [data-state="INITIALIZING"], [data-state="STARTING"]) .terminal-wrap::before,
-.session-card:is([data-link="connecting"], [data-state="INITIALIZING"], [data-state="STARTING"]) .terminal-connecting {
+.session-card:is([data-link="connecting"]:not([data-has-held-input="true"]), [data-state="INITIALIZING"], [data-state="STARTING"]) .terminal-wrap::before,
+.session-card:is([data-link="connecting"]:not([data-has-held-input="true"]), [data-state="INITIALIZING"], [data-state="STARTING"]) .terminal-connecting {
   opacity: 1;
   visibility: visible;
   transition: opacity var(--transition-med) 250ms, visibility 0s linear 250ms;
@@ -399,45 +399,6 @@
   gap: 10px;
   font-size: var(--type-meta);
   color: var(--text-head);
-}
-
-.terminal-input-buffer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 240px;
-  max-width: min(420px, 100%);
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-  pointer-events: auto;
-}
-
-.terminal-input-buffer-status {
-  font-size: var(--type-meta);
-  color: var(--text-muted);
-}
-
-.terminal-input-buffer-preview {
-  margin: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-card);
-  color: var(--text-head);
-  font-family: var(--font-mono);
-  font-size: var(--type-meta);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 96px;
-  overflow-y: auto;
-}
-
-.terminal-input-buffer-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
 }
 
 .terminal-jump-latest {

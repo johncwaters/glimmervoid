@@ -2,7 +2,7 @@ import { normalizeExcludedSprites, normalizeFlyingAnimalsOptions } from './flyin
 import { DEFAULT_SOUND_ID } from './alert-sound-core.ts';
 import type { FocusLayout } from '#shared/contracts/focus-layout.ts';
 import { REVIEWS_TURN_LIMIT_DEFAULT, REVIEWS_TURN_LIMIT_RANGE } from '#shared/settings-ranges.ts';
-import { getJSON, getString, localStorageBackend, removeKeysWithPrefix, setJSON, setString } from './local-store.ts';
+import { getJSON, getSessionString, getString, localStorageBackend, removeKeysWithPrefix, removeSessionKeysWithPrefix, setJSON, setSessionString, setString } from './local-store.ts';
 import { claimKey, claimNotification, isNotificationClaimed } from './notify-dedupe-core.ts';
 import { parseFocusLayout } from './focus-view/pane-layout-core.ts';
 import type { SplitBoardBySession } from './focus-view/roster-groups-core.ts';
@@ -276,13 +276,13 @@ export const pruneChatDrafts = (liveSessionIds: ReadonlySet<string>): void => {
 
 const TERMINAL_DRAFT_KEY_PREFIX = 'glimmervoid-terminal-draft:';
 
-export const getTerminalDraft = (sessionId: string): string => (sessionId ? getString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`) : '');
+export const getTerminalDraft = (sessionId: string): string => (sessionId ? getSessionString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`) : '');
 export const setTerminalDraft = (sessionId: string, text: string): void => {
   if (!sessionId) return;
-  setString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`, text);
+  setSessionString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`, text);
 };
 export const pruneTerminalDrafts = (liveSessionIds: ReadonlySet<string>): void => {
-  removeKeysWithPrefix(TERMINAL_DRAFT_KEY_PREFIX, (key) => liveSessionIds.has(key.slice(TERMINAL_DRAFT_KEY_PREFIX.length)));
+  removeSessionKeysWithPrefix(TERMINAL_DRAFT_KEY_PREFIX, (key) => liveSessionIds.has(key.slice(TERMINAL_DRAFT_KEY_PREFIX.length)));
 };
 
 const STAR_REQUEST_CLAIM_KEY = claimKey('star-hint', 'card');

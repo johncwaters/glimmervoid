@@ -4,15 +4,15 @@ import type { SessionUi } from './card-registry.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { SHELL_AGENT_ID } from './agent-core.ts';
 import { bytesForBackwardDeletion, bytesForSoftKeyboardEdit, isImeProcessingKeydown, isPlainTypedKey, isTypedInputType } from './ime-core.ts';
+import { renderScheduler } from '../render-scheduler.ts';
 import { uploadFilesToSession } from '../session-upload.ts';
 import { getTerminalDraft, setTerminalDraft } from '../ui-prefs.ts';
-import { decideInputBufferMode } from './input-buffer-core.ts';
-import type { InputBufferSnapshot } from './input-buffer-core.ts';
 import {
   acknowledgeTerminalInput,
-  clearTerminalInputQueue,
   createTerminalInputQueue,
   enqueueTerminalInput,
+  localEchoSequenceFor,
+  prepareRestoredDraftInput,
   renderHeldInputPreview,
   resetInFlightEntries,
   takeUnsentEntries,
@@ -25,23 +25,20 @@ const MAX_TERMINAL_INPUT_CHUNK_CHARS = 16384;
 
 const INPUT_ACK_TIMEOUT_MS = 2500;
 
-const HELD_BAR_DELAY_MS = 400;
-
 const TERMINAL_DRAFT_SAVE_DELAY_MS = 250;
 
 const UNSENT_WORD_RESTORE_WINDOW_MS = 60_000;
+
+const HELD_KEYS_TEXT = 'Keys you type now are held and sent once the terminal reconnects.';
 
 const DROPPED_KEYS_TEXT = 'The terminal is still reconnecting and its key buffer is full, so new keys are dropped.';
 
 let isInputHeldForWakeCheck = false;
 
 const ackTimerBySessionUi = new WeakMap<SessionUi, ReturnType<typeof setTimeout>>();
-const heldBarTimerBySessionUi = new WeakMap<SessionUi, ReturnType<typeof setTimeout>>();
 const draftSaveTimerBySessionUi = new WeakMap<SessionUi, ReturnType<typeof setTimeout>>();
 const sessionIdBySessionUi = new WeakMap<SessionUi, string>();
 const recoveredDraftBySessionUi = new WeakMap<SessionUi, string>();
-const holdingVisibleSessionUis = new WeakSet<SessionUi>();
-const bufferListenersBySessionUi = new WeakMap<SessionUi, Set<(snapshot: InputBufferSnapshot) => void>>();
 const dirtyDraftSessionUis = new Set<SessionUi>();
 
 function cancelInputAckTimer(ui: SessionUi): void {
@@ -51,18 +48,32 @@ function cancelInputAckTimer(ui: SessionUi): void {
   ackTimerBySessionUi.delete(ui);
 }
 
-function cancelHeldBarTimer(ui: SessionUi): void {
-  const timerId = heldBarTimerBySessionUi.get(ui);
-  if (timerId === undefined) return;
-  clearTimeout(timerId);
-  heldBarTimerBySessionUi.delete(ui);
-}
-
 function cancelDraftSaveTimer(ui: SessionUi): void {
   const timerId = draftSaveTimerBySessionUi.get(ui);
   if (timerId === undefined) return;
   clearTimeout(timerId);
   draftSaveTimerBySessionUi.delete(ui);
+}
+
+function setHasHeldInput(ui: SessionUi, isHeld: boolean): void {
+  if (isHeld) {
+    ui.card.dataset.hasHeldInput = 'true';
+    return;
+  }
+  delete ui.card.dataset.hasHeldInput;
+}
+
+function echoLocallyIfOffline(ui: SessionUi, inputBytes: string): void {
+  if (ui.dataWs?.readyState === WebSocket.OPEN) return;
+  const sessionId = sessionIdBySessionUi.get(ui);
+  if (!sessionId || !ui.term) return;
+  const sequence = localEchoSequenceFor(inputBytes);
+  if (sequence === '') return;
+  if (renderScheduler.has(sessionId)) {
+    renderScheduler.enqueue(sessionId, sequence);
+    return;
+  }
+  ui.term.write(sequence);
 }
 
 function combinedDraftTextOf(ui: SessionUi): string {
@@ -99,58 +110,9 @@ function flushAllPendingTerminalDrafts(): void {
 
 function cleanupTerminalInput(ui: SessionUi): void {
   cancelInputAckTimer(ui);
-  cancelHeldBarTimer(ui);
   cancelDraftSaveTimer(ui);
-  holdingVisibleSessionUis.delete(ui);
+  setHasHeldInput(ui, false);
   dirtyDraftSessionUis.delete(ui);
-}
-
-function readTerminalInputBufferState(ui: SessionUi): InputBufferSnapshot {
-  const entries = ui._inputQueue?.entries ?? [];
-  const recoveredText = recoveredDraftBySessionUi.get(ui) ?? '';
-  const mode = decideInputBufferMode({
-    hasPendingEntries: entries.length > 0,
-    isHoldingVisible: holdingVisibleSessionUis.has(ui),
-    recoveredText,
-  });
-  if (mode === 'holding') return { mode, previewText: renderHeldInputPreview(entries) };
-  if (mode === 'recovered') return { mode, previewText: recoveredText };
-  return { mode: 'hidden', previewText: '' };
-}
-
-function notifyTerminalInputBuffer(ui: SessionUi): void {
-  const listeners = bufferListenersBySessionUi.get(ui);
-  if (!listeners?.size) return;
-  const snapshot = readTerminalInputBufferState(ui);
-  for (const listener of listeners) listener(snapshot);
-}
-
-function onTerminalInputBufferChange(ui: SessionUi, listener: (snapshot: InputBufferSnapshot) => void): () => void {
-  let listeners = bufferListenersBySessionUi.get(ui);
-  if (!listeners) {
-    listeners = new Set();
-    bufferListenersBySessionUi.set(ui, listeners);
-  }
-  listeners.add(listener);
-  listener(readTerminalInputBufferState(ui));
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function revealHoldingBuffer(ui: SessionUi): void {
-  cancelHeldBarTimer(ui);
-  holdingVisibleSessionUis.add(ui);
-  notifyTerminalInputBuffer(ui);
-}
-
-function scheduleHoldingBufferReveal(ui: SessionUi): void {
-  if (holdingVisibleSessionUis.has(ui) || heldBarTimerBySessionUi.has(ui)) return;
-  heldBarTimerBySessionUi.set(ui, setTimeout(() => {
-    heldBarTimerBySessionUi.delete(ui);
-    if (!ui._inputQueue?.entries.length) return;
-    revealHoldingBuffer(ui);
-  }, HELD_BAR_DELAY_MS));
 }
 
 function scheduleInputAckTimer(ui: SessionUi): void {
@@ -160,7 +122,8 @@ function scheduleInputAckTimer(ui: SessionUi): void {
     const queue = ui._inputQueue;
     if (!queue?.entries.length) return;
     if (ui.dataWs?.readyState !== WebSocket.OPEN) return;
-    revealHoldingBuffer(ui);
+    setHasHeldInput(ui, true);
+    showTerminalNotice(ui, 'keys', 'busy', HELD_KEYS_TEXT);
     persistTerminalDraftNow(ui);
     ui._reconnectDataWs?.();
   }, INPUT_ACK_TIMEOUT_MS));
@@ -173,15 +136,13 @@ function createInputClientId(): string {
 
 function initTerminalInputQueue(ui: SessionUi, sessionId: string): void {
   cancelInputAckTimer(ui);
-  cancelHeldBarTimer(ui);
   cancelDraftSaveTimer(ui);
-  holdingVisibleSessionUis.delete(ui);
+  setHasHeldInput(ui, false);
   sessionIdBySessionUi.set(ui, sessionId);
   dirtyDraftSessionUis.delete(ui);
   ui._inputQueue = createTerminalInputQueue(createInputClientId());
   const savedDraft = getTerminalDraft(sessionId);
   if (savedDraft !== '') recoveredDraftBySessionUi.set(ui, savedDraft);
-  notifyTerminalInputBuffer(ui);
 }
 
 function resetTerminalInputInFlight(ui: SessionUi): void {
@@ -189,7 +150,8 @@ function resetTerminalInputInFlight(ui: SessionUi): void {
   if (!ui._inputQueue) return;
   resetInFlightEntries(ui._inputQueue);
   if (ui._inputQueue.entries.length > 0) {
-    revealHoldingBuffer(ui);
+    setHasHeldInput(ui, true);
+    showTerminalNotice(ui, 'keys', 'busy', HELD_KEYS_TEXT);
     persistTerminalDraftNow(ui);
   }
 }
@@ -200,28 +162,13 @@ function handleTerminalInputAck(ui: SessionUi, ackSeq: number): void {
   acknowledgeTerminalInput(queue, ackSeq);
   cancelInputAckTimer(ui);
   if (queue.entries.length === 0) {
-    cancelHeldBarTimer(ui);
-    holdingVisibleSessionUis.delete(ui);
+    setHasHeldInput(ui, false);
     clearTerminalNotice(ui, 'keys');
     persistTerminalDraftNow(ui);
-    notifyTerminalInputBuffer(ui);
     return;
   }
   persistTerminalDraftNow(ui);
-  notifyTerminalInputBuffer(ui);
   if (ui.dataWs?.readyState === WebSocket.OPEN && !isInputHeldForWakeCheck) scheduleInputAckTimer(ui);
-}
-
-function discardTerminalInputBuffer(ui: SessionUi): void {
-  cancelInputAckTimer(ui);
-  cancelHeldBarTimer(ui);
-  holdingVisibleSessionUis.delete(ui);
-  recoveredDraftBySessionUi.delete(ui);
-  if (ui._inputQueue) clearTerminalInputQueue(ui._inputQueue);
-  ui._resetSoftKeyboardBuffer?.();
-  clearTerminalNotice(ui, 'keys');
-  persistTerminalDraftNow(ui);
-  notifyTerminalInputBuffer(ui);
 }
 
 function splitTerminalInputChunks(text: string): string[] {
@@ -232,26 +179,30 @@ function splitTerminalInputChunks(text: string): string[] {
   return chunks;
 }
 
-function sendRecoveredTerminalDraft(ui: SessionUi): void {
+function enqueueRecoveredDraftIfAny(ui: SessionUi): void {
   const recovered = recoveredDraftBySessionUi.get(ui);
   const queue = ui._inputQueue;
   if (!recovered || !queue) return;
-  const chunks = splitTerminalInputChunks(recovered.replace(/\n/g, '\r'));
-  if (queue.entries.length + chunks.length > INPUT_QUEUE_MAX) {
-    showTerminalNotice(ui, 'keys', 'error', DROPPED_KEYS_TEXT);
+  const restored = prepareRestoredDraftInput(recovered);
+  if (restored === '') {
+    recoveredDraftBySessionUi.delete(ui);
+    persistTerminalDraftNow(ui);
     return;
   }
+  const chunks = splitTerminalInputChunks(restored);
+  if (queue.entries.length + chunks.length > INPUT_QUEUE_MAX) return;
   recoveredDraftBySessionUi.delete(ui);
-  for (const chunk of chunks) sendTerminalInput(ui, chunk);
+  for (const chunk of chunks) enqueueTerminalInput(queue, chunk, INPUT_QUEUE_MAX);
   persistTerminalDraftNow(ui);
-  notifyTerminalInputBuffer(ui);
 }
 
 function sendQueuedInput(ui: SessionUi) {
   const queue = ui._inputQueue;
   const ws = ui.dataWs;
   const socketId = ui._dataWsId;
-  if (isInputHeldForWakeCheck || !queue?.entries.length || ws?.readyState !== WebSocket.OPEN || socketId === undefined) return;
+  if (isInputHeldForWakeCheck || !queue || ws?.readyState !== WebSocket.OPEN || socketId === undefined) return;
+  enqueueRecoveredDraftIfAny(ui);
+  if (!queue.entries.length) return;
   const unsent = takeUnsentEntries(queue, socketId);
   for (const entry of unsent) {
     ws.send(JSON.stringify({ type: 'input', data: entry.bytes, clientId: queue.clientId, seq: entry.seq }));
@@ -263,6 +214,7 @@ function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string 
   if (!ui || inputBytes == null || inputBytes === '') return false;
   const queue = ui._inputQueue;
   if (!queue) return false;
+  enqueueRecoveredDraftIfAny(ui);
   const queued = enqueueTerminalInput(queue, inputBytes, INPUT_QUEUE_MAX);
   if (!queued.accepted) {
     showTerminalNotice(ui, 'keys', 'error', DROPPED_KEYS_TEXT);
@@ -271,12 +223,14 @@ function sendTerminalInput(ui: SessionUi | null | undefined, inputBytes: string 
   const isSocketLive = !isInputHeldForWakeCheck && ui.dataWs?.readyState === WebSocket.OPEN;
   if (isSocketLive) {
     sendQueuedInput(ui);
-    scheduleHoldingBufferReveal(ui);
     scheduleTerminalDraftPersist(ui, false);
-    if (holdingVisibleSessionUis.has(ui)) notifyTerminalInputBuffer(ui);
     return true;
   }
-  revealHoldingBuffer(ui);
+  if (ui.dataWs?.readyState !== WebSocket.OPEN) {
+    setHasHeldInput(ui, true);
+    showTerminalNotice(ui, 'keys', 'busy', HELD_KEYS_TEXT);
+    echoLocallyIfOffline(ui, inputBytes);
+  }
   scheduleTerminalDraftPersist(ui, true);
   return true;
 }
@@ -448,15 +402,12 @@ function setInputHeldForWakeCheck(next: boolean): void {
 
 export {
   cleanupTerminalInput,
-  discardTerminalInputBuffer,
   flushAllPendingTerminalDrafts,
   handleTerminalInputAck,
   initTerminalInputQueue,
   isInputHeldForWakeCheck,
-  onTerminalInputBufferChange,
   resetTerminalInputInFlight,
   sendQueuedInput,
-  sendRecoveredTerminalDraft,
   sendTerminalInput,
   setInputHeldForWakeCheck,
   wireFileTransfer,
