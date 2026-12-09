@@ -3,7 +3,10 @@ import { createActionStatus } from '../action-status.ts';
 import type { ActionStatus, ActionStatusTone } from '../action-status.ts';
 import type { SessionUi } from './card-registry.ts';
 import { el, writeClipboardText } from '../dom-helpers.ts';
+import { createSyncedSignal } from '../ui/store-signal.ts';
 import { button } from '../ui/button.ts';
+import type { InputBufferSnapshot } from './input-buffer-core.ts';
+import { mountInputBufferBar } from './InputBufferBar.tsx';
 
 type TerminalNoticeKind = 'keys' | 'clipboard';
 
@@ -14,6 +17,7 @@ interface TerminalNotices {
   clipboardPrompt: HTMLElement;
   pendingClipboardText: string | null;
   jumpToLatest: HTMLElement;
+  disposeBufferBar: () => void;
 }
 
 const terminalNoticesBySessionUi = new WeakMap<SessionUi, TerminalNotices>();
@@ -105,7 +109,13 @@ function copyOfferedClipboardText(ui: SessionUi) {
   copyTextToClipboard(ui, text, 'osc52 write', 'Copied to the clipboard.');
 }
 
-function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Terminal) {
+interface TerminalNoticeBufferCallbacks {
+  subscribe: (listener: (snapshot: InputBufferSnapshot) => void) => () => void;
+  discard: () => void;
+  sendRecovered: () => void;
+}
+
+function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Terminal, bufferCallbacks: TerminalNoticeBufferCallbacks) {
   const status = createActionStatus('terminal-notice');
   const clipboardPrompt = el('div', 'terminal-clipboard-prompt');
   clipboardPrompt.hidden = true;
@@ -113,6 +123,18 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   clipboardPrompt.append(el('span', 'terminal-clipboard-prompt-text', CLIPBOARD_PROMPT_TEXT), copyButton);
   const noticeStack = el('div', 'terminal-notices');
   noticeStack.append(clipboardPrompt, status.element);
+  const bufferSignal = createSyncedSignal<InputBufferSnapshot>({ mode: 'hidden', previewText: '' });
+  const unsubscribeBuffer = bufferCallbacks.subscribe((snapshot) => bufferSignal.update(snapshot));
+  const disposeIsland = mountInputBufferBar(noticeStack, {
+    readSnapshot: bufferSignal.read,
+    onCopy: (text) => copyTextToClipboard(ui, text, 'held input', 'Copied held text to the clipboard.'),
+    onDiscard: bufferCallbacks.discard,
+    onSend: bufferCallbacks.sendRecovered,
+  });
+  const disposeBufferBar = () => {
+    unsubscribeBuffer();
+    disposeIsland();
+  };
 
   const jumpToLatest = el('div', 'terminal-jump-latest');
   jumpToLatest.hidden = true;
@@ -126,7 +148,15 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   dropZone.append(el('span', 'terminal-drop-zone-label', 'Drop to upload to this session'));
 
   termWrap.append(noticeStack, jumpToLatest, dropZone);
-  terminalNoticesBySessionUi.set(ui, { status, shownKind: null, clearTimerId: null, clipboardPrompt, pendingClipboardText: null, jumpToLatest });
+  terminalNoticesBySessionUi.set(ui, { status, shownKind: null, clearTimerId: null, clipboardPrompt, pendingClipboardText: null, jumpToLatest, disposeBufferBar });
 }
 
-export { buildTerminalNotices, clearTerminalNotice, copyTextToClipboard, decodeOsc52Payload, isScrolledAwayFromLatest, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure, showTerminalNotice };
+function disposeTerminalNotices(ui: SessionUi): void {
+  const notices = terminalNoticesBySessionUi.get(ui);
+  if (!notices) return;
+  if (notices.clearTimerId !== null) clearTimeout(notices.clearTimerId);
+  notices.disposeBufferBar();
+  terminalNoticesBySessionUi.delete(ui);
+}
+
+export { buildTerminalNotices, clearTerminalNotice, copyTextToClipboard, decodeOsc52Payload, disposeTerminalNotices, isScrolledAwayFromLatest, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure, showTerminalNotice };

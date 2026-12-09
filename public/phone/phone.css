@@ -407,3 +407,17 @@ html[data-layout="phone"] .phone-shell[data-keyboard="open"] :is(.phone-nav, .ph
   display: inline-block;
   letter-spacing: 0;
 }
+
+html[data-layout="phone"] .terminal-notices {
+  top: auto;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  max-width: none;
+  align-items: stretch;
+}
+
+html[data-layout="phone"] .terminal-input-buffer {
+  min-width: 0;
+  max-width: none;
+}

@@ -56,7 +56,7 @@ interface WsSender {
   resumeOutput(input: ResumeOutputInput): void;
   markInputFlush(): void;
   sendImmediate(payload: string, rewindToOffset: number): boolean;
-  sendOutOfBand(payload: string | Uint8Array): boolean;
+  sendOutOfBand(payload: string | Uint8Array, kind?: string): boolean;
   sendDroppable(payload: string | Uint8Array): boolean;
   destroy(): void;
 }
@@ -82,7 +82,7 @@ function createWsSender(ws: WsSenderSocket, opts: WsSenderOptions = {}): WsSende
   const initialOffset = opts.startOffset || 0;
   let sentOffset = initialOffset;
   let desynced = false;
-  let refusedOutOfBand: string | Uint8Array | null = null;
+  const refusedOutOfBandByKind = new Map<string, string | Uint8Array>();
   let outputMode: 'streaming' | 'paused' | 'paused-snapshot-owed' = opts.isStartedPaused === true ? 'paused-snapshot-owed' : 'streaming';
   let heldAttachSnapshot = opts.heldAttachSnapshot ?? null;
   let pendingResetSnapshotReader: (() => ScreenSnapshotForResume) | null = null;
@@ -114,11 +114,11 @@ function createWsSender(ws: WsSenderSocket, opts: WsSenderOptions = {}): WsSende
   }
 
   function flushRefusedOutOfBand(): void {
-    if (refusedOutOfBand === null || destroyed || !isOpen()) return;
+    if (refusedOutOfBandByKind.size === 0 || destroyed || !isOpen()) return;
     if (desynced || sendBuffer.length > 0 || overHighWater()) return;
-    const payload = refusedOutOfBand;
-    refusedOutOfBand = null;
-    ws.send(payload);
+    const pendingPayloads = [...refusedOutOfBandByKind.values()];
+    refusedOutOfBandByKind.clear();
+    for (const payload of pendingPayloads) ws.send(payload);
   }
 
   function maybeBackfill(): void {
@@ -213,12 +213,12 @@ function createWsSender(ws: WsSenderSocket, opts: WsSenderOptions = {}): WsSende
     return true;
   }
 
-  function sendOutOfBand(payload: string | Uint8Array): boolean {
+  function sendOutOfBand(payload: string | Uint8Array, kind = 'default'): boolean {
     if (destroyed || !isOpen()) return false;
     flushSend();
     if (destroyed || !isOpen()) return false;
     if (desynced || sendBuffer.length > 0 || overHighWater()) {
-      refusedOutOfBand = payload;
+      refusedOutOfBandByKind.set(kind, payload);
       armStallClose();
       return false;
     }
@@ -228,7 +228,7 @@ function createWsSender(ws: WsSenderSocket, opts: WsSenderOptions = {}): WsSende
 
   function sendDroppable(payload: string | Uint8Array): boolean {
     if (destroyed || !isOpen()) return false;
-    if (refusedOutOfBand !== null || desynced || sendBuffer.length > 0 || overHighWater()) return false;
+    if (refusedOutOfBandByKind.size > 0 || desynced || sendBuffer.length > 0 || overHighWater()) return false;
     ws.send(payload);
     return true;
   }
@@ -298,7 +298,7 @@ function createWsSender(ws: WsSenderSocket, opts: WsSenderOptions = {}): WsSende
   function destroy(): void {
     destroyed = true;
     clearStall();
-    refusedOutOfBand = null;
+    refusedOutOfBandByKind.clear();
     heldAttachSnapshot = null;
     pendingResetSnapshotReader = null;
     sendBuffer = '';

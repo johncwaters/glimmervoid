@@ -19,8 +19,10 @@ import { reportToServerLog } from '../control-ws.ts';
 import { describeDataAttach, FAST_TERMINAL_CLOSE_MS, LOGGED_FAST_CLOSE_COUNTS, SCREEN_RESET } from '#shared/contracts/data-messages.ts';
 import { BRAND_MARK_BRACKETS, BRAND_MARK_VIEWBOX } from '#shared/brand-mark.ts';
 import { createSvgShape } from '../svg-dom.ts';
-import { isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
-import { isInputHeldForWakeCheck, sendQueuedInput } from './terminal-input.ts';
+import { disposeTerminalNotices, isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
+import { cleanupTerminalInput, handleTerminalInputAck, isInputHeldForWakeCheck, resetTerminalInputInFlight, sendQueuedInput } from './terminal-input.ts';
+
+let nextDataSocketId = 0;
 
 const deepHistoryLinesFromBottomBySessionUi = new WeakMap<SessionUi, number>();
 
@@ -232,6 +234,8 @@ function detachDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   clearSnapshotDrain(ui);
   renderScheduler.unregister(sessionId);
   ui.dataWs = null;
+  delete ui._dataWsId;
+  resetTerminalInputInFlight(ui);
   refreshTerminalLink(ui);
   ui._resetGridClaim?.();
 }
@@ -427,6 +431,10 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
       noteSessionOutput(ui);
       return;
     }
+    if (frame.kind === 'input-ack') {
+      handleTerminalInputAck(ui, frame.seq);
+      return;
+    }
     if (frame.kind === 'attach-size') {
       isAwaitingSnapshotScroll = linesFromBottomToRestore !== undefined;
       if (!isDeepAttach) sessionUisWithDeepHistory.delete(ui);
@@ -479,7 +487,10 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   const handleOpen = () => {
     clearTimeout(handshakeTimer);
     if (handshakeRace.adopt(ws) === null) return;
+    nextDataSocketId += 1;
     ui.dataWs = ws;
+    ui._dataWsId = nextDataSocketId;
+    ui._reconnectDataWs = () => reconnectDataWs(sessionId);
     hasEverOpened = true;
     socketLife.openedAtMs = performance.now();
     if (isAttachedFlowing) noteWakeMark('terminal-opened');
@@ -537,6 +548,9 @@ function closeDataWs(ui: SessionUi, sessionId: string) {
   handshakeRaceOf(ui).closeAll();
   const closingSocket = ui.dataWs;
   ui.dataWs = null;
+  delete ui._dataWsId;
+  cleanupTerminalInput(ui);
+  disposeTerminalNotices(ui);
   clearSnapshotDrain(ui);
   renderScheduler.unregister(sessionId);
   if (closingSocket && closingSocket.readyState <= WebSocket.OPEN) closingSocket.close();

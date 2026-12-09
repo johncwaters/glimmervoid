@@ -66,6 +66,7 @@ type DataFrameDecision =
   | { kind: 'size'; cols: number; rows: number; seq: number }
   | { kind: 'bytes'; data: string }
   | { kind: 'beat' }
+  | { kind: 'input-ack'; seq: number }
   | { kind: 'stale' }
   | { kind: 'ignored' };
 
@@ -184,6 +185,7 @@ export function readDataFrame(frame: unknown, state: DataFrameState): DataFrameD
   const serverFrame = serverFrameOrNull(frame);
   if (!serverFrame) return { kind: 'ignored' };
   if (serverFrame.type === 'output-beat') return { kind: 'beat' };
+  if (serverFrame.type === 'input-ack') return { kind: 'input-ack', seq: serverFrame.seq };
   if (!state.hasSeenSize) return { kind: 'attach-size', cols: serverFrame.cols, rows: serverFrame.rows, seq: serverFrame.seq };
   if (serverFrame.seq <= state.lastSeq) return { kind: 'stale' };
   return { kind: 'size', cols: serverFrame.cols, rows: serverFrame.rows, seq: serverFrame.seq };

@@ -3,6 +3,7 @@ import type { WebglAddon } from '@xterm/addon-webgl';
 import type { Terminal } from '@xterm/xterm';
 import type { AttentionOwner, ParentLink, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import type { TerminalGrid } from './grid-core.ts';
+import type { TerminalInputQueueState } from './terminal-input-core.ts';
 import type { DebugOverlayHandle } from './DebugOverlay.tsx';
 import type { SessionAccountChip } from './SessionAccount.tsx';
 import type { SessionMenuHandle } from './SessionMenu.tsx';
@@ -58,7 +59,9 @@ export interface SessionUi {
   _lastOutputAt?: number;
 
   _dataWsRetryAttempt?: number;
-  _inputQueue?: string[];
+  _dataWsId?: number;
+  _inputQueue?: TerminalInputQueueState;
+  _reconnectDataWs?: () => void;
   _syncGrid?: (options?: { isActivationEdge?: boolean }) => void;
   _resetGridClaim?: () => void;
   _retryOwedGridClaim?: () => void;

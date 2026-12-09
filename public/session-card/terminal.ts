@@ -6,7 +6,7 @@ import { showSessionActionFailure } from './card-actions.ts';
 import { reacquireWebglIfStale } from './webgl-pool.ts';
 import { loadXtermRuntime, readLoadedXtermRuntime } from './xterm-runtime.ts';
 import type { XtermRuntime } from './xterm-runtime.ts';
-import { sendQueuedInput, sendTerminalInput, setInputHeldForWakeCheck, wireFileTransfer } from './terminal-input.ts';
+import { initTerminalInputQueue, sendQueuedInput, sendTerminalInput, setInputHeldForWakeCheck, wireFileTransfer } from './terminal-input.ts';
 import { connectDataWs, ensureConnectingOverlay, isStillCurrentAndDetached, refreshTerminalLink, requestDeepHistoryAtTop, sessionUisAwaitingXterm, syncTerminalOutputFlow } from './terminal-data-socket.ts';
 import { setupTerminal } from './terminal-setup.ts';
 
@@ -24,7 +24,7 @@ function releaseHeldTerminalInput() {
 }
 
 function wireTerminalIO(ui: SessionUi, sessionId: string) {
-  ui._inputQueue = [];
+  initTerminalInputQueue(ui, sessionId);
 
   const term = ui.term;
   if (!term) return;

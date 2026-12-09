@@ -9,7 +9,12 @@ const viewerCols = z.number().int().min(VIEWER_MIN_COLS).max(VIEWER_MAX_COLS);
 const viewerRows = z.number().int().min(VIEWER_MIN_ROWS).max(VIEWER_MAX_ROWS);
 
 export const DataClientMessage = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('input'), data: z.string() }),
+  z.object({
+    type: z.literal('input'),
+    data: z.string(),
+    clientId: z.string().min(1).max(64).optional(),
+    seq: z.number().int().positive().optional(),
+  }),
   z.object({ type: z.literal('claim'), cols: viewerCols, rows: viewerRows }),
   z.object({ type: z.literal('unview') }),
   z.object({ type: z.literal('pause-output') }),
@@ -30,7 +35,13 @@ export const OUTPUT_BEAT_INTERVAL_MS = 320;
 export const OutputBeatFrame = z.object({ type: z.literal('output-beat') });
 export type OutputBeatFrame = z.infer<typeof OutputBeatFrame>;
 
-const DataServerFrame = z.discriminatedUnion('type', [PtySizeFrame, OutputBeatFrame]);
+export const InputAckFrame = z.object({
+  type: z.literal('input-ack'),
+  seq: z.number().int().positive(),
+});
+export type InputAckFrame = z.infer<typeof InputAckFrame>;
+
+const DataServerFrame = z.discriminatedUnion('type', [PtySizeFrame, OutputBeatFrame, InputAckFrame]);
 type DataServerFrame = z.infer<typeof DataServerFrame>;
 
 export const DATA_ATTACH_HISTORY_PARAM = 'history';

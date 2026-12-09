@@ -27,6 +27,7 @@ import { forgetReview, refreshReview } from '../review/review-store.ts';
 import { getSelectedId, setSelectedId } from '../review/selection.ts';
 import { markStatusDirty, setStatusPainter } from '../status-paint.ts';
 import { setTraceSessions } from '../trace-store.ts';
+import { pruneTerminalDrafts, setTerminalDraft } from '../ui-prefs.ts';
 import { showBoardSessionFeed } from '../whiteboard/board-session-feed.ts';
 import { watchCollection } from '../state/define-collection.ts';
 import sessionsCollection, { onSessionsServerMessage } from '../state/collections/sessions.ts';
@@ -225,6 +226,7 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     noteServerBuild(msg.serverBuild);
     handleSnapshot(msg.sessions);
     applyChatSnapshot(msg.sessions);
+    pruneTerminalDrafts(new Set(msg.sessions.map((row) => row.id)));
     resetSessionModelSelections(msg.sessions);
     return;
   }
@@ -254,6 +256,7 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     refreshFavicon(attentionTally.counts);
     refreshRosterAndAttentionSurfaces();
     forgetChatDraft(msg.id);
+    setTerminalDraft(msg.id, '');
     syncTraceSessionsFromCards();
     return;
   }

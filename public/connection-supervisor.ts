@@ -6,7 +6,9 @@ import type { Outage } from './reconnect-report-core.ts';
 import { offlinePageKind } from './offline-page-kind-core.ts';
 import { reportTerminalColors } from './terminal-color-report.ts';
 import { startWakeTimeline, noteWakeMark, noteNetworkMark } from './wake-timeline.ts';
+import { flushPendingChatDrafts } from './chat/chat-session-state.ts';
 import { holdTerminalInputDuringWakeCheck, releaseHeldTerminalInput } from './session-card/terminal.ts';
+import { flushAllPendingTerminalDrafts } from './session-card/terminal-input.ts';
 import { closeEveryTerminalUntilShown, reconnectShownTerminals } from './session-card/terminal-data-socket.ts';
 import { clock } from '#shared/clock.ts';
 import { DOORMAN_WAKE_POLL_HEADER, DoormanWakeStatus } from '#shared/contracts/doorman.ts';
@@ -132,6 +134,8 @@ function dispatchConnectionEvent(event: ConnectionEvent) {
 
 function noteVisibilityChange() {
   if (document.visibilityState !== 'visible') {
+    flushAllPendingTerminalDrafts();
+    flushPendingChatDrafts();
     hiddenSinceMs = clock.nowMs();
     dispatchConnectionEvent({ kind: 'hidden' });
     return;
@@ -180,6 +184,8 @@ export function superviseConnection() {
   document.addEventListener('freeze', () => dispatchConnectionEvent({ kind: 'frozen' }));
   document.addEventListener('resume', noteResume);
   window.addEventListener('pagehide', (event) => {
+    flushAllPendingTerminalDrafts();
+    flushPendingChatDrafts();
     if (event.persisted) dispatchConnectionEvent({ kind: 'frozen' });
   });
   window.addEventListener('pageshow', (event) => {

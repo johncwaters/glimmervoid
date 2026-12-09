@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import {
   DataClientMessage,
+  InputAckFrame,
   PtySizeFrame,
   VIEWER_MAX_COLS,
   VIEWER_MAX_ROWS,
@@ -29,11 +30,19 @@ test('input carries no length cap, so the operator-facing paste error still spea
   assert.equal(parsed.success, true);
 });
 
-test('the pty-size and output-beat frames are the only structured server-to-client shapes', () => {
+test('input accepts optional clientId and positive seq for ack and dedupe', () => {
+  assert.equal(DataClientMessage.safeParse({ type: 'input', data: 'hi', clientId: 'c1', seq: 1 }).success, true);
+  assert.equal(DataClientMessage.safeParse({ type: 'input', data: 'hi', clientId: 'c1', seq: 0 }).success, false);
+  assert.equal(DataClientMessage.safeParse({ type: 'input', data: 'hi', clientId: '', seq: 1 }).success, false);
+});
+
+test('the pty-size, output-beat, and input-ack frames are the structured server-to-client shapes', () => {
   assert.equal(PtySizeFrame.safeParse({ type: 'pty-size', cols: 80, rows: 24, seq: 0 }).success, true);
   assert.equal(PtySizeFrame.safeParse({ type: 'pty-size', cols: 80, rows: 24, seq: -1 }).success, false);
   assert.equal(PtySizeFrame.safeParse({ type: 'pty-size', cols: 80, rows: 24 }).success, false);
   assert.equal(PtySizeFrame.safeParse({ type: 'size', cols: 80, rows: 24, seq: 1 }).success, false);
+  assert.equal(InputAckFrame.safeParse({ type: 'input-ack', seq: 1 }).success, true);
+  assert.equal(InputAckFrame.safeParse({ type: 'input-ack', seq: 0 }).success, false);
 });
 
 test('parseDataServerFrame decodes both directions of the wire contract the same way', () => {
@@ -46,6 +55,8 @@ test('parseDataServerFrame decodes both directions of the wire contract the same
     { type: 'pty-size', cols: 80, rows: 24, seq: 3 },
   );
   assert.deepEqual(parseDataServerFrame('{"type":"output-beat"}'), { type: 'output-beat' });
+  assert.deepEqual(parseDataServerFrame('{"type":"input-ack","seq":4}'), { type: 'input-ack', seq: 4 });
+  assert.equal(parseDataServerFrame('{"type":"input-ack","seq":0}'), null);
 });
 
 test('only explicit flags on the attach URL ask for deep history or paused output', () => {

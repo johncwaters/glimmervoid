@@ -6,8 +6,9 @@ import type { ScreenSnapshot } from '../../session/session-output.ts';
 import type { Session } from '../../session/sessions.ts';
 import { CONTROL_FRAME_MAX_BYTES } from '../../shared/contracts/control-messages.ts';
 import { describeDataAttach, FAST_TERMINAL_CLOSE_MS, LOGGED_FAST_CLOSE_COUNTS, OUTPUT_BEAT_INTERVAL_MS, parseDataAttach, parseDataClientMessage } from '../../shared/contracts/data-messages.ts';
-import type { OutputBeatFrame } from '../../shared/contracts/data-messages.ts';
-import type { PtySizeFrame } from '../../shared/contracts/data-messages.ts';
+import type { InputAckFrame, OutputBeatFrame, PtySizeFrame } from '../../shared/contracts/data-messages.ts';
+import { createTerminalInputDeduper } from '../core/terminal-input-dedupe-core.ts';
+import type { TerminalInputDeduper } from '../core/terminal-input-dedupe-core.ts';
 import { createReplayLog } from '../core/control-replay-core.ts';
 import type { ControlMessageRecord, ReplayLog } from '../core/control-replay-core.ts';
 import { attachControlSeq, sendStampedControlFrame } from '../control/control-seq.ts';
@@ -105,7 +106,12 @@ function sendControlFrame(client: WebSocket, payload: string, type: string, seq:
 
 function sendPtySizeFrame(sender: WsSender, size: { cols: number; rows: number; seq: number }): void {
   const frame: PtySizeFrame = { type: 'pty-size', cols: size.cols, rows: size.rows, seq: size.seq };
-  sender.sendOutOfBand(Buffer.from(JSON.stringify(frame), 'utf8'));
+  sender.sendOutOfBand(Buffer.from(JSON.stringify(frame), 'utf8'), 'pty-size');
+}
+
+function sendInputAckFrame(sender: WsSender, seq: number): void {
+  const frame: InputAckFrame = { type: 'input-ack', seq };
+  sender.sendOutOfBand(Buffer.from(JSON.stringify(frame), 'utf8'), 'input-ack');
 }
 
 const OUTPUT_BEAT_FRAME = Buffer.from(JSON.stringify({ type: 'output-beat' } satisfies OutputBeatFrame), 'utf8');
@@ -208,7 +214,18 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     return [...controlWss.clients].some((client) => client.readyState === 1);
   }
 
+  const sessionInputDeduperById = new Map<string, TerminalInputDeduper>();
+
+  function inputDeduperFor(sessionId: string): TerminalInputDeduper {
+    const existing = sessionInputDeduperById.get(sessionId);
+    if (existing) return existing;
+    const created = createTerminalInputDeduper();
+    sessionInputDeduperById.set(sessionId, created);
+    return created;
+  }
+
   function closeSessionDataClients(sessionId: string): void {
+    sessionInputDeduperById.delete(sessionId);
     const clients = sessionDataClients.get(sessionId);
     if (!clients) return;
     const hadOpenViewer = hasOpenSessionViewer(viewerStatesOf(clients));
@@ -388,11 +405,19 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
             message: 'Paste too large - try pasting smaller chunks',
             timestamp: clock.nowMs(),
           });
+          if (message.seq !== undefined) sendInputAckFrame(sender, message.seq);
           return;
+        }
+        if (message.clientId !== undefined && message.seq !== undefined) {
+          if (!inputDeduperFor(activeSessionId).accept(message.clientId, message.seq)) {
+            sendInputAckFrame(sender, message.seq);
+            return;
+          }
         }
         session.write(message.data);
         sender.markInputFlush();
         session.noteOperatorInput(message.data);
+        if (message.seq !== undefined) sendInputAckFrame(sender, message.seq);
         return;
       }
       if (message.type === 'claim') {

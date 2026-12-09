@@ -13,7 +13,7 @@ import { wireTouchScroll } from './touch-scroll.ts';
 import { reacquireWebglIfStale, releaseWebgl, tryLoadWebGL } from './webgl-pool.ts';
 import type { XtermRuntime } from './xterm-runtime.ts';
 import { buildTerminalNotices, copyTextToClipboard, decodeOsc52Payload, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure } from './terminal-notices.ts';
-import { sendTerminalInput, wireSoftKeyboardInput } from './terminal-input.ts';
+import { discardTerminalInputBuffer, onTerminalInputBufferChange, sendRecoveredTerminalDraft, sendTerminalInput, wireSoftKeyboardInput } from './terminal-input.ts';
 import { ensureConnectingOverlay, isSnapshotDraining } from './terminal-data-socket.ts';
 
 function isDashboardShortcutInActiveView(ev: KeyboardEvent) {
@@ -66,7 +66,11 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
   term.unicode.activeVersion = '11';
   ensureConnectingOverlay(termWrap);
   term.open(termWrap);
-  buildTerminalNotices(termWrap, ui, term);
+  buildTerminalNotices(termWrap, ui, term, {
+    subscribe: (listener) => onTerminalInputBufferChange(ui, listener),
+    discard: () => discardTerminalInputBuffer(ui),
+    sendRecovered: () => sendRecoveredTerminalDraft(ui),
+  });
   const linkPopup = createTerminalLinkPopup(term, ui);
   term.options.linkHandler = osc8LinkHandler(term, linkPopup);
   registerUrlLinkProvider(term, linkPopup);

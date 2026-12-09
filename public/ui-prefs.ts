@@ -274,6 +274,17 @@ export const pruneChatDrafts = (liveSessionIds: ReadonlySet<string>): void => {
   removeKeysWithPrefix(CHAT_DRAFT_KEY_PREFIX, (key) => liveSessionIds.has(key.slice(CHAT_DRAFT_KEY_PREFIX.length)));
 };
 
+const TERMINAL_DRAFT_KEY_PREFIX = 'glimmervoid-terminal-draft:';
+
+export const getTerminalDraft = (sessionId: string): string => (sessionId ? getString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`) : '');
+export const setTerminalDraft = (sessionId: string, text: string): void => {
+  if (!sessionId) return;
+  setString(`${TERMINAL_DRAFT_KEY_PREFIX}${sessionId}`, text);
+};
+export const pruneTerminalDrafts = (liveSessionIds: ReadonlySet<string>): void => {
+  removeKeysWithPrefix(TERMINAL_DRAFT_KEY_PREFIX, (key) => liveSessionIds.has(key.slice(TERMINAL_DRAFT_KEY_PREFIX.length)));
+};
+
 const STAR_REQUEST_CLAIM_KEY = claimKey('star-hint', 'card');
 export const isStarRequestClaimed = (now: number) => isNotificationClaimed(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
 export const claimStarRequest = (now: number) => claimNotification(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);

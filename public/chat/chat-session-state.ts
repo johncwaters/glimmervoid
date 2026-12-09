@@ -26,7 +26,7 @@ function clearPendingDraftSave(sessionId: string): void {
   pendingDraftBySessionId.delete(sessionId);
 }
 
-function flushPendingChatDrafts(): void {
+export function flushPendingChatDrafts(): void {
   for (const [sessionId, pending] of pendingDraftBySessionId) {
     clearTimeout(pending.timer);
     setChatDraft(sessionId, pending.text);
