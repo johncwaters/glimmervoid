@@ -689,19 +689,19 @@ async function connectSessionToBoardTitled(page: Page, sessionId: string, title:
 
 const BOARDS_OFF_LATER_BOARD_TITLE = 'Board connected while boards are off';
 
-async function probeMinimizeBoard(page: Page, realSessionId: string, createBoard: (title: string) => Promise<void>, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
+async function probeHideBoard(page: Page, realSessionId: string, createBoard: (title: string) => Promise<void>, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
   await page.locator(pillSelector(realSessionId)).click();
-  const minimize = page.locator('.pane-group[data-pane="board"] [data-action="minimize-session-board"]');
-  await minimize.waitFor();
-  assert.equal(await page.locator('.pane-group[data-pane="board"] .pane-trail button').count(), 1, 'the board pane header has one Minimize control');
+  const hide = page.locator('.pane-group[data-pane="board"] [data-action="hide-session-board"]');
+  await hide.waitFor();
+  assert.equal(await page.locator('.pane-group[data-pane="board"] .pane-trail button').count(), 1, 'the board pane header has one Hide board control');
   const boardIdsBefore = await connectedBoardIdsOf(page, realSessionId);
-  await minimize.click();
+  await hide.click();
   await page.waitForTimeout(SETTLE_MS);
-  await shot('board-minimized');
-  const boardsOffAfterMinimize = await readBoardsOffSessions(page);
-  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'Minimize closes the board pane beside the session');
-  assert.deepEqual(await connectedBoardIdsOf(page, realSessionId), boardIdsBefore, 'Minimize keeps the board connected to the session');
-  assert.ok(boardsOffAfterMinimize.includes(realSessionId), 'Minimize saves the session in boardsOffSessions');
+  await shot('board-hidden');
+  const boardsOffAfterHide = await readBoardsOffSessions(page);
+  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'Hide board closes the board pane beside the session');
+  assert.deepEqual(await connectedBoardIdsOf(page, realSessionId), boardIdsBefore, 'Hide board keeps the board connected to the session');
+  assert.ok(boardsOffAfterHide.includes(realSessionId), 'Hide board saves the session in boardsOffSessions');
   await createBoard(BOARDS_OFF_LATER_BOARD_TITLE);
   await connectSessionToBoardTitled(page, realSessionId, BOARDS_OFF_LATER_BOARD_TITLE);
   await page.waitForTimeout(SETTLE_MS * 2);
@@ -717,7 +717,7 @@ async function probeMinimizeBoard(page: Page, realSessionId: string, createBoard
   const boardsOffAfterReopen = await readBoardsOffSessions(page);
   assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count() > 0, true, 'opening the board from the session row puts the pane back');
   assert.equal(boardsOffAfterReopen.includes(realSessionId), false, 'opening the board from the session row turns boards back on');
-  return { boardIdsBefore, boardsOffAfterMinimize, connectedWhileOff, boardsOffAfterReopen };
+  return { boardIdsBefore, boardsOffAfterHide, connectedWhileOff, boardsOffAfterReopen };
 }
 
 async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<unknown> {
@@ -845,7 +845,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
     if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
     if (isPhone) recorded.phoneMatchesRail = await probePhoneMatchesRail(page, sessionId, connectBoard, createBoard, shot);
     if (!isPhone) {
-      recorded.minimizeBoard = await probeMinimizeBoard(page, sessionId, createBoard, shot);
+      recorded.hideBoard = await probeHideBoard(page, sessionId, createBoard, shot);
       recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
       recorded.fold = await probeFold(page, shot);
       recorded.hasMoveBefore = hasMoveBefore;

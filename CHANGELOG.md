@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **One Minimize button on the board beside a session.** Minimize and Turn off boards both closed the pane and were hard to tell apart, so the board pane now has only Minimize. It closes the pane and keeps it closed, even when the agent connects another board, while the agent goes on using its boards. Opening the session's board from its row in the sidebar brings the pane back.
-- **Menus use a three-dot icon, and the board menu sits at the left of the board pane.** The three-line icon looked like a drag handle and landed mid-header beside a session; every menu button now shows three dots, and the board pane's edit time sits next to its Minimize icon.
+- **One Hide board button on the board beside a session.** Minimize and Turn off boards both closed the pane and were hard to tell apart, so the board pane now has one Hide board button, a panel with an arrow at the right of its header. It closes the pane and keeps it closed, even when the agent connects another board, while the agent goes on using its boards. Opening the session's board from its row in the sidebar brings the pane back.
+- **Menus use a three-dot icon, and the board menu sits at the left of the board pane.** The three-line icon looked like a drag handle and landed mid-header beside a session; every menu button now shows three dots, and the board pane's edit time sits next to its Hide board icon.
 
 ## [0.71.3] - 2026-12-09
 
