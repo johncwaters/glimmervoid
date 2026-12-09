@@ -187,9 +187,15 @@ for (const { graphicalSessionState, waylandDisplay, expectedBusAddress } of [
 
 test('a pack server secret card releases the session start, and denying one server keeps the others the operator allows', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-pack-secret-hold-'));
+  let savedSecrets: unknown = {};
   const broker = createSecretsBroker({
-    readSecrets: () => ({}),
-    writeSecrets: async () => true,
+    readSecrets: () => savedSecrets,
+    writeSecrets: async (mutate) => {
+      const nextSecrets = mutate(savedSecrets);
+      if (nextSecrets === null) return false;
+      savedSecrets = nextSecrets;
+      return true;
+    },
     currentSource: () => ({ manager: '1password', lookIn: 'Agents' }),
     readSecret: async () => ({ value: 'executor-token-value' }),
   });

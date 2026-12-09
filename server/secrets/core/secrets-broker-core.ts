@@ -1,11 +1,8 @@
 import { SECRET_MANAGER_LABELS, SecretApproval, SecretName } from '../../../shared/contracts/secrets.ts';
 import type { NeedStatus, ProjectApprovals, SecretSource } from '../../../shared/contracts/secrets.ts';
 
-const DENIAL_HOLD_MS = 24 * 60 * 60 * 1000;
-
 interface ProjectSecretState {
   approvals: Readonly<Record<string, SecretApproval>>;
-  deniedUntilMs: Readonly<Record<string, number>>;
   allowedOnceNames: ReadonlySet<string>;
   deliveredNames: ReadonlySet<string>;
   hasSource: boolean;
@@ -32,9 +29,9 @@ const STATUS_SEVERITY: readonly NeedStatus[] = ['failed', 'no-source', 'denied',
 
 type NameOutcome = 'delivered' | 'denied' | 'no-source' | 'read' | 'card';
 
-function outcomeOfName(state: ProjectSecretState, name: string, nowMs: number): NameOutcome {
+function outcomeOfName(state: ProjectSecretState, name: string): NameOutcome {
   if (state.deliveredNames.has(name)) return 'delivered';
-  if (state.approvals[name]?.isAllowed === false || (state.deniedUntilMs[name] ?? 0) > nowMs) return 'denied';
+  if (state.approvals[name]?.isAllowed === false) return 'denied';
   if (!state.hasSource) return 'no-source';
   if (state.approvals[name]?.isAllowed || state.allowedOnceNames.has(name)) return 'read';
   return 'card';
@@ -48,10 +45,10 @@ const STATUS_BY_OUTCOME: Readonly<Record<NameOutcome, NeedStatus>> = Object.free
   card: 'pending',
 });
 
-function decideNeed(state: ProjectSecretState, names: readonly string[], nowMs: number): NeedDecision {
+function decideNeed(state: ProjectSecretState, names: readonly string[]): NeedDecision {
   const decision: NeedDecision = { statusByName: {}, namesToRead: [], namesNeedingCard: [], namesNeedingSource: [] };
   for (const name of new Set(names)) {
-    const outcome = outcomeOfName(state, name, nowMs);
+    const outcome = outcomeOfName(state, name);
     decision.statusByName[name] = STATUS_BY_OUTCOME[outcome];
     if (outcome === 'read') decision.namesToRead.push(name);
     if (outcome === 'card') decision.namesNeedingCard.push(name);
@@ -117,9 +114,9 @@ function withProjectEntries(rawSecrets: unknown, project: string, entries: Recor
   return { ...secretsRecord, byProject: nextByProject };
 }
 
-function withAllowedNames(rawSecrets: unknown, project: string, names: readonly string[]): Record<string, unknown> | null {
+function withAllowedNames(rawSecrets: unknown, project: string, names: readonly string[], isAllowed = true): Record<string, unknown> | null {
   const entries = { ...projectEntriesOf(rawSecrets, project) };
-  for (const name of names) entries[name] = { isAllowed: true };
+  for (const name of names) entries[name] = { isAllowed };
   return withProjectEntries(rawSecrets, project, entries);
 }
 
@@ -128,9 +125,5 @@ function withoutApproval(rawSecrets: unknown, project: string, name: string): Re
   return withProjectEntries(rawSecrets, project, remaining);
 }
 
-function denialEndsAtMs(nowMs: number): number {
-  return nowMs + DENIAL_HOLD_MS;
-}
-
-export { approvalRowsOf, approvalsOf, decideNeed, denialEndsAtMs, needExitCode, sourceLabel, withAllowedNames, withoutApproval };
+export { approvalRowsOf, approvalsOf, decideNeed, needExitCode, sourceLabel, withAllowedNames, withoutApproval };
 export type { ProjectSecretState };

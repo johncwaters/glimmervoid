@@ -251,7 +251,7 @@ test('asking again with a reason after the read was delivered opens no empty car
   assert.deepEqual(broker.requestsSnapshot(), {});
 });
 
-test('Deny holds the name for the project and closes the card', async () => {
+test('Deny saves a denial for the project that outlives a restart, lists in Settings, and Revoke lifts it', async () => {
   const world = freshWorld({ valueByName: { API_KEY: 'the-value' } });
   const { broker } = brokerOver(world);
   await broker.need(NEEDING_SESSION, ['API_KEY']);
@@ -260,6 +260,23 @@ test('Deny holds the name for the project and closes the card', async () => {
   assert.deepEqual(reply.results.map((result) => result.status), ['denied']);
   assert.deepEqual(broker.requestsSnapshot(), {});
   assert.deepEqual(world.readNames, []);
+
+  const { broker: restartedBroker } = brokerOver(world);
+  const afterRestart = await restartedBroker.need(NEEDING_SESSION, ['API_KEY']);
+  assert.deepEqual(afterRestart.results.map((answer) => answer.status), ['denied']);
+  assert.deepEqual(restartedBroker.approvalsMessage().projects, [{ project: NEEDING_SESSION.project, approvals: [{ name: 'API_KEY', isAllowed: false }] }]);
+
+  assert.equal(await restartedBroker.revoke({ project: NEEDING_SESSION.project, name: 'API_KEY' }), null);
+  const afterRevoke = await restartedBroker.need(NEEDING_SESSION, ['API_KEY']);
+  assert.deepEqual(afterRevoke.results.map((answer) => answer.status), ['pending']);
+  assert.deepEqual(restartedBroker.requestsSnapshot()[NEEDING_SESSION.id]?.names, ['API_KEY']);
+
+  world.savedSecrets = { byProject: { [NEEDING_SESSION.project]: { KEPT_KEY: { isAllowed: true } } } };
+  world.source = null;
+  const { broker: sourcelessBroker } = brokerOver(world);
+  await sourcelessBroker.need(NEEDING_SESSION, ['KEPT_KEY', 'API_KEY']);
+  assert.equal(await sourcelessBroker.decide({ id: NEEDING_SESSION.id, choice: 'deny', names: ['KEPT_KEY', 'API_KEY'] }), null);
+  assert.deepEqual(world.savedSecrets, { byProject: { [NEEDING_SESSION.project]: { KEPT_KEY: { isAllowed: true }, API_KEY: { isAllowed: false } } } }, 'Deny never turns a saved Always allow into a denial');
 });
 
 test('a name the agent adds after the operator looked at the card is neither read nor saved by that click', async () => {

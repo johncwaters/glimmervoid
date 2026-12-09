@@ -5,7 +5,7 @@ import type { Telemetry } from '../telemetry.ts';
 import type { EnvFileWrite } from './env-file.ts';
 import type { ReadOutcome, SaveFailure } from './core/fnox-core.ts';
 import { unwritableEnvNames } from './core/env-file-core.ts';
-import { approvalRowsOf, approvalsOf, decideNeed, denialEndsAtMs, sourceLabel, withAllowedNames, withoutApproval } from './core/secrets-broker-core.ts';
+import { approvalRowsOf, approvalsOf, decideNeed, sourceLabel, withAllowedNames, withoutApproval } from './core/secrets-broker-core.ts';
 import type { ProjectSecretState } from './core/secrets-broker-core.ts';
 import { clock } from '../../shared/clock.ts';
 
@@ -94,7 +94,6 @@ interface HeldWaiter {
 
 function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSecret, saveToAgeFile = async () => ({ message: 'Glimmervoid cannot save values on this host', detail: '' }), removeFromAgeFile = async () => ({ message: 'Glimmervoid cannot remove values on this host', detail: '' }), listAgeFileNames = async () => [], warn = console.warn, writeEnvFile = async () => ({ ok: false, reason: 'no env file writer' }), readEnvValues = async () => ({}), writtenNames = { remember: async () => undefined, namesIn: async () => [] }, now = clock.nowMs, telemetry = null }: SecretsBrokerOptions) {
   const events = new EventEmitter();
-  const deniedUntilMsByProject = new Map<string, Record<string, number>>();
   const cardsBySession = new Map<string, RequestCard>();
   const decidingSessionIds = new Set<string>();
   const allowedOnceNamesBySession = new Map<string, Set<string>>();
@@ -143,7 +142,6 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   function projectState(session: NeedingSession, hasSource: boolean): ProjectSecretState {
     return {
       approvals: approvalsOf(readSecrets(), session.project),
-      deniedUntilMs: deniedUntilMsByProject.get(session.project) ?? {},
       allowedOnceNames: allowedOnceNamesBySession.get(session.id) ?? new Set(),
       deliveredNames: new Set(deliveredNamesFor(session).keys()),
       hasSource,
@@ -330,7 +328,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
 
   function launchDecision(session: NeedingSession, names: readonly string[]): ReturnType<typeof decideNeed> {
     const state = { ...projectState(session, currentSource() !== null), deliveredNames: new Set<string>() };
-    return decideNeed(state, names, now());
+    return decideNeed(state, names);
   }
 
   function deniedLaunchNames(session: NeedingSession, names: readonly string[]): string[] {
@@ -358,7 +356,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
 
   async function need(session: NeedingSession, names: readonly string[], reason: string | null = null): Promise<AgentNeedReply> {
     await relistAgeFileForCard();
-    const decision = decideNeed(projectState(session, currentSource() !== null), names, now());
+    const decision = decideNeed(projectState(session, currentSource() !== null), names);
     raiseCard(session, [...decision.namesNeedingSource, ...decision.namesNeedingCard], reason);
     const delivered = deliveredNamesFor(session);
     const notes: Record<string, string> = Object.fromEntries([...delivered].filter(([name]) => decision.statusByName[name] === 'delivered').map(([name, envFile]) => [name, deliveredNote(envFile)]));
@@ -429,16 +427,11 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     });
   }
 
-  function holdDenial(project: string, names: readonly string[]): void {
-    const deniedUntilMs = { ...deniedUntilMsByProject.get(project) };
-    for (const name of names) deniedUntilMs[name] = denialEndsAtMs(now());
-    deniedUntilMsByProject.set(project, deniedUntilMs);
-  }
-
-  function releaseDenial(project: string, names: readonly string[]): void {
-    const deniedUntilMs = { ...deniedUntilMsByProject.get(project) };
-    for (const name of names) delete deniedUntilMs[name];
-    deniedUntilMsByProject.set(project, deniedUntilMs);
+  async function denyAlways(project: string, names: readonly string[]): Promise<string | null> {
+    const isSaved = await writeSecrets((rawSecrets) => withAllowedNames(rawSecrets, project, names, false));
+    if (!isSaved) return 'Glimmervoid could not save the denial to config.json.';
+    events.emit('approvals-changed');
+    return null;
   }
 
   function allowOnce(sessionId: string, names: readonly string[]): void {
@@ -494,30 +487,38 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     if (card.phase === 'reading' || decidingSessionIds.has(id)) return 'This secret request is already being read.';
     const names = card.names.filter((name) => shownNames.includes(name));
     if (names.length === 0) return 'This secret request changed. Look at the card again.';
-    const { session } = card;
-    if (choice === 'deny') {
-      holdDenial(session.project, names);
-      withoutCardNames(card, names);
-      if (launchNamesIn(id, names).length > 0) settleLaunchHold(id, { refusal: `the operator denied ${names.join(', ')}` });
-      return null;
-    }
-    if (currentSource() === null) return 'Choose the vault Glimmervoid reads secrets from first: type it in Look in under Settings > Vault.';
     decidingSessionIds.add(id);
     try {
-      const saveRefusal = await saveTypedValues(card, names, newValuesByName);
-      if (saveRefusal !== null) return saveRefusal;
-      if (choice === 'allow-once') allowOnce(id, names);
-      const refusal = choice === 'allow-always' ? await allowAlways(session.project, names) : null;
-      if (refusal !== null) return refusal;
-      releaseDenial(session.project, names);
-      const launchNames = launchNamesIn(id, names);
-      const neededNames = names.filter((name) => !launchNames.includes(name));
-      if (launchNames.length > 0) void readHeldLaunch(session, launchNames);
-      if (neededNames.length > 0) readOnDecision(session, neededNames);
-      return null;
+      if (choice === 'deny') return await denyCardNames(card, names);
+      return await allowCardNames(card, choice, names, newValuesByName);
     } finally {
       decidingSessionIds.delete(id);
     }
+  }
+
+  async function denyCardNames(card: RequestCard, names: readonly string[]): Promise<string | null> {
+    const { session } = card;
+    const approvals = approvalsOf(readSecrets(), session.project);
+    const refusal = await denyAlways(session.project, names.filter((name) => approvals[name]?.isAllowed !== true));
+    if (refusal !== null) return refusal;
+    withoutCardNames(card, names);
+    if (launchNamesIn(session.id, names).length > 0) settleLaunchHold(session.id, { refusal: `the operator denied ${names.join(', ')}` });
+    return null;
+  }
+
+  async function allowCardNames(card: RequestCard, choice: SecretDecision['choice'], names: readonly string[], newValuesByName: Readonly<Record<string, string>>): Promise<string | null> {
+    const { session } = card;
+    if (currentSource() === null) return 'Choose the vault Glimmervoid reads secrets from first: type it in Look in under Settings > Vault.';
+    const saveRefusal = await saveTypedValues(card, names, newValuesByName);
+    if (saveRefusal !== null) return saveRefusal;
+    if (choice === 'allow-once') allowOnce(session.id, names);
+    const refusal = choice === 'allow-always' ? await allowAlways(session.project, names) : null;
+    if (refusal !== null) return refusal;
+    const launchNames = launchNamesIn(session.id, names);
+    const neededNames = names.filter((name) => !launchNames.includes(name));
+    if (launchNames.length > 0) void readHeldLaunch(session, launchNames);
+    if (neededNames.length > 0) readOnDecision(session, neededNames);
+    return null;
   }
 
   function refreshCards(): void {

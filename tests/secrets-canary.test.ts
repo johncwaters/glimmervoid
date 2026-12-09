@@ -233,9 +233,9 @@ test('a value typed into a secret request reaches the saver and the env file onl
     const cardShown = (matches: (card: SentFrame['card']) => boolean, label: string) => waitForMessage(asking.received, (frame) => frame.type === 'session-secret-request' && matches(frame.card), label);
 
     assert.match(await askNeedOverMcp(context, ['TYPED_KEY']), /pending/);
+    await cardShown((card) => card?.missingNames.includes('TYPED_KEY') === true, 'the first card asks for the value');
     decide('allow-without-a-value');
-    assert.equal((await replyTo('allow-without-a-value')).ok, true);
-    await cardShown((card) => card?.missingNames.includes('TYPED_KEY') === true, 'the card that asks for the value');
+    assert.equal((await replyTo('allow-without-a-value')).ok, false);
 
     decide('too-long', TYPED_VALUE.repeat(4000));
     assert.equal((await replyTo('too-long')).ok, false);
