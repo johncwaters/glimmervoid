@@ -285,8 +285,7 @@ async function ownSessionHomeOf(facts: SandboxLaunchFacts): Promise<string[]> {
 }
 
 function readableFilesIn(env: SpawnEnv): string[] {
-  const systemGitConfig = env.GIT_CONFIG_SYSTEM;
-  return systemGitConfig ? [systemGitConfig] : [];
+  return [env.GIT_CONFIG_SYSTEM, env.GIT_CONFIG_GLOBAL].filter((gitConfigPath): gitConfigPath is string => Boolean(gitConfigPath));
 }
 
 function sessionSandboxFor(dependencies: SessionSandboxDependencies, sessionTempFolder: string, hiddenFolders: readonly string[]): PrepareSandbox {

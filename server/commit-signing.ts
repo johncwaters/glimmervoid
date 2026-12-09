@@ -11,7 +11,7 @@ import type { SshPublicKey } from './core/ssh-signing-core.ts';
 import { CommitSigningRecord, GithubSigningKeyCreated, GithubSigningKeyList, GithubUser } from '../shared/contracts/commit-signing.ts';
 import type { CommitSigningAction, CommitSigningStatus } from '../shared/contracts/commit-signing.ts';
 import type { GithubConnection, GithubConnectionAction, GithubUserGrant } from '../shared/contracts/watcher-link.ts';
-import { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, hostGitConfigText, hostSigningGitEnv, hostSigningNoteText, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint } from './core/commit-signing-core.ts';
+import { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, globalOverrideConfigText, hostGitConfigText, hostSigningGitEnv, HOST_SIGNING_NOTE_TEXT, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint } from './core/commit-signing-core.ts';
 import { errorMessage } from '../shared/text.ts';
 import { shortSha } from '../shared/git-text.ts';
 import type { UnsignedCommitNotices, UnsignedSessionCommits } from './commit-sessions.ts';
@@ -21,6 +21,8 @@ const PRIVATE_KEY_FILE_NAME = 'signing-key';
 const KEY_COMMENT = 'glimmervoid-commit-signing';
 const SYSTEM_CONFIG_FILE_NAME = 'system.gitconfig';
 const IDENTITY_CONFIG_FILE_NAME = 'identity.gitconfig';
+const GLOBAL_CONFIG_FILE_NAME = 'global.gitconfig';
+const REPOSITORY_SIGNING_SCOPES = new Set(['local', 'worktree', 'command']);
 const ALLOWED_SIGNERS_FILE_NAME = 'allowed-signers';
 const RECORD_FILE_NAME = 'commit-signing.json';
 const NO_REGISTRATION: CommitSigningRecord = { github: null, identity: null, isSwitchedOff: false };
@@ -29,6 +31,7 @@ const GITHUB_API_VERSION = '2022-11-28';
 const GITHUB_REQUEST_TIMEOUT_MS = 15_000;
 const GITHUB_KEY_TITLE = 'Glimmervoid commit signing';
 const GIT_CONFIG_NO_MATCH_EXIT_CODE = 1;
+const GIT_UNKNOWN_OPTION_EXIT_CODE = 129;
 const KEYGEN_TIMEOUT_MS = 30_000;
 const SIGNING_TIMEOUT_MS = 60_000;
 
@@ -57,6 +60,17 @@ function hostSigningKeyOf(publicKeyFileText: string): HostSigningKey | null {
   const publicKey = parseSshPublicKey(publicKeyFileText);
   if (!publicKey) return null;
   return { publicKey, publicKeyText: formatSshPublicKey(publicKey), fingerprint: sshPublicKeyFingerprint(publicKey) };
+}
+
+interface SessionSigning {
+  key: HostSigningKey;
+  overridesGlobalSigning: boolean;
+}
+
+function operatorGlobalConfigPaths(env: NodeJS.ProcessEnv, generatedGlobalConfigPath: string): string[] {
+  if (env.GIT_CONFIG_GLOBAL && path.resolve(env.GIT_CONFIG_GLOBAL) !== generatedGlobalConfigPath) return [env.GIT_CONFIG_GLOBAL];
+  const configHome = env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return [path.join(configHome, 'git', 'config'), path.join(os.homedir(), '.gitconfig')];
 }
 
 interface SystemConfigBase {
@@ -89,6 +103,7 @@ function createHostSigningKeyStore({ folder }: { folder: string }): HostSigningK
   const publicKeyPath = `${privateKeyPath}.pub`;
   const systemConfigPath = path.join(folder, SYSTEM_CONFIG_FILE_NAME);
   const identityConfigPath = path.join(folder, IDENTITY_CONFIG_FILE_NAME);
+  const globalConfigPath = path.join(folder, GLOBAL_CONFIG_FILE_NAME);
   const allowedSignersPath = path.join(folder, ALLOWED_SIGNERS_FILE_NAME);
   let earlierRemoveRecording: Promise<void> | null = null;
   const recordPath = path.join(folder, RECORD_FILE_NAME);
@@ -163,21 +178,29 @@ function createHostSigningKeyStore({ folder }: { folder: string }): HostSigningK
     await writePrivateFile(recordPath, `${JSON.stringify(CommitSigningRecord.parse(record))}\n`);
   }
 
-  async function projectSetsOwnSigning(cwd: string, base: SystemConfigBase): Promise<boolean> {
+  async function signingScopesIn(cwd: string, base: SystemConfigBase): Promise<Set<string> | null> {
     const baseSystemEnv = hostSigningGitEnv({ systemConfigPath, baseSystemConfigPath: base.baseSystemConfigPath, usesHostConfig: false, inheritsHostSigningConfig: true });
-    const ownSigning = await runGit(['config', '--get-regexp', OWN_SIGNING_SETTINGS_PATTERN], { cwd, env: baseSystemEnv });
-    return ownSigning.ok || gitExitCodeOf(ownSigning.error) !== GIT_CONFIG_NO_MATCH_EXIT_CODE;
+    const ownSigning = await runGit(['config', '--show-scope', '--get-regexp', OWN_SIGNING_SETTINGS_PATTERN], { cwd, env: baseSystemEnv });
+    if (ownSigning.ok) return new Set(ownSigning.out.split('\n').filter((line) => line !== '').map((line) => line.split('\t')[0] ?? ''));
+    if (gitExitCodeOf(ownSigning.error) === GIT_CONFIG_NO_MATCH_EXIT_CODE) return new Set();
+    if (gitExitCodeOf(ownSigning.error) !== GIT_UNKNOWN_OPTION_EXIT_CODE) return null;
+    const unscopedSigning = await runGit(['config', '--get-regexp', OWN_SIGNING_SETTINGS_PATTERN], { cwd, env: baseSystemEnv });
+    return !unscopedSigning.ok && gitExitCodeOf(unscopedSigning.error) === GIT_CONFIG_NO_MATCH_EXIT_CODE ? new Set() : null;
   }
 
-  async function signingKeyFor(cwd: string, base: SystemConfigBase): Promise<HostSigningKey | null> {
+  async function sessionSigningFor(cwd: string, base: SystemConfigBase): Promise<SessionSigning | null> {
     const held = await read();
-    if (held === null || await projectSetsOwnSigning(cwd, base)) return null;
-    return held;
+    if (held === null) return null;
+    const signingScopes = await signingScopesIn(cwd, base);
+    if (signingScopes === null || [...signingScopes].some((scope) => REPOSITORY_SIGNING_SCOPES.has(scope))) return null;
+    if (signingScopes.size === 0) return { key: held, overridesGlobalSigning: false };
+    const { github } = await readRecord().catch(() => NO_REGISTRATION);
+    return github ? { key: held, overridesGlobalSigning: true } : null;
   }
 
   async function signsCommitsIn(cwd: string): Promise<boolean> {
     systemConfigBase ??= discoverSystemConfigBase();
-    return await signingKeyFor(cwd, await systemConfigBase) !== null;
+    return await sessionSigningFor(cwd, await systemConfigBase) !== null;
   }
 
   async function serverSigningArgsFor(cwd: string): Promise<string[]> {
@@ -189,7 +212,8 @@ function createHostSigningKeyStore({ folder }: { folder: string }): HostSigningK
     systemConfigBase ??= discoverSystemConfigBase();
     const base = await systemConfigBase;
     const { identity } = await readRecord().catch(() => NO_REGISTRATION);
-    const signingKey = await signingKeyFor(cwd, base);
+    const sessionSigning = await sessionSigningFor(cwd, base);
+    const signingKey = sessionSigning?.key ?? null;
     const hostConfigPath = signingKey ? systemConfigPath : identityConfigPath;
     const usesHostConfig = signingKey !== null || identity !== null;
     if (signingKey) await writePrivateFileIfChanged(allowedSignersPath, allowedSignersText({ principal: identity?.email ?? KEY_COMMENT, publicKeyText: signingKey.publicKeyText }));
@@ -201,7 +225,10 @@ function createHostSigningKeyStore({ folder }: { folder: string }): HostSigningK
         baseSystemConfigPath: base.baseSystemConfigPath,
       }));
     }
-    return hostSigningGitEnv({ systemConfigPath: hostConfigPath, baseSystemConfigPath: base.baseSystemConfigPath, usesHostConfig, inheritsHostSigningConfig: base.inheritsHostSigningConfig });
+    const systemEnv = hostSigningGitEnv({ systemConfigPath: hostConfigPath, baseSystemConfigPath: base.baseSystemConfigPath, usesHostConfig, inheritsHostSigningConfig: base.inheritsHostSigningConfig });
+    if (!sessionSigning?.overridesGlobalSigning) return systemEnv;
+    await writePrivateFileIfChanged(globalConfigPath, globalOverrideConfigText({ includedPaths: operatorGlobalConfigPaths(process.env, path.resolve(globalConfigPath)), signing: { publicKeyText: sessionSigning.key.publicKeyText, allowedSignersPath } }));
+    return { ...systemEnv, GIT_CONFIG_GLOBAL: globalConfigPath };
   }
 
   function registeredOnGithub(): boolean {
@@ -212,17 +239,8 @@ function createHostSigningKeyStore({ folder }: { folder: string }): HostSigningK
     }
   }
 
-  function heldPublicKeyText(): string | null {
-    try {
-      return existsSync(privateKeyPath) ? hostSigningKeyOf(readFileSync(publicKeyPath, 'utf8'))?.publicKeyText ?? null : null;
-    } catch {
-      return null;
-    }
-  }
-
   function agentSigningNote(): string | null {
-    const publicKeyText = heldPublicKeyText();
-    return publicKeyText !== null && registeredOnGithub() ? hostSigningNoteText(publicKeyText) : null;
+    return existsSync(privateKeyPath) && registeredOnGithub() ? HOST_SIGNING_NOTE_TEXT : null;
   }
 
   async function signIfHeld({ publicKey, namespace, payload }: { publicKey: SshPublicKey; namespace: string; payload: Buffer }): Promise<SignOutcome | null> {

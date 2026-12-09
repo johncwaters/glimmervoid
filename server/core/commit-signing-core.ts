@@ -100,16 +100,19 @@ function githubRefusalText(action: 'register' | 'delete' | 'list', status: numbe
   return `GitHub refused to ${action} the signing key (HTTP ${status}${said}).`;
 }
 
-function hostSigningNoteText(publicKeyText: string): string {
-  return `Commits in this session sign through Glimmervoid. When a commit fails to sign because your usual key cannot be reached (a locked laptop, no forwarded ssh agent), sign with Glimmervoid's own key, registered on GitHub: git -c gpg.format=ssh -c user.signingkey='key::${publicKeyText}' commit <your usual arguments>. Run git from this session's own shell, never inside devbox shell, nix develop or a container, which drop the GLIMMERVOID_SIGN_URL and GIT_CONFIG_* variables signing needs. Never turn signing off to get a commit through.`;
+const HOST_SIGNING_NOTE_TEXT = "Commits in this session sign through Glimmervoid. Run git from this session's own shell, never inside devbox shell, nix develop or a container, which drop the GLIMMERVOID_SIGN_URL and GIT_CONFIG_* variables signing needs. Never turn signing off to get a commit through.";
+
+function globalOverrideConfigText({ includedPaths, signing }: { includedPaths: readonly string[]; signing: HostSigningSettings }): string {
+  const includes = includedPaths.map((includedPath) => `[include]\n\tpath = ${quoteGitConfigValue(includedPath)}\n`).join('');
+  return `${includes}${userSectionText(null, signing)}${signingSectionsText(signing)}`;
 }
 
 const HOST_SIGNING_NOTE: AgentNote = {
   name: 'Commit signing',
   carriedBy: 'UserPromptSubmit',
   firesWhen: 'the first prompt of a conversation, when Glimmervoid holds a commit signing key registered on GitHub',
-  text: hostSigningNoteText('<public key>'),
-  isTemplate: true,
+  text: HOST_SIGNING_NOTE_TEXT,
+  isTemplate: false,
 };
 
-export { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, hostGitConfigText, hostSigningGitEnv, hostSigningNoteText, HOST_SIGNING_NOTE, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint };
+export { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, hostGitConfigText, globalOverrideConfigText, hostSigningGitEnv, HOST_SIGNING_NOTE, HOST_SIGNING_NOTE_TEXT, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint };
