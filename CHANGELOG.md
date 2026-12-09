@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.3] - 2026-12-09
+
 ### Added
 
 - **Minimize a board beside a session without unpairing it.** The board pane beside a session now has a Minimize button, a short line at the right of its header. It closes the pane and gives the terminal the room, while the agent stays connected to the board and still hears your edits. The board stays one click away on the session's row in the sidebar. Dragging the pane to the sidebar still disconnects the board as before.
