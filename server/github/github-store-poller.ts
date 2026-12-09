@@ -10,7 +10,7 @@ import type { SharedClock, TickOutcome } from '../lanes/lane-runner.ts';
 import { nextRetrySchedule, secondaryRateLimitWaitMs, shouldSkipTick } from '../lanes/core/lane-backoff.ts';
 import { GITHUB_RATE_LIMIT_WINDOW_MS, githubStoreRateLimitedError } from './core/github-rate-limit-core.ts';
 import { hasUnresolvedThreads } from './core/my-prs-core.ts';
-import { applyGithubPrDetails, GITHUB_STORE_BEHIND_INTERVAL_MS, githubPrChangeSet, githubPrsWithChangedBehindCounts, githubStoreCacheEvictionKey, githubStoreFixedLightIntervalMsByKey, githubStoreLightIntervalMs, githubStorePrReference, githubStoreWatchNodes, githubStoreWatchUnion, isGithubStoreFixedLightDue, isGithubStoreMembershipDue, isGithubStorePollDue, normalizeGithubPr } from './core/github-store-core.ts';
+import { applyGithubPrDetails, GITHUB_STORE_BEHIND_INTERVAL_MS, githubPrChangeSet, githubPrsWithChangedBehindCounts, githubStoreCacheEvictionKey, githubStoreFixedLightIntervalMsByKey, githubStoreLightIntervalMs, githubStorePrReference, githubStoreWatchNodes, githubStoreWatchesWithGroupMates, githubStoreWatchUnion, isGithubStoreFixedLightDue, isGithubStoreMembershipDue, isGithubStorePollDue, normalizeGithubPr } from './core/github-store-core.ts';
 import type { SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { withGithubTrigger } from './github-call-scope.ts';
@@ -24,6 +24,7 @@ interface GithubStoreWatch {
   needsDetail: boolean;
   maxMembers?: number;
   intervalMs?: number;
+  group?: string;
 }
 
 interface GithubStoreDependencies {
@@ -91,7 +92,7 @@ export function createGithubStorePoller({ github, now, isDashboardConnected, exc
 
   function registerWatch(watch: GithubStoreWatch): void {
     const previous = watches.get(watch.name);
-    if (previous?.qualifiers === watch.qualifiers && previous.maxMembers === watch.maxMembers && previous.intervalMs === watch.intervalMs) {
+    if (previous?.qualifiers === watch.qualifiers && previous.maxMembers === watch.maxMembers && previous.intervalMs === watch.intervalMs && previous.group === watch.group) {
       if (previous.needsDetail === watch.needsDetail) return;
       previous.needsDetail = watch.needsDetail;
       lastLightPolledAt = null;
@@ -235,9 +236,10 @@ export function createGithubStorePoller({ github, now, isDashboardConnected, exc
     const watchResults: { watch: WatchState; nodes: readonly GithubPrLightSearchNode[]; returnedNodes: readonly GithubPrLightSearchNode[]; returnedKeys: readonly string[]; returnedCount: number; totalCount: number; isComplete: boolean }[] = [];
     let hasWatchChanges = false;
     const pollMembershipRevision = membershipRevision;
+    const timerDueWatchNames = [...watches.values()].filter((watch) => due === 'by-timer' && isWatchMembershipDue(watch, tickStartedAt) && !isWatchCovered(watch)).map((watch) => watch.name);
+    const searchedWatchNames = githubStoreWatchesWithGroupMates(watches.values(), watchNames ?? timerDueWatchNames);
     for (const watch of watches.values()) {
-      if (watchNames && !watchNames.has(watch.name)) continue;
-      if (!watchNames && (due !== 'by-timer' || !isWatchMembershipDue(watch, tickStartedAt) || isWatchCovered(watch))) continue;
+      if (!searchedWatchNames.has(watch.name)) continue;
       const search = await github.searchPrsLight(watch.qualifiers, watch.maxMembers);
       if (!search.ok) throw new Error(search.error);
       const nodes = watch.maxMembers === undefined ? githubStoreWatchNodes(watch.nodes, search.items, search.isComplete) : search.items;
@@ -261,7 +263,7 @@ export function createGithubStorePoller({ github, now, isDashboardConnected, exc
     const fixedIntervalMsByKey = githubStoreFixedLightIntervalMsByKey(unionWatches, explicitlyWatchedKeys);
     const keysToRead = [...knownKeys].filter((key) => {
       if (due === 'light') return true;
-      if (watchNames && unionWatches.some((watch) => watchNames.has(watch.name) && watch.nodes.some((node) => comparablePrKey({ repo: node.repository.nameWithOwner, number: node.number }) === key))) return true;
+      if (watchNames && unionWatches.some((watch) => searchedWatchNames.has(watch.name) && watch.nodes.some((node) => comparablePrKey({ repo: node.repository.nameWithOwner, number: node.number }) === key))) return true;
       if (due === 'by-timer' && isLightCovered) return !lightByKey.has(key);
       if (fixedIntervalMsByKey.has(key)) return isGithubStoreFixedLightDue(key, fixedIntervalMsByKey, lastLightPolledAtByKey, tickStartedAt);
       return watchNames !== undefined || isDefaultLightDue || !lightByKey.has(key);

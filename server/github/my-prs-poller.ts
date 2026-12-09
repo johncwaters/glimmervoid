@@ -71,8 +71,8 @@ export function createMyPrsPoller(dependencies: MyPrsPollerDependencies) {
   function registerWatches(): void {
     const mergedSince = core.mergedSinceDate(now());
     if (registeredMergedSince === mergedSince) return;
-    store.registerWatch({ name: watchNames[0], qualifiers: `is:open author:@me org:${org} sort:updated-desc`, needsDetail: true });
-    store.registerWatch({ name: watchNames[1], qualifiers: `is:merged author:@me org:${org} merged:>=${mergedSince} sort:updated-desc`, needsDetail: true });
+    store.registerWatch({ name: watchNames[0], qualifiers: `is:open author:@me org:${org} sort:updated-desc`, needsDetail: true, group: 'my-prs' });
+    store.registerWatch({ name: watchNames[1], qualifiers: `is:merged author:@me org:${org} merged:>=${mergedSince} sort:updated-desc`, needsDetail: true, group: 'my-prs' });
     registeredMergedSince = mergedSince;
   }
 

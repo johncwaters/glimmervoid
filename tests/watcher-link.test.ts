@@ -659,6 +659,43 @@ test('a timer tick still searches a watch the watcher does not cover yet, and le
   assert.deepEqual(searchedQualifiers, ['repo:c/d']);
 });
 
+test('a nudge on one watch of a group searches the whole group, so a PR that merges never drops out of the my-prs list', async () => {
+  let isMerged = false;
+  const searchedQualifiers: string[] = [];
+  const unusedRead = async () => { throw new Error('not read in this test'); };
+  const mergingPr = (state: 'OPEN' | 'MERGED') => ({ repository: { nameWithOwner: 'a/b' }, number: 7, updatedAt: state === 'OPEN' ? '2026-12-01T00:00:00Z' : '2026-12-02T00:00:00Z', headRefOid: 'abc', state, commits: { nodes: [] }, reviewDecision: null, mergeable: 'MERGEABLE' as const });
+  const store = createGithubStorePoller({
+    github: {
+      searchPrsLight: async (qualifiers) => {
+        searchedQualifiers.push(qualifiers);
+        const isOpenSearch = qualifiers.startsWith('is:open');
+        const items = isOpenSearch === isMerged ? [] : [mergingPr(isMerged ? 'MERGED' : 'OPEN')];
+        return { ok: true, items, isComplete: true, totalCount: items.length, error: '' };
+      },
+      prsLightByKey: async () => ({ byKey: new Map([['a/b#7', mergingPr(isMerged ? 'MERGED' : 'OPEN')]]), goneKeys: new Set() }),
+      prDetails: unusedRead, reviewThreadsBatch: unusedRead, viewPr: unusedRead, prDiff: unusedRead, prHead: unusedRead,
+      behindCounts: async () => new Map(),
+      notificationsSince: async () => ({ kind: 'unchanged' }),
+      rateLimitWaitMs: async () => null,
+    },
+    now: Date.now,
+    isDashboardConnected: () => true,
+    exclusive: async (work) => work(),
+    setTimeoutFn: setTimeout,
+    log: QUIET_LOG,
+  });
+  store.registerWatch({ name: 'my-prs-open', qualifiers: 'is:open author:@me', needsDetail: false, group: 'my-prs' });
+  store.registerWatch({ name: 'my-prs-merged', qualifiers: 'is:merged author:@me', needsDetail: false, group: 'my-prs' });
+  store.registerWatch({ name: 'elsewhere', qualifiers: 'repo:c/d', needsDetail: false });
+  await store.tick(['my-prs-open', 'my-prs-merged', 'elsewhere']);
+  isMerged = true;
+  searchedQualifiers.length = 0;
+  await store.tick(['my-prs-open']);
+  const { watches } = store.getSnapshot();
+  assert.deepEqual([...watches['my-prs-open'].keys, ...watches['my-prs-merged'].keys], ['a/b#7']);
+  assert.deepEqual(searchedQualifiers.sort(), ['is:merged author:@me', 'is:open author:@me']);
+});
+
 test('a PR read once on request stays out of the probe set', async () => {
   const unusedRead = async () => { throw new Error('not read in this test'); };
   const refreshTimers: (() => void)[] = [];

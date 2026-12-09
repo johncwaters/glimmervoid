@@ -151,6 +151,16 @@ export function githubStoreWatchUnion(watches: Iterable<{ nodes: readonly Github
   return { lightByKey, detailKeys };
 }
 
+export function githubStoreWatchesWithGroupMates(watches: Iterable<{ name: string; group?: string }>, names: Iterable<string>): Set<string> {
+  const allWatches = [...watches];
+  const namedWatchNames = new Set(names);
+  const namedGroups = new Set(allWatches.flatMap((watch) => namedWatchNames.has(watch.name) && watch.group !== undefined ? [watch.group] : []));
+  for (const watch of allWatches) {
+    if (watch.group !== undefined && namedGroups.has(watch.group)) namedWatchNames.add(watch.name);
+  }
+  return namedWatchNames;
+}
+
 export function githubStoreWatchNodes(previousNodes: readonly GithubPrLightSearchNode[], returnedNodes: readonly GithubPrLightSearchNode[], isComplete: boolean): readonly GithubPrLightSearchNode[] {
   if (isComplete) return returnedNodes;
   const nodesByKey = new Map([...previousNodes, ...returnedNodes].map((node) => [comparablePrKey({ repo: node.repository.nameWithOwner, number: node.number }), node]));
