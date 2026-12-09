@@ -1,5 +1,6 @@
 import { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, explainNotification, nextGlimmervoidCyclePhase } from '../../session/core/notify-gate.ts';
 import type { GlimmervoidCycleEvent, GlimmervoidCyclePhase } from '../../session/core/notify-gate.ts';
+import { QUIET_FINISH_EVENT } from '../../session/core/state-machine.ts';
 import { validResumeSessionId } from '../../session/core/auto-resume.ts';
 import { SESSION_DRIVER_EVENTS } from '../../session/drivers/driver.ts';
 import type { SessionDriverEventPayloads } from '../../session/drivers/driver.ts';
@@ -301,7 +302,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       event: string;
       detail: { signal?: string | null; isIdleCompactionActivity?: boolean } | null;
     }) => {
-      if (to === STATES.IDLE || to === STATES.COMPLETE) {
+      if ((to === STATES.IDLE || to === STATES.COMPLETE) && event !== QUIET_FINISH_EVENT) {
         dependencies.taskTitleRefiner?.onTurnEnd(session);
         dependencies.director?.onTurnEnd(session, turnFinalReply);
         turnFinalReply = null;
@@ -344,7 +345,9 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
         { signal: detail?.signal ?? undefined, hookSeen: session.hookSeen, attentionOwner: session.attentionOwner, isMachineShell: session.agentId === SHELL_AGENT_ID, isGlimmervoidCycle: glimmervoidCyclePhase !== 'operator' },
       );
       if (reason === 'cycle-reset-user-driven') moveGlimmervoidCycle('cycle-start');
-      if (to === STATES.COMPLETE && reason === GLIMMERVOID_CYCLE_SILENT_REASON && glimmervoidCyclePhase !== 'operator') {
+      const isQuietChildNewsComplete = to === STATES.COMPLETE && reason === GLIMMERVOID_CYCLE_SILENT_REASON && glimmervoidCyclePhase !== 'operator';
+      const shouldSettleQuietFinish = isQuietChildNewsComplete && unseenOutcomeBeforeGlimmervoidCycle === null;
+      if (isQuietChildNewsComplete) {
         moveGlimmervoidCycle('quiet-finish');
         session._setUnseenOutcome(unseenOutcomeBeforeGlimmervoidCycle);
       }
@@ -358,6 +361,10 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
         category,
         reason,
       });
+      if (shouldSettleQuietFinish) {
+        session.transition(QUIET_FINISH_EVENT);
+        return;
+      }
       if (!category) return;
       const message = NOTIFY_MESSAGES[category];
       if (!message) return;

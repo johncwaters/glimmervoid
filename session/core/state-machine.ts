@@ -22,6 +22,8 @@ type TransitionTable = Readonly<Record<SessionState, Readonly<Record<string, Ses
 type GuardTable = Record<string, (session: GuardSession, detail?: unknown) => boolean>;
 type StateHookTable = Partial<Record<SessionState, (session: HookSession) => void>>;
 
+const QUIET_FINISH_EVENT = "quiet_finish";
+
 const TRANSITIONS: TransitionTable = Object.freeze({
   [STATES.DORMANT]: {
     user_start: STATES.INITIALIZING,
@@ -74,6 +76,7 @@ const TRANSITIONS: TransitionTable = Object.freeze({
   [STATES.COMPLETE]: {
     new_output: STATES.RUNNING,
     user_dismiss: STATES.IDLE,
+    [QUIET_FINISH_EVENT]: STATES.IDLE,
     prompt_detected: STATES.WAITING,
     process_exit_ok: STATES.DONE,
     process_exit_fail: STATES.FAILED,
@@ -176,5 +179,33 @@ function nextStateClock(from: SessionState, to: SessionState, enteredAt: number,
   return { stateSince: enteredAt, firstTurnSince: null, workElapsedMs: 0, workSince: null };
 }
 
+type TransitionQueue = {
+  run<T>(item: T, apply: (current: T) => boolean): boolean;
+};
+
+function createTransitionQueue(): TransitionQueue {
+  let pending: unknown[] | null = null;
+  return {
+    run<T>(item: T, apply: (current: T) => boolean): boolean {
+      if (pending !== null) {
+        pending.push(item);
+        return true;
+      }
+      const queue: T[] = [];
+      pending = queue;
+      let transitioned: boolean;
+      try {
+        transitioned = apply(item);
+        while (queue.length > 0) {
+          apply(queue.shift() as T);
+        }
+      } finally {
+        pending = null;
+      }
+      return transitioned;
+    },
+  };
+}
+
 export type { StateClock };
-export { TRANSITIONS, GUARDS, ENTRY_HOOKS, EXIT_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, createStateClock, nextStateClock };
+export { QUIET_FINISH_EVENT, TRANSITIONS, GUARDS, ENTRY_HOOKS, EXIT_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock };

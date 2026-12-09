@@ -2101,12 +2101,17 @@ test('a parent turn started only by its child news finishes without asking for t
   fixture.parent.write = (text) => { written.push(text); };
   const enters = () => written.filter((text) => text === '\r').length;
   const triggered: { category: string; message: string }[] = [];
+  const broadcasts: Record<string, unknown>[] = [];
+  const acknowledgedIds: string[] = [];
   const categories = () => triggered.map(({ category }) => category);
   const wakeDeliveryDeadlineMs = 10_000;
   try {
     await fixture.spawn(fixture.parent, { prompt: 'build U2' });
     const child = fixture.created[0];
-    notificationWiring(triggered)(fixture.parent);
+    notificationWiring(triggered, {
+      broadcastControl: (message) => { broadcasts.push(message as Record<string, unknown>); },
+      acknowledge: (id) => { acknowledgedIds.push(id); },
+    })(fixture.parent);
     await fixture.parent.start();
     fixture.parent.transition('first_output');
     const deliverChildNews = async () => {
@@ -2129,28 +2134,42 @@ test('a parent turn started only by its child news finishes without asking for t
 
     await deliverChildNews();
     startTurn();
+    broadcasts.length = 0;
     fixture.parent.transition('task_complete');
+    await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(categories(), [], 'a turn the child news started finishes silently');
+    assert.equal(fixture.parent.state, STATES.IDLE, 'and settles to IDLE instead of staying green as COMPLETE');
     assert.equal(fixture.parent.unseenOutcome, null, 'and leaves no finished mark to look at');
+    const quietStatusBroadcast = broadcasts.find((message) => message.type === 'session-status' && message.id === fixture.parent.id);
+    assert.equal((quietStatusBroadcast?.transition as { to?: string } | undefined)?.to, STATES.IDLE, 'the coalesced status frame lands on IDLE without flashing COMPLETE');
 
     await deliverChildNews();
     startTurn();
+    fixture.parent.raiseAttention('child-kept', 'the child worktree was kept');
+    const acknowledgesBeforeQuietFinish = acknowledgedIds.length;
     fixture.parent.transition('task_complete');
-    assert.deepEqual(categories(), [], 'the next news turn right after it stays silent too');
+    assert.deepEqual(categories(), ['note'], 'the next news turn stays silent on finish while keeping its attention note');
+    assert.equal(fixture.parent.state, STATES.IDLE, 'the second news turn also settles to IDLE');
+    assert.equal(fixture.parent.attentionNotes.length, 1, 'settling to IDLE keeps attention notes intact');
+    assert.equal(acknowledgedIds.length, acknowledgesBeforeQuietFinish, 'settling to IDLE does not acknowledge the attention note');
+    triggered.length = 0;
 
     startTurn();
     fixture.parent.transition('task_complete');
     assert.deepEqual(categories(), ['complete'], 'the next turn, started by a wake with no news, notifies');
+    assert.equal(fixture.parent.state, STATES.COMPLETE);
     advanceBy(31_000);
 
     runOperatorTurn();
     assert.deepEqual(categories(), ['complete', 'complete'], 'a turn the operator started notifies');
+    assert.equal(fixture.parent.state, STATES.COMPLETE);
     assert.equal(fixture.parent.unseenOutcome, 'finished');
 
     await deliverChildNews();
     startTurn();
     fixture.parent.transition('task_complete');
     assert.deepEqual(categories(), ['complete', 'complete'], 'a second news turn stays silent');
+    assert.equal(fixture.parent.state, STATES.COMPLETE, 'and stays COMPLETE while the prior operator finish is unseen');
     assert.equal(fixture.parent.unseenOutcome, 'finished', 'and keeps the unseen finish the operator has not looked at');
 
     await deliverChildNews();
@@ -2183,6 +2202,7 @@ test('a parent turn started only by its child news finishes without asking for t
     startTurn();
     fixture.parent.transition('task_complete');
     assert.deepEqual(categories(), ['complete', 'complete', 'complete', 'waiting', 'complete'], 'a parent restarted from asleep for child news finishes silently');
+    assert.equal(fixture.parent.state, STATES.IDLE, 'and settles to IDLE after the quiet restart turn');
   } finally {
     fixture.destroyAll();
   }
@@ -2543,16 +2563,19 @@ test('a start-session for an agent child is refused so it cannot race the spawn 
   }
 });
 
-function notificationWiring(triggered: { category: string; message: string }[]) {
+function notificationWiring(
+  triggered: { category: string; message: string }[],
+  hooks: { broadcastControl?: (message: unknown) => void; acknowledge?: (id: string) => void } = {},
+) {
   return createSessionEventWiring({
     configStore: { save: () => null },
     config: { projects: [] },
     recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
-    broadcastControl: () => {},
+    broadcastControl: hooks.broadcastControl ?? (() => {}),
     telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
     notificationManager: {
-      acknowledge: () => {},
+      acknowledge: hooks.acknowledge ?? (() => {}),
       trigger: (_id, category, message) => { triggered.push({ category, message }); },
       noteOperatorActivity: () => {},
     },

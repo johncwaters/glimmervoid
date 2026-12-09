@@ -61,7 +61,7 @@ import {
   GUARDS,
   ENTRY_HOOKS,
   EXIT_HOOKS,
-  UNSEEN_OUTCOME_ON_ENTRY, createStateClock, nextStateClock, type StateClock,
+  UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock, type StateClock,
 } from "./core/state-machine.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
 import { createTerminalComposer } from "./terminal-composer.ts";
@@ -286,7 +286,7 @@ class Session extends EventEmitter {
   backgroundTracking: ReturnType<typeof createSessionBackgroundTracking>;
   worktreeLifecycle: ReturnType<typeof createSessionWorktreeLifecycle>;
   _worktreeReaderHolds = new Set<() => Promise<() => void>>();
-
+  _transitionQueue = createTransitionQueue();
   _startupSignals: Set<StartupSignal>;
   _promptPhase: PromptPhase;
   _titleQuietFallbackTimer: NodeJS.Timeout | null;
@@ -1720,16 +1720,18 @@ class Session extends EventEmitter {
   }
 
   transition(event: string, detail?: unknown): boolean {
+    return this._transitionQueue.run({ event, detail }, (entry) => this._applyTransition(entry.event, entry.detail));
+  }
+
+  _applyTransition(event: string, detail?: unknown): boolean {
     const stateTransitions = TRANSITIONS[this.state];
     if (!stateTransitions || !(event in stateTransitions)) {
       return false;
     }
-
     const guard = GUARDS[event];
     if (guard && !guard(this, detail)) {
       return false;
     }
-
     const from = this.state;
     const to = stateTransitions[event];
 
@@ -1791,9 +1793,7 @@ class Session extends EventEmitter {
     }
 
     this.emit("state-change", { from, to, event, detail: detail || null });
-
     this._dispatchAttention({ type: "state", state: to, leftWaiting: from === STATES.WAITING });
-
     return true;
   }
 

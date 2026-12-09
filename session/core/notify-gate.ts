@@ -1,6 +1,7 @@
 import { isCompactionRestoreEvent } from '../../shared/compaction-restore-events.ts';
 import { STATES } from '../../shared/states.ts';
 import type { AttentionOwner } from '../../shared/contracts/session.ts';
+import { QUIET_FINISH_EVENT } from './state-machine.ts';
 
 const GLIMMERVOID_CYCLE_SILENT_REASON = 'glimmervoid-cycle-silent';
 
@@ -103,7 +104,7 @@ function decideAcknowledge(
 ): AcknowledgeDecision {
   const isLeavingNotifiedState = NOTIFIED_STATES.has(from);
   if (isLeavingNotifiedState && isIdleCompactionActivity) return { shouldAcknowledge: false, isAcknowledgeDeferred: true };
-  if (isCompactionRestoreEvent(event)) return { shouldAcknowledge: false, isAcknowledgeDeferred: false };
+  if (isCompactionRestoreEvent(event) || event === QUIET_FINISH_EVENT) return { shouldAcknowledge: false, isAcknowledgeDeferred: false };
   return { shouldAcknowledge: isLeavingNotifiedState || isAcknowledgeDeferred, isAcknowledgeDeferred: false };
 }
 
