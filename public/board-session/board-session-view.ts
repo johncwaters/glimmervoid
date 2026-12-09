@@ -1147,7 +1147,7 @@ function activateBoardSessionView(): void {
   if (!parts) return;
   const host = mountBoardHost();
   if (host.parentElement !== parts.root) parts.root.replaceChildren(host);
-  placeBoardTitle(null);
+  placeBoardTitle(null, false);
   seatOnHost();
   for (const [sessionId, watch] of watchBySessionId) {
     if (!dirtyTraceSessionIds.delete(sessionId)) continue;

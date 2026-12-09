@@ -18,6 +18,7 @@ const DEFAULT_CONFIG = {
   hiddenAgents: [] as string[],
   splitBoards: [] as SplitBoardPair[],
   splitShells: [] as SplitShellPair[],
+  boardsOffSessions: [] as string[],
 
   sessionMemoryReserveMB: DEFAULT_SESSION_MEMORY_RESERVE_MB,
 

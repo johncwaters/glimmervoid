@@ -1821,8 +1821,9 @@ function isPhoneLayout(): boolean {
   return document.documentElement.dataset.layout === 'phone';
 }
 
-export function placeBoardTitle(titleSlot: HTMLElement | null): void {
+export function placeBoardTitle(titleSlot: HTMLElement | null, isBesideSession: boolean): void {
   if (!parts) return;
+  parts.boardTitle.hidden = isBesideSession;
   if (!titleSlot) {
     if (parts.chrome.firstElementChild !== parts.boardIsland) parts.chrome.prepend(parts.boardIsland);
     return;
@@ -1889,7 +1890,7 @@ function mountBoardsScreen(panel: HTMLElement): void {
 function refreshBoardsScreen(reason: ViewRefreshReason): void {
   const host = mountBoardHost();
   if (boardsScreen && host.parentElement !== boardsScreen) boardsScreen.replaceChildren(host);
-  placeBoardTitle(null);
+  placeBoardTitle(null, false);
   const request = takeOpenBoardRequest();
   const sessionBoardId = reason === 'shown' ? newestBoardConnectedTo(getPhoneSessionId()) : null;
   showBoardBeside(request?.boardId ?? sessionBoardId, null);

@@ -694,6 +694,52 @@ async function probeMinimizeBoard(page: Page, realSessionId: string, shot: (name
   return { boardIdsBefore, isSplitAfterMinimize, boardIdsAfterMinimize, isSplitAfterReopen };
 }
 
+async function readBoardsOffSessions(page: Page): Promise<string[]> {
+  return page.evaluate(async (settingsUrl) => {
+    const settings = await import(settingsUrl) as { settingsPayloadSnapshot: () => { boardsOffSessions?: string[] } };
+    return settings.settingsPayloadSnapshot().boardsOffSessions ?? [];
+  }, SETTINGS_MODULE_URL);
+}
+
+async function connectSessionToBoardTitled(page: Page, sessionId: string, title: string): Promise<void> {
+  await page.evaluate(async ({ id, boardTitle, storeUrl }) => {
+    const store = await import(storeUrl) as { boardSummariesOf: () => readonly { id: string; title: string }[]; connectSessionToBoard: (boardId: string, sessionId: string) => Promise<unknown> };
+    const board = store.boardSummariesOf().find((summary) => summary.title === boardTitle);
+    if (board) await store.connectSessionToBoard(board.id, id);
+  }, { id: sessionId, boardTitle: title, storeUrl: BOARD_STORE_MODULE_URL });
+}
+
+const BOARDS_OFF_LATER_BOARD_TITLE = 'Board connected while boards are off';
+
+async function probeTurnOffBoards(page: Page, realSessionId: string, createBoard: (title: string) => Promise<void>, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
+  await page.locator(pillSelector(realSessionId)).click();
+  const turnOff = page.locator('.pane-group[data-pane="board"] [data-action="turn-off-session-boards"]');
+  await turnOff.waitFor();
+  const boardIdsBefore = await connectedBoardIdsOf(page, realSessionId);
+  await turnOff.click();
+  await page.waitForTimeout(SETTLE_MS);
+  const boardsOffAfterTurnOff = await readBoardsOffSessions(page);
+  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'Turn off boards closes the board pane beside the session');
+  assert.deepEqual(await connectedBoardIdsOf(page, realSessionId), boardIdsBefore, 'Turn off boards keeps the board connected to the session');
+  assert.ok(boardsOffAfterTurnOff.includes(realSessionId), 'Turn off boards saves the session in boardsOffSessions');
+  await createBoard(BOARDS_OFF_LATER_BOARD_TITLE);
+  await connectSessionToBoardTitled(page, realSessionId, BOARDS_OFF_LATER_BOARD_TITLE);
+  await page.waitForTimeout(SETTLE_MS * 2);
+  await shot('boards-off');
+  const connectedWhileOff = await connectedBoardIdsOf(page, realSessionId);
+  assert.equal(connectedWhileOff.length, boardIdsBefore.length + 1, 'the agent can still connect a new board while boards are off');
+  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'a board connected while boards are off does not open beside the session');
+  await page.evaluate(async ({ id, boardId, chipsUrl }) => {
+    const chips = await import(chipsUrl) as { openBoardForSession: (boardId: string, sessionId: string) => void };
+    chips.openBoardForSession(boardId, id);
+  }, { id: realSessionId, boardId: boardIdsBefore[0] ?? '', chipsUrl: BOARD_CHIPS_MODULE_URL });
+  await page.waitForTimeout(SETTLE_MS * 2);
+  const boardsOffAfterReopen = await readBoardsOffSessions(page);
+  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count() > 0, true, 'opening the board from the session row puts the pane back');
+  assert.equal(boardsOffAfterReopen.includes(realSessionId), false, 'opening the board from the session row turns boards back on');
+  return { boardIdsBefore, boardsOffAfterTurnOff, connectedWhileOff, boardsOffAfterReopen };
+}
+
 async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<unknown> {
   await page.locator(pillSelector(realSessionId)).click();
   const header = page.locator('.pane-group[data-pane="board"] > .pane-header');
@@ -820,6 +866,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
     if (isPhone) recorded.phoneMatchesRail = await probePhoneMatchesRail(page, sessionId, connectBoard, createBoard, shot);
     if (!isPhone) {
       recorded.minimizeBoard = await probeMinimizeBoard(page, sessionId, shot);
+      recorded.turnOffBoards = await probeTurnOffBoards(page, sessionId, createBoard, shot);
       recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
       recorded.fold = await probeFold(page, shot);
       recorded.hasMoveBefore = hasMoveBefore;

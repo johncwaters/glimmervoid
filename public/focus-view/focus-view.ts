@@ -21,7 +21,7 @@ import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { ProjectBoards, SplitBoardBySession } from './roster-groups-core.ts';
-import { closeSplit, connectionKeysOf, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitNewConnections, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, visibleOrder } from './roster-groups-core.ts';
+import { boardsOffSessionIdsOf, closeSplit, connectionKeysOf, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitNewConnections, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, visibleOrder } from './roster-groups-core.ts';
 import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
 import type { FocusRailGroup } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
@@ -82,6 +82,7 @@ let shownPanesKey: string | null = null;
 let centeredBoardId: string | null = null;
 let splitBoardBySession: SplitBoardBySession = {};
 let splitShellBySession: SplitBoardBySession = {};
+let boardsOffSessionIds: ReadonlySet<string> = new Set();
 let knownConnectionKeys: ReadonlySet<string> | null = null;
 let activePane: Pane = 'terminal';
 let placedRailGroups: PlacedRailGroup[] = [];
@@ -260,7 +261,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
-  mountBoardPaneControls(paneLayout.windowOf('board').trailSlot, areBoardPaneControlsShown.read, minimizeFocusedBoard);
+  mountBoardPaneControls(paneLayout.windowOf('board').trailSlot, areBoardPaneControlsShown.read, { onMinimize: minimizeFocusedBoard, onTurnOff: turnOffFocusedBoards });
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();
@@ -276,7 +277,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
 function noteBoardConnections() {
   const summaries = boardSummariesOf();
   const splitsOfExistingBoards = splitsOfBoards(splitBoardBySession, summaries);
-  saveSplits(knownConnectionKeys ? splitNewConnections(splitsOfExistingBoards, summaries, knownConnectionKeys, isLiveSession) : splitsOfExistingBoards);
+  saveSplits(knownConnectionKeys ? splitNewConnections(splitsOfExistingBoards, summaries, knownConnectionKeys, isLiveSession, isBoardsOff) : splitsOfExistingBoards);
   knownConnectionKeys = connectionKeysOf(summaries);
 }
 onBoardListChanged(noteBoardConnections);
@@ -321,6 +322,7 @@ function readSavedSplits() {
   if (Object.keys(settings).length === 0) return;
   splitBoardBySession = splitsOfSavedBoardPairs(settings.splitBoards);
   splitShellBySession = splitsOfSavedShellPairs(settings.splitShells);
+  boardsOffSessionIds = boardsOffSessionIdsOf(settings.boardsOffSessions);
   if (localSplitsBeingSaved) return;
   const localSplits = splitsSavedInThisBrowser();
   const boardsToCarry = isEmptySplits(splitBoardBySession) ? localSplits.boards : {};
@@ -476,7 +478,24 @@ function splitSessionWithBoard(sessionId: string, boardId: string) {
   focusSession(sessionId);
 }
 
+function isBoardsOff(sessionId: string) {
+  return boardsOffSessionIds.has(sessionId);
+}
+
+function saveBoardsOff(nextBoardsOffSessionIds: ReadonlySet<string>) {
+  boardsOffSessionIds = nextBoardsOffSessionIds;
+  void updateSettingsAction({ settings: { boardsOffSessions: [...nextBoardsOffSessionIds] } });
+}
+
+function turnOffFocusedBoards() {
+  const sessionId = getFocusedSessionId();
+  if (!sessionId) return;
+  if (!isBoardsOff(sessionId)) saveBoardsOff(new Set([...boardsOffSessionIds, sessionId]));
+  minimizeFocusedBoard();
+}
+
 function openOperatorSplit(sessionId: string, boardId: string) {
+  if (isBoardsOff(sessionId)) saveBoardsOff(new Set([...boardsOffSessionIds].filter((id) => id !== sessionId)));
   connectSessionToBoard(boardId, sessionId).then(reportBoardAttachmentRefusal);
   saveSplits(openBoardSplit(splitBoardBySession, sessionId, boardId));
 }
@@ -558,10 +577,12 @@ export function forgetSessionInSavedOrder(sessionId: string) {
   if (Object.keys(settingsPayloadSnapshot()).length === 0) return;
   splitBoardBySession = splitsWithoutSession(splitBoardBySession, sessionId);
   splitShellBySession = splitsWithoutSession(splitShellBySession, sessionId);
+  boardsOffSessionIds = new Set([...boardsOffSessionIds].filter((id) => id !== sessionId));
   patchSettingsPayload({
     sessionOrder: savedSessionOrder().filter((id) => id !== sessionId),
     splitBoards: savedBoardPairsOf(splitBoardBySession),
     splitShells: savedShellPairsOf(splitShellBySession),
+    boardsOffSessions: [...boardsOffSessionIds],
   });
 }
 
@@ -1080,7 +1101,7 @@ function placeBoardPane(boardsView: BoardsViewModule, sessionId: string | null, 
   const boardBody = paneLayout.windowOf('board').body;
   const host = boardsView.mountBoardHost();
   if (host.parentElement !== boardBody) boardBody.replaceChildren(host);
-  boardsView.placeBoardTitle(paneLayout.windowOf('board').titleSlot);
+  boardsView.placeBoardTitle(paneLayout.windowOf('board').titleSlot, sessionId !== null);
   if (boardId) boardsView.showBoardBeside(boardId, sessionId);
 }
 

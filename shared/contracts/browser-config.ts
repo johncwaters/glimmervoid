@@ -252,6 +252,7 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   hiddenAgents: z.array(z.string({ error: 'hiddenAgents must be an array of agent ids' }), { error: 'hiddenAgents must be an array of agent ids' }).optional(),
   splitBoards: z.array(SplitBoardPair, { error: 'splitBoards must be an array of { sessionId, boardId }' }).optional(),
   splitShells: z.array(SplitShellPair, { error: 'splitShells must be an array of { sessionId, shellId }' }).optional(),
+  boardsOffSessions: z.array(z.string({ error: 'boardsOffSessions must be an array of session ids' }), { error: 'boardsOffSessions must be an array of session ids' }).optional(),
   saneYolo: optionalBoolean('saneYolo'),
   saneYoloUnreadablePaths: absoluteOrHomePathList('saneYoloUnreadablePaths', isAbsolutePath),
   sandboxAllowedHosts: sandboxHostList('sandboxAllowedHosts'),

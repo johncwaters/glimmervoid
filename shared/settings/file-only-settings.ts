@@ -63,6 +63,12 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     fileOnlyReason: 'Set by dropping a shell onto a session in the sidebar.', ...FILE_ONLY,
   },
   {
+    id: 'file-boards-off-sessions', path: 'boardsOffSessions', title: 'Sessions with boards turned off', group: 'machine-sessions',
+    description: 'Sessions whose boards never open beside them on their own, as session ids; the agent still uses its boards.',
+    control: 'list', keywords: ['sidebar', 'rail', 'board', 'split', 'beside', 'hide', 'off'], defaultValue: [], takesEffect: 'now',
+    fileOnlyReason: 'Set by Turn off boards in the board pane beside a session, and cleared by opening that session\'s board from its sidebar row.', ...FILE_ONLY,
+  },
+  {
     id: 'file-operator-timezone', path: 'operatorTimezone', title: 'Operator timezone', group: 'machine-sessions',
     description: 'Timezone that wake times, day boundaries and shown times use; until a dashboard reports one, the machine timezone.',
     control: 'text', keywords: ['timezone', 'time zone', 'clock', 'wake', 'day'], defaultValue: null, nullable: true, takesEffect: 'now',

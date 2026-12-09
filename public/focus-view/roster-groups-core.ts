@@ -136,6 +136,11 @@ function pairsOf<Pair>(savedPairs: unknown, pairSchema: z.ZodType<Pair>): Pair[]
   });
 }
 
+export function boardsOffSessionIdsOf(stored: unknown): ReadonlySet<string> {
+  if (!Array.isArray(stored)) return new Set();
+  return new Set(stored.filter((sessionId): sessionId is string => typeof sessionId === 'string' && sessionId !== ''));
+}
+
 export function splitsOfSavedBoardPairs(savedPairs: unknown): SplitBoardBySession {
   return parseSplitBoardBySession(Object.fromEntries(pairsOf(savedPairs, SplitBoardPair).map((pair) => [pair.sessionId, pair.boardId])));
 }
@@ -199,11 +204,11 @@ export function connectionKeysOf(boards: readonly RailBoard[]): Set<string> {
   return new Set(boards.flatMap((board) => board.connectedSessionIds.map((sessionId) => connectionKeyOf(board.id, sessionId))));
 }
 
-export function splitNewConnections(splits: SplitBoardBySession, boardsNewestFirst: readonly RailBoard[], previousConnectionKeys: ReadonlySet<string>, isLiveSession: (sessionId: string) => boolean): SplitBoardBySession {
+export function splitNewConnections(splits: SplitBoardBySession, boardsNewestFirst: readonly RailBoard[], previousConnectionKeys: ReadonlySet<string>, isLiveSession: (sessionId: string) => boolean, isBoardsOff: (sessionId: string) => boolean): SplitBoardBySession {
   const boardIds = new Set(boardsNewestFirst.map((board) => board.id));
   const hasShownSplit = (splitsSoFar: SplitBoardBySession, sessionId: string) => boardIds.has(splitsSoFar[sessionId] ?? '') && isLiveSession(sessionId);
   return boardsNewestFirst.reduce((nextSplits, board) => board.connectedSessionIds.reduce((splitsSoFar, sessionId) => {
-    if (previousConnectionKeys.has(connectionKeyOf(board.id, sessionId))) return splitsSoFar;
+    if (previousConnectionKeys.has(connectionKeyOf(board.id, sessionId)) || isBoardsOff(sessionId)) return splitsSoFar;
     return hasShownSplit(splitsSoFar, sessionId) ? splitsSoFar : openBoardSplit(splitsSoFar, sessionId, board.id);
   }, nextSplits), splits);
 }
