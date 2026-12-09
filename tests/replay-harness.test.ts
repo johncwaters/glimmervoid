@@ -365,6 +365,31 @@ test('idle compaction during a gate-held shell task preserves the hold and compl
   assert.equal(session.state, STATES.COMPLETE);
 });
 
+test('a finished shell a subagent launched does not hold the turn end for its notification', (testContext) => {
+  testContext.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const session = new Session({
+    id: 'subagent-shell-notification',
+    name: 'claude',
+    path: process.cwd(),
+    agent: 'claude-code',
+    statusConflictMs: 20,
+    statusDedupMs: 10,
+    shellTaskTtlMs: 60_000,
+    gateReleaseSettleMs: 100,
+  });
+  testContext.after(() => session.destroy());
+  session.state = STATES.IDLE;
+
+  session.ingestHookSignal({ signal: 'resume', source: 'hook', event: 'UserPromptSubmit', payload: { hook_event_name: 'UserPromptSubmit' }, ts: Date.now() });
+  session.ingestHookSignal({ signal: 'subagent-start', source: 'hook', event: 'SubagentStart', payload: { hook_event_name: 'SubagentStart', agent_id: 'reviewer-1' }, ts: Date.now() });
+  session.ingestHookSignal({ signal: 'background-task-launched', source: 'hook', event: 'PostToolUse', payload: { agent_id: 'reviewer-1', tool_name: 'Bash', tool_input: { command: 'npm test', run_in_background: true }, tool_response: { backgroundTaskId: 'b1' } }, ts: Date.now() });
+  session.ingestHookSignal({ signal: 'subagent-stop', source: 'hook', event: 'SubagentStop', payload: { hook_event_name: 'SubagentStop', agent_id: 'reviewer-1', background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }] }, ts: Date.now() });
+  session.ingestHookSignal({ signal: 'ready', source: 'hook', event: 'Stop', payload: { hook_event_name: 'Stop', background_tasks: [] }, ts: Date.now() });
+
+  testContext.mock.timers.tick(1_000);
+  assert.equal(session.state, STATES.COMPLETE);
+});
+
 for (const [label, endEvent, sendPreCompact] of [
   ['StopFailure followed by idle compaction', 'StopFailure', true],
   ['SessionStart compact arriving without PreCompact', 'Stop', false],

@@ -88,7 +88,12 @@ interface SessionBackgroundTracking {
   isBackgroundAgentDetectionEnabled(): boolean;
 }
 
+function isNotifiedToSubagentOnly(payload: HookPayload): boolean {
+  return typeof payload.agent_id === "string" && payload.agent_id !== "";
+}
+
 function launchedBackgroundTask(payload: HookPayload): { taskId: string; isService: boolean } | null {
+  if (isNotifiedToSubagentOnly(payload)) return null;
   const toolResponse = payload.tool_response;
   if (!isRecord(toolResponse)) return null;
   const backgroundTaskId = toolResponse.backgroundTaskId;

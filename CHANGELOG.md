@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Merge celebrations are back, and a merged pull request no longer vanishes from Your PRs.** Since the watcher started telling Glimmervoid about GitHub changes, a pull request that merged dropped out of Your PRs for up to 15 minutes before coming back as merged, so its merge celebration never queued. Glimmervoid now checks your open and merged pull requests together, so the pull request moves straight to merged and its celebration waits in the trophy tray.
+- **A Claude Code session whose subagents ran background commands shows done as soon as it finishes.** A background command a subagent started, such as a reviewer in a review run, kept a finished session marked working for up to an hour, because Glimmervoid waited for a completion notice that only that subagent ever receives. Glimmervoid now waits only on background commands the session itself started, and still counts a subagent's command as work while it runs.
 
 ## [0.71.3] - 2026-12-09
 
