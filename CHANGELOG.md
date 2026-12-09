@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Menus use a three-dot icon, and the board menu sits at the left of the board pane.** The three-line icon looked like a drag handle and landed mid-header beside a session; every menu button now shows three dots, and the board pane's edit time sits next to its Minimize and Turn off boards icons.
 - **Agents explain on the board, in few words.** Ask an agent how something works and it now draws the answer on the board instead of writing it out in chat, with a few words per box. A short reminder goes out with every prompt, so other instructions repeated each turn no longer crowd it out. Chat keeps a one-line answer and a link to the board, shown with the board's name instead of a bare localhost address.
 
 ### Fixed

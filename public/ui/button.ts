@@ -1,5 +1,5 @@
 import { el } from '../dom-helpers.ts';
-import { createLineIcon, MENU_ICON_PATH } from '../svg-dom.ts';
+import { createLineIcon, MORE_ICON_PATH } from '../svg-dom.ts';
 import {
   buttonDescriptor,
   linkButtonDescriptor,
@@ -57,7 +57,7 @@ export function button(options: (LabelledButtonOptions | IconButtonOptions) & Co
 }
 
 export function menuButton(options: { label: string; action: string; onClick?: (event: MouseEvent) => void }): HTMLButtonElement {
-  return buildButton({ variant: 'icon', size: 'small', label: options.label, icon: createLineIcon(MENU_ICON_PATH, '1.5'), action: options.action, onClick: options.onClick });
+  return buildButton({ variant: 'icon', size: 'small', label: options.label, icon: createLineIcon(MORE_ICON_PATH), action: options.action, onClick: options.onClick });
 }
 
 export function outlineIconButton<const State extends Exclude<OutlineState, 'idle'>>(options: OutlineIconButtonOptions<State>): OutlineIconButton<State> {

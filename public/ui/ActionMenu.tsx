@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createUniqueId, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { MENU_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { MORE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { buttonDescriptor } from './button-core.ts';
 import { Pressable } from './Pressable.tsx';
 import { focusedMenuItemIndex, hasShortcutModifier, holdPagePointerEvents, shownMenuItems } from './popup-menu.ts';
@@ -238,7 +238,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeydown}
       >
-        {createLineIcon(MENU_ICON_PATH, '1.5')}
+        {createLineIcon(MORE_ICON_PATH)}
       </Pressable>
       <Show when={props.open}>
         <OpenMenuSurface
