@@ -19,6 +19,8 @@ const INGEST_MODULE_URL = '/state/ingest.ts';
 const SETTINGS_MODULE_URL = '/state/collections/settings.ts';
 const SESSION_ACTIONS_MODULE_URL = '/session-actions.ts';
 const UPDATE_SETTINGS_MODULE_URL = '/state/actions/update-settings.ts';
+const BOARD_STORE_MODULE_URL = '/whiteboard/board-store.ts';
+const BOARD_CHIPS_MODULE_URL = '/whiteboard/board-chips.ts';
 const SHELL_AGENT_ID = 'shell';
 
 interface FixtureSession {
@@ -663,6 +665,35 @@ async function listMarkupFaults(page: Page, isPhone: boolean): Promise<string[]>
   }, isPhone ? '.phone-board' : '#focus-rail');
 }
 
+async function connectedBoardIdsOf(page: Page, sessionId: string): Promise<string[]> {
+  return page.evaluate(async ({ id, storeUrl }) => {
+    const store = await import(storeUrl) as { boardsConnectedTo: (sessionId: string) => readonly { id: string }[] };
+    return store.boardsConnectedTo(id).map((board) => board.id);
+  }, { id: sessionId, storeUrl: BOARD_STORE_MODULE_URL });
+}
+
+async function probeMinimizeBoard(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
+  await page.locator(pillSelector(realSessionId)).click();
+  const minimize = page.locator('.pane-group[data-pane="board"] [data-action="minimize-session-board"]');
+  await minimize.waitFor();
+  const boardIdsBefore = await connectedBoardIdsOf(page, realSessionId);
+  await minimize.click();
+  await page.waitForTimeout(SETTLE_MS);
+  await shot('board-minimized');
+  const isSplitAfterMinimize = await page.locator(`${pillSelector(realSessionId)}[data-split]`).count() > 0;
+  const boardIdsAfterMinimize = await connectedBoardIdsOf(page, realSessionId);
+  assert.equal(isSplitAfterMinimize, false, 'Minimize closes the board pane beside the session');
+  assert.deepEqual(boardIdsAfterMinimize, boardIdsBefore, 'Minimize keeps the board connected to the session');
+  await page.evaluate(async ({ id, boardId, chipsUrl }) => {
+    const chips = await import(chipsUrl) as { openBoardForSession: (boardId: string, sessionId: string) => void };
+    chips.openBoardForSession(boardId, id);
+  }, { id: realSessionId, boardId: boardIdsBefore[0] ?? '', chipsUrl: BOARD_CHIPS_MODULE_URL });
+  await page.waitForTimeout(SETTLE_MS * 2);
+  const isSplitAfterReopen = await page.locator(`${pillSelector(realSessionId)}[data-split]`).count() > 0;
+  assert.equal(isSplitAfterReopen, true, 'opening the board from the session row puts the pane back beside the session');
+  return { boardIdsBefore, isSplitAfterMinimize, boardIdsAfterMinimize, isSplitAfterReopen };
+}
+
 async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<unknown> {
   await page.locator(pillSelector(realSessionId)).click();
   const header = page.locator('.pane-group[data-pane="board"] > .pane-header');
@@ -788,6 +819,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
     if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
     if (isPhone) recorded.phoneMatchesRail = await probePhoneMatchesRail(page, sessionId, connectBoard, createBoard, shot);
     if (!isPhone) {
+      recorded.minimizeBoard = await probeMinimizeBoard(page, sessionId, shot);
       recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
       recorded.fold = await probeFold(page, shot);
       recorded.hasMoveBefore = hasMoveBefore;

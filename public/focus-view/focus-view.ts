@@ -28,6 +28,7 @@ import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAf
 import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
 import { mountFocusCenter } from './FocusCenter.tsx';
+import { mountBoardPaneControls } from './BoardPaneControls.tsx';
 import type { FocusCenterFacts } from './focus-center-core.ts';
 import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -73,6 +74,7 @@ let centerEl: HTMLElement | null = null;
 let cardSlotEl: HTMLElement | null = null;
 let paneLayout: PaneLayout | null = null;
 let pageButtons: ReturnType<typeof createSessionPageButtons> | null = null;
+const areBoardPaneControlsShown = createSyncedSignal(false);
 let boardsViewLoad: Promise<BoardsViewModule> | null = null;
 let loadedBoardsView: BoardsViewModule | null = null;
 let shownBoardKey: string | null = null;
@@ -258,6 +260,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
+  mountBoardPaneControls(paneLayout.windowOf('board').trailSlot, areBoardPaneControlsShown.read, minimizeFocusedBoard);
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();
@@ -1024,7 +1027,17 @@ function showPanes(panes: readonly Pane[]) {
   paneLayout.showPanes(new Set(panes));
 }
 
+function minimizeFocusedBoard() {
+  const sessionId = getFocusedSessionId();
+  if (!sessionId || !splitBoardIdOf(sessionId)) return;
+  activePane = 'terminal';
+  saveSplits(closeSplit(splitBoardBySession, sessionId));
+  refreshFocusRoster();
+  focusSessionInputAfterSettle(sessionUIs.get(sessionId), sessionId);
+}
+
 function paintBoardPane() {
+  areBoardPaneControlsShown.update(centeredBoardId === null);
   if (centeredBoardId) {
     showPanes(['board']);
     showBoard(null, centeredBoardId);

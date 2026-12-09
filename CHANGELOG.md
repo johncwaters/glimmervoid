@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Agents know how to sign a commit when your own key is out of reach.** When Glimmervoid's commit signing key is registered on GitHub, each session's first prompt now gives the agent the exact `git` command that signs with that key. So when your laptop is locked and its forwarded ssh agent is gone, such as on a work devbox, the agent signs through Glimmervoid instead of stalling or turning signing off. The note also tells the agent to run `git` from its own shell rather than inside `devbox shell`, `nix develop` or a container, which drop the variables signing needs. Settings > Hooks lists the note with the others agents receive.
+- **Minimize a board beside a session without unpairing it.** The board pane beside a session now has a Minimize button. It closes the pane and gives the terminal the room, while the agent stays connected to the board and still hears your edits. The board stays one click away on the session's row in the sidebar. Dragging the pane to the sidebar still disconnects the board as before.
 
 ## [0.71.2] - 2026-12-08
 
