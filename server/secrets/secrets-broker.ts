@@ -162,6 +162,11 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     events.emit('card-changed', { sessionId, card: card ? cardView(card) : null, newNames });
   }
 
+  function unsavedAgeFileNames(names: readonly string[]): string[] {
+    if (currentSource()?.manager !== 'age' || isAgeFileListStale) return [];
+    return names.filter((name) => !ageFileNames.includes(name));
+  }
+
   function raiseCard(session: NeedingSession, names: readonly string[], reason: string | null): void {
     if (names.length === 0) return;
     const card: RequestCard = cardsBySession.get(session.id) ?? { session, names: [], reason: null, phase: 'asking', readingName: null, missingNames: [], failure: null };
@@ -169,6 +174,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     const isReasonNew = reason !== null && reason !== card.reason;
     if (newNames.length === 0 && !isReasonNew) return;
     card.names = [...card.names, ...newNames];
+    card.missingNames = [...card.missingNames, ...unsavedAgeFileNames(newNames)];
     card.reason = reason ?? card.reason;
     cardsBySession.set(session.id, card);
     emitCard(session.id, newNames);
@@ -333,6 +339,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   }
 
   async function holdForLaunch(session: NeedingSession, names: readonly string[], reason: string): Promise<LaunchSecretsHold> {
+    await relistAgeFileForCard();
     const source = currentSource();
     const decision = launchDecision(session, names);
     const deniedNames = names.filter((name) => decision.statusByName[name] === 'denied');
@@ -345,7 +352,12 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return { held };
   }
 
+  async function relistAgeFileForCard(): Promise<void> {
+    if (currentSource()?.manager === 'age') await readAgeFileNames();
+  }
+
   async function need(session: NeedingSession, names: readonly string[], reason: string | null = null): Promise<AgentNeedReply> {
+    await relistAgeFileForCard();
     const decision = decideNeed(projectState(session, currentSource() !== null), names, now());
     raiseCard(session, [...decision.namesNeedingSource, ...decision.namesNeedingCard], reason);
     const delivered = deliveredNamesFor(session);
@@ -451,6 +463,8 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
 
   async function saveTypedValues(card: RequestCard, names: readonly string[], newValuesByName: Readonly<Record<string, string>>): Promise<string | null> {
     if (currentSource()?.manager !== 'age') return null;
+    const storedNames = await listAgeFileNames().catch((): string[] => []);
+    for (const name of card.missingNames.filter((name) => storedNames.includes(name))) forgetMissingName(name);
     const missingNames = card.missingNames.filter((name) => names.includes(name));
     const typedValuesByName = Object.fromEntries(missingNames.map((name) => [name, (newValuesByName[name] ?? '').trim()]));
     const unfilledNames = missingNames.filter((name) => typedValuesByName[name] === '');

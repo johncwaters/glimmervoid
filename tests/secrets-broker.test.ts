@@ -142,15 +142,13 @@ test('Allow once reads names in request order, stops at the first missing one wi
   assert.deepEqual(world.readNames, ['FIRST_KEY', 'MISSING_KEY'], 'a delivered name answers from memory without a second read');
 });
 
-test('a name the age file lacks asks for its value on the card, refuses Allow until it is typed, then saves it trimmed once for every card asking, and Settings lists and removes it', async () => {
+test('a name the age file lacks asks for its value on the first card, refuses Allow until it is typed, then saves it trimmed once for every card asking, and Settings lists and removes it', async () => {
   const world = freshWorld({ source: { manager: 'age' } });
   const { broker } = brokerOver(world);
+  await new Promise((resolve) => setImmediate(resolve));
   await broker.need(NEEDING_SESSION, ['NEW_KEY']);
-  assert.deepEqual(broker.requestsSnapshot()[NEEDING_SESSION.id]?.missingNames, []);
-
-  assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['NEW_KEY'] }), null);
-  await waitFor(() => broker.requestsSnapshot()[NEEDING_SESSION.id]?.phase === 'failed', 'the card shows the failed read');
   assert.deepEqual(broker.requestsSnapshot()[NEEDING_SESSION.id]?.missingNames, ['NEW_KEY']);
+  assert.equal(broker.requestsSnapshot()[NEEDING_SESSION.id]?.phase, 'asking');
 
   const unfilled = await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['NEW_KEY'], newValuesByName: { NEW_KEY: '   ' } });
   assert.match(unfilled ?? '', /Type a value for NEW_KEY first/);
@@ -158,8 +156,7 @@ test('a name the age file lacks asks for its value on the card, refuses Allow un
 
   const otherSession = { id: 'other-session', project: '/projects/other', cwd: '/projects/other' };
   await broker.need(otherSession, ['NEW_KEY']);
-  assert.equal(await broker.decide({ id: otherSession.id, choice: 'allow-once', names: ['NEW_KEY'] }), null);
-  await waitFor(() => broker.requestsSnapshot()[otherSession.id]?.phase === 'failed', 'the other card shows the failed read');
+  assert.deepEqual(broker.requestsSnapshot()[otherSession.id]?.missingNames, ['NEW_KEY']);
 
   assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['NEW_KEY'], newValuesByName: { NEW_KEY: '  typed-on-the-card\n' } }), null);
   await waitFor(() => broker.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the card closes once the saved value is delivered');
@@ -175,6 +172,13 @@ test('a name the age file lacks asks for its value on the card, refuses Allow un
 
   assert.equal(await broker.removeAgeFileName({ name: 'NEW_KEY' }), null);
   assert.deepEqual(broker.approvalsMessage().ageFileNames, []);
+
+  world.valueByName.SAVED_ELSEWHERE = 'stored-by-pack-settings';
+  await broker.need(NEEDING_SESSION, ['SAVED_ELSEWHERE']);
+  assert.deepEqual(broker.requestsSnapshot()[NEEDING_SESSION.id]?.missingNames, [], 'a name another writer saved is not asked for again');
+  assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['SAVED_ELSEWHERE'] }), null);
+  await waitFor(() => broker.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the stored value is read, not overwritten');
+  assert.equal(world.valueByName.SAVED_ELSEWHERE, 'stored-by-pack-settings');
 });
 
 test('with no source chosen the agent gets no-source, the card asks for a source, and Allow is refused until one is set', async () => {
@@ -216,6 +220,7 @@ test('a failed read of the age file names keeps no empty list, and the next Sett
   });
   await waitFor(() => warnings.length === 1, 'the first read fails');
   assert.deepEqual(broker.approvalsMessage().ageFileNames, []);
+
   await waitFor(() => broker.approvalsMessage().ageFileNames.includes('PRE_EXISTING'), 'the next snapshot reads the list again');
 });
 
