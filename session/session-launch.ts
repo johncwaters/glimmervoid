@@ -62,6 +62,11 @@ type PrepareSandbox = (facts: SandboxLaunchFacts) => Promise<{ ok: true; launch:
 
 type LaunchHooks = Pick<ReturnType<typeof createSessionHookLifecycle>, 'listenerPort'>;
 
+interface HostSigningKeys {
+  gitEnvFor: (cwd: string) => Promise<Record<string, string>>;
+  agentSigningNote: () => string | null;
+}
+
 interface LaunchPort {
   platform: () => NodeJS.Platform;
   effectiveCwd: () => string;
@@ -73,7 +78,7 @@ interface LaunchPort {
   ensureGhShim?: (() => string | null) | null;
   gitCredentialToken: () => string | null;
   resolveGitCredentialHelper: ((cwd: string) => Promise<string | null>) | null;
-  resolveHostSigningEnv: ((cwd: string) => Promise<Record<string, string>>) | null;
+  hostSigningKeys: HostSigningKeys | null;
   resolveAccountHome: (() => SessionAccountHome) | null;
   getPackAgentLaunch: () => PackAgentLaunch | null;
   getPackMcpServers: () => ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
@@ -111,6 +116,7 @@ interface SessionLaunch {
   spawnCwdSpellings(): string[];
   spawnCommandFor(input: { settingsArgs: string[]; agentArgs: string[] }): SpawnCommand;
   resolveGitAndSigning(cwd: string, isSuperseded: () => boolean): Promise<boolean>;
+  promptContextLines(): string[];
   resolvePackMcpLaunch(cwd: string): Promise<PackMcpLaunchHold>;
   acceptApprovedPackMcpLaunch(launch: PackMcpLaunch): void;
   clearApprovedLaunches(): void;
@@ -243,8 +249,8 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
       gitCredentialProgram = await port.resolveGitCredentialHelper(cwd);
       if (isSuperseded()) return false;
     }
-    if (port.resolveHostSigningEnv) {
-      hostSigningEnv = await port.resolveHostSigningEnv(cwd);
+    if (port.hostSigningKeys) {
+      hostSigningEnv = await port.hostSigningKeys.gitEnvFor(cwd);
       if (isSuperseded()) return false;
     }
     return true;
@@ -432,6 +438,10 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     get isSandboxed() { return port.prepareSandbox !== null; },
     get hasActiveSandbox() { return sandboxLaunch !== null; },
     get packLaunch() { return packLaunch; },
+    promptContextLines: () => {
+      const hostSigningNote = port.hostSigningKeys?.agentSigningNote() ?? null;
+      return [...(hostSigningNote === null ? [] : [hostSigningNote]), ...(packLaunch?.contextLines ?? [])];
+    },
     get packMcpServers() { return packMcpServers; },
     get sharedPackMcpServers() { return sharedPackMcpServers; },
     get packMcpEnv() { return packMcpEnv; },
@@ -458,4 +468,4 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
 }
 
 export { createSessionLaunch };
-export type { PrepareSandbox, SandboxLaunchFacts, SandboxRefusalCode, SessionLaunch };
+export type { HostSigningKeys, PrepareSandbox, SandboxLaunchFacts, SandboxRefusalCode, SessionLaunch };

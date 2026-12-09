@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import type { SshPublicKey } from './core/ssh-signing-core.ts';
 import { CommitSigningRecord, GithubSigningKeyCreated, GithubSigningKeyList, GithubUser } from '../shared/contracts/commit-signing.ts';
 import type { CommitSigningAction, CommitSigningStatus } from '../shared/contracts/commit-signing.ts';
 import type { GithubConnection, GithubConnectionAction, GithubUserGrant } from '../shared/contracts/watcher-link.ts';
-import { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, hostGitConfigText, hostSigningGitEnv, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint } from './core/commit-signing-core.ts';
+import { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, hostGitConfigText, hostSigningGitEnv, hostSigningNoteText, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint } from './core/commit-signing-core.ts';
 import { errorMessage } from '../shared/text.ts';
 import { shortSha } from '../shared/git-text.ts';
 import type { UnsignedCommitNotices, UnsignedSessionCommits } from './commit-sessions.ts';
@@ -44,6 +45,7 @@ interface HostSigningKeyStore {
   setup: () => Promise<HostSigningKey>;
   remove: () => Promise<void>;
   gitEnvFor: (cwd: string) => Promise<Record<string, string>>;
+  agentSigningNote: () => string | null;
   signsCommitsIn: (cwd: string) => Promise<boolean>;
   serverSigningArgsFor: (cwd: string) => Promise<string[]>;
   readRecord: () => Promise<CommitSigningRecord>;
@@ -202,6 +204,27 @@ function createHostSigningKeyStore({ folder }: { folder: string }): HostSigningK
     return hostSigningGitEnv({ systemConfigPath: hostConfigPath, baseSystemConfigPath: base.baseSystemConfigPath, usesHostConfig, inheritsHostSigningConfig: base.inheritsHostSigningConfig });
   }
 
+  function registeredOnGithub(): boolean {
+    try {
+      return CommitSigningRecord.safeParse(JSON.parse(readFileSync(recordPath, 'utf8'))).data?.github != null;
+    } catch {
+      return false;
+    }
+  }
+
+  function heldPublicKeyText(): string | null {
+    try {
+      return existsSync(privateKeyPath) ? hostSigningKeyOf(readFileSync(publicKeyPath, 'utf8'))?.publicKeyText ?? null : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function agentSigningNote(): string | null {
+    const publicKeyText = heldPublicKeyText();
+    return publicKeyText !== null && registeredOnGithub() ? hostSigningNoteText(publicKeyText) : null;
+  }
+
   async function signIfHeld({ publicKey, namespace, payload }: { publicKey: SshPublicKey; namespace: string; payload: Buffer }): Promise<SignOutcome | null> {
     const held = await read();
     if (!held || !isSameSshKey(held.publicKey, publicKey)) return null;
@@ -219,7 +242,7 @@ function createHostSigningKeyStore({ folder }: { folder: string }): HostSigningK
     }
   }
 
-  return { read, setup, remove, gitEnvFor, signsCommitsIn, serverSigningArgsFor, readRecord, writeRecord, signIfHeld };
+  return { read, setup, remove, gitEnvFor, agentSigningNote, signsCommitsIn, serverSigningArgsFor, readRecord, writeRecord, signIfHeld };
 }
 
 interface GithubAnswer {

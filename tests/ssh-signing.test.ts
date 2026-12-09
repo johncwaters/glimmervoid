@@ -119,7 +119,7 @@ async function startedSessionIn(projectPath: string, { port, hooksBaseDir, signi
     getHookPort: () => port,
     hooksBaseDir,
     commitSigningProgram: signingProgram,
-    resolveHostSigningEnv: hostSigningKeys.gitEnvFor,
+    hostSigningKeys,
   });
   await session.start();
   return { session, env: { ...process.env, SSH_AUTH_SOCK: '', ...spawnedEnvs[0] } };
@@ -201,8 +201,27 @@ test('a session commit is signed with the host signing key outside the session, 
     const siblingCommit = await execFileAsync('git', ['cat-file', 'commit', 'HEAD'], { cwd: siblingRepository, encoding: 'utf8' });
     assert.ok(!siblingCommit.stdout.includes('gpgsig'), 'another repository the session commits in keeps its own signing setting');
 
+    assert.deepEqual(plain.session.takePromptNotes(() => true).filter((note) => note.includes('user.signingkey')), [], 'a key not registered on GitHub gives no signing note');
+    await hostSigningKeys.writeRecord({ github: { login: 'octo-carbon', keyId: 42 }, identity: null, isSwitchedOff: false });
+    const unreachableKeyRepository = await newRepository(root, 'unreachable-key');
+    await execFileAsync('git', ['config', 'user.signingkey', 'key::ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBogusBogusBogusBogusBogusBogusBogusBogusBo'], { cwd: unreachableKeyRepository });
+    await execFileAsync('git', ['config', 'commit.gpgsign', 'true'], { cwd: unreachableKeyRepository });
+    await execFileAsync('git', ['config', 'gpg.format', 'ssh'], { cwd: unreachableKeyRepository });
+    const unreachableKey = await startedSessionIn(unreachableKeyRepository, { port: boundPort(server), hooksBaseDir: root, signingProgram, hostSigningKeys });
+    sessions.push(unreachableKey.session);
+    unreachableKey.session._armPromptSupervisionLine();
+    const signingNote = unreachableKey.session.takePromptNotes(() => true).find((note) => note.includes('user.signingkey')) ?? '';
+    const noteSigningKey = /user\.signingkey='([^']+)'/.exec(signingNote)?.[1];
+    assert.equal(noteSigningKey, `key::${hostKey.publicKeyText}`, 'a session with a registered key is told the command that signs with it');
+    await assert.rejects(execFileAsync('git', ['commit', '-q', '--allow-empty', '-m', 'needs the operator key'], { cwd: unreachableKeyRepository, env: unreachableKey.env }), /no reachable ssh agent holds the signing key/);
+    await execFileAsync('git', ['-c', 'gpg.format=ssh', '-c', `user.signingkey=${noteSigningKey}`, 'commit', '-q', '--allow-empty', '-m', 'signed as the note says'], { cwd: unreachableKeyRepository, env: unreachableKey.env });
+    const noteSigned = await execFileAsync('git', ['-c', `gpg.ssh.allowedSignersFile=${path.join(root, 'commit-signing', 'allowed-signers')}`, 'log', '-1', '--format=%G?'], { cwd: unreachableKeyRepository, env: unreachableKey.env, encoding: 'utf8' });
+    assert.equal(noteSigned.stdout.trim(), 'G', 'the command the note gives signs with the host key');
+
     await hostSigningKeys.remove();
     assert.equal(await hostSigningKeys.read(), null);
+    unreachableKey.session._armPromptSupervisionLine();
+    assert.deepEqual(unreachableKey.session.takePromptNotes(() => true).filter((note) => note.includes('user.signingkey')), [], 'a conversation started after the key is removed gets no signing note');
   } finally {
     for (const session of sessions) session.destroy();
     await closeServer(server);

@@ -563,7 +563,7 @@ function createAcpDriver(options: AcpDriverOptions): SessionDriver {
         modelSelection: port.modelSelection(),
         isCleanHome: port.isCleanHome(),
         claudePluginDirs: launcher.packLaunch?.claudePluginDirs ?? [],
-        packContextLines: launcher.packLaunch?.contextLines ?? [],
+        packContextLines: launcher.promptContextLines(),
       });
     } catch (error) {
       port.abandonSpawn(error);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { SshPublicKey } from './ssh-signing-core.ts';
 import type { CommitSigningRecord, CommitSigningStatus, GitIdentity, GithubUser } from '../../shared/contracts/commit-signing.ts';
+import type { AgentNote } from '../../shared/contracts/hooks.ts';
 
 const OWN_SIGNING_SETTINGS_PATTERN = '^(user\\.signingkey|gpg\\..+|(commit|tag|push)\\.gpgsign)$';
 const HOST_SIGNING_MARKER_LINE = '[glimmervoid]\n\thostSigning = true\n';
@@ -99,4 +100,16 @@ function githubRefusalText(action: 'register' | 'delete' | 'list', status: numbe
   return `GitHub refused to ${action} the signing key (HTTP ${status}${said}).`;
 }
 
-export { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, hostGitConfigText, hostSigningGitEnv, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint };
+function hostSigningNoteText(publicKeyText: string): string {
+  return `Commits in this session sign through Glimmervoid. When a commit fails to sign because your usual key cannot be reached (a locked laptop, no forwarded ssh agent), sign with Glimmervoid's own key, registered on GitHub: git -c gpg.format=ssh -c user.signingkey='key::${publicKeyText}' commit <your usual arguments>. Run git from this session's own shell, never inside devbox shell, nix develop or a container, which drop the GLIMMERVOID_SIGN_URL and GIT_CONFIG_* variables signing needs. Never turn signing off to get a commit through.`;
+}
+
+const HOST_SIGNING_NOTE: AgentNote = {
+  name: 'Commit signing',
+  carriedBy: 'UserPromptSubmit',
+  firesWhen: 'the first prompt of a conversation, when Glimmervoid holds a commit signing key registered on GitHub',
+  text: hostSigningNoteText('<public key>'),
+  isTemplate: true,
+};
+
+export { allowedSignersText, commitSigningStatusOf, githubNoreplyIdentity, githubRefusalText, hostGitConfigText, hostSigningGitEnv, hostSigningNoteText, HOST_SIGNING_NOTE, includedSystemConfigPath, isHostSigningSystemConfig, OWN_SIGNING_SETTINGS_PATTERN, sshPublicKeyFingerprint };

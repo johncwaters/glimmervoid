@@ -96,7 +96,7 @@ import type { DriverAsks, OffloadQuestions } from "./session-driver-asks.ts";
 import type { SessionApprovalHolds } from "./session-approval-holds.ts";
 import { createSessionBackgroundTracking } from "./session-background-tracking.ts";
 import { createSessionLaunch } from "./session-launch.ts";
-import type { PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
+import type { HostSigningKeys, PrepareSandbox, SandboxLaunchFacts, SessionLaunch } from "./session-launch.ts";
 import { createSessionProcessReaper } from "./session-process-reaper.ts";
 import type { KillProc, SessionProcessReaper, SignalProc } from "./session-process-reaper.ts";
 import type { HookPayload } from "../shared/contracts/index.ts";
@@ -235,7 +235,7 @@ interface SessionOptions {
   commitSigningProgram?: string | (() => string | null) | null;
   ensureGhShim?: (() => string | null) | null;
   resolveGitCredentialHelper?: ((cwd: string) => Promise<string | null>) | null;
-  resolveHostSigningEnv?: ((cwd: string) => Promise<Record<string, string>>) | null;
+  hostSigningKeys?: HostSigningKeys | null;
   prepareSandbox?: PrepareSandbox | null;
   privateHomeKey?: string | null;
   driver?: SessionDriverChoice;
@@ -461,7 +461,7 @@ class Session extends EventEmitter {
     commitSigningProgram = null,
     ensureGhShim = null,
     resolveGitCredentialHelper = null,
-    resolveHostSigningEnv = null,
+    hostSigningKeys = null,
     prepareSandbox = null,
     privateHomeKey = null,
     driver = { kind: "pty" },
@@ -700,7 +700,7 @@ class Session extends EventEmitter {
         ensureGhShim,
         gitCredentialToken: () => this._gitCredentialToken,
         resolveGitCredentialHelper,
-        resolveHostSigningEnv: commitSigningProgram === null ? null : resolveHostSigningEnv,
+        hostSigningKeys: commitSigningProgram === null ? null : hostSigningKeys,
         resolveAccountHome,
         getPackAgentLaunch: getPackAgentLaunch ?? (() => null),
         getPackMcpServers: () => this._packMcpServers,
@@ -1961,7 +1961,7 @@ class Session extends EventEmitter {
   }
 
   _armPromptSupervisionLine(): void {
-    this._promptNotes.armSupervision(this._canRunHelpCommand, this.ephemeral, this._launch.packLaunch?.contextLines ?? []);
+    this._promptNotes.armSupervision(this._canRunHelpCommand, this.ephemeral, this._launch.promptContextLines());
   }
 
   promptContextReply(): PromptContextReply | null {

@@ -49,7 +49,7 @@ interface SessionFactoryDependencies {
   commitSigningProgram?: ShimPathSource | null;
   gitCredentialProgram?: ShimPathSource | null;
   ghShimDir?: ShimPathSource | null;
-  hostSigningKeys?: Pick<HostSigningKeyStore, 'gitEnvFor'> | null;
+  hostSigningKeys?: Pick<HostSigningKeyStore, 'gitEnvFor' | 'agentSigningNote'> | null;
   homeDir?: string;
   getPackAgentLaunch?: () => PackAgentLaunch | null;
   getSecretsBroker?: () => Pick<SecretsBroker, 'holdForLaunch' | 'deniedLaunchNames'> | null;
@@ -195,7 +195,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       commitSigningProgram: dependencies.commitSigningProgram ?? null,
       ensureGhShim: typeof dependencies.ghShimDir === 'function' ? dependencies.ghShimDir : null,
       resolveGitCredentialHelper: gitCredentialHelperResolverFor(dependencies.gitCredentialProgram, prepareSandbox !== null),
-      resolveHostSigningEnv: dependencies.hostSigningKeys?.gitEnvFor ?? null,
+      hostSigningKeys: dependencies.hostSigningKeys ?? null,
       resolveAccountHome,
       getPackAgentLaunch: isMachineShell ? null : dependencies.getPackAgentLaunch ?? null,
       prepareSandbox,
