@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Focus pane minimize buttons now match.** The session rail and the board beside a session use the same button: a panel icon whose arrow points the way the pane folds, the same size, at the edge the pane shares with the terminal. Minimized, the rail's arrow points back out.
 - Show the agent's latest board change moves to Cmd+Option+B (Alt+Shift+B elsewhere), so Cmd+B can minimize the session rail as it hides the side bar in VS Code.
 
+- **The board toolbar is gone.** Fit, Undo and Redo now sit in the board's header, beside a session in Focus, instead of in a second bar over the board. The drawing tools (hand, select, pen, note, eraser) and the keep-tool lock left the screen and stay on their keys (H, V, P, S, E, Q). Present moved into the board menu.
 - A board beside a session now puts its Hide board button at the left of the pane header and its board menu at the right, matching the terminal pane beside it.
 
 ### Fixed

@@ -68,7 +68,6 @@ const BOARD_DOC_UNREAD_TEXT = 'This document could not be read from the board.';
 const BOARD_DOC_NOT_MARKDOWN_TEXT = 'Not saved: this text starts like a picture or an HTML page, so the board would not keep it as a document.';
 const BOARD_MEDIA_FILE_TYPES = new Set(['video/mp4', 'video/webm', 'text/html']);
 const BOARD_MEDIA_FILE_NAME_RE = /\.(png|jpe?g|gif|webp|svg|mp4|webm|html?)$/i;
-const PRESENT_ICON_PATH = 'M2 3h12v8H2z M8 11v2.5 M5.5 13.5h5 M6.5 5.5v3l2.5-1.5z';
 const FIT_ICON_PATH = 'M2.5 6V2.5H6 M10 2.5h3.5V6 M13.5 10v3.5H10 M6 13.5H2.5V10';
 const TOO_BIG_TO_UNDO_TEXT = 'Saved, but that change is too big to undo.';
 const CLIPBOARD_NOTICE_TEXT = {
@@ -76,22 +75,13 @@ const CLIPBOARD_NOTICE_TEXT = {
   unreadable: 'Could not paste: those board elements are in a form this Glimmervoid cannot read.',
   'gathered stack': 'Open the gathered stack first, so every card in it is copied.',
 } as const;
-interface ToolDetails {
-  label: string;
-  key: string;
-  iconPath: string;
-  hint: string | null;
-}
-
-const TOOL_DETAILS: Readonly<Record<BoardTool, ToolDetails>> = {
-  select: { label: 'Select', key: 'V', iconPath: 'M4 2.5l8.5 5.8l-4 0.7l2.2 4.3l-1.5 0.8l-2.2-4.3L4 12.5z', hint: null },
-  note: { label: 'Note', key: 'S', iconPath: 'M2.5 2.5h11v7l-4 4h-7z M9.5 13.5v-4h4', hint: 'Click or drag on the board to place a note. Esc to cancel.' },
-  hand: { label: 'Hand', key: 'H', iconPath: 'M5.5 8V3.5a1 1 0 0 1 2 0V7.5 M7.5 7V2.5a1 1 0 0 1 2 0V7 M9.5 7V3.5a1 1 0 0 1 2 0V8 M11.5 8V5.5a1 1 0 0 1 2 0V10c0 2.5-2 4.5-4.5 4.5h-1c-1.6 0-2.6-.6-3.5-1.8L2.3 9.8a1 1 0 0 1 1.6-1.2L5.5 10', hint: 'Drag to pan the board. Esc to stop.' },
-  pen: { label: 'Pen', key: 'P', iconPath: 'M2.5 13.5c2-1 3-4 5-4s2 3 4 3s2-3 2-5', hint: 'Drag on the board to draw. Esc to stop drawing.' },
-  eraser: { label: 'Eraser', key: 'E', iconPath: 'M6 13.5l-3.5-3.5l7-7l5 5l-5.5 5.5z M5.5 6.5l5 5 M6 13.5h7.5', hint: 'Drag across elements to erase them. Esc to stop.' },
+const TOOL_HINTS: Readonly<Record<BoardTool, string | null>> = {
+  select: null,
+  note: 'Click or drag on the board to place a note. Esc to cancel.',
+  hand: 'Drag to pan the board. Esc to stop.',
+  pen: 'Drag on the board to draw. Esc to stop drawing.',
+  eraser: 'Drag across elements to erase them. Esc to stop.',
 };
-const TOOLBAR_TOOLS: readonly BoardTool[] = ['hand', 'select', 'pen', 'note', 'eraser'];
-const TOOL_LOCK_ICON_PATH = 'M4.5 7.5h7v6h-7z M6 7.5V5.5a2 2 0 0 1 4 0v2';
 
 interface TextDialogOptions {
   title: string;
@@ -121,8 +111,7 @@ interface BoardsViewParts {
   queuedForSession: HTMLElement;
   pairedDisconnect: HTMLElement;
   buttons: Record<'fit' | 'undo' | 'redo', HTMLButtonElement>;
-  toolButtons: ReadonlyMap<BoardTool, HTMLButtonElement>;
-  toolLockButton: HTMLButtonElement;
+  viewIsland: HTMLElement;
   toolHint: HTMLElement;
   emptyBoardHint: HTMLElement;
   mediaLayer: BoardMediaLayer;
@@ -396,7 +385,6 @@ function selectedElementsOfKind<Kind extends Element['kind']>(kind: Kind): Extra
 function paintToolbar(): void {
   if (!parts) return;
   const board = selectedBoard();
-  for (const button of [...parts.toolButtons.values(), parts.toolLockButton]) button.disabled = !board;
   for (const button of [parts.buttons.fit, parts.buttons.undo, parts.buttons.redo]) button.disabled = !board;
   inspector?.paint(editor?.selectedIds() ?? new Set());
 }
@@ -463,6 +451,7 @@ function buildBoardMenu(onBoardSettings: () => void) {
     actionItem('New board', newBoardFromDialog),
     actionItem('Import board', pickBoardFileToImport),
     actionItem('Export board', openExportBoardDialog),
+    actionItem('Present', () => void presentBoard()),
     actionItem('Link to folder', linkBoardFromDialog),
     unlinkItem,
     boardSettingsItem,
@@ -1500,41 +1489,6 @@ function iconButton(label: string, shortcutKey: string | undefined, iconPath: st
   return iconOnlyButton;
 }
 
-function toolButton(tool: BoardTool): HTMLButtonElement {
-  const { label, key, iconPath } = TOOL_DETAILS[tool];
-  const toolOption = createPressable('wb-tool');
-  labelIconPressable(toolOption, label, key);
-  const keyHint = el('span', 'wb-tool-key', key);
-  keyHint.setAttribute('aria-hidden', 'true');
-  toolOption.append(createLineIcon(iconPath, '1.5'), keyHint);
-  toolOption.setAttribute('aria-keyshortcuts', key);
-  toolOption.setAttribute('aria-pressed', String(tool === 'select'));
-  toolOption.addEventListener('click', () => {
-    editor?.setTool(tool);
-    editor?.focusCanvas();
-  });
-  return toolOption;
-}
-
-function toolLockButton(): HTMLButtonElement {
-  const lockToggle = createPressable('wb-tool wb-tool-lock');
-  labelIconPressable(lockToggle, 'Keep tool selected', 'Q');
-  const keyHint = el('span', 'wb-tool-key', 'Q');
-  keyHint.setAttribute('aria-hidden', 'true');
-  lockToggle.append(createLineIcon(TOOL_LOCK_ICON_PATH, '1.5'), keyHint);
-  lockToggle.setAttribute('aria-keyshortcuts', 'Q');
-  lockToggle.setAttribute('aria-pressed', 'false');
-  lockToggle.addEventListener('click', () => {
-    editor?.toggleToolLock();
-    editor?.focusCanvas();
-  });
-  return lockToggle;
-}
-
-function paintToolLock(isToolLocked: boolean): void {
-  parts?.toolLockButton.setAttribute('aria-pressed', String(isToolLocked));
-}
-
 function island(className: string, label: string, ...children: HTMLElement[]): HTMLElement {
   const container = el('div', `wb-island ${className}`);
   container.setAttribute('role', 'toolbar');
@@ -1545,8 +1499,7 @@ function island(className: string, label: string, ...children: HTMLElement[]): H
 
 function paintActiveTool(activeTool: BoardTool): void {
   if (!parts) return;
-  for (const [tool, button] of parts.toolButtons) button.setAttribute('aria-pressed', String(tool === activeTool));
-  const { hint } = TOOL_DETAILS[activeTool];
+  const hint = TOOL_HINTS[activeTool];
   parts.toolHint.textContent = hint ?? '';
   parts.toolHint.hidden = hint === null;
 }
@@ -1663,24 +1616,16 @@ export function mountBoardHost(): HTMLElement {
   boardLink.hidden = true;
   const boardIsland = island('wb-island-board', 'Board', boardMenu.menuRoot, boardTitle, boardMeta, boardLink, status.element);
 
-  const toolButtons = new Map(TOOLBAR_TOOLS.map((tool) => [tool, toolButton(tool)]));
-  const toolGroup = el('div', 'wb-tools');
-  toolGroup.setAttribute('role', 'group');
-  toolGroup.setAttribute('aria-label', 'Drawing tools');
-  const lockButton = toolLockButton();
-  toolGroup.append(lockButton, ...toolButtons.values());
   const buttons = {
     fit: iconButton('Fit', 'Shift+1', FIT_ICON_PATH, 'fit-board', () => editor?.fit()),
-    present: iconButton('Present', undefined, PRESENT_ICON_PATH, 'present-board', () => void presentBoard()),
     undo: iconButton('Undo', commandChord('Z'), UNDO_ICON_PATH, 'undo-board-edit', () => void stepHistory('undo')),
     redo: iconButton('Redo', commandChord('Shift+Z'), REDO_ICON_PATH, 'redo-board-edit', () => void stepHistory('redo')),
   };
   buttons.fit.dataset.phoneVisible = '';
-  const toolsIsland = island('wb-island-tools', 'Board tools', toolGroup);
   const toolHint = el('p', 'wb-tool-hint');
   toolHint.setAttribute('aria-live', 'polite');
   toolHint.hidden = true;
-  const viewIsland = island('wb-island-view', 'View', buttons.fit, buttons.present, buttons.undo, buttons.redo);
+  const viewIsland = island('wb-island-view', 'View', buttons.fit, buttons.undo, buttons.redo);
 
   const canvas = el('div', 'wb-canvas');
   const viewport = el('div', 'wb-viewport');
@@ -1719,7 +1664,7 @@ export function mountBoardHost(): HTMLElement {
   const bottomLeftStack = el('div', 'wb-bottom-left');
   bottomLeftStack.append(agentChangeIsland, agentIsland);
   const chrome = el('div', 'wb-top-left');
-  chrome.append(boardIsland, viewIsland, toolsIsland, toolHint);
+  chrome.append(boardIsland, viewIsland, toolHint);
   const topRightStack = el('div', 'wb-top-right');
   topRightStack.append(inspectPanel);
   const topChrome = el('div', 'wb-top');
@@ -1740,7 +1685,7 @@ export function mountBoardHost(): HTMLElement {
   empty.classList.add('wb-empty');
 
   host.replaceChildren(canvas, empty);
-  parts = { boardIsland, boardMenu, boardTitle, boardMeta, boardLink, host, chrome, canvas, empty, emptyText, agentIsland, agentChangeIsland, agentChangeText, queuedForSession, pairedDisconnect, buttons, toolButtons, toolLockButton: lockButton, toolHint, emptyBoardHint, mediaLayer, viewport, world };
+  parts = { boardIsland, boardMenu, boardTitle, boardMeta, boardLink, host, chrome, canvas, empty, emptyText, agentIsland, agentChangeIsland, agentChangeText, queuedForSession, pairedDisconnect, buttons, viewIsland, toolHint, emptyBoardHint, mediaLayer, viewport, world };
   onSessionTick(paintBoardEditedAge);
   const boardRenderer = createBoardRenderer({
     canvas: glCanvas,
@@ -1790,7 +1735,6 @@ export function mountBoardHost(): HTMLElement {
     },
     isOpenedStack: (frameId) => clickOpenedStacksByFrameId.has(frameId),
     onToolChange: paintActiveTool,
-    onToolLockChange: paintToolLock,
     onClipboardNotice: (notice) => status.show(notice === 'cut' ? 'ok' : 'error', CLIPBOARD_NOTICE_TEXT[notice]),
     onContextMenu: openBoardContextMenu,
     onPresentChange: (isPresenting) => showPresenting(canvas, isPresenting),
@@ -1828,8 +1772,10 @@ export function placeBoardTitle(titleSlot: HTMLElement | null, isBesideSession: 
   if (!titleSlot) {
     if (parts.boardIsland.firstElementChild !== menuRoot) parts.boardIsland.prepend(menuRoot);
     if (parts.chrome.firstElementChild !== parts.boardIsland) parts.chrome.prepend(parts.boardIsland);
+    if (parts.boardIsland.nextElementSibling !== parts.viewIsland) parts.boardIsland.after(parts.viewIsland);
     return;
   }
+  if (parts.viewIsland.parentElement !== parts.boardIsland) parts.boardIsland.append(parts.viewIsland);
   if (parts.boardIsland.lastElementChild !== menuRoot) parts.boardIsland.append(menuRoot);
   if (parts.boardIsland.parentElement !== titleSlot) titleSlot.append(parts.boardIsland);
 }

@@ -88,7 +88,6 @@ interface BoardEditorOptions {
   onClickBox: (boxId: string) => void;
   isOpenedStack: (frameId: string) => boolean;
   onToolChange: (tool: BoardTool) => void;
-  onToolLockChange: (isToolLocked: boolean) => void;
   onClipboardNotice: (notice: ClipboardNotice) => void;
   onContextMenu: (clientX: number, clientY: number, target: ContextMenuTarget) => void;
   onPresentChange: (isPresenting: boolean) => void;
@@ -251,7 +250,6 @@ export function createBoardEditor(options: BoardEditorOptions) {
 
   function setToolLocked(shouldLock: boolean): void {
     toolKeeping = shouldLock ? 'kept' : 'until placed';
-    options.onToolLockChange(shouldLock);
   }
 
   function finishToolUse(): void {

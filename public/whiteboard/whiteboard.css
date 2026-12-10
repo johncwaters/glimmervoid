@@ -37,23 +37,16 @@
 
 .boards-view > .wb-empty { grid-column: 1; grid-row: 1; align-self: start; }
 
-.wb-tool:hover:not(:disabled),
 .wb-board-title:hover {
   border-color: var(--border-hover);
   color: var(--text-head);
 }
 
-.wb-tool:focus-visible,
 .wb-board-title:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.wb-tool:disabled {
-  cursor: default;
-  color: var(--text-muted);
-  opacity: 0.55;
-}
 
 .wb-island {
   position: absolute;
@@ -135,39 +128,7 @@
   color: var(--text-dim);
 }
 
-.wb-island-tools,
 .wb-island-view { flex-wrap: nowrap; }
-
-.wb-tool {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--text);
-  cursor: pointer;
-  transition: border-color var(--transition-fast), color var(--transition-fast);
-}
-
-.wb-tools {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.wb-tool-lock {
-  margin-right: 4px;
-}
-
-.wb-tool[aria-pressed='true'] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-}
-
 
 .wb-tool-hint {
   flex-basis: 100%;
@@ -179,19 +140,6 @@
 }
 
 .wb-tool-hint[hidden] { display: none; }
-
-@container wb-canvas (max-width: 720px) {
-  .wb-tool-key { display: none; }
-}
-
-.wb-tool-key {
-  position: absolute;
-  right: 2px;
-  bottom: 0;
-  color: var(--text-muted);
-  font-size: var(--type-meta);
-  line-height: 1;
-}
 
 .wb-viewport[data-tool='eraser'],
 .wb-viewport[data-tool='note'],
@@ -831,7 +779,6 @@
 }
 
 [data-layout='phone'] .wb-island-view > button:not([data-phone-visible]),
-[data-layout='phone'] .wb-island-tools,
 [data-layout='phone'] .wb-tool-hint,
 [data-layout='phone'] .wb-empty-board-keys {
   display: none;
@@ -903,6 +850,8 @@
     border-bottom: 1px solid var(--border-dim);
     background: var(--bg-card);
   }
+
+  :root:not([data-layout='phone']) .wb-top-left:not(:has(> :not([hidden]))) { display: none; }
 
   :root:not([data-layout='phone']) .wb-top-left > .wb-island {
     padding: 0;

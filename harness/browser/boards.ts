@@ -212,16 +212,17 @@ async function closeMoreIn(inspect: Locator): Promise<void> {
   await inspect.locator('details[data-disclosure="more"] > summary').click();
 }
 
-function drawingTools(panel: Locator): Locator {
-  return panel.getByRole('group', { name: 'Drawing tools', exact: true });
+function activeToolOf(panel: Locator): Promise<string | null> {
+  return panel.locator('.wb-viewport').getAttribute('data-tool');
 }
 
-function drawingTool(panel: Locator, name: string): Locator {
-  return drawingTools(panel).getByRole('button', { name, exact: true });
+async function pickToolByKey(open: OpenBoard, key: string): Promise<void> {
+  await open.panel.locator('.wb-viewport').focus();
+  await open.page.keyboard.press(key);
 }
 
 async function addPlanStep(open: OpenBoard, offset: { x: number; y: number }, title: string): Promise<BoardElement> {
-  await drawingTool(open.panel, 'Note').click();
+  await pickToolByKey(open, 's');
   const box = await placeBoxWithTool(open, offset, title);
   const inspect = open.panel.locator('.wb-inspect');
   await openMoreIn(inspect);
@@ -814,7 +815,7 @@ async function verifyKeyboardEditing(open: OpenBoard, boxId: string): Promise<vo
     'two-finger scroll (plain wheel) pans the board canvas in both axes',
   );
   await page.keyboard.press('h');
-  assert.equal(await drawingTool(panel, 'Hand').getAttribute('aria-pressed'), 'true', 'H picks the hand tool');
+  assert.equal(await activeToolOf(panel), 'hand', 'H picks the hand tool');
   const cameraBeforeHandPan = await cameraOf(open);
   await page.mouse.move(panStart.x, panStart.y);
   await page.mouse.down();
@@ -831,10 +832,9 @@ async function verifyKeyboardEditing(open: OpenBoard, boxId: string): Promise<vo
   await page.mouse.up();
   await page.keyboard.press('Escape');
   await page.keyboard.press('q');
-  assert.equal(await drawingTool(panel, 'Keep tool selected').getAttribute('aria-pressed'), 'true', 'Q locks the tool');
   await page.keyboard.press('s');
   const lockedOne = await placeBoxWithTool(open, { x: 60, y: 300 }, 'Locked one');
-  assert.equal(await drawingTool(panel, 'Note').getAttribute('aria-pressed'), 'true', 'a locked tool stays picked after a placement');
+  assert.equal(await activeToolOf(panel), 'note', 'a locked tool stays picked after a placement');
   const lockedTwo = await placeBoxWithTool(open, { x: 60, y: 420 }, 'Locked two');
   await viewport.focus();
   await page.keyboard.press('q');
@@ -983,7 +983,7 @@ async function verifyNoteShapes(open: OpenBoard): Promise<void> {
     assert.ok(immediateOpen.hasInput && immediateOpen.isFocused, `note title editor opens and focuses in the same frame before the server replies (got ${JSON.stringify(immediateOpen)})`);
     await page.keyboard.type('Ask the team');
     assert.equal(await panel.locator('.wb-title-input').inputValue(), 'Ask the team', 'keys typed while the note save is in flight go into the title editor');
-    assert.equal(await drawingTool(panel, 'Eraser').getAttribute('aria-pressed'), 'false', 'typing e while saving does not trigger the eraser shortcut');
+    assert.notEqual(await activeToolOf(panel), 'eraser', 'typing e while saving does not trigger the eraser shortcut');
   } finally {
     await page.evaluate(() => {
       const release = Reflect.get(window, '__releaseHeldNoteOp') as (() => void) | undefined;
@@ -1556,7 +1556,7 @@ async function verifyPresentWiredCards(open: OpenBoard): Promise<void> {
   await elementWhere(open, 'the slideshow boxes reach the board', (element) => element.id === thirdId);
   await deselectAll(open);
   const canvas = panel.locator('.wb-canvas');
-  await panel.getByRole('button', { name: 'Present', exact: true }).click();
+  await openBoardMenuItem(page, panel, 'Present');
   await canvas.and(page.locator('[data-presenting="true"]')).waitFor();
   assert.equal(await panel.locator('.wb-top').isVisible(), false, 'Present hides the board toolbars');
   await presentedBoxIsCentred(open, firstId);
@@ -2365,25 +2365,21 @@ export async function verifyBoards(page: Page, layout: Layout, sessionId: string
     const open = desktopBoard;
     assert.equal(await panel.locator('.wb-inspect').isVisible(), false, 'no properties panel covers the canvas with nothing selected');
     const canvasBounds = await panel.locator('.wb-canvas').boundingBox();
-    const toolsIslandBounds = await panel.getByRole('toolbar', { name: 'Board tools', exact: true }).boundingBox();
-    assert.ok(canvasBounds && toolsIslandBounds);
     const titleIslandBounds = await panel.getByRole('toolbar', { name: 'Board', exact: true }).boundingBox();
     const viewIslandBounds = await panel.getByRole('toolbar', { name: 'View', exact: true }).boundingBox();
-    assert.ok(titleIslandBounds && viewIslandBounds);
-    assert.ok(toolsIslandBounds.y >= canvasBounds.y && viewIslandBounds.y >= canvasBounds.y, 'the view controls and tools sit inside the Board pane, not in the tab strip');
+    assert.ok(canvasBounds && titleIslandBounds && viewIslandBounds);
     assert.ok(titleIslandBounds.y + titleIslandBounds.height <= canvasBounds.y, 'the board menu, name and version sit in the Board pane header, above the canvas');
+    assert.ok(viewIslandBounds.y + viewIslandBounds.height <= canvasBounds.y, 'Fit, Undo and Redo sit in the Board pane header, above the canvas');
     const renamedTitle = `${boardTitle} renamed`;
     await renameOpenBoard(page, panel, boardTitle, renamedTitle, 'Enter');
     await renameOpenBoard(page, panel, renamedTitle, 'discarded title', 'Escape');
     await renameOpenBoard(page, panel, renamedTitle, boardTitle, 'Enter');
-    const noteTool = drawingTool(panel, 'Note');
-    assert.equal(await noteTool.getAttribute('title'), 'Note (S)', 'a board tool names itself and its key on hover');
-    await noteTool.click();
-    assert.equal(await noteTool.getAttribute('aria-pressed'), 'true');
+    await pickToolByKey(open, 's');
+    assert.equal(await activeToolOf(panel), 'note', 'S picks the note tool');
     const toolHint = panel.locator('.wb-tool-hint');
     await toolHint.filter({ hasText: 'Click or drag on the board to place a note' }).waitFor();
     const parseFeed = await placeBoxWithTool(open, { x: 60, y: 60 }, 'Parse feed');
-    assert.equal(await drawingTool(panel, 'Select').getAttribute('aria-pressed'), 'true', 'the tool returns to select after one placement');
+    assert.equal(await activeToolOf(panel), 'select', 'the tool returns to select after one placement');
     assert.equal(await toolHint.isVisible(), false, 'the hint line hides once the select tool is back');
     await panel.locator('.wb-viewport').focus();
     await page.keyboard.press('Escape');
@@ -2430,7 +2426,6 @@ export async function verifyBoards(page: Page, layout: Layout, sessionId: string
     ] });
     const targetBox = await elementWhere(open, 'an agent puts a box on the board', titled('Index rows'));
     await panel.locator('.wb-viewport').focus();
-    assert.deepEqual(await drawingTools(panel).getByRole('button').evaluateAll((tools) => tools.map((tool) => tool.getAttribute('aria-label'))), ['Keep tool selected', 'Hand', 'Select', 'Pen', 'Note', 'Eraser'], 'the toolbar shows the tool lock and the five annotation tools');
     for (const removedToolKey of ['r', 'd', 'o', 'a', 'l', 't', 'i', 'm']) {
       await page.keyboard.press(removedToolKey);
       assert.equal(await panel.locator('.wb-viewport').getAttribute('data-tool'), 'select', `the ${removedToolKey} key picks no tool`);
@@ -3030,12 +3025,12 @@ async function verifyRailArrowsReachBoardRows(page: Page, boardTitle: string): P
 async function verifyBoardToolsInBoardPane(panel: Locator, boardTitle: string): Promise<void> {
   await openBoardTitle(panel, boardTitle).waitFor();
   const boardPane = panel.locator('#focus-pane-board');
-  assert.equal(await boardPane.locator('.wb-top-left').isVisible(), true, 'the board tools sit inside the Board pane');
   assert.equal(await panel.locator('.pane-strip .wb-top-left').count(), 0, 'the board title bar carries no board tools');
   assert.equal(await boardPane.locator('.wb-presence .wb-presence-pill').count(), 0, 'the board names no pill for the only connected session, the one centered beside it');
-  const hoverNames = await boardPane.locator('.wb-top-left .wb-island-tools button:not([role^="menuitem"]), .wb-top-left .wb-island-view button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title')));
-  assert.ok(hoverNames.length > 0 && hoverNames.every((name) => typeof name === 'string' && name.length > 0), `every board bar button carries a native hover name, got ${hoverNames.join(' | ')}`);
-  assert.equal(await boardPane.getByRole('button', { name: 'Pen', exact: true }).getAttribute('title'), 'Pen (P)', 'a tool names its key in its hover name');
+  const headerViewButtons = panel.locator('section:has(> #focus-pane-board) > .pane-header .wb-island-view button');
+  assert.deepEqual(await headerViewButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Fit', 'Undo', 'Redo'], 'the Board pane header carries Fit, Undo and Redo');
+  const hoverNames = await headerViewButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title')));
+  assert.ok(hoverNames.every((name) => typeof name === 'string' && name.length > 0), `every header view button carries a native hover name, got ${hoverNames.join(' | ')}`);
 }
 
 const SCALE_BOARD_ELEMENTS = 20000;
