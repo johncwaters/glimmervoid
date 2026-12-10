@@ -15,7 +15,7 @@ import type { DataFrameState } from './grid-core.ts';
 import { dataAttachPath, readDataFrame, shouldRequestDeepHistory } from './grid-core.ts';
 import { isCardBorrowed, uiState } from '../ui-state-core.ts';
 import { decideTerminalLinkState } from './terminal-link-core.ts';
-import { reportToServerLog } from '../control-ws.ts';
+import { reportEveryLineToServerLog, reportToServerLog } from '../control-ws.ts';
 import { describeDataAttach, FAST_TERMINAL_CLOSE_MS, LOGGED_FAST_CLOSE_COUNTS, SCREEN_RESET } from '#shared/contracts/data-messages.ts';
 import { BRAND_MARK_BRACKETS, BRAND_MARK_VIEWBOX } from '#shared/brand-mark.ts';
 import { createSvgShape } from '../svg-dom.ts';
@@ -276,6 +276,7 @@ function reconnectIfDeferredAndShown(ui: SessionUi, sessionId: string) {
 }
 
 function detachUntilShown(sessionId: string, ui: SessionUi, term: Terminal) {
+  endTerminalOutage(ui, sessionId, 'terminal hidden');
   detachDataWs(sessionId, ui, term);
   cancelPendingRetry(ui);
   sessionUisReconnectingWhenShown.add(ui);
@@ -356,6 +357,48 @@ function reportFastTerminalClose(ui: SessionUi, life: TerminalSocketLife, event:
   reportToServerLog('terminal', `fast close ${fastCloseCount}x, session ${life.sessionId}, code ${event.code}, reason '${event.reason}', ${cleanliness}, open ${openMs} ms, bytes ${bytesSeen}, attach ${life.attachDescription}`);
 }
 
+interface TerminalOutage {
+  startedAtMs: number;
+  closeCodes: number[];
+  closeCount: number;
+  abandonedHandshakeCount: number;
+}
+
+const MAX_LOGGED_OUTAGE_CLOSE_CODES = 20;
+
+const terminalOutageBySessionUi = new WeakMap<SessionUi, TerminalOutage>();
+
+function beginTerminalOutage(ui: SessionUi, life: TerminalSocketLife, event: CloseEvent) {
+  const ongoingOutage = terminalOutageBySessionUi.get(ui);
+  if (ongoingOutage) {
+    noteOutageCloseCode(ui, event.code);
+    return;
+  }
+  terminalOutageBySessionUi.set(ui, { startedAtMs: performance.now(), closeCodes: [event.code], closeCount: 1, abandonedHandshakeCount: 0 });
+  const openMs = life.openedAtMs === null ? 'never opened' : `open ${Math.round(performance.now() - life.openedAtMs)} ms`;
+  reportEveryLineToServerLog('terminal', `outage began, session ${life.sessionId}, code ${event.code}, reason '${event.reason}', ${event.wasClean ? 'clean' : 'unclean'}, ${openMs}, attach ${life.attachDescription}`);
+}
+
+function noteOutageCloseCode(ui: SessionUi, closeCode: number) {
+  const ongoingOutage = terminalOutageBySessionUi.get(ui);
+  if (!ongoingOutage) return;
+  ongoingOutage.closeCount += 1;
+  if (ongoingOutage.closeCodes.length < MAX_LOGGED_OUTAGE_CLOSE_CODES) ongoingOutage.closeCodes.push(closeCode);
+}
+
+function noteAbandonedHandshake(ui: SessionUi) {
+  const ongoingOutage = terminalOutageBySessionUi.get(ui);
+  if (ongoingOutage) ongoingOutage.abandonedHandshakeCount += 1;
+}
+
+function endTerminalOutage(ui: SessionUi, sessionId: string, ending: 'reconnected' | 'terminal hidden') {
+  const endedOutage = terminalOutageBySessionUi.get(ui);
+  if (!endedOutage) return;
+  terminalOutageBySessionUi.delete(ui);
+  const outageMs = Math.round(performance.now() - endedOutage.startedAtMs);
+  reportEveryLineToServerLog('terminal', `outage ended (${ending}) after ${outageMs} ms, session ${sessionId}, ${endedOutage.closeCount} closes (codes ${endedOutage.closeCodes.join(' ')}), abandoned handshakes ${endedOutage.abandonedHandshakeCount}`);
+}
+
 function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   if (hasNoTerminal(ui)) return;
   sessionUisReconnectingWhenShown.delete(ui);
@@ -397,6 +440,7 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   const handshakeTimer = setTimeout(() => {
     if (ws.readyState !== WebSocket.CONNECTING || ui.dataWs !== ws) return;
     if (isAttachedFlowing) noteWakeMark('terminal-raced');
+    noteAbandonedHandshake(ui);
     raceAnotherAttempt();
   }, HANDSHAKE_DEADLINE_MS);
 
@@ -467,6 +511,7 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
     }
     const wasRacing = handshakeRace.isRacing(ws);
     if (wasRacing && handshakeRace.drop(ws) > 0) {
+      noteOutageCloseCode(ui, event.code);
       if (ui.dataWs === ws) raceAgainAfterBackoff();
       return;
     }
@@ -479,6 +524,7 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
       detachUntilShown(sessionId, ui, term);
       return;
     }
+    beginTerminalOutage(ui, socketLife, event);
     const retryDelayMs = nextReconnectDelayMs(ui._dataWsRetryAttempt || 0);
     ui._dataWsRetryAttempt = (ui._dataWsRetryAttempt || 0) + 1;
     detachThenReconnect(sessionId, ui, term, retryDelayMs);
@@ -493,6 +539,7 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
     ui._reconnectDataWs = () => reconnectDataWs(sessionId);
     hasEverOpened = true;
     socketLife.openedAtMs = performance.now();
+    endTerminalOutage(ui, sessionId, 'reconnected');
     if (isAttachedFlowing) noteWakeMark('terminal-opened');
     ui._dataWsRetryAttempt = 0;
     sessionUisReattachingQuietly.delete(ui);
