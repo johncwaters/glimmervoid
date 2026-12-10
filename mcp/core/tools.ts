@@ -460,16 +460,16 @@ const PREVIEW_TOOL: GroupedTool = {
 const DISPLAY_TOOL: GroupedTool = {
   name: 'display',
   title: 'Glimmervoid display',
-  description: 'Show the operator a quick display in the Display pane beside this session in Focus: a few numbers, a small table or a bar chart they should glance at, with no whiteboard and no file. A display is a title and blocks: stats (up to 6 of label, value, optional change and tone good, warn, bad or neutral), table (columns and rows of cells, numbers align right) or bars (label and a value of 0 or more). show with an id replaces the display that has it; clear removes one display by id, or every display without one. Use show (or session edit for a Markdown file the operator should edit) when a board would be more than the moment needs; use the whiteboard for diagrams, plans and anything the operator arranges.',
+  description: 'Show the operator one view in the Display pane beside this session in Focus, laid out your way from a fixed catalog, with no whiteboard and no file: a few metrics over a chart beside a table, a progress summary, a comparison in tabs. A view is a title, a root element id and elements by id. Containers (stack, grid, card, tabs) list children by id; content elements are heading, text, metric (label, value, change, tone), badge, progress (value of max, default 100), table (columns, rows), bar-chart (bars of label and value) and line-chart (points of label and value). Every element has one parent and is reached from root; tabs give one label per child. Each show replaces the whole view; clear removes it. Use it (or session edit for a Markdown file the operator should edit) when a board would be more than the moment needs; use the whiteboard for diagrams, plans and anything the operator arranges.',
   loadsUpfront: true,
   fields: {
-    id: DISPLAY_FIELD_SCHEMAS.id.optional().describe('show: the display id, such as signups; clear: the display to remove, or none to remove all'),
-    title: DISPLAY_FIELD_SCHEMAS.title.optional().describe('show: the title over the display'),
-    blocks: DISPLAY_FIELD_SCHEMAS.blocks.optional().describe('show: the blocks, top to bottom'),
+    title: DISPLAY_FIELD_SCHEMAS.title.optional().describe('show: the title over the view'),
+    root: DISPLAY_FIELD_SCHEMAS.root.optional().describe('show: the id of the element the view starts from'),
+    elements: DISPLAY_FIELD_SCHEMAS.elements.optional().describe('show: every element by its id'),
   },
   actions: {
-    show: { verb: 'display', required: ['id', 'title', 'blocks'], accepts: ['id', 'title', 'blocks'], hints: REWRITES, toPayload: (toolArguments) => ({ command: 'show', ...definedEntries(toolArguments, ['id', 'title', 'blocks']) }) },
-    clear: { verb: 'display', required: [], accepts: ['id'], hints: REWRITES, toPayload: (toolArguments) => ({ command: 'clear', ...definedEntries(toolArguments, ['id']) }) },
+    show: { verb: 'display', required: ['title', 'root', 'elements'], accepts: ['title', 'root', 'elements'], hints: REWRITES, toPayload: (toolArguments) => ({ command: 'show', ...definedEntries(toolArguments, ['title', 'root', 'elements']) }) },
+    clear: { verb: 'display', required: [], accepts: [], hints: REWRITES, toPayload: () => ({ command: 'clear' }) },
   },
 };
 

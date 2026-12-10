@@ -30,7 +30,7 @@ import { mountFocusRail } from './FocusRail.tsx';
 import { mountFocusCenter } from './FocusCenter.tsx';
 import { mountBoardPaneControls } from './BoardPaneControls.tsx';
 import { mountDisplayPane } from './DisplayPane.tsx';
-import { displaysOf, onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
+import { displayOf, onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
 import { onSessionDocsApplied, sessionDocsOf } from '../state/collections/session-docs.ts';
 import { newestItemAtOf } from './display-pane-core.ts';
 import type { FocusCenterFacts } from './focus-center-core.ts';
@@ -454,7 +454,7 @@ function sessionPanesOf(sessionId: string): Pane[] {
 }
 
 function isDisplayShown(sessionId: string): boolean {
-  return newestItemAtOf(displaysOf(sessionId), sessionDocsOf(sessionId)) !== undefined && !displayHiddenSessionIds.has(sessionId);
+  return newestItemAtOf(displayOf(sessionId), sessionDocsOf(sessionId)) !== undefined && !displayHiddenSessionIds.has(sessionId);
 }
 
 function hideFocusedDisplay() {
@@ -468,7 +468,7 @@ function hideFocusedDisplay() {
 
 function noteDisplayItemsChanged(sessionId: string) {
   const previousNewest = newestItemAtBySessionId.get(sessionId);
-  const newestItemAt = newestItemAtOf(displaysOf(sessionId), sessionDocsOf(sessionId));
+  const newestItemAt = newestItemAtOf(displayOf(sessionId), sessionDocsOf(sessionId));
   if (newestItemAt === undefined) {
     newestItemAtBySessionId.delete(sessionId);
     return;

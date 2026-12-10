@@ -1,19 +1,21 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Switch } from 'solid-js';
-import type { DisplayBlock, SessionDisplay } from '#shared/contracts/session-displays.ts';
+import { For, Match, Switch, createSignal } from 'solid-js';
+import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DocPaneHost } from '../doc-editor/doc-editor.ts';
 import { openDocEditor } from '../doc-editor/doc-editor.ts';
-import { displaysOf } from '../state/collections/session-displays.ts';
+import { displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { HIDE_PANE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button } from '../ui/Button.tsx';
+import { Meter } from '../ui/Meter.tsx';
+import { Tabs } from '../ui/Tabs.tsx';
+import { Tag } from '../ui/Tag.tsx';
 import { mountIsland } from '../ui/island.ts';
-import { displayCellText, displayItemsOf, shareOfLargest } from './display-pane-core.ts';
+import { LINE_CHART_HEIGHT, LINE_CHART_WIDTH, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf } from './display-pane-core.ts';
 
-type StatsBlock = Extract<DisplayBlock, { kind: 'stats' }>;
-type TableBlock = Extract<DisplayBlock, { kind: 'table' }>;
-type BarsBlock = Extract<DisplayBlock, { kind: 'bars' }>;
+type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
+type ElementsById = Readonly<Record<string, DisplayElement>>;
 
 interface DisplayPaneSlots {
   titleSlot: HTMLElement;
@@ -25,34 +27,47 @@ interface DisplayPaneActions {
   onHide: () => void;
 }
 
-function StatsView(props: { block: StatsBlock }): JSX.Element {
+function ChildViews(props: { elements: ElementsById; childIds: readonly string[] }): JSX.Element {
+  return <For each={props.childIds}>{(childId) => <ElementView elements={props.elements} elementId={childId} />}</For>;
+}
+
+function TabsView(props: { elements: ElementsById; elementId: string; element: ElementOf<'tabs'> }): JSX.Element {
+  const [shownValue, setShownValue] = createSignal('0');
+  const idPrefix = `display-tabs-${props.elementId}`;
+  const items = () => props.element.labels.map((label, index) => ({ value: String(index), label, triggerId: `${idPrefix}-tab-${index}`, panelId: `${idPrefix}-panel-${index}` }));
+  const shownIndex = () => Math.min(Number(shownValue()), props.element.children.length - 1);
   return (
-    <div class="display-stats">
-      <For each={props.block.stats}>
-        {(stat) => (
-          <div class="display-stat">
-            <span class="display-stat-value">{displayCellText(stat.value)}</span>
-            <span class="display-stat-label">{stat.label}</span>
-            <span class="display-stat-change" data-tone={stat.tone ?? 'neutral'} hidden={stat.change === undefined}>{stat.change ?? ''}</span>
-          </div>
-        )}
-      </For>
+    <div class="display-tabs">
+      <Tabs
+        listId={`${idPrefix}-list`}
+        listClass="display-tab-list"
+        listLabel={props.element.labels.join(', ')}
+        items={items()}
+        activeValue={shownValue()}
+        onChange={setShownValue}
+        onClickSelect={setShownValue}
+        triggerClass="display-tab"
+        renderTrigger={(item) => item().label}
+      />
+      <div class="display-tab-panel" role="tabpanel" id={`${idPrefix}-panel-${shownIndex()}`} aria-labelledby={`${idPrefix}-tab-${shownIndex()}`}>
+        <ElementView elements={props.elements} elementId={props.element.children[shownIndex()] ?? ''} />
+      </div>
     </div>
   );
 }
 
-function TableView(props: { block: TableBlock }): JSX.Element {
+function TableView(props: { element: ElementOf<'table'> }): JSX.Element {
   return (
     <div class="display-table-scroll">
       <table class="display-table">
         <thead>
-          <tr><For each={props.block.columns}>{(column) => <th>{column}</th>}</For></tr>
+          <tr><For each={props.element.columns}>{(column) => <th>{column}</th>}</For></tr>
         </thead>
         <tbody>
-          <For each={props.block.rows}>
+          <For each={props.element.rows}>
             {(row) => (
               <tr>
-                <For each={props.block.columns}>
+                <For each={props.element.columns}>
                   {(_column, columnIndex) => {
                     const cell = () => row[columnIndex()] ?? '';
                     return <td data-numeric={typeof cell() === 'number' ? '' : undefined}>{displayCellText(cell())}</td>;
@@ -67,11 +82,11 @@ function TableView(props: { block: TableBlock }): JSX.Element {
   );
 }
 
-function BarsView(props: { block: BarsBlock }): JSX.Element {
-  const largestValue = () => Math.max(...props.block.bars.map((bar) => bar.value));
+function BarChartView(props: { element: ElementOf<'bar-chart'> }): JSX.Element {
+  const largestValue = () => Math.max(...props.element.bars.map((bar) => bar.value));
   return (
     <div class="display-bars">
-      <For each={props.block.bars}>
+      <For each={props.element.bars}>
         {(bar) => (
           <div class="display-bar">
             <span class="display-bar-label">{bar.label}</span>
@@ -86,22 +101,72 @@ function BarsView(props: { block: BarsBlock }): JSX.Element {
   );
 }
 
-function BlockView(props: { block: DisplayBlock }): JSX.Element {
+function LineChartView(props: { element: ElementOf<'line-chart'> }): JSX.Element {
+  const firstPoint = () => props.element.points[0];
+  const lastPoint = () => props.element.points[props.element.points.length - 1];
+  return (
+    <figure class="display-line" aria-label={props.element.points.map((point) => `${point.label} ${displayCellText(point.value)}`).join(', ')}>
+      <svg class="display-line-plot" viewBox={`0 0 ${LINE_CHART_WIDTH} ${LINE_CHART_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
+        <polyline class="display-line-stroke" points={linePointsOf(props.element.points.map((point) => point.value))} vector-effect="non-scaling-stroke" />
+      </svg>
+      <figcaption class="display-line-axis">
+        <span>{firstPoint()?.label}</span>
+        <span>{lastPoint()?.label} {displayCellText(lastPoint()?.value ?? 0)}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function ElementView(props: { elements: ElementsById; elementId: string }): JSX.Element {
+  const element = () => props.elements[props.elementId];
+  const ofType = <Type extends DisplayElement['type']>(type: Type): ElementOf<Type> | undefined => (element()?.type === type ? element() as ElementOf<Type> : undefined);
   return (
     <Switch>
-      <Match when={props.block.kind === 'stats' ? props.block : undefined}>{(block) => <StatsView block={block()} />}</Match>
-      <Match when={props.block.kind === 'table' ? props.block : undefined}>{(block) => <TableView block={block()} />}</Match>
-      <Match when={props.block.kind === 'bars' ? props.block : undefined}>{(block) => <BarsView block={block()} />}</Match>
+      <Match when={ofType('stack')}>{(stack) => <div class="display-stack" data-direction={stack().direction ?? 'column'}><ChildViews elements={props.elements} childIds={stack().children} /></div>}</Match>
+      <Match when={ofType('grid')}>{(grid) => <div class="display-grid" data-columns={grid().columns}><ChildViews elements={props.elements} childIds={grid().children} /></div>}</Match>
+      <Match when={ofType('card')}>
+        {(card) => (
+          <section class="display-card" aria-label={card().title}>
+            <h3 class="display-card-title" hidden={card().title === undefined}>{card().title ?? ''}</h3>
+            <ChildViews elements={props.elements} childIds={card().children} />
+          </section>
+        )}
+      </Match>
+      <Match when={ofType('tabs')}>{(tabs) => <TabsView elements={props.elements} elementId={props.elementId} element={tabs()} />}</Match>
+      <Match when={ofType('heading')}>{(heading) => <h3 class="display-heading">{heading().text}</h3>}</Match>
+      <Match when={ofType('text')}>{(text) => <p class="display-text" data-muted={text().muted ? '' : undefined}>{text().text}</p>}</Match>
+      <Match when={ofType('metric')}>
+        {(metric) => (
+          <div class="display-stat">
+            <span class="display-stat-value">{displayCellText(metric().value)}</span>
+            <span class="display-stat-label">{metric().label}</span>
+            <span class="display-stat-change" data-tone={metric().tone ?? 'neutral'} hidden={metric().change === undefined}>{metric().change ?? ''}</span>
+          </div>
+        )}
+      </Match>
+      <Match when={ofType('badge')}>{(badge) => <span class="display-badge"><Tag text={badge().text} tone={tagToneOf(badge().tone)} /></span>}</Match>
+      <Match when={ofType('progress')}>
+        {(progress) => (
+          <div class="display-progress">
+            <span class="display-progress-label">{progress().label}</span>
+            <span class="display-progress-value">{progressText(progress().value, progress().max)}</span>
+            <Meter value={progressShare(progress().value, progress().max)} label={progress().label} valueText={progressText(progress().value, progress().max)} />
+          </div>
+        )}
+      </Match>
+      <Match when={ofType('table')}>{(table) => <TableView element={table()} />}</Match>
+      <Match when={ofType('bar-chart')}>{(barChart) => <BarChartView element={barChart()} />}</Match>
+      <Match when={ofType('line-chart')}>{(lineChart) => <LineChartView element={lineChart()} />}</Match>
     </Switch>
   );
 }
 
-function DisplayCard(props: { display: SessionDisplay }): JSX.Element {
+function DisplayView(props: { display: SessionDisplay }): JSX.Element {
   return (
-    <section class="display-card" aria-label={props.display.title}>
-      <h3 class="display-card-title">{props.display.title}</h3>
-      <For each={props.display.blocks}>{(block) => <BlockView block={block} />}</For>
-    </section>
+    <article class="display-view" aria-label={props.display.title}>
+      <h2 class="display-view-title">{props.display.title}</h2>
+      <ElementView elements={props.display.elements} elementId={props.display.root} />
+    </article>
   );
 }
 
@@ -115,15 +180,19 @@ function DocCard(props: { doc: SessionDoc; onEdit: (docPath: string) => void }):
   );
 }
 
-function DisplayList(props: { sessionId: string | null; onEditDoc: (docPath: string) => void }): JSX.Element {
-  const oldestFirstItems = () => (props.sessionId === null ? [] : displayItemsOf(displaysOf(props.sessionId), sessionDocsOf(props.sessionId)).reverse());
+function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: (docPath: string) => void }): JSX.Element {
+  const paneItems = () => {
+    if (props.sessionId === null) return [];
+    const paneItem = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId));
+    return paneItem === null ? [] : [paneItem];
+  };
   return (
-    <div class="display-list">
-      <For each={oldestFirstItems()} keyed={(item) => item.key}>
+    <div class="display-pane-content">
+      <For each={paneItems()} keyed={(item) => item.key}>
         {(item) => (
           <Switch>
-            <Match when={item().display}>{(display) => <DisplayCard display={display()} />}</Match>
-            <Match when={item().doc}>{(doc) => <DocCard doc={doc()} onEdit={props.onEditDoc} />}</Match>
+            <Match when={displayOfItem(item())}>{(display) => <DisplayView display={display()} />}</Match>
+            <Match when={docOfItem(item())}>{(doc) => <DocCard doc={doc()} onEdit={props.onEditDoc} />}</Match>
           </Switch>
         )}
       </For>
@@ -196,6 +265,6 @@ export function mountDisplayPane(slots: DisplayPaneSlots, readSessionId: () => s
   };
   slots.titleSlot.textContent = 'Display';
   mountIsland(slots.trailSlot, () => <Button variant="icon" size="small" label="Hide display" icon={createLineIcon(HIDE_PANE_ICON_PATH, '1.5')} action="hide-session-display" onClick={() => closeDocEditorThen(actions.onHide)} />);
-  mountIsland(slots.body, () => <DisplayList sessionId={readSessionId()} onEditDoc={editDoc} />);
+  mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editDoc} />);
   return { closeDocEditor: () => closeDocEditorThen(() => {}) };
 }

@@ -245,14 +245,24 @@ function osc8Link(url: string, text: string): string {
 
 let isNarrating = false;
 
-const SIGNUPS_TABLE = { kind: 'table', columns: ['day', 'signups'], rows: [['Mon', 120], ['Tue', 98]] };
-const SIGNUPS_BARS = { kind: 'bars', bars: [{ label: 'organic', value: 60 }, { label: 'paid', value: 30 }] };
+const SIGNUPS_ELEMENTS = {
+  main: { type: 'stack', children: ['headline', 'columns', 'views'] },
+  headline: { type: 'grid', columns: 2, children: ['total', 'status'] },
+  total: { type: 'metric', label: 'signups', value: 4812, change: '+12%', tone: 'good' },
+  status: { type: 'card', title: 'Launch', children: ['live', 'migration'] },
+  live: { type: 'badge', text: 'deploy ok', tone: 'good' },
+  migration: { type: 'progress', label: 'migration', value: 70 },
+  columns: { type: 'stack', direction: 'row', children: ['trend', 'by-day'] },
+  trend: { type: 'line-chart', points: [{ label: 'Mon', value: 610 }, { label: 'Tue', value: 702 }, { label: 'Wed', value: 655 }] },
+  'by-day': { type: 'table', columns: ['day', 'signups'], rows: [['Mon', 120], ['Tue', 98]] },
+  views: { type: 'tabs', labels: ['Channels', 'Notes'], children: ['channels', 'notes'] },
+  channels: { type: 'bar-chart', bars: [{ label: 'organic', value: 60 }, { label: 'paid', value: 30 }] },
+  notes: { type: 'text', text: 'Paid signups dipped after the pricing change.', muted: true },
+};
 const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
-  ['display-post', { command: 'show', id: 'signups', title: 'Signups', blocks: [{ kind: 'stats', stats: [{ label: 'signups', value: 4812, change: '+12%', tone: 'good' }] }, SIGNUPS_TABLE, SIGNUPS_BARS] }],
-  ['display-replace', { command: 'show', id: 'signups', title: 'Signups', blocks: [{ kind: 'stats', stats: [{ label: 'signups', value: 5000 }] }] }],
-  ['display-malformed', { command: 'show', id: 'Bad Id', title: 'Broken', blocks: [{ kind: 'pie' }] }],
-  ['display-post-other', { command: 'show', id: 'errors', title: 'Errors', blocks: [SIGNUPS_BARS] }],
-  ['display-clear-other', { command: 'clear', id: 'errors' }],
+  ['display-post', { command: 'show', title: 'Signups', root: 'main', elements: SIGNUPS_ELEMENTS }],
+  ['display-replace', { command: 'show', title: 'Signups', root: 'total', elements: { total: { type: 'metric', label: 'signups', value: 5000 } } }],
+  ['display-malformed', { command: 'show', title: 'Broken', root: 'main', elements: { main: { type: 'stack', children: ['missing'] } } }],
   ['display-clear', { command: 'clear' }],
 ]);
 

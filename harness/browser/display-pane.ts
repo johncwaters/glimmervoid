@@ -31,10 +31,32 @@ async function statValues(page: Page): Promise<string[]> {
   return page.locator(`${DISPLAY_PANE} .display-stat-value`).allTextContents();
 }
 
+async function viewOffsetFromPaneTop(page: Page): Promise<number> {
+  const paneBox = await page.locator(DISPLAY_PANE).boundingBox();
+  const viewBox = await page.locator(`${DISPLAY_PANE} .display-view`).boundingBox();
+  assert.ok(paneBox && viewBox, 'the pane and its view have boxes');
+  return viewBox.y - paneBox.y;
+}
+
+async function verifyComposedView(page: Page): Promise<void> {
+  const view = page.locator(`${DISPLAY_PANE} .display-view`);
+  await view.waitFor();
+  assert.ok(await viewOffsetFromPaneTop(page) < 40, 'the view starts at the top of the pane, not pinned to its bottom');
+  assert.deepEqual(await statValues(page), ['4,812'], 'the metric shows the posted value');
+  assert.equal(await view.locator('.display-grid .display-card[aria-label="Launch"] .ui-tag').textContent(), 'deploy ok', 'a card in a grid holds its badge');
+  assert.equal(await view.locator('.display-progress .ui-meter').getAttribute('aria-valuenow'), '70', 'the progress meter shows its share');
+  assert.equal(await view.locator('.display-stack[data-direction="row"] .display-line-stroke').count(), 1, 'a row stack holds the line chart');
+  assert.equal(await view.locator('.display-table tbody tr').count(), 2, 'the table shows its rows');
+  assert.equal(await view.locator('.display-bar').count(), 2, 'the first tab shows the bar chart');
+  await view.getByRole('tab', { name: 'Notes' }).click();
+  await view.locator('.display-text', { hasText: 'Paid signups dipped' }).waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await view.locator('.display-bar').count(), 0, 'switching tabs swaps the panel');
+}
+
 async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
   await sendAgentCommand(page, 'doc-surface');
-  await page.locator(`${DISPLAY_PANE} .display-doc`).waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.equal(await page.locator(`${DISPLAY_PANE} .display-card`).last().getAttribute('aria-label'), 'display-notes.md', 'the newest item, the surfaced doc, renders on top as the last child of the bottom-pinned list');
+  await page.locator(`${DISPLAY_PANE} .display-doc[aria-label="display-notes.md"]`).waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await page.locator(`${DISPLAY_PANE} .display-view`).count(), 0, 'the surfaced doc replaces the view as the pane holds one item');
   await page.locator(`${DISPLAY_PANE} [data-action="edit-session-doc"]`).click();
   const editor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
   await editor.waitFor({ timeout: PANE_TIMEOUT_MS });
@@ -51,7 +73,7 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
   await editDocThenHide(page, ' Typed before hiding.');
   await pollFor('hiding mid-edit saves the typed text first', PANE_TIMEOUT_MS, async () => (fs.readFileSync(notesPath, 'utf8').includes('Typed before hiding.') ? true : null));
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  await sendAgentCommand(page, 'display-post');
+  await sendAgentCommand(page, 'doc-surface');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   await editDocThenHide(page, ' Lost to a rewrite.', () => fs.writeFileSync(notesPath, '# Rewritten by the agent\n'));
   await page.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: PANE_TIMEOUT_MS });
@@ -82,36 +104,27 @@ export async function verifyDisplayPane({ page, sessionId, projectDirectory, sho
 
   await sendAgentCommand(page, 'display-post');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  await page.locator(`${DISPLAY_PANE} .display-card`).waitFor();
-  assert.deepEqual(await statValues(page), ['4,812'], 'the stats block shows the posted value');
-  assert.equal(await page.locator(`${DISPLAY_PANE} .display-table tbody tr`).count(), 2, 'the table block shows its rows');
-  assert.equal(await page.locator(`${DISPLAY_PANE} .display-bar`).count(), 2, 'the bars block shows its bars');
+  await page.locator(`${DISPLAY_PANE} .display-view`).waitFor();
   assert.equal(await isTerminalFocused(page), true, 'the display opens without taking focus from the terminal');
   await page.screenshot({ path: `${shotPrefix}--display-shown.png` });
+  await verifyComposedView(page);
 
   await sendAgentCommand(page, 'display-replace');
-  await pollFor('the same id replaces the display in place', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '5,000' ? true : null));
-  assert.equal(await page.locator(`${DISPLAY_PANE} .display-card`).count(), 1, 'a replaced display is not shown twice');
+  await pollFor('a second show replaces the whole view', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '5,000' ? true : null));
+  assert.equal(await page.locator(`${DISPLAY_PANE} .display-view`).count(), 1, 'the pane holds one view');
+  assert.equal(await page.locator(`${DISPLAY_PANE} .display-table`).count(), 0, 'nothing of the replaced view is left');
 
   await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await pollFor('the hide control hands focus back to the terminal', PANE_TIMEOUT_MS, async () => ((await isTerminalFocused(page)) ? true : null));
-
-  await sendAgentCommand(page, 'display-post-other');
-  await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
-  await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  await sendAgentCommand(page, 'display-clear-other');
-  await page.waitForTimeout(REFUSAL_SETTLE_MS);
-  assert.equal(await page.locator(DISPLAY_PANE).isVisible(), false, 'clearing one display keeps a hidden pane hidden');
 
   await sendAgentCommand(page, 'display-post');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
-  assert.equal(await page.locator(DISPLAY_PANE).isVisible(), true, 'a surfaced doc keeps the pane open after the displays clear');
+  assert.equal(await page.locator(DISPLAY_PANE).isVisible(), true, 'a surfaced doc keeps the pane open after the display clears');
   await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  return 'malformed refused, stats table and bars shown without focus moving, same id replaced, hidden by its control, reopened on a new post, kept hidden by a partial clear, a surfaced doc listed, edited and saved in the pane, cleared';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, hidden by its control, a surfaced doc shown as the one item, edited and saved in the pane, cleared';
 }

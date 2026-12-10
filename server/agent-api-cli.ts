@@ -95,7 +95,7 @@ function answerBody({ values, positionals }: ParsedArguments): Record<string, un
 
 function displayBody({ positionals: [command, argument, ...extra] }: ParsedArguments): Record<string, unknown> | null {
   if (extra.length > 0) return null;
-  if (command === 'clear') return argument === undefined ? { command } : { command, id: argument };
+  if (command === 'clear') return argument === undefined ? { command } : null;
   if (command !== 'show') return null;
   const display = parseJsonOrNull(argument ?? '');
   if (typeof display !== 'object' || display === null || Array.isArray(display)) return null;

@@ -645,9 +645,9 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     isPassthrough: true,
   },
   display: {
-    usage: 'display show <json>|clear [id]',
-    whenToUse: 'Use it for a quick look the operator should glance at, such as a few numbers, a small table or a bar chart, instead of a whiteboard',
-    summary: 'Show a small display in the Display pane beside this session in Focus (display show \'{"id":"signups","title":"Signups","blocks":[{"kind":"stats","stats":[{"label":"signups","value":4812,"change":"+12%","tone":"good"}]}]}\'), with blocks of kind stats, table (columns, rows) or bars (bars of label and value); show the same id again to replace it, or remove one (display clear <id>) or all (display clear)',
+    usage: 'display show <json>|clear',
+    whenToUse: 'Use it for a one-off view the operator should glance at, such as a few metrics over a chart beside a table, instead of a whiteboard',
+    summary: 'Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show \'{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}\'); element types: stack, grid, card and tabs hold children by id, and heading, text, metric, badge, progress, table, bar-chart and line-chart show content; each show replaces the whole view, and display clear removes it',
     missingArgumentHint: 'this command needs show and a JSON display, or clear, for example "glimmervoid display clear"',
     isPassthrough: true,
   },

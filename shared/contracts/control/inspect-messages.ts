@@ -38,6 +38,6 @@ export const inspectServerVariants = [
   looseMutatingReply('session-doc-save-result', { requestId, id: sessionId, path: z.string(), ok: z.boolean(), hash: z.string().optional(), conflict: z.boolean().optional(), error: optionalError }),
   looseCollection('session-preview-changed', { id: sessionId, port: z.number().int().min(1).max(65535).nullable() }),
   looseCollection('session-previews-snapshot', { ports: SessionPreviewPorts }),
-  looseCollection('session-displays-changed', { id: sessionId, displays: z.array(SessionDisplay) }),
+  looseCollection('session-displays-changed', { id: sessionId, display: SessionDisplay.nullable() }),
   looseCollection('session-displays-snapshot', { sessions: SessionDisplaysBySession }),
 ] as const;
