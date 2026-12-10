@@ -71,7 +71,7 @@ function runSaneYoloProcess(binPath: string, payload: Record<string, unknown>, e
     let child: ReturnType<typeof spawn>;
     try {
       const [launcher, ...launchArguments] = scriptLaunch(binPath, "cc-safety-net", process.execPath);
-      child = spawn(launcher, [...launchArguments, "hook", saneYoloHostFlag(CLAUDE_SANE_YOLO_FLAVOR)], { env, cwd, stdio: ["pipe", "pipe", "ignore"] });
+      child = spawn(launcher, [...launchArguments, "hook", saneYoloHostFlag(CLAUDE_SANE_YOLO_FLAVOR)], { env, cwd, stdio: ["pipe", "pipe", "ignore"], isShortLived: true });
     } catch {
       done({ ok: false, reason: "Sane YOLO failed to spawn" });
       return;

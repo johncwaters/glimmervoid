@@ -19,6 +19,7 @@ const relayModuleLoaders: Record<string, () => Promise<RelayModule>> = {
 
 const selfRunningEntryLoaders: Record<string, () => Promise<unknown>> = {
   'posthog-read-gate': () => import('../session/posthog-read-gate.ts'),
+  'process-launcher': () => import('../session/process-launcher.ts'),
   'cc-safety-net': () => import('cc-safety-net-cli'),
   [ADAPTER_SCRIPT_RUN_ENTRY]: runAdapterScript,
 };

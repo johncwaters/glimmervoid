@@ -24,6 +24,7 @@ const REQUIRED_OUTPUTS = [
   'session/statusline-relay.js',
   'session/hook-tool-relay.js',
   'session/mcp-bridge.js',
+  'session/process-launcher.js',
   'session/remote-setup/SKILL.md',
   'session/remote-setup/glimmervoid.service',
   'session/remote-setup/app-glimmervoid.slice',

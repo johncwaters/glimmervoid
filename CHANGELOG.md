@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **On Linux, running git or gh no longer freezes every session.** Starting a program from a large server process took tens of milliseconds each time (over a second when opening + session), so the server now starts them from a small helper process, and falls back to starting them itself if the helper stops.
+
 - **Opening a session in Focus no longer reflows its terminal.** Switching to a session whose board, Display or shell panes differ from the last one's used to size its terminal for the old layout first and then snap to the right width, and the session you left lost two rows and reflowed again when you came back. The terminal now opens at its final size.
 
 ## [0.72.1] - 2026-12-10

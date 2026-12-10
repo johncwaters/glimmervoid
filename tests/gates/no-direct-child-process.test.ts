@@ -59,6 +59,7 @@ const SKIP_DIRS = new Set([
 const ALLOWED = new Set([
   path.join(ROOT, "server", "child-process-safe.js"),
   path.join(ROOT, "server", "child-process-safe.ts"),
+  path.join(ROOT, "session", "process-launcher.ts"),
 ]);
 
 const CHILD_PROCESS_REQUIRE =

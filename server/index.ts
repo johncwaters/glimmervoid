@@ -4,7 +4,8 @@ import { glimmervoidHomeDir } from './core/config-path-core.ts';
 import { formatNodePtyBootRefusal } from './core/node-pty-preflight-core.ts';
 import { acquireHomeLockAsync, isHomeLockRefusal, registerBootHomeLock } from './home-lock.ts';
 import { probeNodePty } from './node-pty-preflight.ts';
-import { packageRoot } from './runtime-paths.ts';
+import { startProcessLauncher } from './child-process-safe.ts';
+import { packageRoot, selfLaunch } from './runtime-paths.ts';
 import { teeProcessOutputToServerLog } from './server-log-file.ts';
 
 const bootHomeDir = glimmervoidHomeDir(os.homedir(), process.env);
@@ -21,6 +22,7 @@ try {
 registerBootHomeLock(bootHomeDir, bootHomeLock);
 
 teeProcessOutputToServerLog();
+startProcessLauncher(selfLaunch('process-launcher'));
 recoverHandoff(packageRoot);
 
 const nodePty = await probeNodePty();

@@ -41,6 +41,7 @@ export default defineConfig({
         'session/hook-tool-relay': path.join(repoRoot, 'session', 'hook-tool-relay.ts'),
         'session/mcp-bridge': path.join(repoRoot, 'session', 'mcp-bridge.ts'),
         'session/posthog-read-gate': path.join(repoRoot, 'session', 'posthog-read-gate.ts'),
+        'session/process-launcher': path.join(repoRoot, 'session', 'process-launcher.ts'),
         'scripts/postinstall-path-check': path.join(repoRoot, 'scripts', 'postinstall-path-check.ts'),
       },
       output: {

@@ -16,6 +16,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { commandCandidatesOnPath, commandWithShellResolvedNode, launchWithShellResolvedNode, NODE_NOT_ON_PATH_NAME, startsWithNode } from "./core/node-launch-core.ts";
 import type { ProgramLaunch } from "./core/node-launch-core.ts";
+import { canLaunchViaLauncher, connectProcessLauncher, execFileViaLauncher, spawnViaLauncher } from "./process-launcher/launcher-client.ts";
 
 type ExecFileCallback = (
   error: ExecException | null,
@@ -116,6 +117,7 @@ const execFile: ExecFileFn = Object.assign(
     const { args, options, callback } = split(rest);
     const execOptions = hide(options) as ExecFileOptions;
     const launch = launchOf(file, args, options);
+    if (canLaunchViaLauncher(execOptions as Record<string, unknown>)) return execFileViaLauncher(launch.file, launch.args ?? [], execOptions as Record<string, unknown>, null, callback);
     return cp.execFile(launch.file, launch.args, execOptions, callback);
   },
   {
@@ -124,6 +126,7 @@ const execFile: ExecFileFn = Object.assign(
       const { args, options } = split(rest);
       const { input, ...commandOptions } = options ?? {};
       const execOptions = hide(commandOptions) as ExecFileOptionsWithStringEncoding;
+      let child: ChildProcess;
       const callback = (err: ExecException | null, stdout: string, stderr: string) => {
         if (err) {
           const failure = err as ExecException & { stdout?: string; stderr?: string };
@@ -134,7 +137,12 @@ const execFile: ExecFileFn = Object.assign(
         resolve({ stdout, stderr });
       };
       const launch = launchOf(file, args, commandOptions);
-      const child: ChildProcess = cp.execFile(launch.file, launch.args, execOptions, callback);
+      if (canLaunchViaLauncher(execOptions as Record<string, unknown>)) {
+        child = execFileViaLauncher(launch.file, launch.args ?? [], execOptions as Record<string, unknown>, typeof input === 'string' ? input : null, callback as ExecFileCallback);
+        killIfStopIgnored(child, execOptions.timeout, execOptions.signal);
+        return;
+      }
+      child = cp.execFile(launch.file, launch.args, execOptions, callback);
       killIfStopIgnored(child, execOptions.timeout, execOptions.signal);
       if (typeof input !== 'string') return;
       if (!child.stdin) return reject(new Error('execFile stdin unavailable'));
@@ -200,13 +208,22 @@ function execSync(command: string, options?: ExecSyncOptions): string | Buffer {
 function spawn(file: string, ...rest: unknown[]): ChildProcess {
   assertLaunchable(file);
   const { args, options } = split(rest);
-  const spawnOptions = hide(options) as SpawnOptions;
+  const { isShortLived, ...directOptions } = options ?? {};
+  const spawnOptions = hide(directOptions) as SpawnOptions;
   const launch = launchOf(file, args, options);
+  if (isShortLived === true && canLaunchViaLauncher(spawnOptions as Record<string, unknown>)) return spawnViaLauncher(launch.file, launch.args ?? [], spawnOptions as Record<string, unknown>);
   if (launch.args) return cp.spawn(launch.file, launch.args, spawnOptions);
   return cp.spawn(launch.file, spawnOptions);
 }
 
 const execFileAsync = promisify(execFile);
+
+function startProcessLauncher(launchArgv: readonly string[]): void {
+  if (process.platform !== "linux") return;
+  const [launcherFile, ...launcherArguments] = launchArgv;
+  if (!launcherFile) return;
+  connectProcessLauncher(() => cp.spawn(launcherFile, launcherArguments, { stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true }));
+}
 
 interface CommandRunOptions {
   cwd: string;
@@ -244,5 +261,5 @@ async function runCommandSafely(command: string, args: string[], { cwd, env, tim
   }
 }
 
-export { assertLaunchable, execFile, execFileAsync, execFileSync, execSync, refuseLaunchesOf, runCommandSafely, spawn, hide };
+export { assertLaunchable, execFile, execFileAsync, execFileSync, execSync, refuseLaunchesOf, runCommandSafely, spawn, startProcessLauncher, hide };
 export type { CommandRunOptions, CommandRunResult };

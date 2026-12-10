@@ -125,8 +125,10 @@ function runCheckProcess(program: string, args: string[], cwd: string, env: Reco
       const joined = Buffer.concat([tail, chunk]);
       tail = joined.length > VERIFICATION_OUTPUT_TAIL_BYTES ? joined.subarray(joined.length - VERIFICATION_OUTPUT_TAIL_BYTES) : joined;
     };
-    const child = spawn(program, args, { cwd, env, windowsHide: true, detached: platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-    if (child.pid !== undefined) liveCheckPids.add(child.pid);
+    const child = spawn(program, args, { cwd, env, windowsHide: true, detached: platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], isShortLived: true });
+    child.once('spawn', () => {
+      if (child.pid !== undefined && !isSettled) liveCheckPids.add(child.pid);
+    });
     const timer = setTimeout(() => {
       killCheckTree(child.pid, platform);
       settle({ exitCode: null, timedOut: true, launchError: null, outputTail: tail.toString('utf8') });
