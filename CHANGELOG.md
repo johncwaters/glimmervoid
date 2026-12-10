@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Opening a session in Focus no longer reflows its terminal.** Switching to a session whose board, Display or shell panes differ from the last one's used to size its terminal for the old layout first and then snap to the right width, and the session you left lost two rows and reflowed again when you came back. The terminal now opens at its final size.
+
 ## [0.72.1] - 2026-12-10
 
 ### Added

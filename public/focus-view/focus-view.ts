@@ -946,13 +946,11 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   const centeredId = getFocusedSessionId();
   const ui = centeredId ? sessionUIs.get(centeredId) : undefined;
   const isNewlyCentered = centeredId !== null && ui !== undefined && ui.card.parentElement !== cardSlotEl;
-  if (isNewlyCentered) {
-    closeSessionPage();
-    borrowToCenter(ui, centeredId);
-  }
+  if (isNewlyCentered) closeSessionPage();
+  paintBoardPane();
+  if (isNewlyCentered) borrowToCenter(ui, centeredId);
   paintShellPane(centeredBoardId ? null : centeredId);
   pageButtons?.showSession(centeredBoardId ? null : centeredId);
-  paintBoardPane();
   paintUnsplitSlot();
   updateRailHead(attentionRows, attentionTiles);
 }

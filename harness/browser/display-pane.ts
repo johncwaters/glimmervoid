@@ -102,6 +102,64 @@ async function typeIntoDoc(page: Page, typedText: string): Promise<void> {
   await page.keyboard.type(typedText);
 }
 
+const SWITCH_SETTLE_MS = 1500;
+
+interface SentGridMessage {
+  sessionId: string;
+  message: string;
+}
+
+declare global {
+  interface Window {
+    harnessGridMessages: SentGridMessage[];
+  }
+}
+
+async function recordGridMessages(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.harnessGridMessages = [];
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function sendAndRecordGrid(this: WebSocket, payload: Parameters<WebSocket['send']>[0]) {
+      const sessionId = decodeURIComponent(new URL(this.url).pathname.split('/terminals/')[1] ?? '');
+      const isGridMessage = typeof payload === 'string' && (payload.includes('"claim"') || payload.includes('"unview"'));
+      if (sessionId && isGridMessage) window.harnessGridMessages.push({ sessionId, message: payload });
+      send.call(this, payload);
+    };
+  });
+}
+
+async function switchAndReadGridMessages(page: Page, arrivingSessionId: string): Promise<SentGridMessage[]> {
+  await page.evaluate(() => { window.harnessGridMessages = []; });
+  await page.locator(`.focus-rail .session-row[data-id="${arrivingSessionId}"] .session-row-glyph`).first().click();
+  await page.locator(`#focus-pane-terminal .session-card[data-id="${arrivingSessionId}"]`).waitFor();
+  await page.waitForTimeout(SWITCH_SETTLE_MS);
+  return page.evaluate(() => window.harnessGridMessages);
+}
+
+function expectOnlyFinalGridClaims(sentMessages: SentGridMessage[], arrivingSessionId: string, departingSessionId: string, label: string): void {
+  const departingMessages = sentMessages.filter((sent) => sent.sessionId === departingSessionId).map((sent) => JSON.parse(sent.message).type);
+  assert.deepEqual(departingMessages, ['unview'], `${label}: the departing session only lets go of its grid, claiming nothing on the way out`);
+  const arrivingClaims = sentMessages.filter((sent) => sent.sessionId === arrivingSessionId).map((sent) => sent.message);
+  assert.ok(arrivingClaims.length > 0, `${label}: the arriving session claims its grid`);
+  assert.equal(new Set(arrivingClaims).size, 1, `${label}: every claim of the arriving session is its final grid, never one measured in the previous session's panes (${arrivingClaims.join(' then ')})`);
+}
+
+async function verifySwitchKeepsGrid(page: Page, sessionWithDisplayId: string): Promise<void> {
+  await sendAgentCommand(page, 'display-post');
+  await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  const cardIdsBeforeAdd = await page.locator('.focus-rail .session-row[data-id]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.id));
+  await page.locator('.focus-rail [data-action="add-group-session"]').first().click();
+  const terminalOnlySessionId = await pollFor('the added session is listed', PANE_TIMEOUT_MS, async () => {
+    const cardIds = await page.locator('.focus-rail .session-row[data-id]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.id));
+    return cardIds.find((cardId) => cardId && !cardIdsBeforeAdd.includes(cardId)) ?? null;
+  });
+  await page.locator(`#focus-pane-terminal .session-card[data-id="${terminalOnlySessionId}"]`).waitFor({ timeout: PANE_TIMEOUT_MS });
+  await page.waitForTimeout(SWITCH_SETTLE_MS);
+  await recordGridMessages(page);
+  expectOnlyFinalGridClaims(await switchAndReadGridMessages(page, sessionWithDisplayId), sessionWithDisplayId, terminalOnlySessionId, 'switching into the session with a Display pane');
+  expectOnlyFinalGridClaims(await switchAndReadGridMessages(page, terminalOnlySessionId), terminalOnlySessionId, sessionWithDisplayId, 'switching into the terminal-only session');
+}
+
 export async function verifyDisplayPane({ page, sessionId, projectDirectory, shotPrefix }: DisplayPaneOptions): Promise<string> {
   await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
   await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
@@ -135,5 +193,6 @@ export async function verifyDisplayPane({ page, sessionId, projectDirectory, sho
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control';
+  await verifySwitchKeepsGrid(page, sessionId);
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }

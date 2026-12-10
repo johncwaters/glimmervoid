@@ -39,19 +39,18 @@ export function borrowCard(ui: SessionUi | null | undefined, sessionId: string, 
 
 export function releaseCard(slot: CardSlot = 'terminal') {
   const releasedId = getBorrowedCardId(slot);
-  if (releasedId) sessionUIs.get(releasedId)?.menu.close();
+  const releasedUi = releasedId ? sessionUIs.get(releasedId) : undefined;
+  releasedUi?.menu.close();
+  releasedUi?._setActiveViewer?.(false);
   const releaseHook = runOnReleaseBySlot.get(slot);
   runOnReleaseBySlot.delete(slot);
   releaseHook?.();
   uiState.dispatch(BORROW_ACTION_BY_SLOT[slot], null);
   if (!releasedId) return null;
 
-  const ui = sessionUIs.get(releasedId);
-
-  ui?._ensureTerminalReady?.();
-  ui?._setBorrowed?.(false);
-  ui?._setActiveViewer?.(false);
-  const card = ui?.card;
+  releasedUi?._ensureTerminalReady?.();
+  releasedUi?._setBorrowed?.(false);
+  const card = releasedUi?.card;
   if (!card) return releasedId;
 
   if (card._cardHostClass) card.classList.remove(card._cardHostClass);
