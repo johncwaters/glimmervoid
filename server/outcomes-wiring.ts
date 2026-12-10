@@ -2,7 +2,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 import type { OutcomeName } from '../shared/outcome-names.ts';
 import { countOutcome, drainOutcomeSummary, emptyOutcomeCounts } from './core/outcome-summary-core.ts';
-import type { OutcomeCounts } from './core/outcome-summary-core.ts';
+import type { LoopLagSample, OutcomeCounts } from './core/outcome-summary-core.ts';
 import { createLaneLog } from './lanes/lane-log.ts';
 import type { LaneLogger } from './lanes/lane-log.ts';
 import { DEFAULT_TIMER_FNS } from '../shared/timer-deps.ts';
@@ -16,6 +16,7 @@ interface LoopLagHistogram {
   count: number;
   enable(): unknown;
   disable(): unknown;
+  max: number;
   reset(): void;
   percentile(percentile: number): number;
 }
@@ -50,13 +51,14 @@ function createOutcomesLane({
     countOutcome(counts, name);
   }
 
-  function readLoopLagP99Ms(): number | null {
+  function readLoopLag(): LoopLagSample | null {
     if (!histogram) return null;
     if (histogram.count === 0) return null;
-    const nanoseconds = histogram.percentile(99);
+    const p99Nanoseconds = histogram.percentile(99);
+    const maxNanoseconds = histogram.max;
     histogram.reset();
-    if (!Number.isFinite(nanoseconds)) return null;
-    return nanoseconds / NANOSECONDS_PER_MILLISECOND;
+    if (!Number.isFinite(p99Nanoseconds) || !Number.isFinite(maxNanoseconds)) return null;
+    return { p99Ms: p99Nanoseconds / NANOSECONDS_PER_MILLISECOND, maxMs: maxNanoseconds / NANOSECONDS_PER_MILLISECOND };
   }
 
   function takeWorstLoopLagP99Ms(): number | null {
@@ -66,9 +68,9 @@ function createOutcomesLane({
   }
 
   function drain(): void {
-    const loopLagP99Ms = readLoopLagP99Ms();
-    if (loopLagP99Ms !== null) worstLoopLagP99Ms = Math.max(worstLoopLagP99Ms ?? 0, loopLagP99Ms);
-    const drained = drainOutcomeSummary(counts, loopLagP99Ms);
+    const loopLag = readLoopLag();
+    if (loopLag !== null) worstLoopLagP99Ms = Math.max(worstLoopLagP99Ms ?? 0, loopLag.p99Ms);
+    const drained = drainOutcomeSummary(counts, loopLag);
     counts = drained.next;
     if (!drained.fields) return;
     note('summary', drained.fields);

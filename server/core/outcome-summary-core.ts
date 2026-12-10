@@ -4,6 +4,11 @@ import type { OutcomeName } from '../../shared/outcome-names.ts';
 type OutcomeCounts = Record<OutcomeName, number>;
 type OutcomeSummaryFields = Record<string, number>;
 
+interface LoopLagSample {
+  p99Ms: number;
+  maxMs: number;
+}
+
 const LOOP_LAG_REPORT_THRESHOLD_MS = 100;
 
 function emptyOutcomeCounts(): OutcomeCounts {
@@ -28,7 +33,7 @@ function countOutcome(counts: OutcomeCounts, name: OutcomeName): void {
 
 function drainOutcomeSummary(
   counts: OutcomeCounts,
-  loopLagP99Ms: number | null,
+  loopLag: LoopLagSample | null,
 ): { fields: OutcomeSummaryFields | null; next: OutcomeCounts } {
   const fields: OutcomeSummaryFields = {};
   for (const name of OUTCOME_NAMES) {
@@ -37,12 +42,11 @@ function drainOutcomeSummary(
   }
   const hasCountedOutcomes = Object.keys(fields).length > 0;
   const next = hasCountedOutcomes ? emptyOutcomeCounts() : counts;
-  if (loopLagP99Ms !== null && loopLagP99Ms > LOOP_LAG_REPORT_THRESHOLD_MS) {
-    fields.loopLagP99Ms = Math.round(loopLagP99Ms);
-  }
+  if (loopLag !== null && loopLag.p99Ms > LOOP_LAG_REPORT_THRESHOLD_MS) fields.loopLagP99Ms = Math.round(loopLag.p99Ms);
+  if (loopLag !== null && loopLag.maxMs > LOOP_LAG_REPORT_THRESHOLD_MS) fields.loopLagMaxMs = Math.round(loopLag.maxMs);
   if (Object.keys(fields).length === 0) return { fields: null, next };
   return { fields, next };
 }
 
 export { countOutcome, drainOutcomeSummary, emptyOutcomeCounts };
-export type { OutcomeCounts };
+export type { LoopLagSample, OutcomeCounts };

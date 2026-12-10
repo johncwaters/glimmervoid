@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Add Session shows your agents at once instead of timing out while it looks for them.** The agent list now comes from what Glimmervoid already found, and the lookup for anything newly installed runs in the background and updates the open picker when it finishes, so a slow PATH lookup no longer stalls every session on the server or leaves the picker waiting 15 seconds.
+- The server log now explains disconnects and stalls: every terminal and dashboard connection that closes writes one line with how long it was open, who closed it and the close code, the per-minute summary adds `loopLagMaxMs` beside `loopLagP99Ms` so a single long stall shows, and any dashboard request that holds the server for over 100 ms is logged by name.
 
 ## [0.72.0] - 2026-12-09
 

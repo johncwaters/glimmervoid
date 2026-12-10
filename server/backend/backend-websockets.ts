@@ -146,9 +146,11 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   const dataWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024, perMessageDeflate: true });
   const controlConnectionHandlers: ControlConnectionHandler[] = [(socket) => {
     recordOutcome('controlWsOpened');
-    socket.on('close', () => {
+    const openedAtMs = clock.nowMs();
+    socket.on('close', (code: number, reason: Buffer) => {
       recordOutcome('controlWsClosed');
       noteStudioShown(socket, false);
+      logger.warn(`[control-ws] closed after ${clock.nowMs() - openedAtMs} ms: code ${code}, reason '${reason.toString()}', ${controlWss.clients.size} control clients left`);
     });
   }];
   const controlReplayLog = createReplayLog();
@@ -176,6 +178,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   }
   const fastCloseCountBySessionKey = new Map<string, number>();
   const socketsClosedByServer = new WeakSet<WebSocket>();
+  const socketsClosedForSessionRemoval = new WeakSet<WebSocket>();
   let nextViewerResizeSeq = 0;
 
   function controlClients(): Iterable<ControlSocket> {
@@ -237,6 +240,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     if (!clients) return;
     const hadOpenViewer = hasOpenSessionViewer(viewerStatesOf(clients));
     for (const socket of clients.keys()) {
+      socketsClosedForSessionRemoval.add(socket);
       closeDataSocketFromServer(socket, 1001, 'Session removed');
     }
     if (hadOpenViewer) lastTerminalViewerLeftAtMs.set(sessionId, clock.nowMs());
@@ -250,20 +254,23 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   }
 
   function logDataSocketClose(socket: WebSocket, sessionId: string | null, attachDescription: string, openedAtMs: number, code: number, reason: string): void {
+    if (socketsClosedForSessionRemoval.has(socket)) return;
     const openMs = clock.nowMs() - openedAtMs;
     const isReject = code === 1008;
     const session = sessionId === null ? null : getSession(sessionId);
     const sessionKey = session ? session.id : NO_LIVE_SESSION_KEY;
+    const label = session ? session.name : `unknown session ${sessionId ?? '(invalid id)'}`;
+    const closer = socketsClosedByServer.has(socket) ? 'server' : 'peer';
+    const closeLine = `[data-ws] ${label} closed after ${openMs} ms by ${closer}: code ${code}, reason '${reason}', attach ${attachDescription}`;
     if (openMs >= FAST_TERMINAL_CLOSE_MS && !isReject) {
       fastCloseCountBySessionKey.delete(sessionKey);
+      logger.warn(closeLine);
       return;
     }
     const fastCloseCount = (fastCloseCountBySessionKey.get(sessionKey) ?? 0) + 1;
     fastCloseCountBySessionKey.set(sessionKey, fastCloseCount);
     if (!LOGGED_FAST_CLOSE_COUNTS.has(fastCloseCount)) return;
-    const label = session ? session.name : `unknown session ${sessionId ?? '(invalid id)'}`;
-    const closer = socketsClosedByServer.has(socket) ? 'server' : 'peer';
-    logger.warn(`[data-ws] ${label} closed after ${openMs} ms by ${closer}: code ${code}, reason '${reason}', attach ${attachDescription}, fast close ${fastCloseCount}x`);
+    logger.warn(`${closeLine}, fast close ${fastCloseCount}x`);
   }
 
   function attachDataConnection(): void {

@@ -225,6 +225,13 @@ function parseSinceParam(url: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+const SLOW_CONTROL_HANDLER_MS = 100;
+
+function describeRequestFlags(request: object): string {
+  const flags = Object.entries(request).filter(([, value]) => typeof value === 'boolean').map(([name, value]) => `${name}=${value}`);
+  return flags.length > 0 ? ` (${flags.join(' ')})` : '';
+}
+
 const REPLY_LEDGER_KEEP_MS = 120_000;
 const REPLY_LEDGER_MAX_ENTRIES = 512;
 
@@ -283,8 +290,12 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
 
   function dispatchControlRequest<Type extends ClientMessage['type']>(request: { [Variant in ClientMessage['type']]: ClientMessageOf<Variant> }[Type], ws: ControlSocket) {
     const handler = merged.handlers[request.type];
-    if (handler) return handler(request, ws);
-    return undefined;
+    if (!handler) return undefined;
+    const startedAtMs = performance.now();
+    const handlerOutcome = handler(request, ws);
+    const blockedMs = performance.now() - startedAtMs;
+    if (blockedMs > SLOW_CONTROL_HANDLER_MS) console.warn(`[control] slow handler ${request.type} held the event loop ${Math.round(blockedMs)} ms${describeRequestFlags(request)}`);
+    return handlerOutcome;
   }
 
   onControlConnection((socket: WebSocket, req) => {
