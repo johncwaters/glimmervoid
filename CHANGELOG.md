@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-09
+
 ### Fixed
 
 - **Typed terminal content survives silent connection drops, reconnects, and mobile tab reloads.** Terminal input now carries per-client sequence numbers with server acknowledgments and deduplication, so keystrokes typed into a half-open socket trigger a fast reconnect and arrive at the PTY exactly once instead of vanishing. While disconnected, typed text echoes dimly right inside the terminal with the connecting scrim lifted so mobile operators are never typing blind, and unsent input persisted across a reload restores automatically into the prompt on reconnect without auto-submitting. Studio Dock drafts also flush on visibility change when backgrounding on mobile.
