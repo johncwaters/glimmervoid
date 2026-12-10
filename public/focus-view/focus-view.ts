@@ -81,7 +81,7 @@ let paneLayout: PaneLayout | null = null;
 let pageButtons: ReturnType<typeof createSessionPageButtons> | null = null;
 const areBoardPaneControlsShown = createSyncedSignal(false);
 const displayedSessionId = createSyncedSignal<string | null>(null);
-let closeDisplayDocEditor = () => {};
+let syncDisplayDocEditor = () => {};
 let boardsViewLoad: Promise<BoardsViewModule> | null = null;
 let loadedBoardsView: BoardsViewModule | null = null;
 let shownBoardKey: string | null = null;
@@ -271,7 +271,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: hideFocusedBoard });
-  closeDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).closeDocEditor;
+  syncDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).syncDocEditor;
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();
@@ -470,7 +470,9 @@ function closeFocusedDisplay() {
 }
 
 function noteDisplayMessage() {
-  if (active) refreshFocusRoster();
+  if (!active) return;
+  refreshFocusRoster();
+  syncDisplayDocEditor();
 }
 
 onSessionDisplaysApplied(noteDisplayMessage);
@@ -1116,8 +1118,8 @@ function paintBoardPane() {
   }
   const centeredId = getFocusedSessionId();
   const boardId = splitBoardIdOf(centeredId);
-  if (displayedSessionId.peek() !== centeredId) closeDisplayDocEditor();
   displayedSessionId.update(centeredId);
+  syncDisplayDocEditor();
   showPanes(centeredId ? sessionPanesOf(centeredId) : ['terminal']);
   if (!centeredId || !boardId) {
     shownBoardKey = null;

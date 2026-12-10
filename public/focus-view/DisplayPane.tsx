@@ -2,8 +2,8 @@ import type { JSX } from '@solidjs/web';
 import { For, Match, Switch, createSignal } from 'solid-js';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
-import type { DocPaneHost } from '../doc-editor/doc-editor.ts';
-import { openDocEditor } from '../doc-editor/doc-editor.ts';
+import type { DocCloseCause, DocPaneHost } from '../doc-editor/doc-editor.ts';
+import { isDocEditorOpen, openDocEditor } from '../doc-editor/doc-editor.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
@@ -170,17 +170,17 @@ function DisplayView(props: { display: SessionDisplay }): JSX.Element {
   );
 }
 
-function DocCard(props: { doc: SessionDoc; onEdit: (docPath: string) => void }): JSX.Element {
+function DocCard(props: { doc: SessionDoc; onEdit: () => void }): JSX.Element {
   return (
     <section class="display-card display-doc" aria-label={props.doc.name}>
       <h3 class="display-card-title">{props.doc.name}</h3>
       <span class="display-doc-path">{props.doc.path}</span>
-      <Button variant="secondary" size="small" label="Edit" action="edit-session-doc" onClick={() => props.onEdit(props.doc.path)} />
+      <Button variant="secondary" size="small" label="Edit" action="edit-session-doc" onClick={() => props.onEdit()} />
     </section>
   );
 }
 
-function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: (docPath: string) => void }): JSX.Element {
+function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: () => void }): JSX.Element {
   const paneItems = () => {
     if (props.sessionId === null) return [];
     const paneItem = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId), displayClosedAtOf(props.sessionId));
@@ -202,9 +202,12 @@ function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: (docPa
 
 interface DisplayDocHost extends DocPaneHost {
   requestClose: (afterClose: () => void) => void;
+  cancelCloseRequest: () => void;
 }
 
-function openDocPaneHost(body: HTMLElement): DisplayDocHost {
+type DisplayDocClosedBy = DocCloseCause | 'another-opener';
+
+function openDocPaneHost(body: HTMLElement, onClosed: (closedBy: DisplayDocClosedBy) => void): DisplayDocHost {
   const panel = document.createElement('div');
   panel.className = 'doc-editor display-doc-editor';
   panel.tabIndex = -1;
@@ -213,14 +216,26 @@ function openDocPaneHost(body: HTMLElement): DisplayDocHost {
   const titleId = `display-doc-title-${crypto.randomUUID()}`;
   panel.setAttribute('aria-labelledby', titleId);
   let isClosed = false;
+  let afterRequestedClose: (() => void) | null = null;
   let externalCloseHandler: (() => void) | null = null;
   let closeRequestHandler: ((afterClose: () => void) => void) | null = null;
-  const close = (): void => {
+  const close = (closedBy?: DocCloseCause): void => {
     if (isClosed) return;
     isClosed = true;
     if (document.fullscreenElement === panel) void document.exitFullscreen();
     externalCloseHandler?.();
     panel.remove();
+    const afterClose = afterRequestedClose;
+    afterRequestedClose = null;
+    if (closedBy === 'operator') {
+      onClosed('operator');
+      return;
+    }
+    if (afterClose) {
+      afterClose();
+      return;
+    }
+    onClosed('another-opener');
   };
   body.append(panel);
   return {
@@ -235,36 +250,90 @@ function openDocPaneHost(body: HTMLElement): DisplayDocHost {
         afterClose();
         return;
       }
+      afterRequestedClose = afterClose;
       if (!closeRequestHandler) {
         close();
-        afterClose();
         return;
       }
-      closeRequestHandler(afterClose);
+      closeRequestHandler(() => {});
     },
+    cancelCloseRequest: () => { afterRequestedClose = null; },
   };
 }
 
-export function mountDisplayPane(slots: DisplayPaneSlots, readSessionId: () => string | null, actions: DisplayPaneActions): { closeDocEditor: () => void } {
-  let openHost: DisplayDocHost | null = null;
+interface OpenDoc {
+  host: DisplayDocHost;
+  viewKey: string;
+}
+
+interface WantedDoc {
+  sessionId: string;
+  viewKey: string;
+  doc: SessionDoc;
+}
+
+export function mountDisplayPane(slots: DisplayPaneSlots, readSessionId: () => string | null, actions: DisplayPaneActions): { syncDocEditor: () => void } {
+  let openDoc: OpenDoc | null = null;
+  let closeAskedForViewKey: string | null = null;
+  let yieldedViewKey: string | null = null;
+  const wantedDocOf = (sessionId: string | null): WantedDoc | null => {
+    if (sessionId === null) return null;
+    const paneItem = paneItemOf(displayOf(sessionId), sessionDocsOf(sessionId), displayClosedAtOf(sessionId));
+    const doc = paneItem === null ? undefined : docOfItem(paneItem);
+    return paneItem === null || doc === undefined ? null : { sessionId, viewKey: `${sessionId}:${paneItem.key}`, doc };
+  };
   const closeDocEditorThen = (afterClose: () => void): void => {
-    if (!openHost) {
+    if (!openDoc) {
       afterClose();
       return;
     }
-    openHost.requestClose(afterClose);
-  };
-  const editDoc = (docPath: string): void => {
-    const sessionId = readSessionId();
-    if (sessionId === null) return;
-    closeDocEditorThen(() => {
-      if (readSessionId() !== sessionId) return;
-      openHost = openDocPaneHost(slots.body);
-      openDocEditor(sessionId, { pane: openHost, docPath });
+    openDoc.host.requestClose(() => {
+      openDoc = null;
+      closeAskedForViewKey = null;
+      afterClose();
     });
+  };
+  const openWantedDoc = (wanted: WantedDoc): void => {
+    const host = openDocPaneHost(slots.body, (closedBy) => {
+      if (openDoc?.host !== host) return;
+      const closedViewKey = openDoc.viewKey;
+      openDoc = null;
+      closeAskedForViewKey = null;
+      if (closedBy === 'operator') {
+        actions.onClose();
+        return;
+      }
+      yieldedViewKey = closedViewKey;
+    });
+    openDoc = { host, viewKey: wanted.viewKey };
+    openDocEditor(wanted.sessionId, { pane: host, docPath: wanted.doc.path });
+  };
+  const syncDocEditor = (): void => {
+    const sessionId = readSessionId();
+    const wanted = wantedDocOf(sessionId);
+    const wantedViewKey = wanted?.viewKey ?? `${sessionId}:none`;
+    if (openDoc && openDoc.viewKey === wantedViewKey) {
+      closeAskedForViewKey = null;
+      openDoc.host.cancelCloseRequest();
+      return;
+    }
+    if (openDoc) {
+      if (closeAskedForViewKey === wantedViewKey) return;
+      closeAskedForViewKey = wantedViewKey;
+      closeDocEditorThen(syncDocEditor);
+      return;
+    }
+    if (wanted === null || wanted.viewKey === yieldedViewKey || isDocEditorOpen()) return;
+    openWantedDoc(wanted);
+  };
+  const editShownDoc = (): void => {
+    const wanted = wantedDocOf(readSessionId());
+    if (openDoc || wanted === null) return;
+    yieldedViewKey = null;
+    openWantedDoc(wanted);
   };
   slots.titleSlot.textContent = 'Display';
   mountIsland(slots.trailSlot, () => <Button variant="icon" size="small" label="Close display" icon={createLineIcon(CLOSE_ICON_PATH, '1.5')} action="close-session-display" onClick={() => closeDocEditorThen(actions.onClose)} />);
-  mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editDoc} />);
-  return { closeDocEditor: () => closeDocEditorThen(() => {}) };
+  mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editShownDoc} />);
+  return { syncDocEditor };
 }

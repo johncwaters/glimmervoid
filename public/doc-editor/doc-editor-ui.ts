@@ -20,10 +20,12 @@ const SAVE_FAILED_TEXT = 'Save failed';
 type DocReadOutcome = { ok: true; text: string; hash: string; format: DocFormat } | { ok: false; error: string | null };
 type DocSaveOutcome = { ok: true; hash: string } | { ok: false; isConflict: boolean; error: string | null };
 
+export type DocCloseCause = 'operator';
+
 export interface DocPaneHost {
   panel: HTMLElement;
   titleId: string;
-  close: () => void;
+  close: (closedBy?: DocCloseCause) => void;
   isClosed: () => boolean;
   onExternalClose: (handler: () => void) => void;
   onCloseRequest?: (handler: (afterClose: () => void) => void) => void;
@@ -54,7 +56,7 @@ interface OpenEditor extends MarkupHost {
   btnReload: HTMLButtonElement;
   autosaveTimer: ReturnType<typeof setTimeout> | null;
   pendingSave: Promise<boolean> | null;
-  close: () => void;
+  close: (closedBy?: DocCloseCause) => void;
 }
 
 const AUTOSAVE_DELAY_MS = 1000;
@@ -291,7 +293,7 @@ export function openDocEditorOn(source: DocSource) {
     if (openEditor.source.pane) openEditor.source.pane.close();
     if (openEditor) openEditor.close();
   }
-  const requestClose = () => { void whenChangesAreSaved(currentEditor, 'Close this doc?', () => currentEditor.close()); };
+  const requestClose = () => { void whenChangesAreSaved(currentEditor, 'Close this doc?', () => currentEditor.close('operator')); };
   const pane = source.pane;
   const modal = pane ? null : createModalOverlay({ dialogClass: 'doc-editor', closeOnBackdrop: false, onEscape: requestClose });
   const dialog = pane?.panel ?? modal?.dialog;
@@ -338,12 +340,12 @@ export function openDocEditorOn(source: DocSource) {
     source, docPath: firstDoc.path, openedDocPath: null, format: 'markdown', baseHash: null, hasUnsavedChanges: false, isBusy: false, needsReload: false,
     title, select, textarea, markup, status, btnReload, autosaveTimer: null, pendingSave: null,
     readImage: (imageSource) => source.readImage?.(currentEditor.docPath, imageSource) ?? Promise.resolve(null),
-    close: () => {
+    close: (closedBy) => {
       cancelAutosave(currentEditor);
       openEditor = null;
       disposeMarkupPane(markup);
       if (pane) {
-        pane.close();
+        pane.close(closedBy);
         return;
       }
       modal?.close();
@@ -414,6 +416,10 @@ export function openDocEditorOn(source: DocSource) {
   }
 
   void loadDoc(currentEditor, firstDoc.path);
+}
+
+export function isDocEditorOpen(): boolean {
+  return openEditor !== null;
 }
 
 export function applyDocsToOpenEditor(sourceKey: string) {
