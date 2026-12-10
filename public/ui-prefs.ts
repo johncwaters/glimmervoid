@@ -29,6 +29,7 @@ interface UiPrefs {
   lastFocusedSessionId: string | null;
   railWidth: number | null;
   railStatusKeyOpen: boolean;
+  railCollapsed: boolean;
   boardInspectMoreOpen: boolean;
   railFoldedProjectKeys: string[];
   focusLayout: FocusLayout;
@@ -85,6 +86,7 @@ const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   lastFocusedSessionId: asNullableString,
   railWidth: asNullableNumber,
   railStatusKeyOpen: asBoolean(false),
+  railCollapsed: asBoolean(false),
   boardInspectMoreOpen: asBoolean(false),
   railFoldedProjectKeys: asStringList,
   focusLayout: parseFocusLayout,
@@ -178,6 +180,8 @@ export const setRailWidth = (px: number | null) => write('railWidth', px);
 
 export const isRailStatusKeyOpen = () => read('railStatusKeyOpen');
 export const setRailStatusKeyOpen = (isOpen: boolean) => write('railStatusKeyOpen', isOpen);
+export const isRailCollapsed = () => read('railCollapsed');
+export const setRailCollapsed = (isCollapsed: boolean) => write('railCollapsed', isCollapsed);
 export const isBoardInspectMoreOpen = () => read('boardInspectMoreOpen');
 export const setBoardInspectMoreOpen = (isOpen: boolean) => write('boardInspectMoreOpen', isOpen);
 export const getRailFoldedProjectKeys = () => read('railFoldedProjectKeys');

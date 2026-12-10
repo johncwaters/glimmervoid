@@ -1107,7 +1107,7 @@ async function verifyNoteShapes(open: OpenBoard): Promise<void> {
 }
 
 export const SHELL_FOCUS_KEY = process.platform === 'darwin' ? 'Meta+Backquote' : 'Alt+Backquote';
-const SHOW_BOARD_CHANGE_KEY = process.platform === 'darwin' ? 'Meta+KeyB' : 'Alt+KeyB';
+const SHOW_BOARD_CHANGE_KEY = process.platform === 'darwin' ? 'Meta+Alt+KeyB' : 'Alt+Shift+KeyB';
 const LINE_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 
 async function verifyBoardDoc(open: OpenBoard): Promise<void> {

@@ -16,6 +16,7 @@ export type DashboardShortcutAction =
   | 'quick-session'
   | 'close-session'
   | 'show-board-change'
+  | 'rail-toggle'
   | 'shell-focus';
 
 interface ShortcutKeyEvent {
@@ -78,7 +79,8 @@ const FIXED_DASHBOARD_SHORTCUTS: readonly DashboardShortcut[] = [
   { action: 'new-session', keyCaptions: ['0'], label: 'Add a session', stepByCode: new Map([['Digit0', 0]]), isShellChord: true },
   { action: 'quick-session', keyCaptions: ['0'], label: 'Add a session like the one you are in', stepByCode: new Map([['Digit0', 0]]), needsMacOption: true, needsShiftOffMac: true },
   { action: 'close-session', keyCaptions: ['K'], label: 'Close the selected session', stepByCode: new Map([['KeyK', 0]]) },
-  { action: 'show-board-change', keyCaptions: ['B'], label: 'Show the agent\'s latest board change', stepByCode: new Map([['KeyB', 0]]) },
+  { action: 'rail-toggle', keyCaptions: ['B'], label: 'Minimize or restore the session rail', stepByCode: new Map([['KeyB', 0]]), isShellChord: true },
+  { action: 'show-board-change', keyCaptions: ['B'], label: 'Show the agent\'s latest board change', stepByCode: new Map([['KeyB', 0]]), needsMacOption: true, needsShiftOffMac: true },
   { action: 'shell-focus', keyCaptions: ['`'], label: 'Move focus between the selected session and its shell', stepByCode: new Map([['Backquote', 0]]) },
 ];
 

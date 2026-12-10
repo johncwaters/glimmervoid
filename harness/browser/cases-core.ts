@@ -24,6 +24,7 @@ export type Step =
   | { kind: 'assert-trace-panel'; viewer?: ViewerId }
   | { kind: 'assert-agent-sign-in'; viewer?: ViewerId }
   | { kind: 'assert-attention'; viewer?: ViewerId }
+  | { kind: 'assert-rail-minimize'; viewer?: ViewerId }
   | { kind: 'assert-header-tabs'; viewer?: ViewerId }
   | { kind: 'assert-lazy-views'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
@@ -914,6 +915,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'attention',
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-attention' }],
+  },
+  {
+    name: 'rail-minimize',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-rail-minimize' }],
   },
   {
     name: 'self-check-must-fail',

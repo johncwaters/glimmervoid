@@ -16,7 +16,7 @@ import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
-import { getRailFoldedProjectKeys, getRailWidth, isRailStatusKeyOpen, setRailFoldedProjectKeys, setRailStatusKeyOpen, setRailWidth, forgetSplitsSavedInThisBrowser, splitsSavedInThisBrowser } from '../ui-prefs.ts';
+import { getRailFoldedProjectKeys, getRailWidth, isRailCollapsed, isRailStatusKeyOpen, setRailCollapsed, setRailFoldedProjectKeys, setRailStatusKeyOpen, setRailWidth, forgetSplitsSavedInThisBrowser, splitsSavedInThisBrowser } from '../ui-prefs.ts';
 import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
@@ -117,7 +117,7 @@ let rosterRowById = new Map<string, RosterRow>();
 let rosterGroupKeyBySessionId = new Map<string, string>();
 
 const foldedProjectKeys = new Set(getRailFoldedProjectKeys());
-function railVisibleIds() { return visibleOrder(rosterModel().sessionGroups, foldedProjectKeys, getFocusedSessionId()); }
+function railVisibleIds() { return visibleOrder(rosterModel().sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, getFocusedSessionId()); }
 
 const FOLD_MOTION_MS = 300;
 let foldMotionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -238,6 +238,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
     events: {
       onAdd: quickAddSession,
       onStatusKeyToggle: setRailStatusKeyOpen,
+      onToggleCollapsed: toggleRailCollapsed,
       onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
       onPointerOver: (event) => tetherRowOf(event.target, event.relatedTarget, true),
       onPointerOut: (event) => tetherRowOf(event.target, event.relatedTarget, false),
@@ -258,7 +259,8 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
       onRowMounted: (sessionId, row) => { pillById.set(sessionId, row); },
       onItemMounted: (sessionId, item) => { pillItemById.set(sessionId, item); },
     },
-  }, railGroups.read, isUnsplitOver.read, railTabStop.read, isFoldMotion.read);
+  }, railGroups.read, isUnsplitOver.read, railTabStop.read, isFoldMotion.read, railCollapsed.read);
+  paintRailCollapsed();
   wireRailResizer(resizer);
 
   paneLayout = createPaneLayout();
@@ -555,6 +557,19 @@ function reportBoardAttachmentRefusal(outcome: Awaited<ReturnType<typeof connect
   if (!outcome.ok) reportToServerLog('focus', `changing the board beside a session failed: ${outcome.error}`);
 }
 
+const railCollapsed = createSyncedSignal(isRailCollapsed());
+
+function paintRailCollapsed() {
+  railHostEl?.closest('.focus-view')?.toggleAttribute('data-rail-collapsed', railCollapsed.peek());
+}
+
+export function toggleRailCollapsed() {
+  const isCollapsed = !railCollapsed.peek();
+  setRailCollapsed(isCollapsed);
+  railCollapsed.update(isCollapsed);
+  paintRailCollapsed();
+}
+
 const RAIL_BOUNDS = { minPx: 280, maxPx: 480 };
 const RAIL_KEY_STEP_PX = 16;
 
@@ -603,7 +618,8 @@ function onRailKeyDown(e: KeyboardEvent) {
 
 function railRowsInOrder() {
   if (!railEl) return [];
-  return [...railEl.querySelectorAll<HTMLElement>('button.session-row[data-id], button.session-row[data-board-id]')].filter((row) => !row.closest('details:not([open]), .focus-rail-list[data-folded="true"] > :not([data-viewed="true"], .focus-board-archive), .focus-rail-list[data-folded="true"] .focus-board-archive-list > :not([data-viewed="true"])'));
+  const hiddenRowSelector = railCollapsed.peek() ? 'details:not([open])' : 'details:not([open]), .focus-rail-list[data-folded="true"] > :not([data-viewed="true"], .focus-board-archive), .focus-rail-list[data-folded="true"] .focus-board-archive-list > :not([data-viewed="true"])';
+  return [...railEl.querySelectorAll<HTMLElement>('button.session-row[data-id], button.session-row[data-board-id]')].filter((row) => !row.closest(hiddenRowSelector));
 }
 
 function sessionsWithAttachedShells() {

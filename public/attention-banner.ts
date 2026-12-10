@@ -146,6 +146,7 @@ export function paintAttentionBanner(banner: HTMLElement, counts: AttentionCount
   const motion = motionOf(banner);
   motion.tiles = tiles;
   writeTextIfChanged(query(banner, '.attention-banner-count'), attentionSummaryText(counts));
+  writeAttributeIfChanged(query(banner, '.attention-banner-status'), 'data-compact-count', String(counts.waitingCount + counts.finishedCount + counts.failedCount));
   const isJumpable = tiles.length > 0;
   banner.toggleAttribute('data-empty', !isJumpable);
   banner.toggleAttribute('data-jumpable', isJumpable);
