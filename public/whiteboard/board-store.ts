@@ -1,5 +1,7 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import type { AgentChange, SlideChain, WhiteboardPatch } from '#shared/contracts/control/whiteboard-messages.ts';
+import type { LocatedBoxes, SlideChain, WhiteboardPatch } from '#shared/contracts/control/whiteboard-messages.ts';
+import { boardLinkTargetOfUrl } from '#shared/board-link.ts';
+import type { BoardLinkTarget } from '#shared/board-link.ts';
 import type { BoardReview, BoardSummary, BoxMedia, OperatorOp } from '#shared/contracts/whiteboard.ts';
 import type { DiffBefore } from '#shared/contracts/control/whiteboard-messages.ts';
 import { BoardFileImportReply, BoardMediaUploadReply, WHITEBOARD_ASSET_ROUTE, WHITEBOARD_FILE_ROUTE } from '#shared/contracts/whiteboard.ts';
@@ -32,7 +34,7 @@ function isWhiteboardResult(message: ServerMessage): message is WhiteboardReplyM
 
 type BoardCommandType =
   | 'whiteboard-connect' | 'whiteboard-create' | 'whiteboard-delete' | 'whiteboard-detach' | 'whiteboard-disconnect'
-  | 'whiteboard-linked-doc-save' | 'whiteboard-op' | 'whiteboard-review' | 'whiteboard-slides';
+  | 'whiteboard-linked-doc-save' | 'whiteboard-locate' | 'whiteboard-op' | 'whiteboard-review' | 'whiteboard-slides';
 
 async function runBoardCommand(type: BoardCommandType, payload: Record<string, unknown>): Promise<BoardCommandOutcome> {
   try {
@@ -47,6 +49,10 @@ async function runBoardCommand(type: BoardCommandType, payload: Record<string, u
 
 export function boardSummariesOf(): readonly BoardSummary[] {
   return boardSummaries;
+}
+
+export function boardLinkTargetOf(url: string): BoardLinkTarget | null {
+  return boardLinkTargetOfUrl(url, location.host, (boardId) => boardSummaries.some((summary) => summary.id === boardId));
 }
 
 export function onBoardListChanged(listener: () => void): () => void {
@@ -208,6 +214,12 @@ export async function requestBoardSlides(boardId: string): Promise<{ ok: true; s
   return outcome.reply.slides ? { ok: true, slides: outcome.reply.slides } : { ok: false, error: 'Glimmervoid did not return the board slides.' };
 }
 
+export async function locateBoardBoxes(boardId: string, boxIds: readonly string[]): Promise<LocatedBoxes> {
+  if (boxIds.length === 0) return [];
+  const outcome = await runBoardCommand('whiteboard-locate', { boardId, boxIds });
+  return outcome.ok ? outcome.reply.located ?? [] : [];
+}
+
 let openInReview: ((sessionId: string, openPath: string) => void) | null = null;
 
 export function setOpenInReview(callback: (sessionId: string, openPath: string) => void): void {
@@ -235,7 +247,7 @@ export function requestOpenBoard(boardId: string, sessionId: string | null): voi
 
 interface BoardFocus {
   boardId: string;
-  change: AgentChange;
+  boxes: LocatedBoxes;
 }
 
 let pendingBoardFocus: BoardFocus | null = null;
@@ -250,11 +262,11 @@ export function onBoardFocusRequested(listener: () => void): void {
   boardFocusListeners.push(listener);
 }
 
-export function takeBoardFocusFor(boardId: string): AgentChange | null {
+export function takeBoardFocusFor(boardId: string): LocatedBoxes | null {
   if (pendingBoardFocus?.boardId !== boardId) return null;
-  const { change } = pendingBoardFocus;
+  const { boxes } = pendingBoardFocus;
   pendingBoardFocus = null;
-  return change;
+  return boxes;
 }
 
 export function takeOpenBoardRequest(): OpenBoardRequest | null {

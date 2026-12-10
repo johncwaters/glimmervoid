@@ -8,7 +8,7 @@ import { elementTableOf, isElementTable } from './whiteboard-element-table.ts';
 import { STATES } from '../states.ts';
 import type { ElementTable } from './whiteboard-element-table.ts';
 
-export { BOX_CHANGES, BOX_ROLES, NOTE_TONE_HEX, NOTE_TONES, STEP_STATUSES, TEXT_SIZES, TITLE_GRADIENT_HEX, WHITEBOARD_LIMITS, WIRE_TONES, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox };
+export { BOX_CHANGES, BOX_ROLES, ElementId, NOTE_TONE_HEX, NOTE_TONES, STEP_STATUSES, TEXT_SIZES, TITLE_GRADIENT_HEX, WHITEBOARD_LIMITS, WIRE_TONES, boxIdOfEnd, boxIdsOfWire, dialValuesOfBox, pointOfBox };
 export type { NoteTone, TextSize };
 
 

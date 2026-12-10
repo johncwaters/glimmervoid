@@ -12,7 +12,7 @@ import type { OpenBoardAsk } from '../../shared/contracts/control/board-session-
 import type { TelemetryEventProperties } from '../../shared/contracts/telemetry.ts';
 import type { AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { UnsentServerMessageOf } from '../../shared/contracts/control-messages.ts';
-import type { DiffBefore, SlideChain, WhiteboardPatch } from '../../shared/contracts/control/whiteboard-messages.ts';
+import type { DiffBefore, LocatedBoxes, SlideChain, WhiteboardPatch } from '../../shared/contracts/control/whiteboard-messages.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
 import { CODEMAP_AUTHOR, OPERATOR_AUTHOR, createBoard, stageOps, unplacedNearTargetIdsOf } from '../../shared/contracts/whiteboard-ops-core.ts';
 import { assetIdOf, assetIdsOf, boardIndexOf } from '../../shared/whiteboard-board-index.ts';
@@ -137,6 +137,7 @@ type OperatorReply = {
   summary?: BoardSummary;
   review?: BoardReview;
   slides?: SlideChain;
+  located?: LocatedBoxes;
   patch?: WhiteboardPatch;
   isConflict?: boolean;
   savedMedia?: BoxMedia;
@@ -247,6 +248,7 @@ interface WhiteboardPort {
     get(boardId: string): Promise<OperatorReply>;
     review(boardId: string): Promise<OperatorReply>;
     slides(boardId: string): Promise<OperatorReply>;
+    locate(boardId: string, boxIds: readonly string[]): Promise<OperatorReply>;
     connect(boardId: string, sessionId: string): Promise<OperatorReply>;
     disconnect(boardId: string, sessionId: string): Promise<OperatorReply>;
     detach(boardId: string, sessionId: string): Promise<OperatorReply>;
@@ -1134,14 +1136,14 @@ function createWhiteboardWiring({
     return { status: 200, body: { ok: true, box: boxId, text } };
   }
 
-  function boardLinkSentenceOf(boardId: string): string {
+  function boardLinkSentenceOf(boardId: string, boxIds: readonly string[]): string {
     if (dashboardPort === null) return '';
     const boardTitle = (recordsByBoardId.get(boardId)?.board.title ?? 'Board').replace(/[[\]\\]/g, '\\$&');
-    return `end your message to the operator about this board with the Markdown link [${boardTitle}](${boardLinkUrl(dashboardPort(), boardId)}) so they can jump to it`;
+    return `end your message to the operator about this board with the Markdown link [${boardTitle}](${boardLinkUrl(`http://localhost:${dashboardPort()}`, boardId, boxIds)}) so they can jump to it`;
   }
 
-  function withBoardLink(reply: WhiteboardReply, boardId: string): WhiteboardReply {
-    const linkSentence = boardLinkSentenceOf(boardId);
+  function withBoardLink(reply: WhiteboardReply, boardId: string, boxIds: readonly string[] = []): WhiteboardReply {
+    const linkSentence = boardLinkSentenceOf(boardId, boxIds);
     const { body } = reply;
     if (!linkSentence || !body.ok) return reply;
     const isBoardReply = 'board' in body || ('version' in body && !('elements' in body));
@@ -1475,6 +1477,15 @@ function createWhiteboardWiring({
       if (!loading.ok) return operatorReplyOf(loading.reply);
       return slideChainReplyOf(loading.record.board);
     },
+    locate: async (boardId, boxIds) => {
+      await loaded;
+      const rectByBoxId = await boxRectsOf(boardId, boxIds).catch((error: unknown) => {
+        logger.warn(`[whiteboard] board ${boardId} could not locate the boxes a board link names: ${errorMessage(error)}`);
+        return null;
+      });
+      if (!rectByBoxId) return { ok: false, error: 'Glimmervoid could not lay out the board to find those cards.' };
+      return { ok: true, error: null, located: Object.entries(rectByBoxId).map(([id, rect]) => ({ id, rect })) };
+    },
     connect: (boardId, sessionId) => operatorBoardCommand(boardId, (foundBoardId) => attachBoard(foundBoardId, sessionId)),
     disconnect: (boardId, sessionId) => operatorBoardCommand(boardId, (foundBoardId) => disconnectBoard(foundBoardId, sessionId)),
     saveLinkedDoc: saveLinkedDocOf,
@@ -1779,6 +1790,12 @@ function createWhiteboardWiring({
     return boxNear(board, newestOwnCardId, pinnedOffsetY);
   }
 
+  function boxIdsPutBy(boardId: string, ops: readonly Op[]): string[] {
+    const board = recordsByBoardId.get(boardId)?.board;
+    if (!board) return [];
+    return [...new Set(ops.flatMap((op) => (op.op === 'add' || op.op === 'set' ? elementIdsNamedBy(op) : [])))].filter((elementId) => board.elements.get(elementId)?.kind === 'box');
+  }
+
   function newestWrittenBoxIdOf(board: Board, sessionId: string): string | null {
     const writtenIds = [...writtenIdsByBoardIdBySessionId.get(sessionId)?.get(board.id) ?? []];
     return writtenIds.findLast((elementId) => board.elements.get(elementId)?.kind === 'box') ?? null;
@@ -1876,7 +1893,8 @@ function createWhiteboardWiring({
       const { board } = applied.record;
       const linkNote = card.media.link ? `, linked to ${card.media.link.path}: the card follows every change to that file live, and an operator save writes it` : '';
       const note = withUnloadedNote(`${isUpdate ? 'updated' : 'showed'} ${card.title} ${isUpdate ? 'in place in' : 'as'} box ${boxId} on board "${board.title}" (${board.id})${linkNote}, where the operator sees it; show the same file again to update this card, or change it with whiteboard put`, unloaded);
-      return { ok: true, record: applied.record, reply: { status: 200, body: { ok: true, board: summaryOf(applied.record, now()), note } }, patch: applied.patch, staged: applied.staged };
+      const reply = withBoardLink({ status: 200, body: { ok: true, board: summaryOf(applied.record, now()), note } }, board.id, [boxId]);
+      return { ok: true, record: applied.record, reply, patch: applied.patch, staged: applied.staged };
     });
   }
 
@@ -2087,7 +2105,7 @@ function createWhiteboardWiring({
     await loaded;
     if (request.sub === 'new') return withLinkToItsBoard(await createUnlessOnBoard(caller, request.title));
     if (request.sub === 'attach') return attachMedia(caller, request.path);
-    if (request.sub === 'show') return withLinkToItsBoard(await showOnBoard(caller, request.path, request.caption?.trim() || null, request.link === true, request.near ?? null));
+    if (request.sub === 'show') return showOnBoard(caller, request.path, request.caption?.trim() || null, request.link === true, request.near ?? null);
     if (request.sub === 'import') return importBoardForAgent(caller, request.path);
     if (request.sub === 'list') {
       const nowMs = now();
@@ -2104,7 +2122,7 @@ function createWhiteboardWiring({
       case 'disconnect': return disconnectBoard(found.boardId, caller.id);
       case 'get': return withBoardLink(await readBoard(found.boardId, caller.id, request), found.boardId);
       case 'query': return queryBoard(found.boardId, request);
-      case 'put': return withBoardLink(await reviewedPut(found.boardId, request.ops, author, { isAgentWritten: true }), found.boardId);
+      case 'put': return withBoardLink(await reviewedPut(found.boardId, request.ops, author, { isAgentWritten: true }), found.boardId, boxIdsPutBy(found.boardId, request.ops));
       case 'doc': return readDocOf(found.boardId, request.box);
       case 'delete': return deleteProjectBoard(found.boardId, caller);
       case 'export': return exportBoardForAgent(found.boardId);

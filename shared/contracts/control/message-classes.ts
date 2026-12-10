@@ -198,6 +198,7 @@ export const CLIENT_MESSAGE_CLASS = {
   'whiteboard-op': 'mutating',
   'whiteboard-review': 'read',
   'whiteboard-slides': 'read',
+  'whiteboard-locate': 'read',
   'whiteboard-view': 'signal',
 } as const satisfies Record<ClientMessage['type'], ClientMessageClass>;
 

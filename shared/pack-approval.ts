@@ -18,7 +18,7 @@ export function packNameOfApprovalHash(hash: string): string | null {
   return PACK_NAME_PATTERN.test(packName) ? packName : null;
 }
 
-export function dashboardHashOfUrl(url: string, dashboardHost: string): string | null {
+function dashboardHashOfUrl(url: string, dashboardHost: string): string | null {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return null;
   const dashboard = URL.parse(`http://${dashboardHost}`);

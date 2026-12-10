@@ -490,7 +490,7 @@ function frameUnshownAgentChange(sessionId: string, boardId: string): void {
   const unshownChange = unshownAgentChangeOf(sessionId);
   if (unshownChange?.boardId !== boardId) return;
   markAgentChangeShown(sessionId, unshownChange.change);
-  requestBoardFocus({ boardId, change: unshownChange.change });
+  requestBoardFocus({ boardId, boxes: unshownChange.change.boxes });
 }
 
 export function showFocusedBoardChange(): boolean {

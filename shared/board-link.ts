@@ -1,26 +1,40 @@
-import { Board } from './contracts/whiteboard.ts';
+import { Board, ElementId } from './contracts/whiteboard.ts';
 import { isLoopbackHostname } from './loopback-hosts.ts';
-import { dashboardHashOfUrl } from './pack-approval.ts';
 
 const BOARD_LINK_HASH_PREFIX = '#board/';
+const BOARD_LINK_BOXES_MAX = 8;
 
-export function boardLinkUrl(port: number, boardId: string): string {
-  return `http://localhost:${port}/${BOARD_LINK_HASH_PREFIX}${encodeURIComponent(boardId)}`;
+export interface BoardLinkTarget {
+  boardId: string;
+  boxIds: string[];
 }
 
-function boardLinkHashOf(url: string, dashboardHost: string): string | null {
-  const hash = dashboardHashOfUrl(url, dashboardHost);
-  if (hash !== null) return hash;
+export function boardLinkUrl(origin: string, boardId: string, boxIds: readonly string[]): string {
+  const cardList = boxIds.slice(0, BOARD_LINK_BOXES_MAX).join(',');
+  const target = cardList ? `${encodeURIComponent(boardId)}/${cardList}` : encodeURIComponent(boardId);
+  return `${origin}/${BOARD_LINK_HASH_PREFIX}${target}`;
+}
+
+function isDashboardRootUrl(parsed: URL): boolean {
+  return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.pathname === '/';
+}
+
+function boxIdsOfCardList(cardList: string): string[] {
+  return cardList.split(',').filter((boxId) => ElementId.safeParse(boxId).success).slice(0, BOARD_LINK_BOXES_MAX);
+}
+
+export function boardLinkTargetOfUrl(url: string, dashboardHost: string, isListedBoard: (boardId: string) => boolean): BoardLinkTarget | null {
   const parsed = URL.parse(url);
-  const isLoopbackRoot = parsed !== null && parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname) && parsed.pathname === '/';
-  return isLoopbackRoot ? parsed.hash : null;
-}
-
-export function boardIdOfLinkUrl(url: string, dashboardHost: string): string | null {
-  const hash = boardLinkHashOf(url, dashboardHost);
-  if (hash === null || !hash.startsWith(BOARD_LINK_HASH_PREFIX)) return null;
-  const parsedId = Board.shape.id.safeParse(decodedOrNull(hash.slice(BOARD_LINK_HASH_PREFIX.length)));
-  return parsedId.success ? parsedId.data : null;
+  if (parsed === null || !isDashboardRootUrl(parsed) || !parsed.hash.startsWith(BOARD_LINK_HASH_PREFIX)) return null;
+  const target = parsed.hash.slice(BOARD_LINK_HASH_PREFIX.length);
+  const cardListStart = target.indexOf('/');
+  const encodedBoardId = cardListStart === -1 ? target : target.slice(0, cardListStart);
+  const parsedId = Board.shape.id.safeParse(decodedOrNull(encodedBoardId));
+  if (!parsedId.success) return null;
+  const isThisDashboard = parsed.host === dashboardHost || isLoopbackHostname(parsed.hostname) || isListedBoard(parsedId.data);
+  if (!isThisDashboard) return null;
+  const boxIds = cardListStart === -1 ? [] : boxIdsOfCardList(target.slice(cardListStart + 1));
+  return { boardId: parsedId.data, boxIds };
 }
 
 function decodedOrNull(encoded: string): string | null {

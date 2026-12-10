@@ -38,6 +38,8 @@ export const SlideChain = z.object({
   wires: z.array(z.object({ from: z.string(), to: z.string() })),
 });
 
+export const LocatedBoxes = z.array(z.object({ id: z.string(), rect: LayoutRect }));
+
 export const AGENT_CHANGE_BOXES_MAX = 50;
 
 export const AgentChange = z.object({
@@ -51,6 +53,7 @@ export type DiffBefore = z.infer<typeof DiffBefore>;
 export type WhiteboardPatch = z.infer<typeof WhiteboardPatch>;
 export type AgentChange = z.infer<typeof AgentChange>;
 export type SlideChain = z.infer<typeof SlideChain>;
+export type LocatedBoxes = z.infer<typeof LocatedBoxes>;
 
 export const whiteboardClientVariants = [
   loose('whiteboard-create', { title: Board.shape.title, requestId }),
@@ -59,6 +62,7 @@ export const whiteboardClientVariants = [
   loose('whiteboard-get', { boardId: Board.shape.id, requestId }),
   loose('whiteboard-review', { boardId: Board.shape.id, requestId }),
   loose('whiteboard-slides', { boardId: Board.shape.id, requestId }),
+  loose('whiteboard-locate', { boardId: Board.shape.id, boxIds: z.array(z.string().min(1)).min(1).max(AGENT_CHANGE_BOXES_MAX), requestId }),
   loose('whiteboard-connect', { boardId: Board.shape.id, sessionId: z.string().min(1), requestId }),
   loose('whiteboard-disconnect', { boardId: Board.shape.id, sessionId: z.string().min(1), requestId }),
   loose('whiteboard-detach', { boardId: Board.shape.id, sessionId: z.string().min(1), requestId }),
@@ -74,6 +78,7 @@ const whiteboardResultShape = {
   summary: BoardSummary.optional(),
   review: BoardReview.optional(),
   slides: SlideChain.optional(),
+  located: LocatedBoxes.optional(),
   patch: WhiteboardPatch.optional(),
   isConflict: z.boolean().optional(),
   savedMedia: BoxMedia.optional(),

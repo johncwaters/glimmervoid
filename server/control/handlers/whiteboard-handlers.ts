@@ -44,6 +44,7 @@ function createWhiteboardHandlers(context: ControlContext, deps: ControlHandlerD
     'whiteboard-get': (msg: ClientMessageOf<'whiteboard-get'>, ws: ControlSocket) => answerWhiteboardRead(ws, msg, (port) => port.get(msg.boardId)),
     'whiteboard-review': (msg: ClientMessageOf<'whiteboard-review'>, ws: ControlSocket) => answerWhiteboardRead(ws, msg, (port) => port.review(msg.boardId)),
     'whiteboard-slides': (msg: ClientMessageOf<'whiteboard-slides'>, ws: ControlSocket) => answerWhiteboardRead(ws, msg, (port) => port.slides(msg.boardId)),
+    'whiteboard-locate': (msg: ClientMessageOf<'whiteboard-locate'>, ws: ControlSocket) => answerWhiteboardRead(ws, msg, (port) => port.locate(msg.boardId, msg.boxIds)),
     'whiteboard-connect': (msg: ClientMessageOf<'whiteboard-connect'>, ws: ControlSocket) => answerWhiteboardMutation(ws, msg, async (port) => {
       if (!findSession({ id: msg.sessionId })) return { ok: false, error: 'That session is no longer on the dashboard.' };
       return port.connect(msg.boardId, msg.sessionId);
@@ -64,6 +65,7 @@ function createWhiteboardHandlers(context: ControlContext, deps: ControlHandlerD
     'whiteboard-get': (_msg, requestId, message) => ({ type: 'whiteboard-read-result', requestId, ok: false, error: message }),
     'whiteboard-review': (_msg, requestId, message) => ({ type: 'whiteboard-read-result', requestId, ok: false, error: message }),
     'whiteboard-slides': (_msg, requestId, message) => ({ type: 'whiteboard-read-result', requestId, ok: false, error: message }),
+    'whiteboard-locate': (_msg, requestId, message) => ({ type: 'whiteboard-read-result', requestId, ok: false, error: message }),
     'whiteboard-connect': (_msg, requestId, message) => ({ type: 'whiteboard-result', requestId, ok: false, error: message }),
     'whiteboard-disconnect': (_msg, requestId, message) => ({ type: 'whiteboard-result', requestId, ok: false, error: message }),
     'whiteboard-detach': (_msg, requestId, message) => ({ type: 'whiteboard-result', requestId, ok: false, error: message }),

@@ -1,14 +1,14 @@
 import type { IBuffer, IBufferCellPosition, IBufferRange, ILink, ILinkHandler, ILinkProvider, Terminal } from '@xterm/xterm';
 import { openExternalUrl } from '../external-link.ts';
 import { packNameOfApprovalUrl } from '#shared/pack-approval.ts';
-import { boardIdOfLinkUrl } from '#shared/board-link.ts';
+import { boardLinkTargetOf } from '../whiteboard/board-store.ts';
 import { findUrls } from '#shared/link-detect-core.ts';
 import type { TerminalLinkPopup } from './terminal-link-popup.ts';
 
 const MAX_WRAPPED_ROWS = 50;
 
 function activateLink(linkPopup: TerminalLinkPopup, url: string, linkText: string | null, range: IBufferRange) {
-  if (packNameOfApprovalUrl(url, location.host) === null && boardIdOfLinkUrl(url, location.host) === null) {
+  if (packNameOfApprovalUrl(url, location.host) === null && boardLinkTargetOf(url) === null) {
     openExternalUrl(url);
     return;
   }

@@ -419,7 +419,7 @@ function showBoardChange(sessionId: string, boardChange: AgentChip): void {
   if (boardChange.boardId !== studioCollection.state.boardId) return;
   markAgentChangeShown(sessionId, boardChange.change);
   dismissAgentChange();
-  ringAgentChange(boardChange.boardId, boardChange.change);
+  ringAgentChange(boardChange.boardId, boardChange.change.boxes);
   const changedArea = unionOf(boardChange.change.boxes.map((box) => box.rect));
   const shownArea = changedArea === null ? null : viewAreaShowing(changedArea);
   if (shownArea !== null) glideHostTo(shownArea);

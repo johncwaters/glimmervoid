@@ -1,10 +1,9 @@
 import type { IBufferRange, Terminal } from '@xterm/xterm';
 import type { LinkPreview } from '#shared/contracts/link-preview.ts';
 import { packNameOfApprovalUrl } from '#shared/pack-approval.ts';
-import { boardIdOfLinkUrl } from '#shared/board-link.ts';
-import { boardSummariesOf, requestBoardFocus } from '../whiteboard/board-store.ts';
+import type { BoardLinkTarget } from '#shared/board-link.ts';
+import { boardLinkTargetOf, boardSummariesOf, locateBoardBoxes, requestBoardFocus } from '../whiteboard/board-store.ts';
 import { openBoardForSession } from '../whiteboard/board-chips.ts';
-import { latestAgentChangeOf } from '../whiteboard/board-tile-store.ts';
 import { mountBoardLinkPopup } from './BoardLinkPopup.tsx';
 import { el } from '../dom-helpers.ts';
 import { fetchLinkPreview } from '../external-link.ts';
@@ -200,16 +199,17 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
     place(link);
   }
 
-  function showBoardChange(boardId: string) {
-    const change = latestAgentChangeOf(boardId);
-    if (change) requestBoardFocus({ boardId, change });
-    openBoardForSession(boardId, popupHost.sessionId ?? null);
+  async function showLinkedCards({ boardId, boxIds }: BoardLinkTarget) {
+    const sessionId = popupHost.sessionId ?? null;
     dispatch('escape');
+    const boxes = await locateBoardBoxes(boardId, boxIds);
+    requestBoardFocus({ boardId, boxes });
+    openBoardForSession(boardId, sessionId);
   }
 
-  function renderBoardLink(link: HoveredLink<Anchor>, boardId: string) {
-    const boardTitle = boardSummariesOf().find((summary) => summary.id === boardId)?.title ?? 'Board';
-    showPinnedContent(link, 'board', mountBoardLinkPopup({ boardTitle, copyControl: copyControlOf(link.url), showBoardChange: () => showBoardChange(boardId) }));
+  function renderBoardLink(link: HoveredLink<Anchor>, target: BoardLinkTarget) {
+    const boardTitle = boardSummariesOf().find((summary) => summary.id === target.boardId)?.title ?? 'Board';
+    showPinnedContent(link, 'board', mountBoardLinkPopup({ boardTitle, copyControl: copyControlOf(link.url), showBoardChange: () => void showLinkedCards(target) }));
   }
 
   function render() {
@@ -220,9 +220,9 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
       renderPackApproval(link, packName);
       return;
     }
-    const boardId = boardIdOfLinkUrl(link.url, location.host);
-    if (boardId !== null) {
-      renderBoardLink(link, boardId);
+    const boardTarget = boardLinkTargetOf(link.url);
+    if (boardTarget !== null) {
+      renderBoardLink(link, boardTarget);
       return;
     }
     delete popup.dataset.kind;

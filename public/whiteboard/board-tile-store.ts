@@ -290,12 +290,12 @@ function applyAgentChange(message: ServerMessageOf<'whiteboard-agent-change'>): 
     notifyTilesChanged();
     return;
   }
-  ringAgentChange(message.boardId, message.change);
+  ringAgentChange(message.boardId, message.change.boxes);
 }
 
-function ringAgentChange(boardId: string, change: AgentChange): void {
+function ringAgentChange(boardId: string, boxes: readonly { id: string }[]): void {
   if (agentRingTimer !== null) clearTimeout(agentRingTimer);
-  agentRing = { boardId, boxIds: new Set(change.boxes.map((box) => box.id)) };
+  agentRing = { boardId, boxIds: new Set(boxes.map((box) => box.id)) };
   agentRingTimer = setTimeout(endAgentRing, AGENT_RING_MS);
   notifyTilesChanged();
 }

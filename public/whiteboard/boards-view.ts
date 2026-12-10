@@ -659,11 +659,11 @@ function areaWithBreathingRoom(area: Rect): Rect {
   return { x: area.x - (width - area.width) / 2, y: area.y - (height - area.height) / 2, width, height };
 }
 
-function focusAgentChangeOf(boardId: string): void {
-  const change = takeBoardFocusFor(boardId);
-  if (!change) return;
-  editor?.frameArea(areaWithBreathingRoom(rectAround(change.boxes.map((box) => box.rect))));
-  ringAgentChange(boardId, change);
+function focusRequestedBoxesOf(boardId: string): void {
+  const boxes = takeBoardFocusFor(boardId);
+  if (!boxes || boxes.length === 0) return;
+  editor?.frameArea(areaWithBreathingRoom(rectAround(boxes.map((box) => box.rect))));
+  ringAgentChange(boardId, boxes);
 }
 
 function currentViewArea(): Rect | null {
@@ -678,7 +678,7 @@ function viewCenteredOn(cardArea: Rect, viewArea: Rect): Rect {
 function goToAgentChange(): void {
   const change = selectedBoardId ? latestAgentChangeOf(selectedBoardId) : null;
   if (!change || !selectedBoardId) return;
-  ringAgentChange(selectedBoardId, change);
+  ringAgentChange(selectedBoardId, change.boxes);
   const cardArea = rectAround(change.boxes.map((box) => box.rect));
   const viewArea = currentViewArea();
   const fitsView = viewArea !== null && cardArea.width <= viewArea.width && cardArea.height <= viewArea.height;
@@ -707,7 +707,7 @@ export function paintBoard(): void {
   paintAgentChange();
   editor?.afterBoardPaint(tiled.version);
   if (firstViewOfNextRender && showFirstView(board.id, firstViewOfNextRender)) firstViewOfNextRender = null;
-  focusAgentChangeOf(board.id);
+  focusRequestedBoxesOf(board.id);
   paintToolbar();
   guest?.onPainted(hostCamera);
 }

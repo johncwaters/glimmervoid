@@ -360,7 +360,7 @@ test('a dashboard viewing one region of a board past the incremental layout floo
     { op: 'set', id: 'far', fields: { place: { at: { x: 40000, y: 80 } } } },
   ] });
   assert.equal(placed.status, 200);
-  type TileFrame = { type: string; boardId?: string; version?: number; fromVersion?: number; chrome?: unknown; tiles?: { elements: { element: { id: string } }[] }[]; diff?: { changed: { element: { id: string; titleLines?: string[]; x?: number }; record?: { title?: string } }[]; removedIds: string[] }; toVersion?: number; change?: { author: { id: string }; boxes: { id: string; title: string; rect: { x: number } }[] }; latestAgentChange?: { at: number; change: { author: { id: string }; boxes: { id: string; title: string; rect: { x: number } }[] } } | null };
+  type TileFrame = { type: string; requestId?: string; located?: { id: string; rect: { x: number } }[]; boardId?: string; version?: number; fromVersion?: number; chrome?: unknown; tiles?: { elements: { element: { id: string } }[] }[]; diff?: { changed: { element: { id: string; titleLines?: string[]; x?: number }; record?: { title?: string } }[]; removedIds: string[] }; toVersion?: number; change?: { author: { id: string }; boxes: { id: string; title: string; rect: { x: number } }[] }; latestAgentChange?: { at: number; change: { author: { id: string }; boxes: { id: string; title: string; rect: { x: number } }[] } } | null };
   const client = await dashboardClient(boundPort(running().server));
   const control = await openRecordingSocket<TileFrame>(client);
   const chatOnly = await openRecordingSocket<TileFrame>(await dashboardClient(boundPort(running().server)));
@@ -387,10 +387,14 @@ test('a dashboard viewing one region of a board past the incremental layout floo
 
     const movedIn = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'set', id: 'far', fields: { place: { at: { x: 400, y: 300 } } } }] });
     assert.equal(movedIn.status, 200);
-    const boardLinkSentence = new RegExp(`end your message to the operator about this board with the Markdown link \\[streamed region\\]\\(http://localhost:${boundPort(running().server)}/#board/${boardId}\\) `);
-    assert.match(String(movedIn.body.boardLinkNote), boardLinkSentence);
+    const boardLinkSentenceTo = (target: string) => new RegExp(`end your message to the operator about this board with the Markdown link \\[streamed region\\]\\(http://localhost:${boundPort(running().server)}/#board/${target}\\) `);
+    assert.match(String(renamed.body.boardLinkNote), boardLinkSentenceTo(`${boardId}/near,far`));
+    assert.match(String(movedIn.body.boardLinkNote), boardLinkSentenceTo(`${boardId}/far`));
     const readByAnotherAgent = await whiteboard(BUILDER_ID, { sub: 'get', board: boardId });
-    assert.match(String(readByAnotherAgent.body.boardLinkNote), boardLinkSentence);
+    assert.match(String(readByAnotherAgent.body.boardLinkNote), boardLinkSentenceTo(boardId));
+    control.ws.send(JSON.stringify({ type: 'whiteboard-locate', boardId, boxIds: ['near', 'far', 'gone'], requestId: 'locate-linked-cards' }));
+    const located = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-read-result' && frame.requestId === 'locate-linked-cards', 'the located cards');
+    assert.deepEqual(located.located?.map((box) => [box.id, box.rect.x]), [['near', 40], ['far', 400]]);
     const moveDiff = await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tile-diff' && frame.fromVersion === operatorDiff.toVersion, 'the move diff');
     assert.deepEqual(moveDiff.diff?.changed.map((painted) => [painted.element.id, painted.element.x]), [['far', 400]]);
     await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === movedIn.body.version, 'the move agent change');
