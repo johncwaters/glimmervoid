@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Merge celebrations are back, and a merged pull request no longer vanishes from Your PRs.** Since the watcher started telling Glimmervoid about GitHub changes, a pull request that merged dropped out of Your PRs for up to 15 minutes before coming back as merged, so its merge celebration never queued. Glimmervoid now checks your open and merged pull requests together, so the pull request moves straight to merged and its celebration waits in the trophy tray.
 - **A Claude Code session whose subagents ran background commands shows done as soon as it finishes.** A background command a subagent started, such as a reviewer in a review run, kept a finished session marked working for up to an hour, because Glimmervoid waited for a completion notice that only that subagent ever receives. Glimmervoid now waits only on background commands the session itself started, and still counts a subagent's command as work while it runs.
 
+### Added
+
+- **A workflow session can keep a file in another repository up to date and open the pull request for it.** Give a `spawn` action in `workflows.rules` a `writes` target, a repository and the folders it may change, and the session gets a checkout of that repository next to the pull request it reacts to. When it commits, Glimmervoid pushes to one branch per rule and opens one pull request for you to merge; later runs add commits to that pull request while it stays open. A commit that touches any file outside the named folders is never pushed, and you get a notification saying why. This lets a rule on merged pull requests keep a goal plan current, the way a docs bot keeps docs current.
+
 ### Changed
 
 - **One Hide board button on the board beside a session.** Minimize and Turn off boards both closed the pane and were hard to tell apart, so the board pane now has one Hide board button, a panel with an arrow at the right of its header. It closes the pane and keeps it closed, even when the agent connects another board, while the agent goes on using its boards. Opening the session's board from its row in the sidebar brings the pane back.

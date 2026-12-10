@@ -39,6 +39,15 @@ export const WorkflowCommentBody = z.string({ error: 'a workflow comment body mu
 export const WorkflowTrigger = z.enum(WORKFLOW_TRIGGERS, { error: `workflows.rules[].trigger must be one of ${WORKFLOW_TRIGGERS.join(', ')}` });
 export type WorkflowTrigger = z.infer<typeof WorkflowTrigger>;
 
+const WRITE_PATH_PREFIX = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))(?!\.git\/)(?!\.github\/)[A-Za-z0-9._/-]{1,200}\/$/;
+
+export const WorkflowWriteTarget = z.strictObject({
+  repo: repositoryName,
+  paths: nonEmptyList('workflows.rules[].actions[].writes.paths', z.string({ error: 'workflows.rules[].actions[].writes.paths must hold folder paths' })
+    .regex(WRITE_PATH_PREFIX, { error: 'workflows.rules[].actions[].writes.paths must hold relative folder paths ending in /, outside .git/ and .github/, with no . or .. segment' })),
+}, { error: 'workflows.rules[].actions[].writes must be an object with repo and paths' });
+export type WorkflowWriteTarget = z.infer<typeof WorkflowWriteTarget>;
+
 export const WorkflowAction = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('notify') }),
   z.strictObject({
@@ -47,6 +56,7 @@ export const WorkflowAction = z.discriminatedUnion('type', [
       .min(1, { error: 'a spawn action promptTemplate must not be empty' })
       .max(WORKFLOW_PROMPT_TEMPLATE_MAX_CHARACTERS, { error: `a spawn action promptTemplate must be at most ${WORKFLOW_PROMPT_TEMPLATE_MAX_CHARACTERS} characters` })
       .refine((template) => template.trim().length > 0, { error: 'a spawn action promptTemplate must not be blank' }),
+    writes: WorkflowWriteTarget.optional(),
   }),
   z.strictObject({ type: z.literal('label'), name: WorkflowLabelName }),
   z.strictObject({ type: z.literal('comment'), body: WorkflowCommentBody }),
@@ -78,7 +88,13 @@ export const WorkflowRule = z.strictObject({
   filters: WorkflowFilters.default({}),
   trigger: WorkflowTrigger,
   actions: nonEmptyList('workflows.rules[].actions', WorkflowAction),
-}, { error: 'workflows.rules[] must be an object' });
+}, { error: 'workflows.rules[] must be an object' }).superRefine((rule, ctx) => {
+  const watchedRepoKeys = new Set(rule.repos.map((repo) => repo.toLowerCase()));
+  for (const [index, action] of rule.actions.entries()) {
+    if (action.type !== 'spawn' || !action.writes || !watchedRepoKeys.has(action.writes.repo.toLowerCase())) continue;
+    ctx.addIssue({ code: 'custom', path: ['actions', index, 'writes', 'repo'], message: `workflows.rules[].actions[].writes.repo must not be one of the repositories the rule watches, so a pull request can never steer writes to its own repository` });
+  }
+});
 export type WorkflowRule = z.infer<typeof WorkflowRule>;
 
 export const WorkflowsSettings = z.strictObject({

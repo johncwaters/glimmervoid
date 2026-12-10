@@ -60,6 +60,12 @@ function isPrNumber(number: number): boolean {
   return Number.isSafeInteger(number) && number > 0;
 }
 
+const PLAIN_BRANCH_NAME = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock(?:\/|$)))[A-Za-z0-9._/-]{1,200}(?<![/.])$/;
+
+function isPlainBranchName(branch: string): boolean {
+  return PLAIN_BRANCH_NAME.test(branch);
+}
+
 function reviewSnapshotKey(repo: string, number: number): string {
   return `${repo}#${number}`;
 }
@@ -121,5 +127,5 @@ function conditionalGetResult(response: CommandResult): ConditionalGetResult {
   }
 }
 
-export { aliasesOfErrors, aliasesReportedGone, conditionalGetResult, ghHttpResponseOf, isPrNumber, mergeKindFromPrState, reviewSnapshotKey, uniqueValidPrs };
+export { aliasesOfErrors, aliasesReportedGone, conditionalGetResult, ghHttpResponseOf, isPlainBranchName, isPrNumber, mergeKindFromPrState, reviewSnapshotKey, uniqueValidPrs };
 export type { ConditionalGetResult, RestValidators };

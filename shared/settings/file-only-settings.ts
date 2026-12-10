@@ -229,7 +229,7 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
   },
   {
     id: 'file-workflows-rules', path: 'workflows.rules', title: 'Workflow rule definitions', group: 'lanes-my-prs',
-    description: 'The rules My pull requests switches on and off: each names its repositories, one pull request event, its filters and its actions.',
+    description: 'The rules My pull requests switches on and off: each names its repositories, one pull request event, its filters and its actions. A spawn action with writes also checks out that other repository, pushes commits that change only its named folders to one branch per rule, and opens one pull request for it.',
     control: 'json', keywords: ['pull requests', 'automation', 'rules'], defaultValue: [], takesEffect: 'now',
     fileOnlyReason: 'Rule definitions are written in config.json; My pull requests only switches each rule on or off.', ...FILE_ONLY,
   },

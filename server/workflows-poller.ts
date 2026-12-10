@@ -10,14 +10,14 @@ import type { PrGh } from './github/pr-gh.ts';
 import type { GithubLaneStore } from './github/github-store-wiring.ts';
 import { storeReadingLaneClock } from './github/github-store-wiring.ts';
 import { WorkflowsState } from '../shared/contracts/workflows.ts';
-import type { WorkflowRule, WorkflowsState as WorkflowsStateType } from '../shared/contracts/workflows.ts';
+import type { WorkflowAction, WorkflowRule, WorkflowsState as WorkflowsStateType } from '../shared/contracts/workflows.ts';
 import { errorMessage } from '../shared/text.ts';
 import type { ClearIntervalFn, ClearTimeoutFn, SetIntervalFn, SetTimeoutFn } from '../shared/timer-deps.ts';
 import { clock as timeClock } from '../shared/clock.ts';
 
 const WORKFLOWS_RATE_LIMIT_RESOURCES = ['graphql'] as const;
 
-type SpawnPlannedAction = PlannedWorkflowAction & { action: { type: 'spawn'; promptTemplate: string } };
+type SpawnPlannedAction = PlannedWorkflowAction & { action: Extract<WorkflowAction, { type: 'spawn' }> };
 type SpawnSession = (planned: SpawnPlannedAction, signal: AbortSignal) => Promise<void>;
 
 export function createWorkflowSessionQueue({ spawnSession, log = console, maxConcurrentSessions = () => core.DEFAULT_WORKFLOW_MAX_CONCURRENT_SESSIONS, isSpawnStillAllowed = () => true }: {

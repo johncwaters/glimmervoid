@@ -31,7 +31,7 @@ import type { GithubTeam } from '../../shared/contracts/control-messages.ts';
 import { MERGED_PRS_QUERY, MY_PR_CHECK_CONTEXTS_QUERY, MY_PR_MERGE_STATE_QUERY, MY_PR_THREADS_QUERY, REBASE_PR_MUTATION, REPLY_THREAD_MUTATION, RESOLVE_THREAD_MUTATION, REVIEW_THREAD_FIELDS, TEAM_PROFILE_QUERY, UNRESOLVE_THREAD_MUTATION, TEAM_THREAD_COMMENT_FIELDS, TEAM_THREAD_FIELDS, behindCountsQuery, reviewCaseDataQuery, githubPrDetailsQuery, githubPrsLightByKeyQuery, githubPrsLightSearchQuery, reviewThreadsBatchQuery, teamThreadsQuery } from './pr-gh/pr-gh-queries.ts';
 import type { PrHeadReference, PrReference } from './pr-gh/pr-gh-queries.ts';
 import { COMPARE_RESPONSE, CREATED_REVIEW, GH_LOGIN, GH_MEMBERS, GH_TEAMS, GITHUB_NOTIFICATIONS, GITHUB_PRS_LIGHT_RESPONSE, GITHUB_PR_DETAIL_REPOSITORY, GITHUB_PR_LIGHT_REPOSITORY, GRAPHQL_BEHIND_REPOSITORY, GRAPHQL_RESPONSE, GRAPHQL_THREADS_REPOSITORY, MERGED_PRS_RESPONSE, PR_DIFF, TEAM_PROFILE } from './pr-gh/pr-gh-responses.ts';
-import { aliasesOfErrors, aliasesReportedGone, conditionalGetResult, ghHttpResponseOf, isPrNumber, mergeKindFromPrState, reviewSnapshotKey, uniqueValidPrs } from './pr-gh/pr-gh-parsing.ts';
+import { aliasesOfErrors, aliasesReportedGone, conditionalGetResult, ghHttpResponseOf, isPlainBranchName, isPrNumber, mergeKindFromPrState, reviewSnapshotKey, uniqueValidPrs } from './pr-gh/pr-gh-parsing.ts';
 import type { ConditionalGetResult, RestValidators } from './pr-gh/pr-gh-parsing.ts';
 
 type GhMergeFlag = '--merge' | '--squash' | '--rebase';
@@ -49,6 +49,7 @@ interface PrGh {
   notificationsSince(lastModified?: string): Promise<NotificationsSinceResult>;
   addPrLabel(label: { repo: string; number: number; name: string }): Promise<{ ok: boolean; err: string }>;
   commentOnPr(comment: { repo: string; number: number; body: string }): Promise<{ ok: boolean; err: string }>;
+  openPr(pullRequest: { repo: string; head: string; base: string; title: string; body: string }): Promise<{ ok: boolean; err: string }>;
   behindCounts(prs: readonly PrHeadReference[]): Promise<Map<string, number | null>>;
   rebasePr(pullRequestId: string, expectedHeadSha: string): Promise<{ ok: boolean; err: string }>;
   mergePr(merge: { repo: string; number: number; headSha: string; method: MyPrMergeMethodType }): Promise<{ ok: true; kind: MyPrMergeKind } | { ok: false; err: string }>;
@@ -380,6 +381,15 @@ function createPrGh(cwd: string, commandRunner: typeof run = run, usage: GithubU
       if (!comment.success) return { ok: false, err: 'invalid comment body' };
       const response = await runGh(['pr', 'comment', String(number), '--repo', repo, '--body-file', '-'], comment.data, false, GH_WRITE_TIMEOUT_MS);
       return { ok: response.ok, err: response.ok ? '' : response.err.trim() || 'gh pr comment failed' };
+    },
+
+    async openPr({ repo, head, base, title, body }) {
+      if (!repoParts(repo)) return { ok: false, err: 'invalid repository' };
+      if (!isPlainBranchName(head) || !isPlainBranchName(base)) return { ok: false, err: 'invalid branch name' };
+      const response = await runGh(['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title, '--body-file', '-'], body, false, GH_WRITE_TIMEOUT_MS);
+      if (response.ok) return { ok: true, err: '' };
+      if (/a pull request for branch .+ already exists/i.test(response.err)) return { ok: true, err: '' };
+      return { ok: false, err: response.err.trim() || 'gh pr create failed' };
     },
 
     async teamReviewThreads(prs) {

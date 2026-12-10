@@ -71,6 +71,7 @@ import { keepMergeableTimeoutSeconds } from '../github/core/my-prs-core.ts';
 import { createSessionPrLinkWiring } from '../github/session-pr-link-wiring.ts';
 import { createStarHintWiring } from '../star-hint-wiring.ts';
 import { createWorkflowSpawn, createWorkflowsWiring } from '../workflows-wiring.ts';
+import { WORKFLOW_NOTIFY_CATEGORY } from '../core/workflows-core.ts';
 import { createGithubClock } from '../github/github-clock.ts';
 import { createGithubStatus, createProviderStatus } from '../github/github-status.ts';
 import { createGithubStoreWiring } from '../github/github-store-wiring.ts';
@@ -361,6 +362,10 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     spawnSession: createWorkflowSpawn({
       workRoot: workflowsWorkRoot,
       log: logger,
+      repoCache: sharedRepoCache,
+      github,
+      mergeProbe: gitWorkspace,
+      notify: ({ sessionName, message }) => { notificationManager.trigger(sessionName, WORKFLOW_NOTIFY_CATEGORY, message); },
       staging: createGuardedPrStaging({
         repoCache: sharedRepoCache,
         spawnSession: createTeamReviewSpawn({

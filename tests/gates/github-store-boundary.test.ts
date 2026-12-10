@@ -31,6 +31,7 @@ const ALLOWED = new Set([
 const WRITE_METHODS = new Set([
   'addPrLabel',
   'commentOnPr',
+  'openPr',
   'rebasePr',
   'mergePr',
   'resolveReviewThread',

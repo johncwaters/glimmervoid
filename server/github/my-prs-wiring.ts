@@ -38,7 +38,7 @@ type MyPrMergeOutcome = Omit<MyPrMergeResult, 'key'>;
 
 const MERGE_ERROR_MAX_CHARACTERS = 300;
 const TRUSTED_GIT_TIMEOUT_MS = 10 * 60 * 1000;
-const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+export const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const KEEP_MERGEABLE_HANDOFF_REF_PREFIX = 'refs/glimmervoid-keep-mergeable/';
 const KEEP_MERGEABLE_WORK_BRANCH_REF = `refs/heads/${core.MY_PRS_FIX_WORK_BRANCH}`;
 
@@ -205,6 +205,60 @@ async function forwardedSigningAgentEnv(projectPath: string, runGit: KeepMergeab
   return await hostSshSigner.agentEnvFor(publicKey) ?? {};
 }
 
+export interface GuardedCommitGit {
+  runGit: KeepMergeableGitRunner;
+  signingAgentEnv: (projectPath: string, signal: AbortSignal) => Promise<Record<string, string>>;
+}
+
+export function trustedGuardedCommitGit(runGit: KeepMergeableGitRunner = runTrustedGit): GuardedCommitGit {
+  return { runGit, signingAgentEnv: (projectPath, signal) => forwardedSigningAgentEnv(projectPath, runGit, signal) };
+}
+
+async function changedPaths({ runGit }: GuardedCommitGit, projectPath: string, fromSha: string, toSha: string, diffFilterArgs: string[] = []): Promise<string[] | null> {
+  const changed = await runGit(['diff', '--name-only', '-z', '--no-renames', ...diffFilterArgs, fromSha, toSha], projectPath);
+  return changed.ok ? nulSeparatedPaths(changed.out) : null;
+}
+
+export async function signSessionCommits({ runGit, signingAgentEnv }: GuardedCommitGit, projectPath: string, { headSha, baseSha, resultSha }: { headSha: string; baseSha: string; resultSha: string }, signal: AbortSignal): Promise<{ ok: true; sha: string } | { ok: false; err: string }> {
+  const signingSetting = await runGit(['config', '--bool', 'commit.gpgsign'], projectPath, signal);
+  if (!signingSetting.ok || signingSetting.out !== 'true') return { ok: true, sha: resultSha };
+  const agentEnv = await signingAgentEnv(projectPath, signal);
+  const listed = await runGit(['rev-list', '--reverse', '--topo-order', '--parents', resultSha, '--not', headSha, baseSha], projectPath, signal);
+  if (!listed.ok) return { ok: false, err: listed.err };
+  const signedShaByOriginal = new Map<string, string>();
+  for (const line of listed.out.split('\n').filter(Boolean)) {
+    const [originalSha = '', ...parentShas] = line.trim().split(' ');
+    const tree = await runGit(['rev-parse', '--verify', `${originalSha}^{tree}`], projectPath, signal);
+    const author = await runGit(['log', '-1', '--format=%an%x00%ae%x00%ad', '--date=raw', originalSha], projectPath, signal);
+    const rawCommit = await runGit(['cat-file', 'commit', originalSha], projectPath, signal);
+    if (!tree.ok || !author.ok || !rawCommit.ok) return { ok: false, err: tree.err || author.err || rawCommit.err };
+    const [authorName = '', authorEmail = '', authorDate = ''] = author.out.split('\0');
+    if (isLossyUtf8Decode(authorName) || isLossyUtf8Decode(authorEmail)) return { ok: false, err: `${originalSha} has an author that is not valid UTF-8, which re-signing would corrupt` };
+    const message = utf8CommitMessage(rawCommit.out);
+    if (!message.ok) return { ok: false, err: `${originalSha} ${message.err}` };
+    const parentArgs = parentShas.flatMap((parentSha) => ['-p', signedShaByOriginal.get(parentSha) ?? parentSha]);
+    const signed = await runGit(['commit-tree', tree.out, ...parentArgs, '-S', '-m', message.text], projectPath, signal, { ...agentEnv, GIT_AUTHOR_NAME: authorName, GIT_AUTHOR_EMAIL: authorEmail, GIT_AUTHOR_DATE: authorDate });
+    const signedSha = CommitSha.safeParse(signed.out);
+    if (!signed.ok || !signedSha.success) return { ok: false, err: signed.err };
+    signedShaByOriginal.set(originalSha, signedSha.data);
+  }
+  const signedResultSha = signedShaByOriginal.get(resultSha);
+  if (!signedResultSha) return { ok: false, err: `${resultSha} was not among the session commits` };
+  return { ok: true, sha: signedResultSha };
+}
+
+export async function fetchSessionCommits({ runGit }: GuardedCommitGit, staged: { projectPath: string; baseSha: string }, checkoutPath: string, headSha: string, handoffRef: string, signal: AbortSignal): Promise<CommandResult> {
+  const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-keep-mergeable-'));
+  try {
+    const bundlePath = path.join(bundleDir, 'session.bundle');
+    const bundled = await runGit(['bundle', 'create', '--quiet', bundlePath, KEEP_MERGEABLE_WORK_BRANCH_REF, `^${headSha}`, `^${staged.baseSha}`], checkoutPath, signal);
+    if (!bundled.ok || signal.aborted) return bundled;
+    return await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', bundlePath, `+${KEEP_MERGEABLE_WORK_BRANCH_REF}:${handoffRef}`], staged.projectPath, signal);
+  } finally {
+    await fs.rm(bundleDir, { recursive: true, force: true });
+  }
+}
+
 export function createMyPrMergeabilityFix({
   spawnSession, repoCache, workRoot, makeWorkDir = makeTeamReviewWorkDir, runGit = runTrustedGit, log = console,
   timeoutSeconds = defaultSessionTimeoutSeconds, setTimeoutFn, clearTimeoutFn,
@@ -224,58 +278,14 @@ export function createMyPrMergeabilityFix({
     return { outcome, reason: firstLine(message) };
   }
   const { stageCheckout, runSession } = createGuardedPrStaging({ spawnSession, repoCache, runGit, timeoutSeconds, setTimeoutFn, clearTimeoutFn });
-
-  async function changedPaths(projectPath: string, fromSha: string, toSha: string, diffFilterArgs: string[] = []): Promise<string[] | null> {
-    const changed = await runGit(['diff', '--name-only', '-z', '--no-renames', ...diffFilterArgs, fromSha, toSha], projectPath);
-    return changed.ok ? nulSeparatedPaths(changed.out) : null;
-  }
-
-  async function signSessionCommits(projectPath: string, { headSha, baseSha, resultSha }: { headSha: string; baseSha: string; resultSha: string }, signal: AbortSignal): Promise<{ ok: true; sha: string } | { ok: false; err: string }> {
-    const signingSetting = await runGit(['config', '--bool', 'commit.gpgsign'], projectPath, signal);
-    if (!signingSetting.ok || signingSetting.out !== 'true') return { ok: true, sha: resultSha };
-    const agentEnv = await signingAgentEnv(projectPath, signal);
-    const listed = await runGit(['rev-list', '--reverse', '--topo-order', '--parents', resultSha, '--not', headSha, baseSha], projectPath, signal);
-    if (!listed.ok) return { ok: false, err: listed.err };
-    const signedShaByOriginal = new Map<string, string>();
-    for (const line of listed.out.split('\n').filter(Boolean)) {
-      const [originalSha = '', ...parentShas] = line.trim().split(' ');
-      const tree = await runGit(['rev-parse', '--verify', `${originalSha}^{tree}`], projectPath, signal);
-      const author = await runGit(['log', '-1', '--format=%an%x00%ae%x00%ad', '--date=raw', originalSha], projectPath, signal);
-      const rawCommit = await runGit(['cat-file', 'commit', originalSha], projectPath, signal);
-      if (!tree.ok || !author.ok || !rawCommit.ok) return { ok: false, err: tree.err || author.err || rawCommit.err };
-      const [authorName = '', authorEmail = '', authorDate = ''] = author.out.split('\0');
-      if (isLossyUtf8Decode(authorName) || isLossyUtf8Decode(authorEmail)) return { ok: false, err: `${originalSha} has an author that is not valid UTF-8, which re-signing would corrupt` };
-      const message = utf8CommitMessage(rawCommit.out);
-      if (!message.ok) return { ok: false, err: `${originalSha} ${message.err}` };
-      const parentArgs = parentShas.flatMap((parentSha) => ['-p', signedShaByOriginal.get(parentSha) ?? parentSha]);
-      const signed = await runGit(['commit-tree', tree.out, ...parentArgs, '-S', '-m', message.text], projectPath, signal, { ...agentEnv, GIT_AUTHOR_NAME: authorName, GIT_AUTHOR_EMAIL: authorEmail, GIT_AUTHOR_DATE: authorDate });
-      const signedSha = CommitSha.safeParse(signed.out);
-      if (!signed.ok || !signedSha.success) return { ok: false, err: signed.err };
-      signedShaByOriginal.set(originalSha, signedSha.data);
-    }
-    const signedResultSha = signedShaByOriginal.get(resultSha);
-    if (!signedResultSha) return { ok: false, err: `${resultSha} was not among the session commits` };
-    return { ok: true, sha: signedResultSha };
-  }
-
-  async function fetchSessionCommits(staged: { projectPath: string; baseSha: string }, checkoutPath: string, headSha: string, handoffRef: string, signal: AbortSignal): Promise<CommandResult> {
-    const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-keep-mergeable-'));
-    try {
-      const bundlePath = path.join(bundleDir, 'session.bundle');
-      const bundled = await runGit(['bundle', 'create', '--quiet', bundlePath, KEEP_MERGEABLE_WORK_BRANCH_REF, `^${headSha}`, `^${staged.baseSha}`], checkoutPath, signal);
-      if (!bundled.ok || signal.aborted) return bundled;
-      return await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', bundlePath, `+${KEEP_MERGEABLE_WORK_BRANCH_REF}:${handoffRef}`], staged.projectPath, signal);
-    } finally {
-      await fs.rm(bundleDir, { recursive: true, force: true });
-    }
-  }
+  const commitGit: GuardedCommitGit = { runGit, signingAgentEnv };
 
   async function handOff(pr: MyPr, staged: { projectPath: string; baseSha: string }, checkoutPath: string, handoffRef: string, signal: AbortSignal, onPushStarted: (repairSha: string) => Promise<void>, latestListedPr: () => MyPr | undefined): Promise<MyPrMergeabilityFixResult> {
     const sessionHead = await runGit(['rev-parse', '--verify', `${KEEP_MERGEABLE_WORK_BRANCH_REF}^{commit}`], checkoutPath, signal);
     if (signal.aborted) return stopped;
     if (!sessionHead.ok) return reportRepairFailure(pr, `not pushed: could not read the session commit ${sessionHead.err}`);
     if (sessionHead.out === pr.headRefOid) return reportRepairFailure(pr, 'not pushed: the session committed nothing', 'no-change');
-    const fetched = await fetchSessionCommits(staged, checkoutPath, pr.headRefOid, handoffRef, signal);
+    const fetched = await fetchSessionCommits(commitGit, staged, checkoutPath, pr.headRefOid, handoffRef, signal);
     if (signal.aborted) return stopped;
     if (!fetched.ok) return reportRepairFailure(pr, `not pushed: could not read the session commit ${fetched.err}`);
     const result = await runGit(['rev-parse', '--verify', `${handoffRef}^{commit}`], staged.projectPath);
@@ -283,9 +293,9 @@ export function createMyPrMergeabilityFix({
     if (signal.aborted) return stopped;
     if (!result.ok || !resultSha.success) return reportRepairFailure(pr, `not pushed: could not read the session commit ${result.err}`);
     const onTopOfHead = await runGit(['merge-base', '--is-ancestor', pr.headRefOid, resultSha.data], staged.projectPath);
-    const changedFromHead = await changedPaths(staged.projectPath, pr.headRefOid, resultSha.data);
-    const addedFromHead = await changedPaths(staged.projectPath, pr.headRefOid, resultSha.data, ['--diff-filter=A']);
-    const changedFromBase = await changedPaths(staged.projectPath, staged.baseSha, resultSha.data);
+    const changedFromHead = await changedPaths(commitGit, staged.projectPath, pr.headRefOid, resultSha.data);
+    const addedFromHead = await changedPaths(commitGit, staged.projectPath, pr.headRefOid, resultSha.data, ['--diff-filter=A']);
+    const changedFromBase = await changedPaths(commitGit, staged.projectPath, staged.baseSha, resultSha.data);
     if (signal.aborted) return stopped;
     if (!changedFromHead || !addedFromHead || !changedFromBase) return reportRepairFailure(pr, 'not pushed: could not list the changed files');
     const decision = core.keepMergeableHandoff({ headSha: pr.headRefOid, resultSha: resultSha.data, isResultOnTopOfHead: onTopOfHead.ok, changedFromHead, addedFromHead, changedFromBase });
@@ -293,7 +303,7 @@ export function createMyPrMergeabilityFix({
     if (signal.aborted) return stopped;
     const target = core.keepMergeablePushTarget(pr, latestListedPr());
     if (!target.push) return reportRepairFailure(pr, `not pushed: ${target.reason}`);
-    const signed = await signSessionCommits(staged.projectPath, { headSha: pr.headRefOid, baseSha: staged.baseSha, resultSha: resultSha.data }, signal);
+    const signed = await signSessionCommits(commitGit, staged.projectPath, { headSha: pr.headRefOid, baseSha: staged.baseSha, resultSha: resultSha.data }, signal);
     if (signal.aborted) return stopped;
     if (!signed.ok) return reportRepairFailure(pr, `not pushed: could not sign the session commits ${signed.err}`);
     const repairSha = signed.sha;
