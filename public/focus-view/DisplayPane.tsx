@@ -332,7 +332,6 @@ export function mountDisplayPane(slots: DisplayPaneSlots, readSessionId: () => s
     yieldedViewKey = null;
     openWantedDoc(wanted);
   };
-  slots.titleSlot.textContent = 'Display';
   mountIsland(slots.trailSlot, () => <Button variant="icon" size="small" label="Close display" icon={createLineIcon(CLOSE_ICON_PATH, '1.5')} action="close-session-display" onClick={() => closeDocEditorThen(actions.onClose)} />);
   mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editShownDoc} />);
   return { syncDocEditor };
