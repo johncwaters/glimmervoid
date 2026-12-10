@@ -261,7 +261,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
-  mountBoardPaneControls(paneLayout.windowOf('board').trailSlot, areBoardPaneControlsShown.read, { onHide: hideFocusedBoard });
+  mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: hideFocusedBoard });
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();

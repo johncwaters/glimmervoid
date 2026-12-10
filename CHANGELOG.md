@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A board beside a session now puts its Hide board button at the left of the pane header and its board menu at the right, matching the terminal pane beside it.
+
 ## [0.72.0] - 2026-12-09
 
 ### Fixed

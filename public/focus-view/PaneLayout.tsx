@@ -14,6 +14,7 @@ const PANE_LABELS: Readonly<Record<Pane, string>> = { terminal: 'Agent pane', bo
 const KEY_STEPS: Readonly<Record<string, number>> = { ArrowLeft: -DIVIDER_KEY_STEP, ArrowUp: -DIVIDER_KEY_STEP, ArrowRight: DIVIDER_KEY_STEP, ArrowDown: DIVIDER_KEY_STEP };
 
 interface PaneSlots {
+  leadSlot: HTMLElement;
   titleSlot: HTMLElement;
   trailSlot: HTMLElement;
   body: HTMLElement;
@@ -69,8 +70,8 @@ function PaneWindow(props: PaneWindowProps): JSX.Element {
   const slots: Partial<PaneSlots> = {};
   const keep = (slot: Partial<PaneSlots>): void => {
     Object.assign(slots, slot);
-    const { titleSlot, trailSlot, body } = slots;
-    if (titleSlot && trailSlot && body) props.keepSlots({ titleSlot, trailSlot, body });
+    const { leadSlot, titleSlot, trailSlot, body } = slots;
+    if (leadSlot && titleSlot && trailSlot && body) props.keepSlots({ leadSlot, titleSlot, trailSlot, body });
   };
   return (
     <section
@@ -92,6 +93,7 @@ function PaneWindow(props: PaneWindowProps): JSX.Element {
       onDrop={(event) => props.onDrop(event, event.currentTarget)}
     >
       <div class="pane-header" draggable="true">
+        <div class="pane-lead" ref={(leadSlot) => keep({ leadSlot })} />
         <div class="pane-title" ref={(titleSlot) => keep({ titleSlot })} />
         <div class="pane-trail" ref={(trailSlot) => keep({ trailSlot })} />
       </div>

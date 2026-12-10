@@ -1824,10 +1824,13 @@ function isPhoneLayout(): boolean {
 export function placeBoardTitle(titleSlot: HTMLElement | null, isBesideSession: boolean): void {
   if (!parts) return;
   parts.boardTitle.hidden = isBesideSession;
+  const { menuRoot } = parts.boardMenu;
   if (!titleSlot) {
+    if (parts.boardIsland.firstElementChild !== menuRoot) parts.boardIsland.prepend(menuRoot);
     if (parts.chrome.firstElementChild !== parts.boardIsland) parts.chrome.prepend(parts.boardIsland);
     return;
   }
+  if (parts.boardIsland.lastElementChild !== menuRoot) parts.boardIsland.append(menuRoot);
   if (parts.boardIsland.parentElement !== titleSlot) titleSlot.append(parts.boardIsland);
 }
 
