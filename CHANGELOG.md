@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.72.1] - 2026-12-10
+
 ### Added
 
 - **The Focus session rail minimizes to a strip.** The Session rail button at the right of the rail's Sessions header, or Cmd+B (Alt+B elsewhere), shrinks the rail to a narrow strip of status icons with a thin line between projects; hover or focus an icon to see the session's name and task. The attention tile shows how many sessions need you, Cmd+J still jumps to the next one, and the rail stays minimized across reloads. Press the button or Cmd+B again to get the rail back at its old width.
