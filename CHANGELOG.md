@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Agents can show you a quick display beside the session in Focus, with no board.** When a few numbers, a small table or a bar chart is all you need to see, an agent now posts it with the new display tool (or `glimmervoid display show`), and a Display pane opens beside the terminal without taking focus from it. Posting the same display again updates it in place, the hide control on the pane tucks it away until the agent posts again, and displays clear when the session ends. A Markdown file the agent hands you with `session edit` shows in the same pane, and Edit opens it right there for you to change and save.
-- **The Focus session rail minimizes to a strip.** The Session rail button beside the attention banner, or Cmd+B (Alt+B elsewhere), shrinks the rail to a narrow strip of status icons with a thin line between projects; hover or focus an icon to see the session's name and task. The attention tile shows how many sessions need you, Cmd+J still jumps to the next one, and the rail stays minimized across reloads. Press the button or Cmd+B again to get the rail back at its old width.
+- **The Focus session rail minimizes to a strip.** The Session rail button at the right of the rail's Sessions header, or Cmd+B (Alt+B elsewhere), shrinks the rail to a narrow strip of status icons with a thin line between projects; hover or focus an icon to see the session's name and task. The attention tile shows how many sessions need you, Cmd+J still jumps to the next one, and the rail stays minimized across reloads. Press the button or Cmd+B again to get the rail back at its old width.
 
 ### Changed
 

@@ -55,16 +55,17 @@
 .focus-rail-resizer:focus-visible,
 .pr-queue-resizer:focus-visible { outline: none; background: color-mix(in oklch, var(--accent) 40%, transparent); }
 
-.rail-head-row { display: flex; gap: 6px; align-items: stretch; }
-.rail-head-row > .attention-banner { flex: 1 1 auto; min-width: 0; }
-.rail-toggle { flex: none; align-self: center; }
+.rail-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 40px; margin: calc(-1 * var(--rail-inset-block)) calc(-1 * var(--rail-inset-inline)) 4px; padding: 0 6px 0 12px; background: var(--bg-surface); border-bottom: 1px solid var(--border-dim); }
+.rail-header-title { font-family: var(--font-mono); font-size: var(--type-meta); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+.rail-toggle { flex: none; }
 
-.focus-view[data-rail-collapsed] .focus-rail { flex-basis: 52px; padding: 8px 6px; gap: 4px; align-items: center; overflow-x: hidden; }
+.focus-view[data-rail-collapsed] .focus-rail { --rail-inset-block: 8px; --rail-inset-inline: 6px; flex-basis: 52px; gap: 4px; align-items: center; overflow-x: hidden; }
 .focus-view[data-rail-collapsed] :is(.focus-rail-resizer, .rail-status-key, .rail-unsplit-slot, .focus-board-archive) { display: none; }
-.focus-view[data-rail-collapsed] .rail-head-row { flex-direction: column; align-items: center; }
-.focus-view[data-rail-collapsed] .attention-banner { width: 40px; }
-.focus-view[data-rail-collapsed] .attention-banner-jump-row { flex-direction: column; gap: 2px; padding: 4px 0; align-items: center; }
-.focus-view[data-rail-collapsed] :is(.attention-banner-chips, .attention-banner-count, .attention-banner-line, .ui-key-chord-sep) { display: none; }
+.focus-view[data-rail-collapsed] .rail-header { align-self: stretch; justify-content: center; padding: 0; }
+.focus-view[data-rail-collapsed] .rail-header-title { display: none; }
+.focus-view[data-rail-collapsed] .attention-banner { width: 40px; height: 40px; padding: 0; }
+.focus-view[data-rail-collapsed] .attention-banner-jump-row { justify-content: center; }
+.focus-view[data-rail-collapsed] :is(.attention-banner-chips, .attention-banner-count, .attention-banner-line, .attention-banner-jump) { display: none; }
 .focus-view[data-rail-collapsed] .attention-banner-status { justify-content: center; }
 .focus-view[data-rail-collapsed] .attention-banner-status::after { content: attr(data-compact-count); font-family: var(--font-mono); font-weight: 700; font-size: var(--type-title); line-height: 1; font-variant-numeric: tabular-nums; }
 .focus-view[data-rail-collapsed] .session-group-header { position: relative; width: 40px; height: 9px; margin-top: 2px; padding: 0; pointer-events: none; }

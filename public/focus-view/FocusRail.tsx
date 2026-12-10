@@ -103,10 +103,11 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
       onDragOver={(event) => props.events.onRailDragOver(event)}
       onDrop={(event) => props.events.onRailDrop(event)}
     >
-      <div class="rail-head-row">
-        <Button variant="icon" size="small" label="Session rail" icon={createLineIcon(RAIL_PANE_ICON_PATH, '1.5')} action="toggle-rail" class="rail-toggle" ariaExpanded={props.isCollapsed ? 'false' : 'true'} onClick={() => props.events.onToggleCollapsed()} />
-        {props.head}
+      <div class="rail-header">
+        <span class="rail-header-title">Sessions</span>
+        <Button variant="icon" label="Session rail" icon={createLineIcon(RAIL_PANE_ICON_PATH, '1.5')} action="toggle-rail" class="rail-toggle" ariaExpanded={props.isCollapsed ? 'false' : 'true'} onClick={() => props.events.onToggleCollapsed()} />
       </div>
+      {props.head}
       <details class="rail-section rail-status-key" open={props.isStatusKeyInitiallyOpen} onToggle={(event) => props.events.onStatusKeyToggle(event.currentTarget.open)}>
         <summary class="rail-section-summary">Status key</summary>
         {props.statusLegend}
