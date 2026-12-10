@@ -20,7 +20,9 @@ import { createCustomAdapter } from "./custom.ts";
 import type { HookProfile } from "../../detection/hook-source.ts";
 import type { PackMcpServer } from "../../shared/contracts/pack.ts";
 import type { TitleProfile } from "../../detection/osc-title-source.ts";
-import type { PathLookupExecFile, ResolvedCommand } from "../core/spawn-command.ts";
+import { execFileAsync } from "../../server/child-process-safe.ts";
+import { PATH_PROBE_OPTIONS, pathProbeKey, pathProbesFor } from "../core/spawn-command.ts";
+import type { PathLookupExecFile, PathProbe, ResolvedCommand } from "../core/spawn-command.ts";
 import type { AgentEnvOptions, AgentEnvProfile, SpawnEnv } from "../core/spawn-env.ts";
 import type { TaskTitleVocabulary } from "../core/task-title-core.ts";
 import type { AgentHomeProfile } from "../core/agent-home-core.ts";
@@ -236,6 +238,7 @@ const customAdapters = new Map<string, AgentAdapter>();
 const customAgentFingerprints = new Map<string, string>();
 
 const resolvedCommands = new Map<string, ResolvedCommand>();
+const scannedAgentIds = new Set<string>();
 
 function declarationFingerprint(declaration: CustomAgentDeclaration): string {
   return JSON.stringify([
@@ -263,6 +266,7 @@ function setCustomAgents(allDeclared: readonly CustomAgentDeclaration[]): string
   for (const [customId, previousFingerprint] of customAgentFingerprints) {
     if (nextFingerprintById.get(customId) === previousFingerprint) continue;
     resolvedCommands.delete(customId);
+    scannedAgentIds.delete(customId);
   }
   customAdapters.clear();
   customAgentFingerprints.clear();
@@ -346,6 +350,125 @@ function cachedAgentResolvability(agentId: string): { label: string; path: strin
 
 function resetCommandCache(): void {
   resolvedCommands.clear();
+  scannedAgentIds.clear();
+}
+
+const UNRESOLVED_AGENT_RESCAN_AFTER_MS = 30_000;
+const MAX_PATH_PROBE_ROUNDS = 3;
+const NO_PATH_MATCH_OUTPUT = "";
+let inFlightAgentScan: Promise<void> | null = null;
+let lastAgentScanEndedAtMs: number | null = null;
+const agentScanEndedListeners = new Set<() => void>();
+
+type PathProbeOutcome = { kind: "output"; output: string } | { kind: "transient-failure" };
+
+function isTransientProbeFailure(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return true;
+  const { killed, code } = error as { killed?: unknown; code?: unknown };
+  if (killed === true) return true;
+  return typeof code === "string" && code !== "ENOENT";
+}
+
+function runPathProbe(probe: PathProbe): Promise<PathProbeOutcome> {
+  return execFileAsync(probe.file, [...probe.args], { encoding: "utf8", timeout: PATH_PROBE_OPTIONS.timeout }).then(
+    ({ stdout }): PathProbeOutcome => ({ kind: "output", output: String(stdout) }),
+    (error: unknown): PathProbeOutcome => isTransientProbeFailure(error) ? { kind: "transient-failure" } : { kind: "output", output: NO_PATH_MATCH_OUTPUT },
+  );
+}
+
+async function recordPathProbes(probes: readonly PathProbe[], outcomeByProbeKey: Map<string, PathProbeOutcome>): Promise<void> {
+  const unrecordedProbeByKey = new Map<string, PathProbe>();
+  for (const probe of probes) {
+    const probeKey = pathProbeKey(probe);
+    if (!outcomeByProbeKey.has(probeKey)) unrecordedProbeByKey.set(probeKey, probe);
+  }
+  await Promise.all([...unrecordedProbeByKey].map(async ([probeKey, probe]) => {
+    outcomeByProbeKey.set(probeKey, await runPathProbe(probe));
+  }));
+}
+
+function resolveFromRecordedProbes(
+  adapter: AgentAdapter,
+  outcomeByProbeKey: ReadonlyMap<string, PathProbeOutcome>,
+): { resolved: ResolvedCommand | null; unrecordedProbes: PathProbe[]; hasTransientFailure: boolean } {
+  const unrecordedProbes: PathProbe[] = [];
+  let hasTransientFailure = false;
+  const resolved = adapter.resolveCommand({
+    execFile: (file, args) => {
+      const outcome = outcomeByProbeKey.get(pathProbeKey({ file, args }));
+      if (outcome === undefined) {
+        unrecordedProbes.push({ file, args: [...args] });
+        throw new Error(`PATH probe ${file} has not run yet`);
+      }
+      if (outcome.kind === "transient-failure") {
+        hasTransientFailure = true;
+        throw new Error(`PATH probe ${file} timed out or could not start`);
+      }
+      return outcome.output;
+    },
+  });
+  if (unrecordedProbes.length > 0 || hasTransientFailure) return { resolved: null, unrecordedProbes, hasTransientFailure };
+  return { resolved, unrecordedProbes, hasTransientFailure };
+}
+
+async function runAgentScan(): Promise<void> {
+  const outcomeByProbeKey = new Map<string, PathProbeOutcome>();
+  const scannedAdapters = listAgentIds().map((agentId) => getAdapter(agentId)).filter((adapter) => adapter !== null);
+  let unsettledAdapters = scannedAdapters;
+  const transientlyFailedAgentIds = new Set<string>();
+  let probesToRun = unsettledAdapters.flatMap((adapter) => pathProbesFor(adapter.commandName, process.platform));
+  for (let round = 0; round < MAX_PATH_PROBE_ROUNDS && unsettledAdapters.length > 0; round++) {
+    await recordPathProbes(probesToRun, outcomeByProbeKey);
+    const adaptersWaitingOnProbes: AgentAdapter[] = [];
+    probesToRun = [];
+    for (const adapter of unsettledAdapters) {
+      const { resolved, unrecordedProbes, hasTransientFailure } = resolveFromRecordedProbes(adapter, outcomeByProbeKey);
+      if (hasTransientFailure) transientlyFailedAgentIds.add(adapter.id);
+      if (unrecordedProbes.length > 0) {
+        adaptersWaitingOnProbes.push(adapter);
+        probesToRun.push(...unrecordedProbes);
+        continue;
+      }
+      if (resolved && getAdapter(adapter.id) === adapter) resolvedCommands.set(adapter.id, resolved);
+    }
+    unsettledAdapters = adaptersWaitingOnProbes;
+  }
+  for (const adapter of scannedAdapters) {
+    if (getAdapter(adapter.id) === adapter && !transientlyFailedAgentIds.has(adapter.id)) scannedAgentIds.add(adapter.id);
+  }
+}
+
+function scanAgentCommands(): Promise<void> {
+  if (inFlightAgentScan) return inFlightAgentScan;
+  inFlightAgentScan = runAgentScan().finally(() => {
+    inFlightAgentScan = null;
+    lastAgentScanEndedAtMs = performance.now();
+    for (const listener of agentScanEndedListeners) listener();
+  });
+  return inFlightAgentScan;
+}
+
+function rescanAgentCommands(): Promise<void> {
+  if (!inFlightAgentScan) return scanAgentCommands();
+  return inFlightAgentScan.then(() => scanAgentCommands());
+}
+
+function isAgentScanRunning(): boolean {
+  return inFlightAgentScan !== null;
+}
+
+function hasUnscannedAgent(): boolean {
+  return listAgentIds().some((agentId) => !scannedAgentIds.has(agentId) && !resolvedCommands.has(agentId));
+}
+
+function isAgentScanDue(): boolean {
+  if (hasUnscannedAgent()) return true;
+  if (listAgentIds().every((agentId) => resolvedCommands.get(agentId)?.path)) return false;
+  return lastAgentScanEndedAtMs === null || performance.now() - lastAgentScanEndedAtMs >= UNRESOLVED_AGENT_RESCAN_AFTER_MS;
+}
+
+function onAgentScanEnded(listener: () => void): void {
+  agentScanEndedListeners.add(listener);
 }
 
 export {
@@ -362,7 +485,13 @@ export {
   commandFor,
   customAgentFingerprint,
   describeAgentResolvability,
+  isAgentScanDue,
+  isAgentScanRunning,
+  hasUnscannedAgent,
+  onAgentScanEnded,
   resetCommandCache,
+  rescanAgentCommands,
+  scanAgentCommands,
   setCustomAgents,
   spawnableCommandFor,
   isBuiltInAgentId,

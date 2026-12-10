@@ -57,6 +57,10 @@ function pathProbesFor(name: string, platform: NodeJS.Platform): PathProbe[] {
   ];
 }
 
+function pathProbeKey(probe: PathProbe): string {
+  return JSON.stringify([probe.file, ...probe.args]);
+}
+
 function resolveCommandMatches(
   name: string,
   { platform, runProbe }: { platform: NodeJS.Platform; runProbe: (probe: PathProbe) => string },
@@ -149,5 +153,5 @@ function buildAgentSpawnCommand(
   return { file: "cmd.exe", args: ["/c", name, ...childArgs] };
 }
 
-export { resolveArgvCommandMatches, resolveAgentCommand, buildAgentSpawnCommand };
-export type { PathLookupExecFile, ResolvedCommand };
+export { PATH_PROBE_OPTIONS, pathProbeKey, pathProbesFor, resolveArgvCommandMatches, resolveAgentCommand, buildAgentSpawnCommand };
+export type { PathLookupExecFile, PathProbe, ResolvedCommand };

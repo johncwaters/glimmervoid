@@ -759,7 +759,7 @@ export function decidePasswordCommit(rawValue: string): PasswordCommitDecision {
 export interface ListedAgent {
   id: string;
   label: string;
-  resolvable: boolean;
+  resolvable: boolean | null;
 }
 
 interface AgentVisibilityItem {
@@ -797,7 +797,7 @@ export function agentVisibilityDisplayOf(
   if (loadState === 'loading' && agents.length === 0) {
     return { items, noteText: 'Checking which agents are installed.' };
   }
-  const missingLabels = agents.filter((agent) => !agent.resolvable).map((agent) => agent.label);
+  const missingLabels = agents.filter((agent) => agent.resolvable === false).map((agent) => agent.label);
   return {
     items,
     noteText: missingLabels.length > 0 ? `Not installed: ${missingLabels.join(', ')}.` : '',

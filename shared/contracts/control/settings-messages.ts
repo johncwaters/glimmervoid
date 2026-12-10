@@ -66,7 +66,8 @@ export const settingsServerVariants = [
   looseCollection('settings-updated', { settings: opaqueObject, requestId }),
   loose('agents-listed', {
     requestId,
-    agents: z.array(openObject({ id: z.string(), label: z.string(), resolvable: z.boolean(), hidden: z.boolean().optional() })),
+    agents: z.array(openObject({ id: z.string(), label: z.string(), resolvable: z.boolean().nullable(), hidden: z.boolean().optional() })),
+    scanning: z.boolean().optional(),
   }),
   loose('repo-roots-scanned', {
     requestId,

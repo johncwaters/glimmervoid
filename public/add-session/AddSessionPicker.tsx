@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, flush, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { clock } from '#shared/clock.ts';
+import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import type { ApprovedPackLauncher } from '#shared/contracts/control/pack-messages.ts';
 import { STATES } from '#shared/states.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
@@ -46,6 +47,7 @@ import {
   applyFindKeydown,
   applyFolderPathInput,
   applyGithubReposReply,
+  applyAgentsBroadcast,
   applyLiveSettingsPayload,
   applyPickAccount,
   applyPickAgent,
@@ -90,6 +92,7 @@ interface AddSessionPickerOptions {
 interface AddSessionPickerHandle {
   refresh: () => void;
   applyLiveSettings: () => void;
+  applyAgentsBroadcast: (message: ServerMessage) => void;
 }
 
 interface AddSessionPickerProps extends AddSessionPickerOptions {
@@ -342,7 +345,11 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
     pickerState.update((current) => applyLiveSettingsPayload(current, settingsPayloadSnapshot()));
   };
 
-  props.onHandle({ refresh, applyLiveSettings });
+  const applyAgentsBroadcastMessage = (message: ServerMessage) => {
+    applyTransition(applyAgentsBroadcast(pickerState.peek(), message, readLiveSessions(), agentAccountsOf, isFocusAdrift()), true);
+  };
+
+  props.onHandle({ refresh, applyLiveSettings, applyAgentsBroadcast: applyAgentsBroadcastMessage });
 
   const display = createMemo(() => {
     externalVersion.read();
@@ -689,7 +696,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
 }
 
 export function mountAddSessionPicker(dialog: HTMLElement, options: AddSessionPickerOptions): AddSessionPickerHandle {
-  const handleBox: { current: AddSessionPickerHandle } = { current: { refresh: () => {}, applyLiveSettings: () => {} } };
+  const handleBox: { current: AddSessionPickerHandle } = { current: { refresh: () => {}, applyLiveSettings: () => {}, applyAgentsBroadcast: () => {} } };
   mountIsland(dialog, () => (
     <AddSessionPicker
       dialog={dialog}
@@ -703,5 +710,6 @@ export function mountAddSessionPicker(dialog: HTMLElement, options: AddSessionPi
   return {
     refresh: () => handleBox.current.refresh(),
     applyLiveSettings: () => handleBox.current.applyLiveSettings(),
+    applyAgentsBroadcast: (message) => handleBox.current.applyAgentsBroadcast(message),
   };
 }

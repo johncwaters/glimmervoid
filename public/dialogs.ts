@@ -2,7 +2,7 @@ import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from './action-status.ts
 import { sendControlRequest } from './control-ws.ts';
 import { onSettingsPayloadChanged } from './state/collections/settings.ts';
 import { ConnectableAgent } from '#shared/contracts/control-messages.ts';
-import type { InstallDetail } from '#shared/contracts/control-messages.ts';
+import type { InstallDetail, ServerMessage } from '#shared/contracts/control-messages.ts';
 import { agentAccountOf, agentAccountSummary, CONNECTABLE_AGENT_NAMES, onAgentAccountsChanged, refreshAgentAccounts } from './agent-logins.ts';
 import { el } from './dom-helpers.ts';
 import { createSandboxedFrame } from './sandboxed-frame.ts';
@@ -172,7 +172,7 @@ export function openRemoteSetupDialog() {
 }
 
 
-let openAddSessionSheet: { dialog: HTMLElement; refresh: () => void; applyLiveSettings: () => void } | null = null;
+let openAddSessionSheet: { dialog: HTMLElement; refresh: () => void; applyLiveSettings: () => void; applyAgentsBroadcast: (message: ServerMessage) => void } | null = null;
 
 onSettingsPayloadChanged(() => {
   if (!openAddSessionSheet?.dialog.isConnected) return;
@@ -183,8 +183,13 @@ export function createAddSessionDialog(onStudioStarted: ((mainId: string) => voi
   const { overlay, dialog, close } = createModalOverlay({ dialogClass: 'dialog add-session-dialog', closeOnBackdrop: false });
   overlay.classList.add('add-session-overlay');
   const picker = mountAddSessionPicker(dialog, { onStarted: close, onCancel: close, onStudioStarted, studioRepoDir });
-  openAddSessionSheet = { dialog, refresh: picker.refresh, applyLiveSettings: picker.applyLiveSettings };
+  openAddSessionSheet = { dialog, refresh: picker.refresh, applyLiveSettings: picker.applyLiveSettings, applyAgentsBroadcast: picker.applyAgentsBroadcast };
   applyDialogAria(dialog, 'add-session-title');
+}
+
+export function applyAgentsListedBroadcast(message: ServerMessage) {
+  if (!openAddSessionSheet?.dialog.isConnected) return;
+  openAddSessionSheet.applyAgentsBroadcast(message);
 }
 
 export function refreshOpenAddSessionDialog() {

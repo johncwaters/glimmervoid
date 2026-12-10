@@ -212,12 +212,12 @@ test('a list value is one leaf: a saved list replaces the stored list whole and 
   assert.deepEqual(h.cfg.posthog, { projects: [3], enabled: false });
 });
 
-test('an agent hidden in Settings drops out of the Add Session picker while the default agent stays offered', () => {
+test('an agent hidden in Settings drops out of the Add Session picker while the default agent stays offered', async () => {
   const h = harness({ projects: [] });
   h.send({ type: 'update-settings', settings: { hiddenAgents: ['shell', 'claude-code'] } });
   assert.equal(errorFrom(h), undefined);
   h.sent.length = 0;
-  h.send({ type: 'list-agents' });
+  await h.send({ type: 'list-agents' });
   const listing = h.sent.find((message) => message.type === 'agents-listed');
   const listedAgents = blockOf(listing, 'agents');
   const installedAgents = (listedAgents as Array<{ id: string; resolvable: boolean }>).map((agent) => ({ ...agent, resolvable: true }));

@@ -910,6 +910,9 @@ export function applyAgentsListed(
   }
   const availability = decideAgentAvailability(message);
   const decision = decideAgentPicker(message.agents);
+  if (message.scanning && decision.options.length === 0) {
+    return { state: { ...state, agentListState: 'loading' }, postAction: 'none' };
+  }
   const nextAgentId = decision.options.some((option) => option.id === state.selectedAgentId)
     ? state.selectedAgentId
     : NO_AGENT_ID;
@@ -930,6 +933,17 @@ export function applyAgentsListed(
   };
   const withRows = rebuildRecentRows(withAccount, liveSessions);
   return settleAgentList(withRows, isFocusAdrift);
+}
+
+export function applyAgentsBroadcast(
+  state: AddSessionPickerState,
+  message: ServerMessage,
+  liveSessions: readonly LiveSession[],
+  readAccounts: (agentId: string) => readonly AgentAccountStatus[],
+  isFocusAdrift: boolean,
+): AddSessionTransition {
+  if (state.isStudio) return { state, postAction: 'none' };
+  return applyAgentsListed(state, state.agentsLoadCount, message, liveSessions, readAccounts, isFocusAdrift);
 }
 
 export function applyAgentsLoadError(

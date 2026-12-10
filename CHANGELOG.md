@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A board beside a session now puts its Hide board button at the left of the pane header and its board menu at the right, matching the terminal pane beside it.
 
+### Fixed
+
+- **Add Session shows your agents at once instead of timing out while it looks for them.** The agent list now comes from what Glimmervoid already found, and the lookup for anything newly installed runs in the background and updates the open picker when it finishes, so a slow PATH lookup no longer stalls every session on the server or leaves the picker waiting 15 seconds.
+
 ## [0.72.0] - 2026-12-09
 
 ### Fixed

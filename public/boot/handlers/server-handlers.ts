@@ -4,6 +4,7 @@ import '../../state/collections/client-trust.ts';
 import '../../state/collections/health.ts';
 import { applyHooksReport, applyLateHookResult } from '../../state/collections/hooks.ts';
 import '../../state/collections/repository-clones.ts';
+import { applyAgentsListedBroadcast } from '../../dialogs.ts';
 import { reportSessionProblem } from '../../session-card/card-problems.ts';
 import { applySettingsUpdateError } from '../../settings/settings-panel-bridge.ts';
 import { applyTraceError } from '../../trace-store.ts';
@@ -15,6 +16,8 @@ const messageHandlers = {
   'hooks-report':       (msg) => applyHooksReport(msg),
   'save-hook-result':   () => applyLateHookResult(),
   'delete-hook-result': () => applyLateHookResult(),
+
+  'agents-listed':      (msg) => applyAgentsListedBroadcast(msg),
 
   'post-turn-leftovers': (msg) => showPostTurnLeftoversBanner(msg),
   'star-hint':          () => showStarNotice(),

@@ -14,7 +14,7 @@ import { REFOCUS_NOTE } from '../../../session/core/refocus-core.ts';
 import { HOST_SIGNING_NOTE } from '../../core/commit-signing-core.ts';
 import { DISPLAY_EXPLAIN_NOTE } from '../../../mcp/core/instructions.ts';
 import { ATTACHED_BOARD_NOTE, BOARD_CONTEXT_NOTE } from '../../core/whiteboard-store-core.ts';
-import { DEFAULT_AGENT_ID, describeAgentResolvability, getAdapter, listAgentIds, resetCommandCache } from '../../../session/adapters/index.ts';
+import { cachedAgentResolvability, DEFAULT_AGENT_ID, describeAgentResolvability, getAdapter, hasUnscannedAgent, isAgentScanDue, isAgentScanRunning, listAgentIds, onAgentScanEnded, rescanAgentCommands, scanAgentCommands } from '../../../session/adapters/index.ts';
 import { buildAcpAgentTable, describeAcpAgentResolvability } from '../../../session/drivers/acp-agents.ts';
 import type { ResolvedHookTool } from '../../../session/core/hook-tools.ts';
 import type { InstalledHookFlags } from '../../../session/core/user-hooks-core.ts';
@@ -326,8 +326,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     console.log('[control] Settings updated via UI');
   }
 
-  function handleListAgents(msg: ClientMessageOf<'list-agents'>, ws: ControlSocket): void {
-    if (msg.rescan) resetCommandCache();
+  async function handleListAgents(msg: ClientMessageOf<'list-agents'>, ws: ControlSocket): Promise<void> {
     const hiddenAgentIds = new Set(config.hiddenAgents ?? []);
     if (msg.driver === 'acp') {
       const table = buildAcpAgentTable(config.acpAgents ?? []);
@@ -344,16 +343,28 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
       }));
       return;
     }
-    const agents = listAgentIds().map((id) => {
-      const { label, resolvable } = describeAgentResolvability(id);
-      return { id, label, resolvable, hidden: hiddenAgentIds.has(id) };
-    });
+    if (msg.rescan) await rescanAgentCommands();
+    if (hasUnscannedAgent()) await scanAgentCommands();
+    if (isAgentScanDue()) void scanAgentCommands();
     ws.send(JSON.stringify({
       type: 'agents-listed',
       requestId: msg.requestId || null,
-      agents,
+      agents: listCachedPtyAgents(),
+      scanning: isAgentScanRunning(),
     }));
   }
+
+  function listCachedPtyAgents() {
+    const hiddenAgentIds = new Set(config.hiddenAgents ?? []);
+    return listAgentIds().map((id) => {
+      const { label, resolvable } = cachedAgentResolvability(id);
+      return { id, label, resolvable, hidden: hiddenAgentIds.has(id) };
+    });
+  }
+
+  onAgentScanEnded(() => {
+    broadcastControl({ type: 'agents-listed', requestId: null, agents: listCachedPtyAgents(), scanning: false });
+  });
 
   async function handleScanRepoRoots(msg: ClientMessageOf<'scan-repo-roots'>, ws: ControlSocket): Promise<void> {
     const scannedDirectories = scanRepoRoots(config.repoRoots);

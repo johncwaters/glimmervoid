@@ -6,7 +6,7 @@ import type { Server } from 'node:http';
 import { remoteListenerPortPath, resolveLocalPort } from '../core/remote-config.ts';
 import os from 'node:os';
 import path from 'node:path';
-import { customAgentFingerprint, resolveAdapter, setCustomAgents } from '../../session/adapters/index.ts';
+import { customAgentFingerprint, resolveAdapter, scanAgentCommands, setCustomAgents } from '../../session/adapters/index.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { HintedCommand } from '../../session/core/session-routes.ts';
 import { ABORT_CONFIG_SAVE, createConfigStore, DEFAULT_CONFIG, generateProjectId, ensureProjectIds, glimmervoidHomeDir, resolveConfigPath } from '../config-store.ts';
@@ -181,6 +181,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const { config } = configStore;
   setOperatorTimezoneSource(() => config.operatorTimezone);
   applyCustomAgents(config);
+  void scanAgentCommands();
   const port = options.localPort ?? resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: config.port, defaultPort: DEFAULT_CONFIG.port });
   homeLock.updatePort(port);
   const boundDashboardPort = (): number => {
