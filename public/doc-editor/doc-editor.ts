@@ -5,6 +5,7 @@ import { onSessionDocsApplied, sessionDocsOf, sessionIdsWithDocs } from '../stat
 
 type DocEditorUi = typeof import('./doc-editor-ui.ts');
 export type DocSource = import('./doc-editor-ui.ts').DocSource;
+export type DocPaneHost = import('./doc-editor-ui.ts').DocPaneHost;
 
 let paintedSessionIds = new Set<string>();
 
@@ -30,8 +31,14 @@ function loadEditorUi(): Promise<DocEditorUi | null> {
   return pendingEditorUiLoad;
 }
 
-export function openDocEditor(sessionId: string) {
-  void loadEditorUi().then((editorUi) => editorUi?.openDocEditor(sessionId));
+export function openDocEditor(sessionId: string, placement?: { pane: DocPaneHost; docPath: string }) {
+  void loadEditorUi().then((editorUi) => {
+    if (!editorUi) {
+      placement?.pane.close();
+      return;
+    }
+    editorUi.openDocEditor(sessionId, placement);
+  });
 }
 
 export function openDocEditorOn(source: DocSource) {

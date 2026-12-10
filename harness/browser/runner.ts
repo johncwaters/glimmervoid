@@ -1756,7 +1756,7 @@ export async function runCase({
     }
     if (step.kind === 'assert-card-chrome') return passedOutcome('card-chrome', await verifyCardChrome({ page: viewer.page, faults: viewer.controlFaults, sessionId, shotPrefix: path.join(artifacts.shotsDir, key) }));
     if (step.kind === 'assert-pane-layout') return passedOutcome('pane-layout', await verifyPaneLayout({ page: viewer.page, sessionId, projectDirectory, shotPrefix: path.join(artifacts.shotsDir, key) }));
-    if (step.kind === 'assert-display-pane') return passedOutcome('display-pane', await verifyDisplayPane({ page: viewer.page, sessionId, shotPrefix: path.join(artifacts.shotsDir, key) }));
+    if (step.kind === 'assert-display-pane') return passedOutcome('display-pane', await verifyDisplayPane({ page: viewer.page, sessionId, projectDirectory, shotPrefix: path.join(artifacts.shotsDir, key) }));
     if (step.kind === 'probe-overlay-focus') return passedOutcome('overlay-focus', await writeOverlayFocus(viewer.page, path.join(artifacts.shotsDir, `${key}--overlay-focus.json`)));
     if (step.kind === 'probe-second-enter') return passedOutcome('second-enter', await writeSecondEnter(viewer.page, viewer.controlFaults, sessionId, viewer.width <= 600, path.join(artifacts.shotsDir, `${key}--second-enter.json`)));
     if (step.kind === 'probe-second-viewer') {

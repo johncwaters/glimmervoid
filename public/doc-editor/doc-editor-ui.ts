@@ -20,12 +20,13 @@ const SAVE_FAILED_TEXT = 'Save failed';
 type DocReadOutcome = { ok: true; text: string; hash: string; format: DocFormat } | { ok: false; error: string | null };
 type DocSaveOutcome = { ok: true; hash: string } | { ok: false; isConflict: boolean; error: string | null };
 
-interface DocPaneHost {
+export interface DocPaneHost {
   panel: HTMLElement;
   titleId: string;
   close: () => void;
   isClosed: () => boolean;
   onExternalClose: (handler: () => void) => void;
+  onCloseRequest?: (handler: (afterClose: () => void) => void) => void;
 }
 
 export interface DocSource {
@@ -38,6 +39,7 @@ export interface DocSource {
   save: (docPath: string, text: string, baseHash: string) => Promise<DocSaveOutcome>;
   readImage?: (docPath: string, imageSource: string) => Promise<Blob | null>;
   pane?: DocPaneHost;
+  firstDocPath?: string;
 }
 
 interface OpenEditor extends MarkupHost {
@@ -273,8 +275,8 @@ function editorShortcutOf(event: KeyboardEvent): 'save' | 'undo' | 'redo' | null
   return event.shiftKey ? 'redo' : 'undo';
 }
 
-export function openDocEditor(sessionId: string) {
-  openDocEditorOn(sessionDocSource(sessionId));
+export function openDocEditor(sessionId: string, placement?: { pane: DocPaneHost; docPath: string }) {
+  openDocEditorOn({ ...sessionDocSource(sessionId), pane: placement?.pane, firstDocPath: placement?.docPath });
 }
 
 const DOC_SHEET_WIDTH_BOUNDS = { minPx: 320, maxPx: 16384 };
@@ -282,7 +284,7 @@ const DOC_SHEET_WIDTH_KEY_STEP_PX = 40;
 const DOC_SHEET_MARGIN_PX = 64;
 
 export function openDocEditorOn(source: DocSource) {
-  const firstDoc = source.docs()[0];
+  const firstDoc = source.docs().find((doc) => doc.path === source.firstDocPath) ?? source.docs()[0];
   if (!firstDoc || source.pane?.isClosed()) return;
   if (openEditor) {
     if (!source.pane && !openEditor.source.pane) return;
@@ -355,6 +357,12 @@ export function openDocEditorOn(source: DocSource) {
       void saveDoc(currentEditor);
       openEditor = null;
       disposeMarkupPane(markup);
+    });
+    pane.onCloseRequest?.((afterClose) => {
+      void whenChangesAreSaved(currentEditor, 'Close this doc?', () => {
+        currentEditor.close();
+        afterClose();
+      });
     });
     requestAnimationFrame(() => dialog.focus());
   }

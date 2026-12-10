@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { pollFor } from './review-changes.ts';
 
@@ -6,10 +8,12 @@ const PANE_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
 const DISPLAY_PANE = '#focus-pane-display';
 const TERMINAL_INPUT = '#focus-pane-terminal textarea';
+const LINE_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 
 interface DisplayPaneOptions {
   page: Page;
   sessionId: string;
+  projectDirectory: string;
   shotPrefix: string;
 }
 
@@ -27,7 +31,49 @@ async function statValues(page: Page): Promise<string[]> {
   return page.locator(`${DISPLAY_PANE} .display-stat-value`).allTextContents();
 }
 
-export async function verifyDisplayPane({ page, sessionId, shotPrefix }: DisplayPaneOptions): Promise<string> {
+async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
+  await sendAgentCommand(page, 'doc-surface');
+  await page.locator(`${DISPLAY_PANE} .display-doc`).waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await page.locator(`${DISPLAY_PANE} .display-card`).last().getAttribute('aria-label'), 'display-notes.md', 'the newest item, the surfaced doc, renders on top as the last child of the bottom-pinned list');
+  await page.locator(`${DISPLAY_PANE} [data-action="edit-session-doc"]`).click();
+  const editor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
+  await editor.waitFor({ timeout: PANE_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}--doc-editing.png` });
+  await editor.locator('.doc-markup-paper .doc-markup-text', { hasText: 'First draft.' }).click();
+  await page.keyboard.press(LINE_END_KEY);
+  await page.keyboard.type(' Edited in the pane.');
+  await editor.locator('.doc-editor-status-text', { hasText: /^Saved$/ }).waitFor({ timeout: PANE_TIMEOUT_MS });
+  const notesPath = path.join(projectDirectory, 'display-notes.md');
+  await pollFor('saving writes the surfaced doc', PANE_TIMEOUT_MS, async () => (fs.readFileSync(notesPath, 'utf8').includes('Edited in the pane.') ? true : null));
+  await page.keyboard.press('Escape');
+  await editor.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
+  await page.locator(`${DISPLAY_PANE} .display-doc`).waitFor();
+  await editDocThenHide(page, ' Typed before hiding.');
+  await pollFor('hiding mid-edit saves the typed text first', PANE_TIMEOUT_MS, async () => (fs.readFileSync(notesPath, 'utf8').includes('Typed before hiding.') ? true : null));
+  await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
+  await sendAgentCommand(page, 'display-post');
+  await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  await editDocThenHide(page, ' Lost to a rewrite.', () => fs.writeFileSync(notesPath, '# Rewritten by the agent\n'));
+  await page.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await editor.count(), 1, 'a save that fails on hide keeps the editor open behind the discard question');
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
+  await page.locator('#header-error-notice').getByRole('button', { name: 'Dismiss' }).click();
+  await sendAgentCommand(page, 'display-post');
+  await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+}
+
+async function editDocThenHide(page: Page, typedText: string, beforeHide: () => void = () => {}): Promise<void> {
+  await page.locator(`${DISPLAY_PANE} [data-action="edit-session-doc"]`).click();
+  const editor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
+  await editor.locator('.doc-markup-paper .doc-markup-text').last().click();
+  await page.keyboard.press(LINE_END_KEY);
+  await page.keyboard.type(typedText);
+  beforeHide();
+  await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
+}
+
+export async function verifyDisplayPane({ page, sessionId, projectDirectory, shotPrefix }: DisplayPaneOptions): Promise<string> {
   await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
   await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
   await sendAgentCommand(page, 'display-malformed');
@@ -61,7 +107,11 @@ export async function verifyDisplayPane({ page, sessionId, shotPrefix }: Display
 
   await sendAgentCommand(page, 'display-post');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  assert.equal(await page.locator(DISPLAY_PANE).isVisible(), true, 'a surfaced doc keeps the pane open after the displays clear');
+  await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  return 'malformed refused, stats table and bars shown without focus moving, same id replaced, hidden by its control, reopened on a new post, kept hidden by a partial clear, cleared';
+  return 'malformed refused, stats table and bars shown without focus moving, same id replaced, hidden by its control, reopened on a new post, kept hidden by a partial clear, a surfaced doc listed, edited and saved in the pane, cleared';
 }

@@ -409,6 +409,11 @@ function dispatch(command: string, isPasted = false): void {
     dispatch('stop');
     return;
   }
+  if (command === 'doc-surface') {
+    fs.writeFileSync(path.join(process.cwd(), 'display-notes.md'), '# Release notes\n\nFirst draft.\n');
+    postAgentVerb('edit', { path: 'display-notes.md' });
+    return;
+  }
   const displayRequest = DISPLAY_REQUEST_BY_COMMAND.get(command);
   if (displayRequest) {
     postAgentVerb('display', displayRequest);

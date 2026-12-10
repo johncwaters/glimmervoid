@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Agents can show you a quick display beside the session in Focus, with no board.** When a few numbers, a small table or a bar chart is all you need to see, an agent now posts it with the new display tool (or `glimmervoid display show`), and a Display pane opens beside the terminal without taking focus from it. Posting the same display again updates it in place, the hide control on the pane tucks it away until the agent posts again, and displays clear when the session ends.
+- **Agents can show you a quick display beside the session in Focus, with no board.** When a few numbers, a small table or a bar chart is all you need to see, an agent now posts it with the new display tool (or `glimmervoid display show`), and a Display pane opens beside the terminal without taking focus from it. Posting the same display again updates it in place, the hide control on the pane tucks it away until the agent posts again, and displays clear when the session ends. A Markdown file the agent hands you with `session edit` shows in the same pane, and Edit opens it right there for you to change and save.
 
 ### Changed
 
