@@ -472,7 +472,7 @@ const BOARD_CONTEXT_NOTE: AgentNote = {
 };
 
 function attachedBoardNoticeLineFor({ title, id }: Pick<Board, 'title' | 'id'>): string {
-  return `The operator opened board "${title}" (${id}) beside this session. Draw on it with whiteboard get ${id} and whiteboard put rather than whiteboard new.`;
+  return `The operator opened board "${title}" (${id}) beside this session. When this work needs a diagram or plan, draw it there with whiteboard get ${id} and whiteboard put rather than whiteboard new.`;
 }
 
 const ATTACHED_BOARD_NOTE: AgentNote = {
