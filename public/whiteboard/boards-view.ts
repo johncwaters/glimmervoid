@@ -21,7 +21,7 @@ import { buildMenuItem, popupMenu } from '../ui/popup-menu.ts';
 import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
 import { buildDialogShell, isModalOpen, openConfirmDialog } from '../session-card/modal.ts';
 import { onSessionTick } from '../session-card/session-tick.ts';
-import { CLOSE_ICON_PATH, createLineIcon, REDO_ICON_PATH, UNDO_ICON_PATH } from '../svg-dom.ts';
+import { CLOSE_ICON_PATH, createLineIcon, UNDO_ICON_PATH } from '../svg-dom.ts';
 import type { ViewModule, ViewRefreshReason } from '../view-registry-core.ts';
 import { createBoardEditor, newElementId, NUDGE_DIRECTION_BY_KEY, stacksByTopBoxIdOf } from './board-edit.ts';
 import { nextWiredBoxId } from './media-walk-core.ts';
@@ -110,7 +110,7 @@ interface BoardsViewParts {
   agentChangeText: HTMLElement;
   queuedForSession: HTMLElement;
   pairedDisconnect: HTMLElement;
-  buttons: Record<'fit' | 'undo' | 'redo', HTMLButtonElement>;
+  buttons: Record<'fit' | 'undo', HTMLButtonElement>;
   viewIsland: HTMLElement;
   toolHint: HTMLElement;
   emptyBoardHint: HTMLElement;
@@ -385,7 +385,7 @@ function selectedElementsOfKind<Kind extends Element['kind']>(kind: Kind): Extra
 function paintToolbar(): void {
   if (!parts) return;
   const board = selectedBoard();
-  for (const button of [parts.buttons.fit, parts.buttons.undo, parts.buttons.redo]) button.disabled = !board;
+  for (const button of [parts.buttons.fit, parts.buttons.undo]) button.disabled = !board;
   inspector?.paint(editor?.selectedIds() ?? new Set());
 }
 
@@ -1619,13 +1619,12 @@ export function mountBoardHost(): HTMLElement {
   const buttons = {
     fit: iconButton('Fit', 'Shift+1', FIT_ICON_PATH, 'fit-board', () => editor?.fit()),
     undo: iconButton('Undo', commandChord('Z'), UNDO_ICON_PATH, 'undo-board-edit', () => void stepHistory('undo')),
-    redo: iconButton('Redo', commandChord('Shift+Z'), REDO_ICON_PATH, 'redo-board-edit', () => void stepHistory('redo')),
   };
   buttons.fit.dataset.phoneVisible = '';
   const toolHint = el('p', 'wb-tool-hint');
   toolHint.setAttribute('aria-live', 'polite');
   toolHint.hidden = true;
-  const viewIsland = island('wb-island-view', 'View', buttons.fit, buttons.undo, buttons.redo);
+  const viewIsland = island('wb-island-view', 'View', buttons.fit, buttons.undo);
 
   const canvas = el('div', 'wb-canvas');
   const viewport = el('div', 'wb-viewport');

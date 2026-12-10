@@ -549,7 +549,7 @@ async function verifyContextMenu(open: OpenBoard, anchorBoxId: string): Promise<
   await pollFor('Ctrl+Shift+[ sends the box to the back', BOARD_TIMEOUT_MS, async () => (JSON.stringify(await boxOrderOf(open, boxIds)) === JSON.stringify(orderBefore) ? true : null));
   await panel.getByRole('button', { name: 'Undo', exact: true }).click();
   await pollFor('undo restores the stacking order before the send to back', BOARD_TIMEOUT_MS, async () => (JSON.stringify(await boxOrderOf(open, boxIds)) === JSON.stringify(['menu-second', 'menu-first', 'menu-third']) ? true : null));
-  await panel.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
   await pollFor('redo sends the box to the back again', BOARD_TIMEOUT_MS, async () => (JSON.stringify(await boxOrderOf(open, boxIds)) === JSON.stringify(orderBefore) ? true : null));
   await controlReplyOf(page, 'whiteboard-op', { boardId, ops: boxIds.map((id) => ({ op: 'remove', id })) });
   await boardWithout(open, 'the menu boxes are gone', (element) => element.id === 'menu-first');
@@ -586,7 +586,7 @@ async function verifyEraser(open: OpenBoard, anchorBoxId: string): Promise<void>
     const restored = (await boardOf(open)).elements;
     return ['erase-top', 'erase-bottom', 'erase-wire'].every((elementId) => restored.get(elementId)) ? true : null;
   });
-  await panel.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
   await boardWithout(open, 'one redo removes everything the eraser sweep erased again', (element) => ['erase-top', 'erase-bottom', 'erase-wire'].includes(element.id));
   await controlReplyOf(page, 'whiteboard-op', { boardId, ops: [{ op: 'remove', id: 'erase-bystander' }] });
   await boardWithout(open, 'the eraser targets are gone', (element) => element.id === 'erase-top' || element.id === 'erase-bystander');
@@ -2460,7 +2460,6 @@ export async function verifyBoards(page: Page, layout: Layout, sessionId: string
     await stepHistory('undo puts the dragged box back', () => page.keyboard.press('ControlOrMeta+z'), restingPath);
     await stepHistory('redo moves it again', () => page.keyboard.press('ControlOrMeta+Shift+z'), draggedPath);
     await stepHistory('the undo button steps back like Ctrl+Z', () => panel.getByRole('button', { name: 'Undo', exact: true }).click(), restingPath);
-    await stepHistory('the redo button steps forward again', () => panel.getByRole('button', { name: 'Redo', exact: true }).click(), draggedPath);
     await panel.locator('.wb-viewport').focus();
     const inspect = panel.locator('.wb-inspect');
     await page.keyboard.press('Escape');
@@ -3028,7 +3027,7 @@ async function verifyBoardToolsInBoardPane(panel: Locator, boardTitle: string): 
   assert.equal(await panel.locator('.pane-strip .wb-top-left').count(), 0, 'the board title bar carries no board tools');
   assert.equal(await boardPane.locator('.wb-presence .wb-presence-pill').count(), 0, 'the board names no pill for the only connected session, the one centered beside it');
   const headerViewButtons = panel.locator('section:has(> #focus-pane-board) > .pane-header .wb-island-view button');
-  assert.deepEqual(await headerViewButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Fit', 'Undo', 'Redo'], 'the Board pane header carries Fit, Undo and Redo');
+  assert.deepEqual(await headerViewButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Fit', 'Undo'], 'the Board pane header carries Fit and Undo');
   const hoverNames = await headerViewButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title')));
   assert.ok(hoverNames.every((name) => typeof name === 'string' && name.length > 0), `every header view button carries a native hover name, got ${hoverNames.join(' | ')}`);
 }
