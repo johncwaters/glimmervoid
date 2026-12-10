@@ -3,8 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { RailItem, FocusRailGroup } from './focus-rail-core.ts';
 import { ARCHIVED_BOARDS_ITEM, UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
 import { mountIsland } from '../ui/island.ts';
-import { Button } from '../ui/Button.tsx';
-import { createLineIcon, RAIL_PANE_ICON_PATH } from '../svg-dom.ts';
+import { PaneToggleButton } from '../ui/PaneToggleButton.tsx';
 import { RosterGroupHeader } from './RosterGroupHeader.tsx';
 import { SessionRow } from '../SessionRow.tsx';
 import type { SessionRowView } from '../SessionRow.tsx';
@@ -105,7 +104,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
     >
       <div class="rail-header">
         <span class="rail-header-title">Sessions</span>
-        <Button variant="icon" label="Session rail" icon={createLineIcon(RAIL_PANE_ICON_PATH, '1.5')} action="toggle-rail" class="rail-toggle" ariaExpanded={props.isCollapsed ? 'false' : 'true'} onClick={() => props.events.onToggleCollapsed()} />
+        <PaneToggleButton label="Session rail" action="toggle-rail" paneSide="left" isCollapsed={props.isCollapsed} class="rail-toggle" onClick={() => props.events.onToggleCollapsed()} />
       </div>
       {props.head}
       <details class="rail-section rail-status-key" open={props.isStatusKeyInitiallyOpen} onToggle={(event) => props.events.onStatusKeyToggle(event.currentTarget.open)}>
