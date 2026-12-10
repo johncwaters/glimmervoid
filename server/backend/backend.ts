@@ -417,7 +417,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     codemapNoticeOf: (project) => codemap.noticeOf(project),
     studioBoardIdOf: studioMapBoardIdOf,
     reachesCodeMap: isInStudio,
-    dashboardPort: () => boundDashboardPort(),
+    dashboardOrigin: () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`,
     drawPage: createPageDrawer({ servePageFile: (request, response, assetId, memberPath) => serveBoardPageFile(request, response, whiteboards.assets, assetId, memberPath) }),
   });
   const studioRepos = createStudioReposStore({ filePath: path.join(glimmervoidHomeDir(), 'studio-repos.json'), logger: console });

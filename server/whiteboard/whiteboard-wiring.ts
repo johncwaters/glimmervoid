@@ -199,7 +199,7 @@ interface WhiteboardWiringOptions {
   reachesCodeMap?: (sessionId: string) => boolean;
   reportBoardOpened?: (report: TelemetryEventProperties<'board_opened'>) => void;
   drawPage?: PageDrawer | null;
-  dashboardPort?: (() => number) | null;
+  dashboardOrigin?: (() => string) | null;
 }
 
 interface ProvisionalBoardNaming {
@@ -360,7 +360,7 @@ function operatorReplyOf(reply: WhiteboardReply): OperatorReply {
 }
 
 function createWhiteboardWiring({
-  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null, dashboardPort = null,
+  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null, dashboardOrigin = null,
 }: WhiteboardWiringOptions): WhiteboardPort {
   const recordsByBoardId = new Map<string, BoardRecord>();
   const linkedFolderKeeperIdByKey = new Map<string, string>();
@@ -1137,9 +1137,9 @@ function createWhiteboardWiring({
   }
 
   function boardLinkSentenceOf(boardId: string, boxIds: readonly string[]): string {
-    if (dashboardPort === null) return '';
+    if (dashboardOrigin === null) return '';
     const boardTitle = (recordsByBoardId.get(boardId)?.board.title ?? 'Board').replace(/[[\]\\]/g, '\\$&');
-    return `end your message to the operator about this board with the Markdown link [${boardTitle}](${boardLinkUrl(`http://localhost:${dashboardPort()}`, boardId, boxIds)}) so they can jump to it`;
+    return `end your message to the operator about this board with the Markdown link [${boardTitle}](${boardLinkUrl(dashboardOrigin(), boardId, boxIds)}) so they can jump to it`;
   }
 
   function withBoardLink(reply: WhiteboardReply, boardId: string, boxIds: readonly string[] = []): WhiteboardReply {

@@ -81,6 +81,13 @@ interface BackendWebSockets {
   closeSessionDataClients(sessionId: string): void;
   attachDataConnection(): void;
   handleUpgrade(request: IncomingMessage, socket: UpgradeSocket, head: Buffer): void;
+  dashboardOrigin(): string | null;
+}
+
+function webOriginOf(originHeader: string | undefined): string | null {
+  const parsed = originHeader ? URL.parse(originHeader) : null;
+  if (parsed === null || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return null;
+  return parsed.origin;
 }
 
 function sendControlFrame(client: WebSocket, payload: string, type: string, seq: number, logger: Pick<Console, 'warn'>, onWritten: () => void = () => {}): void {
@@ -466,6 +473,8 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     });
   }
 
+  let dashboardOrigin: string | null = null;
+
   function handleUpgrade(request: IncomingMessage, socket: UpgradeSocket, head: Buffer): void {
     const route = classifyUpgradePath(request.url);
     const trust = classifyRequestOrigin({ localPort: socket.localPort, remoteListenerPort: remoteListenerPort() });
@@ -501,6 +510,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       return;
     }
     if (route === 'control') {
+      if (trust === 'local') dashboardOrigin = webOriginOf(request.headers.origin) ?? dashboardOrigin;
       controlWss.handleUpgrade(request, socket, head, (webSocket) => {
         (webSocket as ControlSocket).glimmervoidTrust = trust;
         controlWss.emit('connection', webSocket, request);
@@ -531,6 +541,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     closeSessionDataClients,
     attachDataConnection,
     handleUpgrade,
+    dashboardOrigin: () => dashboardOrigin,
   };
 }
 
