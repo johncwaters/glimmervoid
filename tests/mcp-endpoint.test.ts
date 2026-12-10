@@ -136,7 +136,7 @@ test('a session without its own worktree lists every grouped tool but push and r
   const tools = listed.tools;
   assert.ok(Array.isArray(tools));
   const toolNames = tools.map((tool: { name: string }) => tool.name).sort();
-  assert.deepEqual(toolNames, ['arena', 'attention', 'claim', 'memory', 'packs', 'preview', 'review', 'secrets', 'session', 'settings', 'show', 'wake', 'wargames', 'whiteboard', 'why'], 'a session outside Studio is offered no codemap tool');
+  assert.deepEqual(toolNames, ['arena', 'attention', 'claim', 'display', 'memory', 'packs', 'preview', 'review', 'secrets', 'session', 'settings', 'show', 'wake', 'wargames', 'whiteboard', 'why'], 'a session outside Studio is offered no codemap tool');
   const studioBranchTools = (await resultOf(await callMcp('tools/list', {}, studioBranchCredential))).tools;
   assert.ok(Array.isArray(studioBranchTools) && studioBranchTools.some((tool: { name: string }) => tool.name === 'codemap'), 'a Studio branch keeps the codemap tool');
   const askedOutsideStudio = await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'ask', about: 'lib', question: 'Which store?' } }, credential));

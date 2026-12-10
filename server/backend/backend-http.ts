@@ -34,6 +34,7 @@ import { GIT_CREDENTIAL_BODY_CAP_BYTES, GIT_CREDENTIAL_PATH_PREFIX, GitCredentia
 import type { GitCredentialReply } from '../../shared/contracts/session.ts';
 import type { GithubUserGrant } from '../../shared/contracts/watcher-link.ts';
 import { WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
+import { DISPLAY_REQUEST_MAX_BYTES } from '../../shared/contracts/session-displays.ts';
 import { decideHostAllowed } from '../core/host-policy.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isSignableGitObject, parseSshPublicKey } from '../core/ssh-signing-core.ts';
@@ -74,7 +75,7 @@ const HOOK_BODY_CAP_BYTES_BY_EVENT: ReadonlyMap<string, number> = new Map([
   ['permissionrequest', PERMISSION_BODY_CAP_BYTES],
   ...HELD_HOOK_ROUTES.map(({ route }) => [route, PERMISSION_BODY_CAP_BYTES] as const),
 ]);
-const AGENT_BODY_CAP_BYTES_BY_VERB: ReadonlyMap<string, number> = new Map([['whiteboard', WHITEBOARD_LIMITS.putBytes + HOOK_BODY_CAP_BYTES]]);
+const AGENT_BODY_CAP_BYTES_BY_VERB: ReadonlyMap<string, number> = new Map([['whiteboard', WHITEBOARD_LIMITS.putBytes + HOOK_BODY_CAP_BYTES], ['display', DISPLAY_REQUEST_MAX_BYTES + HOOK_BODY_CAP_BYTES]]);
 const UNNAMED_HOOK_EVENT = 'an unknown event';
 const KNOWN_HOOK_EVENTS: ReadonlySet<string> = new Set([
   ...HOOK_EVENTS.map((event) => event.toLowerCase()),

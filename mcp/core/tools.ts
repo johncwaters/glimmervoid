@@ -12,6 +12,7 @@ import { RaceId } from '../../shared/contracts/race.ts';
 import { WARGAMES_MAP_SIZES, WARGAMES_MAX_HEX_RADIUS, WARGAMES_MIN_HEX_RADIUS, WargamesMatchId } from '../../shared/contracts/wargames.ts';
 import { MAX_WAKE_TEXT_CHARS, MAX_WAKE_WHEN_CHARS, WakeId } from '../../shared/contracts/wakes.ts';
 import { MEMORY_KEY_MAX_CHARS, MemoryText } from '../../shared/contracts/memory.ts';
+import { DISPLAY_FIELD_SCHEMAS } from '../../shared/contracts/session-displays.ts';
 import { CODEMAP_EXPORT_KINDS, CODEMAP_IMPACT_MAX_PATHS, CODEMAP_OVERLAY_LAYERS, CODEMAP_TARGET_MAX_CHARS } from '../../shared/contracts/codemap.ts';
 
 type ToolArguments = Record<string, unknown>;
@@ -456,7 +457,23 @@ const PREVIEW_TOOL: GroupedTool = {
   },
 };
 
-const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WARGAMES_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, PREVIEW_TOOL, CODEMAP_TOOL]);
+const DISPLAY_TOOL: GroupedTool = {
+  name: 'display',
+  title: 'Glimmervoid display',
+  description: 'Show the operator a quick display in the Display pane beside this session in Focus: a few numbers, a small table or a bar chart they should glance at, with no whiteboard and no file. A display is a title and blocks: stats (up to 6 of label, value, optional change and tone good, warn, bad or neutral), table (columns and rows of cells, numbers align right) or bars (label and a value of 0 or more). show with an id replaces the display that has it; clear removes one display by id, or every display without one. Use show (or session edit for a Markdown file the operator should edit) when a board would be more than the moment needs; use the whiteboard for diagrams, plans and anything the operator arranges.',
+  loadsUpfront: true,
+  fields: {
+    id: DISPLAY_FIELD_SCHEMAS.id.optional().describe('show: the display id, such as signups; clear: the display to remove, or none to remove all'),
+    title: DISPLAY_FIELD_SCHEMAS.title.optional().describe('show: the title over the display'),
+    blocks: DISPLAY_FIELD_SCHEMAS.blocks.optional().describe('show: the blocks, top to bottom'),
+  },
+  actions: {
+    show: { verb: 'display', required: ['id', 'title', 'blocks'], accepts: ['id', 'title', 'blocks'], hints: REWRITES, toPayload: (toolArguments) => ({ command: 'show', ...definedEntries(toolArguments, ['id', 'title', 'blocks']) }) },
+    clear: { verb: 'display', required: [], accepts: ['id'], hints: REWRITES, toPayload: (toolArguments) => ({ command: 'clear', ...definedEntries(toolArguments, ['id']) }) },
+  },
+};
+
+const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WARGAMES_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, PREVIEW_TOOL, DISPLAY_TOOL, CODEMAP_TOOL]);
 
 function allowedActionNames(tool: GroupedTool, isVerbAllowed: (verb: AgentApiVerb) => boolean): string[] {
   return Object.entries(tool.actions).filter(([, route]) => isVerbAllowed(route.verb)).map(([actionName]) => actionName);

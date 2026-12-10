@@ -159,6 +159,11 @@ function previewRoute(caller: SessionKindFacts): RouteVerdict {
   return { answers: false, reason: 'a lane session cannot share a preview, because it has no card to show it on' };
 }
 
+function displayRoute(caller: SessionKindFacts): RouteVerdict {
+  if (hasOperatorCard(caller)) return ANSWERS;
+  return { answers: false, reason: 'a lane session cannot show a display, because it has no card to show it beside' };
+}
+
 function claimRoute(caller: SessionKindFacts): RouteVerdict {
   if (hasOperatorCard(caller)) return ANSWERS;
   return { answers: false, reason: 'a lane session cannot claim files, because a lane works in a throwaway folder no other session edits' };
@@ -201,6 +206,7 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   memory: memoryRoute,
   claim: claimRoute,
   preview: previewRoute,
+  display: displayRoute,
   codemap: codemapRoute,
 });
 

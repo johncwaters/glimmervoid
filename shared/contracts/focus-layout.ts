@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const Pane = z.enum(['terminal', 'board', 'shell']);
+export const Pane = z.enum(['terminal', 'board', 'display', 'shell']);
 
 const SHARE_SUM_TOLERANCE = 0.001;
 

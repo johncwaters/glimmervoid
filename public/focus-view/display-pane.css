@@ -1,0 +1,22 @@
+.display-list { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 10px; overflow-y: auto; scrollbar-gutter: stable; }
+.display-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-dim); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.display-card-title { margin: 0; font-size: var(--type-body); font-weight: 700; color: var(--text-head); }
+.display-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.display-stat { display: flex; flex-direction: column; min-width: 0; }
+.display-stat-value { font-size: var(--type-display); font-weight: 700; color: var(--text-head); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.display-stat-label { font-size: var(--type-meta); color: var(--text-muted); }
+.display-stat-change { font-size: var(--type-meta); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.display-stat-change[data-tone="good"] { color: var(--state-complete); }
+.display-stat-change[data-tone="warn"] { color: var(--state-waiting); }
+.display-stat-change[data-tone="bad"] { color: var(--state-failed); }
+.display-table-scroll { overflow-x: auto; }
+.display-table { width: 100%; border-collapse: collapse; font-size: var(--type-meta); }
+.display-table th { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+.display-table td { padding: 3px 6px; border-bottom: 1px solid var(--border-dim); color: var(--text); }
+.display-table td[data-numeric] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.display-bars { display: flex; flex-direction: column; gap: 4px; }
+.display-bar { display: grid; grid-template-columns: minmax(60px, 30%) 1fr auto; gap: 8px; align-items: center; font-size: var(--type-meta); }
+.display-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.display-bar-track { display: block; width: 100%; height: 10px; }
+.display-bar-fill { fill: var(--accent); }
+.display-bar-value { min-width: 4ch; text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }

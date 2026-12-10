@@ -93,6 +93,15 @@ function answerBody({ values, positionals }: ParsedArguments): Record<string, un
   return { child, ask, answers };
 }
 
+function displayBody({ positionals: [command, argument, ...extra] }: ParsedArguments): Record<string, unknown> | null {
+  if (extra.length > 0) return null;
+  if (command === 'clear') return argument === undefined ? { command } : { command, id: argument };
+  if (command !== 'show') return null;
+  const display = parseJsonOrNull(argument ?? '');
+  if (typeof display !== 'object' || display === null || Array.isArray(display)) return null;
+  return { command, ...display };
+}
+
 function arenaStartBody(specText: string | undefined): Record<string, unknown> | null {
   const spec = parseJsonOrNull(specText ?? '');
   if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return null;
@@ -229,6 +238,7 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
     return { port: /^\d+$/.test(portText) ? Number(portText) : portText };
   },
   checkout: ({ positionals: [repo] }) => (repo ? { repo: checkoutRepoArgument(repo) } : null),
+  display: displayBody,
 };
 
 function checkoutRepoArgument(repo: string): string {

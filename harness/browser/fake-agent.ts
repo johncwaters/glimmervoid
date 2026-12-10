@@ -245,6 +245,17 @@ function osc8Link(url: string, text: string): string {
 
 let isNarrating = false;
 
+const SIGNUPS_TABLE = { kind: 'table', columns: ['day', 'signups'], rows: [['Mon', 120], ['Tue', 98]] };
+const SIGNUPS_BARS = { kind: 'bars', bars: [{ label: 'organic', value: 60 }, { label: 'paid', value: 30 }] };
+const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
+  ['display-post', { command: 'show', id: 'signups', title: 'Signups', blocks: [{ kind: 'stats', stats: [{ label: 'signups', value: 4812, change: '+12%', tone: 'good' }] }, SIGNUPS_TABLE, SIGNUPS_BARS] }],
+  ['display-replace', { command: 'show', id: 'signups', title: 'Signups', blocks: [{ kind: 'stats', stats: [{ label: 'signups', value: 5000 }] }] }],
+  ['display-malformed', { command: 'show', id: 'Bad Id', title: 'Broken', blocks: [{ kind: 'pie' }] }],
+  ['display-post-other', { command: 'show', id: 'errors', title: 'Errors', blocks: [SIGNUPS_BARS] }],
+  ['display-clear-other', { command: 'clear', id: 'errors' }],
+  ['display-clear', { command: 'clear' }],
+]);
+
 function postAgentVerb(verb: string, body: unknown): Promise<void> {
   const agentUrl = new URL(process.env.GLIMMERVOID_AGENT_URL ?? '');
   const agentToken = agentUrl.searchParams.get('t') ?? '';
@@ -396,6 +407,11 @@ function dispatch(command: string, isPasted = false): void {
     appendTranscriptLine({ type: 'user', message: { role: 'user', content: command } });
     postAgentVerb('whiteboard', { sub: 'ask', about: 'src/payments/card.js', question: BOARD_ASK_QUESTION, options: ['Yes, reuse it', 'No, keep them apart'] });
     dispatch('stop');
+    return;
+  }
+  const displayRequest = DISPLAY_REQUEST_BY_COMMAND.get(command);
+  if (displayRequest) {
+    postAgentVerb('display', displayRequest);
     return;
   }
   if (command === 'show-page') {

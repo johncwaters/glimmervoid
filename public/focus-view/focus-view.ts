@@ -29,6 +29,8 @@ import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
 import { mountFocusCenter } from './FocusCenter.tsx';
 import { mountBoardPaneControls } from './BoardPaneControls.tsx';
+import { mountDisplayPane } from './DisplayPane.tsx';
+import { displaysOf, onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
 import type { FocusCenterFacts } from './focus-center-core.ts';
 import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -75,6 +77,9 @@ let cardSlotEl: HTMLElement | null = null;
 let paneLayout: PaneLayout | null = null;
 let pageButtons: ReturnType<typeof createSessionPageButtons> | null = null;
 const areBoardPaneControlsShown = createSyncedSignal(false);
+const displayedSessionId = createSyncedSignal<string | null>(null);
+let displayHiddenSessionIds = new Set<string>();
+const newestPostedAtBySessionId = new Map<string, number>();
 let boardsViewLoad: Promise<BoardsViewModule> | null = null;
 let loadedBoardsView: BoardsViewModule | null = null;
 let shownBoardKey: string | null = null;
@@ -262,6 +267,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: hideFocusedBoard });
+  mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onHide: hideFocusedDisplay });
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();
@@ -437,8 +443,39 @@ function focusedSessionWithShell(): string | null {
 function sessionPanesOf(sessionId: string): Pane[] {
   const boardPanes: Pane[] = splitBoardIdOf(sessionId) ? ['board'] : [];
   const shellPanes: Pane[] = splitShellIdOf(sessionId) ? ['shell'] : [];
-  return ['terminal', ...boardPanes, ...shellPanes];
+  const displayPanes: Pane[] = isDisplayShown(sessionId) ? ['display'] : [];
+  return ['terminal', ...boardPanes, ...displayPanes, ...shellPanes];
 }
+
+function isDisplayShown(sessionId: string): boolean {
+  return displaysOf(sessionId).length > 0 && !displayHiddenSessionIds.has(sessionId);
+}
+
+function hideFocusedDisplay() {
+  const sessionId = getFocusedSessionId();
+  if (!sessionId) return;
+  displayHiddenSessionIds = new Set([...displayHiddenSessionIds, sessionId]);
+  if (activePane === 'display') activePane = 'terminal';
+  refreshFocusRoster();
+  focusSessionInputAfterSettle(sessionUIs.get(sessionId), sessionId);
+}
+
+function noteDisplaysPosted(sessionId: string, newestPostedAt: number | undefined) {
+  const previousNewest = newestPostedAtBySessionId.get(sessionId);
+  if (newestPostedAt === undefined) {
+    newestPostedAtBySessionId.delete(sessionId);
+    return;
+  }
+  newestPostedAtBySessionId.set(sessionId, newestPostedAt);
+  if (previousNewest !== undefined && newestPostedAt <= previousNewest) return;
+  displayHiddenSessionIds = new Set([...displayHiddenSessionIds].filter((hiddenId) => hiddenId !== sessionId));
+}
+
+onSessionDisplaysApplied((message) => {
+  if (message.type === 'session-displays-changed') noteDisplaysPosted(message.id, message.displays[0]?.postedAt);
+  if (message.type === 'session-displays-snapshot') for (const [sessionId, displays] of Object.entries(message.sessions)) noteDisplaysPosted(sessionId, displays[0]?.postedAt);
+  if (active) refreshFocusRoster();
+});
 
 export function toggleShellFocus(): boolean {
   const hostId = focusedSessionWithShell();
@@ -1066,6 +1103,7 @@ function paintBoardPane() {
   }
   const centeredId = getFocusedSessionId();
   const boardId = splitBoardIdOf(centeredId);
+  displayedSessionId.update(centeredId);
   showPanes(centeredId ? sessionPanesOf(centeredId) : ['terminal']);
   if (!centeredId || !boardId) {
     shownBoardKey = null;

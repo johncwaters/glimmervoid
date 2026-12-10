@@ -93,6 +93,7 @@ import { errorMessage } from '../../shared/text.ts';
 import { chooseRefinedSessionName } from '../../session/core/task-title-core.ts';
 import { assetRoot, bundled, examplePacksDir, packageRoot, refuseUnstableSelfLaunches, resolveFnoxPath } from '../runtime-paths.ts';
 import { createTelemetry } from '../telemetry.ts';
+import { createSessionDisplays } from '../session/session-displays.ts';
 import { createSessionPreviews } from '../session/session-previews.ts';
 import { createCodemapService } from '../codemap/codemap-wiring.ts';
 import { createCodemapClient } from '../codemap/codemap-client.ts';
@@ -381,10 +382,12 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     heavyCommandGate.releaseSession(message.id);
     laneAssembly.sessionReview.forgetSession(message.id);
     sessionPreviews.forget(message.id);
+    sessionDisplays.forget(message.id);
     forgetSessionInSavedOrder(message.id);
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const sessionPreviews = createSessionPreviews({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null });
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null });
   const studioRepoPathOf = (sessionId: string): string | null => {
     const visitedIds = new Set<string>();
     let session = getSessionAny(sessionId);
@@ -705,6 +708,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     memoryFilePath: glimmervoidStatePath('memory.json'),
     fileClaims,
     sessionPreviews,
+    sessionDisplays,
     verification,
     codemap,
     boardAsks,
@@ -1194,6 +1198,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     readTracePage: traceWiring?.readTracePage ?? null,
     sessionDocs,
     sessionPreviews,
+    sessionDisplays,
     secrets: secretsBroker,
     testSecretSource,
     githubConnection,

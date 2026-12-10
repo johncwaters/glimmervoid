@@ -21,7 +21,7 @@ const EVERY_PANE: readonly Pane[] = Pane.options;
 const DEFAULT_FOCUS_LAYOUT: FocusLayout = {
   kind: 'split',
   direction: 'column',
-  children: [{ kind: 'split', direction: 'row', children: ['terminal', 'board'], shares: [0.5, 0.5] }, 'shell'],
+  children: [{ kind: 'split', direction: 'row', children: ['terminal', 'board', 'display'], shares: [0.5, 0.25, 0.25] }, 'shell'],
   shares: [0.65, 0.35],
 };
 

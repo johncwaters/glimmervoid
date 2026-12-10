@@ -10,7 +10,7 @@ import type { DropZone, PaneRect, PlacedDivider, PlacedPane } from './pane-layou
 const DIVIDER_KEY_STEP = 0.05;
 const UNEDITABLE_DRAG_TARGETS = 'input, textarea, select, button, [contenteditable="true"]';
 const PANE_DRAG_MIME = 'application/x-glimmervoid-pane';
-const PANE_LABELS: Readonly<Record<Pane, string>> = { terminal: 'Agent pane', board: 'Board pane', shell: 'Terminal pane' };
+const PANE_LABELS: Readonly<Record<Pane, string>> = { terminal: 'Agent pane', board: 'Board pane', display: 'Display pane', shell: 'Terminal pane' };
 const KEY_STEPS: Readonly<Record<string, number>> = { ArrowLeft: -DIVIDER_KEY_STEP, ArrowUp: -DIVIDER_KEY_STEP, ArrowRight: DIVIDER_KEY_STEP, ArrowDown: DIVIDER_KEY_STEP };
 
 interface PaneSlots {
@@ -225,7 +225,7 @@ export function createPaneLayout(): PaneLayout {
         onDrop={(event, paneElement) => dropOn(pane, event, paneElement)}
       />
     );
-    const windowByPane: Readonly<Record<Pane, JSX.Element>> = { terminal: windowOf('terminal'), board: windowOf('board'), shell: windowOf('shell') };
+    const windowByPane: Readonly<Record<Pane, JSX.Element>> = { terminal: windowOf('terminal'), board: windowOf('board'), display: windowOf('display'), shell: windowOf('shell') };
     const resizeTo = (divider: PlacedDivider, shares: number[]): void => {
       layout.update((current) => resizeSplit(current, divider.split, shares));
       flush();

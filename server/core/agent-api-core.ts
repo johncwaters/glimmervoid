@@ -15,6 +15,7 @@ import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
 import { AgentCodemapRequest } from '../../shared/contracts/codemap.ts';
 import { AgentClaimRequest } from '../../shared/contracts/file-claims.ts';
+import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts';
 import { AgentPreviewRequest } from '../../shared/contracts/session-previews.ts';
 import { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { renderOverviewLine } from './cli-spec-core.ts';
@@ -86,6 +87,7 @@ interface AgentRequestByVerb {
   memory: AgentMemoryRequest;
   claim: AgentClaimRequest;
   preview: AgentPreviewRequest;
+  display: AgentDisplayRequest;
   codemap: AgentCodemapRequest;
 }
 
@@ -242,6 +244,7 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   memory: bodyParser(AgentMemoryRequest),
   claim: bodyParser(AgentClaimRequest),
   preview: bodyParser(AgentPreviewRequest),
+  display: bodyParser(AgentDisplayRequest),
   codemap: bodyParser(AgentCodemapRequest),
 });
 
@@ -639,6 +642,13 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     whenToUse: 'Use it after starting a dev server, so the operator can watch the running app beside this session',
     summary: "Show the app this session serves on a local port in the dashboard's Preview page (preview 5173), or close it (preview clear); serve the app under the base path the reply names, since only plain HTTP is forwarded",
     missingArgumentHint: 'this command needs a port, for example "glimmervoid preview 5173" or "glimmervoid preview clear"',
+    isPassthrough: true,
+  },
+  display: {
+    usage: 'display show <json>|clear [id]',
+    whenToUse: 'Use it for a quick look the operator should glance at, such as a few numbers, a small table or a bar chart, instead of a whiteboard',
+    summary: 'Show a small display in the Display pane beside this session in Focus (display show \'{"id":"signups","title":"Signups","blocks":[{"kind":"stats","stats":[{"label":"signups","value":4812,"change":"+12%","tone":"good"}]}]}\'), with blocks of kind stats, table (columns, rows) or bars (bars of label and value); show the same id again to replace it, or remove one (display clear <id>) or all (display clear)',
+    missingArgumentHint: 'this command needs show and a JSON display, or clear, for example "glimmervoid display clear"',
     isPassthrough: true,
   },
   codemap: {

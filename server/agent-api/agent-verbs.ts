@@ -157,7 +157,7 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
 }
 
 function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn, describeMemoryShortfall }: AgentSpawner, wakes: WakeWiring, memory: MemoryStore) {
-  const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, wargames: wargamesRunner, startWargames, startBranch, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionPreviews, verification, codemap, boardAsks } = runtime;
+  const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, wargames: wargamesRunner, startWargames, startBranch, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionPreviews, sessionDisplays, verification, codemap, boardAsks } = runtime;
   const clonesByFolder = createKeyedSerialQueue();
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const branchSpawns = createKeyedSerialQueue();
@@ -753,6 +753,7 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
     },
     preview: (session, request) => (sessionPreviews ? { status: 200, body: sessionPreviews.handle(session.id, request) } : refusal(503, 'previews are not available in this Glimmervoid')),
+    display: (session, request) => (sessionDisplays ? { status: 200, body: sessionDisplays.handle(session.id, request) } : refusal(503, 'displays are not available in this Glimmervoid')),
     memory: async (session, request) => {
       const outcome = await memory.handle({ projectPath: session.path, name: session.name }, request);
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);

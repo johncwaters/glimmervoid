@@ -21,6 +21,7 @@ import type { ReviewPort } from '../review/review-wiring.ts';
 import type { GitWorkspaceInstance } from '../git/git-workspace.ts';
 import type { FileClaims } from '../file-claims.ts';
 import type { VerificationWiring } from '../verification/verification-wiring.ts';
+import type { SessionDisplays } from '../session/session-displays.ts';
 import type { SessionPreviews } from '../session/session-previews.ts';
 import type { CodemapService } from '../codemap/codemap-wiring.ts';
 import type { BranchWiring } from '../board-session/branch-wiring.ts';
@@ -74,6 +75,7 @@ interface AgentApiWiringOptions {
   memoryFilePath?: string | null;
   fileClaims?: Pick<FileClaims, 'handle'> | null;
   sessionPreviews?: Pick<SessionPreviews, 'handle'> | null;
+  sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow'> | null;
   codemap?: Pick<CodemapService, 'handle' | 'listedRepos' | 'mapBoardIdOfRepo'> | null;
   boardAsks?: Pick<BoardAsks, 'ask'> | null;

@@ -68,6 +68,7 @@
 @import "./focus-view/focus-rail.css" layer(components);
 @import "./attention-banner.css" layer(components);
 @import "./focus-view/rail-groups.css" layer(components);
+@import "./focus-view/display-pane.css" layer(components);
 @import "./plan/plan-review.css" layer(components);
 @import "./session-row.css" layer(components);
 @import "./review/review-reader.css" layer(components);

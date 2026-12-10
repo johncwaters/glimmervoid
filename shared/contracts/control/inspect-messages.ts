@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SessionDisplay, SessionDisplaysBySession } from '../session-displays.ts';
 import { SessionPreviewPorts } from '../session-previews.ts';
 import { SessionDoc } from '../session.ts';
 import { TraceRecord } from '../trace.ts';
@@ -37,4 +38,6 @@ export const inspectServerVariants = [
   looseMutatingReply('session-doc-save-result', { requestId, id: sessionId, path: z.string(), ok: z.boolean(), hash: z.string().optional(), conflict: z.boolean().optional(), error: optionalError }),
   looseCollection('session-preview-changed', { id: sessionId, port: z.number().int().min(1).max(65535).nullable() }),
   looseCollection('session-previews-snapshot', { ports: SessionPreviewPorts }),
+  looseCollection('session-displays-changed', { id: sessionId, displays: z.array(SessionDisplay) }),
+  looseCollection('session-displays-snapshot', { sessions: SessionDisplaysBySession }),
 ] as const;
