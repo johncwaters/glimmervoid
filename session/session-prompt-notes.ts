@@ -1,5 +1,5 @@
 import { unrefTimer } from '../shared/timer-deps.ts';
-import { hintFor, promptHintsFor, supervisionLine, toolHookFactsOf } from './core/session-routes.ts';
+import { hintFor, promptHintsFor, SUPERVISION_LINE, toolHookFactsOf } from './core/session-routes.ts';
 import type { CommandHint, HintedCommand, PromptHint } from './core/session-routes.ts';
 import type { AgentCommand } from '../shared/contracts/session.ts';
 
@@ -12,7 +12,7 @@ interface SessionPromptNotesPort {
 
 interface SessionPromptNotes {
   readonly ranCommands: ReadonlySet<string>;
-  armSupervision(canRunHelpCommand: boolean, isEphemeral: boolean, packContextLines: readonly string[]): void;
+  armSupervision(canRunHelpCommand: boolean, packContextLines: readonly string[]): void;
   holdResumePrompt(resumePrompt: string | null): void;
   takeHeldResumePrompt(explicitPrompt: string | null | undefined): string | null;
   armResumeNote(note: string | null): void;
@@ -51,8 +51,8 @@ function createSessionPromptNotes(port: SessionPromptNotesPort): SessionPromptNo
     port.onCommandNote(command, outcome);
   }
 
-  function armSupervision(canRunHelpCommand: boolean, isEphemeral: boolean, packContextLines: readonly string[]): void {
-    pendingSupervisionLine = canRunHelpCommand ? supervisionLine({ canSpawn: !isEphemeral }) : null;
+  function armSupervision(canRunHelpCommand: boolean, packContextLines: readonly string[]): void {
+    pendingSupervisionLine = canRunHelpCommand ? SUPERVISION_LINE : null;
     pendingPackContextLines = packContextLines;
   }
 

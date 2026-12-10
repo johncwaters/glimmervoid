@@ -7,7 +7,7 @@ export {
   permitsHelpCommand,
   promptHintsFor,
   routeAgentNotes,
-  supervisionLine,
+  SUPERVISION_LINE,
   toolHookFactsOf,
 } from '../../server/core/session-routes-core.ts';
 export type { CommandHint, HintedCommand, PromptHint, SessionRoleFacts } from '../../server/core/session-routes-core.ts';

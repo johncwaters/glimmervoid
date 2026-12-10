@@ -5,7 +5,6 @@ import { SUBAGENT_TOOL_NAMES } from '../../shared/subagent-tools.ts';
 import type { AgentNote } from '../../shared/contracts/hooks.ts';
 
 const SUPERVISION_LINE = "Glimmervoid supervises this session. Run glimmervoid --help for the commands it gives you and this session's limits.";
-const SPAWN_LINE = 'glimmervoid spawn starts a supervised session with its own dashboard card the operator can watch, an option beside an in-process subagent.';
 const HELP_COMMAND = 'glimmervoid --help';
 const SHELL_TOOL_RULE = 'Bash';
 const SHELL_PREFIX_RULE = /^Bash\((.+):\*\)$/;
@@ -29,11 +28,6 @@ type RouteVerdict = { answers: true } | { answers: false; reason: string; code?:
 type SessionCommandLimit = SessionLimits['commands'][number];
 
 const ANSWERS: { answers: true } = Object.freeze({ answers: true });
-
-function supervisionLine({ canSpawn = false }: { canSpawn?: boolean }): string {
-  if (!canSpawn) return SUPERVISION_LINE;
-  return `${SUPERVISION_LINE} ${SPAWN_LINE}`;
-}
 
 function coversHelpCommand(permissionRule: unknown): boolean {
   if (typeof permissionRule !== 'string') return false;
@@ -361,7 +355,7 @@ function formatSessionLimits(limits: SessionLimits): string[] {
 const NEXT_PROMPT_FALLBACK = ', or the next UserPromptSubmit where the agent has no tool hook context';
 
 const COMMAND_HINT_TRIGGERS: Readonly<Record<ToolHintedCommand, { carriedBy: string; firesWhen: string }>> = Object.freeze({
-  show: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}, or UserPromptSubmit for a prompt`, firesWhen: 'a tool call names an image, video, HTML or PowerPoint file, or a prompt asks for slides, a talk, an explainer or a report' },
+  show: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}, or UserPromptSubmit for a prompt`, firesWhen: 'a tool call names an image, video, HTML or PowerPoint file, or a prompt asks for slides, a talk, a presentation, a mockup or an artifact' },
   spawn: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'the agent starts an in-process subagent' },
   push: { carriedBy: `PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: 'a git push fails' },
   settings: { carriedBy: `PostToolUse or PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: "a tool call touches Glimmervoid's config.json" },
@@ -370,12 +364,12 @@ const COMMAND_HINT_TRIGGERS: Readonly<Record<ToolHintedCommand, { carriedBy: str
 });
 
 function routeAgentNotes(): AgentNote[] {
-  const startLine: AgentNote = { name: 'Start line', carriedBy: 'UserPromptSubmit', firesWhen: 'the first prompt of a conversation, when the agent may run glimmervoid --help', text: supervisionLine({ canSpawn: true }), isTemplate: false };
+  const startLine: AgentNote = { name: 'Start line', carriedBy: 'UserPromptSubmit', firesWhen: 'the first prompt of a conversation, when the agent may run glimmervoid --help', text: SUPERVISION_LINE, isTemplate: false };
   const commandHints = HINTED_COMMANDS.map((command) => ({ name: `${command} hint`, ...COMMAND_HINT_TRIGGERS[command], text: COMMAND_HINTS[command].text, isTemplate: false }));
   const whiteboardHint: AgentNote = { name: 'whiteboard hint', carriedBy: 'UserPromptSubmit', firesWhen: 'a prompt asks for a graph, diagram or drawing and the session is not connected to a board', text: WHITEBOARD_HINT_TEXT, isTemplate: false };
   return [startLine, ...commandHints, whiteboardHint];
 }
 
 export type { CommandHint, HintedCommand, PromptHint };
-export { routeAgentNotes, supervisionLine, permitsHelpCommand, toolHookFactsOf, hintFor, promptHintsFor, COMMAND_ROUTES, describeSessionLimits, formatSessionLimits, NO_OWN_WORKTREE_REASON };
+export { routeAgentNotes, SUPERVISION_LINE, permitsHelpCommand, toolHookFactsOf, hintFor, promptHintsFor, COMMAND_ROUTES, describeSessionLimits, formatSessionLimits, NO_OWN_WORKTREE_REASON };
 export type { SessionRoleFacts };

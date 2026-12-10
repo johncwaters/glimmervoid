@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents start with less Glimmervoid guidance and hear each rule once.** The instructions every agent loads shrink from about 11,300 to 9,600 characters, the reminder added to each prompt from 177 to 68, and the first-prompt line no longer repeats how to spawn a session; each rule now lives where the agent reads it when it applies, and a test keeps the total from growing back.
 - **Agents show you things in the Display pane instead of building a board.** When an agent shows or explains something at a glance (numbers, results, a finding, how something works) it now composes a view in the Display pane beside its session in Focus, and hands you a Markdown draft to edit there too. Boards are kept for diagrams, plans and files you arrange, such as slides, mockups and screenshots; Studio sessions keep using the Studio board.
 - **The Focus pane minimize buttons now match.** The session rail and the board beside a session use the same button: a panel icon whose arrow points the way the pane folds, the same size, at the edge the pane shares with the terminal. Minimized, the rail's arrow points back out.
 - Show the agent's latest board change moves to Cmd+Option+B (Alt+Shift+B elsewhere), so Cmd+B can minimize the session rail as it hides the side bar in VS Code.

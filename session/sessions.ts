@@ -1961,7 +1961,7 @@ class Session extends EventEmitter {
   }
 
   _armPromptSupervisionLine(): void {
-    this._promptNotes.armSupervision(this._canRunHelpCommand, this.ephemeral, this._launch.promptContextLines());
+    this._promptNotes.armSupervision(this._canRunHelpCommand, this._launch.promptContextLines());
   }
 
   promptContextReply(): PromptContextReply | null {
