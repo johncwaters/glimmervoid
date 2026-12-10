@@ -259,11 +259,35 @@ const SIGNUPS_ELEMENTS = {
   channels: { type: 'bar-chart', bars: [{ label: 'organic', value: 60 }, { label: 'paid', value: 30 }] },
   notes: { type: 'text', text: 'Paid signups dipped after the pricing change.', muted: true },
 };
+const EXPLAIN_ELEMENTS = {
+  main: { type: 'tabs', labels: ['Flow', 'Compare', 'Code', 'Tree', 'Timeline'], children: ['status', 'change', 'snippet', 'layout', 'release'] },
+  status: {
+    type: 'flow',
+    nodes: [
+      { id: 'hook', label: 'Agent hook fires' },
+      { id: 'title', label: 'Title changes' },
+      { id: 'map', label: 'Server maps status', detail: 'detection/ reads the hook or title, never the screen' },
+      { id: 'done', label: 'Done', tone: 'good' },
+      { id: 'waiting', label: 'Waiting', tone: 'warn' },
+      { id: 'failed', label: 'Failed', tone: 'bad' },
+    ],
+    edges: [{ from: 'hook', to: 'map' }, { from: 'title', to: 'map', label: 'fallback', dashed: true }, { from: 'map', to: 'done' }, { from: 'map', to: 'waiting' }, { from: 'map', to: 'failed' }],
+  },
+  change: { type: 'compare', labels: ['Before', 'After'], tones: ['bad', 'good'], children: ['before', 'after'] },
+  before: { type: 'metric', label: 'buttons', value: 10 },
+  after: { type: 'stack', children: ['after-buttons', 'after-callout'] },
+  'after-buttons': { type: 'metric', label: 'buttons', value: 2 },
+  'after-callout': { type: 'callout', title: 'Tools stay on keys', text: 'H V P S E Q', tone: 'good' },
+  snippet: { type: 'code', path: 'public/whiteboard/boards-view.ts', firstLine: 412, code: 'function placeBoardTitle(slot) {\n  if (!slot) {\n    return;\n  }\n}', marks: [{ line: 413, note: 'Boards screen: the island floats' }] },
+  layout: { type: 'tree', nodes: [{ label: 'shared', depth: 0 }, { label: 'contracts', depth: 1 }, { label: 'session-displays.ts', depth: 2, note: 'the catalog', tone: 'good', detail: 'Zod schemas every agent reads' }, { label: 'public', depth: 0 }] },
+  release: { type: 'timeline', events: [{ when: '12:21', label: 'Pushed' }, { when: '12:37', label: 'CI cancelled', tone: 'bad', detail: 'No macOS runner within 15 minutes' }, { when: '13:19', label: 'Published', tone: 'good' }] },
+};
 const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
   ['display-post', { command: 'show', title: 'Signups', root: 'main', elements: SIGNUPS_ELEMENTS }],
   ['display-replace', { command: 'show', title: 'Signups', root: 'total', elements: { total: { type: 'metric', label: 'signups', value: 5000 } } }],
   ['display-malformed', { command: 'show', title: 'Broken', root: 'main', elements: { main: { type: 'stack', children: ['missing'] } } }],
   ['display-clear', { command: 'clear' }],
+  ['display-explain', { command: 'show', title: 'Explain kit', root: 'main', elements: EXPLAIN_ELEMENTS }],
 ]);
 
 function postAgentVerb(verb: string, body: unknown): Promise<void> {

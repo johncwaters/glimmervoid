@@ -13,7 +13,20 @@ const DISPLAY_LIMITS = Object.freeze({
   labelChars: 80,
   cellChars: 200,
   changeChars: 40,
-  textChars: 1000,
+  textChars: 240,
+  detailChars: 200,
+  whenChars: 24,
+  codeChars: 2000,
+  codeLines: 40,
+  codeMarks: 6,
+  treeNodes: 40,
+  treeDepth: 6,
+  timelineEvents: 20,
+  flowNodes: 16,
+  flowEdges: 24,
+  flowNodesPerRank: 4,
+  flowLabelChars: 40,
+  edgeLabelChars: 24,
   viewBytes: 256 * 1024,
   requestBytes: 512 * 1024,
 });
@@ -27,6 +40,19 @@ const DisplayTone = z.enum(['good', 'warn', 'bad', 'neutral']);
 export type DisplayTone = z.infer<typeof DisplayTone>;
 const Children = z.array(ElementId).max(DISPLAY_LIMITS.childrenPerElement).describe('Ids of the child elements, in order');
 const LabeledValue = z.strictObject({ label: DisplayLabel, value: z.number().finite() });
+const DisplayDetail = z.string().min(1).max(DISPLAY_LIMITS.detailChars);
+const FlowNode = z.strictObject({
+  id: ElementId,
+  label: z.string().min(1).max(DISPLAY_LIMITS.flowLabelChars),
+  detail: DisplayDetail.optional(),
+  tone: DisplayTone.optional(),
+});
+const FlowEdge = z.strictObject({
+  from: ElementId,
+  to: ElementId,
+  label: z.string().min(1).max(DISPLAY_LIMITS.edgeLabelChars).optional(),
+  dashed: z.boolean().optional(),
+});
 
 export const DisplayElement = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('stack'), direction: z.enum(['row', 'column']).optional().describe('column (default) stacks children top to bottom, row side by side'), children: Children }),
@@ -34,7 +60,7 @@ export const DisplayElement = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('card'), title: DisplayLabel.optional(), children: Children }),
   z.strictObject({ type: z.literal('tabs'), labels: z.array(DisplayLabel).min(1).max(DISPLAY_LIMITS.tabs).describe('One label per child, in order'), children: Children }),
   z.strictObject({ type: z.literal('heading'), text: DisplayLabel }),
-  z.strictObject({ type: z.literal('text'), text: z.string().min(1).max(DISPLAY_LIMITS.textChars), muted: z.boolean().optional() }),
+  z.strictObject({ type: z.literal('text'), text: z.string().min(1).max(DISPLAY_LIMITS.textChars, `text is a caption of at most ${DISPLAY_LIMITS.textChars} characters; draw the rest as a flow, compare, tree, timeline, table or callout, or leave it in chat`), muted: z.boolean().optional() }),
   z.strictObject({
     type: z.literal('metric'),
     label: DisplayLabel,
@@ -51,6 +77,39 @@ export const DisplayElement = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('bar-chart'), bars: z.array(z.strictObject({ label: DisplayLabel, value: z.number().finite().min(0) })).min(1).max(DISPLAY_LIMITS.bars) }),
   z.strictObject({ type: z.literal('line-chart'), points: z.array(LabeledValue).min(2).max(DISPLAY_LIMITS.points) }),
+  z.strictObject({
+    type: z.literal('compare'),
+    labels: z.array(DisplayLabel).length(2),
+    tones: z.array(DisplayTone).length(2).optional(),
+    children: z.array(ElementId).length(2),
+  }),
+  z.strictObject({
+    type: z.literal('code'),
+    path: DisplayLabel.optional(),
+    firstLine: z.number().int().min(1).optional(),
+    code: z.string().min(1).max(DISPLAY_LIMITS.codeChars).describe(`At most ${DISPLAY_LIMITS.codeLines} lines`),
+    marks: z.array(z.strictObject({ line: z.number().int().min(1), note: DisplayLabel })).max(DISPLAY_LIMITS.codeMarks).optional(),
+  }),
+  z.strictObject({
+    type: z.literal('tree'),
+    nodes: z.array(z.strictObject({
+      label: DisplayLabel,
+      depth: z.number().int().min(0).max(DISPLAY_LIMITS.treeDepth).describe('0 for a root, at most one deeper than the node before'),
+      note: DisplayLabel.optional(),
+      detail: DisplayDetail.optional(),
+      tone: DisplayTone.optional(),
+    })).min(1).max(DISPLAY_LIMITS.treeNodes),
+  }),
+  z.strictObject({
+    type: z.literal('timeline'),
+    events: z.array(z.strictObject({ when: z.string().min(1).max(DISPLAY_LIMITS.whenChars), label: DisplayLabel, detail: DisplayDetail.optional(), tone: DisplayTone.optional() })).min(1).max(DISPLAY_LIMITS.timelineEvents),
+  }),
+  z.strictObject({
+    type: z.literal('flow'),
+    nodes: z.array(FlowNode).min(2).max(DISPLAY_LIMITS.flowNodes).describe(`At most ${DISPLAY_LIMITS.flowNodesPerRank} side by side`),
+    edges: z.array(FlowEdge).min(1).max(DISPLAY_LIMITS.flowEdges).describe('No cycles'),
+  }),
+  z.strictObject({ type: z.literal('callout'), title: DisplayLabel, text: DisplayLabel.optional(), tone: DisplayTone }),
 ]);
 export type DisplayElement = z.infer<typeof DisplayElement>;
 
@@ -58,6 +117,60 @@ const DisplayElements = z.record(ElementId, DisplayElement).describe('Every elem
 
 function childIdsOf(element: DisplayElement): readonly string[] {
   return 'children' in element ? element.children : [];
+}
+
+export function flowRanksOf(nodes: readonly { id: string }[], edges: readonly { from: string; to: string }[]): Map<string, number> | null {
+  const incomingCountById = new Map(nodes.map((node) => [node.id, 0]));
+  for (const edge of edges) incomingCountById.set(edge.to, (incomingCountById.get(edge.to) ?? 0) + 1);
+  const rankById = new Map<string, number>();
+  const ready = nodes.filter((node) => incomingCountById.get(node.id) === 0).map((node) => node.id);
+  for (const nodeId of ready) rankById.set(nodeId, 0);
+  for (let cursor = 0; cursor < ready.length; cursor += 1) {
+    const nodeId = ready[cursor] as string;
+    for (const edge of edges.filter((candidate) => candidate.from === nodeId)) {
+      rankById.set(edge.to, Math.max(rankById.get(edge.to) ?? 0, (rankById.get(nodeId) ?? 0) + 1));
+      const remainingIncoming = (incomingCountById.get(edge.to) ?? 0) - 1;
+      incomingCountById.set(edge.to, remainingIncoming);
+      if (remainingIncoming === 0) ready.push(edge.to);
+    }
+  }
+  return ready.length === nodes.length ? rankById : null;
+}
+
+function flowProblems(elementId: string, element: Extract<DisplayElement, { type: 'flow' }>): string[] {
+  const nodeIds = new Set(element.nodes.map((node) => node.id));
+  if (nodeIds.size !== element.nodes.length) return [`flow ${elementId} repeats a node id`];
+  const strayEdges = element.edges.filter((edge) => !nodeIds.has(edge.from) || !nodeIds.has(edge.to));
+  if (strayEdges.length > 0) return strayEdges.map((edge) => `flow ${elementId} has an arrow ${edge.from} to ${edge.to} naming a node it does not have`);
+  const rankById = flowRanksOf(element.nodes, element.edges);
+  if (rankById === null) return [`flow ${elementId} has a cycle; a flow reads top to bottom, so draw a loop on the whiteboard`];
+  const nodeCountByRank = new Map<number, number>();
+  for (const rank of rankById.values()) nodeCountByRank.set(rank, (nodeCountByRank.get(rank) ?? 0) + 1);
+  const widestRankCount = Math.max(...nodeCountByRank.values());
+  if (widestRankCount > DISPLAY_LIMITS.flowNodesPerRank) return [`flow ${elementId} puts ${widestRankCount} boxes side by side; at most ${DISPLAY_LIMITS.flowNodesPerRank} fit, so group them or use a table`];
+  return [];
+}
+
+function elementShapeProblems(elementId: string, element: DisplayElement): string[] {
+  if (element.type === 'flow') return flowProblems(elementId, element);
+  if (element.type === 'code') {
+    const lineCount = element.code.split('\n').length;
+    if (lineCount > DISPLAY_LIMITS.codeLines) return [`code ${elementId} has ${lineCount} lines; show at most ${DISPLAY_LIMITS.codeLines}, the lines that matter`];
+    const firstLine = element.firstLine ?? 1;
+    const outsideMarks = (element.marks ?? []).filter((mark) => mark.line < firstLine || mark.line >= firstLine + lineCount);
+    const markedLines = (element.marks ?? []).map((mark) => mark.line);
+    const repeatedLines = markedLines.filter((line, index) => markedLines.indexOf(line) !== index);
+    return [
+      ...outsideMarks.map((mark) => `code ${elementId} marks line ${mark.line}, outside its lines ${firstLine} to ${firstLine + lineCount - 1}`),
+      ...repeatedLines.map((line) => `code ${elementId} marks line ${line} twice; give each line one note`),
+    ];
+  }
+  if (element.type === 'tree') {
+    if (element.nodes[0]?.depth !== 0) return [`tree ${elementId} starts at depth ${element.nodes[0]?.depth}; its first node is a root at depth 0`];
+    const jumpIndex = element.nodes.findIndex((node, index) => index > 0 && node.depth > (element.nodes[index - 1]?.depth ?? 0) + 1);
+    return jumpIndex === -1 ? [] : [`tree ${elementId} node ${jumpIndex} jumps more than one level deeper than the node before it`];
+  }
+  return [];
 }
 
 function displayTreeProblems(root: string, elements: Readonly<Record<string, DisplayElement>>): string[] {
@@ -71,6 +184,7 @@ function displayTreeProblems(root: string, elements: Readonly<Record<string, Dis
   for (const [elementId, element] of Object.entries(elements)) {
     if (element.type === 'tabs' && element.labels.length !== element.children.length) problems.push(`tabs ${elementId} has ${element.labels.length} labels for ${element.children.length} children`);
     if (element.type === 'table' && element.rows.some((row) => row.length > element.columns.length)) problems.push(`table ${elementId} has a row with more cells than its ${element.columns.length} columns`);
+    problems.push(...elementShapeProblems(elementId, element));
     for (const childId of childIdsOf(element)) {
       if (!Object.hasOwn(elements, childId)) problems.push(`${elementId} names child ${childId}, which is not in elements`);
       if (childId === root) problems.push(`${elementId} names the root ${root} as a child`);

@@ -53,6 +53,49 @@ async function verifyComposedView(page: Page): Promise<void> {
   assert.equal(await view.locator('.display-bar').count(), 0, 'switching tabs swaps the panel');
 }
 
+async function verifyExplainElements(page: Page, shotPrefix: string): Promise<void> {
+  await sendAgentCommand(page, 'display-explain');
+  const view = page.locator(`${DISPLAY_PANE} .display-view[aria-label="Explain kit"]`);
+  await view.waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await view.locator('.display-flow-node').count(), 6, 'the flow draws every box');
+  assert.equal(await view.locator('.display-flow-edge').count(), 5, 'the flow draws every arrow');
+  const nodeTops = await view.locator('.display-flow-node').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+  assert.equal(new Set(nodeTops).size, 3, 'the flow lays its boxes out in three rows');
+  const flowDetail = view.locator('.display-flow-detail');
+  assert.equal(await flowDetail.isVisible(), false, 'a flow detail stays hidden until its box is clicked');
+  await view.getByRole('button', { name: 'Server maps status' }).click();
+  await flowDetail.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  assert.equal(await view.getByRole('button', { name: 'Server maps status' }).getAttribute('aria-expanded'), 'true', 'the clicked box reads as open');
+  await page.screenshot({ path: `${shotPrefix}--explain-flow.png` });
+  await view.getByRole('button', { name: 'Server maps status' }).click();
+  await flowDetail.waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
+  await view.getByRole('tab', { name: 'Compare' }).click();
+  await view.locator('.display-compare').waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.deepEqual(await view.locator('.display-compare-side').evaluateAll((sides) => sides.map((side) => side.getAttribute('data-tone'))), ['bad', 'good'], 'compare shows two toned sides');
+  assert.equal(await view.locator('.display-callout[data-tone="good"] .display-callout-title').textContent(), 'Tools stay on keys', 'a callout sits inside the after side');
+  await page.screenshot({ path: `${shotPrefix}--explain-compare.png` });
+  await view.getByRole('tab', { name: 'Code' }).click();
+  const markedRow = view.locator('.display-code-row[data-marked]');
+  await markedRow.waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await markedRow.locator('.display-code-number').textContent(), '413', 'the marked line keeps its file line number');
+  assert.equal(await view.locator('.display-code-note').textContent(), '1Boards screen: the island floats', 'the note carries the pin of its mark');
+  await page.screenshot({ path: `${shotPrefix}--explain-code.png` });
+  await view.getByRole('tab', { name: 'Tree' }).click();
+  await view.locator('.display-tree').waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await view.locator('.display-tree > .display-tree-item').count(), 2, 'the tree has its two roots');
+  assert.equal(await view.locator('.display-tree-children .display-tree-children .display-tree-label').textContent(), 'session-displays.ts', 'depth nests the file two levels down');
+  const treeDetail = view.locator('.display-tree .display-detail-text');
+  assert.equal(await treeDetail.isVisible(), false, 'a tree detail stays hidden until opened');
+  await view.locator('.display-tree .display-detail-summary').click();
+  await treeDetail.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}--explain-tree.png` });
+  await view.getByRole('tab', { name: 'Timeline' }).click();
+  await view.locator('.display-timeline').waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.deepEqual(await view.locator('.display-timeline-event').evaluateAll((events) => events.map((event) => event.getAttribute('data-tone'))), ['neutral', 'bad', 'good'], 'each event keeps its tone');
+  assert.equal(await view.locator('.display-timeline .display-detail-text').isVisible(), false, 'an event detail stays hidden until opened');
+  await page.screenshot({ path: `${shotPrefix}--explain-timeline.png` });
+}
+
 async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
   const editor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
   const notesPath = path.join(projectDirectory, 'display-notes.md');
@@ -190,9 +233,10 @@ export async function verifyDisplayPane({ page, sessionId, projectDirectory, sho
 
   await sendAgentCommand(page, 'display-post');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  await verifyExplainElements(page, shotPrefix);
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a flow drawn as rows of boxes and arrows, compare, callout, code, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }

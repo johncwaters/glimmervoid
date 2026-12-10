@@ -1,5 +1,6 @@
 import type { SessionDoc } from '#shared/contracts/session.ts';
-import type { DisplayTone, SessionDisplay } from '#shared/contracts/session-displays.ts';
+import type { DisplayElement, DisplayTone, SessionDisplay } from '#shared/contracts/session-displays.ts';
+import { flowRanksOf } from '#shared/contracts/session-displays.ts';
 
 type DisplayPaneItem =
   | { kind: 'display'; key: string; at: number; display: SessionDisplay }
@@ -61,4 +62,93 @@ export function displayOfItem(item: DisplayPaneItem): SessionDisplay | undefined
 
 export function docOfItem(item: DisplayPaneItem): SessionDoc | undefined {
   return item.kind === 'doc' ? item.doc : undefined;
+}
+
+interface CodeRow {
+  lineNumber: number;
+  text: string;
+  pinNumber: number | null;
+}
+
+export function codeRowsOf(code: string, firstLine: number | undefined, markedLines: readonly number[]): CodeRow[] {
+  const startLine = firstLine ?? 1;
+  return code.split('\n').map((text, index) => {
+    const lineNumber = startLine + index;
+    const markIndex = markedLines.indexOf(lineNumber);
+    return { lineNumber, text, pinNumber: markIndex === -1 ? null : markIndex + 1 };
+  });
+}
+
+export interface TreeBranch<Node> {
+  node: Node;
+  children: TreeBranch<Node>[];
+}
+
+export function treeBranchesOf<Node extends { depth: number }>(nodes: readonly Node[]): TreeBranch<Node>[] {
+  const roots: TreeBranch<Node>[] = [];
+  const openBranches: TreeBranch<Node>[] = [];
+  for (const node of nodes) {
+    const branch: TreeBranch<Node> = { node, children: [] };
+    openBranches.length = Math.min(openBranches.length, node.depth);
+    (openBranches[node.depth - 1]?.children ?? roots).push(branch);
+    openBranches[node.depth] = branch;
+  }
+  return roots;
+}
+
+export const FLOW_NODE_HEIGHT = 44;
+const FLOW_ROW_PITCH = 96;
+const FLOW_MAX_NODE_WIDTH_PERCENT = 46;
+const FLOW_NODE_GAP_PERCENT = 4;
+
+type FlowElement = Extract<DisplayElement, { type: 'flow' }>;
+type FlowNode = FlowElement['nodes'][number];
+
+interface FlowNodePlace {
+  node: FlowNode;
+  centerPercent: number;
+  widthPercent: number;
+  top: number;
+}
+
+interface FlowEdgePlace {
+  fromPercent: number;
+  fromTop: number;
+  toPercent: number;
+  toTop: number;
+  label: string | undefined;
+  isDashed: boolean;
+}
+
+interface FlowLayout {
+  nodes: FlowNodePlace[];
+  edges: FlowEdgePlace[];
+  height: number;
+}
+
+export function flowLayoutOf(flow: FlowElement): FlowLayout {
+  const rankById = flowRanksOf(flow.nodes, flow.edges) ?? new Map<string, number>();
+  const nodesByRank = new Map<number, FlowNode[]>();
+  for (const node of flow.nodes) {
+    const rank = rankById.get(node.id) ?? 0;
+    nodesByRank.set(rank, [...(nodesByRank.get(rank) ?? []), node]);
+  }
+  const placeById = new Map<string, FlowNodePlace>();
+  for (const [rank, rankNodes] of nodesByRank) {
+    for (const [index, node] of rankNodes.entries()) {
+      placeById.set(node.id, { node, centerPercent: ((index + 0.5) / rankNodes.length) * 100, widthPercent: Math.min(FLOW_MAX_NODE_WIDTH_PERCENT, 100 / rankNodes.length - FLOW_NODE_GAP_PERCENT), top: rank * FLOW_ROW_PITCH });
+    }
+  }
+  const deepestRank = Math.max(...nodesByRank.keys());
+  const edges = flow.edges.flatMap((edge): FlowEdgePlace[] => {
+    const from = placeById.get(edge.from);
+    const to = placeById.get(edge.to);
+    if (!from || !to) return [];
+    return [{ fromPercent: from.centerPercent, fromTop: from.top + FLOW_NODE_HEIGHT, toPercent: to.centerPercent, toTop: to.top, label: edge.label, isDashed: edge.dashed === true }];
+  });
+  return {
+    nodes: flow.nodes.flatMap((node) => placeById.get(node.id) ?? []),
+    edges,
+    height: deepestRank * FLOW_ROW_PITCH + FLOW_NODE_HEIGHT,
+  };
 }

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Agents explain with pictures in the Display pane.** Besides numbers, tables and charts, an agent can now show a before and after side by side, a code excerpt with its key lines marked and a note for each, a folder or module tree drawn with guide lines, a timeline of what happened when, and a colored callout for the one thing that matters. A dot marks a tree node or event with more to say; click it to read the rest.
+
 ### Fixed
 
 - **Opening a session in Focus no longer reflows its terminal.** Switching to a session whose board, Display or shell panes differ from the last one's used to size its terminal for the old layout first and then snap to the right width, and the session you left lost two rows and reflowed again when you came back. The terminal now opens at its final size.

@@ -9,10 +9,12 @@ import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button } from '../ui/Button.tsx';
 import { Meter } from '../ui/Meter.tsx';
+import { Pressable } from '../ui/Pressable.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
 import { Tag } from '../ui/Tag.tsx';
 import { mountIsland } from '../ui/island.ts';
-import { LINE_CHART_HEIGHT, LINE_CHART_WIDTH, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf } from './display-pane-core.ts';
+import type { TreeBranch } from './display-pane-core.ts';
+import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -117,6 +119,137 @@ function LineChartView(props: { element: ElementOf<'line-chart'> }): JSX.Element
   );
 }
 
+type TreeNode = ElementOf<'tree'>['nodes'][number];
+
+function CompareView(props: { elements: ElementsById; element: ElementOf<'compare'> }): JSX.Element {
+  return (
+    <div class="display-compare">
+      <For each={props.element.children}>
+        {(childId, sideIndex) => (
+          <section class="display-compare-side" data-tone={props.element.tones?.[sideIndex()] ?? 'neutral'} aria-label={props.element.labels[sideIndex()]}>
+            <h4 class="display-compare-label">{props.element.labels[sideIndex()]}</h4>
+            <ElementView elements={props.elements} elementId={childId} />
+          </section>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function CodeView(props: { element: ElementOf<'code'> }): JSX.Element {
+  const marks = () => props.element.marks ?? [];
+  const rows = () => codeRowsOf(props.element.code, props.element.firstLine, marks().map((mark) => mark.line));
+  return (
+    <figure class="display-code">
+      <figcaption class="display-code-path" hidden={props.element.path === undefined}>{props.element.path ?? ''}</figcaption>
+      <div class="display-code-well">
+        <For each={rows()}>
+          {(row) => (
+            <div class="display-code-row" data-marked={row.pinNumber === null ? undefined : ''}>
+              <span class="display-code-number">{row.lineNumber}</span>
+              <code class="display-code-text">{row.text}<span class="display-code-pin" hidden={row.pinNumber === null}>{row.pinNumber ?? ''}</span></code>
+            </div>
+          )}
+        </For>
+      </div>
+      <ol class="display-code-notes" hidden={marks().length === 0}>
+        <For each={marks()}>{(mark, markIndex) => <li class="display-code-note"><span class="display-code-pin">{markIndex() + 1}</span><span>{mark.note}</span></li>}</For>
+      </ol>
+    </figure>
+  );
+}
+
+function DetailDisclosure(props: { detail: string | undefined; children: JSX.Element }): JSX.Element {
+  return (
+    <Switch fallback={props.children}>
+      <Match when={props.detail}>
+        {(detail) => (
+          <details class="display-detail">
+            <summary class="display-detail-summary">{props.children}</summary>
+            <p class="display-detail-text">{detail()}</p>
+          </details>
+        )}
+      </Match>
+    </Switch>
+  );
+}
+
+function TreeBranches(props: { branches: readonly TreeBranch<TreeNode>[] }): JSX.Element {
+  return (
+    <For each={props.branches}>
+      {(branch) => (
+        <li class="display-tree-item">
+          <DetailDisclosure detail={branch.node.detail}>
+            <span class="display-tree-node" data-tone={branch.node.tone ?? 'neutral'} data-branch={branch.children.length > 0 ? '' : undefined}>
+              <span class="display-tree-label">{branch.node.label}</span>
+              <span class="display-tree-note" hidden={branch.node.note === undefined}>{branch.node.note ?? ''}</span>
+            </span>
+          </DetailDisclosure>
+          <ul class="display-tree-children" hidden={branch.children.length === 0}><TreeBranches branches={branch.children} /></ul>
+        </li>
+      )}
+    </For>
+  );
+}
+
+function TimelineView(props: { element: ElementOf<'timeline'> }): JSX.Element {
+  return (
+    <ol class="display-timeline">
+      <For each={props.element.events}>
+        {(event) => (
+          <li class="display-timeline-event" data-tone={event.tone ?? 'neutral'}>
+            <span class="display-timeline-when">{event.when}</span>
+            <span class="display-timeline-dot" aria-hidden="true" />
+            <DetailDisclosure detail={event.detail}><span class="display-timeline-label">{event.label}</span></DetailDisclosure>
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+}
+
+function FlowView(props: { elementId: string; element: ElementOf<'flow'> }): JSX.Element {
+  const [openNodeId, setOpenNodeId] = createSignal<string | null>(null);
+  const layout = () => flowLayoutOf(props.element);
+  const arrowId = () => `display-flow-arrow-${props.elementId}`;
+  const openNode = () => props.element.nodes.find((node) => node.id === openNodeId() && node.detail !== undefined);
+  const toggleNode = (nodeId: string): void => {
+    setOpenNodeId(openNodeId() === nodeId ? null : nodeId);
+  };
+  return (
+    <figure class="display-flow">
+      <svg class="display-flow-graph" aria-label={props.element.nodes.map((node) => node.label).join(', ')} width="100%" height={layout().height}>
+        <defs>
+          <marker id={arrowId()} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="display-flow-arrowhead" d="M0 0L10 5L0 10z" />
+          </marker>
+        </defs>
+        <For each={layout().edges}>
+          {(edge) => <line class="display-flow-edge" data-dashed={edge.isDashed ? '' : undefined} x1={`${edge.fromPercent}%`} y1={edge.fromTop} x2={`${edge.toPercent}%`} y2={edge.toTop} marker-end={`url(#${arrowId()})`} />}
+        </For>
+        <For each={layout().edges.filter((edge) => edge.label !== undefined)}>
+          {(edge) => <text class="display-flow-edge-label" x={`${(edge.fromPercent + edge.toPercent) / 2}%`} y={(edge.fromTop + edge.toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge.label}</text>}
+        </For>
+        <For each={layout().nodes}>
+          {(place) => (
+            <foreignObject x={`${place.centerPercent - place.widthPercent / 2}%`} y={place.top} width={`${place.widthPercent}%`} height={FLOW_NODE_HEIGHT}>
+              <Switch fallback={<span class="display-flow-node" data-tone={place.node.tone ?? 'neutral'}><span class="display-flow-node-label">{place.node.label}</span></span>}>
+                <Match when={place.node.detail !== undefined}>
+                  <Pressable class="display-flow-node" data-tone={place.node.tone ?? 'neutral'} data-has-detail="" aria-expanded={openNodeId() === place.node.id ? 'true' : 'false'} onClick={() => toggleNode(place.node.id)}><span class="display-flow-node-label">{place.node.label}</span></Pressable>
+                </Match>
+              </Switch>
+            </foreignObject>
+          )}
+        </For>
+      </svg>
+      <figcaption class="display-flow-detail" hidden={openNode() === undefined}>
+        <span class="display-flow-detail-label">{openNode()?.label ?? ''}</span>
+        <span class="display-flow-detail-text">{openNode()?.detail ?? ''}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
 function ElementView(props: { elements: ElementsById; elementId: string }): JSX.Element {
   const element = () => props.elements[props.elementId];
   const ofType = <Type extends DisplayElement['type']>(type: Type): ElementOf<Type> | undefined => (element()?.type === type ? element() as ElementOf<Type> : undefined);
@@ -157,6 +290,20 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
       <Match when={ofType('table')}>{(table) => <TableView element={table()} />}</Match>
       <Match when={ofType('bar-chart')}>{(barChart) => <BarChartView element={barChart()} />}</Match>
       <Match when={ofType('line-chart')}>{(lineChart) => <LineChartView element={lineChart()} />}</Match>
+      <Match when={ofType('flow')}>{(flow) => <FlowView elementId={props.elementId} element={flow()} />}</Match>
+      <Match when={ofType('compare')}>{(compare) => <CompareView elements={props.elements} element={compare()} />}</Match>
+      <Match when={ofType('code')}>{(code) => <CodeView element={code()} />}</Match>
+      <Match when={ofType('tree')}>{(tree) => <ul class="display-tree"><TreeBranches branches={treeBranchesOf(tree().nodes)} /></ul>}</Match>
+      <Match when={ofType('timeline')}>{(timeline) => <TimelineView element={timeline()} />}</Match>
+      <Match when={ofType('callout')}>
+        {(callout) => (
+          <aside class="display-callout" data-tone={callout().tone}>
+            <span class="display-callout-icon" aria-hidden="true" />
+            <span class="display-callout-title">{callout().title}</span>
+            <span class="display-callout-text" hidden={callout().text === undefined}>{callout().text ?? ''}</span>
+          </aside>
+        )}
+      </Match>
     </Switch>
   );
 }
