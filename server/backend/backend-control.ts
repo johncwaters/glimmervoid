@@ -128,7 +128,7 @@ interface BackendControlDependencies {
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs: SessionDocsPort;
   sessionPreviews?: { snapshotMessage: () => Record<string, unknown> } | null;
-  sessionDisplays?: { snapshotMessage: () => Record<string, unknown> } | null;
+  sessionDisplays?: { snapshotMessage: () => Record<string, unknown>; close: (sessionId: string, shownAt: number) => void } | null;
   secrets: SecretsBroker;
   testSecretSource: (lookIn: string) => Promise<SecretSourceTestResult>;
   githubConnection: (action: GithubConnectionAction) => Promise<GithubConnection | null>;
@@ -231,6 +231,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     getSessionMeters: () => usage.getSessionMeterMessages(),
     readTracePage: dependencies.readTracePage,
     sessionDocs: dependencies.sessionDocs,
+    sessionDisplays: dependencies.sessionDisplays ?? null,
     secrets: dependencies.secrets,
     testSecretSource: dependencies.testSecretSource,
     githubConnection: dependencies.githubConnection,

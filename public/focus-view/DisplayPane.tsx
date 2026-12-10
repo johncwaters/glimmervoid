@@ -4,9 +4,9 @@ import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-d
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import type { DocPaneHost } from '../doc-editor/doc-editor.ts';
 import { openDocEditor } from '../doc-editor/doc-editor.ts';
-import { displayOf } from '../state/collections/session-displays.ts';
+import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
-import { HIDE_PANE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button } from '../ui/Button.tsx';
 import { Meter } from '../ui/Meter.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
@@ -24,7 +24,7 @@ interface DisplayPaneSlots {
 }
 
 interface DisplayPaneActions {
-  onHide: () => void;
+  onClose: () => void;
 }
 
 function ChildViews(props: { elements: ElementsById; childIds: readonly string[] }): JSX.Element {
@@ -183,7 +183,7 @@ function DocCard(props: { doc: SessionDoc; onEdit: (docPath: string) => void }):
 function DisplayPaneContent(props: { sessionId: string | null; onEditDoc: (docPath: string) => void }): JSX.Element {
   const paneItems = () => {
     if (props.sessionId === null) return [];
-    const paneItem = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId));
+    const paneItem = paneItemOf(displayOf(props.sessionId), sessionDocsOf(props.sessionId), displayClosedAtOf(props.sessionId));
     return paneItem === null ? [] : [paneItem];
   };
   return (
@@ -264,7 +264,7 @@ export function mountDisplayPane(slots: DisplayPaneSlots, readSessionId: () => s
     });
   };
   slots.titleSlot.textContent = 'Display';
-  mountIsland(slots.trailSlot, () => <Button variant="icon" size="small" label="Hide display" icon={createLineIcon(HIDE_PANE_ICON_PATH, '1.5')} action="hide-session-display" onClick={() => closeDocEditorThen(actions.onHide)} />);
+  mountIsland(slots.trailSlot, () => <Button variant="icon" size="small" label="Close display" icon={createLineIcon(CLOSE_ICON_PATH, '1.5')} action="close-session-display" onClick={() => closeDocEditorThen(actions.onClose)} />);
   mountIsland(slots.body, () => <DisplayPaneContent sessionId={readSessionId()} onEditDoc={editDoc} />);
   return { closeDocEditor: () => closeDocEditorThen(() => {}) };
 }

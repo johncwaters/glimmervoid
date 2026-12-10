@@ -30,9 +30,10 @@ import { mountFocusRail } from './FocusRail.tsx';
 import { mountFocusCenter } from './FocusCenter.tsx';
 import { mountBoardPaneControls } from './BoardPaneControls.tsx';
 import { mountDisplayPane } from './DisplayPane.tsx';
-import { displayOf, onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
+import { displayClosedAtOf, displayOf, onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
+import sessionDisplayCloseAction from '../state/actions/session-display-close.ts';
 import { onSessionDocsApplied, sessionDocsOf } from '../state/collections/session-docs.ts';
-import { newestItemAtOf } from './display-pane-core.ts';
+import { paneItemOf } from './display-pane-core.ts';
 import type { FocusCenterFacts } from './focus-center-core.ts';
 import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -43,7 +44,6 @@ import { reportToServerLog } from '../control-ws.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { onSettingsPayloadChanged, patchSettingsPayload, settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
-import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { isCodeMapBoardTitle } from '#shared/contracts/control/board-session-messages.ts';
 import { beginPendingBoardDelete, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest, undoPendingBoardDelete } from '../whiteboard/board-store.ts';
 import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
@@ -81,9 +81,7 @@ let paneLayout: PaneLayout | null = null;
 let pageButtons: ReturnType<typeof createSessionPageButtons> | null = null;
 const areBoardPaneControlsShown = createSyncedSignal(false);
 const displayedSessionId = createSyncedSignal<string | null>(null);
-let displayHiddenSessionIds = new Set<string>();
 let closeDisplayDocEditor = () => {};
-const newestItemAtBySessionId = new Map<string, number>();
 let boardsViewLoad: Promise<BoardsViewModule> | null = null;
 let loadedBoardsView: BoardsViewModule | null = null;
 let shownBoardKey: string | null = null;
@@ -273,7 +271,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
   mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: hideFocusedBoard });
-  closeDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onHide: hideFocusedDisplay }).closeDocEditor;
+  closeDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).closeDocEditor;
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
     if (active) refreshFocusRoster();
@@ -453,34 +451,25 @@ function sessionPanesOf(sessionId: string): Pane[] {
   return ['terminal', ...boardPanes, ...displayPanes, ...shellPanes];
 }
 
-function isDisplayShown(sessionId: string): boolean {
-  return newestItemAtOf(displayOf(sessionId), sessionDocsOf(sessionId)) !== undefined && !displayHiddenSessionIds.has(sessionId);
+function shownDisplayItemOf(sessionId: string) {
+  return paneItemOf(displayOf(sessionId), sessionDocsOf(sessionId), displayClosedAtOf(sessionId));
 }
 
-function hideFocusedDisplay() {
+function isDisplayShown(sessionId: string): boolean {
+  return shownDisplayItemOf(sessionId) !== null;
+}
+
+function closeFocusedDisplay() {
   const sessionId = getFocusedSessionId();
   if (!sessionId) return;
-  displayHiddenSessionIds = new Set([...displayHiddenSessionIds, sessionId]);
+  const shownItem = shownDisplayItemOf(sessionId);
+  if (shownItem) void sessionDisplayCloseAction({ sessionId, shownAt: shownItem.at });
   if (activePane === 'display') activePane = 'terminal';
   refreshFocusRoster();
   focusSessionInputAfterSettle(sessionUIs.get(sessionId), sessionId);
 }
 
-function noteDisplayItemsChanged(sessionId: string) {
-  const previousNewest = newestItemAtBySessionId.get(sessionId);
-  const newestItemAt = newestItemAtOf(displayOf(sessionId), sessionDocsOf(sessionId));
-  if (newestItemAt === undefined) {
-    newestItemAtBySessionId.delete(sessionId);
-    return;
-  }
-  newestItemAtBySessionId.set(sessionId, newestItemAt);
-  if (previousNewest !== undefined && newestItemAt <= previousNewest) return;
-  displayHiddenSessionIds = new Set([...displayHiddenSessionIds].filter((hiddenId) => hiddenId !== sessionId));
-}
-
-function noteDisplayMessage(message: ServerMessage) {
-  if (message.type === 'session-displays-changed' || message.type === 'session-docs-changed') noteDisplayItemsChanged(message.id);
-  if (message.type === 'session-displays-snapshot' || message.type === 'session-docs-snapshot') for (const sessionId of Object.keys(message.sessions)) noteDisplayItemsChanged(sessionId);
+function noteDisplayMessage() {
   if (active) refreshFocusRoster();
 }
 

@@ -8,7 +8,7 @@ import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from
 
 function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps): ControlHandlerGroup {
   const { findSession, replyApplied } = context;
-  const { readTracePage = null, sessionDocs = null } = deps;
+  const { readTracePage = null, sessionDocs = null, sessionDisplays = null } = deps;
 
   const handlers = {
     'debug-state': (msg: ClientMessageOf<'debug-state'>, ws: ControlSocket) => {
@@ -76,6 +76,15 @@ function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps
         replyApplied(ws, message, 'session-doc-open-result', { ...basePayload, ok: false, error: `Open failed: ${errorMessage(error)}` });
       }
     },
+    'session-display-close': (message: ClientMessageOf<'session-display-close'>, ws: ControlSocket) => {
+      const session = findSession(message);
+      if (!sessionDisplays || !session) {
+        replyApplied(ws, message, 'session-display-close-result', { id: message.id, ok: false, error: 'Session not found' });
+        return;
+      }
+      sessionDisplays.close(session.id, message.shownAt);
+      replyApplied(ws, message, 'session-display-close-result', { id: session.id, ok: true });
+    },
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {
@@ -83,6 +92,7 @@ function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps
     'session-doc-asset-read': (msg, requestId, message) => ({ type: 'session-doc-asset-response', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', src: typeof msg?.src === 'string' ? msg.src : '', ok: false, error: message }),
     'session-doc-open': (msg, requestId, message) => ({ type: 'session-doc-open-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
     'session-doc-save': (msg, requestId, message) => ({ type: 'session-doc-save-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
+    'session-display-close': (msg, requestId, message) => ({ type: 'session-display-close-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
   return { handlers, invalidReplies, genericErrorTypes: ['debug-state', 'session-trace'] };

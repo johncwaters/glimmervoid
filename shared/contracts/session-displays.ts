@@ -117,6 +117,9 @@ export type AgentDisplayReply = z.infer<typeof AgentDisplayReply>;
 export const SessionDisplay = z.strictObject({ ...DISPLAY_TREE_SHAPE, postedAt: z.number().finite() }).superRefine(refineTree);
 export type SessionDisplay = z.infer<typeof SessionDisplay>;
 
-export const SessionDisplaysBySession = z.record(z.string(), SessionDisplay);
+export const SessionDisplayState = z.strictObject({ display: SessionDisplay.nullable(), closedAt: z.number().finite().nullable() });
+export type SessionDisplayState = z.infer<typeof SessionDisplayState>;
+
+export const SessionDisplaysBySession = z.record(z.string(), SessionDisplayState);
 
 export const DISPLAY_FIELD_SCHEMAS = Object.freeze(DISPLAY_TREE_SHAPE);

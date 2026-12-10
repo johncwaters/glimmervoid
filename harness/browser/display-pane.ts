@@ -70,14 +70,14 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
   await page.keyboard.press('Escape');
   await editor.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
   await page.locator(`${DISPLAY_PANE} .display-doc`).waitFor();
-  await editDocThenHide(page, ' Typed before hiding.');
-  await pollFor('hiding mid-edit saves the typed text first', PANE_TIMEOUT_MS, async () => (fs.readFileSync(notesPath, 'utf8').includes('Typed before hiding.') ? true : null));
+  await editDocThenClose(page, ' Typed before closing.');
+  await pollFor('closing mid-edit saves the typed text first', PANE_TIMEOUT_MS, async () => (fs.readFileSync(notesPath, 'utf8').includes('Typed before closing.') ? true : null));
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await sendAgentCommand(page, 'doc-surface');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  await editDocThenHide(page, ' Lost to a rewrite.', () => fs.writeFileSync(notesPath, '# Rewritten by the agent\n'));
+  await editDocThenClose(page, ' Lost to a rewrite.', () => fs.writeFileSync(notesPath, '# Rewritten by the agent\n'));
   await page.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: PANE_TIMEOUT_MS });
-  assert.equal(await editor.count(), 1, 'a save that fails on hide keeps the editor open behind the discard question');
+  assert.equal(await editor.count(), 1, 'a save that fails on close keeps the editor open behind the discard question');
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await page.locator('#header-error-notice').getByRole('button', { name: 'Dismiss' }).click();
@@ -85,14 +85,14 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
 }
 
-async function editDocThenHide(page: Page, typedText: string, beforeHide: () => void = () => {}): Promise<void> {
+async function editDocThenClose(page: Page, typedText: string, beforeClose: () => void = () => {}): Promise<void> {
   await page.locator(`${DISPLAY_PANE} [data-action="edit-session-doc"]`).click();
   const editor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
   await editor.locator('.doc-markup-paper .doc-markup-text').last().click();
   await page.keyboard.press(LINE_END_KEY);
   await page.keyboard.type(typedText);
-  beforeHide();
-  await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
+  beforeClose();
+  await page.locator('.pane-group[data-pane="display"] [data-action="close-session-display"]').click();
 }
 
 export async function verifyDisplayPane({ page, sessionId, projectDirectory, shotPrefix }: DisplayPaneOptions): Promise<string> {
@@ -114,17 +114,19 @@ export async function verifyDisplayPane({ page, sessionId, projectDirectory, sho
   assert.equal(await page.locator(`${DISPLAY_PANE} .display-view`).count(), 1, 'the pane holds one view');
   assert.equal(await page.locator(`${DISPLAY_PANE} .display-table`).count(), 0, 'nothing of the replaced view is left');
 
-  await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
+  await page.locator('.pane-group[data-pane="display"] [data-action="close-session-display"]').click();
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  await pollFor('the hide control hands focus back to the terminal', PANE_TIMEOUT_MS, async () => ((await isTerminalFocused(page)) ? true : null));
+  await pollFor('the close control hands focus back to the terminal', PANE_TIMEOUT_MS, async () => ((await isTerminalFocused(page)) ? true : null));
+  await page.reload();
+  await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
+  await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  assert.equal(await page.locator(DISPLAY_PANE).isVisible(), false, 'a closed view stays gone after a reload');
 
   await sendAgentCommand(page, 'display-post');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
-  await page.waitForTimeout(REFUSAL_SETTLE_MS);
-  assert.equal(await page.locator(DISPLAY_PANE).isVisible(), true, 'a surfaced doc keeps the pane open after the display clears');
-  await page.locator('.pane-group[data-pane="display"] [data-action="hide-session-display"]').click();
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, hidden by its control, a surfaced doc shown as the one item, edited and saved in the pane, cleared';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a surfaced doc shown as the one item, edited and saved in the pane, closed docs staying gone after the view clears';
 }

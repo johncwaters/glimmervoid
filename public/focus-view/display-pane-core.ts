@@ -45,9 +45,10 @@ export function linePointsOf(values: readonly number[]): string {
   }).join(' ');
 }
 
-export function paneItemOf(display: SessionDisplay | null, docs: readonly SessionDoc[]): DisplayPaneItem | null {
-  const newestDoc = docs.reduce<SessionDoc | null>((newest, doc) => (newest === null || doc.surfacedAt > newest.surfacedAt ? doc : newest), null);
-  const displayItem: DisplayPaneItem | null = display === null ? null : { kind: 'display', key: `display:${display.postedAt}`, at: display.postedAt, display };
+export function paneItemOf(display: SessionDisplay | null, docs: readonly SessionDoc[], closedAt: number | null): DisplayPaneItem | null {
+  const shownAfter = closedAt ?? Number.NEGATIVE_INFINITY;
+  const newestDoc = docs.reduce<SessionDoc | null>((newest, doc) => (doc.surfacedAt > shownAfter && (newest === null || doc.surfacedAt > newest.surfacedAt) ? doc : newest), null);
+  const displayItem: DisplayPaneItem | null = display === null || display.postedAt <= shownAfter ? null : { kind: 'display', key: `display:${display.postedAt}`, at: display.postedAt, display };
   const docItem: DisplayPaneItem | null = newestDoc === null ? null : { kind: 'doc', key: `doc:${newestDoc.path}:${newestDoc.surfacedAt}`, at: newestDoc.surfacedAt, doc: newestDoc };
   if (displayItem === null) return docItem;
   if (docItem === null) return displayItem;
@@ -60,8 +61,4 @@ export function displayOfItem(item: DisplayPaneItem): SessionDisplay | undefined
 
 export function docOfItem(item: DisplayPaneItem): SessionDoc | undefined {
   return item.kind === 'doc' ? item.doc : undefined;
-}
-
-export function newestItemAtOf(display: SessionDisplay | null, docs: readonly SessionDoc[]): number | undefined {
-  return paneItemOf(display, docs)?.at;
 }

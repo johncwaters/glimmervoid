@@ -1,13 +1,13 @@
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
-import type { SessionDisplay } from '#shared/contracts/session-displays.ts';
+import type { SessionDisplay, SessionDisplayState } from '#shared/contracts/session-displays.ts';
 import { defineCollection } from '../define-collection.ts';
 
 interface SessionDisplaysCollectionState {
-  displayBySessionId: Record<string, SessionDisplay>;
+  stateBySessionId: Record<string, SessionDisplayState>;
 }
 
 const INITIAL_STATE: SessionDisplaysCollectionState = {
-  displayBySessionId: {},
+  stateBySessionId: {},
 };
 
 type SessionDisplaysAppliedListener = (message: ServerMessage) => void;
@@ -20,15 +20,15 @@ const sessionDisplaysCollection = defineCollection<SessionDisplaysCollectionStat
   initial: INITIAL_STATE,
   apply(draft, message) {
     if (message.type === 'session-displays-snapshot') {
-      draft.displayBySessionId = message.sessions;
+      draft.stateBySessionId = message.sessions;
       return;
     }
     if (message.type !== 'session-displays-changed') return;
-    if (message.display === null) {
-      delete draft.displayBySessionId[message.id];
+    if (message.display === null && message.closedAt === null) {
+      delete draft.stateBySessionId[message.id];
       return;
     }
-    draft.displayBySessionId[message.id] = message.display;
+    draft.stateBySessionId[message.id] = { display: message.display, closedAt: message.closedAt };
   },
   onApplied(message) {
     for (const listener of [...appliedListeners]) listener(message);
@@ -36,7 +36,11 @@ const sessionDisplaysCollection = defineCollection<SessionDisplaysCollectionStat
 });
 
 export function displayOf(sessionId: string): SessionDisplay | null {
-  return sessionDisplaysCollection.state.displayBySessionId[sessionId] ?? null;
+  return sessionDisplaysCollection.state.stateBySessionId[sessionId]?.display ?? null;
+}
+
+export function displayClosedAtOf(sessionId: string): number | null {
+  return sessionDisplaysCollection.state.stateBySessionId[sessionId]?.closedAt ?? null;
 }
 
 export function onSessionDisplaysApplied(listener: SessionDisplaysAppliedListener): () => void {

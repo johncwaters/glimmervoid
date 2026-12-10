@@ -144,8 +144,9 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'session-doc-open-result', requestId: 'session-doc-open-1', id: 'session-1', path: 'src/app.ts', ok: true, appliedSeq: 1 },
   { type: 'session-preview-changed', id: 'session-1', port: 5173 },
   { type: 'session-previews-snapshot', ports: { 'session-1': 5173 } },
-  { type: 'session-displays-changed', id: 'session-1', display: { title: 'Signups', root: 'channels', elements: { channels: { type: 'bar-chart', bars: [{ label: 'Organic', value: 2410 }] } }, postedAt: NOW } },
-  { type: 'session-displays-snapshot', sessions: {} },
+  { type: 'session-displays-changed', id: 'session-1', display: { title: 'Signups', root: 'channels', elements: { channels: { type: 'bar-chart', bars: [{ label: 'Organic', value: 2410 }] } }, postedAt: NOW }, closedAt: null },
+  { type: 'session-display-close-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
+  { type: 'session-displays-snapshot', sessions: { 'session-1': { display: null, closedAt: NOW } } },
   { type: 'notify', session: 'session-1', category: 'complete', message: 'finished', escalationCount: 0 },
   {
     type: 'update-status', updateAvailable: true, current: '0.23.1', latest: '0.24.0', currentSha: null,
