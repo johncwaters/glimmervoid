@@ -286,7 +286,7 @@ function makesOwnCheckout(facts: ToolHookFacts): boolean {
 }
 
 const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolHookFacts) => boolean; text: string }>> = Object.freeze({
-  show: { firesOn: namesShowableFile, text: "Glimmervoid: the glimmervoid show tool puts an image, video, HTML, Markdown or PowerPoint file on a whiteboard the operator is watching. Anything made for the operator or their team to look at (slides, a talk, an explainer, a report, a page) goes there; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place." },
+  show: { firesOn: namesShowableFile, text: "Glimmervoid: the glimmervoid show tool puts an image, video, HTML, Markdown or PowerPoint file on a whiteboard the operator is watching. Files made for the operator or their team to look at (slides, a talk, a page, a mockup, a screenshot) go there, while a quick view or explanation goes in the Display pane with the display tool; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place." },
   spawn: { firesOn: startsSubagent, text: 'Glimmervoid: glimmervoid spawn <prompt> is also available, giving the work its own supervised session and dashboard card.' },
   push: { firesOn: failsGitPush, text: "Glimmervoid: glimmervoid push lands this session's commits on the integration branch and pushes it." },
   settings: { firesOn: touchesGlimmervoidConfig, text: "Glimmervoid: glimmervoid settings get <key> reads Glimmervoid's settings without opening config.json." },
@@ -295,10 +295,10 @@ const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolH
 });
 
 const HINTED_COMMANDS = Object.keys(COMMAND_HINTS) as ToolHintedCommand[];
-const DRAWING_REQUEST = /\b(?:(?:graph|diagram|flowchart|whiteboard|drawing|architecture|state machine|chart|flow|map|layout)s?|draw(?:s|n)?|sketch(?:es|ing)?|visuali[sz](?:e|es|ing)|mapping|mermaid)\b/i;
+const DRAWING_REQUEST = /\b(?:(?:graph|diagram|flowchart|whiteboard|drawing|architecture|state machine|flow|map|layout)s?|draw(?:s|n)?|sketch(?:es|ing)?|mapping|mermaid)\b/i;
 const WHITEBOARD_HINT_TEXT = "Glimmervoid: glimmervoid whiteboard new <title> draws a graph or diagram on a shared board on the operator's dashboard, where the operator can see and edit it; prefer it to a diagram in chat.";
 
-const PRESENTING_REQUEST = /\b(?:slides?|slideshow|decks?|talks?|presentations?|explainers?|explanations?|write-?ups?|one-?pagers?|mockups?|artifacts?|reports?)\b/i;
+const PRESENTING_REQUEST = /\b(?:slides?|slideshow|decks?|talks?|presentations?|mockups?|artifacts?)\b/i;
 const PROMPT_HINTS: readonly { command: HintedCommand; request: RegExp; text: string }[] = [
   { command: 'show', request: PRESENTING_REQUEST, text: COMMAND_HINTS.show.text },
   { command: 'whiteboard', request: DRAWING_REQUEST, text: WHITEBOARD_HINT_TEXT },

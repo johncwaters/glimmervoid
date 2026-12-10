@@ -22,7 +22,7 @@ import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import type { UserPromptSubmitHookResponse } from '../shared/contracts/refocus.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_TOOL_NAME } from '../shared/contracts/session.ts';
-import { BOARD_EXPLAIN_LINE } from '../mcp/core/instructions.ts';
+import { DISPLAY_EXPLAIN_LINE } from '../mcp/core/instructions.ts';
 
 const SESSION_ID = 'hook-route-session';
 
@@ -444,7 +444,7 @@ test('a tool hook names a Glimmervoid command once per conversation to the main 
   const firstReply = await postToolHook('PostToolUse', screenshotCall);
   assert.deepEqual(firstReply.hookSpecificOutput, {
     hookEventName: 'PostToolUse',
-    additionalContext: "Glimmervoid: the glimmervoid show tool puts an image, video, HTML, Markdown or PowerPoint file on a whiteboard the operator is watching. Anything made for the operator or their team to look at (slides, a talk, an explainer, a report, a page) goes there; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place.",
+    additionalContext: "Glimmervoid: the glimmervoid show tool puts an image, video, HTML, Markdown or PowerPoint file on a whiteboard the operator is watching. Files made for the operator or their team to look at (slides, a talk, a page, a mockup, a screenshot) go there, while a quick view or explanation goes in the Display pane with the display tool; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place.",
   });
   assert.equal((await postToolHook('PostToolUse', screenshotCall)).hookSpecificOutput, undefined);
   ctx().session.noteCommandRan('show');
@@ -504,13 +504,13 @@ test('a Kimi agent that starts a subagent gets the spawn hint with its next prom
   assert.deepEqual(commandNotes, ['spawn ran']);
   const promptReply = await postKimiHook('UserPromptSubmit', recordedNextPrompt);
   assert.match(String(promptReply.message), /glimmervoid spawn <prompt> is also available/);
-  assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, BOARD_EXPLAIN_LINE);
+  assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, DISPLAY_EXPLAIN_LINE);
   const diagramPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: 'create a graph showing how state can transition' }] };
   assert.match(String((await postKimiHook('UserPromptSubmit', diagramPrompt)).message), /glimmervoid whiteboard new <title>/);
-  assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, BOARD_EXPLAIN_LINE);
+  assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, DISPLAY_EXPLAIN_LINE);
   const talkPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }] };
   assert.match(String((await postKimiHook('UserPromptSubmit', talkPrompt)).message), /never publish a Claude artifact/);
-  assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, BOARD_EXPLAIN_LINE);
+  assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, DISPLAY_EXPLAIN_LINE);
   assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'whiteboard shown', 'show shown']);
 });
 
@@ -528,7 +528,7 @@ test('a Claude conversation gets the Glimmervoid start line with its first promp
   await postHook('SessionStart', { source: 'clear' });
   const firstPromptReply = await postHook('UserPromptSubmit', { prompt: 'first' });
   assert.match(String(firstPromptReply.hookSpecificOutput?.additionalContext), /^Glimmervoid supervises this session\./);
-  assert.equal((await postHook('UserPromptSubmit', { prompt: 'second' })).hookSpecificOutput?.additionalContext, BOARD_EXPLAIN_LINE);
+  assert.equal((await postHook('UserPromptSubmit', { prompt: 'second' })).hookSpecificOutput?.additionalContext, DISPLAY_EXPLAIN_LINE);
 });
 
 
