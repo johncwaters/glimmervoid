@@ -11,7 +11,7 @@ const DISPLAY_LIMITS = Object.freeze({
   bars: 20,
   points: 60,
   labelChars: 80,
-  cellChars: 200,
+  cellChars: 60,
   changeChars: 40,
   textChars: 240,
   detailChars: 200,
@@ -35,7 +35,7 @@ export const DISPLAY_REQUEST_MAX_BYTES = DISPLAY_LIMITS.requestBytes;
 
 const ElementId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: 'an element id must be 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit' });
 const DisplayLabel = z.string().min(1).max(DISPLAY_LIMITS.labelChars);
-const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars), z.number().finite()]);
+const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars, `a table cell or metric value is a few words of at most ${DISPLAY_LIMITS.cellChars} characters; put the reasoning in a flow, compare, tree or callout`), z.number().finite()]);
 const DisplayTone = z.enum(['good', 'warn', 'bad', 'neutral']);
 export type DisplayTone = z.infer<typeof DisplayTone>;
 const Children = z.array(ElementId).max(DISPLAY_LIMITS.childrenPerElement).describe('Ids of the child elements, in order');
