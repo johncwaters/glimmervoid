@@ -392,7 +392,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const sessionPreviews = createSessionPreviews({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null });
-  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null });
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestImage: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId) });
   const studioRepoPathOf = (sessionId: string): string | null => {
     const visitedIds = new Set<string>();
     let session = getSessionAny(sessionId);
@@ -410,6 +410,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
+    displayAssetIds: () => sessionDisplays.assetIds(),
     broadcastControl: broadcastControlFromWebSockets,
     reportBoardOpened: (report) => telemetry.capture('board_opened', report),
     codeContextOf: (sessionId) => {

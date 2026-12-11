@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Pictures an agent makes show in the Display pane, not on a board.** In Focus, a screenshot, a generated graphic or a before and after of a UI change now appears in the Display pane beside the session, sized to the pane and opening full size on click; an agent still puts it on a whiteboard when you ask for the board. Studio sessions keep showing pictures on the Studio board.
+
 ## [0.72.2] - 2026-12-10
 
 ### Added

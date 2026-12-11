@@ -126,3 +126,5 @@
 .display-flow-detail { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border: 1px solid var(--border-dim); border-radius: var(--radius); background: var(--bg-surface); font-size: var(--type-meta); color: var(--text); overflow-wrap: anywhere; }
 .display-flow-detail-label { font-weight: 700; color: var(--text-head); }
 :is(.display-flow-detail, .display-code-pin, .display-code-notes)[hidden] { display: none; }
+.display-image { display: block; min-width: 0; border: 1px solid var(--border-dim); border-radius: var(--radius); overflow: hidden; background: var(--bg-surface); }
+.display-image-picture { display: block; width: 100%; height: auto; }

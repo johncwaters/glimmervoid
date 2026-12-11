@@ -2,6 +2,7 @@ import type { JSX } from '@solidjs/web';
 import { For, Match, Switch, createSignal } from 'solid-js';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
+import { WHITEBOARD_ASSET_ROUTE, boardMediaDrawnFilename, boardMediaOriginalFilename } from '#shared/contracts/whiteboard.ts';
 import type { DocCloseCause, DocPaneHost } from '../doc-editor/doc-editor.ts';
 import { isDocEditorOpen, openDocEditor } from '../doc-editor/doc-editor.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
@@ -159,6 +160,17 @@ function CodeView(props: { element: ElementOf<'code'> }): JSX.Element {
   );
 }
 
+function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {
+  const media = () => ({ ...props.element, kind: 'image' as const });
+  const originalUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media())}`;
+  const drawnUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaDrawnFilename(media()) ?? boardMediaOriginalFilename(media())}`;
+  return (
+    <a class="display-image" href={originalUrl()} target="_blank" rel="noopener">
+      <img class="display-image-picture" src={drawnUrl()} width={props.element.width} height={props.element.height} alt={props.element.alt} />
+    </a>
+  );
+}
+
 function DetailDisclosure(props: { detail: string | undefined; children: JSX.Element }): JSX.Element {
   return (
     <Switch fallback={props.children}>
@@ -295,6 +307,7 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
       <Match when={ofType('code')}>{(code) => <CodeView element={code()} />}</Match>
       <Match when={ofType('tree')}>{(tree) => <ul class="display-tree"><TreeBranches branches={treeBranchesOf(tree().nodes)} /></ul>}</Match>
       <Match when={ofType('timeline')}>{(timeline) => <TimelineView element={timeline()} />}</Match>
+      <Match when={ofType('image')}>{(image) => <ImageView element={image()} />}</Match>
       <Match when={ofType('callout')}>
         {(callout) => (
           <aside class="display-callout" data-tone={callout().tone}>

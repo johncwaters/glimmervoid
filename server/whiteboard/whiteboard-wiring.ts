@@ -200,6 +200,7 @@ interface WhiteboardWiringOptions {
   reportBoardOpened?: (report: TelemetryEventProperties<'board_opened'>) => void;
   drawPage?: PageDrawer | null;
   dashboardOrigin?: (() => string) | null;
+  displayAssetIds?: () => ReadonlySet<string>;
 }
 
 interface ProvisionalBoardNaming {
@@ -360,7 +361,7 @@ function operatorReplyOf(reply: WhiteboardReply): OperatorReply {
 }
 
 function createWhiteboardWiring({
-  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null, dashboardOrigin = null,
+  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null, dashboardOrigin = null, displayAssetIds = () => new Set(),
 }: WhiteboardWiringOptions): WhiteboardPort {
   const recordsByBoardId = new Map<string, BoardRecord>();
   const linkedFolderKeeperIdByKey = new Map<string, string>();
@@ -431,7 +432,7 @@ function createWhiteboardWiring({
     });
     if (!storedAssetIds) return 0;
     const loadedRecords = [...recordsByBoardId.values()].filter((record) => !unloadedBoardIds.has(record.board.id));
-    return assets.sweep(new Set([...storedAssetIds, ...loadedRecords.flatMap((record) => [...assetIdsOf(record.board)])]));
+    return assets.sweep(new Set([...storedAssetIds, ...displayAssetIds(), ...loadedRecords.flatMap((record) => [...assetIdsOf(record.board)])]));
   }
 
   function loadedRecordOf(boardId: string, openSteps?: OpenStepLog): Promise<RecordLoad> {
