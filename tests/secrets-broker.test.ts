@@ -291,17 +291,24 @@ test('a name the agent adds after the operator looked at the card is neither rea
   assert.deepEqual(world.savedSecrets, { byProject: { [NEEDING_SESSION.project]: { SHOWN_KEY: { isAllowed: true } } } });
 });
 
-test('a value delivered with Allow once is masked again after a restart, though no approval was saved', async () => {
+test('a value delivered with Allow once is masked again after a restart, though no approval was saved, and a Settings update after the restart rewrites and masks it', async () => {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-written-names-'));
   try {
-    const world = freshWorld({ valueByName: { ONCE_KEY: 'once-value' } });
+    const world = freshWorld({ source: { manager: 'age' }, valueByName: { ONCE_KEY: 'once-value' } });
     const envValuesFor = async () => Object.assign({}, ...world.envFileWrites);
+    const writtenDirectories: string[] = [];
     const brokerWithStore = () => createSecretsBroker({
       readSecrets: () => world.savedSecrets,
       writeSecrets: async () => false,
       currentSource: () => world.source,
       readSecret: async (_source, name) => ({ value: world.valueByName[name] ?? '' }),
-      writeEnvFile: async (_directory, valuesByName) => {
+      listAgeFileNames: async () => Object.keys(world.valueByName),
+      saveToAgeFile: async (name, value) => {
+        world.valueByName[name] = value;
+        return null;
+      },
+      writeEnvFile: async (directory, valuesByName) => {
+        writtenDirectories.push(directory);
         world.envFileWrites.push({ ...valuesByName });
         return { ok: true, envFile: '/projects/app/.env.local' };
       },
@@ -318,6 +325,12 @@ test('a value delivered with Allow once is masked again after a restart, though 
     assert.deepEqual(afterRestart.deliveredValuesOf(NEEDING_SESSION.id), ['once-value']);
     assert.deepEqual(world.savedSecrets, {});
     assert.equal(fs.readFileSync(path.join(stateDir, 'env-file-names.json'), 'utf8').includes('once-value'), false, 'the record holds names only');
+
+    assert.equal(await afterRestart.updateAgeFileValue({ name: 'ONCE_KEY', value: '  rotated-value\n' }), null);
+    assert.equal(world.valueByName.ONCE_KEY, 'rotated-value');
+    assert.deepEqual(writtenDirectories.at(-1), NEEDING_SESSION.cwd);
+    assert.deepEqual(world.envFileWrites.at(-1), { ONCE_KEY: 'rotated-value' });
+    assert.deepEqual(afterRestart.deliveredValuesOf(NEEDING_SESSION.id), ['once-value', 'rotated-value']);
   } finally {
     fs.rmSync(stateDir, { recursive: true, force: true });
   }

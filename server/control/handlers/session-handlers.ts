@@ -134,6 +134,15 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     replySessionAction(ws, msg, { ok: !refusal, error: refusal });
   }
 
+  async function handleAgeFileUpdate(msg: ClientMessageOf<'age-file-update'>, ws: ControlSocket): Promise<void> {
+    if (!secrets) {
+      replySessionAction(ws, msg, { ok: false, error: 'Secret approvals are unavailable on this host.' });
+      return;
+    }
+    const refusal = await secrets.updateAgeFileValue(msg);
+    replySessionAction(ws, msg, { ok: !refusal, error: refusal });
+  }
+
   async function handleSecretSourceTest(msg: ClientMessageOf<'secret-source-test'>, ws: ControlSocket): Promise<void> {
     if (!testSecretSource) return replyTo(ws, msg, 'secret-source-test-result', { ok: false, message: 'Secrets are unavailable on this host.', detail: '' });
     replyTo(ws, msg, 'secret-source-test-result', await testSecretSource(msg.lookIn));
@@ -1139,6 +1148,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'secret-decision': handleSecretDecision,
     'secret-revoke': handleSecretRevoke,
     'age-file-remove': handleAgeFileRemove,
+    'age-file-update': handleAgeFileUpdate,
     'secret-source-test': handleSecretSourceTest,
   } satisfies ControlHandlerTable;
 

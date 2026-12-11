@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 
-import type { AgeFileRemove, AgentNeedReply, AgentSecretsEnvReply, NeedStatus, ProjectApprovals, SecretDecision, SecretRequestCard, SecretRevoke, SecretSource } from '../../shared/contracts/secrets.ts';
+import type { AgeFileRemove, AgeFileUpdate, AgentNeedReply, AgentSecretsEnvReply, NeedStatus, ProjectApprovals, SecretDecision, SecretRequestCard, SecretRevoke, SecretSource } from '../../shared/contracts/secrets.ts';
 import type { Telemetry } from '../telemetry.ts';
 import type { EnvFileWrite } from './env-file.ts';
+import type { WrittenDirectory, WrittenSecretNamesStore } from './written-secret-names.ts';
 import type { ReadOutcome, SaveFailure } from './core/fnox-core.ts';
 import { unwritableEnvNames } from './core/env-file-core.ts';
 import { approvalRowsOf, approvalsOf, decideNeed, sourceLabel, withAllowedNames, withoutApproval } from './core/secrets-broker-core.ts';
@@ -57,7 +59,7 @@ interface SecretsBrokerOptions {
   warn?: (message: string) => void;
   writeEnvFile?: (directory: string, valuesByName: Readonly<Record<string, string>>) => Promise<EnvFileWrite>;
   readEnvValues?: (directory: string) => Promise<Readonly<Record<string, string>>>;
-  writtenNames?: { remember(directory: string, names: readonly string[]): Promise<void>; namesIn(directory: string): Promise<readonly string[]> };
+  writtenNames?: WrittenSecretNamesStore;
   now?: () => number;
   telemetry?: Pick<Telemetry, 'capture'> | null;
 }
@@ -92,7 +94,7 @@ interface HeldWaiter {
   wake: (outcome: HeldWaitOutcome) => void;
 }
 
-function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSecret, saveToAgeFile = async () => ({ message: 'Glimmervoid cannot save values on this host', detail: '' }), removeFromAgeFile = async () => ({ message: 'Glimmervoid cannot remove values on this host', detail: '' }), listAgeFileNames = async () => [], warn = console.warn, writeEnvFile = async () => ({ ok: false, reason: 'no env file writer' }), readEnvValues = async () => ({}), writtenNames = { remember: async () => undefined, namesIn: async () => [] }, now = clock.nowMs, telemetry = null }: SecretsBrokerOptions) {
+function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSecret, saveToAgeFile = async () => ({ message: 'Glimmervoid cannot save values on this host', detail: '' }), removeFromAgeFile = async () => ({ message: 'Glimmervoid cannot remove values on this host', detail: '' }), listAgeFileNames = async () => [], warn = console.warn, writeEnvFile = async () => ({ ok: false, reason: 'no env file writer' }), readEnvValues = async () => ({}), writtenNames = { remember: async () => undefined, namesIn: async () => [], directoriesHolding: async () => [] }, now = clock.nowMs, telemetry = null }: SecretsBrokerOptions) {
   const events = new EventEmitter();
   const cardsBySession = new Map<string, RequestCard>();
   const decidingSessionIds = new Set<string>();
@@ -100,6 +102,8 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   const deliveriesBySession = new Map<string, Map<string, DeliveredName>>();
   const deliveredValuesBySession = new Map<string, Set<string>>();
   const launchHoldsBySession = new Map<string, LaunchHold>();
+  const seededSessionsById = new Map<string, NeedingSession>();
+  const updatesByName = new Map<string, Promise<string | null>>();
   const heldWaiters = new Set<HeldWaiter>();
   let asksInFlight = 0;
 
@@ -196,6 +200,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   }
 
   async function seedMasks(session: NeedingSession): Promise<string | null> {
+    seededSessionsById.set(session.id, session);
     const approvedNames = Object.entries(approvalsOf(readSecrets(), session.project)).filter(([, approval]) => approval.isAllowed).map(([name]) => name);
     try {
       const maskedNames = new Set([...approvedNames, ...await writtenNames.namesIn(session.cwd)]);
@@ -259,7 +264,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     const written = readNames.length === 0 ? null : await writeEnvFile(session.cwd, read.valuesByName);
     const writeFailure = written !== null && !written.ok ? { message: written.reason, detail: '' } : null;
     const deliveredNames = written?.ok ? readNames : [];
-    if (written?.ok) await writtenNames.remember(session.cwd, readNames);
+    if (written?.ok) await writtenNames.remember(session.cwd, readNames, session.project);
     if (written?.ok && cardsBySession.get(session.id) === card) rememberDelivery(session, written.envFile, read.valuesByName);
     const failure = writeFailure ?? read.failure;
     finishReading(card, deliveredNames, failure === null ? null : { ...failure, message: `${failure.message}. ${writtenSummary(deliveredNames)}` });
@@ -548,6 +553,58 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
   }
 
+  function updateAgeFileValue(update: AgeFileUpdate): Promise<string | null> {
+    const previousUpdate = updatesByName.get(update.name) ?? Promise.resolve(null);
+    const nextUpdate = previousUpdate.then(() => replaceAgeFileValue(update));
+    updatesByName.set(update.name, nextUpdate);
+    void nextUpdate.then(() => {
+      if (updatesByName.get(update.name) === nextUpdate) updatesByName.delete(update.name);
+    });
+    return nextUpdate;
+  }
+
+  async function replaceAgeFileValue({ name, value }: AgeFileUpdate): Promise<string | null> {
+    const source = currentSource();
+    if (source?.manager !== 'age') return 'Glimmervoid reads secrets from 1Password, so update the item there.';
+    const newValue = value.trim();
+    if (newValue === '') return `Type a value for ${name} first.`;
+    if (unwritableEnvNames({ [name]: newValue }).length > 0) return `${name} holds every kind of quote, so no env file reader would get it back unchanged.`;
+    const oldRead = await readSecret(source, name).catch((): ReadOutcome => ({ failure: { kind: 'unavailable', message: READER_CRASHED_MESSAGE, detail: '' } }));
+    const failure = await saveToAgeFile(name, newValue);
+    await refreshAgeFileNames();
+    if (failure !== null) return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
+    if ('failure' in oldRead) return null;
+    const written = await writtenNames.directoriesHolding(name);
+    if (written === null) return `${name} was saved, but Glimmervoid could not read its record of the env files it wrote, so none was updated.`;
+    const directories = await directoriesStillHolding(name, oldRead.value, written);
+    maskInDirectories(directories, newValue);
+    const writeFailures: string[] = [];
+    for (const directory of directories) {
+      const envWrite = await writeEnvFile(directory, { [name]: newValue });
+      if (!envWrite.ok) writeFailures.push(`${directory}: ${envWrite.reason}`);
+    }
+    if (writeFailures.length === 0) return null;
+    return `${name} was saved, but these env files still hold the old value: ${writeFailures.join('; ')}`;
+  }
+
+  async function directoriesStillHolding(name: string, oldValue: string, written: readonly WrittenDirectory[]): Promise<string[]> {
+    const directories: string[] = [];
+    for (const { directory, project } of written) {
+      if (project !== null && approvalsOf(readSecrets(), project)[name]?.isAllowed === false) continue;
+      const envValues = await readEnvValues(directory).catch((): Record<string, string> => ({}));
+      if (envValues[name] === oldValue) directories.push(directory);
+    }
+    return directories;
+  }
+
+  function maskInDirectories(directories: readonly string[], value: string): void {
+    const sessionIds = new Set([...seededSessionsById.values()].filter((session) => directories.includes(path.resolve(session.cwd))).map((session) => session.id));
+    for (const [sessionId, deliveries] of deliveriesBySession) {
+      if ([...deliveries.values()].some(({ cwd }) => directories.includes(path.resolve(cwd)))) sessionIds.add(sessionId);
+    }
+    for (const sessionId of sessionIds) addDeliveredValues(sessionId, [value]);
+  }
+
   function deliveredValuesOf(sessionId: string): string[] {
     return [...(deliveredValuesBySession.get(sessionId) ?? [])];
   }
@@ -555,13 +612,14 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   function forgetSession(sessionId: string): void {
     deliveriesBySession.delete(sessionId);
     deliveredValuesBySession.delete(sessionId);
+    seededSessionsById.delete(sessionId);
     allowedOnceNamesBySession.delete(sessionId);
     settleLaunchHold(sessionId, { refusal: 'the session ended' });
     wakeHeldWaiters(sessionId, 'session-ended');
     closeCard(sessionId);
   }
 
-  return { events, need, needWithin, holdForLaunch, deniedLaunchNames, envFor, decide, revoke, requestsSnapshot, approvalsMessage, removeAgeFileName, forgetSession, refreshCards, deliveredValuesOf, seedMasks };
+  return { events, need, needWithin, holdForLaunch, deniedLaunchNames, envFor, decide, revoke, requestsSnapshot, approvalsMessage, removeAgeFileName, updateAgeFileValue, forgetSession, refreshCards, deliveredValuesOf, seedMasks };
 }
 
 type SecretsBroker = ReturnType<typeof createSecretsBroker>;

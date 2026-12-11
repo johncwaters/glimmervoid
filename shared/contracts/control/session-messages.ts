@@ -6,7 +6,7 @@ import { WakeId, WakeView } from '../wakes.ts';
 import { ModelSelection } from '../agent-models.ts';
 import { StartPicks } from '../start-picks.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
-import { AgeFileRemove, ProjectApprovals, SecretDecision, SecretName, SecretRequestCard, SecretRevoke, SecretSourceTestResult } from '../secrets.ts';
+import { AgeFileRemove, AgeFileUpdate, ProjectApprovals, SecretDecision, SecretName, SecretRequestCard, SecretRevoke, SecretSourceTestResult } from '../secrets.ts';
 import { requestId, sessionId, KeptWorkPath, PullRequestKey, loose, looseCollection, looseMutatingReply, openObject, nullableString, timestamp, optionalError, SessionCardFields, NotifyAlertGroup, SessionStatusFields } from './control-fields.ts';
 
 export const CHAT_SEND_MAX_CHARS = CHAT_OUTBOX_TEXT_MAX_CHARS;
@@ -63,6 +63,7 @@ export const sessionClientVariants = [
   loose('secret-decision', { ...SecretDecision.shape, requestId }),
   loose('secret-revoke', { ...SecretRevoke.shape, requestId }),
   loose('age-file-remove', { ...AgeFileRemove.shape, requestId }),
+  loose('age-file-update', { ...AgeFileUpdate.shape, requestId }),
   loose('secret-source-test', { requestId, lookIn: z.string() }),
 ] as const;
 

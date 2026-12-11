@@ -89,13 +89,16 @@ export const SecretApproval = z.object({
 export const WrittenSecretNames = z.object({
   version: z.literal(1),
   namesByDirectory: z.record(z.string(), z.array(SecretName)),
+  projectByDirectory: z.record(z.string(), z.string()).optional(),
 }).strict();
+
+const SavedValue = z.string().min(1, { error: 'a saved value must not be empty' }).max(MAX_SAVED_VALUE_LENGTH, { error: `a saved value must be at most ${MAX_SAVED_VALUE_LENGTH} characters` });
 
 export const SecretDecision = z.object({
   id: z.string().min(1),
   choice: z.enum(['deny', 'allow-once', 'allow-always']),
   names: z.array(SecretName).min(1).max(MAX_NAMES_PER_NEED),
-  newValuesByName: z.record(SecretName, z.string().min(1, { error: 'a saved value must not be empty' }).max(MAX_SAVED_VALUE_LENGTH, { error: `a saved value must be at most ${MAX_SAVED_VALUE_LENGTH} characters` })).optional(),
+  newValuesByName: z.record(SecretName, SavedValue).optional(),
 }).strict();
 
 const SECRET_REQUEST_PHASES = ['needs-source', 'asking', 'reading', 'failed'] as const;
@@ -113,6 +116,8 @@ export const SecretRequestCard = z.object({
 export const AgeFileRemove = z.object({
   name: SecretName,
 }).strict();
+
+export const AgeFileUpdate = AgeFileRemove.extend({ value: SavedValue }).strict();
 
 export const SecretRevoke = z.object({
   project: z.string().min(1),
@@ -141,6 +146,7 @@ export type AgentSecretsEnvReply = z.infer<typeof AgentSecretsEnvReply>;
 export type SecretApproval = z.infer<typeof SecretApproval>;
 export type SecretDecision = z.infer<typeof SecretDecision>;
 export type AgeFileRemove = z.infer<typeof AgeFileRemove>;
+export type AgeFileUpdate = z.infer<typeof AgeFileUpdate>;
 export type WrittenSecretNames = z.infer<typeof WrittenSecretNames>;
 export type SecretRequestCard = z.infer<typeof SecretRequestCard>;
 export type SecretRevoke = z.infer<typeof SecretRevoke>;
