@@ -942,7 +942,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     }
   }
 
-  updateCenter();
+  updateCenter(roster.rowsInSavedOrder.length > 0);
   const centeredId = getFocusedSessionId();
   const ui = centeredId ? sessionUIs.get(centeredId) : undefined;
   const isNewlyCentered = centeredId !== null && ui !== undefined && ui.card.parentElement !== cardSlotEl;
@@ -1195,10 +1195,10 @@ function focusSession(requestedId: string) {
   refreshFocusRoster();
 }
 
-function updateCenter() {
+function updateCenter(hasSessions: boolean) {
   if (!emptyEl) return;
   const centeredId = getFocusedSessionId();
-  const nextFacts = { hasCenter: Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId)), hasSessions: sessionUIs.size > 0 };
+  const nextFacts = { hasCenter: Boolean(centeredBoardId) || Boolean(centeredId && sessionUIs.has(centeredId)), hasSessions };
   centerFacts.update((previous) => (isSameCenterFacts(previous, nextFacts) ? previous : nextFacts));
   flush();
   if (paneLayout) writeHiddenIfChanged(paneLayout.element, !nextFacts.hasCenter);

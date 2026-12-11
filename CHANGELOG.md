@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The starry quiet-void backdrop now appears when Focus has no sessions, even with Studio open.** Focus and the phone Board checked the total session count including Studio sessions, so an empty Focus view showed "No session selected" on a plain background instead of the starry sky.
+
 ## [0.72.3] - 2026-12-11
 
 ### Added

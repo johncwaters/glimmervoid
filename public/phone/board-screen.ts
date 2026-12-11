@@ -17,7 +17,6 @@ import { quickAddSession, requestSessionRemoval, undoPendingClose } from '../ses
 import type { ActivityRenderKind } from '../session-card/activity.ts';
 import { pulseActivityGlyph } from '../session-card/activity.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
-import { sessionUIs } from '../session-card/card-registry.ts';
 import { writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -148,7 +147,7 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
       if (!shownIds.has(id)) boardRowById.delete(id);
     }
 
-    const isFirstRun = sessionUIs.size === 0;
+    const isFirstRun = orderedRows.length === 0;
     view.update(() => ({ groups, isFirstRun }));
     showFirstRunChecklist(emptyEl, isFirstRun);
     attentionEl.hidden = isFirstRun;
