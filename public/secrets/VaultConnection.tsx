@@ -4,12 +4,11 @@ import { DetailsBlock } from '../ui/Disclosure.tsx';
 import { Button } from '../ui/Button.tsx';
 import { runVaultTest, vaultTest, vaultTestStatus } from './secrets-settings.ts';
 
-export function VaultConnection(props: { sourceLabel: string; lookIn: () => string }): JSX.Element {
+export function VaultConnection(): JSX.Element {
   return (
     <>
-      <p class="settings-view-setting-description">Source: {props.sourceLabel}</p>
       <div class="settings-telegram-test">
-        <Button variant="secondary" label="Test connection" action="test-vault-connection" disabled={vaultTest.read().isBusy} onClick={() => { void runVaultTest(props.lookIn()); }} />
+        <Button variant="secondary" label="Test connection" action="test-vault-connection" disabled={vaultTest.read().isBusy} onClick={() => { void runVaultTest(); }} />
         {vaultTestStatus.element}
       </div>
       <div class="settings-vault-test-detail">

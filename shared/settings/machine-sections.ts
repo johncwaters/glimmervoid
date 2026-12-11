@@ -208,17 +208,17 @@ export const MACHINE_VAULT: SettingsSection = {
   id: 'machine-vault',
   level: 'machine',
   title: 'Vault',
-  description: 'Where agents read secrets from, the names they may read, and the tokens Glimmervoid itself holds.',
+  description: 'Where agents read secrets from, and which projects may read each one.',
   legacyIds: ['machine-secrets', 'lanes-github-access'],
   settings: [
     {
       id: 'vault-source', path: 'vault.manager', title: 'Source',
-      description: 'Where agents read the secrets you allow. Age file keeps them encrypted on this machine and needs no password manager; you type each value on the request card the first time an agent asks.',
-      control: 'select', options: [{ value: '1password', label: '1Password' }, { value: 'age', label: 'Age file on this machine' }], keywords: ['1password', 'age', 'password manager', 'secrets', 'headless', 'linux'], defaultValue: 'age', status: 'vault-connection', ...MACHINE_NOW,
+      description: 'Where agents read the secrets you allow. The Glimmervoid vault keeps them encrypted on this machine with no password manager; you type each value on the request card the first time an agent asks.',
+      control: 'select', options: [{ value: '1password', label: '1Password' }, { value: 'age', label: 'Glimmervoid vault' }], keywords: ['1password', 'age', 'password manager', 'secrets', 'headless', 'linux'], defaultValue: 'age', status: 'vault-connection', ...MACHINE_NOW,
     },
     {
       id: 'vault-look-in', path: 'vault.lookIn', title: 'Look in',
-      description: 'The 1Password vault agents read secrets from, only for the names you allow. Unused with Age file. Opening Settings never asks 1Password; Test connection does.',
+      description: 'The 1Password vault agents read secrets from, only for the names you allow. Opening Settings never asks 1Password; Test connection does.',
       control: 'text', keywords: ['1password', 'password manager', 'secrets', 'source', 'op'], defaultValue: '',
       visibleWhen: { path: 'vault.manager', equals: '1password' }, ...MACHINE_NOW,
     },

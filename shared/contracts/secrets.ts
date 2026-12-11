@@ -22,7 +22,7 @@ const MAX_SAVED_VALUE_LENGTH = 65_536;
 
 export const SecretManager = z.enum(['1password', 'age'], { error: 'vault.manager must be 1password or age' });
 
-export const SECRET_MANAGER_LABELS: Readonly<Record<z.infer<typeof SecretManager>, string>> = Object.freeze({ '1password': '1Password', age: 'Age file' });
+export const SECRET_MANAGER_LABELS: Readonly<Record<z.infer<typeof SecretManager>, string>> = Object.freeze({ '1password': '1Password', age: 'Glimmervoid vault' });
 
 export function vaultManagerOf(vault: { manager?: unknown; lookIn?: unknown } | undefined): z.infer<typeof SecretManager> {
   const savedManager = SecretManager.safeParse(vault?.manager);

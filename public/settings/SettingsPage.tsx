@@ -54,6 +54,7 @@ type PanelStateAccessor = Accessor<SettingsPanelState>;
 
 const FLYING_ANIMALS_SETTING_ID = 'flying-animals';
 const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, statusKey: STATUS_KEY_PAGE_ID, features: FEATURES_PAGE_ID, hooks: HOOKS_PAGE_ID };
+const LEAD_AFTER_STACK_PAGE_IDS: ReadonlySet<string> = new Set([VAULT_PAGE_ID]);
 const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
   [PACKS_PAGE_ID]: SettingsPacksLead,
   [VAULT_PAGE_ID]: SecretsPage,
@@ -253,6 +254,7 @@ function SettingsPageHeader(props: { page: SettingsSection }): JSX.Element {
 export function SettingsPage(props: { page: SettingsSection; panelState: PanelStateAccessor }): JSX.Element {
   const kind = pageKindOf(props.page.id, SPECIAL_PAGE_IDS);
   const PageLead = PAGE_LEADS[props.page.id];
+  const isLeadAfterStack = LEAD_AFTER_STACK_PAGE_IDS.has(props.page.id);
   return (
     <>
       <SettingsPageHeader page={props.page} />
@@ -267,8 +269,9 @@ export function SettingsPage(props: { page: SettingsSection; panelState: PanelSt
         <Match when={kind === 'features'}><SettingsFeatureList /></Match>
         <Match when={kind === 'hooks'}><HooksPage /></Match>
         <Match when={kind === 'standard'}>
-          {PageLead ? <PageLead /> : null}
+          {!isLeadAfterStack && PageLead ? <PageLead /> : null}
           <SettingsStack page={props.page} panelState={props.panelState} />
+          {isLeadAfterStack && PageLead ? <PageLead /> : null}
           <SettingsFileOnly pageId={props.page.id} panelState={props.panelState} />
         </Match>
       </Switch>

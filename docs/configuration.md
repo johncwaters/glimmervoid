@@ -103,12 +103,12 @@ What agents may do without asking, and what Sane YOLO blocks.
 
 ### Vault
 
-Where agents read secrets from, the names they may read, and the tokens Glimmervoid itself holds.
+Where agents read secrets from, and which projects may read each one.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `vault.manager` | Source | `"age"` | Where agents read the secrets you allow. Age file keeps them encrypted on this machine and needs no password manager; you type each value on the request card the first time an agent asks. |
-| `vault.lookIn` | Look in | `""` | The 1Password vault agents read secrets from, only for the names you allow. Unused with Age file. Opening Settings never asks 1Password; Test connection does. |
+| `vault.manager` | Source | `"age"` | Where agents read the secrets you allow. The Glimmervoid vault keeps them encrypted on this machine with no password manager; you type each value on the request card the first time an agent asks. |
+| `vault.lookIn` | Look in | `""` | The 1Password vault agents read secrets from, only for the names you allow. Opening Settings never asks 1Password; Test connection does. |
 | `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Team review and community research need it. |
 
 ### Updates

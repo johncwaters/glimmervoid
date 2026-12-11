@@ -54,41 +54,99 @@ async function pushApprovals({ page, faults }: Pick<SettingsSecretsOptions, 'pag
   await page.waitForTimeout(SETTLE_MS);
 }
 
-async function vaultPageText(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const intro = [...document.querySelectorAll('p.settings-view-section-description')].find((line) => line.textContent?.startsWith('Secrets agents may read'));
-    const stack = intro?.parentElement;
-    return [...stack?.children ?? []].slice(1).map((child) => [...child.querySelectorAll('h2, p, button')].map((node) => node.textContent).join(' | ') || (child.textContent ?? ''));
-  });
+async function vaultListText(page: Page): Promise<string[]> {
+  return page.locator('.vault-list-row').evaluateAll((rows) => rows.map((row) => [row.querySelector('.vault-list-name')?.textContent, row.querySelector('.vault-meta')?.textContent].join(' | ')));
 }
 
-function approvalRow(page: Page, title: string, index = 0): Locator {
-  return page.locator('.settings-view-stack article', { has: page.locator('h2', { hasText: new RegExp(`^${title}$`) }) }).nth(index);
+async function vaultDetailText(page: Page): Promise<string[]> {
+  return page.locator('.vault-detail').evaluate((detail) => [
+    detail.querySelector('h2')?.textContent ?? '',
+    [...detail.querySelectorAll('.vault-value-row .vault-value-text, .vault-value-row button')].map((node) => node.textContent).join(' | '),
+    ...[...detail.querySelectorAll('.vault-access-row')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | ')),
+    ...[...detail.querySelectorAll('.ui-empty-state, .vault-detail-foot button')].map((node) => node.textContent ?? ''),
+  ].filter((line) => line !== ''));
+}
+
+function secretRow(page: Page, name: string): Locator {
+  return page.locator('.vault-list-row', { has: page.locator('.vault-list-name', { hasText: new RegExp(`^${name}$`) }) });
+}
+
+function accessRow(page: Page, project: string): Locator {
+  return page.locator('.vault-detail .vault-access-row', { has: page.locator('.vault-access-path', { hasText: new RegExp(`^${project}$`) }) });
+}
+
+async function pickSecret(page: Page, name: string): Promise<void> {
+  await secretRow(page, name).click();
+  await page.locator('.vault-detail h2', { hasText: new RegExp(`^${name}$`) }).waitFor({ timeout: STEP_TIMEOUT_MS });
 }
 
 async function verifyApprovalStates(options: SettingsSecretsOptions): Promise<void> {
   const { page, shotPrefix } = options;
+  const isSourceFirst = await page.evaluate(() => {
+    const sourceRow = document.querySelector('.settings-vault-connection');
+    const secrets = document.querySelector('.vault-secrets');
+    return !!sourceRow && !!secrets && (sourceRow.compareDocumentPosition(secrets) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  });
+  assert.equal(isSourceFirst, true, 'the source row sits above the secrets');
   await pushApprovals(options, null, []);
-  assert.deepEqual(await vaultPageText(page), ['Waiting for the server to list approvals.']);
+  assert.equal(await page.locator('.vault-secrets').textContent(), 'Waiting for the server to list secrets.');
   await page.screenshot({ path: `${shotPrefix}--vault-waiting.png` });
   await pushApprovals(options, [], []);
-  assert.deepEqual(await vaultPageText(page), ['No approvals yet. An agent that runs glimmervoid need asks on its session card first.']);
-  await pushApprovals(options, [], AGE_FILE_NAMES);
-  assert.equal((await vaultPageText(page)).at(-1), 'MADE_UP_AGE | Saved in the age file | Update | Remove', 'the age file group shows with no approvals');
+  assert.equal(await page.locator('.vault-secrets').getByText('No secrets yet').isVisible(), true, 'an empty vault says so');
   await page.screenshot({ path: `${shotPrefix}--vault-empty.png` });
   await pushApprovals(options, [FIRST_PROJECT, SECOND_PROJECT], AGE_FILE_NAMES);
-  assert.deepEqual(await vaultPageText(page), [
-    '/home/made-up/first',
-    'MADE_UP_ONE | Always allowed | Revoke',
-    'MADE_UP_TWO | Denied | Revoke',
-    '/home/made-up/second',
-    'MADE_UP_ONE | Always allowed | Revoke',
-    'Age file',
-    'Names whose values Glimmervoid keeps encrypted in the age file on this machine. Update replaces a value and rewrites it into every env file Glimmervoid wrote it to; Remove deletes it.',
-    'MADE_UP_AGE | Saved in the age file | Update | Remove',
-  ]);
-  await approvalRow(page, 'MADE_UP_AGE').scrollIntoViewIfNeeded();
+  assert.deepEqual(await vaultListText(page), ['MADE_UP_AGE | No project yet', 'MADE_UP_ONE | 2 projects', 'MADE_UP_TWO | 1 denied'], 'each name shows once');
+  const hiddenValue = String.fromCharCode(0x2022).repeat(24);
+  assert.deepEqual(await vaultDetailText(page), ['MADE_UP_AGE', `${hiddenValue} | Update`, 'No project may read it yet. The first agent that asks shows a card on its session.', 'Remove'], 'the first secret opens by itself');
   await page.screenshot({ path: `${shotPrefix}--vault-names.png` });
+  const shiftsByStep: string[] = [];
+  const noteShifts = async (step: string, isFiltering = false): Promise<void> => {
+    const moves = await page.evaluate(() => { const found = window.harnessLayoutShifts.moves(); window.harnessLayoutShifts.clear(); return found; });
+    const unexpectedMoves = isFiltering ? moves.filter((move) => !move.startsWith('button.vault-list-row ')) : moves;
+    if (unexpectedMoves.length > 0) shiftsByStep.push(`${step}: ${unexpectedMoves.join(', ')}`);
+  };
+  await page.evaluate(() => window.harnessLayoutShifts.clear());
+  await pickSecret(page, 'MADE_UP_ONE');
+  await noteShifts('pick one');
+  assert.deepEqual(await vaultDetailText(page), ['MADE_UP_ONE', 'No value saved yet', '/home/made-up/first | Allowed | Revoke', '/home/made-up/second | Allowed | Revoke']);
+  await pickSecret(page, 'MADE_UP_TWO');
+  await noteShifts('pick two');
+  assert.deepEqual(await vaultDetailText(page), ['MADE_UP_TWO', 'No value saved yet', '/home/made-up/first | Denied | Revoke']);
+  await page.getByLabel('Filter secrets').fill('one');
+  await noteShifts('filter one', true);
+  assert.deepEqual(await vaultListText(page), ['MADE_UP_ONE | 2 projects'], 'the filter keeps matching names');
+  assert.equal(await page.locator('.vault-detail h2').textContent(), 'MADE_UP_ONE', 'a filtered out pick opens the first match');
+  await page.getByLabel('Filter secrets').fill('nothing-matches');
+  await noteShifts('filter none', true);
+  assert.equal(await page.locator('.vault-list').getByText('No secret matches.').isVisible(), true);
+  await page.getByLabel('Filter secrets').fill('');
+  await noteShifts('filter cleared', true);
+  await pickSecret(page, 'MADE_UP_AGE');
+  await noteShifts('pick age');
+  assert.deepEqual(shiftsByStep, [], `picking moves nothing, and filtering moves only the list rows: ${shiftsByStep.join('; ')}`);
+}
+
+async function setVaultSetting(page: Page, values: Record<string, string>): Promise<void> {
+  await page.evaluate(async (changes) => {
+    const url = '/settings/settings-panel-state.ts';
+    const state = await import(url) as { storedValues: Record<string, unknown>; refreshVisibleRows: () => void };
+    Object.assign(state.storedValues, changes);
+    state.refreshVisibleRows();
+  }, values);
+}
+
+async function verifyLookInFollows(page: Page): Promise<void> {
+  const original = await page.evaluate(async () => {
+    const url = '/settings/settings-panel-state.ts';
+    const { storedValues } = await import(url) as { storedValues: Record<string, unknown> };
+    return { 'vault.manager': String(storedValues['vault.manager'] ?? 'age'), 'vault.lookIn': String(storedValues['vault.lookIn'] ?? '') };
+  });
+  await pickSecret(page, 'MADE_UP_ONE');
+  await setVaultSetting(page, { 'vault.manager': '1password', 'vault.lookIn': 'Made Up Work' });
+  assert.equal(await page.locator('.vault-detail .vault-value-text').textContent(), 'Read from 1Password, vault Made Up Work');
+  await setVaultSetting(page, { 'vault.lookIn': 'Made Up Personal' });
+  assert.equal(await page.locator('.vault-detail .vault-value-text').textContent(), 'Read from 1Password, vault Made Up Personal', 'a saved Look in reaches the open detail');
+  await setVaultSetting(page, original);
 }
 
 async function verifyPresses(page: Page, faults: ControlFaultController): Promise<void> {
@@ -99,13 +157,15 @@ async function verifyPresses(page: Page, faults: ControlFaultController): Promis
     return { reply: { type: 'session-action-result', id: '', ok: true, appliedSeq: nextSeq }, push: { type: 'secret-approvals', ...remaining } };
   };
   faults.stubRequestReply('secret-revoke', answer({ projects: [FIRST_PROJECT], ageFileNames: AGE_FILE_NAMES }));
-  faults.stubRequestReply('age-file-update', answer({ projects: [FIRST_PROJECT], ageFileNames: AGE_FILE_NAMES }));
   faults.stubRequestReply('age-file-remove', answer({ projects: [FIRST_PROJECT], ageFileNames: [] }));
-  await approvalRow(page, 'MADE_UP_ONE', 1).getByRole('button', { name: 'Revoke' }).click();
-  await approvalRow(page, 'MADE_UP_ONE', 1).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  await pickSecret(page, 'MADE_UP_ONE');
+  await accessRow(page, '/home/made-up/second').getByRole('button', { name: 'Revoke' }).click();
+  await accessRow(page, '/home/made-up/second').waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  await pickSecret(page, 'MADE_UP_AGE');
   faults.stubRequestReply('age-file-update', (_frame, nextSeq) => ({ reply: { type: 'session-action-result', id: '', ok: false, error: 'MADE_UP_AGE was saved, but these env files still hold the old value: /made-up: EACCES', appliedSeq: nextSeq } }));
   await page.evaluate(() => window.harnessLayoutShifts.clear());
-  await approvalRow(page, 'MADE_UP_AGE').getByRole('button', { name: 'Update' }).click();
+  const updateButton = page.locator('.vault-detail').getByRole('button', { name: 'Update' });
+  await updateButton.click();
   const refusedDialog = page.getByRole('dialog', { name: 'Update MADE_UP_AGE' });
   await refusedDialog.getByLabel('New value').fill('made-up-refused-value');
   await refusedDialog.getByRole('button', { name: 'Save' }).click();
@@ -114,7 +174,7 @@ async function verifyPresses(page: Page, faults: ControlFaultController): Promis
   await refusalNotice.waitFor({ timeout: STEP_TIMEOUT_MS });
   await refusalNotice.getByRole('button', { name: 'Dismiss' }).click();
   faults.stubRequestReply('age-file-update', answer({ projects: [FIRST_PROJECT], ageFileNames: AGE_FILE_NAMES }));
-  await approvalRow(page, 'MADE_UP_AGE').getByRole('button', { name: 'Update' }).click();
+  await updateButton.click();
   const updateDialog = page.getByRole('dialog', { name: 'Update MADE_UP_AGE' });
   await updateDialog.getByLabel('New value').fill('   ');
   assert.equal(await updateDialog.getByRole('button', { name: 'Save' }).isDisabled(), true, 'Save waits for a value that is not only spaces');
@@ -123,8 +183,15 @@ async function verifyPresses(page: Page, faults: ControlFaultController): Promis
   await updateDialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
   const updateShifts = await page.evaluate(() => window.harnessLayoutShifts.moves());
   assert.deepEqual(updateShifts, [], `opening, refusing, saving and closing Update moves nothing on the page: ${updateShifts.join('; ')}`);
-  await approvalRow(page, 'MADE_UP_AGE').getByRole('button', { name: 'Remove' }).click();
-  await approvalRow(page, 'MADE_UP_AGE').waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  const removeButton = page.locator('.vault-detail').getByRole('button', { name: 'Remove' });
+  const removeDialog = page.getByRole('dialog', { name: 'Remove MADE_UP_AGE' });
+  await removeButton.click();
+  await removeDialog.getByRole('button', { name: 'Cancel' }).click();
+  await removeDialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  assert.equal(await secretRow(page, 'MADE_UP_AGE').count(), 1, 'Cancel keeps the value');
+  await removeButton.click();
+  await removeDialog.getByRole('button', { name: 'Remove' }).click();
+  await secretRow(page, 'MADE_UP_AGE').waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
   faults.clearStubbedReplies();
   assert.deepEqual(sent, [
@@ -185,7 +252,7 @@ async function rebuildVaultRow(page: Page): Promise<void> {
 async function verifyVaultTest(page: Page, faults: ControlFaultController, shotPrefix: string): Promise<void> {
   const { button, status, details } = vaultTest(page);
   await button.scrollIntoViewIfNeeded();
-  assert.equal(await page.locator('.settings-vault-connection > p').textContent(), 'Source: Age file');
+  assert.equal(await page.locator('.settings-vault-connection > p').count(), 0, 'the source picker above names the source');
   assert.equal(await status.isVisible(), false, 'no status before the first test');
   let reply: Record<string, unknown> = { ok: true, message: 'Made-up source answered.', detail: '' };
   let requestCount = 0;
@@ -195,10 +262,10 @@ async function verifyVaultTest(page: Page, faults: ControlFaultController, shotP
   });
   faults.setRequestTypeReplyDelayMs(VAULT_TEST_REQUEST, HELD_REPLY_MS);
   await button.click();
-  await statusReads(page, 'Checking the age file.', 'busy');
+  await statusReads(page, 'Checking the Glimmervoid vault.', 'busy');
   assert.equal(await button.isDisabled(), true, 'the button is disabled while a test is in flight');
   await rebuildVaultRow(page);
-  await statusReads(page, 'Checking the age file.', 'busy');
+  await statusReads(page, 'Checking the Glimmervoid vault.', 'busy');
   assert.equal(await button.isDisabled(), true, 'a rebuilt row keeps the button disabled');
   await page.screenshot({ path: `${shotPrefix}--vault-test-busy.png` });
   await statusReads(page, 'Made-up source answered.', 'ok');
@@ -232,12 +299,13 @@ async function verifyVaultTest(page: Page, faults: ControlFaultController, shotP
 async function verifyRowFocus(options: SettingsSecretsOptions): Promise<void> {
   const { page } = options;
   await pushApprovals(options, [FIRST_PROJECT, SECOND_PROJECT], AGE_FILE_NAMES);
-  const kept = approvalRow(page, 'MADE_UP_TWO').getByRole('button', { name: 'Revoke' });
+  await pickSecret(page, 'MADE_UP_TWO');
+  const kept = accessRow(page, '/home/made-up/first').getByRole('button', { name: 'Revoke' });
   await kept.focus();
   await pushApprovals(options, [{ ...FIRST_PROJECT, approvals: FIRST_PROJECT.approvals.slice(1) }], AGE_FILE_NAMES);
-  assert.equal(await kept.evaluate((element) => element === document.activeElement), true, 'another row revoked keeps the focus');
+  assert.equal(await kept.evaluate((element) => element === document.activeElement), true, 'another secret revoked keeps the focus');
   await pushApprovals(options, [{ ...FIRST_PROJECT, approvals: [{ name: 'MADE_UP_TWO', isAllowed: true }] }], AGE_FILE_NAMES);
-  assert.equal((await vaultPageText(page))[1], 'MADE_UP_TWO | Always allowed | Revoke');
+  assert.deepEqual(await vaultDetailText(page), ['MADE_UP_TWO', 'No value saved yet', '/home/made-up/first | Allowed | Revoke']);
   assert.equal(await kept.evaluate((element) => element === document.activeElement), true, 'a changed row keeps the focus');
 }
 
@@ -626,6 +694,7 @@ export async function verifySettingsSecrets(options: SettingsSecretsOptions): Pr
   await openSection(page, 'machine-vault');
   await page.locator('.settings-vault-connection').waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
   await verifyApprovalStates(options);
+  await verifyLookInFollows(page);
   await verifyPresses(page, faults);
   await verifyVaultTest(page, faults, shotPrefix);
   await verifyRowFocus(options);

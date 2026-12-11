@@ -791,13 +791,17 @@ function secretsActionCase(name: 'secret-revoke' | 'age-file-remove', rowTitle: 
         }));
       }
       await page.evaluate(({ containerId, title, action, requestType }) => {
-        const rowOf = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>(`#${containerId} article`)].find((article) => article.querySelector('h2')?.textContent === title) ?? null;
+        const rowOf = (): HTMLElement | null => [...document.querySelectorAll<HTMLElement>(`#${containerId} .vault-list-row`)].find((row) => row.querySelector('.vault-list-name')?.textContent === title) ?? null;
         const readValue = (): string => (rowOf() ? 'shown' : 'gone');
         Reflect.set(window, '__continuityActiveAction', {
           readValue,
           isOptimisticShown: () => readValue() === 'gone',
           fire: () => {
-            rowOf()?.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`)?.click();
+            rowOf()?.click();
+            setTimeout(() => {
+              document.querySelector<HTMLButtonElement>(`#${containerId} .vault-detail button[data-action="${action}"]`)?.click();
+              setTimeout(() => document.querySelector<HTMLButtonElement>('button[data-action="confirm-dialog"]')?.click(), 0);
+            }, 0);
             Reflect.set(window, '__continuityActionPromise', (Reflect.get(window, '__continuityRequestSettled') as (requestType: string) => Promise<void>)(requestType));
           },
         });
@@ -2028,7 +2032,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           await openFocusBoard(page, layout);
         },
         verifyAfterReturn: () => page.evaluate(({ containerId, title }) => {
-          const titles = [...document.querySelectorAll(`#${containerId} article h2`)].map((heading) => heading.textContent);
+          const titles = [...document.querySelectorAll(`#${containerId} .vault-list-name`)].map((name) => name.textContent);
           return titles.includes(title) ? null : `the approval row was gone after view return (rows: ${titles.join(', ')})`;
         }, { containerId: SECRETS_CASE_CONTAINER_ID, title: SECRETS_CASE_APPROVAL }),
         cleanup: () => unmountContinuitySecretsPage(page),
