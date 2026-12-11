@@ -592,8 +592,8 @@ function replyError(reply: unknown, fallback: string): string {
   return typeof error === 'string' ? error : fallback;
 }
 
-async function askNeedOnce(names: readonly string[], reason: string | null, waitSeconds: number | null): Promise<AgentNeedReply | string> {
-  const body = { names, ...(reason === null ? {} : { reason }), ...(waitSeconds === null ? {} : { waitSeconds }) };
+async function askNeedOnce(names: readonly string[], reason: string | null, waitSeconds: number | null, rejectedNames: readonly string[]): Promise<AgentNeedReply | string> {
+  const body = { names, ...(reason === null ? {} : { reason }), ...(waitSeconds === null ? {} : { waitSeconds }), ...(rejectedNames.length === 0 ? {} : { rejected: rejectedNames }) };
   const reply: unknown = await askAgentApi('need', body).catch(unreachableReply);
   const parsed = AgentNeedReply.safeParse(reply);
   if (parsed.success) return parsed.data;
@@ -605,25 +605,25 @@ function isStillPending(reply: AgentNeedReply | string): boolean {
   return reply.results.some((result) => result.status === 'pending');
 }
 
-async function waitedNeedReply(names: readonly string[], { isWaiting, reason }: { isWaiting: boolean; reason: string | null }): Promise<AgentNeedReply | string> {
+async function waitedNeedReply(names: readonly string[], { isWaiting, reason, isRejected }: { isWaiting: boolean; reason: string | null; isRejected: boolean }): Promise<AgentNeedReply | string> {
   const deadlineMs = clock.nowMs() + NEED_WAIT_LIMIT_MS;
   const heldWaitSeconds = (): number | null => {
     const remainingSeconds = Math.floor((deadlineMs - clock.nowMs()) / 1000);
     return isWaiting && remainingSeconds >= 1 ? Math.min(NEED_HELD_WAIT_SECONDS, remainingSeconds) : null;
   };
-  let reply = await askNeedOnce(names, reason, heldWaitSeconds());
+  let reply = await askNeedOnce(names, reason, heldWaitSeconds(), isRejected ? names : []);
   while (isWaiting && isStillPending(reply)) {
     if (typeof reply === 'string') await new Promise((resolve) => setTimeout(resolve, NEED_UNREACHABLE_RETRY_MS));
     const waitSeconds = heldWaitSeconds();
     if (waitSeconds === null) return reply;
-    reply = await askNeedOnce(names, reason, waitSeconds);
+    reply = await askNeedOnce(names, reason, waitSeconds, typeof reply === 'string' && isRejected ? names : []);
   }
   return reply;
 }
 
 async function runNeedCommand(parsed: ParsedArguments): Promise<number> {
   const reason = typeof parsed.values.reason === 'string' ? parsed.values.reason : null;
-  const reply = await waitedNeedReply(parsed.positionals, { isWaiting: parsed.values.wait === true, reason });
+  const reply = await waitedNeedReply(parsed.positionals, { isWaiting: parsed.values.wait === true, reason, isRejected: parsed.values.rejected === true });
   if (typeof reply === 'string') {
     console.log(JSON.stringify({ ok: false, error: reply }));
     return 1;

@@ -584,6 +584,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     options: [
       { name: 'wait', type: 'boolean', summary: 'Wait a few minutes for the operator to approve instead of returning at once' },
       { name: 'reason', type: 'string', valueName: 'text', summary: 'Why the task needs these secrets, shown to the operator on the card as your claim' },
+      { name: 'rejected', type: 'boolean', summary: 'The delivered values were rejected (401, revoked, expired): ask the operator on the card to replace them, then write the new values' },
     ],
     summary: "Ask for secrets by environment variable name; once the operator approves, Glimmervoid writes them to .env.local in this session's directory and never shows the values; exits 0 delivered, 10 pending, 20 denied, 30 no password manager vault chosen, 1 failed",
     missingArgumentHint: 'this command needs secret names, for example "glimmervoid need OPENAI_API_KEY"',

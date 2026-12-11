@@ -16,6 +16,7 @@ interface SecretRequestDisplay {
   failure: { message: string; detail: string } | null;
   reason: string | null;
   fieldNames: readonly string[];
+  rejectedText: string;
 }
 
 export function secretRequestDisplayOf(card: SecretRequestCard): SecretRequestDisplay {
@@ -30,7 +31,16 @@ export function secretRequestDisplayOf(card: SecretRequestCard): SecretRequestDi
     failure,
     reason: failure === null ? card.reason : null,
     fieldNames: card.missingNames,
+    rejectedText: rejectedTextOf(card),
   };
+}
+
+function rejectedTextOf({ rejectedNames, missingNames }: SecretRequestCard): string {
+  const typedNames = rejectedNames.filter((name) => missingNames.includes(name));
+  const rereadNames = rejectedNames.filter((name) => !missingNames.includes(name));
+  const typedLine = typedNames.length === 0 ? '' : `The agent says the saved value of ${namesText(typedNames)} was rejected.`;
+  const rereadLine = rereadNames.length === 0 ? '' : `The agent says the value of ${namesText(rereadNames)} was rejected. Update it in your password manager, then allow so Glimmervoid reads it again.`;
+  return [typedLine, rereadLine].filter((line) => line !== '').join(' ');
 }
 
 export function statusTextOf({ isReading, readingText }: SecretRequestDisplay, isDecisionPending: boolean): string {

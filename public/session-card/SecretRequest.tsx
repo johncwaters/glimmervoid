@@ -84,6 +84,9 @@ function SecretRequest(props: SecretRequestProps): JSX.Element {
       <Show when={display().reason}>
         {(reason) => <div class="secret-request-reason"><span class="secret-request-key">agent's reason</span><q class="secret-request-reason-text">{reason()}</q></div>}
       </Show>
+      <Show when={display().rejectedText}>
+        {(rejectedText) => <div class="secret-request-line" hidden={display().isReading}>{rejectedText()}</div>}
+      </Show>
       <Show when={display().fieldNames.length > 0}>
         <div class="secret-request-line" hidden={display().isReading}>{MISSING_VALUE_TEXT}</div>
         <div class="secret-request-fields" hidden={display().isReading}>

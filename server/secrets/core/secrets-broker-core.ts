@@ -5,6 +5,7 @@ interface ProjectSecretState {
   approvals: Readonly<Record<string, SecretApproval>>;
   allowedOnceNames: ReadonlySet<string>;
   deliveredNames: ReadonlySet<string>;
+  rejectedNames: ReadonlySet<string>;
   hasSource: boolean;
 }
 
@@ -30,6 +31,7 @@ const STATUS_SEVERITY: readonly NeedStatus[] = ['failed', 'no-source', 'denied',
 type NameOutcome = 'delivered' | 'denied' | 'no-source' | 'read' | 'card';
 
 function outcomeOfName(state: ProjectSecretState, name: string): NameOutcome {
+  if (state.rejectedNames.has(name) && state.hasSource && state.approvals[name]?.isAllowed !== false) return 'card';
   if (state.deliveredNames.has(name)) return 'delivered';
   if (state.approvals[name]?.isAllowed === false) return 'denied';
   if (!state.hasSource) return 'no-source';

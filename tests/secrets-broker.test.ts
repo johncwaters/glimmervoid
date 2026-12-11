@@ -179,9 +179,17 @@ test('a name the age file lacks asks for its value on the first card, refuses Al
   assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['SAVED_ELSEWHERE'] }), null);
   await waitFor(() => broker.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the stored value is read, not overwritten');
   assert.equal(world.valueByName.SAVED_ELSEWHERE, 'stored-by-pack-settings');
+
+  await broker.need(NEEDING_SESSION, ['SAVED_ELSEWHERE'], null, ['SAVED_ELSEWHERE']);
+  assert.deepEqual(broker.requestsSnapshot()[NEEDING_SESSION.id]?.missingNames, ['SAVED_ELSEWHERE'], 'a stored value the agent reports rejected gets a field for its replacement');
+  assert.match(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['SAVED_ELSEWHERE'] }) ?? '', /Type a value for SAVED_ELSEWHERE first/);
+  assert.equal(await broker.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['SAVED_ELSEWHERE'], newValuesByName: { SAVED_ELSEWHERE: ' replaced-on-the-card ' } }), null);
+  await waitFor(() => broker.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the replacement is delivered');
+  assert.equal(world.valueByName.SAVED_ELSEWHERE, 'replaced-on-the-card');
+  assert.deepEqual(world.envFileWrites.at(-1), { SAVED_ELSEWHERE: 'replaced-on-the-card' });
 });
 
-test('with no source chosen the agent gets no-source, the card asks for a source, and Allow is refused until one is set', async () => {
+test('with no source chosen the agent gets no-source, the card asks for a source, and Allow is refused until one is set; an always-allowed value the agent reports rejected asks on a card again and is read anew on Allow', async () => {
   const world = freshWorld({ source: null, valueByName: { API_KEY: 'the-value' } });
   const { broker } = brokerOver(world);
   const reply = await broker.need(NEEDING_SESSION, ['API_KEY']);
@@ -201,6 +209,20 @@ test('with no source chosen the agent gets no-source, the card asks for a source
   const otherReply = await broker.need(otherSession, ['API_KEY']);
   assert.deepEqual(otherReply.results.map((result) => result.status), ['delivered']);
   assert.deepEqual(broker.requestsSnapshot(), {}, 'an always-allowed name reads without a card in another session');
+
+  world.valueByName.API_KEY = 'rotated-in-1password';
+  const rejected = await broker.need(otherSession, ['API_KEY'], null, ['API_KEY']);
+  assert.deepEqual(rejected.results.map(({ status }) => status), ['pending']);
+  assert.deepEqual(broker.requestsSnapshot()[otherSession.id]?.rejectedNames, ['API_KEY']);
+  assert.deepEqual(broker.requestsSnapshot()[otherSession.id]?.missingNames, [], 'a 1Password card asks for no typed value');
+  const askedPlainly = await broker.need(otherSession, ['API_KEY']);
+  assert.deepEqual(askedPlainly.results.map(({ status }) => status), ['pending'], 'while the card is open the old delivery is not answered from memory');
+  assert.equal(await broker.decide({ id: otherSession.id, choice: 'allow-always', names: ['API_KEY'] }), null);
+  await waitFor(() => broker.requestsSnapshot()[otherSession.id] === undefined, 'the rejected name is read again');
+  assert.deepEqual(world.envFileWrites.at(-1), { API_KEY: 'rotated-in-1password' });
+  assert.ok(broker.deliveredValuesOf(otherSession.id).includes('rotated-in-1password'));
+  const afterReplace = await broker.need(otherSession, ['API_KEY']);
+  assert.deepEqual(afterReplace.results.map(({ status }) => status), ['delivered']);
 });
 
 test('a failed read of the age file names keeps no empty list, and the next Settings snapshot reads it again', async () => {
@@ -291,12 +313,14 @@ test('a name the agent adds after the operator looked at the card is neither rea
   assert.deepEqual(world.savedSecrets, { byProject: { [NEEDING_SESSION.project]: { SHOWN_KEY: { isAllowed: true } } } });
 });
 
-test('a value delivered with Allow once is masked again after a restart, though no approval was saved, and a Settings update after the restart rewrites and masks it', async () => {
+test('a value delivered with Allow once is masked again after a restart, though no approval was saved, a Settings update after the restart rewrites and masks it, an env file that refused the update is rewritten by the next one, and a rejected value replaced on the card is delivered though another env file refuses it', async () => {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-written-names-'));
   try {
     const world = freshWorld({ source: { manager: 'age' }, valueByName: { ONCE_KEY: 'once-value' } });
-    const envValuesFor = async () => Object.assign({}, ...world.envFileWrites);
+    const envValuesByDirectory = new Map<string, Record<string, string>>();
+    const envValuesFor = async (directory: string) => envValuesByDirectory.get(directory) ?? {};
     const writtenDirectories: string[] = [];
+    let refusedDirectory: string | null = null;
     const brokerWithStore = () => createSecretsBroker({
       readSecrets: () => world.savedSecrets,
       writeSecrets: async () => false,
@@ -308,6 +332,8 @@ test('a value delivered with Allow once is masked again after a restart, though 
         return null;
       },
       writeEnvFile: async (directory, valuesByName) => {
+        if (directory === refusedDirectory) return { ok: false, reason: 'EACCES' };
+        envValuesByDirectory.set(directory, { ...envValuesByDirectory.get(directory), ...valuesByName });
         writtenDirectories.push(directory);
         world.envFileWrites.push({ ...valuesByName });
         return { ok: true, envFile: '/projects/app/.env.local' };
@@ -331,6 +357,23 @@ test('a value delivered with Allow once is masked again after a restart, though 
     assert.deepEqual(writtenDirectories.at(-1), NEEDING_SESSION.cwd);
     assert.deepEqual(world.envFileWrites.at(-1), { ONCE_KEY: 'rotated-value' });
     assert.deepEqual(afterRestart.deliveredValuesOf(NEEDING_SESSION.id), ['once-value', 'rotated-value']);
+
+    const otherSession = { id: 'other-session', project: '/projects/other', cwd: '/projects/other' };
+    await afterRestart.need(otherSession, ['ONCE_KEY']);
+    assert.equal(await afterRestart.decide({ id: otherSession.id, choice: 'allow-once', names: ['ONCE_KEY'] }), null);
+    await waitFor(() => afterRestart.requestsSnapshot()[otherSession.id] === undefined, 'the other session holds the value');
+    refusedDirectory = otherSession.cwd;
+    assert.match(await afterRestart.updateAgeFileValue({ name: 'ONCE_KEY', value: 'third-value' }) ?? '', /ONCE_KEY was saved, but these env files still hold the old value: \/projects\/other: EACCES/);
+    refusedDirectory = null;
+    assert.equal(await afterRestart.updateAgeFileValue({ name: 'ONCE_KEY', value: 'third-value' }), null);
+    assert.deepEqual(await envValuesFor(otherSession.cwd), { ONCE_KEY: 'third-value' });
+
+    refusedDirectory = otherSession.cwd;
+    await afterRestart.need(NEEDING_SESSION, ['ONCE_KEY'], null, ['ONCE_KEY']);
+    assert.equal(await afterRestart.decide({ id: NEEDING_SESSION.id, choice: 'allow-once', names: ['ONCE_KEY'], newValuesByName: { ONCE_KEY: 'fourth-value' } }), null);
+    await waitFor(() => afterRestart.requestsSnapshot()[NEEDING_SESSION.id] === undefined, 'the card closes though another env file refused the new value');
+    assert.deepEqual(await envValuesFor(NEEDING_SESSION.cwd), { ONCE_KEY: 'fourth-value' });
+    assert.deepEqual((await afterRestart.need(NEEDING_SESSION, ['ONCE_KEY'])).results.map(({ status }) => status), ['delivered']);
   } finally {
     fs.rmSync(stateDir, { recursive: true, force: true });
   }

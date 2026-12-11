@@ -26,6 +26,7 @@ interface RequestCard {
   phase: 'asking' | 'reading' | 'failed';
   readingName: string | null;
   missingNames: string[];
+  rejectedNames: string[];
   failure: CardFailure | null;
 }
 
@@ -94,6 +95,11 @@ interface HeldWaiter {
   wake: (outcome: HeldWaitOutcome) => void;
 }
 
+interface AgeFileReplacement {
+  isSaved: boolean;
+  refusal: string | null;
+}
+
 function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSecret, saveToAgeFile = async () => ({ message: 'Glimmervoid cannot save values on this host', detail: '' }), removeFromAgeFile = async () => ({ message: 'Glimmervoid cannot remove values on this host', detail: '' }), listAgeFileNames = async () => [], warn = console.warn, writeEnvFile = async () => ({ ok: false, reason: 'no env file writer' }), readEnvValues = async () => ({}), writtenNames = { remember: async () => undefined, namesIn: async () => [], directoriesHolding: async () => [] }, now = clock.nowMs, telemetry = null }: SecretsBrokerOptions) {
   const events = new EventEmitter();
   const cardsBySession = new Map<string, RequestCard>();
@@ -103,7 +109,8 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   const deliveredValuesBySession = new Map<string, Set<string>>();
   const launchHoldsBySession = new Map<string, LaunchHold>();
   const seededSessionsById = new Map<string, NeedingSession>();
-  const updatesByName = new Map<string, Promise<string | null>>();
+  const updatesByName = new Map<string, Promise<AgeFileReplacement>>();
+  const failedEnvWritesByName = new Map<string, Map<string, string>>();
   const heldWaiters = new Set<HeldWaiter>();
   let asksInFlight = 0;
 
@@ -143,11 +150,12 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return new Map([...deliveries].filter(([, delivery]) => delivery.cwd === session.cwd).map(([name, delivery]) => [name, delivery.envFile]));
   }
 
-  function projectState(session: NeedingSession, hasSource: boolean): ProjectSecretState {
+  function projectState(session: NeedingSession, hasSource: boolean, rejectedNames: readonly string[] = []): ProjectSecretState {
     return {
       approvals: approvalsOf(readSecrets(), session.project),
       allowedOnceNames: allowedOnceNamesBySession.get(session.id) ?? new Set(),
       deliveredNames: new Set(deliveredNamesFor(session).keys()),
+      rejectedNames: new Set([...rejectedNames, ...(cardsBySession.get(session.id)?.rejectedNames ?? [])]),
       hasSource,
     };
   }
@@ -156,7 +164,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     const source = currentSource();
     const phase = card.phase === 'asking' && source === null ? 'needs-source' : card.phase;
     const missingNames = source?.manager === 'age' ? card.missingNames.filter((name) => card.names.includes(name)) : [];
-    return { names: [...card.names], reason: card.reason, phase, readingName: card.readingName, missingNames, from: source === null ? null : sourceLabel(source), failure: card.failure };
+    return { names: [...card.names], reason: card.reason, phase, readingName: card.readingName, missingNames, rejectedNames: [...card.rejectedNames], from: source === null ? null : sourceLabel(source), failure: card.failure };
   }
 
   function emitCard(sessionId: string, newNames: readonly string[]): void {
@@ -169,17 +177,25 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return names.filter((name) => !ageFileNames.includes(name));
   }
 
-  function raiseCard(session: NeedingSession, names: readonly string[], reason: string | null): void {
+  function raiseCard(session: NeedingSession, names: readonly string[], reason: string | null, rejectedNames: readonly string[] = []): void {
     if (names.length === 0) return;
-    const card: RequestCard = cardsBySession.get(session.id) ?? { session, names: [], reason: null, phase: 'asking', readingName: null, missingNames: [], failure: null };
+    const card: RequestCard = cardsBySession.get(session.id) ?? { session, names: [], reason: null, phase: 'asking', readingName: null, missingNames: [], rejectedNames: [], failure: null };
     const newNames = names.filter((name) => !card.names.includes(name));
+    const newRejectedNames = rejectedNames.filter((name) => names.includes(name) && !card.rejectedNames.includes(name));
     const isReasonNew = reason !== null && reason !== card.reason;
-    if (newNames.length === 0 && !isReasonNew) return;
+    if (newNames.length === 0 && newRejectedNames.length === 0 && !isReasonNew) return;
     card.names = [...card.names, ...newNames];
-    card.missingNames = [...card.missingNames, ...unsavedAgeFileNames(newNames)];
+    card.rejectedNames = [...card.rejectedNames, ...newRejectedNames];
+    const replacedAgeFileNames = currentSource()?.manager === 'age' ? newRejectedNames : [];
+    card.missingNames = [...new Set([...card.missingNames, ...unsavedAgeFileNames(newNames), ...replacedAgeFileNames])];
     card.reason = reason ?? card.reason;
     cardsBySession.set(session.id, card);
-    emitCard(session.id, newNames);
+    emitCard(session.id, [...new Set([...newNames, ...newRejectedNames])]);
+  }
+
+  function keepCardNames(card: RequestCard, keptNames: readonly string[]): void {
+    card.names = [...keptNames];
+    card.rejectedNames = card.rejectedNames.filter((name) => card.names.includes(name));
   }
 
   function closeCard(sessionId: string): void {
@@ -215,7 +231,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   }
 
   function startReading(session: NeedingSession, names: readonly string[]): RequestCard {
-    const card: RequestCard = cardsBySession.get(session.id) ?? { session, names: [], reason: null, phase: 'reading', readingName: null, missingNames: [], failure: null };
+    const card: RequestCard = cardsBySession.get(session.id) ?? { session, names: [], reason: null, phase: 'reading', readingName: null, missingNames: [], rejectedNames: [], failure: null };
     card.names = [...names, ...card.names.filter((name) => !names.includes(name))];
     card.phase = 'reading';
     card.missingNames = card.missingNames.filter((name) => !names.includes(name));
@@ -231,7 +247,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
 
   function finishReading(card: RequestCard, deliveredNames: readonly string[], failure: CardFailure | null): void {
     if (cardsBySession.get(card.session.id) !== card) return;
-    card.names = card.names.filter((name) => !deliveredNames.includes(name));
+    keepCardNames(card, card.names.filter((name) => !deliveredNames.includes(name)));
     card.readingName = null;
     card.failure = failure;
     card.phase = failure === null ? 'asking' : 'failed';
@@ -359,10 +375,10 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     if (currentSource()?.manager === 'age') await readAgeFileNames();
   }
 
-  async function need(session: NeedingSession, names: readonly string[], reason: string | null = null): Promise<AgentNeedReply> {
+  async function need(session: NeedingSession, names: readonly string[], reason: string | null = null, rejectedNames: readonly string[] = []): Promise<AgentNeedReply> {
     await relistAgeFileForCard();
-    const decision = decideNeed(projectState(session, currentSource() !== null), names);
-    raiseCard(session, [...decision.namesNeedingSource, ...decision.namesNeedingCard], reason);
+    const decision = decideNeed(projectState(session, currentSource() !== null, rejectedNames), names);
+    raiseCard(session, [...decision.namesNeedingSource, ...decision.namesNeedingCard], reason, rejectedNames);
     const delivered = deliveredNamesFor(session);
     const notes: Record<string, string> = Object.fromEntries([...delivered].filter(([name]) => decision.statusByName[name] === 'delivered').map(([name, envFile]) => [name, deliveredNote(envFile)]));
     const isAlreadyReading = cardsBySession.get(session.id)?.phase === 'reading';
@@ -376,10 +392,10 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return { ok: true, results, envFile: results.some((result) => result.status === 'delivered') ? envFile : null };
   }
 
-  async function askCounted(session: NeedingSession, names: readonly string[], reason: string | null): Promise<AgentNeedReply> {
+  async function askCounted(session: NeedingSession, names: readonly string[], reason: string | null, rejectedNames: readonly string[]): Promise<AgentNeedReply> {
     asksInFlight += 1;
     try {
-      return await need(session, names, reason);
+      return await need(session, names, reason, rejectedNames);
     } finally {
       asksInFlight -= 1;
     }
@@ -400,10 +416,12 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     });
   }
 
-  async function needWithin(session: NeedingSession, names: readonly string[], reason: string | null, waitMs: number): Promise<AgentNeedReply> {
+  async function needWithin(session: NeedingSession, names: readonly string[], reason: string | null, waitMs: number, rejectedNames: readonly string[] = []): Promise<AgentNeedReply> {
     const waitEndsAtMs = now() + waitMs;
+    let unraisedRejectedNames = rejectedNames;
     for (;;) {
-      const reply = await askCounted(session, names, reason);
+      const reply = await askCounted(session, names, reason, unraisedRejectedNames);
+      unraisedRejectedNames = [];
       const remainingMs = waitEndsAtMs - now();
       if (!reply.results.some((result) => result.status === 'pending') || remainingMs <= 0) return reply;
       if (await nextChangeFor(session.id, remainingMs) !== 'changed') return reply;
@@ -451,7 +469,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   }
 
   function withoutCardNames(card: RequestCard, names: readonly string[]): void {
-    card.names = card.names.filter((name) => !names.includes(name));
+    keepCardNames(card, card.names.filter((name) => !names.includes(name)));
     if (card.names.length === 0) {
       closeCard(card.session.id);
       return;
@@ -462,7 +480,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
   async function saveTypedValues(card: RequestCard, names: readonly string[], newValuesByName: Readonly<Record<string, string>>): Promise<string | null> {
     if (currentSource()?.manager !== 'age') return null;
     const storedNames = await listAgeFileNames().catch((): string[] => []);
-    for (const name of card.missingNames.filter((name) => storedNames.includes(name))) forgetMissingName(name);
+    for (const name of card.missingNames.filter((name) => storedNames.includes(name) && !card.rejectedNames.includes(name))) forgetMissingName(name);
     const missingNames = card.missingNames.filter((name) => names.includes(name));
     const typedValuesByName = Object.fromEntries(missingNames.map((name) => [name, (newValuesByName[name] ?? '').trim()]));
     const unfilledNames = missingNames.filter((name) => typedValuesByName[name] === '');
@@ -470,11 +488,24 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     const unwritableNames = unwritableEnvNames(typedValuesByName);
     if (unwritableNames.length > 0) return `${unwritableNames.join(', ')} holds every kind of quote, so no env file reader would get it back unchanged.`;
     for (const name of missingNames) {
-      const failure = await saveToAgeFile(name, typedValuesByName[name] ?? '');
-      if (failure !== null) return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
+      const refusal = await saveTypedValue(name, typedValuesByName[name] ?? '', card.rejectedNames.includes(name));
+      if (refusal !== null) return refusal;
       forgetMissingName(name);
     }
     if (missingNames.length > 0) void refreshAgeFileNames();
+    return null;
+  }
+
+  async function saveTypedValue(name: string, value: string, isReplacingRejected: boolean): Promise<string | null> {
+    if (isReplacingRejected) return savedReplacement(await replaceInTurn({ name, value }));
+    const failure = await saveToAgeFile(name, value);
+    if (failure === null) return null;
+    return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
+  }
+
+  function savedReplacement({ isSaved, refusal }: AgeFileReplacement): string | null {
+    if (!isSaved) return refusal;
+    if (refusal !== null) warn(`[vault] ${refusal}`);
     return null;
   }
 
@@ -553,7 +584,11 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
   }
 
-  function updateAgeFileValue(update: AgeFileUpdate): Promise<string | null> {
+  async function updateAgeFileValue(update: AgeFileUpdate): Promise<string | null> {
+    return (await replaceInTurn(update)).refusal;
+  }
+
+  function replaceInTurn(update: AgeFileUpdate): Promise<AgeFileReplacement> {
     const previousUpdate = updatesByName.get(update.name) ?? Promise.resolve(null);
     const nextUpdate = previousUpdate.then(() => replaceAgeFileValue(update));
     updatesByName.set(update.name, nextUpdate);
@@ -563,28 +598,43 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     return nextUpdate;
   }
 
-  async function replaceAgeFileValue({ name, value }: AgeFileUpdate): Promise<string | null> {
+  async function replaceAgeFileValue({ name, value }: AgeFileUpdate): Promise<AgeFileReplacement> {
     const source = currentSource();
-    if (source?.manager !== 'age') return 'Glimmervoid reads secrets from 1Password, so update the item there.';
+    if (source?.manager !== 'age') return { isSaved: false, refusal: 'Glimmervoid reads secrets from 1Password, so update the item there.' };
     const newValue = value.trim();
-    if (newValue === '') return `Type a value for ${name} first.`;
-    if (unwritableEnvNames({ [name]: newValue }).length > 0) return `${name} holds every kind of quote, so no env file reader would get it back unchanged.`;
+    if (newValue === '') return { isSaved: false, refusal: `Type a value for ${name} first.` };
+    if (unwritableEnvNames({ [name]: newValue }).length > 0) return { isSaved: false, refusal: `${name} holds every kind of quote, so no env file reader would get it back unchanged.` };
     const oldRead = await readSecret(source, name).catch((): ReadOutcome => ({ failure: { kind: 'unavailable', message: READER_CRASHED_MESSAGE, detail: '' } }));
     const failure = await saveToAgeFile(name, newValue);
     await refreshAgeFileNames();
-    if (failure !== null) return failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}`;
-    if ('failure' in oldRead) return null;
+    if (failure !== null) return { isSaved: false, refusal: failure.detail === '' ? `${failure.message}.` : `${failure.message}: ${failure.detail}` };
+    if ('failure' in oldRead) return { isSaved: true, refusal: null };
     const written = await writtenNames.directoriesHolding(name);
-    if (written === null) return `${name} was saved, but Glimmervoid could not read its record of the env files it wrote, so none was updated.`;
-    const directories = await directoriesStillHolding(name, oldRead.value, written);
+    if (written === null) return { isSaved: true, refusal: `${name} was saved, but Glimmervoid could not read its record of the env files it wrote, so none was updated.` };
+    const oldValueByDirectory = await oldValuesToReplace(name, oldRead.value, written);
+    const directories = [...oldValueByDirectory.keys()];
     maskInDirectories(directories, newValue);
+    const failedOldValueByDirectory = new Map<string, string>();
     const writeFailures: string[] = [];
     for (const directory of directories) {
       const envWrite = await writeEnvFile(directory, { [name]: newValue });
-      if (!envWrite.ok) writeFailures.push(`${directory}: ${envWrite.reason}`);
+      if (envWrite.ok) continue;
+      failedOldValueByDirectory.set(directory, oldValueByDirectory.get(directory) ?? oldRead.value);
+      writeFailures.push(`${directory}: ${envWrite.reason}`);
     }
-    if (writeFailures.length === 0) return null;
-    return `${name} was saved, but these env files still hold the old value: ${writeFailures.join('; ')}`;
+    failedEnvWritesByName.delete(name);
+    if (writeFailures.length === 0) return { isSaved: true, refusal: null };
+    failedEnvWritesByName.set(name, failedOldValueByDirectory);
+    return { isSaved: true, refusal: `${name} was saved, but these env files still hold the old value: ${writeFailures.join('; ')}` };
+  }
+
+  async function oldValuesToReplace(name: string, oldValue: string, written: readonly WrittenDirectory[]): Promise<Map<string, string>> {
+    const oldValueByDirectory = new Map((await directoriesStillHolding(name, oldValue, written)).map((directory) => [directory, oldValue]));
+    for (const [directory, failedOldValue] of failedEnvWritesByName.get(name) ?? []) {
+      const stillHolding = await directoriesStillHolding(name, failedOldValue, written.filter((entry) => entry.directory === directory));
+      if (stillHolding.length > 0 && !oldValueByDirectory.has(directory)) oldValueByDirectory.set(directory, failedOldValue);
+    }
+    return oldValueByDirectory;
   }
 
   async function directoriesStillHolding(name: string, oldValue: string, written: readonly WrittenDirectory[]): Promise<string[]> {

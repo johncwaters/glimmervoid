@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Update a secret saved in the age file from Settings.** Settings > Vault > Age file now has an Update button beside Remove. Type the new value and Save: it replaces the saved one, every `.env.local` Glimmervoid wrote that name into gets the new value, and sessions there hide it in their output. Before, changing a value meant removing it and waiting for an agent to ask again, and a session that already had the old value kept it.
+- **An agent can tell you a secret it was given no longer works.** When a service rejects a key (a 401, a revoked or expired token), the agent runs `glimmervoid need --rejected NAME` and its session card asks you again, even for a name you always allow. With the age file the card has a field for the new value; with 1Password it asks you to update the item there first. Allow writes the new value into the session's `.env.local`. Before, asking again answered "delivered" with the old value, and the agent could loop on the rejected key.
+- **Updating a value again after some env files could not be written now finishes the job.** Saving the same value a second time used to report success while those files still held the old value.
 
 ### Changed
 

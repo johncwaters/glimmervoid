@@ -49,10 +49,15 @@ export const SecretSourceTestResult = z.object({ ok: z.boolean(), message: z.str
 const NEED_STATUSES = ['delivered', 'pending', 'denied', 'no-source', 'failed'] as const;
 export const NeedStatus = z.enum(NEED_STATUSES);
 
+const NeededName = SecretName.refine((name) => !isPackVaultName(name), { error: 'a GLIMMERVOID_PACK_ secret belongs to a pack and only reaches that pack\'s commands' });
+
 export const AgentNeedRequest = z.object({
-  names: z.array(SecretName.refine((name) => !isPackVaultName(name), { error: 'a GLIMMERVOID_PACK_ secret belongs to a pack and only reaches that pack\'s commands' }), { error: 'names must be a list of secret names' })
+  names: z.array(NeededName, { error: 'names must be a list of secret names' })
     .min(1, { error: 'name at least one secret' })
     .max(MAX_NAMES_PER_NEED, { error: `name at most ${MAX_NAMES_PER_NEED} secrets at once` }),
+  rejected: z.array(NeededName, { error: 'rejected must be a list of secret names' })
+    .max(MAX_NAMES_PER_NEED, { error: `name at most ${MAX_NAMES_PER_NEED} rejected secrets at once` })
+    .optional(),
   reason: z.string({ error: 'reason must be a string' }).trim()
     .min(1, { error: 'reason must not be empty' })
     .max(MAX_NEED_REASON_LENGTH, { error: `reason must be at most ${MAX_NEED_REASON_LENGTH} characters` })
@@ -62,7 +67,7 @@ export const AgentNeedRequest = z.object({
     .min(1, { error: 'waitSeconds must be at least 1' })
     .max(MAX_NEED_WAIT_SECONDS, { error: `waitSeconds must be at most ${MAX_NEED_WAIT_SECONDS}` })
     .optional(),
-}).strict();
+}).strict().refine(({ names, rejected = [] }) => rejected.every((name) => names.includes(name)), { error: 'every rejected name must also be in names', path: ['rejected'] });
 
 const NeedResult = z.object({
   name: SecretName,
@@ -109,6 +114,7 @@ export const SecretRequestCard = z.object({
   phase: z.enum(SECRET_REQUEST_PHASES),
   readingName: SecretName.nullable(),
   missingNames: z.array(SecretName),
+  rejectedNames: z.array(SecretName),
   from: z.string().nullable(),
   failure: z.object({ message: z.string(), detail: z.string() }).strict().nullable(),
 }).strict();
