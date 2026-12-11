@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Agents show everything in the Display pane and use the board only when you ask for it.** Diagrams, plans, mockups and slides now land in the Display pane beside the session (a mockup or slide as a picture), instead of on a whiteboard you did not ask for. A prompt asking for a graph or diagram now points the agent at the Display pane (boxes and arrows, a tree or a chart), and no prompt nudges agents to the board unless you name the board. A new session is no longer pointed at other sessions' boards outside Studio. Studio sessions keep using their board.
+- **Idle sessions are no longer put to sleep on a timer.** On machines with 32 GB of memory or less, a session left idle for 10 or 20 minutes was snoozed even with gigabytes free, so coming back to it on a phone found it asleep. Sessions now sleep only when the machine runs short of memory, the oldest idle one first, as they already did on larger machines.
 
 ### Fixed
 

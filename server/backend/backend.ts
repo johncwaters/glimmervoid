@@ -500,7 +500,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     studioViewerState,
     getMemoryGateStatus: () => laneAssembly.memoryAdmission.gateStatus(),
     idleHibernation: {
-      idleHibernateMs: hostResourceProfile.idleHibernateMs,
       headroomFloorBytes: hostResourceProfile.headroomFloorBytes,
       readHeadroom: () => resolveHeadroomReader(readMemoryHeadroom)(),
     },

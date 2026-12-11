@@ -36,7 +36,6 @@ interface HealthSession {
 }
 
 interface IdleHibernationOptions {
-  idleHibernateMs: number | null;
   headroomFloorBytes: number;
   readHeadroom: () => Promise<MemoryReading>;
 }
@@ -140,14 +139,9 @@ function createBackendHealth(dependencies: BackendHealthDependencies): BackendHe
     return hasOpenSessionViewer([...clients.values()].map((viewer) => ({ isClaimed: viewer !== null, isOutputPaused: true })));
   }
 
-  function formatHeadroomSummary(reading: MemoryReading): string {
-    if (!reading.ok) return `unavailable (${reading.reason})`;
-    return `${Math.round(reading.headroomBytes / (1024 * 1024))}MB`;
-  }
-
-  function recordSweepSnooze(id: string, path: 'memory' | 'idle-timer', reading: MemoryReading): void {
+  function recordSweepSnooze(id: string, headroomBytes: number): void {
     const logger = dependencies.logger ?? console;
-    logger.log(`[health] snoozed session ${id} (path=${path}, headroom=${formatHeadroomSummary(reading)})`);
+    logger.log(`[health] snoozed session ${id} (path=memory, headroom=${Math.round(headroomBytes / (1024 * 1024))}MB)`);
   }
 
   function isStudioViewed(session: HealthSession, nowMs: number): boolean {
@@ -174,41 +168,25 @@ function createBackendHealth(dependencies: BackendHealthDependencies): BackendHe
   async function runIdleHibernationSweep(): Promise<string[]> {
     const config = dependencies.idleHibernation;
     if (!config) return [];
-    const { idleHibernateMs, headroomFloorBytes, readHeadroom } = config;
-    if (idleHibernateMs === null && headroomFloorBytes <= 0) return [];
+    const { headroomFloorBytes, readHeadroom } = config;
+    if (headroomFloorBytes <= 0) return [];
     if (dependencies.lastTerminalViewerLeftAtMs) {
       for (const trackedSessionId of dependencies.lastTerminalViewerLeftAtMs.keys()) {
         if (!dependencies.sessions.has(trackedSessionId)) dependencies.lastTerminalViewerLeftAtMs.delete(trackedSessionId);
       }
     }
-    const reading = headroomFloorBytes > 0 ? await readHeadroom() : { ok: false as const, reason: 'disabled' };
-    const isUnderMemoryPressure = reading.ok && reading.headroomBytes < headroomFloorBytes;
+    const reading = await readHeadroom();
+    if (!reading.ok || reading.headroomBytes >= headroomFloorBytes) return [];
     const nowMs = dependencies.nowMs ? dependencies.nowMs() : clock.nowMs();
-    const snoozedIds: string[] = [];
-    let oldestVictim: { id: string; session: HealthSession; stateSince: number } | null = null;
-
+    let oldestVictim: { id: string; session: HealthSession } | null = null;
     for (const [id, session] of dependencies.sessions) {
       if (!isEligibleForHibernation(id, session, nowMs)) continue;
-      if (idleHibernateMs !== null && nowMs - session.stateSince >= idleHibernateMs) {
-        if (session.snooze().ok) {
-          snoozedIds.push(id);
-          recordSweepSnooze(id, 'idle-timer', reading);
-        }
-        continue;
-      }
-      if (!isUnderMemoryPressure) continue;
-      if (oldestVictim === null || session.stateSince < oldestVictim.stateSince) {
-        oldestVictim = { id, session, stateSince: session.stateSince };
-      }
+      if (oldestVictim !== null && session.stateSince >= oldestVictim.session.stateSince) continue;
+      oldestVictim = { id, session };
     }
-
-    if (isUnderMemoryPressure && snoozedIds.length === 0 && oldestVictim !== null) {
-      if (oldestVictim.session.snooze().ok) {
-        snoozedIds.push(oldestVictim.id);
-        recordSweepSnooze(oldestVictim.id, 'memory', reading);
-      }
-    }
-    return snoozedIds;
+    if (oldestVictim === null || !oldestVictim.session.snooze().ok) return [];
+    recordSweepSnooze(oldestVictim.id, reading.headroomBytes);
+    return [oldestVictim.id];
   }
 
   const healthInterval = setInterval(() => {

@@ -1345,7 +1345,7 @@ test('a session with a live child refuses snooze and is passed over by the idle 
     sessionDataClients: new Map(),
     nowMs: () => Date.now() + 60_000,
     getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
-    idleHibernation: { idleHibernateMs: null, headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
+    idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
     controlWss: { clients: new Set() },
     viewerControlClientCount: () => 0,
     dataWss: { clients: new Set() },
@@ -1374,17 +1374,14 @@ test('a session with a live child refuses snooze and is passed over by the idle 
   }
 });
 
-test('newly idle and recently viewed sessions are protected across the 60s hibernation grace window on both memory-pressure and TTL paths, and every sweep snooze logs its id, path, and headroom', async () => {
+test('newly idle and recently viewed sessions are protected across the 60s hibernation grace window under memory pressure, and every sweep snooze logs its id, path, and headroom', async () => {
   const reloading = new Session({ id: 'reloading', name: 'reloading', path: process.cwd(), ptySpawn: () => fakePty() });
   const freshUnviewed = new Session({ id: 'fresh-unviewed', name: 'fresh-unviewed', path: process.cwd(), ptySpawn: () => fakePty() });
   const staleUnviewed = new Session({ id: 'stale-unviewed', name: 'stale-unviewed', path: process.cwd(), ptySpawn: () => fakePty() });
-  const ttlSession = new Session({ id: 'ttl-session', name: 'ttl-session', path: process.cwd(), ptySpawn: () => fakePty() });
   const nowBase = Date.now();
   let currentNowMs = nowBase + 5_000;
   const pressureViewerLeftAtMs = new Map<string, number>([[reloading.id, nowBase]]);
-  const ttlViewerLeftAtMs = new Map<string, number>([[ttlSession.id, nowBase]]);
   const pressureLogs: string[] = [];
-  const ttlLogs: string[] = [];
   const pressureSessions = new Map([[reloading.id, reloading], [freshUnviewed.id, freshUnviewed], [staleUnviewed.id, staleUnviewed]]);
   const pressureHealth = createBackendHealth({
     sessions: pressureSessions,
@@ -1393,30 +1390,15 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
     lastTerminalViewerLeftAtMs: pressureViewerLeftAtMs,
     nowMs: () => currentNowMs,
     getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
-    idleHibernation: { idleHibernateMs: null, headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
+    idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
     controlWss: { clients: new Set() },
     viewerControlClientCount: () => 0,
     dataWss: { clients: new Set() },
     broadcastControl: () => {},
     logger: { log: (line: string) => pressureLogs.push(line) },
   });
-  const ttlSessions = new Map([[ttlSession.id, ttlSession]]);
-  const ttlHealth = createBackendHealth({
-    sessions: ttlSessions,
-    getAllSessions: () => [...ttlSessions.values()],
-    sessionDataClients: new Map(),
-    lastTerminalViewerLeftAtMs: ttlViewerLeftAtMs,
-    nowMs: () => currentNowMs,
-    getMemoryGateStatus: () => ({ headroomBytes: 10_000, headroomReadAtMs: null, heldStartCount: 0 }),
-    idleHibernation: { idleHibernateMs: 1_000, headroomFloorBytes: 0, readHeadroom: async () => ({ ok: true, headroomBytes: 10_000 }) },
-    controlWss: { clients: new Set() },
-    viewerControlClientCount: () => 0,
-    dataWss: { clients: new Set() },
-    broadcastControl: () => {},
-    logger: { log: (line: string) => ttlLogs.push(line) },
-  });
   try {
-    for (const idleSession of [reloading, freshUnviewed, staleUnviewed, ttlSession]) {
+    for (const idleSession of [reloading, freshUnviewed, staleUnviewed]) {
       await idleSession.start();
       idleSession.transition('first_output');
       idleSession.setResumeConversation(`conversation-of-${idleSession.id}`);
@@ -1424,7 +1406,6 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
     reloading.stateSince = nowBase - 120_000;
     freshUnviewed.stateSince = nowBase;
     staleUnviewed.stateSince = nowBase - 65_000;
-    ttlSession.stateSince = nowBase - 600_000;
 
     assert.deepEqual(await pressureHealth.runIdleHibernationSweep(), [staleUnviewed.id], 'under memory pressure, only the stale unviewed session is snoozed while reloading and newly idle sessions stay awake');
     assert.equal(reloading.state, STATES.IDLE);
@@ -1435,9 +1416,6 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
     assert.deepEqual(await pressureHealth.runIdleHibernationSweep(), [], 'neither the reloading session nor the newly idle unviewed session is snoozed inside the 60s grace window');
     assert.equal(reloading.state, STATES.IDLE);
     assert.equal(freshUnviewed.state, STATES.IDLE);
-
-    assert.deepEqual(await ttlHealth.runIdleHibernationSweep(), [], 'a TTL-expired idle session is not snoozed inside the grace window right after its viewer disconnects');
-    assert.equal(ttlSession.state, STATES.IDLE);
 
     currentNowMs = nowBase + 60_000;
     assert.deepEqual(await pressureHealth.runIdleHibernationSweep(), [reloading.id], 'once the grace window expires, memory pressure snoozes the oldest eligible idle session first');
@@ -1451,21 +1429,15 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
       '[health] snoozed session reloading (path=memory, headroom=0MB)',
       '[health] snoozed session fresh-unviewed (path=memory, headroom=0MB)',
     ]);
-
-    assert.deepEqual(await ttlHealth.runIdleHibernationSweep(), [ttlSession.id], 'once the grace window expires, the TTL path snoozes the idle session');
-    assert.equal(ttlSession.state, STATES.DORMANT);
-    assert.deepEqual(ttlLogs, ['[health] snoozed session ttl-session (path=idle-timer, headroom=unavailable (disabled))']);
   } finally {
     clearInterval(pressureHealth.healthInterval);
-    clearInterval(ttlHealth.healthInterval);
     reloading.destroy();
     freshUnviewed.destroy();
     staleUnviewed.destroy();
-    ttlSession.destroy();
   }
 });
 
-test('a session open in Chat with no terminal grid claim is protected from memory-pressure and TTL sweeps until its viewer pauses output or disconnects', async () => {
+test('a session open in Chat with no terminal grid claim is protected from memory-pressure sweeps until its viewer pauses output or disconnects', async () => {
   const chatSession = new Session({ id: 'open-in-chat', name: 'open-in-chat', path: process.cwd(), ptySpawn: () => fakePty() });
   const pausedSession = new Session({ id: 'prewarmed-paused', name: 'prewarmed-paused', path: process.cwd(), ptySpawn: () => fakePty() });
   const liveSessions = new Map([[chatSession.id, chatSession], [pausedSession.id, pausedSession]]);
@@ -1494,7 +1466,7 @@ test('a session open in Chat with no terminal grid claim is protected from memor
     lastTerminalViewerLeftAtMs: webSockets.lastTerminalViewerLeftAtMs,
     nowMs: () => currentNowMs,
     getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
-    idleHibernation: { idleHibernateMs: 60_000, headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
+    idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
     controlWss: webSockets.controlWss,
     viewerControlClientCount: () => 1,
     dataWss: webSockets.dataWss,
@@ -1541,7 +1513,7 @@ test('a session open in Chat with no terminal grid claim is protected from memor
     assert.deepEqual(
       await health.runIdleHibernationSweep(),
       [pausedSession.id],
-      'a paused prewarmed socket does not block snooze, while an unpaused Chat session with no terminal claim stays awake past 60s on both memory and TTL paths',
+      'a paused prewarmed socket does not block snooze, while an unpaused Chat session with no terminal claim stays awake past 60s under memory pressure',
     );
     assert.equal(chatSession.state, STATES.IDLE);
     assert.equal(pausedSession.state, STATES.DORMANT);
@@ -1601,7 +1573,7 @@ test('non-terminal ACP sessions stay awake while a dashboard shows Studio and fo
     studioViewerState: webSockets.studioViewerState,
     nowMs: () => Date.now(),
     getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
-    idleHibernation: { idleHibernateMs: null, headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
+    idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
     controlWss: { clients: new Set() },
     viewerControlClientCount: () => 1,
     dataWss: { clients: new Set() },
