@@ -156,7 +156,7 @@ function createFnoxRunner({ fnoxPath, runsRoot, ageFile, environment, readTimeou
   async function readFromAgeFile(source: SecretSource, name: SecretName): Promise<ReadOutcome> {
     const storeProblem = await fs.stat(ageFile.storePath).then(() => null, (error: NodeJS.ErrnoException) => error);
     if (storeProblem?.code === 'ENOENT') return { failure: missingFromAgeFile(name) };
-    if (storeProblem !== null) return { failure: { kind: 'unavailable', message: `Glimmervoid could not open the age file to read ${name}`, detail: storeProblem.code ?? storeProblem.message } };
+    if (storeProblem !== null) return { failure: { kind: 'unavailable', message: `Could not open the Glimmervoid vault to read ${name}`, detail: storeProblem.code ?? storeProblem.message } };
     const result = await runAgainstAgeFile(fnoxReadArguments(ageFile.storePath, name), '', true);
     return readOutcomeOf(result, source, name);
   }
@@ -174,7 +174,7 @@ function createFnoxRunner({ fnoxPath, runsRoot, ageFile, environment, readTimeou
     try {
       await ageFile.ensureCreated();
     } catch (error) {
-      return { message: `Glimmervoid could not prepare the age file to save ${name}`, detail: error instanceof Error ? error.message : String(error) };
+      return { message: `Could not prepare the Glimmervoid vault to save ${name}`, detail: error instanceof Error ? error.message : String(error) };
     }
     return ageFileChangeFailureOf(await runAgainstAgeFile(fnoxSaveArguments(ageFile.storePath, name), value, false), 'save', name);
   }

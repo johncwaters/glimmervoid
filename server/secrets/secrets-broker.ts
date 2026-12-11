@@ -71,7 +71,7 @@ function deliveredNote(envFile: string): string {
 
 const NOTE_BY_STATUS: Readonly<Record<NeedStatus, string>> = Object.freeze({
   delivered: deliveredNote('the env file'),
-  pending: "waiting on the operator's card in this session, where they approve it, typing its value there when Glimmervoid's age file lacks it (a 1Password vault gets the item added in 1Password); ask again once they answer, or run glimmervoid need --wait <names> to wait",
+  pending: "waiting on the operator's card in this session, where they approve it, typing its value there when the Glimmervoid vault lacks it (a 1Password vault gets the item added in 1Password); ask again once they answer, or run glimmervoid need --wait <names> to wait",
   denied: 'the operator denied it for this project; they lift a denial with Revoke in Settings > Vault, so ask again only once they say they did',
   'no-source': "no password manager is chosen in Glimmervoid yet; the operator was asked to pick one on this session's card, so ask again later",
   failed: 'the password manager could not read it',
@@ -135,7 +135,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
       events.emit('approvals-changed');
     } catch (error) {
       isAgeFileListStale = true;
-      warn(`[vault] could not list the names in the age file: ${errorText(error)}`);
+      warn(`[vault] could not list the names in the Glimmervoid vault: ${errorText(error)}`);
     }
   }
 
@@ -484,7 +484,7 @@ function createSecretsBroker({ readSecrets, writeSecrets, currentSource, readSec
     const missingNames = card.missingNames.filter((name) => names.includes(name));
     const typedValuesByName = Object.fromEntries(missingNames.map((name) => [name, (newValuesByName[name] ?? '').trim()]));
     const unfilledNames = missingNames.filter((name) => typedValuesByName[name] === '');
-    if (unfilledNames.length > 0) return `Type a value for ${unfilledNames.join(', ')} first, so Glimmervoid can save it to the age file.`;
+    if (unfilledNames.length > 0) return `Type a value for ${unfilledNames.join(', ')} first, so it can be saved to the Glimmervoid vault.`;
     const unwritableNames = unwritableEnvNames(typedValuesByName);
     if (unwritableNames.length > 0) return `${unwritableNames.join(', ')} holds every kind of quote, so no env file reader would get it back unchanged.`;
     for (const name of missingNames) {

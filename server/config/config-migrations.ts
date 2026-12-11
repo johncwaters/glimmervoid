@@ -175,8 +175,8 @@ function explicitVaultManagerMessage(vault: Record<string, unknown>): string | n
   const isOnePasswordWithoutVault = vault.manager === '1password' && managerFromLookIn === 'age';
   if (vault.manager !== undefined && !isOnePasswordWithoutVault) return null;
   vault.manager = managerFromLookIn;
-  if (managerFromLookIn === '1password') return '[config] Set vault.manager to 1password: the age file is now the default source, and your 1Password vault stays in use.';
-  return '[config] Secrets now read from the age file on this machine: no 1Password vault was set. Change it under Settings > Vault.';
+  if (managerFromLookIn === '1password') return '[config] Set vault.manager to 1password: the Glimmervoid vault is now the default source, and your 1Password vault stays in use.';
+  return '[config] Secrets now read from the Glimmervoid vault on this machine: no 1Password vault was set. Change it under Settings > Vault.';
 }
 
 function migrateVaultSettings(config: GlimmervoidConfig): string | null {

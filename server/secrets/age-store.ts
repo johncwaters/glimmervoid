@@ -73,10 +73,10 @@ function createAgeStore({ glimmervoidHome }: { glimmervoidHome: string }): AgeSt
   async function ensureCreated(): Promise<void> {
     await fs.mkdir(path.dirname(storePath), { recursive: true, mode: PRIVATE_FOLDER_MODE });
     const [hasKey, hasStore] = await Promise.all([fileExists(keyPath), fileExists(storePath)]);
-    if (!hasKey && hasStore) throw new Error(`the age key at ${keyPath} is missing while the age file at ${storePath} still exists; a new key could not read its values, so restore the key or remove the age file`);
+    if (!hasKey && hasStore) throw new Error(`the age key at ${keyPath} is missing while the Glimmervoid vault at ${storePath} still exists; a new key could not read its values, so restore the key or remove the Glimmervoid vault`);
     await writeNewPrivateFile(keyPath, newIdentityFileText());
     const recipient = recipientInIdentityFile(await fs.readFile(keyPath, 'utf8'));
-    if (recipient === null) throw new Error(`the age key at ${keyPath} has no public key line, so Glimmervoid cannot add values to the age file`);
+    if (recipient === null) throw new Error(`the age key at ${keyPath} has no public key line, so no value can be added to the Glimmervoid vault`);
     await writeNewPrivateFile(storePath, ageStoreConfigText(recipient));
   }
 
@@ -89,15 +89,15 @@ function createAgeStore({ glimmervoidHome }: { glimmervoidHome: string }): AgeSt
     try {
       return await testFiles();
     } catch (error) {
-      return { ok: false, message: 'Glimmervoid could not open the age key or the age file', detail: error instanceof Error ? error.message : String(error) };
+      return { ok: false, message: 'Could not open the age key or the Glimmervoid vault', detail: error instanceof Error ? error.message : String(error) };
     }
   }
 
   async function testFiles(): Promise<SecretSourceTestResult> {
     const [hasKey, nameCount] = await Promise.all([fileExists(keyPath), storedNames().then((names) => names.length)]);
-    if (!hasKey && nameCount > 0) return { ok: false, message: `The age key is missing, so the ${nameCountText(nameCount)} in the age file cannot be read`, detail: keyPath };
-    if (!hasKey) return { ok: true, message: 'The age file is empty. The first value you save on a request card creates it', detail: '' };
-    return { ok: true, message: `The age key is in place and the age file holds ${nameCountText(nameCount)}`, detail: '' };
+    if (!hasKey && nameCount > 0) return { ok: false, message: `The age key is missing, so the ${nameCountText(nameCount)} in the Glimmervoid vault cannot be read`, detail: keyPath };
+    if (!hasKey) return { ok: true, message: 'The Glimmervoid vault is empty. The first value you save on a request card creates it', detail: '' };
+    return { ok: true, message: `The age key is in place and the Glimmervoid vault holds ${nameCountText(nameCount)}`, detail: '' };
   }
 
   return { storePath, keyPath, ensureCreated, storedNames, test };

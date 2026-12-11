@@ -244,14 +244,14 @@ test('a value typed into a secret request reaches the saver and the env file onl
     fs.writeFileSync(path.join(fakeFnoxFolder, 'refuses'), '');
     decide('refused-save', TYPED_VALUE);
     const refusedSave = await replyTo('refused-save');
-    assert.deepEqual([refusedSave.ok, refusedSave.error], [false, 'Glimmervoid could not save TYPED_KEY to the age file.']);
+    assert.deepEqual([refusedSave.ok, refusedSave.error], [false, 'Could not save TYPED_KEY to the Glimmervoid vault.']);
     assert.ok(fs.readFileSync(path.join(fakeFnoxFolder, 'received'), 'utf8').includes(TYPED_VALUE), 'the saver was handed the value it echoed');
     fs.rmSync(path.join(fakeFnoxFolder, 'refuses'));
 
     fs.writeFileSync(path.join(fakeFnoxFolder, 'echoes'), '');
     decide('kept-save', TYPED_VALUE);
     assert.equal((await replyTo('kept-save')).ok, true);
-    const failedCard = (await cardShown((card) => card?.failure?.message.includes('could not read TYPED_KEY from the age file') === true, 'the card of the failed read')).card;
+    const failedCard = (await cardShown((card) => card?.failure?.message.includes('Could not read TYPED_KEY from the Glimmervoid vault') === true, 'the card of the failed read')).card;
     assert.ok(fs.existsSync(path.join(fakeFnoxFolder, 'echoed')), 'the reader printed the value');
     const later = await openRecordingSocket<SentFrame>(client);
     const snapshot = await waitForMessage(later.received, (frame) => frame.type === 'secret-requests-snapshot', 'the snapshot a later socket gets');

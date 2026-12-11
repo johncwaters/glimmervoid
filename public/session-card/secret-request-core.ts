@@ -4,7 +4,7 @@ const WAITING_TEXT = 'Waiting on your password manager. Confirm there if it asks
 const DECISION_PENDING_TEXT = 'Waiting for the server';
 export const NEEDS_SOURCE_TEXT = 'Nothing is shared until you allow it. First, pick where Glimmervoid reads secrets from.';
 export const ALWAYS_ALLOW_HINT = 'Always allow skips this card for these names in this project. Your password manager may still ask you to confirm. Revoke it in Settings > Vault.';
-export const MISSING_VALUE_TEXT = 'Type the value to save it to the age file, then allow. Surrounding spaces and line breaks are dropped.';
+export const MISSING_VALUE_TEXT = 'Type the value to save it to the Glimmervoid vault, then allow. Surrounding spaces and line breaks are dropped.';
 export const SECRET_DESTINATION_TEXT = '.env.local in this worktree';
 
 interface SecretRequestDisplay {

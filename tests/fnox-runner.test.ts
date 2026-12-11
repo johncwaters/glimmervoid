@@ -131,8 +131,8 @@ test('an age file Glimmervoid created reads back an allowed name through the pin
 
     const beforeAnything = await runner.read(source, 'GH_TOKEN');
     assert.ok('failure' in beforeAnything);
-    assert.equal(beforeAnything.failure.message, 'The age file has no GH_TOKEN');
-    assert.deepEqual(await ageStore.test(), { ok: true, message: 'The age file is empty. The first value you save on a request card creates it', detail: '' });
+    assert.equal(beforeAnything.failure.message, 'The Glimmervoid vault has no GH_TOKEN');
+    assert.deepEqual(await ageStore.test(), { ok: true, message: 'The Glimmervoid vault is empty. The first value you save on a request card creates it', detail: '' });
 
     assert.equal(await runner.saveToAgeFile('GH_TOKEN', 'age-held-value'), null);
 
@@ -141,8 +141,8 @@ test('an age file Glimmervoid created reads back an allowed name through the pin
     const missing = await runner.read(source, 'OTHER_TOKEN');
     assert.ok('failure' in missing);
     assert.equal(missing.failure.kind, 'not-found');
-    assert.equal(missing.failure.message, 'The age file has no OTHER_TOKEN');
-    assert.deepEqual(await ageStore.test(), { ok: true, message: 'The age key is in place and the age file holds 1 name', detail: '' });
+    assert.equal(missing.failure.message, 'The Glimmervoid vault has no OTHER_TOKEN');
+    assert.deepEqual(await ageStore.test(), { ok: true, message: 'The age key is in place and the Glimmervoid vault holds 1 name', detail: '' });
     assert.equal(await runner.saveToAgeFile('DROPPED_TOKEN', 'dropped-value'), null);
     assert.deepEqual(await ageStore.storedNames(), ['DROPPED_TOKEN', 'GH_TOKEN']);
     assert.deepEqual(await Promise.all([runner.removeFromAgeFile('DROPPED_TOKEN'), runner.removeFromAgeFile('DROPPED_TOKEN')]), [null, null]);
@@ -157,15 +157,15 @@ test('an age file Glimmervoid created reads back an allowed name through the pin
     assert.ok('failure' in withoutKey);
     assert.equal(withoutKey.failure.message, 'The age key is missing or unreadable, so Glimmervoid cannot read GH_TOKEN');
     assert.equal((await ageStore.test()).ok, false);
-    await assert.rejects(ageStore.ensureCreated(), /is missing while the age file/);
-    assert.match((await runner.saveToAgeFile('OTHER_TOKEN', 'lost-value'))?.message ?? '', /could not prepare the age file to save OTHER_TOKEN/);
+    await assert.rejects(ageStore.ensureCreated(), /is missing while the Glimmervoid vault/);
+    assert.match((await runner.saveToAgeFile('OTHER_TOKEN', 'lost-value'))?.message ?? '', /Could not prepare the Glimmervoid vault to save OTHER_TOKEN/);
     assert.equal(fs.existsSync(ageStore.keyPath), false);
   } finally {
     fs.rmSync(world, { recursive: true, force: true });
   }
 });
 
-test('a failed save names the step and never repeats what the age file writer printed', { skip: process.platform === 'win32' }, async () => {
+test('a failed save names the step and never repeats what the vault writer printed', { skip: process.platform === 'win32' }, async () => {
   const world = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-age-echo-'));
   try {
     const fnoxPath = path.join(world, 'fnox');
@@ -177,7 +177,7 @@ test('a failed save names the step and never repeats what the age file writer pr
     const failure = await runner.saveToAgeFile('GH_TOKEN', 'zq81-typed-value');
 
     assert.equal(fs.readFileSync(callsPath, 'utf8'), 'zq81-typed-value', 'the writer was given the value');
-    assert.deepEqual(failure, { message: 'Glimmervoid could not save GH_TOKEN to the age file', detail: '' });
+    assert.deepEqual(failure, { message: 'Could not save GH_TOKEN to the Glimmervoid vault', detail: '' });
   } finally {
     fs.rmSync(world, { recursive: true, force: true });
   }

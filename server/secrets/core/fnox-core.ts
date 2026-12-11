@@ -68,9 +68,9 @@ function ageFileChangeFailureOf(result: FnoxRunResult, change: AgeFileChange, na
   if (result.ok) return null;
   const detail = change === 'save' ? '' : cleanDetail(result.stderr);
   const { doing, verb, preposition } = AGE_FILE_CHANGE_WORDING[change];
-  if (result.wasKilled) return { message: `${doing} ${name} ${preposition} the age file did not finish in time`, detail };
-  if (result.failureCode !== null) return { message: `Glimmervoid could not start its age file writer (${result.failureCode})`, detail };
-  return { message: `Glimmervoid could not ${verb} ${name} ${preposition} the age file`, detail };
+  if (result.wasKilled) return { message: `${doing} ${name} ${preposition} the Glimmervoid vault did not finish in time`, detail };
+  if (result.failureCode !== null) return { message: `Glimmervoid could not start its vault writer (${result.failureCode})`, detail };
+  return { message: `Could not ${verb} ${name} ${preposition} the Glimmervoid vault`, detail };
 }
 
 function fnoxRemoveArguments(storePath: string, name: SecretName): string[] {
@@ -110,15 +110,15 @@ function includesAny(text: string, markers: readonly string[]): boolean {
 
 function ageFailureOf(result: FnoxRunResult, name: SecretName): ReadFailure {
   const printedText = searchableText(result.stderr);
-  if (result.wasKilled) return { kind: 'timed-out', message: `Reading ${name} from the age file did not finish in time`, detail: '' };
-  if (result.failureCode !== null) return { kind: 'unavailable', message: `Glimmervoid could not start its age file reader (${result.failureCode})`, detail: '' };
+  if (result.wasKilled) return { kind: 'timed-out', message: `Reading ${name} from the Glimmervoid vault did not finish in time`, detail: '' };
+  if (result.failureCode !== null) return { kind: 'unavailable', message: `Glimmervoid could not start its vault reader (${result.failureCode})`, detail: '' };
   if (includesAny(printedText, AGE_KEY_MISSING_MARKERS)) return { kind: 'unavailable', message: `The age key is missing or unreadable, so Glimmervoid cannot read ${name}`, detail: '' };
   if (printedText.includes('fnox::secret::not_found')) return missingFromAgeFile(name);
-  return { kind: 'unavailable', message: `Glimmervoid could not read ${name} from the age file`, detail: '' };
+  return { kind: 'unavailable', message: `Could not read ${name} from the Glimmervoid vault`, detail: '' };
 }
 
 function missingFromAgeFile(name: SecretName): ReadFailure {
-  return { kind: 'not-found', message: `The age file has no ${name}`, detail: '' };
+  return { kind: 'not-found', message: `The Glimmervoid vault has no ${name}`, detail: '' };
 }
 
 function failureOf(result: FnoxRunResult, source: SecretSource, name: SecretName): ReadFailure {
@@ -138,7 +138,7 @@ function readOutcomeOf(result: FnoxRunResult, source: SecretSource, name: Secret
   if (!result.ok) return { failure: failureOf(result, source, name) };
   const value = withoutTrailingNewline(result.stdout);
   if (value.length > 0) return { value };
-  if (source.manager === 'age') return { failure: { kind: 'not-found', message: `The age file holds an empty ${name}`, detail: '' } };
+  if (source.manager === 'age') return { failure: { kind: 'not-found', message: `The Glimmervoid vault holds an empty ${name}`, detail: '' } };
   const label = SECRET_MANAGER_LABELS[source.manager];
   return { failure: { kind: 'not-found', message: `${label} holds an empty ${name} in ${source.lookIn}`, detail: '' } };
 }
