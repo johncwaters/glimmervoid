@@ -1,15 +1,56 @@
-import { For, Match, Show, Switch, createMemo, onSettled, untrack } from 'solid-js';
+import { For, Match, Show, Switch, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { ProjectApprovals } from '#shared/contracts/secrets.ts';
 import { cloneValue } from '#shared/settings/registry-core.ts';
 import ageFileRemoveAction from '../state/actions/age-file-remove.ts';
+import ageFileUpdateAction from '../state/actions/age-file-update.ts';
 import secretRevokeAction from '../state/actions/secret-revoke.ts';
 import { secretAgeFileNames, secretApprovalsByProject, watchSecretApprovals } from '../state/collections/secret-approvals.ts';
+import { Button } from '../ui/Button.tsx';
+import { Dialog } from '../ui/Dialog.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
+import { TextInput } from '../ui/TextInput.tsx';
 import { SecretRow } from './SecretRow.tsx';
 
 const SECRETS_NOTE = 'Secrets agents may read from your password manager, per project. Revoking one makes the next request ask again.';
-const AGE_FILE_NOTE = 'Names whose values Glimmervoid keeps encrypted in the age file on this machine. Removing one deletes its value; an agent that asks again gets a field on its card to type a new one.';
+const AGE_FILE_NOTE = 'Names whose values Glimmervoid keeps encrypted in the age file on this machine. Update replaces a value and rewrites it into every env file Glimmervoid wrote it to; Remove deletes it.';
+const UPDATE_NOTE = 'The new value replaces the saved one, and every .env.local Glimmervoid wrote this name into gets it. Surrounding spaces and line breaks are dropped.';
+
+function AgeFileUpdateDialog(props: { name: string; onClose: () => void }): JSX.Element {
+  const [typedValue, setTypedValue] = createSignal('');
+  const [isSaving, setIsSaving] = createSignal(false);
+  const canSave = () => typedValue().trim() !== '' && !isSaving();
+  const save = async (): Promise<void> => {
+    if (!canSave()) return;
+    const value = typedValue().trim();
+    setIsSaving(true);
+    await ageFileUpdateAction({ name: props.name, value });
+    setIsSaving(false);
+    props.onClose();
+  };
+  return (
+    <Dialog
+      title={`Update ${props.name}`}
+      message={UPDATE_NOTE}
+      confirmLabel="Save"
+      confirmAction="age-file-update"
+      canConfirm={canSave()}
+      closeOnConfirm={false}
+      defaultAction="autofocus"
+      onConfirm={() => { void save(); }}
+      onClose={() => props.onClose()}
+    >
+      <TextInput
+        type="password"
+        label="New value"
+        onInput={(value) => setTypedValue(value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.isComposing) void save();
+        }}
+      />
+    </Dialog>
+  );
+}
 
 function approvalsSnapshot(): { projects: ProjectApprovals[] | null; ageFileNames: string[] } {
   return cloneValue({ projects: secretApprovalsByProject(), ageFileNames: secretAgeFileNames() }) as { projects: ProjectApprovals[] | null; ageFileNames: string[] };
@@ -24,6 +65,7 @@ export function SecretsPage(): JSX.Element {
   });
   const projects = createMemo(() => approvals.read().projects ?? []);
   const ageFileNames = createMemo(() => approvals.read().ageFileNames);
+  const [updatingName, setUpdatingName] = createSignal<string | null>(null);
   return (
     <div class="settings-view-stack">
       <p class="settings-view-section-description">{SECRETS_NOTE}</p>
@@ -41,13 +83,9 @@ export function SecretsPage(): JSX.Element {
             <h2 class="settings-view-subsection-title">{row().project}</h2>
             <For each={row().approvals} keyed={(approval) => approval.name}>
               {(approval) => (
-                <SecretRow
-                  name={approval().name}
-                  description={approval().isAllowed ? 'Always allowed' : 'Denied'}
-                  label="Revoke"
-                  action="secret-revoke"
-                  onPress={() => { void secretRevokeAction({ project: row().project, name: approval().name }); }}
-                />
+                <SecretRow name={approval().name} description={approval().isAllowed ? 'Always allowed' : 'Denied'}>
+                  <Button variant="secondary" label="Revoke" action="secret-revoke" onClick={() => { void secretRevokeAction({ project: row().project, name: approval().name }); }} />
+                </SecretRow>
               )}
             </For>
           </>
@@ -57,8 +95,16 @@ export function SecretsPage(): JSX.Element {
         <h2 class="settings-view-subsection-title">Age file</h2>
         <p class="settings-view-setting-description">{AGE_FILE_NOTE}</p>
         <For each={ageFileNames()}>
-          {(name) => <SecretRow name={name} description="Saved in the age file" label="Remove" action="age-file-remove" onPress={() => { void ageFileRemoveAction({ name }); }} />}
+          {(name) => (
+            <SecretRow name={name} description="Saved in the age file">
+              <Button variant="secondary" label="Update" action="age-file-update-open" onClick={() => setUpdatingName(name)} />
+              <Button variant="secondary" label="Remove" action="age-file-remove" onClick={() => { void ageFileRemoveAction({ name }); }} />
+            </SecretRow>
+          )}
         </For>
+      </Show>
+      <Show when={updatingName()}>
+        {(name) => <AgeFileUpdateDialog name={name()} onClose={() => setUpdatingName(null)} />}
       </Show>
     </div>
   );

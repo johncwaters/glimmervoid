@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Update a secret saved in the age file from Settings.** Settings > Vault > Age file now has an Update button beside Remove. Type the new value and Save: it replaces the saved one, every `.env.local` Glimmervoid wrote that name into gets the new value, and sessions there hide it in their output. Before, changing a value meant removing it and waiting for an agent to ask again, and a session that already had the old value kept it.
+
 ### Changed
 
 - **Display pane views say what you are looking at.** Every chart an agent draws in the Display pane now carries a title naming what it measures and its unit, and metric labels are held to a few plain words. Code blocks get a Copy button that copies the text without line numbers, so a drafted message is one click from your clipboard. The pane also leaves more room around its edges.

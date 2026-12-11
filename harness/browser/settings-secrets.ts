@@ -74,7 +74,7 @@ async function verifyApprovalStates(options: SettingsSecretsOptions): Promise<vo
   await pushApprovals(options, [], []);
   assert.deepEqual(await vaultPageText(page), ['No approvals yet. An agent that runs glimmervoid need asks on its session card first.']);
   await pushApprovals(options, [], AGE_FILE_NAMES);
-  assert.equal((await vaultPageText(page)).at(-1), 'MADE_UP_AGE | Saved in the age file | Remove', 'the age file group shows with no approvals');
+  assert.equal((await vaultPageText(page)).at(-1), 'MADE_UP_AGE | Saved in the age file | Update | Remove', 'the age file group shows with no approvals');
   await page.screenshot({ path: `${shotPrefix}--vault-empty.png` });
   await pushApprovals(options, [FIRST_PROJECT, SECOND_PROJECT], AGE_FILE_NAMES);
   assert.deepEqual(await vaultPageText(page), [
@@ -84,8 +84,8 @@ async function verifyApprovalStates(options: SettingsSecretsOptions): Promise<vo
     '/home/made-up/second',
     'MADE_UP_ONE | Always allowed | Revoke',
     'Age file',
-    'Names whose values Glimmervoid keeps encrypted in the age file on this machine. Removing one deletes its value; an agent that asks again gets a field on its card to type a new one.',
-    'MADE_UP_AGE | Saved in the age file | Remove',
+    'Names whose values Glimmervoid keeps encrypted in the age file on this machine. Update replaces a value and rewrites it into every env file Glimmervoid wrote it to; Remove deletes it.',
+    'MADE_UP_AGE | Saved in the age file | Update | Remove',
   ]);
   await approvalRow(page, 'MADE_UP_AGE').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${shotPrefix}--vault-names.png` });
@@ -95,20 +95,42 @@ async function verifyPresses(page: Page, faults: ControlFaultController): Promis
   const sent: object[] = [];
   const answer = (remaining: Record<string, unknown>) => (frame: Record<string, unknown>, nextSeq: number) => {
     faults.overrideServerFrames('secret-approvals', remaining);
-    sent.push({ type: frame.type, project: frame.project, name: frame.name });
+    sent.push({ type: frame.type, project: frame.project, name: frame.name, value: frame.value });
     return { reply: { type: 'session-action-result', id: '', ok: true, appliedSeq: nextSeq }, push: { type: 'secret-approvals', ...remaining } };
   };
   faults.stubRequestReply('secret-revoke', answer({ projects: [FIRST_PROJECT], ageFileNames: AGE_FILE_NAMES }));
+  faults.stubRequestReply('age-file-update', answer({ projects: [FIRST_PROJECT], ageFileNames: AGE_FILE_NAMES }));
   faults.stubRequestReply('age-file-remove', answer({ projects: [FIRST_PROJECT], ageFileNames: [] }));
   await approvalRow(page, 'MADE_UP_ONE', 1).getByRole('button', { name: 'Revoke' }).click();
   await approvalRow(page, 'MADE_UP_ONE', 1).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  faults.stubRequestReply('age-file-update', (_frame, nextSeq) => ({ reply: { type: 'session-action-result', id: '', ok: false, error: 'MADE_UP_AGE was saved, but these env files still hold the old value: /made-up: EACCES', appliedSeq: nextSeq } }));
+  await page.evaluate(() => window.harnessLayoutShifts.clear());
+  await approvalRow(page, 'MADE_UP_AGE').getByRole('button', { name: 'Update' }).click();
+  const refusedDialog = page.getByRole('dialog', { name: 'Update MADE_UP_AGE' });
+  await refusedDialog.getByLabel('New value').fill('made-up-refused-value');
+  await refusedDialog.getByRole('button', { name: 'Save' }).click();
+  await refusedDialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  const refusalNotice = page.locator('#header-error-notice', { hasText: 'Could not update MADE_UP_AGE: MADE_UP_AGE was saved, but these env files still hold the old value' });
+  await refusalNotice.waitFor({ timeout: STEP_TIMEOUT_MS });
+  await refusalNotice.getByRole('button', { name: 'Dismiss' }).click();
+  faults.stubRequestReply('age-file-update', answer({ projects: [FIRST_PROJECT], ageFileNames: AGE_FILE_NAMES }));
+  await approvalRow(page, 'MADE_UP_AGE').getByRole('button', { name: 'Update' }).click();
+  const updateDialog = page.getByRole('dialog', { name: 'Update MADE_UP_AGE' });
+  await updateDialog.getByLabel('New value').fill('   ');
+  assert.equal(await updateDialog.getByRole('button', { name: 'Save' }).isDisabled(), true, 'Save waits for a value that is not only spaces');
+  await updateDialog.getByLabel('New value').fill('  made-up-rotated-value  ');
+  await updateDialog.getByRole('button', { name: 'Save' }).click();
+  await updateDialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  const updateShifts = await page.evaluate(() => window.harnessLayoutShifts.moves());
+  assert.deepEqual(updateShifts, [], `opening, refusing, saving and closing Update moves nothing on the page: ${updateShifts.join('; ')}`);
   await approvalRow(page, 'MADE_UP_AGE').getByRole('button', { name: 'Remove' }).click();
   await approvalRow(page, 'MADE_UP_AGE').waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
   faults.clearStubbedReplies();
   assert.deepEqual(sent, [
-    { type: 'secret-revoke', project: '/home/made-up/second', name: 'MADE_UP_ONE' },
-    { type: 'age-file-remove', project: undefined, name: 'MADE_UP_AGE' },
+    { type: 'secret-revoke', project: '/home/made-up/second', name: 'MADE_UP_ONE', value: undefined },
+    { type: 'age-file-update', project: undefined, name: 'MADE_UP_AGE', value: 'made-up-rotated-value' },
+    { type: 'age-file-remove', project: undefined, name: 'MADE_UP_AGE', value: undefined },
   ]);
 }
 
