@@ -564,7 +564,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     missingArgumentHint: 'this command needs a line or a commit, for example "glimmervoid why server/index.ts:12" or "glimmervoid why 86f8f05"',
   },
   whiteboard: {
-    whenToUse: 'Use it for a diagram, architecture map or plan the operator arranges with you or other sessions; show or explain anything at a glance with display instead',
+    whenToUse: 'Use it in Studio, or in Focus only when the operator asks for the board; in Focus show diagrams, plans and everything else with display instead',
     usage: 'whiteboard new|list|connect|disconnect|get|put|render|delete|plan',
     subcommands: WHITEBOARD_SUBCOMMANDS,
     summary: 'Create, connect to, read, edit, plan on and delete a shared whiteboard the operator and connected sessions edit together',
@@ -647,7 +647,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   },
   display: {
     usage: 'display show <json>|clear',
-    whenToUse: 'Use it by default to show or explain something the operator should glance at, such as a few metrics over a chart beside a table or a finding with its proof, instead of a whiteboard',
+    whenToUse: 'Use it by default to show or explain anything to the operator, such as a few metrics over a chart beside a table, a diagram as a flow, or a finding with its proof, instead of a whiteboard',
     summary: 'Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show \'{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}\'); element types: stack, grid, card, tabs and compare hold children by id, and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, tree, timeline, callout and image (a picture file by path, with alt) show content; each show replaces the whole view, and display clear removes it',
     missingArgumentHint: 'this command needs show and a JSON display, or clear, for example "glimmervoid display clear"',
     isPassthrough: true,

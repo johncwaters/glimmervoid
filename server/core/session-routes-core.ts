@@ -280,7 +280,7 @@ function makesOwnCheckout(facts: ToolHookFacts): boolean {
 }
 
 const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolHookFacts) => boolean; text: string }>> = Object.freeze({
-  show: { firesOn: namesShowableFile, text: "Glimmervoid: in Focus, a picture or screenshot you made goes in the Display pane as a display image element, unless the operator asks for the board. The glimmervoid show tool puts other files made for the operator or their team (slides, a talk, a page, a mockup, a clip) on a whiteboard the operator is watching; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place." },
+  show: { firesOn: namesShowableFile, text: "Glimmervoid: in Focus, a screenshot or a picture of something you made (slides, a page, a mockup, a clip) goes in the Display pane as a display image element. In Focus the glimmervoid show tool puts the file itself on a whiteboard only when the operator asks for the board; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place." },
   spawn: { firesOn: startsSubagent, text: 'Glimmervoid: glimmervoid spawn <prompt> is also available, giving the work its own supervised session and dashboard card.' },
   push: { firesOn: failsGitPush, text: "Glimmervoid: glimmervoid push lands this session's commits on the integration branch and pushes it." },
   settings: { firesOn: touchesGlimmervoidConfig, text: "Glimmervoid: glimmervoid settings get <key> reads Glimmervoid's settings without opening config.json." },
@@ -289,13 +289,13 @@ const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolH
 });
 
 const HINTED_COMMANDS = Object.keys(COMMAND_HINTS) as ToolHintedCommand[];
-const DRAWING_REQUEST = /\b(?:(?:graph|diagram|flowchart|whiteboard|drawing|architecture|state machine|flow|map|layout)s?|draw(?:s|n)?|sketch(?:es|ing)?|mapping|mermaid)\b/i;
-const WHITEBOARD_HINT_TEXT = "Glimmervoid: glimmervoid whiteboard new <title> draws a graph or diagram on a shared board on the operator's dashboard, where the operator can see and edit it; prefer it to a diagram in chat.";
+const BOARD_REQUEST = /\bwhiteboards?\b|\b(?:on|to|onto|in|use) (?:the|a|your|my) boards?\b/i;
+const WHITEBOARD_HINT_TEXT = "Glimmervoid: glimmervoid whiteboard new <title> draws a graph or diagram on a shared board on the operator's dashboard, where the operator can see and edit it.";
 
 const PRESENTING_REQUEST = /\b(?:slides?|slideshow|decks?|talks?|presentations?|mockups?|artifacts?)\b/i;
-const PROMPT_HINTS: readonly { command: HintedCommand; request: RegExp; text: string }[] = [
-  { command: 'show', request: PRESENTING_REQUEST, text: COMMAND_HINTS.show.text },
-  { command: 'whiteboard', request: DRAWING_REQUEST, text: WHITEBOARD_HINT_TEXT },
+const PROMPT_HINTS: readonly { command: HintedCommand; asksFor: (promptText: string) => boolean; text: string }[] = [
+  { command: 'show', asksFor: (promptText) => BOARD_REQUEST.test(promptText) && PRESENTING_REQUEST.test(promptText), text: COMMAND_HINTS.show.text },
+  { command: 'whiteboard', asksFor: (promptText) => BOARD_REQUEST.test(promptText), text: WHITEBOARD_HINT_TEXT },
 ];
 
 function promptTextOf(prompt: unknown): string {
@@ -307,7 +307,7 @@ function promptTextOf(prompt: unknown): string {
 function promptHintsFor(prompt: unknown, gate: Omit<HintGate, 'answers'>): PromptHint[] {
   const promptText = promptTextOf(prompt);
   return PROMPT_HINTS
-    .filter(({ command, request }) => !gate.hintedCommands.has(command) && !gate.ranCommands.has(command) && request.test(promptText))
+    .filter(({ command, asksFor }) => !gate.hintedCommands.has(command) && !gate.ranCommands.has(command) && asksFor(promptText))
     .map(({ command, text }) => ({ command, text }));
 }
 
@@ -355,7 +355,7 @@ function formatSessionLimits(limits: SessionLimits): string[] {
 const NEXT_PROMPT_FALLBACK = ', or the next UserPromptSubmit where the agent has no tool hook context';
 
 const COMMAND_HINT_TRIGGERS: Readonly<Record<ToolHintedCommand, { carriedBy: string; firesWhen: string }>> = Object.freeze({
-  show: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}, or UserPromptSubmit for a prompt`, firesWhen: 'a tool call names an image, video, HTML or PowerPoint file, or a prompt asks for slides, a talk, a presentation, a mockup or an artifact' },
+  show: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}, or UserPromptSubmit for a prompt`, firesWhen: 'a tool call names an image, video, HTML or PowerPoint file, or a prompt names the board and asks for slides, a talk, a presentation, a mockup or an artifact' },
   spawn: { carriedBy: `PostToolUse${NEXT_PROMPT_FALLBACK}`, firesWhen: 'the agent starts an in-process subagent' },
   push: { carriedBy: `PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: 'a git push fails' },
   settings: { carriedBy: `PostToolUse or PostToolUseFailure${NEXT_PROMPT_FALLBACK}`, firesWhen: "a tool call touches Glimmervoid's config.json" },
@@ -366,7 +366,7 @@ const COMMAND_HINT_TRIGGERS: Readonly<Record<ToolHintedCommand, { carriedBy: str
 function routeAgentNotes(): AgentNote[] {
   const startLine: AgentNote = { name: 'Start line', carriedBy: 'UserPromptSubmit', firesWhen: 'the first prompt of a conversation, when the agent may run glimmervoid --help', text: SUPERVISION_LINE, isTemplate: false };
   const commandHints = HINTED_COMMANDS.map((command) => ({ name: `${command} hint`, ...COMMAND_HINT_TRIGGERS[command], text: COMMAND_HINTS[command].text, isTemplate: false }));
-  const whiteboardHint: AgentNote = { name: 'whiteboard hint', carriedBy: 'UserPromptSubmit', firesWhen: 'a prompt asks for a graph, diagram or drawing and the session is not connected to a board', text: WHITEBOARD_HINT_TEXT, isTemplate: false };
+  const whiteboardHint: AgentNote = { name: 'whiteboard hint', carriedBy: 'UserPromptSubmit', firesWhen: 'a prompt names the board or whiteboard and the session is not connected to a board', text: WHITEBOARD_HINT_TEXT, isTemplate: false };
   return [startLine, ...commandHints, whiteboardHint];
 }
 

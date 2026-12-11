@@ -444,7 +444,7 @@ test('a tool hook names a Glimmervoid command once per conversation to the main 
   const firstReply = await postToolHook('PostToolUse', screenshotCall);
   assert.deepEqual(firstReply.hookSpecificOutput, {
     hookEventName: 'PostToolUse',
-    additionalContext: "Glimmervoid: in Focus, a picture or screenshot you made goes in the Display pane as a display image element, unless the operator asks for the board. The glimmervoid show tool puts other files made for the operator or their team (slides, a talk, a page, a mockup, a clip) on a whiteboard the operator is watching; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place.",
+    additionalContext: "Glimmervoid: in Focus, a screenshot or a picture of something you made (slides, a page, a mockup, a clip) goes in the Display pane as a display image element. In Focus the glimmervoid show tool puts the file itself on a whiteboard only when the operator asks for the board; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place.",
   });
   assert.equal((await postToolHook('PostToolUse', screenshotCall)).hookSpecificOutput, undefined);
   ctx().session.noteCommandRan('show');
@@ -506,12 +506,13 @@ test('a Kimi agent that starts a subagent gets the spawn hint with its next prom
   assert.match(String(promptReply.message), /glimmervoid spawn <prompt> is also available/);
   assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, DISPLAY_EXPLAIN_LINE);
   const diagramPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: 'create a graph showing how state can transition' }] };
-  assert.match(String((await postKimiHook('UserPromptSubmit', diagramPrompt)).message), /glimmervoid whiteboard new <title>/);
   assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, DISPLAY_EXPLAIN_LINE);
   const talkPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }] };
-  assert.match(String((await postKimiHook('UserPromptSubmit', talkPrompt)).message), /never publish a Claude artifact/);
+  const talkReply = String((await postKimiHook('UserPromptSubmit', talkPrompt)).message);
+  assert.match(talkReply, /never publish a Claude artifact/);
+  assert.match(talkReply, /glimmervoid whiteboard new <title>/);
   assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, DISPLAY_EXPLAIN_LINE);
-  assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'whiteboard shown', 'show shown']);
+  assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'show shown', 'whiteboard shown']);
 });
 
 test('a Claude conversation gets the Glimmervoid start line with its first prompt after /clear, once, whatever its launch arguments', async () => {

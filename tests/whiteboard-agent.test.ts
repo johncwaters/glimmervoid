@@ -1929,10 +1929,10 @@ test('once its code session is gone a board checks refs against its project, the
   assert.deepEqual(movedReview?.anchorWarnings.filter((warning) => warning.includes('could not be read')), []);
 });
 
-test('a new session first prompt names the five newest boards of its project in use, once', async () => {
+test('a new Studio session first prompt names the five newest boards of its project in use, once, and a Focus session hears of none', async () => {
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-notice-'));
   let clockMs = Date.UTC(2026, 0, 1);
-  const wiring = openWhiteboardWiring({ boardsRoot, now: () => clockMs });
+  const wiring = openWhiteboardWiring({ boardsRoot, now: () => clockMs, reachesCodeMap: (sessionId) => sessionId !== 'notice-focus' });
   const project = path.join(boardsRoot, 'app');
   const author = { id: 'notice-author', name: 'author', project };
   const newBoardAt = async (caller: typeof author, title: string) => {
@@ -1950,6 +1950,7 @@ test('a new session first prompt names the five newest boards of its project in 
   const named = projectBoardIds.slice(1).reverse().map((boardId, index) => `"Plan ${6 - index}" (${boardId})`).join(', ');
   assert.equal(wiring.takeBoardNotice('notice-newcomer', project), `This project has whiteboards from other sessions, newest first: ${named}. Read one with whiteboard get <id>, or connect to follow its changes.`);
   assert.equal(wiring.takeBoardNotice('notice-newcomer', project), null);
+  assert.equal(wiring.takeBoardNotice('notice-focus', project), null);
   assert.equal(wiring.takeBoardNotice('notice-elsewhere', path.join(boardsRoot, 'empty')), null);
 
   const restarted = await restartWhiteboardWiring(wiring, { boardsRoot, now: () => clockMs });

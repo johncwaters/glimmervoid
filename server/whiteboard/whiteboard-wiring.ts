@@ -1615,8 +1615,7 @@ function createWhiteboardWiring({
     announcedVersionByBoardIdBySessionId.set(sessionId, announcedVersionByBoardId);
     const isFirstPrompt = announcedBefore === undefined;
     const canReachCodeMap = reachesCodeMap(sessionId);
-    const noticedRecords = [...recordsByBoardId.values()].filter((record) => canReachCodeMap || !isCodeMapBoardTitle(record.board.title));
-    const projectBoardsLine = isFirstPrompt && sessionProject !== null ? projectBoardsNoticeFor(noticedRecords, { sessionId, project: sessionProject }, now()) : null;
+    const projectBoardsLine = isFirstPrompt && sessionProject !== null && canReachCodeMap ? projectBoardsNoticeFor(recordsByBoardId.values(), { sessionId, project: sessionProject }, now()) : null;
     const notice = boardNoticeFor([...recordsByBoardId.values()], sessionId, announcedVersionByBoardId);
     for (const { boardId, version } of notice?.announced ?? []) announcedVersionByBoardId.set(boardId, version);
     const codemapLine = isFirstPrompt && sessionProject !== null && canReachCodeMap ? codemapNoticeOf(sessionProject) : null;

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Agents show everything in the Display pane and use the board only when you ask for it.** Diagrams, plans, mockups and slides now land in the Display pane beside the session (a mockup or slide as a picture), instead of on a whiteboard you did not ask for. Prompts that mention a diagram or slides no longer nudge agents to the board unless you name the board, and a new session is no longer pointed at other sessions' boards outside Studio. Studio sessions keep using their board.
+
 ### Fixed
 
 - **The starry quiet-void backdrop now appears when Focus has no sessions, even with Studio open.** Focus and the phone Board checked the total session count including Studio sessions, so an empty Focus view showed "No session selected" on a plain background instead of the starry sky.
