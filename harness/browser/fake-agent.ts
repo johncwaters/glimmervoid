@@ -253,10 +253,10 @@ const SIGNUPS_ELEMENTS = {
   live: { type: 'badge', text: 'deploy ok', tone: 'good' },
   migration: { type: 'progress', label: 'migration', value: 70 },
   columns: { type: 'stack', direction: 'row', children: ['trend', 'by-day'] },
-  trend: { type: 'line-chart', points: [{ label: 'Mon', value: 610 }, { label: 'Tue', value: 702 }, { label: 'Wed', value: 655 }] },
+  trend: { type: 'line-chart', title: 'Signups per day', points: [{ label: 'Mon', value: 610 }, { label: 'Tue', value: 702 }, { label: 'Wed', value: 655 }] },
   'by-day': { type: 'table', columns: ['day', 'signups'], rows: [['Mon', 120], ['Tue', 98]] },
   views: { type: 'tabs', labels: ['Channels', 'Notes'], children: ['channels', 'notes'] },
-  channels: { type: 'bar-chart', bars: [{ label: 'organic', value: 60 }, { label: 'paid', value: 30 }] },
+  channels: { type: 'bar-chart', title: 'Signups by channel, %', bars: [{ label: 'organic', value: 60 }, { label: 'paid', value: 30 }] },
   notes: { type: 'text', text: 'Paid signups dipped after the pricing change.', muted: true },
 };
 const EXPLAIN_ELEMENTS = {

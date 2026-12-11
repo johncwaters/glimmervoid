@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 import { pollFor } from './review-changes.ts';
 
 const PANE_TIMEOUT_MS = 5000;
@@ -48,9 +48,22 @@ async function verifyComposedView(page: Page): Promise<void> {
   assert.equal(await view.locator('.display-stack[data-direction="row"] .display-line-stroke').count(), 1, 'a row stack holds the line chart');
   assert.equal(await view.locator('.display-table tbody tr').count(), 2, 'the table shows its rows');
   assert.equal(await view.locator('.display-bar').count(), 2, 'the first tab shows the bar chart');
+  assert.deepEqual(await view.locator('.display-chart-title').allTextContents(), ['Signups per day', 'Signups by channel, %'], 'each chart shows what it measures above its plot');
   await view.getByRole('tab', { name: 'Notes' }).click();
   await view.locator('.display-text', { hasText: 'Paid signups dipped' }).waitFor({ timeout: PANE_TIMEOUT_MS });
   assert.equal(await view.locator('.display-bar').count(), 0, 'switching tabs swaps the panel');
+}
+
+async function verifyCodeCopy(page: Page, view: Locator): Promise<void> {
+  const isChromium = page.context().browser()?.browserType().name() === 'chromium';
+  if (isChromium) await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const copyButton = view.locator('.display-code-head').getByRole('button', { name: 'Copy code' });
+  const buttonBoxBefore = await copyButton.boundingBox();
+  await copyButton.click();
+  await view.locator('.display-code-head .ui-copy-status', { hasText: /Copied|Copy failed/ }).waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.deepEqual(await copyButton.boundingBox(), buttonBoxBefore, 'the copy status appears without moving the Copy button');
+  if (!isChromium) return;
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'function placeBoardTitle(slot) {\n  if (!slot) {\n    return;\n  }\n}', 'Copy puts the code without line numbers on the clipboard');
 }
 
 async function verifyExplainElements(page: Page, shotPrefix: string): Promise<void> {
@@ -79,6 +92,7 @@ async function verifyExplainElements(page: Page, shotPrefix: string): Promise<vo
   await markedRow.waitFor({ timeout: PANE_TIMEOUT_MS });
   assert.equal(await markedRow.locator('.display-code-number').textContent(), '413', 'the marked line keeps its file line number');
   assert.equal(await view.locator('.display-code-note').textContent(), '1Boards screen: the island floats', 'the note carries the pin of its mark');
+  await verifyCodeCopy(page, view);
   await page.screenshot({ path: `${shotPrefix}--explain-code.png` });
   await view.getByRole('tab', { name: 'Tree' }).click();
   await view.locator('.display-tree').waitFor({ timeout: PANE_TIMEOUT_MS });

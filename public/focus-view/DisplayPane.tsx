@@ -8,6 +8,7 @@ import { displayClosedAtOf, displayOf } from '../state/collections/session-displ
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { Button } from '../ui/Button.tsx';
+import { CopyButton } from '../ui/CopyButton.tsx';
 import { Meter } from '../ui/Meter.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
@@ -87,19 +88,22 @@ function TableView(props: { element: ElementOf<'table'> }): JSX.Element {
 function BarChartView(props: { element: ElementOf<'bar-chart'> }): JSX.Element {
   const largestValue = () => Math.max(...props.element.bars.map((bar) => bar.value));
   return (
-    <div class="display-bars">
-      <For each={props.element.bars}>
-        {(bar) => (
-          <div class="display-bar">
-            <span class="display-bar-label">{bar.label}</span>
-            <svg class="display-bar-track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-              <rect class="display-bar-fill" width={shareOfLargest(bar.value, largestValue()) * 100} height="10" rx="1" />
-            </svg>
-            <span class="display-bar-value">{displayCellText(bar.value)}</span>
-          </div>
-        )}
-      </For>
-    </div>
+    <figure class="display-chart">
+      <p class="display-chart-title">{props.element.title}</p>
+      <div class="display-bars">
+        <For each={props.element.bars}>
+          {(bar) => (
+            <div class="display-bar">
+              <span class="display-bar-label">{bar.label}</span>
+              <svg class="display-bar-track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
+                <rect class="display-bar-fill" width={shareOfLargest(bar.value, largestValue()) * 100} height="10" rx="1" />
+              </svg>
+              <span class="display-bar-value">{displayCellText(bar.value)}</span>
+            </div>
+          )}
+        </For>
+      </div>
+    </figure>
   );
 }
 
@@ -107,8 +111,9 @@ function LineChartView(props: { element: ElementOf<'line-chart'> }): JSX.Element
   const firstPoint = () => props.element.points[0];
   const lastPoint = () => props.element.points[props.element.points.length - 1];
   return (
-    <figure class="display-line" aria-label={props.element.points.map((point) => `${point.label} ${displayCellText(point.value)}`).join(', ')}>
-      <svg class="display-line-plot" viewBox={`0 0 ${LINE_CHART_WIDTH} ${LINE_CHART_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
+    <figure class="display-line display-chart">
+      <p class="display-chart-title">{props.element.title}</p>
+      <svg class="display-line-plot" viewBox={`0 0 ${LINE_CHART_WIDTH} ${LINE_CHART_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={props.element.points.map((point) => `${point.label} ${displayCellText(point.value)}`).join(', ')}>
         <polyline class="display-line-stroke" points={linePointsOf(props.element.points.map((point) => point.value))} vector-effect="non-scaling-stroke" />
       </svg>
       <figcaption class="display-line-axis">
@@ -141,7 +146,10 @@ function CodeView(props: { element: ElementOf<'code'> }): JSX.Element {
   const rows = () => codeRowsOf(props.element.code, props.element.firstLine, marks().map((mark) => mark.line));
   return (
     <figure class="display-code">
-      <figcaption class="display-code-path" hidden={props.element.path === undefined}>{props.element.path ?? ''}</figcaption>
+      <figcaption class="display-code-head">
+        <span class="display-code-path">{props.element.path ?? ''}</span>
+        <CopyButton size="small" variant="quiet" action="copy-display-code" accessibleLabel="Copy code" text={() => props.element.code} />
+      </figcaption>
       <div class="display-code-well">
         <For each={rows()}>
           {(row) => (

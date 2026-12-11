@@ -11,6 +11,7 @@ const DISPLAY_LIMITS = Object.freeze({
   bars: 20,
   points: 60,
   labelChars: 80,
+  metricLabelChars: 32,
   cellChars: 60,
   changeChars: 40,
   textChars: 240,
@@ -36,6 +37,8 @@ export const DISPLAY_REQUEST_MAX_BYTES = DISPLAY_LIMITS.requestBytes;
 const ElementId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: 'an element id must be 1 to 40 lowercase letters, digits or dashes, starting with a letter or digit' });
 const DisplayLabel = z.string().min(1).max(DISPLAY_LIMITS.labelChars);
 const DisplayCell = z.union([z.string().max(DISPLAY_LIMITS.cellChars, `a table cell or metric value is a few words of at most ${DISPLAY_LIMITS.cellChars} characters; put the reasoning in a flow, compare, tree or callout`), z.number().finite()]);
+const VISIBLE_WORD = /[\p{L}\p{N}]/u;
+const ChartTitle = z.string({ error: 'a chart needs a title naming what it measures and its unit, such as Completion rate, % per day' }).max(DISPLAY_LIMITS.labelChars).regex(VISIBLE_WORD, 'a chart title names what it measures in words').describe('What it measures, with its unit');
 const DisplayTone = z.enum(['good', 'warn', 'bad', 'neutral']);
 export type DisplayTone = z.infer<typeof DisplayTone>;
 const Children = z.array(ElementId).max(DISPLAY_LIMITS.childrenPerElement).describe('Ids of the child elements, in order');
@@ -63,7 +66,7 @@ export const DisplayElement = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text'), text: z.string().min(1).max(DISPLAY_LIMITS.textChars, `text is a caption of at most ${DISPLAY_LIMITS.textChars} characters; draw the rest as a flow, compare, tree, timeline, table or callout, or leave it in chat`), muted: z.boolean().optional() }),
   z.strictObject({
     type: z.literal('metric'),
-    label: DisplayLabel,
+    label: z.string().regex(VISIBLE_WORD, 'a metric label names what is measured in words').max(DISPLAY_LIMITS.metricLabelChars, `a metric label is a few plain words of at most ${DISPLAY_LIMITS.metricLabelChars} characters naming what is measured; put the source in a card title`),
     value: DisplayCell.describe('The number or short text shown large'),
     change: z.string().min(1).max(DISPLAY_LIMITS.changeChars).optional().describe('A short delta under the value, such as +12% wow'),
     tone: DisplayTone.optional().describe('Colors the change'),
@@ -75,8 +78,8 @@ export const DisplayElement = z.discriminatedUnion('type', [
     columns: z.array(DisplayLabel).min(1).max(DISPLAY_LIMITS.columns),
     rows: z.array(z.array(DisplayCell).max(DISPLAY_LIMITS.columns)).max(DISPLAY_LIMITS.rows).describe('One cell per column; numbers align right'),
   }),
-  z.strictObject({ type: z.literal('bar-chart'), bars: z.array(z.strictObject({ label: DisplayLabel, value: z.number().finite().min(0) })).min(1).max(DISPLAY_LIMITS.bars) }),
-  z.strictObject({ type: z.literal('line-chart'), points: z.array(LabeledValue).min(2).max(DISPLAY_LIMITS.points) }),
+  z.strictObject({ type: z.literal('bar-chart'), title: ChartTitle, bars: z.array(z.strictObject({ label: DisplayLabel, value: z.number().finite().min(0) })).min(1).max(DISPLAY_LIMITS.bars) }),
+  z.strictObject({ type: z.literal('line-chart'), title: ChartTitle, points: z.array(LabeledValue).min(2).max(DISPLAY_LIMITS.points) }),
   z.strictObject({
     type: z.literal('compare'),
     labels: z.array(DisplayLabel).length(2),
