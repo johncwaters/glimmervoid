@@ -234,7 +234,7 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
     'machine-secrets': 'machine-vault',
     'machine-remote': 'machine-server',
     'machine-hosts': 'machine-server',
-    'lanes-github-access': 'machine-vault',
+    'lanes-github-access': 'machine-github',
     'lanes-unattended': 'machine-safety',
     unattended: 'machine-safety',
     updates: 'machine-updates',
@@ -255,7 +255,7 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
     'machine-home': { 'agent-accounts': 'machine-accounts' },
     'machine-safety': { 'branch-gc-delete-unmerged': 'machine-worktrees' },
     'machine-sessions': { 'remote-setup': 'machine-server', 'branch-gc-delete-unmerged': 'machine-worktrees' },
-    'machine-vault': { 'lanes-fetch-domains': 'machine-privacy' },
+    'machine-vault': { 'lanes-fetch-domains': 'machine-privacy', 'github-read-token': 'machine-github' },
     'machine-updates': { 'update-summary': 'machine-updates', 'update-installed': 'machine-updates', 'update-latest': 'machine-updates', 'update-last-checked': 'machine-updates' },
   });
   const sectionIds = new Set(SETTINGS_REGISTRY.sections.map((section) => section.id));

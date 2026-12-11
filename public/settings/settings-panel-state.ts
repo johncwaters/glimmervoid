@@ -1,6 +1,7 @@
 import { resolveSoundId, soundOptions } from '../alert-sound.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { SETTINGS_REGISTRY } from '#shared/settings/registry.ts';
+import { MACHINE_GITHUB } from '#shared/settings/machine-sections.ts';
 import { hydrateFromSettings, pageSectionOf } from './settings-view-core.ts';
 import { createInitialSettingsPanelState } from './settings-panel-core.ts';
 import type { SettingsPanelState } from './settings-panel-core.ts';
@@ -40,15 +41,7 @@ const PACKS_SECTION: SettingsSection = Object.freeze({
 
 const VAULT_PAGE_ID = 'machine-vault';
 
-const GITHUB_PAGE_ID = 'machine-github';
-
-const GITHUB_SECTION: SettingsSection = Object.freeze({
-  id: GITHUB_PAGE_ID,
-  level: 'machine',
-  title: 'GitHub',
-  description: 'The GitHub account sessions clone, push and open pull requests as, and the key that signs their commits.',
-  settings: [],
-});
+const GITHUB_PAGE_ID = MACHINE_GITHUB.id;
 
 const HOOKS_PAGE_ID = 'machine-hooks';
 
@@ -107,7 +100,7 @@ function buildSettingsViewMap(): readonly SettingsSection[] {
   const statusKeyIndex = sections.findIndex((section) => section.id === SHORTCUTS_PAGE_ID) + 1;
   const withStatusKey = [...sections.slice(0, statusKeyIndex), STATUS_KEY_SECTION, ...sections.slice(statusKeyIndex)];
   const firstLaneIndex = withStatusKey.findIndex((section) => section.level === 'lanes');
-  return Object.freeze([...withStatusKey.slice(0, firstLaneIndex), GITHUB_SECTION, PACKS_SECTION, HOOKS_SECTION, FEATURES_SECTION, ...withStatusKey.slice(firstLaneIndex), ABOUT_SECTION]);
+  return Object.freeze([...withStatusKey.slice(0, firstLaneIndex), PACKS_SECTION, HOOKS_SECTION, FEATURES_SECTION, ...withStatusKey.slice(firstLaneIndex), ABOUT_SECTION]);
 }
 
 const saveStatusById = new Map<string, SaveStatus>();

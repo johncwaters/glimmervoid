@@ -36,7 +36,7 @@ import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
 import { clock as timeClock } from '../../shared/clock.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 
-const TEAM_REVIEW_READ_TOKEN_REQUIRED = 'Team review needs a GitHub read token: set one in Settings, Vault, or GLIMMERVOID_GITHUB_READ_TOKEN';
+const TEAM_REVIEW_READ_TOKEN_REQUIRED = 'Team review needs a GitHub read token: set one in Settings, GitHub, or GLIMMERVOID_GITHUB_READ_TOKEN';
 
 type PrSessionCheckout =
   | { ok: true; repo: string; detail: PrDetail; draft: ReviewDraft | null; checkoutPath: string; baseBranch: string; isConfiguredProject: boolean }

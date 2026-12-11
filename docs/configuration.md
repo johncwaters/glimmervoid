@@ -72,6 +72,14 @@ Session worktrees and branch cleanup.
 | `branchGc.prefixes` | Branch cleanup prefixes | `["glimmervoid/session/","worktree-agent-"]` | Branch prefixes that filter both remote branch cleanup and local worktree cleanup. **File-only.** Changes how the server process or its worktrees behave, so it is set in config.json with a restart or new sessions in mind. |
 | `branchGc.dryRun` | Branch cleanup dry run | `false` | Report planned cleanup without deleting remote branches. **File-only.** Changes how the server process or its worktrees behave, so it is set in config.json with a restart or new sessions in mind. |
 
+### GitHub
+
+The GitHub account sessions clone, push and open pull requests as, and the key that signs their commits.
+
+| Key | Setting | Default | Notes |
+|-----|---------|---------|-------|
+| `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Team review and community research need it. |
+
 ### Session review
 
 The read-only reviewer the Review button in Changes starts on a session diff.
@@ -109,7 +117,6 @@ Where agents read secrets from, and which projects may read each one.
 |-----|---------|---------|-------|
 | `vault.manager` | Source | `"age"` | Where agents read the secrets you allow. The Glimmervoid vault keeps them encrypted on this machine with no password manager; you type each value on the request card the first time an agent asks. |
 | `vault.lookIn` | Look in | `""` | The 1Password vault agents read secrets from, only for the names you allow. Opening Settings never asks 1Password; Test connection does. |
-| `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Team review and community research need it. |
 
 ### Updates
 

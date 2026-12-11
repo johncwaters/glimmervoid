@@ -209,7 +209,7 @@ export const MACHINE_VAULT: SettingsSection = {
   level: 'machine',
   title: 'Vault',
   description: 'Where agents read secrets from, and which projects may read each one.',
-  legacyIds: ['machine-secrets', 'lanes-github-access'],
+  legacyIds: ['machine-secrets'],
   settings: [
     {
       id: 'vault-source', path: 'vault.manager', title: 'Source',
@@ -222,8 +222,19 @@ export const MACHINE_VAULT: SettingsSection = {
       control: 'text', keywords: ['1password', 'password manager', 'secrets', 'source', 'op'], defaultValue: '',
       visibleWhen: { path: 'vault.manager', equals: '1password' }, ...MACHINE_NOW,
     },
+  ],
+};
+
+export const MACHINE_GITHUB: SettingsSection = {
+  id: 'machine-github',
+  level: 'machine',
+  title: 'GitHub',
+  description: 'The GitHub account sessions clone, push and open pull requests as, and the key that signs their commits.',
+  legacyIds: ['lanes-github-access'],
+  settings: [
     {
       id: 'github-read-token', path: 'github.readToken', title: 'GitHub read token',
+      legacyIds: [{ sectionId: 'machine-vault', settingId: 'github-read-token' }],
       description: 'Read-only fine-grained GitHub token lanes use for gh. Team review and community research need it.',
       control: 'password', keywords: ['credential', 'token', 'gh', 'pull requests'], defaultValue: '', ...MACHINE_NOW,
     },

@@ -28,5 +28,17 @@
     "digest": "dadb948cdc13c7c2",
     "class": "removal",
     "summary": "the operator asked to remove the Your day tip, which had lost its off switch; the dashboard notice, the yourDay field of the usage pushes and the scanner's activity tracking and snapshot list that only fed it are gone, and the scan snapshot ingest digest moves"
+  },
+  {
+    "feature": "community",
+    "digest": "59c25627be1b6bcb",
+    "class": "security",
+    "summary": "community its missing-read-token refusal sent the operator to Settings, Vault to set the GitHub read token, which moved to Settings, GitHub; the credential's location text now names the page that holds it (operator's call: class security)"
+  },
+  {
+    "feature": "team-review",
+    "digest": "cb910dfbd7257aab",
+    "class": "security",
+    "summary": "team review its missing-read-token refusal sent the operator to Settings, Vault to set the GitHub read token, which moved to Settings, GitHub; the credential's location text now names the page that holds it (operator's call: class security)"
   }
 ]

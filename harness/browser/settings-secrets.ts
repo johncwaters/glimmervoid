@@ -686,6 +686,18 @@ async function verifyDetachedSection(options: SettingsSecretsOptions): Promise<v
   faults.clearStubbedReplies();
 }
 
+async function verifyReadTokenMoved(page: Page): Promise<void> {
+  const tokenRow = page.locator('article.settings-view-setting', { has: page.locator('h2', { hasText: /^GitHub read token$/ }) });
+  await openSection(page, 'machine-vault');
+  await page.locator('.vault-secrets').waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.equal(await tokenRow.count(), 0, 'the Vault page no longer holds the GitHub read token');
+  const oldTokenLink = new URL('#settings/machine-vault/github-read-token', page.url()).href;
+  await page.goto(oldTokenLink, { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await tokenRow.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  assert.equal(await githubArticle(page).isVisible(), true, 'an old Vault link to the token opens the GitHub page');
+}
+
 export async function verifySettingsSecrets(options: SettingsSecretsOptions): Promise<string> {
   const { page, faults, shotPrefix } = options;
   const consoleLines: string[] = [];
@@ -702,6 +714,7 @@ export async function verifySettingsSecrets(options: SettingsSecretsOptions): Pr
   await verifyGithubPage(options);
   await verifyHostReadyConnect(options);
   await verifyDetachedSection(options);
+  await verifyReadTokenMoved(page);
   assert.equal(consoleLines.some((line) => line.includes(DETAIL_MARKER)), false, 'the detail never reaches the console');
   faults.clearServerFrameOverrides();
   page.off('console', recordConsole);
