@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Display pane views say what you are looking at.** Every chart an agent draws in the Display pane now carries a title naming what it measures and its unit, and metric labels are held to a few plain words. Code blocks get a Copy button that copies the text without line numbers, so a drafted message is one click from your clipboard. The pane also leaves more room around its edges.
 
+### Fixed
+
+- **The minimized session rail spaces its icons evenly again.** A session with a task line under its name took a row nearly twice as tall as one without, so the icons in the minimized rail sat at uneven gaps.
+
 ## [0.72.2] - 2026-12-10
 
 ### Added

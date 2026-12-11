@@ -76,6 +76,7 @@
 .focus-view[data-rail-collapsed] .session-row-item { border-bottom: 0; anchor-name: --rail-row; anchor-scope: --rail-row; }
 .focus-view[data-rail-collapsed] .session-row-item > :is([data-action="remove-session"], .session-row-close-countdown, .session-row-confirm) { display: none; }
 .focus-view[data-rail-collapsed] .session-row { justify-content: center; padding: 6px 0; min-height: 0; border-radius: var(--radius); }
+.focus-view[data-rail-collapsed] .session-row > .session-row-glyph { margin-top: 0; }
 .focus-view[data-rail-collapsed] :is(.session-row-main, .session-row-elapsed, .session-row-attention-tab) { display: none; }
 .focus-view[data-rail-collapsed] .session-row-item:is(:hover, :has(> .session-row:focus-visible)) { z-index: 30; }
 .focus-view[data-rail-collapsed] .session-row-item:is(:hover, :has(> .session-row:focus-visible)) .session-row-main { display: flex; position: fixed; position-anchor: --rail-row; left: calc(anchor(right) + 14px); top: anchor(center); width: 280px; padding: 8px 10px; transform: translateY(-50%); background: var(--bg-card); border: 1px solid var(--border-hover); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 45%); pointer-events: none; }

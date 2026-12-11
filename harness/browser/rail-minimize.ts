@@ -124,6 +124,8 @@ export async function verifyRailMinimize({ page, shotPrefix }: RailMinimizeOptio
     assert.ok(await railWidth(page) <= STRIP_MAX_WIDTH_PX, `the strip is at most ${STRIP_MAX_WIDTH_PX}px wide`);
     assert.equal(await page.locator('#focus-rail .attention-banner-status').getAttribute('data-compact-count'), '3', 'the compact tile counts the 3 sessions needing the operator');
     assert.ok(await rowHeight(page, 'mock-df-1') > 0, 'a folded project shows its sessions in the strip');
+    const stripRowHeights = new Set(await page.evaluate(() => [...document.querySelectorAll('#focus-rail .session-row-item')].map((item) => Math.round(item.getBoundingClientRect().height))));
+    assert.equal(stripRowHeights.size, 1, `every strip icon row is one height, got ${[...stripRowHeights].join(', ')}`);
     await page.screenshot({ path: `${shotPrefix}-2-collapsed.png` });
 
     const rectsBeforeHover = await stripRects(page);
