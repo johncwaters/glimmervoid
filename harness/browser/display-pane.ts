@@ -110,6 +110,28 @@ async function verifyExplainElements(page: Page, shotPrefix: string): Promise<vo
   await page.screenshot({ path: `${shotPrefix}--explain-timeline.png` });
 }
 
+async function verifyImages(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
+  const sharp = (await import('sharp')).default;
+  await sharp({ create: { width: 320, height: 180, channels: 3, background: '#f84d4c' } }).png().toFile(path.join(projectDirectory, 'display-before.png'));
+  await sharp({ create: { width: 320, height: 180, channels: 3, background: '#3fb950' } }).png().toFile(path.join(projectDirectory, 'display-after.png'));
+  await sendAgentCommand(page, 'display-image');
+  const view = page.locator(`${DISPLAY_PANE} .display-view[aria-label="Pictures"]`);
+  await view.waitFor({ timeout: PANE_TIMEOUT_MS });
+  const pictures = view.locator('.display-compare .display-image-picture');
+  assert.equal(await pictures.count(), 2, 'the compare holds both pictures');
+  const reservedHeights = await pictures.evaluateAll((images) => images.map((image) => Math.round(image.getBoundingClientRect().height)));
+  await pollFor('both pictures load from the asset route', PANE_TIMEOUT_MS, async () => ((await pictures.evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth === 320))) ? true : null));
+  const loadedHeights = await pictures.evaluateAll((images) => images.map((image) => Math.round(image.getBoundingClientRect().height)));
+  assert.deepEqual(loadedHeights, reservedHeights, 'each picture reserves its height before it loads');
+  const firstBox = await pictures.first().boundingBox();
+  assert.ok(firstBox && Math.abs(firstBox.width / firstBox.height - 320 / 180) < 0.05, 'a picture keeps its aspect ratio');
+  assert.equal(await pictures.first().getAttribute('alt'), 'Before picture', 'a picture carries its alt');
+  await page.screenshot({ path: `${shotPrefix}--images.png` });
+  await sendAgentCommand(page, 'display-image-missing');
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  assert.equal(await view.count(), 1, 'a missing picture is refused and the shown view stays');
+}
+
 async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
   const editor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
   const notesPath = path.join(projectDirectory, 'display-notes.md');
@@ -248,9 +270,10 @@ export async function verifyDisplayPane({ page, sessionId, projectDirectory, sho
   await sendAgentCommand(page, 'display-post');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   await verifyExplainElements(page, shotPrefix);
+  await verifyImages(page, projectDirectory, shotPrefix);
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a flow drawn as rows of boxes and arrows, compare, callout, code, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a flow drawn as rows of boxes and arrows, compare, callout, code, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }

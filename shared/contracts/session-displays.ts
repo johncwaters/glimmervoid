@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BoxMedia } from './whiteboard.ts';
 
 const DISPLAY_LIMITS = Object.freeze({
   elements: 64,
@@ -20,6 +21,8 @@ const DISPLAY_LIMITS = Object.freeze({
   codeChars: 2000,
   codeLines: 40,
   codeMarks: 6,
+  images: 8,
+  pathChars: 4096,
   treeNodes: 40,
   treeDepth: 6,
   timelineEvents: 20,
@@ -57,7 +60,7 @@ const FlowEdge = z.strictObject({
   dashed: z.boolean().optional(),
 });
 
-export const DisplayElement = z.discriminatedUnion('type', [
+const SHARED_ELEMENTS = [
   z.strictObject({ type: z.literal('stack'), direction: z.enum(['row', 'column']).optional().describe('column (default) stacks children top to bottom, row side by side'), children: Children }),
   z.strictObject({ type: z.literal('grid'), columns: z.number().int().min(1).max(DISPLAY_LIMITS.gridColumns), children: Children }),
   z.strictObject({ type: z.literal('card'), title: DisplayLabel.optional(), children: Children }),
@@ -113,12 +116,39 @@ export const DisplayElement = z.discriminatedUnion('type', [
     edges: z.array(FlowEdge).min(1).max(DISPLAY_LIMITS.flowEdges).describe('No cycles'),
   }),
   z.strictObject({ type: z.literal('callout'), title: DisplayLabel, text: DisplayLabel.optional(), tone: DisplayTone }),
-]);
+] as const;
+
+const DISPLAY_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'] as const;
+
+const DisplayImageRequest = z.strictObject({
+  type: z.literal('image'),
+  path: z.string().min(1).max(DISPLAY_LIMITS.pathChars).describe('A PNG, JPEG, WebP, GIF or SVG'),
+  alt: DisplayLabel,
+});
+
+const DisplayImage = z.strictObject({
+  ...BoxMedia.pick({ asset: true, width: true, height: true }).shape,
+  type: z.literal('image'),
+  mime: z.enum(DISPLAY_IMAGE_MIMES),
+  hasPreview: z.boolean(),
+  alt: DisplayLabel,
+});
+
+export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImage]);
 export type DisplayElement = z.infer<typeof DisplayElement>;
 
-const DisplayElements = z.record(ElementId, DisplayElement).describe('Every element by its id; containers name their children by id');
+export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImageRequest]);
+export type DisplayRequestElement = z.infer<typeof DisplayRequestElement>;
 
-function childIdsOf(element: DisplayElement): readonly string[] {
+type DisplayImageMime = typeof DISPLAY_IMAGE_MIMES[number];
+
+export function isDisplayImageMime(mime: string): mime is DisplayImageMime {
+  return (DISPLAY_IMAGE_MIMES as readonly string[]).includes(mime);
+}
+
+type AnyDisplayElement = DisplayElement | DisplayRequestElement;
+
+function childIdsOf(element: AnyDisplayElement): readonly string[] {
   return 'children' in element ? element.children : [];
 }
 
@@ -154,7 +184,7 @@ function flowProblems(elementId: string, element: Extract<DisplayElement, { type
   return [];
 }
 
-function elementShapeProblems(elementId: string, element: DisplayElement): string[] {
+function elementShapeProblems(elementId: string, element: AnyDisplayElement): string[] {
   if (element.type === 'flow') return flowProblems(elementId, element);
   if (element.type === 'code') {
     const lineCount = element.code.split('\n').length;
@@ -176,9 +206,11 @@ function elementShapeProblems(elementId: string, element: DisplayElement): strin
   return [];
 }
 
-function displayTreeProblems(root: string, elements: Readonly<Record<string, DisplayElement>>): string[] {
+function displayTreeProblems(root: string, elements: Readonly<Record<string, AnyDisplayElement>>): string[] {
   const elementIds = Object.keys(elements);
   if (elementIds.length > DISPLAY_LIMITS.elements) return [`a display holds at most ${DISPLAY_LIMITS.elements} elements, this one has ${elementIds.length}`];
+  const imageCount = Object.values(elements).filter((element) => element.type === 'image').length;
+  if (imageCount > DISPLAY_LIMITS.images) return [`a display holds at most ${DISPLAY_LIMITS.images} images, this one has ${imageCount}`];
   if (!Object.hasOwn(elements, root)) return [`root names ${root}, which is not in elements`];
   const viewBytes = new TextEncoder().encode(JSON.stringify(elements)).byteLength;
   if (viewBytes > DISPLAY_LIMITS.viewBytes) return [`a display's elements carry at most ${DISPLAY_LIMITS.viewBytes} bytes of JSON, these carry ${viewBytes}; show fewer or smaller tables`];
@@ -202,7 +234,7 @@ function displayTreeProblems(root: string, elements: Readonly<Record<string, Dis
   for (let elementId = pending.pop(); elementId !== undefined; elementId = pending.pop()) {
     const depth = depthById.get(elementId) ?? 1;
     if (depth > DISPLAY_LIMITS.depth) return [`${elementId} sits ${depth} levels deep; a display nests at most ${DISPLAY_LIMITS.depth}`];
-    for (const childId of childIdsOf(elements[elementId] as DisplayElement)) {
+    for (const childId of childIdsOf(elements[elementId] as AnyDisplayElement)) {
       depthById.set(childId, depth + 1);
       pending.push(childId);
     }
@@ -212,18 +244,20 @@ function displayTreeProblems(root: string, elements: Readonly<Record<string, Dis
   return [];
 }
 
-const DISPLAY_TREE_SHAPE = {
+const ELEMENTS_DESCRIPTION = 'Every element by its id; containers name their children by id';
+const DISPLAY_HEAD_SHAPE = {
   title: DisplayLabel.describe('The title over the display'),
   root: ElementId.describe('The id of the element the display starts from'),
-  elements: DisplayElements,
 };
+const DISPLAY_REQUEST_TREE_SHAPE = { ...DISPLAY_HEAD_SHAPE, elements: z.record(ElementId, DisplayRequestElement).describe(ELEMENTS_DESCRIPTION) };
+const DISPLAY_TREE_SHAPE = { ...DISPLAY_HEAD_SHAPE, elements: z.record(ElementId, DisplayElement).describe(ELEMENTS_DESCRIPTION) };
 
-function refineTree(tree: { root: string; elements: Record<string, DisplayElement> }, context: z.RefinementCtx): void {
+function refineTree(tree: { root: string; elements: Record<string, AnyDisplayElement> }, context: z.RefinementCtx): void {
   for (const problem of displayTreeProblems(tree.root, tree.elements)) context.addIssue({ code: 'custom', message: problem, path: ['elements'] });
 }
 
 export const AgentDisplayRequest = z.discriminatedUnion('command', [
-  z.strictObject({ command: z.literal('show'), ...DISPLAY_TREE_SHAPE }).superRefine(refineTree),
+  z.strictObject({ command: z.literal('show'), ...DISPLAY_REQUEST_TREE_SHAPE }).superRefine(refineTree),
   z.strictObject({ command: z.literal('clear') }),
 ]);
 export type AgentDisplayRequest = z.infer<typeof AgentDisplayRequest>;
@@ -239,4 +273,4 @@ export type SessionDisplayState = z.infer<typeof SessionDisplayState>;
 
 export const SessionDisplaysBySession = z.record(z.string(), SessionDisplayState);
 
-export const DISPLAY_FIELD_SCHEMAS = Object.freeze(DISPLAY_TREE_SHAPE);
+export const DISPLAY_FIELD_SCHEMAS = Object.freeze(DISPLAY_REQUEST_TREE_SHAPE);

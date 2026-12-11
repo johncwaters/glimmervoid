@@ -1,16 +1,34 @@
+import path from 'node:path';
+
 import { clock } from '../../shared/clock.ts';
-import type { AgentDisplayReply, AgentDisplayRequest, SessionDisplayState } from '../../shared/contracts/session-displays.ts';
+import { SessionDisplay, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
+import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement, SessionDisplayState } from '../../shared/contracts/session-displays.ts';
+import type { BoxMedia } from '../../shared/contracts/whiteboard.ts';
+
+type DisplayRefusal = { ok: false; status: number; error: string };
+type DisplayOutcome = { ok: true; reply: AgentDisplayReply } | DisplayRefusal;
+type IngestedImage = { ok: true; media: Pick<BoxMedia, 'asset' | 'mime' | 'width' | 'height' | 'hasPreview'> } | DisplayRefusal;
+type StoredElements = { ok: true; elements: Record<string, DisplayElement> } | DisplayRefusal;
+
+interface DisplayCaller {
+  id: string;
+  cwd: string;
+}
 
 interface SessionDisplaysDependencies {
   broadcastControl: (message: Record<string, unknown>) => void;
   isSessionLive: (sessionId: string) => boolean;
+  ingestImage: (sourcePath: string, sessionId: string) => Promise<IngestedImage>;
   now?: () => number;
 }
 
 const EMPTY_STATE: SessionDisplayState = { display: null, closedAt: null };
+const REMOVED_SESSION_OUTCOME: DisplayOutcome = { ok: true, reply: { ok: true, note: 'this session was removed, so no display is shown' } };
 
-export function createSessionDisplays({ broadcastControl, isSessionLive, now = clock.nowMs }: SessionDisplaysDependencies) {
+export function createSessionDisplays({ broadcastControl, isSessionLive, ingestImage, now = clock.nowMs }: SessionDisplaysDependencies) {
   const stateBySessionId = new Map<string, SessionDisplayState>();
+  const latestRequestBySessionId = new Map<string, number>();
+  let requestCount = 0;
 
   function stateOf(sessionId: string): SessionDisplayState {
     return stateBySessionId.get(sessionId) ?? EMPTY_STATE;
@@ -22,17 +40,55 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, now = c
     broadcastControl({ type: 'session-displays-changed', id: sessionId, ...state });
   }
 
-  function handle(sessionId: string, request: AgentDisplayRequest): AgentDisplayReply {
-    const previous = stateOf(sessionId);
+  async function storedElementOf(caller: DisplayCaller, element: DisplayRequestElement): Promise<{ ok: true; element: DisplayElement } | DisplayRefusal> {
+    if (element.type !== 'image') return { ok: true, element };
+    const ingested = await ingestImage(path.resolve(caller.cwd, element.path), caller.id);
+    if (!ingested.ok) return ingested;
+    const { asset, mime, width, height, hasPreview } = ingested.media;
+    if (!isDisplayImageMime(mime)) return { ok: false, status: 400, error: `${path.basename(element.path)} is not a PNG, JPEG, WebP, GIF or SVG picture; show other files on the board with show` };
+    return { ok: true, element: { type: 'image', asset, mime, width, height, hasPreview, alt: element.alt } };
+  }
+
+  async function storedElementsOf(caller: DisplayCaller, elements: Readonly<Record<string, DisplayRequestElement>>): Promise<StoredElements> {
+    const storedEntries = await Promise.all(Object.entries(elements).map(async ([elementId, element]) => [elementId, await storedElementOf(caller, element)] as const));
+    const refused = storedEntries.map(([, stored]) => stored).find((stored): stored is DisplayRefusal => !stored.ok);
+    if (refused) return refused;
+    return { ok: true, elements: Object.fromEntries(storedEntries.flatMap(([elementId, stored]) => (stored.ok ? [[elementId, stored.element]] : []))) };
+  }
+
+  function startRequest(sessionId: string): number {
+    requestCount += 1;
+    latestRequestBySessionId.set(sessionId, requestCount);
+    return requestCount;
+  }
+
+  function refuseRequest(sessionId: string, requestNumber: number, earlierLatest: number | undefined, refused: DisplayRefusal): DisplayRefusal {
+    if (latestRequestBySessionId.get(sessionId) !== requestNumber) return refused;
+    if (earlierLatest === undefined) latestRequestBySessionId.delete(sessionId);
+    if (earlierLatest !== undefined) latestRequestBySessionId.set(sessionId, earlierLatest);
+    return refused;
+  }
+
+  async function handle(caller: DisplayCaller, request: AgentDisplayRequest): Promise<DisplayOutcome> {
+    const earlierLatest = latestRequestBySessionId.get(caller.id);
+    const requestNumber = startRequest(caller.id);
     if (request.command === 'clear') {
-      if (previous.display === null) return { ok: true, note: 'this session shows no display' };
-      store(sessionId, { ...previous, display: null });
-      return { ok: true, note: 'cleared the display of this session' };
+      const previous = stateOf(caller.id);
+      if (previous.display === null) return { ok: true, reply: { ok: true, note: 'this session shows no display' } };
+      store(caller.id, { ...previous, display: null });
+      return { ok: true, reply: { ok: true, note: 'cleared the display of this session' } };
     }
-    if (!isSessionLive(sessionId)) return { ok: true, note: 'this session was removed, so no display is shown' };
-    store(sessionId, { ...previous, display: { title: request.title, root: request.root, elements: request.elements, postedAt: now() } });
+    if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
+    const stored = await storedElementsOf(caller, request.elements);
+    if (!stored.ok) return refuseRequest(caller.id, requestNumber, earlierLatest, stored);
+    const display = SessionDisplay.safeParse({ title: request.title, root: request.root, elements: stored.elements, postedAt: now() });
+    if (!display.success) return refuseRequest(caller.id, requestNumber, earlierLatest, { ok: false, status: 400, error: display.error.issues.map((issue) => issue.message).join('; ') });
+    if (latestRequestBySessionId.get(caller.id) !== requestNumber) return { ok: true, reply: { ok: true, note: 'a later display command of this session replaced this view before it was shown' } };
+    if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
+    const previous = stateOf(caller.id);
+    store(caller.id, { ...previous, display: display.data });
     const verb = previous.display === null ? 'showed the display' : 'replaced the display';
-    return { ok: true, note: `${verb} in the Display pane beside this session in Focus; show again to replace the whole view, or clear it when it no longer helps` };
+    return { ok: true, reply: { ok: true, note: `${verb} in the Display pane beside this session in Focus; show again to replace the whole view, or clear it when it no longer helps` } };
   }
 
   function close(sessionId: string, shownAt: number): void {
@@ -43,14 +99,21 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, now = c
   }
 
   function forget(sessionId: string): void {
+    latestRequestBySessionId.delete(sessionId);
     if (!stateBySessionId.has(sessionId)) return;
     store(sessionId, EMPTY_STATE);
+  }
+
+  function assetIds(): Set<string> {
+    const shownElements = [...stateBySessionId.values()].flatMap((state) => Object.values(state.display?.elements ?? {}));
+    return new Set(shownElements.flatMap((element) => (element.type === 'image' ? [element.asset] : [])));
   }
 
   return {
     handle,
     close,
     forget,
+    assetIds,
     snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(stateBySessionId) }),
   };
 }

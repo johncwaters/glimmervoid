@@ -753,7 +753,11 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
     },
     preview: (session, request) => (sessionPreviews ? { status: 200, body: sessionPreviews.handle(session.id, request) } : refusal(503, 'previews are not available in this Glimmervoid')),
-    display: (session, request) => (sessionDisplays ? { status: 200, body: sessionDisplays.handle(session.id, request) } : refusal(503, 'displays are not available in this Glimmervoid')),
+    display: async (session, request) => {
+      if (!sessionDisplays) return refusal(503, 'displays are not available in this Glimmervoid');
+      const outcome = await sessionDisplays.handle({ id: session.id, cwd: session.effectiveCwd() }, request);
+      return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
+    },
     memory: async (session, request) => {
       const outcome = await memory.handle({ projectPath: session.path, name: session.name }, request);
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
