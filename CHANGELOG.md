@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The starry quiet-void backdrop now appears when Focus has no sessions, even with Studio open.** Focus and the phone Board checked the total session count including Studio sessions, so an empty Focus view showed "No session selected" on a plain background instead of the starry sky.
+- **The starry backdrop no longer stutters.** The faint background stars no longer hop a few pixels once a second, and the shooting star moves at 30 frames a second instead of 15.
 
 ## [0.72.3] - 2026-12-11
 

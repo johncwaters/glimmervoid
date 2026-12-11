@@ -15,7 +15,6 @@ const NEBULA_STEPS = [0.22, 0.36, 0.5, 0.64, 0.8];
 const NEBULA_MIX = [0.07, 0.11, 0.16, 0.22, 0.32];
 const DITHER_START = 0.7;
 const BAYER_4X4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-const DRIFT_MS_PER_PIXEL = 1000;
 const DIM_TWINKLE_MS = 9000;
 const TWINKLE_MS_BY_TINT: Record<StarTint, number> = { white: 7000, cool: 6000, warm: 8000 };
 const FLARE_MS = 11000;
@@ -34,7 +33,7 @@ const SHOOTING_STAR_TRAIL_LENGTH = 9;
 const SHOOTING_STAR_TRAVEL = { x: -48, y: 24 };
 const SHOOTING_STAR_VIEW_POSITION = { x: 0.72, y: 0.18 };
 const IDLE_FRAME_MS = 1000;
-const SHOOTING_FRAME_MS = 66;
+const SHOOTING_FRAME_MS = 33;
 const COOL_TINT: Rgb = [0x8e, 0xa2, 0xff];
 const WARM_TINT: Rgb = [0xff, 0xb0, 0x70];
 
@@ -345,12 +344,10 @@ function paintStars(view: QuietVoidView, world: QuietVoidWorld, palette: QuietVo
   }
 }
 
-function paintFarField(view: QuietVoidView, world: QuietVoidWorld, palette: QuietVoidPalette, timeMs: number) {
+function paintFarField(view: QuietVoidView, world: QuietVoidWorld, palette: QuietVoidPalette) {
   const origin = worldOrigin(view);
-  const driftPixels = Math.floor(timeMs / DRIFT_MS_PER_PIXEL) % WORLD_WIDTH;
   for (const star of world.farStars) {
-    const worldX = (star.x - driftPixels + WORLD_WIDTH) % WORLD_WIDTH;
-    const position = { x: worldX - origin.x, y: star.y - origin.y };
+    const position = { x: star.x - origin.x, y: star.y - origin.y };
     if (position.x < 0 || position.y < 0 || position.x >= view.width || position.y >= view.height) continue;
     if (view.pixels[position.y * view.width + position.x] !== palette.bg || isNearMoon(view, position)) continue;
     view.pixels[position.y * view.width + position.x] = palette.faint;
@@ -391,7 +388,7 @@ function paintShootingStar(view: QuietVoidView, palette: QuietVoidPalette, timeM
 
 export function paintQuietVoidFrame(view: QuietVoidView, world: QuietVoidWorld, palette: QuietVoidPalette, timeMs: number) {
   view.pixels.set(view.base);
-  paintFarField(view, world, palette, timeMs);
+  paintFarField(view, world, palette);
   paintStars(view, world, palette, timeMs);
   paintMark(view, palette, timeMs);
   paintShootingStar(view, palette, timeMs);
