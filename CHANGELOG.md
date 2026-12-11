@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.72.3] - 2026-12-11
+
 ### Added
 
 - **Update a secret saved in the Glimmervoid vault from Settings.** Picking a saved secret in Settings > Vault now shows Update beside Remove. Type the new value and Save: it replaces the saved one, every `.env.local` Glimmervoid wrote that name into gets the new value, and sessions there hide it in their output. Before, changing a value meant removing it and waiting for an agent to ask again, and a session that already had the old value kept it.
