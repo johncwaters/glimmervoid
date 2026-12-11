@@ -174,6 +174,19 @@ change it in the dashboard settings or through its environment variable.`;
 
 const OWNED_COMMAND_SPECS = {
   open: { name: 'open', summary: 'Open the dashboard in the browser, starting Glimmervoid in the background first when it is not running; with a glimmervoid:// link, only start it', options: [CONFIG_OPTION, PORT_OPTION], positionals: { usage: '[link]', min: 0, max: 1 } },
+  start: {
+    name: 'start',
+    summary: 'Start a supervised session on a prompt, starting Glimmervoid in the background first when it is not running',
+    options: [
+      { name: 'project', type: 'string', valueName: 'folder|owner/name', summary: 'Project folder path or owner/name repository (default: current directory)' },
+      { name: 'name', type: 'string', valueName: 'label', summary: 'Session name (default: folder name)' },
+      { name: 'agent', type: 'string', valueName: 'id', summary: 'Agent id (default: machine default)' },
+      CONFIG_OPTION,
+      PORT_OPTION,
+    ],
+    positionals: { usage: '<prompt>', min: 1, max: null },
+    missingArgumentHint: 'start needs a prompt, for example "glimmervoid start \\"Fix the failing test\\""',
+  },
   shortcut: { name: 'shortcut', summary: 'Put a Glimmervoid icon on the desktop that runs glimmervoid open; running it again replaces the icon' },
   doctor: { name: 'doctor', summary: 'Check the install, PATH, agent CLIs and native module, then exit', options: [CONFIG_OPTION, PORT_OPTION] },
   pair: {

@@ -16,7 +16,7 @@ const DATA_PATH = /^(?!site\/).*\.json$/;
 const NON_GATE_TEST_FILE = /^tests\/(?!gates\/).*\.test\.ts$/;
 const GATE_TEST_FILE = /^tests\/gates\/.*\.test\.ts$/;
 const EXEMPTIONS_FILE = 'tests/gates/uncovered-allowed.json';
-const RECORDED_EXEMPTION_COUNT = 49;
+const RECORDED_EXEMPTION_COUNT = 47;
 
 const UnitTestsAllowed = z.strictObject({
   allowed: z.record(z.string(), z.string()),

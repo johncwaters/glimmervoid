@@ -45,6 +45,7 @@ With no command, starts the server.
 
 Commands:
   open [link]         Open the dashboard in the browser, starting Glimmervoid in the background first when it is not running; with a glimmervoid:// link, only start it
+  start <prompt>      Start a supervised session on a prompt, starting Glimmervoid in the background first when it is not running (--project, --name, --agent)
   shortcut            Put a Glimmervoid icon on the desktop that runs glimmervoid open; running it again replaces the icon
   doctor              Check the install, PATH, agent CLIs and native module, then exit
   settings <cmd>      Read and change config.json: list, get, describe, set, unset, search, schema (each takes --json)

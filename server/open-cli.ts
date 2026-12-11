@@ -6,7 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { BUILT_IN_AGENTS } from '../session/adapters/index.ts';
 import { clock } from '../shared/clock.ts';
 import { spawn } from './child-process-safe.ts';
-import { DEFAULT_CONFIG, resolveConfigPath } from './config-store.ts';
+import { DEFAULT_CONFIG } from './config-store.ts';
+import { decideConfigPath, glimmervoidHomeDir } from './core/config-path-core.ts';
 import { mergePathEntries, splitPathEntries } from './git/core/dependency-clone-core.ts';
 import { createHostUrlOpener, launchDetachedOpener } from './host-url-opener.ts';
 import { resolveInstallPath } from './install-path.ts';
@@ -30,12 +31,17 @@ import {
   dialogCommandsFor,
   launchFailureText,
 } from './core/open-launch-core.ts';
-import type { AppWindowCandidate, LaunchFailure, LaunchPhase, ProbeOutcome, ProbeReply } from './core/open-launch-core.ts';
+import type { AppWindowCandidate, LaunchPhase, ProbeOutcome, ProbeReply } from './core/open-launch-core.ts';
 import { resolveLocalPort } from './core/remote-config.ts';
 
 function configuredPort(): unknown {
+  const decided = decideConfigPath(
+    { env: process.env, homeDir: glimmervoidHomeDir(os.homedir(), process.env) },
+    (candidate) => fs.existsSync(candidate),
+  );
+  if (!decided.path) return undefined;
   try {
-    const config: unknown = JSON.parse(fs.readFileSync(resolveConfigPath(), 'utf8'));
+    const config: unknown = JSON.parse(fs.readFileSync(decided.path, 'utf8'));
     if (typeof config !== 'object' || config === null) return undefined;
     return (config as { port?: unknown }).port;
   } catch {
@@ -91,11 +97,9 @@ async function runFirstAvailableCommand(commands: string[][]): Promise<void> {
   }
 }
 
-async function reportFailure(failure: LaunchFailure, port: number): Promise<number> {
-  const text = launchFailureText(failure, port, serverLogPath());
+async function reportFailure(text: string): Promise<void> {
   console.error(text);
   await runFirstAvailableCommand(dialogCommandsFor(process.platform, LAUNCH_DIALOG_TITLE, text));
-  return 1;
 }
 
 async function installedAppWindowCandidate(): Promise<AppWindowCandidate | null> {
@@ -127,13 +131,15 @@ async function openDashboard(dashboardUrl: string): Promise<number> {
   return outcome === 'opened' ? 0 : 1;
 }
 
-async function runOpenCli({ link }: { link: string | null }): Promise<number> {
-  const openRequest = openRequestFor(link);
-  if (openRequest === 'refused') {
-    console.error(OPEN_LINK_REFUSAL_TEXT);
-    return 1;
-  }
-  const port = resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: configuredPort(), defaultPort: DEFAULT_CONFIG.port });
+type EnsureServerOutcome =
+  | { ok: true; dashboardUrl: string }
+  | { ok: false; error: string };
+
+function resolveConfiguredLocalPort(): number {
+  return resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: configuredPort(), defaultPort: DEFAULT_CONFIG.port });
+}
+
+async function ensureServerRunning(port: number, { quiet = false }: { quiet?: boolean } = {}): Promise<EnsureServerOutcome> {
   const dashboardUrl = dashboardUrlForPort(port);
   let phase: LaunchPhase = 'probing';
   let server: StartedServer | null = null;
@@ -143,16 +149,35 @@ async function runOpenCli({ link }: { link: string | null }): Promise<number> {
     const step = decideLaunchStep({ phase, outcome, hasChildExited: server?.hasExited() ?? false, elapsedMs: clock.nowMs() - phaseStartedAtMs });
     if (step.kind === 'start-server') {
       server = await startDetachedServer();
-      void runFirstAvailableCommand(notificationCommandsFor(process.platform, LAUNCH_DIALOG_TITLE, LAUNCH_STARTING_TEXT));
+      if (!quiet) void runFirstAvailableCommand(notificationCommandsFor(process.platform, LAUNCH_DIALOG_TITLE, LAUNCH_STARTING_TEXT));
       phase = 'starting';
       phaseStartedAtMs = clock.nowMs();
     }
-    if (step.kind === 'open-dashboard' || step.kind === 'fail') server?.release();
-    if (step.kind === 'open-dashboard' && openRequest === 'start-only') return reportRunning(dashboardUrl);
-    if (step.kind === 'open-dashboard') return openDashboard(dashboardUrl);
-    if (step.kind === 'fail') return reportFailure(step.failure, port);
+    if (step.kind === 'open-dashboard') {
+      server?.release();
+      return { ok: true, dashboardUrl };
+    }
+    if (step.kind === 'fail') {
+      server?.release();
+      const error = launchFailureText(step.failure, port, serverLogPath());
+      if (!quiet) await reportFailure(error);
+      return { ok: false, error };
+    }
     await delay(LAUNCH_PROBE_INTERVAL_MS);
   }
 }
 
-export { runOpenCli };
+async function runOpenCli({ link }: { link: string | null }): Promise<number> {
+  const openRequest = openRequestFor(link);
+  if (openRequest === 'refused') {
+    console.error(OPEN_LINK_REFUSAL_TEXT);
+    return 1;
+  }
+  const port = resolveConfiguredLocalPort();
+  const ensured = await ensureServerRunning(port);
+  if (!ensured.ok) return 1;
+  if (openRequest === 'start-only') return reportRunning(ensured.dashboardUrl);
+  return openDashboard(ensured.dashboardUrl);
+}
+
+export { ensureServerRunning, resolveConfiguredLocalPort, runOpenCli };

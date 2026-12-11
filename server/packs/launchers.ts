@@ -3,9 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clock } from '../../shared/clock.ts';
 import { PackLauncherRuns } from '../../shared/contracts/pack.ts';
+import type { PackLauncher } from '../../shared/contracts/pack.ts';
 import type { Alarm } from '../../shared/contracts/watcher-link.ts';
 import type { PackSessionStart } from '../../shared/contracts/pack-launch.ts';
+import { sanitizeSessionName } from '../../shared/session-naming.ts';
 import { errorMessage } from '../../shared/text.ts';
+import { DEFAULT_AGENT_ID } from '../../session/adapters/index.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { DEFAULT_WAKE_LIMITS, nextCronFireAt } from '../core/wake-core.ts';
@@ -19,6 +22,13 @@ import type { createPackStore } from './pack-store.ts';
 type PackStore = ReturnType<typeof createPackStore>;
 type LaunchRequest = ReturnType<typeof launcherAddSession>;
 type LaunchOutcome = { ok: true; request: LaunchRequest } | { ok: false; error: string };
+type CliSessionInput = {
+  project: string;
+  prompt: string;
+  name?: string;
+  agent?: string;
+  skipsPermissionsByDefault: boolean;
+};
 type SessionStarter = (request: LaunchRequest) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>;
 
 const LONGEST_SCHEDULE_TIMER_MS = 24 * 60 * 60 * 1000;
@@ -149,6 +159,32 @@ export function createPackLaunchers({
       ok: true,
       request: launcherAddSession({ launcher, sessions: approved.sessions, projectPath: resolution.path, sessionNames, operatorSaneYolo: operatorSaneYolo() }),
     };
+  }
+
+  async function cliSessionRequest(input: CliSessionInput, sessionNames: readonly string[]): Promise<LaunchOutcome> {
+    const resolution = await resolvePanelProject(input.project);
+    if (!resolution.ok) return { ok: false, error: resolution.reason };
+    const label = input.name?.trim() || sanitizeSessionName(path.basename(resolution.path)) || 'session';
+    const agent = (input.agent?.trim() || DEFAULT_AGENT_ID) as PackLauncher['agent'];
+    return {
+      ok: true,
+      request: launcherAddSession({
+        launcher: { label, agent, prompt: input.prompt },
+        sessions: { dangerouslySkipPermissions: input.skipsPermissionsByDefault },
+        projectPath: resolution.path,
+        sessionNames,
+        operatorSaneYolo: operatorSaneYolo(),
+      }),
+    };
+  }
+
+  async function startCliSession(input: CliSessionInput): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+    if (!startSession) return { ok: false, error: 'Glimmervoid is still starting up' };
+    const holdReason = await budgetHoldReason();
+    if (holdReason !== null) return { ok: false, error: holdReason };
+    const outcome = await cliSessionRequest(input, liveSessionNames());
+    if (!outcome.ok) return outcome;
+    return startSession(outcome.request);
   }
 
   function panelMaySend(packName: string, panelId: string): boolean {
@@ -370,7 +406,7 @@ export function createPackLaunchers({
     return runWrites;
   }
 
-  return { refresh, launchRequest, panelSessionRequest, panelMaySend, attachSessionStarter, alarms, onAlarm: armSchedule, onAlarmsMayHaveChanged, stop };
+  return { refresh, launchRequest, panelSessionRequest, cliSessionRequest, startCliSession, panelMaySend, attachSessionStarter, alarms, onAlarm: armSchedule, onAlarmsMayHaveChanged, stop };
 }
 
 export type PackLaunchers = ReturnType<typeof createPackLaunchers>;

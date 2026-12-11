@@ -31,6 +31,7 @@ With no command, starts the server.
 
 Commands:
   open [link]         Open the dashboard in the browser, starting Glimmervoid in the background first when it is not running; with a glimmervoid:// link, only start it
+  start <prompt>      Start a supervised session on a prompt, starting Glimmervoid in the background first when it is not running (--project, --name, --agent)
   shortcut            Put a Glimmervoid icon on the desktop that runs glimmervoid open; running it again replaces the icon
   doctor              Check the install, PATH, agent CLIs and native module, then exit
   settings <cmd>      Read and change config.json: list, get, describe, set, unset, search, schema (each takes --json)
@@ -93,6 +94,15 @@ const OWNED_COMMAND_RUNNERS: Record<OwnedCommandName, OwnedCommandRunner> = {
   open: async ({ positionals }) => {
     const { runOpenCli } = await import('../server/open-cli.ts');
     return runOpenCli({ link: positionals[0] ?? null });
+  },
+  start: async ({ values, positionals }) => {
+    const { runStartCli } = await import('../server/start-cli.ts');
+    return runStartCli({
+      project: typeof values.project === 'string' ? values.project : undefined,
+      name: typeof values.name === 'string' ? values.name : undefined,
+      agent: typeof values.agent === 'string' ? values.agent : undefined,
+      prompt: positionals.join(' '),
+    });
   },
   shortcut: async () => {
     const { runShortcutCli } = await import('../server/desktop-shortcut.ts');

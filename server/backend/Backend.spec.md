@@ -18,6 +18,9 @@ The HTTP server and its routes, both WebSockets, health and lane wiring: the one
 - open external route: the dashboard inside an editor's browser view asks the host to open a link outside it
   handler: backend-http.ts
   trust: operator
+- start session route: the CLI asks the local server on loopback to start a session on a prompt, carrying the page token
+  handler: backend-http.ts
+  trust: operator
 - upload route: the operator attaches a file to a session from the dashboard
   handler: backend-http.ts
   trust: operator

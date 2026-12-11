@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Start a supervised session from outside Glimmervoid with `glimmervoid start`.** A shell, cron job or launchd task can now run `glimmervoid start [--project <folder|owner/name>] [--name <label>] [--agent <id>] <prompt>` to open a new session on the dashboard with that prompt submitted, starting Glimmervoid quietly in the background if it is not running yet, printing the new session id on stdout and never showing a dialog.
 - **Agents explain with pictures in the Display pane.** Besides numbers, tables and charts, an agent can now show a before and after side by side, a code excerpt with its key lines marked and a note for each, a folder or module tree drawn with guide lines, a timeline of what happened when, and a colored callout for the one thing that matters. A dot marks a tree node or event with more to say; click it to read the rest. Text blocks and table cells are now held to a caption and a few words, so the agent draws its explanation instead of writing paragraphs into the pane.
 
 ### Fixed

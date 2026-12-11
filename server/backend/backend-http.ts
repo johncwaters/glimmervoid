@@ -113,6 +113,16 @@ interface HookRouterOutput {
   reason: string;
 }
 
+type StartCliSessionInput = {
+  project: string;
+  prompt: string;
+  name?: string;
+  agent?: string;
+};
+
+type StartCliSessionOutcome = { ok: true; sessionId: string } | { ok: false; error: string };
+type StartCliSession = (input: StartCliSessionInput) => Promise<StartCliSessionOutcome>;
+
 interface BackendHttpDependencies {
   staticDir: string | null;
   customSoundsDir?: string;
@@ -124,6 +134,7 @@ interface BackendHttpDependencies {
   remoteListenerPort?: () => number | null;
   tokenMatches?: (presented: unknown) => boolean;
   openUrlOnHost?: HostUrlOpener;
+  startCliSession?: StartCliSession;
   isLinkPreviewEnabled?: () => boolean;
   fetchLinkPreview?: LinkPreviewFetcher;
   hookRouter: {
@@ -176,6 +187,87 @@ function answerAgentVerb({ res, agentApi, session, verb, payload }: {
 }
 
 const HOST_OPEN_FAILURE_STATUS = { 'unsupported-platform': 501, 'spawn-failed': 502 } as const;
+const START_SESSION_BODY_CAP_BYTES = 32 * 1024;
+const START_SESSION_PROMPT_MAX_CHARS = 4000;
+const START_SESSION_PROJECT_MAX_CHARS = 4096;
+
+function parseStartSessionInput(parsed: Record<string, unknown>): { ok: true; input: StartCliSessionInput } | { ok: false; error: string } {
+  const project = typeof parsed.project === 'string' ? parsed.project.trim() : '';
+  if (project.length === 0) return { ok: false, error: 'project is required' };
+  if (project.length > START_SESSION_PROJECT_MAX_CHARS) return { ok: false, error: `project must be ${START_SESSION_PROJECT_MAX_CHARS} characters or fewer` };
+  if (typeof parsed.prompt !== 'string') return { ok: false, error: 'prompt is required' };
+  const prompt = parsed.prompt.trim();
+  if (prompt.length === 0) return { ok: false, error: 'prompt is required' };
+  if (parsed.prompt.length > START_SESSION_PROMPT_MAX_CHARS) return { ok: false, error: `prompt must be ${START_SESSION_PROMPT_MAX_CHARS} characters or fewer` };
+  if (parsed.name !== undefined && typeof parsed.name !== 'string') return { ok: false, error: 'name must be a string' };
+  if (parsed.agent !== undefined && typeof parsed.agent !== 'string') return { ok: false, error: 'agent must be a string' };
+  const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
+  const agent = typeof parsed.agent === 'string' ? parsed.agent.trim() : '';
+  return {
+    ok: true,
+    input: {
+      project,
+      prompt,
+      ...(name.length > 0 ? { name } : {}),
+      ...(agent.length > 0 ? { agent } : {}),
+    },
+  };
+}
+
+function answerStartSession({ request, response, remoteListenerPort, listenerPortsFor, tokenMatches, startCliSession, logger }: {
+  request: Request;
+  response: Response;
+  remoteListenerPort: () => number | null;
+  listenerPortsFor: BackendHttpDependencies['listenerPortsFor'];
+  tokenMatches: (presented: unknown) => boolean;
+  startCliSession: StartCliSession | null;
+  logger: Pick<Console, 'warn'>;
+}): void {
+  const declaredBytes = declaredContentLength(request);
+  if (declaredBytes !== null && declaredBytes > START_SESSION_BODY_CAP_BYTES) {
+    request.resume();
+    response.status(413).json({ ok: false, error: 'start-session request is too large' });
+    return;
+  }
+  const overCap = (receivedBytes: string) => {
+    logger.warn(`[start-session] a ${receivedBytes} byte body is over the ${START_SESSION_BODY_CAP_BYTES} byte cap and was refused`);
+  };
+  void readCappedBody(request, START_SESSION_BODY_CAP_BYTES, overCap).then(async (body) => {
+    if (body === null) return;
+    const trust = classifyRequestOrigin({ localPort: request.socket.localPort, remoteListenerPort: remoteListenerPort() });
+    if (!isLoopbackRequest(request) || trust !== 'local') {
+      response.status(403).json({ ok: false, error: 'loopback only' });
+      return;
+    }
+    if (!decideOriginAllowed(request.headers.origin, [], { listenerPorts: listenerPortsFor(request.socket), requireOrigin: false })) {
+      response.status(403).json({ ok: false, error: 'origin not allowed' });
+      return;
+    }
+    const parsed = parseJsonBody(body);
+    if (!tokenMatches(request.headers['x-glimmervoid-page-token'])) {
+      response.status(403).json({ ok: false, error: 'page token required' });
+      return;
+    }
+    const validated = parseStartSessionInput(parsed);
+    if (!validated.ok) {
+      response.status(400).json({ ok: false, error: validated.error });
+      return;
+    }
+    if (!startCliSession) {
+      response.status(503).json({ ok: false, error: 'Glimmervoid is still starting up' });
+      return;
+    }
+    const outcome = await startCliSession(validated.input).catch((error: unknown): StartCliSessionOutcome => ({
+      ok: false,
+      error: errorMessage(error),
+    }));
+    if (!outcome.ok) {
+      response.status(400).json({ ok: false, error: outcome.error });
+      return;
+    }
+    response.status(200).json({ ok: true, sessionId: outcome.sessionId });
+  });
+}
 
 function answerOpenExternal({ req, res, remoteListenerPort, listenerPortsFor, tokenMatches, openUrlOnHost, logger }: {
   req: Request;
@@ -912,6 +1004,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     remoteListenerPort = () => null,
     tokenMatches = () => false,
     openUrlOnHost = async () => 'unsupported-platform',
+    startCliSession = null,
     isLinkPreviewEnabled = () => false,
     fetchLinkPreview = async () => ({}),
     getSession,
@@ -952,6 +1045,10 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
 
   app.post('/open-external', (req, res) => {
     answerOpenExternal({ req, res, remoteListenerPort, listenerPortsFor, tokenMatches, openUrlOnHost, logger });
+  });
+
+  app.post('/start-session', (request, response) => {
+    answerStartSession({ request, response, remoteListenerPort, listenerPortsFor, tokenMatches, startCliSession, logger });
   });
 
   app.post('/link-preview', (req, res) => {

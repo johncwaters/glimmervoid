@@ -65,7 +65,7 @@ import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
 import type { GithubUserGrant } from '../../shared/contracts/watcher-link.ts';
 import type { BackendLaneOptions } from './backend-lanes.ts';
 import type { AgentIngressDependencies } from './backend-http.ts';
-import { decideWasActiveFlip, shouldStartAfterModify } from '../session/core/session-registry-core.ts';
+import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfterModify } from '../session/core/session-registry-core.ts';
 import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts';
 import { createBackendNotifications } from './backend-notifications.ts';
 import { createBackendControl } from './backend-control.ts';
@@ -320,6 +320,10 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     remoteListenerPort,
     tokenMatches,
     openUrlOnHost: createHostUrlOpener(),
+    startCliSession: (input) => laneAssembly.packLaunchers.startCliSession({
+      ...input,
+      skipsPermissionsByDefault: machineSkipsPermissionsByDefault(configStore.config),
+    }),
     isLinkPreviewEnabled: () => config.linkPreviews !== false,
     fetchLinkPreview: createLinkPreviewFetcher(),
     getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath),
