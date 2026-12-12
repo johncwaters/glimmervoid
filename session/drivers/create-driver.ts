@@ -1,6 +1,7 @@
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { ScreenKeeperFactory } from "../screen-keeper.ts";
 import type { Session } from "../sessions.ts";
+import { canSkipPermissions } from "../can-skip-permissions.ts";
 import { NO_TERMINAL_MEMBERS } from "./driver.ts";
 import type { AgentStartPort, InputReadySessionDriver, SessionDriver, SessionDriverChoice } from "./driver.ts";
 import { createPtyDriver } from "./pty-driver.ts";
@@ -142,7 +143,7 @@ function createTerminalDriver(session: DriverSession, terminalOptions: TerminalD
     startPort: {
       ...agentStartPortOf(session),
       adapter: () => session._adapter,
-      dangerouslySkipPermissions: () => session.dangerouslySkipPermissions,
+      dangerouslySkipPermissions: () => session.dangerouslySkipPermissions && canSkipPermissions(),
       extraArgs: () => session._extraClaudeArgs,
       armTitleGate: () => session._armTitleGateForStart(),
       noteLaunchEnv: (env) => session._noteLoginPromptKindFor(env),

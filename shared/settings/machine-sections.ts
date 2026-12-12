@@ -170,7 +170,7 @@ export const MACHINE_SAFETY: SettingsSection = {
   settings: [
     {
       id: 'skip-permissions-by-default', path: 'skipPermissionsByDefault', title: 'Skip permission prompts by default',
-      description: 'Skip agent permission prompts for projects that set no choice.',
+      description: 'Skip agent permission prompts for projects that set no choice. A server running as root ignores this and starts agents with their own permission defaults, unless it starts with IS_SANDBOX=1.',
       control: 'toggle', keywords: ['permissions', 'yolo', 'dangerously'], danger: true,
       warning: 'Enabling this control lets agents edit files and run shell commands without asking, and restarts running sessions that inherit it.',
       defaultValue: SKIP_PERMISSIONS_BY_DEFAULT, ...MACHINE_NOW,
