@@ -147,6 +147,7 @@ interface AgentTitleProfile extends TitleProfile {
 interface AgentArgsOptions {
   dangerouslySkipPermissions?: boolean;
   resumeSessionId?: string | null;
+  cwd?: string | null;
   extraArgs?: string[];
   initialPrompt?: string | null;
 }

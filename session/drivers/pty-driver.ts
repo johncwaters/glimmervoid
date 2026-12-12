@@ -210,6 +210,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     const agentArgs = adapter.buildArgs({
       dangerouslySkipPermissions: port.dangerouslySkipPermissions(),
       resumeSessionId,
+      cwd: port.cwd(),
       extraArgs: [...port.extraArgs(), ...launchArgs, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
       initialPrompt: launchPrompt,
     });

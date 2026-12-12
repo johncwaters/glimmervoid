@@ -539,11 +539,13 @@ function osSandboxArgs({ dangerouslySkipPermissions }: { dangerouslySkipPermissi
 function buildArgs({
   dangerouslySkipPermissions = false,
   resumeSessionId = null,
+  cwd = null,
   extraArgs = [],
   initialPrompt = null,
 }: AgentArgsOptions = {}): string[] {
   const args = [...UPDATE_CHECK_ARGS];
   if (resumeSessionId) args.push("resume", resumeSessionId);
+  if (resumeSessionId && cwd) args.push("-C", cwd);
   if (dangerouslySkipPermissions) args.push(...SKIP_PERMISSIONS_ARGS);
   if (extraArgs.length > 0) args.push(...extraArgs);
   if (initialPrompt != null) args.push(initialPrompt);
