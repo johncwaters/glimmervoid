@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Restarting a Codex card lists its own Codex conversations.** The restart dialog listed only Claude Code conversations, so a Codex card offered another session's Claude conversation and the restart was refused. It now lists the Codex conversations recorded for the repo, including ones from worktrees a restart already removed, and agents whose conversations cannot be listed say so.
 - **A restarted Codex session no longer fails every hook with "No such file or directory".** Restarting a Codex card moves it to a fresh worktree, but Codex resumed the conversation in the old worktree the restart had removed, so every hook and shell command failed. A resumed Codex conversation now runs in the session's current worktree.
 - **The starry quiet-void backdrop now appears when Focus has no sessions, even with Studio open.** Focus and the phone Board checked the total session count including Studio sessions, so an empty Focus view showed "No session selected" on a plain background instead of the starry sky.
 - **The starry backdrop no longer stutters.** The faint background stars no longer hop a few pixels once a second, and the shooting star moves at 30 frames a second instead of 15.

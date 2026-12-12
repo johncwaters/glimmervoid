@@ -181,4 +181,139 @@ async function listRepoConversations({
   });
 }
 
-export { claudeProjectsDir, encodeProjectDir, listRepoConversations, listRepoWorktreePaths };
+interface CodexListOptions {
+  repoPath?: string;
+  rolloutRoots: readonly string[];
+  git: GitRunner;
+  fsMod: TranscriptFsApi;
+  limit?: number;
+  maxRolloutsRead?: number;
+}
+
+interface CodexSessionMeta {
+  id: string;
+  cwd: string;
+  gitBranch: string | null;
+  repositoryUrl: string | null;
+}
+
+const CODEX_INSTRUCTIONS_PREFIX = '# AGENTS.md instructions';
+const CODEX_SESSION_META_MAX_BYTES = 65536;
+
+function comparableDirectoryPath(directory: string): string {
+  const resolvedDirectory = path.resolve(directory);
+  return path.sep === '\\' ? resolvedDirectory.toLowerCase() : resolvedDirectory;
+}
+
+async function readOriginUrl(repoPath: string, git: GitRunner): Promise<string | null> {
+  try {
+    const url = String(await git(['remote', 'get-url', 'origin'], repoPath)).trim();
+    return url || null;
+  } catch {
+    return null;
+  }
+}
+
+function readNames(directory: string, fsMod: TranscriptFsApi): string[] {
+  try {
+    return fsMod.readdirSync(directory);
+  } catch {
+    return [];
+  }
+}
+
+function newestRollouts(rolloutRoots: readonly string[], fsMod: TranscriptFsApi): { rolloutPath: string; mtime: number }[] {
+  const rollouts: { rolloutPath: string; mtime: number }[] = [];
+  for (const root of new Set(rolloutRoots)) {
+    for (const year of readNames(root, fsMod)) {
+      for (const month of readNames(path.join(root, year), fsMod)) {
+        for (const day of readNames(path.join(root, year, month), fsMod)) {
+          const folder = path.join(root, year, month, day);
+          for (const name of readNames(folder, fsMod)) {
+            if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
+            const rolloutPath = path.join(folder, name);
+            let stat: { isFile: () => boolean; mtimeMs: number };
+            try { stat = fsMod.statSync(rolloutPath); } catch { continue; }
+            if (stat.isFile()) rollouts.push({ rolloutPath, mtime: stat.mtimeMs });
+          }
+        }
+      }
+    }
+  }
+  return rollouts.sort((left, right) => right.mtime - left.mtime);
+}
+
+function codexSessionMetaOf(firstLine: string | undefined): CodexSessionMeta | null {
+  if (!firstLine) return null;
+  try {
+    const record = JSON.parse(firstLine);
+    if (record?.type !== 'session_meta') return null;
+    const payload = record.payload;
+    if (typeof payload?.id !== 'string' || typeof payload?.cwd !== 'string') return null;
+    const git = payload.git && typeof payload.git === 'object' ? payload.git : {};
+    return {
+      id: payload.id,
+      cwd: payload.cwd,
+      gitBranch: typeof git.branch === 'string' ? git.branch : null,
+      repositoryUrl: typeof git.repository_url === 'string' ? git.repository_url : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function codexTitleOf(lines: readonly string[]): string | null {
+  for (const line of lines.slice(1)) {
+    let record: { type?: unknown; payload?: { type?: unknown; role?: unknown; content?: unknown } } | null = null;
+    try { record = JSON.parse(line); } catch { continue; }
+    const payload = record?.payload;
+    if (record?.type !== 'response_item' || payload?.type !== 'message' || payload.role !== 'user') continue;
+    const text = userText(payload.content).trim();
+    if (!text || text.startsWith('<') || text.startsWith(CODEX_INSTRUCTIONS_PREFIX)) continue;
+    return cleanTitle(text);
+  }
+  return null;
+}
+
+function readCodexTitle(rolloutPath: string, fsMod: TranscriptFsApi): string | null {
+  try {
+    return codexTitleOf(readHeadLines(rolloutPath, fsMod));
+  } catch {
+    return null;
+  }
+}
+
+async function listCodexRepoConversations({
+  repoPath,
+  rolloutRoots,
+  git,
+  fsMod,
+  limit = 60,
+  maxRolloutsRead = 1000,
+}: CodexListOptions): Promise<ConversationEntry[]> {
+  if (!repoPath) return [];
+  const liveWorktreePaths = new Set((await listRepoWorktreePaths(repoPath, git)).map(comparableDirectoryPath));
+  const originUrl = await readOriginUrl(repoPath, git);
+  const conversationsById = new Map<string, ConversationEntry>();
+  for (const { rolloutPath, mtime } of newestRollouts(rolloutRoots, fsMod).slice(0, maxRolloutsRead)) {
+    if (conversationsById.size >= limit) break;
+    let meta: CodexSessionMeta | null;
+    try { meta = codexSessionMetaOf(readHeadLines(rolloutPath, fsMod, CODEX_SESSION_META_MAX_BYTES)[0]); } catch { continue; }
+    if (!meta || conversationsById.has(meta.id)) continue;
+    const isThisRepo = (originUrl !== null && meta.repositoryUrl === originUrl) || liveWorktreePaths.has(comparableDirectoryPath(meta.cwd));
+    if (!isThisRepo) continue;
+    const title = readCodexTitle(rolloutPath, fsMod);
+    conversationsById.set(meta.id, {
+      id: meta.id,
+      title: title || '(no messages yet)',
+      cwd: meta.cwd,
+      worktreePath: meta.cwd,
+      worktreeName: path.basename(meta.cwd),
+      gitBranch: meta.gitBranch,
+      mtime,
+    });
+  }
+  return [...conversationsById.values()];
+}
+
+export { claudeProjectsDir, encodeProjectDir, listCodexRepoConversations, listRepoConversations, listRepoWorktreePaths };

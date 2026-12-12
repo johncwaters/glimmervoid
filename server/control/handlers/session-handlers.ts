@@ -14,7 +14,8 @@ import { DEFAULT_AGENT_ID, canRunUnderAccount, getAdapter, isKnownAgentId } from
 import { decideSessionDriver } from '../../../session/core/session-driver-core.ts';
 import { resolveNewSessionAccount } from '../../../session/core/agent-account-core.ts';
 import { RESUME_ID_RE, resolveResumeTarget } from '../../../session/core/auto-resume.ts';
-import { claudeProjectsDir, listRepoConversations } from '../../../session/core/conversation-history.ts';
+import { claudeProjectsDir, listCodexRepoConversations, listRepoConversations } from '../../../session/core/conversation-history.ts';
+import { codexRolloutRoots } from '../../../session/adapters/codex.ts';
 import { planQuickSession } from '../../session/core/quick-session-core.ts';
 import { startToRemember, withRememberedStart } from '../../core/start-picks-request-core.ts';
 import { emptyStartPicks } from '../../../shared/start-picks-core.ts';
@@ -1000,6 +1001,16 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     return (sessionWakes?.pendingWakesBySession() ?? []).map(({ sessionId, wakes }) => ({ type: 'session-wakes', id: sessionId, wakes }));
   }
 
+  async function listAgentConversations(sess: Session): Promise<unknown[]> {
+    if (sess.agentId === 'claude-code') {
+      return listRepoConversations({ repoPath: sess.path, projectsDir: conversationProjectsDir, git: conversationGit, fsMod: conversationFs });
+    }
+    if (sess.agentId === 'codex') {
+      return listCodexRepoConversations({ repoPath: sess.path, rolloutRoots: codexRolloutRoots(sess.launchEnv()), git: conversationGit, fsMod: conversationFs });
+    }
+    throw new Error(`${getAdapter(sess.agentId)?.label ?? sess.agentId} conversations cannot be listed`);
+  }
+
   async function handleListConversations(msg: ClientMessageOf<'list-conversations'>, ws: ControlSocket): Promise<void> {
     const sess = findSession(msg);
     if (!sess) {
@@ -1008,12 +1019,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     }
     let conversations: unknown[] = [];
     try {
-      conversations = await listRepoConversations({
-        repoPath: sess.path,
-        projectsDir: conversationProjectsDir,
-        git: conversationGit,
-        fsMod: conversationFs,
-      });
+      conversations = await listAgentConversations(sess);
     } catch (err) {
       ws.send(JSON.stringify({ type: 'conversations', requestId: msg.requestId || null, id: sess.id, conversations: [], error: errorMessage(err) }));
       return;
