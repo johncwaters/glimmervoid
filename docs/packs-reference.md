@@ -294,6 +294,18 @@ Save one key of the pack store; the host answers with a store message
 | `key` | string, min length 1, max length 128 | yes |  | Any key the pack picks; panels read but cannot write a key that starts with job: or host:, which Glimmervoid fills: job:<id> (the output of that job), host:engine (the engine state) and host:engine-error (why the last engine call failed, absent after a good one) |
 | `value` | any JSON value | yes |  | Any JSON value nested at most 32 levels deep; null deletes the key |
 
+#### `open`
+
+Open a link or show a session. It works only right after the operator clicks or presses a key inside this panel, once per click for a link, and is otherwise ignored with a log line. Glimmervoid releases after 0.72.3 read it; in older ones window.glimmervoid has no open, so check for it before showing a link
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `v` | `1` | yes |  | The bridge protocol version; a message with any other v is ignored |
+| `kind` | `"open"` | yes |  |  |
+| `target` | one of the objects below | yes |  |  |
+| `target (shape 1).url` | string, max length 4096 | yes |  | An absolute http or https link, opened in a new browser tab |
+| `target (shape 2).sessionId` | string, min length 1, max length 128 | yes |  | A session id from the sessions topic, shown in the dashboard |
+
 #### `log`
 
 Write one line to the Glimmervoid server log as [dashboard] pack: <name>/<panel>; packs preview shows it instead. At most 30 lines a minute per panel reach the log
@@ -359,6 +371,7 @@ Sent right after hello and again whenever the data changes, checked once a secon
 | `data.sessions[].state` | string | yes |  | One of DORMANT, INITIALIZING, STARTING, RUNNING, WAITING, IDLE, COMPLETE, DONE, FAILED; the theme color for a state is --state-<state in lowercase>, and DORMANT has none |
 | `data.sessions[].stateSinceMs` | number | yes |  | When the session entered its state, as Unix epoch milliseconds |
 | `data.sessions[].taskTitle` | string, or null | yes |  | The short title of what the session is working on; null until one is set |
+| `data.sessions[].project` | string, or null | yes |  | The absolute path of the project folder the session was started in, which pack-session-start takes as project; null for a workspace of several repositories and for a session Glimmervoid runs for itself |
 
 #### `topic`: `focus`
 
@@ -941,7 +954,7 @@ Start a session from a panel that lists sessions under acts; the reply is add-se
 | `agent` | one of `"claude-code"`, `"codex"`, `"kimi"`, `"opencode"`, `"pi"`, `"antigravity"` | yes |  | The agent the session runs |
 | `model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
 | `effort` | string, max length 40, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default |
-| `prompt` | string, min length 1, max length 4000, matches `^[\P{C}\n\t]*$` | yes |  | The first prompt the session gets |
+| `prompt` | string, min length 1, max length 32000, matches `^[\P{C}\n\t]*$` | yes |  | The first prompt the session gets |
 | `name` | string, matches `^[A-Za-z0-9_\-. ()]{1,24}$` |  |  | The session name; absent uses the panel label |
 
 ### `pack-session-send`

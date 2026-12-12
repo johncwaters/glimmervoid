@@ -522,6 +522,104 @@ async function verifyPhoneLinkOpensPackPage(page: Page): Promise<PacksCheckResul
   return { ok: true, detail: 'a pack link opened on a phone lands on the pack page' };
 }
 
+const OPEN_PROBE_PACK = 'probe-open-pack';
+const OPEN_PROBE_ENTRY_PATH = '/probe-open-panel.html';
+const OPEN_PROBE_LINK = 'https://example.com/probe-thread';
+const OPEN_PROBE_PAGE = `<!doctype html><html><head></head><body>
+<button id="link">Link</button><button id="script">Script</button><button id="session">Session</button><output id="project"></output>
+<script>
+const post = (message) => parent.postMessage({ v: 1, ...message }, '*');
+let firstSession = null;
+addEventListener('message', (event) => {
+  if (event.data.topic !== 'sessions') return;
+  firstSession = event.data.data.sessions.find((session) => session.project !== null) ?? null;
+  document.getElementById('project').textContent = firstSession === null ? '' : firstSession.project;
+});
+post({ kind: 'subscribe', topics: ['sessions'] });
+post({ kind: 'open', target: { url: '${OPEN_PROBE_LINK}?unclicked' } });
+document.getElementById('link').onclick = () => post({ kind: 'open', target: { url: '${OPEN_PROBE_LINK}' } });
+document.getElementById('script').onclick = () => post({ kind: 'open', target: { url: 'javascript:alert(1)' } });
+document.getElementById('session').onclick = () => post({ kind: 'open', target: { sessionId: firstSession.id } });
+</script></body></html>`;
+
+async function showOpenProbePanel(page: Page): Promise<PacksStatus | null> {
+  return page.evaluate(async ({ packsUrl, ingestUrl, seqUrl, packName, entryUrl }) => {
+    const { packsSnapshot } = (await import(packsUrl)) as PacksCollectionModule;
+    const { ingestControlMessage } = (await import(ingestUrl)) as IngestModule;
+    const { currentSeq } = (await import(seqUrl)) as SeqModule;
+    const currentStatus = packsSnapshot();
+    const originalStatus = currentStatus ? (JSON.parse(JSON.stringify(currentStatus)) as PacksStatus) : null;
+    const viewId = `pack:${packName}/main`;
+    ingestControlMessage({
+      type: 'packs-status', seq: currentSeq() + 1, packs: [], sources: [], themes: [], launchers: [], providers: [], warnings: [],
+      panels: [{ viewId, id: 'main', pack: packName, label: 'Open probe', entryUrl, iconUrl: null, reads: ['sessions'], acts: [], isAttentionRaised: false }],
+    } as ServerMessage);
+    return originalStatus;
+  }, { packsUrl: PACKS_COLLECTION_URL, ingestUrl: INGEST_MODULE_URL, seqUrl: SEQ_MODULE_URL, packName: OPEN_PROBE_PACK, entryUrl: OPEN_PROBE_ENTRY_PATH });
+}
+
+async function restorePacksStatus(page: Page, originalStatus: PacksStatus | null): Promise<void> {
+  if (originalStatus === null) return;
+  await page.evaluate(async ({ ingestUrl, seqUrl, status }) => {
+    const { ingestControlMessage } = (await import(ingestUrl)) as IngestModule;
+    const { currentSeq } = (await import(seqUrl)) as SeqModule;
+    ingestControlMessage({ ...status, seq: currentSeq() + 1 } as ServerMessage);
+    location.hash = '#packs';
+  }, { ingestUrl: INGEST_MODULE_URL, seqUrl: SEQ_MODULE_URL, status: originalStatus });
+}
+
+async function openProbeTab(page: Page): Promise<void> {
+  const viewId = `pack:${OPEN_PROBE_PACK}/main`;
+  const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
+  if (isPhone) {
+    await page.locator('button.phone-nav-item[aria-expanded]').click();
+    await page.locator(`button.phone-nav-menu-item[data-screen="${viewId}"]`).click();
+    return;
+  }
+  await page.locator('[role="tab"]', { hasText: 'Open probe' }).click();
+}
+
+async function verifyPanelOpensOnlyOnClick(page: Page): Promise<PacksCheckResult> {
+  const openedUrls: string[] = [];
+  const noteOpened = (opened: Page): void => {
+    void opened.waitForURL((url) => url.href !== 'about:blank', { waitUntil: 'commit', timeout: 5000 }).catch(() => undefined).then(async () => {
+      openedUrls.push(opened.url());
+      await opened.close();
+    });
+  };
+  const waitForOpened = async (count: number): Promise<void> => {
+    const deadline = Date.now() + 5000;
+    while (openedUrls.length < count && Date.now() < deadline) await page.waitForTimeout(50);
+  };
+  await page.route(`**${OPEN_PROBE_ENTRY_PATH}`, (route) => route.fulfill({ contentType: 'text/html', body: OPEN_PROBE_PAGE }));
+  await page.context().route('https://example.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'opened' }));
+  page.context().on('page', noteOpened);
+  const originalStatus = await showOpenProbePanel(page);
+  try {
+    await openProbeTab(page);
+    const panel = page.frameLocator('iframe.pack-panel-frame[title="Open probe"]');
+    await panel.locator('#link').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(500);
+    if (openedUrls.length > 0) return { ok: false, detail: `a pack panel opened ${openedUrls.join(', ')} with no click inside it` };
+    await panel.locator('#script').click();
+    await page.waitForTimeout(300);
+    if (openedUrls.length > 0) return { ok: false, detail: `a pack panel opened ${openedUrls.join(', ')} from a javascript: link` };
+    await panel.locator('#link').click();
+    await waitForOpened(1);
+    if (openedUrls.join() !== OPEN_PROBE_LINK) return { ok: false, detail: `a click in a pack panel opened "${openedUrls.join(', ')}" instead of ${OPEN_PROBE_LINK}` };
+    const project = await panel.locator('#project').textContent();
+    if (!project) return { ok: false, detail: 'the sessions topic named no session with a project folder' };
+    await panel.locator('#session').click();
+    await page.locator('iframe.pack-panel-frame[title="Open probe"]').waitFor({ state: 'hidden', timeout: 5000 });
+    return { ok: true, detail: `a pack panel opened a web link and a session of ${project} only on a click` };
+  } finally {
+    page.context().off('page', noteOpened);
+    await page.unroute(`**${OPEN_PROBE_ENTRY_PATH}`);
+    await page.context().unroute('https://example.com/**');
+    await restorePacksStatus(page, originalStatus);
+  }
+}
+
 export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   const linkCheck = await verifyPhoneLinkOpensPackPage(page);
   const openError = await openPacksView(page);
@@ -538,7 +636,9 @@ export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   if (!catalogCheck.ok) return catalogCheck;
   const panelCheck = await verifyPanelNoticeKeepsFrame(page);
   if (!panelCheck.ok) return panelCheck;
-  return { ok: true, detail: `${linkCheck.detail}; ${flowCheck.detail}; ${returnCheck.detail}; ${installCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}; ${panelCheck.detail}` };
+  const openCheck = await verifyPanelOpensOnlyOnClick(page);
+  if (!openCheck.ok) return openCheck;
+  return { ok: true, detail: `${linkCheck.detail}; ${flowCheck.detail}; ${returnCheck.detail}; ${installCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}; ${panelCheck.detail}; ${openCheck.detail}` };
 }
 
 async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {

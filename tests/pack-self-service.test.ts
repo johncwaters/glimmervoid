@@ -713,6 +713,9 @@ test('an agent previews a pack folder as a page card that Glimmervoid itself ser
     assert.match(hostPage.headers.get('content-security-policy') ?? '', /^sandbox allow-scripts allow-forms/);
     const action = await fetch(`${restartedServer.origin}${previewPath}action`, { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ panel: 'none', request: {} }) });
     assert.equal(action.headers.get('access-control-allow-origin'), 'null', 'the sandboxed board card can read what an action would send');
+    const previewOpen = async (url: string) => (await fetch(`${restartedServer.origin}${previewPath}open`, { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ v: 1, kind: 'open', target: { url } }) })).json();
+    assert.deepEqual(await previewOpen('https://example.com/'), { ok: true });
+    assert.equal((await previewOpen(`https://example.com/${'a'.repeat(5000)}`) as { ok: boolean }).ok, false, 'the preview refuses a link the dashboard would drop');
     assert.equal((await fetch(`${restartedServer.origin}/pack-previews/${'0'.repeat(32)}/`)).status, 404);
 
     await fixture.packs({ command: 'preview', path: 'my-pack' });

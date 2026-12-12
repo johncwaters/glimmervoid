@@ -1,14 +1,16 @@
 import { HostToPanel, PACK_LOG_LINES_PER_MINUTE, PanelActionEnvelope, PanelToHost, packStoreAfterSet, packStoreSizeError } from '#shared/contracts/pack-bridge.ts';
-import type { PackBridgeTopic, PackBridgeTopicData, PackPanelAct, PackStoreData } from '#shared/contracts/pack-bridge.ts';
+import type { PackBridgeTopic, PackBridgeTopicData, PackPanelAct, PackStoreData, PanelOpenTarget } from '#shared/contracts/pack-bridge.ts';
 import { panelActionDecision, panelActionLogText } from '#shared/contracts/pack-action-core.ts';
 import type { z } from 'zod';
 import { clock } from '#shared/clock.ts';
 import { errorMessage } from '#shared/text.ts';
 import { didServerMaybeRun, sendControlMsg, sendControlRequest } from '../control-ws.ts';
+import { openExternalUrl } from '../external-link.ts';
 import { countAttentionByKind } from '../attention-core.ts';
 import { unknownOutcomeText } from '../updates-view-core.ts';
-import { onReviewQueueRebuilt, reviewsSnapshot } from '../github/review-queue-store.ts';
+import { onReviewQueueRebuilt, reviewQueueNavigation, reviewsSnapshot } from '../github/review-queue-store.ts';
 import { onSessionCardsChanged, sessionName, sessionUIs } from '../session-card/card-registry.ts';
+import type { SessionUi } from '../session-card/card-registry.ts';
 import { currentThemeColors, onThemeShown } from '../theme.ts';
 import { uiState } from '../ui-state-core.ts';
 import { subscribeUsage, usageSnapshot } from '../usage/usage-store.ts';
@@ -24,6 +26,7 @@ import { planWindowOf } from '../usage/usage-store-core.ts';
 const PANEL_ACTION_TIMEOUT_MS = 120_000;
 export const PANEL_HELLO_TIMEOUT_MS = 10_000;
 const LOG_RATE_WINDOW_MS = 60_000;
+const SPENT_CLICK_CHECK_MS = 200;
 
 type PanelGrant = { id: string; pack: string; reads: readonly PackBridgeTopic[]; acts: readonly PackPanelAct[] };
 
@@ -48,11 +51,18 @@ type BridgedFrame = {
 const bridgedFrameByViewId = new Map<string, BridgedFrame>();
 const changedTopics = new Set<PackBridgeTopic>();
 let isTopicPushQueued = false;
+let spentLinkClickTimer: ReturnType<typeof setTimeout> | null = null;
+
+function startableProjectOf(ui: SessionUi): string | null {
+  const isProjectSession = ui.card.dataset.workspace === undefined && ui.card.dataset.ephemeral === undefined;
+  return isProjectSession ? ui.path : null;
+}
 
 const TOPIC_PROJECTIONS: { [Topic in PackBridgeTopic]: (packName: string) => PackBridgeTopicData[Topic] } = {
   sessions: () => ({
     sessions: [...sessionUIs].map(([id, ui]) => ({
       id, name: sessionName(ui), agent: ui.agent ?? null, state: ui.currentState, stateSinceMs: ui.stateSince, taskTitle: ui.taskTitle,
+      project: startableProjectOf(ui),
     })),
   }),
   focus: () => ({ sessionId: uiState.snapshot().focusedSessionId, view: uiState.snapshot().activeView }),
@@ -216,6 +226,35 @@ function forwardPanelLog(bridged: BridgedFrame, level: string, text: string): vo
   writePanelLog(bridged, `${level}: ${text}`);
 }
 
+function isOperatorUsingPanel(bridged: BridgedFrame): boolean {
+  return navigator.userActivation.isActive && document.activeElement === bridged.frame;
+}
+
+function holdLinksUntilClickLapses(): void {
+  spentLinkClickTimer = navigator.userActivation.isActive ? setTimeout(holdLinksUntilClickLapses, SPENT_CLICK_CHECK_MS) : null;
+}
+
+function openPanelTarget(bridged: BridgedFrame, target: PanelOpenTarget): void {
+  if (!isOperatorUsingPanel(bridged)) {
+    forwardPanelLog(bridged, 'warn', 'open ignored: it works only right after a click or key press inside the panel');
+    return;
+  }
+  if ('url' in target && spentLinkClickTimer !== null) {
+    forwardPanelLog(bridged, 'warn', 'open ignored: the last click already opened a link');
+    return;
+  }
+  if ('url' in target) {
+    openExternalUrl(target.url);
+    holdLinksUntilClickLapses();
+    return;
+  }
+  if (!sessionUIs.has(target.sessionId)) {
+    forwardPanelLog(bridged, 'warn', `open ignored: no session ${target.sessionId}`);
+    return;
+  }
+  reviewQueueNavigation()?.openTerminal(target.sessionId);
+}
+
 function subscribe(bridged: BridgedFrame, topics: readonly PackBridgeTopic[]): void {
   stopHelloTimer(bridged);
   setConnection(bridged, 'connected');
@@ -303,6 +342,10 @@ function onPanelMessage(event: MessageEvent): void {
   if (!request.success) return;
   if (request.data.kind === 'store-set') {
     void saveStoreKey(bridged, request.data.key, request.data.value);
+    return;
+  }
+  if (request.data.kind === 'open') {
+    openPanelTarget(bridged, request.data.target);
     return;
   }
   if (request.data.kind === 'log') {

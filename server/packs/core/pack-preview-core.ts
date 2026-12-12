@@ -1,4 +1,4 @@
-import { PACK_BRIDGE_VERSION, PACK_DATA_MAX_BYTES, PACK_LOG_TEXT_MAX_CHARS, PACK_STORE_MAX_DEPTH, PackBridgeTopic, type PackBridgeTopicData } from '../../../shared/contracts/pack-bridge.ts';
+import { HOST_WRITTEN_STORE_KEY_PREFIXES, PACK_BRIDGE_VERSION, PACK_DATA_MAX_BYTES, PACK_LOG_TEXT_MAX_CHARS, PACK_STORE_MAX_DEPTH, PackBridgeTopic, type PackBridgeTopicData } from '../../../shared/contracts/pack-bridge.ts';
 import type { MyPr } from '../../../shared/contracts/my-prs.ts';
 import type { PackOnDisk } from '../../../shared/contracts/pack.ts';
 import type { ReviewsSnapshot } from '../../../shared/contracts/reviews.ts';
@@ -80,13 +80,13 @@ export function previewSampleTopics(nowMs: number, frameIndex = 0): Omit<PackBri
   return {
   sessions: {
     sessions: [
-      { id: 'sample-1', name: 'deck import', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 4 * 60 * 1000, taskTitle: 'Speed up the deck import' },
-      { id: 'sample-2', name: 'login bug', agent: 'codex', state: isLoginBugWaiting ? STATES.WAITING : STATES.RUNNING, stateSinceMs: loginBugSinceMs, taskTitle: 'Fix the login redirect' },
-      { id: 'sample-3', name: 'docs pass', agent: 'kimi', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, taskTitle: null },
-      { id: 'sample-4', name: 'search index', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 45 * 60 * 1000, taskTitle: 'Rebuild the search index' },
-      { id: 'sample-5', name: 'release notes', agent: 'codex', state: STATES.COMPLETE, stateSinceMs: nowMs - 3 * HOUR_MS, taskTitle: 'Draft the release notes' },
-      { id: 'sample-6', name: 'scratch', agent: null, state: STATES.IDLE, stateSinceMs: nowMs - 26 * HOUR_MS, taskTitle: null },
-      { id: 'sample-7', name: 'new session', agent: 'kimi', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, taskTitle: null },
+      { id: 'sample-1', name: 'deck import', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 4 * 60 * 1000, taskTitle: 'Speed up the deck import', project: '/home/you/deck' },
+      { id: 'sample-2', name: 'login bug', agent: 'codex', state: isLoginBugWaiting ? STATES.WAITING : STATES.RUNNING, stateSinceMs: loginBugSinceMs, taskTitle: 'Fix the login redirect', project: '/home/you/deck' },
+      { id: 'sample-3', name: 'docs pass', agent: 'kimi', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, taskTitle: null, project: '/home/you/docs' },
+      { id: 'sample-4', name: 'search index', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 45 * 60 * 1000, taskTitle: 'Rebuild the search index', project: '/home/you/deck' },
+      { id: 'sample-5', name: 'release notes', agent: 'codex', state: STATES.COMPLETE, stateSinceMs: nowMs - 3 * HOUR_MS, taskTitle: 'Draft the release notes', project: '/home/you/docs' },
+      { id: 'sample-6', name: 'scratch', agent: null, state: STATES.IDLE, stateSinceMs: nowMs - 26 * HOUR_MS, taskTitle: null, project: null },
+      { id: 'sample-7', name: 'new session', agent: 'kimi', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, taskTitle: null, project: '/home/you/docs' },
     ],
   },
   focus: { sessionId: 'sample-1', view: 'focus' },
@@ -195,6 +195,7 @@ function isShallowJsonValue(root) {
   return true;
 }
 function saveStoreKey(key, value) {
+  if (preview.hostStoreKeyPrefixes.some((prefix) => key.startsWith(prefix))) return post({ v: 1, kind: 'store', data: savedStore(), error: key + ' is written by Glimmervoid; panels only read it' });
   const next = Object.fromEntries(Object.entries(savedStore()).filter(([existingKey]) => existingKey !== key));
   if (value !== null) next[key] = value;
   const byteCount = new TextEncoder().encode(JSON.stringify(next) + '\\n').length;
@@ -213,6 +214,17 @@ function isStoreSet(request) {
 function isAction(request) {
   return request && typeof request === 'object' && request.v === preview.bridgeVersion && request.kind === 'action'
     && typeof request.id === 'string' && request.id.length >= 1 && request.id.length <= 64;
+}
+function isOpen(request) {
+  return request && typeof request === 'object' && request.kind === 'open';
+}
+async function showOpen(request) {
+  const isClickedPanel = navigator.userActivation.isActive && document.activeElement === frame;
+  if (!isClickedPanel) { status.textContent = 'Open ignored: it works only right after a click or key press inside the panel'; return; }
+  const response = await fetch('open', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(request) }).catch(() => null);
+  const decision = response ? await response.json().catch(() => null) : null;
+  const error = decision ? (decision.ok ? null : decision.error) : 'the preview server did not answer';
+  status.textContent = error === null ? 'Glimmervoid would open ' + Object.values(request.target)[0] + '; the preview opens nothing' : 'Glimmervoid ignores this open: ' + error;
 }
 function isLog(request) {
   return request && typeof request === 'object' && Object.keys(request).sort().join() === 'kind,level,text,v'
@@ -241,6 +253,7 @@ window.addEventListener('message', (event) => {
   if (isStoreSet(request)) return saveStoreKey(request.key, request.value);
   if (isAction(request)) return answerAction(panel, request.id, request.request);
   if (isLog(request)) return showLog(request);
+  if (isOpen(request)) return showOpen(request);
   const isSubscribe = request && typeof request === 'object' && Object.keys(request).sort().join() === 'kind,topics,v'
     && request.v === preview.bridgeVersion && request.kind === 'subscribe' && Array.isArray(request.topics)
     && request.topics.every((topic) => preview.knownTopics.includes(topic));
@@ -273,7 +286,7 @@ function scriptJson(value: unknown): string {
 
 export function previewHostPage({ title, report, hasProblem, pack, nowMs }: { title: string; report: string; hasProblem: boolean; pack: PackOnDisk | null; nowMs: number }): string {
   const frames = Array.from({ length: PREVIEW_FRAME_COUNT }, (_, frameIndex) => previewSampleTopics(nowMs, frameIndex));
-  const preview = { report, panels: previewPanels(pack), themes: previewThemes(pack), frames, knownTopics: PackBridgeTopic.options, bridgeVersion: PACK_BRIDGE_VERSION, packName: pack?.header.name ?? 'pack', storeMaxBytes: PACK_DATA_MAX_BYTES, storeMaxDepth: PACK_STORE_MAX_DEPTH, logMaxChars: PACK_LOG_TEXT_MAX_CHARS };
+  const preview = { report, panels: previewPanels(pack), themes: previewThemes(pack), frames, knownTopics: PackBridgeTopic.options, bridgeVersion: PACK_BRIDGE_VERSION, packName: pack?.header.name ?? 'pack', storeMaxBytes: PACK_DATA_MAX_BYTES, storeMaxDepth: PACK_STORE_MAX_DEPTH, hostStoreKeyPrefixes: HOST_WRITTEN_STORE_KEY_PREFIXES, logMaxChars: PACK_LOG_TEXT_MAX_CHARS };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${title.replace(/[<&]/g, '')}</title>
 <style>

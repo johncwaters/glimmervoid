@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizedHttpUrl } from '../http-url.ts';
 import { STATES } from '../states.ts';
 import { REVIEW_ACTION_TYPES, ReviewsSnapshot } from './reviews.ts';
 
@@ -37,6 +38,7 @@ const PACK_BRIDGE_TOPIC_DATA = {
       state: z.string().describe(`One of ${Object.values(STATES).join(', ')}; the theme color for a state is --state-<state in lowercase>, and DORMANT has none`),
       stateSinceMs: z.number().describe('When the session entered its state, as Unix epoch milliseconds'),
       taskTitle: z.string().nullable().describe('The short title of what the session is working on; null until one is set'),
+      project: z.string().nullable().describe('The absolute path of the project folder the session was started in, which pack-session-start takes as project; null for a workspace of several repositories and for a session Glimmervoid runs for itself'),
     })),
   }),
   focus: z.strictObject({ sessionId: z.string().nullable().describe('The session in focus; null when none is'), view: z.string().describe('The dashboard view open now, such as focus, prs or usage') }),
@@ -89,8 +91,19 @@ function isShallowJsonValue(root: unknown): boolean {
   return true;
 }
 
+const PANEL_LINK_MAX_CHARS = 4096;
+
+const PanelLink = z.string().max(PANEL_LINK_MAX_CHARS).refine((url) => normalizedHttpUrl(url) !== null, { error: 'a panel opens only http and https links' });
+
+export const PanelOpenTarget = z.union([
+  z.strictObject({ url: PanelLink.describe('An absolute http or https link, opened in a new browser tab') }),
+  z.strictObject({ sessionId: z.string().min(1).max(128).describe('A session id from the sessions topic, shown in the dashboard') }),
+]);
+export type PanelOpenTarget = z.infer<typeof PanelOpenTarget>;
+
 const JOB_STORE_KEY_PREFIX = 'job:';
 const HOST_STORE_KEY_PREFIX = 'host:';
+export const HOST_WRITTEN_STORE_KEY_PREFIXES: readonly string[] = [JOB_STORE_KEY_PREFIX, HOST_STORE_KEY_PREFIX];
 export const ENGINE_STORE_KEY = `${HOST_STORE_KEY_PREFIX}engine`;
 export const ENGINE_ERROR_STORE_KEY = `${HOST_STORE_KEY_PREFIX}engine-error`;
 
@@ -99,7 +112,7 @@ export function jobStoreKey(jobId: string): string {
 }
 
 export function isHostWrittenStoreKey(key: string): boolean {
-  return key.startsWith(JOB_STORE_KEY_PREFIX) || key.startsWith(HOST_STORE_KEY_PREFIX);
+  return HOST_WRITTEN_STORE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 export const PackStoreKey = z.string().min(1).max(128).describe('Any key the pack picks; panels read but cannot write a key that starts with job: or host:, which Glimmervoid fills: job:<id> (the output of that job), host:engine (the engine state) and host:engine-error (why the last engine call failed, absent after a good one)');
@@ -146,6 +159,7 @@ export const PanelToHost = z.discriminatedUnion('kind', [
   z.strictObject({ v: BridgeVersion, kind: z.literal('subscribe'), topics: z.array(PackBridgeTopic).describe("The topics to receive; only those also listed in the panel's reads in pack.json are granted, and a later subscribe replaces the earlier one. An empty list still gets hello and the store") }),
   z.strictObject({ v: BridgeVersion, kind: z.literal('action'), id: PanelActionId, request: PanelActionRequest }).describe('Send one action as the operator would: a Reviews action needs reviews under the panel acts, a session action needs sessions, pack-engine-action needs engine; the host answers with action-result'),
   z.strictObject({ v: BridgeVersion, kind: z.literal('store-set'), key: PackStoreKey, value: PackStoreValue.describe(`Any JSON value nested at most ${PACK_STORE_MAX_DEPTH} levels deep; null deletes the key`) }).describe('Save one key of the pack store; the host answers with a store message'),
+  z.strictObject({ v: BridgeVersion, kind: z.literal('open'), target: PanelOpenTarget }).describe('Open a link or show a session. It works only right after the operator clicks or presses a key inside this panel, once per click for a link, and is otherwise ignored with a log line. Glimmervoid releases after 0.72.3 read it; in older ones window.glimmervoid has no open, so check for it before showing a link'),
   z.strictObject({
     v: BridgeVersion, kind: z.literal('log'), level: z.enum(['info', 'warn', 'error']).describe('The log level the line is written at'),
     text: z.string().min(1).max(PACK_LOG_TEXT_MAX_CHARS).describe(`At most ${PACK_LOG_TEXT_MAX_CHARS} characters`),

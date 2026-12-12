@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Express, RequestHandler } from 'express';
 import { z } from 'zod';
 import { errorMessage } from '../../shared/text.ts';
+import { PanelToHost } from '../../shared/contracts/pack-bridge.ts';
 import { panelActionDecision } from '../../shared/contracts/pack-action-core.ts';
 import { readCappedBody } from '../http-body.ts';
 import { parseJsonRecord } from '../core/json-core.ts';
@@ -23,6 +24,7 @@ type PreviewServerStart = { ok: true; server: PreviewServer } | { ok: false; err
 const PREVIEW_HOST = '127.0.0.1';
 const FILES_PREFIX = 'files/';
 const ACTION_PATH = 'action';
+const OPEN_PATH = 'open';
 const ACTION_BODY_MAX_BYTES = 16 * 1024 * 1024;
 const OPAQUE_ORIGIN = 'null';
 const PACK_PREVIEW_ROUTE = '/pack-previews';
@@ -52,6 +54,14 @@ async function previewActionResponse(packDir: string, request: http.IncomingMess
   return jsonResponse(panelActionDecision({ pack: pack.header.name, panelId: panel.id, acts: panel.acts }, body.data.request), requestOrigin);
 }
 
+async function previewOpenResponse(request: http.IncomingMessage): Promise<PreviewResponse> {
+  const requestOrigin = request.headers.origin;
+  const bodyText = await readCappedBody(request, ACTION_BODY_MAX_BYTES, () => {}, { drainBytes: ACTION_BODY_MAX_BYTES });
+  const message = PanelToHost.safeParse(bodyText === null ? null : parseJsonRecord(bodyText));
+  if (message.success) return jsonResponse({ ok: true }, requestOrigin);
+  return jsonResponse({ ok: false, error: message.error.issues[0]?.message ?? 'the target is not one' }, requestOrigin);
+}
+
 function decodedFilePath(restPath: string): string | null {
   try {
     return restPath.slice(FILES_PREFIX.length).split('/').map(decodeURIComponent).join('/');
@@ -77,6 +87,7 @@ async function previewResponse(packDir: string, restPath: string, requestOrigin:
 }
 
 function previewAnswer(packDir: string, request: http.IncomingMessage, restPath: string, env: NodeJS.ProcessEnv, homeDir: string): Promise<PreviewResponse> {
+  if (request.method === 'POST' && restPath === OPEN_PATH) return previewOpenResponse(request);
   const isAction = request.method === 'POST' && restPath === ACTION_PATH;
   return isAction ? previewActionResponse(packDir, request, env) : previewResponse(packDir, restPath, request.headers.origin, env, homeDir);
 }

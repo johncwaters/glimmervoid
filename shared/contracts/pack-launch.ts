@@ -10,11 +10,14 @@ export const LauncherProject = z.string().max(4096).regex(LAUNCH_PROJECT_PATTERN
 export const LaunchAgent = CatalogAgentId.describe('The agent the session runs');
 export const LaunchModel = LaunchValue.max(200).optional().describe('The model passed to the agent, as its own --model flag takes it; absent uses the agent default');
 export const LaunchEffort = LaunchValue.max(40).optional().describe('The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default');
-export const LaunchPrompt = z.string().trim().min(1).max(4000).regex(/^[\P{C}\n\t]*$/u, { error: 'a launcher prompt holds no control, format or invisible characters besides newlines and tabs, so the operator approves exactly what the session gets' }).describe('The first prompt the session gets');
+const PANEL_PROMPT_MAX_CHARS = 32_000;
+const visiblePrompt = (maxChars: number, error: string) => z.string().trim().min(1).max(maxChars).regex(/^[\P{C}\n\t]*$/u, { error });
+export const LaunchPrompt = visiblePrompt(4000, 'a launcher prompt holds no control, format or invisible characters besides newlines and tabs, so the operator approves exactly what the session gets').describe('The first prompt the session gets');
+const PanelPrompt = visiblePrompt(PANEL_PROMPT_MAX_CHARS, 'a session prompt holds no control, format or invisible characters besides newlines and tabs').describe('The first prompt the session gets');
 
 export const PackSessionStart = z.strictObject({
   project: LauncherProject.describe('owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine'),
-  agent: LaunchAgent, model: LaunchModel, effort: LaunchEffort, prompt: LaunchPrompt,
+  agent: LaunchAgent, model: LaunchModel, effort: LaunchEffort, prompt: PanelPrompt,
   name: LauncherLabel.optional().describe('The session name; absent uses the panel label'),
 });
 export type PackSessionStart = z.infer<typeof PackSessionStart>;
