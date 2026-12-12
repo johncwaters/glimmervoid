@@ -1221,6 +1221,17 @@ test('a codemap check an earlier codemap setup wrote into verification.repos is 
   });
 });
 
+test('a saved Wargames seat is dropped on load and every other project stays', () => {
+  const kept = { id: 'kept-session', name: 'kept', path: os.tmpdir() };
+  const seat = { id: 'wargames-seat', name: 'Wargames - s1', path: os.tmpdir(), attentionOwner: 'wargames' };
+  const olderSeat = { id: 'older-seat', name: 'Wargames - s2', path: path.join(os.tmpdir(), 'glimmervoid-wargames-seats', 'wg-1', 's2') };
+  withStore({ projects: [seat, olderSeat, kept], sessionOrder: ['wargames-seat', 'kept-session'] }, (store, configPath) => {
+    assert.deepEqual(store.config.projects.map((project) => project.id), ['kept-session']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')).projects.map((project: { id: string }) => project.id), ['kept-session']);
+    assert.deepEqual(store.retiredWargamesMatchFolders, [path.join(os.tmpdir(), 'glimmervoid-wargames-seats', 'wg-1')]);
+  });
+});
+
 test('an agent account whose login folder moved from beside the config into the Glimmervoid home is pointed at its new folder', () => {
   const configFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-moved-accounts-'));
   const configPath = path.join(configFolder, 'config.json');

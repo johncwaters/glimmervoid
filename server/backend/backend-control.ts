@@ -13,7 +13,6 @@ import { createStartPicksStore } from '../start-picks-store.ts';
 import { createStudioGuideStore } from '../board-session/studio-guide-store.ts';
 import type { RaceLauncher } from '../race/race-launch.ts';
 import type { BranchWiring } from '../board-session/branch-wiring.ts';
-import type { WargamesLauncher } from '../wargames/wargames-launch.ts';
 import type { CommunityActionControl, ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl, TeamReviewActionControl } from '../control-handlers.ts';
 import type { ReplayLog } from '../core/control-replay-core.ts';
 import type { TelegramDeliveryControl } from '../core/telegram-delivery-core.ts';
@@ -58,7 +57,6 @@ interface LaneReader {
   packSources: NonNullable<ControlHandlerDeps['packSources']>;
   packLaunchers: NonNullable<ControlHandlerDeps['packLaunchers']>;
   races: NonNullable<ControlHandlerDeps['races']>;
-  wargames: NonNullable<ControlHandlerDeps['wargames']>;
   readGithubIssue: NonNullable<ControlHandlerDeps['readGithubIssue']>;
 }
 
@@ -149,7 +147,7 @@ interface BackendControlDependencies {
   logger: Pick<Console, 'warn'>;
 }
 
-function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }>; raceLauncher: RaceLauncher; wargamesLauncher: WargamesLauncher; branches: BranchWiring } {
+function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }>; raceLauncher: RaceLauncher; branches: BranchWiring } {
   const {
     onControlConnection,
     sessions,
@@ -215,7 +213,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     packSources: laneAssembly.packSources,
     packLaunchers: laneAssembly.packLaunchers,
     races: laneAssembly.races,
-    wargames: laneAssembly.wargames,
     readGithubIssue: laneAssembly.readGithubIssue,
     startPicks: createStartPicksStore({ filePath: path.join(glimmervoidHomeDir(), 'start-picks.json'), logger: console }),
     studioGuide: createStudioGuideStore({ filePath: path.join(glimmervoidHomeDir(), 'studio-guide.json'), logger: console }),
@@ -274,7 +271,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   sendLaneSnapshotOnConnect('secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
   sendLaneSnapshotOnConnect('whiteboards', () => dependencies.whiteboards);
 
-  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession, raceLauncher: controlHandlers.raceLauncher, wargamesLauncher: controlHandlers.wargamesLauncher, branches: controlHandlers.branches };
+  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession, raceLauncher: controlHandlers.raceLauncher, branches: controlHandlers.branches };
 }
 
 export { createBackendControl };

@@ -108,7 +108,7 @@ function createConfigStore({
     writeJsonAtomicSync(configPath, fileConfigOf(effectiveConfig), { mode: CONFIG_FILE_MODE });
   }
 
-  function tidyConfigAtStart(canWriteConfigFile: boolean): GlimmervoidConfig {
+  function tidyConfigAtStart(canWriteConfigFile: boolean): { config: GlimmervoidConfig; retiredWargamesMatchFolders: string[] } {
     const loadedConfig = loadConfigFile(configPath, { envSecrets: [] });
     const secretsInConfigFile = secretsHeldIn(loadedConfig.config);
     const secretKeysInConfigFile = Object.keys(secretsInConfigFile);
@@ -144,20 +144,20 @@ function createConfigStore({
         console.warn('[config] Failed to persist auto-assigned project IDs:', errorMessage(err));
       }
     }
-    return config;
+    return { config, retiredWargamesMatchFolders: loadedConfig.retiredWargamesMatchFolders };
   }
 
-  function readAndTidyConfigAtStart(): { config: GlimmervoidConfig; contentOnDiskAfterStart: string } {
+  function readAndTidyConfigAtStart(): { config: GlimmervoidConfig; retiredWargamesMatchFolders: string[]; contentOnDiskAfterStart: string } {
     const startupLock = takeConfigWriteLock(configPath, CONFIG_START_LOCK_ATTEMPTS);
     try {
-      const config = tidyConfigAtStart(startupLock !== null);
-      return { config, contentOnDiskAfterStart: fs.readFileSync(configPath, 'utf8') };
+      const tidiedConfig = tidyConfigAtStart(startupLock !== null);
+      return { ...tidiedConfig, contentOnDiskAfterStart: fs.readFileSync(configPath, 'utf8') };
     } finally {
       startupLock?.release();
     }
   }
 
-  const { config, contentOnDiskAfterStart } = readAndTidyConfigAtStart();
+  const { config, retiredWargamesMatchFolders, contentOnDiskAfterStart } = readAndTidyConfigAtStart();
 
   let _lastWrittenContent: string | null = null;
   let _lastAppliedContent: string | null = contentOnDiskAfterStart;
@@ -532,6 +532,7 @@ function createConfigStore({
   return {
     config,
     configPath,
+    retiredWargamesMatchFolders,
     secretsFileKeys: () => Object.keys(storedSecrets),
     save,
     saveAsync,

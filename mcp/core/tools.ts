@@ -9,7 +9,6 @@ import { BoardRegion, Near, Op, WHITEBOARD_LIMITS } from '../../shared/contracts
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import { BUILTIN_AGENT_IDS, SHELL_AGENT_ID } from '../../shared/contracts/config.ts';
 import { RaceId } from '../../shared/contracts/race.ts';
-import { WARGAMES_MAP_SIZES, WARGAMES_MAX_HEX_RADIUS, WARGAMES_MIN_HEX_RADIUS, WargamesMatchId } from '../../shared/contracts/wargames.ts';
 import { MAX_WAKE_TEXT_CHARS, MAX_WAKE_WHEN_CHARS, WakeId } from '../../shared/contracts/wakes.ts';
 import { MEMORY_KEY_MAX_CHARS, MemoryText } from '../../shared/contracts/memory.ts';
 import { DISPLAY_FIELD_SCHEMAS } from '../../shared/contracts/session-displays.ts';
@@ -347,25 +346,6 @@ const ARENA_TOOL: GroupedTool = {
   },
 };
 
-const WARGAMES_TOOL: GroupedTool = {
-  name: 'wargames',
-  title: 'Glimmervoid Wargames',
-  description: 'Set up, start, inspect, and abort 4-seat or 6-seat Wargames strategy matches across mixed AI models, or read cross-match history and model Elo ratings. start launches a 4-seat or 6-seat match from a WargamesMatchSpec (version 1 is filled in automatically) and returns the matchId; matches lists loaded and recent match summaries; match reads one match summary by id; abort ends an active match with an optional reason; history returns the model Elo leaderboard and past matches.',
-  loadsUpfront: false,
-  fields: {
-    spec: z.record(z.string(), z.unknown()).optional().describe(`start: the match spec as {title, seed, mapRadius? (${WARGAMES_MIN_HEX_RADIUS} to ${WARGAMES_MAX_HEX_RADIUS}; the dashboard sizes are ${WARGAMES_MAP_SIZES.map((mapSize) => `${mapSize.name} mapRadius ${mapSize.mapRadius} with maxTicks ${mapSize.maxTicks}`).join(', ')}), tickDeadlineSeconds?, maxTicks?, seats: [{seatId, label, setup: {agent, model (null for default), options: [], instructions: '' (optional pre-game strategy brief appended after immutable rules)}, modelDisplay}]} (4 seats s1..s4 or 6 seats s1..s6)`),
-    match: WargamesMatchId.optional().describe('match, abort: the Wargames match id'),
-    reason: z.string().trim().min(1).max(400).optional().describe('abort: optional reason for ending the match'),
-  },
-  actions: {
-    start: subcommandRoute('wargames', 'start', ['spec'], { required: ['spec'], hints: WRITES }),
-    matches: subcommandRoute('wargames', 'matches', [], { hints: READS }),
-    match: subcommandRoute('wargames', 'match', ['match'], { required: ['match'], hints: READS }),
-    abort: subcommandRoute('wargames', 'abort', ['match', 'reason'], { required: ['match'], hints: DESTROYS }),
-    history: subcommandRoute('wargames', 'history', [], { hints: READS }),
-  },
-};
-
 const WAKE_TOOL: GroupedTool = {
   name: 'wake',
   title: 'Glimmervoid wake',
@@ -474,7 +454,7 @@ const DISPLAY_TOOL: GroupedTool = {
   },
 };
 
-const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WARGAMES_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, PREVIEW_TOOL, DISPLAY_TOOL, CODEMAP_TOOL]);
+const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, PREVIEW_TOOL, DISPLAY_TOOL, CODEMAP_TOOL]);
 
 function allowedActionNames(tool: GroupedTool, isVerbAllowed: (verb: AgentApiVerb) => boolean): string[] {
   return Object.entries(tool.actions).filter(([, route]) => isVerbAllowed(route.verb)).map(([actionName]) => actionName);

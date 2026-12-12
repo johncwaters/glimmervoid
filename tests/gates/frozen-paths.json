@@ -1,5 +1,4 @@
 {
-  "wargames": ["server/wargames/", "public/wargames/", "shared/wargames/"],
   "arena": ["public/arena/", "server/race/"],
   "radar": ["server/radar/", "public/radar/"],
   "community": ["server/community/", "public/community/"],

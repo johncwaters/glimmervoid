@@ -1570,16 +1570,12 @@
       "definition": "What Glimmervoid is: a local agent orchestrator that spawns and supervises coding agent sessions (Glimmervoid.spec.md, AGENTS.md); in Studio, the Orchestrator is a repo's main agent (isStudioMain), which takes the operator's Studio messages, works on the repo's code map board and starts no sessions of its own"
     },
     {
-      "name": "wargames",
-      "definition": "The 4-seat or 6-seat strategy match Glimmervoid runs between coding agents, each seat a sandboxed agent session in its own private agent home playing through the Wargames MCP tools"
-    },
-    {
       "name": "large",
-      "definition": "A size name with two senses: the Wargames map size between Standard and Huge (radius 6), and the board box title size between the default and XL"
+      "definition": "The board box title size between the default and XL"
     },
     {
       "name": "clock",
-      "definition": "The time source code reads the current time from (shared/clock.ts), which a pure core never reads; a Wargames phase clock is the time left in the current phase that the runner sends on the wargames-events frame"
+      "definition": "The time source code reads the current time from (shared/clock.ts), which a pure core never reads"
     },
     {
       "name": "tangle",
@@ -1590,104 +1586,32 @@
       "definition": "A code map module whose top-level symbols referenced from other modules number more than the maxShownSymbols tunable and at least as many as it keeps to itself, read from a SCIP index; codemap check refuses a branch that makes one"
     },
     {
-      "name": "beacon",
-      "definition": "A Wargames site worth victory points while its owner keeps troops inside; it produces nothing, cannot be built on, and goes back to unowned when left empty at turn end"
-    },
-    {
-      "name": "victory points",
-      "definition": "The Wargames score (VP) each seat gains at every turn end from villages, land and held beacons, never lost; the first seat to its target wins"
-    },
-    {
-      "name": "live match",
-      "definition": "The Wargames tab view of the running or watched match: seat banners, the board, the economy table and the spotlight"
-    },
-    {
       "name": "tailnet",
       "definition": "The private Tailscale network a dashboard host is reached through, named by its *.ts.net MagicDNS domain; the offline page picks its tailnet copy from that domain"
     },
     {
       "name": "replay",
-      "definition": "Running recorded events again in order: a Wargames match replay rebuilds a finished or live match from its event log at a cursor the operator scrubs, steps or plays (the Replay tag marks the turn track while the cursor is behind the latest event); a session's terminal replay buffer is re-sent on attach; the doorman replays a held request once its tenant wakes"
+      "definition": "Running recorded events again in order: a session's terminal replay buffer is re-sent on attach; the doorman replays a held request once its tenant wakes"
     },
     {
       "name": "jump",
-      "definition": "To move a view straight to a point instead of scrolling or stepping there: a terminal's Jump to latest returns to the newest output; the Wargames turn track's Jump to end moves the replay cursor to the latest event"
+      "definition": "To move a view straight to a point instead of scrolling or stepping there: a terminal's Jump to latest returns to the newest output"
     },
     {
       "name": "key",
-      "definition": "A legend that names what a view's glyphs, colors and lines mean: the dashboard's Status key, and the Wargames map key that opens from the Key button at the map's corner"
-    },
-    {
-      "name": "huge",
-      "definition": "The largest Wargames map size name, radius 8 with a 70-turn limit, beside Standard and Large"
+      "definition": "A legend that names what a view's glyphs, colors and lines mean: the dashboard's Status key"
     },
     {
       "name": "guest",
       "definition": "A view seated on the shared Boards host (a BoardHostGuest, as Studio is) that brings its own chrome, overlays, world layer and box handlers while the host draws the board"
     },
     {
-      "name": "capture wave",
-      "definition": "A Wargames envoy-only army that never fights; it drains loyalty when the village's defense is beaten that turn or the village has no troops left, whatever its wall"
-    },
-    {
-      "name": "troop cap",
-      "definition": "The Wargames limit on troops per village: a base plus a per farm level amount, counting home troops and the village's troops out on the march"
-    },
-    {
-      "name": "morale",
-      "definition": "Wargames v8 attack multiplier for a seat attacking one with fewer victory points: the square root of their VP over the attacker's, never below 0.5"
-    },
-    {
-      "name": "elo",
-      "definition": "The Wargames rating of each model from finished matches on the current rules"
-    },
-    {
-      "name": "cost",
-      "definition": "In Wargames, the grain and ore a unit takes to train or a building level takes to build, read from the balance table"
-    },
-    {
       "name": "system line",
       "definition": "A quiet centered line in Chat with the Glimmervoid mark that shows what started a turn the operator did not send: a spawned session's news, a parent or sibling message, a scheduled wake, or a finished background task"
     },
     {
-      "name": "land",
-      "definition": "In Wargames, a hex that is not a village and that a seat owns: the open hexes around each village the seat starts with, captures or founds, and hexes it claims by holding them with a standing army; it scores victory points and can hold one improvement"
-    },
-    {
-      "name": "claim",
-      "definition": "In Wargames, to make an open hex a seat's land by keeping an army standing on it through a full turn after it arrives, next to land the seat already holds and with no other seat standing there; at most one new hex per village the seat holds each turn"
-    },
-    {
-      "name": "improvement",
-      "definition": "In Wargames, the one field, quarry or outpost a land hex holds, built with a build order and paid by the seat's nearest village"
-    },
-    {
-      "name": "outpost",
-      "definition": "In Wargames, an improvement on a land hex that makes the owner's armies standing on it defend at +50%"
-    },
-    {
-      "name": "standard",
-      "definition": "The smallest Wargames map size preset (radius 4, 25 turns), below Large and Huge"
-    },
-    {
       "name": "telemetry",
       "definition": "The usage and error events Glimmervoid sends to its own PostHog project under a random install id, which the operator turns off in Settings > Privacy, with GLIMMERVOID_TELEMETRY=0, DO_NOT_TRACK=1 or CI=true"
-    },
-    {
-      "name": "wall",
-      "definition": "A Wargames village building whose levels add defense and a defense multiplier; an attack that beats the defense knocks it down, and it alone does not stop a capture wave"
-    },
-    {
-      "name": "talk",
-      "definition": "The first phase of each Wargames tick, when seats send direct or public messages; nothing in the game enforces what is said"
-    },
-    {
-      "name": "orders",
-      "definition": "The Wargames seat's sealed list for one tick (train, build, march, found), submitted in the orders phase and resolved together with every other seat's"
-    },
-    {
-      "name": "diplomacy",
-      "definition": "In Wargames, the talk between seats: direct and public messages sent in the talk phase, which the dashboard's Diplomacy log lists with system lines about seats going offline"
     },
     {
       "name": "notice",
@@ -1703,7 +1627,7 @@
     },
     {
       "name": "tool call",
-      "definition": "One call an agent makes to a tool within a turn, read from its transcript or hooks; Chat shows each as a tool row, and Wargames counts one as a sign the seat is alive"
+      "definition": "One call an agent makes to a tool within a turn, read from its transcript or hooks; Chat shows each as a tool row"
     },
     {
       "name": "pen",

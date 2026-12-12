@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { AttentionOwner, DONE_MEANS_MAX_LINES, ParentLink, SessionDriverKind, SnoozeCause, TaskTitle } from './session.ts';
+import { DONE_MEANS_MAX_LINES, ParentLink, SessionDriverKind, SnoozeCause, TaskTitle } from './session.ts';
 import { isStudioProjectShape } from '../parent-link.ts';
 import { SessionPrLinks } from './my-prs.ts';
 import { BranchGcControlSettings,
@@ -180,7 +180,6 @@ export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.obje
   agentHome: AgentHomeKind.optional(),
   accountId: AgentAccountId.optional(),
   raceId: RaceId.optional(),
-  attentionOwner: AttentionOwner.optional(),
   startSha: GitObjectSha.optional(),
   isStartPinned: z.boolean().optional(),
   parent: ParentLink.optional().catch(undefined),

@@ -130,13 +130,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/nyan-cat.ts': { el: 0, addEventListener: 4 },
     'public/radar/radar-panel.ts': { el: 46, addEventListener: 2 },
     'public/usage/usage-panel.ts': { el: 99, addEventListener: 1 },
-    'public/wargames/turn-track.ts': { el: 15, addEventListener: 1 },
-    'public/wargames/wargames-diplomacy-log.ts': { el: 10, addEventListener: 0 },
-    'public/wargames/wargames-economy-lens.ts': { el: 26, addEventListener: 6 },
-    'public/wargames/wargames-economy.ts': { el: 38, addEventListener: 0 },
-    'public/wargames/wargames-inspector.ts': { el: 25, addEventListener: 1 },
-    'public/wargames/wargames-map.ts': { el: 0, addEventListener: 8 },
-    'public/wargames/wargames-panel.ts': { el: 193, addEventListener: 3 },
   },
   excluded: {
     'public/chat/stick-to-bottom.ts': { el: 0, addEventListener: 3 },

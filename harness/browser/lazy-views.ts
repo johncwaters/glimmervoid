@@ -15,7 +15,6 @@ const LAZY_VIEW_MODULE_PATHS = new Set([
   '/whiteboard/boards-view.ts',
   '/trace-panel.ts',
   '/arena/arena-panel.ts',
-  '/wargames/wargames-panel.ts',
   PACKS_MODULE_PATH,
   SETTINGS_MODULE_PATH,
 ]);

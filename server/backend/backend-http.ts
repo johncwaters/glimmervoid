@@ -28,7 +28,6 @@ import { classifyHeavyCommand } from '../spawn-gate.ts';
 import type { HeavyCommandGate } from '../spawn-gate.ts';
 import { PR_ACTION_REPORT_BODY_CAP_BYTES, PR_ACTION_REPORT_ROUTE, PrActionReportBody } from '../../shared/contracts/pr-flows.ts';
 import { mountAgentMcp } from '../../mcp/server.ts';
-import type { WargamesSeatPort } from '../../mcp/wargames-tools.ts';
 import { decideAgentRequest, REFUSAL_REASON, REFUSAL_STATUS } from '../core/agent-api-core.ts';
 import { GIT_CREDENTIAL_BODY_CAP_BYTES, GIT_CREDENTIAL_PATH_PREFIX, GitCredentialRequest, SSH_SIGN_BODY_CAP_BYTES, SshSignRequest } from '../../shared/contracts/session.ts';
 import type { GitCredentialReply } from '../../shared/contracts/session.ts';
@@ -146,7 +145,6 @@ interface BackendHttpDependencies {
   refocusContextFor?: (glimmervoidId: string) => RefocusContext;
   takePromptSupervision?: (glimmervoidId: string, turn: PromptTurn) => UserPromptSubmitHookResponse | null;
   getAgentApi?: () => AgentApiPort | null;
-  getWargames?: () => WargamesSeatPort | null;
   getPackFile?: PackFileSource;
   packPreviews?: BoardPackPreviews;
   frameSecret?: Buffer;
@@ -333,7 +331,7 @@ function answerLinkPreview({ req, res, remoteListenerPort, listenerPortsFor, tok
 }
 
 type AgentIngressDependencies = Pick<BackendHttpDependencies,
-  'allowedHosts' | 'hookRouter' | 'getSession' | 'getUsage' | 'refocusContextFor' | 'takePromptSupervision' | 'getAgentApi' | 'getWargames' | 'getWhiteboardAssets' | 'getWhiteboardLayouts' | 'getPrActionReports' | 'sshSigner' | 'githubUserCredential' | 'recordOutcome' | 'isPlanGateOn' | 'heavyCommandGate' | 'heavyPreToolHoldMs' | 'logger'>;
+  'allowedHosts' | 'hookRouter' | 'getSession' | 'getUsage' | 'refocusContextFor' | 'takePromptSupervision' | 'getAgentApi' | 'getWhiteboardAssets' | 'getWhiteboardLayouts' | 'getPrActionReports' | 'sshSigner' | 'githubUserCredential' | 'recordOutcome' | 'isPlanGateOn' | 'heavyCommandGate' | 'heavyPreToolHoldMs' | 'logger'>;
 
 const BOARD_PAGE_SANDBOX_POLICY = 'sandbox allow-scripts allow-popups allow-modals allow-forms';
 const BOARD_MEDIA_SANDBOX_POLICY = "default-src 'none'; sandbox";
@@ -655,7 +653,6 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
     refocusContextFor = () => ({ taskTitle: null }),
     takePromptSupervision = () => null,
     getAgentApi = () => null,
-    getWargames = () => null,
     getWhiteboardAssets = () => null,
     getWhiteboardLayouts = () => null,
     recordOutcome = () => {},
@@ -792,7 +789,7 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
   });
 
   mountAgentMcp(app, {
-    getSession, getAgentApi, getWargames, getWhiteboardAssets, getWhiteboardLayouts, isLoopback: isLoopbackRequest, logger,
+    getSession, getAgentApi, getWhiteboardAssets, getWhiteboardLayouts, isLoopback: isLoopbackRequest, logger,
     isOriginAllowed: (req) => decideOriginAllowed(req.headers.origin, [], { listenerPorts: req.socket.localPort ?? [] }),
   });
 
@@ -800,11 +797,6 @@ function mountAgentIngressRoutes(app: Express, dependencies: AgentIngressDepende
     const agentApi = getAgentApi();
     const session = getSession(req.params.glimmervoidId);
     const verb = req.params.verb;
-    if (session && getWargames()?.isWargamesSession(session.id)) {
-      req.resume();
-      refuseAgentRequest(res);
-      return;
-    }
     const verdict = decideAgentRequest({
       sessionId: req.params.glimmervoidId,
       presentedToken: presentedToken(req),

@@ -1,5 +1,6 @@
 import { readdir, readFile, rm, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { removeEveryPrivateAgentHome } from '../../session/agent-home.ts';
 import { errorMessage } from '../../shared/text.ts';
 import type { RemovalCause } from '../../shared/contracts/removal-record.ts';
 import { recordSweptPath } from '../removal-journal.ts';
@@ -106,4 +107,10 @@ async function deleteRetiredRemoteSessionData(glimmervoidHome: string, agentLogi
   await sweepRetiredPath({ retiredPath: agentLoginsFolderPath, kind: 'folder', cause: 'remote-sessions', checkPassed: 'agent-connect-retired' }, log);
 }
 
-export { deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData };
+async function deleteRetiredWargamesSeats(matchFolders: readonly string[], log: Pick<Console, 'warn'> = console): Promise<void> {
+  for (const matchFolder of matchFolders) await sweepRetiredPath({ retiredPath: matchFolder, kind: 'folder', cause: 'wargames', checkPassed: 'wargames-retired' }, log);
+  for (const seatsRoot of new Set(matchFolders.map((matchFolder) => path.dirname(matchFolder)))) await rmdir(seatsRoot).catch(() => undefined);
+  for (const failure of await removeEveryPrivateAgentHome()) log.warn(`[retired] ${failure}`);
+}
+
+export { deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats };

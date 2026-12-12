@@ -202,12 +202,12 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
       try {
         const baseSeq = seqMod.currentSeq();
         const collection = collectionMod.defineCollection<{ items: Array<{ id: string; count: number }> }>({
-          name: 'wargames',
+          name: 'race',
           key: 'id',
           initial: { items: [{ id: 'h1', count: 1 }] },
           apply(_draft, message, { replace }) {
-            if (message.type !== 'wargames-status') return;
-            replace({ items: [{ id: 'h1', count: message.matches.length }] });
+            if (message.type !== 'race-status') return;
+            replace({ items: [{ id: 'h1', count: message.races.length }] });
           },
         });
 
@@ -275,15 +275,15 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
           return { ok: false, detail: `unexpected initial collection count: ${String(readCount())}` };
         }
 
-        const makeProbeMatches = (count: number) => Array.from({ length: count }, (_, index) => ({
+        const makeProbeRaces = (count: number) => Array.from({ length: count }, (_, index) => ({
           id: `probe-${index}`,
         })) as never;
 
         const firstPushSeq = baseSeq + 10;
         const firstPush: ServerMessage = {
-          type: 'wargames-status',
+          type: 'race-status',
           seq: firstPushSeq,
-          matches: makeProbeMatches(5),
+          races: makeProbeRaces(5),
         };
         const collectionRoute = ingestMod.ingestControlMessage(firstPush);
 
@@ -351,9 +351,9 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         }
 
         const earlierConcurrentPush: ServerMessage = {
-          type: 'wargames-status',
+          type: 'race-status',
           seq: appliedSeq - 5,
-          matches: makeProbeMatches(7),
+          races: makeProbeRaces(7),
         };
         ingestMod.ingestControlMessage(earlierConcurrentPush);
         await flushMicrotasks();
@@ -365,9 +365,9 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         }
 
         const confirmedPush: ServerMessage = {
-          type: 'wargames-status',
+          type: 'race-status',
           seq: appliedSeq,
-          matches: makeProbeMatches(99),
+          races: makeProbeRaces(99),
         };
         ingestMod.ingestControlMessage(confirmedPush);
 
@@ -556,7 +556,7 @@ export async function verifyStateCore(page: Page): Promise<StateCoreCheckResult>
         for (const host of probeHosts) {
           host.remove();
         }
-        collectionMod.unregisterCollection('wargames');
+        collectionMod.unregisterCollection('race');
         actionStatusMod.clearHeaderError(noticeSource);
         window.localStorage.removeItem(persistKey);
         window.localStorage.removeItem(`${sessionPrefix}live-1`);

@@ -71,8 +71,6 @@ import { createBackendNotifications } from './backend-notifications.ts';
 import { createBackendControl } from './backend-control.ts';
 import { createStudioReposStore } from '../board-session/studio-repos-store.ts';
 import type { RaceLauncher } from '../race/race-launch.ts';
-import { pruneOrphanedWargamesProjects } from '../wargames/wargames-launch.ts';
-import type { WargamesLauncher } from '../wargames/wargames-launch.ts';
 import { createBackendUpdateCheck } from './backend-update.ts';
 import { normalizeManagedBy, normalizeUpdateChannel } from '../core/update-core.ts';
 import { sendInstallReport } from '../install-report.ts';
@@ -246,7 +244,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   let removeExitedSession: ((id: string) => void) | null = null;
   let closeSession: ((id: string) => Promise<{ ok: boolean; error?: string }>) | null = null;
   let raceLauncher: RaceLauncher | null = null;
-  let wargamesLauncher: WargamesLauncher | null = null;
   let branchLauncher: BranchWiring | null = null;
   let agentApi: AgentApiPort | null = null;
   let gitWorkspace: ReturnType<typeof createBackendLanes>['gitWorkspace'] | null = null;
@@ -296,7 +293,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       return deliverable.length === 0 ? null : promptContextReplyOf(replyShape, deliverable.join('\n\n'));
     },
     getAgentApi: () => agentApi,
-    getWargames: () => laneAssembly.wargames,
     getWhiteboardAssets: () => whiteboards.assets,
     getWhiteboardLayouts: () => whiteboards.layouts,
     getPrActionReports: () => laneAssembly.prFlows,
@@ -706,8 +702,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     secrets: secretsBroker,
     races: laneAssembly.races,
     startRace: (spec, permissions) => (raceLauncher ? raceLauncher.start(spec, permissions) : Promise.resolve({ ok: false as const, error: 'Races are not running' })),
-    wargames: laneAssembly.wargames,
-    startWargames: (spec, permissions) => (wargamesLauncher ? wargamesLauncher.start(spec, permissions) : Promise.resolve({ ok: false as const, error: 'Wargames is not running' })),
     startBranch: (request) => (branchLauncher ? branchLauncher.spawn(request) : Promise.resolve({ ok: false as const, error: 'Studio branches are not running' })),
     wakesFilePath: glimmervoidStatePath('wakes.json'),
     memoryFilePath: glimmervoidStatePath('memory.json'),
@@ -828,11 +822,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     logger: console,
   });
-  const { cleanupSeatDirs: cleanupOrphanedWargamesSeatDirs } = pruneOrphanedWargamesProjects({
-    configStore,
-    config,
-    logger: console,
-  });
   moveStudioToOneOrchestrator({ config, configStore, studioHome: studioHomeDir(), studioReposFilePath: path.join(glimmervoidHomeDir(), 'studio-repos.json'), logger: console });
   migrateStudioToAcp({ config, configStore, tracesDir: glimmervoidStatePath('traces'), logger: console });
   void codemap.removePerRepoMapBoards();
@@ -840,7 +829,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const reconcileProjectsOnReload = sessionRegistry.applyConfigReload;
 
   const bootWork: Promise<unknown>[] = [
-    cleanupOrphanedWargamesSeatDirs,
     whiteboards.forgetClosedSessions((sessionId) => getSessionAny(sessionId) === null),
     whiteboards.fileUnfiledBoards(),
     whiteboards.followLinkedFolders(),
@@ -1059,7 +1047,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     community,
     workflows: laneAssembly.workflows,
     races: laneAssembly.races,
-    wargames: laneAssembly.wargames,
     starHint: laneAssembly.starHint,
     usage,
     verification: {
@@ -1142,16 +1129,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     beforeHandOff: updateApply.handOffStagedUpdate,
   });
 
-  const seatSandboxedWargames: typeof laneAssembly.wargames = {
-    ...laneAssembly.wargames,
-    startMatch: async (...startArguments) => {
-      const refusal = await sessionRuntime.seatSandboxRefusal();
-      if (refusal !== null) return { ok: false, error: `Wargames seats cannot be sandboxed here: ${refusal}` };
-      return laneAssembly.wargames.startMatch(...startArguments);
-    },
-  };
-
-  ({ removeExitedSession, closeSession, raceLauncher, wargamesLauncher, branches: branchLauncher } = createBackendControl({
+  ({ removeExitedSession, closeSession, raceLauncher, branches: branchLauncher } = createBackendControl({
     onControlConnection,
     sessions,
     agentSessions,
@@ -1194,7 +1172,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       updateApply.noteRestartRequested();
       updateCheck.refreshApplyAvailability();
     },
-    laneAssembly: { ...laneAssembly, wargames: seatSandboxedWargames },
+    laneAssembly,
     posthog,
     teamReview,
     community,

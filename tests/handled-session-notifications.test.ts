@@ -29,7 +29,6 @@ test('a child session its parent owns and an arena contestant never notify the o
         { id: 'plain-session', name: 'plain', path: directory },
         { id: 'owned-child', name: 'child', path: directory },
         { id: 'arena-contestant', name: 'contestant', path: directory, raceId },
-        { id: 'wargames-seat', name: 'Wargames - s1', path: directory, attentionOwner: 'wargames' },
       ],
     }));
     configStore = createConfigStore();
@@ -48,8 +47,8 @@ test('a child session its parent owns and an arena contestant never notify the o
       attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
       logger: { error: () => {}, log: () => {}, warn: () => {} },
     });
-    const [plainProject, childProject, contestantProject, wargamesProject] = configStore.config.projects;
-    assert.ok(plainProject && childProject && contestantProject && wargamesProject);
+    const [plainProject, childProject, contestantProject] = configStore.config.projects;
+    assert.ok(plainProject && childProject && contestantProject);
     const startWired = (session: Session) => {
       sessions.push(session);
       wire(session);
@@ -64,7 +63,6 @@ test('a child session its parent owns and an arena contestant never notify the o
     startWired(makeSession(plainProject, configStore.config));
     startWired(makeSession(childProject, configStore.config, { parent: { sessionId: 'plain-session', box: null } }));
     startWired(makeSession(contestantProject, configStore.config));
-    startWired(makeSession(wargamesProject, configStore.config));
 
     assert.deepEqual([...new Set(triggered.map(({ id }) => id))], ['plain-session']);
     assert.deepEqual(triggered.map(({ category }) => category), ['waiting', 'complete', 'note']);
@@ -76,7 +74,6 @@ test('a child session its parent owns and an arena contestant never notify the o
       { snapshot: 'operator', card: 'operator' },
       { snapshot: 'parent', card: 'parent' },
       { snapshot: 'race', card: 'race' },
-      { snapshot: 'wargames', card: 'wargames' },
     ]);
     const focusRows = sessions.map((session) => ({
       id: session.id,

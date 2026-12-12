@@ -186,4 +186,4 @@ function createSessionSandbox(wiring: SessionSandboxWiring): SessionSandbox | nu
   };
 }
 
-export { createSessionSandbox, refusingSandbox };
+export { createSessionSandbox };

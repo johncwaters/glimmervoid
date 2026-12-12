@@ -214,7 +214,6 @@ interface SessionOptions {
   seedDependencies?: SeedDependencies | null;
   agentDepth?: number;
   raceId?: string | null;
-  attentionOwner?: AttentionOwner | null;
   parent?: ParentLink | null;
   isStudioMain?: boolean;
   commitSigningProgram?: string | (() => string | null) | null;
@@ -442,7 +441,6 @@ class Session extends EventEmitter {
 
     agentDepth = 0,
     raceId = null,
-    attentionOwner = null,
     parent = null,
     isStudioMain = false,
     commitSigningProgram = null,
@@ -463,7 +461,7 @@ class Session extends EventEmitter {
     this.isStudioMain = isStudioMain;
     this.doneMeans = doneMeans;
     this.agentDoneLines = agentDoneLines.map((line) => ({ ...line }));
-    this.attentionOwner = attentionOwner ?? attentionOwnerOf(ownerIdOf(parent), raceId);
+    this.attentionOwner = attentionOwnerOf(ownerIdOf(parent), raceId);
     this.name = name;
     const resolvedAdapter = adapter || resolveAdapter(agent, { label: `session:${name}` });
     if (!resolvedAdapter) throw new TypeError("default agent adapter is unavailable");

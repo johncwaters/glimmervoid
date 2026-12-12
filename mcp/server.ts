@@ -18,8 +18,6 @@ import type { ToolImageResult } from './core/tool-result.ts';
 import { toolErrorResult, toolResultFromReply } from './core/tool-result.ts';
 import { GROUPED_TOOLS, allowedActionNames, combinedAnnotations, inputSchemaFor, routeToolCall } from './core/tools.ts';
 import type { CallContext, GroupedTool, Presenter, ToolArguments } from './core/tools.ts';
-import { buildWargamesSeatServer } from './wargames-tools.ts';
-import type { WargamesSeatPort } from './wargames-tools.ts';
 import type { AgentApiVerb } from '../shared/contracts/session.ts';
 import type { StudioRole } from './core/studio-playbook.ts';
 
@@ -36,7 +34,6 @@ interface FileStores {
 interface AgentMcpDependencies extends FileStores {
   getSession(id: string): Session | null;
   getAgentApi(): AgentApiPort | null;
-  getWargames?: () => WargamesSeatPort | null;
   isLoopback(req: Request): boolean;
   isOriginAllowed(req: Request): boolean;
   logger: Pick<Console, 'warn'>;
@@ -143,14 +140,6 @@ function mountAgentMcp(app: Express, dependencies: AgentMcpDependencies): void {
   const handler = createMcpHandler(({ authInfo }) => {
     const session = authInfo ? dependencies.getSession(authInfo.clientId) : null;
     if (!session) throw new Error('the MCP request lost its session');
-    const wargames = dependencies.getWargames?.() ?? null;
-    const seatBinding = wargames?.seatForSession(session.id) ?? null;
-    if (wargames && seatBinding) {
-      return buildWargamesSeatServer(seatBinding.matchId, seatBinding.seatId, wargames);
-    }
-    if (wargames?.isWargamesSession(session.id)) {
-      throw new Error('Wargames seat session is not allowed to access operator tools');
-    }
     const agentApi = dependencies.getAgentApi();
     if (!agentApi) throw new Error('the MCP request lost its session');
     const isResponseClosed = (authInfo ? responseClosedByAuth.get(authInfo) : undefined) ?? (() => false);

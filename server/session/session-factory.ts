@@ -172,7 +172,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       isCleanHome: project.agentHome === 'clean',
       startSha: project.startSha ?? null,
       raceId: project.raceId ?? null,
-      attentionOwner: project.attentionOwner ?? null,
       parent: project.parent ?? null,
       isStudioMain: project.isStudioMain === true,
       bypassHookTrust: project.codexBypassHookTrust === true,

@@ -33,5 +33,4 @@ export const FROZEN_MESSAGE_CONTRACT_FILES: readonly string[] = [
   'shared/contracts/control/race-messages.ts',
   'shared/contracts/control/radar-messages.ts',
   'shared/contracts/control/review-messages.ts',
-  'shared/contracts/control/wargames-messages.ts',
 ];

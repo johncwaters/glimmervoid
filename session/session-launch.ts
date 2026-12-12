@@ -53,8 +53,7 @@ type SandboxRefusalCode =
   | 'SANDBOX_BRIDGE_LISTEN_FAILED'
   | 'SANDBOX_LAUNCH_FAILED'
   | 'SANDBOX_PREPARE_FAILED'
-  | 'SANDBOX_NO_TEMP_FOLDER'
-  | 'SANDBOX_PLATFORM_UNSUPPORTED';
+  | 'SANDBOX_NO_TEMP_FOLDER';
 
 type SandboxRefusal = { ok: false; reason: string; code: SandboxRefusalCode };
 

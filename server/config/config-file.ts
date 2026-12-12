@@ -15,7 +15,7 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredProjectFlags, dropRetiredSettings, moveLegacyBranchLinks, moveRenamedKeys, renamePromotedBuiltinAcpAgents, resolveBranchGc } from './config-migrations.ts';
+import { dropRetiredProjectFlags, dropRetiredSettings, dropRetiredWargamesSeats, moveLegacyBranchLinks, moveRenamedKeys, renamePromotedBuiltinAcpAgents, resolveBranchGc } from './config-migrations.ts';
 import { isStudioProjectShape } from '../../shared/parent-link.ts';
 import { configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { configBackupPathOf } from '../glimmervoid-state.ts';
@@ -134,7 +134,7 @@ function clearMissingStudioAcpDrivers(draft: Record<string, unknown>): void {
   }
 }
 
-function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = []): GlimmervoidConfig {
+function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = [], retiredWargamesMatchFolders: string[] = []): GlimmervoidConfig {
   if (!isRecord(candidate)) throw new Error('config must be a plain object');
   const draft = normalizeLegacyConfigNumbers(candidate);
   renamedKeyMessages.push(...moveRenamedKeys(draft));
@@ -142,6 +142,8 @@ function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = 
   if (retiredMessage !== null) renamedKeyMessages.push(retiredMessage);
   const retiredProjectFlagMessage = dropRetiredProjectFlags(draft);
   if (retiredProjectFlagMessage !== null) renamedKeyMessages.push(retiredProjectFlagMessage);
+  const retiredSeatsMessage = dropRetiredWargamesSeats(draft, retiredWargamesMatchFolders);
+  if (retiredSeatsMessage !== null) renamedKeyMessages.push(retiredSeatsMessage);
   const branchLinkMessage = moveLegacyBranchLinks(draft);
   if (branchLinkMessage !== null) renamedKeyMessages.push(branchLinkMessage);
   const promotedAcpMessage = renamePromotedBuiltinAcpAgents(draft);
@@ -211,6 +213,7 @@ interface LoadedConfig {
   secretsFileKeys: string[];
   loadedContent: string;
   renamedKeyMessages: string[];
+  retiredWargamesMatchFolders: string[];
 }
 
 interface FailedConfigLoad {
@@ -229,13 +232,14 @@ function loadConfigFile(
   const loadedContent = fs.readFileSync(configPath, 'utf8');
   try {
     const renamedKeyMessages: string[] = [];
-    const parsed = normalizeConfigFile(JSON.parse(loadedContent), renamedKeyMessages);
-    if (envSecrets) return { config: withEnvSecrets(parsed, envSecrets), secretsFileKeys: [], loadedContent, renamedKeyMessages };
+    const retiredWargamesMatchFolders: string[] = [];
+    const parsed = normalizeConfigFile(JSON.parse(loadedContent), renamedKeyMessages, retiredWargamesMatchFolders);
+    if (envSecrets) return { config: withEnvSecrets(parsed, envSecrets), secretsFileKeys: [], loadedContent, renamedKeyMessages, retiredWargamesMatchFolders };
     const storedSecrets = readStoredSecrets(configPath);
     const secretsInConfigFile = secretsHeldIn(parsed);
     const secretsFileKeys = Object.keys(storedSecrets).filter((storedKey) => !Object.hasOwn(secretsInConfigFile, storedKey));
     const overlaidSecrets = heldSecrets({ ...storedSecrets, ...secretsInConfigFile }, readEnvSecrets(process.env));
-    return { config: withEnvSecrets(parsed, overlaidSecrets), secretsFileKeys, loadedContent, renamedKeyMessages };
+    return { config: withEnvSecrets(parsed, overlaidSecrets), secretsFileKeys, loadedContent, renamedKeyMessages, retiredWargamesMatchFolders };
   } catch (err) {
     const message = `[config] Could not load ${configPath}: ${errorMessage(err)}. The file was left as it is. Fix it, or restore from ${configBackupPathOf(configPath)}, then restart Glimmervoid.`;
     if (!exitOnError) return { error: err, message };

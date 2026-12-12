@@ -1,8 +1,10 @@
+import os from 'node:os';
 import path from 'node:path';
 import { BUILTIN_ACP_AGENT_IDS, BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
 import { isStudioProjectShape } from '../../shared/parent-link.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { isRecord } from '../../shared/coerce.ts';
+import { isPathInside } from '../../shared/paths.ts';
 import { vaultManagerOf } from '../../shared/contracts/secrets.ts';
 import { DEFAULT_LOCAL_ACCOUNT_LABEL, defaultAccountLabelOf, isEmailShapedLabel, shownLocalAccountLabelOf } from '../../shared/contracts/agent-accounts.ts';
 import { CONNECT_RECIPES } from '../agent-login/core/agent-connect-core.ts';
@@ -42,6 +44,7 @@ function resolveBranchGcAndWarn(branchGc: unknown): BranchGcBlock {
   return resolved.block;
 }
 
+const RETIRED_WARGAMES_SEATS_FOLDER = 'glimmervoid-wargames-seats';
 const RETIRED_PROJECT_FLAGS = Object.freeze(['unconfined', 'unguarded']);
 
 function retiredGuardrailKeysWarning(config: GlimmervoidConfig): string | null {
@@ -334,6 +337,29 @@ function dropRetiredProjectFlags(config: Record<string, unknown>): string | null
   return '[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.';
 }
 
+function retiredWargamesMatchFolderOf(project: unknown): string | null {
+  if (!isRecord(project) || typeof project.path !== 'string') return null;
+  const seatsRoot = path.join(os.tmpdir(), RETIRED_WARGAMES_SEATS_FOLDER);
+  if (!isPathInside(seatsRoot, project.path, { allowEqual: false, foldCase: process.platform === 'win32' })) return null;
+  const matchFolderName = path.relative(seatsRoot, path.resolve(project.path)).split(path.sep)[0] ?? '';
+  return matchFolderName === '' ? null : path.join(seatsRoot, matchFolderName);
+}
+
+function isWargamesSeat(project: unknown): boolean {
+  if (isRecord(project) && project.attentionOwner === 'wargames') return true;
+  return retiredWargamesMatchFolderOf(project) !== null;
+}
+
+function dropRetiredWargamesSeats(config: Record<string, unknown>, retiredMatchFolders: string[]): string | null {
+  if (!Array.isArray(config.projects)) return null;
+  const keptProjects = config.projects.filter((project) => !isWargamesSeat(project));
+  const droppedSeatCount = config.projects.length - keptProjects.length;
+  if (droppedSeatCount === 0) return null;
+  retiredMatchFolders.push(...new Set(config.projects.map(retiredWargamesMatchFolderOf).filter((folder) => folder !== null)));
+  config.projects = keptProjects;
+  return `[config] Removed ${droppedSeatCount} Wargames seat session${droppedSeatCount === 1 ? '' : 's'}: Wargames is gone.`;
+}
+
 function parentLinkOfBranchOf(branchOf: Record<string, unknown>): Record<string, unknown> {
   return { sessionId: branchOf.parentId, box: { id: branchOf.aboutBoxId, title: branchOf.aboutTitle } };
 }
@@ -494,4 +520,4 @@ function pointAccountsAtMovedFolders(config: GlimmervoidConfig, { movedFrom, mov
   return `[config] Pointed ${movedAccounts.length} agent account${movedAccounts.length === 1 ? '' : 's'} at ${movedTo}, where the login folders moved.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

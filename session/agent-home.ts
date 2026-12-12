@@ -88,12 +88,6 @@ function everySandboxedHomesRoot(env: AgentHomeEnv = process.env): string[] {
   return [...new Set([CLAUDE_HOME_PROFILE, GROK_HOME_PROFILE, ANTIGRAVITY_HOME_PROFILE, ...AGENT_HOME_PROFILES].map((profile) => sandboxedHomesRootOf(profile, env)))];
 }
 
-function ensureEverySandboxedHomesRoot(env: AgentHomeEnv = process.env): string[] {
-  const roots = everySandboxedHomesRoot(env);
-  for (const root of roots) fs.mkdirSync(root, { recursive: true, mode: GENERATED_HOME_MODE });
-  return roots;
-}
-
 async function makeFoldersWritable(folder: string): Promise<void> {
   const entries = await fsp.readdir(folder, { withFileTypes: true }).catch(() => []);
   await fsp.chmod(folder, GENERATED_HOME_MODE).catch(() => {});
@@ -884,6 +878,6 @@ function releaseEveryUnheldAgentHomeSecrets(env: AgentHomeEnv = process.env, acc
   }
 }
 
-export { describeAgentHome, ensureEverySandboxedHomesRoot, removeEveryPrivateAgentHome, removePrivateAgentHomes, generatedAgentHomePath, sessionAgentHomePath, holdAgentHome, holdPreparedAgentHome, prepareAccountHome, prepareAgentHome, prepareSandboxedAccountHome, prepareScratchAgentHome, readOptionalText, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets, releaseUnheldAgentHomeSecrets };
+export { describeAgentHome, removeEveryPrivateAgentHome, removePrivateAgentHomes, generatedAgentHomePath, sessionAgentHomePath, holdAgentHome, holdPreparedAgentHome, prepareAccountHome, prepareAgentHome, prepareSandboxedAccountHome, prepareScratchAgentHome, readOptionalText, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets, releaseUnheldAgentHomeSecrets };
 
 export type { SessionAgentHomeChoice };

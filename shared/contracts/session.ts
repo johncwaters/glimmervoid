@@ -8,7 +8,6 @@ import { STUDIO_REPO_NAME_MAX } from './studio-repos.ts';
 import { AgentAccountId } from './agent-accounts.ts';
 import { AgentNeedReply, AgentSecretsEnvReply } from './secrets.ts';
 import { AgentArenaReply } from './race.ts';
-import { AgentWargamesReply } from './wargames.ts';
 import { AgentWakeReply } from './wakes.ts';
 import { AgentMemoryReply } from './memory.ts';
 import { AgentClaimReply } from './file-claims.ts';
@@ -125,7 +124,7 @@ export type AttentionOrigin = z.infer<typeof AttentionOrigin>;
 export type AttentionNoteOrigin = z.infer<typeof AttentionNoteOrigin>;
 export type AttentionNote = z.infer<typeof AttentionNote>;
 
-export const AttentionOwner = z.enum(['operator', 'parent', 'race', 'wargames']);
+export const AttentionOwner = z.enum(['operator', 'parent', 'race']);
 export type AttentionOwner = z.infer<typeof AttentionOwner>;
 
 export const DONE_MEANS_MAX_LINES = 12;
@@ -257,7 +256,7 @@ export const GitCredentialReply = z.union([
 
 export type GitCredentialRequest = z.infer<typeof GitCredentialRequest>;
 export type GitCredentialReply = z.infer<typeof GitCredentialReply>;
-const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'wargames', 'comments', 'wake', 'memory', 'claim', 'preview', 'display', 'done', 'check', 'codemap'] as const;
+const CLI_SESSION_COMMANDS = ['push', 'spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'comments', 'wake', 'memory', 'claim', 'preview', 'display', 'done', 'check', 'codemap'] as const;
 export const SESSION_COMMANDS = [...CLI_SESSION_COMMANDS, 'show'] as const;
 export const AGENT_API_VERBS = [...CLI_SESSION_COMMANDS, 'limits', 'answer'] as const;
 export const AGENT_COMMANDS = [...AGENT_API_VERBS, 'show'] as const;
@@ -521,7 +520,6 @@ export const AGENT_REPLY_SCHEMAS = Object.freeze({
   limits: z.union([AgentLimitsReply, AgentRefusal]),
   answer: z.union([AgentOkReply, AgentRefusal]),
   arena: z.union([AgentArenaReply, AgentRefusal]),
-  wargames: z.union([AgentWargamesReply, AgentRefusal]),
   comments: z.union([z.object({ ok: z.literal(true), comments: z.array(AgentReviewCommentRow) }).strict(), AgentOkReply, AgentRefusal]),
   wake: z.union([AgentWakeReply, AgentRefusal]),
   memory: z.union([AgentMemoryReply, AgentRefusal]),

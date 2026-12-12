@@ -7,15 +7,13 @@ import type { ControlBroadcast, ControlConnectionHandler } from './backend-webso
 import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
 import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
-import { deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData } from './retired-feature-data.ts';
+import { deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
 import { createRaceWiring } from '../race/race-wiring.ts';
 import { contestantDiff, contestantDiffStats } from '../race/race-diff.ts';
 import { REMOVED_CONTESTANT } from '../../shared/race-core.ts';
 import { selectionArgs } from '../../shared/agent-models-core.ts';
 import { absolutePathReadRule } from '../github/core/team-review-core.ts';
 import { createRaceStore } from '../race/race-store.ts';
-import { createWargamesStore, wargamesDirectoryOf } from '../wargames/wargames-store.ts';
-import { createWargamesRunner } from '../wargames/wargames-runner.ts';
 import { createReviewCaseLibrary } from '../race/review-cases.ts';
 import { checkOutcomeOf, raceIdsOf } from '../race/core/race-core.ts';
 import { runCommandSafely } from '../child-process-safe.ts';
@@ -412,12 +410,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     }),
   });
 
-  const wargames = createWargamesRunner({
-    store: createWargamesStore({ directory: wargamesDirectoryOf(glimmervoidHome), log: logger }),
-    broadcast: broadcastControl,
-    log: logger,
-  });
-
   const sessionReview = createSessionReviewWiring({
     getSessionReviewConfig: () => configStore.config.sessionReview,
     broadcastControl,
@@ -538,7 +530,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       () => void deleteRetiredIssuesCache(glimmervoidHome, logger),
       () => void deleteRetiredRemoteSessionData(glimmervoidHome, glimmervoidStatePath('agent-logins'), logger),
       () => void races.loadRaces(raceIdsOf(configStore.config.projects)).then(() => races.startWatching()),
-      () => void wargames.load().catch((error: unknown) => logger.warn(`[wargames] load failed: ${errorMessage(error)}`)),
+      () => void deleteRetiredWargamesSeats(configStore.retiredWargamesMatchFolders, logger),
       () => traceWiring?.start().catch((error: unknown) => logger.warn(`[trace] start failed: ${errorMessage(error)}`)),
       () => uploadsWiring.start().catch((error: unknown) => logger.warn(`[uploads] start failed: ${errorMessage(error)}`)),
     ];
@@ -565,7 +557,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     findLiveSession,
     raceSessions,
     races,
-    wargames,
     branchGc,
     taskTitleRefiner,
     taskTitleSessions,
