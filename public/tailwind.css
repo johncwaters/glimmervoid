@@ -83,4 +83,3 @@
 @import "./onboarding/first-run.css" layer(components);
 @import "./onboarding/quiet-void.css" layer(components);
 @import "./chart-readout.css" layer(components);
-@import "./chat/chat.css" layer(components);

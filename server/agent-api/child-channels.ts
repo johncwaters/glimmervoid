@@ -2,12 +2,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { Session } from '../../session/sessions.ts';
 import { unreadNoticeFlagPath } from '../../detection/settings-injector.ts';
-import { branchParentIdOf } from '../../shared/parent-link.ts';
 import type { AgentReadReply, ConversationApproval } from '../../shared/contracts/session.ts';
 import { describeChildEndNote, describeKeptChildAttention } from '../core/agent-api-core.ts';
 import type { ChildEndCause, ChildWorktree } from '../core/agent-api-core.ts';
 import { childToolRequestOf, decideWake, describeQuestionNote, describeStopNote, describeWaitingRequest, describeWakeLine, drainChannelPage, findOwnedChild, findSibling, hasWakingUnread, highestWakingSeq, isWakeLineAwaitingTurnStart, matchesMailboxCursor, WAKE_TURN_START_TIMEOUT_MS, openChannel, postToChannel, quietUnread, readLastAssistantMessage, shouldPostStopNote, shouldReuseWithheldWakeLine, shouldStopNoteWake, takeSessionInTurnNotices, withdrawUnreadNote } from '../core/child-channel-core.ts';
-import type { AgentChannel, ChannelEntry, ChildToolRequest, ChannelKind, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
+import type { AgentChannel, ChannelEntry, ChildToolRequest, ChannelPageCursor, ChannelSide } from '../core/child-channel-core.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
@@ -136,8 +135,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
   function forgetChannelsOf(parent: Session): void {
     for (const [childId, channel] of channelsByChildId) {
       if (channel.parentId !== parent.id || linksByChildId.get(childId)?.parent !== parent) continue;
-      if (channel.kind === 'branch') unlink(childId);
-      if (channel.kind !== 'branch') forgetLink(childId);
+      forgetLink(childId);
     }
     clearFlagErrorAfterSync(parent.id);
   }
@@ -466,9 +464,8 @@ function createChildChannels(runtime: AgentApiRuntime) {
     };
   }
 
-  function openChildChannel(parent: Session, child: Session, childName: string, kind: ChannelKind = 'spawned'): () => void {
-    const keptChannel = channelsByChildId.get(child.id);
-    channelsByChildId.set(child.id, kind === 'branch' && keptChannel?.kind === 'branch' && keptChannel.parentId === parent.id ? keptChannel : openChannel({ kind, parentId: parent.id, childId: child.id, childName }));
+  function openChildChannel(parent: Session, child: Session, childName: string): () => void {
+    channelsByChildId.set(child.id, openChannel({ parentId: parent.id, childId: child.id, childName }));
     const link: ChannelLink = {
       parent, child, lastChildMessage: null, waitingStopNoteText: null, stateOnlyStopNoteText: null, hasParentRead: false, pendingWakeSides: new Set(), retryTimersBySide: new Map(), stopWatchingChild: () => {},
     };
@@ -476,7 +473,12 @@ function createChildChannels(runtime: AgentApiRuntime) {
     linksByChildId.set(child.id, link);
     const stopWatching = watchChild(link, child.id);
     const unlinkFromParent = parent.noteChildLinked(child);
+    const wakeParent = () => wakeRecipient(child.id, 'toParent');
+    parent.on('state-change', wakeParent);
+    parent.on('turn-end-held', wakeParent);
     link.stopWatchingChild = () => {
+      parent.off('state-change', wakeParent);
+      parent.off('turn-end-held', wakeParent);
       stopWatching();
       unlinkFromParent();
     };
@@ -486,14 +488,6 @@ function createChildChannels(runtime: AgentApiRuntime) {
       parentsWithChannelCleanup.add(parent);
       parent.once('teardown', () => forgetChannelsOf(parent));
     }
-    const wakeParent = () => wakeRecipient(child.id, 'toParent');
-    parent.on('state-change', wakeParent);
-    parent.on('turn-end-held', wakeParent);
-    const stopWakingParent = () => {
-      parent.off('state-change', wakeParent);
-      parent.off('turn-end-held', wakeParent);
-    };
-    if (kind === 'branch') return stopWakingParent;
     const closeChildWithParent = () => {
       noteEndCause(child.id, 'parent-ended');
       child.destroy();
@@ -508,27 +502,6 @@ function createChildChannels(runtime: AgentApiRuntime) {
 
   function liveSessionOf(sessionId: string): Session | null {
     return listAllSessions().find((session) => session.id === sessionId && !session._destroyed) ?? null;
-  }
-
-  function openBranchChannel(main: Session, branch: Session): void {
-    if (linksByChildId.get(branch.id)?.parent === main || main._destroyed || branch._destroyed) return;
-    const detachFromMain = openChildChannel(main, branch, branch.name, 'branch');
-    const forgetBranch = () => {
-      detachFromMain();
-      const link = linksByChildId.get(branch.id);
-      if (!link || link.parent === main) forgetLink(branch.id);
-    };
-    branch.once('teardown', forgetBranch);
-    wakeRecipient(branch.id, 'toParent');
-    wakeRecipient(branch.id, 'toChild');
-  }
-
-  function linkBranchSession(session: Session): void {
-    const mainId = branchParentIdOf(session.parent);
-    if (mainId !== null) {
-      const main = liveSessionOf(mainId);
-      if (main) openBranchChannel(main, session);
-    }
   }
 
   function tellParent(childId: string, text: string): boolean {
@@ -639,7 +612,7 @@ function createChildChannels(runtime: AgentApiRuntime) {
     return notices.length === 0 ? null : notices.join('\n');
   }
 
-  return { noteBudgetHoldReleased, noteEndCause, forgetLink, openChildChannel, linkBranchSession, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
+  return { noteBudgetHoldReleased, noteEndCause, forgetLink, openChildChannel, liveSessionOf, tellParent, settleChildWorktree, post, drain, drainAtCursor, ownedChannels, findChildOf, findSiblingOf, watchOperatorInput, msSinceOperatorInputOf, hasOperatorDraftOf, isWakeLineInFlight, submitWakeLine, takeInTurnNotice };
 }
 
 type ChildChannels = ReturnType<typeof createChildChannels>;

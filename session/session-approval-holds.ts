@@ -14,15 +14,6 @@ interface ChatHoldKind<Reply> {
   didDismissQuestion(): void;
 }
 
-interface DriverAskHoldOptions {
-  onHeldForOperator?: () => void;
-}
-
-interface DriverAskReplies<Reply> {
-  toAnswers(answers: ConversationAnswers): Reply | null;
-  toDecision(decision: PermissionDecision): Reply | null;
-}
-
 interface ClaudeApprovalHold {
   request: ClaudePermissionRequest;
   approval: ConversationApproval;
@@ -56,8 +47,6 @@ interface SessionApprovalHoldsOptions {
   port: ApprovalPort;
 }
 
-const DRIVER_ASK_TOOL_NAME = "driver-ask";
-
 interface PlanHold {
   request: ClaudePermissionRequest;
   resolve: (reply: ClaudeHookReply | null) => void;
@@ -70,7 +59,6 @@ interface SessionApprovalHolds {
   proposePlan(planText: string): void;
   decidePlan(planId: string, decision: PlanDecision, feedback: string | null): { ok: true; isHeld: boolean } | { ok: false; reason: string };
   hold(payload: unknown, abandoned: AbortSignal): Promise<QuestionHoldReply | null> | null;
-  holdDriverAsk<Reply>(approvalFor: (requestId: string) => ConversationApproval, replies: DriverAskReplies<Reply>, abandoned: AbortSignal, options?: DriverAskHoldOptions): Promise<Reply | null>;
   releaseAfterHookEvent(event: string, payload: Record<string, unknown>): void;
   releaseAll(): void;
   answer(requestId: number | string, answers: ConversationAnswers): boolean;
@@ -258,26 +246,6 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
     return attach(abandoned);
   }
 
-  function holdDriverAsk<Reply>(
-    approvalFor: (requestId: string) => ConversationApproval,
-    replies: DriverAskReplies<Reply>,
-    abandoned: AbortSignal,
-    options?: DriverAskHoldOptions,
-  ): Promise<Reply | null> {
-    const holdInChat = (): Promise<Reply | null> => {
-      options?.onHeldForOperator?.();
-      if (abandoned.aborted) return Promise.resolve(null);
-      const request: ClaudePermissionRequest = { toolName: DRIVER_ASK_TOOL_NAME, toolInput: {}, agentKey: `${DRIVER_ASK_TOOL_NAME}-${nextApprovalNumber}` };
-      return holdForChat(request, approvalFor, abandoned, {
-        toAnswers: (_approval, answers) => replies.toAnswers(answers),
-        toDecision: (_approval, decision) => replies.toDecision(decision),
-        isReleasedBy: () => false,
-        didDismissQuestion: () => {},
-      });
-    };
-    return holdInChat();
-  }
-
   function holdForChat<Reply>(request: ClaudePermissionRequest, approvalFor: (requestId: string) => ConversationApproval, abandoned: AbortSignal, replies: ChatHoldKind<Reply>): Promise<Reply | null> {
     releaseHolds((hold) => hold.request.agentKey === request.agentKey);
     const requestId = randomUUID();
@@ -346,7 +314,7 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
 
   function release(requestId: string): boolean {
     const hold = holds.find((candidate) => candidate.approval.requestId === requestId);
-    if (!hold || hold.request.toolName === DRIVER_ASK_TOOL_NAME) return false;
+    if (!hold) return false;
     parkedQuestions.find((candidate) => candidate.requestId === requestId)?.handToTerminal();
     releaseHolds((candidate) => candidate === hold);
     return true;
@@ -366,7 +334,6 @@ function createSessionApprovalHolds({ agentId, holdsQuestionsForParent, port }: 
     proposePlan,
     decidePlan,
     hold,
-    holdDriverAsk,
     releaseAfterHookEvent,
     releaseAll,
     answer,

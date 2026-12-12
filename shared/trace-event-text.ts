@@ -18,7 +18,7 @@ export function hookLabelOf(record: Extract<TraceRecord, { kind: 'hook-message' 
   return record.toolName === null ? `hook ${record.hookEvent}` : `hook ${record.hookEvent}:${record.toolName}`;
 }
 
-export function agentErrorReasonOf(record: AgentErrorRecord): string {
+function agentErrorReasonOf(record: AgentErrorRecord): string {
   return record.text.trim().replace(/\.+$/, '');
 }
 
@@ -32,11 +32,6 @@ function retryText(record: AgentErrorRecord): string | null {
 export function agentErrorText(record: AgentErrorRecord): string {
   const retry = retryText(record);
   return retry === null ? record.text : `${agentErrorReasonOf(record)}. ${retry}`;
-}
-
-export function settledRetryText(reason: string, attempts: number, hasRecovered: boolean): string {
-  if (hasRecovered) return `${reason}. Recovered after ${attempts === 1 ? '1 retry' : `${attempts} retries`}`;
-  return `${reason}. Retried ${attempts === 1 ? 'once' : `${attempts} times`}`;
 }
 
 export function restartText(record: Extract<TraceRecord, { kind: 'restart' }>): string {

@@ -443,7 +443,7 @@ function dropLegacyCodemapChecks(config: GlimmervoidConfig): string | null {
     if (!migrated) delete repos[repoKey];
   }
   config.verification = { ...verification, repos };
-  return `[config] Dropped the codemap check from verification.repos for ${legacyRepoKeys.join(', ')}: the import gate is now built in and follows the code map setup.`;
+  return `[config] Dropped the codemap check from verification.repos for ${legacyRepoKeys.join(', ')}: the code map generator has been removed.`;
 }
 
 function renameEmailNamedAccounts(config: GlimmervoidConfig): string | null {

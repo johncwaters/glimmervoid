@@ -611,7 +611,6 @@ test('hook route formats in-turn channel notices per adapter, skips subagents an
     refuseRole: () => null,
     markChildWorktreeDiscard: () => {},
     watchSessionWakes: () => {},
-    linkBranchSession: () => {},
     tellParent: () => false,
     takeInTurnNotice: (id: string) => {
       const line = pendingNoticeById.get(id) ?? null;

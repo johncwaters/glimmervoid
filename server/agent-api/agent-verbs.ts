@@ -447,7 +447,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
   async function close(session: Session, { child, discard = false }: AgentCloseRequest): Promise<AgentReplyOf<'close'>> {
     const owned = findChildOf(session, child);
     if (!owned.ok) return refusal(404, owned.error);
-    if (owned.channel.kind === 'branch') return refusal(409, `${owned.channel.childName} is a Studio branch; its commits come back to this session when it goes idle, and the operator closes it in Studio`);
     const childSession = agentSessions.get(owned.channel.childId);
     const alreadyEnded = refusal(409, `${owned.channel.childName} has already ended`);
     if (!childSession) return alreadyEnded;

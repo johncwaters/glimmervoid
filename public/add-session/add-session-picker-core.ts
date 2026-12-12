@@ -19,8 +19,8 @@ import {
   pickedModelOptionOf,
   setupAfterModelPick,
   setupAfterTypedPick,
-} from '../chat/model-picker-core.ts';
-import type { ModelPickerOption } from '../chat/model-picker-core.ts';
+} from './model-picker-core.ts';
+import type { ModelPickerOption } from './model-picker-core.ts';
 import type { OptionSection } from '../ui/combobox-core.ts';
 import { DEFAULT_AGENT_ID, SHELL_AGENT_ID, decideAgentAvailability, decideAgentPicker } from '../session-card/agent-core.ts';
 

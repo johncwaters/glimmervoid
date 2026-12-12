@@ -13,7 +13,6 @@ import { promptContextReplyOf, refocusReplyFor, relayedHookContextOutput } from 
 import { hintFor, toolHookFactsOf } from '../session/core/session-routes.ts';
 import { antigravityRecordsFromLine } from '../server/core/conversation/antigravity-core.ts';
 import { shouldRefreshHookPrs } from '../server/core/session-pr-link-core.ts';
-import { appendChatRecords, createChatPartsState } from '../public/chat/chat-parts-core.ts';
 import { Session } from '../session/sessions.ts';
 import { STATES } from '../shared/states.ts';
 import { fakePty } from './helpers/fake-pty.ts';
@@ -203,18 +202,6 @@ test('Antigravity enriches subagent metadata, transcript path, PR refresh, and c
   assert.equal(subagentStop.agent_type, 'qa-code-reviewer');
   assert.equal(subagentStop.agent_transcript_path, '/tmp/brain/sub-1/transcript_full.jsonl');
 
-  const parentCallRecords = antigravityRecordsFromLine(JSON.stringify({
-    step_index: 0,
-    source: 'MODEL',
-    type: 'PLANNER_RESPONSE',
-    tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'qa-code-reviewer', Role: 'Code Review Lane' } }],
-  }), { vendorSessionId: 'parent-1', now: 1000 });
-  const parentResultRecords = antigravityRecordsFromLine(JSON.stringify({
-    step_index: 1,
-    source: 'TOOL',
-    type: 'GENERIC',
-    content: 'Created the following subagent:\n{\n  "conversationId": "sub-1"\n}',
-  }), { vendorSessionId: 'parent-1', now: 1010 });
   const subagentRecords = antigravityRecordsFromLine(JSON.stringify({
     step_index: 0,
     source: 'MODEL',
@@ -223,20 +210,6 @@ test('Antigravity enriches subagent metadata, transcript path, PR refresh, and c
     tool_calls: [{ name: 'run_command', args: { CommandLine: 'git status' } }],
   }), { vendorSessionId: 'parent-1', now: 1500, agentId: 'sub-1', agentType: 'qa-code-reviewer' });
   assert.ok(subagentRecords.every((record) => record.agentId === 'sub-1' && record.agentType === 'qa-code-reviewer' && record.uuid?.startsWith('sub-1:step-')));
-
-  const chatState = createChatPartsState();
-  const running = appendChatRecords(chatState, [
-    ...parentCallRecords,
-    ...parentResultRecords,
-    { ts: 1020, uuid: null, parentUuid: null, vendorSessionId: 'parent-1', kind: 'subagent', phase: 'start', subagentId: 'sub-1', subagentType: 'qa-code-reviewer', task: 'Code Review Lane' },
-    ...subagentRecords,
-  ]);
-  assert.deepEqual(running.runningSubagents, [{ type: 'qa-code-reviewer', model: null }]);
-  const appended = appendChatRecords(chatState, [
-    { ts: 2000, uuid: null, parentUuid: null, vendorSessionId: 'parent-1', kind: 'subagent', phase: 'stop', subagentId: 'sub-1', subagentType: 'qa-code-reviewer', task: null },
-  ]);
-  assert.deepEqual(appended.runningSubagents, []);
-  assert.equal([...running.parts, ...appended.parts].some((part) => part.kind === 'turn'), false);
 
   const pushPayload = enrich('PostToolUse', {
     conversationId: 'parent-1',

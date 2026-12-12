@@ -77,44 +77,6 @@ interface InputReadySessionDriver extends SessionDriver {
   inputReadyCondition(): InputReadyCondition | undefined;
 }
 
-type SessionDriverChoice =
-  | { kind: "pty" }
-  | { kind: "stopped"; reason: string };
-
-type NoTerminalMemberName =
-  | "terminal"
-  | "forget"
-  | "markExited"
-  | "resize"
-  | "hasPendingPaste"
-  | "clearPendingPaste"
-  | "isDeliveryInFlight"
-  | "outputStats"
-  | "writeRaw"
-  | "dispose"
-  | "armInputReadyFallback"
-  | "cancelInputReadyFallback"
-  | "noteHookSignal"
-  | "reopenDetection";
-
-const NO_TERMINAL_MEMBERS: Pick<SessionDriver, NoTerminalMemberName> = Object.freeze({
-  terminal: null,
-  forget() {},
-  markExited() {},
-  resize: () => null,
-  hasPendingPaste: () => false,
-  clearPendingPaste() {},
-  isDeliveryInFlight: (isPromptOpen: boolean) => isPromptOpen,
-  outputStats: () => null,
-  writeRaw: () => false,
-  dispose() {},
-  armInputReadyFallback() {},
-  cancelInputReadyFallback() {},
-  noteHookSignal() {},
-  reopenDetection() {},
-});
-
-export { NO_TERMINAL_MEMBERS };
 export type {
   AgentStart,
   AgentStartPort,
@@ -122,6 +84,4 @@ export type {
   DriverLaunch,
   DriverListener,
   InputReadySessionDriver,
-  SessionDriver,
-  SessionDriverChoice,
 };

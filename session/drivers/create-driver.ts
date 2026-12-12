@@ -2,8 +2,7 @@ import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { ScreenKeeperFactory } from "../screen-keeper.ts";
 import type { Session } from "../sessions.ts";
 import { canSkipPermissions } from "../can-skip-permissions.ts";
-import { NO_TERMINAL_MEMBERS } from "./driver.ts";
-import type { AgentStartPort, InputReadySessionDriver, SessionDriver, SessionDriverChoice } from "./driver.ts";
+import type { AgentStartPort, InputReadySessionDriver } from "./driver.ts";
 import { createPtyDriver } from "./pty-driver.ts";
 import type { PtySpawn } from "./pty-driver.ts";
 
@@ -65,10 +64,6 @@ function inputReadyConditionOf(session: DriverSession): InputReadyCondition | un
   return condition;
 }
 
-function withInputReadyCondition(driver: SessionDriver, session: DriverSession): InputReadySessionDriver {
-  return Object.assign(driver, { inputReadyCondition: () => inputReadyConditionOf(session) });
-}
-
 function agentStartPortOf(session: DriverSession): AgentStartPort {
   return {
     sessionId: session.id,
@@ -90,26 +85,7 @@ function agentStartPortOf(session: DriverSession): AgentStartPort {
   };
 }
 
-function createStoppedDriver(): SessionDriver {
-  return {
-    hasTerminal: false,
-    pid: null,
-    scopeUnit: null,
-    isLive: false,
-    start() {},
-    async startAgent() {},
-    releaseOpenAsks() {},
-    resetForStart() {},
-    send() { return { ok: false, kind: "refused", reason: "no-pty" }; },
-    interrupt() {},
-    stop() { return false; },
-    subscribe() { return () => {}; },
-    ...NO_TERMINAL_MEMBERS,
-    liveHandle: () => null,
-  };
-}
-
-function createTerminalDriver(session: DriverSession, terminalOptions: TerminalDriverOptions): InputReadySessionDriver {
+function createSessionDriver(session: DriverSession, terminalOptions: TerminalDriverOptions): InputReadySessionDriver {
   return createPtyDriver({
     sessionId: session.id,
     spawn: terminalOptions.spawn,
@@ -158,11 +134,6 @@ function createTerminalDriver(session: DriverSession, terminalOptions: TerminalD
       },
     },
   });
-}
-
-function createSessionDriver(choice: SessionDriverChoice, session: DriverSession, terminalOptions: TerminalDriverOptions): InputReadySessionDriver {
-  if (choice.kind === "pty") return createTerminalDriver(session, terminalOptions);
-  return withInputReadyCondition(createStoppedDriver(), session);
 }
 
 export { createSessionDriver };

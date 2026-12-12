@@ -1704,24 +1704,6 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
 
 export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = [
   {
-    name: 'chat-outbox',
-    checks: ['C3', 'C4'],
-    async prepare(ctx) {
-      const { page, layout } = ctx;
-      await openFocusBoard(page, layout);
-      return {
-        listSelector: layout === 'phone' ? '.phone-board-list' : '.focus-rail-list',
-        scrollSelector: layout === 'phone' ? '.phone-board-list' : '.focus-rail',
-        focusSelector: rosterRowSelector(layout, ctx.sessionId),
-        switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
-          await openFocusBoard(page, layout);
-        },
-        cleanup: async () => {},
-      };
-    },
-  },
-  {
     name: 'hooks',
     checks: ['C3', 'C4'],
     async prepare(ctx) {

@@ -67,7 +67,7 @@ const ElicitationField = z.strictObject({
   isRequired: z.boolean(),
 });
 
-export const ElicitationRequest = z.strictObject({
+const ElicitationRequest = z.strictObject({
   serverName: z.string().min(1).max(200),
   message: z.string().max(CONVERSATION_APPROVAL_SUMMARY_MAX_CHARS),
   mode: z.enum(['form', 'url']),
@@ -210,7 +210,7 @@ export type SnoozeCause = z.infer<typeof SnoozeCause>;
 export type SessionSnapshot = z.infer<typeof SessionSnapshot>;
 export type ConversationApproval = z.infer<typeof ConversationApproval>;
 type ElicitationField = z.infer<typeof ElicitationField>;
-export type ElicitationRequest = z.infer<typeof ElicitationRequest>;
+type ElicitationRequest = z.infer<typeof ElicitationRequest>;
 export type ChatOutboxEntry = z.infer<typeof ChatOutboxEntry>;
 export type ChatOutboxOrigin = z.infer<typeof ChatOutboxOrigin>;
 export type ConversationQuestion = z.infer<typeof ConversationQuestion>;

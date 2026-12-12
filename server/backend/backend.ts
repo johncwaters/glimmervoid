@@ -1007,7 +1007,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     broadcastControl,
     broadcastControlFlushed: webSockets.broadcastControlFlushed,
     flushCollection: (collection) => {
-      if (collection === 'sessions' || collection === 'chat-outbox') flushPendingSessionStatus();
+      if (collection === 'sessions') flushPendingSessionStatus();
     },
     controlReplayLog,
     agentAccounts,

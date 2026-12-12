@@ -1,8 +1,8 @@
 import { For, Match, Show, Switch, createEffect } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { ModelOptionContent } from '../chat/ModelOptionContent.tsx';
-import { modelOptionClassOf } from '../chat/model-picker-core.ts';
-import type { ModelPickerEffortOption, ModelPickerOption } from '../chat/model-picker-core.ts';
+import { ModelOptionContent } from './ModelOptionContent.tsx';
+import { modelOptionClassOf } from './model-picker-core.ts';
+import type { ModelPickerEffortOption, ModelPickerOption } from './model-picker-core.ts';
 import { markAsNotCredential } from '../dom-helpers.ts';
 import { paintAgentChoiceMark } from '../session-card/agent-mark.ts';
 import { Combobox } from '../ui/Combobox.tsx';

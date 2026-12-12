@@ -96,7 +96,7 @@ function tsxParser(): Promise<Parser> {
     assert.ok(runtimeWasmPath, 'tree-sitter runtime (@vscode/tree-sitter-wasm) must be installed');
     await treeSitter.Parser.init({ locateFile: () => runtimeWasmPath });
     const tsxWasmPath = grammarWasmPath('tsx');
-    assert.ok(tsxWasmPath, 'tree-sitter tsx grammar (tree-sitter-wasms) must be installed');
+    assert.ok(tsxWasmPath, 'tree-sitter tsx grammar (@vscode/tree-sitter-wasm) must be installed');
     const language = await treeSitter.Language.load(new Uint8Array(await fs.promises.readFile(tsxWasmPath)));
     const parser = new treeSitter.Parser();
     parser.setLanguage(language);

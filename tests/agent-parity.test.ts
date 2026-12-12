@@ -9,8 +9,6 @@ import { pathToFileURL } from 'node:url';
 
 import { STATES } from '../shared/states.ts';
 import { TraceRecord } from '../shared/contracts/trace.ts';
-import { appendChatRecords, createChatPartsState } from '../public/chat/chat-parts-core.ts';
-import type { TurnSegment } from '../public/chat/turn-digest-core.ts';
 import { parseAntigravityUsageLine } from '../server/usage/core/usage-antigravity-core.ts';
 import { createCodexUsageState, parseCodexUsageLine } from '../server/usage/core/usage-codex-core.ts';
 import { parseUsageLine } from '../server/usage/core/usage-entry-core.ts';
@@ -24,7 +22,6 @@ import { BUILT_IN_AGENTS } from '../session/adapters/index.ts';
 import { Session } from '../session/sessions.ts';
 import { openCodePluginFiles } from '../session/core/opencode-plugin-core.ts';
 import { CONVERSATION_PERMISSION_HOOK_EVENT } from '../shared/contracts/session.ts';
-import { isRecommendedOptionLabel, withoutRecommendedMark } from '../shared/question-answer-text.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
 
 type FirstClassAgent = 'claude-code' | 'codex' | 'antigravity';
@@ -576,127 +573,6 @@ for (const agent of MATRIX_AGENTS) {
     const hookMessages = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record)).filter((record) => record.kind === 'hook-message');
     assert.deepEqual(hookMessages.map((record) => [record.hookEvent, record.toolName, record.isError]), [['Stop', null, false], ['PostToolUse', 'Edit', true], ['Stop', null, true]]);
     assert.ok(hookMessages.every((record) => record.text.length > 0), `${agent} dropped a hook message text`);
-  });
-}
-
-const ANSWERED_QUESTION_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
-  'claude-code': { file: 'claude-answers-plans.jsonl', vendorSessionId: '0869e86e-9a03-45e6-86bd-65c543883d8a' },
-  codex: { unproducible: 'Codex asks through request_user_input_async, a function_call whose output is only {"accepted":true}; the answer returns later as an ordinary user message, so no rollout line pairs a question with its answer' },
-  kimi: { unproducible: 'No Kimi Code session exists on the capture host, so no answered AskUserQuestion result exists to capture' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed question tool result exists to capture' },
-  pi: { unproducible: 'pi has no built-in question tool; an extension prompt carries only a title, so no question with options reaches its session file' },
-  antigravity: { file: 'antigravity-question.jsonl', vendorSessionId: '84296d7c-f2dd-441a-8bdb-a98f46d67505' },
-};
-
-function chatTurnSegmentsOf(records: readonly TraceRecord[]): TurnSegment[] {
-  const { parts } = appendChatRecords(createChatPartsState(), records);
-  return parts.flatMap((part) => (part.kind === 'turn' ? [...part.segments] : []));
-}
-
-for (const agent of MATRIX_AGENTS) {
-  const fixture = ANSWERED_QUESTION_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`answered questions in Chat on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`answered questions in Chat on ${agent}`, () => {
-    const segments = chatTurnSegmentsOf(convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record)));
-    const answered = segments.flatMap((segment) => (segment.kind === 'answers' ? segment.answeredQuestions : []));
-    assert.ok(answered.length > 0, `${agent} showed no answered question`);
-    assert.ok(answered.every((question) => question.chosen.length > 0 && question.chosen.every((chosen) => question.options.includes(chosen))), `${agent} lost which option was chosen`);
-    assert.ok(answered.some((question) => question.options.filter(isRecommendedOptionLabel).length === 1), `${agent} showed no recommended option`);
-    assert.ok(answered.every((question) => question.options.every((option) => !isRecommendedOptionLabel(withoutRecommendedMark(option)))), `${agent} kept the recommended mark in a shown label`);
-  });
-}
-
-const PLAN_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
-  'claude-code': { file: 'claude-answers-plans.jsonl', vendorSessionId: '46110dc0-886a-4d0d-ba14-24fa6ee56690' },
-  codex: { unproducible: 'None of the 847 Codex rollouts on the capture host holds a proposed plan; the plan item name appears only in tool definitions' },
-  kimi: { unproducible: 'No Kimi Code session exists on the capture host, so no plan exists to capture' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed plan exists to capture' },
-  pi: { unproducible: 'pi has no plan mode; a plan is ordinary assistant text, which Chat already renders as markdown' },
-  antigravity: { unproducible: 'Antigravity writes its plan as ordinary planner response text, which Chat already renders as markdown' },
-};
-
-for (const agent of MATRIX_AGENTS) {
-  const fixture = PLAN_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`plans in Chat on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`plans in Chat on ${agent}`, () => {
-    const segments = chatTurnSegmentsOf(convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record)));
-    assert.ok(segments.some((segment) => segment.kind === 'plan' && segment.planText.length > 0), `${agent} showed no plan`);
-  });
-}
-
-const TASK_LIST_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
-  'claude-code': { unproducible: 'No Claude Code session on the capture host has used a todo tool, and a headless 2.1.331 run asked to keep a todo list answered in text without one' },
-  codex: { unproducible: 'Codex writes update_plan as a response_item function_call, which the Codex converter does not read (it reads item_completed lines), and none of the 847 Codex rollouts on the capture host holds one to capture' },
-  kimi: { unproducible: 'No Kimi Code session exists on the capture host to capture; Chat reads its TodoList tool (kimi-code 2.7.3: todos of title and status)' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so no relayed todowrite call exists to capture' },
-  pi: { unproducible: 'pi has no todo or plan-step tool, so no task list exists to show' },
-  antigravity: { file: 'antigravity-steps.jsonl', vendorSessionId: 'de753bd5-ff1d-4847-8729-e7bc4f04db63' },
-};
-
-for (const agent of MATRIX_AGENTS) {
-  const fixture = TASK_LIST_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`task lists in Chat on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`task lists in Chat on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    const { parts } = appendChatRecords(createChatPartsState(), records);
-    const taskList = parts.findLast((part) => part.kind === 'turn' && part.taskList !== null);
-    assert.ok(taskList?.kind === 'turn' && taskList.taskList !== null, `${agent} showed no task list`);
-    assert.ok(taskList.taskList.some((task) => task.state === 'running'), `${agent} lost which task is running`);
-  });
-}
-
-const THINKING_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture> = {
-  'claude-code': { file: 'claude-thinking.jsonl', vendorSessionId: 'd20d65c5-7daf-4816-98db-8b99bd535ae6' },
-  codex: { file: 'codex-thinking.jsonl', vendorSessionId: '01a0f157-57d9-7090-adf0-332e965e79f2' },
-  kimi: CONVERSATION_FIXTURE_BY_AGENT.kimi as ConversationFixture,
-  opencode: CONVERSATION_FIXTURE_BY_AGENT.opencode as ConversationFixture,
-  pi: CONVERSATION_FIXTURE_BY_AGENT.pi as ConversationFixture,
-  antigravity: CONVERSATION_FIXTURE_BY_AGENT.antigravity as ConversationFixture,
-};
-
-for (const agent of MATRIX_AGENTS) {
-  const fixture = THINKING_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  test(`thinking text in Chat on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    const reply: TraceRecord = { ts: Number.MAX_SAFE_INTEGER, uuid: null, parentUuid: null, vendorSessionId: fixture.vendorSessionId, kind: 'assistant', text: 'done' };
-    const { parts } = appendChatRecords(createChatPartsState(), [...records, reply]);
-    assert.ok(parts.some((part) => part.kind === 'turn' && (part.thinkingText ?? '').length > 0), `${agent} lost its thinking text`);
-  });
-}
-
-const OUTPUT_TOKENS_FIXTURE_BY_AGENT: AgentFixtureMap<ConversationFixture | UnproducibleScenario> = {
-  'claude-code': CONVERSATION_FIXTURE_BY_AGENT['claude-code'],
-  codex: { unproducible: 'Codex reports output tokens on token_count event lines, which the Codex converter does not read (it reads item_completed lines)' },
-  kimi: { unproducible: 'Kimi Code reports tokens on usage.record wire lines, which the Kimi converter does not read' },
-  opencode: { unproducible: 'OpenCode is not installed on the capture host, so the token fields of its relayed message events are unknown' },
-  pi: CONVERSATION_FIXTURE_BY_AGENT.pi,
-  antigravity: CONVERSATION_FIXTURE_BY_AGENT.antigravity,
-};
-
-for (const agent of MATRIX_AGENTS) {
-  const fixture = OUTPUT_TOKENS_FIXTURE_BY_AGENT[agent];
-  if (fixture === undefined) continue;
-  if ('unproducible' in fixture) {
-    if (isFirstClassAgent(agent)) test(`live output tokens in Chat on ${agent}`, { skip: fixture.unproducible }, () => {});
-    continue;
-  }
-  test(`live output tokens in Chat on ${agent}`, () => {
-    const records = convertedConversation(agent, fixture).map((record) => TraceRecord.parse(record));
-    const { parts } = appendChatRecords(createChatPartsState(), records);
-    assert.ok(parts.some((part) => part.kind === 'turn' && (part.outputTokens ?? 0) > 0), `${agent} carried no output tokens to the turn`);
   });
 }
 

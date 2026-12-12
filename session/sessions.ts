@@ -25,7 +25,7 @@ import { EventEmitter } from "node:events";
 import { execFile } from "../server/child-process-safe.ts";
 import type { PtyDriver, PtySpawn, SessionPty } from "./drivers/pty-driver.ts";
 import { createSessionDriver } from "./drivers/create-driver.ts";
-import type { DriverEvent, InputReadySessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
+import type { DriverEvent, InputReadySessionDriver } from "./drivers/driver.ts";
 import { probeGraphicalSession, stopSessionScope } from "./systemd-user.ts";
 import { readProcessTreeResidentBytes } from "./process-tree-memory.ts";
 import type { SessionAccountHome } from "./core/agent-account-core.ts";
@@ -213,7 +213,6 @@ interface SessionOptions {
   resolveGitCredentialHelper?: ((cwd: string) => Promise<string | null>) | null;
   hostSigningKeys?: HostSigningKeys | null;
   prepareSandbox?: PrepareSandbox | null;
-  driver?: SessionDriverChoice;
 }
 
 interface ClaudeSessionIdEvent {
@@ -269,7 +268,6 @@ class Session extends EventEmitter {
   _recorder: SessionRecorderPort | null;
   _deliveredSecretValues: readonly string[] = [];
   _driver: InputReadySessionDriver;
-  _stoppedReason: string | null;
   _chatOutbox: ChatOutbox;
   _adapter: AgentAdapter;
   _observability: ReturnType<typeof createSessionObservability>;
@@ -431,7 +429,6 @@ class Session extends EventEmitter {
     resolveGitCredentialHelper = null,
     hostSigningKeys = null,
     prepareSandbox = null,
-    driver = { kind: "pty" },
   }: SessionOptions) {
     super();
     const isEphemeral = ephemeral === true;
@@ -447,8 +444,7 @@ class Session extends EventEmitter {
     const resolvedAdapter = adapter || resolveAdapter(agent, { label: `session:${name}` });
     if (!resolvedAdapter) throw new TypeError("default agent adapter is unavailable");
     this._adapter = resolvedAdapter;
-    const requestedAgentId = typeof agent === "string" ? agent.trim() : "";
-    this.agentId = driver.kind !== "pty" && requestedAgentId.length > 0 ? requestedAgentId : this._adapter.id;
+    this.agentId = this._adapter.id;
     this._taskTitle = createSessionTaskTitle({
       customTitle: customTitle || null,
       persistedTitle: taskTitleState,
@@ -481,9 +477,7 @@ class Session extends EventEmitter {
     this._recorder = null;
     this._lastOperatorInputAt = Number.NEGATIVE_INFINITY;
     this._lastOperatorChatAt = Number.NEGATIVE_INFINITY;
-    this._stoppedReason = driver.kind === "stopped" ? driver.reason : null;
-    this.failureReason = this._stoppedReason;
-    this._driver = createSessionDriver(driver, this, { spawn: ptySpawn, replayBufferKB, screenKeeperFactory });
+    this._driver = createSessionDriver(this, { spawn: ptySpawn, replayBufferKB, screenKeeperFactory });
     this._driver.subscribe((event) => this._onDriverEvent(event));
     this._chatOutbox = createChatOutbox({
       canTakeMessage: () => this.hasLivePty && this.isBetweenTurns() && this._isAgentReadyForChat(),
@@ -1756,7 +1750,7 @@ class Session extends EventEmitter {
   }
 
   async _startBody({ fresh = false, resumePrompt = null }: { fresh?: boolean; resumePrompt?: string | null } = {}): Promise<void> {
-    if (this._destroyed || this._stoppedReason !== null) return;
+    if (this._destroyed) return;
     const startGeneration = ++this._startGeneration;
 
     const previousPty = this._liveAgentHandle();

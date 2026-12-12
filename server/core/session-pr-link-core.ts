@@ -72,7 +72,7 @@ function hookPrLink(event: string, payload: Record<string, unknown>, nowMs: numb
 function shouldRefreshHookPrs(event: string, payload: Record<string, unknown>): boolean {
   if (event.toLowerCase() !== PR_LINK_HOOK_EVENT) return false;
   if (typeof payload.tool_name !== 'string' || !PR_REFRESH_SHELL_TOOLS.has(payload.tool_name)) return false;
-  return shouldRefreshAcpToolPrs(payload.tool_input);
+  return shouldRefreshShellToolPrs(payload.tool_input);
 }
 
 function shellCommandOf(toolInput: unknown): string | null {
@@ -82,7 +82,7 @@ function shellCommandOf(toolInput: unknown): string | null {
   return null;
 }
 
-function shouldRefreshAcpToolPrs(toolInput: unknown): boolean {
+function shouldRefreshShellToolPrs(toolInput: unknown): boolean {
   const command = shellCommandOf(toolInput);
   if (command === null) return false;
   return /(?:^|[\s;&|()])(?:git\s+push|gh\s+pr)(?=\s|[;&|)]|$)/.test(command);

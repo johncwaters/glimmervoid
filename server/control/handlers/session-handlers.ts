@@ -920,16 +920,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     console.log(`[control] resume-conversation: id=${live.id} -> ${conversationId || '(cleared)'}`);
   }
 
-  function handleChatStop(msg: ClientMessageOf<'chat-stop'>, ws: ControlSocket): void {
-    const session = findSession(msg);
-    if (!session) {
-      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
-      return;
-    }
-    session.stopFromChat(msg.entryId);
-    replySessionAction(ws, msg, { id: session.id, ok: true });
-  }
-
   function handleKillSession(msg: ClientMessageOf<'kill'>, ws: ControlSocket): void {
     const session = findSession(msg);
     if (!session) {
@@ -970,7 +960,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'set-workspace-repos': handleSetWorkspaceRepos,
     'set-session-title': handleSetSessionTitle,
     'plan-decision': handlePlanDecision,
-    'chat-stop': handleChatStop,
     'switch-session-account': handleSwitchSessionAccount,
     'switch-session-model': handleSwitchSessionModel,
     'link-session-pr': handleLinkSessionPr,
