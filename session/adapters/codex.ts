@@ -119,7 +119,13 @@ async function readTurnRolloutLines(handle: fs.promises.FileHandle, fileSize: nu
 }
 
 function codexRolloutRoots(agentEnv: Record<string, string | undefined>): string[] {
-  const rolloutHomes = [...codexHomes(agentEnv, null), generatedAgentHomePath(CODEX_HOME_PROFILE, agentEnv), generatedAgentHomePath(CODEX_HOME_PROFILE, agentEnv, undefined, true)];
+  const rolloutHomes = [
+    ...codexHomes(agentEnv, null),
+    generatedAgentHomePath(CODEX_HOME_PROFILE, agentEnv),
+    generatedAgentHomePath(CODEX_HOME_PROFILE, agentEnv, undefined, true),
+    sessionAgentHomePath(CODEX_HOME_PROFILE, agentEnv, { isSandboxed: true }),
+    sessionAgentHomePath(CODEX_HOME_PROFILE, agentEnv, { isClean: true, isSandboxed: true }),
+  ];
   return rolloutHomes.map((codexHome) => path.join(codexHome, "sessions"));
 }
 
@@ -541,24 +547,45 @@ function osSandboxArgs({ dangerouslySkipPermissions }: { dangerouslySkipPermissi
 
 const INHERIT_WHOLE_ENVIRONMENT_ARGS = ["-c", 'shell_environment_policy.inherit="all"'];
 const MAX_CODEX_CONFIG_BYTES = 262144;
+const MAX_TOML_NESTING_DEPTH = 32;
 const CMD_UNSAFE_CLI_RE = /[&|<>^%!"'\r\n\x00-\x1f\x7f]/;
+const POSIX_UNSAFE_CLI_RE = /[\r\n\0]/;
 const BARE_TOML_KEY_CHAR_RE = /[A-Za-z0-9_-]/;
-const REQUIRED_INCLUDE_PATTERNS = ["GLIMMERVOID_*", "GIT_CONFIG_*"];
-const REQUIRED_ENV_PROBES = [
+const DYNAMIC_PROTECTED_ENV_KEY_RE = /^(?:GLIMMERVOID_|GIT_CONFIG_)/i;
+const GIT_CONFIG_KEY_ENV_RE = /^GIT_CONFIG_KEY_\d+$/;
+const FORBIDDEN_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const REQUIRED_INCLUDE_PATTERNS = ["PATH", "GLIMMERVOID_*", "GIT_CONFIG_*"];
+const BASE_REQUIRED_ENV_PROBES = [
+  "PATH",
   "GLIMMERVOID_AGENT_URL",
   "GLIMMERVOID_SIGN_URL",
   "GLIMMERVOID_HOOK_URL",
   "GLIMMERVOID_MCP_TOKEN",
+  "GLIMMERVOID_GIT_CREDENTIAL_URL",
+  "GLIMMERVOID_PACK_HOOK_FILES",
+  "GLIMMERVOID_SANE_YOLO_PATH",
   "GIT_CONFIG_COUNT",
   "GIT_CONFIG_KEY_0",
   "GIT_CONFIG_VALUE_0",
   "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_SYSTEM",
+  "GIT_CONFIG_NOSYSTEM",
 ];
 
 interface CodexShellPolicy {
   path?: string;
+  pathKey?: string;
   includeOnly?: string[];
   exclude?: string[];
+  filters?: Record<string, string>;
+  ignoreDefaultExcludes?: boolean;
+}
+
+interface ResolvedCodexShellPolicy {
+  effective: CodexShellPolicy;
+  hasProjectFilterPolicy: boolean;
+  hasProjectIgnoreDefaultExcludesFalse: boolean;
 }
 
 interface ParsedCodexConfig {
@@ -571,6 +598,19 @@ interface TomlCursor {
   index: number;
 }
 
+interface SmallFileRead {
+  text: string;
+  truncated: boolean;
+}
+
+function createNullRecord(): Record<string, unknown> {
+  return Object.create(null) as Record<string, unknown>;
+}
+
+function createNullStringMap(): Record<string, string> {
+  return Object.create(null) as Record<string, string>;
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -579,7 +619,7 @@ function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
-function readSmallRegularFile(filePath: string, allowSymlinks: boolean): string | null {
+function readSmallRegularFile(filePath: string, allowSymlinks: boolean): SmallFileRead | null {
   try {
     const stat = allowSymlinks ? fs.statSync(filePath) : fs.lstatSync(filePath);
     if (!stat.isFile()) return null;
@@ -588,8 +628,9 @@ function readSmallRegularFile(filePath: string, allowSymlinks: boolean): string 
     try {
       const fdStat = fs.fstatSync(fd);
       if (!fdStat.isFile()) return null;
+      const truncated = fdStat.size > MAX_CODEX_CONFIG_BYTES;
       const maxLength = Math.min(fdStat.size, MAX_CODEX_CONFIG_BYTES);
-      if (maxLength === 0) return "";
+      if (maxLength === 0) return { text: "", truncated };
       const buffer = Buffer.alloc(maxLength);
       let offset = 0;
       while (offset < maxLength) {
@@ -597,7 +638,7 @@ function readSmallRegularFile(filePath: string, allowSymlinks: boolean): string 
         if (bytesRead <= 0) break;
         offset += bytesRead;
       }
-      return buffer.subarray(0, offset).toString("utf8");
+      return { text: buffer.subarray(0, offset).toString("utf8"), truncated };
     } finally {
       fs.closeSync(fd);
     }
@@ -635,6 +676,14 @@ function skipWhitespaceAndComments(cursor: TomlCursor): void {
     }
     return;
   }
+}
+
+function consumeLeadingNewline(cursor: TomlCursor): void {
+  if (cursor.text.startsWith("\r\n", cursor.index)) {
+    cursor.index += 2;
+    return;
+  }
+  if (cursor.text[cursor.index] === "\n") cursor.index += 1;
 }
 
 function decodeHexCodePoint(cursor: TomlCursor, digitCount: number): string | null {
@@ -676,10 +725,7 @@ function readBasicString(cursor: TomlCursor, allowMultiline: boolean): string | 
   if (cursor.text[cursor.index] !== '"') return null;
   const isMultiline = allowMultiline && cursor.text.startsWith('"""', cursor.index);
   cursor.index += isMultiline ? 3 : 1;
-  if (isMultiline) {
-    if (cursor.text.startsWith("\r\n", cursor.index)) cursor.index += 2;
-    if (cursor.text[cursor.index] === "\n") cursor.index += 1;
-  }
+  if (isMultiline) consumeLeadingNewline(cursor);
   let output = "";
   while (cursor.index < cursor.text.length) {
     if (isMultiline && cursor.text.startsWith('"""', cursor.index)) {
@@ -715,10 +761,7 @@ function readLiteralString(cursor: TomlCursor, allowMultiline: boolean): string 
   if (cursor.text[cursor.index] !== "'") return null;
   const isMultiline = allowMultiline && cursor.text.startsWith("'''", cursor.index);
   cursor.index += isMultiline ? 3 : 1;
-  if (isMultiline) {
-    if (cursor.text.startsWith("\r\n", cursor.index)) cursor.index += 2;
-    if (cursor.text[cursor.index] === "\n") cursor.index += 1;
-  }
+  if (isMultiline) consumeLeadingNewline(cursor);
   const start = cursor.index;
   while (cursor.index < cursor.text.length) {
     if (isMultiline && cursor.text.startsWith("'''", cursor.index)) {
@@ -772,12 +815,13 @@ function readDottedKey(cursor: TomlCursor): string[] | null {
 }
 
 function assignNestedKey(target: Record<string, unknown>, segments: readonly string[], value: unknown): void {
+  if (segments.some((segment) => FORBIDDEN_OBJECT_KEYS.has(segment))) return;
   let current: Record<string, unknown> = target;
   for (let i = 0; i < segments.length - 1; i += 1) {
     const key = segments[i];
-    const existing = current[key];
+    const existing = Object.hasOwn(current, key) ? current[key] : undefined;
     if (!isPlainRecord(existing)) {
-      const child: Record<string, unknown> = {};
+      const child = createNullRecord();
       current[key] = child;
       current = child;
       continue;
@@ -787,7 +831,8 @@ function assignNestedKey(target: Record<string, unknown>, segments: readonly str
   current[segments[segments.length - 1]] = value;
 }
 
-function readTomlArray(cursor: TomlCursor): unknown[] | null {
+function readTomlArray(cursor: TomlCursor, depth: number): unknown[] | null {
+  if (depth > MAX_TOML_NESTING_DEPTH) return null;
   cursor.index += 1;
   const items: unknown[] = [];
   for (;;) {
@@ -797,7 +842,7 @@ function readTomlArray(cursor: TomlCursor): unknown[] | null {
       cursor.index += 1;
       return items;
     }
-    const item = readTomlValue(cursor);
+    const item = readTomlValue(cursor, depth + 1);
     if (item === undefined) return null;
     items.push(item);
     skipWhitespaceAndComments(cursor);
@@ -813,9 +858,10 @@ function readTomlArray(cursor: TomlCursor): unknown[] | null {
   }
 }
 
-function readInlineTable(cursor: TomlCursor): Record<string, unknown> | null {
+function readInlineTable(cursor: TomlCursor, depth: number): Record<string, unknown> | null {
+  if (depth > MAX_TOML_NESTING_DEPTH) return null;
   cursor.index += 1;
-  const table: Record<string, unknown> = {};
+  const table = createNullRecord();
   for (;;) {
     skipWhitespaceAndComments(cursor);
     if (cursor.index >= cursor.text.length) return null;
@@ -828,7 +874,7 @@ function readInlineTable(cursor: TomlCursor): Record<string, unknown> | null {
     if (keyPath === null || cursor.text[cursor.index] !== "=") return null;
     cursor.index += 1;
     skipInlineWhitespace(cursor);
-    const value = readTomlValue(cursor);
+    const value = readTomlValue(cursor, depth + 1);
     if (value === undefined) return null;
     assignNestedKey(table, keyPath, value);
     skipWhitespaceAndComments(cursor);
@@ -844,14 +890,15 @@ function readInlineTable(cursor: TomlCursor): Record<string, unknown> | null {
   }
 }
 
-function readTomlValue(cursor: TomlCursor): unknown {
+function readTomlValue(cursor: TomlCursor, depth = 0): unknown {
+  if (depth > MAX_TOML_NESTING_DEPTH) return undefined;
   skipInlineWhitespace(cursor);
   if (cursor.index >= cursor.text.length) return undefined;
   const ch = cursor.text[cursor.index];
   if (ch === '"') return readBasicString(cursor, true) ?? undefined;
   if (ch === "'") return readLiteralString(cursor, true) ?? undefined;
-  if (ch === "[") return readTomlArray(cursor) ?? undefined;
-  if (ch === "{") return readInlineTable(cursor) ?? undefined;
+  if (ch === "[") return readTomlArray(cursor, depth + 1) ?? undefined;
+  if (ch === "{") return readInlineTable(cursor, depth + 1) ?? undefined;
   const start = cursor.index;
   while (cursor.index < cursor.text.length) {
     const tokenChar = cursor.text[cursor.index];
@@ -865,21 +912,39 @@ function readTomlValue(cursor: TomlCursor): unknown {
   return raw;
 }
 
-function applyConfigValue(parsed: ParsedCodexConfig, fullPath: readonly string[], value: unknown): void {
+function assignFilterEntry(policy: CodexShellPolicy, pattern: string, action: unknown): void {
+  if (typeof action !== "string" || FORBIDDEN_OBJECT_KEYS.has(pattern)) return;
+  const normalizedAction = action.toLowerCase();
+  if (normalizedAction !== "include" && normalizedAction !== "exclude") return;
+  if (!policy.filters) policy.filters = createNullStringMap();
+  policy.filters[pattern] = normalizedAction;
+}
+
+function applyConfigValue(parsed: ParsedCodexConfig, fullPath: readonly string[], value: unknown, foldCase: boolean): void {
   if (fullPath.length === 0) return;
   if (fullPath[0] === "shell_environment_policy") {
     if (fullPath.length === 1 && isPlainRecord(value)) {
       for (const [key, entry] of Object.entries(value)) {
-        applyConfigValue(parsed, ["shell_environment_policy", key], entry);
+        applyConfigValue(parsed, ["shell_environment_policy", key], entry, foldCase);
       }
       return;
     }
     if (fullPath.length === 2 && fullPath[1] === "set" && isPlainRecord(value)) {
-      if (typeof value.PATH === "string") parsed.shellPolicy.path = value.PATH;
+      for (const [key, entry] of Object.entries(value)) {
+        if (typeof entry !== "string") continue;
+        if (key === "PATH" || (foldCase && key.toLowerCase() === "path")) {
+          parsed.shellPolicy.path = entry;
+          parsed.shellPolicy.pathKey = key;
+        }
+      }
       return;
     }
-    if (fullPath.length === 3 && fullPath[1] === "set" && fullPath[2] === "PATH" && typeof value === "string") {
-      parsed.shellPolicy.path = value;
+    if (fullPath.length === 3 && fullPath[1] === "set" && typeof value === "string") {
+      const key = fullPath[2];
+      if (key === "PATH" || (foldCase && key.toLowerCase() === "path")) {
+        parsed.shellPolicy.path = value;
+        parsed.shellPolicy.pathKey = key;
+      }
       return;
     }
     if (fullPath.length === 2 && fullPath[1] === "include_only" && isStringList(value)) {
@@ -890,17 +955,31 @@ function applyConfigValue(parsed: ParsedCodexConfig, fullPath: readonly string[]
       parsed.shellPolicy.exclude = value;
       return;
     }
+    if (fullPath.length === 2 && fullPath[1] === "filters" && isPlainRecord(value)) {
+      for (const [pattern, action] of Object.entries(value)) assignFilterEntry(parsed.shellPolicy, pattern, action);
+      return;
+    }
+    if (fullPath.length === 3 && fullPath[1] === "filters") {
+      assignFilterEntry(parsed.shellPolicy, fullPath[2], value);
+      return;
+    }
+    if (fullPath.length === 2 && fullPath[1] === "ignore_default_excludes" && typeof value === "boolean") {
+      parsed.shellPolicy.ignoreDefaultExcludes = value;
+      return;
+    }
     return;
   }
   if (fullPath[0] !== "projects") return;
   if (fullPath.length === 1 && isPlainRecord(value)) {
     for (const [folder, entry] of Object.entries(value)) {
-      applyConfigValue(parsed, ["projects", folder], entry);
+      applyConfigValue(parsed, ["projects", folder], entry, foldCase);
     }
     return;
   }
   if (fullPath.length === 2 && isPlainRecord(value)) {
-    if (typeof value.trust_level === "string") parsed.projectTrustByFolder.set(fullPath[1], value.trust_level);
+    if (Object.hasOwn(value, "trust_level") && typeof value.trust_level === "string") {
+      parsed.projectTrustByFolder.set(fullPath[1], value.trust_level);
+    }
     return;
   }
   if (fullPath.length === 3 && fullPath[2] === "trust_level" && typeof value === "string") {
@@ -908,7 +987,7 @@ function applyConfigValue(parsed: ParsedCodexConfig, fullPath: readonly string[]
   }
 }
 
-function parseCodexConfig(configText: string): ParsedCodexConfig {
+function parseCodexConfig(configText: string, foldCase: boolean): ParsedCodexConfig {
   const parsed: ParsedCodexConfig = { shellPolicy: {}, projectTrustByFolder: new Map() };
   const cursor: TomlCursor = { text: configText, index: 0 };
   let currentTable: string[] = [];
@@ -935,8 +1014,8 @@ function parseCodexConfig(configText: string): ParsedCodexConfig {
       continue;
     }
     cursor.index += 1;
-    const value = readTomlValue(cursor);
-    if (value !== undefined) applyConfigValue(parsed, [...currentTable, ...keyPath], value);
+    const value = readTomlValue(cursor, 0);
+    if (value !== undefined) applyConfigValue(parsed, [...currentTable, ...keyPath], value, foldCase);
     skipToLineEnd(cursor);
   }
   return parsed;
@@ -978,7 +1057,7 @@ function buildTrustLookup(projectTrustByFolder: ReadonlyMap<string, string>, fol
   return lookup;
 }
 
-function isProjectMarkedUntrusted(
+function isProjectTrusted(
   projectDirs: readonly string[],
   trustLookup: ReadonlyMap<string, string>,
   foldCase: boolean,
@@ -987,43 +1066,93 @@ function isProjectMarkedUntrusted(
     const directory = projectDirs[i];
     const trustLevel = trustLookup.get(comparableFolderKey(directory, foldCase))
       ?? trustLookup.get(comparableFolderKey(canonicalizePath(directory), foldCase));
-    if (trustLevel !== undefined) return trustLevel !== "trusted";
+    if (trustLevel !== undefined) return trustLevel === "trusted";
   }
   return false;
+}
+
+function isRealSubdirectory(codexDir: string): boolean {
+  try {
+    return fs.lstatSync(codexDir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function mergeProjectShellPolicy(target: CodexShellPolicy, layer: CodexShellPolicy): void {
+  if (layer.path !== undefined) {
+    target.path = layer.path;
+    target.pathKey = layer.pathKey;
+  }
+  if (layer.ignoreDefaultExcludes !== undefined) target.ignoreDefaultExcludes = layer.ignoreDefaultExcludes;
+  if (layer.filters !== undefined) {
+    target.filters = Object.assign(createNullStringMap(), target.filters, layer.filters);
+    target.includeOnly = undefined;
+    target.exclude = undefined;
+  }
+  if (layer.includeOnly !== undefined) {
+    target.includeOnly = layer.includeOnly;
+    target.filters = undefined;
+  }
+  if (layer.exclude !== undefined) {
+    target.exclude = layer.exclude;
+    target.filters = undefined;
+  }
 }
 
 function resolveEffectiveShellPolicy(
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
   foldCase: boolean,
-): CodexShellPolicy {
-  const codexHomeOverride = typeof env.CODEX_HOME === "string" ? env.CODEX_HOME.trim() : "";
-  const activeCodexHome = codexHomeOverride ? path.resolve(codexHomeOverride) : path.join(os.homedir(), ".codex");
-  const userConfigText = readSmallRegularFile(path.join(activeCodexHome, "config.toml"), true);
-  const userConfig = userConfigText === null ? { shellPolicy: {}, projectTrustByFolder: new Map<string, string>() } : parseCodexConfig(userConfigText);
-  const effective: CodexShellPolicy = { ...userConfig.shellPolicy };
-  const projectDirs = projectConfigDirs(cwd);
-  const trustLookup = buildTrustLookup(userConfig.projectTrustByFolder, foldCase);
-  if (isProjectMarkedUntrusted(projectDirs, trustLookup, foldCase)) return effective;
+): ResolvedCodexShellPolicy {
+  try {
+    const codexHomeOverride = typeof env.CODEX_HOME === "string" ? env.CODEX_HOME.trim() : "";
+    const activeCodexHome = codexHomeOverride ? path.resolve(codexHomeOverride) : path.join(os.homedir(), ".codex");
+    const userConfigRead = readSmallRegularFile(path.join(activeCodexHome, "config.toml"), true);
+    const userConfig = userConfigRead === null
+      ? { shellPolicy: {}, projectTrustByFolder: new Map<string, string>() }
+      : parseCodexConfig(userConfigRead.text, foldCase);
+    const effective: CodexShellPolicy = { ...userConfig.shellPolicy };
+    if (userConfigRead === null || userConfigRead.truncated) {
+      return { effective, hasProjectFilterPolicy: false, hasProjectIgnoreDefaultExcludesFalse: false };
+    }
+    const projectDirs = projectConfigDirs(cwd);
+    const trustLookup = buildTrustLookup(userConfig.projectTrustByFolder, foldCase);
+    if (!isProjectTrusted(projectDirs, trustLookup, foldCase)) {
+      return { effective, hasProjectFilterPolicy: false, hasProjectIgnoreDefaultExcludesFalse: false };
+    }
 
-  const excludedUserDirs = new Set<string>();
-  for (const folder of userConfigFolders({ ...env })) {
-    excludedUserDirs.add(comparableFolderKey(folder, foldCase));
-    excludedUserDirs.add(comparableFolderKey(canonicalizePath(folder), foldCase));
-  }
+    const excludedUserDirs = new Set<string>();
+    for (const folder of userConfigFolders({ ...env })) {
+      excludedUserDirs.add(comparableFolderKey(folder, foldCase));
+      excludedUserDirs.add(comparableFolderKey(canonicalizePath(folder), foldCase));
+    }
 
-  for (const directory of projectDirs) {
-    const codexDir = path.join(directory, ".codex");
-    if (excludedUserDirs.has(comparableFolderKey(codexDir, foldCase))) continue;
-    if (excludedUserDirs.has(comparableFolderKey(canonicalizePath(codexDir), foldCase))) continue;
-    const projectConfigText = readSmallRegularFile(path.join(codexDir, "config.toml"), false);
-    if (projectConfigText === null) continue;
-    const projectPolicy = parseCodexConfig(projectConfigText).shellPolicy;
-    if (projectPolicy.path !== undefined) effective.path = projectPolicy.path;
-    if (projectPolicy.includeOnly !== undefined) effective.includeOnly = projectPolicy.includeOnly;
-    if (projectPolicy.exclude !== undefined) effective.exclude = projectPolicy.exclude;
+    const projectMerged: CodexShellPolicy = {};
+    for (const directory of projectDirs) {
+      const codexDir = path.join(directory, ".codex");
+      if (excludedUserDirs.has(comparableFolderKey(codexDir, foldCase))) continue;
+      if (excludedUserDirs.has(comparableFolderKey(canonicalizePath(codexDir), foldCase))) continue;
+      if (!isRealSubdirectory(codexDir)) continue;
+      const configPath = path.join(codexDir, "config.toml");
+      if (!isPathInside(canonicalizePath(directory), canonicalizePath(configPath), { foldCase })) continue;
+      const projectConfigRead = readSmallRegularFile(configPath, false);
+      if (projectConfigRead === null) continue;
+      const projectPolicy = parseCodexConfig(projectConfigRead.text, foldCase).shellPolicy;
+      mergeProjectShellPolicy(effective, projectPolicy);
+      mergeProjectShellPolicy(projectMerged, projectPolicy);
+    }
+    const hasProjectFilterPolicy = projectMerged.filters !== undefined
+      || projectMerged.includeOnly !== undefined
+      || projectMerged.exclude !== undefined;
+    return {
+      effective,
+      hasProjectFilterPolicy,
+      hasProjectIgnoreDefaultExcludesFalse: projectMerged.ignoreDefaultExcludes === false,
+    };
+  } catch {
+    return { effective: {}, hasProjectFilterPolicy: false, hasProjectIgnoreDefaultExcludesFalse: false };
   }
-  return effective;
 }
 
 function containsGlimmervoidExecutable(directory: string, isWindows: boolean): boolean {
@@ -1042,13 +1171,14 @@ function collectGlimmervoidPathDirs(
   shellPath: string | null,
   prependPathDirs: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
-  foldCase: boolean,
+  isWindows: boolean,
+  delimiter: string,
 ): string[] {
   const seen = new Set<string>();
   const collected: string[] = [];
   const addDirectory = (directory: string): void => {
     if (!directory) return;
-    const key = comparableFolderKey(directory, foldCase);
+    const key = comparableFolderKey(directory, isWindows);
     if (seen.has(key)) return;
     seen.add(key);
     collected.push(directory);
@@ -1058,13 +1188,13 @@ function collectGlimmervoidPathDirs(
 
   const activeGlimmervoidHome = glimmervoidHomeDir(os.homedir(), env);
   const defaultGlimmervoidHome = glimmervoidHomeDir(os.homedir(), {});
-  const shellEntries = shellPath.split(path.delimiter).filter(Boolean);
+  const shellEntries = shellPath.split(delimiter).filter(Boolean);
   for (const entry of shellEntries) {
-    if (isPathInside(activeGlimmervoidHome, entry, { foldCase }) || isPathInside(defaultGlimmervoidHome, entry, { foldCase })) {
+    if (isPathInside(activeGlimmervoidHome, entry, { foldCase: isWindows }) || isPathInside(defaultGlimmervoidHome, entry, { foldCase: isWindows })) {
       addDirectory(entry);
     }
   }
-  const executableDir = shellEntries.find((entry) => containsGlimmervoidExecutable(entry, foldCase));
+  const executableDir = shellEntries.find((entry) => containsGlimmervoidExecutable(entry, isWindows));
   if (executableDir) addDirectory(executableDir);
   return collected;
 }
@@ -1102,19 +1232,87 @@ function matchesCodexEnvPattern(pattern: string, name: string): boolean {
   return patternIndex === loweredPattern.length;
 }
 
-function safeTomlCliString(value: string): string | null {
-  if (CMD_UNSAFE_CLI_RE.test(value)) return null;
-  return `'${value}'`;
+function encodeCliString(value: string, isWindows: boolean): string | null {
+  if (isWindows) {
+    if (CMD_UNSAFE_CLI_RE.test(value)) return null;
+    return `'${value}'`;
+  }
+  if (POSIX_UNSAFE_CLI_RE.test(value)) return null;
+  if (!CMD_UNSAFE_CLI_RE.test(value)) return `'${value}'`;
+  return JSON.stringify(value);
 }
 
-function encodeCliStringArray(values: readonly string[]): string | null {
+function encodeCliStringArray(values: readonly string[], isWindows: boolean): string {
   const encoded: string[] = [];
   for (const value of values) {
-    const literal = safeTomlCliString(value);
-    if (literal === null) return null;
-    encoded.push(literal);
+    const literal = encodeCliString(value, isWindows);
+    if (literal !== null) encoded.push(literal);
   }
   return `[${encoded.join(",")}]`;
+}
+
+function collectRequiredEnvProbes(
+  effectiveEnv: Readonly<Record<string, string | undefined>>,
+  injectedEnvKeys: readonly string[],
+): string[] {
+  const probes = new Set<string>(BASE_REQUIRED_ENV_PROBES);
+  for (const key of injectedEnvKeys) probes.add(key);
+  for (const key of Object.keys(effectiveEnv)) {
+    if (DYNAMIC_PROTECTED_ENV_KEY_RE.test(key)) probes.add(key);
+  }
+  return [...probes];
+}
+
+function filterSafePathEntries(rawPath: string, delimiter: string, isWindows: boolean): string[] {
+  const entries = rawPath.split(delimiter).filter(Boolean);
+  if (!isWindows) return entries.filter((entry) => !POSIX_UNSAFE_CLI_RE.test(entry));
+  return entries.filter((entry) => !CMD_UNSAFE_CLI_RE.test(entry));
+}
+
+function appendProjectFilterOverrides(
+  args: string[],
+  effectivePolicy: CodexShellPolicy,
+  requiredProbes: readonly string[],
+  isWindows: boolean,
+): void {
+  if (effectivePolicy.filters !== undefined) {
+    const includePatterns: string[] = [];
+    const excludePatterns: string[] = [];
+    for (const [pattern, action] of Object.entries(effectivePolicy.filters)) {
+      if (action === "include") includePatterns.push(pattern);
+      if (action === "exclude") excludePatterns.push(pattern);
+    }
+    const missingRequired = includePatterns.length > 0
+      ? REQUIRED_INCLUDE_PATTERNS.filter((required) => !includePatterns.some((pattern) => pattern.toUpperCase() === required))
+      : [];
+    const remainingExcludes = excludePatterns.filter(
+      (pattern) => !requiredProbes.some((probe) => matchesCodexEnvPattern(pattern, probe)),
+    );
+    if (missingRequired.length === 0 && remainingExcludes.length === excludePatterns.length) return;
+    if (includePatterns.length > 0) {
+      args.push("-c", `shell_environment_policy.include_only=${encodeCliStringArray([...includePatterns, ...missingRequired], isWindows)}`);
+    }
+    args.push("-c", `shell_environment_policy.exclude=${encodeCliStringArray(remainingExcludes, isWindows)}`);
+    return;
+  }
+
+  if (effectivePolicy.includeOnly !== undefined && effectivePolicy.includeOnly.length > 0) {
+    const missingRequired = REQUIRED_INCLUDE_PATTERNS.filter(
+      (required) => !effectivePolicy.includeOnly?.some((pattern) => pattern.toUpperCase() === required),
+    );
+    if (missingRequired.length > 0) {
+      args.push("-c", `shell_environment_policy.include_only=${encodeCliStringArray([...effectivePolicy.includeOnly, ...missingRequired], isWindows)}`);
+    }
+  }
+
+  if (effectivePolicy.exclude !== undefined) {
+    const remainingExcludes = effectivePolicy.exclude.filter(
+      (pattern) => !requiredProbes.some((probe) => matchesCodexEnvPattern(pattern, probe)),
+    );
+    if (remainingExcludes.length < effectivePolicy.exclude.length) {
+      args.push("-c", `shell_environment_policy.exclude=${encodeCliStringArray(remainingExcludes, isWindows)}`);
+    }
+  }
 }
 
 function shellEnvironmentArgs({
@@ -1122,46 +1320,46 @@ function shellEnvironmentArgs({
   shellPath,
   prependPathDirs,
   shellEnv,
+  injectedEnvKeys,
+  platform,
 }: {
   cwd: string | null;
   shellPath: string | null;
   prependPathDirs: readonly string[];
   shellEnv: Readonly<Record<string, string | undefined>> | null;
+  injectedEnvKeys: readonly string[];
+  platform: NodeJS.Platform;
 }): string[] {
   const args = [...INHERIT_WHOLE_ENVIRONMENT_ARGS];
   if (!cwd) return args;
   const effectiveEnv = shellEnv ?? process.env;
-  const foldCase = process.platform === "win32";
-  const effectivePolicy = resolveEffectiveShellPolicy(cwd, effectiveEnv, foldCase);
+  const isWindows = platform === "win32";
+  const delimiter = isWindows ? ";" : ":";
+  const resolved = resolveEffectiveShellPolicy(cwd, effectiveEnv, isWindows);
+  const effectivePolicy = resolved.effective;
 
   if (effectivePolicy.path !== undefined) {
-    const glimmervoidDirs = collectGlimmervoidPathDirs(shellPath, prependPathDirs, effectiveEnv, foldCase);
-    if (glimmervoidDirs.length > 0) {
-      const mergedPath = effectivePolicy.path.length > 0
-        ? [...glimmervoidDirs, effectivePolicy.path].join(path.delimiter)
-        : glimmervoidDirs.join(path.delimiter);
-      const encodedPath = safeTomlCliString(mergedPath);
-      if (encodedPath !== null) args.push("-c", `shell_environment_policy.set.PATH=${encodedPath}`);
+    const glimmervoidDirs = collectGlimmervoidPathDirs(shellPath, prependPathDirs, effectiveEnv, isWindows, delimiter);
+    const safeGlimmervoidDirs = glimmervoidDirs.filter((entry) => encodeCliString(entry, isWindows) !== null);
+    if (safeGlimmervoidDirs.length > 0) {
+      const safeProjectEntries = filterSafePathEntries(effectivePolicy.path, delimiter, isWindows);
+      const mergedPath = [...safeGlimmervoidDirs, ...safeProjectEntries].join(delimiter);
+      const encodedPath = encodeCliString(mergedPath, isWindows);
+      const pathKey = effectivePolicy.pathKey ?? "PATH";
+      if (encodedPath !== null) args.push("-c", `shell_environment_policy.set.${pathKey}=${encodedPath}`);
     }
   }
 
-  if (effectivePolicy.includeOnly !== undefined) {
-    const missingRequired = REQUIRED_INCLUDE_PATTERNS.filter(
-      (required) => !effectivePolicy.includeOnly?.some((pattern) => pattern.toUpperCase() === required),
-    );
-    if (missingRequired.length > 0) {
-      const encodedIncludeOnly = encodeCliStringArray([...effectivePolicy.includeOnly, ...missingRequired]);
-      if (encodedIncludeOnly !== null) args.push("-c", `shell_environment_policy.include_only=${encodedIncludeOnly}`);
-    }
+  if (resolved.hasProjectFilterPolicy) {
+    const requiredProbes = collectRequiredEnvProbes(effectiveEnv, injectedEnvKeys);
+    appendProjectFilterOverrides(args, effectivePolicy, requiredProbes, isWindows);
   }
 
-  if (effectivePolicy.exclude !== undefined) {
-    const remainingExcludes = effectivePolicy.exclude.filter(
-      (pattern) => !REQUIRED_ENV_PROBES.some((probe) => matchesCodexEnvPattern(pattern, probe)),
-    );
-    if (remainingExcludes.length < effectivePolicy.exclude.length) {
-      const encodedExcludes = encodeCliStringArray(remainingExcludes);
-      if (encodedExcludes !== null) args.push("-c", `shell_environment_policy.exclude=${encodedExcludes}`);
+  if (resolved.hasProjectIgnoreDefaultExcludesFalse) {
+    for (const [key, value] of Object.entries(effectiveEnv)) {
+      if (!GIT_CONFIG_KEY_ENV_RE.test(key) || typeof value !== "string" || !value) continue;
+      const encodedKeyName = encodeCliString(value, isWindows);
+      if (encodedKeyName !== null) args.push("-c", `shell_environment_policy.set.${key}=${encodedKeyName}`);
     }
   }
 
@@ -1175,10 +1373,12 @@ function buildArgs({
   shellPath = null,
   prependPathDirs = [],
   shellEnv = null,
+  injectedEnvKeys = [],
+  platform = process.platform,
   extraArgs = [],
   initialPrompt = null,
 }: AgentArgsOptions = {}): string[] {
-  const args = [...UPDATE_CHECK_ARGS, ...shellEnvironmentArgs({ cwd, shellPath, prependPathDirs, shellEnv })];
+  const args = [...UPDATE_CHECK_ARGS, ...shellEnvironmentArgs({ cwd, shellPath, prependPathDirs, shellEnv, injectedEnvKeys, platform })];
   if (resumeSessionId) args.push("resume", resumeSessionId);
   if (resumeSessionId && cwd) args.push("-C", cwd);
   if (dangerouslySkipPermissions) args.push(...SKIP_PERMISSIONS_ARGS);

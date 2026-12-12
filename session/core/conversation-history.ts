@@ -7,6 +7,7 @@ interface TranscriptFsApi {
   closeSync: (fd: number) => void;
   readdirSync: (path: string) => string[];
   statSync: (path: string) => { isFile: () => boolean; mtimeMs: number };
+  realpathSync?: (path: string) => string;
 }
 
 type GitRunner = (args: string[], cwd: string) => Promise<string | Buffer>;
@@ -205,9 +206,36 @@ function comparableDirectoryPath(directory: string): string {
   return path.sep === '\\' ? resolvedDirectory.toLowerCase() : resolvedDirectory;
 }
 
+function canonicalDirectoryKey(directory: string, fsMod: TranscriptFsApi): string {
+  if (typeof fsMod.realpathSync !== 'function') return comparableDirectoryPath(directory);
+  try {
+    return comparableDirectoryPath(fsMod.realpathSync(directory));
+  } catch {
+    return comparableDirectoryPath(directory);
+  }
+}
+
+function sanitizeGitOriginUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      parsed.password = '';
+      if (parsed.protocol !== 'ssh:' || parsed.username !== 'git') parsed.username = '';
+      return parsed.toString().replace(/\/$/, '');
+    } catch {
+      return trimmed;
+    }
+  }
+  const scpMatch = /^([^@:/]+)@([^:]+:.+)$/.exec(trimmed);
+  if (scpMatch && scpMatch[1] !== 'git') return scpMatch[2];
+  return trimmed;
+}
+
 async function readOriginUrl(repoPath: string, git: GitRunner): Promise<string | null> {
   try {
-    const url = String(await git(['remote', 'get-url', 'origin'], repoPath)).trim();
+    const url = sanitizeGitOriginUrl(String(await git(['remote', 'get-url', 'origin'], repoPath)));
     return url || null;
   } catch {
     return null;
@@ -223,8 +251,13 @@ function readNames(directory: string, fsMod: TranscriptFsApi): string[] {
 }
 
 function newestRollouts(rolloutRoots: readonly string[], fsMod: TranscriptFsApi): { rolloutPath: string; mtime: number }[] {
+  const seenRoots = new Set<string>();
+  const seenRollouts = new Set<string>();
   const rollouts: { rolloutPath: string; mtime: number }[] = [];
-  for (const root of new Set(rolloutRoots)) {
+  for (const root of rolloutRoots) {
+    const rootKey = canonicalDirectoryKey(root, fsMod);
+    if (seenRoots.has(rootKey)) continue;
+    seenRoots.add(rootKey);
     for (const year of readNames(root, fsMod)) {
       for (const month of readNames(path.join(root, year), fsMod)) {
         for (const day of readNames(path.join(root, year, month), fsMod)) {
@@ -232,9 +265,13 @@ function newestRollouts(rolloutRoots: readonly string[], fsMod: TranscriptFsApi)
           for (const name of readNames(folder, fsMod)) {
             if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue;
             const rolloutPath = path.join(folder, name);
+            const rolloutKey = canonicalDirectoryKey(rolloutPath, fsMod);
+            if (seenRollouts.has(rolloutKey)) continue;
             let stat: { isFile: () => boolean; mtimeMs: number };
             try { stat = fsMod.statSync(rolloutPath); } catch { continue; }
-            if (stat.isFile()) rollouts.push({ rolloutPath, mtime: stat.mtimeMs });
+            if (!stat.isFile()) continue;
+            seenRollouts.add(rolloutKey);
+            rollouts.push({ rolloutPath, mtime: stat.mtimeMs });
           }
         }
       }
@@ -300,7 +337,8 @@ async function listCodexRepoConversations({
     let meta: CodexSessionMeta | null;
     try { meta = codexSessionMetaOf(readHeadLines(rolloutPath, fsMod, CODEX_SESSION_META_MAX_BYTES)[0]); } catch { continue; }
     if (!meta || conversationsById.has(meta.id)) continue;
-    const isThisRepo = (originUrl !== null && meta.repositoryUrl === originUrl) || liveWorktreePaths.has(comparableDirectoryPath(meta.cwd));
+    const metaOriginUrl = meta.repositoryUrl ? sanitizeGitOriginUrl(meta.repositoryUrl) : null;
+    const isThisRepo = (originUrl !== null && metaOriginUrl === originUrl) || liveWorktreePaths.has(comparableDirectoryPath(meta.cwd));
     if (!isThisRepo) continue;
     const title = readCodexTitle(rolloutPath, fsMod);
     conversationsById.set(meta.id, {

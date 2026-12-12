@@ -215,6 +215,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       shellPath: pathEnvKey ? (env[pathEnvKey] ?? null) : null,
       prependPathDirs: port.prependPathDirs(),
       shellEnv: env,
+      injectedEnvKeys: Object.keys(injectedEnv),
       extraArgs: [...port.extraArgs(), ...launchArgs, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
       initialPrompt: launchPrompt,
     });

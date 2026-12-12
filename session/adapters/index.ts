@@ -151,6 +151,8 @@ interface AgentArgsOptions {
   shellPath?: string | null;
   prependPathDirs?: readonly string[];
   shellEnv?: Readonly<Record<string, string | undefined>> | null;
+  injectedEnvKeys?: readonly string[];
+  platform?: NodeJS.Platform;
   extraArgs?: string[];
   initialPrompt?: string | null;
 }

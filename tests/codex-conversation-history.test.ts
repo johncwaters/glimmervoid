@@ -28,12 +28,20 @@ test('a codex card lists its repo conversations by last use, including one from 
     const repoPath = path.join(directory, 'app');
     fs.mkdirSync(repoPath);
     const rolloutRoot = path.join(directory, 'sessions');
+    const linkedRolloutRoot = path.join(directory, 'linked-sessions');
     writeRollout(rolloutRoot, '2026/11/01', 'thread-resumed-today', path.join(directory, 'app-removed-worktree'), ORIGIN_URL, 'ship the teaser', new Date('2026-12-12T09:00:00Z'));
     writeRollout(rolloutRoot, '2026/12/11', 'thread-idle', repoPath, '', 'fix the login', new Date('2026-12-11T09:00:00Z'));
     writeRollout(rolloutRoot, '2026/12/12', 'thread-other-repo', path.join(directory, 'other'), 'https://example.com/acme/other.git', 'unrelated', new Date('2026-12-12T10:00:00Z'));
-    const git = async (args: string[]) => (args[0] === 'remote' ? `${ORIGIN_URL}\n` : `worktree ${repoPath}\n`);
+    fs.symlinkSync(rolloutRoot, linkedRolloutRoot);
+    const git = async (args: string[]) => (args[0] === 'remote' ? 'https://user:secret-token@example.com/acme/app.git\n' : `worktree ${repoPath}\n`);
 
-    const conversations = await listCodexRepoConversations({ repoPath, rolloutRoots: [rolloutRoot], git, fsMod: fs });
+    const conversations = await listCodexRepoConversations({
+      repoPath,
+      rolloutRoots: [rolloutRoot, linkedRolloutRoot],
+      git,
+      fsMod: fs,
+      maxRolloutsRead: 3,
+    });
 
     assert.deepEqual(conversations.map(({ id, title }) => [id, title]), [['thread-resumed-today', 'ship the teaser'], ['thread-idle', 'fix the login']]);
   } finally {
