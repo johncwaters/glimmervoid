@@ -60,6 +60,7 @@ const SESSION = {
   taskTitleIsCustom: false,
   dangerouslySkipPermissions: true,
   saneYolo: true,
+  snoozeCause: null,
   ephemeral: false,
   attentionOwner: 'operator',
   isWorktree: true, isWorkspace: false,

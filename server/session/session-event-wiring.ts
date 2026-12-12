@@ -9,7 +9,7 @@ import { isPlanGateEnabled } from '../../session/core/plan-gate-core.ts';
 import type { ClaudeSessionIdEvent, Session } from '../../session/sessions.ts';
 import type { LateFinish } from '../../session/core/agent-tracker.ts';
 import { SHELL_AGENT_ID, type PersistedTaskTitle } from '../../shared/contracts/config.ts';
-import type { UnseenOutcome, UsageLimit } from '../../shared/contracts/session.ts';
+import type { SnoozeCause, UnseenOutcome, UsageLimit } from '../../shared/contracts/session.ts';
 import type { InstallDetail, InstallFailureKind, SessionStatusFields } from '../../shared/contracts/control-messages.ts';
 import type { SessionPrLinks } from '../../shared/contracts/my-prs.ts';
 import { AGENT_ATTENTION_NOTE_SEPARATOR, ATTENTION_NOTE_NOTIFY_CATEGORY } from '../../shared/contracts/session.ts';
@@ -185,9 +185,15 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     let lastPersistedWasWorking: boolean | null = null;
     let isTurnWorking: boolean | null = null;
     let spawnedAtMs: number | null = null;
+    let lastPersistedSnoozeCause = session.snoozeCause;
     const persistProjectField = (field: string, value: unknown) => {
       void Promise.resolve(persistSessionField(dependencies.configStore, dependencies.config, session.id, field, value))
         .catch((error: unknown) => dependencies.logger.warn(`[config] Failed to persist ${field}: ${errorMessage(error)}`));
+    };
+    const persistSnoozeCause = () => {
+      if (session.snoozeCause === lastPersistedSnoozeCause) return;
+      lastPersistedSnoozeCause = session.snoozeCause;
+      persistProjectField('snoozeCause', session.snoozeCause);
     };
     const captureSessionEnded = (exitKind: SessionExitKind) => {
       if (spawnedAtMs === null) return;
@@ -321,7 +327,9 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
         skipPerms: session.dangerouslySkipPermissions,
         saneYolo: session.saneYolo,
         ...(session.failureReason === null ? {} : { failureReason: session.failureReason }),
+        snoozeCause: session.snoozeCause,
       });
+      persistSnoozeCause();
 
       const nextWasActive = decideWasActiveFlip(to, event, session.pendingRestart);
       if (nextWasActive !== null && nextWasActive !== lastPersistedWasActive) {
@@ -415,6 +423,10 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       persistWasWorking();
       dependencies.telegramChannel.recheck(session.id);
       noteStatus({ activeAgents: payload.activeAgents, awaitingBackgroundTasks: payload.awaitingBackgroundTasks });
+    });
+    session.on('snooze-cause-change', ({ snoozeCause }: { snoozeCause: SnoozeCause | null }) => {
+      persistSnoozeCause();
+      noteStatus({ snoozeCause });
     });
     session.on('stopping-change', ({ isStopping }: { isStopping: boolean }) => noteStatus({ isStopping }));
     session.on('wakeup-change', persistWasWorking);

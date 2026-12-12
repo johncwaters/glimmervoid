@@ -1,5 +1,5 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import type { AttentionOwner, ParentLink, SessionSnapshot, SessionState, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
+import type { AttentionOwner, ParentLink, SessionSnapshot, SessionState, SnoozeCause, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
 import { STATES } from '#shared/states.ts';
 import type { CollectionHelpers } from './define-collection.ts';
 
@@ -32,6 +32,7 @@ interface SessionRecord {
   usageLimit: UsageLimit | null;
   unseenOutcome: UnseenOutcome | null;
   failureReason: string | null;
+  snoozeCause: SnoozeCause | null;
 }
 
 export interface SessionsCollectionState {
@@ -80,6 +81,7 @@ function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
     usageLimit: row.usageLimit ?? null,
     unseenOutcome: row.unseenOutcome ?? null,
     failureReason: row.failureReason ?? null,
+    snoozeCause: row.snoozeCause ?? null,
   };
 }
 
@@ -116,6 +118,7 @@ function sessionRecordFromCardFields(
     usageLimit: previous?.usageLimit ?? null,
     unseenOutcome: previous?.unseenOutcome ?? null,
     failureReason: msg.failureReason ?? null,
+    snoozeCause: previous?.snoozeCause ?? null,
   };
 }
 
@@ -161,6 +164,7 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
       usageLimit: msg.usageLimit ?? null,
       unseenOutcome: msg.unseenOutcome ?? null,
       failureReason: msg.failureReason ?? null,
+      snoozeCause: msg.snoozeCause ?? null,
     };
     ensureInOrder(draft.order, msg.id);
     return;
@@ -173,6 +177,7 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
     if (msg.failureReason === undefined && msg.transition.to === STATES.INITIALIZING) existing.failureReason = null;
   }
   if (msg.saneYolo !== undefined) existing.saneYolo = msg.saneYolo;
+  if (msg.snoozeCause !== undefined) existing.snoozeCause = msg.snoozeCause;
   if (msg.activeAgents !== undefined) existing.activeAgents = Math.max(0, msg.activeAgents);
   if (msg.awaitingBackgroundTasks !== undefined) existing.awaitingBackgroundTasks = msg.awaitingBackgroundTasks;
   if (msg.isStopping !== undefined) existing.isStopping = msg.isStopping;
@@ -307,6 +312,7 @@ export function applyOptimisticSessionStart(
   if (record?.state !== STATES.DORMANT) return;
   record.state = STATES.INITIALIZING;
   record.failureReason = null;
+  record.snoozeCause = null;
 }
 
 export function applyOptimisticSessionDismiss(
@@ -322,7 +328,9 @@ export function applyOptimisticSessionSnooze(
   sessionId: string,
 ): void {
   const record = draft.byId[sessionId];
-  if (record) record.state = STATES.DORMANT;
+  if (!record) return;
+  record.state = STATES.DORMANT;
+  record.snoozeCause = 'operator';
 }
 
 export function applyOptimisticTaskTitle(

@@ -551,7 +551,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       replySessionAction(ws, msg, { id: sess.id, ok: false, error: 'This session is run by the agent or lane that started it, so it cannot be snoozed.' }, { id: sess.id });
       return;
     }
-    const outcome = sess.snooze();
+    const outcome = sess.snooze('operator');
     if (!outcome.ok) {
       replySessionAction(ws, msg, { id: sess.id, ok: false, error: SNOOZE_REFUSAL_TEXT[outcome.reason] }, { id: sess.id });
       return;

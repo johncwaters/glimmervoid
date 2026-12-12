@@ -1,5 +1,5 @@
 import type { SessionCardFields } from "../../shared/contracts/control-messages.ts";
-import type { AgentDoneLine, AttentionNote, AttentionOwner, ParentLink, ChatOutboxEntry, ConversationApproval, UnseenOutcome, UsageLimit } from "../../shared/contracts/session.ts";
+import type { AgentDoneLine, AttentionNote, AttentionOwner, ParentLink, ChatOutboxEntry, ConversationApproval, SnoozeCause, UnseenOutcome, UsageLimit } from "../../shared/contracts/session.ts";
 import type { LinkedPr } from "../../shared/contracts/my-prs.ts";
 import type { PlanGate } from "../../shared/contracts/plan-gate.ts";
 import type { AgentSetup, ModelSelection } from "../../shared/contracts/agent-models.ts";
@@ -78,6 +78,7 @@ function projectSessionCard(
 }
 
 interface SnapshotSource {
+  snoozeCause: SnoozeCause | null;
   taskTitle?: string | null;
   taskTitleIsCustom?: boolean;
   id: string;
@@ -160,6 +161,7 @@ function projectSessionSnapshots(source: SnapshotSource) {
     mergeReason: source.mergeReason,
     worktreeNotice: source.worktreeNotice,
     failureReason: source.failureReason ?? null,
+    snoozeCause: source.snoozeCause,
     unseenOutcome: source.unseenOutcome ?? null,
     accountId: source.accountId ?? null,
     parent: source.parent ?? null,

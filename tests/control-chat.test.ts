@@ -162,7 +162,7 @@ test('Chat reads a held question from the session status and answers it and send
     session.transition('new_output');
     connection.send({ type: 'chat-send', id: session.id, text: 'Held while snoozed' });
     session.setResumeConversation('0f0e0d0c-0b0a-4908-8706-050403020100');
-    assert.equal(session.snooze().ok, true);
+    assert.equal(session.snooze('operator').ok, true);
     await settle();
     assert.equal(session.state, 'DORMANT');
     assert.deepEqual(outboxOf(), ['Held while snoozed:held']);

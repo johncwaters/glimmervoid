@@ -663,11 +663,11 @@ test('a snoozed session stays dormant through its own exit, keeps its conversati
       try {
         await sess.start();
         sess.state = STATES.RUNNING;
-        assert.deepEqual(sess.snooze(), { ok: false, reason: 'no-conversation' });
+        assert.deepEqual(sess.snooze('operator'), { ok: false, reason: 'no-conversation' });
         assert.equal(sess.state, STATES.RUNNING);
 
         sess.setResumeConversation('conv-snooze-1234');
-        assert.deepEqual(sess.snooze(), { ok: true });
+        assert.deepEqual(sess.snooze('operator'), { ok: true });
         assert.equal(sess.state, STATES.DORMANT);
         await sess._handlePtyExit(0, null);
         assert.equal(sess.state, STATES.DORMANT);

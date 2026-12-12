@@ -1176,7 +1176,7 @@ test('a snoozed session started by someone else while its channel resume waits a
       child.transition('user_start');
     };
     child._resumeSessionId = 'conversation-1';
-    assert.equal(child.snooze().ok, true);
+    assert.equal(child.snooze('operator').ok, true);
     await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed');
 
     assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'rebase', 'first'] })).status, 200);
@@ -1208,7 +1208,7 @@ test('a snoozed session wakes for a channel message once the budget hold lifts, 
       child.transition('user_start');
     };
     child._resumeSessionId = 'conversation-1';
-    assert.equal(child.snooze().ok, true);
+    assert.equal(child.snooze('operator').ok, true);
     await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed');
 
     budgetHold = 'daily budget reached';
@@ -1224,7 +1224,7 @@ test('a snoozed session wakes for a channel message once the budget hold lifts, 
     const childRead = AgentReadReply.parse((await fixture.wiring.handle(child, 'read', {})).body).channels;
     assert.deepEqual(childRead[0]?.entries.map(({ text }) => text), ['rebase first'], 'the woken child still reads the message');
 
-    assert.equal(child.snooze().ok, true);
+    assert.equal(child.snooze('operator').ok, true);
     child._resumeSessionId = null;
     await waitFor(() => child.state === STATES.DORMANT, 'child to be snoozed again');
     assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: [childId, 'hello'] })).status, 200);
@@ -1360,7 +1360,7 @@ test('a session with a live child refuses snooze and is passed over by the idle 
     const spawned = await fixture.spawn(fixture.parent, { prompt: 'build the slice' });
     const child = fixture.created[0];
 
-    assert.deepEqual(fixture.parent.snooze(), { ok: false, reason: 'has-children' });
+    assert.deepEqual(fixture.parent.snooze('operator'), { ok: false, reason: 'has-children' });
     assert.deepEqual(await health.runIdleHibernationSweep(), ['bystander']);
     assert.deepEqual([fixture.parent.state, child._destroyed], [STATES.IDLE, false], 'the parent stays awake and its child lives');
 
@@ -1397,6 +1397,21 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
     broadcastControl: () => {},
     logger: { log: (line: string) => pressureLogs.push(line) },
   });
+  const persistedConfig: { projects: Record<string, unknown>[] } = { projects: [{ id: staleUnviewed.id }] };
+  const statusFrames: Record<string, unknown>[] = [];
+  createSessionEventWiring({
+    configStore: { save: (mutate: (config: typeof persistedConfig) => void) => { mutate(persistedConfig); return persistedConfig; } },
+    config: persistedConfig,
+    recordLane: () => {},
+    usage: { refreshSessions: () => {}, nudgeSession: () => {} },
+    broadcastControl: (message: Record<string, unknown>) => { statusFrames.push(message); },
+    telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
+    notificationManager: { acknowledge: () => {}, trigger: () => {}, noteOperatorActivity: () => {} },
+    attachSessionPrLink: () => {},
+    closeSessionDataClients: () => {},
+    logger: { error: () => {}, log: () => {}, warn: () => {} },
+  })(staleUnviewed);
+  const lastSnoozeCauseSent = () => statusFrames.findLast((frame) => frame.type === 'session-status' && frame.snoozeCause !== undefined)?.snoozeCause;
   try {
     for (const idleSession of [reloading, freshUnviewed, staleUnviewed]) {
       await idleSession.start();
@@ -1411,6 +1426,14 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
     assert.equal(reloading.state, STATES.IDLE);
     assert.equal(freshUnviewed.state, STATES.IDLE);
     assert.equal(staleUnviewed.state, STATES.DORMANT);
+    assert.equal(staleUnviewed.toSnapshot().snoozeCause, 'memory');
+    await waitFor(() => lastSnoozeCauseSent() === 'memory', 'the memory snooze cause to reach the dashboard');
+    assert.equal(persistedConfig.projects[0].snoozeCause, 'memory', 'the cause is persisted so a restarted server still knows the session slept for memory');
+    assert.equal(new Session({ id: 'restored', name: 'restored', path: process.cwd(), ptySpawn: () => fakePty(), snoozeCause: 'memory' }).toSnapshot().snoozeCause, 'memory');
+    createBudgetSessionPauser(() => [staleUnviewed], () => currentNowMs)('start');
+    assert.equal(staleUnviewed.snoozeCause, 'budget', 'a budget hold takes over a memory snooze so a returning viewer does not wake it');
+    await waitFor(() => lastSnoozeCauseSent() === 'budget', 'the budget snooze cause to reach the dashboard');
+    assert.equal(persistedConfig.projects[0].snoozeCause, 'budget');
     assert.deepEqual(pressureLogs, ['[health] snoozed session stale-unviewed (path=memory, headroom=0MB)']);
 
     assert.deepEqual(await pressureHealth.runIdleHibernationSweep(), [], 'neither the reloading session nor the newly idle unviewed session is snoozed inside the 60s grace window');
@@ -1643,7 +1666,7 @@ test('a Studio main refuses snooze while a branch agent is live, and a budget ho
     resumableBranch.setResumeConversation('conversation-of-server');
     fixture.wiring.linkBranchSession(fixture.parent);
 
-    assert.deepEqual(fixture.parent.snooze(), { ok: false, reason: 'has-children' });
+    assert.deepEqual(fixture.parent.snooze('operator'), { ok: false, reason: 'has-children' });
     assert.deepEqual(pauseForBudget('start'), ['parent server', 'parent ui', 'parent']);
     assert.deepEqual([resumableBranch.state, branchWithoutConversation.state, fixture.parent.state], [STATES.DORMANT, STATES.DONE, STATES.DORMANT]);
 
@@ -1656,7 +1679,7 @@ test('a Studio main refuses snooze while a branch agent is live, and a budget ho
     assert.deepEqual(pauseForBudget('continue'), []);
     assert.equal(fixture.parent.state, STATES.IDLE, 'the restarted main is neither snoozed nor killed while the operator works in its branch');
 
-    assert.deepEqual(resumableBranch.snooze(), { ok: true });
+    assert.deepEqual(resumableBranch.snooze('operator'), { ok: true });
     assert.deepEqual(pauseForBudget('continue'), ['parent']);
     assert.equal(fixture.parent.state, STATES.DORMANT);
   } finally {

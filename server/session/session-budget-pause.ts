@@ -2,7 +2,7 @@ import { KILLABLE_STATES } from '../../shared/states.ts';
 import { ownerIdOf } from '../../shared/parent-link.ts';
 import type { Session } from '../../session/sessions.ts';
 
-type PausableSession = Pick<Session, 'id' | 'name' | 'ephemeral' | 'parent' | 'state' | 'lastOperatorActivityAt' | 'snooze' | 'killSession'>;
+type PausableSession = Pick<Session, 'id' | 'name' | 'ephemeral' | 'parent' | 'state' | 'lastOperatorActivityAt' | 'snooze' | 'killSession' | 'holdMemorySnoozeForBudget'>;
 type BudgetHoldPhase = 'start' | 'continue' | 'end';
 
 interface PauseOutcome {
@@ -17,7 +17,7 @@ function pauseEach(sessions: readonly PausableSession[]): PauseOutcome {
   while (hasSettledAny && waitingOnChildren.length > 0) {
     const stillWaitingOnChildren: PausableSession[] = [];
     for (const session of waitingOnChildren) {
-      const snoozed = session.snooze();
+      const snoozed = session.snooze('budget');
       if (!snoozed.ok && snoozed.reason === 'has-children') {
         stillWaitingOnChildren.push(session);
         continue;
@@ -41,6 +41,7 @@ function createBudgetSessionPauser(liveSessions: () => readonly PausableSession[
 
   function pauseAll(): string[] {
     pausedAtMs = nowMs();
+    for (const session of liveSessions()) session.holdMemorySnoozeForBudget();
     const { paused, waitingOnChildren } = pauseEach(liveSessions().filter(isRunning));
     for (const session of [...paused, ...waitingOnChildren]) heldSessionIds.add(session.id);
     return paused.map((session) => session.name);

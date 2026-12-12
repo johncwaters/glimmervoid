@@ -38,6 +38,7 @@ export const TaskTitle = z.string().refine((title) => !TASK_TITLE_CONTROL_CHARAC
 export const RefinedTaskTitle = z.object({ title: z.string().nullable(), name: z.string().nullable().optional() }).strict();
 export const SessionState = z.enum(STATES);
 export const UnseenOutcome = z.enum(['finished', 'failed']);
+export const SnoozeCause = z.enum(['memory', 'budget', 'operator']);
 
 export const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion';
 export const REQUEST_USER_INPUT_TOOL_NAME = 'request_user_input';
@@ -192,6 +193,7 @@ export const SessionSnapshot = z.object({
   mergeReason: z.string().nullable(),
   worktreeNotice: z.string().nullable(),
   failureReason: z.string().nullable().optional(),
+  snoozeCause: SnoozeCause.nullable().default(null),
   unseenOutcome: UnseenOutcome.nullable().default(null),
   accountId: AgentAccountId.nullable().default(null),
   parent: ParentLink.nullable().default(null),
@@ -211,6 +213,7 @@ export const SessionSnapshot = z.object({
 export type RefinedTaskTitle = z.infer<typeof RefinedTaskTitle>;
 export type SessionState = z.infer<typeof SessionState>;
 export type UnseenOutcome = z.infer<typeof UnseenOutcome>;
+export type SnoozeCause = z.infer<typeof SnoozeCause>;
 export type SessionSnapshot = z.infer<typeof SessionSnapshot>;
 export type ConversationApproval = z.infer<typeof ConversationApproval>;
 export type ElicitationField = z.infer<typeof ElicitationField>;

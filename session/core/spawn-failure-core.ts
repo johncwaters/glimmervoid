@@ -9,3 +9,8 @@ export function describeSpawnFailure(detail: unknown): string {
   const reason = "reason" in detail && typeof detail.reason === "string" ? detail.reason : "";
   return SPAWN_FAILURE_TEXT_BY_REASON[reason] ?? SPAWN_FAILURE_FALLBACK_TEXT;
 }
+
+export function stopReasonOf(detail: unknown): string | null {
+  if (typeof detail !== "object" || detail === null || !("error" in detail)) return null;
+  return typeof detail.error === "string" && detail.error ? detail.error : null;
+}

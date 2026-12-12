@@ -30,7 +30,7 @@ interface HealthSession {
   readonly ephemeral?: boolean;
   readonly hasBackgroundWork: boolean;
   readonly hasLiveChildren: boolean;
-  snooze(): { ok: boolean; reason?: string };
+  snooze(cause: 'memory'): { ok: boolean; reason?: string };
   getHealthStats(): ReturnType<Session['getHealthStats']>;
   getDetectionStats(): ReturnType<Session['getDetectionStats']>;
 }
@@ -184,7 +184,7 @@ function createBackendHealth(dependencies: BackendHealthDependencies): BackendHe
       if (oldestVictim !== null && session.stateSince >= oldestVictim.session.stateSince) continue;
       oldestVictim = { id, session };
     }
-    if (oldestVictim === null || !oldestVictim.session.snooze().ok) return [];
+    if (oldestVictim === null || !oldestVictim.session.snooze('memory').ok) return [];
     recordSweepSnooze(oldestVictim.id, reading.headroomBytes);
     return [oldestVictim.id];
   }

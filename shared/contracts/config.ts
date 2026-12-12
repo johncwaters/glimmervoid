@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { AttentionOwner, DONE_MEANS_MAX_LINES, ParentLink, SessionDriverKind, TaskTitle } from './session.ts';
+import { AttentionOwner, DONE_MEANS_MAX_LINES, ParentLink, SessionDriverKind, SnoozeCause, TaskTitle } from './session.ts';
 import { isStudioProjectShape } from '../parent-link.ts';
 import { SessionPrLinks } from './my-prs.ts';
 import { BranchGcControlSettings,
@@ -190,6 +190,7 @@ export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.obje
   acpMigrationFreshFallback: z.boolean().optional().catch(undefined),
   acpMigrationBlockedNoted: z.boolean().optional().catch(undefined),
   isDoneMeansOff: z.boolean().optional(),
+  snoozeCause: SnoozeCause.nullable().optional().catch(undefined),
   agentDoneLines: z.array(z.unknown()).transform(readablePersistedDoneLines).optional().catch(undefined),
 }).passthrough());
 function keepingUnknownKeys(schema: z.core.$ZodType): z.core.$ZodType {

@@ -52,7 +52,7 @@ import type { MetaStatusSignal, ResolvedStatusSignal } from "../detection/status
 import type { HookSignal } from "../detection/hook-source.ts";
 import type { ResolvedCommand } from "./core/spawn-command.ts";
 import { DEFAULT_AGENT_ID, resolveAdapter, commandFor } from "./adapters/index.ts";
-import type { AgentDoneLine, AttentionOwner, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
+import type { AgentDoneLine, AttentionOwner, ChatOutboxEntry, ChatOutboxOrigin, ConversationAnswers, ConversationApproval, PermissionDecision, SnoozeCause, UnseenOutcome, UsageLimit } from "../shared/contracts/session.ts";
 import type { ClaudeHookReply, QuestionHoldReply } from "./core/claude-approval-core.ts";
 import type { AgentAdapter, AgentCapabilities, ScratchAgentHome } from "./adapters/index.ts";
 
@@ -106,30 +106,14 @@ import type { PackAgentLaunch } from "./core/pack-session-core.ts";
 import type { AgentSetup } from "../shared/contracts/agent-models.ts";
 import { clock } from '../shared/clock.ts';
 import { cleanPastedText } from './core/input-delivery-core.ts';
-import { describeSpawnFailure } from './core/spawn-failure-core.ts';
+import { describeSpawnFailure, stopReasonOf } from './core/spawn-failure-core.ts';
+import { nextPendingPromptToolName } from './core/pending-prompt-core.ts';
 import type { DeliverOptions, DeliveryOutcome } from './core/input-delivery-core.ts';
-
-function stopReasonOf(detail: unknown): string | null {
-  if (typeof detail !== "object" || detail === null || !("error" in detail)) return null;
-  return typeof detail.error === "string" && detail.error ? detail.error : null;
-}
 
 async function holdAllWorktreeReaders(holds: Iterable<() => Promise<() => void>>): Promise<() => void> {
   const outcomes = await Promise.allSettled([...holds].map((hold) => hold()));
   const releases = outcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
   return () => { for (const release of releases) release(); };
-}
-function nextPendingPromptToolName(
-  currentKind: string | null,
-  currentToolName: string | null,
-  nextKind: string | null,
-  incomingToolName: string | null,
-  mayInheritCurrentToolName: boolean,
-): string | null {
-  if (nextKind !== "permission") return null;
-  if (incomingToolName) return incomingToolName;
-  if (mayInheritCurrentToolName && currentKind === "permission") return currentToolName;
-  return null;
 }
 
 const DISMISSIBLE_STATES: Set<SessionState> = new Set([STATES.WAITING, STATES.COMPLETE]);
@@ -196,6 +180,7 @@ interface SessionOptions {
   agentSetup?: AgentSetup | null;
   ephemeral?: boolean;
   resumeSessionId?: string | null;
+  snoozeCause?: SnoozeCause | null;
   allowFreshFallbackOnLoadFailure?: boolean;
   settingsPermissions?: Record<string, unknown> | null;
   getPackAgentLaunch?: (() => PackAgentLaunch | null) | null;
@@ -317,6 +302,7 @@ class Session extends EventEmitter {
   _agentSetup: AgentSetup | null;
   _isCleanHome: boolean;
   _resumeSessionId: string | null;
+  snoozeCause: SnoozeCause | null;
   _acpLoadFallback: "none" | "armed" | "pending";
   _pendingAcpLaunchPrompt: { text: string; isResumePrompt: boolean } | null = null;
   _restartStartsNewConversation = false;
@@ -405,6 +391,7 @@ class Session extends EventEmitter {
     ephemeral,
 
     resumeSessionId = null,
+    snoozeCause = null,
     allowFreshFallbackOnLoadFailure,
     taskTitleState = undefined,
     prLinks = undefined,
@@ -623,6 +610,7 @@ class Session extends EventEmitter {
     this._agentSetup = agentSetup;
     this._isCleanHome = isCleanHome === true;
     this._resumeSessionId = resumeSessionId || null;
+    this.snoozeCause = snoozeCause;
     this._acpLoadFallback = allowFreshFallbackOnLoadFailure === true ? "armed" : "none";
     this.workspaceRepos = workspaceRepos ? [...workspaceRepos] : null;
     this._transcriptPath = null;
@@ -1698,6 +1686,7 @@ class Session extends EventEmitter {
       mergeReason: this.mergeReason,
       worktreeNotice: this.worktreeNotice,
       failureReason: this.failureReason,
+      snoozeCause: this.snoozeCause,
       unseenOutcome: this.unseenOutcome,
       accountId: this.accountId,
       parent: this.parent,
@@ -1760,6 +1749,7 @@ class Session extends EventEmitter {
     }
 
     this.state = to;
+    this.snoozeCause = event === "user_snooze" ? (detail as { snoozeCause?: SnoozeCause } | null | undefined)?.snoozeCause ?? null : null;
     if (event === "spawn_fail") this.failureReason = describeSpawnFailure(detail);
     if (to === STATES.FAILED && event !== "spawn_fail") this.failureReason = stopReasonOf(detail);
     if (to === STATES.INITIALIZING) this.failureReason = null;
@@ -2460,15 +2450,21 @@ class Session extends EventEmitter {
     return did;
   }
 
-  snooze(): SnoozeOutcome {
+  snooze(cause: SnoozeCause): SnoozeOutcome {
     if (this._destroyed || this._teardownPending()) return { ok: false, reason: "in-progress" };
     if (!this._resumeSessionId) return { ok: false, reason: "no-conversation" };
     if (this.hasLiveChildren) return { ok: false, reason: "has-children" };
-    if (!this.transition("user_snooze")) return { ok: false, reason: "not-snoozable" };
+    if (!this.transition("user_snooze", { snoozeCause: cause })) return { ok: false, reason: "not-snoozable" };
     this._startGeneration += 1;
     this._launch.clearApprovedLaunches();
     this.kill();
     return { ok: true };
+  }
+
+  holdMemorySnoozeForBudget(): void {
+    if (this.snoozeCause !== "memory") return;
+    this.snoozeCause = "budget";
+    this.emit("snooze-cause-change", { snoozeCause: this.snoozeCause });
   }
 
   finishAndMerge(): { ok: boolean; pending?: boolean; reason?: string } {

@@ -186,6 +186,7 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       seedDependencies: (seedArgs) => seedWorktreeDependencies({ ...seedArgs, hookConfigRelPaths: projectHookConfigRelPaths() }),
       hookTools: originalHookTools,
       resumeSessionId: (project.resumeSessionId as string | null | undefined) || null,
+      snoozeCause: project.snoozeCause ?? null,
       allowFreshFallbackOnLoadFailure: project.acpMigrationFreshFallback === true,
       planLimits: planLimitsEnabled(config),
       getUserHooks: () => dependencies.getUserHooks(project.id),
