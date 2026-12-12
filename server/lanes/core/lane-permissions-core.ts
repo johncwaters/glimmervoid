@@ -44,11 +44,16 @@ const LANE_AGENT_HOSTS: readonly string[] = Object.freeze([
   'localhost', '127.0.0.1', '::1', 'anthropic.com', '.anthropic.com', 'claude.ai', '.claude.ai', 'claude.com', '.claude.com', POSTHOG_MCP_HOST,
 ]);
 const CLOSED_LANE_DENY_RULES: readonly string[] = Object.freeze(['Bash(gh:*)', 'WebFetch', 'WebSearch', 'Bash(curl:*)', 'Bash(wget:*)']);
+const LANE_GH_READ_COMMANDS: readonly string[] = Object.freeze([
+  'api', 'search', 'pr view', 'pr diff', 'pr checks', 'pr list', 'issue view', 'issue list', 'run view', 'run list', 'release view',
+]);
 const OPEN_LANE_DENY_RULES: readonly string[] = Object.freeze([
   'Bash(curl:*)', 'Bash(wget:*)', 'Bash(gh auth:*)', 'Bash(gh config:*)', 'Bash(gh alias:*)',
   'Bash(gh extension:*)', 'Bash(gh extensions:*)', 'Bash(gh ext:*)', 'Bash(gh codespace:*)', 'Bash(gh cs:*)',
   'Bash(gh copilot:*)', 'Bash(gh browse:*)', 'Bash(gh repo clone:*)', 'Bash(gh repo fork:*)', 'Bash(gh repo create:*)',
   'Bash(gh gist clone:*)', 'Bash(gh pr checkout:*)', 'Bash(gh co:*)',
+  'Bash(gh release*download*)', 'Bash(gh run*download*)', 'Bash(gh attestation:*)',
+  'Bash(gh at:*)', 'Bash(gh pr co:*)', 'Bash(gh repo new:*)', 'Bash(gh skill:*)', 'Bash(gh skills:*)',
 ]);
 const ALTERNATE_MODEL_PROVIDER_KEYS: readonly string[] = Object.freeze(['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']);
 const OPEN_LANE_TOOLS: readonly string[] = Object.freeze(['Bash', 'WebFetch', 'WebSearch']);
@@ -119,7 +124,7 @@ function laneAccess({ agent, readToken, extraFetchDomains, ghConfigDir, inherite
   return {
     isOpen: true,
     env: { ...ghEnv, GH_TOKEN: readToken, ...egressBlockEnv(fetchDomains, inheritedEnv) },
-    allowRules: ['Bash(gh:*)', 'WebSearch', ...fetchDomains.map((domain) => `WebFetch(domain:${domain})`)],
+    allowRules: [...LANE_GH_READ_COMMANDS.map((command) => `Bash(gh ${command}:*)`), 'WebSearch', ...fetchDomains.map((domain) => `WebFetch(domain:${domain})`)],
     denyRules: [...OPEN_LANE_DENY_RULES],
     tools: [...OPEN_LANE_TOOLS],
   };
