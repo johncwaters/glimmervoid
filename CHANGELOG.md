@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **An empty Display screen on the phone tells you what it is for.** It names the session, draws a faint outline of a display, says what opens there, and has one button that takes you to the session, or to Focus when no session is selected.
+- **An empty Display screen on the phone tells you what it is for.** It names the session, draws a faint outline of a display, and has one button that takes you to the session, or to Focus when no session is selected.
 - **Each project has one whiteboard, opened from its header in the Focus sidebar.** Every project heading there now has a Project board button. It opens the project's board beside the session you are looking at, or on its own when that session belongs to another project, and press it again to close the board. A project without a board gets one the first time you press it. Board rows, the board line under a session and the Archived list are gone from the sidebar, and a board no longer opens by itself when an agent connects to it. When an agent asks for a new board in a project that already has one, it gets the project's board. Where a project already had several boards, the most recently changed one stays and the others are archived, not deleted. Archived boards, boards linked to a folder, and boards with no project are listed on the phone's Boards screen.
 - **The website leads with Display.** glimmervoid.dev now shows how an agent answers with a picture beside its terminal, with three questions you can try, in place of the whiteboard section. Its video and the README's are new recordings of today's dashboard.
 - **A pack's details are short enough to read.** The old details box listed every prompt, command and file at once. The page says what a pack can do in one line each, shows schedules in words such as "Mondays at 8:00", and keeps prompts, commands and file lists folded until you tap them. Install, Approve, Open panel, settings and Remove are on the page instead of on the card.
@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Tapping a link in the phone terminal no longer opens the keyboard.** A tap on a display, board, pack or web link opens just the link. A tap anywhere else in the terminal still brings the keyboard up.
 - **Dismiss on a pack's page says what it did.** The page now tells you the request is dismissed and that the pack stays off until you approve it. Before, nothing on the page changed.
 - **Hooks settings catch up after a lost connection.** Opening Settings, Hooks after the dashboard reconnected could show the list from before the drop. It now loads again.
 - **A pack schedule that writes Sunday as both 0 and 7 reads "Sundays"** instead of "Sundays and Sundays".

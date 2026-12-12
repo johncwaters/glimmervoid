@@ -201,16 +201,39 @@ async function terminalRowsOf(page: Page, sessionId: string): Promise<number> {
   return reading.rows;
 }
 
-async function showLinkedDisplay(page: Page, cardSlot: string, sessionId: string, shotPath: string): Promise<void> {
+const PHONE_TERMINAL_INPUT = '.phone-card-slot textarea.xterm-helper-textarea';
+
+async function isPhoneKeyboardUp(page: Page): Promise<boolean> {
+  return page.locator(PHONE_TERMINAL_INPUT).evaluate((terminalInput) => document.activeElement === terminalInput);
+}
+
+async function putPhoneKeyboardDown(page: Page): Promise<void> {
+  await page.locator(PHONE_TERMINAL_INPUT).blur();
+}
+
+async function showTappedDisplay(page: Page, sessionId: string, shotPath: string): Promise<void> {
+  const screen = page.locator('.phone-card-slot .xterm-screen').first();
+  await putPhoneKeyboardDown(page);
+  await screen.tap({ position: { x: 40, y: 4 } });
+  assert.equal(await isPhoneKeyboardUp(page), true, 'a tap beside a link opens the keyboard');
+  await showLinkedDisplay(page, '.phone-card-slot', sessionId, shotPath, async (position) => {
+    await putPhoneKeyboardDown(page);
+    await screen.tap({ position });
+  }, async () => assert.equal(await isPhoneKeyboardUp(page), false, 'a tap on a link leaves the keyboard down'));
+}
+
+async function showLinkedDisplay(page: Page, cardSlot: string, sessionId: string, shotPath: string, pressAt?: (position: { x: number; y: number }) => Promise<void>, onPopupShown?: () => Promise<void>): Promise<void> {
   const screen = page.locator(`${cardSlot} .xterm-screen`).first();
   const popup = page.locator(`${cardSlot} .terminal-link-popup`).first();
   await pollFor('the display link in the terminal answers a press', PANE_TIMEOUT_MS, async () => {
     const screenBox = await screen.boundingBox();
     assert.ok(screenBox);
     const rowHeight = screenBox.height / await terminalRowsOf(page, sessionId);
-    await screen.click({ position: { x: 40, y: (LINK_ROW_NUMBER - 0.5) * rowHeight } });
+    const position = { x: 40, y: (LINK_ROW_NUMBER - 0.5) * rowHeight };
+    await (pressAt ? pressAt(position) : screen.click({ position }));
     return (await popup.isVisible()) ? true : null;
   });
+  await onPopupShown?.();
   await page.screenshot({ path: shotPath });
   assert.equal(await popup.getByRole('button', { name: 'Copy link', exact: true }).count(), 1, 'the display link popup offers Copy link');
   await popup.getByRole('button', { name: 'Show me', exact: true }).click();
@@ -307,7 +330,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await page.locator(`${PHONE_DISPLAY} [data-action="open-session"]`).click();
   await sendPhoneCommand('display-link');
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
-  await showLinkedDisplay(page, '.phone-card-slot', sessionId, `${shotPrefix}--display-link.png`);
+  await showTappedDisplay(page, sessionId, `${shotPrefix}--display-link.png`);
   await phoneView.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   await openPhoneTerminal();
   await sendPhoneCommand('doc-surface');

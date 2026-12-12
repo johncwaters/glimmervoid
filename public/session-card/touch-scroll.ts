@@ -14,6 +14,7 @@ import {
   stepInertia,
 } from './touch-scroll-core.ts';
 import { hideSelectionMirrorUnlessSelected } from './selection-mirror.ts';
+import { openTappedLink } from './terminal-links.ts';
 import { SELECTION_MIRROR_HOLD_MS } from './touch-select-core.ts';
 
 const SELECTION_LAYER_SELECTOR = '.terminal-select-mirror';
@@ -219,6 +220,12 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
     if (isMirrorUpForTouch) {
       const isSelectionKept = releaseMirrorUnlessSelected();
       if (isSelectionKept && event.cancelable) event.preventDefault();
+      endGesture();
+      return;
+    }
+    const isTap = activeTouchId !== null && !isScrolling && isWithinTapSlop(lastX - startX, lastY - startY);
+    if (isTap && event.cancelable && openTappedLink(term, event.target, { clientX: lastX, clientY: lastY })) {
+      event.preventDefault();
       endGesture();
       return;
     }

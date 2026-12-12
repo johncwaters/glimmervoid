@@ -7,6 +7,7 @@ import { findUrls } from '#shared/link-detect-core.ts';
 import type { TerminalLinkPopup } from './terminal-link-popup.ts';
 
 const MAX_WRAPPED_ROWS = 50;
+const LINK_UNDER_POINTER_CLASS = 'xterm-cursor-pointer';
 
 function activateLink(linkPopup: TerminalLinkPopup, url: string, linkText: string | null, range: IBufferRange) {
   if (packNameOfApprovalUrl(url, location.host) === null && boardLinkTargetOf(url) === null && displayLinkSessionIdOf(url) === null) {
@@ -105,31 +106,50 @@ export function registerUrlLinkProvider(term: Terminal, linkPopup: TerminalLinkP
   };
 }
 
+interface ScreenPoint { clientX: number; clientY: number }
+
+function sendToLinkifier(screen: HTMLElement, type: 'mousemove' | 'mousedown' | 'mouseup', { clientX, clientY }: ScreenPoint) {
+  screen.dispatchEvent(new MouseEvent(type, { clientX, clientY, bubbles: false }));
+}
+
+function detectLinkAt(screen: HTMLElement, point: ScreenPoint, adjacentRowOffset: number) {
+  sendToLinkifier(screen, 'mousemove', { clientX: point.clientX, clientY: point.clientY + adjacentRowOffset });
+  sendToLinkifier(screen, 'mousemove', point);
+}
+
+export function openTappedLink(term: Terminal, tapTarget: EventTarget | null, point: ScreenPoint): boolean {
+  const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
+  if (!screen || !(tapTarget instanceof Node) || !screen.contains(tapTarget)) return false;
+  const screenBounds = screen.getBoundingClientRect();
+  const rowHeight = screenBounds.height / term.rows;
+  const isFirstRow = point.clientY - screenBounds.top < rowHeight;
+  detectLinkAt(screen, point, isFirstRow ? rowHeight : -rowHeight);
+  if (!screen.classList.contains(LINK_UNDER_POINTER_CLASS)) return false;
+  sendToLinkifier(screen, 'mousedown', point);
+  sendToLinkifier(screen, 'mouseup', point);
+  return true;
+}
+
 function recheckLinksUnderPointerOnRepaint(term: Terminal) {
   const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
   if (!screen) return { dispose() {} };
-  let lastPointer: { clientX: number; clientY: number } | null = null;
+  let lastPointer: ScreenPoint | null = null;
   const rememberPointer = (event: MouseEvent) => {
     if (!event.isTrusted) return;
     lastPointer = { clientX: event.clientX, clientY: event.clientY };
   };
   const forgetPointer = () => { lastPointer = null; };
-  const moveLinkDetectionTo = (clientX: number, clientY: number) => {
-    screen.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY, bubbles: false }));
-  };
   screen.addEventListener('mousemove', rememberPointer);
   screen.addEventListener('mouseleave', forgetPointer);
   const renderSubscription = term.onRender(({ start, end }) => {
     if (!lastPointer) return;
-    if (screen.classList.contains('xterm-cursor-pointer')) return;
+    if (screen.classList.contains(LINK_UNDER_POINTER_CLASS)) return;
     const screenBounds = screen.getBoundingClientRect();
     const rowHeight = screenBounds.height / term.rows;
     if (!(rowHeight > 0)) return;
     const pointerRow = Math.floor((lastPointer.clientY - screenBounds.top) / rowHeight);
     if (pointerRow < start || pointerRow > end) return;
-    const adjacentRowOffset = pointerRow === 0 ? rowHeight : -rowHeight;
-    moveLinkDetectionTo(lastPointer.clientX, lastPointer.clientY + adjacentRowOffset);
-    moveLinkDetectionTo(lastPointer.clientX, lastPointer.clientY);
+    detectLinkAt(screen, lastPointer, pointerRow === 0 ? rowHeight : -rowHeight);
   });
   return {
     dispose() {

@@ -13,9 +13,6 @@ import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { ViewModule } from '../view-registry-core.ts';
 import { getPhoneSessionId, showPhoneScreen } from './phone-shell-gate.ts';
 
-const NO_SESSION_TEXT = 'Pick a session in Focus to see what its agent shows you.';
-const NOTHING_SHOWN_TEXT = 'When the agent shows you a diagram, a diff or a chart, it opens here.';
-
 interface ShownSession {
   id: string;
   name: string;
@@ -58,9 +55,9 @@ function NoDisplay(props: { hasSession: boolean }): JSX.Element {
       <EmptyDisplayOutline />
       <Show
         when={props.hasSession}
-        fallback={<EmptyState variant="centered" title="No session selected" text={NO_SESSION_TEXT} actions={<Button variant="secondary" label="Open Focus" action="open-focus" onClick={() => showPhoneScreen('board')} />} />}
+        fallback={<EmptyState variant="centered" text="No session selected" actions={<Button variant="secondary" label="Open Focus" action="open-focus" onClick={() => showPhoneScreen('board')} />} />}
       >
-        <EmptyState variant="centered" title="Nothing on display" text={NOTHING_SHOWN_TEXT} actions={<Button variant="secondary" label="Open session" action="open-session" onClick={() => showPhoneScreen('terminal')} />} />
+        <EmptyState variant="centered" text="Nothing on display" actions={<Button variant="secondary" label="Open session" action="open-session" onClick={() => showPhoneScreen('terminal')} />} />
       </Show>
     </>
   );
