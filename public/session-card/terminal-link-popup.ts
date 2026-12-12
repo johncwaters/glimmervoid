@@ -8,7 +8,7 @@ import { displayLinkSessionIdOf, showLinkedDisplay } from '../focus-view/display
 import { displayOf } from '../state/collections/session-displays.ts';
 import { mountBoardLinkPopup } from './BoardLinkPopup.tsx';
 import { el } from '../dom-helpers.ts';
-import { fetchLinkPreview } from '../external-link.ts';
+import { fetchLinkPreview, openExternalUrl } from '../external-link.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { buildPackApprovalContent } from '../packs/pack-approval-content.ts';
 import { button } from '../ui/button.ts';
@@ -30,7 +30,7 @@ type HoveredLink<Anchor> = { url: string; linkText: string | null; anchor: Ancho
 type LinkPopup<Anchor> = {
   enterLink(link: HoveredLink<Anchor>): void;
   leaveLink(): void;
-  pinLink(link: HoveredLink<Anchor>): void;
+  pressLink(link: HoveredLink<Anchor>): void;
   close(): void;
 };
 
@@ -45,6 +45,8 @@ type LinkPopupHost<Anchor> = {
   extraClassName?: string;
   signal?: AbortSignal;
 };
+
+type DashboardLink = { title: string; show: () => void };
 
 type LoadedPreview = { url: string; preview: LinkPreview };
 
@@ -202,24 +204,25 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
   }
 
   async function showLinkedCards({ boardId, boxIds }: BoardLinkTarget) {
-    const sessionId = popupHost.sessionId ?? null;
-    dispatch('escape');
     const boxes = await locateBoardBoxes(boardId, boxIds);
     requestBoardFocus({ boardId, boxes });
-    openBoardForSession(boardId, sessionId);
+    openBoardForSession(boardId, popupHost.sessionId ?? null);
   }
 
-  function renderBoardLink(link: HoveredLink<Anchor>, target: BoardLinkTarget) {
-    const boardTitle = boardSummariesOf().find((summary) => summary.id === target.boardId)?.title ?? 'Board';
-    showPinnedContent(link, 'board', mountBoardLinkPopup({ title: boardTitle, copyControl: copyControlOf(link.url), onShow: () => void showLinkedCards(target) }));
+  function dashboardLinkOf(url: string): DashboardLink | null {
+    const boardTarget = boardLinkTargetOf(url);
+    if (boardTarget !== null) {
+      const boardTitle = boardSummariesOf().find((summary) => summary.id === boardTarget.boardId)?.title ?? 'Board';
+      return { title: boardTitle, show: () => void showLinkedCards(boardTarget) };
+    }
+    const displaySessionId = displayLinkSessionIdOf(url);
+    if (displaySessionId === null) return null;
+    return { title: displayOf(displaySessionId)?.title ?? 'Display', show: () => showLinkedDisplay(displaySessionId) };
   }
 
-  function renderDisplayLink(link: HoveredLink<Anchor>, sessionId: string) {
-    const onShow = () => {
-      dispatch('escape');
-      showLinkedDisplay(sessionId);
-    };
-    showPinnedContent(link, 'board', mountBoardLinkPopup({ title: displayOf(sessionId)?.title ?? 'Display', copyControl: copyControlOf(link.url), onShow }));
+  function openDashboardLink(dashboardLink: DashboardLink) {
+    dispatch('escape');
+    dashboardLink.show();
   }
 
   function render() {
@@ -230,14 +233,9 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
       renderPackApproval(link, packName);
       return;
     }
-    const boardTarget = boardLinkTargetOf(link.url);
-    if (boardTarget !== null) {
-      renderBoardLink(link, boardTarget);
-      return;
-    }
-    const displaySessionId = displayLinkSessionIdOf(link.url);
-    if (displaySessionId !== null) {
-      renderDisplayLink(link, displaySessionId);
+    const dashboardLink = dashboardLinkOf(link.url);
+    if (dashboardLink !== null) {
+      showPinnedContent(link, 'board', mountBoardLinkPopup({ title: dashboardLink.title, copyControl: copyControlOf(link.url), onShow: () => openDashboardLink(dashboardLink) }));
       return;
     }
     delete popup.dataset.kind;
@@ -303,7 +301,16 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
       hoveredLink = link;
       dispatch('enter-link');
     },
-    pinLink(link) {
+    pressLink(link) {
+      const dashboardLink = dashboardLinkOf(link.url);
+      if (dashboardLink !== null) {
+        openDashboardLink(dashboardLink);
+        return;
+      }
+      if (packNameOfApprovalUrl(link.url, location.host) === null) {
+        openExternalUrl(link.url);
+        return;
+      }
       hoveredLink = link;
       dispatch('pin');
     },
@@ -331,7 +338,7 @@ function terminalAnchorBoxOf(term: Terminal, screen: HTMLElement, range: IBuffer
 export function createTerminalLinkPopup(term: Terminal, ui: SessionUi): TerminalLinkPopup {
   const terminalElement = term.element;
   const screenElement = terminalElement?.querySelector<HTMLElement>('.xterm-screen');
-  if (!terminalElement || !screenElement) return { enterLink() {}, leaveLink() {}, pinLink() {}, close() {} };
+  if (!terminalElement || !screenElement) return { enterLink() {}, leaveLink() {}, pressLink() {}, close() {} };
   const screen: HTMLElement = screenElement;
   const linkPopup = createLinkPopup<IBufferRange>({
     host: terminalElement,

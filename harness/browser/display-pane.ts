@@ -201,6 +201,7 @@ async function terminalRowsOf(page: Page, sessionId: string): Promise<number> {
   return reading.rows;
 }
 
+const LINK_DRAG_PX = 60;
 const PHONE_TERMINAL_INPUT = '.phone-card-slot textarea.xterm-helper-textarea';
 
 async function isPhoneKeyboardUp(page: Page): Promise<boolean> {
@@ -211,32 +212,49 @@ async function putPhoneKeyboardDown(page: Page): Promise<void> {
   await page.locator(PHONE_TERMINAL_INPUT).blur();
 }
 
-async function showTappedDisplay(page: Page, sessionId: string, shotPath: string): Promise<void> {
+async function linkPositionOf(page: Page, screen: Locator, sessionId: string): Promise<{ x: number; y: number }> {
+  const screenBox = await screen.boundingBox();
+  assert.ok(screenBox);
+  const rowHeight = screenBox.height / await terminalRowsOf(page, sessionId);
+  return { x: 40, y: (LINK_ROW_NUMBER - 0.5) * rowHeight };
+}
+
+async function tapDisplayLink(page: Page, sessionId: string): Promise<void> {
   const screen = page.locator('.phone-card-slot .xterm-screen').first();
   await putPhoneKeyboardDown(page);
   await screen.tap({ position: { x: 40, y: 4 } });
   assert.equal(await isPhoneKeyboardUp(page), true, 'a tap beside a link opens the keyboard');
-  await showLinkedDisplay(page, '.phone-card-slot', sessionId, shotPath, async (position) => {
+  await page.locator(PHONE_TERMINAL_INPUT).evaluate((terminalInput) => {
+    terminalInput.addEventListener('focus', () => { document.documentElement.dataset.harnessLinkTapFocus = 'yes'; });
+  });
+  await pollFor('a tap on the display link opens the Display screen', PANE_TIMEOUT_MS, async () => {
+    if (await page.locator(PHONE_DISPLAY).isVisible()) return true;
     await putPhoneKeyboardDown(page);
-    await screen.tap({ position });
-  }, async () => assert.equal(await isPhoneKeyboardUp(page), false, 'a tap on a link leaves the keyboard down'));
+    await page.evaluate(() => { delete document.documentElement.dataset.harnessLinkTapFocus; });
+    await screen.tap({ position: await linkPositionOf(page, screen, sessionId) });
+    assert.equal(await page.locator('.phone-card-slot .terminal-link-popup').first().isVisible(), false, 'a tap on the display link shows no popup on the way');
+    return null;
+  });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.harnessLinkTapFocus ?? null), null, 'a tap on a link leaves the keyboard down');
 }
 
-async function showLinkedDisplay(page: Page, cardSlot: string, sessionId: string, shotPath: string, pressAt?: (position: { x: number; y: number }) => Promise<void>, onPopupShown?: () => Promise<void>): Promise<void> {
-  const screen = page.locator(`${cardSlot} .xterm-screen`).first();
-  const popup = page.locator(`${cardSlot} .terminal-link-popup`).first();
-  await pollFor('the display link in the terminal answers a press', PANE_TIMEOUT_MS, async () => {
-    const screenBox = await screen.boundingBox();
-    assert.ok(screenBox);
-    const rowHeight = screenBox.height / await terminalRowsOf(page, sessionId);
-    const position = { x: 40, y: (LINK_ROW_NUMBER - 0.5) * rowHeight };
-    await (pressAt ? pressAt(position) : screen.click({ position }));
-    return (await popup.isVisible()) ? true : null;
-  });
-  await onPopupShown?.();
+async function clickDisplayLink(page: Page, sessionId: string, shotPath: string): Promise<void> {
+  const screen = page.locator('#focus-pane-terminal .xterm-screen').first();
+  const popup = page.locator('#focus-pane-terminal .terminal-link-popup').first();
+  const position = await linkPositionOf(page, screen, sessionId);
+  await screen.hover({ position });
+  await popup.getByRole('button', { name: 'Copy link', exact: true }).waitFor({ timeout: PANE_TIMEOUT_MS });
   await page.screenshot({ path: shotPath });
-  assert.equal(await popup.getByRole('button', { name: 'Copy link', exact: true }).count(), 1, 'the display link popup offers Copy link');
-  await popup.getByRole('button', { name: 'Show me', exact: true }).click();
+  await screen.click({ position, button: 'right' });
+  const screenBox = await screen.boundingBox();
+  assert.ok(screenBox);
+  await page.mouse.move(screenBox.x + position.x, screenBox.y + position.y);
+  await page.mouse.down();
+  await page.mouse.move(screenBox.x + position.x + LINK_DRAG_PX, screenBox.y + position.y, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  assert.equal(await page.locator(DISPLAY_PANE).isVisible(), false, 'a right click or a drag over the display link does not open it');
+  await screen.click({ position });
 }
 
 async function typeIntoDoc(page: Page, paneSelector: string, typedText: string): Promise<void> {
@@ -329,8 +347,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await page.screenshot({ path: `${shotPrefix}--empty.png` });
   await page.locator(`${PHONE_DISPLAY} [data-action="open-session"]`).click();
   await sendPhoneCommand('display-link');
-  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
-  await showTappedDisplay(page, sessionId, `${shotPrefix}--display-link.png`);
+  await tapDisplayLink(page, sessionId);
   await phoneView.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   await openPhoneTerminal();
   await sendPhoneCommand('doc-surface');
@@ -409,7 +426,7 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   assert.equal(await page.locator(DISPLAY_PANE).isVisible(), false, 'a closed view stays gone after a reload');
 
   await sendAgentCommand(page, 'display-link');
-  await showLinkedDisplay(page, '#focus-pane-terminal', sessionId, `${shotPrefix}--display-link.png`);
+  await clickDisplayLink(page, sessionId, `${shotPrefix}--display-link.png`);
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
   assert.deepEqual(await statValues(page), ['5,000'], 'the link of a closed display brings back what it showed');
 

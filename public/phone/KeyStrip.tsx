@@ -139,7 +139,9 @@ function PressKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps;
       disabled={isUploadKey(props.mobileKey) && props.strip.state.read().isUploading}
       onPointerDown={keepTerminalFocus}
       onClick={props.onPress}
-    />
+    >
+      {props.mobileKey.iconPath && createLineIcon(props.mobileKey.iconPath, '1.5')}
+    </Pressable>
   );
 }
 

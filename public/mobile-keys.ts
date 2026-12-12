@@ -1,3 +1,5 @@
+import { PAPERCLIP_ICON_PATH } from './svg-dom.ts';
+
 const CLIPBOARD_ACTION = 'clipboard';
 
 const UPLOAD_ACTION = 'upload';
@@ -13,6 +15,7 @@ export interface MobileKey {
   label: string;
   bytes: string | null;
   action?: string;
+  iconPath?: string;
   isArrow?: boolean;
   repeats?: boolean;
   title: string;
@@ -33,7 +36,7 @@ export const MOBILE_KEYS: readonly Readonly<MobileKey>[] = Object.freeze([
   Object.freeze({ id: 'dash', label: '-', bytes: '-', title: 'Type a dash' }),
   Object.freeze({ id: 'q', label: 'q', bytes: 'q', title: 'Type q' }),
   Object.freeze({ id: 'paste', label: 'Paste', bytes: null, action: CLIPBOARD_ACTION, title: 'Paste from the clipboard' }),
-  Object.freeze({ id: 'attach', label: 'Attach', bytes: null, action: UPLOAD_ACTION, title: 'Upload a photo or file to this session' }),
+  Object.freeze({ id: 'attach', label: 'Attach', bytes: null, action: UPLOAD_ACTION, iconPath: PAPERCLIP_ICON_PATH, title: 'Upload a photo or file to this session' }),
   Object.freeze({ id: 'select', label: 'Select', bytes: null, action: 'select', title: 'Select text from the terminal' }),
   Object.freeze({ id: 'copy-screen', label: 'Copy screen', bytes: null, action: 'copy-screen', title: 'Copy the text on screen' }),
   Object.freeze({ id: 'copy-output', label: 'Copy output', bytes: null, action: 'copy-output', title: 'Copy the last command output' }),
@@ -45,9 +48,9 @@ export const ARROWS_SLOT = 'arrows';
 export const CONTROL_SLOT = 'ctrl';
 export const ALT_SLOT = 'alt';
 
-export const STRIP_SLOTS: readonly string[] = Object.freeze(['esc', ARROWS_SLOT, 'enter']);
+export const STRIP_SLOTS: readonly string[] = Object.freeze(['attach', 'esc', ARROWS_SLOT, 'enter']);
 
-export const MORE_SHEET_SLOTS: readonly string[] = Object.freeze([ALT_SLOT, CONTROL_SLOT, 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'attach', 'select', 'copy-screen', 'copy-output']);
+export const MORE_SHEET_SLOTS: readonly string[] = Object.freeze([ALT_SLOT, CONTROL_SLOT, 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output']);
 
 export type StickyModifierState = 'off' | 'once' | 'locked';
 export type StickyModifierEvent = 'tap' | 'double-tap' | 'key-sent';

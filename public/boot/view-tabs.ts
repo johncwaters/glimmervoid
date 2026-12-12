@@ -10,7 +10,7 @@ import type { HeaderTabsState } from './header-tabs-core.ts';
 import type { FeatureSurfaceSettings } from '../feature-surfaces-core.ts';
 import { centerSessionQuietly, openChangesInFocus, openRequestedBoardInFocus } from '../focus-view/focus-view.ts';
 import { phonePanelsFromDesktopViews } from '../phone/phone-panels-core.ts';
-import { addPhonePanel, isPhoneShellActive, orderPhonePanels, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
+import { addPhonePanel, getVisiblePhoneSessionId, isPhoneShellActive, orderPhonePanels, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { wrapIndex } from '../roving-keys-core.ts';
 import { activateSettingsSection, setFeatureTabViews } from '../settings/settings-panel-bridge.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
@@ -47,7 +47,8 @@ function openBoardsSurface() {
 }
 
 function openDisplayOfSession(sessionId: string) {
-  if (showPhoneSession(sessionId)) {
+  const isAlreadyOnPhone = getVisiblePhoneSessionId() === sessionId;
+  if (isAlreadyOnPhone || showPhoneSession(sessionId)) {
     showPhoneScreen('display');
     return;
   }

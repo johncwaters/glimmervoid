@@ -27,7 +27,7 @@ const AGENT_REPLY_SETTLE_MS = 150;
 const SCROLL_STEP_PX = 15;
 const BEL = '\x07';
 const terminalWrap = '.phone-card-slot .terminal-wrap';
-const stripKeys = '.phone-key-strip > [data-key]';
+const stripKeys = '.phone-key-strip > [data-key]:not([data-key="attach"])';
 
 async function installFieldProbe(page: Page) {
   await page.locator(terminalTextarea).evaluate((element) => {

@@ -17,7 +17,7 @@ const HOLD_LONG_ENOUGH_TO_REPEAT_MS = 700;
 const QUIET_AFTER_RELEASE_MS = 1000;
 const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-nav'];
 const WORKING_STATES: string[] = [STATES.INITIALIZING, STATES.STARTING, STATES.RUNNING];
-const ROW_KEY_IDS = ['esc', 'left', 'up', 'down', 'right', 'enter'];
+const ROW_KEY_IDS = ['attach', 'esc', 'left', 'up', 'down', 'right', 'enter'];
 const PHONE_LANDSCAPE = { width: 740, height: 360 };
 
 declare global {

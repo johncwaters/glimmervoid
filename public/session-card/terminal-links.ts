@@ -1,21 +1,9 @@
 import type { IBuffer, IBufferCellPosition, IBufferRange, ILink, ILinkHandler, ILinkProvider, Terminal } from '@xterm/xterm';
-import { openExternalUrl } from '../external-link.ts';
-import { packNameOfApprovalUrl } from '#shared/pack-approval.ts';
-import { displayLinkSessionIdOf } from '../focus-view/display-link.ts';
-import { boardLinkTargetOf } from '../whiteboard/board-store.ts';
 import { findUrls } from '#shared/link-detect-core.ts';
 import type { TerminalLinkPopup } from './terminal-link-popup.ts';
 
 const MAX_WRAPPED_ROWS = 50;
 const LINK_UNDER_POINTER_CLASS = 'xterm-cursor-pointer';
-
-function activateLink(linkPopup: TerminalLinkPopup, url: string, linkText: string | null, range: IBufferRange) {
-  if (packNameOfApprovalUrl(url, location.host) === null && boardLinkTargetOf(url) === null && displayLinkSessionIdOf(url) === null) {
-    openExternalUrl(url);
-    return;
-  }
-  linkPopup.pinLink({ url, linkText, anchor: range });
-}
 
 function readSingleRowText(term: Terminal, range: IBufferRange) {
   if (range.start.y !== range.end.y) return null;
@@ -23,10 +11,20 @@ function readSingleRowText(term: Terminal, range: IBufferRange) {
   return line?.translateToString(true, range.start.x - 1, range.end.x) ?? null;
 }
 
+function isLinkClick(term: Terminal, event: MouseEvent, range: IBufferRange) {
+  if (event.button === 2) return false;
+  const selection = term.getSelectionPosition();
+  if (!selection) return true;
+  const firstLinkRow = range.start.y - 1;
+  const lastLinkRow = range.end.y - 1;
+  return selection.end.y < firstLinkRow || selection.start.y > lastLinkRow;
+}
+
 export function osc8LinkHandler(term: Terminal, linkPopup: TerminalLinkPopup): ILinkHandler {
   return {
-    activate(_event: MouseEvent, uri: string, range: IBufferRange) {
-      activateLink(linkPopup, uri, readSingleRowText(term, range), range);
+    activate(event: MouseEvent, uri: string, range: IBufferRange) {
+      if (!isLinkClick(term, event, range)) return;
+      linkPopup.pressLink({ url: uri, linkText: readSingleRowText(term, range), anchor: range });
     },
     hover(_event: MouseEvent, uri: string, range: IBufferRange) {
       linkPopup.enterLink({ url: uri, linkText: readSingleRowText(term, range), anchor: range });
@@ -82,8 +80,9 @@ export function registerUrlLinkProvider(term: Terminal, linkPopup: TerminalLinkP
         links.push({
           range,
           text: url,
-          activate(_event: MouseEvent, matched: string) {
-            activateLink(linkPopup, matched, null, range);
+          activate(event: MouseEvent, matched: string) {
+            if (!isLinkClick(term, event, range)) return;
+            linkPopup.pressLink({ url: matched, linkText: null, anchor: range });
           },
           hover() {
             linkPopup.enterLink({ url, linkText: null, anchor: range });
