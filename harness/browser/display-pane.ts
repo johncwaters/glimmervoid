@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
+import { controlReplyOf } from './boards.ts';
 import { pollFor } from './review-changes.ts';
 
 const PANE_TIMEOUT_MS = 5000;
@@ -139,11 +140,11 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
   await editor.waitFor({ timeout: PANE_TIMEOUT_MS });
   assert.equal(await page.locator(`${DISPLAY_PANE} .display-view`).count(), 0, 'the surfaced doc replaces the view as the pane holds one item');
   await page.screenshot({ path: `${shotPrefix}--doc-editing.png` });
-  await typeIntoDoc(page, ' Edited in the pane.');
+  await typeIntoDoc(page, DISPLAY_PANE, ' Edited in the pane.');
   await editor.locator('.doc-editor-status-text', { hasText: /^Saved$/ }).waitFor({ timeout: PANE_TIMEOUT_MS });
   await pollFor('saving writes the surfaced doc', PANE_TIMEOUT_MS, async () => (fs.readFileSync(notesPath, 'utf8').includes('Edited in the pane.') ? true : null));
 
-  await typeIntoDoc(page, ' Typed before the next show.');
+  await typeIntoDoc(page, DISPLAY_PANE, ' Typed before the next show.');
   await sendAgentCommand(page, 'display-post');
   await page.locator(`${DISPLAY_PANE} .display-view`).waitFor({ timeout: PANE_TIMEOUT_MS });
   await editor.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
@@ -151,7 +152,7 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
 
   await sendAgentCommand(page, 'doc-surface');
   await editor.waitFor({ timeout: PANE_TIMEOUT_MS });
-  await typeIntoDoc(page, ' Lost to a rewrite.');
+  await typeIntoDoc(page, DISPLAY_PANE, ' Lost to a rewrite.');
   fs.writeFileSync(notesPath, '# Rewritten by the agent\n');
   await sendAgentCommand(page, 'display-post');
   await page.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: PANE_TIMEOUT_MS });
@@ -162,7 +163,7 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
 
   await sendAgentCommand(page, 'doc-surface');
   await editor.waitFor({ timeout: PANE_TIMEOUT_MS });
-  await typeIntoDoc(page, ' Typed before closing.');
+  await typeIntoDoc(page, DISPLAY_PANE, ' Typed before closing.');
   await page.locator('.pane-group[data-pane="display"] [data-action="close-session-display"]').click();
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   assert.ok(fs.readFileSync(notesPath, 'utf8').includes('Typed before closing.'), 'closing mid-edit saves the typed text first');
@@ -175,8 +176,8 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
 }
 
-async function typeIntoDoc(page: Page, typedText: string): Promise<void> {
-  await page.locator(`${DISPLAY_PANE} .display-doc-editor .doc-markup-paper .doc-markup-text`).last().click();
+async function typeIntoDoc(page: Page, paneSelector: string, typedText: string): Promise<void> {
+  await page.locator(`${paneSelector} .display-doc-editor .doc-markup-paper .doc-markup-text`).last().click();
   await page.keyboard.press(LINE_END_KEY);
   await page.keyboard.type(typedText);
 }
@@ -239,7 +240,66 @@ async function verifySwitchKeepsGrid(page: Page, sessionWithDisplayId: string): 
   expectOnlyFinalGridClaims(await switchAndReadGridMessages(page, terminalOnlySessionId), terminalOnlySessionId, sessionWithDisplayId, 'switching into the terminal-only session');
 }
 
-export async function verifyDisplayPane({ page, sessionId, projectDirectory, shotPrefix }: DisplayPaneOptions): Promise<string> {
+const PHONE_DISPLAY = '.phone-screen[data-screen="display"]';
+const PHONE_DISPLAY_NAV = '.phone-nav > .phone-nav-item[data-screen="display"]';
+
+async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefix }: DisplayPaneOptions): Promise<string> {
+  const phoneViewport = page.viewportSize();
+  assert.ok(phoneViewport);
+  const notesPath = path.join(projectDirectory, 'display-notes.md');
+  const phoneEditor = page.locator(`${PHONE_DISPLAY} .display-doc-editor`);
+  const focusEditor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
+  await page.locator('.phone-nav > .phone-nav-item[data-screen="terminal"]').click();
+  await page.locator('.phone-card-slot textarea.xterm-helper-textarea').focus();
+  await page.keyboard.type('doc-surface');
+  await page.keyboard.press('Enter');
+  await pollFor('the agent writes its doc', PANE_TIMEOUT_MS, async () => (fs.existsSync(notesPath) ? true : null));
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await page.locator(PHONE_DISPLAY_NAV).click();
+  await phoneEditor.waitFor({ timeout: PANE_TIMEOUT_MS });
+
+  const newName = `renamed-${sessionId.slice(0, 8)}`;
+  await controlReplyOf(page, 'rename-session', { id: sessionId, newName });
+  await page.locator(`${PHONE_DISPLAY} .phone-display-session`, { hasText: newName }).waitFor({ timeout: PANE_TIMEOUT_MS });
+
+  await typeIntoDoc(page, PHONE_DISPLAY, ' Typed on the phone.');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await focusEditor.waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await phoneEditor.count(), 0, 'the hidden phone screen lets go of the draft');
+  assert.ok(fs.readFileSync(notesPath, 'utf8').includes('Typed on the phone.'), 'the draft is saved before the desktop layout opens it');
+  await page.screenshot({ path: `${shotPrefix}--draft-after-widening.png` });
+
+  await typeIntoDoc(page, DISPLAY_PANE, ' Typed on the desktop.');
+  await page.setViewportSize(phoneViewport);
+  await page.locator(PHONE_DISPLAY_NAV).click();
+  await phoneEditor.waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await focusEditor.count(), 0, 'the hidden desktop pane lets go of the draft');
+  assert.ok(fs.readFileSync(notesPath, 'utf8').includes('Typed on the desktop.'), 'the draft is saved before the phone layout opens it');
+
+  const discard = page.getByRole('button', { name: 'Discard', exact: true });
+  const keepDraft = async () => {
+    await discard.waitFor({ timeout: PANE_TIMEOUT_MS });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await discard.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
+  };
+  await typeIntoDoc(page, PHONE_DISPLAY, ' Kept draft.');
+  fs.writeFileSync(notesPath, '# Rewritten by the agent\n');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await keepDraft();
+  await page.locator(`${DISPLAY_PANE} [data-action="edit-session-doc"]`).click();
+  await keepDraft();
+  await page.setViewportSize(phoneViewport);
+  await page.locator(PHONE_DISPLAY_NAV).click();
+  await phoneEditor.locator('.doc-markup-paper', { hasText: 'Kept draft.' }).waitFor({ timeout: PANE_TIMEOUT_MS });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await discard.click({ timeout: PANE_TIMEOUT_MS });
+  await focusEditor.locator('.doc-markup-paper', { hasText: 'Rewritten by the agent' }).waitFor({ timeout: PANE_TIMEOUT_MS });
+  return 'a rename changes the name on the open Display screen, an open draft is saved and follows the layout from phone to desktop and back, and a draft that cannot be saved stays until it is discarded';
+}
+
+export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<string> {
+  const { page, sessionId, projectDirectory, shotPrefix } = options;
+  if ((page.viewportSize()?.width ?? 0) <= 600) return verifyPhoneDisplay(options);
   await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
   await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
   await sendAgentCommand(page, 'display-malformed');

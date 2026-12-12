@@ -416,7 +416,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: 'display-pane',
-    viewports: ['desktop-1280'],
+    viewports: ['desktop-1280', 'phone-393'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-display-pane' }],
   },
   {

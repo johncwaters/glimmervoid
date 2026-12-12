@@ -28,7 +28,7 @@ export interface DocPaneHost {
   close: (closedBy?: DocCloseCause) => void;
   isClosed: () => boolean;
   onExternalClose: (handler: () => void) => void;
-  onCloseRequest?: (handler: (afterClose: () => void) => void) => void;
+  onCloseRequest?: (handler: (afterClose: () => void, isStillWanted: () => boolean) => void) => void;
 }
 
 export interface DocSource {
@@ -123,9 +123,9 @@ async function saveEveryChange(editor: OpenEditor): Promise<boolean> {
   return true;
 }
 
-async function whenChangesAreSaved(editor: OpenEditor, title: string, proceed: () => void) {
+async function whenChangesAreSaved(editor: OpenEditor, title: string, proceed: () => void, isStillWanted: () => boolean = () => true) {
   const isEverythingSaved = await saveEveryChange(editor);
-  if (openEditor !== editor) return;
+  if (openEditor !== editor || !isStillWanted()) return;
   if (isEverythingSaved) {
     proceed();
     return;
@@ -360,11 +360,11 @@ export function openDocEditorOn(source: DocSource) {
       openEditor = null;
       disposeMarkupPane(markup);
     });
-    pane.onCloseRequest?.((afterClose) => {
+    pane.onCloseRequest?.((afterClose, isStillWanted) => {
       void whenChangesAreSaved(currentEditor, 'Close this doc?', () => {
         currentEditor.close();
         afterClose();
-      });
+      }, isStillWanted);
     });
     requestAnimationFrame(() => dialog.focus());
   }
