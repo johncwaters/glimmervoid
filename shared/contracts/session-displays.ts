@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UNKNOWN_DIFF_PATH, parseUnifiedDiff } from '../unified-diff.ts';
 import { BoxMedia } from './whiteboard.ts';
 
 const DISPLAY_LIMITS = Object.freeze({
@@ -21,6 +22,8 @@ const DISPLAY_LIMITS = Object.freeze({
   codeChars: 2000,
   codeLines: 40,
   codeMarks: 6,
+  diffChars: 8000,
+  diffLines: 80,
   images: 8,
   pathChars: 4096,
   treeNodes: 40,
@@ -96,6 +99,7 @@ const SHARED_ELEMENTS = [
     code: z.string().min(1).max(DISPLAY_LIMITS.codeChars).describe(`At most ${DISPLAY_LIMITS.codeLines} lines`),
     marks: z.array(z.strictObject({ line: z.number().int().min(1), note: DisplayLabel })).max(DISPLAY_LIMITS.codeMarks).optional(),
   }),
+  z.strictObject({ type: z.literal('diff'), patch: z.string().min(1).max(DISPLAY_LIMITS.diffChars).describe('git diff output for one file') }),
   z.strictObject({
     type: z.literal('tree'),
     nodes: z.array(z.strictObject({
@@ -184,8 +188,29 @@ function flowProblems(elementId: string, element: Extract<DisplayElement, { type
   return [];
 }
 
+const HUNK_HEADER = /^@@ -\d+(,\d+)? \+\d+(,\d+)? @@/;
+
+function isUndrawableDiffLine(line: string, isInHunk: boolean): boolean {
+  if (line.startsWith('@@')) return !HUNK_HEADER.test(line);
+  return isInHunk && line !== '' && !/^[ +\-\\]/.test(line);
+}
+
+function diffProblems(elementId: string, patch: string): string[] {
+  const files = parseUnifiedDiff(patch);
+  if (files.length !== 1) return [`diff ${elementId} holds ${files.length} files; pass git diff output for one file, starting with its diff --git line`];
+  if (files[0]?.path === UNKNOWN_DIFF_PATH) return [`diff ${elementId} names its file in a form the pane cannot read; run git -c core.quotePath=false diff --src-prefix=a/ --dst-prefix=b/`];
+  const lines = patch.trimEnd().split(/\r?\n/);
+  const firstHunkIndex = lines.findIndex((line) => HUNK_HEADER.test(line));
+  if (firstHunkIndex === -1) return [`diff ${elementId} has no hunk; keep the @@ -1,4 +1,4 @@ line over its changed lines`];
+  const undrawableIndex = lines.findIndex((line, index) => isUndrawableDiffLine(line, index > firstHunkIndex));
+  if (undrawableIndex !== -1) return [`diff ${elementId} line ${undrawableIndex + 1} would not be drawn; start each hunk with a full @@ -1,4 +1,4 @@ line and each line in it with a space, + or -`];
+  if (lines.length > DISPLAY_LIMITS.diffLines) return [`diff ${elementId} has ${lines.length} lines; show at most ${DISPLAY_LIMITS.diffLines}, the hunks that matter`];
+  return [];
+}
+
 function elementShapeProblems(elementId: string, element: AnyDisplayElement): string[] {
   if (element.type === 'flow') return flowProblems(elementId, element);
+  if (element.type === 'diff') return diffProblems(elementId, element.patch);
   if (element.type === 'code') {
     const lineCount = element.code.split('\n').length;
     if (lineCount > DISPLAY_LIMITS.codeLines) return [`code ${elementId} has ${lineCount} lines; show at most ${DISPLAY_LIMITS.codeLines}, the lines that matter`];

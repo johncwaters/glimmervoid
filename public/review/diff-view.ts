@@ -1,4 +1,4 @@
-import type { DiffLineAnnotation, FileContents, FileDiffLoadedFiles, FileDiffMetadata } from '@pierre/diffs';
+import type { DiffLineAnnotation, FileContents, FileDiffOptions, FileDiffLoadedFiles, FileDiffMetadata } from '@pierre/diffs';
 import type { DiffLayout } from './review-reader-core.ts';
 
 type DiffsModule = typeof import('@pierre/diffs');
@@ -86,13 +86,7 @@ export async function mountFileDiff(host: HTMLElement, options: MountFileDiffOpt
   const fileDiff = diffs.processFile(options.patch, { isGitDiff: true });
   if (!fileDiff) throw new Error('This file diff could not be read');
   const renderer = new diffs.FileDiff<string>({
-    theme: DIFF_THEME_NAME,
-    diffStyle: options.layout,
-    lineDiffType: 'word-alt',
-    hunkSeparators: 'line-info',
-    disableFileHeader: true,
-    overflow: 'scroll',
-    lineHoverHighlight: 'line',
+    ...diffLookOf(options.layout),
     loadDiffFiles: (partialDiff) => loadBothSidesOrReport(partialDiff, options),
     renderAnnotation: (annotation) => options.renderAnnotation(annotation.metadata),
     onLineClick: (click) => options.onLineClick({
@@ -111,16 +105,22 @@ export async function mountFileDiff(host: HTMLElement, options: MountFileDiffOpt
   };
 }
 
-function mountPlainDiff(diffs: DiffsModule, host: HTMLElement, fileDiff: FileDiffMetadata, layout: DiffLayout): MountedFileDiff {
-  const renderer = new diffs.FileDiff<string>({
+type LongLines = 'scroll' | 'wrap';
+
+export function diffLookOf(layout: DiffLayout, longLines: LongLines = 'scroll') {
+  return {
     theme: DIFF_THEME_NAME,
     diffStyle: layout,
     lineDiffType: 'word-alt',
     hunkSeparators: 'line-info',
     disableFileHeader: true,
-    overflow: 'scroll',
+    overflow: longLines,
     lineHoverHighlight: 'line',
-  });
+  } as const satisfies FileDiffOptions<string, undefined>;
+}
+
+function mountPlainDiff(diffs: DiffsModule, host: HTMLElement, fileDiff: FileDiffMetadata, layout: DiffLayout, longLines: LongLines): MountedFileDiff {
+  const renderer = new diffs.FileDiff<string>(diffLookOf(layout, longLines));
   renderer.render({ fileDiff, containerWrapper: host });
   return {
     setAnnotations: () => {},
@@ -128,9 +128,9 @@ function mountPlainDiff(diffs: DiffsModule, host: HTMLElement, fileDiff: FileDif
   };
 }
 
-export async function mountPatchDiff(host: HTMLElement, patch: string, layout: DiffLayout): Promise<MountedFileDiff> {
+export async function mountPatchDiff(host: HTMLElement, patch: string, layout: DiffLayout, longLines: LongLines = 'scroll'): Promise<MountedFileDiff> {
   const diffs = await preloadDiffRenderer();
   const fileDiff = diffs.processFile(patch, { isGitDiff: true });
   if (!fileDiff) throw new Error('This file diff could not be read');
-  return mountPlainDiff(diffs, host, fileDiff, layout);
+  return mountPlainDiff(diffs, host, fileDiff, layout, longLines);
 }

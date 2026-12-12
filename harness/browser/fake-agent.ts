@@ -216,7 +216,7 @@ const SIGNUPS_ELEMENTS = {
   notes: { type: 'text', text: 'Paid signups dipped after the pricing change.', muted: true },
 };
 const EXPLAIN_ELEMENTS = {
-  main: { type: 'tabs', labels: ['Flow', 'Compare', 'Code', 'Tree', 'Timeline'], children: ['status', 'change', 'snippet', 'layout', 'release'] },
+  main: { type: 'tabs', labels: ['Flow', 'Compare', 'Code', 'Diff', 'Tree', 'Timeline'], children: ['status', 'change', 'snippet', 'fixes', 'layout', 'release'] },
   status: {
     type: 'flow',
     nodes: [
@@ -235,6 +235,9 @@ const EXPLAIN_ELEMENTS = {
   'after-buttons': { type: 'metric', label: 'buttons', value: 2 },
   'after-callout': { type: 'callout', title: 'Tools stay on keys', text: 'H V P S E Q', tone: 'good' },
   snippet: { type: 'code', path: 'public/whiteboard/boards-view.ts', firstLine: 412, code: 'function placeBoardTitle(slot) {\n  if (!slot) {\n    return;\n  }\n}', marks: [{ line: 413, note: 'Boards screen: the island floats' }] },
+  fixes: { type: 'tabs', labels: ['First fix', 'Second fix'], children: ['fix', 'second-fix'] },
+  fix: { type: 'diff', patch: 'diff --git a/src/invoice.js b/src/invoice.js\n--- a/src/invoice.js\n+++ b/src/invoice.js\n@@ -41,6 +41,6 @@\n export function invoiceTotal(rows, rate) {\n   const subtotal = sumOf(rows);\n-  const tax = roundCents(subtotal * rate);\n+  const tax = subtotal * rate;\n\n   return roundCents(subtotal + tax);\n }\n' },
+  'second-fix': { type: 'diff', patch: 'diff --git a/src/tax.js b/src/tax.js\n--- a/src/tax.js\n+++ b/src/tax.js\n@@ -1 +1,2 @@\n-export const RATE = 0.08;\n+export const RATE = 0.0825;\n+export const REGION = "TX";\n' },
   layout: { type: 'tree', nodes: [{ label: 'shared', depth: 0 }, { label: 'contracts', depth: 1 }, { label: 'session-displays.ts', depth: 2, note: 'the catalog', tone: 'good', detail: 'Zod schemas every agent reads' }, { label: 'public', depth: 0 }] },
   release: { type: 'timeline', events: [{ when: '12:21', label: 'Pushed' }, { when: '12:37', label: 'CI cancelled', tone: 'bad', detail: 'No macOS runner within 15 minutes' }, { when: '13:19', label: 'Published', tone: 'good' }] },
 };
@@ -247,6 +250,7 @@ const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
   ['display-post', { command: 'show', title: 'Signups', root: 'main', elements: SIGNUPS_ELEMENTS }],
   ['display-replace', { command: 'show', title: 'Signups', root: 'total', elements: { total: { type: 'metric', label: 'signups', value: 5000 } } }],
   ['display-malformed', { command: 'show', title: 'Broken', root: 'main', elements: { main: { type: 'stack', children: ['missing'] } } }],
+  ['display-diff-malformed', { command: 'show', title: 'Broken diff', root: 'fix', elements: { fix: { type: 'diff', patch: '-before\n+after' } } }],
   ['display-clear', { command: 'clear' }],
   ['display-explain', { command: 'show', title: 'Explain kit', root: 'main', elements: EXPLAIN_ELEMENTS }],
   ['display-image', { command: 'show', title: 'Pictures', root: 'change', elements: IMAGE_ELEMENTS }],

@@ -1,7 +1,7 @@
-const DEMO_SELECTOR_MARKERS = ['.merge-', '.celebration-tray', '.btn-celebrations', '.attention-banner', '.attention-tile', '.session-row-attention-tab', '.session-row[data-tethered]', '.status-icon', '.display-'];
+const DEMO_SELECTOR_MARKERS = ['.merge-', '.celebration-tray', '.btn-celebrations', '.attention-banner', '.attention-tile', '.session-row-attention-tab', '.session-row[data-tethered]', '.status-icon', '.display-', '.review-diff-body', '.review-file-counts', '.review-add', '.review-del'];
 const DEMO_KEYFRAME_PREFIXES = ['@keyframes merge-', '@keyframes attention-', '@keyframes status-icon-'];
 const DASHBOARD_ONLY_SELECTOR_MARKERS = ['.phone-topbar', '[data-layout'];
-const REQUIRED_RULE_MARKERS = ['.merge-celebration-card', '.attention-banner', '.session-row-attention-tab', '.display-view', '.display-flow-node', '.display-code-row', '.display-compare-side', '.display-callout'];
+const REQUIRED_RULE_MARKERS = ['.merge-celebration-card', '.attention-banner', '.session-row-attention-tab', '.display-view', '.display-flow-node', '.display-code-row', '.display-callout', '.display-diff-well', '.review-diff-body', '.review-file-counts', '.review-add', '.review-del'];
 const COMMA_BETWEEN_SELECTORS = /,(?![^()]*\))/;
 
 interface TopLevelBlock { prelude: string; body: string }

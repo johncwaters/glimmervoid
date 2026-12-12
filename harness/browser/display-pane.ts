@@ -69,6 +69,22 @@ async function verifyCodeCopy(page: Page, view: Locator): Promise<void> {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'function placeBoardTitle(slot) {\n  if (!slot) {\n    return;\n  }\n}', 'Copy puts the code without line numbers on the clipboard');
 }
 
+async function verifyDiffs(page: Page, view: Locator, shotPrefix: string): Promise<void> {
+  const changedLines = (lineType: string) => view.locator(`.review-diff-body [data-line][data-line-type="${lineType}"]`);
+  await view.getByRole('tab', { name: 'Diff', exact: true }).click();
+  await changedLines('change-addition').waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal((await changedLines('change-addition').textContent())?.trimEnd(), '  const tax = subtotal * rate;', 'the diff draws its added line');
+  assert.equal((await view.locator('.review-diff-body [data-line="45"]').textContent())?.trim(), 'return roundCents(subtotal + tax);', 'an empty context line keeps its line number');
+  assert.equal(await view.locator('.display-diff-head').textContent(), 'src/invoice.js+1-1', 'the header reads its path and counts from the patch');
+  await page.screenshot({ path: `${shotPrefix}--explain-diff.png` });
+  await view.getByRole('tab', { name: 'Second fix' }).click();
+  await view.locator('.display-diff-head', { hasText: 'src/tax.js+2-1' }).waitFor({ timeout: PANE_TIMEOUT_MS });
+  await pollFor('a tab holding another diff draws that diff', PANE_TIMEOUT_MS, async () => ((await changedLines('change-addition').count()) === 2 ? true : null));
+  await sendAgentCommand(page, 'display-diff-malformed');
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  assert.equal(await view.count(), 1, 'a diff with no file header is refused and the shown view stays');
+}
+
 async function verifyExplainElements(page: Page, shotPrefix: string): Promise<void> {
   await sendAgentCommand(page, 'display-explain');
   const view = page.locator(`${DISPLAY_PANE} .display-view[aria-label="Explain kit"]`);
@@ -97,6 +113,7 @@ async function verifyExplainElements(page: Page, shotPrefix: string): Promise<vo
   assert.equal(await view.locator('.display-code-note').textContent(), '1Boards screen: the island floats', 'the note carries the pin of its mark');
   await verifyCodeCopy(page, view);
   await page.screenshot({ path: `${shotPrefix}--explain-code.png` });
+  await verifyDiffs(page, view, shotPrefix);
   await view.getByRole('tab', { name: 'Tree' }).click();
   await view.locator('.display-tree').waitFor({ timeout: PANE_TIMEOUT_MS });
   assert.equal(await view.locator('.display-tree > .display-tree-item').count(), 2, 'the tree has its two roots');
@@ -380,5 +397,5 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, two diffs, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }

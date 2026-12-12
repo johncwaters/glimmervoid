@@ -66,6 +66,8 @@
 .display-code-head .ui-copy { flex-direction: row-reverse; }
 .display-code-head .ui-copy-status:not(:empty) { margin: 0 8px 0 0; }
 .display-code-well { padding: 4px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-size: var(--type-meta); line-height: 1.6; }
+.display-diff-head { --review-stat-gap: 8px; padding: 5px 10px; font-size: var(--type-meta); }
+.display-diff-well { padding: 0; overflow: hidden; white-space: pre-wrap; }
 .display-code-row { display: grid; grid-template-columns: 4ch minmax(0, 1fr); column-gap: 10px; padding-right: 10px; }
 .display-code-row[data-marked] { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .display-code-number { text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; user-select: none; }

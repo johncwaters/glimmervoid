@@ -1,9 +1,11 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Switch, createSignal } from 'solid-js';
+import { For, Match, Switch, createSignal, onCleanup } from 'solid-js';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
+import { parseUnifiedDiff } from '#shared/unified-diff.ts';
 import { WHITEBOARD_ASSET_ROUTE, boardMediaDrawnFilename, boardMediaOriginalFilename } from '#shared/contracts/whiteboard.ts';
 import type { DocCloseCause } from '../doc-editor/doc-editor.ts';
+import { mountPatchDiff } from '../review/diff-view.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
@@ -17,7 +19,7 @@ import { mountIsland } from '../ui/island.ts';
 import type { DisplayDocClosedBy, DisplayDocHost } from './display-doc-editor.ts';
 import { createDisplayDocEditor } from './display-doc-editor.ts';
 import type { TreeBranch } from './display-pane-core.ts';
-import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
+import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
 
 type ElementOf<Type extends DisplayElement['type']> = Extract<DisplayElement, { type: Type }>;
 type ElementsById = Readonly<Record<string, DisplayElement>>;
@@ -169,6 +171,42 @@ function CodeView(props: { element: ElementOf<'code'> }): JSX.Element {
   );
 }
 
+function DiffFigure(props: { patch: string }): JSX.Element {
+  const { patch } = props;
+  const [file] = parseUnifiedDiff(patch);
+  let isRemoved = false;
+  let destroyDiff = (): void => {};
+  const mountDiff = (host: HTMLElement): void => {
+    mountPatchDiff(host, withBlankContextLines(patch), 'unified', 'wrap').then(
+      (mounted) => {
+        if (isRemoved) {
+          mounted.destroy();
+          return;
+        }
+        destroyDiff = mounted.destroy;
+      },
+      () => { host.textContent = patch; },
+    );
+  };
+  onCleanup(() => {
+    isRemoved = true;
+    destroyDiff();
+  });
+  return (
+    <figure class="display-code">
+      <figcaption class="display-code-head display-diff-head">
+        <span class="display-code-path">{file?.path ?? ''}</span>
+        <span class="review-file-counts"><span class="review-add">+{file?.added ?? 0}</span><span class="review-del">-{file?.removed ?? 0}</span></span>
+      </figcaption>
+      <div class="display-code-well display-diff-well review-diff-body" ref={mountDiff} />
+    </figure>
+  );
+}
+
+function DiffView(props: { element: ElementOf<'diff'> }): JSX.Element {
+  return <For each={[props.element.patch]}>{(patch) => <DiffFigure patch={patch} />}</For>;
+}
+
 function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {
   const media = () => ({ ...props.element, kind: 'image' as const });
   const originalUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media())}`;
@@ -314,6 +352,7 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
       <Match when={ofType('flow')}>{(flow) => <FlowView elementId={props.elementId} element={flow()} />}</Match>
       <Match when={ofType('compare')}>{(compare) => <CompareView elements={props.elements} element={compare()} />}</Match>
       <Match when={ofType('code')}>{(code) => <CodeView element={code()} />}</Match>
+      <Match when={ofType('diff')}>{(diff) => <DiffView element={diff()} />}</Match>
       <Match when={ofType('tree')}>{(tree) => <ul class="display-tree"><TreeBranches branches={treeBranchesOf(tree().nodes)} /></ul>}</Match>
       <Match when={ofType('timeline')}>{(timeline) => <TimelineView element={timeline()} />}</Match>
       <Match when={ofType('image')}>{(image) => <ImageView element={image()} />}</Match>

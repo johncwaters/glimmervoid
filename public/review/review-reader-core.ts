@@ -1,7 +1,8 @@
 import type { ReviewComment, ReviewState } from '#shared/contracts/review-state.ts';
 import { STATES } from '#shared/states.ts';
-import type { DiffFile } from './diff-core.ts';
-import { parseUnifiedDiff, summarizeFiles } from './diff-core.ts';
+import type { DiffFile } from '#shared/unified-diff.ts';
+import { parseUnifiedDiff } from '#shared/unified-diff.ts';
+import { summarizeFiles } from './diff-core.ts';
 import { parkedStatusText, reviewHeadline } from './review-copy-core.ts';
 import type { SessionDiffPayload } from './review-copy-core.ts';
 

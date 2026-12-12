@@ -1,4 +1,7 @@
 ---
+import { preloadPatchDiff } from '@pierre/diffs/ssr';
+import { diffLookOf, preloadDiffRenderer } from '../../../public/review/diff-view.ts';
+import { parseUnifiedDiff } from '../../../shared/unified-diff.ts';
 import { FLOW_NODE_HEIGHT, codeRowsOf, flowLayoutOf } from '../../../public/focus-view/display-pane-core.ts';
 
 const FLOW = {
@@ -29,14 +32,24 @@ const CODE_MARKS = [
   { line: 44, note: 'Rounds again: the extra cent' },
 ];
 const codeRows = codeRowsOf(CODE, CODE_FIRST_LINE, CODE_MARKS.map((mark) => mark.line));
-const COMPARE_SIDES = [
-  { label: 'Before', tone: 'bad', total: '$108.26', note: 'Rounded twice' },
-  { label: 'After', tone: 'good', total: '$108.25', note: 'Rounded once, at the end' },
-];
+const FIX_PATCH = `diff --git a/src/invoice.js b/src/invoice.js
+--- a/src/invoice.js
++++ b/src/invoice.js
+@@ -41,5 +41,5 @@
+ export function invoiceTotal(rows, rate) {
+   const subtotal = sumOf(rows);
+-  const tax = roundCents(subtotal * rate);
++  const tax = subtotal * rate;
+   return roundCents(subtotal + tax);
+ }
+`;
+const [fixedFile] = parseUnifiedDiff(FIX_PATCH);
+await preloadDiffRenderer();
+const { prerenderedHTML: fixDiffHtml } = await preloadPatchDiff({ patch: FIX_PATCH, options: diffLookOf('unified', 'wrap') });
 const QUESTIONS = [
   { value: 'flow', question: 'Why is this invoice off by a cent?', answer: 'It is rounded twice. I drew the path:', title: 'Where the cent comes from' },
   { value: 'code', question: 'Which lines?', answer: 'Two of them, marked:', title: 'The two roundings' },
-  { value: 'compare', question: 'What if you fix it?', answer: 'One cent, side by side:', title: 'Invoice 1042, before and after' },
+  { value: 'diff', question: 'What if you fix it?', answer: 'One line changes:', title: 'Round once, at the end' },
 ];
 ---
 <section id="display">
@@ -88,24 +101,23 @@ const QUESTIONS = [
               </ol>
             </figure>
           )}
-          {value === 'compare' && (
-            <div class="display-compare">
-              {COMPARE_SIDES.map(({ label, tone, total, note }) => (
-                <div class="display-compare-side" data-tone={tone}>
-                  <h4 class="display-compare-label">{label}</h4>
-                  <div class="display-stat"><span class="display-stat-value">{total}</span><span class="display-stat-label">{note}</span></div>
-                </div>
-              ))}
-            </div>
+          {value === 'diff' && (
+            <figure class="display-code">
+              <figcaption class="display-code-head display-diff-head">
+                <span class="display-code-path">{fixedFile.path}</span>
+                <span class="review-file-counts"><span class="review-add">+{fixedFile.added}</span><span class="review-del">-{fixedFile.removed}</span></span>
+              </figcaption>
+              <div class="display-code-well display-diff-well review-diff-body"><diffs-container><template shadowrootmode="open" set:html={fixDiffHtml} /></diffs-container></div>
+            </figure>
           )}
-          {value === 'compare' && (
-            <aside class="display-callout" data-tone="good"><span class="display-callout-icon" aria-hidden="true"></span><span class="display-callout-title">Every other line stays the same</span></aside>
+          {value === 'diff' && (
+            <aside class="display-callout" data-tone="good"><span class="display-callout-icon" aria-hidden="true"></span><span class="display-callout-title">Invoice 1042 is $108.25, not $108.26</span></aside>
           )}
         </article>
       </div>
     ))}
   </div>
-  <p class="display-more reveal">Also charts, tables, timelines, file trees and screenshots, on your phone too. For a plan that should stay, ask for a whiteboard.</p>
+  <p class="display-more reveal">Also before and after, charts, tables, timelines, file trees and screenshots, on your phone too. For a plan that should stay, ask for a whiteboard.</p>
 </section>
 
 <style>
@@ -121,7 +133,7 @@ const QUESTIONS = [
   .demo-panes { display: none; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); min-height: 360px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
   .display-demo:has([value="flow"]:checked) [data-answer="flow"],
   .display-demo:has([value="code"]:checked) [data-answer="code"],
-  .display-demo:has([value="compare"]:checked) [data-answer="compare"] { display: grid; }
+  .display-demo:has([value="diff"]:checked) [data-answer="diff"] { display: grid; }
   .demo-terminal { display: flex; flex-direction: column; gap: 14px; padding: 18px; background: var(--bg); font-family: var(--font-mono); font-size: var(--type-body); }
   .demo-terminal p { margin: 0; }
   .demo-prompt { color: var(--text-head); }

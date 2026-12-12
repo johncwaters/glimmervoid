@@ -79,6 +79,10 @@ export function codeRowsOf(code: string, firstLine: number | undefined, markedLi
   });
 }
 
+export function withBlankContextLines(patch: string): string {
+  return `${patch.replace(/\n+$/, '')}\n`.replace(/(?<=\n)(?=\r?\n)/g, ' ');
+}
+
 export interface TreeBranch<Node> {
   node: Node;
   children: TreeBranch<Node>[];

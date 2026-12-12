@@ -24,7 +24,7 @@ export const GET: APIRoute = ({ site }) => {
     ].join('\n'),
     '## Features',
     [
-      '- Display: what an agent would otherwise describe opens in a pane beside its terminal, without taking the cursor: flows, before and after comparisons, code with the key lines marked, charts, tables, timelines, file trees and screenshots, or a Markdown draft to edit. Each one replaces the last, the reply links back to it, and the phone shows it too.',
+      '- Display: what an agent would otherwise describe opens in a pane beside its terminal, without taking the cursor: flows, before and after comparisons, code with the key lines marked, diffs, charts, tables, timelines, file trees and screenshots, or a Markdown draft to edit. Each one replaces the last, the reply links back to it, and the phone shows it too.',
       '- Status: read from each agent\'s own lifecycle hooks, with the terminal title as a fallback, never from reading the screen. Every session that needs you gets a numbered place in line in the attention banner; tap the banner, or press Cmd+J on macOS and Alt+J elsewhere, to open the next one\'s terminal.',
       '- Reviews, Team: your teammates\' pull requests get a review drafted by an agent, and nothing posts to GitHub until you keep the comments you agree with and click Approve or Comment. Re-reviews after new commits raise only high findings. Opt-in.',
       '- Reviews, Mine: every pull request you opened shows its merge readiness (checks, review, threads, conflicts, base). Per pull request you can turn on Merge when ready, which merges it once everything is green, and Keep mergeable, which has an agent repair conflicts and failing checks.',
