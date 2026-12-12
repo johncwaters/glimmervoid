@@ -9,6 +9,8 @@ import {
 } from '../packs-core.ts';
 import type { PacksCollectionState } from '../packs-core.ts';
 
+const statusReceivedListeners = new Set<() => void>();
+
 const packsCollection = defineCollection<PacksCollectionState>({
   name: 'packs',
   key: null,
@@ -17,6 +19,7 @@ const packsCollection = defineCollection<PacksCollectionState>({
   onApplied(message) {
     if (message.type !== 'packs-status') return;
     if (setPackThemes(message.themes)) reportTerminalColors();
+    for (const listener of [...statusReceivedListeners]) listener();
   },
 });
 
@@ -30,6 +33,10 @@ export function watchPacksCollection(listener: () => void): () => void {
     (state) => `${state.serverRevision}:${state.optimisticRevision}`,
     () => listener(),
   );
+}
+
+export function onPacksStatusReceived(listener: () => void): void {
+  statusReceivedListeners.add(listener);
 }
 
 export { PACKS_TAB_HASH };

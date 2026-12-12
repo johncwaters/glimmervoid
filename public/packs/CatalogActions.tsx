@@ -20,8 +20,8 @@ export function CatalogActions(props: CatalogActionsProps): JSX.Element {
             size="small"
             label={catalogButton().label}
             action={catalogButton().action}
-            disabled={props.handlers.isBusy(catalogButton().lockingStatusKey)}
-            onClick={() => props.handlers.runCommand(catalogButton().command)}
+            disabled={props.handlers.isBusy(catalogButton().statusKey)}
+            onClick={() => props.handlers.runRequest(catalogButton().statusKey, catalogButton().request)}
           />
         )}
       </For>

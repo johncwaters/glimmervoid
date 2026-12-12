@@ -159,7 +159,7 @@ interface ControlHandlerDeps {
   packLaunchers?: Pick<PackLaunchers, 'launchRequest' | 'panelSessionRequest' | 'panelMaySend' | 'attachSessionStarter'> | null;
   packData?: PackData | null;
   packSettings?: PackSettingsStore | null;
-  packSources?: Pick<PackSources, 'add' | 'update' | 'remove' | 'setPackEnabled' | 'removeHandPlacedFolder'> | null;
+  packSources?: Pick<PackSources, 'add' | 'update' | 'remove' | 'setPackEnabled' | 'removeHandPlacedFolder' | 'details'> | null;
   races?: Pick<RaceWiring, 'start' | 'status' | 'historyFrame' | 'judge' | 'pickWinner' | 'contestantDiffText' | 'listCases' | 'mineCases'> | null;
   requestViewer?: GithubLaneStore['requestViewer'];
   readGithubIssue?: ReadGithubIssue | null;

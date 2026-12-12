@@ -3,12 +3,12 @@ import type { JSX } from '@solidjs/web';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { SectionHeading } from '../ui/SectionHeading.tsx';
 import { PacksCatalogCard } from './PacksCatalogCard.tsx';
-import type { CatalogActionHandlers, CatalogSection } from './packs-catalog-core.ts';
+import type { CatalogCard, CatalogSection } from './packs-catalog-core.ts';
 
 interface PacksCatalogSectionProps {
   title: string;
   section: CatalogSection;
-  handlers: CatalogActionHandlers;
+  onOpen: (card: CatalogCard) => void;
 }
 
 export function PacksCatalogSection(props: PacksCatalogSectionProps): JSX.Element {
@@ -20,7 +20,7 @@ export function PacksCatalogSection(props: PacksCatalogSectionProps): JSX.Elemen
       <Show when={props.section.cards.length > 0} fallback={<EmptyState text={props.section.emptyText} />}>
         <div class="packs-grid">
           <For each={props.section.cards} keyed={(card) => card.key}>
-            {(card) => <PacksCatalogCard card={card()} handlers={props.handlers} />}
+            {(card) => <PacksCatalogCard card={card()} onOpen={props.onOpen} />}
           </For>
         </div>
       </Show>

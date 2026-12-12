@@ -1,19 +1,19 @@
-import { openConfirmDialog } from '../session-card/modal.ts';
+import { flush } from 'solid-js';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { ViewModule } from '../view-registry-core.ts';
-import packFolderRemoveAction from '../state/actions/pack-folder-remove.ts';
 import packSourceAddAction from '../state/actions/pack-source-add.ts';
-import packSourceEnableAction from '../state/actions/pack-source-enable.ts';
 import packSourceRemoveAction from '../state/actions/pack-source-remove.ts';
 import packSourceUpdateAction from '../state/actions/pack-source-update.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
 import type { ActionResult } from '../state/define-action.ts';
-import { kindGlyphPath, openPackDetail } from './pack-approval-content.ts';
-import { openFirstPackPanel } from './pack-views.ts';
+import { kindGlyphPath } from './pack-approval-content.ts';
+import { packPageProps } from './pack-page.ts';
+import { isPackPageOpen, onPackPageChanged, openPackPage, openPackPageTarget } from './pack-page-store.ts';
 import { ADD_SOURCE_STATUS_KEY, hasSourceError, packsCatalogViewOf, statusLineViewOf } from './packs-catalog-core.ts';
-import type { CatalogActionHandlers, CatalogCommand, PacksCatalogView, SourceRequest, SourceStatus } from './packs-catalog-core.ts';
+import type { CatalogActionHandlers, PacksCatalogView, SourceRequest, SourceStatus } from './packs-catalog-core.ts';
 import { mountPacksCatalog } from './PacksCatalog.tsx';
 import './packs-catalog.css';
+import './pack-page.css';
 
 const sourceStatusByKey = createSyncedSignal<ReadonlyMap<string, SourceStatus>>(new Map());
 const draftSourceUrl = createSyncedSignal('');
@@ -26,19 +26,13 @@ function showSourceStatus(statusKey: string, status: SourceStatus): void {
   sourceStatusByKey.update((previous) => new Map(previous).set(statusKey, status));
 }
 
-function clearSourceStatus(statusKey: string): void {
-  sourceStatusByKey.update((previous) => new Map([...previous].filter(([shownKey]) => shownKey !== statusKey)));
-}
-
 function isSourceBusy(statusKey: string | null): boolean {
   if (statusKey === null) return false;
   return sourceStatusByKey.read().get(statusKey)?.tone === 'busy';
 }
 
 async function runSourceRequest(request: SourceRequest): Promise<ActionResult> {
-  if (request.type === 'pack-folder-remove') return packFolderRemoveAction({ dir: request.dir, packName: request.packName });
   if (request.type === 'pack-source-remove') return packSourceRemoveAction({ slug: request.slug });
-  if (request.type === 'pack-source-enable') return packSourceEnableAction({ slug: request.slug, pack: request.pack, isEnabled: request.isEnabled });
   if (request.type === 'pack-source-update') return packSourceUpdateAction({ slug: request.slug });
   return packSourceAddAction({ url: request.url });
 }
@@ -51,38 +45,8 @@ async function changeSource(statusKey: string, request: SourceRequest): Promise<
     return;
   }
   if (request.type === 'pack-source-add') draftSourceUrl.update('');
-  if (request.type === 'pack-source-enable') {
-    clearSourceStatus(statusKey);
-    return;
-  }
   const replyText = outcome.reply.type === 'pack-source-result' ? outcome.reply.text : undefined;
   showSourceStatus(statusKey, { tone: 'ok', text: replyText ?? 'Done' });
-}
-
-function confirmFolderRemoval(statusKey: string, dir: string, packName: string): void {
-  openConfirmDialog({
-    title: `Remove ${packName}?`,
-    message: `This deletes ${dir} and every file in it. Glimmervoid did not install this folder, so nothing can put it back.`,
-    confirmLabel: 'Remove folder',
-    danger: true,
-    onConfirm: () => { void changeSource(statusKey, { type: 'pack-folder-remove', dir, packName }); },
-  });
-}
-
-function runCommand(command: CatalogCommand): void {
-  if (command.type === 'open-detail') {
-    openPackDetail(command.packName);
-    return;
-  }
-  if (command.type === 'open-panel') {
-    openFirstPackPanel(command.packName);
-    return;
-  }
-  if (command.type === 'confirm-folder-removal') {
-    confirmFolderRemoval(command.statusKey, command.dir, command.packName);
-    return;
-  }
-  void changeSource(command.statusKey, command.request);
 }
 
 function addSource(): void {
@@ -99,7 +63,7 @@ function addSourceOnEnter(key: string): void {
 const catalogHandlers: CatalogActionHandlers = {
   statusLineOf: (statusKey) => statusLineViewOf(sourceStatusByKey.read().get(statusKey)),
   isBusy: isSourceBusy,
-  runCommand,
+  runRequest: (statusKey, request) => { void changeSource(statusKey, request); },
 };
 
 function catalogView(): PacksCatalogView | null {
@@ -114,6 +78,33 @@ watchPacksCollection(() => {
   if (hasSourceError(status)) isSourcesOpen.update(true);
 });
 
+let listScrollTop = 0;
+let isPageShown = false;
+let lastOpenedPackName = '';
+
+function cardOf(packName: string): HTMLElement | undefined {
+  return [...(catalogHost?.querySelectorAll<HTMLElement>('.packs-card') ?? [])].find((card) => card.dataset.packName === packName);
+}
+
+function showListOrPage(): void {
+  const scroller = catalogHost?.closest('.view-panel');
+  if (!scroller) return;
+  const target = openPackPageTarget();
+  if (target !== null && !isPageShown) listScrollTop = scroller.scrollTop;
+  isPageShown = target !== null;
+  flush();
+  if (target === null) {
+    scroller.scrollTop = listScrollTop;
+    cardOf(lastOpenedPackName)?.focus({ preventScroll: true });
+    return;
+  }
+  lastOpenedPackName = target.packName;
+  scroller.scrollTop = 0;
+  catalogHost?.querySelector<HTMLElement>('.pack-page-name')?.focus({ preventScroll: true });
+}
+
+onPackPageChanged(showListOrPage);
+
 function mountPacksView(parent: HTMLElement): void {
   if (catalogHost?.isConnected) return;
   catalogHost = mountPacksCatalog({
@@ -122,6 +113,9 @@ function mountPacksView(parent: HTMLElement): void {
     draftSourceUrl: draftSourceUrl.read,
     isSourcesOpen: isSourcesOpen.read,
     handlers: catalogHandlers,
+    isPageOpen: () => openPackPageTarget() !== null,
+    page: packPageProps,
+    onOpenPack: (card) => openPackPage(card.target),
     onSearchInput: (text) => { searchText.update(text); },
     onSourcesToggle: (isOpen) => { isSourcesOpen.update(isOpen); },
     onDraftSourceUrlInput: (url) => { draftSourceUrl.update(url); },
@@ -129,6 +123,7 @@ function mountPacksView(parent: HTMLElement): void {
     onAddSource: addSource,
   });
   parent.append(catalogHost);
+  if (isPackPageOpen()) showListOrPage();
 }
 
 export const view: ViewModule<HTMLElement> = { mount: mountPacksView };

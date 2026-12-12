@@ -1,24 +1,20 @@
 import { flush } from 'solid-js';
 import type { PackRow } from '#shared/contracts/control/pack-messages.ts';
-import { SESSIONS_ACT_GRANT_TEXT } from '#shared/contracts/pack-bridge.ts';
-import { REVIEW_ACTIONS_GRANT_TEXT } from '#shared/contracts/reviews.ts';
 import { packVaultName } from '#shared/contracts/secrets.ts';
-import { packGrantSections, packKindLabels } from '#shared/pack-approval.ts';
+import { ACT_GRANT_TEXT_BY_ACT, packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
-import { createModalOverlay } from '../session-card/modal.ts';
 import { COMMUNITY_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { openFirstPackPanel } from './pack-views.ts';
-import { requestSettings } from './pack-settings-view.ts';
 import { mountPackApproval } from './PackApproval.tsx';
 import type { PackApprovalView, PackDetailLine, PackRequestStatus } from './PackApproval.tsx';
 import packApproveAction from '../state/actions/pack-approve.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
 import './pack-approval-content.css';
 
-type PackApprovalControls = { close: () => void; showsSettings?: boolean; onRepainted?: () => void };
-type PackRequestOutcome = { ok: true } | { ok: false; error: string };
+type PackApprovalControls = { close: () => void; onRepainted?: () => void };
+export type PackRequestOutcome = { ok: true } | { ok: false; error: string };
 
 const STATE_LABELS: Record<PackRow['state'], string> = { pending: 'Needs approval', approved: 'Approved', invalid: 'Not loaded' };
 const STATE_TONES = { pending: 'warning', approved: 'accent', invalid: 'failed' } as const;
@@ -42,13 +38,13 @@ function clearPackStatus(packName: string): void {
   approvalStatusByPackName.update((previous) => new Map([...previous].filter(([statusPackName]) => statusPackName !== packName)));
 }
 
-async function requestPackApproval(fingerprint: string, packName: string): Promise<PackRequestOutcome> {
+export async function requestPackApproval(fingerprint: string, packName: string): Promise<PackRequestOutcome> {
   const outcome = await packApproveAction({ fingerprint, packName });
   if (!outcome.ok) return { ok: false, error: outcome.error.message };
   return { ok: true };
 }
 
-async function requestDismissal(packName: string): Promise<PackRequestOutcome> {
+export async function requestDismissal(packName: string): Promise<PackRequestOutcome> {
   try {
     const response = await sendControlRequest('pack-request-dismiss', { pack: packName }, { timeoutMs: DEFAULT_REPLY_TIMEOUT_MS });
     if (response.type !== 'pack-request-dismiss-result') return { ok: false, error: 'Unexpected dismiss reply.' };
@@ -58,7 +54,7 @@ async function requestDismissal(packName: string): Promise<PackRequestOutcome> {
   }
 }
 
-async function runPackRequest(packName: string, busyText: string, request: () => Promise<PackRequestOutcome>, close: () => void, closesOnSuccess = true): Promise<boolean> {
+export async function runPackRequest(packName: string, busyText: string, request: () => Promise<PackRequestOutcome>): Promise<boolean> {
   showPackStatus(packName, { tone: 'busy', text: busyText });
   const outcome = await request();
   if (!outcome.ok) {
@@ -66,20 +62,24 @@ async function runPackRequest(packName: string, busyText: string, request: () =>
     return false;
   }
   clearPackStatus(packName);
-  if (closesOnSuccess) close();
   return true;
 }
 
-async function approve(row: PackRow, controls: PackApprovalControls, close: () => void): Promise<void> {
-  const fingerprint = row.fingerprint;
-  if (fingerprint === null) return;
-  const staysOnSetup = row.settings.length > 0 && controls.showsSettings === true;
-  const isApproved = await runPackRequest(row.name, `Approving ${row.name}`, () => requestPackApproval(fingerprint, row.name), close, !staysOnSetup);
-  if (isApproved && !staysOnSetup) openFirstPackPanel(row.name);
+export function packRequestStatusOf(packName: string): PackRequestStatus | undefined {
+  return approvalStatusByPackName.read().get(packName);
 }
 
-function dismiss(row: PackRow, close: () => void): void {
-  void runPackRequest(row.name, `Dismissing the request for ${row.name}`, () => requestDismissal(row.name), close);
+async function approve(row: PackRow, close: () => void): Promise<void> {
+  const fingerprint = row.fingerprint;
+  if (fingerprint === null) return;
+  const isApproved = await runPackRequest(row.name, `Approving ${row.name}`, () => requestPackApproval(fingerprint, row.name));
+  if (!isApproved) return;
+  close();
+  openFirstPackPanel(row.name);
+}
+
+async function dismiss(row: PackRow, close: () => void): Promise<void> {
+  if (await runPackRequest(row.name, `Dismissing the request for ${row.name}`, () => requestDismissal(row.name))) close();
 }
 
 function commandsText(row: PackRow): string | null {
@@ -90,17 +90,6 @@ function commandsText(row: PackRow): string | null {
   ];
   return commandLines.length === 0 ? null : commandLines.join('\n');
 }
-
-function sessionsLine(sessions: PackRow['sessions']): string | null {
-  if (!sessions?.dangerouslySkipPermissions) return null;
-  const guardrails = sessions.saneYolo === undefined ? 'Sane YOLO as in your settings' : `Sane YOLO ${sessions.saneYolo ? 'on' : 'off'}`;
-  return `Sessions its launchers and panels start skip permission prompts (${guardrails})`;
-}
-
-const ACT_GRANT_TEXT_BY_ACT: { readonly [Act in PackRow['panels'][number]['acts'][number]]: string } = {
-  reviews: `acts as you in Reviews without asking: may ${REVIEW_ACTIONS_GRANT_TEXT}`,
-  sessions: `may ${SESSIONS_ACT_GRANT_TEXT} without asking`,
-};
 
 function textLine(text: string): PackDetailLine {
   return { kind: 'text', text };
@@ -120,16 +109,6 @@ function panelLines(row: PackRow): PackDetailLine[] {
     const actsText = panel.acts.map((act) => `; ${ACT_GRANT_TEXT_BY_ACT[act]}`).join('');
     return textLine(`Panel: ${panel.label}${readsText}${actsText}`);
   });
-}
-
-function steeringWarning(row: PackRow): PackDetailLine[] {
-  const startsSessions = row.panels.some((panel) => panel.acts.includes('sessions'));
-  if (!startsSessions) return [];
-  const readsReviews = row.panels.some((panel) => panel.reads.includes('reviews'));
-  const readsProviders = row.statusUrls.length > 0 && row.panels.some((panel) => panel.reads.includes('providers'));
-  const outsideTexts = [...(readsReviews ? ['pull request text other people wrote'] : []), ...(readsProviders ? ['incident text the status pages write'] : [])];
-  if (outsideTexts.length === 0) return [];
-  return [warningLine(`This pack reads ${outsideTexts.join(' and ')} and can start agents, and its panels share one store, so that text could steer what it runs`)];
 }
 
 function launcherLines(row: PackRow): PackDetailLine[] {
@@ -153,14 +132,10 @@ function agentLines(row: PackRow): PackDetailLine[] {
 }
 
 function mcpServerLines(row: PackRow): PackDetailLine[] {
-  return row.mcpServers.flatMap((server) => [
-    textLine(`MCP server: ${server.name} at ${server.url}, added to every session you start; with no secret the agent asks you to sign in`),
-    ...server.notes.map(warningLine),
-  ]);
+  return row.mcpServers.map((server) => textLine(`MCP server: ${server.name} at ${server.url}, added to every session you start; with no secret the agent asks you to sign in`));
 }
 
 function packLines(row: PackRow): PackDetailLine[] {
-  const sessionsText = sessionsLine(row.sessions);
   const lines = [
     `Folder: ${row.dir}`,
     ...(row.statusUrls.length === 0 ? [] : [`Status pages it reads every five minutes for its panels: ${row.statusUrls.join(', ')}`]),
@@ -175,20 +150,17 @@ function packLines(row: PackRow): PackDetailLine[] {
     ...(commands === null ? [] : [promptLine(commands)]),
     ...lines.map(textLine),
     ...panelLines(row),
-    ...steeringWarning(row),
     ...launcherLines(row),
     ...agentLines(row),
     ...mcpServerLines(row),
-    ...(sessionsText === null ? [] : [warningLine(sessionsText)]),
-    ...row.errors.map(warningLine),
+    ...[...packWarnings(row), ...row.errors].map(warningLine),
   ];
 }
 
-function packApprovalViewOf(packName: string, controls: PackApprovalControls): PackApprovalView | null {
+function packApprovalViewOf(packName: string): PackApprovalView | null {
   const status = packsSnapshot();
   const row = status?.packs.find((candidate) => candidate.name === packName);
   if (!row) return null;
-  const showsSettings = controls.showsSettings === true && row.state === 'approved' && row.settings.length > 0;
   const isOffHere = row.state === 'approved' && row.missingRequires.length > 0;
   return {
     row,
@@ -202,12 +174,11 @@ function packApprovalViewOf(packName: string, controls: PackApprovalControls): P
     hasPanel: status?.panels.some((panel) => panel.pack === row.name) ?? false,
     grantSections: packGrantSections(row),
     detailLines: packLines(row),
-    settingsKey: showsSettings ? `fingerprint ${row.fingerprint ?? 'none'}` : null,
   };
 }
 
 export function buildPackApprovalContent(packName: string, controls: PackApprovalControls): HTMLElement {
-  const shownView = createSyncedSignal(packApprovalViewOf(packName, controls));
+  const shownView = createSyncedSignal(packApprovalViewOf(packName));
   const closeContent = (): void => {
     stopWatchingPacks();
     controls.close();
@@ -215,10 +186,9 @@ export function buildPackApprovalContent(packName: string, controls: PackApprova
   const content = mountPackApproval({
     packName,
     view: shownView.read,
-    status: () => approvalStatusByPackName.read().get(packName),
-    requestSettings,
-    approve: (row) => { void approve(row, controls, closeContent); },
-    dismiss: (row) => dismiss(row, closeContent),
+    status: () => packRequestStatusOf(packName),
+    approve: (row) => { void approve(row, closeContent); },
+    dismiss: (row) => { void dismiss(row, closeContent); },
     openPanel: () => {
       closeContent();
       openFirstPackPanel(packName);
@@ -229,29 +199,9 @@ export function buildPackApprovalContent(packName: string, controls: PackApprova
       stopWatchingPacks();
       return;
     }
-    shownView.update(packApprovalViewOf(packName, controls));
+    shownView.update(packApprovalViewOf(packName));
     flush();
     controls.onRepainted?.();
   });
   return content;
-}
-
-export function openPackDetail(packName: string): void {
-  if (packsSnapshot() !== null) {
-    openLoadedPackDetail(packName);
-    return;
-  }
-  const stopWaitingForPacks = watchPacksCollection(() => {
-    if (packsSnapshot() === null) return;
-    stopWaitingForPacks();
-    openLoadedPackDetail(packName);
-  });
-}
-
-function openLoadedPackDetail(packName: string): void {
-  const { dialog, close } = createModalOverlay({ dialogClass: 'dialog packs-detail-dialog' });
-  dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', `Pack ${packName}`);
-  dialog.append(buildPackApprovalContent(packName, { close, showsSettings: true }));
 }

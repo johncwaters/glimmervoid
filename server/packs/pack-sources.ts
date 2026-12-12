@@ -10,7 +10,7 @@ import { parseJsonOrNull } from '../core/json-core.ts';
 import { firstLine } from '../core/text-core.ts';
 import { runGit } from '../git/git-exec.ts';
 import { writeTextAtomic } from '../json-file.ts';
-import { PACK_ICON_MAX_BYTES, PACK_PREVIEW_MAX_BYTES, SOURCE_ICONS_MAX_BYTES, packIconDataUrl, packPreviewDataUrl, sourcePackDetails, withinPreviewBudget } from './core/pack-core.ts';
+import { PACK_ICON_MAX_BYTES, PACK_PREVIEW_MAX_BYTES, NO_OPERATOR_MCP_SERVER_NAMES, SOURCE_ICONS_MAX_BYTES, packIconDataUrl, packPreviewDataUrl, packRow, sourcePackDetails, withinPreviewBudget } from './core/pack-core.ts';
 import { packSourceOf } from './core/pack-sources-core.ts';
 import { PACK_MAX_TOTAL_BYTES, PACKS_DIR_NAME, readPackDir } from './pack-files.ts';
 import { installPack, readInstalledFingerprints, removeHandPlacedPack, removeInstalledPack } from './pack-install.ts';
@@ -20,6 +20,9 @@ const PACK_SOURCES_FILE_NAME = 'pack-sources.json';
 export const EXAMPLES_SOURCE_SLUG = 'glimmervoid-examples';
 const EXAMPLES_SOURCE_URL = 'Ships with Glimmervoid';
 const EXAMPLES_FOLLOW_DEBOUNCE_MS = 1000;
+const PACK_README_FILE_NAME = /^readme\.md$/i;
+const PACK_README_MAX_BYTES = 32 * 1024;
+const CUT_README_NOTE = '\n\nThis README is longer than 32 KB. The rest is in the pack folder.';
 const GIT_TIMEOUT_MS = 120_000;
 const PACK_FOLDER_MAX_DEPTH = 2;
 const MAX_CHILD_FOLDERS_PER_LEVEL = 200;
@@ -31,6 +34,7 @@ type SourcePack = { name: string; dir: string } & ReturnType<typeof sourcePackDe
 type SourcePackRow = PackSourceRow['packs'][number];
 type SourceOutcome = { ok: true; text: string } | { ok: false; error: string };
 type SourceUpdate = { isUpdated: boolean; text: string; enabledPacks: string[] };
+type PackDetails = { ok: true; row: PackRow; readme: string | null } | { ok: false; error: string };
 type GitRunner = typeof runGit;
 
 type PackSourcesDeps = {
@@ -53,6 +57,12 @@ async function packHereIn(folder: string): Promise<SourcePack[]> {
   return header?.success ? [{ name: header.data.name, dir: folder, ...sourcePackDetails(header.data) }] : [];
 }
 
+function shownReadme(readmeBytes: Buffer): string {
+  if (readmeBytes.length <= PACK_README_MAX_BYTES) return readmeBytes.toString('utf8');
+  const keptBytes = readmeBytes.subarray(0, PACK_README_MAX_BYTES);
+  return `${keptBytes.subarray(0, keptBytes.lastIndexOf('\n') + 1).toString('utf8')}${CUT_README_NOTE}`;
+}
+
 async function containedFileBytes(packDir: string, relativePath: string | null, maxBytes: number): Promise<Buffer | null> {
   if (relativePath === null) return null;
   const filePath = path.join(packDir, relativePath);
@@ -63,7 +73,7 @@ async function containedFileBytes(packDir: string, relativePath: string | null, 
   return fs.promises.readFile(filePath).catch(() => null);
 }
 
-async function sourcePackRows(packs: readonly SourcePack[], enabledPacks: readonly string[]): Promise<SourcePackRow[]> {
+async function sourcePackRows(packs: readonly SourcePack[], enabledPacks: readonly string[], env: NodeJS.ProcessEnv): Promise<SourcePackRow[]> {
   const rows: SourcePackRow[] = [];
   let remainingIconBytes = SOURCE_ICONS_MAX_BYTES;
   for (const { iconPath, previewPath, ...pack } of packs) {
@@ -71,7 +81,8 @@ async function sourcePackRows(packs: readonly SourcePack[], enabledPacks: readon
     const isIconInBudget = iconBytes !== null && iconBytes.length <= remainingIconBytes;
     if (isIconInBudget) remainingIconBytes -= iconBytes.length;
     const previewBytes = await containedFileBytes(pack.dir, previewPath, PACK_PREVIEW_MAX_BYTES);
-    rows.push({ ...pack, isEnabled: enabledPacks.includes(pack.name), iconDataUrl: isIconInBudget ? packIconDataUrl(iconBytes) : null, previewDataUrl: previewBytes === null ? null : packPreviewDataUrl(previewBytes) });
+    const read = await readPackDir(pack.dir, env);
+    rows.push({ ...pack, fingerprint: read.ok ? read.pack.fingerprint : null, isEnabled: enabledPacks.includes(pack.name), iconDataUrl: isIconInBudget ? packIconDataUrl(iconBytes) : null, previewDataUrl: previewBytes === null ? null : packPreviewDataUrl(previewBytes) });
   }
   return withinPreviewBudget(rows);
 }
@@ -139,7 +150,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
       const packs = await packFoldersIn(dir, 0);
       const missingFix = isBuiltIn(source) ? 'this install of Glimmervoid ships no example packs' : 'remove the source and add it again';
       const missingText = await fs.promises.stat(dir).then(() => null, () => `${dir} is missing; ${missingFix}`);
-      return { url: source.url, slug: source.slug, dir, isBuiltIn: isBuiltIn(source), packs: await sourcePackRows(packs, source.enabledPacks), error: missingText };
+      return { url: source.url, slug: source.slug, dir, isBuiltIn: isBuiltIn(source), packs: await sourcePackRows(packs, source.enabledPacks, env), error: missingText };
     }));
   }
 
@@ -292,6 +303,17 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
     });
   }
 
+  async function details(slug: string | null, packName: string): Promise<PackDetails> {
+    const listedPacks = slug === null ? packRows() : rows.find((source) => source.slug === slug)?.packs;
+    const packDir = listedPacks?.find((pack) => pack.name === packName)?.dir;
+    if (packDir === undefined) return { ok: false, error: `No pack named ${packName} ${slug === null ? 'is installed' : `in ${slug}`}` };
+    const read = await readPackDir(packDir, env);
+    const approvedFingerprints = new Set(read.ok && isApproved(read.pack.fingerprint) ? [read.pack.fingerprint] : []);
+    const readmePath = read.ok ? [...read.pack.filesByPath.keys()].find((filePath) => PACK_README_FILE_NAME.test(filePath)) : undefined;
+    const readmeBytes = read.ok && readmePath !== undefined ? read.pack.filesByPath.get(readmePath) : undefined;
+    return { ok: true, row: packRow(packDir, read, approvedFingerprints, false, NO_OPERATOR_MCP_SERVER_NAMES), readme: readmeBytes === undefined ? null : shownReadme(readmeBytes) };
+  }
+
   function removeNow(slug: string): Promise<SourceOutcome> {
     return withSource(slug, async (source, sources) => {
       if (isBuiltIn(source)) return { ok: false, error: 'Glimmervoid examples ship with Glimmervoid and stay listed; turn off the packs you do not want instead' };
@@ -356,6 +378,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
       stopExamplesWatch = () => {};
     },
     rows: (): readonly PackSourceRow[] => rows,
+    details,
     add: (url: string) => serialized(() => addNow(url)),
     update: (slug: string | null) => serialized(() => updateNow(slug)),
     setPackEnabled: (slug: string, packName: string, isEnabled: boolean) => serialized(() => enableNow(slug, packName, isEnabled)),

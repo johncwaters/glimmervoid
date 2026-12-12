@@ -590,6 +590,11 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     replyApplied(ws, msg, 'pack-data-set-result', await deps.packData.set(msg.pack, msg.key, msg.value));
   }
 
+  async function handlePackDetailsGet(msg: ClientMessageOf<'pack-details-get'>, ws: ControlSocket): Promise<void> {
+    if (!deps.packSources) { replyTo(ws, msg, 'pack-details-result', { ok: false, error: 'Packs are not running' }); return; }
+    replyTo(ws, msg, 'pack-details-result', await deps.packSources.details(msg.slug, msg.pack));
+  }
+
   async function handlePackSettingsGet(msg: ClientMessageOf<'pack-settings-get'>, ws: ControlSocket): Promise<void> {
     if (!deps.packSettings) { replyTo(ws, msg, 'pack-settings-result', { ok: false, error: 'Packs are not running' }); return; }
     replyTo(ws, msg, 'pack-settings-result', await deps.packSettings.view(msg.pack));
@@ -642,6 +647,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'pack-approve': handlePackApprove,
     'pack-request-dismiss': handlePackRequestDismiss,
     'pack-data-get': handlePackDataGet,
+    'pack-details-get': handlePackDetailsGet,
     'pack-settings-get': handlePackSettingsGet,
     'pack-settings-save': handlePackSettingsSave,
     'pack-data-set': handlePackDataSet,
@@ -680,6 +686,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'pack-approve': (_msg, requestId, message) => ({ type: 'pack-approve-result', requestId, ok: false, error: message }),
     'pack-request-dismiss': (_msg, requestId, message) => ({ type: 'pack-request-dismiss-result', requestId, ok: false, error: message }),
     'pack-data-get': (_msg, requestId, message) => ({ type: 'pack-data-result', requestId, ok: false, error: message }),
+    'pack-details-get': (_msg, requestId, message) => ({ type: 'pack-details-result', requestId, ok: false, error: message }),
     'pack-settings-get': (_msg, requestId, message) => ({ type: 'pack-settings-result', requestId, ok: false, error: message }),
     'pack-settings-save': (_msg, requestId, message) => ({ type: 'pack-settings-result', requestId, ok: false, error: message }),
     'pack-data-set': (_msg, requestId, message) => ({ type: 'pack-data-set-result', requestId, ok: false, error: message }),

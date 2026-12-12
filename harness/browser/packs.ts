@@ -140,14 +140,14 @@ async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<Pack
 
         ingestControlMessage(statusWithProbe('Settings probe before the change') as ServerMessage);
         const cardError = await waitForCondition(
-          () => (findProbeCard()?.querySelector('button[data-action="pack-details"]') ?? null) !== null,
+          () => findProbeCard() !== undefined,
           2000,
-          `${probePackName} card with a Details button`,
+          `${probePackName} card`,
         );
         if (cardError) return { ok: false, detail: cardError };
-        findProbeCard()?.querySelector<HTMLButtonElement>('button[data-action="pack-details"]')?.click();
+        findProbeCard()?.click();
 
-        const settingsInputSelector = '.packs-detail-dialog .pack-settings input';
+        const settingsInputSelector = '.pack-page .pack-settings input';
         const inputError = await waitForCondition(
           () => document.querySelector<HTMLInputElement>(settingsInputSelector)?.disabled === false,
           3000,
@@ -156,10 +156,12 @@ async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<Pack
         if (inputError) return { ok: false, detail: inputError };
 
         const settingsInput = document.querySelector<HTMLInputElement>(settingsInputSelector);
-        const details = document.querySelector<HTMLDetailsElement>('.packs-detail-dialog details.pack-approval-details');
-        if (!settingsInput || !details) return { ok: false, detail: 'pack detail dialog is missing its settings field or its Exact commands and files disclosure' };
+        const findFilesFold = (): HTMLDetailsElement | undefined => [...document.querySelectorAll<HTMLDetailsElement>('.pack-page details')]
+          .find((fold) => fold.querySelector('summary')?.textContent?.trim() === 'Files');
+        const details = findFilesFold();
+        if (!settingsInput || !details) return { ok: false, detail: 'pack page is missing its settings field or its Files disclosure' };
         details.querySelector<HTMLElement>('summary')?.click();
-        if (!details.open) return { ok: false, detail: 'Exact commands and files did not open on a summary click' };
+        if (!details.open) return { ok: false, detail: 'Files did not open on a summary click' };
         settingsInput.focus();
         settingsInput.value = typedValue;
         settingsInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -167,25 +169,25 @@ async function verifyDetailKeepsInputAcrossPacksChange(page: Page): Promise<Pack
         const changedDescription = 'Settings probe after the change';
         ingestControlMessage(statusWithProbe(changedDescription) as ServerMessage);
         const changeError = await waitForCondition(
-          () => document.querySelector('.packs-detail-dialog .pack-approval-description')?.textContent === changedDescription,
+          () => document.querySelector('.pack-page .pack-page-description')?.textContent === changedDescription,
           2000,
-          'the pack detail to show the changed description',
+          'the pack page to show the changed description',
         );
         if (changeError) return { ok: false, detail: changeError };
 
         const inputAfterChange = document.querySelector<HTMLInputElement>(settingsInputSelector);
-        const detailsAfterChange = document.querySelector<HTMLDetailsElement>('.packs-detail-dialog details.pack-approval-details');
+        const detailsAfterChange = findFilesFold();
         if (inputAfterChange !== settingsInput || !settingsInput.isConnected) return { ok: false, detail: 'a packs collection change replaced the pack settings field' };
         if (settingsInput.value !== typedValue) return { ok: false, detail: `a packs collection change lost the typed setting value (now "${settingsInput.value}")` };
         if (document.activeElement !== settingsInput) return { ok: false, detail: 'a packs collection change moved focus off the pack settings field' };
-        if (detailsAfterChange !== details || !details.open) return { ok: false, detail: 'a packs collection change closed or replaced Exact commands and files' };
-        return { ok: true, detail: 'pack detail kept a typed setting, its focus and the open disclosure across a packs collection change' };
+        if (detailsAfterChange !== details || !details.open) return { ok: false, detail: 'a packs collection change closed or replaced the Files disclosure' };
+        return { ok: true, detail: 'pack page kept a typed setting, its focus and the open disclosure across a packs collection change' };
       } catch (caughtError) {
         const message = caughtError instanceof Error ? `${caughtError.name}: ${caughtError.message}` : String(caughtError);
         return { ok: false, detail: `uncaught error: ${message}` };
       } finally {
         WebSocket.prototype.send = originalSend;
-        document.querySelector<HTMLElement>('.dialog-overlay')?.click();
+        document.querySelector<HTMLElement>('.pack-page [data-action="back-to-packs"]')?.click();
         if (originalStatus) ingestControlMessage({ ...originalStatus, seq: currentSeq() + 1 } as ServerMessage);
       }
     },
@@ -405,19 +407,17 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
 
       try {
         ingestControlMessage(statusWithPanel('Panel probe before the change', 'about:blank#probe-first') as ServerMessage);
-        const findOpenPanelButton = (): HTMLButtonElement | undefined => [...document.querySelectorAll<HTMLButtonElement>('.packs-detail-dialog button')]
-          .find((candidate) => candidate.textContent?.trim() === 'Open panel');
+        const findOpenPanelButton = (): HTMLButtonElement | undefined => document.querySelector<HTMLButtonElement>('.pack-page button[data-action="pack-open-panel"]') ?? undefined;
         const detailsError = await waitForCondition(() => {
           const card = [...document.querySelectorAll<HTMLElement>('.packs-card[data-pack-state]')]
             .find((candidate) => candidate.querySelector('.packs-card-name')?.textContent?.startsWith(probePackName));
-          if (findOpenPanelButton() === undefined) card?.querySelector<HTMLButtonElement>('button[data-action="pack-details"]')?.click();
+          if (findOpenPanelButton() === undefined) card?.click();
           return findOpenPanelButton() !== undefined;
-        }, 3000, `${probePackName} detail dialog with an Open panel button`);
+        }, 3000, `${probePackName} page with an Open panel button`);
         if (detailsError) return { ok: false, detail: detailsError };
         findOpenPanelButton()?.click();
         const frameError = await waitForCondition(() => document.querySelector(frameSelector) !== null, 3000, 'the probe panel frame');
         if (frameError) return { ok: false, detail: frameError };
-        if (document.querySelector('.packs-detail-dialog') !== null) return { ok: false, detail: 'Open panel opened the pack panel but left the pack detail dialog open over it' };
         const shownError = await waitForCondition(() => document.querySelector<HTMLIFrameElement>(frameSelector)?.checkVisibility() === true, 3000, 'the probe panel frame to show');
         if (shownError) return { ok: false, detail: `Open panel left the probe panel frame hidden: ${shownError}` };
         if (document.documentElement.dataset.layout === 'phone') {
@@ -457,6 +457,7 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
         const message = caughtError instanceof Error ? `${caughtError.name}: ${caughtError.message}` : String(caughtError);
         return { ok: false, detail: `uncaught error: ${message}` };
       } finally {
+        document.querySelector<HTMLElement>('.pack-page [data-action="back-to-packs"]')?.click();
         if (originalStatus) ingestControlMessage({ ...originalStatus, seq: currentSeq() + 1 } as ServerMessage);
         location.hash = '#packs';
       }
@@ -465,18 +466,55 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
   );
 }
 
+async function verifyPageReturnsToItsCard(page: Page): Promise<PacksCheckResult> {
+  const layout = await page.evaluate(() => document.documentElement.dataset.layout ?? 'desktop');
+  const lastCard = page.locator('.packs-list .packs-card').last();
+  const packName = await lastCard.getAttribute('data-pack-name');
+  await lastCard.scrollIntoViewIfNeeded();
+  const readListScrollTop = () => page.evaluate(() => document.querySelector('.packs-content')?.closest('.view-panel')?.scrollTop ?? -1);
+  const scrollTopBefore = await readListScrollTop();
+  await lastCard.click();
+  await page.locator('.pack-page-name', { hasText: packName ?? '' }).waitFor({ state: 'visible', timeout: 5000 });
+  if (await page.locator('.packs-list').isVisible()) return { ok: false, detail: 'the Packs list stays visible under an open pack page' };
+  const nestedScrollBoxes = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.pack-page *')]
+    .filter((element) => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight)
+    .map((element) => element.className));
+  if (nestedScrollBoxes.length > 0) return { ok: false, detail: `the pack page scrolls inside itself at ${nestedScrollBoxes.join(', ')}` };
+  if (layout === 'phone') await page.goBack();
+  if (layout !== 'phone') await page.locator('.pack-page [data-action="back-to-packs"]').click();
+  await page.locator('.packs-list').waitFor({ state: 'visible', timeout: 5000 });
+  const focusedPackName = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.packName ?? null);
+  if (focusedPackName !== packName) return { ok: false, detail: `going back from ${packName} put focus on ${focusedPackName}` };
+  const scrollTopAfter = await readListScrollTop();
+  if (Math.abs(scrollTopAfter - scrollTopBefore) > 1) return { ok: false, detail: `going back scrolled the Packs list from ${scrollTopBefore} to ${scrollTopAfter}` };
+  return { ok: true, detail: `${layout} back returned from the ${packName} page to its card at the same scroll place` };
+}
+
+async function verifyPhoneLinkOpensPackPage(page: Page): Promise<PacksCheckResult> {
+  const layout = await page.evaluate(() => document.documentElement.dataset.layout ?? 'desktop');
+  if (layout !== 'phone') return { ok: true, detail: 'pack link check runs on the phone' };
+  await page.evaluate(() => { history.replaceState(history.state, '', '#pack/not-installed'); });
+  await page.reload();
+  await page.locator('.pack-page [data-action="back-to-packs"]').click({ timeout: 10_000 });
+  await page.locator('.packs-list').waitFor({ state: 'visible', timeout: 5000 });
+  return { ok: true, detail: 'a pack link opened on a phone lands on the pack page' };
+}
+
 export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
+  const linkCheck = await verifyPhoneLinkOpensPackPage(page);
   const openError = await openPacksView(page);
   if (openError) return { ok: false, detail: openError };
   const flowCheck = await verifyPackFlows(page);
   if (!flowCheck.ok) return flowCheck;
+  const returnCheck = await verifyPageReturnsToItsCard(page);
+  if (!returnCheck.ok) return returnCheck;
   const detailCheck = await verifyDetailKeepsInputAcrossPacksChange(page);
   if (!detailCheck.ok) return detailCheck;
   const catalogCheck = await verifyCatalogKeepsInputAcrossPacksChange(page);
   if (!catalogCheck.ok) return catalogCheck;
   const panelCheck = await verifyPanelNoticeKeepsFrame(page);
   if (!panelCheck.ok) return panelCheck;
-  return { ok: true, detail: `${flowCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}; ${panelCheck.detail}` };
+  return { ok: true, detail: `${linkCheck.detail}; ${flowCheck.detail}; ${returnCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}; ${panelCheck.detail}` };
 }
 
 async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
@@ -532,6 +570,7 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         return null;
       };
 
+      const originalSend = WebSocket.prototype.send;
       try {
         const baseSeq = seqMod.currentSeq();
         const seededStatus: PacksStatus & { seq: number } = {
@@ -606,6 +645,7 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
                   description: 'Source-installed pack for harness verification',
                   kinds: ['Panel'],
                   iconDataUrl: null,
+                  fingerprint: null,
                   themeSwatches: [],
                   previewDataUrl: null,
                 },
@@ -620,6 +660,17 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
           warnings: [],
         };
 
+        const pendingRow = seededStatus.packs.find((pack) => pack.name === 'probe-pending-pack');
+        WebSocket.prototype.send = function sendWithProbeDetails(this: WebSocket, outgoingMessage: Parameters<WebSocket['send']>[0]): void {
+          const outgoingFrame = typeof outgoingMessage === 'string' ? (JSON.parse(outgoingMessage) as { type?: unknown; pack?: unknown; requestId?: unknown }) : null;
+          if (outgoingFrame?.type !== 'pack-details-get' || outgoingFrame.pack !== pendingRow?.name) {
+            originalSend.call(this, outgoingMessage);
+            return;
+          }
+          const detailsReply = { type: 'pack-details-result', requestId: outgoingFrame.requestId, ok: true, row: pendingRow, readme: null };
+          setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(detailsReply) })), 0);
+        };
+
         const route = ingestMod.ingestControlMessage(seededStatus as ServerMessage);
         if (route !== 'collection') {
           return { ok: false, detail: `expected packs-status route "collection", got ${route}` };
@@ -632,24 +683,16 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         );
         if (pendingCardError) return { ok: false, detail: pendingCardError };
 
-        const approveOpenButton = findInstalledCardByName('probe-pending-pack')
-          ?.querySelector<HTMLButtonElement>('button[data-action="pack-approve"]');
-        if (!approveOpenButton) {
-          return { ok: false, detail: 'Approve button missing on probe-pending-pack card' };
-        }
-        approveOpenButton.click();
-
-        const dialogApproveError = await waitForCondition(
-          () => document.querySelector<HTMLButtonElement>('.packs-detail-dialog button[data-action="pack-approve"]') !== null,
+        const approveButtonSelector = '.pack-page button[data-action="pack-approve"]';
+        findInstalledCardByName('probe-pending-pack')?.click();
+        const approveButtonError = await waitForCondition(
+          () => document.querySelector<HTMLButtonElement>(approveButtonSelector)?.disabled === false,
           2000,
-          'pack detail dialog Approve button',
+          'Approve button on the probe-pending-pack page',
         );
-        if (dialogApproveError) return { ok: false, detail: dialogApproveError };
-
-        const dialogApproveButton = document.querySelector<HTMLButtonElement>(
-          '.packs-detail-dialog button[data-action="pack-approve"]',
-        );
-        if (!dialogApproveButton) return { ok: false, detail: 'dialog Approve button missing' };
+        if (approveButtonError) return { ok: false, detail: approveButtonError };
+        const approveButton = document.querySelector<HTMLButtonElement>(approveButtonSelector);
+        if (!approveButton) return { ok: false, detail: 'Approve button missing on the probe-pending-pack page' };
 
         let sawOptimisticApproved = false;
         const approveObserver = new MutationObserver(() => {
@@ -660,7 +703,7 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         const packsBody = document.querySelector('.packs-body');
         if (packsBody) approveObserver.observe(packsBody, { childList: true, subtree: true, attributes: true });
 
-        dialogApproveButton.click();
+        approveButton.click();
         if (findInstalledCardByName('probe-pending-pack')?.dataset.packState === 'approved') {
           sawOptimisticApproved = true;
         }
@@ -680,14 +723,19 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         }
         if (approveRollbackError) return { ok: false, detail: approveRollbackError };
 
-        document.querySelector<HTMLElement>('.dialog-overlay')?.click();
+        document.querySelector<HTMLElement>('.pack-page [data-action="back-to-packs"]')?.click();
         actionStatusMod.clearHeaderError('Approve pack');
 
-        const removeSourceButton = findInstalledCardByName('probe-source-pack')
-          ?.querySelector<HTMLButtonElement>('button[data-action="pack-source-disable"]');
-        if (!removeSourceButton) {
-          return { ok: false, detail: 'Remove button missing on probe-source-pack card' };
-        }
+        const removeButtonSelector = '.pack-page button[data-action="pack-remove"]';
+        findInstalledCardByName('probe-source-pack')?.click();
+        const removeButtonError = await waitForCondition(
+          () => document.querySelector(removeButtonSelector) !== null,
+          2000,
+          'Remove button on the probe-source-pack page',
+        );
+        if (removeButtonError) return { ok: false, detail: removeButtonError };
+        const removeSourceButton = document.querySelector<HTMLButtonElement>(removeButtonSelector);
+        if (!removeSourceButton) return { ok: false, detail: 'Remove button missing on the probe-source-pack page' };
 
         let sawOptimisticRemoved = false;
         const removeObserver = new MutationObserver(() => {
@@ -727,7 +775,8 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
           : String(caughtError);
         return { ok: false, detail: `uncaught error: ${message}` };
       } finally {
-        document.querySelector<HTMLElement>('.dialog-overlay')?.click();
+        WebSocket.prototype.send = originalSend;
+        document.querySelector<HTMLElement>('.pack-page [data-action="back-to-packs"]')?.click();
         actionStatusMod.clearHeaderError('Approve pack');
         actionStatusMod.clearHeaderError('Remove pack folder');
         actionStatusMod.clearHeaderError('Remove pack source');

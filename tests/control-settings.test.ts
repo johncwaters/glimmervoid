@@ -24,6 +24,8 @@ import { TeamReviewEnvironment } from '../shared/contracts/team-review-environme
 import { currentTeamReviewEnvironment, onTeamReviewEnvironmentChanged, teamReviewScanSettled } from '../server/github/team-review-environment.ts';
 import { cachedAgentResolvability, commandFor, getAdapter, resetCommandCache, setCustomAgents, spawnableCommandFor } from '../session/adapters/index.ts';
 import { CustomAgentDeclaration } from '../shared/contracts/index.ts';
+import type { PackRow } from '../shared/contracts/control/pack-messages.ts';
+import { packGrantSections } from '../shared/pack-approval.ts';
 import { connectControl, controlDeps, createControlServer, testConfigStore } from './helpers/control-harness.ts';
 import { decideAgentPicker } from '../public/session-card/agent-core.ts';
 
@@ -609,7 +611,9 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     version: 1,
     description: 'Demo pack',
     settings: [{ key: 'API_HOST', label: 'API host', kind: 'text' }],
+    prFlows: { rules: [{ name: 'Drop bot notes', action: 'dismiss', reason: 'noise' }] },
   }));
+  fs.writeFileSync(path.join(demoPackDir, 'README.md'), '# Demo');
   const replayLog = createReplayLog();
   const cfg: GlimmervoidConfig = { projects: [] };
   const store = testConfigStore(cfg);
@@ -665,7 +669,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
       packSources,
     }));
     server.on('connection', (ws) => { sockets.push(ws); });
-    const connection = connectControl<SettingsFrame & { seq?: number; appliedSeq?: number; requestId?: string | null; ok?: boolean; packs?: { name: string }[]; data?: Record<string, unknown> }>(server);
+    const connection = connectControl<SettingsFrame & { seq?: number; appliedSeq?: number; requestId?: string | null; ok?: boolean; row?: PackRow; readme?: string | null; error?: string; packs?: { name: string }[]; data?: Record<string, unknown> }>(server);
     connection.sent.length = 0;
 
     await Promise.all([
@@ -688,6 +692,16 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     const dataGetReply = connection.sent.find((frame) => frame.type === 'pack-data-result' && frame.requestId === 'data-get');
     assert.equal(dataGetReply?.ok, true);
     assert.equal('appliedSeq' in (dataGetReply ?? {}), false);
+
+    connection.sent.length = 0;
+    await connection.send({ type: 'pack-details-get', requestId: 'details-1', slug: EXAMPLES_SOURCE_SLUG, pack: 'demo-pack' });
+    const detailsReply = connection.sent.find((frame) => frame.type === 'pack-details-result' && frame.requestId === 'details-1');
+    assert.deepEqual([detailsReply?.ok, detailsReply?.row?.name, detailsReply?.row?.state, detailsReply?.readme], [true, 'demo-pack', 'pending', '# Demo'], 'a pack that is off can be read for its page');
+    assert.ok(detailsReply?.row);
+    assert.match(JSON.stringify(packGrantSections(detailsReply.row)), /Drop bot notes/, 'rules act without a click, so the page lists them even when the pack adds no My PRs command');
+    await connection.send({ type: 'pack-details-get', requestId: 'details-2', slug: null, pack: 'demo-pack' });
+    const notInstalledReply = connection.sent.find((frame) => frame.type === 'pack-details-result' && frame.requestId === 'details-2');
+    assert.deepEqual([notInstalledReply?.ok, notInstalledReply?.error], [false, 'No pack named demo-pack is installed']);
 
     connection.sent.length = 0;
     await connection.send({ type: 'pack-source-enable', requestId: 'enable-1', slug: EXAMPLES_SOURCE_SLUG, pack: 'demo-pack', isEnabled: true });

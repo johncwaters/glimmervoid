@@ -11,8 +11,6 @@ import { Button } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { Tag } from '../ui/Tag.tsx';
 import type { TagTone } from '../ui/tag-core.ts';
-import { PackSettings } from './PackSettings.tsx';
-import type { SettingsRequest } from './pack-settings-view.ts';
 
 export type PackDetailLine = { kind: 'text' | 'warning' | 'prompt'; text: string };
 
@@ -28,7 +26,6 @@ export interface PackApprovalView {
   hasPanel: boolean;
   grantSections: readonly PackGrantSection[];
   detailLines: readonly PackDetailLine[];
-  settingsKey: string | null;
 }
 
 export type PackRequestStatus = { tone: 'busy' | 'error'; text: string };
@@ -37,7 +34,6 @@ interface PackApprovalProps {
   packName: string;
   view: Accessor<PackApprovalView | null>;
   status: Accessor<PackRequestStatus | undefined>;
-  requestSettings: SettingsRequest;
   approve: (row: PackRow) => void;
   dismiss: (row: PackRow) => void;
   openPanel: (packName: string) => void;
@@ -95,9 +91,6 @@ function PackApproval(props: PackApprovalProps): JSX.Element {
           >
             <Show when={view().isOffHere} fallback={<p class="pack-approval-note">{props.packName} is approved and in use.</p>}>
               <p class="pack-approval-note pack-approval-off">Off until this machine has {view().row.missingRequires.join(', ')}. Settings still save.</p>
-            </Show>
-            <Show when={view().settingsKey} keyed>
-              {(_settingsKey) => <PackSettings row={view().row} requestSettings={props.requestSettings} />}
             </Show>
           </Show>
           <details class="pack-approval-details">

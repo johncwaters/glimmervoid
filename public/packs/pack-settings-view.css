@@ -30,4 +30,9 @@
   .pack-settings-status {
     color: var(--text-dim);
   }
+
+  html[data-layout='phone'] .pack-settings-footer {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
 }

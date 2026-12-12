@@ -341,6 +341,7 @@ function buildPacksStatusPayload(overrides: {
             description: 'Source pack for continuity check',
             kinds: ['Panel'],
             iconDataUrl: null,
+            fingerprint: null,
             themeSwatches: [],
             previewDataUrl: null,
           },

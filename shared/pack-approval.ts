@@ -1,4 +1,7 @@
 import type { PackRow } from './contracts/control/pack-messages.ts';
+import { SESSIONS_ACT_GRANT_TEXT } from './contracts/pack-bridge.ts';
+import { REVIEW_ACTIONS_GRANT_TEXT } from './contracts/reviews.ts';
+import { scheduleText } from './cron-text.ts';
 import { isLoopbackHostname } from './loopback-hosts.ts';
 
 const PACK_APPROVAL_HASH_PREFIX = '#pack/';
@@ -41,11 +44,16 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
-type PackGrantItem = { text: string; detail: string | null; sourceId: string | null };
+type PackGrantFold = { label: string; text: string };
+type PackGrantItem = { text: string; detail: string | null; folds: PackGrantFold[] };
 export type PackGrantSection = { title: string; items: PackGrantItem[] };
 
-function grantItem(text: string, detail: string | null = null, sourceId: string | null = null): PackGrantItem {
-  return { text, detail, sourceId };
+function grantItem(text: string, detail: string | null = null, folds: PackGrantFold[] = []): PackGrantItem {
+  return { text, detail, folds };
+}
+
+function commandFold(command: readonly string[], label = 'Command'): PackGrantFold {
+  return { label, text: command.join(' ') };
 }
 
 function hostOf(url: string): string {
@@ -72,14 +80,27 @@ function receiversText(row: PackRow, setting: PackRow['settings'][number]): stri
   return `passed to ${setting.commands.map((commandRef) => commandName(row, commandRef)).join(' and ')} only`;
 }
 
-function runsItems(row: PackRow): PackGrantItem[] {
-  const prFlowCommandCount = row.prFlows?.pack?.commands.length ?? 0;
+function launcherDetail(launcher: PackRow['launchers'][number]): string {
+  const setup = [launcher.model, launcher.effort].filter((choice) => choice !== null).join(', ');
+  return `starts ${launcher.agent}${setup === '' ? '' : ` (${setup})`} in ${launcher.project}${launcher.schedule === null ? '' : `, ${scheduleText(launcher.schedule)}`}`;
+}
+
+function prFlowItems(row: PackRow): PackGrantItem[] {
+  const { commands = [], rules = [] } = row.prFlows?.pack ?? {};
+  const commandFolds = commands.map((command) => commandFold(command.command, `${command.label}${command.repos ? `, on ${command.repos.join(', ')}` : ''}`));
   return [
-    ...(row.community?.sources ?? []).map((source) => grantItem(commandName(row, `community-source:${source.id}`), `on every Community poll${source.isJudged ? ', messages judged first' : ''}`, source.id)),
-    ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), `on schedule ${job.schedule}`)),
-    ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, `starts ${launcher.agent} in ${launcher.project}${launcher.schedule === null ? '' : `, on schedule ${launcher.schedule}`}`)),
-    ...row.hooks.map((hook) => grantItem(`Hook ${hook.id}`, `before ${hook.tools.join(' and ')} tool calls in every session`)),
-    ...(prFlowCommandCount === 0 ? [] : [grantItem(plural(prFlowCommandCount, 'My PRs command'), 'when you click them')]),
+    ...(commands.length === 0 ? [] : [grantItem(plural(commands.length, 'My PRs command'), 'when you click them', commandFolds)]),
+    ...(rules.length === 0 ? [] : [grantItem(plural(rules.length, 'My PRs rule'), 'act on your pull requests without a click', [{ label: 'Rules', text: rules.join('\n') }])]),
+  ];
+}
+
+function runsItems(row: PackRow): PackGrantItem[] {
+  return [
+    ...(row.community?.sources ?? []).map((source) => grantItem(commandName(row, `community-source:${source.id}`), `on every Community poll${source.isJudged ? ', messages judged first' : ''}`, [commandFold(source.command)])),
+    ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), scheduleText(job.schedule), [commandFold(job.command)])),
+    ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, launcherDetail(launcher), [{ label: 'Prompt', text: launcher.prompt }])),
+    ...row.hooks.map((hook) => grantItem(`Hook ${hook.id}`, `before ${hook.tools.join(' and ')} tool calls in every session: ${hook.description}`, [commandFold(hook.command)])),
+    ...prFlowItems(row),
   ];
 }
 
@@ -88,7 +109,7 @@ function webItems(row: PackRow): PackGrantItem[] {
   return [
     ...(docsDomains.length === 0 ? [] : [grantItem(docsDomains.join(', '), `research runs read docs there for ${row.community?.product ?? 'its'} questions`)]),
     ...(row.statusUrls.length === 0 ? [] : [grantItem(row.statusUrls.map(hostOf).join(', '), 'status pages read every five minutes')]),
-    ...row.mcpServers.map((server) => grantItem(`MCP server ${server.name}`, `${hostOf(server.url)}, added to every session`)),
+    ...row.mcpServers.map((server) => grantItem(`MCP server ${server.name}`, `${hostOf(server.url)}, added to every session; with no secret the agent asks you to sign in`, [{ label: 'Address', text: server.url }])),
   ];
 }
 
@@ -96,13 +117,18 @@ function sessionItems(row: PackRow): PackGrantItem[] {
   const skillNames = (row.agent?.skills ?? []).map((skill) => skill.name);
   return [
     ...(row.sessions?.dangerouslySkipPermissions ? [grantItem('Sessions without permission prompts', 'for the sessions it starts')] : []),
-    ...(row.agent?.context ? [grantItem(`Context ${row.agent.context.path}`, 'read by every session')] : []),
-    ...(skillNames.length === 0 ? [] : [grantItem(`Skills ${skillNames.join(', ')}`, 'followed by every session')]),
+    ...(row.agent?.context ? [grantItem(`Context ${row.agent.context.path}`, 'read by every session', [{ label: 'What it says', text: row.agent.context.text }])] : []),
+    ...(skillNames.length === 0 ? [] : [grantItem(`Skills ${skillNames.join(', ')}`, 'followed by every session', (row.agent?.skills ?? []).map((skill) => ({ label: skill.name, text: skill.text })))]),
   ];
 }
 
+export const ACT_GRANT_TEXT_BY_ACT: { readonly [Act in PackRow['panels'][number]['acts'][number]]: string } = {
+  reviews: `acts as you in Reviews without asking: may ${REVIEW_ACTIONS_GRANT_TEXT}`,
+  sessions: `may ${SESSIONS_ACT_GRANT_TEXT} without asking`,
+};
+
 function panelDetail(panel: PackRow['panels'][number]): string | null {
-  const parts = [...(panel.reads.length === 0 ? [] : [`reads ${panel.reads.join(', ')}`]), ...(panel.acts.length === 0 ? [] : [`acts on ${panel.acts.join(', ')}`])];
+  const parts = [...(panel.reads.length === 0 ? [] : [`reads ${panel.reads.join(', ')}`]), ...panel.acts.map((act) => ACT_GRANT_TEXT_BY_ACT[act])];
   return parts.length === 0 ? null : parts.join('; ');
 }
 
@@ -124,6 +150,25 @@ export function packGrantSections(row: PackRow): PackGrantSection[] {
     { title: 'Asks you for', items: row.settings.filter((setting) => setting.kind === 'text').map((setting) => grantItem(`${setting.label} (${setting.key})`, receiversText(row, setting))) },
   ];
   return sections.filter((section) => section.items.length > 0);
+}
+
+function steeringWarnings(row: PackRow): string[] {
+  if (!row.panels.some((panel) => panel.acts.includes('sessions'))) return [];
+  const readsReviews = row.panels.some((panel) => panel.reads.includes('reviews'));
+  const readsProviders = row.statusUrls.length > 0 && row.panels.some((panel) => panel.reads.includes('providers'));
+  const outsideTexts = [...(readsReviews ? ['pull request text other people wrote'] : []), ...(readsProviders ? ['incident text the status pages write'] : [])];
+  if (outsideTexts.length === 0) return [];
+  return [`This pack reads ${outsideTexts.join(' and ')} and can start agents, and its panels share one store, so that text could steer what it runs.`];
+}
+
+function permissionWarnings(sessions: PackRow['sessions']): string[] {
+  if (!sessions?.dangerouslySkipPermissions) return [];
+  if (sessions.saneYolo === undefined) return ['Sessions it starts skip permission prompts, with Sane YOLO as in your settings.'];
+  return [`Sessions it starts skip permission prompts, with Sane YOLO ${sessions.saneYolo ? 'on' : 'off'}.`];
+}
+
+export function packWarnings(row: PackRow): string[] {
+  return [...permissionWarnings(row.sessions), ...steeringWarnings(row), ...row.mcpServers.flatMap((server) => server.notes)];
 }
 
 export function packGrantsSentence(row: PackRow): string {

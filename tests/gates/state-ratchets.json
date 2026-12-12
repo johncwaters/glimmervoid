@@ -134,6 +134,11 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
+      "public/packs/pack-page.ts": {
+        "sendControlMsg": 0,
+        "sendControlRequest": 1,
+        "onControlMessage": 0
+      },
       "public/packs/pack-settings-view.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 2,

@@ -2,7 +2,7 @@ import { packNameOfApprovalHash } from '#shared/pack-approval.ts';
 import { isPhoneShellActive, showPhoneScreen } from '../phone/phone-shell-gate.ts';
 import { isSettingsHash } from '../settings-link.ts';
 import { activateSettingsSection } from '../settings/settings-panel-bridge.ts';
-import { openPackDetail } from '../packs/pack-approval-content.ts';
+import { openPackPage } from '../packs/pack-page-store.ts';
 import { PACKS_TAB_HASH } from '../state/collections/packs.ts';
 import { activateView } from './view-tabs.ts';
 
@@ -11,7 +11,7 @@ function activatePacksHash(hash: string) {
   if (packName === null && hash !== PACKS_TAB_HASH) return false;
   history.replaceState(history.state, '', `${location.pathname}${location.search}`);
   if (!showPhoneScreen('packs')) activateView('packs');
-  if (packName !== null) openPackDetail(packName);
+  if (packName !== null) openPackPage({ packName, slug: null });
   return true;
 }
 

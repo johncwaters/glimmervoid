@@ -71,6 +71,7 @@ export const PackSourceRow = z.strictObject({
   isBuiltIn: z.boolean().default(false).describe('The Glimmervoid examples source: it ships with Glimmervoid, so it cannot be updated or removed, and its enabled packs follow Glimmervoid updates while the server runs'),
   packs: z.array(z.strictObject({
     name: z.string(), dir: z.string(), isEnabled: z.boolean(),
+    fingerprint: z.string().nullable().describe('The pack bytes as they are in the source, so a dashboard showing this pack reads it again when a file changes; null when the folder cannot be read'),
     version: z.number().nullable(), description: z.string().nullable(), kinds: z.array(z.string()),
     iconDataUrl: z.string().nullable().describe('The first panel icon as a data:image/svg+xml URL, so an unapproved pack shows its icon without a route serving its files'),
     themeSwatches: z.array(PackThemeSwatch), previewDataUrl: PackPreviewDataUrl,
@@ -95,6 +96,7 @@ export const packClientVariants = [
   loose('pack-request-dismiss', { requestId, pack: PackName }).describe('The operator dismissed an agent request to approve this pack; it stays pending and packs status tells the agent'),
   loose('pack-data-get', PackDataRequest),
   loose('pack-data-set', { ...PackDataRequest, key: PackStoreKey, value: PackStoreValue }),
+  loose('pack-details-get', { ...PackDataRequest, slug: PackSourceSlug.nullable() }).describe('Read one pack for its page: its full row and README.md, from the installed folder when slug is null, else from that source'),
   loose('pack-settings-get', PackDataRequest).describe('Read an approved pack\'s plain setting values and whether each secret is found in the vault; secret values never leave the server'),
   loose('pack-settings-save', { ...PackDataRequest, valuesByKey: z.record(SecretName, PackSettingValue) }).describe('Save an approved pack\'s settings: text values to the pack settings file, a non-empty secret to the age vault file; an empty secret keeps the saved one'),
   loose('pack-launch', { requestId, pack: PackName, launcherId: z.string().min(1).max(40) }),
@@ -115,6 +117,7 @@ export const packServerVariants = [
   loose('pack-data-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), error: optionalError }),
   looseMutatingReply('pack-data-set-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), error: optionalError }),
   looseCollection('pack-data-changed', { pack: PackName, data: PackStoreData }).describe('A pack store write, from a panel, another dashboard or a job, sent to every dashboard so each open panel of that pack shows it'),
+  loose('pack-details-result', { requestId, ok: z.boolean(), row: PackRow.optional(), readme: z.string().nullable().optional(), error: optionalError }),
   loose('pack-settings-result', { requestId, ok: z.boolean(), settings: PackSettingsView.optional(), error: optionalError }),
   looseMutatingReply('pack-session-send-result', { requestId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('pack-source-result', { requestId, ok: z.boolean(), text: z.string().optional(), error: optionalError }),
