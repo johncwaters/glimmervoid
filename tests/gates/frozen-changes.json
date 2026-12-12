@@ -46,5 +46,11 @@
     "digest": "3ddf2f74e291d235",
     "class": "removal",
     "summary": "removed unused sessionCostOf, planLimitsOf, and planLimitsForModel exports that were only called by the removed Studio status rail"
+  },
+  {
+    "feature": "community",
+    "digest": "6fac613b973a310e",
+    "class": "removal",
+    "summary": "the operator asked to move Community into the posthog-community pack; its own pack no longer feeds the built-in tab, so the two exports only the example pack gate read are private"
   }
 ]

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Community</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div class="community" id="community" data-detail-open="false">
+    <section class="queue-pane" aria-label="Community questions">
+      <div class="toolbar">
+        <button type="button" class="button" data-variant="secondary" data-size="small" id="sort-trigger" popovertarget="sort-menu">Sort</button>
+        <div class="menu" id="sort-menu" popover role="menu" aria-label="Sort questions"></div>
+        <button type="button" class="button" data-variant="secondary" data-size="small" id="filter-trigger" popovertarget="filter-menu">Filter</button>
+        <div class="menu" id="filter-menu" popover role="menu" aria-label="Filter questions"></div>
+        <span class="toolbar-status" id="toolbar-status" role="status"></span>
+      </div>
+      <div class="queue" id="queue"></div>
+    </section>
+    <div class="detail-pane">
+      <div class="phone-bar"><button type="button" class="button" data-variant="secondary" id="back-to-queue">Back to queue</button></div>
+      <div class="detail-host" id="detail"></div>
+    </div>
+  </div>
+  <script src="panel.js"></script>
+</body>
+</html>

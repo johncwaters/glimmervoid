@@ -1,4 +1,4 @@
-import { runHogQL, runSource, sinceIso } from './posthog-query.mjs';
+import { runHogQL, runSource } from './posthog-query.mjs';
 
 const QUESTION_URL = 'https://posthog.com/forum/p/';
 const TOPIC_SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
@@ -52,4 +52,7 @@ function itemOf(row) {
   };
 }
 
-runSource(async () => (await runHogQL(QUESTIONS_QUERY, { since: sinceIso() })).map(itemOf).filter((item) => item !== null));
+await runSource(async (since) => {
+  const rows = await runHogQL(QUESTIONS_QUERY, { since });
+  return { items: rows.map(itemOf).filter((item) => item !== null), readUntil: null };
+});

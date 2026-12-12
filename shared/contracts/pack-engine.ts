@@ -18,7 +18,7 @@ const JobRunRef = z.string().regex(new RegExp(`^job:${PACK_ID_PATTERN}$`), { abo
 const WorkerRunRef = z.string().regex(new RegExp(`^worker:${PACK_ID_PATTERN}$`), { abort: true, error: 'a run is job:<id> or worker:<id> of this pack' }).describe('What runs: worker:<id>');
 const EngineRunRef = z.string().regex(new RegExp(`^(job|worker):${PACK_ID_PATTERN}$`), { error: 'a run is job:<id> or worker:<id> of this pack' }).describe('What ran: job:<id> or worker:<id>');
 
-const EngineEvent = z.discriminatedUnion('type', [
+const EngineEvent = z.union([
   z.strictObject({ type: z.literal('start'), liveRunKeys: z.array(EngineRunKey).describe('The runs still going or waiting for a free slot; any other run the state calls running is lost, so start it again') })
     .describe('Sent when Glimmervoid starts, when the pack is approved or its settings change, and after a failed engine call'),
   z.strictObject({ type: z.literal('wake') }).describe('The wakeAtMs of the last answer came'),

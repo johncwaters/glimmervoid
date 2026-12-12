@@ -1,4 +1,4 @@
-import { runHogQL, runSource, sinceIso } from './posthog-query.mjs';
+import { runHogQL, runSource } from './posthog-query.mjs';
 
 const CHANNEL_NAME = /^[a-z0-9][a-z0-9_-]{0,99}$/;
 const SNOWFLAKE = /^\d{1,30}$/;
@@ -77,9 +77,10 @@ function joinedRuns(rows, threadNames) {
   return items;
 }
 
-runSource(async () => {
-  const rows = await runHogQL(MESSAGES_QUERY, { since: sinceIso(), channels: allowedChannels() });
+await runSource(async (since) => {
+  const rows = await runHogQL(MESSAGES_QUERY, { since, channels: allowedChannels() });
   const threadNames = new Map(rows.filter((row) => text(row, 'event') === 'thread_created' && text(row, 'thread_name').trim() !== '').map((row) => [text(row, 'thread_id'), text(row, 'thread_name')]));
   const threadsWithStarter = new Set(rows.filter((row) => text(row, 'event') === 'message_sent' && threadNames.has(text(row, 'channel_id'))).map((row) => text(row, 'channel_id')));
-  return joinedRuns(rows.filter((row) => text(row, 'event') !== 'thread_created' || !threadsWithStarter.has(text(row, 'thread_id'))), threadNames);
+  const items = joinedRuns(rows.filter((row) => text(row, 'event') !== 'thread_created' || !threadsWithStarter.has(text(row, 'thread_id'))), threadNames);
+  return { items, readUntil: text(rows.at(-1) ?? {}, 'timestamp') };
 });

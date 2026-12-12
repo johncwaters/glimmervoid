@@ -1,5 +1,6 @@
 const ROW_LIMIT = 200;
 const REQUEST_TIMEOUT_MS = 45_000;
+const OUTPUT_MAX_BYTES = 900_000;
 
 function requiredSetting(name) {
   const value = (process.env[name] ?? '').trim();
@@ -7,9 +8,11 @@ function requiredSetting(name) {
   return value;
 }
 
-export function sinceIso() {
-  const since = process.env.GLIMMERVOID_SINCE ?? '';
-  if (Number.isNaN(Date.parse(since))) throw new Error('GLIMMERVOID_SINCE is not a timestamp');
+async function sinceIsoFromStdin() {
+  let inputText = '';
+  for await (const chunk of process.stdin.setEncoding('utf8')) inputText += chunk;
+  const since = JSON.parse(inputText)?.since ?? '';
+  if (Number.isNaN(Date.parse(since))) throw new Error('the job input has no since timestamp');
   return new Date(since).toISOString();
 }
 
@@ -31,13 +34,22 @@ export async function runHogQL(query, values) {
   return rows.map((row) => Object.fromEntries(columns.map((column, index) => [column, Array.isArray(row) ? row[index] : undefined])));
 }
 
-export function printItems(items) {
-  process.stdout.write(`${JSON.stringify({ items })}\n`);
+function itemsWithinOutputLimit(items) {
+  let bytesLeft = OUTPUT_MAX_BYTES;
+  const firstItemOver = items.findIndex((item) => {
+    bytesLeft -= Buffer.byteLength(JSON.stringify(item));
+    return bytesLeft < 0;
+  });
+  return firstItemOver === -1 ? items : items.slice(0, firstItemOver);
 }
 
-export function runSource(readItems) {
-  readItems().then(printItems, (error) => {
+export async function runSource(readItemsSince) {
+  try {
+    const { items, readUntil } = await readItemsSince(await sinceIsoFromStdin());
+    const printedItems = itemsWithinOutputLimit(items);
+    process.stdout.write(`${JSON.stringify({ items: printedItems, readUntil: printedItems.length === items.length ? readUntil : null })}\n`);
+  } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
-  });
+  }
 }

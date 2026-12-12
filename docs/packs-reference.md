@@ -1144,7 +1144,7 @@ The other examples, by the sections they use:
 - [`executor`](../examples/packs/executor/): `requires`, `mcp`
 - [`night-shift`](../examples/packs/night-shift/): `ui`
 - [`plan-usage`](../examples/packs/plan-usage/): `ui`
-- [`posthog-community`](../examples/packs/posthog-community/): `requires`, `settings`, `community`
+- [`posthog-community`](../examples/packs/posthog-community/): `requires`, `ui`, `settings`, `jobs`, `engine`, `workers`
 - [`pr-table`](../examples/packs/pr-table/): `ui`
 - [`session-board`](../examples/packs/session-board/): `ui`
 - [`ship`](../examples/packs/ship/): `requires`, `agent`, `hooks`
