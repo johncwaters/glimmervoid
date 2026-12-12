@@ -989,7 +989,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     beforeHandOff: updateApply.handOffStagedUpdate,
   });
 
-  ({ removeExitedSession, closeSession, raceLauncher } = createBackendControl({
+  ({ removeExitedSession, raceLauncher } = createBackendControl({
     onControlConnection,
     sessions,
     agentSessions,
