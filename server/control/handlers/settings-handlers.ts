@@ -27,7 +27,7 @@ import { mergeSettingsBlock, settingsBlockSpecFor, validateSettingsBlock } from 
 import { mergeWorkflowsUpdateOverStored } from '../../core/workflows-core.ts';
 import { listFolders, suggestRepoRoots } from '../../repo-root-suggestions.ts';
 import { resolveFromHome } from '../../core/repo-root-suggestions-core.ts';
-import { createCloneJobs, listGithubRepos, removeInterruptedCloneFolders, resolveGithubCredential } from '../../repository-clone.ts';
+import { createCloneJobs, createRepository, listGithubRepos, removeInterruptedCloneFolders, resolveGithubCredential } from '../../repository-clone.ts';
 import { cloneRootOf, defaultRepoRootOf, githubOwnerOfSource, parseRepositorySource } from '../../core/repository-source-core.ts';
 import type { GithubCredential, RootCheckouts } from '../../core/repository-source-core.ts';
 import { NO_GITHUB_APP_GRANTS } from '../../lanes/core/lane-permissions-core.ts';
@@ -441,12 +441,12 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     return parsedSource.ok ? githubAppGrants.tokenFor(githubOwnerOfSource(parsedSource)) : null;
   }
 
+  const cloneRootFor = async (): Promise<string> => cloneRootOf(await rootCheckoutsOf(config.repoRoots ?? []), defaultRepoRootOf(os.homedir()));
+  const hasSavedCloneRoot = (cloneRoot: string): boolean => (config.repoRoots ?? []).includes(cloneRoot) || Boolean(saveAddedRepoRoots([cloneRoot]));
   const cloneJobs = createCloneJobs({
-    cloneRootFor: async () => cloneRootOf(await rootCheckoutsOf(config.repoRoots ?? []), defaultRepoRootOf(os.homedir())),
+    cloneRootFor,
     tokenFor: async (source) => cloneTokenOf(await currentGithubCredential(), source),
-    onCloned: (cloneRoot) => {
-      if (!(config.repoRoots ?? []).includes(cloneRoot)) saveAddedRepoRoots([cloneRoot]);
-    },
+    onCloned: (cloneRoot) => { hasSavedCloneRoot(cloneRoot); },
   });
   void removeInterruptedCloneFolders([...new Set([...(config.repoRoots ?? []), defaultRepoRootOf(os.homedir())])]);
   let cloneJobsBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -477,6 +477,20 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     cloneJobs.cancel(msg.source);
     flushCloneJobsBroadcast();
     replyApplied(ws, msg, 'repository-clones-result', {});
+  }
+
+  async function handleCreateRepository(msg: ClientMessageOf<'create-repository'>, ws: ControlSocket): Promise<void> {
+    const cloneRoot = await cloneRootFor();
+    const outcome = await createRepository({ name: msg.name, cloneRoot });
+    if (!outcome.ok) {
+      replyApplied(ws, msg, 'create-repository-result', { error: outcome.error });
+      return;
+    }
+    if (!hasSavedCloneRoot(cloneRoot)) {
+      replyApplied(ws, msg, 'create-repository-result', { error: `created ${outcome.path}, but could not add its folder: ${settingsNotSavedText(configStore.lastSaveFailureReason())}` });
+      return;
+    }
+    replyApplied(ws, msg, 'create-repository-result', {});
   }
 
   async function handleTelegramTest(msg: ClientMessageOf<'telegram-test'>, ws: ControlSocket): Promise<void> {
@@ -633,6 +647,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'scan-repo-roots': handleScanRepoRoots,
     'add-repo-roots': handleAddRepoRoots,
     'list-agents': handleListAgents,
+    'create-repository': handleCreateRepository,
     'start-repository-clones': handleStartRepositoryClones,
     'cancel-repository-clone': handleCancelRepositoryClone,
     'list-github-repos': handleListGithubRepos,
@@ -671,6 +686,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'add-repo-roots': (_msg, requestId, message) => ({ type: 'settings-error', requestId, message }),
     'list-agents': (_msg, requestId, message) => ({ type: 'agents-listed', requestId, agents: [], error: message }),
     'start-repository-clones': (_msg, requestId, message) => ({ type: 'repository-clones-result', requestId, error: message }),
+    'create-repository': (_msg, requestId, message) => ({ type: 'create-repository-result', requestId, error: message }),
     'cancel-repository-clone': (_msg, requestId, message) => ({ type: 'repository-clones-result', requestId, error: message }),
     'list-folders': (_msg, requestId, message) => ({ type: 'folders-listed', requestId, folder: '', entries: [], error: message }),
     'list-github-repos': (_msg, requestId, message) => ({ type: 'github-repos-listed', requestId, source: 'none', repos: [], error: message }),

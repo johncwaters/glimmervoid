@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
+import { REPO_NAME_RE } from '../../shared/new-repository-name.ts';
 import { REPO_SLUG_RE } from '../../shared/contracts/github-ids.ts';
 
 type RepositorySource = { ok: true; url: string; repoName: string; isGithubHttps: boolean; isSsh: boolean } | { ok: false; error: string };
@@ -16,8 +17,8 @@ const GITHUB_USER_INSTALLATIONS_PATH = 'user/installations?per_page=100';
 const GITHUB_USER_INSTALLATION_IDS_JQ_FILTER = '.installations[].id';
 const INSTALLATION_ID_RE = /^[1-9][0-9]*$/;
 
+const REPOSITORY_LOCAL_ENV_NAMES: ReadonlySet<string> = new Set(['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_OBJECT_DIRECTORY', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_SHALLOW_FILE', 'GIT_COMMON_DIR']);
 const DEFAULT_REPO_ROOT_FOLDER = 'glimmervoid';
-const REPO_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const SCP_LIKE_RE = /^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):([A-Za-z0-9._~/-]+)$/;
 const UNSAFE_CHARACTER_RE = /[\s\u0000-\u001f\u007f]/;
 
@@ -139,6 +140,10 @@ function mergedGithubRepos(repoLists: readonly (readonly GithubRepo[])[]): Githu
   return [...reposByFullName.values()].toSorted(byLatestPush);
 }
 
-export { GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, githubInstallationIdsFromLines, githubOwnerOfSource, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos };
+function envOutsideAnyRepository(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !REPOSITORY_LOCAL_ENV_NAMES.has(name)));
+}
+
+export { envOutsideAnyRepository, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, githubInstallationIdsFromLines, githubOwnerOfSource, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos };
 export { CLONE_SAFETY_ARGS, cloneEnvOf, cloneRootOf, defaultRepoRootOf, githubPushAuthEnv, parseRepositorySource };
 export type { GithubCredential, GithubRepo, ParsedRepositorySource, RootCheckouts };

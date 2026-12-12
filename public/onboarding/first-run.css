@@ -376,6 +376,7 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
 .repo-roots-adder-found,
 .repo-roots-adder-github,
 .repo-roots-adder-folder,
+.repo-roots-adder-create,
 .github-connect-stacked {
   display: flex;
   flex-direction: column;
@@ -621,6 +622,11 @@ html:has(:is(.focus-empty, .phone-empty) > .first-run-checklist:not([hidden])) [
 
 .repo-roots-adder-status:empty {
   display: none;
+}
+
+.repo-roots-adder-create > .repo-roots-adder-status {
+  display: block;
+  min-height: 2lh;
 }
 
 .repo-roots-adder-error {

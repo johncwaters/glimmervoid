@@ -121,6 +121,29 @@ test('a pasted repository source that could inject git options or another transp
   }
 });
 
+test('creating a repository makes a folder with a first commit, refuses a name already taken, and refuses a path', async () => {
+  const cloneRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-create-repository-')));
+  try {
+    const settings = harness({ projects: [], repoRoots: [cloneRoot] });
+    const create = async (name: string): Promise<unknown> => {
+      settings.sent.length = 0;
+      await settings.send({ type: 'create-repository', requestId: 'create', name });
+      return blockOf(settings.sent.find((message) => message.type === 'create-repository-result'), 'error');
+    };
+    process.env.GIT_DIR = path.join(cloneRoot, 'repository-of-the-hook-that-started-this-server');
+    assert.equal(await create('my-first-project'), undefined);
+    delete process.env.GIT_DIR;
+    const commitSubject = childProcess.execFileSync('git', ['log', '--format=%s'], { cwd: path.join(cloneRoot, 'my-first-project'), encoding: 'utf8' });
+    assert.equal(commitSubject.trim(), 'First commit');
+    assert.match(String(await create('my-first-project')), /already exists/);
+    assert.match(String(await create('../outside')), /letter or number first/);
+    assert.deepEqual(fs.readdirSync(cloneRoot), ['my-first-project']);
+  } finally {
+    delete process.env.GIT_DIR;
+    fs.rmSync(cloneRoot, { recursive: true, force: true });
+  }
+});
+
 test('the folder browser completes child folders by prefix, hides dot folders until the prefix asks for them, and marks git checkouts', async () => {
   const workArea = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-list-folders-')));
   try {

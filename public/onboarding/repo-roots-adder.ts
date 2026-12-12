@@ -1,9 +1,11 @@
 import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
+import { newRepoNameProblem } from '#shared/new-repository-name.ts';
 import { MAX_CLONE_SOURCES_PER_REQUEST } from '#shared/contracts/control/settings-messages.ts';
 import type { GithubConnection } from '#shared/contracts/watcher-link.ts';
 import { sendControlRequest } from '../control-ws.ts';
 import { githubRepoListHintOf } from '../secrets/github-connect-core.ts';
 import addRepoRootsAction from '../state/actions/add-repo-roots.ts';
+import createRepositoryAction from '../state/actions/create-repository.ts';
 import { repositoryCloneJobs } from '../state/collections/repository-clones.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { cancelRepositoryClone, clonedSources, errorText, hasUnsettledCloneJobs, isCloneJobUnsettled, requestGithubRepos, requestRepositoryClones } from './clone-jobs.ts';
@@ -12,11 +14,12 @@ import { reachedAccountsKey, repoRowsOf, withoutTrailingSeparators } from './rep
 import type { RepoRow } from './repo-roots-adder-core.ts';
 
 export type RepoRootSuggestion = NonNullable<ServerMessageOf<'repo-roots-scanned'>['suggestions']>[number];
-export type RepoRootSource = 'typed' | 'suggested' | 'cloned-url' | 'cloned-github';
+export type RepoRootSource = 'typed' | 'suggested' | 'cloned-url' | 'cloned-github' | 'created';
 export type RepoRootsAdderState = ReturnType<typeof createRepoRootsAdderState>;
 type FolderEntry = ServerMessageOf<'folders-listed'>['entries'][number];
 
 const FOLDER_COMPLETION_DELAY_MS = 150;
+const FIRST_REPO_NAME = 'my-first-project';
 
 export async function saveRepoRoots(addedRoots: readonly string[]): Promise<string | null> {
   const rootsToAdd = addedRoots.map((root) => root.trim()).filter(Boolean);
@@ -32,8 +35,11 @@ function copiedCloneJobs() {
 
 export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (source: RepoRootSource) => void; isInPage: () => boolean }) {
   const errorLine = createSyncedSignal('');
+  const folderErrorLine = createSyncedSignal('');
   const isBusy = createSyncedSignal(false);
   const cloneUrl = createSyncedSignal('');
+  const newRepoName = createSyncedSignal(FIRST_REPO_NAME);
+  const createStatus = createSyncedSignal('');
   const folderPath = createSyncedSignal('');
   const folderEntries = createSyncedSignal<readonly FolderEntry[]>([]);
   const repoFilter = createSyncedSignal('');
@@ -56,17 +62,17 @@ export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (sou
   async function addRoots(roots: readonly string[], source: RepoRootSource, clearInput: () => void): Promise<void> {
     if (isBusy.peek()) return;
     isBusy.update(true);
-    errorLine.update('');
+    folderErrorLine.update('');
     try {
       const failure = await saveRepoRoots(roots);
       if (failure) {
-        errorLine.update(failure);
+        folderErrorLine.update(failure);
         return;
       }
       clearInput();
       onAdded(source);
     } catch (error) {
-      errorLine.update(`Could not finish: ${errorText(error)}`);
+      folderErrorLine.update(`Could not finish: ${errorText(error)}`);
     } finally {
       isBusy.update(false);
     }
@@ -78,6 +84,21 @@ export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (sou
 
   function addSuggestion(path: string): void {
     void addRoots([path], 'suggested', () => {});
+  }
+
+  async function createRepo(name: string): Promise<void> {
+    if (isBusy.peek()) return;
+    const nameProblem = newRepoNameProblem(name);
+    if (nameProblem) {
+      createStatus.update(nameProblem);
+      return;
+    }
+    isBusy.update(true);
+    createStatus.update('Creating the repository.');
+    const outcome = await createRepositoryAction({ name });
+    isBusy.update(false);
+    createStatus.update(outcome.ok ? '' : 'Not created.');
+    if (outcome.ok) onAdded('created');
   }
 
   async function startClones(sources: readonly string[], cloneKind: RepoRootSource): Promise<boolean> {
@@ -221,7 +242,7 @@ export function createRepoRootsAdderState({ onAdded, isInPage }: { onAdded: (sou
   }
 
   return {
-    errorLine, isBusy, cloneUrl, folderPath, folderEntries, repoFilter, repos, githubHint, suggestions, cloneJobs, pastedSource, selectedSources,
+    errorLine, folderErrorLine, isBusy, newRepoName, createStatus, createRepo, cloneUrl, folderPath, folderEntries, repoFilter, repos, githubHint, suggestions, cloneJobs, pastedSource, selectedSources,
     addTypedFolder, addSuggestion, clonePastedUrl, cloneRepo, cancelClone, cancelPastedClone, setSelected, cloneSelected, shownRows,
     noteCloneJobs, noteGithubConnection, relistWhileInPage, typeFolder, offerFolders, setSuggestions,
   };

@@ -988,6 +988,14 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const hostReady = createHostReady({ githubConnection: () => githubConnection('read'), commitSigningStatus: () => commitSigning.act('read'), ghShimDir });
   const idleStop = startIdleStop({
     liveSessions: allLiveSessions,
+    openDashboardCount: viewerControlClientCount,
+    restartOntoReadyUpdate: () => {
+      if (config.checkForUpdates === false || updateCheck.getStatus()?.flavor !== 'binary' || updateApply.getJournal().state !== 'staged') return false;
+      console.log('[update] no session and no open dashboard for 20 awake minutes; restarting onto the ready update');
+      updateApply.noteRestartRequested();
+      void requestRestart();
+      return true;
+    },
     requestHostStop: watcherLink.requestHostStop,
     reportStopRequested: (properties) => telemetry.capture('idle_stop_requested', properties),
     onHostWoke: () => {

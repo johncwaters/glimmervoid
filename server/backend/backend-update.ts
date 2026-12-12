@@ -7,6 +7,8 @@ import { decideUpdateStatus, isBinarySwitchFlavor, normalizeUpdateChannel, short
 import { checkForUpdate as defaultCheckForUpdate } from '../update-check.ts';
 import type { UpdateCheckStatus } from '../update-check.ts';
 import { clock } from '../../shared/clock.ts';
+import { startAwakeStopwatch } from '../awake-timer.ts';
+import { isHostWake } from '../core/idle-stop-core.ts';
 
 const UPDATE_RECHECK_MS = 15 * 60 * 1000;
 const DOWNLOAD_RETRY_MAX_MS = 24 * 60 * 60 * 1000;
@@ -195,15 +197,26 @@ function createBackendUpdateCheck(dependencies: BackendUpdateDependencies): Back
     if (priorFailures && status.lastCheckAt < priorFailures.retryAtMs) return;
     lastDownloadedIdentity = identity;
     dependencies.logger.log(`[update] downloading ${status.latest || shortSha(status.latestSha)} in the background`);
+    const startedAtMs = now();
+    const awakeStopwatch = startAwakeStopwatch({ now });
     const allowLaterRetry = (): void => {
+      const sleptMs = now() - startedAtMs - awakeStopwatch.awakeElapsedMs();
+      awakeStopwatch.stop();
       if (lastDownloadedIdentity === identity) lastDownloadedIdentity = null;
+      if (isHostWake(sleptMs)) {
+        dependencies.logger.log('[update] this machine slept during the download; it is tried again at the next check');
+        return;
+      }
       const count = (priorFailures?.count ?? 0) + 1;
       const retryDelayMs = Math.min(UPDATE_RECHECK_MS * 2 ** (count - 1), DOWNLOAD_RETRY_MAX_MS);
       downloadFailures = { identity, count, retryAtMs: status.lastCheckAt + retryDelayMs };
     };
     void downloadUpdate().then(
       (outcome) => {
-        if (outcome.ok) return;
+        if (outcome.ok) {
+          awakeStopwatch.stop();
+          return;
+        }
         allowLaterRetry();
         dependencies.logger.log(`[update] background download stopped: ${outcome.message}`);
       },

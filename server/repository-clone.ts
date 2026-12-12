@@ -8,9 +8,11 @@ import type { RepositoryCloneJob } from '../shared/contracts/control/settings-me
 import { spawn } from './child-process-safe.ts';
 import { cloneProgressOf, inFlightCloneFolderName, inFlightCloneOwnerOf, isInterruptedClone, sourcesToStart } from './core/clone-jobs-core.ts';
 import { cloneJobNameOf } from '../shared/repository-clone-name.ts';
+import { newRepoNameProblem } from '../shared/new-repository-name.ts';
 import type { InFlightCloneOwner } from './core/clone-jobs-core.ts';
-import { runGh } from './git/git-exec.ts';
-import { CLONE_SAFETY_ARGS, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, cloneEnvOf, githubInstallationIdsFromLines, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
+import { runGh, runGit } from './git/git-exec.ts';
+import { isProcessRunning } from './process-running.ts';
+import { CLONE_SAFETY_ARGS, GITHUB_USER_INSTALLATIONS_PATH, GITHUB_USER_INSTALLATION_IDS_JQ_FILTER, chooseGithubCredential, cloneEnvOf, envOutsideAnyRepository, githubInstallationIdsFromLines, githubReposFromLines, githubReposJqFilter, githubReposPath, githubUserInstallationReposPath, mergedGithubRepos, parseRepositorySource } from './core/repository-source-core.ts';
 import type { GithubCredential, GithubRepo, ParsedRepositorySource } from './core/repository-source-core.ts';
 import { parseJsonOrNull } from '../shared/coerce.ts';
 
@@ -28,6 +30,9 @@ const TAKEN_FOLDER_CODES: ReadonlySet<string> = new Set(['EEXIST', 'ENOTEMPTY', 
 const PASSING_LOCK_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const MOVE_ATTEMPTS = 20;
 const MOVE_RETRY_WAIT_MS = 500;
+
+const FIRST_COMMIT_MESSAGE = 'First commit';
+const FALLBACK_COMMIT_IDENTITY: readonly string[] = ['-c', 'user.name=Glimmervoid', '-c', 'user.email=glimmervoid@localhost'];
 
 type CloneOutcome = { ok: true; path: string } | { ok: false; error: string };
 type CloneWatch = { signal: AbortSignal; onProgress: (progress: string) => void };
@@ -110,6 +115,39 @@ async function cloneRepository({ source, cloneRoot, githubToken, watch }: { sour
   }
 }
 
+async function createRepository({ name, cloneRoot }: { name: string; cloneRoot: string }): Promise<CloneOutcome> {
+  const nameProblem = newRepoNameProblem(name);
+  if (nameProblem) return { ok: false, error: nameProblem };
+  const target = path.join(cloneRoot, name);
+  const workingFolder = path.join(cloneRoot, inFlightCloneFolderName(THIS_RUN, name));
+  const claimError = await claimWorkingFolder(cloneRoot, target, workingFolder);
+  if (claimError) return { ok: false, error: claimError };
+  try {
+    await fs.promises.writeFile(path.join(workingFolder, 'README.md'), `# ${name}\n`);
+    const commitError = await commitFirstFiles(workingFolder);
+    if (commitError) return { ok: false, error: `could not create ${name}: ${commitError}` };
+    const moveError = await moveIntoPlace(workingFolder, target);
+    return moveError ? { ok: false, error: moveError } : { ok: true, path: target };
+  } catch (error) {
+    return { ok: false, error: `could not create ${name}: ${messageOf(error)}` };
+  } finally {
+    await fs.promises.rm(workingFolder, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function commitFirstFiles(repositoryFolder: string): Promise<string | null> {
+  const commitArguments = ['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', FIRST_COMMIT_MESSAGE];
+  const options = { cwd: repositoryFolder, replaceEnv: envOutsideAnyRepository(process.env) };
+  for (const gitArguments of [['init'], ['symbolic-ref', 'HEAD', 'refs/heads/main'], ['add', 'README.md']]) {
+    const prepared = await runGit(gitArguments, options);
+    if (!prepared.ok) return lastLineOf(prepared.err);
+  }
+  const committed = await runGit(commitArguments, options);
+  if (committed.ok) return null;
+  const committedWithFallback = await runGit([...FALLBACK_COMMIT_IDENTITY, ...commitArguments], options);
+  return committedWithFallback.ok ? null : lastLineOf(committedWithFallback.err);
+}
+
 async function cloneWithTokenFallback(parsed: ParsedRepositorySource, workingFolder: string, cloneRoot: string, githubToken: string | null, watch: CloneWatch): Promise<string | null> {
   const cloned = await cloneInto(parsed, workingFolder, cloneRoot, githubToken, watch);
   if (cloned.ok) return null;
@@ -119,15 +157,6 @@ async function cloneWithTokenFallback(parsed: ParsedRepositorySource, workingFol
   await fs.promises.mkdir(workingFolder);
   const clonedWithoutToken = await cloneInto(parsed, workingFolder, cloneRoot, null, watch);
   return clonedWithoutToken.ok ? null : failureText;
-}
-
-function isProcessRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return errorCodeOf(error) === 'EPERM';
-  }
 }
 
 async function removeInterruptedCloneFolders(cloneRoots: readonly string[], { log = console.log, nowMs = clock.nowMs }: { log?: (line: string) => void; nowMs?: () => number } = {}): Promise<void> {
@@ -321,4 +350,4 @@ async function listGithubReposAt(apiPath: string, jqFilter: string, token: strin
   return { ok: true, repos };
 }
 
-export { createCloneJobs, listGithubRepos, removeInterruptedCloneFolders, resolveGithubCredential };
+export { createCloneJobs, createRepository, listGithubRepos, removeInterruptedCloneFolders, resolveGithubCredential };

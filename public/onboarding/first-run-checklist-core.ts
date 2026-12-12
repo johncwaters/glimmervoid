@@ -2,6 +2,7 @@ import type { OnboardingStepReport } from '#shared/contracts/control-messages.ts
 import { SHELL_AGENT_ID, decideAgentAvailability, decideAgentPicker } from '../session-card/agent-core.ts';
 import type { ScannedProject } from '../add-session-core.ts';
 import { filterRows, lastPathSegment } from '../add-session-core.ts';
+import { HOME_FOLDER_LABEL } from '#shared/home-folder-label.ts';
 import { elapsedText } from '#shared/display-text.ts';
 import type { BrandMarkSide } from '#shared/brand-mark.ts';
 
@@ -221,9 +222,9 @@ function hasGitCheckoutIn(directories: readonly { projects: readonly { isGit?: b
   return directories.some((directory) => directory.projects.some((project) => project.isGit === true));
 }
 
-function rootsToAutoSave(hasGitCheckout: boolean, suggestions: readonly { path: string; gitRepoCount: number }[]): string[] {
+function rootsToAutoSave(hasGitCheckout: boolean, suggestions: readonly { path: string; label: string; gitRepoCount: number }[]): string[] {
   if (hasGitCheckout) return [];
-  return suggestions.filter((suggestion) => suggestion.gitRepoCount > 0).map((suggestion) => suggestion.path);
+  return suggestions.filter((suggestion) => suggestion.gitRepoCount > 0 && suggestion.label !== HOME_FOLDER_LABEL).map((suggestion) => suggestion.path);
 }
 
 export { agentChoiceViewOf, agentStepLeadText, chosenRepoOf, firstShownRepoPath, clampedBracketSides, hasGitCheckoutIn, isRepoFilterOffered, decideFirstRunSteps, gitRepoChoicesIn, shownRepoChoices, foundReposText, decideOnboardingStepReports, onboardingStepReportKey, agentSummaryText, gitRepoCountText, repoListHintOf, repoRowAgeText, rootsToAutoSave, setupStepRowsOf, statusLineClassOf, taskScopeText, workplaceText, FIRST_TASKS, UPCOMING_STEPS };

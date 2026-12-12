@@ -98,6 +98,35 @@ function FolderRow(props: { state: RepoRootsAdderState }): JSX.Element {
   return (
     <div class="repo-roots-adder-folder">
       <Field label="Open a folder" labelTarget={folderInput()}>{row}</Field>
+      <p class="repo-roots-adder-error" role="alert">{props.state.folderErrorLine.read()}</p>
+    </div>
+  );
+}
+
+function CreateRepoRow(props: { state: RepoRootsAdderState }): JSX.Element {
+  const inputId = `repo-roots-adder-create-${createUniqueId()}`;
+  let input: HTMLInputElement | undefined;
+  const create = (name: string) => { void props.state.createRepo(name); };
+  const row = (
+    <div class="repo-roots-adder-row">
+      <TextInput
+        ref={(element) => { input = element; }}
+        id={inputId}
+        value={props.state.newRepoName.read()}
+        placeholder="my-first-project"
+        onInput={(name) => {
+          props.state.newRepoName.update(name);
+          flush();
+        }}
+        onKeyDown={(event) => submitOnEnter(event, props.state.newRepoName.peek(), create)}
+      />
+      <Button variant="secondary" label="Create" disabled={props.state.isBusy.read() || isBlank(props.state.newRepoName.read())} onClick={() => create(props.state.newRepoName.peek().trim())} />
+    </div>
+  );
+  return (
+    <div class="repo-roots-adder-create">
+      <Field label="No repository yet? Create one" labelTarget={input}>{row}</Field>
+      <p class="repo-roots-adder-status" role="status">{props.state.createStatus.read()}</p>
     </div>
   );
 }
@@ -112,6 +141,9 @@ function RepoRootsAdder(props: { state: RepoRootsAdderState }): JSX.Element {
   onSettled(() => onCloneJobsChanged(props.state.noteCloneJobs));
   return (
     <>
+      <FoundRoots state={props.state} />
+      <FolderRow state={props.state} />
+      <CreateRepoRow state={props.state} />
       <div class="repo-roots-adder-github">
         <span class="repo-roots-adder-label">GITHUB</span>
         <div class="repo-roots-adder-github-box">
@@ -123,8 +155,6 @@ function RepoRootsAdder(props: { state: RepoRootsAdderState }): JSX.Element {
         </div>
         <CloneUrlRow state={props.state} />
       </div>
-      <FoundRoots state={props.state} />
-      <FolderRow state={props.state} />
       <p class="repo-roots-adder-error" role="alert">{props.state.errorLine.read()}</p>
     </>
   );

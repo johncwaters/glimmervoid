@@ -21,7 +21,7 @@ import { saveRepoRoots } from './repo-roots-adder.ts';
 
 type FirstRunInputs = { agentListing: unknown; hasGitCheckout: boolean };
 
-const ONBOARDING_ACTION_BY_SOURCE = { typed: 'add-root-typed', suggested: 'add-root-suggested', 'cloned-url': 'clone-url', 'cloned-github': 'clone-github' } as const satisfies Record<string, OperatorActionOf<'onboarding'>>;
+const ONBOARDING_ACTION_BY_SOURCE = { typed: 'add-root-typed', suggested: 'add-root-suggested', 'cloned-url': 'clone-url', 'cloned-github': 'clone-github', created: 'create-repository' } as const satisfies Record<string, OperatorActionOf<'onboarding'>>;
 const AUTO_RESCAN_GAP_MS = 5000;
 
 const state = createFirstRunChecklistState();

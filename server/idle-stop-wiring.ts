@@ -1,4 +1,4 @@
-import { isHostWake, isSessionBusy, isWakeDueWithinIdleWindow, nextQuietAwakeMs, shouldRequestStop, sleptMsBetweenTicks } from './core/idle-stop-core.ts';
+import { isHostWake, isIdleWindowOver, isNobodyHere, isSessionBusy, isWakeDueWithinIdleWindow, nextQuietAwakeMs, sleptMsBetweenTicks } from './core/idle-stop-core.ts';
 import type { HostStopRequestOutcome } from '../cloud/link/watcher-link.ts';
 import type { SessionState } from '../shared/states.ts';
 import type { ExpiredOpenWork } from '../session/core/agent-tracker.ts';
@@ -21,8 +21,10 @@ function expiredWorkReport(sessions: readonly LiveSessionView[]): Omit<StopReque
 
 const DEFAULT_TICK_MS = 15_000;
 
-function startIdleStop({ liveSessions, requestHostStop, reportStopRequested, onHostWoke = () => {}, nextWakeAt = () => null, now = clock.nowMs, tickMs = DEFAULT_TICK_MS, log = console }: {
+function startIdleStop({ liveSessions, openDashboardCount = () => 0, restartOntoReadyUpdate = () => false, requestHostStop, reportStopRequested, onHostWoke = () => {}, nextWakeAt = () => null, now = clock.nowMs, tickMs = DEFAULT_TICK_MS, log = console }: {
   liveSessions: () => Iterable<LiveSessionView>;
+  openDashboardCount?: () => number;
+  restartOntoReadyUpdate?: () => boolean;
   requestHostStop: () => Promise<HostStopRequestOutcome>;
   reportStopRequested: (report: StopRequestedReport) => void;
   onHostWoke?: (sleptMs: number) => void;
@@ -32,6 +34,7 @@ function startIdleStop({ liveSessions, requestHostStop, reportStopRequested, onH
   log?: Pick<Console, 'log'>;
 }): { noteBusy(): void; stop(): void } {
   let quietAwakeMs = 0;
+  let nobodyHereAwakeMs = 0;
   let lastNotedBusyAt = Number.NEGATIVE_INFINITY;
   let previousTickAt = now();
   let isRequestInFlight = false;
@@ -60,8 +63,14 @@ function startIdleStop({ liveSessions, requestHostStop, reportStopRequested, onH
     const sessions = [...liveSessions()];
     const isBusy = lastNotedBusyAt >= previousTickAt || sessions.some(isSessionBusy) || isWakeDueWithinIdleWindow(nextWakeAt(), nowMs);
     quietAwakeMs = nextQuietAwakeMs({ quietAwakeMs, isBusy, previousTickAt, nowMs, tickMs });
+    const isSomeoneHere = isBusy || !isNobodyHere({ sessions, openDashboardCount: openDashboardCount() });
+    nobodyHereAwakeMs = nextQuietAwakeMs({ quietAwakeMs: nobodyHereAwakeMs, isBusy: isSomeoneHere, previousTickAt, nowMs, tickMs });
     previousTickAt = nowMs;
-    if (isRequestInFlight || !shouldRequestStop(quietAwakeMs)) return;
+    if (isIdleWindowOver(nobodyHereAwakeMs) && restartOntoReadyUpdate()) {
+      nobodyHereAwakeMs = 0;
+      return;
+    }
+    if (isRequestInFlight || !isIdleWindowOver(quietAwakeMs)) return;
     quietAwakeMs = 0;
     void askHostToStop(sessions);
   }

@@ -175,6 +175,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'github-teams-listed', requestId: 'teams-1', viewer: 'octocat', teams: [{ org: 'PostHog', slug: 'team-devex', name: 'DevEx' }], orgs: ['PostHog'], error: null },
   { type: 'repo-roots-scanned', requestId: 'roots-1', directories: [{ root: '/repo', projects: [{ name: 'glimmervoid', path: '/repo/glimmervoid' }] }] },
   { type: 'repository-clones-result', requestId: 'clone-1', error: null, appliedSeq: 1 },
+  { type: 'create-repository-result', requestId: 'create-1', appliedSeq: 1 },
   { type: 'repository-clones', jobs: [{ source: 'https://github.com/owner/repo.git', name: 'owner/repo', state: 'cloning', progress: 'Receiving objects 45%' }] },
   { type: 'repository-clones', jobs: [{ source: 'owner/repo', name: 'owner/repo', state: 'failed', progress: '', error: 'git clone failed' }] },
   { type: 'folders-listed', requestId: 'folders-1', folder: '/repo', entries: [{ name: 'glimmervoid', path: '/repo/glimmervoid/', isGit: true }] },

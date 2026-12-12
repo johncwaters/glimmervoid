@@ -419,7 +419,7 @@ async function verifyRepoRootsAdder(adder: Locator, faults: ControlFaultControll
   assert.equal(await folderBox.inputValue(), '/tmp/harness-adder/', 'a refused folder keeps the typed path');
 
   const urlBox = adder.getByRole('textbox', { name: 'Repository URL to clone' });
-  const cloneButton = adder.locator('.repo-roots-adder-row:not(.repo-roots-adder-url-progress)').first().getByRole('button', { name: 'Clone', exact: true });
+  const cloneButton = adder.locator('.repo-roots-adder-github .repo-roots-adder-row:not(.repo-roots-adder-url-progress)').first().getByRole('button', { name: 'Clone', exact: true });
   const sentSources: unknown[] = [];
   faults.stubRequestReply('start-repository-clones', (frame, nextSeq) => {
     sentSources.push(frame.sources);

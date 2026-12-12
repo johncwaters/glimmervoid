@@ -162,7 +162,7 @@ function decidePreflight(facts: PreflightFacts): PreflightDecision {
   if (!DASHBOARD_UPDATABLE_FLAVORS.has(facts.flavor)) {
     return { ok: false, reason: 'unsupported-flavor', message: 'Use the install command because dashboard updates need a clone, an npm global install or a standalone binary.' };
   }
-  if (facts.platform === 'win32') {
+  if (facts.platform === 'win32' && facts.flavor !== 'binary') {
     return { ok: false, reason: 'unsupported-platform', message: 'Use the install command because dashboard updates are unavailable on Windows.' };
   }
   if (facts.statusChannel !== facts.configuredChannel) {

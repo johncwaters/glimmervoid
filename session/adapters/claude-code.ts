@@ -150,13 +150,17 @@ const { resolveCommand, buildSpawnCommand, buildEnv } = pathCommandLaunch(COMMAN
 
 const settingsArgs = (settingsPath: string): string[] => ["--settings", settingsPath];
 
+function canSkipPermissions(): boolean {
+  return process.getuid?.() !== 0 || process.env.IS_SANDBOX === "1";
+}
+
 function buildArgs({
   dangerouslySkipPermissions = false,
   resumeSessionId = null,
   extraArgs = [],
   initialPrompt = null,
 }: AgentArgsOptions = {}): string[] {
-  const args = dangerouslySkipPermissions ? ["--dangerously-skip-permissions"] : [];
+  const args = dangerouslySkipPermissions && canSkipPermissions() ? ["--dangerously-skip-permissions"] : [];
   if (resumeSessionId) args.push("--resume", resumeSessionId);
   for (let index = 0; index < extraArgs.length; index += 1) {
     const argument = extraArgs[index];

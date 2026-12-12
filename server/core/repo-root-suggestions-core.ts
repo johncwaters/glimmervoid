@@ -1,15 +1,24 @@
 import path from 'node:path';
+import { HOME_FOLDER_LABEL } from '../../shared/home-folder-label.ts';
 
 type RepoRootCandidate = { path: string; realPath: string; label: string; gitRepoCount: number };
 type RepoRootSuggestion = { path: string; label: string; gitRepoCount: number };
 
-const COMMON_REPO_FOLDER_NAMES: readonly string[] = ['Projects', 'projects', 'code', 'src', 'dev', 'repos', 'git', 'workspace', 'Developer', path.join('source', 'repos')];
+const COMMON_REPO_FOLDER_NAMES: readonly string[] = ['Projects', 'projects', 'code', 'src', 'dev', 'repos', 'git', 'workspace', 'work', 'GitHub', 'Developer', path.join('source', 'repos')];
+const MAC_PERMISSION_GATED_FOLDER_NAMES: ReadonlySet<string> = new Set(['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures']);
+const FOLDER_NAMES_GATED_ON_MAC: readonly string[] = [path.join('Documents', 'GitHub'), 'Desktop'];
 
 const MAX_REPO_ROOT_SUGGESTIONS = 5;
 const MAX_FOLDER_COMPLETIONS = 50;
 
-function commonRepoFolders(homeDir: string): { path: string; label: string }[] {
-  return COMMON_REPO_FOLDER_NAMES.map((folderName) => ({ path: path.join(homeDir, folderName), label: path.join('~', folderName) }));
+function commonRepoFolders(homeDir: string, platform: NodeJS.Platform): { path: string; label: string }[] {
+  const folderNames = platform === 'darwin' ? COMMON_REPO_FOLDER_NAMES : [...COMMON_REPO_FOLDER_NAMES, ...FOLDER_NAMES_GATED_ON_MAC];
+  const foldersInHome = folderNames.map((folderName) => ({ path: path.join(homeDir, folderName), label: path.join('~', folderName) }));
+  return [...foldersInHome, { path: homeDir, label: HOME_FOLDER_LABEL }];
+}
+
+function canProbeInHome(entry: { name: string; isSymbolicLink(): boolean }, platform: NodeJS.Platform): boolean {
+  return platform !== 'darwin' || !(entry.isSymbolicLink() || MAC_PERMISSION_GATED_FOLDER_NAMES.has(entry.name));
 }
 
 function rankRepoRootSuggestions(candidates: readonly RepoRootCandidate[], configuredRealPaths: ReadonlySet<string>): RepoRootSuggestion[] {
@@ -51,5 +60,5 @@ function pickFolderNames(folderNames: readonly string[], prefix: string): string
     .slice(0, MAX_FOLDER_COMPLETIONS);
 }
 
-export { commonRepoFolders, pickFolderNames, rankRepoRootSuggestions, resolveFromHome, splitFolderQuery };
+export { canProbeInHome, commonRepoFolders, pickFolderNames, rankRepoRootSuggestions, resolveFromHome, splitFolderQuery };
 export type { RepoRootCandidate, RepoRootSuggestion };

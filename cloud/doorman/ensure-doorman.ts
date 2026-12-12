@@ -92,7 +92,7 @@ async function writeTableWhenChanged(tablePath: string, table: DoormanTenantTabl
 async function isDoormanRunning(stateDir: string): Promise<boolean> {
   const locks = loadFileLocks();
   if (locks === null) throw new Error('kernel file locks are unavailable, so a running doorman cannot be told apart from a stale port file');
-  const lockFile = await fsp.open(path.join(stateDir, DOORMAN_LOCK_FILE_NAME), 'a');
+  const lockFile = await fsp.open(path.join(stateDir, DOORMAN_LOCK_FILE_NAME), 'a+');
   try {
     if (!locks.tryLock(lockFile.fd)) return true;
     locks.unlock(lockFile.fd);
@@ -105,7 +105,7 @@ async function isDoormanRunning(stateDir: string): Promise<boolean> {
 async function lockOnceReleased(stateDir: string): Promise<void> {
   const locks = loadFileLocks();
   if (locks === null) throw new Error('kernel file locks are unavailable, so a doorman stopping cannot be heard');
-  const lockFile = await fsp.open(path.join(stateDir, DOORMAN_LOCK_FILE_NAME), 'a');
+  const lockFile = await fsp.open(path.join(stateDir, DOORMAN_LOCK_FILE_NAME), 'a+');
   try {
     await locks.waitForLock(lockFile.fd);
     locks.unlock(lockFile.fd);

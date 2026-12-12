@@ -104,9 +104,15 @@ jobs:
                 Start-Sleep -Seconds 1
               }
             }
+            $isDoormanLinked = $false
+            while ($isDashboardServed -and -not $isDoormanLinked -and (Get-Date) -lt $deadline) {
+              $isDoormanLinked = Select-String -Path server.log -Pattern "\[watcher\] linked the watcher" -Quiet
+              if (-not $isDoormanLinked) { Start-Sleep -Seconds 1 }
+            }
             $hasServerExitedOnItsOwn = $server.HasExited
             if (-not $hasServerExitedOnItsOwn) { taskkill /T /F /PID $server.Id | Out-Null }
             Get-Content server.log, server-error.log | Write-Host
+            if ($isDashboardServed -and -not $isDoormanLinked) { throw "the local doorman did not link within 60 s" }
             if ($isDashboardServed) { return 'served' }
             $isPortTaken = $hasServerExitedOnItsOwn -and (Select-String -Path server-error.log -Pattern "^Port $port is already in use" -Quiet)
             if ($isPortTaken) { return 'port-taken' }
@@ -117,6 +123,21 @@ jobs:
             Write-Host "attempt $attempt lost its probed port to another process; probing a fresh one"
           }
           throw "every one of 3 probed ports was taken before glimmervoid bound it"
+
+      - name: update a standalone install while it runs
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/johncwaters/glimmervoid/releases/download/v0.72.2/glimmervoid-installer.ps1" -OutFile installer.ps1
+          powershell -ExecutionPolicy Bypass -File installer.ps1
+          $folder = (Get-ChildItem "$env:USERPROFILE\.glimmervoid" -Recurse -Filter glimmervoid.exe | Select-Object -First 1).DirectoryName
+          $server = Start-Process -FilePath "$folder\glimmervoid.exe" -ArgumentList '--no-open', '--port', '5233' -PassThru -NoNewWindow -RedirectStandardOutput standalone.log -RedirectStandardError standalone-error.log
+          Start-Sleep -Seconds 15
+          node harness/windows-update-check.ts $folder $server.Id
+          $checkExitCode = $LASTEXITCODE
+          Get-ChildItem $folder | Format-Table Name, Length
+          Get-Content standalone.log, standalone-error.log | Write-Host
+          taskkill /T /F /PID $server.Id | Out-Null
+          exit $checkExitCode
 
   site:
     timeout-minutes: 15

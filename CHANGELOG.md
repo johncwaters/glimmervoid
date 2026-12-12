@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Start with no repository at all.** The first-run checklist and the Add session dialog have a new row, No repository yet? Create one. It makes a folder with a README and a first commit under `~/glimmervoid` (or where your clones already go) and takes you straight to your first session. No GitHub account is needed.
+- **Updates on Windows install from the dashboard.** A standalone Windows install can now download an update and finish it with Restart, as on macOS and Linux. Before, it asked you to run the installer again by hand.
+
 ### Removed
 
 - **Wargames is gone.** The Wargames tab, the `glimmervoid wargames` command and the agents' Wargames tool are removed. On the next start Glimmervoid drops any leftover seat sessions and deletes their temporary folders and private agent homes. Your match history is not deleted: it stays in `~/.glimmervoid/wargames` and `~/.glimmervoid/wargames-archive`, and you can delete those folders yourself.
 
 ### Changed
 
+- **Standalone installs restart onto a ready update when nobody is there.** Once an update is installed and the computer has been awake for 20 minutes with no agent running and no dashboard open, the server restarts onto it by itself. An open dashboard or a session that is working or waiting for you always holds it off. Turning off update checks turns this off too. A server you started in a terminal continues in the background after such a restart, as it does with the Restart button.
+- **Adding a repository starts with what is on your machine.** Folders found here, opening a folder and creating a repository now come before the GitHub box. More places are searched for repositories: `~/work`, `~/GitHub`, your home folder itself, and on Windows and Linux also `~/Documents/GitHub` and `~/Desktop`. Your home folder is offered, never added by itself.
 - **Ctrl, Tab and Shift+Tab moved to More on the phone key row.** The row above the phone keyboard now always shows Esc, the arrows and Enter, so each key is wider. Tap More for Ctrl, Tab and Shift+Tab. While Ctrl or Alt is held with the menu closed, More lights up.
 - **Add session no longer shows pack launchers that run on a schedule.** A scheduled launcher starts by itself, so it now appears only in its pack's details on the Packs tab, and its scheduled runs are unchanged. If its project matches nothing on this machine, the Packs tab warns you. Launchers without a schedule keep their button.
 - **Display is on the phone.** The phone's bottom bar now has a Display button where Boards was. It shows what the agent of the session you last opened is showing you: numbers, charts, pictures, or a draft to edit. Boards moved to the More menu.
@@ -26,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Windows connects to GitHub and can stop when idle.** The local doorman, which GitHub connection and stopping when idle go through, never came up on Windows because its lock file could not be locked. It now starts.
+- **Claude Code starts when Glimmervoid runs as root.** Claude Code refuses to skip permission prompts as root, so in a container or on a server run as root every session ended at once. Sessions there now start and ask for permission instead. With `IS_SANDBOX=1` set, Glimmervoid still skips the prompts.
+- **An update cut off by sleep tries again soon after you wake the computer.** A download interrupted by a closed laptop counted as a failure, and each one pushed the next try further away.
 - **The phone Display screen shows a session's new name right away.** Renaming a session while its display was open on the phone left the old name in the bar until you opened the screen again.
 - **A document you are editing in Display follows you between the phone and desktop layouts.** Turning or resizing the screen so that the layout changed left the draft open in the hidden layout, and the visible one could not edit it. The draft is now saved first and opens in the layout you see; if it cannot be saved, you are asked before it is discarded.
 - **Codex shells keep Glimmervoid's variables and command in repos whose Codex config strips the environment.** Repositories whose `.codex/config.toml` restricts the shell environment policy dropped `GLIMMERVOID_AGENT_URL`, git signing variables, and the `glimmervoid` binary from `PATH`. Codex launches now inherit the session environment and keep Glimmervoid's bin directory ahead of any `PATH` set by the repository's Codex config.

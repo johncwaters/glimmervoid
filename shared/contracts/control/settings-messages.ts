@@ -34,6 +34,7 @@ export const settingsClientVariants = [
   loose('add-repo-roots', { requestId, roots: z.array(z.string().min(1).max(4096)).min(1) }),
   loose('list-agents', { requestId, rescan: z.boolean().optional(), driver: SessionDriverKind.optional() }),
   loose('start-repository-clones', { requestId, sources: z.array(z.string().max(2048)).min(1).max(MAX_CLONE_SOURCES_PER_REQUEST) }),
+  loose('create-repository', { requestId, name: z.string().max(256) }),
   loose('cancel-repository-clone', { requestId, source: z.string().max(2048) }),
   loose('list-github-repos', { requestId }),
   loose('list-folders', { requestId, query: z.string().max(4096) }),
@@ -80,6 +81,7 @@ export const settingsServerVariants = [
   }),
   looseCollection('repository-clones', { jobs: RepositoryCloneJobs.optional() }),
   looseMutatingReply('repository-clones-result', { requestId, error: optionalError }),
+  looseMutatingReply('create-repository-result', { requestId, error: optionalError }),
   loose('folders-listed', { requestId, folder: z.string(), entries: z.array(z.object({ name: z.string(), path: z.string(), isGit: z.boolean() })), error: optionalError }),
   loose('github-repos-listed', {
     requestId,

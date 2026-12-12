@@ -1,5 +1,5 @@
 import { advanceAwakeElapsed } from '../github/core/team-review-core.ts';
-import { STATES } from '../../shared/states.ts';
+import { KILLABLE_STATES, STATES } from '../../shared/states.ts';
 import type { SessionState } from '../../shared/states.ts';
 
 const IDLE_STOP_WINDOW_MS = 20 * 60_000;
@@ -8,6 +8,10 @@ const BUSY_STATES: ReadonlySet<SessionState> = new Set([STATES.INITIALIZING, STA
 
 function isSessionBusy(session: { state: SessionState; hasBackgroundWork: boolean }): boolean {
   return BUSY_STATES.has(session.state) || session.hasBackgroundWork;
+}
+
+function isNobodyHere({ sessions, openDashboardCount }: { sessions: readonly { state: SessionState }[]; openDashboardCount: number }): boolean {
+  return openDashboardCount === 0 && !sessions.some((session) => KILLABLE_STATES.includes(session.state));
 }
 
 function isWakeDueWithinIdleWindow(nextWakeAt: number | null, nowMs: number): boolean {
@@ -21,7 +25,7 @@ function nextQuietAwakeMs({ quietAwakeMs, isBusy, previousTickAt, nowMs, tickMs 
   return advanceAwakeElapsed({ awakeElapsedMs: quietAwakeMs, previousTickAt, nowMs, tickMs });
 }
 
-function shouldRequestStop(quietAwakeMs: number): boolean {
+function isIdleWindowOver(quietAwakeMs: number): boolean {
   return quietAwakeMs >= IDLE_STOP_WINDOW_MS;
 }
 
@@ -33,4 +37,4 @@ function isHostWake(sleptMs: number): boolean {
   return sleptMs >= HOST_WAKE_THRESHOLD_MS;
 }
 
-export { isHostWake, isSessionBusy, isWakeDueWithinIdleWindow, nextQuietAwakeMs, shouldRequestStop, sleptMsBetweenTicks };
+export { isHostWake, isIdleWindowOver, isNobodyHere, isSessionBusy, isWakeDueWithinIdleWindow, nextQuietAwakeMs, sleptMsBetweenTicks };

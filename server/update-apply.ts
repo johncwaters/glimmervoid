@@ -53,6 +53,8 @@ import { createJsonStateWriter, writeJsonAtomic } from './json-file.ts';
 import { isMissingFileError } from '../shared/text.ts';
 import { isRecord } from '../shared/coerce.ts';
 import { probeBranchAndUpstream, standaloneExecutableRealpath } from './update-check.ts';
+import { makeProgramsReplaceable, removeReplacedPrograms } from './replaceable-programs.ts';
+import type { ReplaceablePrograms } from './replaceable-programs.ts';
 import { BEFORE_HAND_OFF_CAP_MS } from './server-lifecycle.ts';
 import type { UpdateStatus } from './backend/backend-update.ts';
 import { clock as timeClock } from '../shared/clock.ts';
@@ -196,8 +198,12 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     : dependencies.standaloneExecutablePath;
   let knownBinaryUpdaterPath: string | null = null;
 
+  function isWindows(): boolean {
+    return (dependencies.platform || process.platform) === 'win32';
+  }
+
   function binaryUpdaterPathBeside(executablePath: string): string {
-    const updaterFileName = (dependencies.platform || process.platform) === 'win32' ? `${BINARY_UPDATER_NAME}.exe` : BINARY_UPDATER_NAME;
+    const updaterFileName = isWindows() ? `${BINARY_UPDATER_NAME}.exe` : BINARY_UPDATER_NAME;
     return path.join(path.dirname(executablePath), updaterFileName);
   }
 
@@ -639,6 +645,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     if (!updaterPath || !status.latest) return refusal('missing-target-version', 'The target version is unknown. Check for updates again.');
     const targetVersion = status.latest;
     const executableDirectory = path.dirname(executablePath);
+    let replaceablePrograms: ReplaceablePrograms | null = null;
     try {
       await publishBegunRun({
         stepIds: ['install'],
@@ -649,6 +656,7 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
         now: clock(),
       });
       await publishRun((current) => beginStep(current, { stepId: 'install', now: clock() }));
+      if (isWindows()) replaceablePrograms = await makeProgramsReplaceable(executableDirectory);
       await runInstallCommand(updaterPath, [], executableDirectory, INSTALL_TIMEOUT_MS);
       const versionOutput = await runInstallCommand(executablePath, ['--version'], executableDirectory, VERIFY_TIMEOUT_MS);
       const installedVersion = versionOutput.split(/\r?\n/).map((line) => line.trim()).find((line) => RELEASE_VERSION_LINE.test(line)) ?? '';
@@ -660,6 +668,9 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
       dependencies.logger.log(`[update] ${BINARY_UPDATER_NAME} installed ${installedVersion} at ${executablePath}`);
       return { ok: true, reason: null, message: 'Update installed. Restart to apply it.' };
     } catch (error) {
+      await replaceablePrograms?.restore().catch((restoreError) => {
+        dependencies.logger.warn(`[update] could not put back every program in ${executableDirectory}: ${errorText(restoreError)}`);
+      });
       noteDownloadFailure(error);
       return endFailedRun(errorText(error));
     }
@@ -921,7 +932,10 @@ function createUpdateApplyLane(dependencies: UpdateApplyDependencies): UpdateApp
     if (journal.state === 'running') {
       await publish(markInterrupted(journal, { reason: 'interrupted', now: clock() }), false);
     }
-    if (standaloneExecutablePath) return;
+    if (standaloneExecutablePath) {
+      if (isWindows()) await removeReplacedPrograms(path.dirname(standaloneExecutablePath));
+      return;
+    }
     if (npmGlobalLayout) {
       await fsPromises.rm(npmGlobalLayout.stagePrefix, { recursive: true, force: true });
       await fsPromises.rm(npmGlobalLayout.previousPackagePath, { recursive: true, force: true });

@@ -1076,7 +1076,7 @@ function untilStopped(tableGone: Promise<void>): Promise<void> {
 function holdStateLock(stateDir: string): number | 'held-elsewhere' | 'unlockable' {
   const locks = loadFileLocks();
   if (locks === null) return 'unlockable';
-  const lockDescriptor = fs.openSync(path.join(stateDir, DOORMAN_LOCK_FILE_NAME), 'a');
+  const lockDescriptor = fs.openSync(path.join(stateDir, DOORMAN_LOCK_FILE_NAME), 'a+');
   if (locks.tryLock(lockDescriptor)) return lockDescriptor;
   fs.closeSync(lockDescriptor);
   return 'held-elsewhere';
