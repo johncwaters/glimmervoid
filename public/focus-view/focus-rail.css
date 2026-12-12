@@ -100,6 +100,11 @@
 .focus-view:not([data-rail-collapsed]) .focus-rail .session-row { --elapsed-right: 8px; }
 .focus-view:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) { --elapsed-right: 24px; }
 .focus-view:not([data-rail-collapsed]) .focus-rail .session-row-elapsed { position: absolute; top: 6px; right: var(--elapsed-right); margin: 0; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) > .session-row-main > :is(.session-row-title, .session-row-task) { padding-right: 16px; }
 .focus-view:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-elapsed:not(:empty)) > .session-row-main > :is(.session-row-title, .session-row-task) { padding-right: calc(8ch + var(--elapsed-right)); }
 .focus-view:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="remove-session"] { position: absolute; top: 2px; right: 2px; z-index: 2; margin: 0; translate: none; background: var(--bg-header); }
-.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]):has(> .session-row-main > .session-row-task:not([hidden])) > .session-row-main > .session-row-title[data-repeats-group] { display: none; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]):has(> .session-row-task:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 6px; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]):has(> .session-row-task:not([hidden])) > * { grid-column: 1 / -1; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-task:not([hidden])) > .session-row-title[data-repeats-group] { grid-area: 1 / 1; height: var(--row-line); padding-right: 0; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-task:not([hidden])) > .session-row-title[data-repeats-group] > .session-row-name { display: none; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]) > .session-row-task:not([hidden]) { grid-area: 1 / 2; }
