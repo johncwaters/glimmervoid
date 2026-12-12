@@ -10,6 +10,8 @@ No tool action, CLI command or panel can approve a pack. An agent installs a pac
 
 The pack's page in the Packs tab shows what each section grants before the operator decides: every launcher prompt word for word, the agent context file, the panel `reads` and `acts`, whether sessions skip permission prompts, and the MCP servers and status URLs. Install on that page approves in the same tap, because the operator has just read the same facts: it sends the fingerprint the page showed, so a source that changed meanwhile installs unapproved and the page asks again. Grants are declared up front so the operator judges what the pack can do, not what its code happens to do today.
 
+The manifest `description` is the one line on a card, so setup steps and limits belong in the pack's `README.md`, which its page shows. Every example carries both a README and a preview or themes, because a card without a picture says little about what a pack is for; `tests/gates/example-packs.test.ts` fails when one is missing.
+
 ## The trust boundary
 
 - **Panels** run in a sandboxed frame with an opaque origin and a fixed Content-Security-Policy: no network, no cookies or storage, no navigation, no access to the dashboard page. A panel sees only the bridge topics listed in its `reads`, and acts as the operator only through the actions its `acts` allows. The pack store is the one place a panel keeps state, capped so a panel cannot fill the disk.
