@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Unattended agents get a short list of `gh` commands.** Team Review, Radar and pack agents may now run only the `gh` commands that read pull requests, issues, checks and releases, plus `gh search` and `gh api`. Before, every `gh` command was allowed except the known risky ones. Keep the GitHub read token read-only: it is what stops a change made through `gh api`. A repository whose own Claude Code settings allow more `gh` commands still adds those.
 - **Windows connects to GitHub and can stop when idle.** The local doorman, which GitHub connection and stopping when idle go through, never came up on Windows because its lock file could not be locked. It now starts.
 - **Claude Code starts when Glimmervoid runs as root.** Claude Code refuses to skip permission prompts as root, so in a container or on a server run as root every session ended at once. Sessions there now start and ask for permission instead.
 - **An update cut off by sleep tries again soon after you wake the computer.** A download interrupted by a closed laptop counted as a failure, and each one pushed the next try further away.

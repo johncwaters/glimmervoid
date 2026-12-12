@@ -90,7 +90,11 @@ test('a lane opens GitHub and the web only on Claude Code with a read token and 
   assert.deepEqual(open.env.NO_PROXY.split(',').filter((host) => host.includes('example') || host.includes('gateway')), ['docs.example.com', 'gateway.internal']);
   assert.ok(open.allowRules.includes('WebFetch(domain:docs.example.com)'));
   assert.equal(open.allowRules.some((rule) => rule === 'WebFetch' || rule.startsWith('Bash(curl')), false);
-  for (const shellCapableCommand of ['curl', 'gh auth', 'gh alias', 'gh extension', 'gh ext', 'gh config', 'gh copilot', 'gh repo clone', 'gh gist clone', 'gh pr checkout', 'gh co']) {
+  const grantedGhRules = open.allowRules.filter((rule) => rule.startsWith('Bash('));
+  assert.ok(grantedGhRules.includes('Bash(gh pr view:*)') && grantedGhRules.includes('Bash(gh api:*)'));
+  assert.deepEqual(grantedGhRules.filter((rule) => !/^Bash\(gh (?:api|search|\w+ (?:view|diff|checks|list)):\*\)$/.test(rule)), [], 'a lane is granted gh api and the commands that only read');
+  assert.ok(open.denyRules.includes('Bash(gh release*download*)'), 'a checkout whose own settings allow gh still cannot save a download');
+  for (const shellCapableCommand of ['curl', 'gh auth', 'gh alias', 'gh extension', 'gh ext', 'gh config', 'gh copilot', 'gh repo clone', 'gh gist clone', 'gh pr checkout', 'gh co', 'gh attestation', 'gh at', 'gh pr co', 'gh repo new', 'gh skill', 'gh skills']) {
     assert.ok(open.denyRules.includes(`Bash(${shellCapableCommand}:*)`), shellCapableCommand);
   }
 });
