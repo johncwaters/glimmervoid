@@ -524,7 +524,7 @@ async function verifyRefusedNameAfterSwitch({ page, faults, sessionId }: CardChr
   const name = page.locator(PHONE_NAME_SELECTOR);
   if (!await name.isVisible()) return;
   const otherId = 'card-chrome-other';
-  await ingestFrame(page, { type: 'session-added', id: otherId, session: 'other-session', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', agentDrawsAlternateScreen: false, hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
+  await ingestFrame(page, { type: 'session-added', id: otherId, session: 'other-session', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
   let refusals = 0;
   faults.setRequestTypeReplyDelayMs('rename-session', HELD_REFUSAL_MS);
   faults.stubRequestReply('rename-session', (_frame, nextSeq) => {
@@ -968,7 +968,7 @@ async function verifyFocusAroundOpenMenu(page: Page, sessionId: string): Promise
 }
 
 async function verifyMenuOnMovedCard({ page, sessionId }: CardChromeOptions): Promise<void> {
-  const other = { type: 'session-added', id: MOVED_CARD_SESSION_ID, session: 'menu-other', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', agentDrawsAlternateScreen: false, hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false };
+  const other = { type: 'session-added', id: MOVED_CARD_SESSION_ID, session: 'menu-other', state: 'IDLE', path: '/repos/alpha', agent: 'claude-code', hasTerminal: false, stateSince: Date.now(), taskTitle: null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false };
   await ingestFrame(page, other);
   await openSessionMenu(page);
   await selectOtherSession(page, MOVED_CARD_SESSION_ID);

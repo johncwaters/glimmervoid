@@ -43,7 +43,6 @@ export interface SessionUi {
   abortController: AbortController;
   currentState: string;
   agent?: string | null;
-  agentDrawsAlternateScreen?: boolean;
   hasTerminal?: boolean;
   isBorrowed: boolean;
   pendingPromptKind: string | null;

@@ -171,7 +171,6 @@ export const SessionSnapshot = z.object({
   path: z.string(),
   workingDirectory: z.string().nullable().default(null),
   agent: z.string(),
-  agentDrawsAlternateScreen: z.boolean().default(false),
   hasTerminal: z.boolean().default(true),
   state: SessionState,
   stateSince: z.number(),

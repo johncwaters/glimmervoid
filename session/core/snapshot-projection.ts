@@ -10,7 +10,6 @@ interface SessionCardSource {
   path: string;
   workingDirectory?: string;
   agentId: string;
-  agentDrawsAlternateScreen?: boolean;
   hasTerminal?: boolean;
   state: SessionCardFields["state"];
   stateSince: number;
@@ -54,7 +53,6 @@ function projectSessionCard(
     path: source.path,
     ...(source.workingDirectory ? { workingDirectory: source.workingDirectory } : {}),
     agent: source.agentId,
-    agentDrawsAlternateScreen: !!source.agentDrawsAlternateScreen,
     ...(source.hasTerminal === false ? { hasTerminal: false } : {}),
     state: source.state,
     stateSince: source.stateSince,
@@ -86,7 +84,6 @@ interface SnapshotSource {
   path: string;
   workingDirectory?: string | null;
   agent: string;
-  agentDrawsAlternateScreen?: boolean;
   hasTerminal?: boolean;
   state: string;
   stateSince: number;
@@ -135,7 +132,6 @@ function projectSessionSnapshots(source: SnapshotSource) {
     path: source.path,
     workingDirectory: source.workingDirectory ?? null,
     agent: source.agent,
-    agentDrawsAlternateScreen: !!source.agentDrawsAlternateScreen,
     hasTerminal: source.hasTerminal !== false,
     state: source.state,
     stateSince: source.stateSince,

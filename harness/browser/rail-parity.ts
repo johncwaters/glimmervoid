@@ -52,7 +52,7 @@ async function seedFixture(page: Page, sessions: readonly FixtureSession[]): Pro
     const ingest = await import(ingestUrl) as IngestModule;
     const stateSince = Date.now() - 25 * 3_600_000;
     for (const row of rows) {
-      ingest.ingestControlMessage({ type: 'session-added', id: row.id, session: row.name, state: row.state, path: row.path, agent: row.agent, agentDrawsAlternateScreen: false, hasTerminal: false, stateSince, taskTitle: row.taskTitle ?? null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
+      ingest.ingestControlMessage({ type: 'session-added', id: row.id, session: row.name, state: row.state, path: row.path, agent: row.agent, hasTerminal: false, stateSince, taskTitle: row.taskTitle ?? null, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false });
     }
   }, { rows: sessions, ingestUrl: INGEST_MODULE_URL });
   await page.waitForTimeout(SETTLE_MS);

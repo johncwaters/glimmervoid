@@ -1428,7 +1428,6 @@ const codex = {
     skipPermissionsFlag: true,
     headless: true,
     toolHookContext: true,
-    drawsOwnAlternateScreen: true,
   },
   promptContextReply: "additional-context",
   emptiesInputOnLineKill: true,

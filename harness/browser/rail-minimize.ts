@@ -34,7 +34,7 @@ const JUMP_KEY = process.platform === 'darwin' ? 'Meta+KeyJ' : 'Alt+KeyJ';
 function framesOf(session: SeededSession): Record<string, unknown>[] {
   const now = Date.now();
   return [
-    { type: 'session-added', id: session.id, session: session.name, state: session.state, path: session.path, agent: 'claude-code', agentDrawsAlternateScreen: false, hasTerminal: false, stateSince: now, taskTitle: session.taskTitle, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false },
+    { type: 'session-added', id: session.id, session: session.name, state: session.state, path: session.path, agent: 'claude-code', hasTerminal: false, stateSince: now, taskTitle: session.taskTitle, taskTitleIsCustom: false, linkedPrs: [], attentionOwner: 'operator', parent: null, skipPerms: false, worktree: false },
     { type: 'session-status', id: session.id, session: session.name, timestamp: now, unseenOutcome: session.unseenOutcome },
   ];
 }

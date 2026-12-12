@@ -10,7 +10,6 @@ interface SessionRecord {
   stateSince: number;
   path: string;
   agent: string;
-  agentDrawsAlternateScreen: boolean;
   hasTerminal: boolean;
   dangerouslySkipPermissions: boolean;
   saneYolo: boolean;
@@ -59,7 +58,6 @@ function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
     stateSince: row.stateSince,
     path: row.path,
     agent: row.agent,
-    agentDrawsAlternateScreen: row.agentDrawsAlternateScreen === true,
     hasTerminal: row.hasTerminal !== false,
     dangerouslySkipPermissions: row.dangerouslySkipPermissions,
     saneYolo: Boolean(row.saneYolo),
@@ -96,7 +94,6 @@ function sessionRecordFromCardFields(
     stateSince: msg.stateSince,
     path: msg.path,
     agent: msg.agent,
-    agentDrawsAlternateScreen: msg.agentDrawsAlternateScreen === true,
     hasTerminal: msg.hasTerminal !== false,
     dangerouslySkipPermissions: msg.skipPerms,
     saneYolo: msg.saneYolo,
@@ -142,7 +139,6 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
       stateSince: msg.stateSince ?? msg.timestamp,
       path: '',
       agent: '',
-      agentDrawsAlternateScreen: false,
       hasTerminal: true,
       dangerouslySkipPermissions: msg.skipPerms === true,
       saneYolo: msg.saneYolo === true,

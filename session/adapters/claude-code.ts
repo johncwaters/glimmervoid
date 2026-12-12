@@ -209,7 +209,6 @@ const claudeCode = {
     headless: true,
     toolHookContext: true,
     resumeNoteByHook: true,
-    drawsOwnAlternateScreen: true,
   },
   inputReady: "startup-hook",
   promptContextReply: "additional-context",

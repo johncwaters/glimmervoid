@@ -92,7 +92,7 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
     setSessionPlanGate(s.id, s.planGate);
 
     setSessionTaskTitle(s.id, s.taskTitle, s.taskTitleIsCustom);
-    setSessionAgent(s.id, s.agent, s.agentDrawsAlternateScreen, s.hasTerminal);
+    setSessionAgent(s.id, s.agent, s.hasTerminal);
 
     seedSessionMergeStatus(s.id, s.mergeStatus, s.mergeReason);
 
@@ -176,7 +176,7 @@ function rebuildAsDormantCard(msg: SessionStatusMessage) {
   const path = card ? card.dataset.path : undefined;
   removeSessionCard(msg.id);
   createSessionCard(msg.id, msg.session, STATES.DORMANT, buildSessionCardOptions({ skipPerms, saneYolo, worktree: card?.dataset.worktree !== undefined, workspace: card?.dataset.workspace !== undefined, ephemeral: card?.dataset.ephemeral !== undefined, accountId: card?.dataset.accountId ?? null, path, stateSince: msg.timestamp, taskTitle: previousUi?.taskTitle, taskTitleIsCustom: previousUi?.taskTitleIsCustom, parent: previousUi?.parent, isStudioMain: previousUi?.isStudioMain, attentionOwner: previousUi?.attentionOwner }));
-  setSessionAgent(msg.id, previousUi?.agent, previousUi?.agentDrawsAlternateScreen, previousUi?.hasTerminal);
+  setSessionAgent(msg.id, previousUi?.agent, previousUi?.hasTerminal);
   carryOverClientSessionFields(msg.id, previousUi);
 }
 
@@ -240,7 +240,7 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     setSessionLinkedPrs(msg.id, msg.linkedPrs);
     if (!hasSession(msg.id)) {
       createSessionCard(msg.id, msg.session, msg.state, buildSessionCardOptions(msg));
-      setSessionAgent(msg.id, msg.agent, msg.agentDrawsAlternateScreen, msg.hasTerminal);
+      setSessionAgent(msg.id, msg.agent, msg.hasTerminal);
     }
     setSessionModelSelection(msg.id, msg.modelSelection ?? null);
     setSessionAccountId(msg.id, msg.accountId ?? null);
@@ -277,7 +277,7 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
   }
   if (msg.type === 'session-modified') {
     rebuildSessionCard(msg.id, msg.session, msg.state, msg, msg.linkedPrs);
-    setSessionAgent(msg.id, msg.agent, msg.agentDrawsAlternateScreen, msg.hasTerminal);
+    setSessionAgent(msg.id, msg.agent, msg.hasTerminal);
     refreshFavicon(attentionTally.counts);
     refreshRosterAndAttentionSurfaces();
     syncTraceSessionsFromCards();

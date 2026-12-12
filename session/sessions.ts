@@ -925,10 +925,6 @@ class Session extends EventEmitter {
     return this._observability.auditLog;
   }
 
-  get agentDrawsAlternateScreen(): boolean {
-    return this._can("drawsOwnAlternateScreen");
-  }
-
   _can(capability: keyof AgentCapabilities): boolean {
     return this._adapter.capabilities?.[capability] === true;
   }
@@ -1662,7 +1658,6 @@ class Session extends EventEmitter {
       path: this.path,
       workingDirectory: this.effectiveCwd(),
       agent: this.agentId,
-      agentDrawsAlternateScreen: this.agentDrawsAlternateScreen,
       hasTerminal: this._driver.hasTerminal,
       state: this.state,
       stateSince: this.stateSince, workElapsedMs: this.workElapsedMs, workSince: this.workSince,

@@ -145,11 +145,10 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
   return sessionUi;
 }
 
-export function setSessionAgent(sessionId: unknown, agent: unknown, agentDrawsAlternateScreen: unknown, hasTerminal: unknown = true) {
+export function setSessionAgent(sessionId: unknown, agent: unknown, hasTerminal: unknown = true) {
   const ui = findSessionUi(sessionId);
   if (!ui) return;
   ui.agent = typeof agent === 'string' ? agent : null;
-  ui.agentDrawsAlternateScreen = agentDrawsAlternateScreen === true;
   ui.hasTerminal = hasTerminal !== false;
   if (!ui.hasTerminal) closeDataWs(ui, sessionIdOf(sessionId));
   const agentMarkEl = queryCardPart(ui.card, '.session-agent-mark');
