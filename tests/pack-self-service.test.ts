@@ -391,6 +391,10 @@ test('a scheduled pack launcher starts a session on its cron in the operator tim
 
     assert.deepEqual(await packStore.approve(pendingRow?.fingerprint ?? ''), { ok: true });
     await packLaunchers.refresh();
+    assert.deepEqual(packStore.statusFrame().launchers, [], 'Add session offers no button for a scheduled launcher');
+    const scheduleWarnings = packStore.statusFrame().warnings;
+    assert.equal(scheduleWarnings.length, 1, 'only the scheduled launcher whose project matches nothing warns');
+    assert.match(scheduleWarnings[0] ?? '', /^Elsewhere in pack nightly cannot run on its schedule: .*example-org\/not-cloned/);
     assert.equal(armedTimers.at(-1)?.delayMs, hourMs);
 
     await fireArmedTimer(firstFireAt);

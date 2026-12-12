@@ -93,12 +93,19 @@ function packSessionSettings(pack: PackOnDisk): PackSessions | null {
 export type LauncherProjectResolution = { ok: true; path: string } | { ok: false; reason: string };
 
 export function approvedPackLaunchers(packs: readonly PackOnDisk[], resolveProject: (project: string) => LauncherProjectResolution): PacksStatus['launchers'] {
-  return packs.flatMap((pack) => packLaunchers(pack).map((launcher) => {
+  return packs.flatMap((pack) => packLaunchers(pack).filter((launcher) => launcher.schedule === undefined).map((launcher) => {
     const resolution = resolveProject(launcher.project);
     return {
       pack: pack.header.name, id: launcher.id, label: launcher.label, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null,
       project: launcher.project, disabledReason: resolution.ok ? null : resolution.reason,
     };
+  }));
+}
+
+export function unmatchedScheduleWarnings(packs: readonly PackOnDisk[], resolveProject: (project: string) => LauncherProjectResolution): string[] {
+  return packs.flatMap((pack) => packLaunchers(pack).filter((launcher) => launcher.schedule !== undefined).flatMap((launcher) => {
+    const resolution = resolveProject(launcher.project);
+    return resolution.ok ? [] : [`${launcher.label} in pack ${pack.header.name} cannot run on its schedule: ${resolution.reason}`];
   }));
 }
 

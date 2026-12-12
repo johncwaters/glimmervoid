@@ -119,12 +119,12 @@ A list, max items 16, of:
 |---|---|---|---|---|
 | `launchers[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
 | `launchers[].label` | string, matches `^[A-Za-z0-9_\-. ()]{1,24}$` | yes |  | The button text, also the name of the session it starts |
-| `launchers[].project` | string, max length 4096, matches `^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\|\/.+\|[A-Za-z]:[\\/].*)$` | yes |  | owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled |
+| `launchers[].project` | string, max length 4096, matches `^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\|\/.+\|[A-Za-z]:[\\/].*)$` | yes |  | owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled, or as a warning on the Packs tab when it has a schedule |
 | `launchers[].agent` | one of `"claude-code"`, `"codex"`, `"kimi"`, `"opencode"`, `"pi"`, `"antigravity"` | yes |  | The agent the session runs |
 | `launchers[].model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
 | `launchers[].effort` | string, max length 40, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default |
 | `launchers[].prompt` | string, min length 1, max length 4000, matches `^[\P{C}\n\t]*$` | yes |  | The first prompt the session gets |
-| `launchers[].schedule` | string, max length 100 |  |  | A cron pattern of five fields in the operator timezone; the launcher also starts its session on this schedule, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp |
+| `launchers[].schedule` | string, max length 100 |  |  | A cron pattern of five fields in the operator timezone; the launcher starts its session on this schedule and has no button in the Add session picker, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp |
 | `launchers[].catchUp` | boolean |  |  | With a schedule, start one run at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs |
 
 ### `sessions`

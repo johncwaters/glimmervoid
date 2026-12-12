@@ -93,10 +93,10 @@ function isFiveFieldCron(pattern: string): boolean {
 export const PackLauncher = z.strictObject({
   id: PackItemId,
   label: LauncherLabel.describe('The button text, also the name of the session it starts'),
-  project: LauncherProject.describe('owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled'),
+  project: LauncherProject.describe('owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled, or as a warning on the Packs tab when it has a schedule'),
   agent: LaunchAgent, model: LaunchModel, effort: LaunchEffort, prompt: LaunchPrompt,
   schedule: z.string().trim().max(100).refine(isFiveFieldCron, { error: 'a launcher schedule is a cron pattern of five fields such as "0 9 * * 1-5"' }).optional()
-    .describe('A cron pattern of five fields in the operator timezone; the launcher also starts its session on this schedule, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp'),
+    .describe('A cron pattern of five fields in the operator timezone; the launcher starts its session on this schedule and has no button in the Add session picker, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp'),
   catchUp: z.boolean().optional().describe('With a schedule, start one run at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs'),
 });
 export type PackLauncher = z.infer<typeof PackLauncher>;

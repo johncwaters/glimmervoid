@@ -77,7 +77,7 @@ function runsItems(row: PackRow): PackGrantItem[] {
   return [
     ...(row.community?.sources ?? []).map((source) => grantItem(commandName(row, `community-source:${source.id}`), `on every Community poll${source.isJudged ? ', messages judged first' : ''}`, source.id)),
     ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), `on schedule ${job.schedule}`)),
-    ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, `starts ${launcher.agent} in ${launcher.project}${launcher.schedule === null ? '' : `, also on schedule ${launcher.schedule}`}`)),
+    ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, `starts ${launcher.agent} in ${launcher.project}${launcher.schedule === null ? '' : `, on schedule ${launcher.schedule}`}`)),
     ...row.hooks.map((hook) => grantItem(`Hook ${hook.id}`, `before ${hook.tools.join(' and ')} tool calls in every session`)),
     ...(prFlowCommandCount === 0 ? [] : [grantItem(plural(prFlowCommandCount, 'My PRs command'), 'when you click them')]),
   ];

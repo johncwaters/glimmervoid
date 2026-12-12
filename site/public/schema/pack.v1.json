@@ -640,7 +640,7 @@
             "type": "string",
             "maxLength": 4096,
             "pattern": "^(?:[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+|\\/.+|[A-Za-z]:[\\\\/].*)$",
-            "description": "owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled"
+            "description": "owner/name: the first configured project whose origin is that GitHub repository; or an absolute path of a folder on this machine. A launcher whose project matches nothing shows disabled, or as a warning on the Packs tab when it has a schedule"
           },
           "agent": {
             "type": "string",
@@ -674,7 +674,7 @@
             "description": "The first prompt the session gets"
           },
           "schedule": {
-            "description": "A cron pattern of five fields in the operator timezone; the launcher also starts its session on this schedule, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp",
+            "description": "A cron pattern of five fields in the operator timezone; the launcher starts its session on this schedule and has no button in the Add session picker, skipping a run while its last scheduled session is still live, and catching up runs missed while Glimmervoid was down only with catchUp",
             "type": "string",
             "maxLength": 100
           },
