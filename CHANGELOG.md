@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Code in the Display pane wraps.** Long code lines now wrap inside the code block instead of hiding behind a sideways scroll, so a whole line reads at once.
+
 - **Agents show everything in the Display pane and use the board only when you ask for it.** Diagrams, plans, mockups and slides now land in the Display pane beside the session (a mockup or slide as a picture), instead of on a whiteboard you did not ask for. A prompt asking for a graph or diagram now points the agent at the Display pane (boxes and arrows, a tree or a chart), and no prompt nudges agents to the board unless you name the board. A new session is no longer pointed at other sessions' boards outside Studio. Studio sessions keep using their board.
 - **Idle sessions are no longer put to sleep on a timer.** On machines with 32 GB of memory or less, a session left idle for 10 or 20 minutes was snoozed even with gigabytes free, so coming back to it on a phone found it asleep. Sessions now sleep only when the machine runs short of memory, the oldest idle one first, as they already did on larger machines.
 - **A session that fell asleep while you were away starts again when you come back.** If the session you had open went to sleep while the dashboard was hidden, such as a locked phone, it now starts again by itself when you return, instead of staying asleep until you left it and opened it again. Only a session put to sleep to free memory wakes this way: one you snooze yourself, from any device, or one paused by a spending limit stays asleep.
