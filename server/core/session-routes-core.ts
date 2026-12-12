@@ -205,7 +205,7 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
 });
 
 type ToolHintedCommand = 'show' | 'spawn' | 'push' | 'settings' | 'review' | 'checkout';
-type HintedCommand = ToolHintedCommand | 'whiteboard';
+type HintedCommand = ToolHintedCommand | 'whiteboard' | 'display';
 type ToolHookEvent = 'posttooluse' | 'posttoolusefailure';
 
 interface ToolHookFacts {
@@ -290,12 +290,15 @@ const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolH
 
 const HINTED_COMMANDS = Object.keys(COMMAND_HINTS) as ToolHintedCommand[];
 const BOARD_REQUEST = /\bwhiteboards?\b|\b(?:on|to|onto|in|use) (?:the|a|your|my) boards?\b/i;
-const WHITEBOARD_HINT_TEXT = "Glimmervoid: glimmervoid whiteboard new <title> draws a graph or diagram on a shared board on the operator's dashboard, where the operator can see and edit it.";
+const WHITEBOARD_HINT_TEXT = "Glimmervoid: glimmervoid whiteboard new <title> opens a shared board on the operator's dashboard that the operator can arrange and edit.";
+const DRAWING_REQUEST = /\b(?:draw(?:s|n|ing)?|sketch(?:es|ing)?|visuali[sz]e|plot|diagram(?:s|med|ming)?|flowcharts?|graph(?:ed|ing|ically))\b|\b(?:an? (?:graph|chart|map)s?|(?:graph|chart|map)s? (?:of|showing))\b/i;
+const DISPLAY_DRAWING_HINT_TEXT = 'Glimmervoid: draw a graph or diagram in the Display pane with display, as a flow (boxes and arrows), tree or chart element, rather than in chat.';
 
 const PRESENTING_REQUEST = /\b(?:slides?|slideshow|decks?|talks?|presentations?|mockups?|artifacts?)\b/i;
 const PROMPT_HINTS: readonly { command: HintedCommand; asksFor: (promptText: string) => boolean; text: string }[] = [
   { command: 'show', asksFor: (promptText) => BOARD_REQUEST.test(promptText) && PRESENTING_REQUEST.test(promptText), text: COMMAND_HINTS.show.text },
   { command: 'whiteboard', asksFor: (promptText) => BOARD_REQUEST.test(promptText), text: WHITEBOARD_HINT_TEXT },
+  { command: 'display', asksFor: (promptText) => DRAWING_REQUEST.test(promptText) && !BOARD_REQUEST.test(promptText), text: DISPLAY_DRAWING_HINT_TEXT },
 ];
 
 function promptTextOf(prompt: unknown): string {
@@ -367,7 +370,8 @@ function routeAgentNotes(): AgentNote[] {
   const startLine: AgentNote = { name: 'Start line', carriedBy: 'UserPromptSubmit', firesWhen: 'the first prompt of a conversation, when the agent may run glimmervoid --help', text: SUPERVISION_LINE, isTemplate: false };
   const commandHints = HINTED_COMMANDS.map((command) => ({ name: `${command} hint`, ...COMMAND_HINT_TRIGGERS[command], text: COMMAND_HINTS[command].text, isTemplate: false }));
   const whiteboardHint: AgentNote = { name: 'whiteboard hint', carriedBy: 'UserPromptSubmit', firesWhen: 'a prompt names the board or whiteboard and the session is not connected to a board', text: WHITEBOARD_HINT_TEXT, isTemplate: false };
-  return [startLine, ...commandHints, whiteboardHint];
+  const displayDrawingHint: AgentNote = { name: 'display hint', carriedBy: 'UserPromptSubmit', firesWhen: 'a prompt asks for a graph, diagram or drawing without naming the board, when the session may show a display', text: DISPLAY_DRAWING_HINT_TEXT, isTemplate: false };
+  return [startLine, ...commandHints, whiteboardHint, displayDrawingHint];
 }
 
 export type { CommandHint, HintedCommand, PromptHint };

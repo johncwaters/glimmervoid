@@ -506,13 +506,16 @@ test('a Kimi agent that starts a subagent gets the spawn hint with its next prom
   assert.match(String(promptReply.message), /glimmervoid spawn <prompt> is also available/);
   assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, DISPLAY_EXPLAIN_LINE);
   const diagramPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: 'create a graph showing how state can transition' }] };
+  const diagramReply = String((await postKimiHook('UserPromptSubmit', diagramPrompt)).message);
+  assert.match(diagramReply, /in the Display pane with display, as a flow/);
+  assert.doesNotMatch(diagramReply, /whiteboard/);
   assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, DISPLAY_EXPLAIN_LINE);
   const talkPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }] };
   const talkReply = String((await postKimiHook('UserPromptSubmit', talkPrompt)).message);
   assert.match(talkReply, /never publish a Claude artifact/);
   assert.match(talkReply, /glimmervoid whiteboard new <title>/);
   assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, DISPLAY_EXPLAIN_LINE);
-  assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'show shown', 'whiteboard shown']);
+  assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'display shown', 'show shown', 'whiteboard shown']);
 });
 
 test('a Claude conversation gets the Glimmervoid start line with its first prompt after /clear, once, whatever its launch arguments', async () => {
