@@ -5,6 +5,7 @@ import { AGENT_REPLY_SCHEMAS, AGENT_URL_ENV } from '../../shared/contracts/sessi
 import type { ParsedCommand } from '../core/cli-spec-core.ts';
 import { glimmervoidHomeDir } from '../core/config-path-core.ts';
 import { examplePacksDir } from '../runtime-paths.ts';
+import { packEngineJsonSchemaText } from '../../shared/contracts/pack-engine.ts';
 import { packBridgeJsonSchemaText } from '../../shared/contracts/pack-bridge.ts';
 import { packJsonSchemaText } from '../../shared/contracts/pack.ts';
 import { prFlowsOutputJsonSchemaText } from '../../shared/contracts/pr-flows.ts';
@@ -22,7 +23,7 @@ async function runPackCheckCli({ packDir, isJson, env, homeDir }: { packDir: str
   return packCheckHasProblem(report) ? 1 : 0;
 }
 
-export const PACK_SCHEMA_TEXT_BY_NAME = { pack: packJsonSchemaText, bridge: packBridgeJsonSchemaText, actions: panelActionsJsonSchemaText, 'pr-flows': prFlowsOutputJsonSchemaText } as const satisfies Record<string, () => string>;
+export const PACK_SCHEMA_TEXT_BY_NAME = { pack: packJsonSchemaText, bridge: packBridgeJsonSchemaText, actions: panelActionsJsonSchemaText, 'pr-flows': prFlowsOutputJsonSchemaText, engine: packEngineJsonSchemaText } as const satisfies Record<string, () => string>;
 export type PackSchemaName = keyof typeof PACK_SCHEMA_TEXT_BY_NAME;
 
 function isPackSchemaName(schemaName: string): schemaName is PackSchemaName {
@@ -31,12 +32,12 @@ function isPackSchemaName(schemaName: string): schemaName is PackSchemaName {
 
 async function runGuide(homeDir: string, schemaName: string | null): Promise<number> {
   if (schemaName === null) {
-    const schemaHint = 'The JSON Schemas, with what each field means: glimmervoid packs guide --schema pack (pack.json), --schema bridge (panel bridge messages), --schema actions (the request of each panel action) and --schema pr-flows (what a prFlows command prints).';
+    const schemaHint = 'The JSON Schemas, with what each field means: glimmervoid packs guide --schema pack (pack.json), --schema bridge (panel bridge messages), --schema actions (the request of each panel action), --schema pr-flows (what a prFlows command prints) and --schema engine (what a pack engine reads and prints).';
     process.stdout.write(`${await packGuideText({ homeDir, examplePacksDir }, [schemaHint])}\n`);
     return 0;
   }
   if (!isPackSchemaName(schemaName)) {
-    process.stderr.write(`glimmervoid packs guide: --schema is pack, bridge, actions or pr-flows, not ${schemaName}\n`);
+    process.stderr.write(`glimmervoid packs guide: --schema is pack, bridge, actions, pr-flows or engine, not ${schemaName}\n`);
     return 1;
   }
   process.stdout.write(PACK_SCHEMA_TEXT_BY_NAME[schemaName]());

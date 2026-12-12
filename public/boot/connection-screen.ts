@@ -8,6 +8,7 @@ import { onTenantWakingChange } from '../connection-supervisor.ts';
 import { queryTag } from '../dom-helpers.ts';
 import { revealFlyingAnimals } from '../flying-animals.ts';
 import { refreshFirstRunChecklist, revealFirstRunChecklist } from '../onboarding/first-run-loader.ts';
+import { reloadOpenPackStores } from '../packs/pack-bridge-host.ts';
 import { countShownConnectingTerminals, onTerminalLinkChange } from '../session-card/terminal-data-socket.ts';
 import { getActiveView } from '../ui-state-core.ts';
 import { prefetchViewsWhenIdle, reloadOnceIfBundleRetired } from './view-registry.ts';
@@ -170,6 +171,7 @@ function onControlConnected() {
   refreshFirstRunChecklist();
   refreshOpenAddSessionDialog();
   refreshAgentAccounts();
+  reloadOpenPackStores();
   document.body.classList.add('app-ready');
   if (!appRevealed && controlConnectedAt === null) {
     controlConnectedAt = performance.now();

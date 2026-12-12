@@ -597,13 +597,14 @@
               },
               "acts": {
                 "default": [],
-                "description": "What this panel may do as the operator, without asking again: reviews lets it post, discard or requeue team reviews and resolve their threads, open an agent session on a pull request, merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; the operator sees it before approving",
+                "description": "What this panel may do as the operator, without asking again: reviews lets it post, discard or requeue team reviews and resolve their threads, open an agent session on a pull request, merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; engine lets it send its clicks to the pack engine; the operator sees it before approving",
                 "type": "array",
                 "items": {
                   "type": "string",
                   "enum": [
                     "reviews",
-                    "sessions"
+                    "sessions",
+                    "engine"
                   ]
                 }
               }
@@ -919,7 +920,7 @@
       }
     },
     "jobs": {
-      "description": "Commands run on a schedule once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it",
+      "description": "Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it",
       "minItems": 1,
       "maxItems": 8,
       "type": "array",
@@ -938,9 +939,9 @@
             "description": "The name shown to the operator before approving and in a failure warning"
           },
           "schedule": {
+            "description": "A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine starts the job",
             "type": "string",
-            "maxLength": 100,
-            "description": "A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs"
+            "maxLength": 100
           },
           "catchUp": {
             "description": "Run once at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs",
@@ -955,7 +956,7 @@
               "minLength": 1,
               "maxLength": 1000
             },
-            "description": "The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write"
+            "description": "The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine starts reads the engine's input as one JSON value on stdin, and its output goes to the engine instead"
           },
           "timeoutSeconds": {
             "default": 60,
@@ -968,11 +969,38 @@
         "required": [
           "id",
           "label",
-          "schedule",
           "command"
         ],
         "additionalProperties": false
       }
+    },
+    "engine": {
+      "description": "A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it",
+      "type": "object",
+      "properties": {
+        "command": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "description": "The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold {packDir}, the pack's folder. It reads {\"v\":1,\"nowMs\",\"event\",\"state\"} on stdin and prints {\"state\",\"start\",\"stop\",\"wakeAtMs\",\"error\"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one"
+        },
+        "timeoutSeconds": {
+          "default": 20,
+          "description": "Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "additionalProperties": false
     },
     "community": {
       "description": "Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it",

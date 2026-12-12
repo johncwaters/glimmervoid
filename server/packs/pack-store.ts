@@ -24,7 +24,7 @@ type PackStoreLogger = { warn: (...parts: unknown[]) => void };
 type ApprovedPacks = { packs: PackOnDisk[]; warnings: string[] };
 type PackApproveResult = { ok: true } | { ok: false; error: string };
 
-type PackStore = EventEmitter & {
+export type PackStore = EventEmitter & {
   start(): Promise<void>;
   stop(): void;
   rescanHomePacks(): Promise<void>;

@@ -89,9 +89,22 @@ function isShallowJsonValue(root: unknown): boolean {
   return true;
 }
 
-export const PackStoreKey = z.string().min(1).max(128).describe('Any key the pack picks; job:<id> keys hold job output, which panels read but cannot write');
+const JOB_STORE_KEY_PREFIX = 'job:';
+const HOST_STORE_KEY_PREFIX = 'host:';
+export const ENGINE_STORE_KEY = `${HOST_STORE_KEY_PREFIX}engine`;
+export const ENGINE_ERROR_STORE_KEY = `${HOST_STORE_KEY_PREFIX}engine-error`;
+
+export function jobStoreKey(jobId: string): string {
+  return `${JOB_STORE_KEY_PREFIX}${jobId}`;
+}
+
+export function isHostWrittenStoreKey(key: string): boolean {
+  return key.startsWith(JOB_STORE_KEY_PREFIX) || key.startsWith(HOST_STORE_KEY_PREFIX);
+}
+
+export const PackStoreKey = z.string().min(1).max(128).describe('Any key the pack picks; panels read but cannot write a key that starts with job: or host:, which Glimmervoid fills: job:<id> (the output of that job), host:engine (the engine state) and host:engine-error (why the last engine call failed, absent after a good one)');
 export const PackStoreValue = z.unknown().refine(isShallowJsonValue, { error: `a JSON value nested at most ${PACK_STORE_MAX_DEPTH} levels deep` });
-export const PackStoreData = z.record(PackStoreKey, z.unknown().describe('A JSON value a panel saved')).describe(`The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most ${PACK_DATA_MAX_BYTES} bytes as JSON, deleted when the pack folder is removed`);
+export const PackStoreData = z.record(PackStoreKey, z.unknown().describe('A JSON value a panel saved')).describe(`The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most ${PACK_DATA_MAX_BYTES} bytes as JSON besides the host: keys, deleted when the pack folder is removed`);
 export type PackStoreData = z.infer<typeof PackStoreData>;
 
 export function packStoreAfterSet(data: PackStoreData, key: string, value: unknown): PackStoreData {
@@ -99,7 +112,8 @@ export function packStoreAfterSet(data: PackStoreData, key: string, value: unkno
 }
 
 function packStoreText(data: PackStoreData): string {
-  return `${JSON.stringify(data)}\n`;
+  const ownData = Object.fromEntries(Object.entries(data).filter(([key]) => !key.startsWith(HOST_STORE_KEY_PREFIX)));
+  return `${JSON.stringify(ownData)}\n`;
 }
 
 export function packStoreSizeError(packName: string, data: PackStoreData): string | null {
@@ -108,17 +122,20 @@ export function packStoreSizeError(packName: string, data: PackStoreData): strin
   return `${packName} would store ${byteCount} bytes, over the ${PACK_DATA_MAX_BYTES} byte limit; nothing was saved`;
 }
 
-export const PackPanelAct = z.enum(['reviews', 'sessions']);
+export const PackPanelAct = z.enum(['reviews', 'sessions', 'engine']);
 export type PackPanelAct = z.infer<typeof PackPanelAct>;
 
 const PACK_SESSION_ACTION_TYPES = ['pack-session-start', 'pack-session-send'] as const;
+const PACK_ENGINE_ACTION_TYPES = ['pack-engine-action'] as const;
 
 export const SESSIONS_ACT_GRANT_TEXT = 'start an agent session with any prompt in any project, and type text into any live session on this machine';
 
-export const PANEL_ACTION_TYPES_BY_ACT: { readonly [Act in PackPanelAct]: readonly string[] } = { reviews: REVIEW_ACTION_TYPES, sessions: PACK_SESSION_ACTION_TYPES };
+export const ENGINE_ACT_GRANT_TEXT = 'send its clicks to the pack engine';
+
+export const PANEL_ACTION_TYPES_BY_ACT: { readonly [Act in PackPanelAct]: readonly string[] } = { reviews: REVIEW_ACTION_TYPES, sessions: PACK_SESSION_ACTION_TYPES, engine: PACK_ENGINE_ACTION_TYPES };
 
 export const PanelActionRequest = z.looseObject({
-  type: z.enum([...REVIEW_ACTION_TYPES, ...PACK_SESSION_ACTION_TYPES]).describe('A Reviews control message type, or pack-session-start or pack-session-send; the other fields are that message\'s own, without requestId, pack and panelId, which the host fills in'),
+  type: z.enum([...REVIEW_ACTION_TYPES, ...PACK_SESSION_ACTION_TYPES, ...PACK_ENGINE_ACTION_TYPES]).describe('A Reviews control message type, pack-session-start, pack-session-send or pack-engine-action; the other fields are that message\'s own, without requestId, pack and panelId, which the host fills in'),
 }).describe('One action, checked against the same schema the server uses before it is sent');
 
 const PanelActionId = z.string().min(1).max(64).describe('Any id the panel picks; the matching action-result carries it back');
@@ -127,7 +144,7 @@ export const PanelActionEnvelope = z.object({ v: BridgeVersion, kind: z.literal(
 
 export const PanelToHost = z.discriminatedUnion('kind', [
   z.strictObject({ v: BridgeVersion, kind: z.literal('subscribe'), topics: z.array(PackBridgeTopic).describe("The topics to receive; only those also listed in the panel's reads in pack.json are granted, and a later subscribe replaces the earlier one. An empty list still gets hello and the store") }),
-  z.strictObject({ v: BridgeVersion, kind: z.literal('action'), id: PanelActionId, request: PanelActionRequest }).describe('Send one action as the operator would: a Reviews action needs reviews under the panel acts, a session action needs sessions; the host answers with action-result'),
+  z.strictObject({ v: BridgeVersion, kind: z.literal('action'), id: PanelActionId, request: PanelActionRequest }).describe('Send one action as the operator would: a Reviews action needs reviews under the panel acts, a session action needs sessions, pack-engine-action needs engine; the host answers with action-result'),
   z.strictObject({ v: BridgeVersion, kind: z.literal('store-set'), key: PackStoreKey, value: PackStoreValue.describe(`Any JSON value nested at most ${PACK_STORE_MAX_DEPTH} levels deep; null deletes the key`) }).describe('Save one key of the pack store; the host answers with a store message'),
   z.strictObject({
     v: BridgeVersion, kind: z.literal('log'), level: z.enum(['info', 'warn', 'error']).describe('The log level the line is written at'),
@@ -141,7 +158,7 @@ const HostTopicMessages = PackBridgeTopic.options.map((topic) => z.strictObject(
 
 export const HostToPanel = z.union([
   z.strictObject({ v: BridgeVersion, kind: z.literal('hello'), granted: z.array(PackBridgeTopic).describe('The subscribed topics that are also in reads; a topic missing here never arrives') }).describe('The answer to each subscribe'),
-  z.strictObject({ v: BridgeVersion, kind: z.literal('store'), data: PackStoreData, error: z.string().nullable().describe('Why the last store-set was not saved, such as the size limit; null when it was') }).describe('Sent after hello and after each store-set from any panel of the pack in this dashboard'),
+  z.strictObject({ v: BridgeVersion, kind: z.literal('store'), data: PackStoreData, error: z.string().nullable().describe('Why the last store-set was not saved, such as the size limit; null when it was') }).describe('Sent after hello and whenever a key changes: a store-set from any panel of the pack, a job output or a new engine state'),
   z.strictObject({
     v: BridgeVersion, kind: z.literal('action-result'), id: PanelActionId,
     ok: z.boolean().describe('True only when the server ran the action; false when the panel lacks acts, the request is invalid or too large, the server is unreachable or did not answer in time, or the server reply says ok false'),

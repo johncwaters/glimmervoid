@@ -431,7 +431,7 @@ async function mountContinuityPackFrame(page: Page): Promise<void> {
   await page.evaluate(async ({ bridgeUrl, defineCollectionUrl, packName, viewId }) => {
     const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
     const applyCollectionServerMessage = cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void;
-    applyCollectionServerMessage('pack-data', { type: 'pack-data-changed', pack: packName, data: {} });
+    applyCollectionServerMessage('pack-data', { type: 'pack-data-result', ok: true, data: {}, pack: packName });
     document.getElementById('continuity-pack-frame')?.remove();
     const frame = document.createElement('iframe');
     frame.id = 'continuity-pack-frame';
@@ -441,7 +441,7 @@ async function mountContinuityPackFrame(page: Page): Promise<void> {
     document.body.append(frame);
     await loaded;
     const bridgePackFrame = cache[bridgeUrl].bridgePackFrame as (id: string, element: HTMLIFrameElement, grant: Record<string, unknown>, onSilentChange: (isSilent: boolean) => void) => void;
-    bridgePackFrame(viewId, frame, { id: 'continuity-panel', pack: packName, reads: [], acts: ['sessions'] }, () => {});
+    bridgePackFrame(viewId, frame, { id: 'continuity-panel', pack: packName, reads: [], acts: ['sessions', 'engine'] }, () => {});
     const panel = { sendToHost: Reflect.get(frame.contentWindow ?? {}, 'sendToHost') as (message: unknown) => void, receivedFromHost: Reflect.get(frame.contentWindow ?? {}, 'receivedFromHost') as Record<string, unknown>[] };
     panel.sendToHost({ v: 1, kind: 'subscribe', topics: [] });
     const deadline = performance.now() + 5000;
@@ -458,7 +458,7 @@ async function unmountContinuityPackFrame(page: Page): Promise<void> {
   });
 }
 
-function packPanelSessionCase(name: 'pack-session-start' | 'pack-session-send'): ActionContinuityCase {
+function packPanelActionCase(name: 'pack-session-start' | 'pack-session-send' | 'pack-engine-action'): ActionContinuityCase {
   return {
     name,
     checks: ['C1', 'C2', 'C5'],
@@ -469,13 +469,15 @@ function packPanelSessionCase(name: 'pack-session-start' | 'pack-session-send'):
         faults.stubRequestReply(name, (_frame, nextSeq) => ({
           reply: name === 'pack-session-start'
             ? { type: 'add-session-result', ok: true, sessionId, appliedSeq: nextSeq }
-            : { type: 'pack-session-send-result', ok: true, error: null, appliedSeq: nextSeq },
+            : { type: `${name}-result`, ok: true, error: null, appliedSeq: nextSeq },
           push: { type: 'session-renamed', id: sessionId, oldName: 'continuity', newName: 'continuity' },
         }));
       }
-      const request = name === 'pack-session-start'
-        ? { type: name, project: projectDirectory, agent: 'claude-code', prompt: 'continuity' }
-        : { type: name, id: sessionId, text: 'continuity' };
+      const request = {
+        'pack-session-start': { type: name, project: projectDirectory, agent: 'claude-code', prompt: 'continuity' },
+        'pack-session-send': { type: name, id: sessionId, text: 'continuity' },
+        'pack-engine-action': { type: name, action: 'continuity' },
+      }[name];
       await page.evaluate(({ packDataUrl, viewId, panelRequest }) => {
         const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
         const isPanelActionInFlight = cache[packDataUrl].isPanelActionInFlight as (key: string) => boolean;
@@ -1478,8 +1480,8 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       await mountContinuityPackFrame(page);
       if (check === 'C5') {
         faults.stubRequestReply('pack-data-set', (_frame, nextSeq) => ({
-          reply: { type: 'pack-data-set-result', ok: true, data: { continuityKey: 'saved' }, appliedSeq: nextSeq },
-          push: { type: 'pack-data-changed', pack: CONTINUITY_PACK_NAME, data: { continuityKey: 'saved' } },
+          reply: { type: 'pack-data-set-result', ok: true, appliedSeq: nextSeq },
+          push: { type: 'pack-data-changed', pack: CONTINUITY_PACK_NAME, key: 'continuityKey', value: 'saved' },
         }));
       }
       await page.evaluate(() => {
@@ -1502,8 +1504,9 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       return { cleanup: () => unmountContinuityPackFrame(page) };
     },
   },
-  packPanelSessionCase('pack-session-send'),
-  packPanelSessionCase('pack-session-start'),
+  packPanelActionCase('pack-session-send'),
+  packPanelActionCase('pack-session-start'),
+  packPanelActionCase('pack-engine-action'),
   packSourceRequestCase('pack-source-add'),
   packSourceRequestCase('pack-source-update'),
   {
@@ -1763,10 +1766,10 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         const received = Reflect.get(frame.contentWindow ?? {}, 'receivedFromHost') as Record<string, unknown>[];
         const storePostCount = (): number => received.filter((message) => message.kind === 'store').length;
         const settlePanelMessages = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 100); });
-        ingestControlMessage({ type: 'pack-data-changed', pack: packName, data: { continuityKey: 'kept' }, seq: currentSeq() + 1 });
+        ingestControlMessage({ type: 'pack-data-changed', pack: packName, key: 'continuityKey', value: 'kept', seq: currentSeq() + 1 });
         await settlePanelMessages();
         const afterFirstPush = storePostCount();
-        ingestControlMessage({ type: 'pack-data-changed', pack: packName, data: { continuityKey: 'kept' }, seq: currentSeq() + 1 });
+        ingestControlMessage({ type: 'pack-data-changed', pack: packName, key: 'continuityKey', value: 'kept', seq: currentSeq() + 1 });
         await settlePanelMessages();
         Reflect.set(window, '__continuityPackRepeatedPushPosted', storePostCount() === afterFirstPush + 1);
         Reflect.set(window, '__continuityPackStorePostsBefore', storePostCount());

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackCommunity, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PacksState } from '../../shared/contracts/pack.ts';
+import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackCommunity, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PacksState } from '../../shared/contracts/pack.ts';
 import type { PackHook, PackJob, PackOnDisk, PackSection, PackSetting } from '../../shared/contracts/pack.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -156,6 +156,12 @@ function withSourceIconsPresent(community: PackSection<PackCommunity> | null, fi
   return errors.length === 0 ? community : { ok: false, errors };
 }
 
+function withJobsStarted(jobs: PackSection<PackJob[]> | null, hasEngine: boolean): PackSection<PackJob[]> | null {
+  if (jobs === null || !jobs.ok || hasEngine) return jobs;
+  const errors = jobs.value.flatMap((job, index) => (job.schedule === undefined ? [`${PACK_FILE_NAME} jobs.${index}.schedule: ${job.id} has no schedule and the pack has no engine, so nothing would start it`] : []));
+  return errors.length === 0 ? jobs : { ok: false, errors };
+}
+
 function withSettingCommandsDeclared(settings: PackSection<PackSetting[]> | null, prFlows: PackSection<PackPrFlows> | null, jobs: PackSection<PackJob[]> | null, community: PackSection<PackCommunity> | null): PackSection<PackSetting[]> | null {
   if (settings === null || !settings.ok) return settings;
   const communitySourceIds = community?.ok === true ? community.value.sources.map((source) => source.id) : [];
@@ -210,11 +216,12 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   const agent = withAgentFilesPresent(parseSection(PackAgent, header.data.agent, 'agent'), read.filesByPath);
   const mcp = parseSection(PackMcp, header.data.mcp, 'mcp');
   const hooks = withHookFilesPresent(parseSection(PackHooks, header.data.hooks, 'hooks'), read.filesByPath);
-  const jobs = parseSection(PackJobs, header.data.jobs, 'jobs');
+  const engine = parseSection(PackEngine, header.data.engine, 'engine');
+  const jobs = withJobsStarted(parseSection(PackJobs, header.data.jobs, 'jobs'), header.data.engine !== undefined);
   const community = withSourceIconsPresent(parseSection(PackCommunity, header.data.community, 'community'), read.filesByPath);
   const settings = withSettingCommandsDeclared(parseSection(PackSettings, header.data.settings, 'settings'), prFlows, jobs, community);
   if (header.data.preview !== undefined && !read.filesByPath.has(header.data.preview)) read.errors.push(`${PACK_FILE_NAME} preview: ${header.data.preview} is not a file in the pack`);
-  const sections = { prFlows, ui, launchers, sessions, status, agent, mcp, hooks, settings, jobs, community };
+  const sections = { prFlows, ui, launchers, sessions, status, agent, mcp, hooks, settings, jobs, engine, community };
   if (read.errors.length > 0) return { ok: false, errors: [...read.errors, ...PACK_SECTION_NAMES.map((name) => sections[name]).flatMap(sectionErrors)], filesByPath, header: header.data };
   return {
     ok: true,

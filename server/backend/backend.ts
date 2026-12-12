@@ -906,6 +906,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     packStore,
     packSources: laneAssembly.packSources,
     packLaunchers: laneAssembly.packLaunchers,
+    packEngines: laneAssembly.packEngines,
     community,
     workflows: laneAssembly.workflows,
     races: laneAssembly.races,

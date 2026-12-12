@@ -27,7 +27,8 @@ Published as the JSON Schema `https://glimmervoid.dev/schema/pack.v1.json`; poin
 | `mcp` | object |  |  | MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it See below. |
 | `hooks` | array of objects |  |  | Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, kimi, antigravity, opencode, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it See below. |
 | `settings` | array of objects |  |  | Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
-| `jobs` | array of objects |  |  | Commands run on a schedule once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
+| `jobs` | array of objects |  |  | Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
+| `engine` | object |  |  | A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
 | `community` | object |  |  | Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 
 ### `prFlows`
@@ -107,7 +108,7 @@ Themes and panels this pack adds to the dashboard
 | `ui.panels[].entry` | string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$` | yes |  | The HTML page the panel opens, relative to the pack folder |
 | `ui.panels[].icon` | string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$` |  |  | An .svg file in the pack shown beside the panel label |
 | `ui.panels[].reads` | array of one of `"sessions"`, `"focus"`, `"theme"`, `"usage"`, `"attention"`, `"reviews"`, `"providers"` |  | `[]` | The bridge topics this panel may receive; the operator sees them before approving, and a subscribe for any other topic is ignored |
-| `ui.panels[].acts` | array of one of `"reviews"`, `"sessions"` |  | `[]` | What this panel may do as the operator, without asking again: reviews lets it post, discard or requeue team reviews and resolve their threads, open an agent session on a pull request, merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; the operator sees it before approving |
+| `ui.panels[].acts` | array of one of `"reviews"`, `"sessions"`, `"engine"` |  | `[]` | What this panel may do as the operator, without asking again: reviews lets it post, discard or requeue team reviews and resolve their threads, open an agent session on a pull request, merge your pull requests, turn merge when ready on or off, turn keep mergeable on or off, dismiss review items, hand them to a session or run their actions, reopen handled review items, save rules to your config, approve PR flow commands, run PR actions; sessions lets it start an agent session with any prompt in any project, and type text into any live session on this machine, using the pack sessions settings; engine lets it send its clicks to the pack engine; the operator sees it before approving |
 
 ### `launchers`
 
@@ -195,7 +196,7 @@ A list, min items 1, max items 16, of:
 
 ### `jobs`
 
-Commands run on a schedule once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it
+Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it
 
 A list, min items 1, max items 8, of:
 
@@ -203,10 +204,19 @@ A list, min items 1, max items 8, of:
 |---|---|---|---|---|
 | `jobs[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
 | `jobs[].label` | string, min length 1, max length 40 | yes |  | The name shown to the operator before approving and in a failure warning |
-| `jobs[].schedule` | string, max length 100 | yes |  | A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs |
+| `jobs[].schedule` | string, max length 100 |  |  | A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine starts the job |
 | `jobs[].catchUp` | boolean |  |  | Run once at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs |
-| `jobs[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write |
+| `jobs[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold {packDir}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine starts reads the engine's input as one JSON value on stdin, and its output goes to the engine instead |
 | `jobs[].timeoutSeconds` | integer, min 1, max 600 |  | `60` | Seconds before the run is stopped and counts as failed |
+
+### `engine`
+
+A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `engine.command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold {packDir}, the pack's folder. It reads {"v":1,"nowMs","event","state"} on stdin and prints {"state","start","stop","wakeAtMs","error"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one |
+| `engine.timeoutSeconds` | integer, min 1, max 60 |  | `20` | Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs |
 
 ### `community`
 
@@ -244,7 +254,7 @@ Messages a panel and the dashboard exchange with `postMessage`. `glimmervoid pac
 
 #### `action`
 
-Send one action as the operator would: a Reviews action needs reviews under the panel acts, a session action needs sessions; the host answers with action-result
+Send one action as the operator would: a Reviews action needs reviews under the panel acts, a session action needs sessions, pack-engine-action needs engine; the host answers with action-result
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
@@ -252,7 +262,7 @@ Send one action as the operator would: a Reviews action needs reviews under the 
 | `kind` | `"action"` | yes |  |  |
 | `id` | string, min length 1, max length 64 | yes |  | Any id the panel picks; the matching action-result carries it back |
 | `request` | object | yes |  | One action, checked against the same schema the server uses before it is sent |
-| `request.type` | one of `"team-review-action"`, `"open-team-review-session"`, `"my-pr-merge"`, `"my-pr-merge-when-ready"`, `"my-pr-keep-mergeable"`, `"pr-flow-dispose"`, `"pr-flow-undo"`, `"pr-flow-save-rule"`, `"pr-flow-approve"`, `"pr-action-run"`, `"pack-session-start"`, `"pack-session-send"` | yes |  | A Reviews control message type, or pack-session-start or pack-session-send; the other fields are that message's own, without requestId, pack and panelId, which the host fills in |
+| `request.type` | one of `"team-review-action"`, `"open-team-review-session"`, `"my-pr-merge"`, `"my-pr-merge-when-ready"`, `"my-pr-keep-mergeable"`, `"pr-flow-dispose"`, `"pr-flow-undo"`, `"pr-flow-save-rule"`, `"pr-flow-approve"`, `"pr-action-run"`, `"pack-session-start"`, `"pack-session-send"`, `"pack-engine-action"` | yes |  | A Reviews control message type, pack-session-start, pack-session-send or pack-engine-action; the other fields are that message's own, without requestId, pack and panelId, which the host fills in |
 
 #### `store-set`
 
@@ -262,7 +272,7 @@ Save one key of the pack store; the host answers with a store message
 |---|---|---|---|---|
 | `v` | `1` | yes |  | The bridge protocol version; a message with any other v is ignored |
 | `kind` | `"store-set"` | yes |  |  |
-| `key` | string, min length 1, max length 128 | yes |  | Any key the pack picks; job:<id> keys hold job output, which panels read but cannot write |
+| `key` | string, min length 1, max length 128 | yes |  | Any key the pack picks; panels read but cannot write a key that starts with job: or host:, which Glimmervoid fills: job:<id> (the output of that job), host:engine (the engine state) and host:engine-error (why the last engine call failed, absent after a good one) |
 | `value` | any JSON value | yes |  | Any JSON value nested at most 32 levels deep; null deletes the key |
 
 #### `log`
@@ -290,13 +300,13 @@ The answer to each subscribe
 
 #### `store`
 
-Sent after hello and after each store-set from any panel of the pack in this dashboard
+Sent after hello and whenever a key changes: a store-set from any panel of the pack, a job output or a new engine state
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `v` | `1` | yes |  | The bridge protocol version; a message with any other v is ignored |
 | `kind` | `"store"` | yes |  |  |
-| `data` | object | yes |  | The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most 65536 bytes as JSON, deleted when the pack folder is removed |
+| `data` | object | yes |  | The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most 65536 bytes as JSON besides the host: keys, deleted when the pack folder is removed |
 | `error` | string, or null | yes |  | Why the last store-set was not saved, such as the size limit; null when it was |
 
 #### `action-result`
@@ -805,7 +815,7 @@ Sent right after hello and again whenever the data changes, checked once a secon
 
 ## Panel actions
 
-The `request` of an `action` message, by `request.type`. Review actions need `reviews` under the panel `acts`; session actions need `sessions`. `glimmervoid packs guide --schema actions` prints them as JSON Schema.
+The `request` of an `action` message, by `request.type`. Review actions need `reviews` under the panel `acts`; session actions need `sessions`; `pack-engine-action` needs `engine`. `glimmervoid packs guide --schema actions` prints them as JSON Schema.
 
 ### `open-team-review-session`
 
@@ -925,6 +935,15 @@ Type text into a live session from a panel that lists sessions under acts; the r
 | `id` | string | yes |  | The live session to type into, from the sessions topic |
 | `text` | string, min length 1, max length 4000 | yes |  | Typed into the session and submitted |
 
+### `pack-engine-action`
+
+Send a click to the pack engine from a panel that lists engine under acts; the reply is pack-engine-action-result, sent once the engine answered, after the store holds its new state
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `type` | `"pack-engine-action"` | yes |  |  |
+| `action` | any JSON value | yes |  | Any JSON value of at most 16384 bytes, which the engine reads as the action of an action event |
+
 ## prFlows command output
 
 Each prFlows command prints one JSON object on stdout. `glimmervoid packs guide --schema pr-flows` prints these as JSON Schema.
@@ -950,6 +969,84 @@ Each prFlows command prints one JSON object on stdout. `glimmervoid packs guide 
 |---|---|---|---|---|
 | `outcome` | one of `"done"`, `"started"`, `"refused"`, `"failed"` | yes |  | started means the run goes on and reports its final outcome later with glimmervoid pr-action report |
 | `message` | string, max length 200 |  | `""` | Shown after the outcome beside the button |
+
+## Pack engine
+
+What `engine.command` reads on stdin and prints on stdout, once per event. `glimmervoid packs guide --schema engine` prints these as JSON Schema.
+
+### What the engine reads
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `v` | `1` | yes |  |  |
+| `nowMs` | number | yes |  | The time of the event, as Unix epoch milliseconds |
+| `event` | one of the objects below | yes |  | What happened, one of the events below |
+| `state` | any JSON value | yes |  | The state of the last good answer, or null on the first call; nested at most 32 levels deep |
+
+#### `start` event
+
+Sent when Glimmervoid starts, when the pack is approved or its settings change, and after a failed engine call
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `type` | `"start"` | yes |  |  |
+| `liveRunKeys` | array of string, min length 1, max length 200 | yes |  | The runs still going or waiting for a free slot; any other run the state calls running is lost, so start it again |
+
+#### `wake` event
+
+The wakeAtMs of the last answer came
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `type` | `"wake"` | yes |  |  |
+
+#### `action` event
+
+A panel that lists engine under acts sent pack-engine-action
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `type` | `"action"` | yes |  |  |
+| `action` | any JSON value | yes |  | The value the panel sent; nested at most 32 levels deep |
+
+#### `run-result` event
+
+A run this engine started ended well
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `type` | `"run-result"` | yes |  |  |
+| `key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
+| `run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
+| `ok` | `true` | yes |  |  |
+| `output` | any JSON value | yes |  | The JSON the run printed; nested at most 32 levels deep |
+
+#### `run-result` event
+
+A run this engine started failed
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `type` | `"run-result"` | yes |  |  |
+| `key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
+| `run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
+| `ok` | `false` | yes |  |  |
+| `error` | string | yes |  |  |
+| `isTimedOut` | boolean | yes |  |  |
+| `missingKeys` | array of string | yes |  | The settings the run needs that the operator has not filled in; empty when it failed for another reason |
+
+### What the engine prints
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `state` | any JSON value | yes |  | The whole next state, at most 4194304 bytes as JSON, which panels read in the pack store under the key host:engine; saved before any run starts; nested at most 32 levels deep |
+| `start` | array of objects, max items 32 |  | `[]` | Runs to start. At most 2 go at once and the same run starts at most once every 15 seconds; the rest wait their turn. A key already going or waiting is left as it is |
+| `start[].run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
+| `start[].key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
+| `start[].input` | any JSON value |  | `null` | Written to the run as one JSON value on stdin; nested at most 32 levels deep |
+| `stop` | array of string, min length 1, max length 200 |  | `[]` | Keys of runs to stop; a stopped run sends no run-result |
+| `wakeAtMs` | number |  |  | When to call again with a wake event, as Unix epoch milliseconds, at the soonest 15 seconds from now. Each answer replaces the last wake, so leave it out only when nothing needs to wake the engine |
+| `error` | string, min length 1, max length 300 |  |  | Why an action was refused; the panel gets it as the action error |
 
 ## The `glimmervoid packs` command
 

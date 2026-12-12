@@ -1,3 +1,4 @@
+import { packStoreAfterSet } from '#shared/contracts/pack-bridge.ts';
 import type { PackStoreData } from '#shared/contracts/pack-bridge.ts';
 import type { ServerMessage } from '#shared/contracts/control-messages.ts';
 import { errorMessage } from '#shared/text.ts';
@@ -14,6 +15,7 @@ const INITIAL_STATE: PackDataCollectionState = {
   panelActionsInFlight: [],
 };
 
+const loadedPackNames = new Set<string>();
 const pushedStoreListeners = new Set<(packName: string) => void>();
 
 const packDataCollection = defineCollection<PackDataCollectionState>({
@@ -22,7 +24,8 @@ const packDataCollection = defineCollection<PackDataCollectionState>({
   initial: INITIAL_STATE,
   apply(draft, message) {
     if (message.type === 'pack-data-changed') {
-      draft.storeByPack[message.pack] = message.data;
+      const packStore = draft.storeByPack[message.pack];
+      if (packStore) draft.storeByPack[message.pack] = packStoreAfterSet(packStore, message.key, message.value);
       return;
     }
     if (message.type !== 'pack-data-result' || !message.data) return;
@@ -30,6 +33,7 @@ const packDataCollection = defineCollection<PackDataCollectionState>({
     if (typeof packName === 'string') draft.storeByPack[packName] = message.data;
   },
   onApplied(message) {
+    if (message.type === 'pack-data-result' && message.data) loadedPackNames.add(String(Reflect.get(message, 'pack')));
     if (message.type !== 'pack-data-changed') return;
     for (const listener of [...pushedStoreListeners]) listener(message.pack);
   },
@@ -44,11 +48,15 @@ export function packStoreOf(packName: string): PackStoreData {
   return packDataCollection.state.storeByPack[packName] ?? {};
 }
 
+export function isPackStoreLoaded(packName: string): boolean {
+  return loadedPackNames.has(packName);
+}
+
 export function isPanelActionInFlight(panelActionKey: string): boolean {
   return packDataCollection.state.panelActionsInFlight.includes(panelActionKey);
 }
 
-export function keepPackStore(packName: string, packStore: PackStoreData): void {
+function keepPackStore(packName: string, packStore: PackStoreData): void {
   applyCollectionServerMessage('pack-data', { type: 'pack-data-result', ok: true, data: packStore, pack: packName } as ServerMessage);
 }
 

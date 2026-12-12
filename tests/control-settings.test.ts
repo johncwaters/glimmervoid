@@ -650,7 +650,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
   const packData = createPackData({
     homeDir,
     panelPackDir: (packName) => (packName === 'demo-pack' ? demoPackDir : null),
-    onWritten: (pack, storedPackData) => broadcastControl({ type: 'pack-data-changed', pack, data: storedPackData }),
+    onWritten: (pack, key, value) => broadcastControl({ type: 'pack-data-changed', pack, key, value }),
   });
   const packSettings = createPackSettings({
     homeDir,
@@ -670,16 +670,16 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
       packSources,
     }));
     server.on('connection', (ws) => { sockets.push(ws); });
-    const connection = connectControl<SettingsFrame & { seq?: number; appliedSeq?: number; requestId?: string | null; ok?: boolean; row?: PackRow; readme?: string | null; error?: string; packs?: { name: string }[]; data?: Record<string, unknown> }>(server);
+    const connection = connectControl<SettingsFrame & { seq?: number; appliedSeq?: number; requestId?: string | null; ok?: boolean; row?: PackRow; readme?: string | null; error?: string; packs?: { name: string }[]; data?: Record<string, unknown>; key?: string }>(server);
     connection.sent.length = 0;
 
     await Promise.all([
       connection.send({ type: 'pack-data-set', requestId: 'data-1', pack: 'demo-pack', key: 'first', value: 1 }),
       connection.send({ type: 'pack-data-set', requestId: 'data-2', pack: 'demo-pack', key: 'second', value: 2 }),
     ]);
-    const firstChangedIndex = connection.sent.findIndex((frame) => frame.type === 'pack-data-changed' && frame.data?.first === 1);
+    const firstChangedIndex = connection.sent.findIndex((frame) => frame.type === 'pack-data-changed' && frame.key === 'first');
     const firstReplyIndex = connection.sent.findIndex((frame) => frame.type === 'pack-data-set-result' && frame.requestId === 'data-1');
-    const secondChangedIndex = connection.sent.findIndex((frame) => frame.type === 'pack-data-changed' && frame.data?.second === 2);
+    const secondChangedIndex = connection.sent.findIndex((frame) => frame.type === 'pack-data-changed' && frame.key === 'second');
     const secondReplyIndex = connection.sent.findIndex((frame) => frame.type === 'pack-data-set-result' && frame.requestId === 'data-2');
     assert.ok(firstChangedIndex >= 0 && firstReplyIndex > firstChangedIndex, 'first pack-data-changed precedes its pack-data-set-result');
     assert.ok(secondChangedIndex >= 0 && secondReplyIndex > secondChangedIndex, 'second pack-data-changed precedes its pack-data-set-result');

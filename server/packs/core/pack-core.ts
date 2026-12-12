@@ -5,7 +5,7 @@ import { PACK_SECTION_NAMES, packSkillNameOf } from '../../../shared/contracts/p
 import { settingReachesCommand } from '../../../shared/contracts/pack-bridge.ts';
 import { packKindLabels } from '../../../shared/pack-approval.ts';
 import type { z } from 'zod';
-import { PackAgent, PackCommunity, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi } from '../../../shared/contracts/pack.ts';
+import { PackAgent, PackCommunity, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi } from '../../../shared/contracts/pack.ts';
 import type { PackCommandKind, PackHeader, PackHook, PackLauncher, PackMcpLaunch, PackMcpServer, PackOnDisk, PackJob, PackPrFlows as PackPrFlowsSection, PackSessions, PackSetting } from '../../../shared/contracts/pack.ts';
 import { packSecretEnvName, rendersPackServers } from '../../../mcp/core/agent-config.ts';
 import type { PackAgentContribution, PackAgentSkill } from '../../../session/core/pack-session-core.ts';
@@ -127,14 +127,18 @@ export type ScheduledPackLauncher = { kind: 'launcher'; pack: string; launcher: 
 export type ScheduledPackJob = { kind: 'job'; pack: string; job: PackJob; schedule: string; packDir: string };
 export type ScheduledPackEntry = ScheduledPackLauncher | ScheduledPackJob;
 
-function packJobsOf(pack: PackOnDisk): PackJob[] {
+export function packEngineOf(pack: PackOnDisk): PackEngine | null {
+  return pack.engine?.ok === true ? pack.engine.value : null;
+}
+
+export function packJobsOf(pack: PackOnDisk): PackJob[] {
   return pack.jobs?.ok === true ? pack.jobs.value : [];
 }
 
 export function scheduledEntries(packs: readonly PackOnDisk[]): ScheduledPackEntry[] {
   return packs.flatMap((pack) => [
     ...packLaunchers(pack).flatMap((launcher): ScheduledPackEntry[] => (launcher.schedule ? [{ kind: 'launcher', pack: pack.header.name, launcher, schedule: launcher.schedule }] : [])),
-    ...packJobsOf(pack).map((job): ScheduledPackEntry => ({ kind: 'job', pack: pack.header.name, job, schedule: job.schedule, packDir: pack.dir })),
+    ...packJobsOf(pack).flatMap((job): ScheduledPackEntry[] => (job.schedule ? [{ kind: 'job', pack: pack.header.name, job, schedule: job.schedule, packDir: pack.dir }] : [])),
   ]);
 }
 
@@ -277,7 +281,11 @@ export function maskSecrets(text: string, secretValues: readonly string[]): stri
 
 export function maskSecretsInJson(value: unknown, secretValues: readonly string[]): unknown {
   if (secretValues.length === 0 || value === null || value === undefined) return value;
-  return JSON.parse(JSON.stringify(value), (_key, field: unknown) => (typeof field === 'string' ? maskSecrets(field, secretValues) : field));
+  return JSON.parse(JSON.stringify(value), (_key, field: unknown) => {
+    if (typeof field === 'string') return maskSecrets(field, secretValues);
+    if (typeof field !== 'object' || field === null || Array.isArray(field)) return field;
+    return Object.fromEntries(Object.entries(field).map(([fieldName, fieldValue]) => [maskSecrets(fieldName, secretValues), fieldValue]));
+  });
 }
 
 export function packCommunityOf(pack: PackOnDisk): PackCommunity | null {
@@ -299,6 +307,11 @@ function serverSecretNotes(server: PackMcpServer): string[] {
   return [`Sends your ${server.secret} vault secret to ${URL.parse(server.url)?.host ?? server.url} as a bearer token, read by name from your vault once you allow it for the project; while it is denied or cannot be read, a Gemini CLI or Kimi Code session fails its sign-in and any other session leaves this server out`];
 }
 
+function engineRow(pack: PackOnDisk): PackRow['engine'] {
+  const engine = packEngineOf(pack);
+  return engine === null ? null : { command: engine.command };
+}
+
 function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames): Omit<PackRow, 'isPlacedByHand'> {
   const { prFlowsPacks, warnings: prFlowsErrors } = prFlowsPacksOf([pack]);
   const sectionErrors = [...prFlowsErrors, ...packSectionErrors(pack)];
@@ -314,7 +327,7 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
     launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null })),
     sessions: packSessionSettings(pack), statusUrls: packStatusUrls(pack), agent: packAgentRow(pack),
     mcpServers: packMcpServers(pack).map((server) => ({ name: server.name, url: server.url, notes: [...serverSecretNotes(server), ...serverClashNotes(server.name, operatorNames)] })),
-    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), settings: settingRows(pack), community: communityRow(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule, command: job.command })), errors: sectionErrors,
+    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), settings: settingRows(pack), community: communityRow(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), errors: sectionErrors,
   };
 }
 
@@ -322,7 +335,7 @@ export function packRow(packDir: string, read: PackRead, approvedFingerprints: R
   if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames), isPlacedByHand };
   return {
     name: path.basename(packDir), version: null, description: null, dir: packDir, state: 'invalid', fingerprint: null,
-    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], settings: [], community: null, jobs: [], errors: read.errors, isPlacedByHand,
+    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], settings: [], community: null, jobs: [], engine: null, errors: read.errors, isPlacedByHand,
   };
 }
 
@@ -377,6 +390,7 @@ export function sourcePackDetails(header: PackHeader): SourcePackDetails {
     hooks: parsedOrNull(PackHooks, header.hooks) ?? [],
     prFlows: parsedOrNull(PackPrFlows, header.prFlows),
     communitySources: parsedOrNull(PackCommunity, header.community)?.sources ?? [],
+    engine: parsedOrNull(PackEngine, header.engine),
     jobs: parsedOrNull(PackJobs, header.jobs) ?? [],
     settings: parsedOrNull(PackSettings, header.settings) ?? [],
   });

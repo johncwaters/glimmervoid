@@ -30,7 +30,7 @@ export function panelActionDecision(panel: ActingPanel, request: unknown): Panel
   if (!envelope.success) return { ok: false, error: `not sent: ${issueText(envelope.error.issues)}` };
   const act = actOf(envelope.data.type);
   if (act === null || !panel.acts.includes(act)) return { ok: false, error: `${envelope.data.type} not sent: this panel does not list ${act} under acts in pack.json` };
-  const hostFields = act === 'sessions' ? { pack: panel.pack, panelId: panel.panelId } : {};
+  const hostFields = act === 'sessions' || act === 'engine' ? { pack: panel.pack, panelId: panel.panelId } : {};
   const message = ClientMessage.safeParse({ ...envelope.data, ...hostFields, requestId: PANEL_ACTION_REQUEST_ID });
   if (!message.success) return { ok: false, error: `${envelope.data.type} not sent: ${issueText(message.error.issues)}` };
   const declaredFields = declaredFieldsOf(message.data.type);

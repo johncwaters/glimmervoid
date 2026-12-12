@@ -85,6 +85,7 @@ async function dismiss(row: PackRow, close: () => void): Promise<void> {
 function commandsText(row: PackRow): string | null {
   const commandLines = [
     ...(row.community?.sources ?? []).map((source) => `${source.label} source: ${source.command.join(' ')}`),
+    ...(row.engine === null ? [] : [`Engine: ${row.engine.command.join(' ')}`]),
     ...row.jobs.map((job) => `Job ${job.label}: ${job.command.join(' ')}`),
     ...row.hooks.map((hook) => `Hook ${hook.id}: ${hook.command.join(' ')}`),
   ];

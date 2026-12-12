@@ -104,9 +104,9 @@ test('a pack store keeps values per approved pack with panels, refuses a write o
     assert.equal(fs.existsSync(savedPath), false);
 
     await first.approvePending();
-    assert.deepEqual(await first.packData.set('ci', 'sort', 'newest'), { ok: true, data: { sort: 'newest' } });
-    assert.deepEqual(await first.packData.set('ci', 'filters', { repo: 'acme/api' }), { ok: true, data: { sort: 'newest', filters: { repo: 'acme/api' } } });
-    assert.deepEqual(await first.packData.set('ci', 'sort', null), { ok: true, data: { filters: { repo: 'acme/api' } } });
+    assert.deepEqual(await first.packData.set('ci', 'sort', 'newest'), { ok: true });
+    assert.deepEqual(await first.packData.set('ci', 'filters', { repo: 'acme/api' }), { ok: true });
+    assert.deepEqual(await first.packData.set('ci', 'sort', null), { ok: true });
     const savedText = fs.readFileSync(savedPath, 'utf8');
     const reopened = createPackData({ homeDir, panelPackDir: (packName) => first.packStore.panelPackDir(packName) });
     assert.deepEqual(await reopened.get('ci'), { ok: true, data: { filters: { repo: 'acme/api' } } });
@@ -129,7 +129,7 @@ test('a pack store keeps values per approved pack with panels, refuses a write o
     writePanelPack(packDir, 'ci');
     await first.packStore.approvedPacks();
     await first.approvePending();
-    assert.deepEqual(await first.packData.set('ci', 'notes', 'private'), { ok: true, data: { notes: 'private' } });
+    assert.deepEqual(await first.packData.set('ci', 'notes', 'private'), { ok: true });
   } finally {
     first.packStore.stop();
   }

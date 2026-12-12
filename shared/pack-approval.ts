@@ -1,5 +1,5 @@
 import type { PackRow } from './contracts/control/pack-messages.ts';
-import { SESSIONS_ACT_GRANT_TEXT } from './contracts/pack-bridge.ts';
+import { ENGINE_ACT_GRANT_TEXT, SESSIONS_ACT_GRANT_TEXT } from './contracts/pack-bridge.ts';
 import { REVIEW_ACTIONS_GRANT_TEXT } from './contracts/reviews.ts';
 import { scheduleText } from './cron-text.ts';
 import { isLoopbackHostname } from './loopback-hosts.ts';
@@ -94,10 +94,16 @@ function prFlowItems(row: PackRow): PackGrantItem[] {
   ];
 }
 
+function jobStartText(row: PackRow, schedule: string | null): string {
+  if (schedule === null) return 'when the engine starts it';
+  return row.engine === null ? scheduleText(schedule) : `${scheduleText(schedule)}, and when the engine starts it`;
+}
+
 function runsItems(row: PackRow): PackGrantItem[] {
   return [
     ...(row.community?.sources ?? []).map((source) => grantItem(commandName(row, `community-source:${source.id}`), `on every Community poll${source.isJudged ? ', messages judged first' : ''}`, [commandFold(source.command)])),
-    ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), scheduleText(job.schedule), [commandFold(job.command)])),
+    ...(row.engine === null ? [] : [grantItem('Engine', 'in the background whenever Glimmervoid runs, starting the jobs below by itself', [commandFold(row.engine.command)])]),
+    ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), jobStartText(row, job.schedule), [commandFold(job.command)])),
     ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, launcherDetail(launcher), [{ label: 'Prompt', text: launcher.prompt }])),
     ...row.hooks.map((hook) => grantItem(`Hook ${hook.id}`, `before ${hook.tools.join(' and ')} tool calls in every session: ${hook.description}`, [commandFold(hook.command)])),
     ...prFlowItems(row),
@@ -125,6 +131,7 @@ function sessionItems(row: PackRow): PackGrantItem[] {
 export const ACT_GRANT_TEXT_BY_ACT: { readonly [Act in PackRow['panels'][number]['acts'][number]]: string } = {
   reviews: `acts as you in Reviews without asking: may ${REVIEW_ACTIONS_GRANT_TEXT}`,
   sessions: `may ${SESSIONS_ACT_GRANT_TEXT} without asking`,
+  engine: `may ${ENGINE_ACT_GRANT_TEXT}`,
 };
 
 function panelDetail(panel: PackRow['panels'][number]): string | null {
@@ -186,6 +193,7 @@ type PackContents = {
   hooks: readonly unknown[];
   prFlows: unknown;
   communitySources: readonly unknown[];
+  engine: unknown;
   jobs: readonly unknown[];
   settings: readonly unknown[];
 };
@@ -201,6 +209,7 @@ export function packKindLabels(row: PackContents): string[] {
     ...(row.hooks.length === 0 ? [] : ['Hooks']),
     ...(row.prFlows ? ['PR commands'] : []),
     ...(row.communitySources.length === 0 ? [] : ['Community sources']),
+    ...(row.engine ? ['Background engine'] : []),
     ...(row.jobs.length === 0 ? [] : ['Jobs']),
     ...(row.settings.length === 0 ? [] : ['Settings']),
   ];

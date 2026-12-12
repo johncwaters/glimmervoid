@@ -230,6 +230,7 @@ interface CommandRunOptions {
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   maxBufferBytes: number;
+  input?: string;
   signal?: AbortSignal;
 }
 
@@ -243,9 +244,9 @@ interface CommandRunResult {
   wasKilled: boolean;
 }
 
-async function runCommandSafely(command: string, args: string[], { cwd, env, timeoutMs, maxBufferBytes, signal }: CommandRunOptions): Promise<CommandRunResult> {
+async function runCommandSafely(command: string, args: string[], { cwd, env, timeoutMs, maxBufferBytes, input, signal }: CommandRunOptions): Promise<CommandRunResult> {
   try {
-    const { stdout, stderr } = await execFileAsync(command, args, { cwd, env, encoding: "utf8", timeout: timeoutMs, maxBuffer: maxBufferBytes, ...(signal ? { signal } : {}) });
+    const { stdout, stderr } = await execFileAsync(command, args, { cwd, env, encoding: "utf8", timeout: timeoutMs, maxBuffer: maxBufferBytes, ...(input === undefined ? {} : { input }), ...(signal ? { signal } : {}) });
     return { ok: true, stdout, stderr, exitCode: 0, failureCode: null, signal: null, wasKilled: false };
   } catch (error) {
     const failure = (error ?? {}) as { stdout?: unknown; stderr?: unknown; message?: unknown; code?: unknown; signal?: unknown; killed?: unknown };

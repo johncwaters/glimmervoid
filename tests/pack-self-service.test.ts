@@ -498,7 +498,7 @@ test('a scheduled pack job runs on its cron with its pack secret, saves the JSON
   const packData = createPackData({ homeDir, panelPackDir: () => null, packDirInUse: (packName) => packStore.packDirInUse(packName) });
   const packJobs = createPackJobRunner({
     homeDir, packInUse: (packName) => packStore.packInUse(packName), commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef),
-    saveOutput: async (packName, jobId, value) => { const saved = await packData.setFromJob(packName, jobId, value); return saved.ok ? { ok: true } : saved; }, log: { warn: (message) => warnings.push(message) },
+    saveOutput: packData.setFromJob, log: { warn: (message) => warnings.push(message) },
   });
   let releaseSlowJob: () => void = () => {};
   const slowJobDone = new Promise<void>((resolve) => { releaseSlowJob = resolve; });

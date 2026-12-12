@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PrFlowPendingApproval } from '../pr-flows.ts';
 import { ThemePalette } from '../theme-palette.ts';
 import { PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, PackStoreData, PackStoreKey, PackStoreValue, ProviderStatus } from '../pack-bridge.ts';
+import { ENGINE_ACTION_MAX_BYTES } from '../pack-engine.ts';
 import { PackSessionStart } from '../pack-launch.ts';
 import { collectionFields, loose, looseCollection, looseMutatingReply, optionalError, requestId, sessionId } from './control-fields.ts';
 import { SecretName } from '../secrets.ts';
@@ -46,7 +47,8 @@ export const PackRow = z.strictObject({
   mcpServers: z.array(z.strictObject({ name: z.string(), url: z.string(), notes: z.array(z.string()) })).default([]),
   hooks: z.array(z.strictObject({ id: z.string(), description: z.string(), tools: z.array(z.string()), command: z.array(z.string()) })).default([]),
   settings: z.array(z.strictObject({ key: z.string(), label: z.string(), kind: z.enum(['text', 'secret']), hint: z.string().nullable(), commands: z.array(z.string()) })).default([]),
-  jobs: z.array(z.strictObject({ id: z.string(), label: z.string(), schedule: z.string(), command: z.array(z.string()) })).default([]),
+  engine: z.strictObject({ command: z.array(z.string()) }).nullable(),
+  jobs: z.array(z.strictObject({ id: z.string(), label: z.string(), schedule: z.string().nullable(), command: z.array(z.string()) })).default([]),
   community: z.strictObject({ product: z.string(), docsDomains: z.array(z.string()), sources: z.array(z.strictObject({ id: z.string(), label: z.string(), command: z.array(z.string()), isJudged: z.boolean() })) }).nullable().default(null),
   errors: z.array(z.string()),
   isPlacedByHand: z.boolean().default(false).describe('The folder sits directly in ~/.glimmervoid/packs and packs install did not place it, so only the operator can remove it, from the Packs tab'),
@@ -103,6 +105,11 @@ export const packClientVariants = [
   loose('pack-session-start', { ...PackPanelRequest, ...PackSessionStart.shape }).describe('Start a session from a panel that lists sessions under acts; the reply is add-session-result'),
   loose('pack-session-send', { ...PackPanelRequest, id: sessionId.describe('The live session to type into, from the sessions topic'), text: z.string().trim().min(1).max(4000).describe('Typed into the session and submitted') })
     .describe('Type text into a live session from a panel that lists sessions under acts; the reply is pack-session-send-result'),
+  loose('pack-engine-action', {
+    ...PackPanelRequest,
+    action: PackStoreValue.refine((action) => new TextEncoder().encode(JSON.stringify(action ?? null)).length <= ENGINE_ACTION_MAX_BYTES, { error: `an engine action is at most ${ENGINE_ACTION_MAX_BYTES} bytes as JSON` })
+      .describe(`Any JSON value of at most ${ENGINE_ACTION_MAX_BYTES} bytes, which the engine reads as the action of an action event`),
+  }).describe('Send a click to the pack engine from a panel that lists engine under acts; the reply is pack-engine-action-result, sent once the engine answered, after the store holds its new state'),
   loose('pack-source-add', { requestId, url: z.string().trim().min(1).max(500) }).describe('Clone a git pack source; its packs stay off until enabled one by one'),
   loose('pack-source-update', { requestId, slug: PackSourceSlug }).describe('Pull a pack source and reinstall its enabled packs, which then wait for approval again if they changed'),
   loose('pack-source-remove', { requestId, slug: PackSourceSlug }).describe('Delete a pack source clone and the packs enabled from it'),
@@ -115,10 +122,11 @@ export const packServerVariants = [
   looseMutatingReply('pack-approve-result', { requestId, ok: z.boolean(), error: optionalError }),
   loose('pack-request-dismiss-result', { requestId, ok: z.boolean(), error: optionalError }),
   loose('pack-data-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), error: optionalError }),
-  looseMutatingReply('pack-data-set-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), error: optionalError }),
-  looseCollection('pack-data-changed', { pack: PackName, data: PackStoreData }).describe('A pack store write, from a panel, another dashboard or a job, sent to every dashboard so each open panel of that pack shows it'),
+  looseMutatingReply('pack-data-set-result', { requestId, ok: z.boolean(), error: optionalError }),
+  looseCollection('pack-data-changed', { pack: PackName, key: PackStoreKey, value: z.unknown().describe('The new value; null when the key was deleted') }).describe('One key of a pack store changed, through a panel, another dashboard, a job or the engine, sent to every dashboard so each open panel of that pack shows it'),
   loose('pack-details-result', { requestId, ok: z.boolean(), row: PackRow.optional(), readme: z.string().nullable().optional(), error: optionalError }),
   loose('pack-settings-result', { requestId, ok: z.boolean(), settings: PackSettingsView.optional(), error: optionalError }),
   looseMutatingReply('pack-session-send-result', { requestId, ok: z.boolean(), error: optionalError }),
+  looseMutatingReply('pack-engine-action-result', { requestId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('pack-source-result', { requestId, ok: z.boolean(), text: z.string().optional(), error: optionalError }),
 ] as const;

@@ -2,7 +2,7 @@ import { Cron } from 'croner';
 import { z } from 'zod';
 import { ThemePalette } from './theme-palette.ts';
 import { LaunchAgent, LaunchEffort, LaunchModel, LaunchPrompt, LauncherLabel, LauncherProject } from './pack-launch.ts';
-import { PACK_ID_PATTERN, PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, SESSIONS_ACT_GRANT_TEXT } from './pack-bridge.ts';
+import { PACK_ID_PATTERN, PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, SESSIONS_ACT_GRANT_TEXT, ENGINE_ACT_GRANT_TEXT } from './pack-bridge.ts';
 import { REVIEW_ACTIONS_GRANT_TEXT } from './reviews.ts';
 import { SKILL_NAME_PATTERN } from '../skill-frontmatter-core.ts';
 import { isLoopbackHostname } from '../loopback-hosts.ts';
@@ -31,6 +31,7 @@ export const PackHeader = z.strictObject({
   hooks: z.unknown().optional(),
   settings: z.unknown().optional(),
   jobs: z.unknown().optional(),
+  engine: z.unknown().optional(),
   community: z.unknown().optional(),
 });
 export type PackHeader = z.infer<typeof PackHeader>;
@@ -61,7 +62,7 @@ export const PackPanel = z.strictObject({
   entry: PackFilePath.refine((filePath) => filePath.endsWith('.html'), { error: 'a panel entry is an .html file' }).describe('The HTML page the panel opens, relative to the pack folder'),
   icon: PackFilePath.refine((filePath) => filePath.endsWith('.svg'), { error: 'a panel icon is an .svg file' }).optional().describe('An .svg file in the pack shown beside the panel label'),
   reads: z.array(PackBridgeTopic).default([]).describe('The bridge topics this panel may receive; the operator sees them before approving, and a subscribe for any other topic is ignored'),
-  acts: z.array(PackPanelAct).default([]).describe(`What this panel may do as the operator, without asking again: reviews lets it ${REVIEW_ACTIONS_GRANT_TEXT}; sessions lets it ${SESSIONS_ACT_GRANT_TEXT}, using the pack sessions settings; the operator sees it before approving`),
+  acts: z.array(PackPanelAct).default([]).describe(`What this panel may do as the operator, without asking again: reviews lets it ${REVIEW_ACTIONS_GRANT_TEXT}; sessions lets it ${SESSIONS_ACT_GRANT_TEXT}, using the pack sessions settings; engine lets it ${ENGINE_ACT_GRANT_TEXT}; the operator sees it before approving`),
 });
 
 export const PackUi = z.strictObject({
@@ -257,11 +258,11 @@ const PACK_JOB_TIMEOUT_SECONDS_MAX = 600;
 export const PackJob = z.strictObject({
   id: PackItemId,
   label: z.string().trim().min(1).max(40).describe('The name shown to the operator before approving and in a failure warning'),
-  schedule: z.string().trim().max(100).refine(isFiveFieldCron, { error: 'a job schedule is a cron pattern of five fields such as "*/15 * * * *"' })
-    .describe('A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs'),
+  schedule: z.string().trim().max(100).refine(isFiveFieldCron, { error: 'a job schedule is a cron pattern of five fields such as "*/15 * * * *"' }).optional()
+    .describe('A cron pattern of five fields in the operator timezone; a run still going when the next one comes due skips that one, and runs never hold up other launchers or jobs. Without one only the pack engine starts the job'),
   catchUp: z.boolean().optional().describe('Run once at once when a scheduled run fell while Glimmervoid was down or the host slept; off skips missed runs'),
   command: z.array(z.string().min(1).max(1000)).min(1, { error: 'a job command needs at least the program to run' }).max(32)
-    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold ${PACK_DIR_PLACEHOLDER}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write`),
+    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder; an argument may hold ${PACK_DIR_PLACEHOLDER}, the pack's folder. Its environment has the pack settings and the secrets that list job:<id>. It prints one JSON value on stdout, which Glimmervoid saves in the pack store under the key job:<id>, where the pack's panels read it and which panels cannot write. A run the engine starts reads the engine's input as one JSON value on stdin, and its output goes to the engine instead`),
   timeoutSeconds: z.number().int().min(1).max(PACK_JOB_TIMEOUT_SECONDS_MAX).default(60).describe('Seconds before the run is stopped and counts as failed'),
 });
 export type PackJob = z.infer<typeof PackJob>;
@@ -273,6 +274,13 @@ export const PackJobs = z.array(PackJob).min(1).max(PACK_JOBS_MAX).superRefine((
     seenIds.add(job.id);
   });
 });
+
+export const PackEngine = z.strictObject({
+  command: z.array(z.string().min(1).max(1000)).min(1, { error: 'an engine command needs at least the program to run' }).max(32)
+    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold ${PACK_DIR_PLACEHOLDER}, the pack's folder. It reads {"v":1,"nowMs","event","state"} on stdin and prints {"state","start","stop","wakeAtMs","error"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one`),
+  timeoutSeconds: z.number().int().min(1).max(60).default(20).describe('Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs'),
+});
+export type PackEngine = z.infer<typeof PackEngine>;
 
 const PACK_COMMUNITY_SOURCES_MAX = 8;
 const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, { error: 'a color is #rrggbb' });
@@ -320,7 +328,7 @@ export type PackSourcesFile = z.infer<typeof PackSourcesFile>;
 
 export type PackSection<Value> = { ok: true; value: Value } | { ok: false; errors: string[] };
 
-export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'community'] as const;
+export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'community'] as const;
 
 export type PackOnDisk = {
   dir: string;
@@ -337,6 +345,7 @@ export type PackOnDisk = {
   hooks: PackSection<PackHook[]> | null;
   settings: PackSection<PackSetting[]> | null;
   jobs: PackSection<PackJob[]> | null;
+  engine: PackSection<PackEngine> | null;
   community: PackSection<PackCommunity> | null;
   missingRequires: string[];
   previewDataUrl: string | null;
@@ -352,7 +361,8 @@ const PackManifestForSchema = PackHeader.extend({
   hooks: PackHooks.optional().describe(`Checks a session's agent runs before a tool call once the operator approves the pack, on ${PACK_HOOK_AGENTS_TEXT}; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it`),
   settings: PackSettings.optional().describe('Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
   community: PackCommunity.optional().describe('Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
-  jobs: PackJobs.optional().describe('Commands run on a schedule once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
+  engine: PackEngine.optional().describe('A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it'),
+  jobs: PackJobs.optional().describe('Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
 });
 
 export function packJsonSchemaText(): string {

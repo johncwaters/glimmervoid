@@ -5,7 +5,7 @@ import type { PackCommandSettings } from './pack-settings.ts';
 import { maskSecrets, maskSecretsInJson, packCommandRef } from './core/pack-core.ts';
 import type { ScheduledPackJob } from './core/pack-core.ts';
 import { PACK_DIR_PLACEHOLDER } from '../../shared/contracts/pack.ts';
-import type { PackOnDisk } from '../../shared/contracts/pack.ts';
+import type { PackJob, PackOnDisk } from '../../shared/contracts/pack.ts';
 import { PackStoreValue } from '../../shared/contracts/pack-bridge.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 
@@ -27,17 +27,19 @@ export function createPackCommandRunner({ homeDir, baseEnv = () => process.env, 
   baseEnv?: () => NodeJS.ProcessEnv;
   runCommand?: RunCommand;
 }) {
-  async function run(argv: readonly string[], { settings, extraEnv, timeoutMs, maxBufferBytes }: {
+  async function run(argv: readonly string[], { settings, extraEnv, timeoutMs, maxBufferBytes, input, signal }: {
     settings: PackCommandSettings;
     extraEnv: Readonly<Record<string, string>>;
     timeoutMs: number;
     maxBufferBytes: number;
+    input?: string;
+    signal?: AbortSignal;
   }): Promise<PackCommandRun | { emptyCommand: true }> {
     const [program, ...args] = argv;
     if (program === undefined) return { emptyCommand: true };
     const env = { ...withoutGlimmervoidSecrets(baseEnv()), ...settings.env, ...extraEnv };
     const startedAtMs = performance.now();
-    const run = await runCommand(program, args, { cwd: homeDir, env, timeoutMs, maxBufferBytes });
+    const run = await runCommand(program, args, { cwd: homeDir, env, timeoutMs, maxBufferBytes, input, signal });
     return {
       run,
       timedOut: !run.ok && performance.now() - startedAtMs >= timeoutMs,
@@ -48,7 +50,17 @@ export function createPackCommandRunner({ homeDir, baseEnv = () => process.env, 
   return { run };
 }
 
+export function packCommandWords(command: readonly string[], packDir: string): string[] {
+  return command.map((word) => word.replaceAll(PACK_DIR_PLACEHOLDER, packDir));
+}
+
 const JOB_OUTPUT_MAX_BYTES = 1024 * 1024;
+
+export type PackRunOutcome = { ok: true; output: unknown } | { ok: false; error: string; isTimedOut: boolean; missingKeys: string[] };
+
+function failedRun(error: string, details: { isTimedOut?: boolean; missingKeys?: string[] } = {}): PackRunOutcome {
+  return { ok: false, error, isTimedOut: false, missingKeys: [], ...details };
+}
 
 export function createPackJobRunner({ homeDir, packInUse, commandSettings, saveOutput, log }: {
   homeDir: string;
@@ -59,27 +71,32 @@ export function createPackJobRunner({ homeDir, packInUse, commandSettings, saveO
 }) {
   const runner = createPackCommandRunner({ homeDir });
 
-  function warn(scheduled: ScheduledPackJob, text: string): void {
-    log.warn(`[packs] the scheduled run of job ${scheduled.job.label} in pack ${scheduled.pack} ${text}`);
+  async function runOnce(pack: PackOnDisk, job: PackJob, { input = null, signal }: { input?: unknown; signal?: AbortSignal } = {}): Promise<PackRunOutcome> {
+    const settings = await commandSettings(pack, packCommandRef('job', job.id));
+    if (settings.unreadable !== null) return failedRun(`did not run: ${settings.unreadable}`);
+    if (settings.missingKeys.length > 0) return failedRun(`waits for its settings ${settings.missingKeys.join(', ')}`, { missingKeys: settings.missingKeys });
+    const outcome = await runner.run(packCommandWords(job.command, pack.dir), {
+      settings, extraEnv: { GLIMMERVOID_PACK_JOB_ID: job.id }, timeoutMs: job.timeoutSeconds * 1000, maxBufferBytes: JOB_OUTPUT_MAX_BYTES, input: `${JSON.stringify(input)}\n`, signal,
+    });
+    if ('emptyCommand' in outcome) return failedRun('has an empty command');
+    if (outcome.timedOut) return failedRun(`timed out after ${job.timeoutSeconds}s`, { isTimedOut: true });
+    if (!outcome.run.ok) return failedRun(`failed: ${outcome.errorText(outcome.run.stderr) || 'no error output'}`);
+    const printed = PackStoreValue.safeParse(maskSecretsInJson(parseJsonOrNull(outcome.run.stdout), settings.secretValues));
+    if (!printed.success || printed.data === null || printed.data === undefined) return failedRun('printed no JSON value on stdout');
+    return { ok: true, output: printed.data };
   }
 
   async function runJob(scheduled: ScheduledPackJob): Promise<void> {
     const pack = packInUse(scheduled.pack);
     if (pack === null) return;
-    const settings = await commandSettings(pack, packCommandRef('job', scheduled.job.id));
-    if (settings.unreadable !== null) return warn(scheduled, `did not run: ${settings.unreadable}`);
-    if (settings.missingKeys.length > 0) return warn(scheduled, `waits for its settings ${settings.missingKeys.join(', ')}`);
-    const argv = scheduled.job.command.map((word) => word.replaceAll(PACK_DIR_PLACEHOLDER, scheduled.packDir));
-    const outcome = await runner.run(argv, { settings, extraEnv: { GLIMMERVOID_PACK_JOB_ID: scheduled.job.id }, timeoutMs: scheduled.job.timeoutSeconds * 1000, maxBufferBytes: JOB_OUTPUT_MAX_BYTES });
-    if ('emptyCommand' in outcome) return warn(scheduled, 'has an empty command');
-    if (outcome.timedOut) return warn(scheduled, `timed out after ${scheduled.job.timeoutSeconds}s`);
-    if (!outcome.run.ok) return warn(scheduled, `failed: ${outcome.errorText(outcome.run.stderr) || 'no error output'}`);
-    const printed = PackStoreValue.safeParse(maskSecretsInJson(parseJsonOrNull(outcome.run.stdout), settings.secretValues));
-    if (!printed.success || printed.data === null || printed.data === undefined) return warn(scheduled, 'printed no JSON value on stdout');
-    const saved = await saveOutput(scheduled.pack, scheduled.job.id, printed.data);
-    if (!saved.ok) warn(scheduled, `could not save its output: ${saved.error}`);
+    const warn = (text: string) => log.warn(`[packs] the scheduled run of job ${scheduled.job.label} in pack ${scheduled.pack} ${text}`);
+    const outcome = await runOnce(pack, scheduled.job);
+    if (!outcome.ok) return warn(outcome.error);
+    const saved = await saveOutput(scheduled.pack, scheduled.job.id, outcome.output);
+    if (!saved.ok) warn(`could not save its output: ${saved.error}`);
   }
 
-  return { runJob };
+  return { runJob, runOnce };
 }
 
+export type PackJobRunner = ReturnType<typeof createPackJobRunner>;

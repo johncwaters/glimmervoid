@@ -603,8 +603,14 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
   async function handlePackSettingsSave(msg: ClientMessageOf<'pack-settings-save'>, ws: ControlSocket): Promise<void> {
     if (!deps.packSettings) { replyTo(ws, msg, 'pack-settings-result', { ok: false, error: 'Packs are not running' }); return; }
     const saved = await deps.packSettings.save(msg.pack, msg.valuesByKey);
+    deps.packEngines?.settingsChanged(msg.pack);
     if (!saved.ok) { replyTo(ws, msg, 'pack-settings-result', saved); return; }
     replyTo(ws, msg, 'pack-settings-result', await deps.packSettings.view(msg.pack));
+  }
+
+  async function handlePackEngineAction(msg: ClientMessageOf<'pack-engine-action'>, ws: ControlSocket): Promise<void> {
+    if (!deps.packEngines) { replyApplied(ws, msg, 'pack-engine-action-result', { ok: false, error: 'Packs are not running' }); return; }
+    replyApplied(ws, msg, 'pack-engine-action-result', await deps.packEngines.panelAction({ pack: msg.pack, panelId: msg.panelId, action: msg.action }));
   }
 
   async function replySourceChange(ws: ControlSocket, msg: ClientMessageOf<PackSourceMessageType>, change: (sources: NonNullable<typeof deps.packSources>) => Promise<{ ok: true; text: string } | { ok: false; error: string }>): Promise<void> {
@@ -651,6 +657,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'pack-settings-get': handlePackSettingsGet,
     'pack-settings-save': handlePackSettingsSave,
     'pack-data-set': handlePackDataSet,
+    'pack-engine-action': handlePackEngineAction,
     'pack-source-add': (msg, ws) => replySourceChange(ws, msg, (sources) => sources.add(msg.url)),
     'pack-source-update': (msg, ws) => replySourceChange(ws, msg, (sources) => sources.update(msg.slug)),
     'pack-source-remove': (msg, ws) => replySourceChange(ws, msg, (sources) => sources.remove(msg.slug)),
@@ -690,6 +697,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'pack-settings-get': (_msg, requestId, message) => ({ type: 'pack-settings-result', requestId, ok: false, error: message }),
     'pack-settings-save': (_msg, requestId, message) => ({ type: 'pack-settings-result', requestId, ok: false, error: message }),
     'pack-data-set': (_msg, requestId, message) => ({ type: 'pack-data-set-result', requestId, ok: false, error: message }),
+    'pack-engine-action': (_msg, requestId, message) => ({ type: 'pack-engine-action-result', requestId, ok: false, error: message }),
     'pack-source-add': (_msg, requestId, message) => ({ type: 'pack-source-result', requestId, ok: false, error: message }),
     'pack-source-update': (_msg, requestId, message) => ({ type: 'pack-source-result', requestId, ok: false, error: message }),
     'pack-source-remove': (_msg, requestId, message) => ({ type: 'pack-source-result', requestId, ok: false, error: message }),

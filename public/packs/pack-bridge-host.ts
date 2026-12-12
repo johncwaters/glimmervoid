@@ -16,6 +16,7 @@ import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.
 import { onPackStorePushed, packStoreOf, requestPackStore, watchPackStores } from '../state/collections/pack-data.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 import packDataSetAction from '../state/actions/pack-data-set.ts';
+import packEngineAction from '../state/actions/pack-engine-action.ts';
 import packSessionSendAction from '../state/actions/pack-session-send.ts';
 import packSessionStartAction from '../state/actions/pack-session-start.ts';
 import { planWindowOf } from '../usage/usage-store-core.ts';
@@ -146,7 +147,7 @@ async function sendStore(bridged: BridgedFrame): Promise<void> {
 
 function postPushedStore(packName: string): void {
   for (const bridged of bridgedFrameByViewId.values()) {
-    if (bridged.packName === packName) postStore(bridged, null);
+    if (bridged.packName === packName && bridged.lastPostedStoreJson !== null) postStore(bridged, null);
   }
 }
 
@@ -165,6 +166,15 @@ async function saveStoreKey(bridged: BridgedFrame, key: string, value: unknown):
   }
   const outcome = await packDataSetAction({ pack: bridged.packName, key, value, describeFailure: packDataSetFailureText });
   if (!outcome.ok) postStore(bridged, packDataSetFailureText(outcome));
+}
+
+async function reloadPackStore(packName: string): Promise<void> {
+  const outcome = await requestPackStore(packName);
+  if (outcome.ok) postPushedStore(packName);
+}
+
+export function reloadOpenPackStores(): void {
+  for (const packName of new Set([...bridgedFrameByViewId.values()].map((bridged) => bridged.packName))) void reloadPackStore(packName);
 }
 
 onPackStorePushed(postPushedStore);
@@ -226,35 +236,35 @@ function replyErrorOf(type: string, result: Record<string, unknown>): string | n
   return typeof result.error === 'string' && result.error !== '' ? result.error : `${type} was refused`;
 }
 
-const PANEL_SESSION_ACTIONS = { 'pack-session-start': packSessionStartAction, 'pack-session-send': packSessionSendAction } as const;
+const PACK_OWN_ACTIONS = { 'pack-session-start': packSessionStartAction, 'pack-session-send': packSessionSendAction, 'pack-engine-action': packEngineAction } as const;
 
-function isPanelSessionActionType(type: string): type is keyof typeof PANEL_SESSION_ACTIONS {
-  return Object.hasOwn(PANEL_SESSION_ACTIONS, type);
+function isPackOwnActionType(type: string): type is keyof typeof PACK_OWN_ACTIONS {
+  return Object.hasOwn(PACK_OWN_ACTIONS, type);
 }
 
 function panelActionTimedOutText(type: string): string {
   return `${type} got no answer in time; it may still run, so check before sending it again`;
 }
 
-function panelSessionFailureText(type: string, failure: ActionFailure): string {
+function packOwnActionFailureText(type: string, failure: ActionFailure): string {
   if (failure.refusedReply !== null) return replyErrorOf(type, { ...failure.refusedReply }) ?? `${type} was refused`;
   if (failure.isTimedOut) return panelActionTimedOutText(type);
   return unknownOutcomeText(failure) ?? `${type} failed: ${failure.cause}`;
 }
 
-async function runPanelSessionAction(bridged: BridgedFrame, actionId: string, type: keyof typeof PANEL_SESSION_ACTIONS, payload: Record<string, unknown>): Promise<void> {
-  const outcome = await PANEL_SESSION_ACTIONS[type]({
+async function runPackOwnAction(bridged: BridgedFrame, actionId: string, type: keyof typeof PACK_OWN_ACTIONS, payload: Record<string, unknown>): Promise<void> {
+  const outcome = await PACK_OWN_ACTIONS[type]({
     panelActionKey: `${bridged.viewId}:${actionId}`,
     payload,
     timeoutMs: PANEL_ACTION_TIMEOUT_MS,
-    describeFailure: (failure) => panelSessionFailureText(type, failure),
+    describeFailure: (failure) => packOwnActionFailureText(type, failure),
   });
   if (outcome.ok) {
     postActionResult(bridged, actionId, { ...outcome.reply }, null);
     return;
   }
   const refusedResult = outcome.refusedReply === null ? null : { ...outcome.refusedReply };
-  postActionResult(bridged, actionId, refusedResult, panelSessionFailureText(type, outcome), outcome.isTimedOut);
+  postActionResult(bridged, actionId, refusedResult, packOwnActionFailureText(type, outcome), outcome.isTimedOut);
 }
 
 async function runPanelAction(bridged: BridgedFrame, actionId: string, request: unknown): Promise<void> {
@@ -264,8 +274,8 @@ async function runPanelAction(bridged: BridgedFrame, actionId: string, request: 
     return;
   }
   sendControlMsg({ type: 'client-log', scope: 'packs', text: panelActionLogText(bridged.viewId, decision.type, decision.payload) });
-  if (isPanelSessionActionType(decision.type)) {
-    await runPanelSessionAction(bridged, actionId, decision.type, decision.payload);
+  if (isPackOwnActionType(decision.type)) {
+    await runPackOwnAction(bridged, actionId, decision.type, decision.payload);
     return;
   }
   const reply = await sendControlRequest(decision.type, decision.payload, { timeoutMs: PANEL_ACTION_TIMEOUT_MS }).catch((error: unknown) => errorMessage(error));

@@ -222,7 +222,7 @@ function panelActionsMarkdown(): string[] {
   return [
     '## Panel actions',
     '',
-    'The `request` of an `action` message, by `request.type`. Review actions need `reviews` under the panel `acts`; session actions need `sessions`. `glimmervoid packs guide --schema actions` prints them as JSON Schema.',
+    'The `request` of an `action` message, by `request.type`. Review actions need `reviews` under the panel `acts`; session actions need `sessions`; `pack-engine-action` needs `engine`. `glimmervoid packs guide --schema actions` prints them as JSON Schema.',
     '',
     ...Object.entries(actions).flatMap(([type, schema]) => (isRecord(schema) ? [`### \`${type}\``, '', ...describedLines(schema), ...fieldTable(fieldRows(schema, ''))] : [])),
   ];
@@ -237,6 +237,26 @@ function prFlowsOutputMarkdown(): string[] {
     'Each prFlows command prints one JSON object on stdout. `glimmervoid packs guide --schema pr-flows` prints these as JSON Schema.',
     '',
     ...Object.entries(outputs).flatMap(([name, schema]) => (isRecord(schema) ? [`### ${titleByName[name] ?? name}`, '', ...describedLines(schema), ...fieldTable(fieldRows(schema, ''))] : [])),
+  ];
+}
+
+function engineMarkdown(): string[] {
+  const { engineInput, engineOutput } = parsedSchema('engine');
+  if (!isRecord(engineInput) || !isRecord(engineOutput)) return [];
+  const inputFields = isRecord(engineInput.properties) ? engineInput.properties : {};
+  const events = isRecord(inputFields.event) ? variantsOf(inputFields.event) : [];
+  return [
+    '## Pack engine',
+    '',
+    'What `engine.command` reads on stdin and prints on stdout, once per event. `glimmervoid packs guide --schema engine` prints these as JSON Schema.',
+    '',
+    '### What the engine reads',
+    '',
+    ...fieldTable(fieldRows(engineInput, '').filter(({ path: fieldPath }) => !fieldPath.startsWith('event ('))),
+    ...events.flatMap((event) => [`#### \`${constOf(event, 'type') ?? 'event'}\` event`, '', ...describedLines(event), ...fieldTable(fieldRows(event, ''))]),
+    '### What the engine prints',
+    '',
+    ...fieldTable(fieldRows(engineOutput, '')),
   ];
 }
 
@@ -300,6 +320,7 @@ export function renderPacksReference(): string {
     ...bridgeMarkdown(),
     ...panelActionsMarkdown(),
     ...prFlowsOutputMarkdown(),
+    ...engineMarkdown(),
     ...cliMarkdown(),
     ...exampleMarkdown(),
   ];

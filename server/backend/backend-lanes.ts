@@ -60,6 +60,7 @@ import { createPrFlowsExternal } from '../github/pr-flows-external.ts';
 import { createPackSettings } from '../packs/pack-settings.ts';
 import type { PackVault } from '../packs/pack-settings.ts';
 import { NO_COMMAND_SETTINGS, createPackJobRunner } from '../packs/pack-command.ts';
+import { createPackEngines } from '../packs/pack-engine.ts';
 import { packCommandRef } from '../packs/core/pack-core.ts';
 import { packEntryOwner } from '../github/core/pr-flows-core.ts';
 import type { PackCommandKind } from '../../shared/contracts/pack.ts';
@@ -301,7 +302,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     const pack = owner === null ? null : packStore.packInUse(owner.packName);
     return owner === null || pack === null ? NO_COMMAND_SETTINGS : packSettings.commandSettings(pack, packCommandRef(kind, owner.localId));
   };
-  const packData = createPackData({ homeDir: glimmervoidHome, panelPackDir: (packName) => packStore.panelPackDir(packName), packDirInUse: (packName) => packStore.packDirInUse(packName), onWritten: (pack, data) => broadcastControl({ type: 'pack-data-changed', pack, data }) });
+  const packData = createPackData({ homeDir: glimmervoidHome, panelPackDir: (packName) => packStore.panelPackDir(packName), packDirInUse: (packName) => packStore.packDirInUse(packName), onWritten: (pack, key, value) => broadcastControl({ type: 'pack-data-changed', pack, key, value }) });
   let lastPacksFrameText = '';
   const broadcastPacksIfChanged = () => {
     const frame = packStore.statusFrame();
@@ -312,7 +313,10 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   };
   const packJobs = createPackJobRunner({
     homeDir: glimmervoidHome, packInUse: (packName) => packStore.packInUse(packName), commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef),
-    saveOutput: async (packName, jobId, value) => { const saved = await packData.setFromJob(packName, jobId, value); return saved.ok ? { ok: true } : saved; }, log: logger,
+    saveOutput: packData.setFromJob, log: logger,
+  });
+  const packEngines = createPackEngines({
+    homeDir: glimmervoidHome, packStore, packData, commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef), runOnce: packJobs.runOnce, log: logger, now: timeClock.nowMs,
   });
   const packLaunchers = createPackLaunchers({
     packStore, projectPaths: () => configStore.config.projects.map((project) => project.path || '').filter(Boolean),
@@ -510,6 +514,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
           void syncPackSessionFiles();
           void providerStatus.track(packStore.statusUrlsInUse());
           void packLaunchers.refresh();
+          packEngines.sync();
           void prFlows.applyRules();
         });
         const forgetRemovedPackData = () => packData.forgetRemovedPacks().catch((error: unknown) => logger.warn(`[packs] could not delete the stored data of removed packs: ${errorMessage(error)}`));
@@ -577,6 +582,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     packSources,
     packData,
     packLaunchers,
+    packEngines,
     community,
     workflows,
     startRuntimeLanes,

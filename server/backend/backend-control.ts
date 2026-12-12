@@ -50,6 +50,7 @@ interface LaneReader {
   packSettings: NonNullable<ControlHandlerDeps['packSettings']>;
   packSources: NonNullable<ControlHandlerDeps['packSources']>;
   packLaunchers: NonNullable<ControlHandlerDeps['packLaunchers']>;
+  packEngines: NonNullable<ControlHandlerDeps['packEngines']>;
   races: NonNullable<ControlHandlerDeps['races']>;
   readGithubIssue: NonNullable<ControlHandlerDeps['readGithubIssue']>;
 }
@@ -201,6 +202,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     packSettings: laneAssembly.packSettings,
     packSources: laneAssembly.packSources,
     packLaunchers: laneAssembly.packLaunchers,
+    packEngines: laneAssembly.packEngines,
     races: laneAssembly.races,
     readGithubIssue: laneAssembly.readGithubIssue,
     startPicks: createStartPicksStore({ filePath: path.join(glimmervoidHomeDir(), 'start-picks.json'), logger: console }),

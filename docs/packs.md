@@ -16,6 +16,7 @@ The manifest `description` is the one line on a card, so setup steps and limits 
 
 - **Panels** run in a sandboxed frame with an opaque origin and a fixed Content-Security-Policy: no network, no cookies or storage, no navigation, no access to the dashboard page. A panel sees only the bridge topics listed in its `reads`, and acts as the operator only through the actions its `acts` allows. The pack store is the one place a panel keeps state, capped so a panel cannot fill the disk.
 - **Commands** (prFlows) run without a shell, from the Glimmervoid home folder, with Glimmervoid's own secrets stripped from their environment. They print JSON that Glimmervoid parses and caps, so a broken command shows an error on the pull request instead of breaking the view.
+- **The engine** is a command Glimmervoid calls for each event, not a process a pack keeps running, so a crash loses nothing: the last saved state stands and a `start` event says which runs are still alive. Glimmervoid, not the pack, does the waiting, retrying and limiting, so a pack that loops can start a job only every 15 seconds. The engine never gets a secret, because it decides and its jobs act.
 - **Sessions** a pack starts follow the pack's `sessions` settings, which the operator approved. A pack whose panels both read reviews and start sessions gets a warning, because text other people wrote could steer what it starts.
 - **Agent context and skills** reach sessions as a copy of the approved files, so an unapproved edit never reaches a running agent.
 - **MCP secrets** come from the vault, only once the operator allows that secret for the project, and travel by environment variable, never argv.
@@ -29,6 +30,7 @@ A pack asks for its values in `settings` instead of `requires.env`, because the 
 - Approve itself, or change after approval without asking again.
 - Hold symlinks or exceed 1 MiB, so the approved bytes are the bytes that run.
 - Reach the network from a panel, or load anything from outside the pack.
+- Hand a secret to its engine, or have the engine start anything the approval screen did not list.
 - Run anything at install time: install copies files and checks them, nothing more.
 - Read the dashboard page, other packs' stores, or Glimmervoid's secrets.
 
