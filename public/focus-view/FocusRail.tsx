@@ -62,10 +62,17 @@ function mountedSessionIdOf(view: SessionRowView, recordMounted: (sessionId: str
   if (sessionId !== null) recordMounted(sessionId);
 }
 
+function doesNameRepeatGroup(view: SessionRowView, groupLabel: string): boolean {
+  if (view.variant !== 'session') return false;
+  const name = view.source.name;
+  return name === groupLabel || (name.startsWith(`${groupLabel} `) && /^\(\d+\)$/.test(name.slice(groupLabel.length + 1)));
+}
+
 export function FocusRail(props: FocusRailProps): JSX.Element {
-  const railRow = (view: () => SessionRowView): JSX.Element => (
+  const railRow = (view: () => SessionRowView, groupLabel: () => string): JSX.Element => (
     <SessionRow
       view={view()}
+      isNameRepeatingGroup={doesNameRepeatGroup(view(), groupLabel())}
       isTabStop={props.tabStopSessionId !== null && sessionIdOfView(view()) === props.tabStopSessionId}
       onPress={(event) => props.rows.onPress(view(), event)}
       onRemove={() => props.rows.onRemove(view())}
@@ -75,7 +82,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
     />
   );
   const itemContent = (item: () => RailItem<SessionRowView>, group: () => FocusRailGroup<SessionRowView>): JSX.Element => (
-    <Switch fallback={railRow(item as () => SessionRowView)}>
+    <Switch fallback={railRow(item as () => SessionRowView, () => group().label)}>
       <Match when={item() === UNSPLIT_SLOT_ITEM}>
         <div class="rail-unsplit-slot" data-over={props.isUnsplitOver ? '' : undefined}>Drop here to unsplit</div>
       </Match>
@@ -83,7 +90,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
         <details class="focus-board-archive" data-board-node={`archive:${group().key}`}>
           <summary class="focus-board-archive-summary">Archived</summary>
           <div class="focus-board-archive-list">
-            <For each={group().archivedNodes} keyed={(view) => view.key}>{(view) => railRow(view)}</For>
+            <For each={group().archivedNodes} keyed={(view) => view.key}>{(view) => railRow(view, () => group().label)}</For>
           </div>
         </details>
       </Match>

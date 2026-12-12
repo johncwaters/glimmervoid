@@ -83,6 +83,7 @@ type SessionRowProps = {
   view: SessionRowView;
   itemTag?: 'li' | 'div';
   isTabStop?: boolean;
+  isNameRepeatingGroup?: boolean;
   onPress: (event: MouseEvent) => void;
   onRemove?: () => void;
   onUndoRemove?: () => void;
@@ -281,7 +282,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
     >
       <span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />
       <span class="session-row-main">
-        <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined}>
+        <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined} data-repeats-group={props.isNameRepeatingGroup ? '' : undefined}>
           <span ref={(element) => { agentMarkElement = element; }} class="agent-mark session-row-agent" aria-hidden="true" hidden />
           <span class="session-row-name">{display().title}</span>
         </span>

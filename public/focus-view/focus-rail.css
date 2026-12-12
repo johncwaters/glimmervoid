@@ -80,3 +80,26 @@
 .focus-view[data-rail-collapsed] :is(.session-row-main, .session-row-elapsed, .session-row-attention-tab) { display: none; }
 .focus-view[data-rail-collapsed] .session-row-item:is(:hover, :has(> .session-row:focus-visible)) { z-index: 30; }
 .focus-view[data-rail-collapsed] .session-row-item:is(:hover, :has(> .session-row:focus-visible)) .session-row-main { display: flex; position: fixed; position-anchor: --rail-row; left: calc(anchor(right) + 14px); top: anchor(center); width: 280px; padding: 8px 10px; transform: translateY(-50%); background: var(--bg-card); border: 1px solid var(--border-hover); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 45%); pointer-events: none; }
+
+.focus-view:not([data-rail-collapsed]) .focus-rail { --rail-inset-inline: 0px; gap: 2px; }
+.focus-view:not([data-rail-collapsed]) .focus-rail > :not(.rail-header, .session-group-header, .focus-rail-list) { margin-inline: 8px; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-group-header { margin-top: 8px; padding-right: 4px; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row { gap: 6px; min-height: 0; padding: 6px 8px; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row > .session-row-glyph { align-self: flex-start; margin-top: calc((var(--row-line) - 12px) / 2); }
+.focus-view:not([data-rail-collapsed]) .focus-rail :is(.session-row-name, .session-row-task, .session-row-split-member-title) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row-task[hidden] { display: none; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row > .session-row-main > .session-row-task { order: -1; color: var(--text-head); }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row[data-split] > .session-row-main > :is(.session-row-title, .session-row-split-member) { padding: 1px 4px; border-left: none; border-radius: var(--radius); }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row-links { padding-left: 0; border-left: none; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row { --elapsed-right: 8px; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) { --elapsed-right: 24px; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row-elapsed { position: absolute; top: 6px; right: var(--elapsed-right); margin: 0; }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-elapsed:not(:empty)) > .session-row-main > :is(.session-row-title, .session-row-task) { padding-right: calc(8ch + var(--elapsed-right)); }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="remove-session"] { position: absolute; top: 2px; right: 2px; z-index: 2; margin: 0; translate: none; background: var(--bg-header); }
+.focus-view:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]):has(> .session-row-main > .session-row-task:not([hidden])) > .session-row-main > .session-row-title[data-repeats-group] { display: none; }
