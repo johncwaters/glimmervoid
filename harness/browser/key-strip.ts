@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { CDPSession, Page } from 'playwright-core';
-import { STAR_HINT_PROMPT_THRESHOLD } from '../../shared/contracts/star-hint.ts';
+import { STATES } from '../../shared/states.ts';
 import { parseStatusRow, WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
 import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './board-session.ts';
 import { heightWithKeyboardUp, VIEWPORTS } from './cases-core.ts';
@@ -11,13 +11,13 @@ const CONTEXT_TIMEOUT_MS = 10_000;
 
 const keyStrip = '.phone-key-strip';
 const starNotice = '#star-notice';
-const PRIOR_WORK_PROMPTS_IN_KEY_STRIP_CASE = 2;
 const ARROW_RIGHT_BYTES = '\x1b[C';
 const ARROW_UP_BYTES = '\x1b[A';
 const HOLD_LONG_ENOUGH_TO_REPEAT_MS = 700;
 const QUIET_AFTER_RELEASE_MS = 1000;
-const AGENT_ALTERNATE_SCREEN_GRACE_MS = 1000;
 const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-nav'];
+const WORKING_STATES: string[] = [STATES.INITIALIZING, STATES.STARTING, STATES.RUNNING];
+const ROW_KEY_IDS = ['esc', 'left', 'up', 'down', 'right', 'enter'];
 const PHONE_LANDSCAPE = { width: 740, height: 360 };
 
 declare global {
@@ -52,8 +52,20 @@ async function centerOf(page: Page, selector: string) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-async function waitForContext(page: Page, context: string) {
-  await page.locator(`${keyStrip}[data-context="${context}"]`).waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+async function waitForTurn(page: Page, turn: 'working' | 'ready') {
+  await page.waitForFunction(({ workingStates, isWorkingExpected }) => {
+    const state = document.querySelector<HTMLElement>('.phone-terminal-bar')?.dataset.state;
+    return state !== undefined && workingStates.includes(state) === isWorkingExpected;
+  }, { workingStates: WORKING_STATES, isWorkingExpected: turn === 'working' }, { timeout: CONTEXT_TIMEOUT_MS });
+}
+
+async function toggleMoreSheet(page: Page, isOpen: boolean) {
+  await page.locator('.phone-key-more').click();
+  await page.locator('.phone-key-more-sheet').waitFor({ state: isOpen ? 'visible' : 'hidden' });
+}
+
+async function isMoreKeyLit(page: Page) {
+  return await page.locator('.phone-key-more').getAttribute('data-modifier-held') !== null;
 }
 
 async function rowKeyIds(page: Page) {
@@ -107,7 +119,7 @@ async function readShownGrid(page: Page): Promise<ShownGrid> {
   };
 }
 
-export async function modifierState(page: Page, slotId: string) {
+async function modifierState(page: Page, slotId: string) {
   const modifier = page.locator(`[data-key="${slotId}"]`).first();
   return { isPressed: await modifier.getAttribute('aria-pressed') === 'true', isLocked: await modifier.getAttribute('data-locked') !== null };
 }
@@ -115,20 +127,16 @@ export async function modifierState(page: Page, slotId: string) {
 export async function verifyKeyStripContexts(page: Page, typeCommand: (command: string) => Promise<void>, shotPrefix: string): Promise<string> {
   await verifyPhoneNoticesMoveNothing(page);
   await typeCommand('work');
-  await waitForContext(page, 'working');
-  assert.deepEqual(await rowKeyIds(page), ['esc', 'ctrl', 'shift-tab', 'left', 'up', 'down', 'right', 'enter'], 'a working agent leads with Esc, Ctrl and Shift+Tab');
+  await waitForTurn(page, 'working');
+  assert.deepEqual(await rowKeyIds(page), ROW_KEY_IDS, 'Ctrl, Tab and Shift+Tab stay off the row while the agent works');
   await assertRowFitsWithoutScroll(page);
 
   await typeCommand('stop');
-  await waitForContext(page, 'ready');
-  assert.deepEqual(await rowKeyIds(page), ['esc', 'ctrl', 'shift-tab', 'left', 'up', 'down', 'right', 'enter'], 'a ready agent leaves / and @ to the keyboard');
+  await waitForTurn(page, 'ready');
+  assert.deepEqual(await rowKeyIds(page), ROW_KEY_IDS, 'a ready agent shows the same row');
   await assertRowFitsWithoutScroll(page);
 
   await waitForSettledShownGrid(page);
-  await typeCommand('fullscreen');
-  await page.waitForTimeout(AGENT_ALTERNATE_SCREEN_GRACE_MS);
-  await waitForContext(page, 'ready');
-  await typeCommand('leave-fullscreen');
 
   await recordTerminalInputs(page);
   await typeCommand('');
@@ -144,30 +152,23 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   const upArrow = await centerOf(page, `${keyStrip} [data-key="up"]`);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [upArrow] });
   await page.waitForTimeout(HOLD_LONG_ENOUGH_TO_REPEAT_MS);
-  await page.evaluate(() => window.terminalDataSocket?.send(JSON.stringify({ type: 'input', data: '\rwork\r' })));
-  await waitForContext(page, 'working');
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const upArrowsAtRelease = (await sentInputs(page)).filter((input) => input === ARROW_UP_BYTES).length;
   assert.ok(upArrowsAtRelease > 1, 'holding an arrow repeats it');
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
   const upArrowsAfterRelease = (await sentInputs(page)).filter((input) => input === ARROW_UP_BYTES).length;
-  assert.ok(upArrowsAfterRelease <= upArrowsAtRelease, `the repeat stops when the row rebuilds under a held arrow (${upArrowsAtRelease} at release, ${upArrowsAfterRelease} a second later)`);
+  assert.ok(upArrowsAfterRelease <= upArrowsAtRelease, `the repeat stops when the finger lifts (${upArrowsAtRelease} at release, ${upArrowsAfterRelease} a second later)`);
   await typeCommand('');
-  await typeCommand('stop');
-  await waitForContext(page, 'ready');
 
   const terminalBoxesBeforeCard = await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS);
-  for (let promptIndex = PRIOR_WORK_PROMPTS_IN_KEY_STRIP_CASE; promptIndex < STAR_HINT_PROMPT_THRESHOLD; promptIndex += 1) {
-    await typeCommand('work');
-  }
-  await typeCommand('stop');
-  await waitForContext(page, 'ready');
-  await page.locator(starNotice).waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await showTipNotice(page);
   assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'showing the star request moves nothing on the phone Terminal screen');
   await assertElementsDoNotOverlap(page, starNotice, keyStrip, 'the star request stays clear of the phone key strip');
   await assertElementsDoNotOverlap(page, starNotice, '.phone-nav', 'the star request stays clear of the phone bottom nav');
 
-  const control = page.locator(`${keyStrip} [data-key="ctrl"]`);
+  const moreSheet = page.locator('.phone-key-more-sheet');
+  const control = moreSheet.locator('[data-key="ctrl"]');
+  await toggleMoreSheet(page, true);
   await control.click();
   assert.deepEqual(await modifierState(page, 'ctrl'), { isPressed: true, isLocked: false }, 'one tap holds Ctrl for the next key');
   await page.locator(`${keyStrip} [data-key="esc"]`).click();
@@ -177,12 +178,12 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   assert.deepEqual(await modifierState(page, 'ctrl'), { isPressed: true, isLocked: true }, 'a double tap locks Ctrl');
   await page.locator(`${keyStrip} [data-key="esc"]`).click();
   assert.deepEqual(await modifierState(page, 'ctrl'), { isPressed: true, isLocked: true }, 'a locked Ctrl survives a sent key');
+  assert.equal(await isMoreKeyLit(page), false, 'the open sheet shows the held Ctrl itself');
+  await toggleMoreSheet(page, false);
+  assert.equal(await isMoreKeyLit(page), true, 'More is lit while a held Ctrl is out of sight');
+  await toggleMoreSheet(page, true);
   await control.click();
   assert.deepEqual(await modifierState(page, 'ctrl'), { isPressed: false, isLocked: false }, 'a tap unlocks Ctrl');
-
-  const moreSheet = page.locator('.phone-key-more-sheet');
-  await page.locator('.phone-key-more').click();
-  await moreSheet.waitFor();
   await assertElementsDoNotOverlap(page, starNotice, '.phone-key-more-sheet', 'the star request stays clear of the phone More key sheet');
   await moreSheet.locator('[data-key="alt"]').click();
   assert.equal(await moreSheet.isVisible(), true, 'tapping Alt keeps the More sheet open');
@@ -196,21 +197,21 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   assert.deepEqual([gridBeforeShots.statusRows, gridBeforeShots.termRows], [gridBeforeShots.ptyRows, gridBeforeShots.ptyRows], `the agent's screen is painted at the current grid before the shots (${JSON.stringify(gridBeforeShots)})`);
   await shootHeldControlAndMoreSheet(page, shotPrefix);
 
-  return 'working and ready rows; an agent drawing its own alternate screen keeps the ready row; a swipe types no arrow; a held arrow repeats and stops after a rebuild; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released; the More sheet keeps Alt and closes on a key';
+  return 'one row for working and ready, without Ctrl, Tab or Shift+Tab; a swipe types no arrow; a held arrow repeats and stops on release; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released from the More sheet, with More lit while it is held out of sight; the More sheet keeps Alt and closes on a key';
 }
 
 async function shootHeldControlAndMoreSheet(page: Page, shotPrefix: string) {
-  const control = page.locator(`${keyStrip} [data-key="ctrl"]`);
+  const control = page.locator('.phone-key-more-sheet [data-key="ctrl"]');
+  await toggleMoreSheet(page, true);
   await control.click();
+  await toggleMoreSheet(page, false);
   await shootInEachTheme(page, `${shotPrefix}--ctrl-held`);
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  await toggleMoreSheet(page, true);
   await control.click();
   assert.deepEqual(await modifierState(page, 'ctrl'), { isPressed: false, isLocked: false }, 'a second tap after a pause releases a once-held Ctrl');
-  await page.locator('.phone-key-more').click();
-  await page.locator('.phone-key-more-sheet').waitFor();
   await shootInEachTheme(page, `${shotPrefix}--more-sheet`);
-  await page.locator('.phone-key-more').click();
-  await page.locator('.phone-key-more-sheet').waitFor({ state: 'hidden' });
+  await toggleMoreSheet(page, false);
 }
 
 async function shootInEachTheme(page: Page, shotPathPrefix: string) {
@@ -355,7 +356,8 @@ async function verifyCardFieldKeepsTyping(page: Page) {
   const typedAfterKeyboardKey = await readCardField(page);
   await page.locator(SECRET_FIELD_SELECTOR).focus();
   await recordTerminalInputs(page);
-  await page.locator(`${keyStrip} [data-key="ctrl"]`).tap();
+  await toggleMoreSheet(page, true);
+  await page.locator('.phone-key-more-sheet [data-key="ctrl"]').tap();
   const isFieldFocusedWithCtrlHeld = (await readCardField(page)).isFieldFocused;
   await page.locator(SECRET_FIELD_SELECTOR).focus();
   await page.keyboard.type('c');
@@ -369,7 +371,8 @@ async function verifyCardFieldKeepsTyping(page: Page) {
     chord: { value: `${SECRET_FIELD_MARKER}c`, sent: '', isFieldFocused: true },
   }, 'what is typed in a card field stays in it, and a tap on the card outside the terminal leaves the terminal unfocused');
   await page.waitForTimeout(PAST_DOUBLE_TAP_MS);
-  await page.locator(`${keyStrip} [data-key="ctrl"]`).tap();
+  await page.locator('.phone-key-more-sheet [data-key="ctrl"]').tap();
+  await toggleMoreSheet(page, false);
 }
 
 async function waitForShownOutcome(page: Page, hasOutcome: boolean): Promise<void> {
@@ -387,7 +390,7 @@ async function waitForShownOutcome(page: Page, hasOutcome: boolean): Promise<voi
 async function verifyTypingClearsOutcome(page: Page, typeCommand: (command: string) => Promise<void>): Promise<void> {
   await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
   await typeCommand('work');
-  await waitForContext(page, 'working');
+  await waitForTurn(page, 'working');
   await typeCommand('stop');
   await waitForShownOutcome(page, true);
   await typeCommand('');
@@ -397,7 +400,7 @@ async function verifyTypingClearsOutcome(page: Page, typeCommand: (command: stri
 
 export async function verifyTerminalTyping(page: Page, typeCommand: (command: string) => Promise<void>): Promise<string> {
   await typeCommand('stop');
-  await waitForContext(page, 'ready');
+  await waitForTurn(page, 'ready');
   await verifyTypingClearsOutcome(page, typeCommand);
   assert.equal(await page.locator('.phone-compose').count(), 0, 'the phone Terminal screen has no compose bar');
   await page.locator('.phone-key-more').click();
@@ -421,9 +424,12 @@ export async function verifyTerminalTyping(page: Page, typeCommand: (command: st
   assert.equal((await sentInputs(page)).join(''), 'u\x7fUniverse', 'a word typed before the keyboard closed is corrected as one word after it reopens');
 
   await recordTerminalInputs(page);
-  await page.locator(`${keyStrip} [data-key="ctrl"]`).click();
+  await toggleMoreSheet(page, true);
+  await page.locator('.phone-key-more-sheet [data-key="ctrl"]').click();
+  await toggleMoreSheet(page, false);
   await page.keyboard.type('c');
   assert.deepEqual(await sentInputs(page), ['\x03'], 'a held Ctrl turns a typed character into its control byte');
+  assert.equal(await isMoreKeyLit(page), false, 'More goes dark once the chord is sent');
 
   await recordTerminalInputs(page);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -448,13 +454,29 @@ export async function verifyTerminalTyping(page: Page, typeCommand: (command: st
   return 'no compose bar and no Raw key; the terminal asks for autocorrect, suggestions and sentence capitals; an accepted correction rewrites the word in the prompt; a held Ctrl sends its chord; Paste types into the terminal; Backspace and a tap keep the keyboard text field, so the keyboard does not start a new sentence';
 }
 
+async function waitForScreenBuffer(page: Page, bufferType: 'normal' | 'alternate') {
+  const sessionUis = await page.evaluateHandle(async () => {
+    const registryUrl = '/session-card/card-registry.ts';
+    const { sessionUIs } = await import(registryUrl) as { sessionUIs: Map<string, { card: HTMLElement; term?: { buffer: { active: { type: string } } } }> };
+    return sessionUIs;
+  });
+  await page.waitForFunction(({ sessionUis, bufferType }) => {
+    const shown = [...sessionUis.values()].find((ui) => ui.card.closest('.phone-card-slot') !== null);
+    return shown?.term?.buffer.active.type === bufferType;
+  }, { sessionUis, bufferType }, { timeout: CONTEXT_TIMEOUT_MS });
+}
+
 export async function verifyFullScreenAppRow(page: Page, typeCommand: (command: string) => Promise<void>): Promise<string> {
-  await waitForContext(page, 'ready');
+  await waitForTurn(page, 'ready');
   await focusTerminalTextarea(page);
   assert.deepEqual(await keyboardHintsOf(page), { autocorrect: 'on', autocapitalize: 'off', spellcheck: true }, 'a shell terminal keeps autocorrect and suggestions without sentence capitals');
   await typeCommand("printf '\\033[?1049h'");
-  await waitForContext(page, 'fullscreen');
-  assert.deepEqual(await rowKeyIds(page), ['esc', 'ctrl', 'tab', 'left', 'up', 'down', 'right', 'enter'], 'a full-screen app gets Tab');
+  await waitForScreenBuffer(page, 'alternate');
+  assert.deepEqual(await rowKeyIds(page), ROW_KEY_IDS, 'a full-screen app shows the same row');
+  await recordTerminalInputs(page);
+  await toggleMoreSheet(page, true);
+  await page.locator('.phone-key-more-sheet [data-key="tab"]').click();
+  assert.deepEqual(await sentInputs(page), ['\t'], 'Tab in the More sheet reaches the full-screen app');
   await focusTerminalTextarea(page);
   await page.keyboard.type('teh');
   await recordTerminalInputs(page);
@@ -470,8 +492,8 @@ export async function verifyFullScreenAppRow(page: Page, typeCommand: (command: 
   await page.keyboard.press('Control+U');
   await assertRowFitsWithoutScroll(page);
   await typeCommand("printf '\\033[?1049l'");
-  await waitForContext(page, 'ready');
-  return 'a shell terminal gets autocorrect without sentence capitals; a full-screen app gets Tab on a row that fits';
+  await waitForScreenBuffer(page, 'normal');
+  return 'a shell terminal gets autocorrect without sentence capitals; a full-screen app gets Tab from the More sheet under a row that fits';
 }
 
 const STILL_HOLD_MS = 400;

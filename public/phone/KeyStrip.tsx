@@ -1,7 +1,7 @@
 import { For, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { MobileKey, StickyModifierState, StripContext } from '../mobile-keys.ts';
-import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowStepsForDrag, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, STRIP_SLOTS_BY_CONTEXT } from '../mobile-keys.ts';
+import type { MobileKey, StickyModifierState } from '../mobile-keys.ts';
+import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowStepsForDrag, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, STRIP_SLOTS } from '../mobile-keys.ts';
 import { createLineIcon, KEYBOARD_ICON_PATH } from '../svg-dom.ts';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -16,7 +16,6 @@ type ModifierSlot = typeof CONTROL_SLOT | typeof ALT_SLOT;
 const MODIFIER_LABELS: Readonly<Record<ModifierSlot, string>> = { [CONTROL_SLOT]: 'Ctrl', [ALT_SLOT]: 'Alt' };
 
 type KeyStripState = {
-  context: StripContext;
   isMoreOpen: boolean;
   isKeyboardOpen: boolean;
   modifiers: Readonly<Record<ModifierSlot, StickyModifierState>>;
@@ -35,7 +34,6 @@ type KeyStripActions = {
 type KeyStripProps = {
   state: ReturnType<typeof createSyncedSignal<KeyStripState>>;
   actions: KeyStripActions;
-  repeatStops: Set<() => void>;
 };
 
 type PointerHandler = (event: PointerEvent) => void;
@@ -116,11 +114,7 @@ function createArrowDrag(sendWithModifiers: (bytes: string | null) => void): { o
 
 function RepeatingKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps }): JSX.Element {
   const hold = createHoldToRepeat(() => { props.strip.actions.sendWithModifiers(mobileKeyBytes(props.mobileKey.id)); });
-  props.strip.repeatStops.add(hold.stop);
-  onCleanup(() => {
-    hold.stop();
-    props.strip.repeatStops.delete(hold.stop);
-  });
+  onCleanup(hold.stop);
   return (
     <Pressable
       class={props.mobileKey.isArrow ? 'phone-key phone-key-arrow' : 'phone-key'}
@@ -201,8 +195,7 @@ function SlotKeys(props: { slotId: string; strip: KeyStripProps; onPressKey: (ke
 function KeyStrip(props: KeyStripProps): JSX.Element {
   let filePicker: HTMLInputElement | undefined;
   const stripState = () => props.state.read();
-  const rowSlots = () => STRIP_SLOTS_BY_CONTEXT[stripState().context];
-  const sheetSlots = () => MORE_SHEET_SLOTS.filter((slotId) => !rowSlots().includes(slotId));
+  const isModifierHeldOutOfSight = () => !stripState().isMoreOpen && Object.values(stripState().modifiers).some((modifier) => modifier !== 'off');
 
   function pressRowKey(key: Readonly<MobileKey>): void {
     if (isUploadKey(key)) {
@@ -227,16 +220,17 @@ function KeyStrip(props: KeyStripProps): JSX.Element {
   return (
     <>
       <div class="phone-key-more-sheet" id={MORE_SHEET_ID} role="toolbar" aria-label="More terminal keys" hidden={!stripState().isMoreOpen}>
-        <For each={sheetSlots()}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressSheetKey} />}</For>
+        <For each={MORE_SHEET_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressSheetKey} />}</For>
       </div>
-      <div class="phone-key-strip" role="toolbar" aria-label="Terminal keys" data-context={stripState().context}>
-        <For each={rowSlots()}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />}</For>
+      <div class="phone-key-strip" role="toolbar" aria-label="Terminal keys">
+        <For each={STRIP_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />}</For>
         <Pressable
           class="phone-key phone-key-more"
           text="More"
           aria-label="More keys"
           aria-expanded={stripState().isMoreOpen ? 'true' : 'false'}
           aria-controls={MORE_SHEET_ID}
+          data-modifier-held={isModifierHeldOutOfSight() ? '' : undefined}
           onPointerDown={keepTerminalFocus}
           onClick={() => { props.actions.setMoreOpen(!props.state.peek().isMoreOpen); }}
         />

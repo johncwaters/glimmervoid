@@ -1,5 +1,5 @@
 import type { MobileKey, TerminalTextAction } from '../mobile-keys.ts';
-import type { StickyModifierEvent, StripContext } from '../mobile-keys.ts';
+import type { StickyModifierEvent } from '../mobile-keys.ts';
 import { ALT_SLOT, CONTROL_SLOT, isClipboardKey, terminalTextActionOf, mobileKeyBytes, nextStickyModifierState } from '../mobile-keys.ts';
 import { uploadFileToSession } from '../session-upload.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -42,13 +42,11 @@ function applyModifiers(bytes: string, { isControlHeld, isAltHeld }: { isControl
 
 export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggleKeyboard, pasteText, runTextAction }: MobileKeyStripOptions) {
   const strip = createSyncedSignal<KeyStripState>({
-    context: 'ready',
     isMoreOpen: false,
     isKeyboardOpen: false,
     modifiers: { [CONTROL_SLOT]: 'off', [ALT_SLOT]: 'off' },
     isUploading: false,
   });
-  const repeatStops = new Set<() => void>();
   const lastTapAtMsBySlot: Record<ModifierSlot, number> = { [CONTROL_SLOT]: 0, [ALT_SLOT]: 0 };
 
   function isHeld(slot: ModifierSlot) {
@@ -116,15 +114,8 @@ export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggle
     strip.update((state) => ({ ...state, isKeyboardOpen: isOpen }));
   }
 
-  function setContext(context: StripContext) {
-    if (strip.peek().context === context) return;
-    for (const stopKeyRepeat of repeatStops) stopKeyRepeat();
-    strip.update((state) => ({ ...state, context }));
-  }
-
   const container = mountKeyStrip({
     state: strip,
-    repeatStops,
     actions: {
       sendWithModifiers,
       pressKey,
@@ -135,7 +126,7 @@ export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggle
     },
   });
 
-  return { element: container, takeModifiedCharacter, setKeyboardOpen, setContext };
+  return { element: container, takeModifiedCharacter, setKeyboardOpen };
 }
 
 const PASTE_PERMISSION_TEXT = 'Paste needs clipboard permission.';

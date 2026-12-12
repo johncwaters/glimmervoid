@@ -163,7 +163,8 @@ html[data-layout="phone"] .session-row-item:has(> .session-row.focused) { outlin
 .phone-key-more-sheet[hidden] { display: none; }
 .phone-key-more-sheet .phone-key { flex: 0 0 auto; padding: 0 10px; }
 .phone-key[data-locked] { border-width: 2px; }
-.phone-key[aria-pressed="true"] {
+.phone-key[aria-pressed="true"],
+.phone-key[data-modifier-held] {
   color: var(--accent);
   border-color: var(--accent);
   background: color-mix(in oklab, var(--accent) 14%, transparent);

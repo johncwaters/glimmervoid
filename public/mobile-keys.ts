@@ -45,32 +45,9 @@ export const ARROWS_SLOT = 'arrows';
 export const CONTROL_SLOT = 'ctrl';
 export const ALT_SLOT = 'alt';
 
-export type StripContext = 'asking' | 'working' | 'ready' | 'fullscreen';
-
-export const STRIP_SLOTS_BY_CONTEXT: Readonly<Record<StripContext, readonly string[]>> = Object.freeze({
-  asking: Object.freeze(['esc', ARROWS_SLOT, 'enter']),
-  working: Object.freeze(['esc', CONTROL_SLOT, 'shift-tab', ARROWS_SLOT, 'enter']),
-  ready: Object.freeze(['esc', CONTROL_SLOT, 'shift-tab', ARROWS_SLOT, 'enter']),
-  fullscreen: Object.freeze(['esc', CONTROL_SLOT, 'tab', ARROWS_SLOT, 'enter']),
-});
+export const STRIP_SLOTS: readonly string[] = Object.freeze(['esc', ARROWS_SLOT, 'enter']);
 
 export const MORE_SHEET_SLOTS: readonly string[] = Object.freeze([ALT_SLOT, CONTROL_SLOT, 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'attach', 'select', 'copy-screen', 'copy-output']);
-
-const WORKING_STATES: ReadonlySet<string> = new Set(['INITIALIZING', 'STARTING', 'RUNNING']);
-
-interface StripContextInputs {
-  pendingPromptKind: string | null | undefined;
-  state: string | null | undefined;
-  bufferType: string | null | undefined;
-  agentDrawsAlternateScreen: boolean;
-}
-
-export function decideStripContext({ pendingPromptKind, state, bufferType, agentDrawsAlternateScreen }: StripContextInputs): StripContext {
-  if (pendingPromptKind) return 'asking';
-  if (bufferType === 'alternate' && !agentDrawsAlternateScreen) return 'fullscreen';
-  if (state && WORKING_STATES.has(state)) return 'working';
-  return 'ready';
-}
 
 export type StickyModifierState = 'off' | 'once' | 'locked';
 export type StickyModifierEvent = 'tap' | 'double-tap' | 'key-sent';

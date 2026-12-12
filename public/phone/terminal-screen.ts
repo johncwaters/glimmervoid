@@ -16,7 +16,6 @@ import { createSessionPageButtons } from '../page-registry.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import { resetClockText } from '../usage-limit-text.ts';
-import { decideStripContext } from '../mobile-keys.ts';
 import type { TerminalTextAction } from '../mobile-keys.ts';
 import { createMobileKeyStrip } from './mobile-key-strip.ts';
 import { mountTerminalScreen } from './TerminalScreen.tsx';
@@ -25,7 +24,7 @@ import type { TerminalChromeState } from './TerminalScreen.tsx';
 export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null, keyStatusText: '' });
   const setKeyStatusText = (text: string) => { chrome.update((current) => ({ ...current, keyStatusText: text })); };
-  const { element: keyStrip, takeModifiedCharacter, setKeyboardOpen, setContext: setStripContext } = createMobileKeyStrip({
+  const { element: keyStrip, takeModifiedCharacter, setKeyboardOpen } = createMobileKeyStrip({
     send: sendToShownTerminal,
     getSessionId: () => shownId,
     reportProblem: setKeyStatusText,
@@ -49,8 +48,6 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   let adoptedActions: HTMLDivElement | null = null;
   let adoptedTags: HTMLDivElement | null = null;
   let fieldBorrowerUi: SessionUi | null = null;
-  let bufferChangeSubscription: { dispose: () => void } | null = null;
-  let bufferWatchedTerminal: SessionUi['term'] | null = null;
 
   function sendToShownTerminal(data: string | null | undefined) {
     const ui = shownId ? sessionUIs.get(shownId) : null;
@@ -177,8 +174,6 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
       return;
     }
     const state = ui.currentState || STATES.DORMANT;
-    watchBufferOf(ui.term);
-    setStripContext(decideStripContext({ pendingPromptKind: ui.pendingPromptKind, state, bufferType: ui.term?.buffer.active.type, agentDrawsAlternateScreen: ui.agentDrawsAlternateScreen === true }));
     chrome.update((current) => ({
       ...current,
       shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs) : null },
@@ -188,21 +183,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     titleField.show(ui.taskTitle, sessionName ?? '');
   }
 
-  function stopWatchingBuffer() {
-    bufferChangeSubscription?.dispose();
-    bufferChangeSubscription = null;
-    bufferWatchedTerminal = null;
-  }
-
-  function watchBufferOf(terminal: SessionUi['term'] | null | undefined) {
-    if (!terminal || terminal === bufferWatchedTerminal) return;
-    stopWatchingBuffer();
-    bufferWatchedTerminal = terminal;
-    bufferChangeSubscription = terminal.buffer.onBufferChange(() => paint());
-  }
-
   function releaseBorrowedChrome() {
-    stopWatchingBuffer();
     fieldBorrowerUi?.menu.close();
     nameField.commit();
     titleField.save();

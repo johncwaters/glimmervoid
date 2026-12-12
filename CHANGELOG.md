@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Ctrl, Tab and Shift+Tab moved to More on the phone key row.** The row above the phone keyboard now always shows Esc, the arrows and Enter, so each key is wider. Tap More for Ctrl, Tab and Shift+Tab. While Ctrl or Alt is held with the menu closed, More lights up.
 - **Add session no longer shows pack launchers that run on a schedule.** A scheduled launcher starts by itself, so it now appears only in its pack's details on the Packs tab, and its scheduled runs are unchanged. If its project matches nothing on this machine, the Packs tab warns you. Launchers without a schedule keep their button.
 - **Display is on the phone.** The phone's bottom bar now has a Display button where Boards was. It shows what the agent of the session you last opened is showing you: numbers, charts, pictures, or a draft to edit. Boards moved to the More menu.
 

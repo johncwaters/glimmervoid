@@ -76,7 +76,7 @@ const LAN_DEVICE_STEPS = [
   'Open the URL in iOS Safari and in Android Chrome; with a cable, inspect each from Safari Web Inspector or chrome://inspect.',
   'Add to Home Screen, open it from the icon, and confirm it runs without the browser bar and clear of the notch.',
   'On the Terminal screen, tap the terminal and type with suggestions and dictation; accept an autocorrect and the word changes in the agent prompt.',
-  'Tap Ctrl then c on the terminal keyboard; the agent gets Ctrl+C.',
+  'Tap More, then Ctrl, then c on the terminal keyboard; the agent gets Ctrl+C.',
   'Hold an arrow key; it repeats and stops on release. Every key row fits the screen without scrolling sideways.',
   'In the shell session, typing gets no automatic capital; run vim or less and the keys go to the app.',
   'Rotate the phone and open and close the keyboard; the terminal refits each time.',

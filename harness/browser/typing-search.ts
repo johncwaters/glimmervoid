@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import type { Page } from 'playwright-core';
 import { seededRandom } from '../load-cost/whiteboard-board-generator.ts';
-import { focusTerminalTextarea, keyboardTextOf, modifierState, recordTerminalInputs, sentInputs, terminalTextarea } from './key-strip.ts';
+import { focusTerminalTextarea, keyboardTextOf, recordTerminalInputs, sentInputs, terminalTextarea } from './key-strip.ts';
 import { checkStep, describeAction, deviceReplaysFromLog, EMPTY_LINE, generateAction, graphemesOf, OUT_OF_BAND_PREFIX, rebuildLine, shrinkActions } from './typing-search-core.ts';
 import type { AgentCommand, FieldWrite, KeydownStamp, OracleFailure, SearchAction, StepObservation } from './typing-search-core.ts';
 
@@ -211,17 +211,8 @@ async function performStep(page: Page, action: SearchAction): Promise<StepObserv
   };
 }
 
-async function releaseCtrl(page: Page) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (await page.locator('[data-key="ctrl"]').count() === 0) return;
-    if (!(await modifierState(page, 'ctrl')).isPressed) return;
-    await page.locator('[data-key="ctrl"]').first().click({ timeout: ACTION_TIMEOUT_MS });
-  }
-}
-
 async function resetToEmptyLine(page: Page) {
   for (const command of ['leave-fullscreen', 'mouse-off', 'focus-off'] as const) await sendToAgent(page, command);
-  await releaseCtrl(page);
   await focusTerminalTextarea(page);
   await page.keyboard.press('Enter');
   await settle(page, AGENT_REPLY_SETTLE_MS);
