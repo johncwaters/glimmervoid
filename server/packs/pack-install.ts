@@ -7,7 +7,7 @@ import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { writeTextAtomic } from '../json-file.ts';
 import { checkPack, packCheckHasProblem, packReportText } from './pack-check.ts';
-import { PACKS_DIR_NAME, pathExists, readPackDir } from './pack-files.ts';
+import { PACKS_DIR_NAME, packFilesFingerprint, pathExists, readPackDir } from './pack-files.ts';
 
 export const PACKS_INSTALLED_FILE_NAME = 'packs-installed.json';
 const PACK_STAGING_DIR_NAME = 'pack-staging';
@@ -54,10 +54,8 @@ async function writeLedger(homeDir: string, fingerprintsByName: FingerprintsByNa
   await writeTextAtomic(installedLedgerPath(homeDir), `${JSON.stringify(ledger, null, 2)}\n`, { mkdir: true });
 }
 
-async function isInstalledCopy(targetDir: string, recordedFingerprint: string | undefined, env: NodeJS.ProcessEnv): Promise<boolean> {
-  if (recordedFingerprint === undefined) return false;
-  const read = await readPackDir(targetDir, env);
-  return read.ok && read.pack.fingerprint === recordedFingerprint;
+export async function isInstalledCopy(targetDir: string, recordedFingerprint: string | undefined): Promise<boolean> {
+  return recordedFingerprint !== undefined && await packFilesFingerprint(targetDir) === recordedFingerprint;
 }
 
 async function stageCopy(stagingDir: string, filesByPath: ReadonlyMap<string, Buffer>): Promise<void> {
@@ -97,7 +95,7 @@ async function installNow(sourceDir: string, deps: PackInstallDeps): Promise<Pac
   if (clashingRow) return { ok: false, error: `Another pack named '${packName}' is loaded from ${clashingRow.dir}; rename this pack or ask the operator to remove that one` };
   const ledger = await readLedger(deps.homeDir);
   if (!ledger.ok) return { ok: false, error: `Not installed: ${ledger.error}` };
-  const isOwnCopy = await isInstalledCopy(targetDir, ledger.fingerprintsByName[packName], deps.env);
+  const isOwnCopy = await isInstalledCopy(targetDir, ledger.fingerprintsByName[packName]);
   if (await pathExists(targetDir) && !isOwnCopy) return { ok: false, error: `${targetDir} was placed or changed by hand, so install leaves it alone; rename this pack or ask the operator to remove that folder` };
   const stagingDir = path.join(deps.homeDir, PACK_STAGING_DIR_NAME, `${packName}-${crypto.randomUUID()}`);
   try {
@@ -112,7 +110,7 @@ async function installNow(sourceDir: string, deps: PackInstallDeps): Promise<Pac
   }
 }
 
-async function removeNow(packName: string, homeDir: string, env: NodeJS.ProcessEnv): Promise<PackRemoveOutcome> {
+async function removeNow(packName: string, homeDir: string): Promise<PackRemoveOutcome> {
   const ledger = await readLedger(homeDir);
   if (!ledger.ok) return { ok: false, error: `Not removed: ${ledger.error}` };
   const targetDir = path.join(homeDir, PACKS_DIR_NAME, packName);
@@ -125,7 +123,7 @@ async function removeNow(packName: string, homeDir: string, env: NodeJS.ProcessE
       await writeLedger(homeDir, remainingFingerprints);
       return { ok: false, error: `${targetDir} is already gone` };
     }
-    if (!await isInstalledCopy(targetDir, recordedFingerprint, env)) {
+    if (!await isInstalledCopy(targetDir, recordedFingerprint)) {
       await writeLedger(homeDir, remainingFingerprints);
       return { ok: false, error: notInstalled };
     }
@@ -145,9 +143,9 @@ async function removeHandPlacedNow(packDir: string, homeDir: string, env: NodeJS
   const ledger = await readLedger(homeDir);
   if (!ledger.ok) return { ok: false, error: `Not removed: ${ledger.error}` };
   const recordedFingerprint = ledger.fingerprintsByName[folderName];
+  if (await isInstalledCopy(targetDir, recordedFingerprint)) return { ok: false, error: `Glimmervoid installed ${folderName}; remove it from its pack source instead` };
   const read = recordedFingerprint === undefined ? null : await readPackDir(targetDir, env);
   if (read !== null && !read.ok) return { ok: false, error: `Glimmervoid installed ${folderName} and its folder could not be read, so it is left alone: ${read.errors.join('; ')}` };
-  if (read?.ok && read.pack.fingerprint === recordedFingerprint) return { ok: false, error: `Glimmervoid installed ${folderName}; remove it from its pack source instead` };
   try {
     await fs.promises.rm(targetDir, { recursive: true, force: true });
     return { ok: true, dir: targetDir };
@@ -169,6 +167,6 @@ export function installPack(sourceDir: string, deps: PackInstallDeps): Promise<P
   return serialized(() => installNow(sourceDir, deps));
 }
 
-export function removeInstalledPack(packName: string, homeDir: string, env: NodeJS.ProcessEnv): Promise<PackRemoveOutcome> {
-  return serialized(() => removeNow(packName, homeDir, env));
+export function removeInstalledPack(packName: string, homeDir: string): Promise<PackRemoveOutcome> {
+  return serialized(() => removeNow(packName, homeDir));
 }

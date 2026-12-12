@@ -439,7 +439,6 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
   const neverConvertedViolations = findNeverConvertedTsxViolations([
     'public/arena/ArenaPanel.tsx',
     'public/radar/RadarPanel.tsx',
-    'public/community/CommunityPanel.tsx',
     'public/github/TeamReviewPanel.tsx',
     'public/doc-editor/DocEditor.tsx',
     'public/github/team-review/SubPanel.tsx',
@@ -464,7 +463,7 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/whiteboard/BoardsView.tsx',
     'public/chat/Composer.tsx',
   ]);
-  assert.equal(neverConvertedViolations.length, 22, `expected 22 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
+  assert.equal(neverConvertedViolations.length, 21, `expected 21 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
   assert.equal(
     neverConvertedViolations.filter((entry) => entry.includes('StudioCard.tsx') || entry.includes('MyPrsPanel.tsx') || entry.includes('BoardsView.tsx') || entry.includes('Composer.tsx')).length,
     0,

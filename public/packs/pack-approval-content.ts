@@ -4,7 +4,7 @@ import { packVaultName } from '#shared/contracts/secrets.ts';
 import { ACT_GRANT_TEXT_BY_ACT, WORKER_ACCESS_TEXT, packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
-import { COMMUNITY_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
+import { TERMINAL_ICON_PATH } from '../svg-dom.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { openFirstPackPanel } from './pack-views.ts';
 import { mountPackApproval } from './PackApproval.tsx';
@@ -24,7 +24,6 @@ const PANEL_GLYPH_PATH = 'M2.5 3.5h11v9h-11z M2.5 6h11 M6 6v6.5';
 export function kindGlyphPath(kinds: readonly string[]): string {
   if (kinds.includes('Panel')) return PANEL_GLYPH_PATH;
   if (kinds.some((kind) => kind.endsWith('theme') || kind.endsWith('themes'))) return THEME_GLYPH_PATH;
-  if (kinds.includes('Community sources')) return COMMUNITY_ICON_PATH;
   return TERMINAL_ICON_PATH;
 }
 
@@ -84,7 +83,6 @@ async function dismiss(row: PackRow, close: () => void): Promise<void> {
 
 function commandsText(row: PackRow): string | null {
   const commandLines = [
-    ...(row.community?.sources ?? []).map((source) => `${source.label} source: ${source.command.join(' ')}`),
     ...(row.engine === null ? [] : [`Engine: ${row.engine.command.join(' ')}`]),
     ...row.jobs.map((job) => `Job ${job.label}: ${job.command.join(' ')}`),
     ...row.hooks.map((hook) => `Hook ${hook.id}: ${hook.command.join(' ')}`),
@@ -174,7 +172,7 @@ function packApprovalViewOf(packName: string): PackApprovalView | null {
   return {
     row,
     title: row.version === null ? row.name : `${row.name} v${row.version}`,
-    glyphPath: kindGlyphPath(packKindLabels({ ...row, communitySources: row.community?.sources ?? [] })),
+    glyphPath: kindGlyphPath(packKindLabels(row)),
     stateLabel: isOffHere ? 'Off here' : STATE_LABELS[row.state],
     stateTone: isOffHere ? 'warning' : STATE_TONES[row.state],
     isApproved: row.state === 'approved',

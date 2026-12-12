@@ -33,7 +33,6 @@ import { TASK_TITLE_LANE_TOOLS, createTaskTitleRefiner } from '../task-title-ref
 import { createLaneSpawn } from '../lanes/lane-spawn.ts';
 import { createSessionReviewWiring } from '../review/session-review-wiring.ts';
 import { createRadarWiring } from '../radar/radar-wiring.ts';
-import { createCommunityWiring } from '../community/community-wiring.ts';
 import { createMemoryAdmission, createSpawnGate } from '../spawn-gate.ts';
 import { readMemoryHeadroom } from '../memory-probe.ts';
 import { memoryReserveBytes } from '../core/memory-admission-core.ts';
@@ -63,7 +62,6 @@ import { NO_COMMAND_SETTINGS, createPackJobRunner } from '../packs/pack-command.
 import { createPackWorkerRunner, createPackWorkerSpawn, researchWorkerBlocker } from '../packs/pack-worker.ts';
 import { decideTelegramNotification } from '../../notifications/channels/telegram.ts';
 import { sendTelegramMessage } from '../telegram-transport.ts';
-import { readTelegramTarget } from '../community/core/community-core.ts';
 import { createPackEngines } from '../packs/pack-engine.ts';
 import { packCommandRef } from '../packs/core/pack-core.ts';
 import { packEntryOwner } from '../github/core/pr-flows-core.ts';
@@ -226,12 +224,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     telemetry: laneTelemetry,
     accountHomeFor: laneAccountHomeFor(() => configStore.config, 'radar'),
   });
-  const community = createCommunityWiring({
-    config, githubAppGrants, broadcast: broadcastControl, homeDir: glimmervoidHomeDir(), log: logger,
-    controlClientCount: viewerControlClientCount,
-    spawnDependencies: { investigationSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, accountHomeFor: laneAccountHomeFor(() => configStore.config, 'community') },
-    packs: { packsInUse: () => packStore.packsInUse(), commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef) },
-  });
   const providerStatus = createProviderStatus({ log: logger, onChange: () => broadcastPacksIfChanged() });
   const githubStatus = createGithubStatus({ providerStatus });
   const githubClock = createGithubClock({ baseIntervalMs: GITHUB_CLOCK_INTERVAL_MINUTES * 60000, log: logger, githubStatus });
@@ -330,7 +322,8 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const notifyFromPack = (packName: string, text: string) => {
     const message = `${packName}: ${text}`;
     broadcastControl({ type: 'notify', session: `pack:${packName}`, category: 'packs', message, escalationCount: 0 });
-    const { botToken, chatId } = readTelegramTarget(configStore.config);
+    const botToken = String(configStore.config.telegram?.botToken ?? '');
+    const chatId = String(configStore.config.telegram?.chatId ?? '');
     if (decideTelegramNotification({ botToken, chatId, connectionCount: viewerControlClientCount() }).send) void sendTelegramMessage({ botToken, chatId, text: message, tag: 'packs' });
   };
   const packEngines = createPackEngines({
@@ -511,7 +504,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
   const fixedLaneEntries = {
     'branch-gc': branchGc,
     posthog,
-    community,
     'team-review': teamReview,
     'my-prs': myPrs,
     workflows,
@@ -531,7 +523,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     const startSteps = [
       () => branchGc.start(),
       () => posthog.startPoller(),
-      () => community.startPoller(),
       () => teamReview.startPoller(),
       () => myPrs.startPoller(),
       () => {
@@ -569,7 +560,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     const restartSteps = [
       () => branchGc.restartIfConfigChanged(),
       () => posthog.restartIfConfigChanged(),
-      () => community.restartIfConfigChanged(),
       () => teamReview.restartIfConfigChanged(),
       () => myPrs.restartIfConfigChanged(),
       () => workflows.restartIfConfigChanged(),
@@ -614,7 +604,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     packData,
     packLaunchers,
     packEngines,
-    community,
     workflows,
     startRuntimeLanes,
     attachSessionPrLink: (session: Session) => sessionPrLink.attachSession(session),

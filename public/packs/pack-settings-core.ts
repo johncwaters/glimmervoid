@@ -38,10 +38,7 @@ export function isReadOnly(setting: SettingRow, view: PackSettingsView | null): 
 }
 
 function waitingSourcesText(row: PackRow, missingKeys: readonly string[]): string[] {
-  const waitingCommands = [
-    ...(row.community?.sources ?? []).map(({ id, label }) => ({ label, commandRef: `community-source:${id}` })),
-    ...row.jobs.map(({ id, label }) => ({ label, commandRef: `job:${id}` })),
-  ];
+  const waitingCommands = row.jobs.map(({ id, label }) => ({ label, commandRef: `job:${id}` }));
   return waitingCommands.flatMap(({ label, commandRef }) => {
     const waitingFor = row.settings.filter((setting) => missingKeys.includes(setting.key) && settingReachesCommand(setting, commandRef)).map((setting) => setting.label);
     return waitingFor.length === 0 ? [] : [`${label} waits for ${waitingFor.join(', ')}`];

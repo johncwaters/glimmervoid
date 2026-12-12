@@ -20,7 +20,7 @@ import { STATE_RATCHETS_RELATIVE_PATH, readCommittedStateRatchets } from '../scr
 import type { StateRatchetData } from '../scripts/state-inventory.ts';
 
 const committedRatchets = readCommittedStateRatchets();
-const FROZEN_TYPE = 'community-action';
+const FROZEN_TYPE = 'radar-issue-action';
 const SAMPLE_PENDING_TYPE = committedRatchets.legacyMutatingActions.frozen.find((entry) => entry !== FROZEN_TYPE) as Parameters<typeof renderActionTemplate>[0];
 const SAMPLE_PENDING_COLLECTION = committedRatchets.legacyCollections.frozen[0] as Parameters<typeof renderCollectionTemplate>[0];
 const UNSENT_TYPE = committedRatchets.legacyMutatingActions.unsent[0] ?? '';

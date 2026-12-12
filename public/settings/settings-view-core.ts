@@ -60,7 +60,7 @@ const SETTINGS_NAVIGATION_GROUPS = [
   { heading: '', sectionIds: ['machine-home'] },
   { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-shortcuts', 'browser-status-key'] },
   { heading: 'Agents', sectionIds: ['machine-sessions', 'machine-accounts', 'machine-github', 'machine-hooks', 'machine-packs'] },
-  { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-team-review', 'lanes-posthog', 'lanes-community'] },
+  { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-team-review', 'lanes-posthog'] },
   { heading: 'Privacy and security', sectionIds: ['machine-safety', 'machine-vault', 'machine-privacy'] },
   { heading: 'System', sectionIds: ['machine-usage', 'machine-updates', 'machine-server', 'browser-about'] },
 ] as const;

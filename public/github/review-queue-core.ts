@@ -1,6 +1,5 @@
 import type { z } from 'zod';
 import type { ReviewQueueAction, ReviewQueueGroupId, ReviewQueueItem } from '#shared/contracts/reviews.ts';
-import type { CommunityStateEntry } from '#shared/contracts/community.ts';
 import type { MyPr, MyPrStage } from '#shared/contracts/my-prs.ts';
 import type { InFlightReview, QueuedReview, ReviewDraft, TeamReviewAction } from '#shared/contracts/team-review.ts';
 import { attentionSignature } from '../attention-ack-core.ts';
@@ -19,15 +18,7 @@ type QueueAction = z.infer<typeof ReviewQueueAction>;
 
 export type QueueItem = z.infer<typeof ReviewQueueItem>;
 
-export type CommunityQueueItem = { source: 'community'; key: string; entry: CommunityStateEntry; attention: AttentionKind | null };
-
-interface KeyedQueueItem { key: string; attention: AttentionKind | null }
-
-export interface QueueGroup<Item extends KeyedQueueItem = QueueItem, GroupId extends string = QueueGroupId> { id: GroupId; title: string; items: Item[] }
-
-type CommunityGroupId = 'turn' | 'working' | 'aside';
-
-export type CommunityQueueGroup = QueueGroup<CommunityQueueItem, CommunityGroupId>;
+export interface QueueGroup<GroupId extends DisplayGroupId = QueueGroupId> { id: GroupId; title: string; items: QueueItem[] }
 
 interface QueueStateRow { state: string; group: QueueGroupId; kind: AttentionKind | null; action: QueueAction | null }
 
@@ -62,8 +53,8 @@ type QueueState = typeof QUEUE_STATE_ORDER[number]['state'];
 
 const QUEUE_STATE_ROWS: ReadonlyMap<QueueState, QueueStateRow & { rank: number }> = new Map(QUEUE_STATE_ORDER.map((row, rank) => [row.state, { ...row, rank }]));
 
-const GROUP_TITLES: Readonly<Record<QueueGroupId | CommunityGroupId, string>> = {
-  turn: 'Your turn', working: 'Agent working', queued: 'Queued', waiting: 'Waiting on others', merged: 'Merged', parked: 'Parked', aside: 'Set aside',
+const GROUP_TITLES: Readonly<Record<QueueGroupId, string>> = {
+  turn: 'Your turn', working: 'Agent working', queued: 'Queued', waiting: 'Waiting on others', merged: 'Merged', parked: 'Parked',
 };
 
 const GROUP_ORDER: readonly QueueGroupId[] = ['turn', 'working', 'queued', 'waiting', 'merged', 'parked'];
@@ -74,7 +65,7 @@ const BOARD_COLUMN_ORDER: readonly DisplayGroupId[] = ['queued', 'working', 'tur
 
 const DISPLAY_GROUP_TITLES: Readonly<Record<DisplayGroupId, string>> = { ...GROUP_TITLES, turn: 'Ready', now: 'Reviewing now' };
 
-export type DisplayGroup = QueueGroup<QueueItem, DisplayGroupId>;
+export type DisplayGroup = QueueGroup<DisplayGroupId>;
 
 export function boardColumns(groups: readonly DisplayGroup[]): DisplayGroup[] {
   return BOARD_COLUMN_ORDER.map((id) => groups.find((group) => group.id === id) ?? { id, title: DISPLAY_GROUP_TITLES[id], items: [] });
@@ -289,56 +280,16 @@ export function buildReviewQueue(sections: TeamReviewSections, myPrs: readonly M
   return GROUP_ORDER.map((id) => ({ id, title: GROUP_TITLES[id], items: (itemsByGroup.get(id) ?? []).toSorted(compareStatedItems).map((stated) => stated.item) }));
 }
 
-const COMMUNITY_GROUP_ORDER: readonly CommunityGroupId[] = ['turn', 'working', 'aside'];
-
-interface CommunityStateRow { group: CommunityGroupId; kind: AttentionKind | null }
-
-const COMMUNITY_STATE_ORDER = [
-  { state: 'error', group: 'turn', kind: 'failed' },
-  { state: 'ready-HIGH', group: 'turn', kind: 'finished' },
-  { state: 'ready-MEDIUM', group: 'turn', kind: 'finished' },
-  { state: 'ready-LOW', group: 'turn', kind: 'finished' },
-  { state: 'ready', group: 'turn', kind: 'finished' },
-  { state: 'running', group: 'working', kind: null },
-  { state: 'queued', group: 'working', kind: null },
-  { state: 'aside', group: 'aside', kind: null },
-] as const satisfies readonly (CommunityStateRow & { state: string })[];
-
-const COMMUNITY_STATE_ROWS: ReadonlyMap<string, CommunityStateRow & { rank: number }> = new Map(COMMUNITY_STATE_ORDER.map((row, rank) => [row.state, { ...row, rank }]));
-
-function communityState(entry: CommunityStateEntry): string {
-  if (entry.status === 'ready' && entry.verdict) return `ready-${entry.verdict}`;
-  return entry.status;
-}
-
-function askedAtMs(entry: CommunityStateEntry): number {
-  const createdAtMs = Date.parse(entry.item.createdAt);
-  return Number.isNaN(createdAtMs) ? Number.POSITIVE_INFINITY : createdAtMs;
-}
-
-export function buildCommunityQueue(entries: readonly CommunityStateEntry[]): CommunityQueueGroup[] {
-  const stated = entries.flatMap((entry) => {
-    const row = COMMUNITY_STATE_ROWS.get(communityState(entry));
-    if (!row) return [];
-    return [{ row, askedAtMs: askedAtMs(entry), item: { source: 'community', key: entry.item.key, entry, attention: row.kind } satisfies CommunityQueueItem }];
-  }).toSorted((first, second) => first.row.rank - second.row.rank || first.askedAtMs - second.askedAtMs);
-  return COMMUNITY_GROUP_ORDER.map((id) => ({ id, title: GROUP_TITLES[id], items: stated.filter((entry) => entry.row.group === id).map((entry) => entry.item) }));
-}
-
-export function communityActivityEntry(item: CommunityQueueItem): string {
-  return `${item.key}@${item.entry.status}:${item.entry.finishedAt ?? ''}`;
-}
-
-export function turnItems<Item extends KeyedQueueItem>(groups: readonly QueueGroup<Item, string>[]): Item[] {
+export function turnItems(groups: readonly QueueGroup<DisplayGroupId>[]): QueueItem[] {
   return groups.find((group) => group.id === 'turn')?.items ?? [];
 }
 
-export function queueItemByKey<Item extends KeyedQueueItem>(groups: readonly QueueGroup<Item, string>[], key: string | null): Item | null {
+export function queueItemByKey(groups: readonly QueueGroup<DisplayGroupId>[], key: string | null): QueueItem | null {
   if (!key) return null;
   return groups.flatMap((group) => group.items).find((item) => item.key === key) ?? null;
 }
 
-export function chooseQueueSelection<Item extends KeyedQueueItem>(visibleGroups: readonly QueueGroup<Item, string>[], selectedKey: string | null, heldKeys: ReadonlySet<string> = new Set()): string | null {
+export function chooseQueueSelection(visibleGroups: readonly QueueGroup<DisplayGroupId>[], selectedKey: string | null, heldKeys: ReadonlySet<string> = new Set()): string | null {
   if (queueItemByKey(visibleGroups, selectedKey)) return selectedKey;
   if (selectedKey !== null && heldKeys.has(selectedKey)) return selectedKey;
   return visibleGroups.flatMap((group) => group.items)[0]?.key ?? null;
@@ -349,19 +300,15 @@ function itemLabel(item: QueueItem): string {
   return pullRequestLabel(item.review.repo, item.review.number);
 }
 
-function labeledAttentionTiles<Item extends KeyedQueueItem>(groups: readonly QueueGroup<Item, string>[], labelOf: (item: Item) => string): AttentionTile[] {
-  return turnItems(groups).map((item) => ({ id: item.key, kind: item.attention ?? 'waiting', name: labelOf(item) }));
-}
-
 function attentionTilesOf(groups: readonly QueueGroup[]): AttentionTile[] {
-  return labeledAttentionTiles(groups, itemLabel);
+  return turnItems(groups).map((item) => ({ id: item.key, kind: item.attention ?? 'waiting', name: itemLabel(item) }));
 }
 
 export function bannerTilesOf(groups: readonly QueueGroup[], selectedKey: string | null): AttentionTile[] {
   return attentionTilesOf(groups).filter((tile) => tile.id !== selectedKey);
 }
 
-export function nextTurnKey<Item extends KeyedQueueItem>({ capturedOrder, actedKey, groups }: { capturedOrder: readonly string[]; actedKey: string; groups: readonly QueueGroup<Item, string>[] }): string | null {
+export function nextTurnKey({ capturedOrder, actedKey, groups }: { capturedOrder: readonly string[]; actedKey: string; groups: readonly QueueGroup<DisplayGroupId>[] }): string | null {
   const remainingKeys = turnItems(groups).map((item) => item.key).filter((key) => key !== actedKey);
   const remainingKeySet = new Set(remainingKeys);
   const nextKey = capturedOrder.slice(capturedOrder.indexOf(actedKey) + 1).find((key) => remainingKeySet.has(key));

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackCommunity, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PackWorkers, PacksState } from '../../shared/contracts/pack.ts';
+import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PackWorkers, PacksState } from '../../shared/contracts/pack.ts';
 import type { PackHook, PackJob, PackOnDisk, PackSection, PackSetting, PackWorker } from '../../shared/contracts/pack.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -150,12 +150,6 @@ function withHookFilesPresent(hooks: PackSection<PackHook[]> | null, filesByPath
   return errors.length === 0 ? hooks : { ok: false, errors };
 }
 
-function withSourceIconsPresent(community: PackSection<PackCommunity> | null, filesByPath: ReadonlyMap<string, Buffer>): PackSection<PackCommunity> | null {
-  if (community === null || !community.ok) return community;
-  const errors = community.value.sources.filter((source) => !filesByPath.has(source.icon)).map((source) => `${PACK_FILE_NAME} community.sources.${source.id}.icon: ${source.icon} is not a file in the pack`);
-  return errors.length === 0 ? community : { ok: false, errors };
-}
-
 function withJobsStarted(jobs: PackSection<PackJob[]> | null, hasEngine: boolean): PackSection<PackJob[]> | null {
   if (jobs === null || !jobs.ok || hasEngine) return jobs;
   const errors = jobs.value.flatMap((job, index) => (job.schedule === undefined ? [`${PACK_FILE_NAME} jobs.${index}.schedule: ${job.id} has no schedule and the pack has no engine, so nothing would start it`] : []));
@@ -180,10 +174,9 @@ function withWorkersReady(workers: PackSection<PackWorker[]> | null, { hasEngine
   return errors.length === 0 ? workers : { ok: false, errors };
 }
 
-function withSettingCommandsDeclared(settings: PackSection<PackSetting[]> | null, prFlows: PackSection<PackPrFlows> | null, jobs: PackSection<PackJob[]> | null, community: PackSection<PackCommunity> | null): PackSection<PackSetting[]> | null {
+function withSettingCommandsDeclared(settings: PackSection<PackSetting[]> | null, prFlows: PackSection<PackPrFlows> | null, jobs: PackSection<PackJob[]> | null): PackSection<PackSetting[]> | null {
   if (settings === null || !settings.ok) return settings;
-  const communitySourceIds = community?.ok === true ? community.value.sources.map((source) => source.id) : [];
-  const declaredRefs = new Set(packCommandRefsOf(prFlows?.ok === true ? prFlows.value : null, jobs?.ok === true ? jobs.value : [], communitySourceIds));
+  const declaredRefs = new Set(packCommandRefsOf(prFlows?.ok === true ? prFlows.value : null, jobs?.ok === true ? jobs.value : []));
   const errors = settings.value.flatMap((setting, index) => setting.commands
     .filter((commandRef) => !declaredRefs.has(commandRef))
     .map((commandRef) => `${PACK_FILE_NAME} settings.${index}.commands: ${commandRef} names no command in this pack`));
@@ -236,11 +229,10 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   const hooks = withHookFilesPresent(parseSection(PackHooks, header.data.hooks, 'hooks'), read.filesByPath);
   const engine = parseSection(PackEngine, header.data.engine, 'engine');
   const jobs = withJobsStarted(parseSection(PackJobs, header.data.jobs, 'jobs'), header.data.engine !== undefined);
-  const community = withSourceIconsPresent(parseSection(PackCommunity, header.data.community, 'community'), read.filesByPath);
-  const settings = withSettingCommandsDeclared(parseSection(PackSettings, header.data.settings, 'settings'), prFlows, jobs, community);
+  const settings = withSettingCommandsDeclared(parseSection(PackSettings, header.data.settings, 'settings'), prFlows, jobs);
   if (header.data.preview !== undefined && !read.filesByPath.has(header.data.preview)) read.errors.push(`${PACK_FILE_NAME} preview: ${header.data.preview} is not a file in the pack`);
   const workers = withWorkersReady(parseSection(PackWorkers, header.data.workers, 'workers'), { hasEngine: header.data.engine !== undefined, settings, filesByPath: read.filesByPath });
-  const sections = { prFlows, ui, launchers, sessions, status, agent, mcp, hooks, settings, jobs, engine, workers, community };
+  const sections = { prFlows, ui, launchers, sessions, status, agent, mcp, hooks, settings, jobs, engine, workers };
   if (read.errors.length > 0) return { ok: false, errors: [...read.errors, ...PACK_SECTION_NAMES.map((name) => sections[name]).flatMap(sectionErrors)], filesByPath, header: header.data };
   return {
     ok: true,
@@ -259,6 +251,13 @@ export async function readPackDir(packDir: string, env: NodeJS.ProcessEnv): Prom
   } catch (error) {
     return { ok: false, errors: [`could not read ${absoluteDir}: ${errorMessage(error)}`] };
   }
+}
+
+export async function packFilesFingerprint(packDir: string): Promise<string | null> {
+  const stats = await fs.promises.lstat(packDir).catch(() => null);
+  if (!stats?.isDirectory()) return null;
+  const read = await readPackFiles(packDir).catch(() => null);
+  return read?.ok && read.errors.length === 0 ? packFingerprint(read.filesByPath) : null;
 }
 
 export async function packDirsUnder(homeDir: string): Promise<{ packDirs: string[]; warning: string | null }> {

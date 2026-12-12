@@ -292,7 +292,6 @@ function buildPacksStatusPayload(overrides: {
       hooks: [],
       settings: [],
       jobs: [],
-      community: null,
       errors: [],
       isPlacedByHand: true,
     });
@@ -320,7 +319,6 @@ function buildPacksStatusPayload(overrides: {
       hooks: [],
       settings: [],
       jobs: [],
-      community: null,
       errors: [],
       isPlacedByHand: false,
     });

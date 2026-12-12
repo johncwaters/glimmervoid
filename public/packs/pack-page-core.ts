@@ -161,7 +161,7 @@ export function packPageViewOf(status: PacksStatus, target: PackPageTarget, deta
   const offer = offerOf(status.sources, target, installedRow !== null);
   if (installedRow === null && offer === null) return null;
   const row = installedRow ?? details?.row ?? null;
-  const kinds = row === null ? offer?.pack.kinds ?? [] : packKindLabels({ ...row, communitySources: row.community?.sources ?? [] });
+  const kinds = row === null ? offer?.pack.kinds ?? [] : packKindLabels(row);
   const version = row?.version ?? offer?.pack.version ?? null;
   const step = stepOf(installedRow, details);
   const grantSections = row === null ? [] : packGrantSections(row);

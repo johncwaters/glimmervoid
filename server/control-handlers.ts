@@ -16,7 +16,6 @@ import type { GithubPrsFrame } from '../shared/contracts/github-prs.ts';
 import type { PrFlowsWiring } from './github/pr-flows-wiring.ts';
 import type { UpdateJournal } from '../shared/contracts/update-journal.ts';
 import type { TeamReviewActionRequest, TeamReviewActionResult, TeamReviewStatus } from '../shared/contracts/team-review.ts';
-import type { CommunityActionRequest, CommunityActionResult } from '../shared/contracts/community.ts';
 import type { MyPrKeepMergeableRequest, MyPrKeepMergeableResult, MyPrMergeRequest, MyPrMergeResult, MyPrMergeWhenReadyRequest, MyPrMergeWhenReadyResult, MyPrsSnapshot } from '../shared/contracts/my-prs.ts';
 import { errorMessage } from '../shared/text.ts';
 import type { Session } from '../session/sessions.ts';
@@ -53,7 +52,6 @@ import type { SecretSourceTestResult } from '../shared/contracts/secrets.ts';
 import type { GithubConnection, GithubConnectionAction } from '../shared/contracts/watcher-link.ts';
 import type { CommitSigning } from './commit-signing.ts';
 import type { HostReadyReader } from './ready-host.ts';
-import { createCommunityHandlers } from './control/handlers/community-handlers.ts';
 import { createGithubHandlers } from './control/handlers/github-handlers.ts';
 import { createInspectHandlers } from './control/handlers/inspect-handlers.ts';
 import { createLaneHandlers } from './control/handlers/lane-handlers.ts';
@@ -82,11 +80,6 @@ type TeamReviewActionOutcome = Omit<TeamReviewActionResult, 'key'>;
 interface RadarFixControl {
   pendingFixFor: (id: string) => { record: radarLaneCore.InvestigationRecord; fix: radarLaneCore.PendingFix } | null;
   settlePendingFix: (id: string, options: { releaseBranch: boolean }) => Promise<{ ok: boolean; error?: string }>;
-}
-
-interface CommunityActionControl {
-  submitAction(request: CommunityActionRequest): Promise<Omit<CommunityActionResult, 'key'>>;
-  sessionPromptFor(key: string): { ok: true; title: string; prompt: string } | { ok: false; error: string };
 }
 
 interface TeamReviewActionControl {
@@ -149,8 +142,6 @@ interface ControlHandlerDeps {
   radarArchiveInvestigation?: ((args: { id: string }) => Promise<Record<string, unknown>>) | null;
   radarFixes?: RadarFixControl | null;
   getTeamReviewStatus?: (() => TeamReviewStatus | null) | null;
-  getCommunityStatus?: (() => Record<string, unknown> | null) | null;
-  community?: CommunityActionControl | null;
   getMyPrsStatus?: (() => MyPrsSnapshot | null) | null;
   githubStore?: { snapshotMessage: () => GithubPrsFrame; getFreshness: () => GithubPrsFreshness } | null;
   teamReview?: TeamReviewActionControl | null;
@@ -233,7 +224,6 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     createServerHandlers(context, deps),
     createRadarHandlers(context, deps),
     github,
-    createCommunityHandlers(context, deps),
     { handlers: {}, connectFrames: github.lateConnectFrames },
     createLaneHandlers(context, deps),
     race,
@@ -363,4 +353,4 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
 export {
   registerControlHandlers,
 };
-export type { CommunityActionControl, ControlHandlerDeps, SessionWakesControl, MyPrMergeControl, RadarFixControl, TeamReviewActionControl };
+export type { ControlHandlerDeps, SessionWakesControl, MyPrMergeControl, RadarFixControl, TeamReviewActionControl };

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import { createStartPicksStore } from '../start-picks-store.ts';
 import type { RaceLauncher } from '../race/race-launch.ts';
-import type { CommunityActionControl, ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl, TeamReviewActionControl } from '../control-handlers.ts';
+import type { ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl, TeamReviewActionControl } from '../control-handlers.ts';
 import type { ReplayLog } from '../core/control-replay-core.ts';
 import type { TelegramDeliveryControl } from '../core/telegram-delivery-core.ts';
 import type { TeamReviewStatus } from '../../shared/contracts/team-review.ts';
@@ -59,10 +59,6 @@ interface RadarControl extends RadarFixControl {
   getStatus: () => Record<string, unknown> | null;
   setIssueStatus: (args: { projectId: string; issueId: string; action: string }) => Promise<Record<string, unknown>>;
   archiveInvestigation: (args: { id: string }) => Promise<Record<string, unknown>>;
-}
-
-interface CommunityControl extends CommunityActionControl {
-  getStatus: () => Record<string, unknown> | null;
 }
 
 interface TeamReviewControl extends TeamReviewActionControl {
@@ -115,7 +111,6 @@ interface BackendControlDependencies {
   laneAssembly: LaneReader;
   posthog: RadarControl;
   teamReview: TeamReviewControl;
-  community: CommunityControl;
   myPrs: MyPrMergeControl & { getStatus: () => MyPrsSnapshot };
   usage: UsageControl;
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
@@ -148,7 +143,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     laneAssembly,
     posthog,
     teamReview,
-    community,
     myPrs,
     usage,
     logger,
@@ -191,10 +185,8 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     radarArchiveInvestigation: (args) => posthog.archiveInvestigation(args),
     radarFixes: posthog,
     getTeamReviewStatus: () => teamReview.getStatus(),
-    getCommunityStatus: () => community.getStatus(),
     getMyPrsStatus: () => myPrs.getStatus(),
     teamReview,
-    community,
     myPrs,
     prFlows: laneAssembly.prFlows,
     packs: laneAssembly.packStore,

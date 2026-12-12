@@ -99,14 +99,17 @@ function dropRetiredPlanReview(config: GlimmervoidConfig): string | null {
   return '[config] Removed planReview: the plan view is gone and plans go through boards.';
 }
 
-function dropRetiredCommunitySources(config: GlimmervoidConfig): string | null {
-  const community = config.community;
-  if (typeof community !== 'object' || community === null) return null;
-  const droppedKeys = ['projectId', 'discordChannels'].filter((key) => Object.hasOwn(community, key));
-  if (droppedKeys.length === 0) return null;
-  const droppedValues = droppedKeys.map((key) => `community.${key} was ${JSON.stringify(Reflect.get(community, key))}`).join(', ');
-  for (const key of droppedKeys) Reflect.deleteProperty(community, key);
-  return `[config] Removed ${droppedValues}: Community reads questions from source packs; enter them as POSTHOG_PROJECT_ID and DISCORD_CHANNELS in the posthog-community pack settings.`;
+function dropRetiredCommunity(config: GlimmervoidConfig): string | null {
+  const laneAccounts = config.laneAccounts ?? {};
+  const droppedValues = [
+    ...(Object.hasOwn(config, 'community') ? [`community (was ${JSON.stringify(Reflect.get(config, 'community'))})`] : []),
+    ...(Object.hasOwn(laneAccounts, 'community') ? [`laneAccounts.community (was ${JSON.stringify(laneAccounts.community)})`] : []),
+  ];
+  if (droppedValues.length === 0) return null;
+  Reflect.deleteProperty(config, 'community');
+  delete laneAccounts.community;
+  if (Object.keys(laneAccounts).length === 0) delete config.laneAccounts;
+  return `[config] Removed ${droppedValues.join(' and ')}: Community is now the posthog-community pack; install it from the Packs tab and enter what you need in its settings.`;
 }
 
 function dropRetiredCoherence(config: GlimmervoidConfig): string | null {
@@ -275,7 +278,6 @@ const RETIRED_SETTING_PATHS: readonly string[] = Object.freeze([
   'posthog.recurrenceDedupe',
   'posthog.recurrenceWindowDays',
   'posthog.transientRecurrenceLimit',
-  'community.intervalMinutes',
   'usage.vendors',
   'usage.scanIntervalMinutes',
   'usage.warehouseRetainDays',
@@ -550,4 +552,4 @@ function dropStudioAndAcpConfig(config: Record<string, unknown>): string | null 
   return `[config] ${parts.join(' and ')}: Studio and ACP have been removed.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

@@ -11,10 +11,6 @@ export function packApprovalUrl(port: number, packName: string): string {
   return `http://localhost:${port}/${PACK_APPROVAL_HASH_PREFIX}${packName}`;
 }
 
-export function packApprovalHashOf(packName: string): string {
-  return `${PACK_APPROVAL_HASH_PREFIX}${packName}`;
-}
-
 export function packNameOfApprovalHash(hash: string): string | null {
   if (!hash.startsWith(PACK_APPROVAL_HASH_PREFIX)) return null;
   const packName = hash.slice(PACK_APPROVAL_HASH_PREFIX.length);
@@ -62,7 +58,6 @@ function hostOf(url: string): string {
 
 function namedCommands(row: PackRow): { commandRef: string; name: string }[] {
   const named = [
-    ...(row.community?.sources ?? []).map((source) => ({ commandRef: `community-source:${source.id}`, id: source.id, name: `${source.label} source` })),
     ...row.jobs.map((job) => ({ commandRef: `job:${job.id}`, id: job.id, name: `Job ${job.label}` })),
   ];
   const countByName = new Map<string, number>();
@@ -115,7 +110,6 @@ export const WORKER_ACCESS_TEXT: { readonly [Access in PackRow['workers'][number
 
 function runsItems(row: PackRow): PackGrantItem[] {
   return [
-    ...(row.community?.sources ?? []).map((source) => grantItem(commandName(row, `community-source:${source.id}`), `on every Community poll${source.isJudged ? ', messages judged first' : ''}`, [commandFold(source.command)])),
     ...(row.engine === null ? [] : [grantItem('Engine', engineStartsText(row), [commandFold(row.engine.command)])]),
     ...row.workers.map((worker) => grantItem(`Unattended agent ${worker.label}`, `Claude Code${worker.model === null ? '' : ` (${worker.model})`}, when the engine starts it, with nobody watching; ${WORKER_ACCESS_TEXT[worker.access]}`, [{ label: 'Prompt', text: worker.prompt.text }])),
     ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), jobStartText(row, job.schedule), [commandFold(job.command)])),
@@ -126,9 +120,7 @@ function runsItems(row: PackRow): PackGrantItem[] {
 }
 
 function webItems(row: PackRow): PackGrantItem[] {
-  const docsDomains = row.community?.docsDomains ?? [];
   return [
-    ...(docsDomains.length === 0 ? [] : [grantItem(docsDomains.join(', '), `research runs read docs there for ${row.community?.product ?? 'its'} questions`)]),
     ...row.workers.filter((worker) => worker.access === 'research').map((worker) => grantItem(`Unattended agent ${worker.label}`, `web search, GitHub${worker.fetchDomains.map((domain) => `, ${domain}`).join('')} and the hosts your settings allow every lane`)),
     ...(row.statusUrls.length === 0 ? [] : [grantItem(row.statusUrls.map(hostOf).join(', '), 'status pages read every five minutes')]),
     ...row.mcpServers.map((server) => grantItem(`MCP server ${server.name}`, `${hostOf(server.url)}, added to every session; with no secret the agent asks you to sign in`, [{ label: 'Address', text: server.url }])),
@@ -209,7 +201,6 @@ type PackContents = {
   mcpServers: readonly unknown[];
   hooks: readonly unknown[];
   prFlows: unknown;
-  communitySources: readonly unknown[];
   engine: unknown;
   jobs: readonly unknown[];
   workers: readonly unknown[];
@@ -226,7 +217,6 @@ export function packKindLabels(row: PackContents): string[] {
     ...(row.mcpServers.length === 0 ? [] : ['MCP servers']),
     ...(row.hooks.length === 0 ? [] : ['Hooks']),
     ...(row.prFlows ? ['PR commands'] : []),
-    ...(row.communitySources.length === 0 ? [] : ['Community sources']),
     ...(row.engine ? ['Background engine'] : []),
     ...(row.workers.length === 0 ? [] : ['Unattended agents']),
     ...(row.jobs.length === 0 ? [] : ['Jobs']),

@@ -40,13 +40,6 @@ const MACHINES: OwnedMachine[] = [
     ]),
   },
   {
-    name: 'community run',
-    owner: 'server/community/core/community-core.ts',
-    handles: /\bCommunityStateEntry\b|community-core\.ts/,
-    writes: [/\bstatus\s*:\s*["'`](?:queued|running|ready|error|aside)["'`]/, /\.status\s*!==?\s*["'`]running["'`]/],
-    allowedOffenders: new Map(),
-  },
-  {
     name: 'session teardown',
     owner: 'session/core/session-teardown.ts',
     handles: /\bclass Session\b/,

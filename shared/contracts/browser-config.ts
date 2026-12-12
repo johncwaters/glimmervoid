@@ -14,7 +14,6 @@ export type SplitBoardPair = z.infer<typeof SplitBoardPair>;
 export const SplitShellPair = z.object({ sessionId: z.string(), shellId: z.string() });
 export type SplitShellPair = z.infer<typeof SplitShellPair>;
 import { repoParts } from './github-ids.ts';
-import { SKILL_NAME_RE } from './community.ts';
 import { isKnownTimezone } from '../clock.ts';
 import { SecretLookIn, SecretManager } from './secrets.ts';
 
@@ -96,11 +95,6 @@ const TeamReviewSettings = optionalObject('teamReview', {
   }),
   reReviewAfterHours: optionalNumber('teamReview.reReviewAfterHours'),
   skipIdleAfterDays: optionalNumber('teamReview.skipIdleAfterDays'),
-});
-
-const CommunitySettings = optionalObject('community', {
-  enabled: optionalBoolean('community.enabled'),
-  skill: optionalString('community.skill', true).refine((value) => value == null || !value || SKILL_NAME_RE.test(value), { message: 'community.skill must be a skill name like answering-questions, made of letters, digits, colons, dots, underscores or dashes, with no leading /' }),
 });
 
 const posthogNumberRanges = {
@@ -266,7 +260,6 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   github: GithubSettings,
   lanes: LanesSettings,
   teamReview: TeamReviewSettings,
-  community: CommunitySettings,
   posthog: PosthogSettings,
   usage: createUsageSettings(isAbsolutePath),
   telegram: TelegramSettings,

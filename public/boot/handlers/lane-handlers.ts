@@ -1,5 +1,4 @@
 import { applyRaceHistory, applyRaceStatus } from '../../arena/race-store.ts';
-import { applyCommunityStatus } from '../../community/community-store.ts';
 import { applyInvestigationActivity, applyInvestigationFinished, applyRadarStatus } from '../../radar/radar-store.ts';
 import { refreshSettingsStatus } from '../../settings/settings-panel-bridge.ts';
 import { applyAccountPlanLimits, applyPlanLimits, applySessionMeter, applyUsageReport, applyUsageSessions } from '../../usage/usage-store.ts';
@@ -9,7 +8,6 @@ const messageHandlers = {
   'radar-status':     (msg) => applyRadarStatus(msg),
   'radar-investigation-activity': (msg) => applyInvestigationActivity(msg),
   'radar-investigation-finished': (msg) => applyInvestigationFinished(msg),
-  'community-status': (msg) => applyCommunityStatus(msg),
   'race-status': (msg) => applyRaceStatus(msg),
   'race-history': (msg) => applyRaceHistory(msg),
   'usage-sessions':     (msg) => applyUsageSessions(msg),

@@ -77,7 +77,7 @@ The GitHub account sessions clone, push and open pull requests as, and the key t
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Team review and community research need it. |
+| `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Team review and the research agents of packs need it. |
 
 ### Session review
 
@@ -149,7 +149,7 @@ The PostHog lane only starts when `posthog.host`, `posthog.apiKey`, `telegram.bo
 | `posthog.enabled` | Enable PostHog monitoring | `false` | Watch PostHog error tracking and investigate issues that move. |
 | `posthog.host` | Host | `"https://us.posthog.com"` | PostHog cloud or self-hosted URL. |
 | `posthog.apiKey` | Personal API key | `""` | Personal API key with read access to your projects. |
-| `posthog.readApiKey` | Read-only API key for the watcher | `""` | Personal API key with read scopes only. The watcher uses it to notice new errors and community questions, so Radar and Community stop polling on a timer. |
+| `posthog.readApiKey` | Read-only API key for the watcher | `""` | Personal API key with read scopes only. The watcher uses it to notice new errors, so Radar stops polling on a timer. |
 | `posthog.projects` | Projects | `"all"` | Project ids to watch, where empty watches all and none watches none. |
 | `posthog.trafficSpikeEnabled` | Traffic spike alerts | `true` | Alert when unique users jump above normal. |
 | `posthog.autoFix` | Attempt fixes for major issues | `false` | Let an agent fix an issue on a local branch, opening a pull request only after you approve. |
@@ -193,15 +193,6 @@ Keep your own pull requests rebased, mergeable and merged, and run workflow rule
 | `prFlows.rules` | PR flows rules | `[]` | Ordered rules for review items on your own pull requests; the first match acts with no click and lands in the Handled list, where Undo reopens it. Each matches on sources (source ids, <pack>/<id> for a pack source), authors (GitHub logins of review comment authors), priority, paths, text, scope and repos (owner/name; every repository when absent), and acts with ask, fix-local, dismiss or run:<action id>. **File-only.** Rules are written in config.json; Save as rule in My PRs is the one dashboard writer, and it only appends. |
 | `prFlows.repoRules` | PR flows repository rules | `{}` | Deprecated: put repos on each rule in prFlows.rules instead. Rules per repository (owner/name to a list of rules), still checked before prFlows.rules for that repository. **File-only.** A structured value with no dashboard control; edit it in config.json. |
 
-### Community
-
-Research new community questions from source packs and draft replies.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `community.enabled` | Show the Community tab | `false` | Research new community questions and draft a reply for each. |
-| `community.skill` | Research skill | `""` | Skill the research agent follows, or none when empty. |
-
 ### Privacy
 
 What Glimmervoid sends about itself and where lanes may fetch.
@@ -240,11 +231,11 @@ Edit these in `config.json` unless the note names another dashboard surface.
 |-----|---------|-------|
 | `guardrails` |  | Retired and ignored: a leftover block logs one line at startup. `guardrails.unreadablePaths` moved to `saneYoloUnreadablePaths`. Hosted boxes sandbox sessions through `sessionSandbox` instead. |
 | `verification` |  | File-only. Checks each session runs in its worktree at turn end, keyed by repository path: `{ "repos": { "<repo path>": { "checks": [{ "id": "test", "command": "npm test" }], "timeoutSeconds": 300, "gate": { "enabled": true, "required": ["test"] } } } }`. A command is a plain program and arguments, never run through a shell; one with shell syntax is skipped. The Changes panel shows each check with its output tail. With `gate.enabled`, `glimmervoid push` and a session finish refuse to merge while the worktree has uncommitted changes, and until every required check (all checks when `required` is unset) passed on the current commit, running them first when that commit or the checks changed since the last passing run; an invalid entry refuses every merge in that repository. Checks run with a minimal environment, and do not run at all while `sessionSandbox` is on, because they would run agent-edited code outside the sandbox. |
-| `sessionSandbox` |  | File-only, default off, Linux and macOS. On, every session started from a project starts inside an OS sandbox (`@anthropic-ai/sandbox-runtime` on Linux, a generated Seatbelt profile under `/usr/bin/sandbox-exec` on macOS) that keeps the Glimmervoid home, the vault and the box's credentials out of the agent's reach and limits network access to the model, GitHub and package registry hosts, while the agent keeps its own repos and logins. Lane sessions (team review, Radar, community, task titles) still run outside it. On macOS the session reaches only the agent endpoint port on loopback, never the dashboard, and cannot listen on a TCP port. The server refuses to start with it on any other platform, and on Linux a session start is refused when `socat` is not on `PATH`. |
+| `sessionSandbox` |  | File-only, default off, Linux and macOS. On, every session started from a project starts inside an OS sandbox (`@anthropic-ai/sandbox-runtime` on Linux, a generated Seatbelt profile under `/usr/bin/sandbox-exec` on macOS) that keeps the Glimmervoid home, the vault and the box's credentials out of the agent's reach and limits network access to the model, GitHub and package registry hosts, while the agent keeps its own repos and logins. Lane sessions (team review, Radar, pack workers, task titles) still run outside it. On macOS the session reaches only the agent endpoint port on loopback, never the dashboard, and cannot listen on a TCP port. The server refuses to start with it on any other platform, and on Linux a session start is refused when `socat` is not on `PATH`. |
 | `agentAccounts` |  | Added agent accounts, each with `id`, `agent`, `label` and `folder` (the signed-in agent home that account runs from). A Claude Code account folder keeps its own login, `.claude.json` and org policy files, and links everything else to the real `~/.claude`; its `mcpServers` are copied from the real `.claude.json` at each spawn. |
 | `agentAccountDefaults` |  | The account Add session preselects for a new session of each agent, keyed by agent id, for example `{ "claude-code": "claude-a1b2c3" }`. Unset, or naming an account that no longer exists, a new session runs on the machine's own login. Set it with Make default in Settings > General. A session from Quick session keeps its source session's account; sessions opened from an issue, a pull request or Arena run on the machine's own login. |
 | `agentLocalAccountLabels` |  | Custom display names for each agent's built-in local login, keyed by agent id, for example `{ "claude-code": "Personal" }`. Unset, that row shows `Local login`. Set it with Rename in Settings > Accounts. |
-| `laneAccounts` |  | The Claude Code account each lane runs under, keyed by lane (`team-review`, `radar`, `community`, `packs`, `task-title`): an `agentAccounts` id, or `null` for the machine's own login. A lane left out runs under the Claude Code entry of `agentAccountDefaults`. Lanes running another agent always use the machine's own login. Set it in Settings > General. |
+| `laneAccounts` |  | The Claude Code account each lane runs under, keyed by lane (`team-review`, `radar`, `packs`, `task-title`): an `agentAccounts` id, or `null` for the machine's own login. A lane left out runs under the Claude Code entry of `agentAccountDefaults`. Lanes running another agent always use the machine's own login. Set it in Settings > General. |
 | `hooks` |  | Operator-defined hooks per project, managed from the dashboard Hooks panel. |
 | `remote` | `{"port":null,"publicHost":"","allowedOrigins":[]}` | Remote listener, always on and answering paired devices only: `port` (a free port the system picks when unset, published in `~/.glimmervoid/remote-listener/<local port>.port`; must differ from the local port), `publicHost`, `allowedOrigins` and `ownerLogin` (when set, only that Tailscale login is answered; trustworthy only when the remote port is reached solely through HTTP-mode `tailscale serve`, since any other proxy, or `tailscale serve --tcp` or `--tls-terminated-tcp`, lets a client send its own `Tailscale-User-Login`), and `doormanUrl` (a doorman on another machine that hosts its watcher, https or http only for this machine; unset, the server starts its own doorman on this machine, kept in `~/.glimmervoid/doorman/<port>/`). Needs a server restart. See [Remote access](../README.md#remote-access). |
 | `projects` | `[]` | Projects shown in the dashboard, added from the Add Session dialog. Each entry has `path` (required), optional `name`, `repos` (two or more member repositories for a workspace session), `baseBranch` (the branch sessions of this project start from and merge back into, set by Open in session on a team review pull request), `agent` (an agent id, see `customAgents`), `accountId` (the `agentAccounts` entry the session runs under; unset, the machine's own login) and `codexBypassHookTrust` (file-only, default off). |

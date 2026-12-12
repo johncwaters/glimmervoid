@@ -30,7 +30,6 @@ Published as the JSON Schema `https://glimmervoid.dev/schema/pack.v1.json`; poin
 | `jobs` | array of objects |  |  | Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 | `engine` | object |  |  | A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
 | `workers` | array of objects |  |  | Agents the pack engine starts unattended, each on a prompt file the operator approved. They run on Claude Code only, the one agent Glimmervoid can hold to reading unattended. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
-| `community` | object |  |  | Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 
 ### `prFlows`
 
@@ -194,7 +193,7 @@ A list, min items 1, max items 16, of:
 | `settings[].kind` | one of `"text"`, `"secret"` |  | `"text"` | text: a plain value saved in Glimmervoid's pack settings file and passed to the commands listed in commands, or to every command of the pack when none is listed; secret: a value kept in the vault and passed only to the commands listed in commands |
 | `settings[].hint` | string, max length 200 |  |  | One line under the field, such as where to find the value |
 | `settings[].isOptional` | boolean |  | `false` | The pack works without the value: no command waits for it and the pack Settings never call it missing. A command sees no such environment variable while it is empty. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it |
-| `settings[].commands` | array of string, matches `^(pr-source\|pr-item-action\|pr-action\|job\|community-source):[a-z0-9][a-z0-9-]{0,39}$`, max items 32 |  | `[]` | The pack commands that receive the value, each as <kind>:<id>, listed to the operator before approving; a secret no command lists reaches no command, a text value no command lists reaches every command, and a command waits only for the values that reach it |
+| `settings[].commands` | array of string, matches `^(pr-source\|pr-item-action\|pr-action\|job):[a-z0-9][a-z0-9-]{0,39}$`, max items 32 |  | `[]` | The pack commands that receive the value, each as <kind>:<id>, listed to the operator before approving; a secret no command lists reaches no command, a text value no command lists reaches every command, and a command waits only for the values that reach it |
 
 ### `jobs`
 
@@ -236,26 +235,6 @@ A list, min items 1, max items 8, of:
 | `workers[].fetchDomains` | array of string, matches `^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$`, max items 8 |  | `[]` | Hosts a research worker may fetch pages from besides GitHub, listed to the operator before approving |
 | `workers[].model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
 | `workers[].timeoutSeconds` | integer, min 30, max 1800 |  | `600` | Seconds before the worker is stopped and counts as timed out |
-
-### `community`
-
-Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it
-
-| Field | Type | Required | Default | Meaning |
-|---|---|---|---|---|
-| `community.product` | object | yes |  |  |
-| `community.product.name` | string, min length 1, max length 60 | yes |  | What the questions are about; the judge and the research prompt name it |
-| `community.product.docsDomains` | array of string, matches `^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$`, max items 8 |  | `[]` | Hosts a research run may fetch pages from besides GitHub, listed to the operator before approving |
-| `community.sources` | array of objects, min items 1, max items 8 | yes |  |  |
-| `community.sources[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
-| `community.sources[].label` | string, min length 1, max length 40 | yes |  | The source name the Community tab shows beside each question, such as Example forum |
-| `community.sources[].icon` | string | yes |  | An .svg file in the pack, drawn as a one-color mark in the source color |
-| `community.sources[].color` | object | yes |  | The mark color on dark and on light themes |
-| `community.sources[].color.dark` | string, matches `^#[0-9a-fA-F]{6}$` | yes |  |  |
-| `community.sources[].color.light` | string, matches `^#[0-9a-fA-F]{6}$` | yes |  |  |
-| `community.sources[].command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder on every Community poll; an argument may hold {packDir}. Its environment has GLIMMERVOID_SINCE, the time of the newest question it already gave, the pack settings and the secrets that list community-source:<id>. It prints {"items":[{"id","title","body","url","author","channel","tags","createdAt","resolved"}]} on stdout, at most 200 items. Glimmervoid cuts a title to 300 characters, a body to 20000, an author to 100 and tags to 20, and skips an item it cannot read without stopping the rest; printing an item it gave before updates its title and resolved |
-| `community.sources[].timeoutSeconds` | integer, min 1, max 300 |  | `60` | Seconds before a poll is stopped and counts as failed |
-| `community.sources[].judge` | boolean |  | `false` | Run the question judge on new items first, for a chat source where most messages are not questions |
 
 ## Panel bridge
 

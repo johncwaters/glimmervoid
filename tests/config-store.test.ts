@@ -584,6 +584,23 @@ test('a config saved with the question manager loses its rules, its lane account
   assert.ok(printedLines.includes('[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.'), printedLines.join('\n'));
 });
 
+test('a config saved with the built-in Community tab loses its settings and lane account on load, and names the removed values', (context) => {
+  const printedLines: string[] = [];
+  context.mock.method(console, 'log', (line: unknown) => { printedLines.push(String(line)); });
+  const savedWithCommunity = {
+    projects: [],
+    community: { enabled: true, skill: 'answering-questions', projectId: 2, intervalMinutes: 5 },
+    laneAccounts: { community: null, 'task-title': null },
+  };
+  withStore(savedWithCommunity, (store, configPath) => {
+    for (const config of [store.config, readJson(configPath)]) {
+      assert.equal(Object.hasOwn(config, 'community'), false);
+      assert.deepEqual(config.laneAccounts, { 'task-title': null });
+    }
+  });
+  assert.ok(printedLines.some((line) => line.includes('Removed community (was {"enabled":true,"skill":"answering-questions","projectId":2,"intervalMinutes":5}) and laneAccounts.community (was null)')), printedLines.join('\n'));
+});
+
 test('saved Studio and ACP projects and acpAgents are dropped on load while Focus projects stay intact', () => {
   const savedConfig = {
     projects: [

@@ -36,7 +36,6 @@ interface BackendShutdownDependencies {
   packSources?: { stop: () => unknown } | null;
   packLaunchers?: { stop: () => unknown } | null;
   packEngines?: { stop: () => unknown } | null;
-  community?: { stopPoller: () => unknown } | null;
   workflows?: { stopPoller: () => unknown } | null;
   races?: { stopWatching: () => unknown } | null;
   usage: Stoppable;
@@ -132,7 +131,6 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     if (dependencies.packSources) stoppers.add('pack-sources', () => dependencies.packSources?.stop());
     if (dependencies.packLaunchers) stoppers.add('pack-launchers', () => dependencies.packLaunchers?.stop());
     if (dependencies.packEngines) stoppers.add('pack-engines', () => dependencies.packEngines?.stop());
-    if (dependencies.community) stoppers.add('community', () => dependencies.community?.stopPoller());
     const workflows = dependencies.workflows;
     if (workflows) stoppers.add('workflows', () => workflows.stopPoller());
     stoppers.add('usage', () => dependencies.usage.stop());

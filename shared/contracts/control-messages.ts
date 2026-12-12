@@ -6,7 +6,6 @@ import { inspectClientVariants, inspectServerVariants } from './control/inspect-
 import { settingsClientVariants, settingsServerVariants } from './control/settings-messages.ts';
 import { githubClientVariants, githubServerVariants } from './control/github-messages.ts';
 import { radarClientVariants, radarServerVariants } from './control/radar-messages.ts';
-import { communityClientVariants, communityServerVariants } from './control/community-messages.ts';
 import { laneClientVariants, laneServerVariants } from './control/lane-messages.ts';
 import { whiteboardClientVariants, whiteboardServerVariants } from './control/whiteboard-messages.ts';
 import { raceClientVariants, raceServerVariants } from './control/race-messages.ts';
@@ -73,7 +72,6 @@ const clientVariants = [
   ...settingsClientVariants,
   ...githubClientVariants,
   ...radarClientVariants,
-  ...communityClientVariants,
   ...laneClientVariants,
   ...whiteboardClientVariants,
   ...raceClientVariants,
@@ -92,7 +90,6 @@ const serverVariants = [
   ...settingsServerVariants,
   ...githubServerVariants,
   ...radarServerVariants,
-  ...communityServerVariants,
   ...laneServerVariants,
   ...whiteboardServerVariants,
   ...raceServerVariants,

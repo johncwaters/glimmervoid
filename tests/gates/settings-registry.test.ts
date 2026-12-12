@@ -548,7 +548,7 @@ test('the machine Privacy section owns the telemetry toggle and the privacy deep
   assert.equal(settableFromDashboard('telemetry.enabled'), true);
 });
 
-test('visibleWhen gates platform, sandbox, vault, team org, loop guard, PostHog and Community rows', () => {
+test('visibleWhen gates platform, sandbox, vault, team org, loop guard, and PostHog rows', () => {
   const settingById = (id: string): SettingsSetting => {
     const found = SETTINGS_INDEX.byId.get(id);
     assert.ok(found, `missing setting ${id}`);
@@ -577,12 +577,6 @@ test('visibleWhen gates platform, sandbox, vault, team org, loop guard, PostHog 
 
   assert.equal(isSettingShown(settingById('posthog-host'), defaults, linuxNoSandbox), false);
   assert.equal(isSettingShown(settingById('posthog-host'), { ...defaults, 'posthog.enabled': true }, linuxNoSandbox), true);
-  assert.equal(isSettingShown(settingById('posthog-host'), { ...defaults, 'community.enabled': true }, linuxNoSandbox), true);
-  assert.equal(isSettingShown(settingById('posthog-projects'), { ...defaults, 'community.enabled': true }, linuxNoSandbox), false);
   assert.equal(gatesOnPath(sectionById('lanes-posthog').settings, 'posthog.enabled'), true);
-  assert.equal(gatesOnPath(sectionById('lanes-posthog').settings, 'community.enabled'), true);
 
-  assert.equal(isSettingShown(settingById('community-skill'), defaults, linuxNoSandbox), false);
-  assert.equal(isSettingShown(settingById('community-skill'), { ...defaults, 'community.enabled': true }, linuxNoSandbox), true);
-  assert.equal(gatesOnPath(sectionById('lanes-community').settings, 'community.enabled'), true);
 });

@@ -9,7 +9,7 @@ import updateSettingsAction from '../state/actions/update-settings.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 
 const READ_TOKEN_PATH = 'github.readToken' as const;
-const FINE_GRAINED_TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Glimmervoid+lanes+read-only&description=Read-only+GitHub+access+for+Glimmervoid+Community%2C+Team+review+and+Radar+research&expires_in=90&contents=read&issues=read&pull_requests=read';
+const FINE_GRAINED_TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=Glimmervoid+lanes+read-only&description=Read-only+GitHub+access+for+Glimmervoid+Team+review%2C+Radar+and+pack+research&expires_in=90&contents=read&issues=read&pull_requests=read';
 const TOKEN_SETTINGS = [
   { label: 'Read-only', value: 'Contents, Issues, Pull requests', note: 'filled in' },
   { label: 'Expires', value: '90 days', note: 'filled in' },
@@ -18,7 +18,7 @@ const TOKEN_SETTINGS = [
 ] as const;
 const READ_TOKEN_ACTION: OperatorActionOf<'onboarding'> = 'save-lane-read-token';
 
-function hasConfiguredSecret(secretPath: 'github.readToken' | 'posthog.apiKey'): boolean {
+function hasConfiguredSecret(secretPath: typeof READ_TOKEN_PATH): boolean {
   const payload = settingsPayloadSnapshot();
   const [section = '', key = ''] = secretPath.split('.');
   const block = payload[section];

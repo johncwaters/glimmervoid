@@ -8,7 +8,7 @@ import { VIEWPORTS } from './cases-core.ts';
 const MORE_BUTTON = 'button.phone-nav-item[aria-expanded]';
 const MENU = '.phone-nav-more-menu';
 const SHOWN_MENU_ITEMS = 'button.phone-nav-menu-item:not([hidden])';
-const EVERY_BUILT_IN_MENU_PANEL = ['prs', 'usage', 'radar', 'community', 'trace', 'benchmarks', 'packs', 'settings'];
+const EVERY_BUILT_IN_MENU_PANEL = ['prs', 'usage', 'radar', 'trace', 'benchmarks', 'packs', 'settings'];
 const MENU_TIMEOUT_MS = 10_000;
 const TAP_TIMEOUT_MS = 3000;
 const LANDSCAPE = { name: 'landscape-740', width: 740, height: 360 };

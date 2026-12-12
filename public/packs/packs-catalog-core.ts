@@ -100,7 +100,7 @@ function isPlainlyInstalled(row: PackRow): boolean {
 
 function installedCard(row: PackRow, origin: PackOrigin | null, iconUrl: string | null, glyphPathOf: GlyphPathOfKinds): CatalogCard {
   const originText = origin === null ? (row.isPlacedByHand ? 'Placed by hand' : null) : sourceLabel(origin.source);
-  const kinds = packKindLabels({ ...row, communitySources: row.community?.sources ?? [] });
+  const kinds = packKindLabels(row);
   return {
     key: `installed:${row.name}`,
     packName: row.name,

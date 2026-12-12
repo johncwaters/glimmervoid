@@ -15,6 +15,8 @@ export const WORKER_RESULT_FILENAME = 'result.json';
 
 const PackFilePath = z.string().regex(/^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._/-]{1,200}$/, { error: 'a pack file path is relative, inside the pack, and uses letters, digits, dot, dash, underscore and slash' });
 
+const RETIRED_COMMUNITY_SECTION_TEXT = 'the community section is gone with the built-in Community tab; update the pack, or show questions in a panel of its own fed by an engine, as the posthog-community example does';
+
 export const PackHeader = z.strictObject({
   $schema: z.string().optional().describe(`Set it to ${PACK_SCHEMA_URL} so an editor completes and checks the file; Glimmervoid ignores it`),
   name: PackName.describe('Unique among installed packs; a second pack with the same name is refused. Theme and panel ids are scoped to it, so they never clash with another pack'),
@@ -34,8 +36,7 @@ export const PackHeader = z.strictObject({
   jobs: z.unknown().optional(),
   engine: z.unknown().optional(),
   workers: z.unknown().optional(),
-  community: z.unknown().optional(),
-});
+}, { error: (issue) => (issue.code === 'unrecognized_keys' && issue.keys.includes('community') ? RETIRED_COMMUNITY_SECTION_TEXT : undefined) });
 export type PackHeader = z.infer<typeof PackHeader>;
 
 export const PackPrFlows = z.strictObject({
@@ -227,7 +228,7 @@ export const PackHooks = z.array(PackHook).min(1).max(PACK_HOOKS_MAX).superRefin
   });
 });
 
-const PACK_COMMAND_KINDS = ['pr-source', 'pr-item-action', 'pr-action', 'job', 'community-source'] as const;
+const PACK_COMMAND_KINDS = ['pr-source', 'pr-item-action', 'pr-action', 'job'] as const;
 export type PackCommandKind = (typeof PACK_COMMAND_KINDS)[number];
 const PACK_SETTINGS_MAX = 16;
 const PackCommandRef = z.string().regex(new RegExp(`^(${PACK_COMMAND_KINDS.join('|')}):[a-z0-9][a-z0-9-]{0,39}$`), { error: `a command reference is <kind>:<id>, where kind is one of ${PACK_COMMAND_KINDS.join(', ')}` });
@@ -311,35 +312,6 @@ export const PackWorkers = z.array(PackWorker).min(1).max(PACK_WORKERS_MAX).supe
   });
 });
 
-const PACK_COMMUNITY_SOURCES_MAX = 8;
-const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, { error: 'a color is #rrggbb' });
-
-const PackCommunitySource = z.strictObject({
-  id: PackItemId,
-  label: z.string().trim().min(1).max(40).describe('The source name the Community tab shows beside each question, such as Example forum'),
-  icon: PackFilePath.regex(/\.svg$/, { error: 'a source icon is an .svg file' }).describe('An .svg file in the pack, drawn as a one-color mark in the source color'),
-  color: z.strictObject({ dark: HexColor, light: HexColor }).describe('The mark color on dark and on light themes'),
-  command: z.array(z.string().min(1).max(1000)).min(1, { error: 'a source command needs at least the program to run' }).max(32)
-    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder on every Community poll; an argument may hold ${PACK_DIR_PLACEHOLDER}. Its environment has GLIMMERVOID_SINCE, the time of the newest question it already gave, the pack settings and the secrets that list community-source:<id>. It prints {"items":[{"id","title","body","url","author","channel","tags","createdAt","resolved"}]} on stdout, at most 200 items. Glimmervoid cuts a title to 300 characters, a body to 20000, an author to 100 and tags to 20, and skips an item it cannot read without stopping the rest; printing an item it gave before updates its title and resolved`),
-  timeoutSeconds: z.number().int().min(1).max(300).default(60).describe('Seconds before a poll is stopped and counts as failed'),
-  judge: z.boolean().default(false).describe('Run the question judge on new items first, for a chat source where most messages are not questions'),
-});
-
-export const PackCommunity = z.strictObject({
-  product: z.strictObject({
-    name: z.string().trim().min(1).max(60).describe('What the questions are about; the judge and the research prompt name it'),
-    docsDomains: z.array(DocsDomain).max(8).default([]).describe('Hosts a research run may fetch pages from besides GitHub, listed to the operator before approving'),
-  }),
-  sources: z.array(PackCommunitySource).min(1).max(PACK_COMMUNITY_SOURCES_MAX).superRefine((sources, context) => {
-    const seenIds = new Set<string>();
-    sources.forEach((source, index) => {
-      if (seenIds.has(source.id)) context.addIssue({ code: 'custom', path: [index, 'id'], message: `the id '${source.id}' is already used in sources` });
-      seenIds.add(source.id);
-    });
-  }),
-});
-export type PackCommunity = z.infer<typeof PackCommunity>;
-
 export const PacksState = z.strictObject({ approvedFingerprints: z.array(z.string().min(1)).default([]) });
 export type PacksState = z.infer<typeof PacksState>;
 
@@ -356,7 +328,7 @@ export type PackSourcesFile = z.infer<typeof PackSourcesFile>;
 
 export type PackSection<Value> = { ok: true; value: Value } | { ok: false; errors: string[] };
 
-export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'workers', 'community'] as const;
+export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'workers'] as const;
 
 export type PackOnDisk = {
   dir: string;
@@ -375,7 +347,6 @@ export type PackOnDisk = {
   jobs: PackSection<PackJob[]> | null;
   engine: PackSection<PackEngine> | null;
   workers: PackSection<PackWorker[]> | null;
-  community: PackSection<PackCommunity> | null;
   missingRequires: string[];
   previewDataUrl: string | null;
 };
@@ -389,7 +360,6 @@ const PackManifestForSchema = PackHeader.extend({
   mcp: PackMcp.optional().describe('MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it'),
   hooks: PackHooks.optional().describe(`Checks a session's agent runs before a tool call once the operator approves the pack, on ${PACK_HOOK_AGENTS_TEXT}; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it`),
   settings: PackSettings.optional().describe('Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
-  community: PackCommunity.optional().describe('Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
   engine: PackEngine.optional().describe('A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it'),
   workers: PackWorkers.optional().describe('Agents the pack engine starts unattended, each on a prompt file the operator approved. They run on Claude Code only, the one agent Glimmervoid can hold to reading unattended. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it'),
   jobs: PackJobs.optional().describe('Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),

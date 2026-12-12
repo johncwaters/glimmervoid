@@ -20,7 +20,7 @@ import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-
 import type { ProjectEntry, GlimmervoidConfig } from './config/config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config/config-defaults.ts';
 import type { DefaultConfig } from './config/config-defaults.ts';
-import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, pointAccountsAtMovedFolders, renameEmailNamedAccounts } from './config/config-migrations.ts';
+import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunity, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, pointAccountsAtMovedFolders, renameEmailNamedAccounts } from './config/config-migrations.ts';
 import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
 import type { LoadedConfig, FailedConfigLoad } from './config/config-file.ts';
 import { configSecretsPath } from './secrets/core/secret-files-core.ts';
@@ -127,7 +127,7 @@ function createConfigStore({
     config.branchGc = resolveBranchGcAndWarn(config.branchGc);
     const retiredGuardrailKeys = retiredGuardrailKeysWarning(config);
     if (retiredGuardrailKeys !== null) console.warn(retiredGuardrailKeys);
-    const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunitySources(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config), pointAccountsAtMovedFolders(config, { movedFrom: path.join(path.dirname(configPath), 'agent-accounts'), movedTo: glimmervoidStatePath('agent-accounts', glimmervoidStateRootOf({ configPath, glimmervoidHome: glimmervoidHomeDir() })), folderExists: fs.existsSync })].filter((migration) => migration !== null);
+    const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunity(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config), pointAccountsAtMovedFolders(config, { movedFrom: path.join(path.dirname(configPath), 'agent-accounts'), movedTo: glimmervoidStatePath('agent-accounts', glimmervoidStateRootOf({ configPath, glimmervoidHome: glimmervoidHomeDir() })), folderExists: fs.existsSync })].filter((migration) => migration !== null);
     if (configMigrations.length > 0) {
       try {
         writeConfigFileAtBoot(config, secretsInConfigFile, canWriteConfigFile);
@@ -365,7 +365,6 @@ function createConfigStore({
       branchGc: pickBlock('branchGc', config.branchGc),
       github: pickBlock('github', config.github),
       teamReview: pickBlock('teamReview', config.teamReview),
-      community: pickBlock('community', config.community),
       workflows: config.workflows ?? null,
 
       posthog: pickBlock('posthog', config.posthog),
@@ -418,7 +417,6 @@ function createConfigStore({
     if (newConfig.lanes != null) config.lanes = newConfig.lanes;
     if (newConfig.teamReview != null) config.teamReview = newConfig.teamReview;
     if (newConfig.issues != null) config.issues = newConfig.issues;
-    if (newConfig.community != null) config.community = newConfig.community;
     if (newConfig.posthog != null) config.posthog = newConfig.posthog;
     if (newConfig.usage != null) config.usage = newConfig.usage;
     if (newConfig.telegram == null) delete config.telegram;

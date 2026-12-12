@@ -228,7 +228,7 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
     sessionMemoryReserveMB: 0,
     branchGc: { enabled: false },
     usage: { enabled: isEveryPhonePanelNeeded },
-    ...(isEveryPhonePanelNeeded ? { posthog: { enabled: true }, community: { enabled: true } } : {}),
+    ...(isEveryPhonePanelNeeded ? { posthog: { enabled: true } } : {}),
     capture: { enabled: false },
     postTurnChecks: { enabled: false },
     checkForUpdates: false,

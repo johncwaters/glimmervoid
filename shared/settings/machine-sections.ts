@@ -235,7 +235,7 @@ export const MACHINE_GITHUB: SettingsSection = {
     {
       id: 'github-read-token', path: 'github.readToken', title: 'GitHub read token',
       legacyIds: [{ sectionId: 'machine-vault', settingId: 'github-read-token' }],
-      description: 'Read-only fine-grained GitHub token lanes use for gh. Team review and community research need it.',
+      description: 'Read-only fine-grained GitHub token lanes use for gh. Team review and the research agents of packs need it.',
       control: 'password', keywords: ['credential', 'token', 'gh', 'pull requests'], defaultValue: '', ...MACHINE_NOW,
     },
   ],

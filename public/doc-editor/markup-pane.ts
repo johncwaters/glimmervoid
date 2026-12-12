@@ -2,7 +2,7 @@ import { el, markAsNotCredential } from '../dom-helpers.ts';
 import { openExternalUrl } from '../external-link.ts';
 import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
 import { renderPlanBlocks } from '../plan/plan-render.ts';
-import { CHECK_ICON_PATH, CLOSE_ICON_PATH, COMMUNITY_ICON_PATH, createLineIcon, REDO_ICON_PATH, UNDO_ICON_PATH } from '../svg-dom.ts';
+import { CHECK_ICON_PATH, CLOSE_ICON_PATH, COMMENT_ICON_PATH, createLineIcon, REDO_ICON_PATH, UNDO_ICON_PATH } from '../svg-dom.ts';
 import { button } from '../ui/button.ts';
 import { acceptEveryMark, canRevisePart, isEndNote, isParagraphMark, parseCriticMarkup, resolveMark, revisableTextIn, suggestEdit } from './markup-core.ts';
 import { blockStylesOf, inlineRunsOf, markdownImageOf, previewBlocksOf } from './markdown-style-core.ts';
@@ -164,7 +164,7 @@ export function buildMarkupPane(): MarkupPane {
   const btnAccept = markCardButton('Accept', 'accept-mark', CHECK_ICON_PATH);
   const btnReject = markCardButton('Reject', 'reject-mark', CLOSE_ICON_PATH);
   const markCard = el('div', 'doc-markup-float doc-markup-card');
-  const btnAddNote = markCardButton('Add note', 'add-note', COMMUNITY_ICON_PATH);
+  const btnAddNote = markCardButton('Add note', 'add-note', COMMENT_ICON_PATH);
   const formatButtons = FORMAT_CONTROLS.map((control) => markCardButton(control.label, control.action, control.iconPath));
   const blockButtons = BLOCK_CONTROLS.map((control) => markCardButton(control.label, control.action, control.iconPath));
   const formatDivider = el('span', 'doc-markup-card-divider');

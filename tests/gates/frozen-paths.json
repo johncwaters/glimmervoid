@@ -1,7 +1,6 @@
 {
   "arena": ["public/arena/", "server/race/"],
   "radar": ["server/radar/", "public/radar/"],
-  "community": ["server/community/", "public/community/"],
   "team-review": [
     "server/github/team-review-",
     "server/github/core/team-review-",

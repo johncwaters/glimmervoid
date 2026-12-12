@@ -53,7 +53,6 @@ export const PackRow = z.strictObject({
     prompt: z.strictObject({ path: z.string(), text: z.string() }),
   })).default([]),
   jobs: z.array(z.strictObject({ id: z.string(), label: z.string(), schedule: z.string().nullable(), command: z.array(z.string()) })).default([]),
-  community: z.strictObject({ product: z.string(), docsDomains: z.array(z.string()), sources: z.array(z.strictObject({ id: z.string(), label: z.string(), command: z.array(z.string()), isJudged: z.boolean() })) }).nullable().default(null),
   errors: z.array(z.string()),
   isPlacedByHand: z.boolean().default(false).describe('The folder sits directly in ~/.glimmervoid/packs and packs install did not place it, so only the operator can remove it, from the Packs tab'),
 });

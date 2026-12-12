@@ -17,11 +17,6 @@
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
-      "public/community/community-setup-card.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
       "public/github/my-prs-panel.ts": {
         "sendControlMsg": 1,
         "sendControlRequest": 3,
@@ -234,7 +229,6 @@
     "pending": [],
     "frozen": [
       "public/arena/race-store.ts",
-      "public/community/community-store.ts",
       "public/github/github-prs-store.ts",
       "public/github/my-prs-store.ts",
       "public/github/review-queue-store.ts",
@@ -249,7 +243,6 @@
   "unconvertedMutatingHandlers": {
     "pending": {},
     "frozen": {
-      "server/control/handlers/community-handlers.ts": 2,
       "server/control/handlers/github-handlers.ts": 3,
       "server/control/handlers/race-handlers.ts": 4,
       "server/control/handlers/radar-handlers.ts": 5
@@ -264,8 +257,6 @@
   "legacyMutatingRepliesWithoutAppliedSeq": {
     "pending": [],
     "frozen": [
-      "community-action-result",
-      "open-community-session-result",
       "open-team-review-session-result",
       "race-judge-result",
       "race-mine-cases-result",
@@ -283,7 +274,6 @@
   "legacyCollections": {
     "pending": [],
     "frozen": [
-      "community",
       "github-prs",
       "my-prs",
       "pr-flows",
@@ -301,11 +291,9 @@
   "legacyMutatingActions": {
     "pending": [],
     "frozen": [
-      "community-action",
       "github-polling-refresh",
       "my-pr-keep-mergeable",
       "my-pr-merge-when-ready",
-      "open-community-session",
       "open-team-review-session",
       "pr-action-run",
       "pr-flow-approve",

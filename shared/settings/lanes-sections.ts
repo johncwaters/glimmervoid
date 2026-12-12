@@ -11,14 +11,12 @@ export const LANES_BACKGROUND_JOBS: SettingsSection = {
     {
       id: 'lane-accounts', path: 'status:lane-accounts', title: 'Lane accounts',
       description: 'A lane that follows the default moves with it when you change the default on the Accounts page.',
-      control: 'readonly', keywords: ['claude', 'account', 'plan', 'billing', 'team review', 'radar', 'community', 'task titles', 'lanes'], status: 'lane-accounts', ...READOUT,
+      control: 'readonly', keywords: ['claude', 'account', 'plan', 'billing', 'team review', 'radar', 'packs', 'task titles', 'lanes'], status: 'lane-accounts', ...READOUT,
     },
   ],
 };
 
 const POSTHOG_ENABLED = { path: 'posthog.enabled', equals: true } as const;
-const COMMUNITY_ENABLED = { path: 'community.enabled', equals: true } as const;
-const POSTHOG_CONNECTION_USED = { anyOf: [POSTHOG_ENABLED, COMMUNITY_ENABLED] } as const;
 
 export const LANES_POSTHOG: SettingsSection = {
   id: 'lanes-posthog',
@@ -35,17 +33,17 @@ export const LANES_POSTHOG: SettingsSection = {
     {
       id: 'posthog-host', path: 'posthog.host', title: 'Host',
       description: 'PostHog cloud or self-hosted URL.',
-      control: 'text', keywords: ['url', 'server'], defaultValue: 'https://us.posthog.com', visibleWhen: POSTHOG_CONNECTION_USED, ...MACHINE_NOW,
+      control: 'text', keywords: ['url', 'server'], defaultValue: 'https://us.posthog.com', visibleWhen: POSTHOG_ENABLED, ...MACHINE_NOW,
     },
     {
       id: 'posthog-api-key', path: 'posthog.apiKey', title: 'Personal API key',
       description: 'Personal API key with read access to your projects.',
-      control: 'password', keywords: ['credential', 'token'], defaultValue: '', visibleWhen: POSTHOG_CONNECTION_USED, ...MACHINE_NOW,
+      control: 'password', keywords: ['credential', 'token'], defaultValue: '', visibleWhen: POSTHOG_ENABLED, ...MACHINE_NOW,
     },
     {
       id: 'posthog-read-api-key', path: 'posthog.readApiKey', title: 'Read-only API key for the watcher',
-      description: 'Personal API key with read scopes only. The watcher uses it to notice new errors and community questions, so Radar and Community stop polling on a timer.',
-      control: 'password', keywords: ['credential', 'token', 'watcher', 'read access'], defaultValue: '', visibleWhen: POSTHOG_CONNECTION_USED, ...MACHINE_NOW,
+      description: 'Personal API key with read scopes only. The watcher uses it to notice new errors, so Radar stops polling on a timer.',
+      control: 'password', keywords: ['credential', 'token', 'watcher', 'read access'], defaultValue: '', visibleWhen: POSTHOG_ENABLED, ...MACHINE_NOW,
     },
     {
       id: 'posthog-projects', path: 'posthog.projects', title: 'Projects',
@@ -135,25 +133,6 @@ export const LANES_MY_PRS: SettingsSection = {
       id: 'workflows-rules', path: 'status:workflow-rules', title: 'Workflow rules',
       description: 'Turn each workflow rule on or off.',
       control: 'readonly', keywords: ['pull requests', 'automation', 'github', 'rules'], status: 'workflows', ...READOUT,
-    },
-  ],
-};
-
-export const LANES_COMMUNITY: SettingsSection = {
-  id: 'lanes-community',
-  level: 'lanes',
-  title: 'Community',
-  description: 'Research new community questions from source packs and draft replies.',
-  settings: [
-    {
-      id: 'community-enabled', path: 'community.enabled', title: 'Show the Community tab',
-      description: 'Research new community questions and draft a reply for each.',
-      control: 'toggle', keywords: ['community', 'questions', 'forum', 'tab'], defaultValue: false, ...MACHINE_NOW,
-    },
-    {
-      id: 'community-skill', path: 'community.skill', title: 'Research skill',
-      description: 'Skill the research agent follows, or none when empty.',
-      control: 'text', keywords: ['skill', 'answering', 'claude code'], defaultValue: '', visibleWhen: COMMUNITY_ENABLED, ...MACHINE_NOW,
     },
   ],
 };

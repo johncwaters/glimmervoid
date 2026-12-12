@@ -10,7 +10,6 @@ const LAZY_VIEW_MODULE_PATHS = new Set([
   '/github/review-queue-panel.ts',
   '/usage/usage-panel.ts',
   '/radar/radar-panel.ts',
-  '/community/community-panel.ts',
   '/whiteboard/boards-view.ts',
   '/trace-panel.ts',
   '/arena/arena-panel.ts',

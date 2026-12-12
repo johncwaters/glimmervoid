@@ -93,7 +93,6 @@ export type RecordedAgentSetup = z.infer<typeof RecordedAgentSetup>;
 
 export const DEFAULT_MODELS = Object.freeze({
   taskTitleRefiner: 'haiku',
-  communityJudge: 'haiku',
   loginRefresh: 'haiku',
   siteCapture: 'sonnet',
   boardHabits: 'sonnet',

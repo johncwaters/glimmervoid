@@ -52,7 +52,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 
 ### Feature freeze
 
-Arena, Radar, Community, Team Review, Usage and the celebration extras (flying animals, nyan cat, merge celebration) stay on as today and take fixes for crashes, data loss, security and performance, or removals the operator asks for, with no feature work (Packs is not frozen). When asked to add to one, stop and tell the operator. `tests/gates/frozen-paths.json` lists their paths; the frozen-features gate fails a change under them that `tests/gates/frozen-changes.json` does not record as `crash`, `data-loss`, `security`, `performance` or `removal`.
+Arena, Radar, Team Review, Usage and the celebration extras (flying animals, nyan cat, merge celebration) stay on as today and take fixes for crashes, data loss, security and performance, or removals the operator asks for, with no feature work (Packs is not frozen). When asked to add to one, stop and tell the operator. `tests/gates/frozen-paths.json` lists their paths; the frozen-features gate fails a change under them that `tests/gates/frozen-changes.json` does not record as `crash`, `data-loss`, `security`, `performance` or `removal`.
 
 ### Testing Requirements
 
@@ -72,7 +72,6 @@ Arena, Radar, Community, Team Review, Usage and the celebration extras (flying a
 | Usage Tracking | `server/usage/AGENTS.md` |
 | Team PR Review, Shared GitHub Store | `server/github/AGENTS.md` |
 | Radar / PostHog Auto-Fix | `server/radar/AGENTS.md` |
-| Community Questions | `server/community/AGENTS.md` |
 | Dashboard Layouts | `public/AGENTS.md` |
 | Watcher Link | `cloud/AGENTS.md` |
 

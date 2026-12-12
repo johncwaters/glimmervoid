@@ -98,8 +98,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/arena/new-race-form.ts': { el: 32, addEventListener: 1 },
     'public/arena/race-card.ts': { el: 72, addEventListener: 0 },
     'public/arena/setup-controls.ts': { el: 1, addEventListener: 0 },
-    'public/community/community-panel.ts': { el: 73, addEventListener: 6 },
-    'public/community/community-setup-card.ts': { el: 9, addEventListener: 3 },
     'public/flying-animal-preview.ts': { el: 4, addEventListener: 0 },
     'public/flying-animals-gallery.ts': { el: 5, addEventListener: 1 },
     'public/flying-animals.ts': { el: 0, addEventListener: 1 },

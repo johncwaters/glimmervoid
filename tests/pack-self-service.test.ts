@@ -10,7 +10,7 @@ import { createAgentApiWiring } from '../server/agent-api-wiring.ts';
 import { DEFAULT_CONFIG } from '../server/config-store.ts';
 import type { GlimmervoidConfig } from '../server/config-store.ts';
 import { readPacksForAgent } from '../server/packs/pack-agent.ts';
-import { PACKS_DIR_NAME, packLauncherRunsPath, packsStatePath } from '../server/packs/pack-files.ts';
+import { PACKS_DIR_NAME, packLauncherRunsPath, packsStatePath, packFilesFingerprint } from '../server/packs/pack-files.ts';
 import { createPackLaunchers } from '../server/packs/launchers.ts';
 import { createPackSettings } from '../server/packs/pack-settings.ts';
 import { createPackData } from '../server/packs/pack-data.ts';
@@ -237,6 +237,11 @@ test('packs remove and install leave a hand-placed pack alone for the operator t
     fs.cpSync(EXAMPLE_THEME_PACK, handPlacedDir, { recursive: true });
     await waitFor(() => fixture.rowNamed('night-shift')?.state === 'pending' && fixture.rowNamed('night-shift')?.isPlacedByHand === false);
     fs.rmSync(handPlacedDir, { recursive: true, force: true });
+
+    fs.writeFileSync(path.join(fixture.projectDir, 'my-pack', 'pack.json'), JSON.stringify({ name: 'old-community', version: 1, community: { product: { name: 'Acme' }, sources: [] } }));
+    const withCommunitySection = await fixture.packs({ command: 'install', path: 'my-pack' });
+    assert.equal(withCommunitySection.body.hasProblem, true);
+    assert.match(withCommunitySection.body.text ?? '', /the community section is gone with the built-in Community tab/);
 
     fs.writeFileSync(path.join(fixture.projectDir, 'my-pack', 'pack.json'), '{ not json');
     const broken = await fixture.packs({ command: 'install', path: 'my-pack' });
@@ -767,6 +772,17 @@ test('an agent adds a git pack source whose packs stay off until the operator en
     await waitFor(() => fixture.rowNamed('night-shift')?.version === 2);
     assert.equal(fixture.rowNamed('night-shift')?.state, 'pending', 'a changed pack from a source asks the operator again');
 
+    const readyManifest = fs.readFileSync(manifestPath, 'utf8');
+    fs.writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(readyManifest), community: { sources: [] } }));
+    await commitAll(remoteDir, 'add a retired section');
+    const refusedUpdate = await fixture.packs({ command: 'update' });
+    assert.equal(refusedUpdate.body.hasProblem, true);
+    assert.match(refusedUpdate.body.text ?? '', /night-shift was not reinstalled: the community section is gone/);
+    assert.match(fixture.packSources.rows()[0]?.error ?? '', /night-shift cannot be used: the community section is gone/);
+    fs.writeFileSync(manifestPath, readyManifest);
+    await commitAll(remoteDir, 'drop the retired section');
+    assert.equal((await fixture.packs({ command: 'update' })).body.hasProblem, false);
+
     const otherRemoteDir = path.join(fixture.homeDir, 'remotes', 'team-b', 'packs');
     fs.cpSync(EXAMPLE_THEME_PACK, path.join(otherRemoteDir, 'night-shift'), { recursive: true });
     assert.ok((await runGit(['init', '-q', '-b', 'main'], { cwd: otherRemoteDir })).ok);
@@ -805,6 +821,32 @@ test('an agent adds a git pack source whose packs stay off until the operator en
     assert.equal(fs.existsSync(source?.dir ?? ''), false, 'the clone is deleted');
     assert.deepEqual(fixture.packSources.rows().map((row) => row.slug), [EXAMPLES_SOURCE_SLUG], 'only the built-in examples source is left');
   } finally {
+    fixture.cleanUp();
+  }
+});
+
+test('an installed pack whose manifest this version no longer accepts is still the copy Glimmervoid installed, so following the examples replaces it', async () => {
+  const fixture = selfServiceFixture();
+  let restarted: ReturnType<typeof fixture.newPackSources> | null = null;
+  try {
+    await fixture.packStore.start();
+    await fixture.packSources.start();
+    assert.ok((await fixture.packSources.setPackEnabled(EXAMPLES_SOURCE_SLUG, 'night-shift', true)).ok);
+    fixture.packSources.stop();
+    const installedDir = path.join(fixture.homeDir, PACKS_DIR_NAME, 'night-shift');
+    const installedManifestPath = path.join(installedDir, 'pack.json');
+    fs.writeFileSync(installedManifestPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(installedManifestPath, 'utf8')), community: { sources: [] } }));
+    const oldFingerprint = await packFilesFingerprint(installedDir);
+    fs.writeFileSync(path.join(fixture.homeDir, 'packs-installed.json'), JSON.stringify({ fingerprintsByName: { 'night-shift': oldFingerprint } }));
+    const sourcesPath = path.join(fixture.homeDir, 'pack-sources.json');
+    const savedSources = JSON.parse(fs.readFileSync(sourcesPath, 'utf8')) as { sources: Record<string, unknown>[] };
+    fs.writeFileSync(sourcesPath, JSON.stringify({ sources: savedSources.sources.map((source) => ({ ...source, installedFingerprintsByName: { 'night-shift': oldFingerprint } })) }));
+
+    restarted = fixture.newPackSources();
+    assert.deepEqual(await restarted.start(), { ok: true, text: 'night-shift reinstalled; it waits for approval again if any file changed' });
+    assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(installedManifestPath, 'utf8')) as object, 'community'), false);
+  } finally {
+    restarted?.stop();
     fixture.cleanUp();
   }
 });

@@ -14,7 +14,7 @@ import { NO_OPERATOR_MCP_SERVER_NAMES, PACK_ICON_MAX_BYTES, PACK_PREVIEW_MAX_BYT
 import type { OperatorMcpServerNames } from './core/pack-core.ts';
 import { packSourceOf } from './core/pack-sources-core.ts';
 import { PACK_MAX_TOTAL_BYTES, PACKS_DIR_NAME, readPackDir } from './pack-files.ts';
-import { installPack, readInstalledFingerprints, removeHandPlacedPack, removeInstalledPack } from './pack-install.ts';
+import { installPack, isInstalledCopy, readInstalledFingerprints, removeHandPlacedPack, removeInstalledPack } from './pack-install.ts';
 
 const PACK_SOURCES_DIR_NAME = 'pack-sources';
 const PACK_SOURCES_FILE_NAME = 'pack-sources.json';
@@ -32,6 +32,8 @@ const SAFE_GIT_CONFIG = ['-c', `core.hooksPath=${os.devNull}`, '-c', 'core.symli
 
 type SourceEntry = PackSourcesFile['sources'][number];
 type SourcePack = { name: string; dir: string } & ReturnType<typeof sourcePackDetails>;
+type RefusedPack = { name: string; reason: string };
+type FoundPacks = { packs: SourcePack[]; refused: RefusedPack[] };
 type SourcePackRow = PackSourceRow['packs'][number];
 type SourceOutcome = { ok: true; text: string } | { ok: false; error: string };
 type SourceUpdate = { isUpdated: boolean; text: string; enabledPacks: string[] };
@@ -50,13 +52,27 @@ type PackSourcesDeps = {
   runGitFn?: GitRunner;
 };
 
-async function packHereIn(folder: string): Promise<SourcePack[]> {
+const NO_PACKS_FOUND: FoundPacks = { packs: [], refused: [] };
+
+function refusedPackOf(folder: string, manifest: unknown, issues: readonly { message: string }[]): RefusedPack {
+  const declaredName = PackHeader.shape.name.safeParse(manifest !== null && typeof manifest === 'object' ? Reflect.get(manifest, 'name') : undefined);
+  return { name: declaredName.data ?? path.basename(folder), reason: issues.map((issue) => issue.message).join('; ') };
+}
+
+function refusedText(refused: readonly RefusedPack[]): string | null {
+  return refused.length === 0 ? null : refused.map(({ name, reason }) => `${name} cannot be used: ${reason}`).join('\n');
+}
+
+async function packHereIn(folder: string): Promise<FoundPacks> {
   const manifestPath = path.join(folder, PACK_FILE_NAME);
   const manifestStat = await fs.promises.lstat(manifestPath).catch(() => null);
-  if (!manifestStat?.isFile() || manifestStat.size > PACK_MAX_TOTAL_BYTES) return [];
+  if (!manifestStat?.isFile() || manifestStat.size > PACK_MAX_TOTAL_BYTES) return NO_PACKS_FOUND;
   const manifestText = await fs.promises.readFile(manifestPath, 'utf8').catch(() => null);
-  const header = manifestText === null ? null : PackHeader.safeParse(parseJsonOrNull(manifestText));
-  return header?.success ? [{ name: header.data.name, dir: folder, ...sourcePackDetails(header.data) }] : [];
+  if (manifestText === null) return NO_PACKS_FOUND;
+  const manifest = parseJsonOrNull(manifestText);
+  const header = PackHeader.safeParse(manifest);
+  if (!header.success) return { packs: [], refused: [refusedPackOf(folder, manifest, header.error.issues)] };
+  return { packs: [{ name: header.data.name, dir: folder, ...sourcePackDetails(header.data) }], refused: [] };
 }
 
 function shownReadme(readmeBytes: Buffer): string {
@@ -89,13 +105,15 @@ async function sourcePackRows(packs: readonly SourcePack[], enabledPacks: readon
   return withinPreviewBudget(rows);
 }
 
-async function packFoldersIn(folder: string, depth: number): Promise<SourcePack[]> {
-  const here = depth === 0 ? [] : await packHereIn(folder);
+async function packFoldersIn(folder: string, depth: number): Promise<FoundPacks> {
+  const here = depth === 0 ? NO_PACKS_FOUND : await packHereIn(folder);
   if (depth >= PACK_FOLDER_MAX_DEPTH) return here;
   const entries = await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => []);
   const childFolders = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && !SKIPPED_FOLDER_NAMES.includes(entry.name)).slice(0, MAX_CHILD_FOLDERS_PER_LEVEL);
   const nested = await Promise.all(childFolders.map((entry) => packFoldersIn(path.join(folder, entry.name), depth + 1)));
-  return [...here, ...nested.flat()].sort((left, right) => left.name.localeCompare(right.name));
+  const found = [here, ...nested];
+  const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name);
+  return { packs: found.flatMap(({ packs }) => packs).sort(byName), refused: found.flatMap(({ refused }) => refused).sort(byName) };
 }
 
 function gitFailureText(step: string, error: string): string {
@@ -149,10 +167,10 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
     }
     rows = await Promise.all(read.sources.map(async (source) => {
       const dir = dirOf(source);
-      const packs = await packFoldersIn(dir, 0);
+      const { packs, refused } = await packFoldersIn(dir, 0);
       const missingFix = isBuiltIn(source) ? 'this install of Glimmervoid ships no example packs' : 'remove the source and add it again';
       const missingText = await fs.promises.stat(dir).then(() => null, () => `${dir} is missing; ${missingFix}`);
-      return { url: source.url, slug: source.slug, dir, isBuiltIn: isBuiltIn(source), packs: await sourcePackRows(packs, source.enabledPacks, env), error: missingText };
+      return { url: source.url, slug: source.slug, dir, isBuiltIn: isBuiltIn(source), packs: await sourcePackRows(packs, source.enabledPacks, env), error: missingText ?? refusedText(refused) };
     }));
   }
 
@@ -179,9 +197,9 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
       return { ok: false, error: gitFailureText(`git clone ${target.url}`, cloned.err) };
     }
     await writeSources([...read.sources, { url: target.url, slug: target.slug, enabledPacks: [] }]);
-    const packs = await packFoldersIn(cloneDir, 0);
+    const { packs, refused } = await packFoldersIn(cloneDir, 0);
     const packsText = packs.length === 0 ? 'it holds no pack folders' : `its packs: ${packs.map((pack) => pack.name).join(', ')}`;
-    return { ok: true, text: `Added the pack source ${target.slug} from ${target.url}; ${packsText}. Each stays off until the operator installs it from its page in the Packs tab.` };
+    return { ok: true, text: `Added the pack source ${target.slug} from ${target.url}; ${packsText}. Each stays off until the operator installs it from its page in the Packs tab.${refused.length === 0 ? '' : `\n${refusedText(refused)}`}` };
   }
 
   async function isInstalledCopyCurrent(pack: SourcePack, installedFingerprints: Readonly<Record<string, string>> | null): Promise<boolean> {
@@ -192,10 +210,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
   }
 
   async function isGlimmervoidInstall(packName: string): Promise<boolean> {
-    const recordedFingerprint = (await readInstalledFingerprints(homeDir))?.[packName];
-    if (recordedFingerprint === undefined) return false;
-    const read = await readPackDir(path.join(homeDir, PACKS_DIR_NAME, packName), env);
-    return read.ok && read.pack.fingerprint === recordedFingerprint;
+    return isInstalledCopy(path.join(homeDir, PACKS_DIR_NAME, packName), (await readInstalledFingerprints(homeDir))?.[packName]);
   }
 
   async function withFollowedFingerprints(source: SourceEntry, enabledPacks: readonly string[]): Promise<SourceEntry> {
@@ -206,7 +221,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
   }
 
   async function reinstallEnabled(source: SourceEntry, isOnlyChanged: boolean): Promise<{ isComplete: boolean; lines: string[]; enabledPacks: string[] }> {
-    const packs = await packFoldersIn(dirOf(source), 0);
+    const { packs, refused } = await packFoldersIn(dirOf(source), 0);
     const installedFingerprints = isOnlyChanged ? await readInstalledFingerprints(homeDir) : null;
     const lines: string[] = [];
     const enabledPacks: string[] = [];
@@ -230,6 +245,12 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
       }
       enabledPacks.push(name);
       const pack = packs.find((candidate) => candidate.name === name);
+      const refusal = refused.find((candidate) => candidate.name === name);
+      if (!pack && refusal) {
+        isComplete = false;
+        lines.push(`${name} was not reinstalled: ${refusal.reason}`);
+        continue;
+      }
       if (!pack) {
         lines.push(`${name} is gone from the source; its installed copy stays until removed`);
         continue;
@@ -284,7 +305,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
 
   function enableNow(slug: string, packName: string, isEnabled: boolean): Promise<SourceOutcome> {
     return withSource(slug, async (source, sources) => {
-      const pack = (await packFoldersIn(dirOf(source), 0)).find((candidate) => candidate.name === packName);
+      const pack = (await packFoldersIn(dirOf(source), 0)).packs.find((candidate) => candidate.name === packName);
       if (isEnabled && !pack) return { ok: false, error: `${slug} has no pack named ${packName}` };
       const isOwned = source.enabledPacks.includes(packName);
       if (!isEnabled && !isOwned) return { ok: true, text: `${packName} is already off` };
@@ -295,7 +316,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
       const isInstalledByGlimmervoid = isPlacedElsewhere && await isGlimmervoidInstall(packName);
       if (isPlacedElsewhere && !isInstalledByGlimmervoid) return { ok: false, error: `${installedDir} was placed by hand, so it is left alone; remove it with Remove folder on its row above, then enable again` };
       if (isPlacedElsewhere && !isBuiltIn(source)) return { ok: false, error: `${packName} is already installed outside this source; remove it first with glimmervoid packs remove ${packName}` };
-      const outcome = isEnabled && pack ? await installPack(pack.dir, installDeps) : await removeInstalledPack(packName, homeDir, env);
+      const outcome = isEnabled && pack ? await installPack(pack.dir, installDeps) : await removeInstalledPack(packName, homeDir);
       if (!outcome.ok && isEnabled) return outcome;
       const enabledPacks = isEnabled ? [...new Set([...source.enabledPacks, packName])] : source.enabledPacks.filter((name) => name !== packName);
       const updatedSource = await withFollowedFingerprints(source, enabledPacks);
@@ -322,7 +343,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
       if (isBuiltIn(source)) return { ok: false, error: 'Glimmervoid examples ship with Glimmervoid and stay listed; turn off the packs you do not want instead' };
       const notes: string[] = [];
       for (const name of source.enabledPacks) {
-        const removed = await removeInstalledPack(name, homeDir, env);
+        const removed = await removeInstalledPack(name, homeDir);
         if (!removed.ok) notes.push(removed.error);
       }
       try {
