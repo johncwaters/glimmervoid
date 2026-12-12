@@ -11,7 +11,6 @@ import { openExternalUrl } from '../external-link.ts';
 import { createLinkPopup } from '../session-card/terminal-link-popup.ts';
 import { copyButton } from '../ui/copy-button.ts';
 import type { BoardWheel } from './board-media-layer.ts';
-import { isCodemapOwnedId } from '#shared/contracts/whiteboard-ops-core.ts';
 import { clock } from '#shared/clock.ts';
 import { boardIndexOf, linkedIdsOf } from '#shared/whiteboard-board-index.ts';
 import { carriedWiresOf, centeringOffsetOf, copiedClipboardOf, parsedClipboardOf, pastedOpsOf, pastedTextOf, shiftedWireOpOf } from './board-clipboard-core.ts';
@@ -417,7 +416,7 @@ export function createBoardEditor(options: BoardEditorOptions) {
   }
 
   function setSelection(nextSelectedIds: Set<string>): void {
-    selectedIds = new Set([...nextSelectedIds].filter((elementId) => !isCodemapOwnedId(elementId)));
+    selectedIds = new Set(nextSelectedIds);
     nudgeRun = null;
     renderer.setSelection(selectedIds);
     options.onSelectionChange(selectedIds);
@@ -760,10 +759,6 @@ export function createBoardEditor(options: BoardEditorOptions) {
     }
     if (activeTool === 'eraser') {
       startErase(event);
-      return;
-    }
-    if (hit && isCodemapOwnedId(hit.id)) {
-      gesture = { kind: 'pan', pointerId: event.pointerId, lastClient: { x: event.clientX, y: event.clientY }, hasMoved: false, pressedButton: 'primary', tappedBoxId: hit.id, pressedImage: pressedImageOf(hit), pressedLink: pressedLinkOf(hit) };
       return;
     }
     const hitBoxRect = hit?.kind === 'box' ? renderer.boundsOf(hit.id) : null;
@@ -1169,27 +1164,6 @@ export function createBoardEditor(options: BoardEditorOptions) {
     });
   }
 
-  function clickCodemapCard(elementId: string): void {
-    const board = options.currentBoard();
-    if (!board) return;
-    const frames = [...board.elements.valuesOfKind('frame')];
-    const frameTopIds = new Set(frames.map((frame) => frame.contains[0]));
-    const openFramesLeft = frames.filter((frame) => !frame.collapsed && !frame.contains.includes(elementId)).map((frame) => frame.id);
-    for (const frameId of openFramesLeft) if (options.isOpenedStack(frameId)) options.onGatherStack(frameId);
-    const stack = stackTopped(elementId);
-    if (stack) {
-      options.onOpenStack(stack.id);
-      return;
-    }
-    const openAreaTopped = frames.find((frame) => !frame.collapsed && frame.contains[0] === elementId && frame.contains.slice(1).some((boxId) => frameTopIds.has(boxId)));
-    if (openAreaTopped) {
-      options.onGatherStack(openAreaTopped.id);
-      return;
-    }
-    if (board.elements.get(elementId)?.kind !== 'box') return;
-    options.onClickBox(elementId);
-  }
-
   function finishClick(drag: Extract<Gesture, { kind: 'drag' }>): void {
     if (drag.pressedLink && !drag.isAdditive) {
       openExternalUrl(drag.pressedLink.url);
@@ -1241,14 +1215,6 @@ export function createBoardEditor(options: BoardEditorOptions) {
     if (finished?.kind !== 'pan' || finished.hasMoved || finished.pressedButton !== 'primary') return;
     if (finished.pressedLink) {
       openExternalUrl(finished.pressedLink.url);
-      return;
-    }
-    if (finished.tappedBoxId && isCodemapOwnedId(finished.tappedBoxId) && finished.pressedImage) {
-      options.onOpenImage(finished.pressedImage);
-      return;
-    }
-    if (finished.tappedBoxId && isCodemapOwnedId(finished.tappedBoxId)) {
-      clickCodemapCard(finished.tappedBoxId);
       return;
     }
     if (finished.pressedImage && isPhoneLayout()) {

@@ -145,16 +145,6 @@ function claimBody({ positionals: [sub, claimPath] }: ParsedArguments): Record<s
   return { sub, path: claimPath === undefined ? '' : path.resolve(claimPath) };
 }
 
-function codemapBody({ positionals: [sub, ...targets] }: ParsedArguments): Record<string, unknown> | null {
-  if (!sub) return null;
-  if (sub === 'where') return { sub, target: joinedText(targets) };
-  if (sub === 'impact') return { sub, paths: targets };
-  if (sub === 'allow') return { sub, from: targets.at(-2) ?? '', to: targets.at(-1) ?? '' };
-  if (sub === 'export') return { sub, kind: targets[0] ?? '' };
-  if (sub === 'overlay') return { sub, layer: targets[0] ?? '', ...(targets[1] ? { id: targets[1] } : {}) };
-  return { sub };
-}
-
 function packsBody({ positionals: [command, packArgument] }: ParsedArguments): Record<string, unknown> {
   if (packArgument === undefined) return { command };
   if (command === 'add' || command === 'update') return { command, url: packArgument };
@@ -229,7 +219,6 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
   wake: wakeBody,
   memory: memoryBody,
   claim: claimBody,
-  codemap: codemapBody,
   preview: ({ positionals: [portText] }) => {
     if (portText === undefined) return null;
     if (portText === 'clear') return { port: null };
@@ -540,14 +529,6 @@ async function runAgentApiCli(args: string[]): Promise<number> {
   if (verb === 'whiteboard' && isLayoutCommand(parsed)) return runLayoutCommand(parsed);
   if (verb === 'need') return runNeedCommand(parsed);
   if (verb === 'secrets') return runSecretsCommand(parsed);
-  if (verb === 'codemap' && !process.env[AGENT_URL_ENV]) {
-    const { isOperatorCodemapCommand, runOperatorCodemapCli } = await import('./codemap/codemap-cli.ts');
-    if (isOperatorCodemapCommand(parsed.positionals)) return runOperatorCodemapCli(parsed.positionals);
-  }
-  if (verb === 'codemap' && parsed.positionals[0] === 'setup' && parsed.positionals.length > 1) {
-    console.error(`glimmervoid codemap setup: inside a session it takes no arguments and only turns this repo's import gate on, so ${parsed.positionals.slice(1).join(' ')} was not sent; turning a gate off or enabling exports is the operator's, through glimmervoid codemap setup <repo> outside a session`);
-    return 1;
-  }
   const body = BODY_BUILDERS[verb](parsed);
   if (!body) {
     console.error(`glimmervoid ${parsed.commandPath.join(' ')}: ${AGENT_COMMAND_HELP[verb].missingArgumentHint ?? 'those arguments are not understood'}; run it with --help for its usage`);

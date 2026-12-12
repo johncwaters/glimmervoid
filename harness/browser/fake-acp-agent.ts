@@ -6,7 +6,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 import { parsePresentedCredential } from '../../mcp/core/credentials.ts';
-import { BRANCH_PROMPT_PREFIX } from '../../shared/board-branch-core.ts';
+const BRANCH_PROMPT_PREFIX = 'Start working on this box.';
 import { isRelayNewsLine } from '../../shared/glimmervoid-lines.ts';
 import {
   BOARD_ASK_QUESTION,

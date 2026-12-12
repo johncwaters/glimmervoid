@@ -7,7 +7,7 @@ import { MARGIN as BOARD_MARGIN, isAsideBox, nearPosition, storedRectsOfBoxes } 
 import { currentStoredBox } from '../../shared/whiteboard-stored-box.ts';
 import type { Rect as BoardBounds, PlacedBox } from '../../shared/whiteboard-layout-core.ts';
 import type { ApplyResult } from '../../shared/contracts/whiteboard-ops-core.ts';
-import { CODEMAP_AUTHOR, CODEMAP_ID_PREFIXES, OPERATOR_AUTHOR, noteBoxTextOf } from '../../shared/contracts/whiteboard-ops-core.ts';
+import { OPERATOR_AUTHOR, noteBoxTextOf } from '../../shared/contracts/whiteboard-ops-core.ts';
 import type { AgentNote } from '../../shared/contracts/hooks.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { dependencyWireId } from '../../shared/whiteboard-plan-core.ts';
@@ -338,12 +338,8 @@ function hasMissedDroppedChanges(record: BoardRecord, cursor: number): boolean {
   return record.log.some((change) => change.author === DROPPED_CHANGES_AUTHOR_ID && change.version > readVersionOf(cursor));
 }
 
-function isLoggedChange(change: BoardChange): boolean {
-  return change.author !== CODEMAP_AUTHOR.id || (change.elementId?.startsWith(CODEMAP_ID_PREFIXES.steps) ?? false);
-}
-
 function recordPut(record: BoardRecord, result: Pick<Extract<ApplyResult, { ok: true }>, 'board' | 'changes'>): BoardRecord {
-  return pruneLog({ ...record, board: result.board, log: [...record.log, ...result.changes.filter(isLoggedChange)] });
+  return pruneLog({ ...record, board: result.board, log: [...record.log, ...result.changes] });
 }
 
 function connectSession(record: BoardRecord, sessionId: string): BoardRecord {

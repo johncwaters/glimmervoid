@@ -13,7 +13,7 @@ const BACKEND_ENTRY_SPECIFIER = String.raw`(?:[./]*server\/(?:backend\/backend|m
 const BOOTS_BACKEND_STATIC = new RegExp(String.raw`^import\s+(?!type\b)[^;]*?['"]${BACKEND_ENTRY_SPECIFIER}['"]`, 'm');
 const BOOTS_BACKEND_DYNAMIC = new RegExp(String.raw`import\(\s*['"]${BACKEND_ENTRY_SPECIFIER}['"]\s*\)`);
 const TOP_LEVEL_ENTRY_SIGNAL = /^(?:(?:await|void)\s+)?main\(|^if\s*\([^)]*(?:import\.meta\.main|process\.argv\[1\])|^process\.exitCode\s*=|\bprocess\.exit\(/m;
-const GIT_OR_SUBPROCESS_SIGNAL = /\b(?:child_process|runGit|runCommand|runCommandSafely|createProject)\b|isolated-glimmervoid\.ts|backend-harness\.ts/;
+const GIT_OR_SUBPROCESS_SIGNAL = /\b(?:child_process|runGit|execFileAsync|runCommand|runCommandSafely|createProject)\b|child-process-safe\.ts|isolated-glimmervoid\.ts|backend-harness\.ts/;
 const SCRIPT_GIT_OR_TEST_SIGNAL = /\b(?:spawnSync|execFileSync|execFile|execSync|spawn)\s*\(\s*(?:['"`]git\b|process\.execPath\b)|\brunGit\b/;
 
 const LIBRARY_MODULES_BOOTING_BACKEND = new Set([
@@ -127,7 +127,7 @@ test('every runnable harness and git-using script entry imports git-local-env.ts
   const scriptEntries = requiredScriptEntries();
   const requiredEntries = [...harnessEntries, ...scriptEntries];
 
-  assert.ok(harnessEntries.length >= 19, `expected at least 19 runnable harness entries, found ${harnessEntries.length}`);
+  assert.ok(harnessEntries.length >= 18, `expected at least 18 runnable harness entries, found ${harnessEntries.length}`);
   assert.ok(scriptEntries.length >= 2, `expected at least 2 runnable script entries, found ${scriptEntries.length}`);
 
   const offenders = requiredEntries

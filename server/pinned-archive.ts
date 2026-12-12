@@ -197,5 +197,5 @@ function createPinnedArchiveStore(rootDir: string, { allowedUrlPrefixes = DEFAUL
 
 type PinnedArchiveStore = ReturnType<typeof createPinnedArchiveStore>;
 
-export { createPinnedArchiveStore, hasReadyMarker, hostKey, installThroughStaging, sweepStaleFolders, tarCommand };
+export { createPinnedArchiveStore, hostKey, tarCommand };
 export type { PinnedArchiveStore };

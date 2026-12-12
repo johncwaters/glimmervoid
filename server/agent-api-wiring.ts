@@ -60,7 +60,6 @@ function createAgentApiWiring({
   sessionPreviews = null,
   sessionDisplays = null,
   verification = null,
-  codemap = null,
   budgetHoldReason = () => null,
   readBudgetHoldReason = async () => budgetHoldReason(),
   logger = console,
@@ -70,7 +69,7 @@ function createAgentApiWiring({
 }: AgentApiWiringOptions): AgentApiPort {
   const runtime: AgentApiRuntime = {
     config, agentSessions, listAllSessions, listBoardSessions, makeSession, wireSessionEvents, closeSessionDataClients,
-    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, races, startRace, wargames, startWargames, reviewComments, repoClones, wakesFilePath, memoryFilePath, fileClaims, sessionPreviews, sessionDisplays, verification, codemap, budgetHoldReason, readBudgetHoldReason,
+    broadcastControl, spawnGate, sessionDocs, recordLane, memoryAdmission, operatorState, whiteboards, lookupWhy, secrets, races, startRace, wargames, startWargames, reviewComments, repoClones, wakesFilePath, memoryFilePath, fileClaims, sessionPreviews, sessionDisplays, verification, budgetHoldReason, readBudgetHoldReason,
     logger, setTimeoutFn, clearTimeoutFn, now,
     channelsByChildId: new Map<string, AgentChannel>(),
     linksByChildId: new Map<string, ChannelLink>(),

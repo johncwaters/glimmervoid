@@ -317,12 +317,12 @@ test("Claude over ACP auto-allows Glimmervoid MCP tools regardless of skip-permi
     if (!line.includes("session/request_permission") || !line.includes("perm-test.txt")) return line;
     const record = JSON.parse(line) as { message: { params: { toolCall: Record<string, unknown> } } };
     record.message.params.toolCall = {
-      toolCallId: "toolu_mcp_codemap_1",
-      name: "mcp__glimmervoid__codemap",
-      title: "mcp__glimmervoid__codemap",
+      toolCallId: "toolu_mcp_whiteboard_1",
+      name: "mcp__glimmervoid__whiteboard",
+      title: "mcp__glimmervoid__whiteboard",
       kind: "other",
       status: "pending",
-      rawInput: { action: "map" },
+      rawInput: { action: "list" },
     };
     return JSON.stringify(record);
   }));

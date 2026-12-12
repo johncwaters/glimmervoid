@@ -321,7 +321,7 @@ export interface HeavyCommandGate {
 
 const DEFAULT_HEAVY_LEASE_TTL_MS = 5 * 60 * 1000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
-const GLIMMERVOID_COORDINATION_SEGMENT = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*glimmervoid\s+(?:spawn|send|read|sessions|whiteboard|codemap|memory|claim|wake|attention|answer|close|limits)\b/i;
+const GLIMMERVOID_COORDINATION_SEGMENT = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*glimmervoid\s+(?:spawn|send|read|sessions|whiteboard|memory|claim|wake|attention|answer|close|limits)\b/i;
 const SHELL_SEGMENT_SEPARATOR = /\s*(?:&&|\|\||[;|\n])\s*/;
 const HEAVY_SEGMENT_PATTERNS: readonly [HeavyCommandClass, RegExp][] = [
   ['browser-test', /\b(?:playwright|test:browser)\b|harness\/browser\b/i],

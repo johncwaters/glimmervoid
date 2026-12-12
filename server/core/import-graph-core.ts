@@ -326,50 +326,8 @@ export function scriptSourceSpecifiers(sourceText: string): string[] {
   return [...new Set(specifiers)];
 }
 
-interface OutsideGraphImport {
-  specifier: string;
-  targetPath: string | null;
-}
-
-function relativeImportCandidates(candidatePath: string): string[] {
-  const declarationAndIndexForms = ['.d.ts', '/index.d.ts', '/index.mjs', '/index.mts', '/index.cjs', '/index.cts', '/index.jsx'].map((suffix) => `${candidatePath}${suffix}`);
-  return [...sourceCandidates(candidatePath), ...declarationAndIndexForms];
-}
-
-export function outsideGraphImportsOf(fromPath: string, specifiers: readonly string[], graphPaths: ReadonlySet<string>, trackedPaths: ReadonlySet<string>): OutsideGraphImport[] {
-  const language = importLanguageOf(fromPath);
-  if (!language || language.id === 'python' || language.resolver.kind !== 'file') return [];
-  return specifiers.flatMap((specifier) => {
-    if (!specifier.startsWith('./') && !specifier.startsWith('../')) return [];
-    const candidatePath = relativeImportBasePath(fromPath, specifier);
-    if (sourceCandidates(candidatePath).some((candidate) => graphPaths.has(candidate))) return [];
-    return [{ specifier, targetPath: relativeImportCandidates(candidatePath).find((candidate) => trackedPaths.has(candidate)) ?? null }];
-  });
-}
-
 export function relativeImportBasePath(fromPath: string, specifier: string): string {
   return path.posix.normalize(path.posix.join(path.posix.dirname(fromPath), specifier.split('?')[0] ?? specifier));
-}
-
-const EXPORTED_DECLARATION = /\bexport\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|abstract\s+class)\s+([A-Za-z_$][\w$]*)/g;
-const EXPORTED_LIST_OPENING = /\bexport\s+(?:type\s+)?\{/g;
-
-export function extractExportedNames(sourceText: string): string[] {
-  const names = new Set<string>();
-  EXPORTED_DECLARATION.lastIndex = 0;
-  for (const match of sourceText.matchAll(EXPORTED_DECLARATION)) names.add(match[1]);
-  EXPORTED_LIST_OPENING.lastIndex = 0;
-  let closingBraceIndex = -1;
-  for (const match of sourceText.matchAll(EXPORTED_LIST_OPENING)) {
-    const listStart = match.index + match[0].length;
-    if (closingBraceIndex < listStart) closingBraceIndex = sourceText.indexOf('}', listStart);
-    if (closingBraceIndex < 0) break;
-    for (const entry of sourceText.slice(listStart, closingBraceIndex).split(',')) {
-      const exportedName = entry.trim().replace(/^type\s+/, '').split(/\s+as\s+/).at(-1)?.trim();
-      if (exportedName && /^[A-Za-z_$][\w$]*$/.test(exportedName)) names.add(exportedName);
-    }
-  }
-  return [...names].sort();
 }
 
 export function extractPythonImportSpecifiers(sourceText: string): string[] {
@@ -685,57 +643,7 @@ export function buildImportGraph({
   return { dependentsByPath, dependentsByPackage, packageKeysByPath };
 }
 
-export function expandedEdgeCountOf(graph: ImportGraph): number {
-  let edgeCount = 0;
-  for (const dependentPaths of graph.dependentsByPath.values()) edgeCount += dependentPaths.size;
-  for (const packageKeys of graph.packageKeysByPath.values()) {
-    for (const packageKey of packageKeys) edgeCount += graph.dependentsByPackage.get(packageKey)?.size ?? 0;
-  }
-  return edgeCount;
-}
-
-function filesByPackageKeyOf(graph: ImportGraph): Map<string, string[]> {
-  const filesByPackageKey = new Map<string, string[]>();
-  for (const [packagePath, packageKeys] of graph.packageKeysByPath) {
-    for (const packageKey of packageKeys) {
-      const packageFiles = filesByPackageKey.get(packageKey) ?? [];
-      packageFiles.push(packagePath);
-      filesByPackageKey.set(packageKey, packageFiles);
-    }
-  }
-  return filesByPackageKey;
-}
-
-function oneFilePerDirectoryOf(packageFiles: readonly string[]): string[] {
-  const fileByDirectory = new Map<string, string>();
-  for (const packageFile of [...packageFiles].sort()) {
-    const directory = path.posix.dirname(packageFile);
-    if (!fileByDirectory.has(directory)) fileByDirectory.set(directory, packageFile);
-  }
-  return [...fileByDirectory.values()];
-}
-
-export function packageKeysPastEdgeBudget(graph: ImportGraph, maxEdges: number): Set<string> {
-  let edgeCount = expandedEdgeCountOf(graph);
-  const trimmedPackageKeys = new Set<string>();
-  const fanOuts = [...filesByPackageKeyOf(graph)].map(([packageKey, packageFiles]) => ({ packageKey, packageFiles, dependentCount: graph.dependentsByPackage.get(packageKey)?.size ?? 0 }));
-  fanOuts.sort((left, right) => right.packageFiles.length * right.dependentCount - left.packageFiles.length * left.dependentCount);
-  for (const { packageKey, packageFiles, dependentCount } of fanOuts) {
-    if (edgeCount <= maxEdges) break;
-    edgeCount -= (packageFiles.length - oneFilePerDirectoryOf(packageFiles).length) * dependentCount;
-    trimmedPackageKeys.add(packageKey);
-  }
-  return trimmedPackageKeys;
-}
-
-export function withOneFilePerDirectory(graph: ImportGraph, packageKeys: ReadonlySet<string>): ImportGraph {
-  if (packageKeys.size === 0) return graph;
-  const keptFilesByPackageKey = new Map([...filesByPackageKeyOf(graph)].filter(([packageKey]) => packageKeys.has(packageKey)).map(([packageKey, packageFiles]) => [packageKey, new Set(oneFilePerDirectoryOf(packageFiles))]));
-  const packageKeysByPath = new Map([...graph.packageKeysByPath].map(([packagePath, keys]) => [packagePath, keys.filter((packageKey) => keptFilesByPackageKey.get(packageKey)?.has(packagePath) ?? true)]));
-  return { ...graph, packageKeysByPath };
-}
-
-export function directDependentsOf(graph: ImportGraph, importedPath: string): Set<string> {
+function directDependentsOf(graph: ImportGraph, importedPath: string): Set<string> {
   const directDependents = new Set(graph.dependentsByPath.get(importedPath));
   for (const packageKey of graph.packageKeysByPath.get(importedPath) ?? []) {
     for (const dependentPath of graph.dependentsByPackage.get(packageKey) ?? []) {
@@ -745,10 +653,10 @@ export function directDependentsOf(graph: ImportGraph, importedPath: string): Se
   return directDependents;
 }
 
-export const TEST_PATH_PATTERN = '(^|/)(tests|test|__tests__)/|(^|/)spec/.*[.]rb$|[.](test|spec)[.][^/]*$|(^|/)(test_[^/]*|[^/]*_test|conftest)[.]py$|_test[.]go$|_spec[.]rb$|(^|/)src/[A-Za-z]+Test/|_test[.]exs$|(^|/)[^/]*[.]Tests?/.*[.]cs$';
+const TEST_PATH_PATTERN = '(^|/)(tests|test|__tests__)/|(^|/)spec/.*[.]rb$|[.](test|spec)[.][^/]*$|(^|/)(test_[^/]*|[^/]*_test|conftest)[.]py$|_test[.]go$|_spec[.]rb$|(^|/)src/[A-Za-z]+Test/|_test[.]exs$|(^|/)[^/]*[.]Tests?/.*[.]cs$';
 const TEST_PATH = new RegExp(TEST_PATH_PATTERN);
 
-export function isTestPath(repoPath: string): boolean {
+function isTestPath(repoPath: string): boolean {
   return TEST_PATH.test(repoPath);
 }
 

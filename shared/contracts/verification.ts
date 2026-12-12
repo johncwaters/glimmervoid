@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { CODEMAP_CHECK_ID } from './codemap.ts';
 import { DONE_MEANS_MAX_LINES } from './session.ts';
 
 const VERIFICATION_CHECK_LIMIT = 12;
@@ -12,7 +11,7 @@ export function agentDoneCheckIdOf(lineIndex: number): string {
   return `${AGENT_DONE_CHECK_ID_PREFIX}${lineIndex + 1}`;
 }
 export const BOARD_LAYOUT_CHECK_ID = 'board-layout';
-const BUILT_IN_CHECK_IDS: readonly string[] = [CODEMAP_CHECK_ID, BOARD_LAYOUT_CHECK_ID];
+const BUILT_IN_CHECK_IDS: readonly string[] = [BOARD_LAYOUT_CHECK_ID];
 const VERIFICATION_RUN_CHECK_LIMIT = VERIFICATION_CHECK_LIMIT + DONE_MEANS_MAX_LINES + BUILT_IN_CHECK_IDS.length + 1;
 
 const checkId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);

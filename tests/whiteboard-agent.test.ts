@@ -21,8 +21,6 @@ import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.
 import { closeSocket, dashboardClient, openRecordingSocket, waitForMessage } from './helpers/dashboard-ws.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
-import { createCodemapService } from '../server/codemap/codemap-wiring.ts';
-import { CODEMAP_AUTHOR } from '../shared/contracts/whiteboard-ops-core.ts';
 import { createTaskTitleRefiner } from '../server/task-title-refiner.ts';
 import { openBoardStore, openWhiteboardWiring, restartWhiteboardWiring } from './helpers/whiteboard-closables.ts';
 import { planSteps } from '../shared/whiteboard-plan-core.ts';
@@ -399,18 +397,11 @@ test('a dashboard viewing one region of a board past the incremental layout floo
     await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-agent-change' && frame.version === movedIn.body.version, 'the move agent change');
     assert.equal([...control.received, ...chatOnly.received].some((frame) => frame.type === 'whiteboard-agent-change' && frame.version === operatorDiff.toVersion), false);
 
-    const codemapCaller = { id: CODEMAP_AUTHOR.id, name: CODEMAP_AUTHOR.name, project: fixture.tmpDir };
-    const redrawn = await running().backend.whiteboards.putWithoutReadCheck(codemapCaller, boardId, z.array(Op).parse([{ op: 'set', id: 'near', fields: { title: 'Near redrawn' } }]));
-    assert.equal(redrawn.status, 200);
-    const redrawnVersion = (redrawn.body as { version: number }).version;
-    await waitForMessage(control.received, (frame) => frame.type === 'whiteboard-tile-diff' && frame.toVersion === redrawnVersion, 'the code map redraw diff');
-    assert.equal([...control.received, ...chatOnly.received].some((frame) => frame.type === 'whiteboard-agent-change' && frame.version === redrawnVersion), false);
-
     const lateOpener = await openRecordingSocket<TileFrame>(await dashboardClient(boundPort(running().server)));
     try {
       lateOpener.ws.send(JSON.stringify({ type: 'whiteboard-view', boardId, view: { x: 0, y: 0, width: 1200, height: 800 }, lod: 'full', knownVersion: null }));
       const lateTiles = await waitForMessage(lateOpener.received, (frame) => frame.type === 'whiteboard-tiles' && frame.boardId === boardId, 'the first tiles of a dashboard that opens the board after the change');
-      assert.deepEqual([lateTiles.version, lateTiles.latestAgentChange?.change.author.id, lateTiles.latestAgentChange?.change.boxes.map((box) => [box.id, box.title, box.rect.x])], [redrawnVersion, PLANNER_ID, [['far', 'Far now', 400]]]);
+      assert.deepEqual([lateTiles.version, lateTiles.latestAgentChange?.change.author.id, lateTiles.latestAgentChange?.change.boxes.map((box) => [box.id, box.title, box.rect.x])], [movedIn.body.version, PLANNER_ID, [['far', 'Far now', 400]]]);
     } finally {
       await closeSocket(lateOpener.ws);
     }
@@ -2905,147 +2896,6 @@ test('an agent reads operator ink as bounds and may remove it, but is refused dr
   assert.equal((changed.body as { error?: string }).error, 'op 1: only the operator changes strokes; an agent may read or remove one, so nothing changed');
   const removed = await wiring.handleAgent(agent, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'remove', id: 'ink' }]) });
   assert.equal(removed.status, 200);
-});
-
-test('the code map board puts a moved box back at its generated place and keeps a note wired to it across regenerations without queueing them for a connected session, stamps the mapped sha, tints and refreshes a session overlay, draws a design spec as plan steps landed by their Ticket trailers, and refuses an agent any other change to a codemap element', async () => {
-  const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'codemap-board-'));
-  const repoDir = path.join(boardsRoot, 'mapped');
-  const writeSource = (repoPath: string, text: string) => {
-    fs.mkdirSync(path.dirname(path.join(repoDir, repoPath)), { recursive: true });
-    fs.writeFileSync(path.join(repoDir, repoPath), text);
-  };
-  const commitAll = async () => {
-    await execFileAsync('git', ['add', '-A'], { cwd: repoDir });
-    await execFileAsync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'map me'], { cwd: repoDir });
-  };
-  for (let index = 0; index < 21; index++) writeSource(`lib/part${index}.ts`, `export const part${index} = ${index};`);
-  for (let index = 0; index < 20; index++) writeSource(`app/screen${index}.ts`, `import { part${index} } from '../lib/part${index}.ts';\nexport const screen${index} = part${index};`);
-  await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repoDir });
-  await commitAll();
-  const wiring = openWhiteboardWiring({ boardsRoot });
-  let overlaidPaths = ['app/screen1.ts'];
-  const specsRoot = path.join(boardsRoot, 'specs');
-  const longStepTitle = 'Add a heavy-command semaphore in spawn-gate and gate verification-wiring with test-concurrency';
-  fs.mkdirSync(path.join(specsRoot, 'mapped'), { recursive: true });
-  fs.writeFileSync(path.join(specsRoot, 'mapped', 'ship-parts.json'), JSON.stringify({
-    status: 'challenged',
-    nodes: [{ id: 'G1', kind: 'goal', text: 'ship' }, { id: 'U1', kind: 'unit', title: 'Grow the parts', changes: ['lib/part1.ts'] }, { id: 'U2', kind: 'unit', title: 'Show the parts', changes: ['app/screen1.ts', 'lib/part2.ts'] }, { id: 'U3', kind: 'unit', title: longStepTitle, changes: [] }],
-    edges: [{ from: 'U2', kind: 'dependsOn', to: 'U1' }, { from: 'U2', kind: 'dependsOn', to: 'U1' }],
-  }));
-  const otherRepoDir = path.join(boardsRoot, 'other');
-  fs.mkdirSync(otherRepoDir);
-  await execFileAsync('git', ['init', '-q'], { cwd: otherRepoDir });
-  fs.writeFileSync(path.join(specsRoot, 'mapped', 'blank.json'), JSON.stringify({ nodes: [{ id: 'U1', kind: 'unit', title: '   ', changes: [] }], edges: [] }));
-  fs.writeFileSync(path.join(specsRoot, 'mapped', 'foreign.json'), JSON.stringify({ repoRoot: otherRepoDir, nodes: [], edges: [] }));
-  const codemap = createCodemapService({ whiteboards: wiring, specsRoot, changesOfSession: async (sessionId) => (sessionId === 'worker' ? { name: 'worker', repos: [{ root: repoDir, paths: overlaidPaths }] } : null) });
-  const reader = { id: 'codemap-reader', name: 'reader', project: repoDir };
-  assert.ok(await codemap.openArea(repoDir));
-  await codemap.handle({ repoDir }, { sub: 'map' });
-  const firstRead = await wiring.readPlanBoard(reader, 'Code map');
-  assert.ok(firstRead.ok);
-  const boardId = firstRead.board.id;
-  const libBoxId = [...firstRead.board.elements.values()].find((element) => element.kind === 'box' && element.title === 'lib')?.id ?? '';
-  assert.match(libBoxId, /^cm-[0-9a-f]{6}-lib-[0-9a-f]{8}$/);
-  assert.equal(wiring.takeBoardNotice('studio-newcomer'), null);
-  const listedInStudio = await wiring.handleAgent(reader, { sub: 'list', all: true });
-  assert.deepEqual('boards' in listedInStudio.body ? listedInStudio.body.boards.map((board) => board.id) : null, [boardId]);
-
-  assert.equal((await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'set', id: libBoxId, fields: { place: { at: { x: 900, y: 900 } } } }]))).ok, true);
-  const noted = await wiring.handleAgent(reader, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'lib-note', title: 'Shared parts', shape: 'note', place: { near: { of: libBoxId, side: 'right' } } } }, { op: 'add', element: { kind: 'wire', id: 'lib-note-wire', from: 'lib-note', to: libBoxId, dashed: true } }]) });
-  assert.equal(noted.status, 200);
-  for (const refusedOp of [{ op: 'set', id: libBoxId, fields: { title: 'renamed' } }, { op: 'remove', id: libBoxId }, { op: 'add', element: { kind: 'box', id: 'cm-forged', title: 'forged', place: 'aside' } }]) {
-    const refused = await wiring.handleAgent(reader, { sub: 'put', board: boardId, ops: z.array(Op).parse([refusedOp]) });
-    assert.match((refused.body as { error?: string }).error ?? '', /belong to codemap/);
-  }
-
-  await wiring.handleAgent(reader, { sub: 'connect', board: boardId });
-  writeSource('tools/build.ts', "import { part0 } from '../lib/part0.ts';\nexport const built = part0;");
-  await commitAll();
-  const remapped = await codemap.handle({ repoDir }, { sub: 'map' });
-  assert.equal(wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.queuedBySessionId[reader.id], 0, 'a redraw of the map never queues for a connected session');
-  const remappedSha = remapped.ok ? remapped.reply.status.sha ?? '' : '';
-  const secondRead = await wiring.readPlanBoard(reader, boardId);
-  assert.ok(secondRead.ok);
-  const elements = secondRead.board.elements;
-  const movedBox = elements.get(libBoxId);
-  assert.notDeepEqual(movedBox?.kind === 'box' ? movedBox.place : null, { at: { x: 900, y: 900 } });
-  assert.equal(elements.get('lib-note-wire')?.kind, 'wire');
-  assert.ok([...elements.values()].some((element) => element.kind === 'box' && element.title === 'tools'));
-  assert.ok([...elements.values()].some((element) => element.kind === 'box' && element.title === `Map at ${remappedSha.slice(0, 7)}: current`));
-  const boxTitled = async (title: string) => {
-    const read = await wiring.readPlanBoard(reader, boardId);
-    assert.ok(read.ok);
-    const box = [...read.board.elements.values()].find((element) => element.kind === 'box' && element.title === title);
-    return box?.kind === 'box' ? box : null;
-  };
-  assert.deepEqual((await boxTitled('lib'))?.lines.map((line) => line.text), ['21 files, imported by 2 modules', 'changed by 0 recent commits']);
-  assert.deepEqual((await boxTitled('tools'))?.lines.map((line) => line.text), ['1 files, imported by 0 modules', 'changed by 1 recent commits']);
-  const overlaid = await codemap.handle({ repoDir, sessionId: 'worker' }, { sub: 'overlay', layer: 'session' });
-  assert.match(overlaid.ok ? overlaid.reply.text : '', /session worker changes 1 files in 1 modules, app/);
-  assert.equal((await boxTitled('app'))?.tone, 'violet');
-  assert.equal((await boxTitled('lib'))?.tone, null);
-  assert.deepEqual((await boxTitled('Session worker'))?.lines.map((line) => line.text), ['changes 1 files in 1 modules', 'app']);
-
-  const session = Object.assign(new EventEmitter(), { id: 'worker', path: repoDir });
-  codemap.attachSession(session);
-  overlaidPaths = ['app/screen1.ts', 'lib/part3.ts', 'lib/new-part.ts'];
-  session.emit('post-turn-check');
-  for (let attempt = 0; attempt < 200 && (await boxTitled('lib'))?.tone !== 'violet'; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.deepEqual((await boxTitled('Session worker'))?.lines.map((line) => line.text), ['changes 3 files in 2 modules', 'app', 'lib']);
-
-  const cleared = await codemap.handle({ repoDir }, { sub: 'overlay', layer: 'none' });
-  assert.match(cleared.ok ? cleared.reply.text : '', /shows no overlay/);
-  assert.equal(await boxTitled('Session worker'), null);
-  assert.equal((await boxTitled('app'))?.tone, null);
-  const missing = await codemap.handle({ repoDir }, { sub: 'overlay', layer: 'session', id: 'gone' });
-  assert.equal(missing.ok ? null : missing.status, 404);
-
-  writeSource('lib/part1.ts', 'export const part1 = 100;');
-  await execFileAsync('git', ['add', '-A'], { cwd: repoDir });
-  await execFileAsync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'grow parts', '-m', 'Ticket: ship-parts/U1'], { cwd: repoDir });
-  const planned = await codemap.handle({ repoDir }, { sub: 'overlay', layer: 'spec', id: 'ship-parts' });
-  assert.match(planned.ok ? planned.reply.text : '', /spec ship-parts draws 3 units as plan steps, 1 landed/);
-  const stepOf = async (title: string) => (await boxTitled(title))?.step?.status;
-  assert.equal(await stepOf('U1 Grow the parts'), 'landed');
-  assert.equal(await stepOf('U2 Show the parts'), 'planned');
-  const planRead = await wiring.readPlanBoard(reader, boardId);
-  assert.ok(planRead.ok);
-  const longStep = [...planRead.board.elements.values()].find((element) => element.kind === 'box' && element.title.startsWith('U3 '));
-  assert.ok(longStep?.kind === 'box');
-  assert.deepEqual([longStep.title, ...longStep.lines.map((line) => line.text)].join(' '), `U3 ${longStepTitle} changes 0 files`);
-  assert.deepEqual(longStep.lines.at(-1), { text: 'changes 0 files', muted: true, key: null, style: 'text' });
-  const blank = await codemap.handle({ repoDir }, { sub: 'overlay', layer: 'spec', id: 'blank' });
-  assert.match(blank.ok ? '' : blank.error, /a unit node is malformed/);
-  const titleById = new Map([...planRead.board.elements.values()].map((element) => [element.id, element.kind === 'box' ? element.title : '']));
-  const wiredTitles = [...planRead.board.elements.values()].flatMap((element) => (element.kind === 'wire' && element.id.startsWith('cms-') ? [`${titleById.get(String(element.from))} > ${titleById.get(String(element.to))}`] : [])).sort();
-  assert.deepEqual(wiredTitles, ['U1 Grow the parts > U2 Show the parts', 'U1 Grow the parts > lib', 'U2 Show the parts > app', 'U2 Show the parts > lib']);
-  const foreign = await codemap.handle({ repoDir }, { sub: 'overlay', layer: 'spec', id: 'foreign' });
-  assert.match(foreign.ok ? '' : foreign.error, /belongs to .*other/);
-  for (const badSlug of ['../secrets', 'Ship']) assert.equal((await codemap.handle({ repoDir }, { sub: 'overlay', layer: 'spec', id: badSlug })).ok, false);
-  assert.equal((await codemap.handle({ repoDir }, { sub: 'overlay', layer: 'none' })).ok, true);
-  assert.equal(await boxTitled('U1 Grow the parts'), null);
-
-  const toolsFrameOf = async () => {
-    const read = await wiring.readPlanBoard(reader, boardId);
-    assert.ok(read.ok);
-    const frame = [...read.board.elements.values()].find((element) => element.kind === 'frame' && element.title === 'tools/');
-    return frame?.kind === 'frame' ? frame : null;
-  };
-  const stackedFrame = await toolsFrameOf();
-  assert.equal(stackedFrame?.collapsed, true);
-  assert.deepEqual(await codemap.setFolderOpen(repoDir, stackedFrame?.contains[0] ?? '', true), { ok: true, isOpen: true });
-  assert.equal((await toolsFrameOf())?.collapsed, false);
-  assert.deepEqual(await codemap.setFolderOpen(repoDir, stackedFrame?.id ?? '', true), { ok: true, isOpen: true });
-  assert.equal((await toolsFrameOf())?.collapsed, false, 'a second open request leaves the folder open');
-  assert.deepEqual(await codemap.setFolderOpen(repoDir, stackedFrame?.id ?? '', false), { ok: true, isOpen: false });
-  assert.equal((await toolsFrameOf())?.collapsed, true);
-  assert.equal((await codemap.setFolderOpen(repoDir, libBoxId, true)).ok, false);
-  overlaidPaths = ['tools/build.ts'];
-  await codemap.handle({ repoDir, sessionId: 'worker' }, { sub: 'overlay', layer: 'session' });
-  assert.deepEqual(await codemap.setFolderOpen(repoDir, stackedFrame?.id ?? '', true), { ok: true, isOpen: true });
-  assert.equal((await toolsFrameOf())?.collapsed, false);
-  assert.deepEqual(await codemap.setFolderOpen(repoDir, stackedFrame?.id ?? '', false), { ok: true, isOpen: false });
-  assert.equal((await toolsFrameOf())?.collapsed, true);
 });
 
 test('a step session that ends while another plan run waits in the queue leaves the step that run restarts building, and a run still queued at its start deadline answers busy without starting a step', async () => {

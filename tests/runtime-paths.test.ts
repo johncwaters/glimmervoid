@@ -5,9 +5,7 @@ import path from 'node:path';
 
 import test from 'node:test';
 
-import { IMPORT_GRAMMAR_NAMES } from '../server/core/import-language-core.ts';
 import { computeRuntimePaths, relayExecutableProblemOf, relayRunnerOf } from '../server/core/runtime-paths.ts';
-import { grammarWasmPath, treeSitterRuntimeWasmPath } from '../server/runtime-paths.ts';
 
 const PACKAGE_ROOT = path.join(path.sep, 'opt', 'glimmervoid');
 
@@ -115,13 +113,10 @@ test('a binary runs the glimmervoid-fnox shipped beside it, while a checkout run
   assert.equal(sourcePaths.fnoxPath({ execPath: '/usr/bin/node', platform: 'linux', fnoxVersion: '1.48.0' }), path.join(PACKAGE_ROOT, '.fnox', '1.48.0', 'fnox'));
 });
 
-test('every tree-sitter wasm the code map loads ships in the binary assets', () => {
+test('tree-sitter packages are not bundled into binary assets or runtime dependencies', () => {
   const packageJson = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const assetGlobs: string[] = packageJson.pkg.assets;
-  const loadedWasmPaths = [treeSitterRuntimeWasmPath(), ...IMPORT_GRAMMAR_NAMES.map(grammarWasmPath)];
-  const unshippedWasmPaths = loadedWasmPaths.map((wasmPath) => {
-    assert.ok(wasmPath, 'a grammar the code map uses is not installed');
-    return `node_modules/${wasmPath.split(`node_modules${path.sep}`).at(-1)?.split(path.sep).join('/')}`;
-  }).filter((packagePath) => !assetGlobs.some((assetGlob) => path.posix.matchesGlob(packagePath, assetGlob)));
-  assert.deepEqual(unshippedWasmPaths, []);
+  const shippedEntries: string[] = [...(packageJson.pkg?.scripts ?? []), ...(packageJson.pkg?.assets ?? [])];
+  assert.deepEqual(shippedEntries.filter((entry) => entry.includes('tree-sitter')), []);
+  assert.equal('tree-sitter-wasms' in (packageJson.dependencies ?? {}), false);
+  assert.equal('@vscode/tree-sitter-wasm' in (packageJson.dependencies ?? {}), false);
 });
