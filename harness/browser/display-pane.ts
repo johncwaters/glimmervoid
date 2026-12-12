@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { controlReplyOf } from './boards.ts';
@@ -150,6 +152,70 @@ async function verifyImages(page: Page, projectDirectory: string, shotPrefix: st
   await sendAgentCommand(page, 'display-image-missing');
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await view.count(), 1, 'a missing picture is refused and the shown view stays');
+}
+
+interface LivePageOptions extends Omit<DisplayPaneOptions, 'sessionId'> {
+  displaySelector: string;
+  showFromAgent: (command: string) => Promise<void>;
+}
+
+async function verifyRunningApp({ page, displaySelector, showFromAgent, shotPrefix }: LivePageOptions): Promise<void> {
+  const app = http.createServer((request, response) => {
+    const isScript = request.url?.endsWith('/assets/app.js');
+    response.setHeader('content-type', isScript ? 'text/javascript' : 'text/html');
+    response.end(isScript ? "document.body.textContent = 'app running';" : '<!doctype html><body><script type="module" crossorigin src="./assets/app.js"></script>');
+  });
+  await new Promise<void>((resolve) => { app.listen(0, '127.0.0.1', resolve); });
+  try {
+    await showFromAgent(`display-port-${(app.address() as AddressInfo).port}`);
+    const runningApp = page.locator(`${displaySelector} .display-view[aria-label="Live app"]`).frameLocator('.display-page-frame');
+    await runningApp.getByText('app running').waitFor({ timeout: PANE_TIMEOUT_MS });
+    await page.screenshot({ path: `${shotPrefix}--live-app.png` });
+  } finally {
+    app.closeAllConnections();
+    app.close();
+  }
+}
+
+async function verifyLivePages(options: LivePageOptions): Promise<void> {
+  const { page, displaySelector, showFromAgent, projectDirectory, shotPrefix } = options;
+  const pageDirectory = path.join(projectDirectory, 'display-page');
+  fs.mkdirSync(pageDirectory, { recursive: true });
+  fs.writeFileSync(path.join(pageDirectory, 'index.html'), '<!doctype html><link rel="stylesheet" href="./look.css"><button id="add">Add row</button><input aria-label="Name"><ul id="rows"></ul><script type="module" src="./counter.js"></script>');
+  fs.writeFileSync(path.join(pageDirectory, 'look.css'), 'ul{margin:0;padding:0;list-style:none}li{margin:0;height:100px}');
+  fs.writeFileSync(path.join(pageDirectory, 'counter.js'), "document.getElementById('add').addEventListener('click', () => { const row = document.createElement('li'); row.textContent = 'row'; document.getElementById('rows').append(row); });");
+  await showFromAgent('display-page');
+  const view = page.locator(`${displaySelector} .display-view[aria-label="Live page"]`);
+  const frame = view.locator('.display-page-frame');
+  await frame.waitFor({ timeout: PANE_TIMEOUT_MS });
+  const frameHeight = async () => Math.round((await frame.boundingBox())?.height ?? 0);
+  const livePage = view.frameLocator('.display-page-frame');
+  const contentHeight = () => livePage.locator('html').evaluate((root) => Math.ceil(root.getBoundingClientRect().height));
+  await pollFor('the frame shrinks to a short page', PANE_TIMEOUT_MS, async () => ((await frameHeight()) < 100 && (await frameHeight()) === (await contentHeight()) ? true : null));
+  await livePage.getByRole('textbox', { name: 'Name' }).fill('typed in the pane');
+  assert.equal(await livePage.getByRole('textbox', { name: 'Name' }).inputValue(), 'typed in the pane', 'the page takes typing inside the pane');
+  await livePage.getByRole('button', { name: 'Add row' }).click();
+  await livePage.getByRole('button', { name: 'Add row' }).click();
+  await pollFor('the frame grows with its content', PANE_TIMEOUT_MS, async () => ((await contentHeight()) > 200 && (await frameHeight()) === (await contentHeight()) ? true : null));
+  await page.screenshot({ path: `${shotPrefix}--live-page.png` });
+  await showFromAgent('display-page-ambiguous');
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  assert.equal(await view.count(), 1, 'a page naming both a path and a port is refused and the shown view stays');
+  fs.writeFileSync(path.join(pageDirectory, 'full.html'), '<!doctype html><style>body{min-height:100vh;padding:24px}button{transition:background .05s}button.on{background:red}</style><button onclick="this.classList.toggle(\'on\')">Toggle</button>');
+  await showFromAgent('display-page-tabs');
+  const variants = page.locator(`${displaySelector} .display-view[aria-label="Page variants"]`);
+  await variants.getByRole('tab', { name: 'Full height' }).click();
+  const toggle = variants.frameLocator('.display-page-frame').getByRole('button', { name: 'Toggle' });
+  await toggle.waitFor({ timeout: PANE_TIMEOUT_MS });
+  const fullHeightFrame = variants.locator('.display-page-frame');
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  const heightBeforeTransitions = (await fullHeightFrame.boundingBox())?.height;
+  for (let press = 0; press < 4; press += 1) {
+    await toggle.click();
+    await page.waitForTimeout(150);
+  }
+  assert.equal((await fullHeightFrame.boundingBox())?.height, heightBeforeTransitions, 'a page as tall as its viewport does not grow with every transition');
+  await verifyRunningApp(options);
 }
 
 async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
@@ -349,6 +415,15 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await sendPhoneCommand('display-link');
   await tapDisplayLink(page, sessionId);
   await phoneView.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  await verifyLivePages({
+    page, displaySelector: PHONE_DISPLAY, projectDirectory, shotPrefix,
+    showFromAgent: async (command) => {
+      await openPhoneTerminal();
+      await sendPhoneCommand(command);
+      await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+      await page.locator(PHONE_DISPLAY_NAV).click();
+    },
+  });
   await openPhoneTerminal();
   await sendPhoneCommand('doc-surface');
   await pollFor('the agent writes its doc', PANE_TIMEOUT_MS, async () => (fs.existsSync(notesPath) ? true : null));
@@ -392,7 +467,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await page.setViewportSize({ width: 1280, height: 800 });
   await discard.click({ timeout: PANE_TIMEOUT_MS });
   await focusEditor.locator('.doc-markup-paper', { hasText: 'Rewritten by the agent' }).waitFor({ timeout: PANE_TIMEOUT_MS });
-  return 'the link of a closed display opens the Display screen with it, a rename changes the name on the open Display screen, an open draft is saved and follows the layout from phone to desktop and back, and a draft that cannot be saved stays until it is discarded';
+  return 'the link of a closed display opens the Display screen with it, a live page and an app on a local port run there, a rename changes the name on the open Display screen, an open draft is saved and follows the layout from phone to desktop and back, and a draft that cannot be saved stays until it is discarded';
 }
 
 export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<string> {
@@ -434,9 +509,10 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await pollFor('the next show replaces the reopened view', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '4,812' ? true : null));
   await verifyExplainElements(page, shotPrefix);
   await verifyImages(page, projectDirectory, shotPrefix);
+  await verifyLivePages({ page, displaySelector: DISPLAY_PANE, showFromAgent: (command) => sendAgentCommand(page, command), projectDirectory, shotPrefix });
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, two diffs, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, two diffs, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a live page typed in and pressed with its frame following its content and an app on a local port running its module script, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }

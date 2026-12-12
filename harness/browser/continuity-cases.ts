@@ -73,8 +73,6 @@ const MODULE_URLS = {
   serverPower: '/server-power.ts',
   healthMonitor: '/health-monitor.ts',
   reviewStore: '/review/review-store.ts',
-  previewPage: '/preview/preview-page.ts',
-  pageRegistry: '/page-registry.ts',
   secretApprovalsCollection: '/state/collections/secret-approvals.ts',
   agentAccountsCollection: '/state/collections/agent-accounts.ts',
   addSession: '/state/actions/add-session.ts',
@@ -836,22 +834,6 @@ function reviewReaderCase({ name, messageType, payloadName, readerName, payload 
   });
 }
 
-function isPreviewOffered(page: Page, sessionId: string): Promise<boolean> {
-  return page.evaluate(({ previewUrl, targetSessionId }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    return (cache[previewUrl].previewPage as { isAvailableFor(id: string): boolean }).isAvailableFor(targetSessionId);
-  }, { previewUrl: MODULE_URLS.previewPage, targetSessionId: sessionId });
-}
-
-async function expectPreview(page: Page, sessionId: string, message: Record<string, unknown>, isExpected: boolean): Promise<void> {
-  await page.evaluate(() => Reflect.set(window, '__continuityPreviewTold', false));
-  await ingestStoreMessage(page, message);
-  const wasTold = await page.evaluate(() => Reflect.get(window, '__continuityPreviewTold') === true);
-  const isOffered = await isPreviewOffered(page, sessionId);
-  if (isOffered !== isExpected) throw new Error(`after ${JSON.stringify(message)} the preview was ${isOffered ? 'offered' : 'not offered'}`);
-  if (!wasTold) throw new Error(`the session pages were not told of ${JSON.stringify(message)}`);
-}
-
 const CONTINUITY_GONE_SESSION_ID = 'continuity-gone-session';
 
 function wakesMessage(sessionId: string, wakeIds: readonly string[]): Record<string, unknown> {
@@ -1018,29 +1000,6 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
   }),
   reviewReaderCase({ name: 'verification', messageType: 'verification-run', payloadName: 'run', readerName: 'verification', payload: { sig: 'continuity', status: 'running', checks: [], finishedAt: null } }),
   reviewReaderCase({ name: 'session-review', messageType: 'session-review', payloadName: 'result', readerName: 'reviewerResult', payload: { sig: 'continuity', reviewer: { agent: 'codex', model: null }, status: 'running', verdict: null, summary: '', findings: [], error: null, startedAt: 1, finishedAt: null } }),
-  storeReaderCase({
-    name: 'session-previews',
-    show: async ({ page, sessionId }) => {
-      await preloadModules(page, [MODULE_URLS.previewPage, MODULE_URLS.pageRegistry]);
-      await page.evaluate(({ registryUrl, targetSessionId }) => {
-        const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-        const unsubscribe = (cache[registryUrl].onSessionPageChange as (listener: (pageId: string, id: string | null) => void) => () => void)((pageId, id) => {
-          if (pageId === 'preview' && id === targetSessionId) Reflect.set(window, '__continuityPreviewTold', true);
-        });
-        Reflect.set(window, '__continuityPreviewUnsubscribe', unsubscribe);
-      }, { registryUrl: MODULE_URLS.pageRegistry, targetSessionId: sessionId });
-      await expectPreview(page, sessionId, { type: 'session-preview-changed', id: sessionId, port: 5173 }, true);
-      await expectPreview(page, sessionId, { type: 'session-preview-changed', id: sessionId, port: null }, false);
-      await expectPreview(page, sessionId, { type: 'session-previews-snapshot', ports: { [sessionId]: 5173 } }, true);
-      await expectPreview(page, sessionId, { type: 'session-previews-snapshot', ports: {} }, false);
-      await expectPreview(page, sessionId, { type: 'session-preview-changed', id: sessionId, port: 5173 }, true);
-    },
-    problem: async ({ page, sessionId }) => (await isPreviewOffered(page, sessionId) ? null : 'the preview was no longer offered'),
-    restore: async ({ page, sessionId }) => {
-      await page.evaluate(() => (Reflect.get(window, '__continuityPreviewUnsubscribe') as () => void)());
-      await ingestStoreMessage(page, { type: 'session-preview-changed', id: sessionId, port: null });
-    },
-  }),
   SESSION_WAKES_CASE,
   SECRETS_CASE,
 ];

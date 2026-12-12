@@ -27,12 +27,16 @@ function keyedFramePath(secret: Buffer, innerPath: string): string | null {
   return `${FRAME_ROUTE}/${frameKeyOf(secret, segments.slice(0, FRAME_SCOPE_SEGMENTS))}/${encodedPathOf(segments)}`;
 }
 
-function verifiedFrameRequest(secret: Buffer, offeredKey: string, innerPath: string): FrameRequest | null {
-  const segments = frameSegmentsOf(innerPath);
-  if (segments === null || !FRAME_KEY_PATTERN.test(offeredKey)) return null;
-  const scope = segments.slice(0, FRAME_SCOPE_SEGMENTS);
-  const isKeyRight = crypto.timingSafeEqual(Buffer.from(frameKeyOf(secret, scope)), Buffer.from(offeredKey));
-  return isKeyRight ? { scope, restPath: segments.slice(FRAME_SCOPE_SEGMENTS).join('/') } : null;
+function isFrameKeyRight(secret: Buffer, offeredKey: string, scope: readonly string[]): boolean {
+  if (!FRAME_KEY_PATTERN.test(offeredKey)) return false;
+  return crypto.timingSafeEqual(Buffer.from(frameKeyOf(secret, scope)), Buffer.from(offeredKey));
 }
 
-export { keyedFramePath, verifiedFrameRequest };
+function verifiedFrameRequest(secret: Buffer, offeredKey: string, innerPath: string): FrameRequest | null {
+  const segments = frameSegmentsOf(innerPath);
+  if (segments === null) return null;
+  const scope = segments.slice(0, FRAME_SCOPE_SEGMENTS);
+  return isFrameKeyRight(secret, offeredKey, scope) ? { scope, restPath: segments.slice(FRAME_SCOPE_SEGMENTS).join('/') } : null;
+}
+
+export { frameKeyOf, isFrameKeyRight, keyedFramePath, verifiedFrameRequest };

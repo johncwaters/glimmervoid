@@ -29,7 +29,7 @@
       "project": "shop",
       "dangerouslySkipPermissions": true,
       "maxMinutes": 6,
-      "task": "Replace web/index.html with a self-contained pricing page (inline CSS, dark background #0f1115, light text, accent #7c5cff, no gradients or glows): a heading, then three plan cards, Starter $0, Team $12 and Business $29 per seat a month, each with three short features and a button, with Team marked Most popular. Commit it with a conventional commit message. Then start the static server with the Bash tool using run_in_background: node scripts/serve.js 4173. Then show the page beside this session with the glimmervoid preview tool (action show, port 4173) and end with one line."
+      "task": "Replace web/index.html with a self-contained pricing page (inline CSS, dark background #0f1115, light text, accent #7c5cff, no gradients or glows): a heading, then three plan cards, Starter $0, Team $12 and Business $29 per seat a month, each with three short features and a button, with Team marked Most popular. Commit it with a conventional commit message. Then start the static server with the Bash tool using run_in_background: node scripts/serve.js 4173. Then show the page beside this session with the glimmervoid display tool as a page element (port 4173) and end with one line."
     },
     {
       "name": "migrate-billing-schema",

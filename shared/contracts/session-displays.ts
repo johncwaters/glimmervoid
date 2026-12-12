@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { UNKNOWN_DIFF_PATH, parseUnifiedDiff } from '../unified-diff.ts';
-import { BoxMedia } from './whiteboard.ts';
+import { BoxMedia, FRAME_ROUTE } from './whiteboard.ts';
 
 const DISPLAY_LIMITS = Object.freeze({
   elements: 64,
@@ -25,6 +25,9 @@ const DISPLAY_LIMITS = Object.freeze({
   diffChars: 8000,
   diffLines: 80,
   images: 8,
+  pages: 4,
+  pageHeightMin: 40,
+  pageHeightMax: 2000,
   pathChars: 4096,
   treeNodes: 40,
   treeDepth: 6,
@@ -138,10 +141,32 @@ const DisplayImage = z.strictObject({
   alt: DisplayLabel,
 });
 
-export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImage]);
+const PREVIEW_PORT_PROBLEM = 'port must be a whole number from 1 to 65535';
+const PreviewPort = z.number({ error: PREVIEW_PORT_PROBLEM }).int({ error: PREVIEW_PORT_PROBLEM }).min(1, { error: PREVIEW_PORT_PROBLEM }).max(65535, { error: PREVIEW_PORT_PROBLEM });
+const PageHeight = z.number().int().min(DISPLAY_LIMITS.pageHeightMin).max(DISPLAY_LIMITS.pageHeightMax);
+
+const DisplayPageRequest = z.strictObject({
+  type: z.literal('page'),
+  path: z.string().min(1).max(DISPLAY_LIMITS.pathChars).optional().describe('An HTML file, with the files it names by relative path'),
+  port: PreviewPort.optional().describe('Instead of path: the local port an app answers on'),
+  height: PageHeight.optional().describe('Pixels; left out, a file fits its content'),
+  alt: DisplayLabel,
+});
+
+const DisplayPage = z.strictObject({
+  type: z.literal('page'),
+  source: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('file'), asset: BoxMedia.shape.asset }),
+    z.strictObject({ kind: z.literal('port'), port: PreviewPort, basePath: z.string().startsWith(`${FRAME_ROUTE}/`) }),
+  ]),
+  height: PageHeight.optional(),
+  alt: DisplayLabel,
+});
+
+export const DisplayElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImage, DisplayPage]);
 export type DisplayElement = z.infer<typeof DisplayElement>;
 
-export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImageRequest]);
+export const DisplayRequestElement = z.discriminatedUnion('type', [...SHARED_ELEMENTS, DisplayImageRequest, DisplayPageRequest]);
 export type DisplayRequestElement = z.infer<typeof DisplayRequestElement>;
 
 type DisplayImageMime = typeof DISPLAY_IMAGE_MIMES[number];
@@ -211,6 +236,7 @@ function diffProblems(elementId: string, patch: string): string[] {
 function elementShapeProblems(elementId: string, element: AnyDisplayElement): string[] {
   if (element.type === 'flow') return flowProblems(elementId, element);
   if (element.type === 'diff') return diffProblems(elementId, element.patch);
+  if (element.type === 'page' && !('source' in element) && (element.path === undefined) === (element.port === undefined)) return [`page ${elementId} needs either a path to an HTML file or a port, not both`];
   if (element.type === 'code') {
     const lineCount = element.code.split('\n').length;
     if (lineCount > DISPLAY_LIMITS.codeLines) return [`code ${elementId} has ${lineCount} lines; show at most ${DISPLAY_LIMITS.codeLines}, the lines that matter`];
@@ -236,6 +262,8 @@ function displayTreeProblems(root: string, elements: Readonly<Record<string, Any
   if (elementIds.length > DISPLAY_LIMITS.elements) return [`a display holds at most ${DISPLAY_LIMITS.elements} elements, this one has ${elementIds.length}`];
   const imageCount = Object.values(elements).filter((element) => element.type === 'image').length;
   if (imageCount > DISPLAY_LIMITS.images) return [`a display holds at most ${DISPLAY_LIMITS.images} images, this one has ${imageCount}`];
+  const pageCount = Object.values(elements).filter((element) => element.type === 'page').length;
+  if (pageCount > DISPLAY_LIMITS.pages) return [`a display holds at most ${DISPLAY_LIMITS.pages} live pages, this one has ${pageCount}`];
   if (!Object.hasOwn(elements, root)) return [`root names ${root}, which is not in elements`];
   const viewBytes = new TextEncoder().encode(JSON.stringify(elements)).byteLength;
   if (viewBytes > DISPLAY_LIMITS.viewBytes) return [`a display's elements carry at most ${DISPLAY_LIMITS.viewBytes} bytes of JSON, these carry ${viewBytes}; show fewer or smaller tables`];

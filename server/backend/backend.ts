@@ -91,7 +91,7 @@ import { chooseRefinedSessionName } from '../../session/core/task-title-core.ts'
 import { assetRoot, bundled, examplePacksDir, packageRoot, refuseUnstableSelfLaunches, resolveFnoxPath } from '../runtime-paths.ts';
 import { createTelemetry } from '../telemetry.ts';
 import { createSessionDisplays } from '../session/session-displays.ts';
-import { createSessionPreviews } from '../session/session-previews.ts';
+import { previewBasePath } from '../core/preview-proxy-core.ts';
 import { createSessionDocsWiring } from '../session/session-docs-wiring.ts';
 import { glimmervoidStatePath, prepareConfigFolder } from '../glimmervoid-state.ts';
 import { COMMIT_SESSIONS_FOLDER_NAME, PROVENANCE_WRITER_FILE_NAME, createCommitSessions, createProvenanceWriterId } from '../commit-sessions.ts';
@@ -305,7 +305,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     fetchLinkPreview: createLinkPreviewFetcher(),
     getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath),
     packPreviews: boardPackPreviews,
-    previewPortOf: (sessionId) => sessionPreviews.portOf(sessionId),
+    isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port),
     frameSecret,
   });
   agentIngressServer.on('request', createAgentIngressApp(agentIngressDependencies));
@@ -360,14 +360,12 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     verification.forgetSession(message.id);
     heavyCommandGate.releaseSession(message.id);
     laneAssembly.sessionReview.forgetSession(message.id);
-    sessionPreviews.forget(message.id);
     sessionDisplays.forget(message.id);
     forgetSessionInSavedOrder(message.id);
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
-  const sessionPreviews = createSessionPreviews({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null });
   const dashboardOrigin = () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`;
-  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestImage: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), dashboardOrigin });
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), dashboardOrigin });
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     displayAssetIds: () => sessionDisplays.assetIds(),
@@ -592,7 +590,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     wakesFilePath: glimmervoidStatePath('wakes.json'),
     memoryFilePath: glimmervoidStatePath('memory.json'),
     fileClaims,
-    sessionPreviews,
     sessionDisplays,
     verification,
     logger: console,
@@ -1038,7 +1035,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     usage,
     readTracePage: traceWiring?.readTracePage ?? null,
     sessionDocs,
-    sessionPreviews,
     sessionDisplays,
     secrets: secretsBroker,
     testSecretSource,

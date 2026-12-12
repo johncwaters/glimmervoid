@@ -1,5 +1,4 @@
 import '../../doc-editor/doc-editor.ts';
-import '../../preview/preview-page.ts';
 import '../../session-card/secret-request-face.ts';
 import '../../state/collections/secret-approvals.ts';
 import { applyTraceChanged, applyTraceResponse } from '../../trace-store.ts';

@@ -148,10 +148,6 @@
       "click": ".session-row-name"
     },
     {
-      "atMs": 37000,
-      "click": ".session-page-bar-header .session-page-button[data-page=\"preview\"] button"
-    },
-    {
       "atMs": 39500,
       "name": "4-preview"
     }

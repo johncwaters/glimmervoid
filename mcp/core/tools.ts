@@ -382,24 +382,10 @@ const CLAIM_TOOL: GroupedTool = {
   },
 };
 
-const PREVIEW_TOOL: GroupedTool = {
-  name: 'preview',
-  title: 'Glimmervoid preview',
-  description: "Show the app this session serves on a local port in the dashboard's Preview page, beside this session, or close it. Glimmervoid forwards the base path the reply names to that port unchanged, so serve the app under it (for example vite --base <path>); only plain HTTP is forwarded, not WebSockets or hot reload.",
-  loadsUpfront: false,
-  fields: {
-    port: z.number().int().min(1).max(65535).optional().describe('show: the local port the dev server listens on'),
-  },
-  actions: {
-    show: routeTo('preview', ['port'], { required: ['port'], hints: WRITES }),
-    clear: { verb: 'preview', presenter: undefined, required: [], accepts: [], hints: WRITES, toPayload: () => ({ port: null }) },
-  },
-};
-
 const DISPLAY_TOOL: GroupedTool = {
   name: 'display',
   title: 'Glimmervoid display',
-  description: 'Show the operator one view in the Display pane beside this session in Focus, laid out your way from a fixed catalog: a few metrics over a chart beside a table, a comparison in tabs. A view is a title, a root element id and elements by id. Containers (stack, grid, card, tabs, compare: two sides) list children by id; content elements are heading, text, metric, badge, progress, table, bar-chart, line-chart, flow (boxes and arrows, top to bottom), code (lines with marked notes), diff (a git patch of one file), tree, timeline, callout and image (a picture by path); a detail on a flow box, tree node or event opens on click. Each show replaces the whole view; clear removes it. It is the default for everything you show the operator. Pick by intent: how it works a flow, before and after a compare, where things live a tree, what happened when a timeline, which lines matter code, a code change a diff, the one takeaway a callout, numbers a metric or chart. Labels and cells are a few words, text is a caption, and the view never repeats your chat answer.',
+  description: 'Show the operator one view in the Display pane beside this session in Focus, laid out your way from a fixed catalog: a few metrics over a chart beside a table, a comparison in tabs. A view is a title, a root element id and elements by id. Containers (stack, grid, card, tabs, compare: two sides) list children by id; content elements are heading, text, metric, badge, progress, table, bar-chart, line-chart, flow (boxes and arrows, top to bottom), code (lines with marked notes), diff (a git patch of one file), tree, timeline, callout, image (a picture by path) and page (a live page the operator presses and tries in the pane: an HTML file by path, or an app on a local port); a detail on a flow box, tree node or event opens on click. Each show replaces the whole view; clear removes it. It is the default for everything you show the operator. Pick by intent: how it works a flow, before and after a compare, where things live a tree, what happened when a timeline, which lines matter code, a code change a diff, the one takeaway a callout, numbers a metric or chart, a component, mockup or app to try a page. A component is the project\'s own, built with relative asset paths, never a lookalike; show it again after a rebuild. Labels and cells are a few words, text is a caption, and the view never repeats your chat answer.',
   loadsUpfront: true,
   fields: {
     title: DISPLAY_FIELD_SCHEMAS.title.optional().describe('show: the title over the view'),
@@ -412,7 +398,7 @@ const DISPLAY_TOOL: GroupedTool = {
   },
 };
 
-const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, PREVIEW_TOOL, DISPLAY_TOOL]);
+const GROUPED_TOOLS: readonly GroupedTool[] = Object.freeze([SESSION_TOOL, WHITEBOARD_TOOL, REVIEW_TOOL, SHOW_TOOL, PUSH_TOOL, ATTENTION_TOOL, SECRETS_TOOL, SETTINGS_TOOL, PACKS_TOOL, WHY_TOOL, ARENA_TOOL, WAKE_TOOL, MEMORY_TOOL, CLAIM_TOOL, DISPLAY_TOOL]);
 
 function allowedActionNames(tool: GroupedTool, isVerbAllowed: (verb: AgentApiVerb) => boolean): string[] {
   return Object.entries(tool.actions).filter(([, route]) => isVerbAllowed(route.verb)).map(([actionName]) => actionName);

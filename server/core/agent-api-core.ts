@@ -14,7 +14,6 @@ import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
 import { AgentClaimRequest } from '../../shared/contracts/file-claims.ts';
 import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts';
-import { AgentPreviewRequest } from '../../shared/contracts/session-previews.ts';
 import { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
 import { renderOverviewLine } from './cli-spec-core.ts';
 import type { CommandSpec, OptionSpec, PositionalSpec } from './cli-spec-core.ts';
@@ -83,7 +82,6 @@ interface AgentRequestByVerb {
   wake: AgentWakeRequest;
   memory: AgentMemoryRequest;
   claim: AgentClaimRequest;
-  preview: AgentPreviewRequest;
   display: AgentDisplayRequest;
 }
 
@@ -238,7 +236,6 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   wake: bodyParser(AgentWakeRequest),
   memory: bodyParser(AgentMemoryRequest),
   claim: bodyParser(AgentClaimRequest),
-  preview: bodyParser(AgentPreviewRequest),
   display: bodyParser(AgentDisplayRequest),
 });
 
@@ -616,17 +613,10 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     missingArgumentHint: 'this command needs an action, for example "glimmervoid claim add server/api.ts" or "glimmervoid claim list"',
     isPassthrough: true,
   },
-  preview: {
-    usage: 'preview <port>|clear',
-    whenToUse: 'Use it after starting a dev server, so the operator can watch the running app beside this session',
-    summary: "Show the app this session serves on a local port in the dashboard's Preview page (preview 5173), or close it (preview clear); serve the app under the base path the reply names, since only plain HTTP is forwarded",
-    missingArgumentHint: 'this command needs a port, for example "glimmervoid preview 5173" or "glimmervoid preview clear"',
-    isPassthrough: true,
-  },
   display: {
     usage: 'display show <json>|clear',
     whenToUse: 'Use it by default to show or explain anything to the operator, such as a few metrics over a chart beside a table, a diagram as a flow, or a finding with its proof, instead of a whiteboard',
-    summary: 'Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show \'{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}\'); element types: stack, grid, card, tabs and compare hold children by id, and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, diff (git diff output of one file), tree, timeline, callout and image (a picture file by path, with alt) show content; each show replaces the whole view, and display clear removes it',
+    summary: 'Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show \'{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}\'); element types: stack, grid, card, tabs and compare hold children by id, and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, diff (git diff output of one file), tree, timeline, callout, image (a picture file by path, with alt) and page (a live HTML file by path, or an app by its local port, with alt and an optional height) show content; each show replaces the whole view, and display clear removes it',
     missingArgumentHint: 'this command needs show and a JSON display, or clear, for example "glimmervoid display clear"',
     isPassthrough: true,
   },

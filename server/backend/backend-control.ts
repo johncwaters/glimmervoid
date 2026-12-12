@@ -115,7 +115,6 @@ interface BackendControlDependencies {
   usage: UsageControl;
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs: SessionDocsPort;
-  sessionPreviews?: { snapshotMessage: () => Record<string, unknown> } | null;
   sessionDisplays?: { snapshotMessage: () => Record<string, unknown>; close: (sessionId: string, shownAt: number) => void; reopen: (sessionId: string) => boolean } | null;
   secrets: SecretsBroker;
   testSecretSource: (lookIn: string) => Promise<SecretSourceTestResult>;
@@ -242,7 +241,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   };
 
   sendLaneSnapshotOnConnect('session-docs', () => dependencies.sessionDocs);
-  sendLaneSnapshotOnConnect('session-previews', () => dependencies.sessionPreviews ?? null);
   sendLaneSnapshotOnConnect('session-displays', () => dependencies.sessionDisplays ?? null);
   sendLaneSnapshotOnConnect('secret-requests', () => ({ snapshotMessage: () => ({ type: 'secret-requests-snapshot', requests: dependencies.secrets.requestsSnapshot() }) }));
   sendLaneSnapshotOnConnect('secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));

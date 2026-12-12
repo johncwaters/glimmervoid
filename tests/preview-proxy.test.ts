@@ -1,10 +1,12 @@
 import './helpers/isolate-home.ts';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import express from 'express';
-import { mountPreviewProxy } from '../server/preview-proxy.ts';
+import { createBackendHttpApp } from '../server/backend/backend-http.ts';
+import { previewBasePath } from '../server/core/preview-proxy-core.ts';
+import { createSessionDisplays } from '../server/session/session-displays.ts';
 
 const SESSION_ID = '11111111-2222-3333-4444-555555555555';
 
@@ -12,38 +14,65 @@ function listen(server: http.Server): Promise<number> {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
 }
 
-test('a preview forwards the full path to the session port, strips operator credentials even behind Expect: 100-continue, drops upstream framing headers, and sandboxes the page with CORS for its opaque origin', async (t) => {
+test('a preview forwards the full path to the session port, strips operator credentials even behind Expect: 100-continue, drops upstream framing headers, sandboxes the page with CORS for its opaque origin, and needs its key but no pairing cookie', async (t) => {
+  let openStream: http.ServerResponse | null = null;
   const upstream = http.createServer((request, response) => {
+    if (request.url?.endsWith('/stream')) {
+      openStream = response;
+      response.write('shown');
+      return;
+    }
     response.setHeader('Content-Security-Policy', "default-src 'self'");
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Set-Cookie', 'glimmervoid_session=stolen; Path=/');
     response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify({ url: request.url, cookie: request.headers.cookie ?? null, token: request.headers['x-glimmervoid-page-token'] ?? null }));
+    response.end(JSON.stringify({ url: request.url, prefix: request.headers['x-forwarded-prefix'], cookie: request.headers.cookie ?? null, token: request.headers['x-glimmervoid-page-token'] ?? null }));
   });
   const upstreamPort = await listen(upstream);
-  const app = express();
-  let dashboardPort = 0;
-  mountPreviewProxy(app, {
-    previewPortOf: (sessionId) => (sessionId === SESSION_ID ? upstreamPort : sessionId === 'self' ? dashboardPort : null),
-    glimmervoidPortsFor: () => [dashboardPort],
-    logger: { warn: () => {} },
+  const frameSecret = crypto.randomBytes(32);
+  const displays = createSessionDisplays({
+    broadcastControl: () => {},
+    isSessionLive: () => true,
+    ingestFile: async () => ({ ok: false, status: 404, error: 'no files here' }),
+    previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }),
+    dashboardOrigin: () => 'http://localhost',
   });
-  const dashboard = http.createServer(app);
-  dashboardPort = await listen(dashboard);
+  const dashboard = http.createServer(createBackendHttpApp({
+    staticDir: null,
+    remote: { allowedOrigins: [] },
+    remoteAuth: {
+      httpMiddleware: (_request: http.IncomingMessage, response: http.ServerResponse) => { response.writeHead(401).end('unpaired'); },
+      mountPairRoutes: () => {},
+    },
+    allowedHosts: [],
+    listenerPortsFor: (socket) => (typeof socket?.localPort === 'number' ? [socket.localPort] : []),
+    pageToken: 'preview-page-token',
+    hookRouter: { handle: () => ({ status: 200, reason: 'ok' }) },
+    getSession: () => null,
+    getUsage: () => ({ ingestStatusline: () => {} }),
+    frameSecret,
+    isPreviewShown: displays.isPortShown,
+    logger: { warn: () => {} },
+  }));
+  const dashboardPort = await listen(dashboard);
+  const basePath = previewBasePath(frameSecret, { sessionId: SESSION_ID, port: upstreamPort });
+  const pageOn = (port: number) => ({ type: 'page' as const, port, alt: 'App' });
+  const shown = await displays.handle({ id: SESSION_ID, cwd: '/' }, { command: 'show', title: 'App', root: 'main', elements: { main: { type: 'stack', children: ['app', 'self'] }, app: pageOn(upstreamPort), self: pageOn(dashboardPort) } });
+  assert.equal(shown.ok, true);
   t.after(() => { upstream.close(); dashboard.close(); });
 
-  const forwarded = await fetch(`http://127.0.0.1:${dashboardPort}/app-preview/${SESSION_ID}/assets/app.js?v=2`, { headers: { cookie: 'glimmervoid_auth=secret', 'x-glimmervoid-page-token': 'page-secret' } });
+  const forwarded = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}assets/app.js?v=2`, { headers: { cookie: 'glimmervoid_auth=secret', 'x-glimmervoid-page-token': 'page-secret' } });
   assert.equal(forwarded.status, 200);
-  assert.deepEqual(await forwarded.json(), { url: `/app-preview/${SESSION_ID}/assets/app.js?v=2`, cookie: null, token: null });
+  assert.deepEqual(await forwarded.json(), { url: `${basePath}assets/app.js?v=2`, prefix: basePath.slice(0, -1), cookie: null, token: null });
   assert.equal(forwarded.headers.get('content-security-policy'), 'sandbox allow-scripts allow-forms');
   assert.equal(forwarded.headers.get('x-frame-options'), null);
   assert.equal(forwarded.headers.get('set-cookie'), null);
 
-  const fromSandboxedPage = await fetch(`http://127.0.0.1:${dashboardPort}/app-preview/${SESSION_ID}/main.js`, { headers: { origin: 'null' } });
+  const fromSandboxedPage = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}main.js`, { headers: { origin: 'null' } });
   assert.equal(fromSandboxedPage.headers.get('access-control-allow-origin'), 'null');
 
   const expectingContinue = await new Promise<string>((resolve) => {
-    const request = http.request(`http://127.0.0.1:${dashboardPort}/app-preview/${SESSION_ID}/form`, { method: 'POST', headers: { cookie: 'glimmervoid_auth=secret', expect: '100-continue', 'content-length': '2' } }, (response) => {
+    const request = http.request(`http://127.0.0.1:${dashboardPort}${basePath}form`, { method: 'POST', headers: { cookie: 'glimmervoid_auth=secret', expect: '100-continue', 'content-length': '2' } }, (response) => {
       let body = '';
       response.on('data', (chunk) => { body += chunk; });
       response.on('end', () => resolve(body));
@@ -52,8 +81,17 @@ test('a preview forwards the full path to the session port, strips operator cred
   });
   assert.equal(JSON.parse(expectingContinue).cookie, null);
 
-  assert.equal((await fetch(`http://127.0.0.1:${dashboardPort}/app-preview/unknown-session/`)).status, 404);
-  const selfPointing = await fetch(`http://127.0.0.1:${dashboardPort}/app-preview/self/`);
+  const selfPointing = await fetch(`http://127.0.0.1:${dashboardPort}${previewBasePath(frameSecret, { sessionId: SESSION_ID, port: dashboardPort })}`);
   assert.equal(selfPointing.status, 404);
   assert.match(await selfPointing.text(), /own port/);
+  const otherPortPath = basePath.replace(`/${upstreamPort}/`, `/${upstreamPort === 1 ? 2 : upstreamPort - 1}/`);
+  assert.doesNotMatch(await (await fetch(`http://127.0.0.1:${dashboardPort}${otherPortPath}`)).text(), /url/, 'a key opens only the port it was minted for');
+  const streamed = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}stream`);
+  const streamReader = streamed.body?.getReader();
+  assert.ok(streamReader);
+  await streamReader.read();
+  displays.close(SESSION_ID, Number.MAX_SAFE_INTEGER);
+  (openStream as http.ServerResponse | null)?.write('after close');
+  await assert.rejects(streamReader.read(), 'an open response ends once its display is closed');
+  assert.equal((await fetch(`http://127.0.0.1:${dashboardPort}${basePath}`)).status, 404, 'the port closes with its display');
 });

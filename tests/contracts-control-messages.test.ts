@@ -142,8 +142,6 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'session-doc-asset-response', requestId: 'session-doc-asset-read-1', id: 'session-1', path: '/repo/drafts/post.md', src: 'img/chart.png', ok: true, mime: 'image/png', base64: 'iVBORw0K' },
   { type: 'session-doc-save-result', requestId: 'session-doc-save-1', id: 'session-1', path: '/repo/drafts/post.md', ok: false, conflict: true, error: 'the file changed on disk since it was opened, so reload it before saving', appliedSeq: 1 },
   { type: 'session-doc-open-result', requestId: 'session-doc-open-1', id: 'session-1', path: 'src/app.ts', ok: true, appliedSeq: 1 },
-  { type: 'session-preview-changed', id: 'session-1', port: 5173 },
-  { type: 'session-previews-snapshot', ports: { 'session-1': 5173 } },
   { type: 'session-displays-changed', id: 'session-1', display: { title: 'Signups', root: 'channels', elements: { channels: { type: 'bar-chart', title: 'Signups by channel', bars: [{ label: 'Organic', value: 2410 }] } }, postedAt: NOW }, closedAt: null },
   { type: 'session-display-close-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },
   { type: 'session-display-reopen-result', requestId: 'req-1', id: 'session-1', ok: true, appliedSeq: 1 },

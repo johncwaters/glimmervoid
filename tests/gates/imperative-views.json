@@ -17,7 +17,6 @@
   "public/page-registry.ts",
   "public/plan/plan-gate-panel.ts",
   "public/plan/plan-render.ts",
-  "public/preview/preview-page.ts",
   "public/review/change-map-view.ts",
   "public/review/review-reader.ts",
   "public/sandboxed-frame.ts",

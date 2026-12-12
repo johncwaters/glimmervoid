@@ -139,7 +139,7 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
 }
 
 function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn, describeMemoryShortfall }: AgentSpawner, wakes: WakeWiring, memory: MemoryStore) {
-  const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionPreviews, sessionDisplays, verification } = runtime;
+  const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionDisplays, verification } = runtime;
   const clonesByFolder = createKeyedSerialQueue();
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
@@ -624,7 +624,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
       const outcome = fileClaims.handle({ id: session.id, name: session.name, projectPath: session.path, rootDir: session.worktreeDir ?? session.path, cwd: session.effectiveCwd() }, request);
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
     },
-    preview: (session, request) => (sessionPreviews ? { status: 200, body: sessionPreviews.handle(session.id, request) } : refusal(503, 'previews are not available in this Glimmervoid')),
     display: async (session, request) => {
       if (!sessionDisplays) return refusal(503, 'displays are not available in this Glimmervoid');
       const outcome = await sessionDisplays.handle({ id: session.id, cwd: session.effectiveCwd() }, request);

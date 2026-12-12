@@ -141,11 +141,6 @@ function doneRoute(caller: SessionKindFacts): RouteVerdict {
   return { answers: false, reason: 'a lane session cannot set done lines, because it has no session card to check them for' };
 }
 
-function previewRoute(caller: SessionKindFacts): RouteVerdict {
-  if (hasOperatorCard(caller)) return ANSWERS;
-  return { answers: false, reason: 'a lane session cannot share a preview, because it has no card to show it on' };
-}
-
 function displayRoute(caller: SessionKindFacts): RouteVerdict {
   if (hasOperatorCard(caller)) return ANSWERS;
   return { answers: false, reason: 'a lane session cannot show a display, because it has no card to show it beside' };
@@ -186,7 +181,6 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   wake: wakeRoute,
   memory: memoryRoute,
   claim: claimRoute,
-  preview: previewRoute,
   display: displayRoute,
 });
 
@@ -266,7 +260,7 @@ function makesOwnCheckout(facts: ToolHookFacts): boolean {
 }
 
 const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolHookFacts) => boolean; text: string }>> = Object.freeze({
-  show: { firesOn: namesShowableFile, text: "Glimmervoid: in Focus, a screenshot or a picture of something you made (slides, a page, a mockup, a clip) goes in the Display pane as a display image element. In Focus the glimmervoid show tool puts the file itself on a whiteboard only when the operator asks for the board; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place." },
+  show: { firesOn: namesShowableFile, text: "Glimmervoid: in Focus, a screenshot or a picture of something you made (slides, a clip) goes in the Display pane as a display image element, and an HTML page, mockup or component to try as a display page element. In Focus the glimmervoid show tool puts the file itself on a whiteboard only when the operator asks for the board; never publish a Claude artifact, Claude doc or other hosted page, or ask the operator to open the file, unless the operator names that place." },
   spawn: { firesOn: startsSubagent, text: 'Glimmervoid: glimmervoid spawn <prompt> is also available, giving the work its own supervised session and dashboard card.' },
   push: { firesOn: failsGitPush, text: "Glimmervoid: glimmervoid push lands this session's commits on the integration branch and pushes it." },
   settings: { firesOn: touchesGlimmervoidConfig, text: "Glimmervoid: glimmervoid settings get <key> reads Glimmervoid's settings without opening config.json." },

@@ -1,4 +1,4 @@
-import { BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, type BoardPageFeed, BoardPageGesture, BoardPageScrolled, BOARD_PAGE_THEME_MESSAGE, BOARD_PAGE_TUNED_QUERY, boardMediaOriginalFilename, boardPagePath, boardSheetTextFilename, WHITEBOARD_ASSET_ROUTE } from '#shared/contracts/whiteboard.ts';
+import { BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, type BoardPageFeed, BoardPageGesture, BoardPageScrolled, BOARD_PAGE_TUNED_QUERY, boardMediaOriginalFilename, boardPagePath, boardSheetTextFilename, WHITEBOARD_ASSET_ROUTE } from '#shared/contracts/whiteboard.ts';
 import type { BoxMedia, DialValue, LinkStateOfBox } from '#shared/contracts/whiteboard.ts';
 import type { BoardBackdrop } from '#shared/contracts/whiteboard-tiles.ts';
 import { DEVICE_CATALOG } from '#shared/whiteboard-devices.ts';
@@ -12,6 +12,7 @@ import { WHEEL_ZOOM_STEP } from './board-edit.ts';
 import { wheelViewWidthFactor } from './media-zoom-core.ts';
 import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
 import { renderPlanBlocks } from '../plan/plan-render.ts';
+import { repostTheme, themePageOnLoad } from '../page-frame-theme.ts';
 import { createSandboxedFrame } from '../sandboxed-frame.ts';
 import { routeWheel, settleReply } from './page-wheel-latch-core.ts';
 import type { WheelLatch } from './page-wheel-latch-core.ts';
@@ -30,7 +31,6 @@ const SHEET_UNREAD_TEXT = 'This sheet could not be read.';
 const DOC_CARD_TEXT_MAX_CHARS = 16 * 1024;
 const DOC_UNREAD_TEXT = 'This document could not be read.';
 const OCCLUDER_REACH = 8;
-const PAGE_THEME_VARIABLE_BY_COLOR = { background: '--bg-card', text: '--text', accent: '--accent', line: '--border' } as const;
 
 type PageMedia = LaidOutMedia & { kind: keyof typeof VIEWPORT_WIDTH_PX_BY_KIND | 'video' };
 
@@ -235,54 +235,14 @@ function sheetCardOf(media: PageMedia): HTMLElement {
   return card;
 }
 
-function themeColorsOf(styleSource: Element): Record<string, string> {
-  const style = getComputedStyle(styleSource);
-  return Object.fromEntries(Object.entries(PAGE_THEME_VARIABLE_BY_COLOR).flatMap(([color, variable]) => {
-    const value = style.getPropertyValue(variable).trim();
-    return value ? [[color, value]] : [];
-  }));
-}
-
-function postTheme(frame: HTMLIFrameElement, styleSource: Element): void {
-  const isSeeThrough = frame.closest('.is-transparent') !== null;
-  const colors = { ...themeColorsOf(styleSource), ...(isSeeThrough ? { 'page-background': 'transparent' } : {}) };
-  frame.contentWindow?.postMessage({ type: BOARD_PAGE_THEME_MESSAGE, colors }, '*');
-}
-
 function markTransparent(placed: Pick<PlacedPage, 'node' | 'frame'>, isTransparent: boolean): void {
   if (placed.node.classList.contains('is-transparent') === isTransparent) return;
   placed.node.classList.toggle('is-transparent', isTransparent);
-  const styleSource = placed.frame ? themeSourceByFrame.get(placed.frame) : undefined;
-  if (placed.frame && styleSource) postTheme(placed.frame, styleSource);
-}
-
-const themeSourceByFrame = new Map<HTMLIFrameElement, Element>();
-let isWatchingTheme = false;
-
-function forgetDetachedFrames(): void {
-  for (const frame of themeSourceByFrame.keys()) {
-    if (!frame.isConnected) themeSourceByFrame.delete(frame);
-  }
-}
-
-function watchThemeFor(frame: HTMLIFrameElement, styleSource: Element): void {
-  forgetDetachedFrames();
-  themeSourceByFrame.set(frame, styleSource);
-  if (isWatchingTheme) return;
-  isWatchingTheme = true;
-  const themeWatcher = new MutationObserver(() => {
-    forgetDetachedFrames();
-    for (const [watchedFrame, watchedStyleSource] of themeSourceByFrame) postTheme(watchedFrame, watchedStyleSource);
-  });
-  themeWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+  if (placed.frame) repostTheme(placed.frame);
 }
 
 export function tunePageOnLoad(frame: HTMLIFrameElement, styleSource: Element, dialValues: () => Readonly<Record<string, DialValue>>): void {
-  frame.addEventListener('load', () => {
-    postTheme(frame, styleSource);
-    postDialValues(frame, dialValues());
-    watchThemeFor(frame, styleSource);
-  });
+  themePageOnLoad(frame, styleSource, () => postDialValues(frame, dialValues()));
 }
 
 function postDialValues(frame: HTMLIFrameElement, dialValues: Readonly<Record<string, DialValue>>): void {

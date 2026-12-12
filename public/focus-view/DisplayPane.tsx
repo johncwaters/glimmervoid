@@ -18,6 +18,7 @@ import { Tag } from '../ui/Tag.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { DisplayDocClosedBy, DisplayDocHost } from './display-doc-editor.ts';
 import { createDisplayDocEditor } from './display-doc-editor.ts';
+import { mountDisplayPage } from './display-page-frame.ts';
 import type { TreeBranch } from './display-pane-core.ts';
 import { FLOW_NODE_HEIGHT, LINE_CHART_HEIGHT, LINE_CHART_WIDTH, withBlankContextLines, codeRowsOf, flowLayoutOf, displayCellText, displayOfItem, docOfItem, linePointsOf, paneItemOf, progressShare, progressText, shareOfLargest, tagToneOf, treeBranchesOf } from './display-pane-core.ts';
 
@@ -218,6 +219,16 @@ function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {
   );
 }
 
+function PageFrame(props: { element: ElementOf<'page'> }): JSX.Element {
+  let unmountPage = (): void => {};
+  onCleanup(() => unmountPage());
+  return <div class="display-page is-transparent" data-source={props.element.source.kind} ref={(host) => { unmountPage = mountDisplayPage(host, props.element); }} />;
+}
+
+function PageView(props: { element: ElementOf<'page'> }): JSX.Element {
+  return <For each={[props.element]}>{(element) => <PageFrame element={element} />}</For>;
+}
+
 function DetailDisclosure(props: { detail: string | undefined; children: JSX.Element }): JSX.Element {
   return (
     <Switch fallback={props.children}>
@@ -356,6 +367,7 @@ function ElementView(props: { elements: ElementsById; elementId: string }): JSX.
       <Match when={ofType('tree')}>{(tree) => <ul class="display-tree"><TreeBranches branches={treeBranchesOf(tree().nodes)} /></ul>}</Match>
       <Match when={ofType('timeline')}>{(timeline) => <TimelineView element={timeline()} />}</Match>
       <Match when={ofType('image')}>{(image) => <ImageView element={image()} />}</Match>
+      <Match when={ofType('page')}>{(page) => <PageView element={page()} />}</Match>
       <Match when={ofType('callout')}>
         {(callout) => (
           <aside class="display-callout" data-tone={callout().tone}>

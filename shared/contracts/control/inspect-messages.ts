@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { SessionDisplayState, SessionDisplaysBySession } from '../session-displays.ts';
-import { SessionPreviewPorts } from '../session-previews.ts';
 import { SessionDoc } from '../session.ts';
 import { TraceRecord } from '../trace.ts';
 import { requestId, sessionId, loose, looseCollection, looseMutatingReply, optionalError, opaqueObject, sessionDocPath } from './control-fields.ts';
@@ -38,8 +37,6 @@ export const inspectServerVariants = [
   loose('session-doc-asset-response', { requestId, id: sessionId, path: z.string(), src: z.string(), ok: z.boolean(), mime: z.string().optional(), base64: z.string().optional(), error: optionalError }),
   looseMutatingReply('session-doc-open-result', { requestId, id: sessionId, path: z.string(), ok: z.boolean(), error: optionalError }),
   looseMutatingReply('session-doc-save-result', { requestId, id: sessionId, path: z.string(), ok: z.boolean(), hash: z.string().optional(), conflict: z.boolean().optional(), error: optionalError }),
-  looseCollection('session-preview-changed', { id: sessionId, port: z.number().int().min(1).max(65535).nullable() }),
-  looseCollection('session-previews-snapshot', { ports: SessionPreviewPorts }),
   looseCollection('session-displays-changed', { id: sessionId, ...SessionDisplayState.shape }),
   looseMutatingReply('session-display-close-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('session-display-reopen-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),

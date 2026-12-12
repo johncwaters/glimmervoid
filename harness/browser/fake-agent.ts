@@ -254,6 +254,9 @@ const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
   ['display-clear', { command: 'clear' }],
   ['display-explain', { command: 'show', title: 'Explain kit', root: 'main', elements: EXPLAIN_ELEMENTS }],
   ['display-image', { command: 'show', title: 'Pictures', root: 'change', elements: IMAGE_ELEMENTS }],
+  ['display-page', { command: 'show', title: 'Live page', root: 'try', elements: { try: { type: 'page', path: 'display-page/index.html', alt: 'Counter to try' } } }],
+  ['display-page-tabs', { command: 'show', title: 'Page variants', root: 'variants', elements: { variants: { type: 'tabs', labels: ['Counter', 'Full height'], children: ['counter', 'full'] }, counter: { type: 'page', path: 'display-page/index.html', alt: 'Counter to try' }, full: { type: 'page', path: 'display-page/full.html', alt: 'Full height page' } } }],
+  ['display-page-ambiguous', { command: 'show', title: 'Ambiguous page', root: 'try', elements: { try: { type: 'page', path: 'display-page/index.html', port: 4000, alt: 'Both' } } }],
   ['display-image-missing', { command: 'show', title: 'Missing picture', root: 'shot', elements: { shot: { type: 'image', path: 'display-missing.png', alt: 'nothing' } } }],
 ]);
 
@@ -403,6 +406,11 @@ function dispatch(command: string, isPasted = false): void {
   if (command === 'doc-surface') {
     fs.writeFileSync(path.join(process.cwd(), 'display-notes.md'), '# Release notes\n\nFirst draft.\n');
     postAgentVerb('edit', { path: 'display-notes.md' });
+    return;
+  }
+  const shownPort = /^display-port-(\d+)$/.exec(command)?.[1];
+  if (shownPort) {
+    postAgentVerb('display', { command: 'show', title: 'Live app', root: 'app', elements: { app: { type: 'page', port: Number(shownPort), alt: 'Running app' } } });
     return;
   }
   const displayRequest = DISPLAY_REQUEST_BY_COMMAND.get(command);

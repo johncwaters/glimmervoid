@@ -7,10 +7,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { GROUPED_TOOLS, routeToolCall } from '../../mcp/core/tools.ts';
+import { PREVIEW_PREFIX_HEADER } from '../../server/core/preview-proxy-core.ts';
 import { writeJsonAtomic } from '../../server/json-file.ts';
 import { resolveHookTarget } from '../../session/core/hook-relay-core.ts';
 import { AGENT_URL_ENV } from '../../shared/contracts/session.ts';
-import { PREVIEW_ROUTE } from '../../shared/contracts/session-previews.ts';
+import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { ReplayEnvironment, compressTimeline, findEnterAnswerTimestamps, findHookEndpoint, parseCaptureRecording, redactRecording } from './manifest-core.ts';
 
@@ -27,13 +28,19 @@ const McpCall = z.strictObject({
 const GlimmervoidCall = z.union([CliCall, McpCall]);
 type GlimmervoidCall = z.infer<typeof GlimmervoidCall>;
 type McpCall = z.infer<typeof McpCall>;
-const dashboardChangingVerbs = new Set(['spawn', 'whiteboard', 'preview', 'display']);
+const dashboardChangingVerbs = new Set(['spawn', 'whiteboard', 'display']);
 const agentPathPrefix = '/agent/';
-const previewBasePattern = new RegExp(`^${PREVIEW_ROUTE}/[^/]+`);
+const servedPreviewPorts = new Set<number>();
 const previewContentTypeByExtension: Record<string, string> = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
 };
-const PreviewPayload = z.object({ port: z.number().int().nullable() });
+
+function shownPortsOf(verb: string, payload: unknown): number[] {
+  if (verb !== 'display') return [];
+  const request = AgentDisplayRequest.parse(payload);
+  if (request.command !== 'show') return [];
+  return Object.values(request.elements).flatMap((element) => (element.type === 'page' && element.port !== undefined ? [element.port] : []));
+}
 
 function routeMcpCall(call: McpCall, worktreePath: string) {
   const tool = GROUPED_TOOLS.find((candidate) => candidate.name === call.tool);
@@ -51,7 +58,7 @@ function changesDashboard(call: GlimmervoidCall): boolean {
 
 function servePreviewFiles(worktreePath: string, port: number): Promise<void> {
   const server = http.createServer((request, response) => {
-    const requestPath = new URL(request.url ?? '/', 'http://localhost').pathname.replace(previewBasePattern, '');
+    const requestPath = new URL(request.url ?? '/', 'http://localhost').pathname.slice(String(request.headers[PREVIEW_PREFIX_HEADER] ?? '').length);
     const relativePath = requestPath.endsWith('/') ? `${requestPath}index.html` : requestPath;
     const filePath = path.join(worktreePath, path.normalize(relativePath));
     const relativeToWorktree = path.relative(worktreePath, filePath);
@@ -87,8 +94,11 @@ async function replayMcpCall(call: McpCall, worktreePath: string, previewRoot: s
   const route = routeMcpCall(call, worktreePath);
   if (!route) throw new Error(`glimmervoid MCP ${call.tool} no longer routes`);
   await writeSnapshotFiles(call, worktreePath);
-  const previewPort = route.verb === 'preview' ? PreviewPayload.parse(route.payload).port : null;
-  if (previewPort !== null) await servePreviewFiles(path.resolve(worktreePath, previewRoot), previewPort);
+  for (const port of shownPortsOf(route.verb, route.payload)) {
+    if (servedPreviewPorts.has(port)) continue;
+    servedPreviewPorts.add(port);
+    await servePreviewFiles(path.resolve(worktreePath, previewRoot), port);
+  }
   const target = resolveHookTarget(process.env[AGENT_URL_ENV] ?? '', route.verb, agentPathPrefix);
   if (!target.url) throw new Error(`replay needs ${AGENT_URL_ENV}: ${target.reason}`);
   const endpoint = new URL(target.url);

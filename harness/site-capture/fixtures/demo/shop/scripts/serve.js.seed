@@ -8,7 +8,7 @@ const root = path.resolve('web');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
 
 http.createServer(async (request, response) => {
-  const pathname = new URL(request.url, 'http://localhost').pathname.replace(/^\/app-preview\/[^/]+/, '');
+  const pathname = new URL(request.url, 'http://localhost').pathname.slice(String(request.headers['x-forwarded-prefix'] ?? '').length);
   const relative = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
   const file = path.join(root, path.normalize(relative));
   if (!file.startsWith(root)) { response.writeHead(403).end(); return; }

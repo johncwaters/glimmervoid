@@ -55,7 +55,7 @@ import type { WhiteboardAssetStore } from '../whiteboard/whiteboard-assets.ts';
 import type { WhiteboardLayouts } from '../whiteboard/whiteboard-wiring.ts';
 import { ASSET_INPUT_CAP_BYTES } from '../whiteboard/whiteboard-assets.ts';
 import { BOARD_PAGE_INLINE_BUDGET_BYTES, pageWithInlinedMembers } from '../whiteboard/page-bundle.ts';
-import { BOARD_PAGE_ARROW_KEYS, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_CONTENT_WIDTH_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_FEED_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, BOARD_PAGE_SCROLLED_MESSAGE, BOARD_PAGE_THEME_MESSAGE, BOARD_PAGE_ZOOMED_MESSAGE, BOARD_MIDDLE_MOUSE_BUTTON, BOARD_MEDIA_MOUSE_PAN_BUTTONS, BOARD_MEDIA_MOUSE_PAN_BUTTONS_MASK, BOARD_PRIMARY_MOUSE_BUTTON, WHITEBOARD_ASSET_ROUTE, BOARD_PAGE_ENTRY_PATH, BOARD_PAGE_SAVED_NAME_QUERY, savableFileName } from '../../shared/contracts/whiteboard.ts';
+import { BOARD_PAGE_ARROW_KEYS, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_CONTENT_HEIGHT_MESSAGE, BOARD_PAGE_CONTENT_WIDTH_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_PANE_QUERY, BOARD_PAGE_FEED_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, BOARD_PAGE_SCROLLED_MESSAGE, BOARD_PAGE_THEME_MESSAGE, BOARD_PAGE_ZOOMED_MESSAGE, BOARD_MIDDLE_MOUSE_BUTTON, BOARD_MEDIA_MOUSE_PAN_BUTTONS, BOARD_MEDIA_MOUSE_PAN_BUTTONS_MASK, BOARD_PRIMARY_MOUSE_BUTTON, WHITEBOARD_ASSET_ROUTE, BOARD_PAGE_ENTRY_PATH, BOARD_PAGE_SAVED_NAME_QUERY, savableFileName } from '../../shared/contracts/whiteboard.ts';
 import { buildUploadFilename, decideUploadType, exceedsUploadCap, imageMimeForUploadFilename, isSafePathSegment } from '../core/upload-core.ts';
 import { declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead } from '../http-body.ts';
 import { UPLOAD_FAILURE_REPLIES, UPLOAD_OVER_CAP_ERROR, receiveUpload, streamRequestToFile } from './http/backend-http-uploads.ts';
@@ -155,7 +155,7 @@ interface BackendHttpDependencies {
   isPlanGateOn?: () => boolean;
   heavyCommandGate?: HeavyCommandGate;
   heavyPreToolHoldMs?: number;
-  previewPortOf?: (sessionId: string) => number | null;
+  isPreviewShown?: (sessionId: string, port: number) => boolean;
   logger?: Pick<Console, 'warn'>;
 }
 
@@ -422,21 +422,40 @@ addEventListener("load",function(){fit();if(document.fonts)document.fonts.ready.
 addEventListener("resize",fit);
 })(document.documentElement)</script>`.replaceAll('\n', ''));
 const BOARD_PAGE_INJECTIONS = [BOARD_PAGE_BASE_STYLE, BOARD_PAGE_PARAMS_BRIDGE, BOARD_PAGE_INPUT_REPORTER, BOARD_PAGE_CONTENT_FITTER];
-const BOARD_PAGE_INJECTED_BYTES = BOARD_PAGE_INJECTIONS.reduce((total, injection) => total + injection.byteLength, 0);
+const PANE_PAGE_STYLE = Buffer.from('<style>@layer{:where(body){padding:4px}}</style>');
+const PANE_PAGE_HEIGHT_REPORTER = Buffer.from(`<script>(function(dashboard,root){
+var sentHeight=-1,seenHeight=0,seenViewportHeight=innerHeight,pageChanges=0,seenPageChanges=0,startHeightByElement=new WeakMap();
+function contentHeight(){return Math.ceil(root.getBoundingClientRect().height)}
+function send(height){if(height===sentHeight)return;sentHeight=height;dashboard.postMessage({type:${JSON.stringify(BOARD_PAGE_CONTENT_HEIGHT_MESSAGE)},contentHeight:height},"*")}
+function report(){var height=contentHeight(),viewportGrowth=innerHeight-seenViewportHeight,followsViewport=pageChanges===seenPageChanges&&viewportGrowth!==0&&height-seenHeight===viewportGrowth;seenHeight=height;seenViewportHeight=innerHeight;seenPageChanges=pageChanges;if(!followsViewport)send(height)}
+function remember(event){startHeightByElement.set(event.target,contentHeight())}
+function settle(event){if(startHeightByElement.get(event.target)===contentHeight())return;seenHeight=contentHeight();seenViewportHeight=innerHeight;seenPageChanges=pageChanges;send(seenHeight)}
+new MutationObserver(function(){pageChanges+=1}).observe(root,{subtree:true,childList:true,attributes:true,characterData:true});
+addEventListener("load",function(){report();new ResizeObserver(report).observe(root);if(document.fonts)document.fonts.ready.then(report)});
+addEventListener("transitionrun",remember);
+addEventListener("animationstart",remember);
+addEventListener("transitionend",settle);
+addEventListener("animationend",settle);
+})(parent,document.documentElement)</script>`.replaceAll('\n', ''));
+const PANE_PAGE_INJECTIONS = [BOARD_PAGE_BASE_STYLE, PANE_PAGE_STYLE, BOARD_PAGE_PARAMS_BRIDGE, PANE_PAGE_HEIGHT_REPORTER];
 
-function setBoardPageHeaders(res: Response, contentType: string, pageSizeBytes: number): void {
+function pageInjectionsFor(req: Request): readonly Buffer[] {
+  return req.query[BOARD_PAGE_PANE_QUERY] === undefined ? BOARD_PAGE_INJECTIONS : PANE_PAGE_INJECTIONS;
+}
+
+function setBoardPageHeaders(res: Response, contentType: string, pageSizeBytes: number, injections: readonly Buffer[]): void {
   res.setHeader('Content-Security-Policy', BOARD_PAGE_SANDBOX_POLICY);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Length', String(pageSizeBytes + BOARD_PAGE_INJECTED_BYTES));
+  res.setHeader('Content-Length', String(injections.reduce((total, injection) => total + injection.byteLength, pageSizeBytes)));
 }
 
-function sendBoardPage(res: Response, servable: { path: string; contentType: string }, sizeBytes: number, preludeOffset: number): void {
-  setBoardPageHeaders(res, servable.contentType, sizeBytes);
+function sendBoardPage(res: Response, servable: { path: string; contentType: string }, sizeBytes: number, preludeOffset: number, injections: readonly Buffer[]): void {
+  setBoardPageHeaders(res, servable.contentType, sizeBytes, injections);
   pipeline(async function* pageWithInjectionsAfterPrelude() {
     if (preludeOffset > 0) yield* fs.createReadStream(servable.path, { end: preludeOffset - 1 });
-    yield* BOARD_PAGE_INJECTIONS;
+    yield* injections;
     yield* fs.createReadStream(servable.path, { start: preludeOffset });
   }, res, () => {});
 }
@@ -457,14 +476,14 @@ async function smallestMembersWithinInlineBudget(assets: WhiteboardAssetStore, a
   return bytesByMemberPath;
 }
 
-function serveInlinedBoardPage(res: Response, assets: WhiteboardAssetStore, assetId: string, page: { path: string; contentType: string }): void {
+function serveInlinedBoardPage(res: Response, assets: WhiteboardAssetStore, assetId: string, page: { path: string; contentType: string }, injections: readonly Buffer[]): void {
   Promise.all([fsp.readFile(page.path, 'utf8'), smallestMembersWithinInlineBudget(assets, assetId)]).then(async ([pageText, bytesByMemberPath]) => {
     const inlined = pageWithInlinedMembers(pageText, bytesByMemberPath);
     const pageBytes = Buffer.from(inlined.page, 'utf8');
     const importMapBytes = Buffer.from(inlined.importMap ?? '', 'utf8');
     const preludeOffset = await offsetAfterPagePrelude(async (position, byteCount) => pageBytes.subarray(position, position + byteCount));
-    setBoardPageHeaders(res, page.contentType, pageBytes.byteLength + importMapBytes.byteLength);
-    res.end(Buffer.concat([pageBytes.subarray(0, preludeOffset), importMapBytes, ...BOARD_PAGE_INJECTIONS, pageBytes.subarray(preludeOffset)]));
+    setBoardPageHeaders(res, page.contentType, pageBytes.byteLength + importMapBytes.byteLength, injections);
+    res.end(Buffer.concat([pageBytes.subarray(0, preludeOffset), importMapBytes, ...injections, pageBytes.subarray(preludeOffset)]));
   }).catch(() => {
     if (!res.headersSent) res.status(404).end();
   });
@@ -504,7 +523,7 @@ function serveBoardPageFile(req: Request, res: Response, assets: WhiteboardAsset
     }
     nameInlineIfSavable(res, req.query[BOARD_PAGE_SAVED_NAME_QUERY]);
     if (assets && assets.memberPathsOf(assetId).length > 0) {
-      serveInlinedBoardPage(res, assets, assetId, page);
+      serveInlinedBoardPage(res, assets, assetId, page, pageInjectionsFor(req));
       return;
     }
     serveBoardAsset(req, res, page);
@@ -530,7 +549,7 @@ function serveBoardAsset(req: Request, res: Response, servable: { path: string; 
     fsp.stat(servable.path).then((stats) => sendBoardAssetBytes(req, res, servable, stats.size), answerMissing);
     return;
   }
-  Promise.all([fsp.stat(servable.path), pagePreludeOffsetOf(servable.path)]).then(([stats, preludeOffset]) => sendBoardPage(res, servable, stats.size, preludeOffset), answerMissing);
+  Promise.all([fsp.stat(servable.path), pagePreludeOffsetOf(servable.path)]).then(([stats, preludeOffset]) => sendBoardPage(res, servable, stats.size, preludeOffset, pageInjectionsFor(req)), answerMissing);
 }
 
 async function reserveIncomingUnlessAborted(req: Request, assets: WhiteboardAssetStore): Promise<string | null> {
@@ -975,6 +994,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     next();
   });
 
+  mountPreviewProxy(app, { secret: frameSecret, isPreviewShown: dependencies.isPreviewShown ?? (() => false), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), logger });
   mountKeyedFrameRoutes(app, {
     secret: frameSecret,
     serveBoardPageFile: (req, res, assetId, memberPath) => serveBoardPageFile(req, res, dependencies.getWhiteboardAssets?.() ?? null, assetId, memberPath),
@@ -987,7 +1007,6 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     remoteAuth.mountPairRoutes(app);
   }
   mountFrameOpenRoute(app, frameSecret);
-  mountPreviewProxy(app, { previewPortOf: dependencies.previewPortOf ?? (() => null), glimmervoidPortsFor: (request) => listenerPortsFor(request.socket), logger });
 
   app.get('/control-token', (req, res) => {
     const origin = req.headers.origin;

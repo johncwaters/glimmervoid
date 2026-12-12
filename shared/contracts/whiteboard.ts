@@ -73,6 +73,7 @@ export const BoardPageFeed = z.object({
 }).strict();
 export type BoardPageFeed = z.infer<typeof BoardPageFeed>;
 export const BOARD_PAGE_TUNED_QUERY = 'tuned=1';
+export const BOARD_PAGE_PANE_QUERY = 'pane';
 export const BOARD_PAGE_THEME_MESSAGE = 'glimmervoid-theme';
 export const BOARD_PAGE_GESTURE_MESSAGE = 'glimmervoid-board-page-gesture';
 export const BOARD_PAGE_ZOOMED_MESSAGE = 'glimmervoid-board-page-zoomed';
@@ -97,6 +98,7 @@ export const BoardPageGesture = z.discriminatedUnion('gesture', [
 ]);
 export type BoardPageGesture = z.infer<typeof BoardPageGesture>;
 export const BOARD_PAGE_CONTENT_WIDTH_MESSAGE = 'glimmervoid-board-page-content-width';
+export const BOARD_PAGE_CONTENT_HEIGHT_MESSAGE = 'glimmervoid-board-page-content-height';
 export const BOARD_DECK_READY_MESSAGE = 'glimmervoid-board-deck-ready';
 export const BOARD_DECK_BYTES_MESSAGE = 'glimmervoid-board-deck-bytes';
 export const BOARD_DECK_KEY_MESSAGE = 'glimmervoid-board-deck-key';
@@ -104,6 +106,7 @@ export const BOARD_DECK_KEYS = ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown',
 export const BoardDeckReady = z.object({ type: z.literal(BOARD_DECK_READY_MESSAGE) }).strict();
 export const BoardPageArrow = z.object({ type: z.literal(BOARD_PAGE_ARROW_MESSAGE), key: z.enum(BOARD_PAGE_ARROW_KEYS) }).strict();
 export const BoardPageContentWidth = z.object({ type: z.literal(BOARD_PAGE_CONTENT_WIDTH_MESSAGE), contentWidth: z.number().finite().positive(), layoutWidth: z.number().finite().positive() }).strict();
+export const BoardPageContentHeight = z.object({ type: z.literal(BOARD_PAGE_CONTENT_HEIGHT_MESSAGE), contentHeight: z.number().finite().nonnegative() }).strict();
 
 const AssetId = z.string().regex(/^[0-9a-f]{64}$/, { error: 'an asset is the 64 hex character id whiteboard attach returned' }).meta({ id: 'AssetId' });
 
