@@ -1690,7 +1690,6 @@ class Session extends EventEmitter {
       unseenOutcome: this.unseenOutcome,
       accountId: this.accountId,
       parent: this.parent,
-      isStudioMain: this.isStudioMain,
       agentSetup: this._agentSetup,
       effectiveBase: this.worktreeLifecycle.snapshot().effectiveBase,
       linkedPrs: this.linkedPrs,

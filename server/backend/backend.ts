@@ -69,7 +69,6 @@ import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfter
 import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts';
 import { createBackendNotifications } from './backend-notifications.ts';
 import { createBackendControl } from './backend-control.ts';
-import { createStudioReposStore } from '../board-session/studio-repos-store.ts';
 import type { RaceLauncher } from '../race/race-launch.ts';
 import { pruneOrphanedWargamesProjects } from '../wargames/wargames-launch.ts';
 import type { WargamesLauncher } from '../wargames/wargames-launch.ts';
@@ -97,18 +96,6 @@ import { createSessionDisplays } from '../session/session-displays.ts';
 import { createSessionPreviews } from '../session/session-previews.ts';
 import { createCodemapService } from '../codemap/codemap-wiring.ts';
 import { createCodemapClient } from '../codemap/codemap-client.ts';
-import { createLandedBranches } from '../board-session/landed-branches.ts';
-import { createBranchStepCards } from '../board-session/branch-wiring.ts';
-import type { BranchWiring } from '../board-session/branch-wiring.ts';
-import { studioHomeDir } from '../board-session/studio-main.ts';
-import { migrateStudioToAcp, moveStudioToOneOrchestrator } from '../board-session/studio-migration.ts';
-import { branchParentIdOf } from '../../shared/parent-link.ts';
-import { createBoardAsks } from '../whiteboard/board-ask.ts';
-import type { PostedAskCards } from '../whiteboard/board-ask.ts';
-import type { ConversationQuestion } from '../../shared/contracts/session.ts';
-import type { PostedQuestions } from '../../session/session-driver-asks.ts';
-import { createDirector, isStudioSession } from '../board-session/director.ts';
-import { createStudioPrCards } from '../board-session/studio-pr-cards.ts';
 import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import { createSessionDocsWiring } from '../session/session-docs-wiring.ts';
 import { glimmervoidStatePath, prepareConfigFolder } from '../glimmervoid-state.ts';
@@ -244,10 +231,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   let broadcastControl: ControlBroadcast | null = null;
   let removeExitedSession: ((id: string) => void) | null = null;
-  let closeSession: ((id: string) => Promise<{ ok: boolean; error?: string }>) | null = null;
   let raceLauncher: RaceLauncher | null = null;
   let wargamesLauncher: WargamesLauncher | null = null;
-  let branchLauncher: BranchWiring | null = null;
   let agentApi: AgentApiPort | null = null;
   let gitWorkspace: ReturnType<typeof createBackendLanes>['gitWorkspace'] | null = null;
   warnWhenGitIsTooOld({ log: console });
@@ -259,7 +244,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     githubUserToken: async () => (await githubUserCredentialOfLink())?.token ?? null,
     packMcpServersFor: (agentId, cwd) => laneAssembly.packStore.mcpServersForSession(agentId, cwd),
     sharedPackMcpServersFor: (agentId) => laneAssembly.packStore.sharedMcpServers(agentId),
-    offloadQuestions: (sessionId, questions, answered) => offloadStudioQuestions(sessionId, questions, answered),
     getBroadcastControl: () => broadcastControl,
     recordOutcome,
     logger: console,
@@ -291,7 +275,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       const isConnectedToBoard = whiteboards.isConnected(glimmervoidId);
       const mayRun = (command: HintedCommand) => (agentApi?.refuseRole(session, command) ?? null) === null;
       const keepsHint = (command: HintedCommand) => mayRun(command) && !(command === 'whiteboard' && isConnectedToBoard);
-      const promptMessages = [...session.takePromptNotes(keepsHint), whiteboards.takeBoardNotice(glimmervoidId, session.path), opensTurn && (agentApi?.refuseRole(session, 'display') ?? null) === null ? DISPLAY_EXPLAIN_LINE : null];
+      const promptMessages = [...session.takePromptNotes(keepsHint), whiteboards.takeBoardNotice(glimmervoidId), opensTurn && (agentApi?.refuseRole(session, 'display') ?? null) === null ? DISPLAY_EXPLAIN_LINE : null];
       const deliverable = promptMessages.filter((promptMessage) => promptMessage !== null);
       return deliverable.length === 0 ? null : promptContextReplyOf(replyShape, deliverable.join('\n\n'));
     },
@@ -364,8 +348,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     broadcastControl: broadcastControlFromWebSockets,
     closeSessionDataClients,
     viewerControlClientCount,
-    noteStudioShown,
-    studioViewerState,
     isViewerConnected,
   } = webSockets;
   function forgetSessionInSavedOrder(sessionId: string) {
@@ -393,21 +375,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const sessionPreviews = createSessionPreviews({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null });
   const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestImage: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId) });
-  const studioRepoPathOf = (sessionId: string): string | null => {
-    const visitedIds = new Set<string>();
-    let session = getSessionAny(sessionId);
-    while (session && !visitedIds.has(session.id)) {
-      if (isStudioSession(session)) return session.path;
-      visitedIds.add(session.id);
-      session = session.parent ? getSessionAny(session.parent.sessionId) : null;
-    }
-    return null;
-  };
-  const isInStudio = (sessionId: string): boolean => studioRepoPathOf(sessionId) !== null;
-  const studioMapBoardIdOf = async (sessionId: string): Promise<string | null> => {
-    const studioRepoPath = studioRepoPathOf(sessionId);
-    return studioRepoPath === null ? null : codemap.mapBoardIdOfRepo(studioRepoPath);
-  };
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     displayAssetIds: () => sessionDisplays.assetIds(),
@@ -420,14 +387,10 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     projectOf: (sessionId) => getSessionAny(sessionId)?.path ?? null,
     parentIdOf: (sessionId) => getSessionAny(sessionId)?.parent?.sessionId ?? null,
     onBoardNamedProvisionally: (naming) => nameProvisionalBoard(naming),
-    codemapNoticeOf: (project) => codemap.noticeOf(project),
-    studioBoardIdOf: studioMapBoardIdOf,
-    reachesCodeMap: isInStudio,
     dashboardOrigin: () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`,
     drawPage: createPageDrawer({ servePageFile: (request, response, assetId, memberPath) => serveBoardPageFile(request, response, whiteboards.assets, assetId, memberPath) }),
   });
-  const studioRepos = createStudioReposStore({ filePath: path.join(glimmervoidHomeDir(), 'studio-repos.json'), logger: console });
-  const codemap = createCodemapService({ detectDefaultBranch: (probe) => assembledGitWorkspace.detectDefaultBranch(probe), whiteboards, mapBoardFilePath: glimmervoidStatePath('codemap-board.json'), perRepoMapBoardsFilePath: glimmervoidStatePath('codemap-boards.json'), areas: studioRepos, isMappedDir: (repoDir) => repoDir !== studioHomeDir(), isAreaIdle: (repoDir) => !allLiveSessions().some((session) => branchParentIdOf(session.parent) !== null && session.path === repoDir && !session._destroyed), configuredMainlineBranch: () => configuredIntegrationBranch(configStore.config), homeDir: glimmervoidHomeDir(),
+  const codemap = createCodemapService({ detectDefaultBranch: (probe) => assembledGitWorkspace.detectDefaultBranch(probe), whiteboards, mapBoardFilePath: glimmervoidStatePath('codemap-board.json'), perRepoMapBoardsFilePath: glimmervoidStatePath('codemap-boards.json'), configuredMainlineBranch: () => configuredIntegrationBranch(configStore.config), homeDir: glimmervoidHomeDir(),
     changesOfSession: async (sessionId) => {
       const session = getSessionAny(sessionId);
       if (!session) return null;
@@ -435,41 +398,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       return { name: session.name, repos: changeMap.repos.map((repo) => ({ root: repo.root, paths: repo.files.map((file) => file.path) })) };
     },
   });
-  const boardAsks = createBoardAsks({
-    boards: whiteboards,
-    sessionNameOf: (sessionId) => getSessionAny(sessionId)?.name ?? null,
-    mapOf: (repoDir, sessionId, paths) => (repoDir === studioHomeDir() ? codemap.boxesOfStudioPaths(sessionId, paths) : codemap.boxesOfSession(repoDir, sessionId, paths)),
-    sendToSession: (sessionId, text) => {
-      const session = getSessionAny(sessionId);
-      if (!session) return { ok: false, error: 'The session that asked is gone.' };
-      const queued = session.queueChatMessage(text, [], 'board-answer');
-      if (!queued.ok) return { ok: false, error: queued.error };
-      session.resumeIfSnoozed();
-      return { ok: true };
-    },
-    onPosted: (posted) => void triagePostedAsks(posted),
-    onAnswered: (answered) => {
-      const asker = askerOf(answered.sessionId);
-      if (asker && director) void director.noteAnswered({ boardId: answered.boardId, asker, question: answered.question, answer: answered.answer, answeredBy: 'operator' });
-    },
-  });
-  const askerOf = (sessionId: string) => {
-    const session = getSessionAny(sessionId);
-    if (!session) return null;
-    return { id: session.id, name: session.name, path: session.path, isBranch: branchParentIdOf(session.parent) !== null };
-  };
-  const triagePostedAsks = async (posted: PostedAskCards): Promise<void> => {
-    const asker = askerOf(posted.sessionId);
-    const waitingAskIds = asker && director ? await director.triageAsks({ boardId: posted.boardId, asker, askIds: posted.askIds }) : posted.askIds;
-    const waitingQuestions = posted.questions.filter((_question, index) => waitingAskIds.includes(posted.askIds[index] ?? ''));
-    if (!posted.raisesNote || waitingQuestions.length === 0) return;
-    getSessionAny(posted.sessionId)?.raiseAttention('question-posted', `Asked on the map: ${waitingQuestions.join(' ')}`);
-  };
-  const offloadStudioQuestions = async (sessionId: string, questions: readonly ConversationQuestion[], answered: AbortSignal): Promise<PostedQuestions> => {
-    const session = getSessionAny(sessionId);
-    if (!session) return { ok: false, reason: 'session-gone' };
-    return boardAsks.postMany(session, questions.map((question) => ({ question: question.question, options: question.options.map((option) => option.label) })), answered);
-  };
   const reviews = createReviewWiring({
     reviewsRoot: glimmervoidStatePath(REVIEWS_FOLDER_NAME),
     broadcastControl: broadcastControlFromWebSockets,
@@ -482,7 +410,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const changeMaps = createChangeMapService({ sessions: joinSessionRegistries(sessions, agentSessions), scanFiles: createCodemapClient().scanFiles, claimsByOthersOf: fileClaims.claimsByOthersOf });
   const verification = createVerificationWiring({
     getVerificationConfig: () => configStore.config.verification,
-    builtInChecks: { outcomesOf: async (session, commitSha) => [...(isInStudio(session.id) ? await codemap.builtInChecksOf(session, commitSha) : []), ...await whiteboards.layoutChecksOf(session.id)], requiredIdsOf: async (session) => (isInStudio(session.id) ? codemap.requiredCheckIdsOf(session) : []), freshnessOf: (session) => whiteboards.layoutFreshnessOf(session.id) },
+    builtInChecks: { outcomesOf: async (session) => whiteboards.layoutChecksOf(session.id), requiredIdsOf: async () => [], freshnessOf: (session) => whiteboards.layoutFreshnessOf(session.id) },
     isSessionSandboxOn: () => configStore.config.sessionSandbox === true,
     broadcastControl: broadcastControlFromWebSockets,
     heavyCommandGate,
@@ -497,7 +425,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     sessionDataClients,
     sessionViewerStates,
     lastTerminalViewerLeftAtMs,
-    studioViewerState,
     getMemoryGateStatus: () => laneAssembly.memoryAdmission.gateStatus(),
     idleHibernation: {
       headroomFloorBytes: hostResourceProfile.headroomFloorBytes,
@@ -601,34 +528,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     usage,
   } = laneAssembly;
   gitWorkspace = assembledGitWorkspace;
-  const director = traceWiring ? createDirector({
-    spawnLane: laneAssembly.directorLaneSpawn,
-    drainTrace: traceWiring.drainSession,
-    readTracePage: traceWiring.readTracePage,
-    digestsPath: path.join(glimmervoidHomeDir(), 'director-digests.json'),
-    announceDigest: (sessionId) => broadcastControlFromWebSockets({ type: 'director-digest-kept', id: sessionId }),
-    tellOrchestrator: (branchId, text) => {
-      if (agentApi?.tellParent(branchId, text)) return;
-      const orchestratorId = branchParentIdOf(getSessionAny(branchId)?.parent);
-      const orchestrator = orchestratorId === null ? null : getSessionAny(orchestratorId);
-      const queued = orchestrator?.queueChatMessage(text, []) ?? null;
-      if (queued?.ok && laneAssembly.budgetHoldReason() === null) orchestrator?.resumeIfSnoozed();
-      if (!queued?.ok) console.warn(`[director] the Orchestrator was not told about ${branchId}: ${queued?.error ?? 'it is gone'}`);
-    },
-    boards: whiteboards,
-    questions: {
-      asksOf: boardAsks.asksOf,
-      openAsksOf: boardAsks.openAsksOf,
-      applyTriage: boardAsks.applyTriage,
-      waitingQuestionsOf: async (sessionId) => {
-        const session = getSessionAny(sessionId);
-        return session ? boardAsks.waitingQuestionsOf(session) : null;
-      },
-      withdrawAsker: boardAsks.withdrawAsker,
-    },
-    memoryOf: (projectPath) => agentApi?.memoryEntriesOf(projectPath) ?? Promise.resolve([]),
-  }) : null;
-  if (director && traceWiring) traceWiring.on('trace-appended', (appended) => director.onTraceAppended(appended));
   const vaultSourceFor = (lookIn: unknown) => {
     const manager = vaultManagerOf(config.vault);
     return SecretSource.safeParse(manager === 'age' ? { manager } : { manager, lookIn });
@@ -708,7 +607,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     startRace: (spec, permissions) => (raceLauncher ? raceLauncher.start(spec, permissions) : Promise.resolve({ ok: false as const, error: 'Races are not running' })),
     wargames: laneAssembly.wargames,
     startWargames: (spec, permissions) => (wargamesLauncher ? wargamesLauncher.start(spec, permissions) : Promise.resolve({ ok: false as const, error: 'Wargames is not running' })),
-    startBranch: (request) => (branchLauncher ? branchLauncher.spawn(request) : Promise.resolve({ ok: false as const, error: 'Studio branches are not running' })),
     wakesFilePath: glimmervoidStatePath('wakes.json'),
     memoryFilePath: glimmervoidStatePath('memory.json'),
     fileClaims,
@@ -716,7 +614,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     sessionDisplays,
     verification,
     codemap,
-    boardAsks,
     logger: console,
   });
   const remoteSetup = createRemoteSetupWiring({
@@ -754,7 +651,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     }),
     pushProvenanceNotes: (repoDir: string) => assembledGitWorkspace.pushProvenanceNotes(repoDir),
     taskTitleRefiner: laneAssembly.taskTitleRefiner,
-    director,
     starHint: laneAssembly.starHint,
     closeSessionDataClients,
     removeExitedSession: (id: string) => removeExitedSession?.(id),
@@ -763,27 +659,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     logger: console,
   });
 
-  const studioPrCards = createStudioPrCards({
-    store: laneAssembly.githubStore.laneStore,
-    studioSessions: () => allLiveSessions().filter((session) => studioRepoPathOf(session.id) !== null),
-    studioBoardIdOf: studioMapBoardIdOf,
-    anchorBoxIdOf: (sessionId) => getSessionAny(sessionId)?.parent?.box?.id ?? null,
-    boards: whiteboards,
-    logger: console,
-  });
-
-  const branchStepCards = createBranchStepCards({ boards: whiteboards, mapBoardIdOfRepo: (repoDir) => codemap.mapBoardIdOfRepo(repoDir), warn: (message) => console.warn(message) });
-  const landedBranches = createLandedBranches({ findSession: getSessionAny, closeBranch: async (branchId) => closeSession ? closeSession(branchId) : { ok: false, error: 'the control handlers are not ready' }, logger: console });
-
   function wireSessionEvents(session: Session): void {
     wireSessionStatusEvents(session);
     codemap.attachSession(session);
-    if (branchParentIdOf(session.parent) !== null) {
-      codemap.noteBranchesChanged();
-      session.on('teardown', () => codemap.noteBranchesChanged());
-    }
-    landedBranches.attachSession(session);
-    branchStepCards.attachSession(session);
     laneAssembly.races.attachSession(session);
     const noteIfBusy = (): void => {
       if (isSessionBusy(session)) idleStop.noteBusy();
@@ -792,9 +670,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     session.on('agents-change', noteIfBusy);
     session.on('exit', () => heavyCommandGate.releaseSession(session.id));
     session.on('teardown', () => heavyCommandGate.releaseSession(session.id));
-    session.on('pr-links-change', studioPrCards.syncSoon);
     agentApi?.watchSessionWakes(session);
-    agentApi?.linkBranchSession(session);
     secretsWiring.seedSessionMasks(session);
   }
 
@@ -833,8 +709,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     config,
     logger: console,
   });
-  moveStudioToOneOrchestrator({ config, configStore, studioHome: studioHomeDir(), studioReposFilePath: path.join(glimmervoidHomeDir(), 'studio-repos.json'), logger: console });
-  migrateStudioToAcp({ config, configStore, tracesDir: glimmervoidStatePath('traces'), logger: console });
   void codemap.removePerRepoMapBoards();
   sessionRegistry.initialize();
   const reconcileProjectsOnReload = sessionRegistry.applyConfigReload;
@@ -1047,7 +921,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reviewSessions,
     investigationSessions,
     taskTitleSessions: laneAssembly.taskTitleSessions,
-    directorSessions: laneAssembly.directorSessions,
     raceSessions: laneAssembly.raceSessions,
     branchGc,
     posthog,
@@ -1073,7 +946,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     whiteboards,
     traceChangeBroadcast,
     taskTitleRefiner: laneAssembly.taskTitleRefiner,
-    director,
     telegramOutbox,
     heartbeat,
     outcomes,
@@ -1151,7 +1023,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
   };
 
-  ({ removeExitedSession, closeSession, raceLauncher, wargamesLauncher, branches: branchLauncher } = createBackendControl({
+  ({ removeExitedSession, raceLauncher, wargamesLauncher } = createBackendControl({
     onControlConnection,
     sessions,
     agentSessions,
@@ -1211,10 +1083,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     hostReady,
     whiteboards,
     codemap,
-    studioRepos,
-    noteStudioShown,
-    boardAsks,
-    director,
     reviews,
     changeMaps,
     verification,

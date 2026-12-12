@@ -7,6 +7,8 @@ import zlib from 'node:zlib';
 import type { z } from 'zod';
 import { BOARD_FILE_CAP_BYTES, BOARD_FILE_ELEMENTS_MAX, BOARD_FILE_EXTENSION, BOARD_PAGE_ENTRY_PATH, BoardFile, boardMediaOriginalFilename, savableFileName } from '../../shared/contracts/whiteboard.ts';
 import type { Board, BoardFileAsset, BoxMedia } from '../../shared/contracts/whiteboard.ts';
+import { currentStoredBox } from '../../shared/whiteboard-stored-box.ts';
+import { isRecord } from '../../shared/coerce.ts';
 import { exportedAssetsOf, exportedBoardOf } from '../core/board-file-core.ts';
 import type { WhiteboardAssetStore } from './whiteboard-assets.ts';
 
@@ -139,6 +141,15 @@ function elementCountOf(parsedJson: unknown): number {
   return Object.keys(elements).length;
 }
 
+function upgradedBoardFileJson(parsedJson: unknown): unknown {
+  if (!isRecord(parsedJson) || !isRecord(parsedJson.board) || !isRecord(parsedJson.board.elements)) return parsedJson;
+  const elements: Record<string, unknown> = {};
+  for (const [id, element] of Object.entries(parsedJson.board.elements)) {
+    elements[id] = isRecord(element) && element.kind === 'box' ? currentStoredBox(element) : element;
+  }
+  return { ...parsedJson, board: { ...parsedJson.board, elements } };
+}
+
 async function parseBoardFile(gzipped: Buffer): Promise<{ ok: true; file: BoardFile } | Refusal> {
   const unzipped = await unzippedBoardFile(gzipped);
   if (!unzipped.ok) return unzipped;
@@ -149,7 +160,7 @@ async function parseBoardFile(gzipped: Buffer): Promise<{ ok: true; file: BoardF
     return refusal(415, 'this is not a Glimmervoid board file');
   }
   if (elementCountOf(parsedJson) > BOARD_FILE_ELEMENTS_MAX) return refusal(413, `the board file holds ${TOO_MANY_ELEMENTS_TEXT}`);
-  const parsed = BoardFile.safeParse(parsedJson);
+  const parsed = BoardFile.safeParse(upgradedBoardFileJson(parsedJson));
   if (!parsed.success) return refusal(400, `the board file is damaged: ${firstIssueText(parsed.error.issues)}`);
   return { ok: true, file: parsed.data };
 }

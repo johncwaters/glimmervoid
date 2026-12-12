@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { branchParentIdOf } from '../shared/parent-link.ts';
 
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
@@ -21,7 +20,6 @@ import type { CallContext, GroupedTool, Presenter, ToolArguments } from './core/
 import { buildWargamesSeatServer } from './wargames-tools.ts';
 import type { WargamesSeatPort } from './wargames-tools.ts';
 import type { AgentApiVerb } from '../shared/contracts/session.ts';
-import type { StudioRole } from './core/studio-playbook.ts';
 
 const MCP_ROUTE = '/mcp';
 const SERVER_NAME = 'glimmervoid';
@@ -114,14 +112,8 @@ function registerGroupedTool(server: McpServer, tool: GroupedTool, session: Sess
   });
 }
 
-function studioRoleOf(session: Session): StudioRole | null {
-  if (session.isStudioMain) return 'orchestrator';
-  if (branchParentIdOf(session.parent) !== null) return 'branch';
-  return null;
-}
-
 function buildSessionServer(session: Session, agentApi: AgentApiPort, stores: FileStores, isResponseClosed: () => boolean): McpServer {
-  const server = new McpServer({ name: SERVER_NAME, version: TOOL_SURFACE_VERSION }, { instructions: serverInstructionsWith(agentApi.operatorRules(), { asksForDone: agentApi.refuseRole(session, 'done') === null, studioRole: studioRoleOf(session) }), capabilities: { tools: { listChanged: false } } });
+  const server = new McpServer({ name: SERVER_NAME, version: TOOL_SURFACE_VERSION }, { instructions: serverInstructionsWith(agentApi.operatorRules(), { asksForDone: agentApi.refuseRole(session, 'done') === null }), capabilities: { tools: { listChanged: false } } });
   for (const tool of GROUPED_TOOLS) registerGroupedTool(server, tool, session, agentApi, stores, isResponseClosed);
   return server;
 }

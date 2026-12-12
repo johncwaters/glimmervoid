@@ -22,7 +22,6 @@ import { closeSocket, dashboardClient, openRecordingSocket, waitForMessage } fro
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import { createCodemapService } from '../server/codemap/codemap-wiring.ts';
-import { createBoardAsks } from '../server/whiteboard/board-ask.ts';
 import { CODEMAP_AUTHOR } from '../shared/contracts/whiteboard-ops-core.ts';
 import { createTaskTitleRefiner } from '../server/task-title-refiner.ts';
 import { openBoardStore, openWhiteboardWiring, restartWhiteboardWiring } from './helpers/whiteboard-closables.ts';
@@ -1780,7 +1779,7 @@ test('a board the operator attached beside a session stays attached across a res
 
   const afterRestart = await restartWhiteboardWiring(beforeRestart, { boardsRoot, projectOf: () => project });
   await afterRestart.loaded;
-  assert.match(String(afterRestart.takeBoardNotice(agent.id, project)), new RegExp(`opened board "Beside plan" \\(${boardId}\\) beside this session`));
+  assert.match(String(afterRestart.takeBoardNotice(agent.id)), new RegExp(`opened board "Beside plan" \\(${boardId}\\) beside this session`));
   assert.equal((await afterRestart.handleAgent(agent, { sub: 'new', title: 'second' })).status, 409);
   await afterRestart.handleOperator.detach(boardId, agent.id);
 
@@ -1929,10 +1928,10 @@ test('once its code session is gone a board checks refs against its project, the
   assert.deepEqual(movedReview?.anchorWarnings.filter((warning) => warning.includes('could not be read')), []);
 });
 
-test('a new Studio session first prompt names the five newest boards of its project in use, once, and a Focus session hears of none', async () => {
+test('a new session first prompt does not advertise other sessions project boards', async () => {
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-notice-'));
   let clockMs = Date.UTC(2026, 0, 1);
-  const wiring = openWhiteboardWiring({ boardsRoot, now: () => clockMs, reachesCodeMap: (sessionId) => sessionId !== 'notice-focus' });
+  const wiring = openWhiteboardWiring({ boardsRoot, now: () => clockMs });
   const project = path.join(boardsRoot, 'app');
   const author = { id: 'notice-author', name: 'author', project };
   const newBoardAt = async (caller: typeof author, title: string) => {
@@ -1941,23 +1940,8 @@ test('a new Studio session first prompt names the five newest boards of its proj
     await wiring.handleAgent(caller, { sub: 'disconnect', board: boardId });
     return boardId;
   };
-  await newBoardAt(author, 'Archived plan');
-  clockMs += 31 * 24 * 60 * 60 * 1000;
-  const projectBoardIds: string[] = [];
-  for (const title of ['Plan 1', 'Plan 2', 'Plan 3', 'Plan 4', 'Plan 5', 'Plan 6']) projectBoardIds.push(await newBoardAt(author, title));
-  await newBoardAt({ id: 'notice-stranger', name: 'stranger', project: path.join(boardsRoot, 'other') }, 'Other plan');
-
-  const named = projectBoardIds.slice(1).reverse().map((boardId, index) => `"Plan ${6 - index}" (${boardId})`).join(', ');
-  assert.equal(wiring.takeBoardNotice('notice-newcomer', project), `This project has whiteboards from other sessions, newest first: ${named}. Read one with whiteboard get <id>, or connect to follow its changes.`);
-  assert.equal(wiring.takeBoardNotice('notice-newcomer', project), null);
-  assert.equal(wiring.takeBoardNotice('notice-focus', project), null);
-  assert.equal(wiring.takeBoardNotice('notice-elsewhere', path.join(boardsRoot, 'empty')), null);
-
-  const restarted = await restartWhiteboardWiring(wiring, { boardsRoot, now: () => clockMs });
-  await restarted.loaded;
-  await restarted.handleAgent({ ...author, id: 'notice-newcomer' }, { sub: 'connect', board: projectBoardIds[5] ?? '' });
-  assert.equal(restarted.takeBoardNotice(author.id, project), null);
-  assert.ok(!restarted.takeBoardNotice('notice-newcomer', project)?.includes('Plan 6'));
+  await newBoardAt(author, 'Plan 1');
+  assert.equal(wiring.takeBoardNotice('notice-newcomer'), null);
 });
 
 test('the next prompt tells a connected session once per new change to read the board before changing it, leaving the changes unread', async () => {
@@ -1968,19 +1952,19 @@ test('the next prompt tells a connected session once per new change to read the 
   const boardId = (created.body as { board: { id: string } }).board.id;
   const notice = `Board "Prompt plan" (${boardId}) changed since your last read. Read it with whiteboard get ${boardId} before you change it.`;
   await wiring.handleAgent(agent, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'board', caption: 'agent caption' }]) });
-  assert.equal(wiring.takeBoardNotice(agent.id, null), null);
+  assert.equal(wiring.takeBoardNotice(agent.id), null);
 
   await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'parse', title: 'Parse', place: { at: { x: 40, y: 40 } } } }]));
-  assert.equal(wiring.takeBoardNotice(agent.id, null), notice);
-  assert.equal(wiring.takeBoardNotice(agent.id, null), null);
+  assert.equal(wiring.takeBoardNotice(agent.id), notice);
+  assert.equal(wiring.takeBoardNotice(agent.id), null);
   assert.equal(wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.queuedBySessionId[agent.id], 1);
 
   await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'set', id: 'parse', fields: { title: 'Parse feed' } }]));
-  assert.equal(wiring.takeBoardNotice(agent.id, null), notice);
+  assert.equal(wiring.takeBoardNotice(agent.id), notice);
 
   const read = await wiring.handleAgent(agent, { sub: 'get', board: boardId });
   assert.deepEqual((read.body as { changes: { summary: string }[] }).changes.map((change) => change.summary), ['operator added box "Parse"; operator renamed "Parse" to "Parse feed"']);
-  assert.equal(wiring.takeBoardNotice(agent.id, null), null);
+  assert.equal(wiring.takeBoardNotice(agent.id), null);
 
   const otherAgent = { id: 'prompt-other-agent', name: 'other agent', project: boardsRoot };
   await wiring.handleAgent(otherAgent, { sub: 'connect', board: boardId });
@@ -1990,11 +1974,11 @@ test('the next prompt tells a connected session once per new change to read the 
   assert.equal(otherPut.status, 200);
   assert.equal(wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.queuedBySessionId[agent.id], 1, 'an agent edit after an unread operator edit of the same card keeps the operator edit queued');
   await wiring.handleAgent(agent, { sub: 'get', board: boardId });
-  wiring.takeBoardNotice(agent.id, null);
+  wiring.takeBoardNotice(agent.id);
 
   await wiring.handleAgent(agent, { sub: 'disconnect', board: boardId });
   await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'n1', shape: 'note', title: 'handle drafts', place: { at: { x: 300, y: 40 } } } }]));
-  assert.equal(wiring.takeBoardNotice(agent.id, null), null);
+  assert.equal(wiring.takeBoardNotice(agent.id), null);
 });
 
 test('the same bytes attached at once under an svg and an html name are each stored as the kind their name gives', async () => {
@@ -2224,50 +2208,6 @@ test('a board saved with units, panels, columns, lanes and retired fields loads 
   const storedPlanned = plannedHead ? await store.loadElements(plannedHead) : null;
   assert.ok(storedPlanned);
   assert.equal(/"kind":"(unit|panel)"|"columns"|"lanes"|"column"|"lane"|"outputs"|"fromOutput"|"back"|"loop"|"linkedBoardId"|"numbered"/.test(JSON.stringify(storedPlanned)), false);
-});
-
-test('a Studio session shows onto its repo code map board, beside a map box with near, refuses a board of its own, and updates its card in place, while a Focus session keeps its own board', async () => {
-  const { default: sharp } = await import('sharp');
-  const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'studio-show-'));
-  const showerDir = fs.mkdtempSync(path.join(fixture.tmpDir, 'studio-shower-'));
-  fs.writeFileSync(path.join(showerDir, 'chapter.png'), await sharp({ create: { width: 64, height: 32, channels: 3, background: '#38bdf8' } }).png().toBuffer());
-  fs.writeFileSync(path.join(showerDir, 'ticks.png'), await sharp({ create: { width: 64, height: 32, channels: 3, background: '#22c55e' } }).png().toBuffer());
-  let mapBoardId = '';
-  let isMapLookupFailing = false;
-  const studioBoardIdOf = async (sessionId: string) => {
-    if (isMapLookupFailing) throw new Error('map store busy');
-    return sessionId === 'studio-main' ? mapBoardId : null;
-  };
-  const wiring = openWhiteboardWiring({ boardsRoot, studioBoardIdOf });
-  mapBoardId = ((await wiring.handleOperator.create('Code map: site')) as { summary: { id: string } }).summary.id;
-  assert.equal((await wiring.handleOperator.put(mapBoardId, z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'cm-module-docs', title: 'docs', place: { at: { x: 40, y: 40 } } } }, { op: 'add', element: { kind: 'box', id: 'operator-note', title: 'keep this', place: { at: { x: 40, y: 400 } } } }]))).ok, true);
-  const orchestrator = { id: 'studio-main', name: 'site main', project: showerDir, cwd: showerDir };
-
-  isMapLookupFailing = true;
-  assert.equal((await wiring.handleAgent(orchestrator, { sub: 'show', path: 'chapter.png' })).status, 503);
-  assert.equal(wiring.snapshotMessage().boards.length, 1, 'a failed map lookup makes no board of its own');
-  isMapLookupFailing = false;
-
-  const shown = await wiring.handleAgent(orchestrator, { sub: 'show', path: 'chapter.png' });
-  assert.equal(shown.status, 200, JSON.stringify(shown.body));
-  assert.equal((shown.body as { board: { id: string } }).board.id, mapBoardId);
-  const besideModule = await wiring.handleAgent(orchestrator, { sub: 'show', path: 'ticks.png', near: { of: 'cm-module-docs', side: 'right', gap: 60 } });
-  assert.equal(besideModule.status, 200, JSON.stringify(besideModule.body));
-  assert.equal(wiring.snapshotMessage().boards.length, 1, 'the Studio session made no board of its own');
-  const blindRemoval = await wiring.handleAgent(orchestrator, { sub: 'put', board: mapBoardId, ops: z.array(Op).parse([{ op: 'remove', id: 'operator-note' }]) });
-  assert.equal(blindRemoval.status, 409, 'showing does not count as reading the map');
-  const ownBoard = await wiring.handleAgent(orchestrator, { sub: 'new', title: 'Chapter ticks' });
-  assert.equal(ownBoard.status, 409);
-  assert.doesNotMatch(JSON.stringify(ownBoard.body), /disconnect/, 'a Studio session is not told disconnecting frees it to make a board');
-  assert.equal((await wiring.handleOperator.get(mapBoardId)).board?.codeSessionId ?? null, null, 'showing does not make the Studio session the code session of the map');
-  const shownAgain = await wiring.handleAgent(orchestrator, { sub: 'show', path: 'chapter.png', caption: 'after the fix' });
-  assert.equal(shownAgain.status, 200, JSON.stringify(shownAgain.body));
-  assert.match((shownAgain.body as { note: string }).note, /updated chapter\.png in place in box shown-1/);
-
-  const focusSession = { id: 'focus-session', name: 'focus', project: showerDir, cwd: showerDir };
-  const focusShown = await wiring.handleAgent(focusSession, { sub: 'show', path: 'chapter.png' });
-  assert.equal(focusShown.status, 200, JSON.stringify(focusShown.body));
-  assert.notEqual((focusShown.body as { board: { id: string } }).board.id, mapBoardId);
 });
 
 test('sessions of a project share one board, each in an area of its own, even when they first show at once, and a session that disconnects makes its own', async () => {
@@ -2939,7 +2879,7 @@ test('a board show creates is renamed once by the title lane, never over a renam
   assert.equal(titleOf(boardId), 'Revenue dashboard draft');
   const queuedBySessionId = wiring.snapshotMessage().boards.find((board) => board.id === boardId)?.queuedBySessionId;
   assert.deepEqual(queuedBySessionId, { 'named-parent': 0, [shower.id]: 0 }, 'only operator edits count as queued');
-  assert.equal(wiring.takeBoardNotice(shower.id, null), null);
+  assert.equal(wiring.takeBoardNotice(shower.id), null);
 
   await wiring.handleOperator.put(boardId, z.array(Op).parse([{ op: 'board', title: 'Mine' }]));
   assert.equal(await wiring.retitleProvisionalBoard(boardId, 'Revenue dashboard draft', 'Late lane title', shower.id), false);
@@ -2982,7 +2922,7 @@ test('the code map board puts a moved box back at its generated place and keeps 
   for (let index = 0; index < 20; index++) writeSource(`app/screen${index}.ts`, `import { part${index} } from '../lib/part${index}.ts';\nexport const screen${index} = part${index};`);
   await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repoDir });
   await commitAll();
-  const wiring = openWhiteboardWiring({ boardsRoot, reachesCodeMap: (sessionId) => sessionId !== 'outside-studio', codemapNoticeOf: () => 'Code map of mapped: current.' });
+  const wiring = openWhiteboardWiring({ boardsRoot });
   let overlaidPaths = ['app/screen1.ts'];
   const specsRoot = path.join(boardsRoot, 'specs');
   const longStepTitle = 'Add a heavy-command semaphore in spawn-gate and gate verification-wiring with test-concurrency';
@@ -3006,15 +2946,7 @@ test('the code map board puts a moved box back at its generated place and keeps 
   const boardId = firstRead.board.id;
   const libBoxId = [...firstRead.board.elements.values()].find((element) => element.kind === 'box' && element.title === 'lib')?.id ?? '';
   assert.match(libBoxId, /^cm-[0-9a-f]{6}-lib-[0-9a-f]{8}$/);
-  const outsideStudio = { id: 'outside-studio', name: 'focus', project: repoDir };
-  const listedOutsideStudio = await wiring.handleAgent(outsideStudio, { sub: 'list', all: true });
-  assert.deepEqual('boards' in listedOutsideStudio.body ? listedOutsideStudio.body.boards.map((board) => board.id) : null, [], 'a session outside Studio is not shown the Code map board');
-  for (const withheld of [{ sub: 'get', board: boardId }, { sub: 'connect', board: boardId }, { sub: 'get', board: 'Code map' }] as const) {
-    const refused = await wiring.handleAgent(outsideStudio, withheld);
-    assert.equal(refused.status, 403, `${withheld.sub} ${withheld.board} is refused outside Studio`);
-  }
-  assert.equal(wiring.takeBoardNotice(outsideStudio.id, repoDir), null, 'the first prompt of a session outside Studio names neither the code map nor its board');
-  assert.match(wiring.takeBoardNotice('studio-newcomer', repoDir) ?? '', /"Code map" \([^)]+\)[\s\S]*Code map of mapped: current\./);
+  assert.equal(wiring.takeBoardNotice('studio-newcomer'), null);
   const listedInStudio = await wiring.handleAgent(reader, { sub: 'list', all: true });
   assert.deepEqual('boards' in listedInStudio.body ? listedInStudio.body.boards.map((board) => board.id) : null, [boardId]);
 
@@ -3288,110 +3220,4 @@ test('a plan run spawns each planned step whose earlier steps landed, starts the
   const looped = await runs.run(boardId, ports);
   assert.equal(looped.status, 409);
   assert.match(String((looped.body as { error?: string }).error), /never finishes/);
-});
-
-test('whiteboard ask and server-placed pull request cards do not fail the owning session board-layout check', async () => {
-  const boardsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'whiteboard-ask-layout-'));
-  const repoDir = path.join(boardsRoot, 'repo');
-  fs.mkdirSync(repoDir, { recursive: true });
-  const wiring = openWhiteboardWiring({ boardsRoot });
-  const codemapCaller = { id: CODEMAP_AUTHOR.id, name: CODEMAP_AUTHOR.name, project: repoDir };
-  const asker = { id: 'asker-session', name: 'dispatcher', path: repoDir };
-
-  const createdMap = await wiring.handleAgent(codemapCaller, { sub: 'new', title: 'Code map' });
-  assert.equal(createdMap.status, 200);
-  const mapBoardId = (createdMap.body as { board: { id: string } }).board.id;
-  const mapOps = z.array(Op).parse([
-    { op: 'add', element: { kind: 'box', id: 'cm-target', title: 'server/whiteboard', place: { at: { x: 40, y: 240 } } } },
-    { op: 'add', element: { kind: 'box', id: 'cm-north-1', title: 'north 1', place: { at: { x: 360, y: 40 } } } },
-    { op: 'add', element: { kind: 'box', id: 'cm-south-1', title: 'south 1', place: { at: { x: 360, y: 460 } } } },
-    { op: 'add', element: { kind: 'wire', id: 'cm-wall-1', from: 'cm-north-1', to: 'cm-south-1' } },
-    { op: 'add', element: { kind: 'box', id: 'cm-north-2', title: 'north 2', place: { at: { x: 520, y: 40 } } } },
-    { op: 'add', element: { kind: 'box', id: 'cm-south-2', title: 'south 2', place: { at: { x: 520, y: 460 } } } },
-    { op: 'add', element: { kind: 'wire', id: 'cm-wall-2', from: 'cm-north-2', to: 'cm-south-2' } },
-  ]);
-  assert.equal((await wiring.putWithoutReadCheck(codemapCaller, mapBoardId, mapOps)).status, 200);
-
-  const delivered: Array<{ sessionId: string; text: string }> = [];
-  const boardAsks = createBoardAsks({
-    boards: wiring,
-    mapOf: async () => ({ ok: true, boardId: mapBoardId, boxIdByPath: { 'server/whiteboard/board-ask.ts': 'cm-target' } }),
-    sendToSession: (sessionId, text) => {
-      delivered.push({ sessionId, text });
-      return { ok: true };
-    },
-    sessionNameOf: () => null,
-  });
-
-  const asked = await boardAsks.ask(asker, { about: 'server/whiteboard/board-ask.ts', question: 'Keep the dashed about wire?', options: ['Yes', 'No'] });
-  assert.equal(asked.status, 200);
-  assert.equal(asked.body.ok, true);
-  const askId = (asked.body as { ok: true; ask: string }).ask;
-  const aboutWireId = `${askId}-about`;
-
-  const mapBoard = await wiring.boardOf(mapBoardId);
-  assert.ok(mapBoard);
-  const askBox = mapBoard.elements.get(askId);
-  const aboutWire = mapBoard.elements.get(aboutWireId);
-  assert.ok(askBox?.kind === 'box' && askBox.author === asker.name && askBox.ask?.sessionId === asker.id);
-  assert.ok(aboutWire?.kind === 'wire' && aboutWire.from === askId && aboutWire.to === 'cm-target' && aboutWire.dashed === true);
-  const mapWarnings = layoutBoard(mapBoard).warnings;
-  assert.ok(mapWarnings.some((warning) => warning.includes(aboutWireId) && warning.includes('crosses wire')), `expected crossing warning naming ${aboutWireId}, got: ${JSON.stringify(mapWarnings)}`);
-
-  assert.deepEqual(await wiring.layoutChecksOf(asker.id), []);
-  assert.deepEqual(await openWhiteboardWiring({ boardsRoot }).layoutChecksOf(asker.id), []);
-
-  assert.equal((await wiring.handleAgent({ id: asker.id, name: asker.name, project: repoDir }, { sub: 'connect', board: mapBoardId })).status, 200);
-  assert.equal((await wiring.handleAgent({ id: asker.id, name: asker.name, project: repoDir }, { sub: 'get', board: mapBoardId })).status, 200);
-  assert.equal((await wiring.handleAgent({ id: asker.id, name: asker.name, project: repoDir }, { sub: 'put', board: mapBoardId, ops: z.array(Op).parse([
-    { op: 'add', element: { kind: 'box', id: 'plan-north', title: 'Plan north', place: { at: { x: 780, y: 40 } } } },
-    { op: 'add', element: { kind: 'box', id: 'plan-south', title: 'Plan south', place: { at: { x: 780, y: 460 } } } },
-    { op: 'add', element: { kind: 'wire', id: 'plan-wire', from: 'plan-north', to: 'plan-south' } },
-  ]) })).status, 200);
-  const mapBoardWithPlan = await wiring.boardOf(mapBoardId);
-  assert.ok(mapBoardWithPlan);
-  assert.ok(layoutBoard(mapBoardWithPlan).warnings.some((warning) => warning.includes(aboutWireId) && warning.includes('plan-wire')));
-  const [layoutCheck] = await wiring.layoutChecksOf(asker.id);
-  assert.equal(layoutCheck?.status, 'pass', `expected board-layout pass with about wire crossing session wire on map, got: ${JSON.stringify(layoutCheck)}`);
-
-  const answered = await boardAsks.answer(mapBoardId, askId, 'Yes');
-  assert.deepEqual(answered, { ok: true });
-  assert.deepEqual(delivered, [{ sessionId: asker.id, text: 'Answer to your board question "Keep the dashed about wire?": Yes' }]);
-  const mapBoardAfterAnswer = await wiring.boardOf(mapBoardId);
-  assert.equal(mapBoardAfterAnswer?.elements.has(askId), false);
-  assert.equal(mapBoardAfterAnswer?.elements.has(aboutWireId), false);
-
-  const prOwnerId = 'pr-owner-session';
-  const prBoxId = 'pr-42-deadbeef';
-  const placedPr = await wiring.putPrCard(mapBoardId, {
-    boxId: prBoxId,
-    fields: {
-      title: '#42 Fix board layout blame on server-placed pull request cards with long titles',
-      icon: 'git-branch',
-      lines: [
-        { key: 'State', text: 'Open', style: 'kv', muted: false },
-        { key: 'Checks', text: 'Passing', style: 'kv', muted: false },
-      ],
-      tone: 'green',
-      pullRequest: { url: 'https://github.com/example/repo/pull/42' },
-    },
-    height: 150,
-    anchorBoxId: 'cm-target',
-    ownerSessionId: prOwnerId,
-  });
-  assert.equal(placedPr.status, 200, JSON.stringify(placedPr.body));
-  const mapBoardWithPr = await wiring.boardOf(mapBoardId);
-  assert.ok(mapBoardWithPr);
-  const prBox = mapBoardWithPr.elements.get(prBoxId);
-  assert.ok(prBox?.kind === 'box' && typeof prBox.place === 'object' && prBox.place !== null && 'at' in prBox.place);
-  const { x: prX, y: prY } = prBox.place.at;
-  assert.equal((await wiring.putWithoutReadCheck(codemapCaller, mapBoardId, z.array(Op).parse([
-    { op: 'add', element: { kind: 'box', id: 'cm-pr-overlap', title: 'Overlapped map box', place: { at: { x: prX, y: prY } } } },
-  ]))).status, 200);
-  const mapBoardAfterMapUpdate = await wiring.boardOf(mapBoardId);
-  assert.ok(mapBoardAfterMapUpdate);
-  const prWarnings = layoutBoard(mapBoardAfterMapUpdate).warnings;
-  assert.ok(prWarnings.some((warning) => warning.includes(prBoxId)), `expected layout warning naming ${prBoxId}, got: ${JSON.stringify(prWarnings)}`);
-  assert.deepEqual(await wiring.layoutChecksOf(prOwnerId), []);
-  assert.deepEqual(await openWhiteboardWiring({ boardsRoot }).layoutChecksOf(prOwnerId), []);
 });

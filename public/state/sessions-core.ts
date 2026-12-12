@@ -21,7 +21,6 @@ interface SessionRecord {
   taskTitle: string | null;
   taskTitleIsCustom: boolean;
   parent: ParentLink | null;
-  isStudioMain: boolean;
   attentionOwner: AttentionOwner;
   mergeStatus: string;
   mergeReason: string | null;
@@ -70,7 +69,6 @@ function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
     taskTitle: row.taskTitle ?? null,
     taskTitleIsCustom: row.taskTitleIsCustom === true,
     parent: row.parent ?? null,
-    isStudioMain: row.isStudioMain === true,
     attentionOwner: row.attentionOwner ?? 'operator',
     mergeStatus: row.mergeStatus ?? 'none',
     mergeReason: row.mergeReason ?? null,
@@ -107,7 +105,6 @@ function sessionRecordFromCardFields(
     taskTitle: msg.taskTitle ?? previous?.taskTitle ?? null,
     taskTitleIsCustom: msg.taskTitleIsCustom ?? previous?.taskTitleIsCustom ?? false,
     parent: msg.parent ?? previous?.parent ?? null,
-    isStudioMain: msg.isStudioMain ?? previous?.isStudioMain ?? false,
     attentionOwner: msg.attentionOwner ?? previous?.attentionOwner ?? 'operator',
     mergeStatus: previous?.mergeStatus ?? 'none',
     mergeReason: previous?.mergeReason ?? null,
@@ -153,7 +150,6 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
       taskTitle: null,
       taskTitleIsCustom: false,
       parent: null,
-      isStudioMain: false,
       attentionOwner: 'operator',
       mergeStatus: 'none',
       mergeReason: null,

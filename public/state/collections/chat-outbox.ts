@@ -6,8 +6,6 @@ import {
 } from '../chat-outbox-core.ts';
 import type { ChatOutboxCollectionState } from '../chat-outbox-core.ts';
 
-const EMPTY_OUTBOX: readonly ChatOutboxEntry[] = [];
-
 const chatOutboxCollection = defineCollection<ChatOutboxCollectionState>({
   name: 'chat-outbox',
   key: 'entryId',
@@ -27,12 +25,6 @@ function snapshotEntriesOf(sessionId: string): ChatOutboxEntry[] {
     shouldOpenTerminal: entry.shouldOpenTerminal,
     origin: entry.origin,
   }));
-}
-
-export function chatOutboxEntriesOf(sessionId: string): readonly ChatOutboxEntry[] {
-  const entries = chatOutboxCollection.state.bySessionId[sessionId];
-  if (!entries || entries.length === 0) return EMPTY_OUTBOX;
-  return entries;
 }
 
 export function watchChatOutbox(

@@ -1,4 +1,3 @@
-export const MULTI_SELECT_SEPARATOR = ', ';
 export const RECOMMENDED_OPTION_MARK = '(Recommended)';
 const LOWERCASE_RECOMMENDED_MARK = RECOMMENDED_OPTION_MARK.toLowerCase();
 

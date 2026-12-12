@@ -494,4 +494,39 @@ function pointAccountsAtMovedFolders(config: GlimmervoidConfig, { movedFrom, mov
   return `[config] Pointed ${movedAccounts.length} agent account${movedAccounts.length === 1 ? '' : 's'} at ${movedTo}, where the login folders moved.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+function isSavedStudioProject(project: unknown): boolean {
+  if (!isRecord(project)) return false;
+  if (isStudioProjectShape(project)) return true;
+  return isRecord(project.branchOf);
+}
+
+function dropStudioAndAcpConfig(config: Record<string, unknown>): string | null {
+  let droppedProjectCount = 0;
+  let strippedFieldCount = 0;
+  if (Array.isArray(config.projects)) {
+    const keptProjects: unknown[] = [];
+    for (const project of config.projects) {
+      if (isSavedStudioProject(project)) {
+        droppedProjectCount += 1;
+        continue;
+      }
+      if (isRecord(project)) {
+        for (const retiredKey of ['isStudioMain', 'studioRole'] as const) {
+          if (!Object.hasOwn(project, retiredKey)) continue;
+          delete project[retiredKey];
+          strippedFieldCount += 1;
+        }
+      }
+      keptProjects.push(project);
+    }
+    if (droppedProjectCount > 0) config.projects = keptProjects;
+  }
+  if (droppedProjectCount === 0 && strippedFieldCount === 0) return null;
+  const parts = [
+    ...(droppedProjectCount > 0 ? [`removed ${droppedProjectCount} saved Studio session${droppedProjectCount === 1 ? '' : 's'}`] : []),
+    ...(strippedFieldCount > 0 ? [`cleared ${strippedFieldCount} Studio field${strippedFieldCount === 1 ? '' : 's'}`] : []),
+  ];
+  return `[config] ${parts.join(' and ')}: Studio has been removed.`;
+}
+
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

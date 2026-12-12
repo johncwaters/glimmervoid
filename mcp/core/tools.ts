@@ -131,9 +131,6 @@ const SESSION_TOOL: GroupedTool = {
     effort: AgentSpawnRequest.shape.effort.describe('spawn: the reasoning effort the new session runs at, where the agent takes one'),
     done: AgentSpawnRequest.shape.done.describe("spawn: what finished means, one line each; they join the new session's prompt, which proves them with its own done commands"),
     account: AgentSpawnRequest.shape.account.describe("spawn: the agent account the new session runs under, by its label in Settings > Accounts, or machine for this machine's own login; defaults to this session's account"),
-    repo: AgentSpawnRequest.shape.repo.describe('spawn, from the Studio Orchestrator: the Studio repo the branch works in, by the key or name codemap map lists'),
-    about: AgentSpawnRequest.shape.about.describe('spawn, from the Studio Orchestrator: the folder, module or file path in that repo the branch works on, or repo root'),
-    step: AgentSpawnRequest.shape.step.describe('spawn, from the Studio Orchestrator: the id of the plan step box on the map the branch works; left out, the branch gets a new step card'),
     child: ChildField.optional(),
     cursor: AgentReadRequest.shape.cursor.describe('read: nextCursor from a cut message page'),
     text: z.string().min(1).max(20000).optional().describe('send: the message'),
@@ -146,7 +143,7 @@ const SESSION_TOOL: GroupedTool = {
     lines: AgentDoneRequest.shape.lines.optional().describe("done: what finished means for the operator's request, one line each, every line with the command that proves it (a plain program and arguments, no shell syntax, exiting 0 when the line holds); session check runs them in the worktree and returns each result, and a later done call replaces these lines"),
   },
   actions: {
-    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account', 'repo', 'about', 'step'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
+    spawn: routeTo('spawn', ['prompt', 'name', 'agent', 'model', 'effort', 'done', 'account'], { required: ['prompt'], hints: WRITES, presenter: 'spawn-reply' }),
     send: { verb: 'send', required: ['text'], accepts: ['child', 'text', 'to'], hints: WRITES, toPayload: sendPayload },
     read: routeTo('read', ['child', 'cursor'], { hints: WRITES }),
     close: routeTo('close', ['child', 'discard'], { required: ['child'], hints: DESTROYS }),
@@ -162,7 +159,7 @@ const SESSION_TOOL: GroupedTool = {
 const WHITEBOARD_TOOL: GroupedTool = {
   name: 'whiteboard',
   title: 'Glimmervoid whiteboards',
-  description: `Draw diagrams, maps and plans on a shared dashboard whiteboard. new joins the board this project's sessions share, or creates it; list names project boards (all: true for every board); other actions need an existing board. get reads a board with changes since your last read (boards over ${WHITEBOARD_LIMITS.readPage} elements return an outline plus the focus region); query pages elements by region, ids or text; view returns an inline PNG (pass region on large boards); render writes a PNG (scale 1-3) or SVG file and returns its path. put applies ops (add, set, remove, board, align, order); box place is {at}, {near}, aside, or plan (for a box with step); shapes: ${BOX_SHAPES.join(', ')}; wire steps to order them or wire slide boxes for Present; notes use shape note wired dashed to their subject. get, put and view return layout warnings (shouldIncludePlan: true for plan steps); get adds each box's drawn rect. connect/disconnect follow changes; delete removes a project board; attach stores media and returns media for a box; doc reads a saved Markdown, Fountain, CSV, TSV or XLSX box; export/import write or open a .glimmerboard file; run spawns sessions for ready planned steps; ask puts a question card on the repo code map, wired to about when given, with up to ${WHITEBOARD_LIMITS.askOptions} options, and you keep working while the answer comes later as a message.`,
+  description: `Draw diagrams, maps and plans on a shared dashboard whiteboard. new joins the board this project's sessions share, or creates it; list names project boards (all: true for every board); other actions need an existing board. get reads a board with changes since your last read (boards over ${WHITEBOARD_LIMITS.readPage} elements return an outline plus the focus region); query pages elements by region, ids or text; view returns an inline PNG (pass region on large boards); render writes a PNG (scale 1-3) or SVG file and returns its path. put applies ops (add, set, remove, board, align, order); box place is {at}, {near}, aside, or plan (for a box with step); shapes: ${BOX_SHAPES.join(', ')}; wire steps to order them or wire slide boxes for Present; notes use shape note wired dashed to their subject. get, put and view return layout warnings (shouldIncludePlan: true for plan steps); get adds each box's drawn rect. connect/disconnect follow changes; delete removes a project board; attach stores media and returns media for a box; doc reads a saved Markdown, Fountain, CSV, TSV or XLSX box; export/import write or open a .glimmerboard file; run spawns sessions for ready planned steps.`,
   loadsUpfront: true,
   fields: {
     board: BoardField.optional(),
@@ -180,9 +177,6 @@ const WHITEBOARD_TOOL: GroupedTool = {
     path: z.string().min(1).max(4096).optional().describe('attach/import: file path'),
     format: z.enum(['png', 'svg']).optional().describe('render: png or svg'),
     scale: z.number().int().min(1).max(3).optional().describe('render: PNG scale 1-3 (default 2)'),
-    about: z.string().min(1).max(WHITEBOARD_LIMITS.ref).optional().describe('ask: box id or repo path'),
-    question: z.string().min(1).max(WHITEBOARD_LIMITS.askQuestion).optional().describe('ask: question text'),
-    options: z.array(z.string().min(1).max(WHITEBOARD_LIMITS.askOption)).max(WHITEBOARD_LIMITS.askOptions).optional().describe('ask: choices, recommended first'),
   },
   actions: {
     list: whiteboardRoute('list', ['all'], { hints: READS }),
@@ -200,7 +194,6 @@ const WHITEBOARD_TOOL: GroupedTool = {
     export: whiteboardRoute('export', ['board'], { required: ['board'], hints: { ...WRITES, idempotent: true } }),
     run: whiteboardRoute('run', ['board'], { required: ['board'], hints: WRITES }),
     import: { verb: 'whiteboard', required: ['path'], accepts: ['path'], hints: WRITES, toPayload: importPayload },
-    ask: whiteboardRoute('ask', ['about', 'question', 'options'], { required: ['question'], hints: WRITES }),
   },
 };
 

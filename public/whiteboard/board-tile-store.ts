@@ -6,8 +6,6 @@ import type { BoardLayout, Rect } from '#shared/whiteboard-layout-core.ts';
 import { elementsInViewEstimate, lodForView, paintedBoundsOf, tileIdOf, tileKeysFor, tileRectOf } from '#shared/contracts/whiteboard-tile-core.ts';
 import { sendControlMsg } from '../control-ws.ts';
 import { elementTableOf } from '#shared/contracts/whiteboard-element-table.ts';
-import { wireGraphOf } from './wire-paths-core.ts';
-import type { WireGraph } from './wire-paths-core.ts';
 
 const VIEW_SEND_DELAY_MS = 100;
 const AGENT_RING_MS = 8000;
@@ -33,7 +31,6 @@ interface TiledBoard {
   board: Board;
   elementCount: number;
   backdrop: BoardBackdrop | null;
-  wireGraph: () => WireGraph;
 }
 
 interface TileState {
@@ -300,14 +297,6 @@ function ringAgentChange(boardId: string, boxes: readonly { id: string }[]): voi
   notifyTilesChanged();
 }
 
-function onAgentChange(listener: (sessionId: string, boardChange: AgentChip) => void): () => void {
-  agentChangeListeners.push(listener);
-  return () => {
-    const listenerIndex = agentChangeListeners.indexOf(listener);
-    if (listenerIndex >= 0) agentChangeListeners.splice(listenerIndex, 1);
-  };
-}
-
 function unshownAgentChangeOf(sessionId: string): AgentChip | null {
   return unshownAgentChangeBySessionId.get(sessionId) ?? null;
 }
@@ -358,12 +347,7 @@ function tiledBoardOf(boardId: string): TiledBoard | null {
   const blocks = [...current.tiles].flatMap(([id, tile]) => (tile.raster ? [{ id, rect: tile.rect, raster: tile.raster }] : []));
   const layout = { ...current.chrome, elements: painted.map(({ element }) => element), warnings: [] };
   const board = { ...current.head, elements: records };
-  let wireGraph: WireGraph | null = null;
-  const wireGraphOfLayout = () => {
-    wireGraph ??= wireGraphOf(layout, board);
-    return wireGraph;
-  };
-  current.assembled = { version: current.version, lod: current.lod, layout, blocks, board, elementCount: current.elementCount ?? 0, backdrop: current.backdrop, wireGraph: wireGraphOfLayout };
+  current.assembled = { version: current.version, lod: current.lod, layout, blocks, board, elementCount: current.elementCount ?? 0, backdrop: current.backdrop };
   return current.assembled;
 }
 
@@ -399,5 +383,5 @@ function onTilesChanged(listener: () => void): void {
   listeners.push(listener);
 }
 
-export { agentChangeSentence, applyAgentChange, markAgentChangeShown, unshownAgentChangeOf, applyBoardTileDiff, applyBoardTiles, dismissAgentChange, forgetTilesOf, latestAgentChangeOf, onAgentChange, onTilesChanged, resendTilesView, resyncTilesIfBehind, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf };
-export type { AgentChip, BlockTile };
+export { agentChangeSentence, applyAgentChange, markAgentChangeShown, unshownAgentChangeOf, applyBoardTileDiff, applyBoardTiles, dismissAgentChange, forgetTilesOf, latestAgentChangeOf, onTilesChanged, resendTilesView, resyncTilesIfBehind, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf };
+export type { BlockTile };

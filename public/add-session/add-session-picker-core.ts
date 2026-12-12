@@ -55,7 +55,6 @@ interface PermissionSettings {
 }
 
 interface AddSessionPickerState {
-  readonly isStudio: boolean;
   readonly rememberedPicks: StartPicks;
   readonly target: AddSessionTarget;
   readonly scannedProjects: readonly ScannedProject[];
@@ -421,14 +420,10 @@ function settleAgentList(state: AddSessionPickerState, isFocusAdrift: boolean): 
   return { state: nextState, postAction: isFocusAdrift || view !== state.view ? 'focus' : 'none' };
 }
 
-export function createInitialAddSessionState(options: {
-  isStudio: boolean;
-  studioRepoDir: string | null;
-}): AddSessionPickerState {
+export function createInitialAddSessionState(): AddSessionPickerState {
   return {
-    isStudio: options.isStudio,
     rememberedPicks: emptyStartPicks(),
-    target: options.studioRepoDir !== null ? { kind: 'folder' } : NO_TARGET,
+    target: NO_TARGET,
     scannedProjects: [],
     recentRows: [],
     githubRepos: [],
@@ -455,7 +450,7 @@ export function createInitialAddSessionState(options: {
     pickedRepoPaths: [],
     queryBySlot: { project: '', model: '' },
     workspaceQuery: '',
-    folderPath: options.studioRepoDir ?? '',
+    folderPath: '',
     errorText: '',
     scanState: { kind: 'idle' },
   };
@@ -942,7 +937,6 @@ export function applyAgentsBroadcast(
   readAccounts: (agentId: string) => readonly AgentAccountStatus[],
   isFocusAdrift: boolean,
 ): AddSessionTransition {
-  if (state.isStudio) return { state, postAction: 'none' };
   return applyAgentsListed(state, state.agentsLoadCount, message, liveSessions, readAccounts, isFocusAdrift);
 }
 

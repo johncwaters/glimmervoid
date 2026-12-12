@@ -2,7 +2,7 @@ import type { TraceRecord } from '#shared/contracts/trace.ts';
 import { firstDetailLine, toolDetailLine } from '#shared/tool-detail.ts';
 import { compactionText, hookLabelOf, restartText } from '#shared/trace-event-text.ts';
 
-export const TRACE_MAX_RESIDENT_ROWS = 5000;
+const TRACE_MAX_RESIDENT_ROWS = 5000;
 
 type ToolCallRecord = Extract<TraceRecord, { kind: 'tool_call' }>;
 type ExpansionRecord = Extract<TraceRecord, { kind: 'expansion' }>;

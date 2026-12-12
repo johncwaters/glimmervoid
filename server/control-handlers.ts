@@ -39,8 +39,6 @@ import type { StarHintWiring } from './star-hint-wiring.ts';
 import type { UpdateApplyOutcome } from './update-apply.ts';
 import type { SessionDocsPort } from './session/session-docs-wiring.ts';
 import type { WhiteboardPort } from './whiteboard/whiteboard-wiring.ts';
-import type { Director } from './board-session/director.ts';
-import type { StudioGuideStore } from './board-session/studio-guide-store.ts';
 import type { ReviewPort } from './review/review-wiring.ts';
 import type { TracePage, TracePageRequest } from './trace-wiring.ts';
 import type { ChangeMapService } from './change-map/change-map-wiring.ts';
@@ -69,10 +67,6 @@ import type { WakeView } from '../shared/contracts/wakes.ts';
 import { createSettingsHandlers } from './control/handlers/settings-handlers.ts';
 import { createWhiteboardHandlers } from './control/handlers/whiteboard-handlers.ts';
 import type { CodemapService } from './codemap/codemap-wiring.ts';
-import type { StudioReposStore } from './board-session/studio-repos-store.ts';
-import type { BoardAsks } from './whiteboard/board-ask.ts';
-import { createBoardSessionHandlers } from './control/handlers/board-session-handlers.ts';
-import { createBranchWiring } from './board-session/branch-wiring.ts';
 import { createReviewHandlers } from './control/handlers/review-handlers.ts';
 import type { VerificationWiring } from './verification/verification-wiring.ts';
 import type { SessionReviewWiring } from './review/session-review-wiring.ts';
@@ -195,12 +189,7 @@ interface ControlHandlerDeps {
   commitSigning?: Pick<CommitSigning, 'act'> | null;
   hostReady?: HostReadyReader | null;
   whiteboards?: Pick<WhiteboardPort, 'handleOperator' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'> | null;
-  director?: Pick<Director, 'verdictsOf' | 'answerProgress' | 'progressAnswersFor'> | null;
-  studioGuide?: StudioGuideStore | null;
-  noteStudioShown?: ((socket: ControlSocket, isShown: boolean) => void) | null;
-  studioRepos?: Pick<StudioReposStore, 'repos' | 'setBranchAgent'> | null;
   codemap?: Pick<CodemapService, 'boxesOfSession' | 'boxRectsOf' | 'setFolderOpen' | 'branchTargetOf' | 'openArea' | 'repoOfBox' | 'listedRepos' | 'mapBoardIdOfRepo' | 'studioAreas' | 'boxesOfStudioPaths'> | null;
-  boardAsks?: Pick<BoardAsks, 'answer' | 'openAsksOf'> | null;
   reviews?: Pick<ReviewPort, 'read' | 'markViewed' | 'sendComment' | 'resolve'> | null;
   telemetry?: (Pick<Telemetry, 'captureException' | 'captureClientError'> & Partial<Pick<Telemetry, 'capture' | 'requestDataDeletion'>>) | null;
   agentAccounts?: Pick<AgentAccounts, 'add' | 'cancel' | 'list' | 'refresh' | 'remove' | 'rename' | 'setDefault' | 'setLaneAccount' | 'signIn' | 'signInRefusal' | 'submitCode'> | null;
@@ -241,18 +230,6 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
   const replyLedger = createReplyLedger({ monotonicNowMs: () => performance.now(), keepMs: REPLY_LEDGER_KEEP_MS, maxEntries: REPLY_LEDGER_MAX_ENTRIES });
   const context = createControlContext(deps, replyLedger.answeringSocketOf);
   const session = createSessionHandlers(context, deps);
-  const branches = createBranchWiring({
-    findSession: (sessionId) => context.findSession({ id: sessionId }),
-    listSessions: () => context.sessions.values(),
-    listRepos: async () => deps.codemap ? deps.codemap.listedRepos() : [],
-    repoOfBox: async (boxId) => deps.codemap ? deps.codemap.repoOfBox(boxId) : null,
-    branchAgentOf: async (repoKey) => (await deps.studioRepos?.repos())?.find((listed) => listed.repoKey === repoKey)?.branchAgent ?? null,
-    resolveTarget: async (repoDir, about) => deps.codemap ? deps.codemap.branchTargetOf(repoDir, about) : { ok: false, error: 'the code map is not running, so a branch has no box to work on' },
-    createProjectSession: context.createProjectSession,
-    boards: deps.whiteboards ?? null,
-    mapBoardIdOfRepo: async (repoDir) => deps.codemap ? deps.codemap.mapBoardIdOfRepo(repoDir) : null,
-    warn: (message) => console.warn(message),
-  });
   const github = createGithubHandlers(context, deps);
   const race = createRaceHandlers(context, deps, { discardSession: session.discardSession });
   const wargames = createWargamesHandlers(context, deps, { discardSession: session.discardSession });
@@ -269,7 +246,6 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     createWorktreeHandlers(context, deps),
     createSettingsHandlers(context, deps),
     createWhiteboardHandlers(context, deps),
-    createBoardSessionHandlers(context, deps, branches),
     createReviewHandlers(context, deps),
     createInspectHandlers(context, deps),
   ]);
@@ -386,7 +362,7 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     });
   });
 
-  return { buildSnapshot, removeExitedSession: session.removeExitedSession, closeSession: session.closeSession, raceLauncher: race.launcher, wargamesLauncher: wargames.launcher, branches };
+  return { buildSnapshot, removeExitedSession: session.removeExitedSession, closeSession: session.closeSession, raceLauncher: race.launcher, wargamesLauncher: wargames.launcher };
 }
 
 export {

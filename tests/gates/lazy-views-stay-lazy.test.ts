@@ -16,13 +16,7 @@ interface ToleratedImport {
   reason: string;
 }
 
-const TOLERATED_IMPORTS: readonly ToleratedImport[] = [
-  {
-    importer: 'public/board-session/board-session-view.ts',
-    view: 'public/whiteboard/boards-view.ts',
-    reason: 'both are lazy views, and production builds have passed with this import since 332c197a8',
-  },
-];
+const TOLERATED_IMPORTS: readonly ToleratedImport[] = [];
 
 function lazyViewPathsIn(registryText: string): string[] {
   return [...registryText.matchAll(LAZY_VIEW_IMPORT)].map((match) => `public/${match[1]}`);

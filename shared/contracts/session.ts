@@ -4,7 +4,6 @@ import { PlanGate } from './plan-gate.ts';
 import { STATES } from '../states.ts';
 import { ModelSelection, SAFE_LAUNCH_ARGUMENT_PATTERN } from './agent-models.ts';
 import { LinkedPr, MyPr } from './my-prs.ts';
-import { STUDIO_REPO_NAME_MAX } from './studio-repos.ts';
 import { AgentAccountId } from './agent-accounts.ts';
 import { AgentNeedReply, AgentSecretsEnvReply } from './secrets.ts';
 import { AgentArenaReply } from './race.ts';
@@ -23,7 +22,7 @@ export const SessionDriverKind = z.enum(['pty', 'acp']);
 
 export const ParentLink = z.object({
   sessionId: z.string().min(1),
-  box: z.object({ id: z.string().min(1).max(40), title: z.string().max(80), repoName: z.string().max(STUDIO_REPO_NAME_MAX).default(''), stepId: z.string().min(1).max(40).nullable().default(null) }).nullable().default(null),
+  box: z.object({ id: z.string().min(1).max(40), title: z.string().max(80), repoName: z.string().max(64).default(''), stepId: z.string().min(1).max(40).nullable().default(null) }).nullable().default(null),
 });
 export type ParentLink = z.infer<typeof ParentLink>;
 
@@ -47,7 +46,7 @@ export const CONVERSATION_APPROVAL_SUMMARY_MAX_CHARS = 4000;
 export { CONVERSATION_PERMISSION_HOOK_EVENT } from '../question-tool-hold.ts';
 export const CONVERSATION_TOOL_RESULT_HOOK_EVENT = 'posttooluse-conversation';
 const CONVERSATION_QUESTION_MAX_CHARS = 1000;
-export const CONVERSATION_ANSWER_MAX_CHARS = 2000;
+const CONVERSATION_ANSWER_MAX_CHARS = 2000;
 const CONVERSATION_OPTION_PREVIEW_MAX_CHARS = 4000;
 
 export const ConversationQuestion = z.object({
@@ -63,7 +62,7 @@ export const ConversationQuestion = z.object({
 
 const ELICITATION_MAX_FIELDS = 12;
 
-export const ElicitationField = z.strictObject({
+const ElicitationField = z.strictObject({
   name: z.string().min(1).max(100),
   title: z.string().max(200),
   description: z.string().max(CONVERSATION_QUESTION_MAX_CHARS),
@@ -92,7 +91,7 @@ export const ConversationApproval = z.object({
 
 export const PermissionDecision = z.enum(['allow', 'deny']);
 
-export const CHAT_OUTBOX_TEXT_MAX_CHARS = 4000;
+const CHAT_OUTBOX_TEXT_MAX_CHARS = 4000;
 export const CHAT_OUTBOX_FAILURE_MAX_CHARS = 500;
 export const CHAT_OUTBOX_MAX_ENTRIES = 20;
 export const CHAT_SEND_MAX_ATTACHMENTS = 8;
@@ -197,7 +196,6 @@ export const SessionSnapshot = z.object({
   unseenOutcome: UnseenOutcome.nullable().default(null),
   accountId: AgentAccountId.nullable().default(null),
   parent: ParentLink.nullable().default(null),
-  isStudioMain: z.boolean().default(false),
   modelSelection: ModelSelection.nullable().default(null),
   effectiveBase: z.string().nullable(),
   linkedPrs: z.array(LinkedPr).default([]),
@@ -216,7 +214,7 @@ export type UnseenOutcome = z.infer<typeof UnseenOutcome>;
 export type SnoozeCause = z.infer<typeof SnoozeCause>;
 export type SessionSnapshot = z.infer<typeof SessionSnapshot>;
 export type ConversationApproval = z.infer<typeof ConversationApproval>;
-export type ElicitationField = z.infer<typeof ElicitationField>;
+type ElicitationField = z.infer<typeof ElicitationField>;
 export type ElicitationRequest = z.infer<typeof ElicitationRequest>;
 export type ChatOutboxEntry = z.infer<typeof ChatOutboxEntry>;
 export type ChatOutboxOrigin = z.infer<typeof ChatOutboxOrigin>;
@@ -279,9 +277,6 @@ export const AgentSpawnRequest = z.object({
   effort: z.string({ error: 'effort must be a string' }).max(40, { error: 'effort must be at most 40 characters' }).regex(SAFE_LAUNCH_ARGUMENT_PATTERN, { error: 'effort uses only letters, digits and . _ : / [ ] -, because it reaches the agent command line' }).optional(),
   done: DoneMeansLines.optional(),
   account: z.string({ error: 'account must be a string' }).trim().min(1, { error: 'account must not be empty' }).max(60, { error: 'account must be at most 60 characters' }).optional(),
-  repo: z.string({ error: 'repo must be a string' }).min(1, { error: 'repo must not be empty' }).max(4096, { error: 'repo must be at most 4096 characters' }).optional(),
-  about: z.string({ error: 'about must be a string' }).min(1, { error: 'about must not be empty' }).max(4096, { error: 'about must be at most 4096 characters' }).optional(),
-  step: z.string({ error: 'step must be a string' }).min(1, { error: 'step must not be empty' }).max(40, { error: 'step must be at most 40 characters' }).optional(),
 }).strict();
 
 const SessionTarget = z.string({ error: 'the session must be a string' }).min(1, { error: 'the session must not be empty' }).max(300, { error: 'the session must be at most 300 characters' });

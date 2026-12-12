@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Studio is removed.** The Studio tab, Studio Director, board asks, Studio PR cards, and Studio-only chat components have been removed. Saved Studio sessions in `config.json` are dropped automatically on start while Focus sessions stay intact.
+
 ### Changed
 
 - **Ctrl, Tab and Shift+Tab moved to More on the phone key row.** The row above the phone keyboard now always shows Esc, the arrows and Enter, so each key is wider. Tap More for Ctrl, Tab and Shift+Tab. While Ctrl or Alt is held with the menu closed, More lights up.

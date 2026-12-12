@@ -3,7 +3,7 @@ import type { AttentionOwner, ParentLink } from '#shared/contracts/session.ts';
 
 type SnapshotCardFields = Pick<ServerMessageOf<'snapshot'>['sessions'][number], 'dangerouslySkipPermissions' | 'isWorktree' | 'isWorkspace' | 'saneYolo' | 'accountId' | 'path' | 'stateSince' | 'workElapsedMs' | 'workSince' | 'taskTitle' | 'taskTitleIsCustom' | 'attentionOwner' | 'hasTerminal'>;
 type MessageCardFields = Pick<ServerMessageOf<'session-added'>, 'skipPerms' | 'worktree' | 'workspace' | 'ephemeral' | 'hasTerminal'>;
-type SessionCardFields = Partial<SnapshotCardFields & MessageCardFields> & { parent?: ParentLink | null; isStudioMain?: boolean };
+type SessionCardFields = Partial<SnapshotCardFields & MessageCardFields> & { parent?: ParentLink | null };
 
 export interface CardOptions {
   taskTitle?: string | null;
@@ -16,7 +16,6 @@ export interface CardOptions {
   ephemeral?: boolean;
   hasTerminal?: boolean;
   parent?: ParentLink | null;
-  isStudioMain?: boolean;
   attentionOwner?: AttentionOwner;
   path?: unknown;
   stateSince?: unknown;
@@ -34,7 +33,6 @@ export function buildSessionCardOptions(session: SessionCardFields): CardOptions
     ephemeral: session.ephemeral === true,
     hasTerminal: session.hasTerminal !== false,
     parent: session.parent ?? null,
-    isStudioMain: session.isStudioMain === true,
     attentionOwner: session.attentionOwner ?? 'operator',
     path: session.path,
     stateSince: session.stateSince,

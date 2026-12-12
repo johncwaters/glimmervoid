@@ -15,7 +15,7 @@ function stepWithoutLink(step: unknown): unknown {
 }
 
 function boxWithoutRetiredFields(box: Record<string, unknown>): Record<string, unknown> {
-  const { outputs: _outputs, ...keptBox } = box;
+  const { outputs: _outputs, ask: _ask, pullRequest: _pullRequest, ...keptBox } = box;
   const lines = Array.isArray(box.lines) ? { lines: box.lines.map(lineWithoutRetiredFields) } : {};
   const step = 'step' in box ? { step: stepWithoutLink(box.step) } : {};
   return { ...keptBox, ...lines, ...step };
@@ -43,7 +43,7 @@ function withFiveShapes(box: Record<string, unknown>): Record<string, unknown> {
 }
 
 function isCurrentStoredBox(box: Record<string, unknown>): boolean {
-  return 'place' in box && (box.shape === undefined || BOX_SHAPES.some((shape) => shape === box.shape));
+  return 'place' in box && !('ask' in box) && !('pullRequest' in box) && (box.shape === undefined || BOX_SHAPES.some((shape) => shape === box.shape));
 }
 
 function currentStoredBox(box: Record<string, unknown>): Record<string, unknown> {

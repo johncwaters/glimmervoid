@@ -315,7 +315,6 @@ interface WiringFixtureOptions {
   arena?: Pick<AgentApiWiringOptions, 'races' | 'startRace'>;
   wargames?: Pick<AgentApiWiringOptions, 'wargames' | 'startWargames'>;
   reviewComments?: AgentApiWiringOptions['reviewComments'];
-  parentIsStudioMain?: boolean;
   budgetHoldReason?: () => string | null;
   agentAccounts?: AgentAccount[];
   agentAccountDefaults?: Record<string, string>;
@@ -376,7 +375,7 @@ function manualClock() {
 function wiringFixture({
   parentSkipsPermissions = true, spawnFails = false, makeSessionThrowsFirst = false, laneSessions = [],
   holdSpawnGate = false, headroomBytes = 64 * 1024 * 1024 * 1024, holdFirstHeadroomRead = false,
-  clock, childGitWorkspace, teamReviewStatus, arena, wargames, reviewComments, parentIsStudioMain = false, budgetHoldReason = () => null,
+  clock, childGitWorkspace, teamReviewStatus, arena, wargames, reviewComments, budgetHoldReason = () => null,
   agentAccounts = [], agentAccountDefaults = {}, agentLocalAccountLabels, parentAccountId,
 }: WiringFixtureOptions = {}) {
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [], agentAccounts, agentAccountDefaults, ...(agentLocalAccountLabels ? { agentLocalAccountLabels } : {}) };
@@ -387,7 +386,6 @@ function wiringFixture({
     name: 'parent',
     path: process.cwd(),
     dangerouslySkipPermissions: parentSkipsPermissions,
-    isStudioMain: parentIsStudioMain,
     ptySpawn: () => fakePty(),
     ...(parentAccount ? { resolveAccountHome: () => ({ kind: 'account' as const, account: parentAccount }) } : {}),
   });
@@ -509,24 +507,6 @@ test('a valid spawn creates exactly one sibling that may not spawn again', async
   }
 });
 
-test('the Studio Orchestrator starts no agent child: its spawn needs a repo and a box, and a session outside Studio may name neither', async () => {
-  const fixture = wiringFixture({ parentIsStudioMain: true });
-  const focusFixture = wiringFixture();
-  try {
-    const unplaced = await fixture.spawn(fixture.parent, { prompt: 'fix the api' });
-    assert.equal(unplaced.status, 400);
-    const placed = await fixture.spawn(fixture.parent, { prompt: 'fix the api', repo: 'api', about: 'server' });
-    assert.equal(placed.status, 503, 'with no branch wiring the placed spawn is refused, never run as an agent child');
-    assert.equal(fixture.created.length, 0);
-    const fromFocus = await focusFixture.spawn(focusFixture.parent, { prompt: 'fix the api', repo: 'api', about: 'server' });
-    assert.equal(fromFocus.status, 400);
-    assert.equal(focusFixture.created.length, 0);
-  } finally {
-    fixture.destroyAll();
-    focusFixture.destroyAll();
-  }
-});
-
 test('a spawned child runs on its parent\'s account unless spawn names another by label, the local login row included, and a label no account carries is refused with the choices', async () => {
   const workAccount: AgentAccount = { id: 'claude-work', agent: 'claude-code', label: 'Work', folder: '/accounts/claude-work' };
   const homeAccount: AgentAccount = { id: 'claude-home', agent: 'claude-code', label: 'Home', folder: '/accounts/claude-home' };
@@ -561,18 +541,13 @@ test('a spawned child runs on its parent\'s account unless spawn names another b
     renamedLocalFixture.destroyAll();
   }
   const otherAgentFixture = wiringFixture({ agentAccounts: [workAccount, codexAccount], agentAccountDefaults: { codex: 'codex-team' }, parentAccountId: 'claude-work' });
-  const studioFixture = wiringFixture({ agentAccounts: [workAccount], parentIsStudioMain: true });
   try {
     assert.equal((await otherAgentFixture.spawn(otherAgentFixture.parent, { prompt: 'codex child', agent: 'codex' })).status, 200);
     assert.equal(otherAgentFixture.childProjects[0].accountId, 'codex-team');
     assert.equal((await otherAgentFixture.spawn(otherAgentFixture.parent, { prompt: 'local row by its shown label', account: ' local LOGIN ' })).status, 200);
     assert.equal(otherAgentFixture.childProjects[1].accountId, undefined);
-    const fromStudio = await studioFixture.spawn(studioFixture.parent, { prompt: 'fix the api', repo: 'api', about: 'server', account: 'Work' });
-    assert.equal(fromStudio.status, 400);
-    assert.match(String(fromStudio.body.error), /account/);
   } finally {
     otherAgentFixture.destroyAll();
-    studioFixture.destroyAll();
   }
 });
 
@@ -853,7 +828,7 @@ test('limits tells a session which commands answer', async () => {
     assert.deepEqual(operatorLimits.commands, [
       { name: 'push', answers: false, reason: 'this session has no worktree of its own, so there is nothing of its own to land' },
       ...['spawn', 'send', 'read', 'close', 'attention', 'sessions', 'edit', 'review', 'reviews', 'prs', 'link-pr', 'settings', 'why', 'whiteboard', 'checkout', 'packs', 'need', 'secrets', 'arena', 'wargames', 'comments', 'wake', 'memory', 'claim', 'preview', 'display', 'done', 'check'].map((name) => ({ name, answers: true })),
-      { name: 'codemap', answers: false, reason: 'the code map belongs to Studio, and this session is not a Studio session' },
+      { name: 'codemap', answers: false, reason: 'the code map is not available' },
       { name: 'show', answers: true },
     ]);
     const laneLimits = await limitsOf(ephemeralLane);
@@ -1300,41 +1275,6 @@ test('session read pages long messages whole with cut counts across parent, chil
   }
 });
 
-test('a Studio branch and its main message each other on a channel opened from the branch link, which a replaced main takes over with one copy of each note, neither starts a session, the branch reaches no other session, and close leaves a branch alone', async () => {
-  const branch = new Session({ id: 'branch-server', name: 'parent server', path: process.cwd(), ptySpawn: () => fakePty(), parent: { sessionId: 'parent', box: { id: 'box-server', title: 'server', repoName: 'glimmervoid', stepId: null } } });
-  const fixture = wiringFixture({ parentIsStudioMain: true, laneSessions: [branch] });
-  try {
-    fixture.wiring.linkBranchSession(fixture.parent);
-    assert.equal((await fixture.spawn(fixture.parent, { prompt: 'build the ui' })).status, 400, 'the Orchestrator starts no session without a repo and a box');
-    assert.equal((await fixture.wiring.handle(branch, 'send', { words: ['need', 'a', 'shared', 'type'] })).status, 200);
-    const mainRead = AgentReadReply.parse((await fixture.wiring.handle(fixture.parent, 'read', {})).body).channels;
-    assert.deepEqual(mainRead.flatMap(({ sessionId, entries }) => entries.map(({ from, text }) => [sessionId, from, text])), [['branch-server', 'child', 'need a shared type']]);
-    assert.equal((await fixture.wiring.handle(fixture.parent, 'send', { words: ['branch-server', 'add', 'it', 'in', 'server'] })).status, 200);
-    const branchRead = AgentReadReply.parse((await fixture.wiring.handle(branch, 'read', {})).body).channels;
-    assert.deepEqual(branchRead.flatMap(({ entries }) => entries.map(({ from, text }) => [from, text])), [['parent', 'add it in server']]);
-    assert.equal((await fixture.spawn(branch, { prompt: 'write the migration' })).status, 403, 'a branch starts no session of its own');
-    const branchToOther = await fixture.wiring.handle(branch, 'send', { words: ['hello'], to: 'someone-else' });
-    assert.equal(branchToOther.status, 404);
-    assert.match(String((branchToOther.body as { error?: string }).error), /messages only its main/);
-    assert.equal((await fixture.wiring.handle(fixture.parent, 'close', { child: 'branch-server' })).status, 409);
-    assert.equal(branch._destroyed, false);
-
-    const replacedMain = new Session({ id: 'parent', name: 'parent', path: process.cwd(), isStudioMain: true, ptySpawn: () => fakePty() });
-    assert.equal((await fixture.wiring.handle(branch, 'send', { words: ['sent', 'before', 'the', 'replace'] })).status, 200);
-    fixture.parent.destroy('replaced');
-    fixture.registerParent(replacedMain);
-    fixture.wiring.linkBranchSession(replacedMain);
-    branch.emit('state-change', { from: STATES.RUNNING, to: STATES.IDLE });
-    const replacedRead = AgentReadReply.parse((await fixture.wiring.handle(replacedMain, 'read', {})).body).channels;
-    assert.equal(replacedRead.flatMap(({ entries }) => entries).filter(({ text }) => /finished a turn/.test(text)).length, 1);
-    assert.ok(replacedRead.flatMap(({ entries }) => entries).some(({ text }) => text === 'sent before the replace'), 'unread mail survives the replace');
-    replacedMain.destroy();
-  } finally {
-    branch.destroy();
-    fixture.destroyAll();
-  }
-});
-
 test('a session with a live child refuses snooze and is passed over by the idle sweep, which snoozes the next idle session, then the parent once its child is closed', async () => {
   const fixture = wiringFixture();
   const bystander = new Session({ id: 'bystander', name: 'bystander', path: process.cwd(), ptySpawn: () => fakePty() });
@@ -1562,129 +1502,6 @@ test('a session open in Chat with no terminal grid claim is protected from memor
     await closeServer(server);
     chatSession.destroy();
     pausedSession.destroy();
-  }
-});
-
-test('non-terminal ACP sessions stay awake while a dashboard shows Studio and for the grace after it leaves, hibernate when no dashboard shows Studio, and wake when chat-send arrives', async (t) => {
-  const acpSession = new Session({
-    id: 'acp-studio-main',
-    name: 'Orchestrator',
-    path: process.cwd(),
-    isStudioMain: true,
-    driver: {
-      kind: 'acp',
-      command: { file: stableLauncherPath(), args: [path.resolve('harness/browser/fake-acp-agent.ts')] },
-      mcpServers: [],
-      clientVersion: 'test',
-    },
-  });
-  const liveSessions = new Map([[acpSession.id, acpSession]]);
-  const webSockets = createBackendWebSockets({
-    remote: { allowedOrigins: [] },
-    remoteAuth: { isUpgradeAuthorized: () => false },
-    remoteListenerPort: () => null,
-    allowedHosts: ['127.0.0.1', 'localhost'],
-    listenerPortsFor: () => [],
-    tokenMatches: () => true,
-    getSession: (id) => liveSessions.get(id) ?? null,
-    logger: { warn: () => {} },
-  });
-  const health = createBackendHealth({
-    sessions: liveSessions,
-    getAllSessions: () => [...liveSessions.values()],
-    sessionDataClients: new Map(),
-    studioViewerState: webSockets.studioViewerState,
-    nowMs: () => Date.now(),
-    getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
-    idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
-    controlWss: { clients: new Set() },
-    viewerControlClientCount: () => 1,
-    dataWss: { clients: new Set() },
-    broadcastControl: () => {},
-  });
-  const config: GlimmervoidConfig = { projects: [] };
-  const control = connectControl<{ type: string; ok?: boolean; id?: string }>(createControlServer(controlDeps(config, { sessions: liveSessions, noteStudioShown: webSockets.noteStudioShown })));
-  try {
-    await acpSession.start();
-    await waitFor(() => acpSession.state === STATES.IDLE && acpSession.resumeSessionId !== null, 'ACP session to reach IDLE with resume id', 10_000);
-    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-    t.mock.timers.tick(60_000);
-    control.send({ type: 'studio-shown', isShown: true });
-    assert.deepEqual(await health.runIdleHibernationSweep(), [], 'a non-terminal ACP session is not snoozed under memory pressure while a dashboard shows Studio');
-    assert.equal(acpSession.state, STATES.IDLE);
-
-    control.send({ type: 'studio-shown', isShown: false });
-    t.mock.timers.tick(59_000);
-    assert.deepEqual(await health.runIdleHibernationSweep(), [], 'the last dashboard leaving Studio keeps the session awake for the hibernation grace');
-
-    t.mock.timers.tick(1_000);
-    assert.deepEqual(await health.runIdleHibernationSweep(), [acpSession.id], 'an idle ACP session hibernates once the grace passes, though a dashboard is still connected on another page');
-    t.mock.timers.reset();
-    await waitFor(() => acpSession.state === STATES.DORMANT, 'ACP session to enter DORMANT after snooze', 5_000);
-
-    const replyTexts: string[] = [];
-    acpSession.on('driver-update', ({ update }: { update?: { sessionUpdate?: string; content?: { type?: string; text?: string } } }) => {
-      if (update?.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string') {
-        replyTexts.push(update.content.text);
-      }
-    });
-    const pauseForBudget = createBudgetSessionPauser(() => [acpSession], () => Date.now());
-    const pausedAtMs = Date.now();
-    control.send({ type: 'chat-send', id: acpSession.id, text: 'Where does tax get added?' });
-    const sendReply = control.sent.find((frame) => frame.type === 'chat-send-result');
-    assert.equal(sendReply?.ok, true);
-    assert.ok(acpSession.lastOperatorActivityAt >= pausedAtMs, 'chat-send records operator activity so budget-hold repause does not re-snooze the woken session');
-    assert.equal(acpSession._lastOperatorInputAt, Number.NEGATIVE_INFINITY, 'chat-send leaves _lastOperatorInputAt untouched so PTY canSubmit typed-over protection is never armed');
-    await waitFor(() => replyTexts.some((text) => text.includes('Tax is added in src/checkout/checkout.js.')), 'woken ACP session to answer queued chat prompt', 10_000);
-    await waitFor(() => acpSession.state === STATES.COMPLETE || acpSession.state === STATES.IDLE, 'woken ACP session to finish its turn before budget hold', 5_000);
-    assert.deepEqual(pauseForBudget('start'), ['Orchestrator']);
-    await waitFor(() => acpSession.state === STATES.DORMANT, 'budget-held ACP session to enter DORMANT', 5_000);
-    control.send({ type: 'chat-send', id: acpSession.id, text: 'Where does tax get added?' });
-    await waitFor(() => acpSession.state !== STATES.DORMANT, 'woken ACP session to leave DORMANT before budget-hold continue', 5_000);
-    assert.deepEqual(pauseForBudget('continue'), [], 'budget-hold continue recognizes chat-send as an operator wake');
-  } finally {
-    clearInterval(health.healthInterval);
-    webSockets.controlWss.close();
-    webSockets.dataWss.close();
-    acpSession.destroy();
-  }
-});
-
-test('a Studio main refuses snooze while a branch agent is live, and a budget hold pauses its branches first, snoozing one and stopping one with no conversation, so the main ends dormant, not killed, and once restarted waits for a branch the operator is using', async () => {
-  const studioBranch = (id: string, title: string) => new Session({ id, name: `parent ${title}`, path: process.cwd(), ptySpawn: () => fakePty(), parent: { sessionId: 'parent', box: { id: `box-${title}`, title, repoName: 'glimmervoid', stepId: null } } });
-  const resumableBranch = studioBranch('branch-server', 'server');
-  const branchWithoutConversation = studioBranch('branch-ui', 'ui');
-  const studioSessions = [resumableBranch, branchWithoutConversation];
-  const fixture = wiringFixture({ parentIsStudioMain: true, laneSessions: studioSessions });
-  const pauseForBudget = createBudgetSessionPauser(() => [fixture.parent, ...studioSessions], () => 1_000_000);
-  try {
-    for (const studioSession of [fixture.parent, ...studioSessions]) {
-      await studioSession.start();
-      studioSession.transition('first_output');
-    }
-    fixture.parent.setResumeConversation('conversation-of-main');
-    resumableBranch.setResumeConversation('conversation-of-server');
-    fixture.wiring.linkBranchSession(fixture.parent);
-
-    assert.deepEqual(fixture.parent.snooze('operator'), { ok: false, reason: 'has-children' });
-    assert.deepEqual(pauseForBudget('start'), ['parent server', 'parent ui', 'parent']);
-    assert.deepEqual([resumableBranch.state, branchWithoutConversation.state, fixture.parent.state], [STATES.DORMANT, STATES.DONE, STATES.DORMANT]);
-
-    for (const restartedSession of [fixture.parent, resumableBranch]) {
-      await restartedSession._handlePtyExit(0, null);
-      await restartedSession.start();
-      restartedSession.transition('first_output');
-    }
-    resumableBranch.noteOperatorInput('y');
-    assert.deepEqual(pauseForBudget('continue'), []);
-    assert.equal(fixture.parent.state, STATES.IDLE, 'the restarted main is neither snoozed nor killed while the operator works in its branch');
-
-    assert.deepEqual(resumableBranch.snooze('operator'), { ok: true });
-    assert.deepEqual(pauseForBudget('continue'), ['parent']);
-    assert.equal(fixture.parent.state, STATES.DORMANT);
-  } finally {
-    for (const studioSession of studioSessions) studioSession.destroy();
-    fixture.destroyAll();
   }
 });
 

@@ -19,7 +19,6 @@ import addSessionAction, {
   listAddSessionAgents,
   listStartPicks,
   requestAddSessionSettings,
-  runStudioAddSession,
   scanRepoRoots,
 } from '../state/actions/add-session.ts';
 import openIssueSessionAction from '../state/actions/open-issue-session.ts';
@@ -85,8 +84,6 @@ import type { AddSessionRequestPayload, AddSessionSlot, AddSessionTransition, Gi
 interface AddSessionPickerOptions {
   onStarted: () => void;
   onCancel?: () => void;
-  onStudioStarted?: ((mainId: string) => void) | null;
-  studioRepoDir?: string | null;
 }
 
 interface AddSessionPickerHandle {
@@ -110,12 +107,9 @@ function readLiveSessions(): LiveSession[] {
 
 const ACTION_DISPATCH_BY_TYPE: Record<
   AddSessionRequestPayload['requestType'],
-  (request: AddSessionRequestPayload, isStudio: boolean) => ReturnType<typeof addSessionAction>
+  (request: AddSessionRequestPayload) => ReturnType<typeof addSessionAction>
 > = {
-  'add-session': (request, isStudio) => {
-    const payload = { ...(request.message as { name: string; path: string }), timeoutMs: request.timeoutMs };
-    return isStudio ? runStudioAddSession({ ...payload, studio: true }) : addSessionAction(payload);
-  },
+  'add-session': (request) => addSessionAction({ ...(request.message as { name: string; path: string }), timeoutMs: request.timeoutMs }),
   'pack-launch': (request) => packLaunchAction({ ...(request.message as { pack: string; launcherId: string }), timeoutMs: request.timeoutMs }),
   'open-issue-session': (request) => openIssueSessionAction({ ...(request.message as { path: string; issueNumber: number }), timeoutMs: request.timeoutMs }),
 };
@@ -124,8 +118,8 @@ function isClickOfEarlierPress(event: MouseEvent): boolean {
   return event.detail > 1;
 }
 
-function dispatchActionRequest(request: AddSessionRequestPayload, isStudio: boolean) {
-  return ACTION_DISPATCH_BY_TYPE[request.requestType](request, isStudio);
+function dispatchActionRequest(request: AddSessionRequestPayload) {
+  return ACTION_DISPATCH_BY_TYPE[request.requestType](request);
 }
 
 function focusElementByTarget(
@@ -155,8 +149,7 @@ function focusElementByTarget(
 }
 
 function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
-  const isStudio = props.onStudioStarted !== null && props.onStudioStarted !== undefined;
-  const pickerState = createSyncedSignal(createInitialAddSessionState({ isStudio, studioRepoDir: props.studioRepoDir ?? null }));
+  const pickerState = createSyncedSignal(createInitialAddSessionState());
   const externalVersion = createSyncedSignal(0);
 
   let pickEl: HTMLDivElement | undefined;
@@ -205,7 +198,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
 
   const runRequest = (request: AddSessionRequestPayload): void => {
     pickerState.update((current) => applyWorkBusy(current, 'Starting the session'));
-    void dispatchActionRequest(request, isStudio)
+    void dispatchActionRequest(request)
       .then((outcome) => {
         const startDecision = decideActionOutcome(outcome, addSessionRefusalText);
         if (startDecision.kind === 'refused') {
@@ -213,10 +206,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
           return;
         }
         props.onStarted();
-        const revealStarted = isStudio && request.requestType === 'add-session'
-          ? (sessionId: string | null) => { if (sessionId) props.onStudioStarted?.(sessionId); }
-          : revealAddedSession;
-        revealStarted(startDecision.sessionId);
+        revealAddedSession(startDecision.sessionId);
       })
       .finally(() => {
         settleWork();
@@ -300,7 +290,7 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
   const loadAgents = () => {
     const started = beginAgentsLoad(pickerState.peek());
     pickerState.update(started.state);
-    return listAddSessionAgents(isStudio)
+    return listAddSessionAgents()
       .then((message) => {
         applyTransition(
           applyAgentsListed(pickerState.peek(), started.loadNumber, message, readLiveSessions(), agentAccountsOf, isFocusAdrift()),
@@ -399,9 +389,6 @@ function AddSessionPicker(props: AddSessionPickerProps): JSX.Element {
 
   onSettled(() => {
     if (repoRootsHostEl) repoRootsHostEl.append(repoRootsAdder.element);
-    if (props.studioRepoDir !== null && props.studioRepoDir !== undefined && pathInputEl) {
-      pathInputEl.value = props.studioRepoDir;
-    }
     const stopAccounts = onAgentAccountsChanged(() => {
       pickerState.update((current) => applyAccountsChanged(current, agentAccountsOf(current.selectedAgentId)));
       bumpExternal();
@@ -702,8 +689,6 @@ export function mountAddSessionPicker(dialog: HTMLElement, options: AddSessionPi
       dialog={dialog}
       onStarted={options.onStarted}
       onCancel={options.onCancel}
-      onStudioStarted={options.onStudioStarted}
-      studioRepoDir={options.studioRepoDir}
       onHandle={(nextHandle) => { handleBox.current = nextHandle; }}
     />
   ));

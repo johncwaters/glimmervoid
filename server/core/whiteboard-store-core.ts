@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { Board as BoardSchema, BoxInput, Near as NearSchema, WHITEBOARD_LIMITS } from '../../shared/contracts/whiteboard.ts';
-import { isCodeMapBoardTitle } from '../../shared/contracts/control/board-session-messages.ts';
 import type { DiffBefore } from '../../shared/contracts/control/whiteboard-messages.ts';
 import type { Board, BoardChange, BoardRecord, BoardSummary, BoxMedia, Element, Near, Op } from '../../shared/contracts/whiteboard.ts';
 import { MARGIN as BOARD_MARGIN, isAsideBox, nearPosition, storedRectsOfBoxes } from '../../shared/whiteboard-layout-core.ts';
@@ -440,7 +439,7 @@ function isSameProject(left: string | null, right: string | null): boolean {
 }
 
 function isFiledFor(record: BoardRecord, callerProject: string): boolean {
-  return record.board.project === null || isCodeMapBoardTitle(record.board.title) || isSameProject(record.board.project, callerProject);
+  return record.board.project === null || isSameProject(record.board.project, callerProject);
 }
 
 function isListedFor(record: BoardRecord, callerProject: string, nowMs: number): boolean {
@@ -493,26 +492,6 @@ function boardNoticeFor(records: readonly BoardRecord[], sessionId: string, anno
   return { text: announced.map((entry) => entry.line).join('\n'), announced: announced.map(({ boardId, version }) => ({ boardId, version })) };
 }
 
-const PROJECT_BOARDS_NOTICE_LIMIT = 5;
-
-function isOwnBoard(record: BoardRecord, sessionId: string): boolean {
-  return record.createdBy === sessionId || isConnectedTo(record, sessionId);
-}
-
-function projectBoardsNoticeFor(records: Iterable<BoardRecord>, caller: { sessionId: string; project: string }, nowMs: number): string | null {
-  const newestBoards: Board[] = [];
-  for (const record of records) {
-    const isVisibleToProject = isSameProject(record.board.project, caller.project) || isCodeMapBoardTitle(record.board.title);
-    if (!isVisibleToProject || isBoardArchived(record, nowMs) || isOwnBoard(record, caller.sessionId)) continue;
-    newestBoards.push(record.board);
-    newestBoards.sort((left, right) => right.updatedAt - left.updatedAt);
-    newestBoards.length = Math.min(newestBoards.length, PROJECT_BOARDS_NOTICE_LIMIT);
-  }
-  if (newestBoards.length === 0) return null;
-  const named = newestBoards.map((board) => `"${board.title}" (${board.id})`).join(', ');
-  return `This project has whiteboards from other sessions, newest first: ${named}. Read one with whiteboard get <id>, or connect to follow its changes.`;
-}
-
 function resolveBoardRef(boards: readonly Board[], ref: string): Board | { error: string } {
   const byId = boards.find((board) => board.id === ref);
   if (byId) return byId;
@@ -543,7 +522,7 @@ function pickShowBoardId(records: readonly BoardRecord[], sessionId: string): st
 }
 
 function projectBoardIdsInJoinOrder(records: Iterable<BoardRecord>, project: string, nowMs: number): string[] {
-  const joinable = [...records].filter((record) => isSameProject(record.board.project, project) && record.board.link === null && !isCodeMapBoardTitle(record.board.title) && !isBoardArchived(record, nowMs));
+  const joinable = [...records].filter((record) => isSameProject(record.board.project, project) && record.board.link === null && !isBoardArchived(record, nowMs));
   const isInUse = (record: BoardRecord) => Object.keys(record.cursorBySessionId).length > 0;
   const inUse = joinable.filter(isInUse).sort((left, right) => left.board.createdAt - right.board.createdAt);
   const idle = joinable.filter((record) => !isInUse(record) && record.createdBy !== null).sort((left, right) => right.board.updatedAt - left.board.updatedAt);
@@ -670,15 +649,6 @@ function drawnShownCardPoint(context: ShowPlacementContext, media: BoxMedia, new
 function newShownCardPoint(board: Board, context: ShowPlacementContext, media: BoxMedia, lastShownNumber: number): { x: number; y: number } {
   if (board.elements.size === 0 && !context.ownAreaOrigin) return EMPTY_BOARD_ORIGIN;
   const drawnPoint = drawnShownCardPoint(context, media, storedLeftOf(board.elements.get(`shown-${lastShownNumber}`)));
-  return { x: drawnPoint.x, y: drawnPoint.y - context.pinnedOffsetY };
-}
-
-function serverCardPoint(board: Board, context: Omit<ShowPlacementContext, 'ownAreaOrigin' | 'isFamily'>, cardHeight: number): { x: number; y: number } {
-  if (board.elements.size === 0) return EMPTY_BOARD_ORIGIN;
-  const besideAnchor = context.ownCard ? freeSpotBesideOwnCard(context.ownCard, cardHeight) : null;
-  const inView = besideAnchor ?? (context.operatorView ? freeSpotIn(context.operatorView, context.boxesInView, cardHeight) : null);
-  const { contentBounds } = context;
-  const drawnPoint = inView ?? { x: contentBounds.x + BOARD_MARGIN, y: contentBounds.y + contentBounds.height + SHOWN_BOX_GAP };
   return { x: drawnPoint.x, y: drawnPoint.y - context.pinnedOffsetY };
 }
 
@@ -822,6 +792,6 @@ function habitWarningsOf(boardAfter: Board, ops: readonly Op[]): string[] {
   return [...likeTitledWarnings(boardAfter, addedBoxes), ...allWordsWarnings(ops, addedBoxes)];
 }
 
-export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, serverCardPoint, shownBoxOp, wordCountOf, SHOWN_BOX_WIDTH };
+export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, shownBoxOp, wordCountOf };
 export type { ShownCard };
-export { ATTACHED_BOARD_NOTE, attachedBoardNoticeLineFor, BOARD_CONTEXT_NOTE, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, isFiledFor, isListedFor, isSameProject, markRead, projectBoardsNoticeFor, recordPut, resolveBoardRef, summarizeBoard };
+export { ATTACHED_BOARD_NOTE, attachedBoardNoticeLineFor, BOARD_CONTEXT_NOTE, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, isFiledFor, isListedFor, isSameProject, markRead, recordPut, resolveBoardRef, summarizeBoard };

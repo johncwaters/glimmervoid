@@ -181,8 +181,6 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
       ...(typeof values.effort === 'string' ? { effort: values.effort } : {}),
       ...(typeof values.done === 'string' ? { done: values.done.split(';').map((line) => line.trim()).filter((line) => line.length > 0) } : {}),
       ...(typeof values.account === 'string' ? { account: values.account } : {}),
-      ...(typeof values.repo === 'string' ? { repo: values.repo } : {}),
-      ...(typeof values.about === 'string' ? { about: values.about } : {}),
     };
   },
   send: ({ positionals, values }) => {

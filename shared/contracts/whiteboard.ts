@@ -18,29 +18,6 @@ const ElementId = z.string({ error: 'an id must be a string' })
 
 const Title = z.string().max(WHITEBOARD_LIMITS.title, { error: `a title is at most ${WHITEBOARD_LIMITS.title} characters` });
 
-const AskQuestion = z.string().trim().min(1, { error: 'an ask needs a question' }).max(WHITEBOARD_LIMITS.askQuestion, { error: `an ask question is at most ${WHITEBOARD_LIMITS.askQuestion} characters` });
-const AskOptions = z.array(z.string().trim().min(1).max(WHITEBOARD_LIMITS.askOption, { error: `an ask option is at most ${WHITEBOARD_LIMITS.askOption} characters` }))
-  .max(WHITEBOARD_LIMITS.askOptions, { error: `an ask offers at most ${WHITEBOARD_LIMITS.askOptions} options` });
-
-const DirectorAnswer = z.object({
-  text: z.string().trim().min(1).max(WHITEBOARD_LIMITS.askAnswer),
-  source: z.string().trim().min(1).max(WHITEBOARD_LIMITS.askSource),
-}).strict();
-
-export const BoardAsk = z.object({
-  sessionId: z.string().min(1),
-  question: AskQuestion,
-  options: AskOptions,
-  askedQuestion: AskQuestion.nullable().default(null),
-  alsoAskedBy: z.array(z.object({ sessionId: z.string().min(1), question: AskQuestion }).strict()).max(WHITEBOARD_LIMITS.askAlsoAskedBy).default([]),
-  directorAnswer: DirectorAnswer.nullable().default(null),
-  meanwhile: z.string().trim().min(1).max(WHITEBOARD_LIMITS.askMeanwhile).nullable().default(null),
-}).strict();
-export type BoardAsk = z.infer<typeof BoardAsk>;
-
-export const BoxPullRequest = z.object({ url: z.url({ protocol: /^https$/, hostname: /^github\.com$/ }).max(WHITEBOARD_LIMITS.ref) }).strict();
-export type BoxPullRequest = z.infer<typeof BoxPullRequest>;
-
 export const AnchorRef = z.string().min(1).max(WHITEBOARD_LIMITS.ref, { error: `a ref is at most ${WHITEBOARD_LIMITS.ref} characters` })
   .regex(/^[^#\s]+(#L[1-9]\d*(-L[1-9]\d*)?)?$/, { error: 'a ref is path, path#L12 or path#L12-L30' })
   .meta({ id: 'AnchorRef' });
@@ -254,12 +231,10 @@ const boxFields = {
   was: Title.nullable().default(null),
   step: Step.nullable().default(null),
   author: z.string().min(1).max(WHITEBOARD_LIMITS.title).nullable().default(null),
-  ask: BoardAsk.nullable().default(null),
-  pullRequest: BoxPullRequest.nullable().default(null),
   refHashes: RefHashes,
 };
 
-type ShapeCheckedBox = Pick<z.infer<z.ZodObject<typeof boxFields>>, 'id' | 'shape' | 'icon' | 'role' | 'device' | 'fit' | 'tone' | 'borderless' | 'lines' | 'media' | 'step' | 'author' | 'ask'> & { place: unknown };
+type ShapeCheckedBox = Pick<z.infer<z.ZodObject<typeof boxFields>>, 'id' | 'shape' | 'icon' | 'role' | 'device' | 'fit' | 'tone' | 'borderless' | 'lines' | 'media' | 'step' | 'author'> & { place: unknown };
 
 function boxShapeProblemsOf(box: ShapeCheckedBox): string[] {
   const traits = SHAPE_TRAITS[box.shape];
@@ -274,7 +249,6 @@ function boxShapeProblemsOf(box: ShapeCheckedBox): string[] {
     !traits.holdsMedia && box.media !== null && `a ${box.shape} box holds no media, so set shape to box first`,
     box.place === 'plan' && box.step === null && 'place plan is for plan steps',
     box.shape !== 'note' && box.author !== null && 'only a note has an author',
-    box.shape !== 'note' && box.ask !== null && 'only a note carries an ask',
   ];
   return problems.filter((problem) => typeof problem === 'string');
 }
@@ -524,13 +498,7 @@ export const WhiteboardAgentRequest = z.discriminatedUnion('sub', [
   z.object({ sub: z.literal('export'), board: BoardRef }).strict(),
   z.object({ sub: z.literal('import'), path: z.string().min(1, { error: 'import needs the board file path' }).max(4096) }).strict(),
   z.object({ sub: z.literal('run'), board: BoardRef }).strict(),
-  z.object({
-    sub: z.literal('ask'),
-    about: z.string().trim().min(1, { error: 'ask about names a box id or a repo path' }).max(WHITEBOARD_LIMITS.ref).optional(),
-    question: AskQuestion,
-    options: AskOptions.default([]),
-  }).strict(),
-], { error: 'whiteboard takes new, list, connect, disconnect, get, query, put, doc, delete, attach, show, export, import, run or ask' });
+], { error: 'whiteboard takes new, list, connect, disconnect, get, query, put, doc, delete, attach, show, export, import or run' });
 
 export const WorthALookPath = z.object({ path: z.string(), reason: z.string() }).strict();
 
@@ -581,7 +549,6 @@ export const WhiteboardAgentReply = z.union([
   z.object({ ok: z.literal(true), version: z.number().int(), warnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings).optional(), boardLinkNote: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), media: BoxMedia, note: z.string() }).strict(),
   z.object({ ok: z.literal(true), box: ElementId, text: z.string().max(BOARD_DOC_CAP_BYTES) }).strict(),
-  z.object({ ok: z.literal(true), boardId: z.string(), ask: ElementId, note: z.string() }).strict(),
 ]);
 
 function isDefaultValue(value: unknown, defaultValue: unknown): boolean {
@@ -698,10 +665,6 @@ function filledSource(source: z.input<typeof MediaSource> | null | undefined): M
   return { from: 'file', path: source.path, sessionId: source.sessionId ?? null };
 }
 
-function filledAsk(ask: z.input<typeof BoardAsk> | null | undefined): BoardAsk | null {
-  return ask ? BoardAsk.parse(ask) : null;
-}
-
 function filledMedia(media: z.input<typeof BoxMedia> | null | undefined): BoxMedia | null {
   if (!media) return null;
   return { kind: media.kind, asset: media.asset, mime: media.mime, width: media.width, height: media.height, alt: media.alt ?? '', hasPreview: media.hasPreview ?? false, dials: media.dials?.length ? DialManifest.parse(media.dials) : [], sheets: media.sheets ?? [], link: media.link ? { path: media.link.path, sessionId: media.link.sessionId ?? null, syncedHash: media.link.syncedHash ?? null } : null, source: filledSource(media.source) };
@@ -714,7 +677,7 @@ export function filledBox(box: SparseBox): Box {
     borderless: box.borderless ?? null, tone: box.tone ?? null, role: box.role ?? null, textSize: box.textSize ?? 'M', titleGradient: box.titleGradient ?? false, fullBleed: box.fullBleed ?? false, autoplay: box.autoplay ?? false, backdrop: box.backdrop ?? false, feeds: box.feeds ?? [], angle: box.angle ?? 0, device: box.device ?? null, fit: box.fit ?? 'fill',
     lines: (box.lines ?? []).map(filledLine), media: filledMedia(box.media), params: box.params ?? {},
     refs: box.refs ?? [], change: box.change ?? 'none', was: box.was ?? null,
-    step: box.step ? { status: box.step.status ?? 'planned' } : null, author: box.author ?? null, ask: filledAsk(box.ask), pullRequest: box.pullRequest ?? null, refHashes: box.refHashes ?? {},
+    step: box.step ? { status: box.step.status ?? 'planned' } : null, author: box.author ?? null, refHashes: box.refHashes ?? {},
   };
 }
 

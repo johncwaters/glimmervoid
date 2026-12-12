@@ -2,19 +2,17 @@ import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
-import { BOARD_DOC_CAP_BYTES, BOARD_WORKBOOK_MIME, BoardAttachments, BoardSessionAreas, BoardRecord, BOX_ROLES, BoxInput, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
+import { BOARD_DOC_CAP_BYTES, BOARD_WORKBOOK_MIME, BoardAttachments, BoardSessionAreas, BoardRecord, BOX_ROLES, NOTE_TONES, TEXT_SIZES, WHITEBOARD_LIMITS, boxIdOfEnd } from '../../shared/contracts/whiteboard.ts';
 import { caseFoldedPathKey } from '../../shared/paths.ts';
 import { boardLinkUrl } from '../../shared/board-link.ts';
 import { BOX_SHAPES } from '../../shared/whiteboard-shapes.ts';
 import type { Board, BoardChange, BoardRegion, BoardReview, BoardSummary, BoxMedia, Element, MediaLink, Near, LinkStateOfBox, Op, OperatorOp, ReadElement, WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
-import { isCodeMapBoardTitle } from '../../shared/contracts/control/board-session-messages.ts';
-import type { OpenBoardAsk } from '../../shared/contracts/control/board-session-messages.ts';
 import type { TelemetryEventProperties } from '../../shared/contracts/telemetry.ts';
 import type { AgentReplyBodyOf } from '../../shared/contracts/session.ts';
 import type { UnsentServerMessageOf } from '../../shared/contracts/control-messages.ts';
 import type { DiffBefore, LocatedBoxes, SlideChain, WhiteboardPatch } from '../../shared/contracts/control/whiteboard-messages.ts';
 import type { ControlMessageRecord } from '../core/control-replay-core.ts';
-import { CODEMAP_AUTHOR, OPERATOR_AUTHOR, createBoard, stageOps, unplacedNearTargetIdsOf } from '../../shared/contracts/whiteboard-ops-core.ts';
+import { OPERATOR_AUTHOR, createBoard, stageOps, unplacedNearTargetIdsOf } from '../../shared/contracts/whiteboard-ops-core.ts';
 import { assetIdOf, assetIdsOf, boardIndexOf } from '../../shared/whiteboard-board-index.ts';
 import type { StagedElements } from './board-store-core.ts';
 import type { Author, PinPositions } from '../../shared/contracts/whiteboard-ops-core.ts';
@@ -37,10 +35,9 @@ import type { PlanStep } from '../../shared/whiteboard-plan-core.ts';
 import { DEVICE_NAMES } from '../../shared/whiteboard-devices.ts';
 import { ICON_NAMES } from '../../shared/whiteboard-icons.ts';
 import {
-  attachedBoardNoticeLineFor, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, markRead, agentPutRefusalOf, habitWarningsOf, EMPTY_BOARD_ORIGIN, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, projectBoardsNoticeFor, recordPut, resolveBoardRef, serverCardPoint, shownBoxOp, SHOWN_BOX_WIDTH, summarizeBoard, isFiledFor, isListedFor, isSameProject,
+  attachedBoardNoticeLineFor, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, markRead, agentPutRefusalOf, habitWarningsOf, EMPTY_BOARD_ORIGIN, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, recordPut, resolveBoardRef, shownBoxOp, summarizeBoard, isFiledFor, isListedFor, isSameProject,
 } from '../core/whiteboard-store-core.ts';
 import type { ShownCard } from '../core/whiteboard-store-core.ts';
-import type { PrCardFields } from '../core/studio-pr-card-core.ts';
 import { BOARD_LAYOUT_CHECK_ID, VERIFICATION_OUTPUT_TAIL_BYTES } from '../../shared/contracts/verification.ts';
 import type { CheckOutcome } from '../../shared/contracts/verification.ts';
 import { createJsonStateStore, loadJsonStateFile } from '../json-file.ts';
@@ -111,7 +108,7 @@ interface WhiteboardCaller {
   cwd?: string;
 }
 
-type BoardAgentRequest = Exclude<WhiteboardAgentRequest, { sub: 'run' | 'ask' }>;
+type BoardAgentRequest = Exclude<WhiteboardAgentRequest, { sub: 'run' }>;
 
 interface WhiteboardReply {
   status: number;
@@ -194,9 +191,6 @@ interface WhiteboardWiringOptions {
   projectOf?: (sessionId: string) => string | null;
   parentIdOf?: (sessionId: string) => string | null;
   onBoardNamedProvisionally?: (naming: ProvisionalBoardNaming) => void;
-  codemapNoticeOf?: (project: string) => string | null;
-  studioBoardIdOf?: (sessionId: string) => Promise<string | null>;
-  reachesCodeMap?: (sessionId: string) => boolean;
   reportBoardOpened?: (report: TelemetryEventProperties<'board_opened'>) => void;
   drawPage?: PageDrawer | null;
   dashboardOrigin?: (() => string) | null;
@@ -221,14 +215,6 @@ interface CodeContext {
   buildChangeMap: () => Promise<ChangeMap>;
 }
 
-interface ServerCard {
-  boxId: string;
-  fields: PrCardFields;
-  height: number;
-  anchorBoxId: string | null;
-  ownerSessionId: string;
-}
-
 interface WhiteboardPort {
   loaded: Promise<void>;
   assets: WhiteboardAssetStore;
@@ -236,9 +222,6 @@ interface WhiteboardPort {
   layoutChecksOf(sessionId: string): Promise<CheckOutcome[]>;
   layoutFreshnessOf(sessionId: string): string;
   putWithoutReadCheck(caller: WhiteboardCaller, boardRef: string, ops: readonly Op[]): Promise<WhiteboardReply>;
-  putAsks(boardId: string, ops: readonly Op[], author: Author): Promise<WhiteboardReply>;
-  putPrCard(boardId: string, card: ServerCard): Promise<WhiteboardReply>;
-  openAsksOf(boardId: string): Promise<Omit<OpenBoardAsk, 'askerName' | 'alsoAskedByNames' | 'askerSessionIds'>[]>;
   boardOf(boardId: string): Promise<Board | null>;
   boxRectsOf(boardId: string, boxIds: readonly string[]): Promise<Record<string, Rect>>;
   readPlanBoard(caller: WhiteboardCaller, boardRef: string): Promise<{ ok: true; board: Board; summary: BoardSummary } | { ok: false; reply: WhiteboardReply }>;
@@ -264,7 +247,7 @@ interface WhiteboardPort {
   followLinkedFolders(): Promise<void>;
   stopFollowingLinkedFolders(): void;
   close(): Promise<void>;
-  takeBoardNotice(sessionId: string, sessionProject: string | null): string | null;
+  takeBoardNotice(sessionId: string): string | null;
   isConnected(sessionId: string): boolean;
   snapshotMessage(): UnsentServerMessageOf<'whiteboards-snapshot'>;
   tiles: Pick<BoardTileService, 'view' | 'forget' | 'operatorViewOf'>;
@@ -361,7 +344,7 @@ function operatorReplyOf(reply: WhiteboardReply): OperatorReply {
 }
 
 function createWhiteboardWiring({
-  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, codemapNoticeOf = () => null, studioBoardIdOf = () => Promise.resolve(null), reachesCodeMap = () => true, reportBoardOpened = () => {}, drawPage = null, dashboardOrigin = null, displayAssetIds = () => new Set(),
+  boardsRoot, broadcastControl = () => {}, now = clock.nowMs, newBoardId = () => crypto.randomUUID(), logger = console, codeContextOf = () => null, projectOf = () => null, parentIdOf = () => null, onBoardNamedProvisionally = () => {}, reportBoardOpened = () => {}, drawPage = null, dashboardOrigin = null, displayAssetIds = () => new Set(),
 }: WhiteboardWiringOptions): WhiteboardPort {
   const recordsByBoardId = new Map<string, BoardRecord>();
   const linkedFolderKeeperIdByKey = new Map<string, string>();
@@ -851,7 +834,7 @@ function createWhiteboardWiring({
     const nowMs = now();
     const connectedSessionIds = creator ? [creator.id, ...alsoConnectedSessionIds] : [...alsoConnectedSessionIds];
     const cursorBySessionId: Record<string, number> = Object.fromEntries(connectedSessionIds.map((sessionId) => [sessionId, 0]));
-    const board = createBoard({ id: boardId, title, nowMs, codeSessionId: creator?.id ?? null, project: isCodeMapBoardTitle(title) ? null : (creator?.project ?? null) });
+    const board = createBoard({ id: boardId, title, nowMs, codeSessionId: creator?.id ?? null, project: creator?.project ?? null });
     const record: BoardRecord = { board, log: [], cursorBySessionId, createdBy: creator?.id ?? null };
     return saveNewRecord(record, 'created', PUT_GUIDE);
   }
@@ -1244,7 +1227,7 @@ function createWhiteboardWiring({
   }
 
   function filedUnder(record: BoardRecord, project: string | null): BoardRecord {
-    if (record.board.project !== null || project === null || isCodeMapBoardTitle(record.board.title)) return record;
+    if (record.board.project !== null || project === null) return record;
     return { ...record, board: { ...record.board, project } };
   }
 
@@ -1270,7 +1253,7 @@ function createWhiteboardWiring({
 
   async function adoptIfUnfiled(boardId: string, project: string): Promise<void> {
     const existing = recordsByBoardId.get(boardId);
-    if (!existing || existing.board.project !== null || isCodeMapBoardTitle(existing.board.title)) return;
+    if (!existing || existing.board.project !== null) return;
     await changeRecord(boardId, (record) => {
       const next = filedUnder(record, project);
       return { ok: true, record: next, reply: connectionReply(next, `filed under ${next.board.project}`) };
@@ -1369,7 +1352,7 @@ function createWhiteboardWiring({
 
   async function saveLeaveOf(record: BoardRecord, sessionId: string): Promise<boolean> {
     const { board, createdBy, cursorBySessionId } = record;
-    if (board.project === null || !(sessionId in cursorBySessionId) || isCodeMapBoardTitle(board.title)) return true;
+    if (board.project === null || !(sessionId in cursorBySessionId)) return true;
     const isOthersBoard = Object.keys(cursorBySessionId).length > 1;
     const couldRejoin = createdBy !== null || isOthersBoard || await sharedStateOf(board.id) !== 'unshared';
     if (!couldRejoin) return true;
@@ -1609,17 +1592,12 @@ function createWhiteboardWiring({
     return [...recordsByBoardId.values()].some((record) => sessionId in record.cursorBySessionId);
   }
 
-  function takeBoardNotice(sessionId: string, sessionProject: string | null): string | null {
-    const announcedBefore = announcedVersionByBoardIdBySessionId.get(sessionId);
-    const announcedVersionByBoardId = announcedBefore ?? new Map<string, number>();
+  function takeBoardNotice(sessionId: string): string | null {
+    const announcedVersionByBoardId = announcedVersionByBoardIdBySessionId.get(sessionId) ?? new Map<string, number>();
     announcedVersionByBoardIdBySessionId.set(sessionId, announcedVersionByBoardId);
-    const isFirstPrompt = announcedBefore === undefined;
-    const canReachCodeMap = reachesCodeMap(sessionId);
-    const projectBoardsLine = isFirstPrompt && sessionProject !== null && canReachCodeMap ? projectBoardsNoticeFor(recordsByBoardId.values(), { sessionId, project: sessionProject }, now()) : null;
     const notice = boardNoticeFor([...recordsByBoardId.values()], sessionId, announcedVersionByBoardId);
     for (const { boardId, version } of notice?.announced ?? []) announcedVersionByBoardId.set(boardId, version);
-    const codemapLine = isFirstPrompt && sessionProject !== null && canReachCodeMap ? codemapNoticeOf(sessionProject) : null;
-    const lines = [takeAttachedBoardLine(sessionId), projectBoardsLine, codemapLine, notice?.text ?? null].filter((line) => line !== null);
+    const lines = [takeAttachedBoardLine(sessionId), notice?.text ?? null].filter((line) => line !== null);
     return lines.length === 0 ? null : lines.join('\n');
   }
 
@@ -1643,12 +1621,6 @@ function createWhiteboardWiring({
   }
 
   async function showBoardIdFor(caller: WhiteboardCaller, newBoardTitle: string): Promise<{ ok: true; boardId: string; provisionalTitle: string | null } | { ok: false; reply: WhiteboardReply }> {
-    const studioLookup = await studioBoardOf(caller.id);
-    if (!studioLookup.ok) return studioLookup;
-    if (studioLookup.record) {
-      const joinRefusal = await joinRefusalForShow(studioLookup.record.board.id, caller.id);
-      return joinRefusal ? { ok: false, reply: joinRefusal } : { ok: true, boardId: studioLookup.record.board.id, provisionalTitle: null };
-    }
     const sessionBoard = sessionBoardOf(caller.id);
     const isCallerOnSessionBoard = sessionBoard !== null && caller.id in sessionBoard.cursorBySessionId;
     const connected = sessionBoard && !isCallerOnSessionBoard ? await connectBoard(sessionBoard.board.id, caller.id, caller.project, { isAutoJoin: true }) : null;
@@ -1694,9 +1666,7 @@ function createWhiteboardWiring({
 
   async function nearRefusalFor(caller: WhiteboardCaller, near: Near | null): Promise<WhiteboardReply | null> {
     if (near === null) return null;
-    const studioLookup = await studioBoardOf(caller.id);
-    if (!studioLookup.ok) return studioLookup.reply;
-    const sessionBoard = studioLookup.record ?? sessionBoardOf(caller.id);
+    const sessionBoard = sessionBoardOf(caller.id);
     if (!sessionBoard) return refusal(409, `show places a card near ${near.of} only on a board this session is connected to, and it has none yet, so nothing was shown; show without near first, or connect to the board that holds ${near.of}`);
     if (sessionBoard.board.elements.get(near.of)?.kind === 'box') return null;
     return refusal(400, `${near.of} is not a box on board "${sessionBoard.board.title}", so nothing was shown`);
@@ -1875,8 +1845,7 @@ function createWhiteboardWiring({
       const operatorView = drawnInView ? lastOperatorView : null;
       const shownCardNear = card.near === null ? await ownCardNear(record.board, author.id, pinnedOffsetY) : null;
       await rememberRootOf(author.id);
-      const studioBoardId = await studioBoardIdOf(author.id).catch(() => null);
-      const isInOwnArea = card.near === null && studioBoardId !== record.board.id && isSharedWithOtherSessions(record, author.id);
+      const isInOwnArea = card.near === null && isSharedWithOtherSessions(record, author.id);
       const writtenBoxId = isInOwnArea && !shownCardNear ? newestWrittenBoxIdOf(record.board, author.id) : null;
       const anchorCard = writtenBoxId ? await boxNear(record.board, writtenBoxId, pinnedOffsetY) : shownCardNear;
       const ownAreaOrigin = isInOwnArea ? await areaOriginFor(record.board, author.id, layout.chrome) : null;
@@ -1896,24 +1865,6 @@ function createWhiteboardWiring({
       const reply = withBoardLink({ status: 200, body: { ok: true, board: summaryOf(applied.record, now()), note } }, board.id, [boxId]);
       return { ok: true, record: applied.record, reply, patch: applied.patch, staged: applied.staged };
     });
-  }
-
-  async function joinRefusalForShow(boardId: string, sessionId: string): Promise<WhiteboardReply | null> {
-    if (sessionId in (recordsByBoardId.get(boardId)?.cursorBySessionId ?? {})) return null;
-    const reply = await changeRecord(boardId, (record) => {
-      const joined = connectSession(record, sessionId);
-      return { ok: true, record: joined, reply: connectionReply(joined, PUT_GUIDE) };
-    });
-    return reply.status === 200 ? null : reply;
-  }
-
-  async function studioBoardOf(sessionId: string): Promise<{ ok: true; record: BoardRecord | null } | { ok: false; reply: WhiteboardReply }> {
-    const lookup = await studioBoardIdOf(sessionId).then((boardId) => ({ boardId, error: null }), (error: unknown) => ({ boardId: null, error: errorMessage(error) }));
-    if (lookup.error !== null) return { ok: false, reply: refusal(503, `a Studio session shows and draws on its repo's code map, and the map board could not be found (${lookup.error}), so nothing changed; try again`) };
-    if (lookup.boardId === null) return { ok: true, record: null };
-    const record = recordsByBoardId.get(lookup.boardId);
-    if (!record) return { ok: false, reply: refusal(503, 'a Studio session shows and draws on its repo\'s code map, and the map board is not loaded, so nothing changed; try again') };
-    return { ok: true, record };
   }
 
   function ancestorIdsOf(sessionId: string): string[] {
@@ -1946,11 +1897,6 @@ function createWhiteboardWiring({
     return createBoardFor(rootAncestor, title, [caller.id]);
   }
 
-  async function isStudioBoardOfAnyone(record: BoardRecord): Promise<boolean> {
-    const studioBoardIds = await Promise.all(Object.keys(record.cursorBySessionId).map(studioBoardIdOf));
-    return studioBoardIds.includes(record.board.id);
-  }
-
   async function joinProjectBoard(caller: WhiteboardCaller, project: string): Promise<WhiteboardReply | null> {
     const rootId = rootSessionIdOf(caller.id);
     await sessionAreaStore.load();
@@ -1961,9 +1907,6 @@ function createWhiteboardWiring({
       const loading = await loadedRecordOf(boardId);
       if (!loading.ok && loading.reply.status === 503) return loading.reply;
       if (!loading.ok) continue;
-      const studioLookup = await isStudioBoardOfAnyone(loading.record).then((isStudioBoard) => ({ isStudioBoard, error: null }), (error: unknown) => ({ isStudioBoard: false, error: errorMessage(error) }));
-      if (studioLookup.error !== null) return refusal(503, `whether board "${loading.record.board.title}" is a code map could not be read (${studioLookup.error}), so nothing changed; try again, or whiteboard connect ${boardId} to draw on it anyway`);
-      if (studioLookup.isStudioBoard) continue;
       const sharedBefore = await sharedStateOf(boardId);
       if (!await markShared(boardId)) return refusal(503, `that board "${loading.record.board.title}" is shared could not be saved, so nothing changed; try again`);
       const isRootLive = projectOf(rootId) !== null;
@@ -2014,10 +1957,6 @@ function createWhiteboardWiring({
   }
 
   async function createUnlessOnBoard(caller: WhiteboardCaller, title: string): Promise<WhiteboardReply> {
-    const studioLookup = await studioBoardOf(caller.id);
-    if (!studioLookup.ok) return studioLookup.reply;
-    const studioBoard = studioLookup.record?.board;
-    if (studioBoard) return refusal(409, `a Studio session shows and draws on its repo's code map, board "${studioBoard.title}" (${studioBoard.id}), where the operator watches it, so no new board was made; draw on it with whiteboard get ${studioBoard.id} and whiteboard put`);
     const sessionBoard = sessionBoardOf(caller.id);
     if (!sessionBoard) return joinOrCreateForNew(caller, title);
     const loading = await loadedRecordOf(sessionBoard.board.id);
@@ -2095,12 +2034,6 @@ function createWhiteboardWiring({
     return { ok: true, board, summary: summaryOf(record, now()) };
   }
 
-  function isCodeMapWithheldFrom(caller: WhiteboardCaller, boardId: string): boolean {
-    const record = recordsByBoardId.get(boardId);
-    if (!record || !isCodeMapBoardTitle(record.board.title)) return false;
-    return caller.id !== CODEMAP_AUTHOR.id && !reachesCodeMap(caller.id);
-  }
-
   async function handleAgent(caller: WhiteboardCaller, request: BoardAgentRequest): Promise<WhiteboardReply> {
     await loaded;
     if (request.sub === 'new') return withLinkToItsBoard(await createUnlessOnBoard(caller, request.title));
@@ -2109,12 +2042,11 @@ function createWhiteboardWiring({
     if (request.sub === 'import') return importBoardForAgent(caller, request.path);
     if (request.sub === 'list') {
       const nowMs = now();
-      const listed = [...recordsByBoardId.values()].filter((record) => !isCodeMapWithheldFrom(caller, record.board.id) && (request.all === true || isListedFor(record, caller.project, nowMs)));
+      const listed = [...recordsByBoardId.values()].filter((record) => request.all === true || isListedFor(record, caller.project, nowMs));
       return { status: 200, body: { ok: true, boards: listed.map((record) => summaryOf(record, nowMs)) } };
     }
     const found = findBoardId(request.board, caller.project);
     if (!found.ok) return found.reply;
-    if (request.sub !== 'disconnect' && isCodeMapWithheldFrom(caller, found.boardId)) return refusal(403, 'the Code map board belongs to Studio, and this session is not a Studio session');
     if (request.sub !== 'delete') await adoptIfUnfiled(found.boardId, caller.project);
     const author: Author = { id: caller.id, name: caller.name };
     switch (request.sub) {
@@ -2135,47 +2067,6 @@ function createWhiteboardWiring({
     if (!found.ok) return found.reply;
     await adoptIfUnfiled(found.boardId, caller.project);
     return reviewedPut(found.boardId, ops, { id: caller.id, name: caller.name }, { isAgentWritten: false });
-  }
-
-  async function putAsks(boardId: string, ops: readonly Op[], author: Author): Promise<WhiteboardReply> {
-    await loaded;
-    return applyPut(boardId, () => ops, { ...author, setsAsks: true }, { confirmsRefs: false, isAuthoring: false });
-  }
-
-  async function anchorNear(board: Board, card: ServerCard, pinnedOffsetY: number): Promise<{ rect: Rect; boxesNear: Rect[] } | null> {
-    const anchorBoxId = card.anchorBoxId !== null && board.elements.get(card.anchorBoxId)?.kind === 'box' ? card.anchorBoxId : null;
-    if (anchorBoxId === null) return ownCardNear(board, card.ownerSessionId, pinnedOffsetY);
-    return boxNear(board, anchorBoxId, pinnedOffsetY);
-  }
-
-  async function newServerCardOp(record: BoardRecord, card: ServerCard): Promise<{ ok: true; op: Op } | { ok: false; reply: WhiteboardReply }> {
-    const layout = await tiles.summaryOf(record.board).catch((error: unknown) => {
-      logger.warn(`[whiteboard] board ${record.board.id} could not be laid out to place a pull request card: ${errorMessage(error)}`);
-      return null;
-    });
-    if (!layout) return { ok: false, reply: refusal(503, 'the board layout could not be read, so no pull request card was placed') };
-    const { bounds: contentBounds, pinnedOffsetY } = layout.chrome;
-    const lastOperatorView = tiles.operatorViewOf(record.board.id)?.view ?? null;
-    const drawnInView = lastOperatorView ? await drawnRectsIn(record.board, lastOperatorView, pinnedOffsetY) : null;
-    const operatorView = drawnInView ? lastOperatorView : null;
-    const ownCard = await anchorNear(record.board, card, pinnedOffsetY);
-    const at = serverCardPoint(record.board, { contentBounds, pinnedOffsetY, operatorView, boxesInView: drawnInView ?? [], ownCard }, card.height);
-    const box = BoxInput.safeParse({ kind: 'box', id: card.boxId, ...card.fields, width: SHOWN_BOX_WIDTH, height: card.height, place: { at } });
-    if (!box.success) return { ok: false, reply: refusal(400, `box ${card.boxId} could not be built: ${box.error.issues[0]?.message ?? 'invalid box'}`) };
-    return { ok: true, op: { op: 'add', element: box.data } };
-  }
-
-  async function putPrCard(boardId: string, card: ServerCard): Promise<WhiteboardReply> {
-    await loaded;
-    const author: Author = { id: card.ownerSessionId, name: 'Glimmervoid', setsPullRequests: true };
-    return changeRecord(boardId, async (record) => {
-      const isPlaced = record.board.elements.get(card.boxId)?.kind === 'box';
-      const built = isPlaced ? { ok: true as const, op: { op: 'set' as const, id: card.boxId, fields: card.fields } } : await newServerCardOp(record, card);
-      if (!built.ok) return { ok: false, reply: built.reply };
-      const applied = await applyOpsToRecord(record, [built.op], author, { isAuthoring: false });
-      if (!applied.ok) return { ok: false, reply: refusal(400, `${applied.error}, so nothing changed`) };
-      return { ok: true, record: applied.record, reply: { status: 200, body: { ok: true, board: summaryOf(applied.record, now()), note: `pull request card ${card.boxId} ${isPlaced ? 'updated' : 'placed'}` } }, patch: applied.patch, staged: applied.staged };
-    });
   }
 
   async function loadedBoardOf(boardId: string): Promise<Board | null> {
@@ -2228,18 +2119,6 @@ function createWhiteboardWiring({
     await tiles.view(viewer, latestView ? { ...request, view: latestView.view, lod: latestView.lod, scale: latestView.scale } : request, openSteps);
   }
 
-  async function openAsksOf(boardId: string): Promise<Omit<OpenBoardAsk, 'askerName' | 'alsoAskedByNames' | 'askerSessionIds'>[]> {
-    const board = await loadedBoardOf(boardId);
-    if (!board) return [];
-    const askBoxes = [...board.elements.valuesOfKind('box')].flatMap((box) => (box.ask === null ? [] : [{ askBoxId: box.id, ask: box.ask }]));
-    if (askBoxes.length === 0) return [];
-    const pins = await tiles.pinPositionsOf(board, askBoxes.map(({ askBoxId }) => askBoxId));
-    return askBoxes.flatMap(({ askBoxId, ask }) => {
-      const laidOut = pins.laidOutBoxOf(askBoxId);
-      return laidOut ? [{ askBoxId, ask, rect: { x: laidOut.x, y: laidOut.y, width: laidOut.width, height: laidOut.height } }] : [];
-    });
-  }
-
   const tilesOnFirstUse: WhiteboardPort['tiles'] = {
     view: async (viewer, request) => {
       const openSteps = openStepLogs.openStepLogOf(request.boardId);
@@ -2261,7 +2140,7 @@ function createWhiteboardWiring({
     operatorViewOf: tiles.operatorViewOf,
   };
 
-  return { loaded, assets, handleAgent, layoutChecksOf, layoutFreshnessOf, putWithoutReadCheck, putAsks, putPrCard, openAsksOf, boardOf: loadedBoardOf, boxRectsOf, readPlanBoard, handleOperator, retitleProvisionalBoard, forgetSession, forgetClosedSessions, fileUnfiledBoards, followLinkedFolders, stopFollowingLinkedFolders, close, takeBoardNotice, isConnected, snapshotMessage, tiles: tilesOnFirstUse, layouts };
+  return { loaded, assets, handleAgent, layoutChecksOf, layoutFreshnessOf, putWithoutReadCheck, boardOf: loadedBoardOf, boxRectsOf, readPlanBoard, handleOperator, retitleProvisionalBoard, forgetSession, forgetClosedSessions, fileUnfiledBoards, followLinkedFolders, stopFollowingLinkedFolders, close, takeBoardNotice, isConnected, snapshotMessage, tiles: tilesOnFirstUse, layouts };
 }
 
 export { createWhiteboardWiring, WHITEBOARDS_FOLDER_NAME };

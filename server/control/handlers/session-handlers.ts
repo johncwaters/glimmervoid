@@ -11,7 +11,6 @@ import { SESSION_NAME_PATTERN, SESSION_NAME_RULE_TEXT, TASK_TITLE_MAX_LENGTH, Ta
 import { BETWEEN_TURN_STATES, KILLABLE_STATES, STATES } from '../../../shared/states.ts';
 import { errorMessage } from '../../../shared/text.ts';
 import { DEFAULT_AGENT_ID, canRunUnderAccount, getAdapter, isKnownAgentId } from '../../../session/adapters/index.ts';
-import { decideSessionDriver } from '../../../session/core/session-driver-core.ts';
 import { resolveNewSessionAccount } from '../../../session/core/agent-account-core.ts';
 import { RESUME_ID_RE, resolveResumeTarget } from '../../../session/core/auto-resume.ts';
 import { claudeProjectsDir, listCodexRepoConversations, listRepoConversations } from '../../../session/core/conversation-history.ts';
@@ -32,10 +31,6 @@ import { runGit } from '../../git/git-exec.ts';
 import { machineSkipsPermissionsByDefault } from '../../session/core/session-registry-core.ts';
 import { decidePermissions } from '../../../shared/session-permissions.ts';
 import { resolvePackageBin } from '../../runtime-paths.ts';
-import { makeStudioHome, studioHomeDir, wakeOrchestrator } from '../../board-session/studio-main.ts';
-import { isBranchWorkLanded } from '../../board-session/landed-branches.ts';
-import { branchParentIdOf } from '../../../shared/parent-link.ts';
-import { ORCHESTRATOR_NAME, ORCHESTRATOR_RUN_SETTINGS } from '../../core/studio-main-core.ts';
 import { projectDirCandidates } from '../../usage/core/usage-scan-core.ts';
 import type { ControlContext, MutatingControlMessage } from '../control-context.ts';
 import { SESSION_GONE_TEXT, isExistingDirectory, missingFolderError, replyTo, sendError } from '../control-context.ts';
@@ -43,7 +38,6 @@ import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from
 import { clock } from '../../../shared/clock.ts';
 import { buildIssuePrompt, deriveIssueSessionName } from '../../github/core/github-issue-prompt-core.ts';
 
-const STUDIO_WORKSPACE_TEXT = 'Studio opens one repo at a time; pick a single repo folder.';
 const UNREADABLE_SECRET_DECISION_TEXT = 'The server could not read this answer. A value may be too long to save.';
 
 type AddSessionRefusal = { error: string };
@@ -57,8 +51,6 @@ type SessionRemoval = { ok: true } | RemovalRefusal;
 type DiscardSession = (id: string) => Promise<SessionRemoval>;
 
 const CONVERSATION_HISTORY_GIT_TIMEOUT_MS = 20000;
-const LIMIT_RESET_WAKE_TEXT = 'continue';
-const NO_LIMIT_TO_WAIT_ON_TEXT = 'This session has no usage limit waiting to reset.';
 
 
 async function runGitForConversationHistory(args: string[], cwd: string): Promise<string> {
@@ -193,29 +185,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     });
   }
 
-  async function openStudioRepo(repoPath: string, msg: AddSessionRequest): Promise<void> {
-    const { codemap = null, studioRepos = null } = deps;
-    const pickedAgentId = msg.agent?.trim() ?? '';
-    const listed = await codemap?.openArea(repoPath);
-    if (!listed || !studioRepos || pickedAgentId === '') return;
-    await studioRepos.setBranchAgent(listed.repoKey, { agentId: pickedAgentId, accountId: msg.accountId ?? null, setup: msg.setup ?? null });
-  }
-
-  function startStudio(msg: AddSessionRequest, reply: AddSessionReply, runSettings: RunSettings): void {
-    const orchestratorId = wakeOrchestrator(sessions.values());
-    if (orchestratorId !== null) {
-      sendFirstPrompt(orchestratorId, msg.prompt);
-      reply({ ok: true, sessionId: orchestratorId });
-      return;
-    }
-    const madeStudioHome = makeStudioHome();
-    if (!madeStudioHome.ok) {
-      refuseAddSession(msg, reply, { error: madeStudioHome.error });
-      return;
-    }
-    createAddedSession({ ...msg, path: studioHomeDir(), name: ORCHESTRATOR_NAME }, reply, { ...runSettings, ...ORCHESTRATOR_RUN_SETTINGS });
-  }
-
   function addSession(request: AddSessionRequest, reply: AddSessionReply, runSettings: RunSettings): void {
     const msg = withShellDefaults(request);
     const refusal = shellAddSessionRefusal(msg) ?? addSessionRefusal(msg);
@@ -223,20 +192,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       refuseAddSession(msg, reply, refusal);
       return;
     }
-    if (!msg.studio) {
-      createAddedSession(msg, reply, runSettings);
-      return;
-    }
-    if (msg.repos) {
-      refuseAddSession(msg, reply, { error: STUDIO_WORKSPACE_TEXT });
-      return;
-    }
-    const repoPath = path.resolve(msg.path.trim());
-    if (!isExistingDirectory(repoPath)) {
-      refuseAddSession(msg, reply, { error: missingFolderError(msg.path) });
-      return;
-    }
-    openStudioRepo(repoPath, msg).then(() => startStudio(msg, reply, runSettings)).catch((error: unknown) => reply({ ok: false, error: `The branch agent of ${path.basename(repoPath)} was not kept: ${errorMessage(error)}` }));
+    createAddedSession(msg, reply, runSettings);
   }
 
   async function handlePackLaunch(msg: ClientMessageOf<'pack-launch'>, ws: ControlSocket): Promise<void> {
@@ -266,57 +222,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     }
     const request: AddSessionRequest = { type: 'add-session', requestId: msg.requestId, ...outcome.request };
     addSession(request, socketReply(ws, msg), {});
-  }
-
-  function handleChatSend(msg: ClientMessageOf<'chat-send'>, ws: ControlSocket): void {
-    const acceptedAt = clock.nowMs();
-    const session = findSession(msg);
-    if (!session) {
-      replyApplied(ws, msg, 'chat-send-result', { id: msg.id, ok: false, acceptedAt, error: SESSION_GONE_TEXT });
-      return;
-    }
-    const queued = session.queueChatMessage(msg.text, msg.attachments);
-    if (queued.ok) {
-      session.noteOperatorChatSend();
-      if (session.state === STATES.DORMANT && agentSessions.get(session.id) !== session) session.start();
-    }
-    replyApplied(ws, msg, 'chat-send-result', { id: msg.id, ok: queued.ok, acceptedAt, ...(queued.ok ? {} : { error: queued.error }) });
-  }
-
-  function handleChatCancel(msg: ClientMessageOf<'chat-cancel'>, ws: ControlSocket): void {
-    const cancelledEntries = findSession(msg)?.cancelChatMessage(msg.entryId) ?? [];
-    const operatorEntries = cancelledEntries.filter((entry) => entry.origin === 'operator');
-    replyApplied(ws, msg, 'chat-cancel-result', {
-      id: msg.id,
-      cancelledTexts: operatorEntries.map((entry) => entry.text),
-      cancelledAttachments: operatorEntries.flatMap((entry) => entry.attachments),
-    });
-  }
-
-  function handleAnswerApproval(msg: ClientMessageOf<'answer-approval'>, ws: ControlSocket): void {
-    const session = findSession(msg);
-    if (!session) {
-      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT }, { alwaysSendError: true });
-      return;
-    }
-    if (session.answerConversationApproval(msg.approvalRequestId, msg.answers)) {
-      replySessionAction(ws, msg, { id: session.id, ok: true });
-      return;
-    }
-    replySessionAction(ws, msg, { id: session.id, ok: false, error: 'That question was already answered or is no longer waiting.' }, { id: session.id, alwaysSendError: true });
-  }
-
-  function handleDecideApproval(msg: ClientMessageOf<'decide-approval'>, ws: ControlSocket): void {
-    const session = findSession(msg);
-    if (!session) {
-      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT }, { alwaysSendError: true });
-      return;
-    }
-    if (session.decideConversationApproval(msg.approvalRequestId, msg.decision, msg.message ?? null)) {
-      replySessionAction(ws, msg, { id: session.id, ok: true });
-      return;
-    }
-    replySessionAction(ws, msg, { id: session.id, ok: false, error: 'That permission prompt was already answered or is no longer waiting.' }, { id: session.id, alwaysSendError: true });
   }
 
   function handlePackSessionSend(msg: ClientMessageOf<'pack-session-send'>, ws: ControlSocket): void {
@@ -510,15 +415,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     if (!name || (!projectPath && !msg.repos)) return { error: 'Name and path are required' };
     if (!SESSION_NAME_PATTERN.test(name)) return { error: SESSION_NAME_RULE_TEXT };
     const requestedAgent = typeof msg.agent === 'string' ? msg.agent.trim() : '';
-    if (msg.studio) {
-      const driverDecision = decideSessionDriver({
-        isStudio: true,
-        agentId: requestedAgent || DEFAULT_AGENT_ID,
-        acpAgents: config.acpAgents,
-      });
-      if (!driverDecision.ok) return { error: driverDecision.error };
-    }
-    if (!msg.studio && requestedAgent && !isKnownAgentId(requestedAgent)) return { error: `Unknown agent "${requestedAgent}"` };
+    if (requestedAgent && !isKnownAgentId(requestedAgent)) return { error: `Unknown agent "${requestedAgent}"` };
     const resumeRefusal = addSessionResumeRefusal(msg, requestedAgent || DEFAULT_AGENT_ID);
     if (resumeRefusal) return resumeRefusal;
     const setupRefusal = addSessionSetupRefusal(msg.setup, requestedAgent || DEFAULT_AGENT_ID);
@@ -587,9 +484,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
 
   async function findLocalRemovalRefusal(sess: Session, confirmedKeptPaths: ReadonlySet<string>): Promise<RemovalRefusal | null> {
     const keptPaths = await sess.hasWorkspaceMembers() ? await sess.findWorkspaceKeptWork() : [];
-    const branchParentId = branchParentIdOf(sess.parent);
-    if (branchParentId !== null && !(await isBranchWorkLanded(sess))) return refuseRemoval(`"${sess.name}" has uncommitted changes or commits not landed on the integration branch of its repo. Closing it deletes them.`);
-    if (branchParentId === null && !sess.isWorkspace && await sess.hasUnmergedWork()) {
+    if (!sess.isWorkspace && await sess.hasUnmergedWork()) {
       const checkoutWork = keptPaths.length > 0 ? ` Its checkouts also hold work not saved: ${keptPaths.map((kept) => kept.path).join(', ')}.` : '';
       return refuseRemoval(`"${sess.name}" has uncommitted changes or commits not merged into its base branch. Removing it deletes them.${checkoutWork}`, keptPaths.length > 0 ? keptPaths : undefined);
     }
@@ -802,50 +697,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     return null;
   }
 
-  function switchSessionAgent(msg: ClientMessageOf<'switch-session-agent'>): string | null {
-    const session = findSession(msg);
-    const project = config.projects.find((entry) => entry.id === session?.id);
-    if (!session || !project) return SESSION_GONE_TEXT;
-    if (session.ephemeral || !session.isStudioMain) return 'Only the Studio Orchestrator can switch agents here.';
-    if (!BETWEEN_TURN_STATES.includes(session.state) || session.isDeliveryInFlight()) return 'The agent is mid-turn. Switch the agent once it finishes.';
-    const requestedAgent = msg.agent.trim();
-    if (requestedAgent === project.agent && project.driverKind === 'acp') {
-      if (session.state === STATES.DORMANT) void session.start();
-      return null;
-    }
-    const initialDecision = decideSessionDriver({ isStudio: true, agentId: requestedAgent, acpAgents: config.acpAgents });
-    if (!initialDecision.ok) return initialDecision.error;
-    let savedRefusal: string | null = null;
-    const freshConfig = configStore.save((cfg) => {
-      const configured = cfg.projects.find((entry) => entry.id === session.id);
-      if (!configured) return ABORT_CONFIG_SAVE;
-      const savedDecision = decideSessionDriver({ isStudio: true, agentId: requestedAgent, acpAgents: cfg.acpAgents });
-      if (!savedDecision.ok) {
-        savedRefusal = savedDecision.error;
-        return ABORT_CONFIG_SAVE;
-      }
-      configured.agent = requestedAgent;
-      configured.driverKind = 'acp';
-      delete configured.accountId;
-      delete configured.agentSetup;
-      delete configured.resumeSessionId;
-      delete configured.acpMigrationFreshFallback;
-      delete configured.acpMigrationBlockedNoted;
-      return undefined;
-    });
-    if (savedRefusal !== null) return savedRefusal;
-    if (!freshConfig) return 'Could not write config.json';
-    applyConfigReload(freshConfig);
-    const updated = sessions.get(session.id);
-    if (updated && updated.state === STATES.DORMANT) void updated.start();
-    return null;
-  }
-
-  function handleSwitchSessionAgent(msg: ClientMessageOf<'switch-session-agent'>, ws: ControlSocket): void {
-    const refusal = switchSessionAgent(msg);
-    replyApplied(ws, msg, 'switch-session-agent-result', { id: msg.id, ok: refusal === null, ...(refusal === null ? {} : { error: refusal }) });
-  }
-
   function switchSessionModel(msg: ClientMessageOf<'switch-session-model'>): string | null {
     const session = findSession(msg);
     const project = config.projects.find((entry) => entry.id === session?.id);
@@ -981,20 +832,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     }
     const refusal = await sessionWakes.cancelForOperator(msg.id, msg.wake);
     replySessionAction(ws, msg, { id: msg.id, ok: !refusal, error: refusal }, { id: msg.id });
-  }
-
-  async function wakeAtLimitReset(msg: ClientMessageOf<'wake-at-limit-reset'>): Promise<string | null> {
-    const session = findSession(msg);
-    if (!session) return SESSION_GONE_TEXT;
-    if (!sessionWakes) return 'Wakes are not available on this host.';
-    const usageLimit = session._usageLimit;
-    if (!usageLimit || usageLimit.resetsAtMs <= clock.nowMs()) return NO_LIMIT_TO_WAIT_ON_TEXT;
-    return sessionWakes.scheduleAtLimitReset(session, usageLimit.resetsAtMs, LIMIT_RESET_WAKE_TEXT);
-  }
-
-  async function handleWakeAtLimitReset(msg: ClientMessageOf<'wake-at-limit-reset'>, ws: ControlSocket): Promise<void> {
-    const refusal = await wakeAtLimitReset(msg);
-    replyApplied(ws, msg, 'wake-at-limit-reset-result', { id: msg.id, ok: refusal === null, ...(refusal === null ? {} : { error: refusal }) });
   }
 
   function sessionWakeFrames() {
@@ -1133,18 +970,12 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'set-workspace-repos': handleSetWorkspaceRepos,
     'set-session-title': handleSetSessionTitle,
     'plan-decision': handlePlanDecision,
-    'answer-approval': handleAnswerApproval,
-    'decide-approval': handleDecideApproval,
-    'chat-send': handleChatSend,
-    'chat-cancel': handleChatCancel,
     'chat-stop': handleChatStop,
     'switch-session-account': handleSwitchSessionAccount,
-    'switch-session-agent': handleSwitchSessionAgent,
     'switch-session-model': handleSwitchSessionModel,
     'link-session-pr': handleLinkSessionPr,
     'unlink-session-pr': handleUnlinkSessionPr,
     'cancel-wake': handleCancelWake,
-    'wake-at-limit-reset': handleWakeAtLimitReset,
     'kill': handleKillSession,
     'start-session': handleStartSession,
     'snooze-session': handleSnoozeSession,
@@ -1169,7 +1000,6 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'pack-session-send': (_msg, requestId, message) => ({ type: 'pack-session-send-result', requestId, ok: false, error: message }),
     'remove-session': (_msg, requestId, message) => ({ type: 'remove-session-result', requestId, ok: false, error: message }),
     'switch-session-account': (msg, requestId, message) => ({ type: 'switch-session-account-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
-    'switch-session-agent': (msg, requestId, message) => ({ type: 'switch-session-agent-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
     'switch-session-model': (msg, requestId, message) => ({ type: 'switch-session-model-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
     'secret-decision': (msg, requestId) => ({ type: 'session-action-result', requestId, ...(typeof msg?.id === 'string' ? { id: msg.id } : {}), ok: false, error: UNREADABLE_SECRET_DECISION_TEXT }),
     'secret-source-test': (_msg, requestId, message) => ({ type: 'secret-source-test-result', requestId, ok: false, message, detail: '' }),

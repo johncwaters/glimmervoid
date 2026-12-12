@@ -16,7 +16,6 @@ import type { SessionUi } from './card-registry.ts';
 import { syncLiveSession } from './session-tick.ts';
 import { attentionTally, container, findSessionUi, noteSessionCardsChanged, sessionIdOf, sessionName, sessionUIs } from './card-registry.ts';
 import { needsAttention, sessionAttentionTier, tallyAdd, tallyRemove, titleAlertCount } from '../attention-core.ts';
-import { isStudioSession } from '../board-session/studio-target.ts';
 import { closeSessionNotifications } from '../notifications.ts';
 import { ensureTerminalReady, ensureTerminalSetup } from './terminal.ts';
 import { closeDataWs } from './terminal-data-socket.ts';
@@ -64,7 +63,7 @@ export function refreshTerminalFonts() {
 }
 
 function tallyRowOf(ui: SessionUi) {
-  return { state: ui.currentState, unseenOutcome: ui.unseenOutcome, ownerId: ownerIdOf(ui.parent), attentionOwner: ui.attentionOwner, isStudio: isStudioSession(ui) };
+  return { state: ui.currentState, unseenOutcome: ui.unseenOutcome, ownerId: ownerIdOf(ui.parent), attentionOwner: ui.attentionOwner };
 }
 
 export function updateAttentionTitle() {
@@ -102,7 +101,6 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
 
     path: asText(options.path),
     parent: options.parent ?? null,
-    isStudioMain: options.isStudioMain === true,
     hasTerminal: options.hasTerminal !== false,
     attentionOwner: options.attentionOwner ?? 'operator',
 

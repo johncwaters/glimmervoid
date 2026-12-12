@@ -80,11 +80,9 @@ interface AppendedChat {
   runningSubagents: RunningSubagent[];
 }
 
-const MAX_RESIDENT_PARTS = 2000;
 const MAX_TURN_SEGMENTS = 400;
 const MAX_RUN_LABELS = 50;
 const MAX_TURN_FILE_PATCHES = 50;
-const TRIM_BATCH_PARTS = 200;
 const MAX_REMEMBERED_SUBAGENTS = 200;
 const MAX_REMEMBERED_BACKGROUND_TASKS = 200;
 const COARSEST_TRANSCRIPT_STAMP_MS = 1000;
@@ -706,9 +704,4 @@ export function appendChatRecords(state: ChatPartsState, appended: readonly Trac
     if (beat) beats.push(beat);
   }
   return { parts, beats, runningSubagents: runningSubagentsOf(state) };
-}
-
-export function trimChatParts(state: ChatPartsState, maxResidentParts = MAX_RESIDENT_PARTS): string[] {
-  if (state.residentPartIds.length <= maxResidentParts + TRIM_BATCH_PARTS) return [];
-  return state.residentPartIds.splice(0, state.residentPartIds.length - maxResidentParts);
 }

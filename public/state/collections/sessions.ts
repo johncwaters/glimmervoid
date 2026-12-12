@@ -51,15 +51,6 @@ export function watchPendingLaunches(listener: () => void): () => void {
   );
 }
 
-export type TracePagePayload = { id: string; after: number } | { id: string; endingAt: number | 'tail' };
-
-export function requestSessionTracePage(
-  payload: TracePagePayload,
-  timeoutMs: number,
-): Promise<ServerMessage> {
-  return sendControlRequest('session-trace', payload, { timeoutMs });
-}
-
 export function requestWorkspaceRepos(sessionId: string): Promise<ServerMessage> {
   return sendControlRequest('get-workspace-repos', { id: sessionId });
 }

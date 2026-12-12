@@ -9,7 +9,6 @@ import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
 import { sessionName, sessionUIs } from './session-card/card-registry.ts';
 import { suggestSessionName } from './session-card/naming.ts';
-import { isStudioSession } from './board-session/studio-target.ts';
 import { getSelectedId, setSelectedId } from './review/selection.ts';
 import addSessionAction from './state/actions/add-session.ts';
 import dismissAction from './state/actions/dismiss.ts';
@@ -36,13 +35,13 @@ export function selectSession(id: string, { rememberFocus = true }: { rememberFo
 }
 
 export function getRestorableSessionId() {
-  return pickRestorableSessionId(getLastFocusedSessionId(), new Map([...sessionUIs].filter(([, ui]) => !isStudioSession(ui))));
+  return pickRestorableSessionId(getLastFocusedSessionId(), sessionUIs);
 }
 
 export function readSessionRows(): SessionRow<SessionUi>[];
 export function readSessionRows<Name extends string | null>(nameOf: (ui: SessionUi) => Name): SessionRow<SessionUi, Name>[];
 export function readSessionRows(nameOf: (ui: SessionUi) => string | null = sessionName) {
-  const operatorSessions = [...sessionUIs].filter(([id, ui]) => hasSessionInCollection(id) && !isStudioSession(ui));
+  const operatorSessions = [...sessionUIs].filter(([id]) => hasSessionInCollection(id));
   return buildSessionRows(operatorSessions, nameOf).map((row) => {
     if (armedRemovalById.has(row.id)) return { ...row, state: CONFIRM_REMOVE_ROW_STATE, unseenOutcome: null };
     if (pendingCloseById.has(row.id)) return { ...row, state: CLOSING_ROW_STATE, unseenOutcome: null };
@@ -70,10 +69,6 @@ function openWithDialogs(openDialog: (dialogs: DialogsModule) => void) {
 
 export function openAddSessionDialog() {
   openWithDialogs((dialogs) => dialogs.createAddSessionDialog());
-}
-
-export function openStudioRepoDialog(onStudioStarted: (mainId: string) => void, studioRepoDir: string | null = null) {
-  openWithDialogs((dialogs) => dialogs.createAddSessionDialog(onStudioStarted, studioRepoDir));
 }
 
 let revealSessionInView: (id: string) => void = selectSession;

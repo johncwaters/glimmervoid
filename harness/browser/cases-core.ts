@@ -36,7 +36,6 @@ export type Step =
   | { kind: 'assert-board-feel'; viewer?: ViewerId }
   | { kind: 'assert-team-review'; viewer?: ViewerId }
   | { kind: 'assert-review-changes'; viewer?: ViewerId }
-  | { kind: 'assert-board-session'; viewer?: ViewerId }
   | { kind: 'assert-phone-changes'; viewer?: ViewerId }
   | { kind: 'assert-key-strip-contexts'; viewer?: ViewerId }
   | { kind: 'assert-fullscreen-app-row'; viewer?: ViewerId }
@@ -313,12 +312,6 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'review-changes',
     viewports: ['desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-review-changes' }, { kind: 'shot', name: 'changes' }],
-  },
-  {
-    name: 'board-session',
-    viewports: ['desktop-1280'],
-    projectSeed: 'shop',
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'type', text: 'stop' }, { kind: 'assert-board-session' }, { kind: 'shot', name: 'board-session' }],
   },
   {
     name: 'rename-repaints-roster',
@@ -975,7 +968,7 @@ function needsSoftKeyboard(scenario: Scenario): boolean {
 }
 
 export function needsSocketRoute(scenario: Pick<Scenario, 'steps'>): boolean {
-  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'assert-board-session' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-card-chrome' || step.kind === 'assert-add-session-picker' || step.kind === 'assert-first-run' || step.kind === 'assert-settings-secrets' || step.kind === 'assert-agent-sign-in' || step.kind === 'assert-attention' || step.kind === 'assert-plan-panel');
+  return scenario.steps.some((step) => step.kind === 'suspend' || step.kind === 'assert-continuity' || step.kind === 'assert-settings-back' || step.kind === 'open-card-dialog' || step.kind === 'probe-card-dialog-behavior' || step.kind === 'probe-card-dialog-parity' || step.kind === 'probe-second-viewer' || step.kind === 'probe-second-enter' || step.kind === 'assert-card-chrome' || step.kind === 'assert-add-session-picker' || step.kind === 'assert-first-run' || step.kind === 'assert-settings-secrets' || step.kind === 'assert-agent-sign-in' || step.kind === 'assert-attention' || step.kind === 'assert-plan-panel');
 }
 
 export function needsPlanGate(scenario: Scenario): boolean {
@@ -1044,9 +1037,6 @@ export function selectCases(options: CasesForOptions = {}): CaseSelection {
 export const RESUMED_AFTER_QUESTION_TEXT = 'Going with the rollout you picked.';
 export const KEPT_WORKING_AFTER_QUESTION_TEXT = 'Posted the rollout question and kept working.';
 export const BOARD_ASK_QUESTION = 'Should refunds go through the card module too, or keep their own charge path so the two can change apart later?';
-export const DIRECTOR_DIGEST_TEXT = 'Checkout totals now add tax before the card charge';
-export const DIRECTOR_MISFIT_TEXT = 'It committed a refund policy file the task never asked for.';
-export const STUDIO_PROGRESS_ANSWER = 'Checkout totals are in, and no plan step is left.';
 export const LONG_CHECKOUT_REPLY = `I changed src/checkout/checkout.js so the order total adds tax before the charge reaches the card module. ${'The tax table is read once per order, rounded to cents, and logged beside the order id for support. '.repeat(5)}`;
 
 export const SHOWN_PAGE_FILE_NAME = 'chapter-ticks.html';

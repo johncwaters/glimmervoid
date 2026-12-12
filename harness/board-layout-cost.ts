@@ -13,7 +13,7 @@ import { createCodemapClient } from '../server/codemap/codemap-client.ts';
 import { readCodemapSetup, repoKeyOf } from '../server/codemap/codemap-store.ts';
 import { glimmervoidHomeDir } from '../server/core/config-path-core.ts';
 import { buildCodemapModel, mapBoardOpsOf, mapStampOpsOf } from '../server/core/codemap-graph-core.ts';
-import { CODE_MAP_BOARD_TITLE } from '../shared/contracts/control/board-session-messages.ts';
+const CODE_MAP_BOARD_TITLE = 'Code map';
 import { runGit } from '../server/git/git-exec.ts';
 import type { Board } from '../shared/contracts/whiteboard.ts';
 import { Element, Op, pointOfBox, WHITEBOARD_LIMITS } from '../shared/contracts/whiteboard.ts';

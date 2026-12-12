@@ -30,7 +30,6 @@ export interface SessionUi {
   lentFields?: { name: SessionNameField; title: TaskTitleField };
   path: string;
   parent: ParentLink | null;
-  isStudioMain: boolean;
   attentionOwner: AttentionOwner;
   stateSince: number;
   workElapsedMs: number;
