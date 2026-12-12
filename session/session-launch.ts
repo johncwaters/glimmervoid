@@ -83,7 +83,6 @@ interface LaunchPort {
   getPackMcpServers: () => ((agentId: string, cwd: string) => Promise<PackMcpLaunchHold>) | null;
   getSharedPackMcpServers: () => ((agentId: string) => PackMcpServer[]) | null;
   prepareSandbox: PrepareSandbox | null;
-  privateHomeKey: string | null;
   probeGraphicalSession: () => Promise<GraphicalSessionState>;
   onSandboxRefused: (cause: Error) => void;
   onSupersededSandbox: () => void;
@@ -269,7 +268,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
   async function prepareSandboxedConfigHome(): Promise<string | null> {
     const profile = adapter.accountHomeProfile;
     if (port.prepareSandbox === null || hookProfileOf(adapter)?.injection.kind !== 'settings-file' || !profile) return null;
-    const prepared = await prepareSandboxedAccountHome(profile, { env: process.env, accountFolder, privateKey: port.privateHomeKey });
+    const prepared = await prepareSandboxedAccountHome(profile, { env: process.env, accountFolder });
     if ('refusal' in prepared) return `the sandboxed ${adapter.label} home cannot be prepared: ${prepared.refusal}`;
     accountEnv = { [profile.homeEnvName]: prepared.home };
     return null;
@@ -335,13 +334,11 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
     releaseAcpAgentHome();
     if (adapter.id !== 'codex') return null;
     const isSandboxed = port.prepareSandbox !== null;
-    const privateKey = isSandboxed ? port.privateHomeKey : null;
     const realHome = realAgentHome(CODEX_HOME_PROFILE, process.env);
     const generatedHome = sessionAgentHomePath(CODEX_HOME_PROFILE, process.env, {
       isClean: isCleanHome,
       accountFolder,
       isSandboxed,
-      privateKey,
       homeVariant: 'acp',
     });
     const sessionFolder = port.effectiveCwd();
@@ -363,7 +360,6 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
         accountFolder,
         packSkillDirs: packLaunch?.namedSkillDirs ?? [],
         isSandboxed,
-        privateKey,
         homeVariant: 'acp',
       },
     );

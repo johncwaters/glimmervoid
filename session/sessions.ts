@@ -221,7 +221,6 @@ interface SessionOptions {
   resolveGitCredentialHelper?: ((cwd: string) => Promise<string | null>) | null;
   hostSigningKeys?: HostSigningKeys | null;
   prepareSandbox?: PrepareSandbox | null;
-  privateHomeKey?: string | null;
   driver?: SessionDriverChoice;
 }
 
@@ -448,7 +447,6 @@ class Session extends EventEmitter {
     resolveGitCredentialHelper = null,
     hostSigningKeys = null,
     prepareSandbox = null,
-    privateHomeKey = null,
     driver = { kind: "pty" },
   }: SessionOptions) {
     super();
@@ -639,7 +637,6 @@ class Session extends EventEmitter {
       scratchAgentHome,
       isCleanHome,
       isOsSandboxed: prepareSandbox !== null,
-      privateHomeKey: prepareSandbox === null ? null : privateHomeKey,
       packSkillDirs: () => this._launch.packLaunch?.namedSkillDirs ?? [],
       packHookFiles: () => this._launch.packLaunch?.hookFiles ?? [],
       modelSelection: () => this._agentSetup,
@@ -692,7 +689,6 @@ class Session extends EventEmitter {
         getPackMcpServers: () => this._packMcpServers,
         getSharedPackMcpServers: () => this._sharedPackMcpServers,
         prepareSandbox,
-        privateHomeKey: prepareSandbox === null ? null : privateHomeKey,
         probeGraphicalSession: () => this._probeGraphicalSession(),
         onSandboxRefused: (cause) => this._abandonSpawn(cause),
         onSupersededSandbox: () => {

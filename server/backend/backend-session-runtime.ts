@@ -105,7 +105,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   const isolationForProject = (project: ProjectEntry, sessionTempFolder: string | null): SessionIsolation | null => {
     if (!isSessionSandboxOn || sessionSandbox === null) return null;
     const ownHiddenFolders = project.isStudioMain === true ? [project.path] : [];
-    return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, ownHiddenFolders), privateHomeKey: null, extraClaudeArgs: [] };
+    return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, ownHiddenFolders) };
   };
   const makeSession = createSessionFactory({
     isolationForProject,

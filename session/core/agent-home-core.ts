@@ -211,10 +211,7 @@ interface AgentHomeProfile {
   cleanOmits: CleanHomeOmits | null;
   account: AgentAccountSeam | null;
   sandboxLogin?: SandboxLogin;
-  privateConfigOf?(operatorConfigText: string): PrivateConfig;
 }
-
-type PrivateConfig = { text: string } | { refusal: string };
 
 interface SandboxLogin {
   entryName: string;
@@ -262,7 +259,6 @@ interface AgentHomeInputs {
   isClean: boolean;
   isAccountHome: boolean;
   isSandboxed: boolean;
-  isPrivate: boolean;
   packSkillDirs: readonly string[];
 }
 
@@ -458,38 +454,9 @@ function codexPlaceholderAuth(realAuthJson: string, nowMs: number): { placeholde
   return { placeholder: `${JSON.stringify({ ...auth, OPENAI_API_KEY: apiKey, tokens: placeholderTokens, last_refresh: new Date(nowMs).toISOString() }, null, 2)}\n` };
 }
 
-const KIMI_PRIVATE_KEY_NAMES: readonly string[] = Object.freeze(["default_model"]);
-const KIMI_PRIVATE_TABLE_PATTERN = /^\[(?:providers\."managed:kimi-code"(?:\.oauth)?|models\.[^#]+)#\d+$/;
-const KIMI_MODEL_ROOT_PATTERN = /^\[?(?:providers|models)(?:\.|#)/;
-const KIMI_API_KEY_LINE_PATTERN = /^\s*api_key\s*=\s*(\S*)/gm;
-const KIMI_EMPTY_API_KEY_VALUE = '""';
-const TOML_HEADER_LINE_PATTERN = /^\s*\[/m;
-
-function holdsStaticApiKey(table: TomlUnit): boolean {
-  return [...table.text.matchAll(KIMI_API_KEY_LINE_PATTERN)].some((apiKeyLine) => apiKeyLine[1] !== KIMI_EMPTY_API_KEY_VALUE);
-}
-
-function isUnitSplitSafely(unit: TomlUnit): boolean {
-  const bodyText = unit.text.slice(unit.text.indexOf("\n") + 1);
-  return !TOML_MULTILINE_QUOTES.some((quotes) => unit.text.includes(quotes)) && !TOML_HEADER_LINE_PATTERN.test(bodyText);
-}
-
 function kimiLoginFileSegments(realConfigText: string | null, env: Readonly<Record<string, string | undefined>>): readonly string[] | { refusal: string } {
   const login = kimiLoginSource(realConfigText, env);
   return "refusal" in login ? login : login.tokenFileSegments;
-}
-
-function kimiPrivateConfig(operatorConfigText: string): PrivateConfig {
-  const operatorText = withoutBlock(operatorConfigText);
-  if (operatorText === "foreign") return { refusal: "its Glimmervoid hooks block markers are unbalanced" };
-  const units = splitTomlUnits(operatorText);
-  const keptKeys = units.keys.filter((key) => KIMI_PRIVATE_KEY_NAMES.includes(key.id));
-  const keptTables = units.tables.filter((table) => KIMI_PRIVATE_TABLE_PATTERN.test(table.id));
-  const hasModelConfigInOtherShape = units.keys.some((key) => KIMI_MODEL_ROOT_PATTERN.test(key.id)) || units.tables.some((table) => /^\[(?:providers|models)#/.test(table.id));
-  const keptUnits = [...keptKeys, ...keptTables];
-  if (hasModelConfigInOtherShape || !keptUnits.every(isUnitSplitSafely)) return { refusal: "a private Kimi Code home copies only default_model and [providers.\"managed:kimi-code\"] and [models.<name>] tables without multiline strings, and this config writes its models or providers another way" };
-  if (keptTables.some(holdsStaticApiKey)) return { refusal: "Kimi Code is signed in with an API key, and a private Kimi Code home carries only the Kimi Code OAuth login the sandbox places" };
-  return { text: keptUnits.map((unit) => withLineEnd(unit.text)).join("") };
 }
 
 function kimiPlaceholderCredentials(realCredentialsJson: string, nowMs: number): { placeholder: string } | { refusal: string } {
@@ -596,17 +563,7 @@ function cleanRealConfigText(inputs: AgentHomeInputs): string | null {
 
 function generatedConfigFor(inputs: AgentHomeInputs, format: TomlConfigFormat | JsonConfigFormat): GeneratedConfig {
   if (format.kind === "json") return generatedJsonAgentConfig(inputs, format);
-  if (!inputs.isPrivate) return generatedAgentConfig({ ...inputs, realConfigText: cleanRealConfigText(inputs), format });
-  const privateConfig = privateConfigTextOf(inputs);
-  if ("refusal" in privateConfig) return privateConfig;
-  return generatedAgentConfig({ ...inputs, realConfigText: privateConfig.text, format });
-}
-
-function privateConfigTextOf(inputs: AgentHomeInputs): { text: string | null } | { refusal: string } {
-  if (inputs.realConfigText === null) return { text: null };
-  const privateConfigOf = inputs.profile.privateConfigOf;
-  if (privateConfigOf === undefined) return { text: "" };
-  return privateConfigOf(inputs.realConfigText);
+  return generatedAgentConfig({ ...inputs, realConfigText: cleanRealConfigText(inputs), format });
 }
 
 type ConfigStepsPlan = { steps: AgentHomeStep[]; hadBlock: boolean } | { refusal: string };
@@ -696,7 +653,6 @@ function isAccountEntryName(name: string, inputs: AgentHomeInputs): boolean {
 }
 
 function isKeptOutOfLinks(name: string, inputs: AgentHomeInputs): boolean {
-  if (inputs.isPrivate) return true;
   if (inputs.isClean && inputs.profile.cleanOmits?.entryNames.includes(name)) return true;
   if (inputs.isSandboxed && inputs.profile.sandboxLogin?.entryName === name) return true;
   return GENERATED_ONLY_NAMES.has(name) || isConfigFileName(name, inputs.profile) || inputs.profile.generatedFileNames.includes(name) || inputs.profile.isPrivateEntryName(name, inputs.platform, inputs.isSandboxed === true) || isAccountEntryName(name, inputs);
@@ -707,7 +663,7 @@ function isPackSkillsFolder(entry: GeneratedAgentHomeEntry | undefined): boolean
 }
 
 function wantsPackSkills(inputs: AgentHomeInputs): boolean {
-  return !inputs.isClean && !inputs.isPrivate && inputs.packSkillDirs.length > 0;
+  return !inputs.isClean && inputs.packSkillDirs.length > 0;
 }
 
 function realSkillsFolder(inputs: AgentHomeInputs): RealAgentHomeEntry | undefined {
@@ -798,7 +754,6 @@ const KIMI_HOME_PROFILE: AgentHomeProfile = Object.freeze({
   cleanOmits: Object.freeze({ entryNames: Object.freeze(["AGENTS.md", "skills", "plugins"]), configTablePrefixes: Object.freeze(["[[hooks"]) }),
   account: accountSeamOf(/^(?:credentials|oauth|region|region\.json)$/, /^\[[^[].*\.oauth#\d+$/),
   sandboxLogin: Object.freeze({ entryName: "credentials", fileSegmentsOf: kimiLoginFileSegments, placeholderOf: kimiPlaceholderCredentials }),
-  privateConfigOf: kimiPrivateConfig,
 });
 
 const CODEX_LOGIN_FILE_SEGMENTS: readonly string[] = Object.freeze(["auth.json"]);

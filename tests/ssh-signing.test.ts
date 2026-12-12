@@ -558,7 +558,6 @@ test('server state kept beside a config outside the Glimmervoid home moves into 
       enableWeakerNetworkIsolation: false,
       credentialProxy: null,
       hiddenFolders: [],
-      ownFolders: [],
     });
     const isInside = (parent: string, child: string) => child === parent || child.startsWith(`${parent}${path.sep}`);
     const isReadable = (filePath: string) => !filesystem.denyRead.some((denied) => isInside(denied, filePath)) || filesystem.allowRead.some((allowed) => isInside(allowed, filePath));

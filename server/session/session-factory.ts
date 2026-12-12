@@ -110,8 +110,6 @@ function gitCredentialHelperResolverFor(helperProgram: ShimPathSource | null | u
 
 interface SessionIsolation {
   prepareSandbox: PrepareSandbox;
-  privateHomeKey: string | null;
-  extraClaudeArgs: readonly string[];
 }
 
 function createSessionFactory(dependencies: SessionFactoryDependencies) {
@@ -199,11 +197,9 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       resolveAccountHome,
       getPackAgentLaunch: isMachineShell ? null : dependencies.getPackAgentLaunch ?? null,
       prepareSandbox,
-      privateHomeKey: isolation?.privateHomeKey ?? null,
       offloadQuestions: isStudio && offloadQuestionsOf !== null ? (questions, answered) => offloadQuestionsOf(project.id, questions, answered) : null,
       ...overrides,
       prependPathDirs: [...ghShimDirsForSpawn(), ...(overrides.prependPathDirs ?? [])],
-      extraClaudeArgs: [...(isolation?.extraClaudeArgs ?? []), ...(overrides.extraClaudeArgs ?? [])],
       spawnEnv: sessionTempFolder ? { CLAUDE_CODE_TMPDIR: sessionTempFolder, ...(overrides.spawnEnv ?? {}) } : overrides.spawnEnv,
     });
     const captureConfig = {

@@ -180,11 +180,11 @@ function isPlainFile(filePath: string): boolean {
   }
 }
 
-function mcpFilesFor(env: Record<string, string | undefined>, listenerPort: number, isCleanHome: boolean, accountFolder: string | null, isSandboxed: boolean, privateHomeKey: string | null, packServers: readonly PackMcpServer[]): Record<string, string> {
-  const generatedHome = sessionAgentHomePath(KIMI_HOME_PROFILE, env, { isClean: isCleanHome, accountFolder, isSandboxed, privateKey: privateHomeKey });
+function mcpFilesFor(env: Record<string, string | undefined>, listenerPort: number, isCleanHome: boolean, accountFolder: string | null, isSandboxed: boolean, packServers: readonly PackMcpServer[]): Record<string, string> {
+  const generatedHome = sessionAgentHomePath(KIMI_HOME_PROFILE, env, { isClean: isCleanHome, accountFolder, isSandboxed });
   const generatedMcpPath = path.join(generatedHome, KIMI_MCP_CONFIG_NAME);
   return kimiMcpFiles({
-    realMcpJson: privateHomeKey === null ? readTextOrNull(path.join(realAgentHome(KIMI_HOME_PROFILE, env), KIMI_MCP_CONFIG_NAME)) : null,
+    realMcpJson: readTextOrNull(path.join(realAgentHome(KIMI_HOME_PROFILE, env), KIMI_MCP_CONFIG_NAME)),
     generatedMcpJson: isPlainFile(generatedMcpPath) ? readTextOrNull(generatedMcpPath) : null,
     baseMcpJson: readTextOrNull(path.join(generatedHome, KIMI_MCP_BASE_NAME)),
     packServersJson: readTextOrNull(path.join(generatedHome, KIMI_PACK_SERVERS_NAME)),
@@ -193,10 +193,10 @@ function mcpFilesFor(env: Record<string, string | undefined>, listenerPort: numb
   });
 }
 
-function prepareHome(env: Record<string, string | undefined>, { listenerPort, isCleanHome, accountFolder = null, packSkillDirs = [], hasPackHooks = false, isSandboxed = false, privateHomeKey = null, sharedPackServers = [] }: GeneratedHomeLaunch): { home: string } | { refusal: string } {
+function prepareHome(env: Record<string, string | undefined>, { listenerPort, isCleanHome, accountFolder = null, packSkillDirs = [], hasPackHooks = false, isSandboxed = false, sharedPackServers = [] }: GeneratedHomeLaunch): { home: string } | { refusal: string } {
   const hooksBlock = expectedHooksBlock(hasPackHooks);
   if (hooksBlock === null) return { refusal: HOOKS_BLOCK_REFUSAL };
-  return holdPreparedAgentHome(KIMI_HOME_PROFILE, env, () => hooksBlock, { renderGeneratedFiles: () => mcpFilesFor(env, listenerPort, isCleanHome, accountFolder, isSandboxed, privateHomeKey, sharedPackServers), isClean: isCleanHome, accountFolder, packSkillDirs, isSandboxed, privateKey: privateHomeKey });
+  return holdPreparedAgentHome(KIMI_HOME_PROFILE, env, () => hooksBlock, { renderGeneratedFiles: () => mcpFilesFor(env, listenerPort, isCleanHome, accountFolder, isSandboxed, sharedPackServers), isClean: isCleanHome, accountFolder, packSkillDirs, isSandboxed });
 }
 
 function prepareScratchHome(env: Record<string, string | undefined>, scratch: ScratchAgentHome): { home: string } | { refusal: string } {

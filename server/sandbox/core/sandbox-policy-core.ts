@@ -70,7 +70,6 @@ interface SandboxPolicyInput {
   enableWeakerNetworkIsolation: boolean;
   credentialProxy: CredentialProxyRoute | null;
   hiddenFolders: readonly string[];
-  ownFolders: readonly string[];
 }
 
 interface SealedHomeLink {
@@ -126,7 +125,7 @@ function buildSrtSettings(input: SandboxPolicyInput): SrtSettings {
   const isSealed = (folder: string) => input.sealedLoginHomes.some((sealedHome) => isPathInside(sealedHome, folder));
   const accountFolders = input.accountFolder === null || isSealed(input.accountFolder) ? [] : [input.accountFolder];
   const writableHomePaths = [...SHARED_HOME_WRITABLE_PATHS, ...ownHomePaths].map(underHome).filter((homePath) => !isSealed(homePath));
-  const revealedOwnFolders = [input.worktree, ...input.ownFolders].filter((ownFolder) => input.hiddenFolders.some((hiddenFolder) => isPathInside(hiddenFolder, ownFolder)));
+  const revealedOwnFolders = input.hiddenFolders.some((hiddenFolder) => isPathInside(hiddenFolder, input.worktree)) ? [input.worktree] : [];
   return {
     network: {
       allowedDomains: [...new Set([...DEFAULT_ALLOWED_HOSTS, ...input.extraAllowedHosts])],

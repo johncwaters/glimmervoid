@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLAUDE_HOME_PROFILE, CODEX_HOME_PROFILE, GROK_HOME_PROFILE, KIMI_HOME_PROFILE } from '../session/core/agent-home-core.ts';
-import { holdPreparedAgentHome, prepareAccountHome, releaseAgentHome, removePrivateAgentHomes } from '../session/agent-home.ts';
+import { holdPreparedAgentHome, prepareAccountHome, releaseAgentHome, removeEveryPrivateAgentHome, sessionAgentHomePath } from '../session/agent-home.ts';
 
 function writeJson(filePath: string, value: unknown): void {
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
@@ -217,104 +217,18 @@ test('a sandboxed session home holds a placeholder login and never the real toke
   assert.ok('refusal' in apiKeyLaunch && !apiKeyLaunch.refusal.includes(realToken));
 });
 
-test('a private sandboxed home links nothing from the operator home, copies none of its config, is its own folder per key, and goes with its key', async () => {
+test('a retired private home goes at start with its read-only folders, and every other sandboxed home stays', async () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-private-home-'));
-  const codexHome = path.join(homeDir, '.codex');
-  fs.mkdirSync(path.join(codexHome, 'sessions'), { recursive: true });
-  fs.writeFileSync(path.join(codexHome, 'AGENTS.md'), 'operator instructions');
-  fs.writeFileSync(path.join(codexHome, 'history.jsonl'), 'operator history');
-  fs.writeFileSync(path.join(codexHome, 'config.toml'), '[mcp_servers.operator_private]\ncommand = "operator-mcp"\n');
-  writeJson(path.join(codexHome, 'auth.json'), { auth_mode: 'chatgpt', tokens: { id_token: 'a.b.c', access_token: 'a.b.c', refresh_token: 'r', account_id: 'personal' } });
-  const env = { HOME: homeDir, GLIMMERVOID_HOME: path.join(homeDir, '.glimmervoid'), CODEX_HOME: codexHome };
-  const privateHomeOf = (privateKey: string) => {
-    const prepared = holdPreparedAgentHome(CODEX_HOME_PROFILE, env, () => 'model = "seat"\n', { isSandboxed: true, privateKey });
-    assert.ok('home' in prepared);
-    releaseAgentHome(prepared.home);
-    return prepared.home;
-  };
+  const env = { HOME: homeDir, GLIMMERVOID_HOME: path.join(homeDir, '.glimmervoid') };
+  const sandboxedHome = sessionAgentHomePath(CODEX_HOME_PROFILE, env, { isSandboxed: true });
+  const retiredHome = path.join(sandboxedHome, 'private-seat-one');
+  const lockedFolder = path.join(retiredHome, 'locked');
+  fs.mkdirSync(lockedFolder, { recursive: true });
+  fs.writeFileSync(path.join(sandboxedHome, 'auth.json'), '{}');
+  fs.writeFileSync(path.join(lockedFolder, 'transcript.jsonl'), '');
+  fs.chmodSync(lockedFolder, 0o500);
 
-  const firstSeatHome = privateHomeOf('seat-one');
-  const secondSeatHome = privateHomeOf('seat-two');
-
-  assert.notEqual(firstSeatHome, secondSeatHome);
-  const entries = fs.readdirSync(firstSeatHome, { withFileTypes: true });
-  assert.deepEqual(entries.filter((entry) => entry.isSymbolicLink()).map((entry) => entry.name), []);
-  for (const operatorEntry of ['sessions', 'AGENTS.md', 'history.jsonl']) assert.equal(fs.existsSync(path.join(firstSeatHome, operatorEntry)), false);
-
-  const homeFileTexts = fs.readdirSync(firstSeatHome, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => fs.readFileSync(path.join(firstSeatHome, entry.name), 'utf8'));
-  assert.equal(homeFileTexts.some((text) => text.includes('operator-mcp')), false);
-  fs.mkdirSync(path.join(firstSeatHome, 'locked'));
-  fs.writeFileSync(path.join(firstSeatHome, 'locked', 'transcript.jsonl'), '');
-  fs.chmodSync(path.join(firstSeatHome, 'locked'), 0o500);
-
-  assert.deepEqual(await removePrivateAgentHomes('seat-one', env), []);
-  assert.equal(fs.existsSync(firstSeatHome), false);
-  assert.equal(fs.existsSync(secondSeatHome), true);
-});
-
-test('a private sandboxed Kimi home keeps only the operator model and provider config, so the seat model resolves', () => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-private-kimi-home-'));
-  const kimiHome = path.join(homeDir, '.kimi-code');
-  fs.mkdirSync(path.join(kimiHome, 'skills', 'operator-skill'), { recursive: true });
-  fs.writeFileSync(path.join(kimiHome, 'AGENTS.md'), 'operator instructions');
-  fs.writeFileSync(path.join(kimiHome, 'config.toml'), [
-    'default_model = "kimi-code/k3.1-pro"',
-    'operator_preference = "kept out"',
-    '',
-    '[providers."managed:kimi-code"]',
-    'api_key = ""',
-    'base_url = "https://api.kimi.ai/coding/v1"',
-    '',
-    '[providers."managed:kimi-code".oauth]',
-    'key = "oauth/kimi-code-env-scoped"',
-    'oauth_host = "https://auth.kimi.ai"',
-    '',
-    '[models."kimi-code/k3.1-pro"]',
-    'provider = "managed:kimi-code"',
-    '',
-    '[[hooks]]',
-    'event = "Stop"',
-    'command = "operator-hook"',
-    '',
-    '[services.moonshot_search]',
-    'base_url = "https://api.kimi.ai/coding/v1/search"',
-    '',
-  ].join('\n'));
-  fs.mkdirSync(path.join(kimiHome, 'credentials'));
-  writeJson(path.join(kimiHome, 'credentials', 'kimi-code-env-scoped.json'), { access_token: 'operator-access', refresh_token: 'operator-refresh', expires_at: 1, token_type: 'Bearer' });
-  const env = { HOME: homeDir, GLIMMERVOID_HOME: path.join(homeDir, '.glimmervoid'), KIMI_CODE_HOME: kimiHome };
-
-  const prepared = holdPreparedAgentHome(KIMI_HOME_PROFILE, env, () => '', { isSandboxed: true, privateKey: 'kimi-seat' });
-
-  assert.ok('home' in prepared);
-  const seatConfig = fs.readFileSync(path.join(prepared.home, 'config.toml'), 'utf8');
-  for (const kept of ['default_model = "kimi-code/k3.1-pro"', '[providers."managed:kimi-code"]', 'key = "oauth/kimi-code-env-scoped"', '[models."kimi-code/k3.1-pro"]']) assert.ok(seatConfig.includes(kept), kept);
-  for (const leftOut of ['operator_preference', 'operator-hook', 'moonshot_search']) assert.equal(seatConfig.includes(leftOut), false, leftOut);
-  const entries = fs.readdirSync(prepared.home, { withFileTypes: true });
-  assert.deepEqual(entries.filter((entry) => entry.isSymbolicLink()).map((entry) => entry.name), []);
-  for (const operatorEntry of ['AGENTS.md', 'skills']) assert.equal(fs.existsSync(path.join(prepared.home, operatorEntry)), false);
-  const seatLoginText = fs.readFileSync(path.join(prepared.home, 'credentials', 'kimi-code-env-scoped.json'), 'utf8');
-  assert.equal(JSON.parse(seatLoginText).token_type, 'Bearer');
-  for (const operatorSecret of ['operator-access', 'operator-refresh']) assert.equal(seatLoginText.includes(operatorSecret), false, operatorSecret);
-  releaseAgentHome(prepared.home);
-});
-
-test('a private sandboxed Kimi home refuses a config whose model tables it cannot copy cleanly or that holds a static API key', () => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-private-kimi-refusal-'));
-  const kimiHome = path.join(homeDir, '.kimi-code');
-  fs.mkdirSync(kimiHome);
-  const env = { HOME: homeDir, GLIMMERVOID_HOME: path.join(homeDir, '.glimmervoid'), KIMI_CODE_HOME: kimiHome };
-  const operatorConfigs = {
-    multilineQuotesHidingHooks: 'default_model = "m"\n\n[models.m]\nprovider = "p" # """\n\n[[hooks]]\nevent = "Stop"\ncommand = "operator-hook"\n',
-    modelsSupertable: 'default_model = "m"\n\n[models]\n"m".provider = "p"\n',
-    dottedModelKeys: 'default_model = "m"\nmodels."m".provider = "p"\n',
-    staticApiKey: 'default_model = "m"\n\n[providers."managed:kimi-code"]\napi_key = "operator-secret"\n\n[models.m]\nprovider = "managed:kimi-code"\n',
-  };
-
-  for (const [shape, configText] of Object.entries(operatorConfigs)) {
-    fs.writeFileSync(path.join(kimiHome, 'config.toml'), configText);
-    const prepared = holdPreparedAgentHome(KIMI_HOME_PROFILE, env, () => '', { isSandboxed: true, privateKey: `kimi-${shape}` });
-    assert.ok('refusal' in prepared, shape);
-    assert.equal(prepared.refusal.includes('operator-secret'), false, shape);
-  }
+  assert.deepEqual(await removeEveryPrivateAgentHome(env), []);
+  assert.equal(fs.existsSync(retiredHome), false);
+  assert.equal(fs.existsSync(path.join(sandboxedHome, 'auth.json')), true);
 });

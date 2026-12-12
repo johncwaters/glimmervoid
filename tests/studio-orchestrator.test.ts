@@ -370,7 +370,6 @@ test('the sandbox of the Orchestrator lets it write its Studio home and read a r
     enableWeakerNetworkIsolation: false,
     credentialProxy: null,
     hiddenFolders: [studioHome],
-    ownFolders: [],
   });
   const isInside = (parent: string, child: string) => child === parent || child.startsWith(`${parent}${path.sep}`);
   assert.ok(filesystem.allowRead.includes(studioHome), 'its own folder is readable though the Glimmervoid home around it is not');
