@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 
 declare global {
   interface Window { railLog?: string[]; isRailLogOn?: boolean; railProbeTerm?: unknown; railPointer?: { x: number; y: number }; phoneReorderLog?: string[]; isRemovalRefusalStubbed?: boolean; escapeSeenBy?: string[] }
@@ -20,7 +20,6 @@ const SETTINGS_MODULE_URL = '/state/collections/settings.ts';
 const SESSION_ACTIONS_MODULE_URL = '/session-actions.ts';
 const UPDATE_SETTINGS_MODULE_URL = '/state/actions/update-settings.ts';
 const BOARD_STORE_MODULE_URL = '/whiteboard/board-store.ts';
-const BOARD_CHIPS_MODULE_URL = '/whiteboard/board-chips.ts';
 const SHELL_AGENT_ID = 'shell';
 
 interface FixtureSession {
@@ -100,7 +99,7 @@ async function focusReading(page: Page): Promise<Record<string, unknown>> {
     return {
       activeElement: description,
       centered: document.querySelector('.focus-rail .session-row.focused')?.getAttribute('data-id') ?? null,
-      tabStops: [...document.querySelectorAll('.focus-rail .session-row[tabindex="0"]')].map((row) => row.getAttribute('data-id') ?? row.getAttribute('data-board-id')),
+      tabStops: [...document.querySelectorAll('.focus-rail .session-row[tabindex="0"]')].map((row) => row.getAttribute('data-id')),
       armed: [...document.querySelectorAll('.focus-rail .session-row[data-state="CONFIRM_REMOVE"], .focus-rail .session-row-item[data-closing]')].length,
       removeConfirms: [...document.querySelectorAll('.focus-rail .session-row-confirm-reason')].map((reason) => reason.textContent ?? '').filter(Boolean).length,
     };
@@ -290,7 +289,6 @@ async function layoutReading(page: Page): Promise<Record<string, unknown>> {
   return page.evaluate(() => ({
     view: document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null,
     panes: [...document.querySelectorAll<HTMLElement>('#focus-center .pane-group')].map((pane) => `${pane.dataset.pane} ${pane.hidden}`),
-    viewedBoards: [...document.querySelectorAll('.focus-rail .session-row[data-board-id]')].map((row) => row.closest('.session-row-item')?.getAttribute('data-viewed') ?? null),
   }));
 }
 
@@ -341,6 +339,7 @@ async function probeRemovalConfirm(page: Page, realSessionId: string, connectBoa
 
   await connectBoard();
   await page.waitForTimeout(SETTLE_MS * 2);
+  await openProjectBoard(page, realSessionId);
   await armRemovalConfirmInPlace(page, realSessionId, 'board canvas press');
   await page.locator('#focus-center .pane-group[data-pane="board"] canvas').first().waitFor();
   await pressCenterOf(page, '#focus-center .pane-group[data-pane="board"] canvas');
@@ -672,56 +671,40 @@ async function connectedBoardIdsOf(page: Page, sessionId: string): Promise<strin
   }, { id: sessionId, storeUrl: BOARD_STORE_MODULE_URL });
 }
 
-async function readBoardsOffSessions(page: Page): Promise<string[]> {
-  return page.evaluate(async (settingsUrl) => {
-    const settings = await import(settingsUrl) as { settingsPayloadSnapshot: () => { boardsOffSessions?: string[] } };
-    return settings.settingsPayloadSnapshot().boardsOffSessions ?? [];
-  }, SETTINGS_MODULE_URL);
+function groupHeaderOf(page: Page, sessionId: string): Locator {
+  return page.locator(pillSelector(sessionId)).locator('xpath=ancestor::div[@role="listbox"]/preceding-sibling::div[@data-key][1]');
 }
 
-async function connectSessionToBoardTitled(page: Page, sessionId: string, title: string): Promise<void> {
-  await page.evaluate(async ({ id, boardTitle, storeUrl }) => {
-    const store = await import(storeUrl) as { boardSummariesOf: () => readonly { id: string; title: string }[]; connectSessionToBoard: (boardId: string, sessionId: string) => Promise<unknown> };
-    const board = store.boardSummariesOf().find((summary) => summary.title === boardTitle);
-    if (board) await store.connectSessionToBoard(board.id, id);
-  }, { id: sessionId, boardTitle: title, storeUrl: BOARD_STORE_MODULE_URL });
+async function openProjectBoard(page: Page, sessionId: string): Promise<void> {
+  const toggle = groupHeaderOf(page, sessionId).locator('[data-action="toggle-group-board"]');
+  if (await toggle.getAttribute('aria-pressed') === 'false') await toggle.click();
+  await page.locator(BOARD_PANE_SELECTOR).waitFor();
 }
 
-const BOARDS_OFF_LATER_BOARD_TITLE = 'Board connected while boards are off';
+const BOARD_PANE_SELECTOR = '.pane-group[data-pane="board"]';
 
-async function probeHideBoard(page: Page, realSessionId: string, createBoard: (title: string) => Promise<void>, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
+async function probeProjectBoard(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
   await page.locator(pillSelector(realSessionId)).click();
-  const hide = page.locator('.pane-group[data-pane="board"] [data-action="hide-session-board"]');
-  await hide.waitFor();
-  assert.equal(await page.locator('.pane-group[data-pane="board"] .pane-trail button').count(), 1, 'the board pane header has one Hide board control');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(await page.locator(BOARD_PANE_SELECTOR).count(), 0, 'a board the agent connected does not open beside the session on its own');
+  assert.equal(await page.locator('.focus-rail :is(.session-board-chip, [data-member="board"], [data-board-id])').count(), 0, 'no rail row shows a board');
   const boardIdsBefore = await connectedBoardIdsOf(page, realSessionId);
+  await openProjectBoard(page, realSessionId);
+  await page.waitForTimeout(SETTLE_MS);
+  await shot('project-board-open');
+  const hide = page.locator(`${BOARD_PANE_SELECTOR} [data-action="hide-session-board"]`);
+  assert.equal(await hide.count(), 1, 'the board pane header has one Hide board control');
   await hide.click();
   await page.waitForTimeout(SETTLE_MS);
   await shot('board-hidden');
-  const boardsOffAfterHide = await readBoardsOffSessions(page);
-  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'Hide board closes the board pane beside the session');
+  assert.equal(await page.locator(BOARD_PANE_SELECTOR).count(), 0, 'Hide board closes the board pane beside the session');
   assert.deepEqual(await connectedBoardIdsOf(page, realSessionId), boardIdsBefore, 'Hide board keeps the board connected to the session');
-  assert.ok(boardsOffAfterHide.includes(realSessionId), 'Hide board saves the session in boardsOffSessions');
-  await createBoard(BOARDS_OFF_LATER_BOARD_TITLE);
-  await connectSessionToBoardTitled(page, realSessionId, BOARDS_OFF_LATER_BOARD_TITLE);
-  await page.waitForTimeout(SETTLE_MS * 2);
-  await shot('boards-off');
-  const connectedWhileOff = await connectedBoardIdsOf(page, realSessionId);
-  assert.equal(connectedWhileOff.length, boardIdsBefore.length + 1, 'the agent can still connect a new board while boards are off');
-  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'a board connected while boards are off does not open beside the session');
-  await page.evaluate(async ({ id, boardId, chipsUrl }) => {
-    const chips = await import(chipsUrl) as { openBoardForSession: (boardId: string, sessionId: string) => void };
-    chips.openBoardForSession(boardId, id);
-  }, { id: realSessionId, boardId: boardIdsBefore[0] ?? '', chipsUrl: BOARD_CHIPS_MODULE_URL });
-  await page.waitForTimeout(SETTLE_MS * 2);
-  const boardsOffAfterReopen = await readBoardsOffSessions(page);
-  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count() > 0, true, 'opening the board from the session row puts the pane back');
-  assert.equal(boardsOffAfterReopen.includes(realSessionId), false, 'opening the board from the session row turns boards back on');
-  return { boardIdsBefore, boardsOffAfterHide, connectedWhileOff, boardsOffAfterReopen };
+  return { boardIdsBefore };
 }
 
 async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: string) => Promise<void>): Promise<unknown> {
   await page.locator(pillSelector(realSessionId)).click();
+  await openProjectBoard(page, realSessionId);
   const header = page.locator('.pane-group[data-pane="board"] > .pane-header');
   await header.waitFor();
   await page.waitForTimeout(SETTLE_MS * 2);
@@ -739,15 +722,16 @@ async function probeUnsplitSlot(page: Page, realSessionId: string, shot: (name: 
   await page.waitForTimeout(SETTLE_MS);
   const slot = await page.evaluate(() => {
     const element = document.querySelector('.rail-unsplit-slot');
-    return element ? { text: element.textContent, isOver: element.hasAttribute('data-over'), after: element.previousElementSibling?.querySelector('.session-row')?.hasAttribute('data-split') ?? null, parent: element.parentElement?.className } : null;
+    return element ? { text: element.textContent, isOver: element.hasAttribute('data-over'), parent: element.parentElement?.className } : null;
   });
   assert.deepEqual(await listMarkupFaults(page, false), [], 'with the unsplit slot shown, the rail listbox holds no li');
   await shot('unsplit-slot');
   await page.mouse.up();
   await page.waitForTimeout(SETTLE_MS);
   await shot('unsplit');
-  assert.equal(await page.locator(`${pillSelector(realSessionId)}[data-split]`).count(), 0, 'a board pane dropped on the rail unsplits the session');
-  return { slot, slotsAfter: await page.locator('.rail-unsplit-slot').count(), isSplitAfter: await page.locator(`${pillSelector(realSessionId)}[data-split]`).count() };
+  const boardPanesAfter = await page.locator(BOARD_PANE_SELECTOR).count();
+  assert.equal(boardPanesAfter, 0, 'a board pane dropped on the rail unsplits the session');
+  return { slot, slotsAfter: await page.locator('.rail-unsplit-slot').count(), boardPanesAfter };
 }
 
 export interface RailParityOptions {
@@ -771,16 +755,17 @@ async function saveShellSplits(page: Page, splitShells: { sessionId: string; she
 }
 
 async function phoneListReading(page: Page, realSessionId: string) {
-  return page.evaluate(({ realId, shellId, boardTitle }) => {
+  return page.evaluate(({ realId, shellId, boardTitle, connectedTitle }) => {
     const list = document.querySelector('.phone-board');
+    const boardIdTitled = (title: string) => [...(list?.querySelectorAll<HTMLElement>('.session-row[data-board-id]') ?? [])].find((row) => row.textContent?.includes(title))?.dataset.boardId ?? null;
     const realRow = list?.querySelector(`.session-row[data-id="${realId}"]`);
     return {
       isShellOwnRow: !!list?.querySelector(`.session-row[data-id="${shellId}"]`),
       shellMemberId: realRow?.querySelector<HTMLElement>('[data-member="shell"]')?.dataset.memberId ?? null,
-      boardMemberId: realRow?.querySelector<HTMLElement>('[data-member="board"]')?.dataset.memberId ?? null,
-      standaloneBoardId: [...(list?.querySelectorAll<HTMLElement>('.session-row[data-board-id]') ?? [])].find((row) => row.textContent?.includes(boardTitle))?.dataset.boardId ?? null,
+      connectedBoardId: boardIdTitled(connectedTitle),
+      standaloneBoardId: boardIdTitled(boardTitle),
     };
-  }, { realId: realSessionId, shellId: PHONE_SHELL_FIXTURE_ID, boardTitle: STANDALONE_BOARD_TITLE });
+  }, { realId: realSessionId, shellId: PHONE_SHELL_FIXTURE_ID, boardTitle: STANDALONE_BOARD_TITLE, connectedTitle: 'Rail parity board' });
 }
 
 async function probePhoneMatchesRail(page: Page, realSessionId: string, connectBoard: () => Promise<void>, createBoard: (title: string) => Promise<void>, shot: (name: string) => Promise<void>): Promise<Record<string, unknown>> {
@@ -791,7 +776,7 @@ async function probePhoneMatchesRail(page: Page, realSessionId: string, connectB
   const listed = await phoneListReading(page, realSessionId);
   assert.equal(listed.isShellOwnRow, false, 'a shell attached beside a session folds into that session row on the phone, as on desktop');
   assert.equal(listed.shellMemberId, PHONE_SHELL_FIXTURE_ID, 'the attached shell shows as a member of its session row on the phone');
-  assert.ok(listed.boardMemberId, 'the board a session connected to shows as a member of its session row on the phone');
+  assert.ok(listed.connectedBoardId, 'a board a session connected to shows as its own row on the phone');
   assert.ok(listed.standaloneBoardId, 'a board beside no session shows as its own row on the phone');
   await shot('phone-matches-rail');
   await page.locator(`.phone-board .session-row[data-board-id="${listed.standaloneBoardId}"]`).click();
@@ -845,7 +830,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
     if (isPhone) recorded.phoneReorder = await probePhoneReorder(page, fixtureRequests, sessionId);
     if (isPhone) recorded.phoneMatchesRail = await probePhoneMatchesRail(page, sessionId, connectBoard, createBoard, shot);
     if (!isPhone) {
-      recorded.hideBoard = await probeHideBoard(page, sessionId, createBoard, shot);
+      recorded.projectBoard = await probeProjectBoard(page, sessionId, shot);
       recorded.unsplit = await probeUnsplitSlot(page, sessionId, shot);
       recorded.fold = await probeFold(page, shot);
       recorded.hasMoveBefore = hasMoveBefore;

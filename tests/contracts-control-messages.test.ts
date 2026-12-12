@@ -256,18 +256,18 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'plan-limits', ts: NOW, fiveHour: { pct: 10, resetsAtMs: NOW + 1000 }, sevenDay: null, source: 'statusline' },
   { type: 'account-plan-limits', ts: NOW, fiveHour: { pct: 40, resetsAtMs: NOW + 1000 }, sevenDay: null, source: 'statusline', vendor: 'claude', accountId: 'claude-a1b2c3' },
   { type: 'client-trust', trust: 'local' },
-  { type: 'whiteboards-snapshot', boards: [{ id: 'board-1', title: 'Ingest plan', version: 3, updatedAt: NOW, project: null, isArchived: false, connectedSessionIds: ['session-1'], queuedBySessionId: { 'session-1': 2 }, link: { path: 'boards/ingest', state: 'in-sync', text: 'In sync with the folder' } }] },
+  { type: 'whiteboards-snapshot', boards: [{ id: 'board-1', title: 'Ingest plan', version: 3, updatedAt: NOW, project: null, isArchived: false, connectedSessionIds: ['session-1'], queuedBySessionId: { 'session-1': 2 }, link: { path: 'boards/ingest', state: 'in-sync', text: 'In sync with the folder' } }], projectBoardIds: [] },
   { type: 'whiteboard-removed', boardId: 'board-1' },
   {
     type: 'whiteboard-tiles', boardId: 'board-1', version: 4, elementCount: 1, backdrop: null, elementsInView: null,
     latestAgentChange: { at: NOW, change: { author: { id: 'session-1', name: 'Claude' }, boxes: [{ id: 'frame-1', title: 'Ingest', rect: { x: 0, y: 0, width: 400, height: 300 } }] } },
-    head: { id: 'board-1', title: 'Ingest plan', version: 4, caption: null, legend: [], codeSessionId: null, project: null, link: null, createdAt: NOW, updatedAt: NOW },
+    head: { id: 'board-1', title: 'Ingest plan', version: 4, caption: null, legend: [], codeSessionId: null, project: null, link: null, createdAt: NOW, updatedAt: NOW, archivedAt: null },
     chrome: { legend: [], caption: null, plan: null, pinnedOffsetY: 0, bounds: { x: 0, y: 0, width: 400, height: 300 } },
     tiles: [{ key: { chunkX: 0, chunkY: 0, lod: 'full', level: 0 }, elements: [{ paintOrder: 0, element: { kind: 'frame', id: 'frame-1', title: 'Ingest', stackedBoxCount: null, x: 0, y: 0, width: 400, height: 300, titleObstacle: { x: 0, y: 0, width: 400, height: 26 } } }], raster: null }],
   },
   {
     type: 'whiteboard-tile-diff', boardId: 'board-1', fromVersion: 4, toVersion: 5, elementCount: 0, backdrop: null,
-    head: { id: 'board-1', title: 'Ingest plan', version: 5, caption: null, legend: [], codeSessionId: null, project: null, link: null, createdAt: NOW, updatedAt: NOW },
+    head: { id: 'board-1', title: 'Ingest plan', version: 5, caption: null, legend: [], codeSessionId: null, project: null, link: null, createdAt: NOW, updatedAt: NOW, archivedAt: null },
     diff: { changed: [], removedIds: ['frame-1'], rasters: [], chrome: null },
   },
   {
@@ -281,7 +281,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
     board: {
       id: 'board-1', title: 'Ingest plan', version: 1, caption: null, legend: [], codeSessionId: null, project: null, link: null,
       elements: { parse: { kind: 'box', id: 'parse', title: 'Parse feed', icon: null, lines: [], refs: [], change: 'none', was: null, order: 0, place: { at: { x: 40, y: 40 } }, shape: 'box', borderless: null, tone: null, role: null, textSize: 'M', titleGradient: false, fullBleed: false, autoplay: false, backdrop: false, feeds: [], angle: 0, author: null, refHashes: {}, device: null, fit: 'fill', media: null, params: {}, width: null, height: null, step: null } },
-      createdAt: NOW, updatedAt: NOW,
+      createdAt: NOW, updatedAt: NOW, archivedAt: null,
     },
     summary: { id: 'board-1', title: 'Ingest plan', version: 1, updatedAt: NOW, project: null, isArchived: false, connectedSessionIds: [], queuedBySessionId: {}, link: null },
     patch: {

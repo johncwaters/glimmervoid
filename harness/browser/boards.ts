@@ -2322,8 +2322,30 @@ async function verifyPhoneHoldDrag(page: Page, panel: Locator, boardTitle: strin
   await boardWithout(open, 'the lifted box is gone', (element) => element.id === 'lift-box');
 }
 
-export async function createBoardOverControl(page: Page, boardTitle: string): Promise<string> {
-  return CreatedReply.parse(await controlReplyOf(page, 'whiteboard-create', { title: boardTitle })).summary.id;
+export async function createBoardOverControl(page: Page, boardTitle: string, project?: string): Promise<string> {
+  return CreatedReply.parse(await controlReplyOf(page, 'whiteboard-create', { title: boardTitle, ...(project ? { project } : {}) })).summary.id;
+}
+
+export function projectBoardToggle(page: Page, project: string): Locator {
+  return page.locator(`.focus-rail .session-group-header[data-path="${project}"]`).getByRole('button', { name: 'Project board', exact: true });
+}
+
+export async function createLoneBoard(page: Page, boardTitle: string): Promise<{ boardId: string; toggle: Locator }> {
+  const project = `/lone-board/${boardTitle.replaceAll(/[^a-zA-Z0-9]+/g, '-')}`;
+  const boardId = await createBoardOverControl(page, boardTitle, project);
+  return { boardId, toggle: projectBoardToggle(page, project) };
+}
+
+async function openBoardBesideSession(page: Page, sessionId: string, boardTitle: string): Promise<void> {
+  await page.evaluate(async ({ id, title }) => {
+    const storeUrl = '/whiteboard/board-store.ts';
+    const chipsUrl = '/whiteboard/board-chips.ts';
+    const store = await import(storeUrl) as { boardSummariesOf: () => readonly { id: string; title: string }[] };
+    const chips = await import(chipsUrl) as { openBoardForSession: (boardId: string, sessionId: string) => void };
+    const board = store.boardSummariesOf().find((summary) => summary.title === title);
+    if (!board) throw new Error(`no board titled ${title}`);
+    chips.openBoardForSession(board.id, id);
+  }, { id: sessionId, title: boardTitle });
 }
 
 async function waitForBoardBesideSession(center: Locator, boardTitle: string): Promise<void> {
@@ -2333,6 +2355,7 @@ async function waitForBoardBesideSession(center: Locator, boardTitle: string): P
 
 export async function showBoardInFocus(page: Page, sessionId: string, boardTitle: string): Promise<Locator> {
   await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
+  await openBoardBesideSession(page, sessionId, boardTitle);
   await page.locator('#focus-pane-board').waitFor({ state: 'visible' });
   const center = page.locator('#focus-center');
   await waitForBoardBesideSession(center, boardTitle);
@@ -2584,9 +2607,9 @@ async function verifyPairedSessionDisconnect(page: Page, panel: Locator): Promis
   await sessionIsland.getByText('is not connected to this board').waitFor();
 }
 
-async function verifyTitleRenameOnLoneBoard(page: Page, boardTitle: string): Promise<void> {
+async function verifyTitleRenameOnLoneBoard(page: Page, boardTitle: string, toggle: Locator): Promise<void> {
   const panel = page.locator('#focus-center');
-  await page.locator('.focus-rail .session-row[data-board-id]', { hasText: boardTitle }).click();
+  await toggle.click();
   await openBoardTitle(panel, boardTitle).waitFor();
   const renamedTitle = `${boardTitle} renamed`;
   await renameOpenBoard(page, panel, boardTitle, renamedTitle, 'Enter');
@@ -2610,8 +2633,8 @@ async function dragBoardToHalfWidth(page: Page): Promise<void> {
 
 async function openDesktopBoard(page: Page, sessionId: string, boardTitle: string): Promise<OpenBoard> {
   assert.equal(await page.locator('#tab-boards').isVisible(), false, 'Boards has no desktop header tab; boards live in Focus');
-  const boardId = await createBoardOverControl(page, boardTitle);
-  await verifyTitleRenameOnLoneBoard(page, boardTitle);
+  const { boardId, toggle } = await createLoneBoard(page, boardTitle);
+  await verifyTitleRenameOnLoneBoard(page, boardTitle, toggle);
   await controlReplyOf(page, 'whiteboard-connect', { boardId, sessionId });
   const panel = await showBoardInFocus(page, sessionId, boardTitle);
   await dragBoardToHalfWidth(page);
@@ -2659,18 +2682,19 @@ export async function verifyBoardPane(page: Page, sessionId: string, projectDire
   assert.equal(await page.locator('.pane-tab').count(), 0, 'Focus shows no pane tabs');
   const terminalWindow = page.locator('.pane-group[data-pane="terminal"]');
   await controlReplyOf(page, 'whiteboard-connect', { boardId, sessionId });
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('.pane-layout .pane-group[data-pane="board"]').count(), 0, 'a board connecting to the centered session does not open beside it');
+  const projectToggle = projectBoardToggle(page, projectDirectory);
+  assert.equal(await projectToggle.getAttribute('aria-pressed'), 'false', 'the project board toggle is not pressed while its board is closed');
+  await projectToggle.click();
   await page.locator('#focus-pane-board').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#focus-pane-terminal').isVisible(), true, 'a board arriving for the centered session splits the pane and keeps Terminal showing');
-  assert.equal(await page.locator('.pane-layout .pane-group[data-pane="board"]').count(), 1, 'a board arriving for the centered session opens the stored split');
-  assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'the rail shows the session and its board as one split item');
+  assert.equal(await page.locator('#focus-pane-terminal').isVisible(), true, 'the project board opens beside the focused session of that project');
+  assert.equal(await projectToggle.getAttribute('aria-pressed'), 'true', 'the project board toggle is pressed while its board is open');
+  assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'the toggle opens the board the project already has');
   await verifyTerminalHeaderNamesTheTask(terminalWindow);
-  const splitRow = page.locator(`.focus-rail .session-row[data-id="${sessionId}"][data-split]`);
-  assert.equal(await splitRow.locator(`.session-board-chip[aria-label="Open board ${boardTitle}"]`).count(), 0, 'the split item names its board once, with no board link line repeating it');
-  const splitBoardHalf = splitRow.locator('.session-row-split-member[data-member="board"]');
+  assert.equal(await page.locator('.focus-rail :is(.session-board-chip, [data-member="board"], [data-board-id])').count(), 0, 'no rail row shows a board');
   const worktreePath = await pollFor('the session worktree', WORKTREE_TIMEOUT_MS, () => findSessionWorktree(projectDirectory));
   await commitFile(worktreePath, UNCOVERED_FILE_NAME, 'changed outside any board ref\n', 'test: a change no board ref covers');
-  assert.equal(await splitBoardHalf.locator('.pr-status-icon').count(), 1, 'the board half carries the board icon');
-  await splitBoardHalf.click();
   const panel = page.locator('#focus-center');
   const open: OpenBoard = { page, panel, boardId };
   await verifyBoardToolsInBoardPane(panel, boardTitle);
@@ -2742,7 +2766,7 @@ export async function verifyBoardPane(page: Page, sessionId: string, projectDire
   await verifyPresentWiredCards(open);
   await verifyViewerSurvivesBoardPaneDetach(open, sessionId, projectDirectory);
   await verifyBoardSplitFollowsPicks(page, panel, sessionId, boardTitle);
-  await verifyBoardRowsInRail(page, panel, sessionId);
+  await verifyProjectBoardToggle(page, panel, sessionId, projectDirectory);
 }
 
 async function verifyViewerSurvivesBoardPaneDetach(open: OpenBoard, sessionId: string, projectDirectory: string): Promise<void> {
@@ -2834,21 +2858,18 @@ export async function verifyRailDrag(page: Page, sessionId: string, projectDirec
   await secondRow.waitFor();
   const boardTitle = `Rail drag plan ${sessionId.slice(0, 8)}`;
   const boardId = await createBoardOverControl(page, boardTitle);
-  await page.locator('.focus-rail .session-row[data-board-id]', { hasText: boardTitle }).dragTo(firstRow);
+  await showBoardInFocus(page, sessionId, boardTitle);
   await waitForSplitBoardTitle(page, sessionId, boardTitle);
   await verifyBoardOpenBesideBothSessions(page, { firstSessionId: sessionId, secondSessionId, boardId, boardTitle });
-  await firstRow.locator('[data-member="board"]').dragTo(secondRow);
-  await waitForSplitBoardTitle(page, secondSessionId, boardTitle);
-  assert.equal(await splitBoardTitleOf(page, sessionId), boardTitle, 'dragging a split board onto another session opens it there and keeps it beside the first');
   const railOrder = () => page.locator('.focus-rail .session-row[data-id]').evaluateAll((rows, ids) => rows.map((row) => row.getAttribute('data-id')).filter((id) => id !== null && ids.includes(id)), [sessionId, secondSessionId]);
   assert.deepEqual(await railOrder(), [sessionId, secondSessionId], 'the added session starts below the case session');
-  await secondRow.locator('[data-member="terminal"]').dragTo(firstRow, { targetPosition: { x: 20, y: 2 } });
+  await secondRow.dragTo(firstRow, { targetPosition: { x: 20, y: 2 } });
   await pollFor('the dragged session moves above the case session', BOARD_TIMEOUT_MS, async () => {
     const order = await railOrder();
     return order[0] === secondSessionId ? order : null;
   });
   await verifyShellJoinsSplit(page, sessionId, projectDirectory);
-  return 'a board stays open beside both sessions connected to it, the split board line opens its board beside another session, the session row still reorders, and a shell row dropped on a session joins its split';
+  return 'a board stays open beside both sessions it was opened beside, the session row still reorders, and a shell row dropped on a session joins its split';
 }
 
 async function focusSessionOnBoard(page: Page, sessionId: string, boardTitle: string): Promise<void> {
@@ -2860,8 +2881,9 @@ async function focusSessionOnBoard(page: Page, sessionId: string, boardTitle: st
 async function verifyBoardOpenBesideBothSessions(page: Page, shared: { firstSessionId: string; secondSessionId: string; boardId: string; boardTitle: string }): Promise<void> {
   const { firstSessionId, secondSessionId, boardId, boardTitle } = shared;
   await controlReplyOf(page, 'whiteboard-connect', { boardId, sessionId: secondSessionId });
+  await showBoardInFocus(page, secondSessionId, boardTitle);
   await waitForSplitBoardTitle(page, secondSessionId, boardTitle);
-  assert.equal(await splitBoardTitleOf(page, firstSessionId), boardTitle, 'a second session connecting to the board leaves it open beside the first');
+  assert.equal(await splitBoardTitleOf(page, firstSessionId), boardTitle, 'opening the board beside a second session leaves it open beside the first');
   await focusSessionOnBoard(page, secondSessionId, boardTitle);
   await focusSessionOnBoard(page, firstSessionId, boardTitle);
   await focusSessionOnBoard(page, secondSessionId, boardTitle);
@@ -2908,42 +2930,56 @@ async function verifyShellJoinsSplit(page: Page, sessionId: string, projectDirec
 }
 
 async function splitBoardTitleOf(page: Page, sessionId: string): Promise<string | null> {
-  const splitTitle = page.locator(`.focus-rail .session-row[data-id="${sessionId}"][data-split] .session-row-split-member[data-member="board"] .session-row-split-member-title`);
-  if (await splitTitle.count() === 0) return null;
-  return splitTitle.textContent();
+  return page.evaluate(async (id) => {
+    const settingsUrl = '/state/collections/settings.ts';
+    const storeUrl = '/whiteboard/board-store.ts';
+    const settings = await import(settingsUrl) as { settingsPayloadSnapshot: () => { splitBoards?: { sessionId: string; boardId: string }[] } };
+    const store = await import(storeUrl) as { boardSummariesOf: () => readonly { id: string; title: string }[] };
+    const boardId = settings.settingsPayloadSnapshot().splitBoards?.find((pair) => pair.sessionId === id)?.boardId;
+    return store.boardSummariesOf().find((board) => board.id === boardId)?.title ?? null;
+  }, sessionId);
 }
 
 async function waitForSplitBoardTitle(page: Page, sessionId: string, boardTitle: string | null): Promise<void> {
-  await pollFor(`the rail split shows ${boardTitle ?? 'no board'}`, BOARD_TIMEOUT_MS, async () => (await splitBoardTitleOf(page, sessionId) === boardTitle ? true : null));
+  await pollFor(`the split beside the session shows ${boardTitle ?? 'no board'}`, BOARD_TIMEOUT_MS, async () => (await splitBoardTitleOf(page, sessionId) === boardTitle ? true : null));
 }
 
-async function verifyBoardRowsInRail(page: Page, panel: Locator, sessionId: string): Promise<void> {
-  const laterTitle = `Later plan ${sessionId.slice(0, 8)}`;
-  const secondTitle = `Second plan ${sessionId.slice(0, 8)}`;
-  assert.equal(await page.locator('.rail-boards-details').count(), 0, 'the rail has no separate Boards section');
-  const laterRow = page.locator('.focus-rail .session-row[data-board-id]', { hasText: laterTitle });
-  await laterRow.waitFor();
-  assert.equal(await laterRow.locator('.session-row-label').textContent(), 'BOARD', 'a board outside a split shows a BOARD row');
-  assert.equal(await laterRow.locator('.session-row-task').isHidden(), true, 'a board row with no connected session shows no session line');
-  assert.equal(await page.locator('.focus-rail .session-row[data-board-id]', { hasText: secondTitle }).count(), 0, 'a board in a split has no row of its own');
-  await laterRow.click();
-  await openBoardTitle(panel, laterTitle).waitFor();
+async function verifyProjectBoardToggle(page: Page, panel: Locator, sessionId: string, projectDirectory: string): Promise<void> {
+  const projectBoardTitle = `Second plan ${sessionId.slice(0, 8)}`;
+  const toggle = projectBoardToggle(page, projectDirectory);
+  const header = page.locator(`.focus-rail .session-group-header[data-path="${projectDirectory}"]`);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'a board that is not the project board leaves the toggle unpressed');
+  const headerBoxBefore = await header.boundingBox();
+  await toggle.click();
+  await waitForSplitBoardTitle(page, sessionId, projectBoardTitle);
+  await waitForBoardBesideSession(panel, projectBoardTitle);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await header.boundingBox(), headerBoxBefore, 'pressing the project board toggle does not move its header');
+  await page.locator('.pane-group[data-pane="board"] [data-action="hide-session-board"]').click();
+  await page.locator('#focus-pane-board').waitFor({ state: 'detached' });
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'Hide board unpresses the project board toggle');
+
+  const loneTitle = `Lone plan ${sessionId.slice(0, 8)}`;
+  const lone = await createLoneBoard(page, loneTitle);
+  await lone.toggle.click();
+  await openBoardTitle(panel, loneTitle).waitFor();
   await page.locator('#focus-pane-terminal').waitFor({ state: 'hidden' });
-  await verifyRailArrowsReachBoardRows(page, laterTitle);
-  await laterRow.and(page.locator('.focused')).waitFor();
-  const sessionRow = page.locator(`.focus-rail .session-row[data-id="${sessionId}"]`).first();
-  await sessionRow.locator('.session-row-glyph').click();
-  await page.locator('#focus-pane-terminal').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('.focus-rail .session-row[data-board-id].focused').count(), 0, 'picking a session leaves the board row');
-  await laterRow.dragTo(sessionRow);
-  await waitForSplitBoardTitle(page, sessionId, laterTitle);
-  await waitForBoardBesideSession(panel, laterTitle);
-  assert.equal(await page.locator('.pane-layout .pane-group[data-pane="board"]').count(), 1, 'dropping a board row on a session splits it');
-  await page.locator('.pane-group[data-pane="board"] > .pane-header').dragTo(sessionRow);
-  await waitForSplitBoardTitle(page, sessionId, null);
-  await page.locator('#focus-pane-board').waitFor({ state: 'hidden' });
-  await laterRow.waitFor({ state: 'detached' });
-  assert.equal(await sessionRow.locator(`.session-board-chip[aria-label="Open board ${laterTitle}"]`).count(), 1, 'the board dropped back shows once, as a link under the session it stays connected to, with no board row of its own');
+  assert.equal(await lone.toggle.getAttribute('aria-pressed'), 'true', 'a project with a board and no session opens its board alone');
+  await lone.toggle.click();
+  await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor({ state: 'visible' });
+  assert.equal(await lone.toggle.getAttribute('aria-pressed'), 'false', 'closing a lone board goes back to the session that was focused');
+
+  const boardsOfProject = () => page.evaluate(async (project) => {
+    const storeUrl = '/whiteboard/board-store.ts';
+    const store = await import(storeUrl) as { boardSummariesOf: () => readonly { id: string; project: string | null; isArchived: boolean }[] };
+    return store.boardSummariesOf().filter((board) => board.project === project && !board.isArchived).map((board) => board.id);
+  }, projectDirectory);
+  for (const boardId of await boardsOfProject()) await controlReplyOf(page, 'whiteboard-delete', { boardId });
+  await pollFor('the project has no board', BOARD_TIMEOUT_MS, async () => ((await boardsOfProject()).length === 0 ? true : null));
+  await toggle.click();
+  await waitForSplitBoardTitle(page, sessionId, path.basename(projectDirectory));
+  assert.equal((await boardsOfProject()).length, 1, 'the toggle of a project with no board creates one');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
 }
 
 async function verifyBoardSplitFollowsPicks(page: Page, panel: Locator, sessionId: string, shownBoardTitle: string): Promise<void> {
@@ -2961,13 +2997,12 @@ async function verifyBoardSplitFollowsPicks(page: Page, panel: Locator, sessionI
   await page.keyboard.press(SHOW_BOARD_CHANGE_KEY);
   await waitForBoardBesideSession(panel, secondTitle);
   await waitForSplitBoardTitle(page, sessionId, secondTitle);
-  await page.waitForFunction((id) => document.querySelector(`.focus-rail .session-row[data-id="${id}"]`)?.getAttribute('data-active-pane') === 'board', sessionId);
-  await page.locator('.focus-rail .session-row[data-board-id]', { hasText: unrelatedTitle }).dragTo(page.locator(`.focus-rail .session-row[data-id="${sessionId}"]`).first());
+  await page.waitForFunction(() => document.activeElement?.closest('#focus-pane-board') !== null);
+  await openBoardBesideSession(page, sessionId, unrelatedTitle);
   await waitForBoardBesideSession(panel, unrelatedTitle);
   await waitForSplitBoardTitle(page, sessionId, unrelatedTitle);
   const laterTitle = `Later plan ${sessionId.slice(0, 8)}`;
   await createBoardOverControl(page, laterTitle);
-  await page.locator('.focus-rail .session-row[data-board-id]', { hasText: laterTitle }).waitFor();
   assert.equal(await openBoardTitle(panel, unrelatedTitle).count(), 1, 'a board the operator picked stays open when the board list changes');
   await verifyShowBoardChangeKey(page, sessionId, unrelatedBoardId, unrelatedTitle);
   await verifyGoToCardKeepsZoom(page, sessionId, unrelatedBoardId);
@@ -3039,20 +3074,6 @@ async function applyHarnessAgentChange(page: Page, sessionId: string, boardId: s
     const { applyAgentChange } = await import(tileStoreUrl);
     applyAgentChange({ type: 'whiteboard-agent-change', boardId: changedBoardId, version: 1, at: Date.now(), change: { author: { id: authorId, name: 'Claude' }, boxes: [{ id: 'changed-card', title: 'Changed card', rect: { x: 0, y: 0, width: 200, height: 100 } }] } });
   }, { authorId: sessionId, changedBoardId: boardId });
-}
-
-async function verifyRailArrowsReachBoardRows(page: Page, boardTitle: string): Promise<void> {
-  const boardRow = page.locator('.focus-rail button.session-row[data-board-id]', { hasText: boardTitle });
-  const boardId = await boardRow.getAttribute('data-board-id');
-  await page.locator('.focus-rail button.session-row[data-id]').first().focus();
-  const railRowCount = await page.locator('.focus-rail button.session-row').count();
-  const reachedBoardIds: string[] = [];
-  for (let press = 0; press < railRowCount; press += 1) {
-    await page.keyboard.press('ArrowDown');
-    const focusedBoardId = await page.evaluate(() => document.activeElement instanceof HTMLElement ? document.activeElement.dataset.boardId ?? null : null);
-    if (focusedBoardId) reachedBoardIds.push(focusedBoardId);
-  }
-  assert.ok(boardId && reachedBoardIds.includes(boardId), 'rail arrows reach board rows under their project');
 }
 
 async function verifyBoardToolsInBoardPane(panel: Locator, boardTitle: string): Promise<void> {
@@ -3233,11 +3254,9 @@ async function panToAtGrid(open: OpenBoard, placedBoxes: readonly PlacedBox[], c
 }
 
 async function verifyMoveOnLargeBoard(page: Page): Promise<void> {
-  const boardId = await createBoardOverControl(page, LARGE_MOVE_BOARD_TITLE);
+  const { boardId, toggle } = await createLoneBoard(page, LARGE_MOVE_BOARD_TITLE);
   for (const ops of scaleBoardPuts(LARGE_MOVE_BOARD_ELEMENTS)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
-  const boardRow = page.locator(`.focus-rail .session-row[data-board-id="${boardId}"]`);
-  await boardRow.waitFor({ state: 'visible' });
-  await boardRow.click();
+  await toggle.click();
   const panel = page.locator('#focus-center');
   await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor();
   const open: OpenBoard = { page, panel, boardId };

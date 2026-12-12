@@ -20,10 +20,10 @@ import { getRailFoldedProjectKeys, getRailWidth, isRailCollapsed, isRailStatusKe
 import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
-import type { ProjectBoards, SplitBoardBySession } from './roster-groups-core.ts';
-import { boardsOffSessionIdsOf, closeSplit, connectionKeysOf, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitNewConnections, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, visibleOrder } from './roster-groups-core.ts';
+import type { SplitBoardBySession } from './roster-groups-core.ts';
+import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
 import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
-import type { FocusRailGroup } from './focus-rail-core.ts';
+import type { FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
@@ -39,12 +39,14 @@ import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
 import type { SessionRowSource, SessionRowSplit, SessionRowView } from '../SessionRow.tsx';
+import { reportHeaderError } from '../action-status.ts';
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { onSettingsPayloadChanged, patchSettingsPayload, settingsPayloadSnapshot } from '../state/collections/settings.ts';
+import { WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
-import { beginPendingBoardDelete, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest, undoPendingBoardDelete } from '../whiteboard/board-store.ts';
+import { boardIdOfProject, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, createBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, projectsWithActiveBoard, requestBoardFocus, takeOpenBoardRequest } from '../whiteboard/board-store.ts';
 import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
 import type { PaneLayout } from './PaneLayout.tsx';
@@ -59,13 +61,11 @@ type BoardsViewModule = typeof import('../whiteboard/boards-view.ts');
 
 const projectPathOf = (row: RosterRow) => row.ui.path;
 
-const BOARD_ROW_MIME = 'application/x-glimmervoid-board-row';
 const SESSION_ROW_MIME = 'application/x-glimmervoid-session-row';
 
 interface PlacedRailGroup {
   header: ReturnType<typeof rosterGroupHeaderModel>;
   sessionNodes: SessionRowView[];
-  boardNodes: { active: SessionRowView[]; archived: SessionRowView[] };
 }
 
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -87,8 +87,6 @@ let shownPanesKey: string | null = null;
 let centeredBoardId: string | null = null;
 let splitBoardBySession: SplitBoardBySession = {};
 let splitShellBySession: SplitBoardBySession = {};
-let boardsOffSessionIds: ReadonlySet<string> = new Set();
-let knownConnectionKeys: ReadonlySet<string> | null = null;
 let activePane: Pane = 'terminal';
 let placedRailGroups: PlacedRailGroup[] = [];
 let pressedPane: Pane = 'terminal';
@@ -113,7 +111,7 @@ let rosterRowById = new Map<string, RosterRow>();
 let rosterGroupKeyBySessionId = new Map<string, string>();
 
 const foldedProjectKeys = new Set(getRailFoldedProjectKeys());
-function railVisibleIds() { return visibleOrder(rosterModel().sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, getFocusedSessionId()); }
+function railVisibleIds() { return visibleOrder(sessionRosterOf(sessionRosterInputs()).sessionGroups, railCollapsed.peek() ? new Set<string>() : foldedProjectKeys, getFocusedSessionId()); }
 
 const FOLD_MOTION_MS = 300;
 let foldMotionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -145,27 +143,34 @@ function isRailBoard(board: BoardSummary) {
   return !isBoardDeleting(board.id);
 }
 
-export function rosterModel() {
-  return rosterGroupsOf({
+function sessionRosterInputs() {
+  return {
     rowsInSavedOrder: sessionsWithAttachedShells(),
     projectOf: projectPathOf,
     namedGroupOf: raceGroupOf,
-    boards: boardSummariesOf().filter(isRailBoard),
     boardSplits: currentLiveSplits(),
     shellSplits: currentShellSplits(),
-  });
+  };
+}
+
+export function rosterModel() {
+  return rosterGroupsOf({ ...sessionRosterInputs(), boards: boardSummariesOf().filter(isRailBoard) });
 }
 
 export type RosterSplits = Pick<ReturnType<typeof rosterModel>, 'boardSplits' | 'shellSplits'>;
 
+function shellMemberOf(id: string, shellSplits: SplitBoardBySession): SessionRowSplit['shell'] {
+  const shellId = shellSplits[id] ?? null;
+  const shellUi = shellId ? sessionUIs.get(shellId) : undefined;
+  return shellId && shellUi ? { id: shellId, title: sessionName(shellUi) } : null;
+}
+
 export function splitMembersOf(id: string, splits: RosterSplits, boardTitleById: ReadonlyMap<string, string>): Pick<SessionRowSplit, 'board' | 'shell'> {
   const boardId = splits.boardSplits[id] ?? null;
   const boardTitle = boardId ? boardTitleById.get(boardId) ?? null : null;
-  const shellId = splits.shellSplits[id] ?? null;
-  const shellUi = shellId ? sessionUIs.get(shellId) : undefined;
   return {
     board: boardId && boardTitle !== null ? { id: boardId, title: boardTitle } : null,
-    shell: shellId && shellUi ? { id: shellId, title: sessionName(shellUi) } : null,
+    shell: shellMemberOf(id, splits.shellSplits),
   };
 }
 
@@ -174,38 +179,33 @@ function unsplitAfterViewOf(sessionNodes: readonly SessionRowView[]): SessionRow
 }
 
 function publishRail() {
-  railGroups.update(placedRailGroups.map(({ header, sessionNodes, boardNodes }) => ({
+  railGroups.update(placedRailGroups.map(({ header, sessionNodes }) => ({
     ...header,
-    items: railItemsOf(sessionNodes, boardNodes.active, boardNodes.archived.length > 0, unsplitAfterViewOf(sessionNodes)),
-    archivedNodes: boardNodes.archived,
+    items: railItemsOf(sessionNodes, unsplitAfterViewOf(sessionNodes)),
   })));
   flush();
 }
 
 function repaintRailSplits() {
-  const boardTitleById = boardTitlesById();
-  const splits = { boardSplits: currentLiveSplits(), shellSplits: currentShellSplits() };
-  placedRailGroups = placedRailGroups.map((group) => ({ ...group, sessionNodes: group.sessionNodes.map((view) => withFreshSplit(view, splits, boardTitleById)) }));
+  const shellSplits = currentShellSplits();
+  placedRailGroups = placedRailGroups.map((group) => ({ ...group, sessionNodes: group.sessionNodes.map((view) => withFreshSplit(view, shellSplits)) }));
   publishRail();
 }
 
-function withFreshSplit(view: SessionRowView, splits: RosterSplits, boardTitleById: ReadonlyMap<string, string>): SessionRowView {
+function withFreshSplit(view: SessionRowView, shellSplits: SplitBoardBySession): SessionRowView {
   if (view.variant !== 'session') return view;
-  return { ...view, split: railSplitOf(view.source.sessionId, splits, boardTitleById) };
+  return { ...view, split: railSplitOf(view.source.sessionId, shellSplits) };
 }
 
 function pressRailRow(view: SessionRowView, event: MouseEvent) {
-  if (view.variant === 'board') centerBoard(view.boardId);
   if (view.variant === 'session') onPillPick(view.source.sessionId, memberPaneOf(event.target));
 }
 
 function removeRailRow(view: SessionRowView) {
-  if (view.variant === 'board') beginPendingBoardDelete(view.boardId);
   if (view.variant === 'session') requestSessionRemoval(view.source.sessionId);
 }
 
 function undoRailRowRemoval(view: SessionRowView) {
-  if (view.variant === 'board') undoPendingBoardDelete(view.boardId);
   if (view.variant === 'session') undoPendingClose(view.source.sessionId);
 }
 
@@ -233,6 +233,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
     isStatusKeyInitiallyOpen: isRailStatusKeyOpen(),
     events: {
       onAdd: quickAddSession,
+      onToggleBoard: (group) => void toggleProjectBoard(group),
       onStatusKeyToggle: setRailStatusKeyOpen,
       onToggleCollapsed: toggleRailCollapsed,
       onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
@@ -268,7 +269,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   registerSessionPages();
   pageButtons = createSessionPageButtons({ style: 'header' });
   paneLayout.windowOf('terminal').trailSlot.append(pageButtons.element);
-  mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: hideFocusedBoard });
+  mountBoardPaneControls(paneLayout.windowOf('board').leadSlot, areBoardPaneControlsShown.read, { onHide: minimizeFocusedBoard });
   syncDisplayDocEditor = mountDisplayPane(paneLayout.windowOf('display'), displayedSessionId.read, { onClose: closeFocusedDisplay }).syncDocEditor;
   mountFocusCenter(mountedCenter, paneLayout.element, centerFacts.read, (empty) => { emptyEl = empty; });
   subscribeRaces(() => {
@@ -282,13 +283,7 @@ export function mountFocusView({ railHost, center, resizer }: { railHost: HTMLEl
   });
 }
 
-function noteBoardConnections() {
-  const summaries = boardSummariesOf();
-  const splitsOfExistingBoards = splitsOfBoards(splitBoardBySession, summaries);
-  saveSplits(knownConnectionKeys ? splitNewConnections(splitsOfExistingBoards, summaries, knownConnectionKeys, isLiveSession, isBoardsOff) : splitsOfExistingBoards);
-  knownConnectionKeys = connectionKeysOf(summaries);
-}
-onBoardListChanged(noteBoardConnections);
+onBoardListChanged(() => saveSplits(splitsOfBoards(splitBoardBySession, boardSummariesOf())));
 
 function isLiveSession(sessionId: string) {
   return sessionUIs.has(sessionId);
@@ -330,7 +325,6 @@ function readSavedSplits() {
   if (Object.keys(settings).length === 0) return;
   splitBoardBySession = splitsOfSavedBoardPairs(settings.splitBoards);
   splitShellBySession = splitsOfSavedShellPairs(settings.splitShells);
-  boardsOffSessionIds = boardsOffSessionIdsOf(settings.boardsOffSessions);
   if (localSplitsBeingSaved) return;
   const localSplits = splitsSavedInThisBrowser();
   const boardsToCarry = isEmptySplits(splitBoardBySession) ? localSplits.boards : {};
@@ -514,26 +508,53 @@ function splitSessionWithBoard(sessionId: string, boardId: string) {
   focusSession(sessionId);
 }
 
-function isBoardsOff(sessionId: string) {
-  return boardsOffSessionIds.has(sessionId);
-}
-
-function saveBoardsOff(nextBoardsOffSessionIds: ReadonlySet<string>) {
-  boardsOffSessionIds = nextBoardsOffSessionIds;
-  void updateSettingsAction({ settings: { boardsOffSessions: [...nextBoardsOffSessionIds] } });
-}
-
-function hideFocusedBoard() {
-  const sessionId = getFocusedSessionId();
-  if (!sessionId) return;
-  if (!isBoardsOff(sessionId)) saveBoardsOff(new Set([...boardsOffSessionIds, sessionId]));
-  minimizeFocusedBoard();
-}
-
 function openOperatorSplit(sessionId: string, boardId: string) {
-  if (isBoardsOff(sessionId)) saveBoardsOff(new Set([...boardsOffSessionIds].filter((id) => id !== sessionId)));
   connectSessionToBoard(boardId, sessionId).then(reportBoardAttachmentRefusal);
   saveSplits(openBoardSplit(splitBoardBySession, sessionId, boardId));
+}
+
+function openBoardIdNow(): string | null {
+  return centeredBoardId ?? splitBoardIdOf(getFocusedSessionId());
+}
+
+async function toggleProjectBoard({ projectPath, label }: RosterGroupHeaderModel) {
+  if (projectPath === null) return;
+  const boardId = boardIdOfProject(projectPath);
+  if (boardId !== null && boardId === openBoardIdNow()) {
+    closeOpenBoard();
+    return;
+  }
+  if (boardId !== null) {
+    openProjectBoard(boardId, projectPath);
+    return;
+  }
+  const created = await createBoard(label.slice(0, WHITEBOARD_LIMITS.title), projectPath);
+  if (!created.ok) {
+    reportHeaderError({ source: 'Project board', message: created.error });
+    return;
+  }
+  openProjectBoard(created.boardId, projectPath);
+}
+
+function openProjectBoard(boardId: string, projectPath: string) {
+  if (!active) return;
+  const focusedId = getFocusedSessionId();
+  if (!focusedId || sessionUIs.get(focusedId)?.path !== projectPath) {
+    centerBoard(boardId);
+    return;
+  }
+  openOperatorSplit(focusedId, boardId);
+  refreshFocusRoster();
+}
+
+function closeOpenBoard() {
+  if (centeredBoardId === null) {
+    minimizeFocusedBoard();
+    return;
+  }
+  centeredBoardId = null;
+  refreshFocusRoster();
+  restoreFocusedSession();
 }
 
 function closeOperatorSplit(sessionId: string) {
@@ -607,8 +628,8 @@ function onRailKeyDown(e: KeyboardEvent) {
 
 function railRowsInOrder() {
   if (!railEl) return [];
-  const hiddenRowSelector = railCollapsed.peek() ? 'details:not([open])' : 'details:not([open]), .focus-rail-list[data-folded="true"] > :not([data-viewed="true"], .focus-board-archive), .focus-rail-list[data-folded="true"] .focus-board-archive-list > :not([data-viewed="true"])';
-  return [...railEl.querySelectorAll<HTMLElement>('button.session-row[data-id], button.session-row[data-board-id]')].filter((row) => !row.closest(hiddenRowSelector));
+  const rows = [...railEl.querySelectorAll<HTMLElement>('button.session-row[data-id]')];
+  return railCollapsed.peek() ? rows : rows.filter((row) => !row.closest('.focus-rail-list[data-folded="true"] > :not([data-viewed="true"])'));
 }
 
 function sessionsWithAttachedShells() {
@@ -627,12 +648,10 @@ export function forgetSessionInSavedOrder(sessionId: string) {
   if (Object.keys(settingsPayloadSnapshot()).length === 0) return;
   splitBoardBySession = splitsWithoutSession(splitBoardBySession, sessionId);
   splitShellBySession = splitsWithoutSession(splitShellBySession, sessionId);
-  boardsOffSessionIds = new Set([...boardsOffSessionIds].filter((id) => id !== sessionId));
   patchSettingsPayload({
     sessionOrder: savedSessionOrder().filter((id) => id !== sessionId),
     splitBoards: savedBoardPairsOf(splitBoardBySession),
     splitShells: savedShellPairsOf(splitShellBySession),
-    boardsOffSessions: [...boardsOffSessionIds],
   });
 }
 
@@ -657,7 +676,7 @@ function rowPartsOf(target: EventTarget | null) {
   const item = target.closest<HTMLElement>('.session-row-item');
   const row = item?.querySelector<HTMLElement>(':scope > .session-row');
   if (!item || !row) return null;
-  return { item, row, isInRow: row.contains(target), sessionId: row.dataset.id ?? null, boardId: row.dataset.boardId ?? null };
+  return { item, row, isInRow: row.contains(target), sessionId: row.dataset.id ?? null };
 }
 
 function tetherRowOf(target: EventTarget | null, relatedTarget: EventTarget | null, isEntering: boolean) {
@@ -665,15 +684,6 @@ function tetherRowOf(target: EventTarget | null, relatedTarget: EventTarget | nu
   if (!railHeadEl || !parts?.isInRow || !parts.sessionId) return;
   if (relatedTarget instanceof Node && parts.row.contains(relatedTarget)) return;
   tetherAttentionTile(railHeadEl, isEntering ? parts.sessionId : null);
-}
-
-function startBoardRowDrag(event: DragEvent, boardId: string) {
-  event.dataTransfer?.setData(BOARD_ROW_MIME, boardId);
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'link';
-}
-
-function isBoardRowDrag(event: DragEvent) {
-  return event.dataTransfer?.types.includes(BOARD_ROW_MIME) === true;
 }
 
 function isShellAttachDrag(event: DragEvent, hostId: string | null) {
@@ -731,13 +741,7 @@ function markSessionDrop(targetId: string, side: 'before' | 'after') {
 function onRowDragStart(event: DragEvent) {
   const parts = rowPartsOf(event.target);
   if (!parts?.isInRow) return;
-  if (parts.boardId) startBoardRowDrag(event, parts.boardId);
   if (!parts.sessionId) return;
-  const splitBoardId = pressedPane === 'board' ? splitBoardIdOf(parts.sessionId) : null;
-  if (splitBoardId) {
-    startBoardRowDrag(event, splitBoardId);
-    return;
-  }
   const draggedId = (pressedPane === 'shell' ? splitShellIdOf(parts.sessionId) : null) ?? parts.sessionId;
   draggedSessionId = draggedId;
   event.dataTransfer?.setData(SESSION_ROW_MIME, draggedId);
@@ -751,7 +755,6 @@ function onRowDragEnd() {
 
 function rowDropOf(event: DragEvent, sessionId: string) {
   return decideRowDrop({
-    isBoardDrag: isBoardRowDrag(event),
     draggedSessionId: isSessionRowDrag(event) ? draggedSessionId : null,
     canAttachShell: isShellAttachDrag(event, sessionId),
     canReorder: canDropSessionOn(sessionId),
@@ -786,13 +789,8 @@ function onRowDrop(event: DragEvent) {
   item.removeAttribute('data-split-drop');
   clearSessionDropMarker();
   const drop = rowDropOf(event, sessionId);
-  const boardId = event.dataTransfer?.getData(BOARD_ROW_MIME);
-  if (drop.kind === 'none' || (drop.kind === 'split-board' && !boardId)) return;
+  if (drop.kind === 'none') return;
   event.preventDefault();
-  if (drop.kind === 'split-board' && boardId) {
-    splitSessionWithBoard(sessionId, boardId);
-    return;
-  }
   const droppedId = draggedSessionId;
   draggedSessionId = null;
   if (drop.kind === 'attach-shell') splitSessionWithShell(sessionId, drop.shellId);
@@ -839,14 +837,9 @@ function centerOpenedSession(ui: SessionUi, id: string) {
   focusSessionInputAfterSettle(ui, id);
 }
 
-function boardTitlesById() {
-  return new Map(boardSummariesOf().map((board) => [board.id, board.title]));
-}
-
-function railSplitOf(id: string, splits: RosterSplits, boardTitleById: ReadonlyMap<string, string>): SessionRowSplit {
-  const members = splitMembersOf(id, splits, boardTitleById);
-  const isSplit = members.board !== null || members.shell !== null;
-  return { ...members, activePane: id === getFocusedSessionId() && isSplit ? activePane : null };
+function railSplitOf(id: string, shellSplits: SplitBoardBySession): SessionRowSplit {
+  const shell = shellMemberOf(id, shellSplits);
+  return { board: null, shell, activePane: id === getFocusedSessionId() && shell !== null ? activePane : null };
 }
 
 function rowSourceOf({ id, ui, state, name }: RosterRow, attentionPosition: number | null): SessionRowSource {
@@ -879,12 +872,11 @@ const paintedAttentionPositionById = new Map<string, number | null>();
 export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   if (!active) return;
   if (!railEl) return;
-  const roster = rosterModel();
+  const roster = sessionRosterOf(sessionRosterInputs());
   rosterRowById = new Map(roster.order.map((row) => [row.id, row]));
   rosterGroupKeyBySessionId = roster.groupKeyBySessionId;
   const boardSummaries = boardSummariesOf();
   if (centeredBoardId && !boardSummaries.some((summary) => summary.id === centeredBoardId)) centeredBoardId = null;
-  const boardTitleById = new Map(boardSummaries.map((board) => [board.id, board.title]));
   const seen = new Set<string>();
   const attentionRows = sessionsWithAttachedShells();
   const attentionTiles = orderAttentionLine(attentionRows, getFocusedSessionId());
@@ -900,14 +892,17 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     const source = isPaintNeeded || !previousSource ? rowSourceOf(row, attentionPosition) : previousSource;
     rowSourceById.set(id, source);
     paintedAttentionPositionById.set(id, attentionPosition);
-    return { variant: 'session', key: `session:${id}`, source, isFocused: id === focusedSessionId, rail: { isViewed: id === focusedSessionId }, split: railSplitOf(id, roster, boardTitleById) };
+    return { variant: 'session', key: `session:${id}`, source, isFocused: id === focusedSessionId, rail: { isViewed: id === focusedSessionId }, split: railSplitOf(id, roster.shellSplits) };
   });
 
-  placedRailGroups = roster.groups.groups.map((group) => ({
-    header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0 }),
-    sessionNodes: paintRows(group.rows),
-    boardNodes: boardNodesOf(roster.boardsOfProject.get(group.key)),
-  }));
+  const openBoardId = openBoardIdNow();
+  placedRailGroups = withBoardProjects(roster.sessionGroups, projectsWithActiveBoard()).groups.map((group) => {
+    const boardId = group.projectPath === null ? null : boardIdOfProject(group.projectPath);
+    return {
+      header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0, isBoardOpen: boardId !== null && boardId === openBoardId }),
+      sessionNodes: paintRows(group.rows),
+    };
+  });
   for (const id of rowSourceById.keys()) {
     if (seen.has(id)) continue;
     rowSourceById.delete(id);
@@ -960,17 +955,6 @@ function connectedSessionNameOf(board: BoardSummary) {
 
 export function boardRowOf(board: BoardSummary, isViewed: boolean): SessionRowView {
   return { variant: 'board', key: `board:${board.id}`, boardId: board.id, title: board.title, connectedSessionName: connectedSessionNameOf(board), deleteStartedAt: pendingBoardDeleteStartedAt(board.id), isFocused: isViewed, isViewed };
-}
-
-function boardRowViewOf(board: BoardSummary): SessionRowView {
-  return boardRowOf(board, board.id === centeredBoardId);
-}
-
-function boardNodesOf(projectBoards: ProjectBoards<BoardSummary> | undefined) {
-  return {
-    active: projectBoards?.active.map(boardRowViewOf) ?? [],
-    archived: projectBoards?.archived.map(boardRowViewOf) ?? [],
-  };
 }
 
 function centerBoard(boardId: string) {

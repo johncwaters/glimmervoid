@@ -1,7 +1,7 @@
 import { For, Match, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { RailItem, FocusRailGroup } from './focus-rail-core.ts';
-import { ARCHIVED_BOARDS_ITEM, UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
+import type { RailItem, FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
+import { UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
 import { mountIsland } from '../ui/island.ts';
 import { PaneToggleButton } from '../ui/PaneToggleButton.tsx';
 import { RosterGroupHeader } from './RosterGroupHeader.tsx';
@@ -10,6 +10,7 @@ import type { SessionRowView } from '../SessionRow.tsx';
 
 interface FocusRailEvents {
   onAdd: (path: string | undefined, label: string | undefined) => void;
+  onToggleBoard: (group: RosterGroupHeaderModel) => void;
   onStatusKeyToggle: (isOpen: boolean) => void;
   onToggleCollapsed: () => void;
   onMouseDown: (event: MouseEvent) => void;
@@ -86,14 +87,6 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
       <Match when={item() === UNSPLIT_SLOT_ITEM}>
         <div class="rail-unsplit-slot" data-over={props.isUnsplitOver ? '' : undefined}>Drop here to unsplit</div>
       </Match>
-      <Match when={item() === ARCHIVED_BOARDS_ITEM}>
-        <details class="focus-board-archive" data-board-node={`archive:${group().key}`}>
-          <summary class="focus-board-archive-summary">Archived</summary>
-          <div class="focus-board-archive-list">
-            <For each={group().archivedNodes} keyed={(view) => view.key}>{(view) => railRow(view, () => group().label)}</For>
-          </div>
-        </details>
-      </Match>
     </Switch>
   );
   return (
@@ -121,7 +114,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
       <For each={props.groups} keyed={(group) => group.key}>
         {(group) => (
           <>
-            <RosterGroupHeader group={group()} onAdd={props.events.onAdd} canFold />
+            <RosterGroupHeader group={group()} onAdd={props.events.onAdd} onToggleBoard={props.events.onToggleBoard} canFold />
             <div
               class="focus-rail-list"
               role="listbox"

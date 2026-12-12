@@ -140,7 +140,10 @@ async function boardOf(sessionId: string, boardId: string) {
 const plannerBoardIds: string[] = [];
 
 async function newBoard(title: string): Promise<string> {
-  for (const earlierBoardId of plannerBoardIds.splice(0)) await whiteboard(PLANNER_ID, { sub: 'disconnect', board: earlierBoardId });
+  for (const earlierBoardId of plannerBoardIds.splice(0)) {
+    await whiteboard(PLANNER_ID, { sub: 'disconnect', board: earlierBoardId });
+    await whiteboard(PLANNER_ID, { sub: 'delete', board: earlierBoardId });
+  }
   const created = await whiteboard(PLANNER_ID, { sub: 'new', title });
   assert.equal(created.status, 200);
   const board = created.body.board as { id: string };
@@ -1059,6 +1062,8 @@ test('a board linked to a folder in its worktree writes board.jsonl and its medi
   const intoGit = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'board', link: 'sub/.GIT/boards' }] });
   assert.match(String(intoGit.body.error), /leads into \.git/);
   await put([{ op: 'board', link: 'boards/plan' }]);
+  plannerBoardIds.splice(plannerBoardIds.indexOf(boardId), 1);
+  await whiteboard(PLANNER_ID, { sub: 'disconnect', board: boardId });
   const otherBoardId = await newBoard('Second board on the folder');
   for (const sameFolder of ['boards/./plan/', 'Boards/Plan']) {
     const sharedFolder = await whiteboard(PLANNER_ID, { sub: 'put', board: otherBoardId, ops: [{ op: 'board', link: sameFolder }] });
@@ -1468,9 +1473,10 @@ test('a box placed near another stays where it was drawn when that box moves, an
 
 test('the operator connects and disconnects a session from the dashboard, and a removed session leaves every board and keeps the boards only it was on', async () => {
   const boardId = await newBoard('operator links');
-  const leaverOnlyBoardId = await newBoard('leaver only');
-  const plannerLeft = await whiteboard(PLANNER_ID, { sub: 'disconnect', board: leaverOnlyBoardId });
-  assert.equal(plannerLeft.status, 200);
+  const leaverCreated = await whiteboard(LEAVER_ID, { sub: 'new', title: 'leaver only' });
+  assert.equal(leaverCreated.status, 200);
+  const leaverOnlyBoardId = (leaverCreated.body.board as { id: string }).id;
+  await whiteboard(LEAVER_ID, { sub: 'disconnect', board: leaverOnlyBoardId });
   const client = await dashboardClient(boundPort(running().server));
   const control = await openRecordingSocket<{ type: string; requestId?: string; ok?: boolean; error?: string; summary?: { connectedSessionIds: string[] }; boards?: { id: string; connectedSessionIds: string[] }[] }>(client);
   try {
@@ -1530,7 +1536,7 @@ test('the operator connects and disconnects a session from the dashboard, and a 
     await waitForMessage(control.received, (frame) => control.received.indexOf(frame) >= framesBeforeRemoval && frame.type === 'whiteboards-snapshot'
       && frame.boards?.some((board) => board.id === boardId && !board.connectedSessionIds.includes(LEAVER_ID)) === true
       && frame.boards.some((board) => board.id === leaverOnlyBoardId && board.connectedSessionIds.length === 0), 'the snapshot without the removed session, still holding the board only it was on');
-    const listed = await whiteboard(PLANNER_ID, { sub: 'list' });
+    const listed = await whiteboard(PLANNER_ID, { sub: 'list', all: true });
     assert.deepEqual((listed.body.boards as { id: string; connectedSessionIds: string[] }[]).filter((board) => board.id === leaverOnlyBoardId).map((board) => board.connectedSessionIds), [[]]);
     assert.equal((await boardOf(PLANNER_ID, leaverOnlyBoardId)).board.version, 0);
   } finally {
@@ -2201,7 +2207,7 @@ test('a board saved with units, panels, columns, lanes and retired fields loads 
   assert.equal(/"kind":"(unit|panel)"|"columns"|"lanes"|"column"|"lane"|"outputs"|"fromOutput"|"back"|"loop"|"linkedBoardId"|"numbered"/.test(JSON.stringify(storedPlanned)), false);
 });
 
-test('sessions of a project share one board, each in an area of its own, even when they first show at once, and a session that disconnects makes its own', async () => {
+test('sessions of a project share one board, each in an area of its own, even when they first show at once, and a session that disconnects rejoins it', async () => {
   const { default: sharp } = await import('sharp');
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-board-'));
   const project = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-shared-'));
@@ -2250,9 +2256,28 @@ test('sessions of a project share one board, each in an area of its own, even wh
 
   assert.equal((await wiring.handleAgent(third, { sub: 'delete', board: sharedId })).status, 409, 'a session on a shared board cannot delete the work of the others');
   await wiring.handleAgent(third, { sub: 'disconnect', board: sharedId });
-  const own = await wiring.handleAgent(third, { sub: 'new', title: 'third alone' });
-  assert.notEqual((own.body as { board: { id: string } }).board.id, sharedId);
-  assert.equal(await showFrom(callerOf('area-fifth'), 'fifth.png'), sharedId, 'a newer board of one session does not draw the next session off the board in use');
+  const rejoined = await wiring.handleAgent(third, { sub: 'new', title: 'third alone' });
+  assert.equal((rejoined.body as { board: { id: string } }).board.id, sharedId, 'disconnecting and creating a new board still rejoins the project board');
+  assert.equal(await showFrom(callerOf('area-fifth'), 'fifth.png'), sharedId);
+});
+
+test('a project keeps one board through idle months and boards filed at once, and the dashboard opens the one agents join', async () => {
+  const project = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-one-board-'));
+  const callerOf = (id: string) => ({ id, name: id, project, cwd: project });
+  let nowMs = Date.now();
+  const idle = openWhiteboardWiring({ boardsRoot: fs.mkdtempSync(path.join(fixture.tmpDir, 'idle-board-')), now: () => nowMs });
+  const operatorBoardId = (await idle.handleOperator.create('Plan', project)).summary?.id;
+  nowMs += 31 * 24 * 60 * 60 * 1000;
+  const joined = await idle.handleAgent(callerOf('after-idle'), { sub: 'new', title: 'Another' });
+  assert.equal((joined.body as { board: { id: string } }).board.id, operatorBoardId);
+  assert.deepEqual(idle.snapshotMessage().projectBoardIds, [operatorBoardId]);
+
+  const unfiled = openWhiteboardWiring({ boardsRoot: fs.mkdtempSync(path.join(fixture.tmpDir, 'unfiled-boards-')) });
+  await unfiled.handleOperator.create('One');
+  await unfiled.handleOperator.create('Two');
+  const unfiledIds = unfiled.snapshotMessage().boards.map((board) => board.id);
+  await Promise.all(unfiledIds.map((board, index) => unfiled.handleAgent(callerOf(`filer-${index}`), { sub: 'connect', board })));
+  assert.equal(unfiled.snapshotMessage().boards.filter((board) => board.project === project).length, 1);
 });
 
 test('a file card is not shown again in place over an operator edit the change log cap dropped', async () => {

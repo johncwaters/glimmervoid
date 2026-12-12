@@ -118,6 +118,7 @@ function generateBoardRecord(options: GeneratedBoardOptions): BoardRecord {
     elements: generateElements(options),
     createdAt: options.createdAt,
     updatedAt: options.createdAt,
+    archivedAt: null,
   };
   return { board, log: [], cursorBySessionId: {}, createdBy: null };
 }

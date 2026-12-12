@@ -8,28 +8,26 @@ export interface RosterGroupHeaderModel {
   sessionCount: number;
   isFolded: boolean;
   hasWaitingSession: boolean;
+  isBoardOpen: boolean;
 }
 
-export const ARCHIVED_BOARDS_ITEM = 'archived-boards';
 export const UNSPLIT_SLOT_ITEM = 'unsplit-slot';
 
-export type RailItem<RowNode> = RowNode | typeof ARCHIVED_BOARDS_ITEM | typeof UNSPLIT_SLOT_ITEM;
+export type RailItem<RowNode> = RowNode | typeof UNSPLIT_SLOT_ITEM;
 
 export interface FocusRailGroup<RowNode> extends RosterGroupHeaderModel {
   items: readonly RailItem<RowNode>[];
-  archivedNodes: readonly RowNode[];
 }
 
 export type DropSide = 'before' | 'after';
 
 type RowDrop =
   | { kind: 'attach-shell'; shellId: string }
-  | { kind: 'split-board' }
   | { kind: 'reorder' }
   | { kind: 'none' };
 
 const GROUP_HEADER_SELECTOR = '.session-group-header';
-const ADD_SESSION_SELECTOR = '[data-action="add-group-session"]';
+const GROUP_ACTION_SELECTOR = ':is([data-action="add-group-session"], [data-action="toggle-group-board"])';
 
 interface ClosestTarget {
   closest: (selector: string) => { dataset?: { key?: string } } | null;
@@ -40,13 +38,13 @@ function canFindClosest(target: unknown): target is ClosestTarget {
 }
 
 export function foldPressedGroupKey(target: unknown): string | null {
-  if (!canFindClosest(target) || target.closest(ADD_SESSION_SELECTOR)) return null;
+  if (!canFindClosest(target) || target.closest(GROUP_ACTION_SELECTOR)) return null;
   const header = target.closest(GROUP_HEADER_SELECTOR);
   return header?.dataset?.key || null;
 }
 
-export function rosterGroupHeaderModel(group: RosterGroup<unknown>, { isFolded = false, hasWaitingSession = false }: { isFolded?: boolean; hasWaitingSession?: boolean } = {}): RosterGroupHeaderModel {
-  return { key: group.key, label: group.label, projectPath: group.projectPath, sessionCount: group.rows.length, isFolded, hasWaitingSession };
+export function rosterGroupHeaderModel(group: RosterGroup<unknown>, { isFolded = false, hasWaitingSession = false, isBoardOpen = false }: Partial<Pick<RosterGroupHeaderModel, 'isFolded' | 'hasWaitingSession' | 'isBoardOpen'>> = {}): RosterGroupHeaderModel {
+  return { key: group.key, label: group.label, projectPath: group.projectPath, sessionCount: group.rows.length, isFolded, hasWaitingSession, isBoardOpen };
 }
 
 export function groupHeaderAttributes(group: RosterGroupHeaderModel) {
@@ -60,12 +58,12 @@ export function groupHeaderAttributes(group: RosterGroupHeaderModel) {
     count: String(group.sessionCount),
     isCountHidden: group.sessionCount === 0,
     isAddHidden: group.projectPath === null,
+    isBoardToggleHidden: group.projectPath === null,
   };
 }
 
-export function railItemsOf<RowNode>(sessionNodes: readonly RowNode[], activeBoardNodes: readonly RowNode[], hasArchivedBoards: boolean, unsplitAfter: RowNode | null): RailItem<RowNode>[] {
-  const rowItems = sessionNodes.flatMap((node): RailItem<RowNode>[] => (node === unsplitAfter ? [node, UNSPLIT_SLOT_ITEM] : [node]));
-  return [...rowItems, ...activeBoardNodes, ...(hasArchivedBoards ? [ARCHIVED_BOARDS_ITEM] as const : [])];
+export function railItemsOf<RowNode>(sessionNodes: readonly RowNode[], unsplitAfter: RowNode | null): RailItem<RowNode>[] {
+  return sessionNodes.flatMap((node): RailItem<RowNode>[] => (node === unsplitAfter ? [node, UNSPLIT_SLOT_ITEM] : [node]));
 }
 
 export function foldedKeysAfterToggle(storedFoldedKeys: readonly string[], projectKey: string, isFoldedNow: boolean): string[] {
@@ -82,9 +80,8 @@ export function dropSideOf({ top, height }: { top: number; height: number }, poi
   return pointerY < top + height / 2 ? 'before' : 'after';
 }
 
-export function decideRowDrop({ isBoardDrag, draggedSessionId, canAttachShell, canReorder }: { isBoardDrag: boolean; draggedSessionId: string | null; canAttachShell: boolean; canReorder: boolean }): RowDrop {
+export function decideRowDrop({ draggedSessionId, canAttachShell, canReorder }: { draggedSessionId: string | null; canAttachShell: boolean; canReorder: boolean }): RowDrop {
   if (draggedSessionId && canAttachShell) return { kind: 'attach-shell', shellId: draggedSessionId };
-  if (isBoardDrag) return { kind: 'split-board' };
   if (draggedSessionId && canReorder) return { kind: 'reorder' };
   return { kind: 'none' };
 }

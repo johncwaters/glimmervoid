@@ -58,6 +58,7 @@ interface BenchEnvironment {
 const DESKTOP_VIEWPORT = { width: 1440, height: 900 };
 const BOARD_ID = 'bench-board';
 const BOARD_TITLE = 'Bench board';
+const BENCH_PROJECT = '/bench-project';
 const PUT_BATCH_SIZES = [1, 10, 100] as const;
 const PUT_ROUNDS = 10;
 const LAYOUT_RUNS = 3;
@@ -183,6 +184,7 @@ async function withBenchMedia(board: Board, assetsRoot: string): Promise<number>
 
 async function benchBoardRecordOf(elementCount: number, boardsRoot: string, hasMedia: boolean): Promise<{ record: BoardRecord; mediaCount: number }> {
   const record = generateBoardRecord({ elementCount, seed: elementCount, boardId: BOARD_ID, title: BOARD_TITLE, createdAt: Date.now() });
+  record.board.project = BENCH_PROJECT;
   await fs.promises.mkdir(boardsRoot, { recursive: true });
   const mediaCount = hasMedia ? await withBenchMedia(record.board, path.join(boardsRoot, 'assets')) : 0;
   return { record, mediaCount };
@@ -428,10 +430,10 @@ async function sampleFrames(page: Page, prefix: string, label: string, drive: ()
 async function openBoardInFocus(page: Page, port: number): Promise<number> {
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.locator('#loading-screen').waitFor({ state: 'hidden', timeout: OPEN_TIMEOUT_MS });
-  const boardRow = page.locator('.focus-rail .session-row[data-board-id]', { hasText: BOARD_TITLE });
-  await boardRow.waitFor({ timeout: OPEN_TIMEOUT_MS });
+  const boardToggle = page.locator(`.focus-rail .session-group-header[data-path="${BENCH_PROJECT}"] [data-action="toggle-group-board"]`);
+  await boardToggle.waitFor({ timeout: OPEN_TIMEOUT_MS });
   const startedAt = performance.now();
-  await boardRow.click();
+  await boardToggle.click();
   await page.waitForFunction(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('.wb-viewport .wb-gl');
     return Number(canvas?.dataset.drawnElements ?? 0) + Number(canvas?.dataset.drawnBlocks ?? 0) > 0;

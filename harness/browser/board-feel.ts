@@ -22,7 +22,7 @@ import {
   centerOf,
   clipboardEventText,
   controlReplyOf,
-  createBoardOverControl,
+  createLoneBoard,
   openBoardTitle,
   pinchOn,
   scaleBoardPuts,
@@ -250,12 +250,12 @@ async function installPaintObserver(page: Page): Promise<void> {
 
 async function openFeelBoard(page: Page, viewport: Viewport): Promise<FeelBoard> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
-  const boardId = await createBoardOverControl(page, LARGE_MOVE_BOARD_TITLE);
+  const { boardId, toggle } = await createLoneBoard(page, LARGE_MOVE_BOARD_TITLE);
   for (const ops of scaleBoardPuts(BOARD_FEEL_ELEMENT_COUNT)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
   const panelSelector = isPhone ? '.boards-view' : '#focus-center';
   if (isPhone) await openPhoneBoards(page);
-  if (!isPhone) await page.locator(`.focus-rail .session-row[data-board-id="${boardId}"]`).click();
+  if (!isPhone) await toggle.click();
   const panel = page.locator(panelSelector);
   await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor();
   await page.waitForFunction((selector) => {

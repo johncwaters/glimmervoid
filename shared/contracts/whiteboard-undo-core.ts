@@ -53,7 +53,7 @@ function restoringOps(current: Board, target: Board): Op[] {
   ];
 }
 
-const TOUCHED_ONLY_HEAD = Object.freeze({ id: 'touched', title: 'touched', version: 0, caption: null, legend: [], codeSessionId: null, project: null, link: null, createdAt: 0, updatedAt: 0 });
+const TOUCHED_ONLY_HEAD = Object.freeze({ id: 'touched', title: 'touched', version: 0, caption: null, legend: [], codeSessionId: null, project: null, link: null, createdAt: 0, updatedAt: 0, archivedAt: null });
 
 function undoStepOf(before: DiffBefore, diff: BoardDiff): { ops: Op[]; expected: DiffBefore } {
   const beforeElements = elementTableOf(Object.values(before.elements).flatMap((element) => element ?? []));

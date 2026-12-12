@@ -54,7 +54,7 @@ function sortedRoster<Row>(groups: RosterGroup<Row>[]): GroupedRoster<Row> {
   return { flat: groups.length <= 1, order: groups.map((g) => g.key), groups };
 }
 
-function withBoardProjects<Row>(roster: GroupedRoster<Row>, boardProjectKeys: Iterable<string>): GroupedRoster<Row> {
+export function withBoardProjects<Row>(roster: GroupedRoster<Row>, boardProjectKeys: Iterable<string>): GroupedRoster<Row> {
   const presentKeys = new Set(roster.order);
   const missingKeys = [...new Set(boardProjectKeys)].filter((key) => !presentKeys.has(key));
   if (missingKeys.length === 0) return roster;
@@ -136,11 +136,6 @@ function pairsOf<Pair>(savedPairs: unknown, pairSchema: z.ZodType<Pair>): Pair[]
   });
 }
 
-export function boardsOffSessionIdsOf(stored: unknown): ReadonlySet<string> {
-  if (!Array.isArray(stored)) return new Set();
-  return new Set(stored.filter((sessionId): sessionId is string => typeof sessionId === 'string' && sessionId !== ''));
-}
-
 export function splitsOfSavedBoardPairs(savedPairs: unknown): SplitBoardBySession {
   return parseSplitBoardBySession(Object.fromEntries(pairsOf(savedPairs, SplitBoardPair).map((pair) => [pair.sessionId, pair.boardId])));
 }
@@ -198,22 +193,7 @@ export function liveShellSplits(splits: SplitBoardBySession, isLiveSession: (ses
   return liveEntries.length === entries.length ? splits : Object.fromEntries(liveEntries);
 }
 
-const connectionKeyOf = (boardId: string, sessionId: string) => `${boardId}\n${sessionId}`;
-
-export function connectionKeysOf(boards: readonly RailBoard[]): Set<string> {
-  return new Set(boards.flatMap((board) => board.connectedSessionIds.map((sessionId) => connectionKeyOf(board.id, sessionId))));
-}
-
-export function splitNewConnections(splits: SplitBoardBySession, boardsNewestFirst: readonly RailBoard[], previousConnectionKeys: ReadonlySet<string>, isLiveSession: (sessionId: string) => boolean, isBoardsOff: (sessionId: string) => boolean): SplitBoardBySession {
-  const boardIds = new Set(boardsNewestFirst.map((board) => board.id));
-  const hasShownSplit = (splitsSoFar: SplitBoardBySession, sessionId: string) => boardIds.has(splitsSoFar[sessionId] ?? '') && isLiveSession(sessionId);
-  return boardsNewestFirst.reduce((nextSplits, board) => board.connectedSessionIds.reduce((splitsSoFar, sessionId) => {
-    if (previousConnectionKeys.has(connectionKeyOf(board.id, sessionId)) || isBoardsOff(sessionId)) return splitsSoFar;
-    return hasShownSplit(splitsSoFar, sessionId) ? splitsSoFar : openBoardSplit(splitsSoFar, sessionId, board.id);
-  }, nextSplits), splits);
-}
-
-export interface ProjectBoards<Board> {
+interface ProjectBoards<Board> {
   active: Board[];
   archived: Board[];
 }
@@ -222,13 +202,12 @@ function projectKeyOf(board: Pick<RailBoard, 'project'>): string {
   return board.project ?? NO_PATH_KEY;
 }
 
-function boardsByProject<Board extends RailBoard>(boards: readonly Board[], splits: SplitBoardBySession, groupKeyBySessionId: ReadonlyMap<string, string>): Map<string, ProjectBoards<Board>> {
+function boardsByProject<Board extends RailBoard>(boards: readonly Board[], splits: SplitBoardBySession): Map<string, ProjectBoards<Board>> {
   const splitBoardIds = new Set(Object.values(splits));
   const byProject = new Map<string, ProjectBoards<Board>>();
   for (const board of [...boards].sort(byTitle)) {
     if (splitBoardIds.has(board.id)) continue;
     const key = projectKeyOf(board);
-    if (board.connectedSessionIds.some((sessionId) => groupKeyBySessionId.get(sessionId) === key)) continue;
     const projectBoards = byProject.get(key) ?? { active: [], archived: [] };
     (board.isArchived ? projectBoards.archived : projectBoards.active).push(board);
     byProject.set(key, projectBoards);
@@ -236,20 +215,24 @@ function boardsByProject<Board extends RailBoard>(boards: readonly Board[], spli
   return byProject;
 }
 
-interface RosterInputs<Row extends { id: string }, Board extends RailBoard> {
+interface SessionRosterInputs<Row extends { id: string }> {
   rowsInSavedOrder: readonly Row[];
   projectOf: (row: Row) => unknown;
   namedGroupOf: (row: Row) => { key: string; label: string; title: string } | null;
-  boards: readonly Board[];
   boardSplits: SplitBoardBySession;
   shellSplits: SplitBoardBySession;
 }
 
-export function rosterGroupsOf<Row extends { id: string }, Board extends RailBoard>(inputs: RosterInputs<Row, Board>) {
+export function sessionRosterOf<Row extends { id: string }>(inputs: SessionRosterInputs<Row>) {
   const attachedShellIds = new Set(Object.values(inputs.shellSplits));
   const order = inputs.rowsInSavedOrder.filter((row) => !attachedShellIds.has(row.id));
   const sessionGroups = groupRoster(order, inputs.projectOf, inputs.namedGroupOf);
   const groupKeyBySessionId = new Map(sessionGroups.groups.flatMap((group) => group.rows.map((row) => [row.id, group.key] as const)));
-  const boardsOfProject = boardsByProject(inputs.boards, inputs.boardSplits, groupKeyBySessionId);
-  return { rowsInSavedOrder: inputs.rowsInSavedOrder, order, sessionGroups, groups: withBoardProjects(sessionGroups, boardsOfProject.keys()), groupKeyBySessionId, boardsOfProject, boardSplits: inputs.boardSplits, shellSplits: inputs.shellSplits };
+  return { rowsInSavedOrder: inputs.rowsInSavedOrder, order, sessionGroups, groupKeyBySessionId, boardSplits: inputs.boardSplits, shellSplits: inputs.shellSplits };
+}
+
+export function rosterGroupsOf<Row extends { id: string }, Board extends RailBoard>({ boards, ...sessionInputs }: SessionRosterInputs<Row> & { boards: readonly Board[] }) {
+  const roster = sessionRosterOf(sessionInputs);
+  const boardsOfProject = boardsByProject(boards, roster.boardSplits);
+  return { ...roster, groups: withBoardProjects(roster.sessionGroups, boardsOfProject.keys()), boardsOfProject };
 }

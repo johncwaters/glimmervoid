@@ -21,7 +21,7 @@ const COMPACT_ROW_INDEXES = [
 const STORE_FOLDER_MODE = 0o700;
 function preparedStatementsOf(database: DatabaseSync) {
   return {
-    upsertBoard: database.prepare('INSERT INTO boards (id, head, cursors, created_by, version) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET head = excluded.head, cursors = excluded.cursors, created_by = excluded.created_by, version = excluded.version'),
+    upsertBoard: database.prepare('INSERT INTO boards (id, head, cursors, created_by, version, archived_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET head = excluded.head, cursors = excluded.cursors, created_by = excluded.created_by, version = excluded.version, archived_at = excluded.archived_at'),
     upsertElement: database.prepare('INSERT INTO elements (board_id, element_id, revision, body, kind, asset_id, written_by, written_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(board_id, element_id) DO UPDATE SET revision = excluded.revision, body = excluded.body, kind = excluded.kind, asset_id = excluded.asset_id, written_by = COALESCE(excluded.written_by, written_by), written_revision = CASE WHEN excluded.written_by IS NOT NULL OR written_revision = revision THEN excluded.revision ELSE written_revision END RETURNING slot'),
     slotOf: database.prepare('SELECT slot FROM elements WHERE board_id = ? AND element_id = ?'),
     removeElement: database.prepare('DELETE FROM elements WHERE slot = ?'),
@@ -32,7 +32,7 @@ function preparedStatementsOf(database: DatabaseSync) {
     clearLog: database.prepare('DELETE FROM board_log WHERE board_id = ?'),
     appendLog: database.prepare('INSERT INTO board_log (board_id, version, body) VALUES (?, ?, ?)'),
     pruneLog: database.prepare('DELETE FROM board_log WHERE board_id = ? AND seq NOT IN (SELECT seq FROM board_log WHERE board_id = ? ORDER BY seq DESC LIMIT ?)'),
-    allBoards: database.prepare('SELECT id, head, cursors, created_by FROM boards'),
+    allBoards: database.prepare('SELECT id, head, cursors, created_by, archived_at FROM boards'),
     boardIds: database.prepare('SELECT id FROM boards'),
     elementRows: database.prepare('SELECT slot, element_id, kind, body FROM elements WHERE board_id = ? AND slot > ? ORDER BY slot LIMIT ?'),
     allElementRows: database.prepare('SELECT element_id, kind, body FROM elements WHERE board_id = ? ORDER BY slot'),
@@ -54,6 +54,11 @@ function preparedStatementsOrClose(database: DatabaseSync): ReturnType<typeof pr
     database.close();
     throw error;
   }
+}
+
+function addArchivedColumn(database: DatabaseSync): void {
+  const hasArchivedColumn = database.prepare('PRAGMA table_info(boards)').all().some((row) => Reflect.get(row, 'name') === 'archived_at');
+  if (!hasArchivedColumn) database.exec('ALTER TABLE boards ADD COLUMN archived_at INTEGER');
 }
 
 function addCompactRowColumns(database: DatabaseSync): void {
@@ -83,6 +88,7 @@ function openCompactRowsDatabase(databasePath: string): DatabaseSync {
   const database = openDatabase(databasePath, BOARD_STORE_SCHEMA);
   try {
     addCompactRowColumns(database);
+    addArchivedColumn(database);
     return database;
   } catch (error) {
     database.close();
@@ -112,7 +118,7 @@ function openStore(databasePath: string) {
   }
 
   function applyDelta(delta: BoardDelta): void {
-    statements.upsertBoard.run(delta.boardId, delta.head, delta.cursors, delta.createdBy, delta.version);
+    statements.upsertBoard.run(delta.boardId, delta.head, delta.cursors, delta.createdBy, delta.version, delta.archivedAt);
     for (const elementId of [...delta.removedElementIds, ...delta.reslottedElementIds]) {
       const row = statements.slotOf.get(delta.boardId, elementId);
       if (row) removeSlot(slotNumberOf(row));
@@ -144,11 +150,13 @@ function openStore(databasePath: string) {
     return statements.allBoards.all().map((row) => {
       const boardId = textColumn(row, 'id');
       const createdBy: unknown = Reflect.get(row, 'created_by');
+      const archivedAt: unknown = Reflect.get(row, 'archived_at');
       return {
         boardId,
         head: textColumn(row, 'head'),
         cursors: textColumn(row, 'cursors'),
         createdBy: typeof createdBy === 'string' ? createdBy : null,
+        archivedAt: typeof archivedAt === 'number' ? archivedAt : null,
         logBodies: statements.logBodies.all(boardId).map((logRow) => textColumn(logRow, 'body')),
       };
     });

@@ -685,6 +685,7 @@ function createBoard({ id, title, nowMs, codeSessionId = null, project = null }:
     elements: elementTableOf(),
     createdAt: nowMs,
     updatedAt: nowMs,
+    archivedAt: null,
   };
 }
 

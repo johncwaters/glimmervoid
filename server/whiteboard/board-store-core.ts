@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS boards (
   head TEXT NOT NULL,
   cursors TEXT NOT NULL,
   created_by TEXT,
-  version INTEGER NOT NULL
+  version INTEGER NOT NULL,
+  archived_at INTEGER
 ) STRICT;
 CREATE TABLE IF NOT EXISTS elements (
   slot INTEGER PRIMARY KEY,
@@ -64,6 +65,7 @@ const BoardDelta = z.strictObject({
   head: z.string(),
   cursors: z.string(),
   createdBy: z.string().nullable(),
+  archivedAt: z.number().nullable(),
   version: z.number().int(),
   writes: z.array(ElementWrite),
   removedElementIds: z.array(z.string()),
@@ -91,6 +93,7 @@ const StoredHeadRows = z.strictObject({
   head: z.string(),
   cursors: z.string(),
   createdBy: z.string().nullable(),
+  archivedAt: z.number().nullable(),
   logBodies: z.array(z.string()),
 });
 
@@ -134,7 +137,7 @@ function searchableTextOf(element: Element): string {
 }
 
 function headOf(board: Board): string {
-  const { elements: _elements, ...head } = board;
+  const { elements: _elements, archivedAt: _archivedAt, ...head } = board;
   return JSON.stringify(head);
 }
 
@@ -205,6 +208,7 @@ function boardDeltaOf(before: BoardRecord | null, after: BoardRecord, staged: St
     head: headOf(after.board),
     cursors: JSON.stringify(after.cursorBySessionId),
     createdBy: after.createdBy,
+    archivedAt: after.board.archivedAt,
     version: after.board.version,
     ...elementDelta,
     appendedLog,
@@ -222,7 +226,7 @@ function parsedJson(text: string): unknown {
 }
 
 function headRowsOf(record: BoardRecord): StoredHeadRows {
-  return { boardId: record.board.id, head: headOf(record.board), cursors: JSON.stringify(record.cursorBySessionId), createdBy: record.createdBy, logBodies: record.log.map((change) => JSON.stringify(change)) };
+  return { boardId: record.board.id, head: headOf(record.board), cursors: JSON.stringify(record.cursorBySessionId), createdBy: record.createdBy, archivedAt: record.board.archivedAt, logBodies: record.log.map((change) => JSON.stringify(change)) };
 }
 
 function elementPageOfRows(rows: readonly StoredRowColumns[]): ElementPage {
@@ -244,7 +248,7 @@ function compactDeltaOf(rows: StoredHeadRows, storedElements: readonly StoredRow
 function upgradedRecordWith(rows: StoredHeadRows, storedElements: Record<string, unknown>): BoardRecord | null {
   const head = BoardHeadFields.safeParse(parsedJson(rows.head));
   if (!head.success) return null;
-  const storedRecord = { board: { ...head.data, elements: storedElements }, log: rows.logBodies.map(parsedJson), cursorBySessionId: parsedJson(rows.cursors), createdBy: rows.createdBy };
+  const storedRecord = { board: { ...head.data, archivedAt: rows.archivedAt, elements: storedElements }, log: rows.logBodies.map(parsedJson), cursorBySessionId: parsedJson(rows.cursors), createdBy: rows.createdBy };
   const record = BoardRecord.safeParse(upgradedBoardRecord(storedRecord));
   return record.success ? record.data : null;
 }

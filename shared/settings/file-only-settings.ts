@@ -54,19 +54,13 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     id: 'file-split-boards', path: 'splitBoards', title: 'Boards beside sessions', group: 'machine-sessions',
     description: 'Boards shown beside a session in the sidebar on every device, as session id and board id pairs.',
     control: 'json', keywords: ['sidebar', 'rail', 'board', 'split', 'beside'], defaultValue: [], takesEffect: 'now',
-    fileOnlyReason: 'Set when a session connects to a board, or by dropping a board onto a session in the sidebar.', ...FILE_ONLY,
+    fileOnlyReason: 'Set by the Project board button on a project in the sidebar, or by opening another board beside a session.', ...FILE_ONLY,
   },
   {
     id: 'file-split-shells', path: 'splitShells', title: 'Shells beside sessions', group: 'machine-sessions',
     description: 'Shells shown beside a session in the sidebar on every device, as session id and shell id pairs.',
     control: 'json', keywords: ['sidebar', 'rail', 'shell', 'terminal', 'split', 'beside'], defaultValue: [], takesEffect: 'now',
     fileOnlyReason: 'Set by dropping a shell onto a session in the sidebar.', ...FILE_ONLY,
-  },
-  {
-    id: 'file-boards-off-sessions', path: 'boardsOffSessions', title: 'Sessions with boards turned off', group: 'machine-sessions',
-    description: 'Sessions whose boards never open beside them on their own, as session ids; the agent still uses its boards.',
-    control: 'list', keywords: ['sidebar', 'rail', 'board', 'split', 'beside', 'hide', 'off'], defaultValue: [], takesEffect: 'now',
-    fileOnlyReason: 'Set by Hide board in the board pane beside a session, and cleared by opening that session\'s board from its sidebar row.', ...FILE_ONLY,
   },
   {
     id: 'file-operator-timezone', path: 'operatorTimezone', title: 'Operator timezone', group: 'machine-sessions',

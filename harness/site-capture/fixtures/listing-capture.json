@@ -110,6 +110,10 @@
       "click": ".session-row-name"
     },
     {
+      "atMs": 16500,
+      "click": ".session-group-header:has-text(\"shop\") [data-action=\"toggle-group-board\"]"
+    },
+    {
       "atMs": 17000,
       "click": ".wb-island-view [data-action=\"fit-board\"]"
     },
@@ -122,8 +126,13 @@
       "press": "Alt+KeyK"
     },
     {
+      "atMs": 29000,
+      "clickIn": "migrate-billing-schema",
+      "click": ".session-row-name"
+    },
+    {
       "atMs": 29500,
-      "click": ".session-row[data-board-id]:has-text(\"Checkout flow\")"
+      "click": ".session-group-header:has-text(\"shop\") [data-action=\"toggle-group-board\"]"
     },
     {
       "atMs": 30500,
@@ -132,18 +141,6 @@
     {
       "atMs": 31500,
       "name": "2-board"
-    },
-    {
-      "atMs": 32500,
-      "click": ".session-row[data-board-id]:has-text(\"Code map: shop\")"
-    },
-    {
-      "atMs": 33500,
-      "click": ".wb-island-view [data-action=\"fit-board\"]"
-    },
-    {
-      "atMs": 35000,
-      "name": "3-code-map"
     },
     {
       "atMs": 36000,

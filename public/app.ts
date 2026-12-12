@@ -22,7 +22,7 @@ import { setTraceRequestSender } from './trace-store.ts';
 import { getLastFocusedSessionId, getThemeId, isFlyingAnimalsEnabled } from './ui-prefs.ts';
 import { setUsageRequestSender } from './usage/usage-store.ts';
 import { setDisplayOpener } from './focus-view/display-link.ts';
-import { sessionRowBoardSignals, setBoardsViewOpener } from './whiteboard/board-chips.ts';
+import { setBoardsViewOpener } from './whiteboard/board-chips.ts';
 import { loadPageToken } from './ws-token.ts';
 
 import { wireViewerFocus } from './boot/viewer-focus.ts';
@@ -63,7 +63,6 @@ setTraceRequestSender({
 });
 setLinkedPrsPainter(paintSessionPrRows);
 addSessionRowSignalSource(sessionRowPrSignals, 'links');
-addSessionRowSignalSource(sessionRowBoardSignals, 'links');
 setBoardsViewOpener(openBoardsSurface);
 setDisplayOpener(openDisplayOfSession);
 setAccountSignIn((agentId, accountId) => {
