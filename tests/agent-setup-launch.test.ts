@@ -60,6 +60,19 @@ for (const { agent, setup, flags } of SETUP_CASES) {
   });
 }
 
+test('a resumed codex session runs in its own folder, not the folder its thread was recorded in', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-codex-resume-'));
+  try {
+    const project: ProjectEntry = { ...ProjectConfig.parse({ id: 'codex-resume', name: 'codex-resume', path: directory, agent: 'codex' }), id: 'codex-resume', name: 'codex-resume', path: directory };
+    const resumedArgs = await spawnedArgs({ ...project, resumeSessionId: '019acb11-1111-7111-8111-111111111111' }, directory);
+    const folderFlag = resumedArgs.indexOf('-C');
+    assert.notEqual(folderFlag, -1, resumedArgs.join(' '));
+    assert.equal(fs.realpathSync(resumedArgs[folderFlag + 1]), fs.realpathSync(directory));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 type AddSessionReply = { type: string; requestId?: string; ok?: boolean; error?: string | null };
 
 function addSessionOverControl(config: GlimmervoidConfig, message: Record<string, unknown>): AddSessionReply | undefined {
