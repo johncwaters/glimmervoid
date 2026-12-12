@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AGENT_API_VERBS, AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import type { AcpAgentDeclaration, CustomAgentDeclaration } from '../shared/contracts/config.ts';
+import type { CustomAgentDeclaration } from '../shared/contracts/config.ts';
 import { execSync } from '../server/child-process-safe.ts';
 import { agentCommandHelpLines } from '../server/core/agent-api-core.ts';
 import { renderTable } from '../server/core/ascii-figure-core.ts';
@@ -274,22 +274,20 @@ function resolveConfigPathReadOnly(): string {
 
 async function readDeclaredDoctorAgents(): Promise<{
   customAgents: readonly CustomAgentDeclaration[];
-  acpAgents: readonly AcpAgentDeclaration[];
   error: string | null;
 }> {
   const decided = decideReadOnlyConfigPath();
-  if (!decided.path) return { customAgents: [], acpAgents: [], error: null };
+  if (!decided.path) return { customAgents: [], error: null };
   const { loadConfigFile } = await import('../server/config-store.ts');
   try {
     const loaded = loadConfigFile(decided.path, { exitOnError: false });
-    if (!loaded.config) return { customAgents: [], acpAgents: [], error: loaded.message };
+    if (!loaded.config) return { customAgents: [], error: loaded.message };
     return {
       customAgents: loaded.config.customAgents ?? [],
-      acpAgents: loaded.config.acpAgents ?? [],
       error: null,
     };
   } catch (err) {
-    return { customAgents: [], acpAgents: [], error: `could not read ${decided.path}: ${firstLine(errorText(err))}` };
+    return { customAgents: [], error: `could not read ${decided.path}: ${firstLine(errorText(err))}` };
   }
 }
 
@@ -381,21 +379,6 @@ async function runDoctor(): Promise<boolean> {
     }
   } catch (err) {
     line('agents', `probe failed: ${firstLine(errorText(err))}`);
-  }
-
-  switchSection('ACP agents');
-  try {
-    const { buildAcpAgentTable, describeAcpAgentResolvability } = await import('../session/drivers/acp-agents.ts');
-    if (declaredDoctorAgents.error) line('config', declaredDoctorAgents.error);
-    const table = buildAcpAgentTable(declaredDoctorAgents.acpAgents);
-    if (!table.ok) line('config', table.error);
-    const entries = table.ok ? table.entries : [];
-    for (const entry of entries) {
-      const resolved = describeAcpAgentResolvability(entry);
-      line(`${resolved.id} (${resolved.label})`, resolved.doctorValue);
-    }
-  } catch (err) {
-    line('ACP agents', `probe failed: ${firstLine(errorText(err))}`);
   }
 
   switchSection('Relay');

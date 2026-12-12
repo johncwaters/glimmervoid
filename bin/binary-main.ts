@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { ADAPTER_SCRIPT_RUN_ENTRY, BINARY_RUN_SUBCOMMAND, relayExecutableBeside } from '../server/core/runtime-paths.ts';
+import { BINARY_RUN_SUBCOMMAND, relayExecutableBeside } from '../server/core/runtime-paths.ts';
 
 const UNKNOWN_RUN_ENTRY_EXIT_CODE = 2;
 const SESSION_RUN_ENTRY_NAMES = new Set(['hook-relay', 'command-hook-relay', 'statusline-relay', 'hook-tool-relay', 'mcp-bridge', 'posthog-read-gate']);
@@ -11,10 +11,6 @@ interface EntryRun {
 }
 
 async function entryRunOf(entryName: string, entryArguments: readonly string[]): Promise<EntryRun> {
-  if (entryName === ADAPTER_SCRIPT_RUN_ENTRY) {
-    const [scriptPath = '', ...scriptArguments] = entryArguments;
-    return { entryFile: scriptPath === '' ? null : scriptPath, scriptArguments };
-  }
   const { relayPath, resolvePackageBin } = await import('../server/runtime-paths.ts');
   if (SESSION_RUN_ENTRY_NAMES.has(entryName)) return { entryFile: relayPath(entryName), scriptArguments: entryArguments };
   if (PACKAGE_BIN_RUN_ENTRY_NAMES.has(entryName)) return { entryFile: resolvePackageBin(entryName, entryName), scriptArguments: entryArguments };

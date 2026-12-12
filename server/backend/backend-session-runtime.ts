@@ -24,8 +24,6 @@ import { createSessionSandbox } from '../sandbox/sandbox-wiring.ts';
 import { listenAgentIngressSocket } from './backend-http.ts';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import type { PackMcpServer } from '../../shared/contracts/pack.ts';
-import type { ConversationQuestion } from '../../shared/contracts/session.ts';
-import type { PostedQuestions } from '../../session/session-driver-asks.ts';
 
 interface BackendSessionRuntimeDependencies {
   config: GlimmervoidConfig;
@@ -41,7 +39,6 @@ interface BackendSessionRuntimeDependencies {
   onConfigSaved: (config: GlimmervoidConfig) => void;
   packMcpServersFor?: (agentId: string, cwd: string) => Promise<PackMcpServer[]>;
   sharedPackMcpServersFor?: (agentId: string) => PackMcpServer[];
-  offloadQuestions?: (sessionId: string, questions: readonly ConversationQuestion[], answered: AbortSignal) => Promise<PostedQuestions>;
 }
 
 function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependencies) {
@@ -125,7 +122,6 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
     getTerminalColors: () => terminalColors,
     packMcpServers: dependencies.packMcpServersFor ?? null,
     sharedPackMcpServers: dependencies.sharedPackMcpServersFor ?? null,
-    offloadQuestions: dependencies.offloadQuestions ?? null,
   });
 
   const recheckSandboxLogins = () => { sessionSandbox?.recheckLogins(); };

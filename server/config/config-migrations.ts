@@ -1,7 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { BUILTIN_ACP_AGENT_IDS, BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
-import { isStudioProjectShape } from '../../shared/parent-link.ts';
+import { BUILTIN_AGENT_IDS, BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { isPathInside } from '../../shared/paths.ts';
@@ -375,41 +374,6 @@ function moveLegacyBranchLinks(config: Record<string, unknown>): string | null {
   return `[config] Moved projects[].branchOf to projects[].parent on ${linkedProjects.length} project(s).`;
 }
 
-function freeCustomAcpIdFor(builtinId: string, takenIds: ReadonlySet<string>): string {
-  const firstChoice = `${builtinId}-custom`;
-  if (!takenIds.has(firstChoice)) return firstChoice;
-  let suffix = 2;
-  while (takenIds.has(`${firstChoice}-${suffix}`)) suffix += 1;
-  return `${firstChoice}-${suffix}`;
-}
-
-function isSignedInAs(project: Record<string, unknown>, agentId: string, accounts: readonly Record<string, unknown>[]): boolean {
-  return typeof project.accountId === 'string' && accounts.some((account) => account.id === project.accountId && account.agent === agentId);
-}
-
-function renamePromotedBuiltinAcpAgents(config: Record<string, unknown>): string | null {
-  if (!Array.isArray(config.acpAgents)) return null;
-  const accounts = Array.isArray(config.agentAccounts) ? config.agentAccounts.filter(isRecord) : [];
-  const builtinIds = new Set<string>(BUILTIN_ACP_AGENT_IDS);
-  const rows = config.acpAgents.filter(isRecord);
-  const takenIds = new Set<string>([...builtinIds, ...rows.map((row) => row.id).filter((id): id is string => typeof id === 'string')]);
-  const projects = Array.isArray(config.projects) ? config.projects.filter(isRecord) : [];
-  const renames: string[] = [];
-  for (const row of rows) {
-    if (typeof row.id !== 'string' || !builtinIds.has(row.id)) continue;
-    const promotedId = row.id;
-    const customId = freeCustomAcpIdFor(promotedId, takenIds);
-    takenIds.add(customId);
-    row.id = customId;
-    for (const project of projects) {
-      if (project.agent === promotedId && isStudioProjectShape(project) && !isSignedInAs(project, promotedId, accounts)) project.agent = customId;
-    }
-    renames.push(`${promotedId} to ${customId}`);
-  }
-  if (renames.length === 0) return null;
-  return `[config] Renamed acpAgents entries whose id is now built in, keeping their command: ${renames.join(', ')}.`;
-}
-
 function nestWorktreeKeys(config: Record<string, unknown>): string | null {
   if (!WORKTREE_KEY_MOVES.some((move) => Object.hasOwn(config, move.from))) return null;
   const outcome = moveKeysIntoBlock(config, blockOf(config, 'worktree'), WORKTREE_KEY_MOVES);
@@ -520,26 +484,51 @@ function pointAccountsAtMovedFolders(config: GlimmervoidConfig, { movedFrom, mov
   return `[config] Pointed ${movedAccounts.length} agent account${movedAccounts.length === 1 ? '' : 's'} at ${movedTo}, where the login folders moved.`;
 }
 
-function isSavedStudioProject(project: unknown): boolean {
+function retiredAcpAgentIdsOf(config: Record<string, unknown>): Set<string> {
+  if (!Array.isArray(config.acpAgents)) return new Set();
+  const liveAgentIds = new Set<string>(BUILTIN_AGENT_IDS);
+  if (Array.isArray(config.customAgents)) {
+    for (const declaration of config.customAgents) {
+      if (isRecord(declaration) && typeof declaration.id === 'string') liveAgentIds.add(declaration.id);
+    }
+  }
+  const retiredIds = new Set<string>();
+  for (const declaration of config.acpAgents) {
+    if (isRecord(declaration) && typeof declaration.id === 'string' && !liveAgentIds.has(declaration.id)) retiredIds.add(declaration.id);
+  }
+  return retiredIds;
+}
+
+function isSavedStudioOrAcpProject(project: unknown, retiredAcpAgentIds: ReadonlySet<string>): boolean {
   if (!isRecord(project)) return false;
-  if (isStudioProjectShape(project)) return true;
+  if (project.isStudioMain === true || project.driverKind === 'acp') return true;
+  if (typeof project.agent === 'string' && retiredAcpAgentIds.has(project.agent)) return true;
+  if (isRecord(project.parent) && Boolean(project.parent.box)) return true;
   return isRecord(project.branchOf);
 }
 
+const RETIRED_PROJECT_STUDIO_ACP_FIELDS = ['isStudioMain', 'studioRole', 'driverKind', 'acpMigrationFreshFallback', 'acpMigrationBlockedNoted'] as const;
+
 function dropStudioAndAcpConfig(config: Record<string, unknown>): string | null {
+  const retiredAcpAgentIds = retiredAcpAgentIdsOf(config);
   let droppedProjectCount = 0;
+  let droppedAccountCount = 0;
   let strippedFieldCount = 0;
+  if (Object.hasOwn(config, 'acpAgents')) {
+    delete config.acpAgents;
+    strippedFieldCount += 1;
+  }
   if (Array.isArray(config.projects)) {
     const keptProjects: unknown[] = [];
     for (const project of config.projects) {
-      if (isSavedStudioProject(project)) {
+      if (isSavedStudioOrAcpProject(project, retiredAcpAgentIds)) {
         droppedProjectCount += 1;
         continue;
       }
       if (isRecord(project)) {
-        for (const retiredKey of ['isStudioMain', 'studioRole'] as const) {
-          if (!Object.hasOwn(project, retiredKey)) continue;
-          delete project[retiredKey];
+        for (const retiredField of RETIRED_PROJECT_STUDIO_ACP_FIELDS) {
+          if (!Object.hasOwn(project, retiredField)) continue;
+          delete project[retiredField];
           strippedFieldCount += 1;
         }
       }
@@ -547,12 +536,18 @@ function dropStudioAndAcpConfig(config: Record<string, unknown>): string | null 
     }
     if (droppedProjectCount > 0) config.projects = keptProjects;
   }
-  if (droppedProjectCount === 0 && strippedFieldCount === 0) return null;
+  if (Array.isArray(config.agentAccounts) && retiredAcpAgentIds.size > 0) {
+    const keptAccounts = config.agentAccounts.filter((account) => !(isRecord(account) && typeof account.agent === 'string' && retiredAcpAgentIds.has(account.agent)));
+    droppedAccountCount = config.agentAccounts.length - keptAccounts.length;
+    if (droppedAccountCount > 0) config.agentAccounts = keptAccounts;
+  }
+  if (droppedProjectCount === 0 && droppedAccountCount === 0 && strippedFieldCount === 0) return null;
   const parts = [
-    ...(droppedProjectCount > 0 ? [`removed ${droppedProjectCount} saved Studio session${droppedProjectCount === 1 ? '' : 's'}`] : []),
-    ...(strippedFieldCount > 0 ? [`cleared ${strippedFieldCount} Studio field${strippedFieldCount === 1 ? '' : 's'}`] : []),
+    ...(droppedProjectCount > 0 ? [`removed ${droppedProjectCount} saved Studio/ACP session${droppedProjectCount === 1 ? '' : 's'}`] : []),
+    ...(droppedAccountCount > 0 ? [`removed ${droppedAccountCount} ACP agent account${droppedAccountCount === 1 ? '' : 's'}`] : []),
+    ...(strippedFieldCount > 0 ? [`cleared ${strippedFieldCount} Studio/ACP field${strippedFieldCount === 1 ? '' : 's'}`] : []),
   ];
-  return `[config] ${parts.join(' and ')}: Studio has been removed.`;
+  return `[config] ${parts.join(' and ')}: Studio and ACP have been removed.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, renamePromotedBuiltinAcpAgents, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunitySources, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

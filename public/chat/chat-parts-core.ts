@@ -134,7 +134,7 @@ function turnPartOf(turn: ChatTurn, partId: string): TurnPart {
   };
 }
 
-export function endChatTurn(state: ChatPartsState): ChatPart[] {
+function endChatTurn(state: ChatPartsState): ChatPart[] {
   const { turn } = state;
   if (turn.partId === null || turn.isOver) return [];
   turn.isOver = true;

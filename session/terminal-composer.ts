@@ -17,11 +17,9 @@ const STOP_BACKGROUND_WORK_TEXT = "Stop every background task and subagent you s
 interface TerminalComposerPort {
   state(): SessionState;
   isTurnEndHeldForBackgroundWork(): boolean;
-  isAcpPromptOpen(): boolean;
   output(): SessionOutput | undefined;
   pendingPromptKind(): string | null;
   outbox(): ChatOutbox;
-  interruptAcp(): void;
   write(text: string): void;
   noteOperatorInput(input: string): void;
   emitStopping(isStopping: boolean): void;
@@ -60,7 +58,7 @@ function createTerminalComposer(port: TerminalComposerPort) {
   function stopFromChat(sendNextEntryId?: string): void {
     const isTurnEndHeldForBackgroundWork = port.isTurnEndHeldForBackgroundWork();
     if (sendNextEntryId !== undefined) {
-      const isTurnRunning = port.state() === STATES.RUNNING || isTurnEndHeldForBackgroundWork || (!port.output() && port.isAcpPromptOpen());
+      const isTurnRunning = port.state() === STATES.RUNNING || isTurnEndHeldForBackgroundWork;
       if (!isTurnRunning || !port.outbox().sendNext(sendNextEntryId)) return;
       if (isTurnEndHeldForBackgroundWork) {
         port.outbox().drain();
@@ -70,10 +68,6 @@ function createTerminalComposer(port: TerminalComposerPort) {
     if (isTurnEndHeldForBackgroundWork) {
       const isStopAlreadyAsked = port.outbox().entries().some((entry) => entry.origin === "stop-background" && entry.state !== "failed");
       if (!isStopAlreadyAsked) port.outbox().queue(STOP_BACKGROUND_WORK_TEXT, [], "stop-background");
-      return;
-    }
-    if (!port.output()) {
-      port.interruptAcp();
       return;
     }
     interruptTerminal();

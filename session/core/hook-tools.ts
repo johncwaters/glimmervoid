@@ -101,5 +101,5 @@ function isHookToolId(name: string): name is HookToolId {
   return Object.hasOwn(HOOK_TOOLS, name);
 }
 
-export { CLAUDE_SANE_YOLO_GUARDED_TOOLS, HOOK_TOOLS, isHookToolId, mergeCodexPreToolUse };
+export { HOOK_TOOLS, isHookToolId, mergeCodexPreToolUse };
 export type { ResolvedHookTool };

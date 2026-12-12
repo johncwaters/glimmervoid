@@ -443,8 +443,6 @@ function createConfigStore({
     if (newConfig.coder != null) config.coder = newConfig.coder;
     if (newConfig.customAgents == null) delete config.customAgents;
     if (newConfig.customAgents != null) config.customAgents = newConfig.customAgents;
-    if (newConfig.acpAgents == null) delete config.acpAgents;
-    if (newConfig.acpAgents != null) config.acpAgents = newConfig.acpAgents;
     if (newConfig.secrets == null) delete config.secrets;
     if (newConfig.secrets != null) config.secrets = newConfig.secrets;
     if (newConfig.agentAccounts == null) delete config.agentAccounts;

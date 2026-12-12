@@ -156,4 +156,4 @@ function resumePromptFor(project: AutoResumeProject | undefined): string | null 
   return project?.wasWorking === true ? AUTO_CONTINUE_PROMPT : null;
 }
 
-export { isConversationReplacedAtStartup, pickAutoResume, resolveResumeTarget, resumePromptFor, shouldAdoptReportedResumeId, validResumeSessionId, AUTO_CONTINUE_PROMPT, RESUME_ID_RE };
+export { isConversationReplacedAtStartup, pickAutoResume, resolveResumeTarget, resumePromptFor, shouldAdoptReportedResumeId, AUTO_CONTINUE_PROMPT, RESUME_ID_RE };

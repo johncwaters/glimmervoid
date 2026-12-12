@@ -672,17 +672,11 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     carryWorktreeAcrossRecreate,
     ensureProjectIds,
     resolveAgentId: (agent: string | null | undefined) => {
-      const requested = typeof agent === 'string' ? agent.trim() : '';
-      if (requested !== '' && (configStore.config.acpAgents ?? []).some((row) => row.id === requested)) return requested;
       const adapter = resolveAdapter(agent);
       if (!adapter) throw new Error('Default agent adapter is unavailable');
       return adapter.id;
     },
-    agentFingerprintOf: (agentId: string) => {
-      const acpRow = (configStore.config.acpAgents ?? []).find((row) => row.id === agentId);
-      if (acpRow) return JSON.stringify(acpRow);
-      return customAgentFingerprint(agentId);
-    },
+    agentFingerprintOf: (agentId: string) => customAgentFingerprint(agentId),
     logger: console,
   });
   sessionRegistry.initialize();
