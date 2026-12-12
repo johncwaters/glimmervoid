@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/node-%3E%3D24.15-brightgreen.svg)](https://nodejs.org)
 [![Platform: Windows | Linux | macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0078d4)](https://github.com/johncwaters/glimmervoid)
 
-**Your coding agents draw plans and screens on a shared board you mark up.**
+**Your coding agents show what they mean, right beside the terminal.**
 
 [glimmervoid.dev](https://glimmervoid.dev)
 
@@ -13,7 +13,7 @@ Glimmervoid takes a feature from start to finish. Every agent works in its own g
 
 It is an orchestrator, not a harness. Your coding agents run unmodified with your own login, subscription, skills, hooks and settings, talking straight to their model: Focus keeps the terminal and Packs add tabs. Run it free on your own computer, or on [Glimmervoid Cloud](https://glimmervoid.dev/#cloud), where your sessions keep working after you close the laptop and you open them from any browser or phone. Glimmervoid is developed inside Glimmervoid.
 
-![Glimmervoid dashboard replaying recorded Claude Code sessions: one fixes a flaky upload test with its diff in the terminal, three more work on their own projects in the session rail](assets/pictures/glimmervoid-demo.gif)
+![Glimmervoid dashboard replaying scripted sessions: one answers why an invoice is off by a cent with a flow diagram in the Display pane beside its terminal, while six more work in the session rail](assets/pictures/glimmervoid-demo.gif)
 
 ## Quickstart
 

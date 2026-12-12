@@ -1,0 +1,9 @@
+{"type":"header","version":2,"agent":"claude-code","session":"flaky-upload-test","records":"full","startedAt":100000}
+{"ts":100000,"type":"data","data":"\u001b[2J\u001b[H\u001b[1mClaude Code\u001b[0m \u001b[90mOpus 5.5\u001b[0m\r\n\r\n"}
+{"ts":100000,"type":"data","data":"\u001b[38;5;141m❯\u001b[0m The upload test fails one run in five. Find out why\r\n\r\n"}
+{"ts":100000,"type":"hook","event":"UserPromptSubmit","payload":{"prompt":"The upload test fails one run in five. Find out why"}}
+{"ts":100700,"type":"data","data":"\u001b[32m●\u001b[0m Read tests/upload.test.js\r\n"}
+{"ts":103300,"type":"data","data":"\u001b[32m●\u001b[0m Ran npm test, 20 times\r\n"}
+{"ts":105900,"type":"data","data":"\u001b[32m●\u001b[0m Read src/upload.js\r\n"}
+{"ts":108500,"type":"data","data":"\u001b[32m●\u001b[0m Edited src/upload.js\r\n"}
+{"type":"footer","ts":131100,"reason":"script complete","exitCode":0}

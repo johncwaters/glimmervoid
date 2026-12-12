@@ -1,4 +1,4 @@
-import { CODING_AGENT_LABELS } from './product-facts.ts';
+import { CODING_AGENT_LABELS, PRODUCT_SUMMARY } from './product-facts.ts';
 
 export interface FaqEntry {
   question: string;
@@ -9,16 +9,16 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'What is Glimmervoid?',
     answerParagraphs: [
-      'Your coding agents draw plans and screens on a shared board you mark up.',
+      PRODUCT_SUMMARY,
       'Focus runs your coding agents in their own git worktrees with their terminal, and Packs add tabs.',
       'Every agent works in its own git worktree, so you answer, review their diffs and merge from one place.',
     ],
   },
   {
-    question: 'What does an agent put on a board?',
+    question: 'What does an agent show in the Display pane?',
     answerParagraphs: [
-      'Whatever it would otherwise describe in text: UI prototypes on a phone or laptop, architecture diagrams, plans, screenshots, clips and docs.',
-      'You answer by dragging a box, drawing or leaving a sticky note. The agent sees it on its next prompt.',
+      'Whatever is quicker to see than to read: how something works, a before and after, the lines that matter, numbers, charts and screenshots.',
+      'It opens beside the terminal without taking your cursor, and the next one replaces it. For a plan or diagram that should stay, ask for a whiteboard you can both draw on.',
     ],
   },
   {
@@ -47,7 +47,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'How is Glimmervoid different from an IDE or a terminal multiplexer?',
     answerParagraphs: [
-      'An IDE centers on you editing files by hand. Glimmervoid runs agents in parallel worktrees while you mark up their boards, review diffs and merge.',
+      'An IDE centers on you editing files by hand. Glimmervoid runs agents in parallel worktrees that show you what they found, while you review diffs and merge.',
       'A multiplexer gives you a grid of terminals to watch. Glimmervoid reads each agent\'s status from its hooks and brings forward the session that needs you.',
     ],
   },

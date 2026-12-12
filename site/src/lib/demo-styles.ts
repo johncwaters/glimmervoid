@@ -1,7 +1,8 @@
-const DEMO_SELECTOR_MARKERS = ['.merge-', '.celebration-tray', '.btn-celebrations', '.attention-banner', '.attention-tile', '.session-row-attention-tab', '.session-row[data-tethered]', '.status-icon'];
+const DEMO_SELECTOR_MARKERS = ['.merge-', '.celebration-tray', '.btn-celebrations', '.attention-banner', '.attention-tile', '.session-row-attention-tab', '.session-row[data-tethered]', '.status-icon', '.display-'];
 const DEMO_KEYFRAME_PREFIXES = ['@keyframes merge-', '@keyframes attention-', '@keyframes status-icon-'];
 const DASHBOARD_ONLY_SELECTOR_MARKERS = ['.phone-topbar', '[data-layout'];
-const REQUIRED_RULE_MARKERS = ['.merge-celebration-card', '.attention-banner', '.session-row-attention-tab'];
+const REQUIRED_RULE_MARKERS = ['.merge-celebration-card', '.attention-banner', '.session-row-attention-tab', '.display-view', '.display-flow-node', '.display-code-row', '.display-compare-side', '.display-callout'];
+const COMMA_BETWEEN_SELECTORS = /,(?![^()]*\))/;
 
 interface TopLevelBlock { prelude: string; body: string }
 
@@ -41,7 +42,7 @@ function demoRuleOf(block: TopLevelBlock): string | null {
     const innerRules = demoRulesWithin(block.body);
     return innerRules.length === 0 ? null : `${block.prelude} {\n${innerRules.join('\n')}\n}`;
   }
-  const demoSelectors = block.prelude.split(',').map((selector) => selector.trim()).filter(isDemoSelector);
+  const demoSelectors = block.prelude.split(COMMA_BETWEEN_SELECTORS).map((selector) => selector.trim()).filter(isDemoSelector);
   if (demoSelectors.length === 0) return null;
   return `${demoSelectors.join(',\n')} {${block.body}}`;
 }

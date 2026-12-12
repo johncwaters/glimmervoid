@@ -1,0 +1,8 @@
+{"type":"header","version":2,"agent":"claude-code","session":"soak-test","records":"full","startedAt":100000}
+{"ts":100000,"type":"data","data":"\u001b[2J\u001b[H\u001b[1mClaude Code\u001b[0m \u001b[90mOpus 5.5\u001b[0m\r\n\r\n"}
+{"ts":100000,"type":"data","data":"\u001b[38;5;141m❯\u001b[0m Run the load soak test and watch for leaks\r\n\r\n"}
+{"ts":100000,"type":"hook","event":"UserPromptSubmit","payload":{"prompt":"Run the load soak test and watch for leaks"}}
+{"ts":100700,"type":"data","data":"\u001b[32m●\u001b[0m Ran npm run soak\r\n"}
+{"ts":103300,"type":"data","data":"\u001b[32m●\u001b[0m Read soak.log\r\n"}
+{"ts":105900,"type":"data","data":"\u001b[32m●\u001b[0m Heap steady at 182 MB after 20k requests\r\n"}
+{"type":"footer","ts":128500,"reason":"script complete","exitCode":0}

@@ -1,0 +1,159 @@
+---
+import { FLOW_NODE_HEIGHT, codeRowsOf, flowLayoutOf } from '../../../public/focus-view/display-pane-core.ts';
+
+const FLOW = {
+  type: 'flow' as const,
+  nodes: [
+    { id: 'lines', label: 'Line items', detail: 'Price times quantity, in exact cents.' },
+    { id: 'discounts', label: 'Discounts', detail: 'A 15% coupon leaves fractions of a cent.' },
+    { id: 'tax', label: 'Tax', detail: 'Rounds the tax to a cent.', tone: 'warn' as const },
+    { id: 'total', label: 'Invoice total', detail: 'Rounds a second time, so some totals gain a cent.', tone: 'bad' as const },
+  ],
+  edges: [
+    { from: 'lines', to: 'discounts' },
+    { from: 'lines', to: 'tax' },
+    { from: 'discounts', to: 'total' },
+    { from: 'tax', to: 'total', label: 'rounded' },
+  ],
+};
+const flowLayout = flowLayoutOf(FLOW);
+const CODE_PATH = 'src/invoice.js';
+const CODE_FIRST_LINE = 41;
+const CODE = `export function invoiceTotal(rows, rate) {
+  const subtotal = sumOf(rows);
+  const tax = roundCents(subtotal * rate);
+  return roundCents(subtotal + tax);
+}`;
+const CODE_MARKS = [
+  { line: 43, note: 'Rounds the tax' },
+  { line: 44, note: 'Rounds again: the extra cent' },
+];
+const codeRows = codeRowsOf(CODE, CODE_FIRST_LINE, CODE_MARKS.map((mark) => mark.line));
+const COMPARE_SIDES = [
+  { label: 'Before', tone: 'bad', total: '$108.26', note: 'Rounded twice' },
+  { label: 'After', tone: 'good', total: '$108.25', note: 'Rounded once, at the end' },
+];
+const QUESTIONS = [
+  { value: 'flow', question: 'Why is this invoice off by a cent?', answer: 'It is rounded twice. I drew the path:', title: 'Where the cent comes from' },
+  { value: 'code', question: 'Which lines?', answer: 'Two of them, marked:', title: 'The two roundings' },
+  { value: 'compare', question: 'What if you fix it?', answer: 'One cent, side by side:', title: 'Invoice 1042, before and after' },
+];
+---
+<section id="display">
+  <div class="section-head reveal">
+    <h2><a href="#display">Ask. See the answer.</a></h2>
+    <p>Your agent answers with a picture in the Display pane, right beside its terminal. Look, reply, keep going. The next answer takes its place.</p>
+  </div>
+  <div class="display-demo reveal" id="display-demo">
+    <fieldset class="demo-questions">
+      <legend class="demo-legend">Ask the agent</legend>
+      {QUESTIONS.map(({ value, question }, index) => (
+        <label class="demo-question"><input type="radio" name="display-question" value={value} checked={index === 0} /><span>{question}</span></label>
+      ))}
+    </fieldset>
+    {QUESTIONS.map(({ value, question, answer, title }) => (
+      <div class="demo-panes" data-answer={value}>
+        <div class="demo-terminal">
+          <p class="demo-prompt">{question}</p>
+          <p class="demo-answer">{answer}</p>
+          <p class="demo-link">{title}</p>
+        </div>
+        <article class="demo-display display-view" aria-label={title}>
+          <h3 class="display-view-title">{title}</h3>
+          {value === 'flow' && (
+            <figure class="display-flow">
+              <svg class="display-flow-graph" aria-label={FLOW.nodes.map((node) => node.label).join(', ')} width="100%" height={flowLayout.height}>
+                <defs><marker id="demo-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="display-flow-arrowhead" d="M0 0L10 5L0 10z" /></marker></defs>
+                {flowLayout.edges.map((edge) => <line class="display-flow-edge" x1={`${edge.fromPercent}%`} y1={edge.fromTop} x2={`${edge.toPercent}%`} y2={edge.toTop} marker-end="url(#demo-flow-arrow)" />)}
+                {flowLayout.edges.filter((edge) => edge.label).map((edge) => <text class="display-flow-edge-label" x={`${(edge.fromPercent + edge.toPercent) / 2}%`} y={(edge.fromTop + edge.toTop) / 2} text-anchor="middle" dominant-baseline="middle">{edge.label}</text>)}
+                {flowLayout.nodes.map(({ node, centerPercent, widthPercent, top }) => (
+                  <foreignObject x={`${centerPercent - widthPercent / 2}%`} y={top} width={`${widthPercent}%`} height={FLOW_NODE_HEIGHT}>
+                    <button type="button" class="display-flow-node" data-tone={node.tone ?? 'neutral'} data-has-detail data-label={node.label} data-detail={node.detail} aria-expanded="false"><span class="display-flow-node-label">{node.label}</span></button>
+                  </foreignObject>
+                ))}
+              </svg>
+              <figcaption class="display-flow-detail" hidden><span class="display-flow-detail-label"></span><span class="display-flow-detail-text"></span></figcaption>
+            </figure>
+          )}
+          {value === 'code' && (
+            <figure class="display-code">
+              <figcaption class="display-code-head"><span class="display-code-path">{CODE_PATH}</span></figcaption>
+              <div class="display-code-well">
+                {codeRows.map(({ lineNumber, text, pinNumber }) => (
+                  <div class="display-code-row" data-marked={pinNumber === null ? undefined : ''}><span class="display-code-number">{lineNumber}</span><code class="display-code-text">{text}{pinNumber !== null && <span class="display-code-pin">{pinNumber}</span>}</code></div>
+                ))}
+              </div>
+              <ol class="display-code-notes">
+                {CODE_MARKS.map(({ note }, markIndex) => <li class="display-code-note"><span class="display-code-pin">{markIndex + 1}</span><span>{note}</span></li>)}
+              </ol>
+            </figure>
+          )}
+          {value === 'compare' && (
+            <div class="display-compare">
+              {COMPARE_SIDES.map(({ label, tone, total, note }) => (
+                <div class="display-compare-side" data-tone={tone}>
+                  <h4 class="display-compare-label">{label}</h4>
+                  <div class="display-stat"><span class="display-stat-value">{total}</span><span class="display-stat-label">{note}</span></div>
+                </div>
+              ))}
+            </div>
+          )}
+          {value === 'compare' && (
+            <aside class="display-callout" data-tone="good"><span class="display-callout-icon" aria-hidden="true"></span><span class="display-callout-title">Every other line stays the same</span></aside>
+          )}
+        </article>
+      </div>
+    ))}
+  </div>
+  <p class="display-more reveal">Also charts, tables, timelines, file trees and screenshots, on your phone too. For a plan that should stay, ask for a whiteboard.</p>
+</section>
+
+<style>
+  .display-demo { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .demo-questions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; min-inline-size: 0; border: 0; }
+  .demo-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .demo-question { position: relative; display: inline-flex; cursor: pointer; }
+  .demo-question input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .demo-question span { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); color: var(--text-dim); font-size: var(--type-body); }
+  .demo-question:hover span { border-color: var(--border-hover); color: var(--text-head); }
+  .demo-question input:checked + span { border-color: var(--accent); color: var(--text-head); }
+  .demo-question input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .demo-panes { display: none; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); min-height: 360px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+  .display-demo:has([value="flow"]:checked) [data-answer="flow"],
+  .display-demo:has([value="code"]:checked) [data-answer="code"],
+  .display-demo:has([value="compare"]:checked) [data-answer="compare"] { display: grid; }
+  .demo-terminal { display: flex; flex-direction: column; gap: 14px; padding: 18px; background: var(--bg); font-family: var(--font-mono); font-size: var(--type-body); }
+  .demo-terminal p { margin: 0; }
+  .demo-prompt { color: var(--text-head); }
+  .demo-prompt::before { content: "> "; color: var(--accent); }
+  .demo-answer { color: var(--text); }
+  .demo-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .demo-display { gap: 14px; padding: 18px; border-left: 1px solid var(--border); background: var(--bg-card); }
+  .display-more { margin: 20px 0 0; color: var(--text-dim); }
+  @media (max-width: 820px) {
+    .demo-question { flex: 1 1 100%; }
+    .demo-question span { width: 100%; }
+    .demo-panes { grid-template-columns: minmax(0, 1fr); }
+    .demo-display { min-height: 320px; border-top: 1px solid var(--border); border-left: 0; }
+  }
+</style>
+
+<script>
+  function toggleFlowDetail(demo: HTMLElement, pressedNode: HTMLElement): void {
+    const detail = demo.querySelector<HTMLElement>('.display-flow-detail');
+    const detailLabel = detail?.querySelector('.display-flow-detail-label');
+    const detailText = detail?.querySelector('.display-flow-detail-text');
+    if (!detail || !detailLabel || !detailText) return;
+    const willOpen = pressedNode.getAttribute('aria-expanded') !== 'true';
+    for (const node of demo.querySelectorAll('.display-flow-node')) node.setAttribute('aria-expanded', String(willOpen && node === pressedNode));
+    detailLabel.textContent = pressedNode.dataset.label ?? '';
+    detailText.textContent = pressedNode.dataset.detail ?? '';
+    detail.hidden = !willOpen;
+  }
+
+  const demo = document.getElementById('display-demo');
+  demo?.addEventListener('click', (event) => {
+    const pressedNode = event.target instanceof Element ? event.target.closest<HTMLElement>('.display-flow-node') : null;
+    if (pressedNode) toggleFlowDetail(demo, pressedNode);
+  });
+</script>

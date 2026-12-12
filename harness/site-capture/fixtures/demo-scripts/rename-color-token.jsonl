@@ -1,0 +1,9 @@
+{"type":"header","version":2,"agent":"claude-code","session":"rename-color-token","records":"full","startedAt":100000}
+{"ts":100000,"type":"data","data":"\u001b[2J\u001b[H\u001b[1mClaude Code\u001b[0m \u001b[90mOpus 5.5\u001b[0m\r\n\r\n"}
+{"ts":100000,"type":"data","data":"\u001b[38;5;141m❯\u001b[0m Rename --color-primary to --color-accent everywhere\r\n\r\n"}
+{"ts":100000,"type":"hook","event":"UserPromptSubmit","payload":{"prompt":"Rename --color-primary to --color-accent everywhere"}}
+{"ts":100700,"type":"data","data":"\u001b[32m●\u001b[0m Searched styles/ for --color-primary\r\n"}
+{"ts":103300,"type":"data","data":"\u001b[32m●\u001b[0m Edited tokens.css\r\n"}
+{"ts":105900,"type":"data","data":"\u001b[32m●\u001b[0m Edited button.css\r\n"}
+{"ts":108500,"type":"data","data":"\u001b[32m●\u001b[0m Edited card.css\r\n"}
+{"type":"footer","ts":131100,"reason":"script complete","exitCode":0}

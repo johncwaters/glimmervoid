@@ -1,0 +1,9 @@
+{"type":"header","version":2,"agent":"claude-code","session":"bundle-size-chart","records":"full","startedAt":100000}
+{"ts":100000,"type":"data","data":"\u001b[2J\u001b[H\u001b[1mClaude Code\u001b[0m \u001b[90mOpus 5.5\u001b[0m\r\n\r\n"}
+{"ts":100000,"type":"data","data":"\u001b[38;5;141m❯\u001b[0m What makes the bundle so big?\r\n\r\n"}
+{"ts":100000,"type":"hook","event":"UserPromptSubmit","payload":{"prompt":"What makes the bundle so big?"}}
+{"ts":100900,"type":"data","data":"\u001b[32m●\u001b[0m Read build/stats.json\r\n"}
+{"ts":114650,"type":"data","data":"\r\nMostly react-dom and charting:\r\n\u001b[38;5;141;4mBundle size by module\u001b[0m\r\n"}
+{"ts":114650,"type":"data","data":"\r\n\u001b[38;5;141m❯\u001b[0m "}
+{"ts":114650,"type":"hook","event":"Stop","payload":{"stop_hook_active":false}}
+{"type":"footer","ts":114650,"reason":"script complete","exitCode":0}
