@@ -30,7 +30,6 @@ import fs from 'node:fs';
 import { createGitWorkspace, createGitWorkspaceSync } from '../git/git-workspace.ts';
 import { createOwnedPathsLedger } from '../owned-paths-ledger.ts';
 import { TASK_TITLE_LANE_TOOLS, createTaskTitleRefiner } from '../task-title-refiner.ts';
-import { DIRECTOR_LANE_TOOLS } from '../board-session/director.ts';
 import { createLaneSpawn } from '../lanes/lane-spawn.ts';
 import { createSessionReviewWiring } from '../review/session-review-wiring.ts';
 import { createRadarWiring } from '../radar/radar-wiring.ts';
@@ -451,13 +450,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     }),
   });
 
-  const directorSessions = new Map<string, Session>();
-  const directorLaneSpawn = createLaneSpawn({
-    sessions: directorSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane,
-    laneName: 'director', allowTools: DIRECTOR_LANE_TOOLS, getSaneYoloUnreadablePaths: () => configStore.config.saneYoloUnreadablePaths ?? [], getLaneAccessConfig,
-    accountHomeFor: laneAccountHomeFor(() => configStore.config, 'task-title'),
-  });
-
   const budgetHoldReleaseListeners = new Set<() => void>();
   const pauseSessionsForBudget = createBudgetSessionPauser(allLiveSessions, timeClock.nowMs);
   const usage = createUsageWiring({
@@ -560,8 +552,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     branchGc,
     taskTitleRefiner,
     taskTitleSessions,
-    directorSessions,
-    directorLaneSpawn,
     current,
     starHint,
     budgetHoldReason: () => usage.budgetHoldReason(),

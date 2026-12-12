@@ -44,7 +44,6 @@ import { reportToServerLog } from '../control-ws.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { onSettingsPayloadChanged, patchSettingsPayload, settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
-import { isCodeMapBoardTitle } from '#shared/contracts/control/board-session-messages.ts';
 import { beginPendingBoardDelete, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest, undoPendingBoardDelete } from '../whiteboard/board-store.ts';
 import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
@@ -52,7 +51,6 @@ import type { PaneLayout } from './PaneLayout.tsx';
 import { createPaneLayout } from './PaneLayout.tsx';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
-import { isStudioSession, openStudioTab } from '../board-session/studio-target.ts';
 import { closeSessionPage, createSessionPageButtons, openSessionPage, releaseSessionPageHost, setSessionPageHost } from '../page-registry.ts';
 
 type RosterRow = SessionRow<SessionUi, string | null>;
@@ -144,7 +142,7 @@ function setRailTabStop(id: string | null) {
 }
 
 function isRailBoard(board: BoardSummary) {
-  return !isBoardDeleting(board.id) && !isCodeMapBoardTitle(board.title);
+  return !isBoardDeleting(board.id);
 }
 
 export function rosterModel() {
@@ -1181,10 +1179,6 @@ function focusSession(requestedId: string) {
   const id = hostSessionOfShell(requestedId) ?? requestedId;
   const ui = sessionUIs.get(id);
   if (!active || !ui) return;
-  if (isStudioSession(ui)) {
-    openStudioTab();
-    return;
-  }
   markSessionSeen(id);
   selectSession(id);
   if (id === getFocusedSessionId()) return;

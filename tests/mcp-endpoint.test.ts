@@ -28,21 +28,9 @@ import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import { AgentWakeReply } from '../shared/contracts/wakes.ts';
 import { AgentMemoryReply } from '../shared/contracts/memory.ts';
-import { createRequire } from 'node:module';
-import { AgentCodemapReply, CodemapSetup } from '../shared/contracts/codemap.ts';
-import { glimmervoidHomeDir } from '../server/config-store.ts';
-import { clock } from '../shared/clock.ts';
-import { repoKeyOf, setupPathOf } from '../server/codemap/codemap-store.ts';
-import { runOperatorCodemapCli } from '../server/codemap/codemap-cli.ts';
-import { runAgentApiCli } from '../server/agent-api-cli.ts';
-import { AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import { checkWorktree } from '../server/codemap/codemap-wiring.ts';
-import { createCodemapClient } from '../server/codemap/codemap-client.ts';
-import { git } from './helpers/git-fixture.ts';
 
 const SESSION_ID = 'mcp-endpoint-session';
 const DONE_MEANS_OFF_SESSION_ID = 'mcp-done-means-off-contestant';
-const STUDIO_BRANCH_SESSION_ID = 'mcp-studio-branch';
 
 interface BootedBackend {
   tmpDir: string;
@@ -50,7 +38,6 @@ interface BootedBackend {
   backend: Backend;
   mcpUrl: string;
   credential: string;
-  studioBranchCredential: string;
   projectDir: string;
 }
 
@@ -66,7 +53,7 @@ async function boot(): Promise<BootedBackend> {
   const projectDir = path.join(tmpDir, 'project');
   fs.mkdirSync(projectDir);
   const configPath = path.join(tmpDir, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }, { id: DONE_MEANS_OFF_SESSION_ID, name: 'done means off contestant', path: projectDir, raceId: 'race-ab', isDoneMeansOff: true }, { id: STUDIO_BRANCH_SESSION_ID, name: 'studio branch', path: projectDir, parent: { sessionId: SESSION_ID, box: { id: 'cm-project-root', title: 'project' } } }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
+  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }, { id: DONE_MEANS_OFF_SESSION_ID, name: 'done means off contestant', path: projectDir, raceId: 'race-ab', isDoneMeansOff: true }], customAgents: [{ id: 'stub', label: 'Stub', command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
   process.env.GLIMMERVOID_CONFIG = configPath;
   const server = http.createServer();
   const backend = createBackend(server, { staticDir: null });
@@ -76,11 +63,7 @@ async function boot(): Promise<BootedBackend> {
   assert.ok(session, 'the boot loop created the configured session');
   session._hooks.inject();
   assert.ok(session.agentToken, 'the session was minted an agent token');
-  const studioBranch = backend.getSession(STUDIO_BRANCH_SESSION_ID);
-  assert.ok(studioBranch, 'the boot loop created the Studio branch session');
-  studioBranch._hooks.inject();
-  assert.ok(studioBranch.agentToken, 'the Studio branch was minted an agent token');
-  return { tmpDir, server, backend, projectDir, mcpUrl: `${await agentIngressBase(backend)}/mcp`, credential: mcpCredentialFor(SESSION_ID, session.agentToken), studioBranchCredential: mcpCredentialFor(STUDIO_BRANCH_SESSION_ID, studioBranch.agentToken) };
+  return { tmpDir, server, backend, projectDir, mcpUrl: `${await agentIngressBase(backend)}/mcp`, credential: mcpCredentialFor(SESSION_ID, session.agentToken) };
 }
 
 function firstTextOf(content: unknown): string {
@@ -131,17 +114,12 @@ test.after(async () => {
 });
 
 test('a session without its own worktree lists every grouped tool but push and reads its board through them', async () => {
-  const { credential, studioBranchCredential } = bootedBackend();
+  const { credential } = bootedBackend();
   const listed = await resultOf(await callMcp('tools/list', {}, credential));
   const tools = listed.tools;
   assert.ok(Array.isArray(tools));
   const toolNames = tools.map((tool: { name: string }) => tool.name).sort();
-  assert.deepEqual(toolNames, ['arena', 'attention', 'claim', 'display', 'memory', 'packs', 'preview', 'review', 'secrets', 'session', 'settings', 'show', 'wake', 'whiteboard', 'why'], 'a session outside Studio is offered no codemap tool');
-  const studioBranchTools = (await resultOf(await callMcp('tools/list', {}, studioBranchCredential))).tools;
-  assert.ok(Array.isArray(studioBranchTools) && studioBranchTools.some((tool: { name: string }) => tool.name === 'codemap'), 'a Studio branch keeps the codemap tool');
-  const askedOutsideStudio = await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'ask', about: 'lib', question: 'Which store?' } }, credential));
-  assert.equal(askedOutsideStudio.isError, true);
-  assert.match(JSON.stringify(askedOutsideStudio.content), /belongs to Studio[^"]*ask the operator in chat/);
+  assert.deepEqual(toolNames, ['arena', 'attention', 'claim', 'display', 'memory', 'packs', 'preview', 'review', 'secrets', 'session', 'settings', 'show', 'wake', 'whiteboard', 'why']);
   const sessionTool = tools.find((tool: { name: string }) => tool.name === 'session');
   assert.ok(sessionTool.inputSchema.properties.action.enum.includes('spawn'));
   assert.match(sessionTool.inputSchema.properties.agent.description, /claude-code, codex/);
@@ -600,226 +578,32 @@ test('every board just past the picture width still pictures instead of being re
   assert.deepEqual(refusedOffsets, []);
 });
 
-test('codemap answers map, where, impact and check from the project mainline commit, the same text on every read, overlays the calling session, shrinks the allowed imports mainline lost, gates only value imports from non-test files while refusing unresolved ones and new module cycles, exports a lint config and CODEMAP.md the setup enables and refuses a stale CODEMAP.md, and refuses an agent allowing a module import', async () => {
-  const { studioBranchCredential: credential, projectDir } = bootedBackend();
-  fs.mkdirSync(path.join(projectDir, 'lib'), { recursive: true });
-  fs.writeFileSync(path.join(projectDir, 'lib', 'store.ts'), "// import { main } from '../main.ts';\n/* export * from '../main.ts'; */\nconst quotesPattern = /['\"]/;\nexport const hint = 'import data from \"../main.ts\" first';\nexport function readStore() { return quotesPattern.test(hint) ? 1 : 0; }\n");
-  fs.writeFileSync(path.join(projectDir, 'main.ts'), "import { readStore } from './lib/store.ts';\nreadStore();\n");
-  git(['init', '--quiet', '--initial-branch', 'main'], projectDir);
-  git(['add', 'main.ts', 'lib/store.ts'], projectDir);
-  git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'seed'], projectDir);
-  const headSha = git(['rev-parse', 'HEAD'], projectDir).trim();
-
-  const mapped = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'map' } }, credential))).structuredContent);
-  assert.deepEqual(mapped.status, { sha: headSha, mainlineSha: headSha, state: 'current', reason: null });
-  assert.match(mapped.text, /^\. \(2, in 0\): none$/m);
-  const mappedAgain = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'map' } }, credential))).structuredContent);
-  assert.equal(mappedAgain.text, mapped.text);
-
-  const where = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'where', target: 'readStore' } }, credential))).structuredContent);
-  assert.match(where.text, /imported by files: main\.ts/);
-  assert.match(where.text, /reached from entrances: main\.ts/);
-  const impact = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'impact', paths: ['lib/store.ts'] } }, credential))).structuredContent);
-  assert.match(impact.text, /^1 changed files reach 1 dependent files/);
-  const unknown = await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'where', target: 'missing.ts' } }, credential));
-  assert.equal(unknown.isError, true);
-  const setupPath = setupPathOf(glimmervoidHomeDir(), await repoKeyOf(projectDir) ?? '');
-  const seeded = CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8')));
-  assert.deepEqual({ gate: seeded.gate, allow: seeded.allow }, { gate: true, allow: [] }, 'the first map of a repo seeds its setup from mainline with the gate on');
-  const allowed = await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'allow', from: 'lib', to: '.' } }, credential));
-  assert.equal(allowed.isError, true);
-  assert.match(JSON.stringify(allowed.content), /only the operator allows a module import/);
-
-  const allowedOnMainline = { from: '.', to: 'lib', origin: 'allowed', reason: 'main reads the store', date: '2026-01-02', landed: false, fileImportCeiling: null };
-  const awaitingItsBranch = { from: 'lib', to: 'tools', origin: 'allowed', reason: 'a branch not merged yet', date: '2026-01-03', landed: false, fileImportCeiling: null };
-  const withoutCeiling = ({ fileImportCeiling: _ceiling, ...entry }: { fileImportCeiling: null }) => entry;
-  fs.writeFileSync(setupPath, JSON.stringify({ version: 1, repo: await repoKeyOf(projectDir), gate: false, modules: ['lib'], allow: [withoutCeiling(allowedOnMainline), { from: 'lib', to: '.', origin: 'allowed', reason: 'a cycle once', date: '2026-01-02', landed: true }, withoutCeiling(awaitingItsBranch)], exports: [] }));
-  const staleChecked = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'check' } }, credential))).structuredContent);
-  assert.match(staleChecked.text, /allowed module imports this branch no longer has, .*: lib -> \./);
-  const shrunk = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'shrink' } }, credential))).structuredContent);
-  assert.match(shrunk.text, /none was dropped/, 'mapping mainline already ratcheted the setup, so an explicit shrink has nothing left');
-  assert.deepEqual(CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8'))).allow, [{ ...allowedOnMainline, landed: true }, awaitingItsBranch]);
-  assert.equal(await runOperatorCodemapCli(['allow', projectDir, 'lib', '.']), 1);
-  assert.equal(await runOperatorCodemapCli(['allow', projectDir, 'lib', '.', '--reason', 'store reads config']), 0);
-  assert.deepEqual(CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8'))).allow.at(-1), { from: 'lib', to: '.', origin: 'allowed', reason: 'store reads config', date: clock.dayKeyOf(clock.nowMs()), landed: false, fileImportCeiling: null });
-  const allowBeforeAgentSetup = CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8'))).allow;
-  const previousAgentUrl = process.env[AGENT_URL_ENV];
-  process.env[AGENT_URL_ENV] = `${await agentIngressBase(bootedBackend().backend)}/agent/${STUDIO_BRANCH_SESSION_ID}?t=${bootedBackend().backend.getSession(STUDIO_BRANCH_SESSION_ID)?.agentToken}`;
-  const operatorSetupFromSession = await runAgentApiCli(['codemap', 'setup', projectDir, '--gate', 'off']).finally(() => {
-    if (previousAgentUrl === undefined) delete process.env[AGENT_URL_ENV];
-    if (previousAgentUrl !== undefined) process.env[AGENT_URL_ENV] = previousAgentUrl;
-  });
-  assert.equal(operatorSetupFromSession, 1);
-  assert.equal(CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8'))).gate, false, 'an operator setup typed inside a session is refused, never sent as a gate-on request');
-  const gatedByAgent = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'setup' } }, credential))).structuredContent);
-  assert.match(gatedByAgent.text, /import gate of .* is on: 3 allowed module imports/);
-  assert.deepEqual(CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8'))), { ...CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8'))), gate: true, allow: allowBeforeAgentSetup }, 'an agent turns an opted-out gate back on and keeps the allow list');
-  const gatedAgain = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'setup' } }, credential))).structuredContent);
-  assert.match(gatedAgain.text, /is on already/);
-
-  const branchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codemap-branch-'));
-  git(['worktree', 'add', '--quiet', '-b', 'tools', branchDir], projectDir);
-  fs.mkdirSync(path.join(branchDir, 'tools'));
-  fs.writeFileSync(path.join(branchDir, 'tools', 'types.ts'), "import type { readStore } from '../lib/store.ts';\nexport type Reader = typeof readStore;\n");
-  fs.writeFileSync(path.join(branchDir, 'tools', 'types.test.ts'), "import { readStore } from '../lib/store.ts';\nreadStore();\n");
-  fs.writeFileSync(path.join(branchDir, 'tools', 'look.css'), 'a {}\n');
-  fs.writeFileSync(path.join(branchDir, 'tools', 'page.ts'), "import './look.css';\nimport { gone } from './gone.ts';\nimport '../dist/built.js';\ngone();\n");
-  fs.writeFileSync(path.join(branchDir, '.gitignore'), 'dist/\n');
-  fs.writeFileSync(path.join(branchDir, 'tools', 'fixture.test.ts'), "const source = \"import { x } from './nowhere.ts';\";\n");
-  fs.mkdirSync(path.join(branchDir, 'tools', 'test'));
-  fs.writeFileSync(path.join(branchDir, 'tools', 'test', 'bridge.ts'), "export { readStore } from '../../lib/store.ts';\n");
-  fs.writeFileSync(path.join(branchDir, 'tools', 'bridged.ts'), "import { readStore } from './test/bridge.ts';\nreadStore();\n");
-  fs.writeFileSync(path.join(branchDir, 'tools', 'named-type.ts'), "import type from '../lib/store.ts';\ntype();\n");
-  fs.writeFileSync(path.join(branchDir, 'lib', 'data.json'), '{}\n');
-  fs.writeFileSync(path.join(branchDir, 'tools', 'data.ts'), "import data from '../lib/data.json';\nexport { data };\n");
-  fs.writeFileSync(path.join(branchDir, 'lib', 'back.ts'), "import { data } from '../tools/data.ts';\nexport { data };\n");
-  git(['add', '-A'], branchDir);
-  git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'tools'], branchDir);
-  fs.writeFileSync(setupPath, JSON.stringify({ version: 2, repo: await repoKeyOf(projectDir), gate: true, modules: ['lib', 'tools'], allow: [{ from: '.', to: 'lib', origin: 'seeded', fileImportCeiling: null }], exports: [] }));
-  const branchCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: headSha });
-  assert.ok(branchCheck.ok && branchCheck.isRefusing, JSON.stringify(branchCheck));
-  assert.match(branchCheck.text, /relative imports that resolve to no file in the repo, so they cannot be judged: tools\/page\.ts imports \.\/gone\.ts$/m);
-  const judgedImports = branchCheck.text.split('\n').filter((line) => line.startsWith('    ')).map((line) => line.trim()).sort();
-  assert.deepEqual(judgedImports, ['lib/back.ts imports tools/data.ts', 'tools/data.ts imports lib/data.json', 'tools/named-type.ts imports lib/store.ts', 'tools/test/bridge.ts imports lib/store.ts']);
-  assert.doesNotMatch(branchCheck.text, /look\.css|built\.js|nowhere/);
-  assert.match(branchCheck.text, /module cycle lib, tools holds .*: lib -> tools, tools -> lib$/m);
-  const cycleSetupWithCeiling = (fileImportCeiling: number) => JSON.stringify({ version: 2, repo: projectDir, gate: true, modules: ['lib', 'tools'], allow: [{ from: '.', to: 'lib', origin: 'seeded', fileImportCeiling: null }, { from: 'lib', to: 'tools', origin: 'allowed', reason: 'the store reads tool data', date: '2026-11-19', landed: false, fileImportCeiling }, { from: 'tools', to: 'lib', origin: 'allowed', reason: 'tools read the store', date: '2026-11-19', landed: false, fileImportCeiling: null }], exports: [] });
-  fs.writeFileSync(setupPath, cycleSetupWithCeiling(1));
-  const allowedCycleCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: headSha });
-  assert.ok(allowedCycleCheck.ok, JSON.stringify(allowedCycleCheck));
-  assert.doesNotMatch(allowedCycleCheck.text, /crossed wire/);
-  assert.match(allowedCycleCheck.text, /module cycle lib, tools holds .*: lib -> tools, tools -> lib$/m);
-  assert.doesNotMatch(allowedCycleCheck.text, /^ {4}/m);
-  fs.writeFileSync(path.join(branchDir, 'lib', 'again.ts'), "import { data } from '../tools/data.ts';\nexport const again = data;\n");
-  const grownWireCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: headSha });
-  assert.ok(grownWireCheck.ok && grownWireCheck.isRefusing, JSON.stringify(grownWireCheck));
-  assert.match(grownWireCheck.text, /lib -> tools is a crossed wire held to 1 file imports and now has 2[^\n]*\n {4}lib\/again\.ts imports tools\/data\.ts\n/, 'an uncommitted file growing a crossed wire is judged and named first');
-  fs.rmSync(path.join(branchDir, 'lib', 'again.ts'));
-  fs.writeFileSync(setupPath, cycleSetupWithCeiling(0));
-  const loweredCeilingCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: headSha });
-  assert.match(loweredCeilingCheck.ok ? loweredCeilingCheck.text : '', /lib -> tools is a crossed wire held to 0 file imports and now has 1/);
-  const cycleOnMainlineSha = git(['rev-parse', 'HEAD'], branchDir).trim();
-  fs.writeFileSync(path.join(branchDir, 'README.md'), 'tools\n');
-  git(['add', '-A'], branchDir);
-  git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'readme'], branchDir);
-  const inheritedCycleCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: cycleOnMainlineSha });
-  assert.ok(inheritedCycleCheck.ok && !inheritedCycleCheck.isRefusing, JSON.stringify(inheritedCycleCheck));
-  assert.doesNotMatch(inheritedCycleCheck.text, /crossed wire/, 'a branch adding no file import is never refused for a crossed wire mainline already holds past its ceiling');
-  fs.writeFileSync(setupPath, cycleSetupWithCeiling(1));
-
-  const exportNotEnabled = await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'export', kind: 'map' } }, credential));
-  assert.equal(exportNotEnabled.isError, true);
-  assert.match(JSON.stringify(exportNotEnabled.content), /does not enable the map export; only the operator enables one/);
-  assert.match(JSON.stringify(exportNotEnabled.content), /--exports map\)/);
-  assert.equal(await runOperatorCodemapCli(['setup', projectDir, '--exports', 'lint,map']), 0);
-  fs.writeFileSync(path.join(projectDir, '.dependency-cruiser.cjs'), 'module.exports = { forbidden: [] };\n');
-  const handWrittenRefused = await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'export', kind: 'lint' } }, credential));
-  assert.match(JSON.stringify(handWrittenRefused.content), /left \.dependency-cruiser\.cjs in .* alone: it was not written by codemap export/);
-  fs.rmSync(path.join(projectDir, '.dependency-cruiser.cjs'));
-  const outsideFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codemap-outside-')), 'victim.txt');
-  fs.writeFileSync(outsideFile, 'Written by glimmervoid codemap export, format 1.\n');
-  fs.symlinkSync(outsideFile, path.join(projectDir, 'CODEMAP.md'));
-  const symlinkRefused = await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'export', kind: 'map' } }, credential));
-  assert.match(JSON.stringify(symlinkRefused.content), /it is not a regular file/);
-  assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'Written by glimmervoid codemap export, format 1.\n');
-  fs.rmSync(path.join(projectDir, 'CODEMAP.md'));
-  assert.deepEqual(CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8'))).exports, ['lint', 'map']);
-  const lintExport = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'export', kind: 'lint' } }, credential))).structuredContent);
-  assert.match(lintExport.text, /^codemap export wrote \.dependency-cruiser\.cjs into /);
-  const lintConfig = createRequire(import.meta.url)(path.join(projectDir, '.dependency-cruiser.cjs'));
-  assert.equal(lintConfig.allowedSeverity, 'error');
-  assert.ok(lintConfig.allowed.some((rule: { from: { path?: string }; to: { path?: string } }) => rule.from.path === '^lib/' && rule.to.path === '^tools/'), JSON.stringify(lintConfig.allowed));
-  assert.ok(lintConfig.allowed.some((rule: { from: { path?: string; pathNot?: string }; to: { pathNot?: string } }) => rule.from.path === undefined && rule.from.pathNot === '^(lib|tools)/' && rule.to.pathNot === '^(lib|tools)/'), JSON.stringify(lintConfig.allowed));
-  const missingMapCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: cycleOnMainlineSha });
-  assert.ok(missingMapCheck.ok && missingMapCheck.isRefusing, JSON.stringify(missingMapCheck));
-  assert.match(missingMapCheck.text, /CODEMAP\.md is missing at the branch head; run codemap export map/);
-  assert.match(missingMapCheck.text, /\.dependency-cruiser\.cjs is missing at the branch head; run codemap export lint/);
-  const mapExport = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'export', kind: 'map' } }, credential))).structuredContent);
-  assert.match(mapExport.text, /^codemap export wrote CODEMAP\.md into .*It maps the source committed at /);
-  const exportedMap = fs.readFileSync(path.join(projectDir, 'CODEMAP.md'), 'utf8');
-  assert.match(exportedMap, /^# Code map\n\nWritten by glimmervoid codemap export, format 1\.[\s\S]*\nlib \(1, in 1\): none\n/);
-  git(['add', 'CODEMAP.md', '.dependency-cruiser.cjs'], projectDir);
-  git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'map'], projectDir);
-  const exportedMapSha = git(['rev-parse', 'HEAD'], projectDir).trim();
-  const currentMapCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: projectDir, mainlineSha: exportedMapSha });
-  assert.ok(currentMapCheck.ok && !currentMapCheck.isRefusing, JSON.stringify(currentMapCheck));
-  fs.copyFileSync(path.join(projectDir, 'CODEMAP.md'), path.join(branchDir, 'CODEMAP.md'));
-  fs.copyFileSync(path.join(projectDir, '.dependency-cruiser.cjs'), path.join(branchDir, '.dependency-cruiser.cjs'));
-  git(['add', 'CODEMAP.md', '.dependency-cruiser.cjs'], branchDir);
-  git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'stale map'], branchDir);
-  const staleMapCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: cycleOnMainlineSha });
-  assert.ok(staleMapCheck.ok && staleMapCheck.isRefusing, JSON.stringify(staleMapCheck));
-  assert.match(staleMapCheck.text, /CODEMAP\.md at the branch head does not match its code map/);
-  assert.doesNotMatch(staleMapCheck.text, /dependency-cruiser/);
-  fs.writeFileSync(path.join(branchDir, 'CODEMAP.md'), fs.readFileSync(path.join(branchDir, 'CODEMAP.md'), 'utf8').replace('format 1.', 'format 0.'));
-  git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-am', 'older format'], branchDir);
-  const olderFormatCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha: cycleOnMainlineSha });
-  assert.ok(olderFormatCheck.ok && !olderFormatCheck.isRefusing, JSON.stringify(olderFormatCheck));
-  assert.match(olderFormatCheck.text, /CODEMAP\.md was written in export format 0 .*so it is not judged/);
-
-  const overlaid = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'overlay', layer: 'session' } }, credential))).structuredContent);
-  assert.match(overlaid.text, /^codemap overlay on the map of project: session studio branch changes \d+ files/);
-  const cleared = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'overlay', layer: 'none' } }, credential))).structuredContent);
-  assert.match(cleared.text, /shows no overlay/);
-});
-
-test('codemap check ignores pre-existing unallowed mainline imports on touched files and settles newly supported scanner languages once without re-seeding tracked languages', async () => {
-  const { studioBranchCredential: credential, projectDir } = bootedBackend();
-  fs.mkdirSync(path.join(projectDir, 'lib'), { recursive: true });
-  fs.mkdirSync(path.join(projectDir, 'tools'), { recursive: true });
-  fs.mkdirSync(path.join(projectDir, 'site'), { recursive: true });
-  fs.writeFileSync(path.join(projectDir, 'lib', 'store.ts'), 'export const storeValue = 1;\n');
-  fs.writeFileSync(path.join(projectDir, 'tools', 'helper.ts'), "import { storeValue } from '../lib/store.ts';\nexport const helperValue = storeValue + 1;\n");
-  fs.writeFileSync(path.join(projectDir, 'site', 'page.astro'), "---\nimport { storeValue } from '../lib/store.ts';\n---\n<div>{storeValue}</div>\n");
-  git(['init', '--quiet', '--initial-branch', 'main'], projectDir);
-  git(['add', '-A'], projectDir);
-  git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'seed'], projectDir);
-  const mainlineSha = git(['rev-parse', 'HEAD'], projectDir).trim();
-  const repoKey = await repoKeyOf(projectDir);
-  assert.ok(repoKey);
-  const setupPath = setupPathOf(glimmervoidHomeDir(), repoKey);
-  fs.mkdirSync(path.dirname(setupPath), { recursive: true });
-  fs.writeFileSync(setupPath, JSON.stringify({ version: 2, repo: repoKey, gate: true, modules: ['lib', 'site', 'tools'], allow: [], exports: [] }));
-
-  const branchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codemap-preexisting-'));
-  git(['worktree', 'add', '--quiet', '-b', 'touch-astro', branchDir], projectDir);
-  fs.writeFileSync(path.join(branchDir, 'site', 'page.astro'), "---\nimport { storeValue } from '../lib/store.ts';\n---\n<section>{storeValue}</section>\n");
-  const untouchedImportCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha });
-  assert.ok(untouchedImportCheck.ok && !untouchedImportCheck.isRefusing, JSON.stringify(untouchedImportCheck));
-
-  fs.writeFileSync(path.join(branchDir, 'site', 'page.astro'), "---\nimport { storeValue } from '../lib/store.ts';\nimport { helperValue } from '../tools/helper.ts';\n---\n<section>{storeValue}{helperValue}</section>\n");
-  const addedImportCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha });
-  assert.ok(addedImportCheck.ok && addedImportCheck.isRefusing, JSON.stringify(addedImportCheck));
-  assert.match(addedImportCheck.text, /site -> tools is not allowed/);
-  assert.match(addedImportCheck.text, /site\/page\.astro imports tools\/helper\.ts/);
-  assert.doesNotMatch(addedImportCheck.text, /site -> lib/);
-
-  const mapped = AgentCodemapReply.parse((await resultOf(await callMcp('tools/call', { name: 'codemap', arguments: { action: 'map' } }, credential))).structuredContent);
-  assert.equal(mapped.status.mainlineSha, mainlineSha);
-  const settled = CodemapSetup.parse(JSON.parse(fs.readFileSync(setupPath, 'utf8')));
-  assert.ok(settled.languages?.includes('astro'));
-  assert.ok(settled.languages?.includes('typescript'));
-  assert.deepEqual(settled.allow, [{ from: 'site', to: 'lib', origin: 'seeded', fileImportCeiling: null }]);
-
-  fs.writeFileSync(path.join(branchDir, 'site', 'page.astro'), "---\nimport { storeValue } from '../lib/store.ts';\n---\n<section>{storeValue}</section>\n");
-  fs.writeFileSync(path.join(branchDir, 'site', 'second.astro'), "---\nimport { storeValue } from '../lib/store.ts';\n---\n<p>{storeValue}</p>\n");
-  const newAstroFileCheck = await checkWorktree({ client: createCodemapClient(), homeDir: glimmervoidHomeDir(), worktreeDir: branchDir, mainlineSha });
-  assert.ok(newAstroFileCheck.ok && !newAstroFileCheck.isRefusing, JSON.stringify(newAstroFileCheck));
-});
-
 test('an MCP reply shows the in-turn notice of a waking message without quieting it, so the next reply shows it again until the recipient reads', async () => {
-  const { credential, studioBranchCredential } = bootedBackend();
-  const sent = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'send', child: STUDIO_BRANCH_SESSION_ID, text: 'main changed the plan' } }, credential));
-  assert.notEqual(sent.isError, true, JSON.stringify(sent));
-  const noticesOf = (toolReply: Record<string, unknown>) => JSON.stringify(toolReply.content).match(/Run glimmervoid read/g) ?? [];
+  const { backend, credential } = bootedBackend();
+  const spawned = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'spawn', agent: 'stub', prompt: 'stand by' } }, credential));
+  assert.notEqual(spawned.isError, true, JSON.stringify(spawned));
+  const childId = (spawned.structuredContent as { sessionId?: string } | undefined)?.sessionId;
+  assert.ok(childId, JSON.stringify(spawned));
+  const childSession = backend.getSession(childId);
+  assert.ok(childSession, 'the spawned child session exists');
+  childSession._hooks.inject();
+  assert.ok(childSession.agentToken, 'the spawned child was minted an agent token');
+  const childCredential = mcpCredentialFor(childId, childSession.agentToken);
+  try {
+    const sent = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'send', child: childId, text: 'main changed the plan' } }, credential));
+    assert.notEqual(sent.isError, true, JSON.stringify(sent));
+    const noticesOf = (toolReply: Record<string, unknown>) => JSON.stringify(toolReply.content).match(/Run glimmervoid read/g) ?? [];
 
-  const firstReply = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, studioBranchCredential));
-  const secondReply = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, studioBranchCredential));
-  assert.deepEqual([noticesOf(firstReply).length, noticesOf(secondReply).length], [1, 1]);
-  assert.equal(JSON.stringify(secondReply.content).includes('main changed the plan'), false);
+    const firstReply = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, childCredential));
+    const secondReply = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, childCredential));
+    assert.deepEqual([noticesOf(firstReply).length, noticesOf(secondReply).length], [1, 1]);
+    assert.equal(JSON.stringify(secondReply.content).includes('main changed the plan'), false);
 
-  const read = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'read' } }, studioBranchCredential));
-  assert.match(JSON.stringify(read.content), /main changed the plan/);
-  const afterRead = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, studioBranchCredential));
-  assert.equal(noticesOf(afterRead).length, 0);
+    const read = await resultOf(await callMcp('tools/call', { name: 'session', arguments: { action: 'read' } }, childCredential));
+    assert.match(JSON.stringify(read.content), /main changed the plan/);
+    const afterRead = await resultOf(await callMcp('tools/call', { name: 'memory', arguments: { action: 'list' } }, childCredential));
+    assert.equal(noticesOf(afterRead).length, 0);
+  } finally {
+    await callMcp('tools/call', { name: 'session', arguments: { action: 'close', child: childId } }, credential);
+  }
 });

@@ -59,6 +59,5 @@ function decideSessionDriver(input: SessionDriverInput): SessionDriverDecision {
 
 export {
   decideSessionDriver,
-  formatUsableAcpAgents,
   isStudioProject,
 };

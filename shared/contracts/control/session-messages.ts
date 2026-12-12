@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PLAN_GATE_FEEDBACK_MAX_CHARS, PlanDecision, PlanId } from '../plan-gate.ts';
-import { AgentDoneLine, CHAT_OUTBOX_TEXT_MAX_CHARS, CHAT_SEND_MAX_ATTACHMENTS, ConversationAnswers, MergeStatus, PermissionDecision, SessionSnapshot, SessionState, TaskTitle, UploadFileName } from '../session.ts';
+import { AgentDoneLine, MergeStatus, SessionSnapshot, SessionState, TaskTitle } from '../session.ts';
 import { LinkedPr } from '../my-prs.ts';
 import { WakeId, WakeView } from '../wakes.ts';
 import { ModelSelection } from '../agent-models.ts';
@@ -8,10 +8,6 @@ import { StartPicks } from '../start-picks.ts';
 import { AgentAccountId } from '../agent-accounts.ts';
 import { AgeFileRemove, AgeFileUpdate, ProjectApprovals, SecretDecision, SecretName, SecretRequestCard, SecretRevoke, SecretSourceTestResult } from '../secrets.ts';
 import { requestId, sessionId, KeptWorkPath, PullRequestKey, loose, looseCollection, looseMutatingReply, openObject, nullableString, timestamp, optionalError, SessionCardFields, NotifyAlertGroup, SessionStatusFields } from './control-fields.ts';
-
-export const CHAT_SEND_MAX_CHARS = CHAT_OUTBOX_TEXT_MAX_CHARS;
-
-const approvalRequestId = z.string().min(1).max(128);
 
 const restartClientShape = { id: sessionId, force: z.unknown().optional(), fresh: z.unknown().optional(), conversationId: z.string().optional(), requestId };
 
@@ -34,7 +30,6 @@ export const sessionClientVariants = [
     resumeSessionId: z.string().optional(),
     prompt: z.string().max(4000).optional(),
     setup: ModelSelection.optional(),
-    studio: z.boolean().optional(),
     requestId,
   }),
   loose('quick-session', { id: sessionId, requestId }),
@@ -48,17 +43,10 @@ export const sessionClientVariants = [
   loose('link-session-pr', { id: sessionId, key: PullRequestKey, requestId }),
   loose('unlink-session-pr', { id: sessionId, key: PullRequestKey, requestId }),
   loose('cancel-wake', { id: sessionId, wake: WakeId, requestId }),
-  loose('wake-at-limit-reset', { id: sessionId, requestId }),
   loose('dismiss', { id: sessionId, force: z.unknown().optional(), expectedState: SessionState.optional(), requestId }),
   loose('plan-decision', { id: sessionId, planId: PlanId, decision: PlanDecision, feedback: z.string().max(PLAN_GATE_FEEDBACK_MAX_CHARS).optional(), requestId }),
-  loose('answer-approval', { id: sessionId, approvalRequestId, requestId, answers: ConversationAnswers }),
-  loose('decide-approval', { id: sessionId, approvalRequestId, requestId, decision: PermissionDecision, message: z.string().trim().min(1).max(CHAT_SEND_MAX_CHARS).optional() }),
-  loose('chat-send', { id: sessionId, text: z.string().trim().max(CHAT_SEND_MAX_CHARS), attachments: z.array(UploadFileName).max(CHAT_SEND_MAX_ATTACHMENTS).default([]), requestId })
-    .refine((send) => send.text.length > 0 || send.attachments.length > 0, { message: 'chat-send needs text or an attachment' }),
-  loose('chat-cancel', { id: sessionId, entryId: z.string().min(1).max(64), requestId }),
   loose('chat-stop', { id: sessionId, entryId: z.string().min(1).max(64).optional(), requestId }),
   loose('switch-session-account', { id: sessionId, accountId: AgentAccountId.nullable(), requestId }),
-  loose('switch-session-agent', { id: sessionId, agent: z.string().trim().min(1), requestId }),
   loose('switch-session-model', { id: sessionId, setup: ModelSelection, requestId }),
   loose('secret-decision', { ...SecretDecision.shape, requestId }),
   loose('secret-revoke', { ...SecretRevoke.shape, requestId }),
@@ -76,11 +64,7 @@ export const sessionServerVariants = [
   looseMutatingReply('session-action-result', { requestId, id: sessionId.optional(), ok: z.boolean(), error: optionalError }),
   looseMutatingReply('add-session-result', { requestId, ok: z.boolean(), error: optionalError, reason: z.enum(['not-git']).optional(), sessionId: z.string().optional() }),
   looseMutatingReply('switch-session-account-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError, needsSignIn: z.boolean().optional() }),
-  looseMutatingReply('switch-session-agent-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
-  looseMutatingReply('wake-at-limit-reset-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseMutatingReply('switch-session-model-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
-  looseMutatingReply('chat-send-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError, acceptedAt: z.number().finite() }),
-  looseMutatingReply('chat-cancel-result', { requestId, id: sessionId, cancelledTexts: z.array(z.string().max(CHAT_SEND_MAX_CHARS)), cancelledAttachments: z.array(UploadFileName).default([]) }),
   looseMutatingReply('remove-session-result', { requestId, ok: z.boolean(), error: optionalError, canDiscardWork: z.boolean().optional(), keptPaths: z.array(KeptWorkPath).optional() }),
   loose('workspace-repos', { requestId, id: sessionId, ok: z.boolean(), repos: z.array(z.string()), error: optionalError }),
   looseMutatingReply('set-workspace-repos-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),

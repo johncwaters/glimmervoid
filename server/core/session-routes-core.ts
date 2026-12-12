@@ -17,7 +17,6 @@ interface SessionRoleFacts {
   hasOwnWorktree: boolean;
   isRaceContestant: boolean;
   isDoneMeansOff: boolean;
-  isStudioSession: boolean;
 }
 
 type SessionKindFacts = Omit<SessionRoleFacts, 'hasOwnWorktree'>;
@@ -157,9 +156,8 @@ function claimRoute(caller: SessionKindFacts): RouteVerdict {
   return { answers: false, reason: 'a lane session cannot claim files, because a lane works in a throwaway folder no other session edits' };
 }
 
-function codemapRoute({ isStudioSession }: SessionKindFacts): RouteVerdict {
-  if (isStudioSession) return ANSWERS;
-  return { answers: false, reason: 'the code map belongs to Studio, and this session is not a Studio session' };
+function codemapRoute(): RouteVerdict {
+  return { answers: false, reason: 'the code map is not available' };
 }
 
 const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: SessionRoleFacts) => RouteVerdict>> = Object.freeze({

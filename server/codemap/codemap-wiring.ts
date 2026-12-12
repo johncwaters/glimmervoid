@@ -7,7 +7,11 @@ import { z } from 'zod';
 import { REPO_ROOT_BRANCH_TITLE } from '../../shared/board-branch-core.ts';
 import type { BranchAbout, BranchTarget } from '../../shared/board-branch-core.ts';
 import { CODEMAP_CHECK_ID, CODEMAP_SPEC_SLUG, moduleImportAllowsOf, structureAllowsOf } from '../../shared/contracts/codemap.ts';
-import { CODEMAP_BOX_CHOICES_MAX, CODE_MAP_BOARD_TITLE, isCodeMapBoardTitle } from '../../shared/contracts/control/board-session-messages.ts';
+const CODEMAP_BOX_CHOICES_MAX = 40;
+const CODE_MAP_BOARD_TITLE = 'Code map';
+function isCodeMapBoardTitle(title: string): boolean {
+  return title === CODE_MAP_BOARD_TITLE || title.startsWith(`${CODE_MAP_BOARD_TITLE}: `);
+}
 import { VERIFICATION_OUTPUT_TAIL_BYTES } from '../../shared/contracts/verification.ts';
 import type { CheckOutcome } from '../../shared/contracts/verification.ts';
 import type { AgentCodemapReply, AgentCodemapRequest, CodemapStructureAllowEntry, CodemapStructureLint, CodemapExportKind, CodemapExtract, CodemapExtractBase, CodemapModuleEdge, CodemapSetup, CodemapStatus } from '../../shared/contracts/codemap.ts';

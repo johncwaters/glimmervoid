@@ -40,5 +40,11 @@
     "digest": "cb910dfbd7257aab",
     "class": "security",
     "summary": "team review its missing-read-token refusal sent the operator to Settings, Vault to set the GitHub read token, which moved to Settings, GitHub; the credential's location text now names the page that holds it (operator's call: class security)"
+  },
+  {
+    "feature": "usage",
+    "digest": "3ddf2f74e291d235",
+    "class": "removal",
+    "summary": "removed unused sessionCostOf, planLimitsOf, and planLimitsForModel exports that were only called by the removed Studio status rail"
   }
 ]

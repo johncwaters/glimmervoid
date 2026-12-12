@@ -28,7 +28,6 @@ import type { CommitSessions } from '../commit-sessions.ts';
 import type { SessionEndCause, SessionExitKind, TelemetryEventName, TelemetryEventProperties } from '../../shared/contracts/telemetry.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { clock } from '../../shared/clock.ts';
-import { readLastAssistantMessage } from '../core/child-channel-core.ts';
 import { CHILD_NEWS_TURN_EVENT } from '../../shared/glimmervoid-lines.ts';
 
 const IDLE_COMPACTION_CONFIRM_MS = 10000;
@@ -60,7 +59,6 @@ interface SessionEventDependencies {
   closeSessionDataClients: (id: string) => void;
   removeExitedSession?: (id: string) => void;
   taskTitleRefiner?: { attachSession: (session: Session) => void; onTurnEnd: (session: Session) => void } | null;
-  director?: { onTurnEnd: (session: Session, finalReply: string | null) => void } | null;
   traceWiring?: { attachSession: (session: Session) => void; drainSession: (sessionId: string) => Promise<void> } | null;
   verification?: { attachSession: (session: Session) => void } | null;
   loopGuard?: { attachSession: (session: Session) => void } | null;
@@ -221,9 +219,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       isTurnWorking = true;
       persistWasWorking();
     };
-    let turnFinalReply: string | null = null;
-    session.on('hook-event', ({ event, payload }: { event: string; payload?: Record<string, unknown> }) => {
-      if (event.toLowerCase() === 'stop' && payload) turnFinalReply = readLastAssistantMessage(payload);
+    session.on('hook-event', ({ event }: { event: string }) => {
       const nextIsTurnWorking = decideTurnWorkingFromHook(event);
       if (nextIsTurnWorking === null) return;
       isTurnWorking = nextIsTurnWorking;
@@ -310,8 +306,6 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     }) => {
       if ((to === STATES.IDLE || to === STATES.COMPLETE) && event !== QUIET_FINISH_EVENT) {
         dependencies.taskTitleRefiner?.onTurnEnd(session);
-        dependencies.director?.onTurnEnd(session, turnFinalReply);
-        turnFinalReply = null;
         void settleUnrecordedChatPromptsOnceDrained(session.takenChatEntryIds());
       }
       if (event === 'spawn_success') {

@@ -15,7 +15,7 @@ import type { ListedAgent } from './settings-view-core.ts';
 let lastListedAgents: readonly ListedAgent[] = [];
 
 async function requestListedAgents(): Promise<readonly ListedAgent[]> {
-  const message = await listAddSessionAgents(false);
+  const message = await listAddSessionAgents();
   if (message.type !== 'agents-listed') throw new Error('the agent list did not arrive');
   lastListedAgents = message.agents.map(({ id, label, resolvable }) => ({ id, label, resolvable }));
   return lastListedAgents;

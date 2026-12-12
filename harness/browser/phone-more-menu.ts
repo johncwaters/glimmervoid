@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
-import { dismissOrdinaryNotice, showOrdinaryNotice } from './board-session.ts';
+import { dismissOrdinaryNotice, showOrdinaryNotice } from './notice-helpers.ts';
 import { VIEWPORTS } from './cases-core.ts';
 
 const MORE_BUTTON = 'button.phone-nav-item[aria-expanded]';

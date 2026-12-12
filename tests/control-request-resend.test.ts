@@ -76,14 +76,14 @@ test('a dashboard request whose control socket is replaced before the answer arr
   control.connectControl();
   await waitUntil(() => openedSocketCount === 1);
 
-  const answer = control.sendControlRequest('chat-send', { id: SESSION_ID, text: 'hello', attachments: [] }, { timeoutMs: 10000 });
+  const answer = control.sendControlRequest('rename-session', { id: SESSION_ID, newName: 'hello' }, { timeoutMs: 10000 });
   const settledAnswer = answer.then((reply) => reply, (error: Error) => error);
   control.replaceControlSocket();
   await waitUntil(() => openedSocketCount === 2);
 
   const reply = await settledAnswer;
   assert.ok(!(reply instanceof Error), `the request rejected: ${reply instanceof Error ? reply.message : ''}`);
-  assert.equal(reply.type, 'chat-send-result');
+  assert.equal(reply.type, 'session-action-result');
   assert.equal(reply.id, SESSION_ID);
 
   await testContext.test('a request with no carry window is sent on an open control socket, and neither held for a closed control socket nor resent after a close', async () => {
@@ -92,11 +92,11 @@ test('a dashboard request whose control socket is replaced before the answer arr
     assert.equal(await decidePlan(), 'answered');
     control.abandonControlSocket();
     const decisionWhileClosed = decidePlan();
-    const carriedMessage = control.sendControlRequest('chat-send', { id: SESSION_ID, text: 'hello again', attachments: [] }, { timeoutMs: 10000 });
+    const carriedMessage = control.sendControlRequest('rename-session', { id: SESSION_ID, newName: 'hello again' }, { timeoutMs: 10000 });
     const outcomeBeforeOpen = await Promise.race([decisionWhileClosed, delay(1000, 'held')]);
     control.connectControl();
     await waitUntil(() => openedSocketCount === 3);
-    assert.equal((await carriedMessage).type, 'chat-send-result');
+    assert.equal((await carriedMessage).type, 'session-action-result');
     assert.equal(outcomeBeforeOpen, NOT_CONNECTED_TEXT);
     assert.equal(sentTypeCount('plan-decision'), 1);
 
@@ -115,10 +115,10 @@ test('a dashboard request whose control socket is replaced before the answer arr
   });
 
   await testContext.test('a request already sent when its socket drops for good is reported as maybe applied, never as unsent', async () => {
-    const chatSendCountBefore = sentTypeCount('chat-send');
-    const strandedMessage = control.sendControlRequest('chat-send', { id: SESSION_ID, text: 'stranded', attachments: [] }, { timeoutMs: 300 })
+    const renameCountBefore = sentTypeCount('rename-session');
+    const strandedMessage = control.sendControlRequest('rename-session', { id: SESSION_ID, newName: 'stranded' }, { timeoutMs: 300 })
       .then(() => 'answered', (error: Error) => error.message);
-    assert.equal(sentTypeCount('chat-send'), chatSendCountBefore + 1);
+    assert.equal(sentTypeCount('rename-session'), renameCountBefore + 1);
     control.abandonControlSocket();
     const failureCause = await strandedMessage;
     assert.equal(failureCause, control.ANSWER_UNKNOWN_TEXT);

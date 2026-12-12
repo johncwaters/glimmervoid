@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { CDPSession, Page } from 'playwright-core';
 import { STATES } from '../../shared/states.ts';
 import { parseStatusRow, WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
-import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './board-session.ts';
+import { TIP_NOTICE, assertNothingMovesWhile, dismissOrdinaryNotice, dismissTipNotice, showOrdinaryNotice, showTipNotice, showTipNoticeUnseen, steadyBoxesOf, tipSeenCountOf } from './notice-helpers.ts';
 import { heightWithKeyboardUp, VIEWPORTS } from './cases-core.ts';
 import { PHONE_MAX_WIDTH_PX } from '../../public/form-factor-core.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';

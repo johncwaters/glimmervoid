@@ -1,5 +1,4 @@
 import type { TraceRecord } from '#shared/contracts/trace.ts';
-import { STATES, type SessionState } from '#shared/states.ts';
 
 type WorkKind = 'busy' | 'thinking' | 'reading' | 'editing' | 'running' | 'working';
 
@@ -47,22 +46,7 @@ const WORK_KIND_BY_TOOL_NAME = new Map<string, WorkKind>(Object.entries({
   run_shell_command: 'running',
 } satisfies Record<string, WorkKind>));
 
-const VERB_BY_WORK_KIND: Record<Exclude<WorkKind, 'working'>, string> = {
-  busy: 'Working',
-  thinking: 'Thinking',
-  reading: 'Reading',
-  editing: 'Editing',
-  running: 'Running a command',
-};
-
-const VERB_BY_GLIMMERVOID_TOOL = new Map<string, string>(Object.entries({
-  whiteboard: 'Drawing on the board',
-  show: 'Showing on the board',
-  session: 'Starting a session',
-  attention: 'Asking you',
-}));
-
-export const BUSY_BEAT: ActivityBeat = { workKind: 'busy', glimmervoidTool: null, toolName: null };
+const BUSY_BEAT: ActivityBeat = { workKind: 'busy', glimmervoidTool: null, toolName: null };
 const THINKING_BEAT: ActivityBeat = { workKind: 'thinking', glimmervoidTool: null, toolName: null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -139,40 +123,4 @@ export function beatOfRecord(record: TraceRecord): ActivityBeat | null {
   if (record.kind === 'tool_result') return BUSY_BEAT;
   if (record.kind === 'assistant' && record.text.trim().length > 0) return BUSY_BEAT;
   return null;
-}
-
-export function verbFor(beat: ActivityBeat): string {
-  if (beat.glimmervoidTool !== null) return VERB_BY_GLIMMERVOID_TOOL.get(beat.glimmervoidTool) ?? VERB_BY_WORK_KIND.busy;
-  if (beat.workKind === 'working') return `Using ${beat.toolName ?? 'a tool'}`;
-  return VERB_BY_WORK_KIND[beat.workKind];
-}
-
-export type ChatPhase = 'starting' | 'working' | 'monitoring' | 'quiet' | 'stopped';
-
-export const MONITORING_VERB = 'Waiting on background work';
-
-const CHAT_PHASE_BY_STATE: Readonly<Record<SessionState, ChatPhase>> = {
-  [STATES.DORMANT]: 'stopped',
-  [STATES.INITIALIZING]: 'starting',
-  [STATES.STARTING]: 'starting',
-  [STATES.RUNNING]: 'working',
-  [STATES.WAITING]: 'working',
-  [STATES.IDLE]: 'quiet',
-  [STATES.COMPLETE]: 'quiet',
-  [STATES.DONE]: 'stopped',
-  [STATES.FAILED]: 'stopped',
-};
-
-function isSessionState(state: string): state is SessionState {
-  return Object.hasOwn(CHAT_PHASE_BY_STATE, state);
-}
-
-export function chatPhaseOf(state: string | undefined): ChatPhase {
-  if (state === undefined || !isSessionState(state)) return 'quiet';
-  return CHAT_PHASE_BY_STATE[state];
-}
-
-export function shownChatPhaseOf(phase: ChatPhase, isAwaitingBackgroundTasks: boolean): ChatPhase {
-  if (phase === 'working' && isAwaitingBackgroundTasks) return 'monitoring';
-  return phase;
 }

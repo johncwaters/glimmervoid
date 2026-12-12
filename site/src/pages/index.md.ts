@@ -9,7 +9,7 @@ import { sitePath } from '../lib/site-path.ts';
 export const GET: APIRoute = ({ site }) => {
   const urlOf = (pathWithinSite: string) => new URL(sitePath(pathWithinSite), site).href;
   const body = [
-    `${PRODUCT_SUMMARY} A small Node.js process on your own machine runs Claude Code, Codex and Antigravity CLI in Studio with no terminal, keeps the terminal in Focus, gives each session its own git worktree, and serves a browser dashboard where Packs add tabs and only the session that needs you comes to the front. Each agent uses your own login, subscription, skills, hooks and settings, and talks straight to its model. It binds to localhost, needs no account, and is open source under MIT. Current version: ${PRODUCT_VERSION}.`,
+    `${PRODUCT_SUMMARY} A small Node.js process on your own machine runs Claude Code, Codex, Antigravity CLI and other coding agents in Focus, gives each session its own git worktree, and serves a browser dashboard where Packs add tabs and only the session that needs you comes to the front. Each agent uses your own login, subscription, skills, hooks and settings, and talks straight to its model. It binds to localhost, needs no account, and is open source under MIT. Current version: ${PRODUCT_VERSION}.`,
     '## Install',
     [
       `- macOS and Linux: \`${INSTALL_COMMAND}\``,
@@ -24,7 +24,7 @@ export const GET: APIRoute = ({ site }) => {
     ].join('\n'),
     '## Features',
     [
-      '- Boards: Studio puts the shared board at the center with no terminal in the way, while Focus keeps the terminal beside it. The agent puts what it would otherwise describe there: UI prototypes framed on a device with dials you turn, architecture diagrams, plans as steps marked planned, building or landed, screenshots, clips and docs. You drag, draw with the pen, leave sticky notes or red-pen a doc, and the agent sees each change on its next prompt.',
+      '- Boards: Focus keeps the terminal beside a shared board. The agent puts what it would otherwise describe there: UI prototypes framed on a device with dials you turn, architecture diagrams, plans as steps marked planned, building or landed, screenshots, clips and docs. You drag, draw with the pen, leave sticky notes or red-pen a doc, and the agent sees each change on its next prompt.',
       '- Status: read from each agent\'s own lifecycle hooks, with the terminal title as a fallback, never from reading the screen. Every session that needs you gets a numbered place in line in the attention banner; tap the banner, or press Cmd+J on macOS and Alt+J elsewhere, to open the next one\'s terminal.',
       '- Reviews, Team: your teammates\' pull requests get a review drafted by an agent, and nothing posts to GitHub until you keep the comments you agree with and click Approve or Comment. Re-reviews after new commits raise only high findings. Opt-in.',
       '- Reviews, Mine: every pull request you opened shows its merge readiness (checks, review, threads, conflicts, base). Per pull request you can turn on Merge when ready, which merges it once everything is green, and Keep mergeable, which has an agent repair conflicts and failing checks.',

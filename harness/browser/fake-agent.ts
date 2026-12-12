@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { BRANCH_PROMPT_PREFIX } from '../../shared/board-branch-core.ts';
-import { BOARD_ASK_QUESTION, DIRECTOR_MISFIT_TEXT, DIRECTOR_DIGEST_TEXT, STUDIO_PROGRESS_ANSWER, LONG_CHECKOUT_REPLY, SHOWN_PAGE_FILE_NAME, SHOWN_PAGE_HTML, SHOWN_PAGE_REPLY, SHOW_CARD_BELOW_COMMAND, SHOWN_CARD_SVG } from './cases-core.ts';
+import { BOARD_ASK_QUESTION, LONG_CHECKOUT_REPLY, SHOWN_PAGE_FILE_NAME, SHOWN_PAGE_HTML, SHOWN_PAGE_REPLY, SHOW_CARD_BELOW_COMMAND, SHOWN_CARD_SVG } from './cases-core.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,6 @@ import { BURST_CAP, DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LI
 import { FAKE_PR_NUMBER, FAKE_PR_URL } from './fake-pr.ts';
 
 const ESC = String.fromCharCode(0x1b);
-const DIRECTOR_LANE_PROMPT = 'Read director-prompt.txt and follow its instructions';
 const BEL = String.fromCharCode(0x07);
 const WORKING_GLYPH = String.fromCharCode(0x280b);
 const IDLE_GLYPH = String.fromCharCode(0x2733);
@@ -50,37 +49,6 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'status') process.exit(0);
 
 if (process.argv.includes('--input-format')) {
   process.stdout.write(fs.readFileSync(CLAUDE_MODEL_PROBE_FIXTURE, 'utf8'));
-  process.exit(0);
-}
-
-function triageVerdictOf(payloadText: string): { asks: Record<string, string | null>[] } {
-  const [questionsItem, answersItem] = (JSON.parse(payloadText) as { items: { text: string }[] }).items;
-  const questions = JSON.parse(questionsItem?.text ?? '[]') as { id: string; question: string }[];
-  const earlierAnswers = JSON.parse(answersItem?.text ?? '[]') as { question: string; answer: string }[];
-  return { asks: questions.map((asked) => {
-    const earlier = earlierAnswers.findLast((answered) => answered.question === asked.question) ?? null;
-    return { id: asked.id, answer: earlier?.answer ?? null, source: earlier === null ? null : `earlier answer: ${earlier.question}`, question: null, meanwhile: null };
-  }) };
-}
-
-if (process.argv.includes('-p') && process.argv.at(-1) === DIRECTOR_LANE_PROMPT) {
-  const directorPrompt = fs.readFileSync(path.join(process.cwd(), 'director-prompt.txt'), 'utf8');
-  const resultPath = /^Write (.+) with the Write tool/m.exec(directorPrompt)?.[1] ?? '';
-  const payloadText = fs.readFileSync(path.join(process.cwd(), 'untrusted.json'), 'utf8');
-  const isLongReply = payloadText.includes(LONG_CHECKOUT_REPLY.slice(0, 40));
-  const isUnimportantReply = payloadText.includes('The charge goes through src/payments/card.js');
-  const isRelayedBranchNews = payloadText.includes('its own line already reached you');
-  const replyLine = /"text":\s*"([^"]{1,160})/.exec(payloadText)?.[1]?.trim() ?? null;
-  const verdictOf = () => {
-    if (payloadText.includes('"studio-questions"')) return triageVerdictOf(payloadText);
-    if (payloadText.includes('"studio-progress"')) return /how is it going/i.test(payloadText) ? { isProgress: true, answer: STUDIO_PROGRESS_ANSWER } : { isProgress: false, answer: null };
-    if (isLongReply) return { chatLine: DIRECTOR_DIGEST_TEXT, digest: DIRECTOR_DIGEST_TEXT, points: ['Tax rounds to cents'] };
-    if (isUnimportantReply || isRelayedBranchNews) return { chatLine: null, digest: null, points: [] };
-    return { chatLine: replyLine, digest: null, points: [] };
-  };
-  const isOffTask = payloadText.includes('Committed refunds');
-  const fitVerdict = directorPrompt.includes('"fitsTask"') ? { fitsTask: !isOffTask, misfit: isOffTask ? DIRECTOR_MISFIT_TEXT : null } : {};
-  fs.writeFileSync(resultPath, JSON.stringify({ ...verdictOf(), ...fitVerdict }));
   process.exit(0);
 }
 

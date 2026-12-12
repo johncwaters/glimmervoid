@@ -58,11 +58,9 @@ const MODULE_URLS = {
   ingest: '/state/ingest.ts',
   seq: '/state/seq.ts',
   sessionsCollection: '/state/collections/sessions.ts',
-  studioCollection: '/state/collections/studio.ts',
   packDataCollection: '/state/collections/pack-data.ts',
   packBridgeHost: '/packs/pack-bridge-host.ts',
   repoRootsAdder: '/onboarding/RepoRootsAdder.tsx',
-  studioGuide: '/board-session/StudioGuide.tsx',
   reviewReader: '/review/review-reader.ts',
   docEditor: '/doc-editor/doc-editor.ts',
   sessionDocsCollection: '/state/collections/session-docs.ts',
@@ -255,24 +253,6 @@ async function openPacksScreen(page: Page, layout: Layout): Promise<void> {
   await page.locator('.packs-body').waitFor({ state: 'visible', timeout: 5000 });
 }
 
-async function openStudioScreen(page: Page, layout: Layout): Promise<void> {
-  if (layout === 'phone') {
-    const moreButton = page.locator(PHONE_MORE_SELECTOR).first();
-    if (await moreButton.isVisible()) {
-      await moreButton.click();
-      const studioItem = page.locator('button.phone-nav-menu-item[data-screen="board-session"]').first();
-      if (await studioItem.isVisible()) {
-        await studioItem.click();
-        return;
-      }
-      await moreButton.click();
-    }
-    return;
-  }
-  const studioTab = page.locator('#tab-board-session').first();
-  if (await studioTab.isVisible()) await studioTab.click();
-}
-
 function rosterRowSelector(layout: Layout, sessionId: string): string {
   if (layout === 'phone') return `.phone-board-list button.session-row[data-id="${sessionId}"]`;
   return `.focus-rail button.session-row[data-id="${sessionId}"]`;
@@ -390,41 +370,6 @@ async function seedPacksFixture(page: Page): Promise<void> {
     const currentSeq = cache[seqUrl].currentSeq as () => number;
     ingestControlMessage({ ...statusPayload, seq: currentSeq() + 1 });
   }, { ingestUrl: MODULE_URLS.ingest, seqUrl: MODULE_URLS.seq, statusPayload: payload });
-}
-
-async function seedStudioAreaFixture(page: Page, sessionId: string, repoDir: string): Promise<void> {
-  await preloadModules(page, [MODULE_URLS.studioCollection]);
-  await page.evaluate(({ studioUrl, targetSessionId, targetRepoDir }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    const applyStudioReply = cache[studioUrl].applyStudioReply as (msg: Record<string, unknown>) => void;
-    applyStudioReply({
-      type: 'studio-main-ensure-result',
-      requestId: 'continuity-seed-main',
-      ok: true,
-      mainId: targetSessionId,
-      appliedSeq: 0,
-    });
-    applyStudioReply({
-      type: 'codemap-boxes-of-response',
-      requestId: 'continuity-seed-boxes',
-      id: targetSessionId,
-      ok: true,
-      boardId: 'continuity-board-1',
-      areas: [
-        {
-          repoKey: 'continuity-repo',
-          repoName: 'continuity-repo',
-          repoDir: targetRepoDir,
-          anchorBoxId: 'area-box-1',
-          isFolded: false,
-          branchAgentId: 'claude-code',
-        },
-      ],
-      boxesBySessionId: {},
-      boxRectById: {},
-      boxChoices: [],
-    });
-  }, { studioUrl: MODULE_URLS.studioCollection, targetSessionId: sessionId, targetRepoDir: repoDir });
 }
 
 type AccountRequestCaseName = 'agent-account-remove' | 'agent-account-default' | 'agent-account-rename' | 'agent-lane-account';
@@ -685,37 +630,6 @@ function registerPastedCloneAction(page: Page, requestType: 'start-repository-cl
       },
     });
   }, { containerId: CLONE_ADDER_CONTAINER_ID, suffix: optimisticSuffix, buttonSelector: fireSelector, cloneSource: source, requestType });
-}
-
-const STUDIO_CASE_CONTAINER_ID = 'continuity-studio-case';
-
-function stubStudioGuideReplies(faults: ControlFaultController): void {
-  faults.stubRequestReply('studio-guide', (frame, nextSeq) => ({
-    reply: { type: 'studio-guide-result', ok: true, doneSteps: typeof frame.step === 'string' ? [frame.step] : [], appliedSeq: nextSeq },
-    push: { type: 'hooks-updated', count: 0 },
-  }));
-}
-
-async function mountContinuityStudioGuide(page: Page): Promise<void> {
-  await preloadModules(page, [MODULE_URLS.studioGuide, MODULE_URLS.studioCollection, MODULE_URLS.defineCollection]);
-  await page.evaluate(({ guideUrl, defineCollectionUrl, containerId }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    (cache[defineCollectionUrl].applyCollectionServerMessage as (name: string, message: Record<string, unknown>) => void)('studio', { type: 'studio-guide-result', ok: true, doneSteps: [] });
-    document.getElementById(containerId)?.remove();
-    const container = document.createElement('div');
-    container.id = containerId;
-    const createStudioGuide = cache[guideUrl].createStudioGuide as () => { element: HTMLElement; show: (mapState: string, repoLabel: string) => void; markDone: (step: string) => Promise<void> };
-    const guide = createStudioGuide();
-    container.append(guide.element);
-    document.body.append(container);
-    guide.show('drawn', 'continuity');
-    Reflect.set(window, '__continuityStudioGuide', guide);
-  }, { guideUrl: MODULE_URLS.studioGuide, defineCollectionUrl: MODULE_URLS.defineCollection, containerId: STUDIO_CASE_CONTAINER_ID });
-  await page.locator(`#${STUDIO_CASE_CONTAINER_ID} .bs-guide-step`).first().waitFor({ state: 'visible', timeout: 5000 });
-}
-
-async function unmountContinuityStudioCase(page: Page): Promise<void> {
-  await page.evaluate((containerId) => { document.getElementById(containerId)?.remove(); }, STUDIO_CASE_CONTAINER_ID);
 }
 
 const DOC_CASE_PATH = 'docs/continuity.md';
@@ -1630,27 +1544,6 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
       return { cleanup: () => unmountContinuityCloneAdder(page) };
     },
   },
-  {
-    name: 'studio-guide',
-    checks: ['C1', 'C2', 'C5'],
-    async prepare(ctx) {
-      const { page, faults } = ctx;
-      stubStudioGuideReplies(faults);
-      await mountContinuityStudioGuide(page);
-      await page.evaluate((containerId) => {
-        const readValue = (): string => (document.querySelector(`#${containerId} .bs-guide-step`)?.hasAttribute('data-done') ? 'done' : 'open');
-        Reflect.set(window, '__continuityActiveAction', {
-          readValue,
-          isOptimisticShown: () => readValue() === 'done',
-          fire: () => {
-            const guide = Reflect.get(window, '__continuityStudioGuide') as { markDone: (step: string) => Promise<void> };
-            Reflect.set(window, '__continuityActionPromise', guide.markDone('talk'));
-          },
-        });
-      }, STUDIO_CASE_CONTAINER_ID);
-      return { cleanup: () => unmountContinuityStudioCase(page) };
-    },
-  },
   secretsActionCase('secret-revoke', SECRETS_CASE_APPROVAL, 'secret-revoke'),
   secretsActionCase('age-file-remove', SECRETS_CASE_AGE_NAME, 'age-file-remove'),
   {
@@ -2094,36 +1987,6 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           await openSettingsSection(page, layout, null);
         },
         verifyAfterReturn: () => verifySettingsFieldKeys(page, layout, ctx.faults),
-        cleanup: async () => {},
-      };
-    },
-  },
-  {
-    name: 'studio',
-    checks: ['C3', 'C4'],
-    async prepare(ctx, check) {
-      const { page, layout, sessionId, projectDirectory } = ctx;
-      await seedStudioAreaFixture(page, sessionId, projectDirectory);
-      if (check === 'C4' && layout !== 'phone') {
-        await openStudioScreen(page, layout);
-        await page.locator('#view-board-session .bs-pill textarea.chat-composer-input').first().waitFor({ state: 'visible', timeout: 10000 });
-        const settleDeadline = Date.now() + 3000;
-        while (Date.now() < settleDeadline) {
-          ctx.faults.startCountingClientFrames();
-          await page.waitForTimeout(250);
-          if (ctx.faults.stopCountingClientFrames().length === 0) break;
-        }
-      }
-      return {
-        listSelector: '.board-session-view, #view-board-session',
-        scrollSelector: '.board-session-view, #view-board-session',
-        focusSelector: check === 'C4' && layout !== 'phone'
-          ? '#view-board-session .bs-pill textarea.chat-composer-input'
-          : '#studio-view button, .board-session-view button',
-        switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
-          await openStudioScreen(page, layout);
-        },
         cleanup: async () => {},
       };
     },

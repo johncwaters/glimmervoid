@@ -1,6 +1,6 @@
 @layer components {
 
-.boards-view, .board-session-view {
+.boards-view {
   --wb-font: 'ComicMono', var(--font-mono);
   --wb-board: var(--bg-surface);
   --wb-canvas: var(--bg);

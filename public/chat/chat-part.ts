@@ -9,7 +9,6 @@ export type ChatCard =
   | { cardType: 'elicitation'; cardId: string; data: ElicitationRequest; resolution: { action: 'accept' | 'decline' } | null }
   | { cardType: 'usage-limit'; cardId: string; data: UsageLimit; resolution: { isContinuingAtReset: true } | { isPassed: true } | null };
 
-export type ChatCardType = ChatCard['cardType'];
 
 export type ChatPart =
   | { kind: 'prompt'; id: string; text: string; at: number; attachments: string[]; isBoardAnswer: boolean }

@@ -38,16 +38,8 @@ export function setSessionWorkingDirectory(sessionId: string, workingDirectory: 
   workingDirectoryBySessionId.set(sessionId, workingDirectory);
 }
 
-export function sessionWorkingDirectoryOf(sessionId: string): string | null {
-  return workingDirectoryBySessionId.get(sessionId) ?? null;
-}
-
 export function sessionAccountIdOf(sessionId: string): string | null {
   return accountIdBySessionId.get(sessionId) ?? null;
-}
-
-export function sessionModelSelectionOf(sessionId: string): ModelSelection | null {
-  return modelSelectionBySessionId.get(sessionId) ?? null;
 }
 
 export function resetSessionModelSelections(rows: readonly { id: string; modelSelection?: ModelSelection | null; accountId?: string | null; workingDirectory?: string | null }[]): void {
@@ -70,7 +62,7 @@ function selectionOf({ instructions: _instructions, ...selection }: AgentSetup):
   return selection;
 }
 
-export function switchableSetupOf(sessionId: string): { catalog: AgentModelCatalog; setup: AgentSetup } | null {
+function switchableSetupOf(sessionId: string): { catalog: AgentModelCatalog; setup: AgentSetup } | null {
   const agent = findSessionUi(sessionId)?.agent ?? null;
   const catalog = catalogListing(agent);
   if (catalog === null || agent === null) return null;

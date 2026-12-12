@@ -584,7 +584,7 @@ test('a config saved with the question manager loses its rules, its lane account
   assert.ok(printedLines.includes('[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.'), printedLines.join('\n'));
 });
 
-test('a legacy branchOf Studio branch on an agent with no ACP row loads as a parent link with driverKind cleared, and a custom ACP row whose id is now built in keeps its command under a new id that its ACP projects follow unless signed in to the built-in agent', () => {
+test('saved Studio projects (isStudioMain or legacy branchOf) are dropped on load while Focus projects stay intact', () => {
   const savedConfig = {
     projects: [
       { id: 'branch-1', name: 'branch', path: '/repo/proj', agent: 'gemini', driverKind: 'acp', branchOf: { parentId: 'main-1', aboutBoxId: 'box-1', aboutTitle: 'src' } },
@@ -597,13 +597,10 @@ test('a legacy branchOf Studio branch on an agent with no ACP row loads as a par
   };
   withStore(savedConfig, (store, configPath) => {
     for (const config of [store.config, readJson(configPath)]) {
-      const [branch, orchestrator, focus, signedIn] = (Array.isArray(config.projects) ? config.projects : []).map(block);
-      assert.deepEqual(branch.parent, { sessionId: 'main-1', box: { id: 'box-1', title: 'src', repoName: '', stepId: null } });
-      assert.equal(Object.hasOwn(branch, 'branchOf'), false);
-      assert.equal(Object.hasOwn(branch, 'driverKind'), false);
-      assert.equal(orchestrator.agent, 'codex-custom');
-      assert.equal(focus.agent, 'codex');
-      assert.equal(signedIn.agent, 'codex');
+      const projects = (Array.isArray(config.projects) ? config.projects : []).map(block);
+      assert.equal(projects.length, 1);
+      assert.equal(projects[0]?.id, 'focus-1');
+      assert.equal(projects[0]?.agent, 'codex');
       assert.deepEqual(config.acpAgents, [{ id: 'codex-custom', label: 'My wrapped Codex', command: '/opt/wrap/codex-acp', args: ['--profile', 'work'] }]);
     }
   });

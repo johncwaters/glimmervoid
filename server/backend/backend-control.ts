@@ -10,9 +10,7 @@ import { registerControlHandlers } from '../control-handlers.ts';
 import path from 'node:path';
 import { glimmervoidHomeDir } from '../config-store.ts';
 import { createStartPicksStore } from '../start-picks-store.ts';
-import { createStudioGuideStore } from '../board-session/studio-guide-store.ts';
 import type { RaceLauncher } from '../race/race-launch.ts';
-import type { BranchWiring } from '../board-session/branch-wiring.ts';
 import type { CommunityActionControl, ControlHandlerDeps, MyPrMergeControl, RadarFixControl, SessionWakesControl, TeamReviewActionControl } from '../control-handlers.ts';
 import type { ReplayLog } from '../core/control-replay-core.ts';
 import type { TelegramDeliveryControl } from '../core/telegram-delivery-core.ts';
@@ -39,9 +37,6 @@ import type { VerificationWiring } from '../verification/verification-wiring.ts'
 import type { SessionReviewWiring } from '../review/session-review-wiring.ts';
 import type { HostReadyReader } from '../ready-host.ts';
 import type { CodemapService } from '../codemap/codemap-wiring.ts';
-import type { StudioReposStore } from '../board-session/studio-repos-store.ts';
-import type { BoardAsks } from '../whiteboard/board-ask.ts';
-import type { Director } from '../board-session/director.ts';
 
 interface SnapshotLane {
   snapshotMessage: () => Record<string, unknown>;
@@ -133,11 +128,7 @@ interface BackendControlDependencies {
   commitSigning: Pick<CommitSigning, 'act'>;
   hostReady: HostReadyReader;
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
-  director: Pick<Director, 'verdictsOf' | 'answerProgress' | 'progressAnswersFor'> | null;
-  studioRepos: Pick<StudioReposStore, 'repos' | 'setBranchAgent'> | null;
-  noteStudioShown: (socket: WebSocket, isShown: boolean) => void;
   codemap: Pick<CodemapService, 'boxesOfSession' | 'boxRectsOf' | 'setFolderOpen' | 'branchTargetOf' | 'openArea' | 'repoOfBox' | 'listedRepos' | 'mapBoardIdOfRepo' | 'studioAreas' | 'boxesOfStudioPaths'> | null;
-  boardAsks: Pick<BoardAsks, 'answer' | 'openAsksOf'> | null;
   reviews: ReviewPort;
   changeMaps: ChangeMapService;
   verification: Pick<VerificationWiring, 'latestRun'>;
@@ -147,7 +138,7 @@ interface BackendControlDependencies {
   logger: Pick<Console, 'warn'>;
 }
 
-function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }>; raceLauncher: RaceLauncher; branches: BranchWiring } {
+function createBackendControl(dependencies: BackendControlDependencies): { removeExitedSession: (id: string) => void; closeSession: (id: string) => Promise<{ ok: boolean; error?: string }>; raceLauncher: RaceLauncher } {
   const {
     onControlConnection,
     sessions,
@@ -215,7 +206,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     races: laneAssembly.races,
     readGithubIssue: laneAssembly.readGithubIssue,
     startPicks: createStartPicksStore({ filePath: path.join(glimmervoidHomeDir(), 'start-picks.json'), logger: console }),
-    studioGuide: createStudioGuideStore({ filePath: path.join(glimmervoidHomeDir(), 'studio-guide.json'), logger: console }),
     githubStore: laneAssembly.githubStore,
     requestViewer: laneAssembly.githubStore.laneStore.requestViewer,
     requestViewerTeams: laneAssembly.githubStore.laneStore.requestViewerTeams,
@@ -236,10 +226,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     hostReady: dependencies.hostReady,
     whiteboards: dependencies.whiteboards,
     codemap: dependencies.codemap,
-    studioRepos: dependencies.studioRepos,
-    noteStudioShown: dependencies.noteStudioShown,
-    boardAsks: dependencies.boardAsks,
-    director: dependencies.director,
     reviews: dependencies.reviews,
     changeMaps: dependencies.changeMaps,
     verification: dependencies.verification,
@@ -271,7 +257,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
   sendLaneSnapshotOnConnect('secret-approvals', () => ({ snapshotMessage: () => dependencies.secrets.approvalsMessage() }));
   sendLaneSnapshotOnConnect('whiteboards', () => dependencies.whiteboards);
 
-  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession, raceLauncher: controlHandlers.raceLauncher, branches: controlHandlers.branches };
+  return { removeExitedSession: controlHandlers.removeExitedSession, closeSession: controlHandlers.closeSession, raceLauncher: controlHandlers.raceLauncher };
 }
 
 export { createBackendControl };

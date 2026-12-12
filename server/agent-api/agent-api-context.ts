@@ -22,8 +22,6 @@ import type { VerificationWiring } from '../verification/verification-wiring.ts'
 import type { SessionDisplays } from '../session/session-displays.ts';
 import type { SessionPreviews } from '../session/session-previews.ts';
 import type { CodemapService } from '../codemap/codemap-wiring.ts';
-import type { BranchWiring } from '../board-session/branch-wiring.ts';
-import type { BoardAsks } from '../whiteboard/board-ask.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 
 const AGENT_LANE_TAG = 'agent-spawn';
@@ -64,7 +62,6 @@ interface AgentApiWiringOptions {
   secrets?: Pick<SecretsBroker, 'needWithin' | 'envFor'> | null;
   races?: Pick<RaceWiring, 'status' | 'judge' | 'contestantDiffText'> | null;
   startRace?: RaceLauncher['start'] | null;
-  startBranch?: BranchWiring['spawn'] | null;
   reviewComments?: Pick<ReviewPort, 'read' | 'reply' | 'resolve'> | null;
   repoClones?: Pick<GitWorkspaceInstance, 'originUrl' | 'cloneRepository'> | null;
   wakesFilePath?: string | null;
@@ -74,7 +71,6 @@ interface AgentApiWiringOptions {
   sessionDisplays?: Pick<SessionDisplays, 'handle'> | null;
   verification?: Pick<VerificationWiring, 'checkNow'> | null;
   codemap?: Pick<CodemapService, 'handle' | 'listedRepos' | 'mapBoardIdOfRepo'> | null;
-  boardAsks?: Pick<BoardAsks, 'ask'> | null;
   budgetHoldReason?: () => string | null;
   readBudgetHoldReason?: () => Promise<string | null>;
   logger?: Pick<Console, 'warn'>;

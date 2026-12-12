@@ -17,7 +17,6 @@ interface SessionCardSource {
   saneYolo?: boolean;
   accountId?: string | null;
   parent?: ParentLink | null;
-  isStudioMain?: boolean;
   isWorktree?: boolean;
   isWorkspace?: boolean;
   resumeSessionId?: string | null;
@@ -66,7 +65,6 @@ function projectSessionCard(
     ...(source.agentDoneLines?.length ? { agentDoneLines: source.agentDoneLines.map((line) => ({ ...line })) } : {}),
     ...(source.failureReason ? { failureReason: source.failureReason } : {}),
     ...(source.parent ? { parent: { sessionId: source.parent.sessionId, box: source.parent.box ? { ...source.parent.box } : null } } : {}),
-    ...(source.isStudioMain ? { isStudioMain: true } : {}),
     ...(source.attentionOwner && source.attentionOwner !== 'operator' ? { attentionOwner: source.attentionOwner } : {}),
     ...(source.accountId ? { accountId: source.accountId } : {}),
     ...(source.agentSetup ? { modelSelection: modelSelectionOf(source.agentSetup) } : {}),
@@ -112,7 +110,6 @@ interface SnapshotSource {
   unseenOutcome?: UnseenOutcome | null;
   accountId?: string | null;
   parent?: ParentLink | null;
-  isStudioMain?: boolean;
   agentSetup?: AgentSetup | null;
   effectiveBase: string | null;
   linkedPrs: LinkedPr[];
@@ -161,7 +158,6 @@ function projectSessionSnapshots(source: SnapshotSource) {
     unseenOutcome: source.unseenOutcome ?? null,
     accountId: source.accountId ?? null,
     parent: source.parent ?? null,
-    isStudioMain: source.isStudioMain === true,
     modelSelection: modelSelectionOf(source.agentSetup),
     effectiveBase: source.effectiveBase ?? null,
     linkedPrs: source.linkedPrs,

@@ -55,7 +55,6 @@ import {
 } from './board-store.ts';
 import { clock } from '#shared/clock.ts';
 import { getPhoneSessionId } from '../phone/phone-shell-gate.ts';
-import { openExternalUrl } from '../external-link.ts';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const EMPTY_TEXT = 'No boards yet. Make one here, or have an agent run glimmervoid whiteboard new <title>.';
@@ -119,9 +118,9 @@ interface BoardsViewParts {
   world: HTMLElement;
 }
 
-export type GuestFirstView = { isReady: false } | { isReady: true; camera: Camera | null };
+type GuestFirstView = { isReady: false } | { isReady: true; camera: Camera | null };
 
-export interface BoardHostGuest {
+interface BoardHostGuest {
   chrome: HTMLElement;
   overlays: readonly HTMLElement[];
   worldLayer: HTMLElement;
@@ -202,11 +201,6 @@ function openTextDialog(options: TextDialogOptions): void {
 
 function heldBoardOf(boardId: string): Board | null {
   return tiledBoardOf(boardId)?.board ?? null;
-}
-
-function pullRequestUrlOf(boxId: string): string | null {
-  const box = selectedBoard()?.elements.get(boxId);
-  return box?.kind === 'box' ? box.pullRequest?.url ?? null : null;
 }
 
 function selectedBoard(): Board | null {
@@ -1725,11 +1719,6 @@ export function mountBoardHost(): HTMLElement {
     onOpenStack: openStack,
     onGatherStack: gatherClickedStack,
     onClickBox: (boxId) => {
-      const pullRequestUrl = pullRequestUrlOf(boxId);
-      if (pullRequestUrl !== null) {
-        openExternalUrl(pullRequestUrl);
-        return;
-      }
       if (guest && selectedBoardId) guest.onBoxClicked(selectedBoardId, boxId);
     },
     isOpenedStack: (frameId) => clickOpenedStacksByFrameId.has(frameId),
@@ -1790,18 +1779,6 @@ function seatGuest(nextGuest: BoardHostGuest | null): void {
   parts.chrome.prepend(guest.chrome);
   parts.world.append(guest.worldLayer);
   parts.canvas.append(...guest.overlays);
-}
-
-export function leaveBoardHost(leavingGuest: BoardHostGuest): void {
-  if (leavingGuest === guest) seatGuest(null);
-}
-
-export function glideHostTo(view: Rect): void {
-  editor?.glideToView(view);
-}
-
-export function boundsOfHostBox(boxId: string): Rect | null {
-  return renderer?.boundsOf(boxId) ?? null;
 }
 
 function fitFirstGuestView(seatedGuest: BoardHostGuest, boardId: string): void {

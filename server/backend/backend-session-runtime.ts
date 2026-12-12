@@ -104,7 +104,7 @@ function createBackendSessionRuntime(dependencies: BackendSessionRuntimeDependen
   if (isSessionSandboxOn && sessionSandbox === null) throw new Error(`sessionSandbox is on, but sandboxed sessions run only on Linux and macOS (this machine is ${process.platform})`);
   const isolationForProject = (project: ProjectEntry, sessionTempFolder: string | null): SessionIsolation | null => {
     if (!isSessionSandboxOn || sessionSandbox === null) return null;
-    const ownHiddenFolders = project.isStudioMain === true ? [project.path] : [];
+    const ownHiddenFolders: string[] = [];
     return { prepareSandbox: sessionSandbox.sandboxFor(sessionTempFolder, ownHiddenFolders) };
   };
   const makeSession = createSessionFactory({

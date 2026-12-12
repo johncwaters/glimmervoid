@@ -84,11 +84,6 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/board-session/board-session-view.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 4,
-        "onControlMessage": 0
-      },
       "public/dialogs.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,

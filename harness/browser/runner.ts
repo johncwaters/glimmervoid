@@ -11,7 +11,6 @@ import { controlReplyOf, createBoardOverControl, verifyBoardPane, verifyRailDrag
 import { verifyFullScreenAppRow, verifyTerminalTyping, verifyTouchSelectCopy, verifyKeyStripContexts } from './key-strip.ts';
 import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
-import { verifyBoardSession } from './board-session.ts';
 import { assertBoardFeel } from './board-feel.ts';
 import { verifyPlanPanel } from './plan-panel.ts';
 import { verifyPhoneChanges, verifyReviewChanges } from './review-changes.ts';
@@ -1720,10 +1719,6 @@ export async function runCase({
     if (step.kind === 'assert-review-changes') {
       await verifyReviewChanges(viewer.page, projectDirectory);
       return passedOutcome('review-changes', 'the change reader opens with no Merge or Discard, j steps files, and the Changes button and Escape both close it');
-    }
-    if (step.kind === 'assert-board-session') {
-      await verifyBoardSession(viewer.page, projectDirectory, viewer.controlFaults);
-      return passedOutcome('board-session', 'the Studio tab names the session, reads its code map, restores after a delayed-snapshot reload, sends from the pill, answers a board ask, shows a director digest in place of a long reply, starts a branch from @ a box whose commits reach the parent, follows up by clicking its teal reply, shows bubbles with no layout shift, and Focus opens after it');
     }
     if (step.kind === 'assert-phone-changes') {
       await verifyPhoneChanges(viewer.page, projectDirectory);

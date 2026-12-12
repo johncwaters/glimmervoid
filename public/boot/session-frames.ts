@@ -2,8 +2,6 @@ import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-m
 import { setSessionPlanGate } from '../plan/plan-gate-panel.ts';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
-import { applyChatSnapshot, forgetChatDraft, noteChatApproval } from '../chat/chat-session-state.ts';
-import { noteBoardSessionStatusChanged } from '../board-session/board-session-signals.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';
 import { openInstallDetailsDialog } from '../dialogs.ts';
 import { refreshFavicon } from '../favicon.ts';
@@ -31,7 +29,6 @@ import { pruneTerminalDrafts, setTerminalDraft } from '../ui-prefs.ts';
 import { showBoardSessionFeed } from '../whiteboard/board-session-feed.ts';
 import { watchCollection } from '../state/define-collection.ts';
 import sessionsCollection, { onSessionsServerMessage } from '../state/collections/sessions.ts';
-import '../state/collections/studio.ts';
 import { noteSnapshotReceived } from './connection-screen.ts';
 import { markShownPhoneSessionSeen } from './viewer-focus.ts';
 
@@ -175,7 +172,7 @@ function rebuildAsDormantCard(msg: SessionStatusMessage) {
 
   const path = card ? card.dataset.path : undefined;
   removeSessionCard(msg.id);
-  createSessionCard(msg.id, msg.session, STATES.DORMANT, buildSessionCardOptions({ skipPerms, saneYolo, worktree: card?.dataset.worktree !== undefined, workspace: card?.dataset.workspace !== undefined, ephemeral: card?.dataset.ephemeral !== undefined, accountId: card?.dataset.accountId ?? null, path, stateSince: msg.timestamp, taskTitle: previousUi?.taskTitle, taskTitleIsCustom: previousUi?.taskTitleIsCustom, parent: previousUi?.parent, isStudioMain: previousUi?.isStudioMain, attentionOwner: previousUi?.attentionOwner }));
+  createSessionCard(msg.id, msg.session, STATES.DORMANT, buildSessionCardOptions({ skipPerms, saneYolo, worktree: card?.dataset.worktree !== undefined, workspace: card?.dataset.workspace !== undefined, ephemeral: card?.dataset.ephemeral !== undefined, accountId: card?.dataset.accountId ?? null, path, stateSince: msg.timestamp, taskTitle: previousUi?.taskTitle, taskTitleIsCustom: previousUi?.taskTitleIsCustom, parent: previousUi?.parent, attentionOwner: previousUi?.attentionOwner }));
   setSessionAgent(msg.id, previousUi?.agent, previousUi?.hasTerminal);
   carryOverClientSessionFields(msg.id, previousUi);
 }
@@ -225,15 +222,12 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
   if (msg.type === 'snapshot') {
     noteServerBuild(msg.serverBuild);
     handleSnapshot(msg.sessions);
-    applyChatSnapshot(msg.sessions);
     pruneTerminalDrafts(new Set(msg.sessions.map((row) => row.id)));
     resetSessionModelSelections(msg.sessions);
     return;
   }
   if (msg.type === 'session-status') {
     handleSessionStatus(msg);
-    if (msg.conversationApproval !== undefined) noteChatApproval(msg.id, msg.conversationApproval);
-    noteBoardSessionStatusChanged(msg.id);
     return;
   }
   if (msg.type === 'session-added') {
@@ -255,7 +249,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     forgetSessionInSavedOrder(msg.id);
     refreshFavicon(attentionTally.counts);
     refreshRosterAndAttentionSurfaces();
-    forgetChatDraft(msg.id);
     setTerminalDraft(msg.id, '');
     syncTraceSessionsFromCards();
     return;

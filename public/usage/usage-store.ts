@@ -162,16 +162,6 @@ export function sessionMeterOf(sessionId: string): SessionMeterPush | null {
   return sessionMeterBySessionId.get(sessionId) ?? null;
 }
 
-export function sessionCostOf(sessionId: string): number | null {
-  const row = sessionsById.get(sessionId);
-  if (!row) return null;
-  return row.officialCostUSD ?? row.costUSD;
-}
-
-export function planLimitsOf(vendor: PlanLimitsVendor): PlanLimits | null {
-  return planLimitsByVendor[vendor];
-}
-
 function accountPlanLimitsKey(vendor: unknown, accountId: unknown): string {
   return `${String(vendor)}:${typeof accountId === 'string' ? accountId : ''}`;
 }
