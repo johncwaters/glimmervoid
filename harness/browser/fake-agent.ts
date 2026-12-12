@@ -3,7 +3,7 @@ import { BOARD_ASK_QUESTION, LONG_CHECKOUT_REPLY, SHOWN_PAGE_FILE_NAME, SHOWN_PA
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BURST_CAP, DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LINK_URL, LINK_ROW_LINK_TEXT, LINK_ROW_NUMBER, LINK_ROW_PLAIN_TEXT, LINK_ROW_URL, MOTION_REPORT_PREFIX, paintFull, repaintInPlace, WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
+import { BURST_CAP, DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LINK_URL, DISPLAY_LINK_TEXT, LINK_ROW_LINK_TEXT, LINK_ROW_NUMBER, LINK_ROW_PLAIN_TEXT, LINK_ROW_URL, MOTION_REPORT_PREFIX, paintFull, repaintInPlace, WIDE_ROW_LEAD, WIDE_ROW_NUMBER, WIDE_ROW_TARGET } from './frame-core.ts';
 import { FAKE_PR_NUMBER, FAKE_PR_URL } from './fake-pr.ts';
 
 const ESC = String.fromCharCode(0x1b);
@@ -253,6 +253,8 @@ const DISPLAY_REQUEST_BY_COMMAND: ReadonlyMap<string, unknown> = new Map([
   ['display-image-missing', { command: 'show', title: 'Missing picture', root: 'shot', elements: { shot: { type: 'image', path: 'display-missing.png', alt: 'nothing' } } }],
 ]);
 
+let displayLinkUrlSeen = '';
+
 function postAgentVerb(verb: string, body: unknown): Promise<void> {
   const agentUrl = new URL(process.env.GLIMMERVOID_AGENT_URL ?? '');
   const agentToken = agentUrl.searchParams.get('t') ?? '';
@@ -262,7 +264,11 @@ function postAgentVerb(verb: string, body: unknown): Promise<void> {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${agentToken}` },
     body: JSON.stringify(body),
-  }).then(async (reply) => { process.stdout.write(`${verb} ${reply.status} ${await reply.text()}\r\n`); }).catch((error: unknown) => { process.stdout.write(`${verb} failed ${String(error)}\r\n`); });
+  }).then(async (reply) => {
+    const replyText = await reply.text();
+    displayLinkUrlSeen = /\((http[^)]*#display\/[^)]*)\)/.exec(replyText)?.[1] ?? displayLinkUrlSeen;
+    process.stdout.write(`${verb} ${reply.status} ${replyText}\r\n`);
+  }).catch((error: unknown) => { process.stdout.write(`${verb} failed ${String(error)}\r\n`); });
 }
 
 function dispatch(command: string, isPasted = false): void {
@@ -280,6 +286,10 @@ function dispatch(command: string, isPasted = false): void {
     motionReportsSinceLinkPaint = 0;
     writeRow(LINK_ROW_NUMBER, osc8Link(LINK_ROW_URL, LINK_ROW_LINK_TEXT));
     writeRow(DECEPTIVE_LINK_ROW_NUMBER, osc8Link(DECEPTIVE_LINK_URL, DECEPTIVE_LINK_TEXT));
+    return;
+  }
+  if (command === 'display-link') {
+    writeRow(LINK_ROW_NUMBER, osc8Link(displayLinkUrlSeen, DISPLAY_LINK_TEXT));
     return;
   }
   if (command === 'link-motion') {

@@ -46,6 +46,14 @@ function openBoardsSurface() {
   openRequestedBoardInFocus();
 }
 
+function openDisplayOfSession(sessionId: string) {
+  if (showPhoneSession(sessionId)) {
+    showPhoneScreen('display');
+    return;
+  }
+  centerSessionInFocus(sessionId);
+}
+
 function clearSettingsHash() {
   if (!isSettingsHash(location.hash)) return;
   history.replaceState(history.state, '', `${location.pathname}${location.search}`);
@@ -403,6 +411,7 @@ export {
   focusViewTabIfFocused,
   mountViewTabs,
   openBoardsSurface,
+  openDisplayOfSession,
   openSettings,
   refreshViewOnShow,
   refreshViewsIfVisible,

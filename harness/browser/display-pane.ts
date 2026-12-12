@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { controlReplyOf } from './boards.ts';
+import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 import { pollFor } from './review-changes.ts';
+import { LINK_ROW_NUMBER } from './frame-core.ts';
 
 const PANE_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
@@ -176,6 +178,27 @@ async function verifySurfacedDoc(page: Page, projectDirectory: string, shotPrefi
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
 }
 
+async function terminalRowsOf(page: Page, sessionId: string): Promise<number> {
+  const reading = await page.evaluate(readGrid, { sessionId, registryUrl: CARD_REGISTRY_URL });
+  assert.ok(reading, 'the session card carries a terminal');
+  return reading.rows;
+}
+
+async function showLinkedDisplay(page: Page, cardSlot: string, sessionId: string, shotPath: string): Promise<void> {
+  const screen = page.locator(`${cardSlot} .xterm-screen`).first();
+  const popup = page.locator(`${cardSlot} .terminal-link-popup`).first();
+  await pollFor('the display link in the terminal answers a press', PANE_TIMEOUT_MS, async () => {
+    const screenBox = await screen.boundingBox();
+    assert.ok(screenBox);
+    const rowHeight = screenBox.height / await terminalRowsOf(page, sessionId);
+    await screen.click({ position: { x: 40, y: (LINK_ROW_NUMBER - 0.5) * rowHeight } });
+    return (await popup.isVisible()) ? true : null;
+  });
+  await page.screenshot({ path: shotPath });
+  assert.equal(await popup.getByRole('button', { name: 'Copy link', exact: true }).count(), 1, 'the display link popup offers Copy link');
+  await popup.getByRole('button', { name: 'Show me', exact: true }).click();
+}
+
 async function typeIntoDoc(page: Page, paneSelector: string, typedText: string): Promise<void> {
   await page.locator(`${paneSelector} .display-doc-editor .doc-markup-paper .doc-markup-text`).last().click();
   await page.keyboard.press(LINE_END_KEY);
@@ -249,10 +272,27 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   const notesPath = path.join(projectDirectory, 'display-notes.md');
   const phoneEditor = page.locator(`${PHONE_DISPLAY} .display-doc-editor`);
   const focusEditor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
-  await page.locator('.phone-nav > .phone-nav-item[data-screen="terminal"]').click();
-  await page.locator('.phone-card-slot textarea.xterm-helper-textarea').focus();
-  await page.keyboard.type('doc-surface');
-  await page.keyboard.press('Enter');
+  const phoneView = page.locator(`${PHONE_DISPLAY} .display-view`);
+  const openPhoneTerminal = () => page.locator('.phone-nav > .phone-nav-item[data-screen="terminal"]').click();
+  const sendPhoneCommand = async (command: string) => {
+    await page.locator('.phone-card-slot textarea.xterm-helper-textarea').focus();
+    await page.keyboard.type(command);
+    await page.keyboard.press('Enter');
+  };
+  await openPhoneTerminal();
+  await sendPhoneCommand('display-post');
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await page.locator(PHONE_DISPLAY_NAV).click();
+  await phoneView.waitFor({ timeout: PANE_TIMEOUT_MS });
+  await page.locator(`${PHONE_DISPLAY} [data-action="close-session-display"]`).click();
+  await phoneView.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
+  await openPhoneTerminal();
+  await sendPhoneCommand('display-link');
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await showLinkedDisplay(page, '.phone-card-slot', sessionId, `${shotPrefix}--display-link.png`);
+  await phoneView.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  await openPhoneTerminal();
+  await sendPhoneCommand('doc-surface');
   await pollFor('the agent writes its doc', PANE_TIMEOUT_MS, async () => (fs.existsSync(notesPath) ? true : null));
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
   await page.locator(PHONE_DISPLAY_NAV).click();
@@ -294,7 +334,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await page.setViewportSize({ width: 1280, height: 800 });
   await discard.click({ timeout: PANE_TIMEOUT_MS });
   await focusEditor.locator('.doc-markup-paper', { hasText: 'Rewritten by the agent' }).waitFor({ timeout: PANE_TIMEOUT_MS });
-  return 'a rename changes the name on the open Display screen, an open draft is saved and follows the layout from phone to desktop and back, and a draft that cannot be saved stays until it is discarded';
+  return 'the link of a closed display opens the Display screen with it, a rename changes the name on the open Display screen, an open draft is saved and follows the layout from phone to desktop and back, and a draft that cannot be saved stays until it is discarded';
 }
 
 export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<string> {
@@ -327,13 +367,18 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await page.locator(DISPLAY_PANE).isVisible(), false, 'a closed view stays gone after a reload');
 
-  await sendAgentCommand(page, 'display-post');
+  await sendAgentCommand(page, 'display-link');
+  await showLinkedDisplay(page, '#focus-pane-terminal', sessionId, `${shotPrefix}--display-link.png`);
   await page.locator(DISPLAY_PANE).waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
+  assert.deepEqual(await statValues(page), ['5,000'], 'the link of a closed display brings back what it showed');
+
+  await sendAgentCommand(page, 'display-post');
+  await pollFor('the next show replaces the reopened view', PANE_TIMEOUT_MS, async () => ((await statValues(page)).join() === '4,812' ? true : null));
   await verifyExplainElements(page, shotPrefix);
   await verifyImages(page, projectDirectory, shotPrefix);
   await verifySurfacedDoc(page, projectDirectory, shotPrefix);
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until the agent shows again, a flow drawn as rows of boxes and arrows, compare, callout, code, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }

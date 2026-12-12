@@ -120,7 +120,7 @@ interface BackendControlDependencies {
   readTracePage: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs: SessionDocsPort;
   sessionPreviews?: { snapshotMessage: () => Record<string, unknown> } | null;
-  sessionDisplays?: { snapshotMessage: () => Record<string, unknown>; close: (sessionId: string, shownAt: number) => void } | null;
+  sessionDisplays?: { snapshotMessage: () => Record<string, unknown>; close: (sessionId: string, shownAt: number) => void; reopen: (sessionId: string) => boolean } | null;
   secrets: SecretsBroker;
   testSecretSource: (lookIn: string) => Promise<SecretSourceTestResult>;
   githubConnection: (action: GithubConnectionAction) => Promise<GithubConnection | null>;

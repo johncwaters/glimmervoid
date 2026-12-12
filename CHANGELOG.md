@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Start with no repository at all.** The first-run checklist and the Add session dialog have a new row, No repository yet? Create one. It makes a folder with a README and a first commit under `~/glimmervoid` (or where your clones already go) and takes you straight to your first session. No GitHub account is needed.
 - **Updates on Windows install from the dashboard.** A standalone Windows install can now download an update and finish it with Restart, as on macOS and Linux. Before, it asked you to run the installer again by hand.
+- **An agent's message links to the display it showed you.** After an agent shows something in the Display pane, its reply now ends with a link named after it, the way board links work. Click or tap the link in the terminal and choose Show me: the phone opens its Display screen, and the desktop opens the session in Focus with the display beside it. Show me also brings back a display you closed.
 
 ### Removed
 

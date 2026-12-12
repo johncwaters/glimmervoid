@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { displayLinkUrl } from '../../shared/board-link.ts';
 import { clock } from '../../shared/clock.ts';
 import { SessionDisplay, isDisplayImageMime } from '../../shared/contracts/session-displays.ts';
 import type { AgentDisplayReply, AgentDisplayRequest, DisplayElement, DisplayRequestElement, SessionDisplayState } from '../../shared/contracts/session-displays.ts';
@@ -19,13 +20,14 @@ interface SessionDisplaysDependencies {
   broadcastControl: (message: Record<string, unknown>) => void;
   isSessionLive: (sessionId: string) => boolean;
   ingestImage: (sourcePath: string, sessionId: string) => Promise<IngestedImage>;
+  dashboardOrigin: () => string;
   now?: () => number;
 }
 
 const EMPTY_STATE: SessionDisplayState = { display: null, closedAt: null };
 const REMOVED_SESSION_OUTCOME: DisplayOutcome = { ok: true, reply: { ok: true, note: 'this session was removed, so no display is shown' } };
 
-export function createSessionDisplays({ broadcastControl, isSessionLive, ingestImage, now = clock.nowMs }: SessionDisplaysDependencies) {
+export function createSessionDisplays({ broadcastControl, isSessionLive, ingestImage, dashboardOrigin, now = clock.nowMs }: SessionDisplaysDependencies) {
   const stateBySessionId = new Map<string, SessionDisplayState>();
   const latestRequestBySessionId = new Map<string, number>();
   let requestCount = 0;
@@ -87,15 +89,23 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestI
     if (!isSessionLive(caller.id)) return REMOVED_SESSION_OUTCOME;
     const previous = stateOf(caller.id);
     store(caller.id, { ...previous, display: display.data });
-    const verb = previous.display === null ? 'showed the display' : 'replaced the display';
-    return { ok: true, reply: { ok: true, note: `${verb} in the Display pane beside this session in Focus; show again to replace the whole view, or clear it when it no longer helps` } };
+    const wasShown = previous.display !== null && previous.display.postedAt > (previous.closedAt ?? 0);
+    const verb = wasShown ? 'replaced the display' : 'showed the display';
+    const linkText = display.data.title.replace(/[[\]\\]/g, '\\$&');
+    return { ok: true, reply: { ok: true, note: `${verb} in the Display pane beside this session in Focus; show again to replace the whole view, or clear it when it no longer helps; end your message to the operator about this display with the Markdown link [${linkText}](${displayLinkUrl(dashboardOrigin(), caller.id)}) so they can jump to it` } };
   }
 
   function close(sessionId: string, shownAt: number): void {
     const previous = stateOf(sessionId);
     const closedAt = Math.max(Math.min(shownAt, now()), previous.closedAt ?? 0);
-    const isDisplayNewer = previous.display !== null && previous.display.postedAt > closedAt;
-    store(sessionId, { display: isDisplayNewer ? previous.display : null, closedAt });
+    store(sessionId, { ...previous, closedAt });
+  }
+
+  function reopen(sessionId: string): boolean {
+    const previous = stateOf(sessionId);
+    if (previous.display === null) return false;
+    store(sessionId, { ...previous, display: { ...previous.display, postedAt: Math.max(now(), (previous.closedAt ?? 0) + 1) } });
+    return true;
   }
 
   function forget(sessionId: string): void {
@@ -112,6 +122,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestI
   return {
     handle,
     close,
+    reopen,
     forget,
     assetIds,
     snapshotMessage: () => ({ type: 'session-displays-snapshot', sessions: Object.fromEntries(stateBySessionId) }),

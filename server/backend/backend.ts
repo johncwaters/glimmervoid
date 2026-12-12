@@ -367,7 +367,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const sessionPreviews = createSessionPreviews({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null });
-  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestImage: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId) });
+  const dashboardOrigin = () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`;
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestImage: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), dashboardOrigin });
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     displayAssetIds: () => sessionDisplays.assetIds(),
@@ -380,7 +381,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     projectOf: (sessionId) => getSessionAny(sessionId)?.path ?? null,
     parentIdOf: (sessionId) => getSessionAny(sessionId)?.parent?.sessionId ?? null,
     onBoardNamedProvisionally: (naming) => nameProvisionalBoard(naming),
-    dashboardOrigin: () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`,
+    dashboardOrigin,
     drawPage: createPageDrawer({ servePageFile: (request, response, assetId, memberPath) => serveBoardPageFile(request, response, whiteboards.assets, assetId, memberPath) }),
   });
   const reviews = createReviewWiring({

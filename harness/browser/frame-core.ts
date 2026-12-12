@@ -59,6 +59,7 @@ export function repaintInPlace(cols: number, rows: number, tick: number): string
 export const LINK_ROW_NUMBER = 3;
 export const LINK_ROW_PLAIN_TEXT = 'plain row before the link arrives';
 export const LINK_ROW_LINK_TEXT = 'Community mention link';
+export const DISPLAY_LINK_TEXT = 'Display link in a reply';
 export const LINK_ROW_URL = 'https://example.com/mention';
 export const MOTION_REPORT_PREFIX = 'motion reports since link paint:';
 export const DECEPTIVE_LINK_ROW_NUMBER = 12;

@@ -21,11 +21,12 @@ import { applyTheme, onUnicornThemeEntered } from './theme.ts';
 import { setTraceRequestSender } from './trace-store.ts';
 import { getLastFocusedSessionId, getThemeId, isFlyingAnimalsEnabled } from './ui-prefs.ts';
 import { setUsageRequestSender } from './usage/usage-store.ts';
+import { setDisplayOpener } from './focus-view/display-link.ts';
 import { sessionRowBoardSignals, setBoardsViewOpener } from './whiteboard/board-chips.ts';
 import { loadPageToken } from './ws-token.ts';
 
 import { wireViewerFocus } from './boot/viewer-focus.ts';
-import { mountViewTabs, openBoardsSurface } from './boot/view-tabs.ts';
+import { mountViewTabs, openBoardsSurface, openDisplayOfSession } from './boot/view-tabs.ts';
 import { wireHashRouting } from './boot/hash-routes.ts';
 import { mountHeaderControls, mountHeaderTrays } from './boot/header-controls.ts';
 import { mountConnectionScreen, scheduleServerUnreachableHint } from './boot/connection-screen.ts';
@@ -64,6 +65,7 @@ setLinkedPrsPainter(paintSessionPrRows);
 addSessionRowSignalSource(sessionRowPrSignals, 'links');
 addSessionRowSignalSource(sessionRowBoardSignals, 'links');
 setBoardsViewOpener(openBoardsSurface);
+setDisplayOpener(openDisplayOfSession);
 setAccountSignIn((agentId, accountId) => {
   const agent = connectableAgentOf(agentId);
   if (!agent) return;

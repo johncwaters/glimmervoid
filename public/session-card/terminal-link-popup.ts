@@ -4,6 +4,8 @@ import { packNameOfApprovalUrl } from '#shared/pack-approval.ts';
 import type { BoardLinkTarget } from '#shared/board-link.ts';
 import { boardLinkTargetOf, boardSummariesOf, locateBoardBoxes, requestBoardFocus } from '../whiteboard/board-store.ts';
 import { openBoardForSession } from '../whiteboard/board-chips.ts';
+import { displayLinkSessionIdOf, showLinkedDisplay } from '../focus-view/display-link.ts';
+import { displayOf } from '../state/collections/session-displays.ts';
 import { mountBoardLinkPopup } from './BoardLinkPopup.tsx';
 import { el } from '../dom-helpers.ts';
 import { fetchLinkPreview } from '../external-link.ts';
@@ -209,7 +211,15 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
 
   function renderBoardLink(link: HoveredLink<Anchor>, target: BoardLinkTarget) {
     const boardTitle = boardSummariesOf().find((summary) => summary.id === target.boardId)?.title ?? 'Board';
-    showPinnedContent(link, 'board', mountBoardLinkPopup({ boardTitle, copyControl: copyControlOf(link.url), showBoardChange: () => void showLinkedCards(target) }));
+    showPinnedContent(link, 'board', mountBoardLinkPopup({ title: boardTitle, copyControl: copyControlOf(link.url), onShow: () => void showLinkedCards(target) }));
+  }
+
+  function renderDisplayLink(link: HoveredLink<Anchor>, sessionId: string) {
+    const onShow = () => {
+      dispatch('escape');
+      showLinkedDisplay(sessionId);
+    };
+    showPinnedContent(link, 'board', mountBoardLinkPopup({ title: displayOf(sessionId)?.title ?? 'Display', copyControl: copyControlOf(link.url), onShow }));
   }
 
   function render() {
@@ -223,6 +233,11 @@ export function createLinkPopup<Anchor>(popupHost: LinkPopupHost<Anchor>): LinkP
     const boardTarget = boardLinkTargetOf(link.url);
     if (boardTarget !== null) {
       renderBoardLink(link, boardTarget);
+      return;
+    }
+    const displaySessionId = displayLinkSessionIdOf(link.url);
+    if (displaySessionId !== null) {
+      renderDisplayLink(link, displaySessionId);
       return;
     }
     delete popup.dataset.kind;

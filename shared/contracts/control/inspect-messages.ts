@@ -17,6 +17,7 @@ export const inspectClientVariants = [
   loose('session-doc-save', { id: sessionId, path: sessionDocPath, text: z.string(), baseHash: z.string().min(1), requestId }),
   loose('session-doc-open', { id: sessionId, path: sessionDocPath, requestId }),
   loose('session-display-close', { id: sessionId, shownAt: z.number().finite().nonnegative(), requestId }),
+  loose('session-display-reopen', { id: sessionId, requestId }),
 ] as const;
 
 export const inspectServerVariants = [
@@ -41,5 +42,6 @@ export const inspectServerVariants = [
   looseCollection('session-previews-snapshot', { ports: SessionPreviewPorts }),
   looseCollection('session-displays-changed', { id: sessionId, ...SessionDisplayState.shape }),
   looseMutatingReply('session-display-close-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
+  looseMutatingReply('session-display-reopen-result', { requestId, id: sessionId, ok: z.boolean(), error: optionalError }),
   looseCollection('session-displays-snapshot', { sessions: SessionDisplaysBySession }),
 ] as const;

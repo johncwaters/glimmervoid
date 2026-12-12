@@ -178,7 +178,7 @@ interface ControlHandlerDeps {
   conversationProjectsDir?: string;
   readTracePage?: ((glimmervoidSessionId: string, request: TracePageRequest) => Promise<TracePage>) | null;
   sessionDocs?: SessionDocsPort | null;
-  sessionDisplays?: { close: (sessionId: string, shownAt: number) => void } | null;
+  sessionDisplays?: { close: (sessionId: string, shownAt: number) => void; reopen: (sessionId: string) => boolean } | null;
   secrets?: Pick<SecretsBroker, 'decide' | 'revoke' | 'removeAgeFileName' | 'updateAgeFileValue'> | null;
   testSecretSource?: ((lookIn: string) => Promise<SecretSourceTestResult>) | null;
   githubConnection?: ((action: GithubConnectionAction) => Promise<GithubConnection | null>) | null;

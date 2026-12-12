@@ -85,6 +85,15 @@ function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps
       sessionDisplays.close(session.id, message.shownAt);
       replyApplied(ws, message, 'session-display-close-result', { id: session.id, ok: true });
     },
+    'session-display-reopen': (message: ClientMessageOf<'session-display-reopen'>, ws: ControlSocket) => {
+      const session = findSession(message);
+      if (!sessionDisplays || !session) {
+        replyApplied(ws, message, 'session-display-reopen-result', { id: message.id, ok: false, error: 'Session not found' });
+        return;
+      }
+      const isReopened = sessionDisplays.reopen(session.id);
+      replyApplied(ws, message, 'session-display-reopen-result', isReopened ? { id: session.id, ok: true } : { id: session.id, ok: false, error: 'This session has no display to show' });
+    },
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {
@@ -93,6 +102,7 @@ function createInspectHandlers(context: ControlContext, deps: ControlHandlerDeps
     'session-doc-open': (msg, requestId, message) => ({ type: 'session-doc-open-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
     'session-doc-save': (msg, requestId, message) => ({ type: 'session-doc-save-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', path: typeof msg?.path === 'string' ? msg.path : '', ok: false, error: message }),
     'session-display-close': (msg, requestId, message) => ({ type: 'session-display-close-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
+    'session-display-reopen': (msg, requestId, message) => ({ type: 'session-display-reopen-result', requestId, id: typeof msg?.id === 'string' ? msg.id : '', ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
   return { handlers, invalidReplies, genericErrorTypes: ['debug-state', 'session-trace'] };
