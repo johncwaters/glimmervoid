@@ -584,16 +584,24 @@ test('a config saved with the question manager loses its rules, its lane account
   assert.ok(printedLines.includes('[config] Removed projects[].questionManagerOn: the question manager is gone; agent questions always come to you.'), printedLines.join('\n'));
 });
 
-test('saved Studio projects (isStudioMain or legacy branchOf) are dropped on load while Focus projects stay intact', () => {
+test('saved Studio and ACP projects and acpAgents are dropped on load while Focus projects stay intact', () => {
   const savedConfig = {
     projects: [
       { id: 'branch-1', name: 'branch', path: '/repo/proj', agent: 'gemini', driverKind: 'acp', branchOf: { parentId: 'main-1', aboutBoxId: 'box-1', aboutTitle: 'src' } },
       { id: 'main-1', name: 'Orchestrator', path: '/studio', agent: 'codex', isStudioMain: true },
-      { id: 'focus-1', name: 'focus', path: '/repo/proj', agent: 'codex' },
+      { id: 'acp-only', name: 'ACP', path: '/repo/acp', agent: 'claude-code', driverKind: 'acp' },
+      { id: 'custom-acp-proj', name: 'Custom ACP', path: '/repo/custom-acp', agent: 'my-acp' },
+      { id: 'focus-1', name: 'focus', path: '/repo/proj', agent: 'codex', driverKind: 'pty', acpMigrationFreshFallback: true },
       { id: 'main-2', name: 'Signed in', path: '/studio2', agent: 'codex', isStudioMain: true, accountId: 'codex-work' },
     ],
-    agentAccounts: [{ id: 'codex-work', agent: 'codex', label: 'work', folder: '/accounts/codex-work' }],
-    acpAgents: [{ id: 'codex', label: 'My wrapped Codex', command: '/opt/wrap/codex-acp', args: ['--profile', 'work'] }],
+    agentAccounts: [
+      { id: 'codex-work', agent: 'codex', label: 'work', folder: '/accounts/codex-work' },
+      { id: 'my-acp-work', agent: 'my-acp', label: 'ACP work', folder: '/accounts/my-acp-work' },
+    ],
+    acpAgents: [
+      { id: 'codex', label: 'My wrapped Codex', command: '/opt/wrap/codex-acp', args: ['--profile', 'work'] },
+      { id: 'my-acp', label: 'Custom ACP', command: '/opt/wrap/my-acp', args: [] },
+    ],
   };
   withStore(savedConfig, (store, configPath) => {
     for (const config of [store.config, readJson(configPath)]) {
@@ -601,7 +609,10 @@ test('saved Studio projects (isStudioMain or legacy branchOf) are dropped on loa
       assert.equal(projects.length, 1);
       assert.equal(projects[0]?.id, 'focus-1');
       assert.equal(projects[0]?.agent, 'codex');
-      assert.deepEqual(config.acpAgents, [{ id: 'codex-custom', label: 'My wrapped Codex', command: '/opt/wrap/codex-acp', args: ['--profile', 'work'] }]);
+      assert.equal(Object.hasOwn(projects[0] ?? {}, 'driverKind'), false);
+      assert.equal(Object.hasOwn(projects[0] ?? {}, 'acpMigrationFreshFallback'), false);
+      assert.equal(Object.hasOwn(config, 'acpAgents'), false);
+      assert.deepEqual(config.agentAccounts, [{ id: 'codex-work', agent: 'codex', label: 'work', folder: '/accounts/codex-work' }]);
     }
   });
 });

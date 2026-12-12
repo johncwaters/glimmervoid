@@ -25,10 +25,7 @@ import { EventEmitter } from "node:events";
 import { execFile } from "../server/child-process-safe.ts";
 import type { PtyDriver, PtySpawn, SessionPty } from "./drivers/pty-driver.ts";
 import { createSessionDriver } from "./drivers/create-driver.ts";
-import { SESSION_DRIVER_EVENTS } from "./drivers/driver.ts";
-import type { DriverEvent, DriverPermissionRequest, DriverQuestion, InputReadySessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
-import { ACP_TURN_AT_START, acpStatusEventFor, stepAcpStatus } from "./core/acp-status-core.ts";
-import type { AcpStatusInput, AcpTurn } from "./core/acp-status-core.ts";
+import type { DriverEvent, InputReadySessionDriver, SessionDriverChoice } from "./drivers/driver.ts";
 import { probeGraphicalSession, stopSessionScope } from "./systemd-user.ts";
 import { readProcessTreeResidentBytes } from "./process-tree-memory.ts";
 import type { SessionAccountHome } from "./core/agent-account-core.ts";
@@ -74,7 +71,7 @@ import type { ExitSignal } from "./core/exit-transition.ts";
 import * as agentTracker from "./core/agent-tracker.ts";
 import type { ExpiredOpenWork } from "./core/agent-tracker.ts";
 import { DEFAULT_GATE_RELEASE_SETTLE_MS } from "./core/gate-release.ts";
-import { isConversationReplacedAtStartup, shouldAdoptReportedResumeId, validResumeSessionId, RESUME_ID_RE } from "./core/auto-resume.ts";
+import { isConversationReplacedAtStartup, shouldAdoptReportedResumeId, RESUME_ID_RE } from "./core/auto-resume.ts";
 import { projectSessionSnapshots } from "./core/snapshot-projection.ts";
 import { promptWithDoneMeans } from "./core/done-means-prompt.ts";
 import type { UserHook } from "./core/user-hooks-core.ts";
@@ -91,8 +88,6 @@ import { createSessionWorktreeLifecycle } from "./session-worktree-lifecycle.ts"
 import type { SeedDependencies } from "../server/git/dependency-clone.ts";
 import type { GitWorkspace } from "./worktree/worktree-lifecycle-context.ts";
 import { createSessionApprovalHolds } from "./session-approval-holds.ts";
-import { createDriverAsks } from "./session-driver-asks.ts";
-import type { DriverAsks, OffloadQuestions } from "./session-driver-asks.ts";
 import type { SessionApprovalHolds } from "./session-approval-holds.ts";
 import { createSessionBackgroundTracking } from "./session-background-tracking.ts";
 import { createSessionLaunch } from "./session-launch.ts";
@@ -169,7 +164,6 @@ interface SessionOptions {
   adapter?: AgentAdapter | null;
   bypassHookTrust?: boolean;
   holdsQuestionsForParent?: boolean;
-  offloadQuestions?: OffloadQuestions | null;
   chatUploadsDirectory?: string | null;
   titleQuietFallbackMs?: number;
   spawnCommand?: ResolvedCommand | null;
@@ -181,7 +175,6 @@ interface SessionOptions {
   ephemeral?: boolean;
   resumeSessionId?: string | null;
   snoozeCause?: SnoozeCause | null;
-  allowFreshFallbackOnLoadFailure?: boolean;
   settingsPermissions?: Record<string, unknown> | null;
   getPackAgentLaunch?: (() => PackAgentLaunch | null) | null;
   spawnEnv?: Record<string, string> | null;
@@ -216,7 +209,6 @@ interface SessionOptions {
   raceId?: string | null;
   attentionOwner?: AttentionOwner | null;
   parent?: ParentLink | null;
-  isStudioMain?: boolean;
   commitSigningProgram?: string | (() => string | null) | null;
   ensureGhShim?: (() => string | null) | null;
   resolveGitCredentialHelper?: ((cwd: string) => Promise<string | null>) | null;
@@ -267,7 +259,6 @@ class Session extends EventEmitter {
   bypassHookTrust: boolean;
   _launch: SessionLaunch;
   _approvals: SessionApprovalHolds;
-  _driverAsks: DriverAsks;
   backgroundTracking: ReturnType<typeof createSessionBackgroundTracking>;
   worktreeLifecycle: ReturnType<typeof createSessionWorktreeLifecycle>;
   _worktreeReaderHolds = new Set<() => Promise<() => void>>();
@@ -281,7 +272,6 @@ class Session extends EventEmitter {
   _deliveredSecretValues: readonly string[] = [];
   _driver: InputReadySessionDriver;
   _stoppedReason: string | null;
-  _acpTurn: AcpTurn = ACP_TURN_AT_START;
   _chatOutbox: ChatOutbox;
   _adapter: AgentAdapter;
   _observability: ReturnType<typeof createSessionObservability>;
@@ -303,8 +293,6 @@ class Session extends EventEmitter {
   _isCleanHome: boolean;
   _resumeSessionId: string | null;
   snoozeCause: SnoozeCause | null;
-  _acpLoadFallback: "none" | "armed" | "pending";
-  _pendingAcpLaunchPrompt: { text: string; isResumePrompt: boolean } | null = null;
   _restartStartsNewConversation = false;
   readonly workspaceRepos: string[] | null;
   _transcriptPath: string | null;
@@ -320,7 +308,6 @@ class Session extends EventEmitter {
   _hooks: ReturnType<typeof createSessionHookLifecycle>;
   _agentDepth: number;
   readonly parent: ParentLink | null;
-  readonly isStudioMain: boolean;
   readonly doneMeans: readonly string[];
   agentDoneLines: readonly AgentDoneLine[];
   readonly attentionOwner: AttentionOwner;
@@ -376,7 +363,6 @@ class Session extends EventEmitter {
 
     bypassHookTrust,
     holdsQuestionsForParent,
-    offloadQuestions = null,
     chatUploadsDirectory = null,
 
     titleQuietFallbackMs = 30000,
@@ -392,7 +378,6 @@ class Session extends EventEmitter {
 
     resumeSessionId = null,
     snoozeCause = null,
-    allowFreshFallbackOnLoadFailure,
     taskTitleState = undefined,
     prLinks = undefined,
 
@@ -444,7 +429,6 @@ class Session extends EventEmitter {
     raceId = null,
     attentionOwner = null,
     parent = null,
-    isStudioMain = false,
     commitSigningProgram = null,
     ensureGhShim = null,
     resolveGitCredentialHelper = null,
@@ -460,7 +444,6 @@ class Session extends EventEmitter {
     const hasBackgroundAgentDetection = detectBackgroundAgents ?? true;
     this.id = id;
     this.parent = parent;
-    this.isStudioMain = isStudioMain;
     this.doneMeans = doneMeans;
     this.agentDoneLines = agentDoneLines.map((line) => ({ ...line }));
     this.attentionOwner = attentionOwner ?? attentionOwnerOf(ownerIdOf(parent), raceId);
@@ -528,10 +511,8 @@ class Session extends EventEmitter {
     this._composer = createTerminalComposer({
       state: () => this.state, pendingPromptKind: () => this._pendingPromptKind,
       isTurnEndHeldForBackgroundWork: () => this._isTurnEndHeldForBackgroundWork(),
-      isAcpPromptOpen: () => this._acpTurn.isPromptOpen,
       output: () => this._driver.terminal?.output,
       outbox: () => this._chatOutbox,
-      interruptAcp: () => { this.interrupt(); },
       write: (text) => { this.write(text); },
       noteOperatorInput: (input) => this.noteOperatorInput(input),
       emitStopping: (isStopping) => { this.emit("stopping-change", { isStopping }); },
@@ -558,17 +539,6 @@ class Session extends EventEmitter {
         emit: (event, detail) => this.emit(event, detail),
         noteQuestionDismissed: () => this._ingestHookSignal({ signal: "ready", source: "hook", confidence: "high", ts: clock.nowMs() }),
       },
-    });
-    this._driverAsks = createDriverAsks({
-      agentId: this.agentId,
-      logName: () => this.name,
-      cwd: () => this.effectiveCwd(),
-      skipPermissions: () => this.dangerouslySkipPermissions,
-      saneYoloTool: () => this._hookTools.find((tool) => tool.id === "saneYolo"),
-      holds: this._approvals,
-      raisePermission: (request, detail) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.permission, request, detail),
-      raiseQuestion: (question, detail) => this._raiseDriverAsk(SESSION_DRIVER_EVENTS.question, question, detail),
-      offloadQuestions: offloadQuestions ?? undefined,
     });
     this._titleQuietFallbackMs = titleQuietFallbackMs;
     this._titleQuietFallbackTimer = null;
@@ -611,7 +581,6 @@ class Session extends EventEmitter {
     this._isCleanHome = isCleanHome === true;
     this._resumeSessionId = resumeSessionId || null;
     this.snoozeCause = snoozeCause;
-    this._acpLoadFallback = allowFreshFallbackOnLoadFailure === true ? "armed" : "none";
     this.workspaceRepos = workspaceRepos ? [...workspaceRepos] : null;
     this._transcriptPath = null;
     this._lastClaudeSessionReport = null;
@@ -699,7 +668,6 @@ class Session extends EventEmitter {
         onSandboxRefused: (cause) => this._abandonSpawn(cause),
         onSupersededSandbox: () => {
           this._hooks.cleanup();
-          this._launch.releaseAcpAgentHome();
         },
       },
     });
@@ -767,7 +735,7 @@ class Session extends EventEmitter {
 
   _terminal(): PtyDriver {
     const terminal = this._driver.terminal;
-    if (terminal === null) throw new Error(`session ${this.id} runs on the ACP driver and has no terminal`);
+    if (terminal === null) throw new Error(`session ${this.id} has no terminal`);
     return terminal;
   }
 
@@ -1508,7 +1476,6 @@ class Session extends EventEmitter {
   _prepareRestart(options: { fresh?: boolean; conversationId?: string | null } = {}): void {
     const switchesConversation = Boolean(options.conversationId) && options.conversationId !== this._resumeSessionId;
     this._restartStartsNewConversation = options.fresh === true || switchesConversation;
-    if (this._restartStartsNewConversation) this._acpLoadFallback = "none";
     if (options.fresh !== true) {
       this._bindRestartConversation(options.conversationId);
       return;
@@ -1575,12 +1542,11 @@ class Session extends EventEmitter {
         options.onSettled?.(settlement, detail);
       },
     });
-    if (outcome.ok && !this._driver.hasTerminal) this._stepAcpStatus({ kind: "prompt-accepted" });
     return outcome;
   }
 
   hasPendingPaste(): boolean { return this._driver.hasPendingPaste(); }
-  isDeliveryInFlight(): boolean { return this._driver.isDeliveryInFlight(this._acpTurn.isPromptOpen); }
+  isDeliveryInFlight(): boolean { return this._driver.isDeliveryInFlight(false); }
 
   _clearPendingPaste(): void { this._driver.clearPendingPaste(); }
 
@@ -2006,12 +1972,9 @@ class Session extends EventEmitter {
 
   _abandonSpawn(cause: unknown): void {
     this._startGeneration += 1;
-    if (this._acpLoadFallback === "pending") this._acpLoadFallback = "armed";
-    this._pendingAcpLaunchPrompt = null;
     this._launch.clearApprovedLaunches();
     this._hooks.deactivateSaneYolo();
     this._hooks.cleanup();
-    this._launch.releaseAcpAgentHome();
     this._launch.disposeSandbox();
     this._approvals.releaseAll();
     this.transition("spawn_fail", { error: errorMessage(cause) });
@@ -2070,107 +2033,7 @@ class Session extends EventEmitter {
         if (!this._driver.hasTerminal && this.state === STATES.INITIALIZING) return;
         void this._handleSpawnedPtyExit(event.exitCode, event.signal);
         return;
-      case "agent-session": {
-        this._startupSignals.add("output");
-        this._startupSignals.add("ready");
-        const didFallbackToFresh = this._acpLoadFallback === "pending" && !event.isResumed;
-        this._acpLoadFallback = "none";
-        const pendingLaunchPrompt = this._pendingAcpLaunchPrompt;
-        this._pendingAcpLaunchPrompt = null;
-        const validId = validResumeSessionId(event.agentSessionId);
-        if (this._resumeCapture !== "suppressed" && validId !== null) this.setResumeConversation(validId);
-        if (didFallbackToFresh && event.agentSessionId.length > 0) {
-          this.emit("conversation-records", {
-            records: [{
-              ts: clock.nowMs(),
-              uuid: null,
-              parentUuid: null,
-              vendorSessionId: event.agentSessionId,
-              kind: "notice",
-              text: "The earlier conversation could not be carried over to ACP, so this session started fresh.",
-            }],
-          });
-        }
-        if (pendingLaunchPrompt !== null && !(didFallbackToFresh && pendingLaunchPrompt.isResumePrompt)) {
-          this._chatOutbox.queue(pendingLaunchPrompt.text, [], "operator");
-        }
-        this._stepAcpStatus({ kind: "opened" });
-        this.emit(SESSION_DRIVER_EVENTS.agentSession, { agentSessionId: event.agentSessionId, isResumed: event.isResumed });
-        return;
-      }
-      case "prompt":
-        this.emit(SESSION_DRIVER_EVENTS.prompt, { agentSessionId: event.agentSessionId, text: event.text });
-        return;
-      case "update": {
-        const isInTurn = this._acpTurn.isPromptOpen;
-        this._stepAcpStatus({ kind: "update" });
-        this.emit(SESSION_DRIVER_EVENTS.update, { agentSessionId: event.agentSessionId, update: event.update, isInTurn });
-        return;
-      }
-      case "permission":
-        this._driverAsks.takePermission(event.request);
-        return;
-      case "question":
-        this._driverAsks.takeQuestion(event.question);
-        return;
-      case "turn-end": {
-        const survivingAsks = this._driverAsks.cancelTurnAsks();
-        this._stepAcpStatus({ kind: "turn-end", survivingAskCount: survivingAsks });
-        this.emit(SESSION_DRIVER_EVENTS.turnEnd, { stopReason: event.stopReason });
-        if (survivingAsks === 0) this._chatOutbox.drain();
-        this.worktreeLifecycle.scheduleCheck();
-        return;
-      }
-      case "prompt-error": {
-        const survivingAsks = this._driverAsks.cancelTurnAsks();
-        this._stepAcpStatus({ kind: "turn-end", survivingAskCount: survivingAsks });
-        this.emit(SESSION_DRIVER_EVENTS.promptError, { message: event.message });
-        if (survivingAsks === 0) this._chatOutbox.drain();
-        return;
-      }
-      case "failure":
-        this._failDriver(event.stage, event.message);
-        return;
     }
-  }
-
-  _stepAcpStatus(input: AcpStatusInput, extraDetail?: Record<string, unknown>): void {
-    const { turn, signal } = stepAcpStatus(this._acpTurn, input);
-    this._acpTurn = turn;
-    const event = acpStatusEventFor(signal, this.state);
-    if (event !== null) return void this.transition(event, { source: "acp", signal, ...extraDetail });
-    if (extraDetail !== undefined) this._recordDecision({ ts: clock.nowMs(), kind: "acp-ask", signal, state: this.state, ...extraDetail });
-  }
-  _cancelDriverAsks(): void {
-    this._stepAcpStatus({ kind: "asks-closed" });
-    this._driverAsks.cancelOpenAsks();
-  }
-
-  _raiseDriverAsk<Ask extends DriverPermissionRequest | DriverQuestion>(event: typeof SESSION_DRIVER_EVENTS.permission | typeof SESSION_DRIVER_EVENTS.question, ask: Ask, detail?: Record<string, unknown>): Ask {
-    this._stepAcpStatus({ kind: "ask" }, detail);
-    const tracked = this._answerTracked(ask);
-    this.emit(event, event === SESSION_DRIVER_EVENTS.permission ? { request: tracked } : { question: tracked });
-    return tracked;
-  }
-
-  _answerTracked<Ask extends DriverPermissionRequest | DriverQuestion>(ask: Ask): Ask {
-    type Answer = Parameters<Ask["respond"]>[0];
-    const askedInTurn = this._acpTurn.turnNumber;
-    let unansweredRespond: ((answer: Answer) => void) | null = ask.respond as (answer: Answer) => void;
-    const respond = (answer: Answer) => {
-      const respondToAgent = unansweredRespond;
-      unansweredRespond = null;
-      if (respondToAgent === null) return;
-      respondToAgent(answer);
-      this._stepAcpStatus({ kind: "ask-answered", askedInTurn });
-    };
-    return { ...ask, respond };
-  }
-
-  _failDriver(stage: string, message: string): void {
-    this._stopReason = `the agent failed at ${stage}: ${message}`;
-    console.warn(`[session:${this.name}] ${this._stopReason}`);
-    this.kill();
   }
 
   _isExitHeadedForFailure(event: string): boolean {
@@ -2181,7 +2044,6 @@ class Session extends EventEmitter {
 
   _handleSpawnedPtyExit(exitCode: number, signal: ExitSignal): Promise<void> {
     this._launch.disposeSandbox();
-    this._cancelDriverAsks();
     this._approvals.releaseAll();
     return this._handlePtyExit(exitCode, signal);
   }
@@ -2193,13 +2055,10 @@ class Session extends EventEmitter {
     this._dispatchAttention({ type: "teardown" });
 
     this._hooks.cleanup();
-    this._launch.releaseAcpAgentHome();
     this._driver.markExited();
     this._driver.forget();
     this._lastClaudeSessionReport = null;
     this._promptNotes.dropResumeNote();
-    if (this._acpLoadFallback === "pending") this._acpLoadFallback = "armed";
-    this._pendingAcpLaunchPrompt = null;
 
     if (exitedPty?.pid) {
       this._reaper.exitReap = this._reaper.reapTreeOnce(exitedPty.pid, exitedPty.scopeUnit);
@@ -2359,13 +2218,11 @@ class Session extends EventEmitter {
   kill(): void {
     if (this._liveAgentHandle() === null) return;
     this._promptNotes.dropResumeNote();
-    this._cancelDriverAsks();
     this._driver.stop();
   }
 
   interrupt(): void {
     this._driver.interrupt();
-    this._cancelDriverAsks();
   }
 
   dismiss(): boolean {
@@ -2519,7 +2376,6 @@ class Session extends EventEmitter {
     this._clearPendingPaste();
 
     this._hooks.cleanup();
-    this._launch.releaseAcpAgentHome();
     this._approvals.releaseAll();
 
     this.kill();

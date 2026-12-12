@@ -30,7 +30,7 @@ test('every MCP tool declaration fits under the agy acp 19.7 KB size cap with he
   assert.deepEqual(
     oversizedTools,
     [],
-    `MCP tool declarations exceed ${AGY_ACP_TOOL_DECLARATION_BUDGET_BYTES} bytes (agy acp drops eager tools past ~19.7 KB; see docs/acp-spike-2026-11.md): ${oversizedTools.join(', ')}`,
+    `MCP tool declarations exceed ${AGY_ACP_TOOL_DECLARATION_BUDGET_BYTES} bytes (agy drops eager tools past ~19.7 KB): ${oversizedTools.join(', ')}`,
   );
 });
 

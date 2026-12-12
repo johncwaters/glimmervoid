@@ -65,7 +65,7 @@ Wargames, Arena, Radar, Community, Team Review, Usage and the celebration extras
 |---|---|
 | Status Detection, Operator Hooks, Session Recording, Session Trace | `detection/AGENTS.md` |
 | Agent Adapters | `session/adapters/AGENTS.md` |
-| Session Spawning, Auto-Resume and Shutdown, ACP Status | `session/AGENTS.md` |
+| Session Spawning, Auto-Resume and Shutdown | `session/AGENTS.md` |
 | Notifications | `notifications/AGENTS.md` |
 | Worktree Auto-Rebase, Worktree Base Branch, Remote Branch GC, Review Cases and Claude Tokens, Held Questions, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
 | Ephemeral Lane Write Boundaries, Lane PostHog MCP | `server/lanes/AGENTS.md` |
@@ -96,8 +96,6 @@ Runtime: `express`, `ws`, `node-pty` (a real PTY; needs C++ build tools, VS Buil
 `fs-native-extensions` gives the kernel file locks that mark a session temp folder in use (`server/AGENTS.md`, Session Temp Folders).
 
 `@modelcontextprotocol/server` and `@modelcontextprotocol/node` serve the agent MCP endpoint, the one integration every agent CLI speaks.
-
-`@agentclientprotocol/sdk` owns the ACP wire for the ACP driver, so Glimmervoid keeps no ACP wire code of its own.
 
 `httpxy` forwards the doorman's HTTP and WebSocket traffic to each tenant server, so the doorman owns only routing, the wake hold and its header rule.
 

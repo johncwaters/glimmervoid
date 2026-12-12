@@ -83,7 +83,7 @@ function conversationQuestionShapeOf(question: unknown): unknown {
   return { ...fields, options, multiSelect: fields.multiSelect ?? fields.is_multi_select };
 }
 
-export function isMarkedSecret(questionField: unknown): boolean {
+function isMarkedSecret(questionField: unknown): boolean {
   if (!isRecord(questionField)) return false;
   const codexMeta = isRecord(questionField._meta) && isRecord(questionField._meta.codex) ? questionField._meta.codex : {};
   return [questionField.isSecret, questionField.is_secret, codexMeta.isSecret].includes(true);
@@ -101,10 +101,6 @@ export function claudeApprovalFor(request: ClaudePermissionRequest, requestId: s
     return { requestId, kind: 'question', ...boundedSummary(describeToolInput(request.toolInput)), isSummaryTruncated: true };
   }
   return { requestId, kind: 'question', summary: questions.data[0].question, isSummaryTruncated: false, questions: questions.data };
-}
-
-export function claudePermissionApprovalFor(request: ClaudePermissionRequest, requestId: string): ConversationApproval {
-  return { requestId, kind: 'permission', toolName: request.toolName, ...boundedSummary(describeToolInput(request.toolInput)) };
 }
 
 function questionDismissedReply(): ClaudeHookReply {

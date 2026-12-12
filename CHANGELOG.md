@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Studio and the code map generator are removed.** The Studio tab, Studio Director, board asks, Studio PR cards, Studio-only chat components, and code map generator have been removed. Saved Studio sessions in `config.json` are dropped automatically on start while Focus sessions stay intact.
+- **Studio, the code map generator, and the ACP driver are removed.** The Studio tab, Studio Director, board asks, Studio PR cards, Studio-only chat components, code map generator, and ACP driver stack have been removed. Saved Studio and ACP sessions in `config.json` are dropped automatically on start while Focus sessions stay intact.
 
 ### Changed
 

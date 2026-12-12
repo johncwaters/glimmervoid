@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { decideConfigPath, glimmervoidHomeDir as resolveGlimmervoidHomeDir } from '../core/config-path-core.ts';
 import { heldSecrets, readEnvSecrets, secretsHeldIn, withEnvSecrets } from '../core/config-secrets-core.ts';
 import type { StoredSecrets } from '../core/config-secrets-core.ts';
-import { AGENT_ID_SHAPE_MESSAGE, BUILTIN_ACP_AGENT_IDS, Config } from '../../shared/contracts/index.ts';
+import { AGENT_ID_SHAPE_MESSAGE, Config } from '../../shared/contracts/index.ts';
 import { writeJsonAtomicSync, writeTextAtomicSync } from '../json-file.ts';
 import { takeFileWriteLock } from '../file-write-lock.ts';
 import { errorLabel, errorMessage, isMissingFileError } from '../../shared/text.ts';
@@ -15,8 +15,7 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredProjectFlags, dropRetiredSettings, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, renamePromotedBuiltinAcpAgents, resolveBranchGc } from './config-migrations.ts';
-import { isStudioProjectShape } from '../../shared/parent-link.ts';
+import { dropRetiredProjectFlags, dropRetiredSettings, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
 import { configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { configBackupPathOf } from '../glimmervoid-state.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
@@ -118,22 +117,6 @@ function invalidValueFallbackOf(key: string, fallback: unknown): unknown {
   return fallback;
 }
 
-function clearMissingStudioAcpDrivers(draft: Record<string, unknown>): void {
-  if (!Array.isArray(draft.projects)) return;
-  const declaredAcpIds = new Set<string>(BUILTIN_ACP_AGENT_IDS);
-  if (Array.isArray(draft.acpAgents)) {
-    for (const row of draft.acpAgents) {
-      if (isRecord(row) && typeof row.id === 'string') declaredAcpIds.add(row.id);
-    }
-  }
-  for (const project of draft.projects) {
-    if (!isRecord(project) || project.driverKind !== 'acp') continue;
-    if (!isStudioProjectShape(project)) continue;
-    const effectiveAgent = typeof project.agent === 'string' && project.agent.length > 0 ? project.agent : BUILTIN_ACP_AGENT_IDS[0];
-    if (!declaredAcpIds.has(effectiveAgent)) delete project.driverKind;
-  }
-}
-
 function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = []): GlimmervoidConfig {
   if (!isRecord(candidate)) throw new Error('config must be a plain object');
   const draft = normalizeLegacyConfigNumbers(candidate);
@@ -146,9 +129,6 @@ function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = 
   if (branchLinkMessage !== null) renamedKeyMessages.push(branchLinkMessage);
   const studioMessage = dropStudioAndAcpConfig(draft);
   if (studioMessage !== null) renamedKeyMessages.push(studioMessage);
-  const promotedAcpMessage = renamePromotedBuiltinAcpAgents(draft);
-  if (promotedAcpMessage !== null) renamedKeyMessages.push(promotedAcpMessage);
-  clearMissingStudioAcpDrivers(draft);
   replaceInvalidWorktreeLeaves(draft);
   for (const [key, fallback] of Object.entries(DEFAULT_CONFIG_BY_KEY)) {
     if (fallback === null || typeof fallback === 'object') continue;

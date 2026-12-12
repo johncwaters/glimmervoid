@@ -9,7 +9,6 @@ import { createRecorder } from '../../session/session-recorder.ts';
 import type { GitWorkspace } from '../../session/worktree/worktree-lifecycle-context.ts';
 import { Session } from '../../session/sessions.ts';
 import type { PrepareSandbox, SessionOptions } from '../../session/sessions.ts';
-import { decideSessionDriver, isStudioProject } from '../../session/core/session-driver-core.ts';
 import { DEFAULT_AGENT_ID, projectHookConfigRelPaths } from '../../session/adapters/index.ts';
 import { resolveSessionAccountHome } from '../../session/core/agent-account-core.ts';
 import type { SessionAccountHome } from '../../session/core/agent-account-core.ts';
@@ -29,8 +28,6 @@ import { resolveUsageConfig } from '../usage/usage-wiring.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
 import type { PackMcpLaunchHold, PackMcpServer } from '../../shared/contracts/pack.ts';
 import { packMcpLaunchOf, packSecretNamesOf } from '../packs/core/pack-core.ts';
-import type { ConversationQuestion } from '../../shared/contracts/session.ts';
-import type { PostedQuestions } from '../../session/session-driver-asks.ts';
 
 type SessionSpawnOverrides = Pick<SessionOptions,
   'requireWorktree' | 'gitWorkspace' | 'settingsPermissions' | 'hookTools' | 'dangerouslySkipPermissions' | 'agent' | 'agentDepth' | 'parent' | 'holdsQuestionsForParent' | 'ephemeral' | 'initialPrompt' | 'doneMeans' | 'extraClaudeArgs' | 'extraUserHooks' | 'prependPathDirs' | 'spawnEnv'>;
@@ -56,7 +53,6 @@ interface SessionFactoryDependencies {
   isolationForProject?: ((project: ProjectEntry, sessionTempFolder: string | null) => SessionIsolation | null) | null;
   packMcpServers?: ((agentId: string, cwd: string) => Promise<PackMcpServer[]>) | null;
   sharedPackMcpServers?: ((agentId: string) => PackMcpServer[]) | null;
-  offloadQuestions?: ((sessionId: string, questions: readonly ConversationQuestion[], answered: AbortSignal) => Promise<PostedQuestions>) | null;
 }
 
 const PACK_SERVER_LAUNCH_REASON = 'a pack MCP server sends it as a bearer token';
@@ -139,24 +135,11 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
     };
     const resolvedAgentId = overrides.agent ?? project.agent ?? DEFAULT_AGENT_ID;
     const isMachineShell = resolvedAgentId === SHELL_AGENT_ID;
-    const isStudio = isStudioProject({
-      ephemeral: overrides.ephemeral,
-      isStudioMain: project.isStudioMain,
-      parent: overrides.parent ?? project.parent,
-    });
-    const driverDecision = decideSessionDriver({
-      isStudio,
-      agentId: resolvedAgentId,
-      acpAgents: config.acpAgents,
-    });
-    const driver = driverDecision.ok ? driverDecision.driver : { kind: 'stopped' as const, reason: driverDecision.error };
-    const offloadQuestionsOf = dependencies.offloadQuestions ?? null;
     const packMcpServersOf = isMachineShell || overrides.ephemeral ? null : dependencies.packMcpServers ?? null;
     const sessionTempFolder = ensureSessionTempFolder(project.id);
     const isolation = dependencies.isolationForProject?.(project, sessionTempFolder) ?? null;
     const prepareSandbox = isolation?.prepareSandbox ?? null;
     const session = new Session({
-      driver,
       id: project.id,
       name: project.name,
       customTitle: project.customTitle,
@@ -174,11 +157,10 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       raceId: project.raceId ?? null,
       attentionOwner: project.attentionOwner ?? null,
       parent: project.parent ?? null,
-      isStudioMain: project.isStudioMain === true,
       bypassHookTrust: project.codexBypassHookTrust === true,
       hookRouter: dependencies.hookRouter,
       getHookPort: dependencies.getHookPort,
-      gitWorkspace: isMachineShell || project.isStudioMain === true ? null : dependencies.getGitWorkspace(),
+      gitWorkspace: isMachineShell ? null : dependencies.getGitWorkspace(),
       integrationBranch: project.baseBranch || configuredIntegrationBranch(config),
       autoRebase: project.isStartPinned !== true,
       worktreeRoot: configuredWorktreeRoot(config, project.path),
@@ -187,7 +169,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       hookTools: originalHookTools,
       resumeSessionId: (project.resumeSessionId as string | null | undefined) || null,
       snoozeCause: project.snoozeCause ?? null,
-      allowFreshFallbackOnLoadFailure: project.acpMigrationFreshFallback === true,
       planLimits: planLimitsEnabled(config),
       getUserHooks: () => dependencies.getUserHooks(project.id),
       getTerminalColors: dependencies.getTerminalColors ?? null,
@@ -201,7 +182,6 @@ function createSessionFactory(dependencies: SessionFactoryDependencies) {
       getPackAgentLaunch: isMachineShell ? null : dependencies.getPackAgentLaunch ?? null,
       prepareSandbox,
       privateHomeKey: isolation?.privateHomeKey ?? null,
-      offloadQuestions: isStudio && offloadQuestionsOf !== null ? (questions, answered) => offloadQuestionsOf(project.id, questions, answered) : null,
       ...overrides,
       prependPathDirs: [...ghShimDirsForSpawn(), ...(overrides.prependPathDirs ?? [])],
       extraClaudeArgs: [...(isolation?.extraClaudeArgs ?? []), ...(overrides.extraClaudeArgs ?? [])],

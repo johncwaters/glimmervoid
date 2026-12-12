@@ -42,9 +42,6 @@ export const SUBAGENT_SIGNAL_EVENT = 'subagent-signal';
 export const REBASELINE_EVENT = 'rebaseline';
 export const RebaselineSignal = z.strictObject({ startsNewConversation: z.boolean() });
 export type RebaselineSignal = z.infer<typeof RebaselineSignal>;
-export const ADAPTER_DOWNLOAD_NOTICE_EVENT = 'adapter-download-notice';
-export const AdapterDownloadNotice = z.strictObject({ text: z.string().min(1) });
-export type AdapterDownloadNotice = z.infer<typeof AdapterDownloadNotice>;
 
 const SubagentSignalFields = {
   phase: z.enum(['start', 'stop']),
@@ -77,16 +74,14 @@ const AgentMessageFields = {
 export const AgentMessageSignal = z.strictObject({ ...AgentMessageFields, ts: z.number() });
 export type AgentMessageSignal = z.infer<typeof AgentMessageSignal>;
 
-export const MAX_LOCATIONS = 16;
+const MAX_LOCATIONS = 16;
 
-export const TraceToolKind = z.enum(['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other']);
-export type TraceToolKind = z.infer<typeof TraceToolKind>;
+const TraceToolKind = z.enum(['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other']);
 
-export const TraceToolLocation = z.strictObject({
+const TraceToolLocation = z.strictObject({
   path: z.string().min(1).max(MAX_RAW_LINE_CHARS),
   line: z.number().int().nonnegative().optional(),
 });
-export type TraceToolLocation = z.infer<typeof TraceToolLocation>;
 
 export const TraceRecord = z.discriminatedUnion('kind', [
   TraceRecordBase.extend({

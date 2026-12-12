@@ -528,11 +528,6 @@ function createChildChannels(runtime: AgentApiRuntime) {
     if (mainId !== null) {
       const main = liveSessionOf(mainId);
       if (main) openBranchChannel(main, session);
-      return;
-    }
-    if (!session.isStudioMain) return;
-    for (const candidate of listAllSessions()) {
-      if (branchParentIdOf(candidate.parent) === session.id && !candidate._destroyed) openBranchChannel(session, candidate);
     }
   }
 

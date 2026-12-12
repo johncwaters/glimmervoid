@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { AttentionOwner, DONE_MEANS_MAX_LINES, ParentLink, SessionDriverKind, SnoozeCause, TaskTitle } from './session.ts';
-import { isStudioProjectShape } from '../parent-link.ts';
+import { AttentionOwner, DONE_MEANS_MAX_LINES, ParentLink, SnoozeCause, TaskTitle } from './session.ts';
 import { SessionPrLinks } from './my-prs.ts';
 import { BranchGcControlSettings,
   createBrowserConfig, optionalBoolean, optionalLooseObject, WorktreeControlSettings,
@@ -31,8 +30,6 @@ export const ConfigUpdate = z.object({
 const AGENT_ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 export const SHELL_AGENT_ID = 'shell';
 export const BUILTIN_AGENT_IDS = Object.freeze(['claude-code', 'codex', 'gemini', 'grok', 'kimi', 'qwen', 'copilot', 'opencode', 'pi', 'antigravity', 'goose', 'cursor', SHELL_AGENT_ID] as const);
-export const BUILTIN_ACP_AGENT_IDS = Object.freeze(['claude-code', 'codex', 'antigravity'] as const);
-const BUILTIN_ACP_AGENT_ID_SET = new Set<string>(BUILTIN_ACP_AGENT_IDS);
 export const AGENT_ID_SHAPE_MESSAGE = 'an agent id of 2 to 32 characters of lowercase letters, digits and dashes, starting with a letter';
 
 const AGENT_COMMAND_BASENAME_RE = /^[A-Za-z0-9._+-]+$/;
@@ -87,38 +84,6 @@ const CustomAgentDeclarations = z.array(CustomAgentDeclaration, { error: 'custom
         continue;
       }
       ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `customAgents[${index}].id "${declaration.id}" is declared more than once` });
-    }
-  });
-
-export const AcpAgentDeclaration = z.object({
-  id: z.string({ error: 'acpAgents[].id must be a string' }).regex(AGENT_ID_RE, { error: `acpAgents[].id must be ${AGENT_ID_SHAPE_MESSAGE}` }),
-  label: z.string({ error: 'acpAgents[].label must be a string' })
-    .min(1, { error: 'acpAgents[].label must not be empty' })
-    .max(60, { error: 'acpAgents[].label must be at most 60 characters' }),
-  command: z.string({ error: 'acpAgents[].command must be a string' })
-    .min(1, { error: 'acpAgents[].command must not be empty' })
-    .refine((command) => command.trim().length > 0, { error: 'acpAgents[].command must not be blank' })
-    .refine(isSpawnableCommand, { error: `acpAgents[].command must be ${AGENT_COMMAND_SHAPE_MESSAGE}` }),
-  args: z.array(
-    z.string({ error: 'acpAgents[].args must be an array of strings' })
-      .refine((argument) => !argument.includes('\0'), { error: 'acpAgents[].args must not contain null bytes' }),
-    { error: 'acpAgents[].args must be an array of strings' },
-  ).default([]),
-}).strict();
-
-export const AcpAgentDeclarations = z.array(AcpAgentDeclaration, { error: 'acpAgents must be an array' })
-  .superRefine((declarations, ctx) => {
-    const claimedIds = new Set<string>();
-    for (const [index, declaration] of declarations.entries()) {
-      if (BUILTIN_ACP_AGENT_ID_SET.has(declaration.id)) {
-        ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `acpAgents[${index}].id "${declaration.id}" collides with a built-in ACP agent; pick a different id` });
-        continue;
-      }
-      if (!claimedIds.has(declaration.id)) {
-        claimedIds.add(declaration.id);
-        continue;
-      }
-      ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `acpAgents[${index}].id "${declaration.id}" is declared more than once` });
     }
   });
 
@@ -184,11 +149,6 @@ export const ProjectConfig = z.preprocess(withoutUnresumableConversation, z.obje
   startSha: GitObjectSha.optional(),
   isStartPinned: z.boolean().optional(),
   parent: ParentLink.optional().catch(undefined),
-  isStudioMain: z.boolean().optional().catch(undefined),
-  studioRole: z.literal('orchestrator').optional().catch(undefined),
-  driverKind: SessionDriverKind.optional().catch(undefined),
-  acpMigrationFreshFallback: z.boolean().optional().catch(undefined),
-  acpMigrationBlockedNoted: z.boolean().optional().catch(undefined),
   isDoneMeansOff: z.boolean().optional(),
   snoozeCause: SnoozeCause.nullable().optional().catch(undefined),
   agentDoneLines: z.array(z.unknown()).transform(readablePersistedDoneLines).optional().catch(undefined),
@@ -225,7 +185,6 @@ const FILE_CONFIG_SHAPE = {
   sessionSandbox: optionalBoolean('sessionSandbox'),
   telemetry: TelemetryFileSettings,
   customAgents: CustomAgentDeclarations.optional(),
-  acpAgents: AcpAgentDeclarations.optional(),
   agentAccounts: AgentAccounts.optional(),
   agentAccountDefaults: AgentAccountDefaults.optional(),
   agentLocalAccountLabels: AgentLocalAccountLabels.optional(),
@@ -248,27 +207,13 @@ export const Config = z.object({
   if (!Array.isArray(config.projects)) return;
   const declaredAgentIds = new Set<string>(BUILTIN_AGENT_IDS);
   for (const declaration of config.customAgents ?? []) declaredAgentIds.add(declaration.id);
-  for (const declaration of config.acpAgents ?? []) declaredAgentIds.add(declaration.id);
-  const declaredAcpAgentIds = new Set<string>(BUILTIN_ACP_AGENT_IDS);
-  for (const declaration of config.acpAgents ?? []) declaredAcpAgentIds.add(declaration.id);
   for (const [index, project] of config.projects.entries()) {
     const agent = project?.agent;
-    const isStudio = isStudioProjectShape(project ?? {});
     if (typeof agent === 'string' && AGENT_ID_RE.test(agent) && !declaredAgentIds.has(agent)) {
-      if (isStudio && project?.driverKind !== 'acp') continue;
       ctx.addIssue({
         code: 'custom',
         path: ['projects', index, 'agent'],
         message: `projects[${index}].agent "${agent}" names no known agent; declare it under customAgents or use one of ${[...declaredAgentIds].join(', ')}`,
-      });
-      continue;
-    }
-    const effectiveAgent = typeof agent === 'string' && agent.length > 0 ? agent : BUILTIN_ACP_AGENT_IDS[0];
-    if (project?.driverKind === 'acp' && !declaredAcpAgentIds.has(effectiveAgent)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['projects', index, 'driverKind'],
-        message: `projects[${index}] uses driverKind "acp" with agent "${effectiveAgent}", which has no ACP row; use one of ${[...declaredAcpAgentIds].join(', ')}`,
       });
     }
   }
@@ -308,6 +253,5 @@ export type ConfigUpdate = z.infer<typeof ConfigUpdate>;
 export type WorktreeSettings = z.infer<typeof WorktreeFileSettings>;
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 export type CustomAgentDeclaration = z.infer<typeof CustomAgentDeclaration>;
-export type AcpAgentDeclaration = z.infer<typeof AcpAgentDeclaration>;
 export type TaskTitleSources = z.infer<typeof TaskTitleSources>;
 export type PersistedTaskTitle = z.infer<typeof PersistedTaskTitle>;

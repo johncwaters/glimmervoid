@@ -21,7 +21,6 @@ const CLEAN_HOME_FOLDER_NAME = "clean";
 const SANDBOXED_HOME_FOLDER_NAME = "sandboxed";
 const SANDBOXED_ACCOUNT_HOME_PREFIX = "account-";
 const PRIVATE_HOME_PREFIX = "private-";
-const ACP_HOME_VARIANT_NAME = "acp";
 
 type AgentHomeEnv = Record<string, string | undefined>;
 
@@ -853,32 +852,19 @@ function releaseEveryUnheldSandboxedHomeSecrets(profile: AgentHomeProfile, env: 
   const candidateDirs = [
     "",
     CLEAN_HOME_FOLDER_NAME,
-    ACP_HOME_VARIANT_NAME,
-    path.join(ACP_HOME_VARIANT_NAME, CLEAN_HOME_FOLDER_NAME),
     ...accountHomeNames,
-    ...accountHomeNames.map((name) => path.join(name, ACP_HOME_VARIANT_NAME)),
   ];
   for (const homeName of candidateDirs) releaseUnheldAgentHomeSecrets(path.join(sandboxedRoot, homeName, profile.homeEnvSubfolder ?? ""));
-}
-
-function releaseEveryUnheldAcpAccountHomeSecrets(profile: AgentHomeProfile, env: AgentHomeEnv): void {
-  const acpRoot = path.join(glimmervoidHomeDir(os.homedir(), env), "agent-homes", profile.vendor, ACP_HOME_VARIANT_NAME);
-  const accountHomeNames = listFolder(acpRoot).filter((entry) => entry.isDirectory() && entry.name.startsWith(SANDBOXED_ACCOUNT_HOME_PREFIX)).map((entry) => entry.name);
-  for (const homeName of accountHomeNames) releaseUnheldAgentHomeSecrets(path.join(acpRoot, homeName, profile.homeEnvSubfolder ?? ""));
 }
 
 function releaseEveryUnheldAgentHomeSecrets(env: AgentHomeEnv = process.env, accountHomes: readonly { profile: AgentHomeProfile; folder: string }[] = []): void {
   for (const { profile, folder } of accountHomes) {
     releaseUnheldAccountHomeSecrets(profile, folder);
-    releaseUnheldAgentHomeSecrets(sessionAgentHomePath(profile, env, { accountFolder: folder, isSandboxed: false, homeVariant: ACP_HOME_VARIANT_NAME }));
   }
   for (const profile of AGENT_HOME_PROFILES) {
     releaseUnheldAgentHomeSecrets(generatedAgentHomePath(profile, env));
-    releaseUnheldAgentHomeSecrets(generatedAgentHomePath(profile, env, undefined, false, ACP_HOME_VARIANT_NAME));
-    releaseEveryUnheldAcpAccountHomeSecrets(profile, env);
     if (profile.cleanOmits) {
       releaseUnheldAgentHomeSecrets(generatedAgentHomePath(profile, env, undefined, true));
-      releaseUnheldAgentHomeSecrets(generatedAgentHomePath(profile, env, undefined, true, ACP_HOME_VARIANT_NAME));
     }
     if (profile.sandboxLogin !== undefined) releaseEveryUnheldSandboxedHomeSecrets(profile, env);
   }

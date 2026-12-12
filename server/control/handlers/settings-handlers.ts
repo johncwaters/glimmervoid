@@ -15,7 +15,6 @@ import { HOST_SIGNING_NOTE } from '../../core/commit-signing-core.ts';
 import { DISPLAY_EXPLAIN_NOTE } from '../../../mcp/core/instructions.ts';
 import { ATTACHED_BOARD_NOTE, BOARD_CONTEXT_NOTE } from '../../core/whiteboard-store-core.ts';
 import { cachedAgentResolvability, DEFAULT_AGENT_ID, describeAgentResolvability, getAdapter, hasUnscannedAgent, isAgentScanDue, isAgentScanRunning, listAgentIds, onAgentScanEnded, rescanAgentCommands, scanAgentCommands } from '../../../session/adapters/index.ts';
-import { buildAcpAgentTable, describeAcpAgentResolvability } from '../../../session/drivers/acp-agents.ts';
 import type { ResolvedHookTool } from '../../../session/core/hook-tools.ts';
 import type { InstalledHookFlags } from '../../../session/core/user-hooks-core.ts';
 import { agentHookGroupOf, HOOK_EVENT_CATALOG, ID_RE as HOOK_ID_RE, MAX_TIMEOUT_SEC as HOOK_MAX_TIMEOUT_SEC, normalizeHook, rawStoredHooks, readStoredHooks, removeHook, upsertHook } from '../../../session/core/user-hooks-core.ts';
@@ -327,22 +326,6 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
   }
 
   async function handleListAgents(msg: ClientMessageOf<'list-agents'>, ws: ControlSocket): Promise<void> {
-    const hiddenAgentIds = new Set(config.hiddenAgents ?? []);
-    if (msg.driver === 'acp') {
-      const table = buildAcpAgentTable(config.acpAgents ?? []);
-      const agents = table.ok
-        ? table.entries.map((entry) => {
-          const { label, resolvable } = describeAcpAgentResolvability(entry);
-          return { id: entry.id, label, resolvable, hidden: hiddenAgentIds.has(entry.id) };
-        })
-        : [];
-      ws.send(JSON.stringify({
-        type: 'agents-listed',
-        requestId: msg.requestId || null,
-        agents,
-      }));
-      return;
-    }
     if (msg.rescan) await rescanAgentCommands();
     if (hasUnscannedAgent()) await scanAgentCommands();
     if (isAgentScanDue()) void scanAgentCommands();

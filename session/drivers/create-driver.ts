@@ -1,11 +1,6 @@
-import { saneYoloHomeDir } from "../../server/hook-tools.ts";
-import { ADAPTER_DOWNLOAD_NOTICE_EVENT } from "../../shared/contracts/trace.ts";
-import type { AdapterDownloadNotice } from "../../shared/contracts/trace.ts";
-import { ACP_TURN_AT_START } from "../core/acp-status-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
 import type { ScreenKeeperFactory } from "../screen-keeper.ts";
 import type { Session } from "../sessions.ts";
-import { createAcpDriver } from "./acp-driver.ts";
 import { NO_TERMINAL_MEMBERS } from "./driver.ts";
 import type { AgentStartPort, InputReadySessionDriver, SessionDriver, SessionDriverChoice } from "./driver.ts";
 import { createPtyDriver } from "./pty-driver.ts";
@@ -24,14 +19,6 @@ type DriverSession = Pick<
   | "_initialPrompt"
   | "_extraClaudeArgs"
   | "_recorder"
-  | "_resumeSessionId"
-  | "_acpLoadFallback"
-  | "_acpTurn"
-  | "_resumeCapture"
-  | "_pendingAcpLaunchPrompt"
-  | "_agentSetup"
-  | "_approvals"
-  | "_cancelDriverAsks"
   | "_abandonSpawn"
   | "_watchSandboxLogin"
   | "_armTitleGateForStart"
@@ -49,7 +36,6 @@ type DriverSession = Pick<
   | "_launch"
   | "_reaper"
   | "_hooks"
-  | "_hookTools"
   | "_getTerminalColors"
   | "_adapter"
   | "_titleQuietFallbackMs"
@@ -64,7 +50,6 @@ type DriverSession = Pick<
   | "transition"
   | "on"
   | "off"
-  | "emit"
 >;
 
 interface TerminalDriverOptions {
@@ -174,49 +159,9 @@ function createTerminalDriver(session: DriverSession, terminalOptions: TerminalD
   });
 }
 
-function createConversationDriver(launch: Extract<SessionDriverChoice, { kind: "acp" }>, session: DriverSession): SessionDriver {
-  return createAcpDriver({
-    clientName: "glimmervoid",
-    clientVersion: launch.clientVersion,
-    mcpServers: launch.mcpServers,
-    killTree: (pid, scopeUnit) => {
-      session._reaper.kill(pid);
-      if (scopeUnit !== null) session._reaper.killReap = session._reaper.reapTreeOnce(pid, scopeUnit);
-    },
-    agentId: session.agentId,
-    saneYolo: () => {
-      const tool = session._hookTools.find((candidate) => candidate.id === "saneYolo");
-      return tool === undefined ? null : { tool, homeDir: saneYoloHomeDir() };
-    },
-    onSaneYoloCoverageChange: (isCovered) => { session._hooks.setSaneYoloActive(isCovered); },
-    startPort: {
-      ...agentStartPortOf(session),
-      command: launch.command,
-      releaseOpenAsks: () => {
-        session._cancelDriverAsks();
-        session._approvals.releaseAll();
-      },
-      startNewTurn: () => {
-        session._acpTurn = { ...ACP_TURN_AT_START, turnNumber: session._acpTurn.turnNumber + 1 };
-        session._resumeCapture = "active";
-      },
-      resumeSessionId: () => session._resumeSessionId,
-      loadFallback: () => session._acpLoadFallback,
-      setLoadFallback: (loadFallback) => { session._acpLoadFallback = loadFallback; },
-      modelSelection: () => session._agentSetup,
-      holdLaunchPrompt: (launchPrompt) => { session._pendingAcpLaunchPrompt = launchPrompt; },
-      noteAdapterDownload: (noticeText) => {
-        const notice: AdapterDownloadNotice = { text: noticeText };
-        session.emit(ADAPTER_DOWNLOAD_NOTICE_EVENT, notice);
-      },
-    },
-  });
-}
-
 function createSessionDriver(choice: SessionDriverChoice, session: DriverSession, terminalOptions: TerminalDriverOptions): InputReadySessionDriver {
   if (choice.kind === "pty") return createTerminalDriver(session, terminalOptions);
-  if (choice.kind === "stopped") return withInputReadyCondition(createStoppedDriver(), session);
-  return withInputReadyCondition(createConversationDriver(choice, session), session);
+  return withInputReadyCondition(createStoppedDriver(), session);
 }
 
 export { createSessionDriver };

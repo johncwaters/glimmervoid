@@ -23,7 +23,6 @@ const LIBRARY_MODULES_BOOTING_BACKEND = new Set([
 
 const SPAWNED_CHILD_SHIMS = new Set([
   'harness/browser/fake-agent.ts',
-  'harness/browser/fake-acp-agent.ts',
   'harness/load-cost/scrollback-agent.ts',
   'harness/site-capture/glimmervoid-call-log.ts',
   'harness/site-capture/replay-agent.ts',
@@ -127,7 +126,7 @@ test('every runnable harness and git-using script entry imports git-local-env.ts
   const scriptEntries = requiredScriptEntries();
   const requiredEntries = [...harnessEntries, ...scriptEntries];
 
-  assert.ok(harnessEntries.length >= 18, `expected at least 18 runnable harness entries, found ${harnessEntries.length}`);
+  assert.ok(harnessEntries.length >= 17, `expected at least 17 runnable harness entries, found ${harnessEntries.length}`);
   assert.ok(scriptEntries.length >= 2, `expected at least 2 runnable script entries, found ${scriptEntries.length}`);
 
   const offenders = requiredEntries
@@ -150,7 +149,7 @@ test('isolate-home.ts and isolated-glimmervoid.ts share the git-local-env.ts hel
 });
 
 test('git-local-env gate rejects type-only imports and non-guard imports placed ahead of the helper', () => {
-  const sampleEntryPath = path.join(REPO_ROOT, 'harness', 'acp-spike', 'run.ts');
+  const sampleEntryPath = path.join(REPO_ROOT, 'harness', 'board-habits', 'run.ts');
   assert.equal(importsGitLocalEnvAtTop(sampleEntryPath, "import '../support/git-local-env.ts';\nimport fs from 'node:fs';\n"), true);
   assert.equal(importsGitLocalEnvAtTop(sampleEntryPath, "import '../support/disable-telemetry.ts';\nimport '../support/git-local-env.ts';\n"), true);
   assert.equal(importsGitLocalEnvAtTop(sampleEntryPath, "import './early-mutator.ts';\nimport '../support/git-local-env.ts';\n"), false);
