@@ -60,6 +60,10 @@ import { createPrFlowsExternal } from '../github/pr-flows-external.ts';
 import { createPackSettings } from '../packs/pack-settings.ts';
 import type { PackVault } from '../packs/pack-settings.ts';
 import { NO_COMMAND_SETTINGS, createPackJobRunner } from '../packs/pack-command.ts';
+import { createPackWorkerRunner, createPackWorkerSpawn, researchWorkerBlocker } from '../packs/pack-worker.ts';
+import { decideTelegramNotification } from '../../notifications/channels/telegram.ts';
+import { sendTelegramMessage } from '../telegram-transport.ts';
+import { readTelegramTarget } from '../community/core/community-core.ts';
 import { createPackEngines } from '../packs/pack-engine.ts';
 import { packCommandRef } from '../packs/core/pack-core.ts';
 import { packEntryOwner } from '../github/core/pr-flows-core.ts';
@@ -315,9 +319,32 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     homeDir: glimmervoidHome, packInUse: (packName) => packStore.packInUse(packName), commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef),
     saveOutput: packData.setFromJob, log: logger,
   });
-  const packEngines = createPackEngines({
-    homeDir: glimmervoidHome, packStore, packData, commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef), runOnce: packJobs.runOnce, log: logger, now: timeClock.nowMs,
+  const packResearchBlocker = () => researchWorkerBlocker(getLaneAccessConfig(null), process.env);
+  const runPackWorker = createPackWorkerRunner({
+    spawn: createPackWorkerSpawn({
+      sessions: investigationSessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, hookToolConfig: config,
+      getLaneAccessConfig: () => getLaneAccessConfig(null), accountHomeFor: laneAccountHomeFor(() => configStore.config, 'packs'),
+    }),
+    commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef), researchBlocker: packResearchBlocker, budgetHoldReason: () => usage.readBudgetHoldReason(),
   });
+  const notifyFromPack = (packName: string, text: string) => {
+    const message = `${packName}: ${text}`;
+    broadcastControl({ type: 'notify', session: `pack:${packName}`, category: 'packs', message, escalationCount: 0 });
+    const { botToken, chatId } = readTelegramTarget(configStore.config);
+    if (decideTelegramNotification({ botToken, chatId, connectionCount: viewerControlClientCount() }).send) void sendTelegramMessage({ botToken, chatId, text: message, tag: 'packs' });
+  };
+  const packEngines = createPackEngines({
+    homeDir: glimmervoidHome, packStore, packData, commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef), runOnce: packJobs.runOnce, runWorker: runPackWorker,
+    notify: notifyFromPack, onAttentionChanged: broadcastPacksIfChanged, log: logger, now: timeClock.nowMs,
+  });
+  packStore.setAttentionLookup(packEngines.isAttentionRaised);
+  let lastPackResearchBlocker = packResearchBlocker();
+  const tellEnginesOfWorkerAccess = () => {
+    const blocker = packResearchBlocker();
+    if (blocker === lastPackResearchBlocker) return;
+    lastPackResearchBlocker = blocker;
+    packEngines.workerAccessChanged();
+  };
   const packLaunchers = createPackLaunchers({
     packStore, projectPaths: () => configStore.config.projects.map((project) => project.path || '').filter(Boolean),
     originUrl: (projectPath) => gitWorkspace.originUrl({ projectPath }), operatorSaneYolo: () => configStore.config.saneYolo !== false,
@@ -468,7 +495,10 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     telemetry,
     budgetStatePath: glimmervoidStatePath('usage-budget-state.json'),
     onBudgetHold: (phase) => {
-      if (phase === 'end') for (const listener of budgetHoldReleaseListeners) listener();
+      if (phase === 'end') {
+        for (const listener of budgetHoldReleaseListeners) listener();
+        packEngines.workerAccessChanged();
+      }
       return pauseSessionsForBudget(phase);
     },
     logger,
@@ -544,6 +574,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       () => myPrs.restartIfConfigChanged(),
       () => workflows.restartIfConfigChanged(),
       () => usage.restartIfConfigChanged(),
+      tellEnginesOfWorkerAccess,
     ];
     for (const restart of restartSteps) restart();
   }

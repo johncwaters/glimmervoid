@@ -658,6 +658,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'pack-settings-save': handlePackSettingsSave,
     'pack-data-set': handlePackDataSet,
     'pack-engine-action': handlePackEngineAction,
+    'pack-panel-seen': (msg: ClientMessageOf<'pack-panel-seen'>) => deps.packEngines?.panelSeen({ pack: msg.pack, panelId: msg.panelId }),
     'pack-source-add': (msg, ws) => replySourceChange(ws, msg, (sources) => sources.add(msg.url)),
     'pack-source-update': (msg, ws) => replySourceChange(ws, msg, (sources) => sources.update(msg.slug)),
     'pack-source-remove': (msg, ws) => replySourceChange(ws, msg, (sources) => sources.remove(msg.slug)),

@@ -46,8 +46,12 @@ export const PackRow = z.strictObject({
   }).nullable(),
   mcpServers: z.array(z.strictObject({ name: z.string(), url: z.string(), notes: z.array(z.string()) })).default([]),
   hooks: z.array(z.strictObject({ id: z.string(), description: z.string(), tools: z.array(z.string()), command: z.array(z.string()) })).default([]),
-  settings: z.array(z.strictObject({ key: z.string(), label: z.string(), kind: z.enum(['text', 'secret']), hint: z.string().nullable(), commands: z.array(z.string()) })).default([]),
-  engine: z.strictObject({ command: z.array(z.string()) }).nullable(),
+  settings: z.array(z.strictObject({ key: z.string(), label: z.string(), kind: z.enum(['text', 'secret']), hint: z.string().nullable(), isOptional: z.boolean(), commands: z.array(z.string()) })).default([]),
+  engine: z.strictObject({ command: z.array(z.string()), notifies: z.boolean() }).nullable(),
+  workers: z.array(z.strictObject({
+    id: z.string(), label: z.string(), access: z.enum(['closed', 'research']), fetchDomains: z.array(z.string()), model: z.string().nullable(),
+    prompt: z.strictObject({ path: z.string(), text: z.string() }),
+  })).default([]),
   jobs: z.array(z.strictObject({ id: z.string(), label: z.string(), schedule: z.string().nullable(), command: z.array(z.string()) })).default([]),
   community: z.strictObject({ product: z.string(), docsDomains: z.array(z.string()), sources: z.array(z.strictObject({ id: z.string(), label: z.string(), command: z.array(z.string()), isJudged: z.boolean() })) }).nullable().default(null),
   errors: z.array(z.string()),
@@ -59,6 +63,7 @@ const ApprovedPackTheme = z.strictObject({ id: z.string(), palette: ThemePalette
 
 const ApprovedPackPanel = z.strictObject({
   viewId: z.string(), id: z.string(), pack: z.string(), label: z.string(), entryUrl: z.string(), iconUrl: z.string().nullable(), reads: z.array(PackBridgeTopic), acts: z.array(PackPanelAct),
+  isAttentionRaised: z.boolean().default(false).describe('The pack engine asks for a dot on this tab; set only on a panel that lists engine under acts'),
 });
 
 const ApprovedPackLauncher = z.strictObject({
@@ -110,6 +115,7 @@ export const packClientVariants = [
     action: PackStoreValue.refine((action) => new TextEncoder().encode(JSON.stringify(action ?? null)).length <= ENGINE_ACTION_MAX_BYTES, { error: `an engine action is at most ${ENGINE_ACTION_MAX_BYTES} bytes as JSON` })
       .describe(`Any JSON value of at most ${ENGINE_ACTION_MAX_BYTES} bytes, which the engine reads as the action of an action event`),
   }).describe('Send a click to the pack engine from a panel that lists engine under acts; the reply is pack-engine-action-result, sent once the engine answered, after the store holds its new state'),
+  loose('pack-panel-seen', { pack: PackName, panelId: z.string().min(1).max(40) }).describe('The operator opened the tab of a panel while the dot of its pack engine showed'),
   loose('pack-source-add', { requestId, url: z.string().trim().min(1).max(500) }).describe('Clone a git pack source; its packs stay off until enabled one by one'),
   loose('pack-source-update', { requestId, slug: PackSourceSlug }).describe('Pull a pack source and reinstall its enabled packs, which then wait for approval again if they changed'),
   loose('pack-source-remove', { requestId, slug: PackSourceSlug }).describe('Delete a pack source clone and the packs enabled from it'),

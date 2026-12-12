@@ -1,12 +1,13 @@
 import path from 'node:path';
 import type { PackRow, PackSourceRow, PacksStatus, PackThemeSwatch } from '../../../shared/contracts/control/pack-messages.ts';
 import type { ThemePalette } from '../../../shared/contracts/theme-palette.ts';
-import { PACK_SECTION_NAMES, packSkillNameOf } from '../../../shared/contracts/pack.ts';
+import { PACK_SECTION_NAMES, WORKER_RESULT_FILENAME, packSkillNameOf } from '../../../shared/contracts/pack.ts';
+import { UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import { settingReachesCommand } from '../../../shared/contracts/pack-bridge.ts';
 import { packKindLabels } from '../../../shared/pack-approval.ts';
 import type { z } from 'zod';
-import { PackAgent, PackCommunity, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi } from '../../../shared/contracts/pack.ts';
-import type { PackCommandKind, PackHeader, PackHook, PackLauncher, PackMcpLaunch, PackMcpServer, PackOnDisk, PackJob, PackPrFlows as PackPrFlowsSection, PackSessions, PackSetting } from '../../../shared/contracts/pack.ts';
+import { PackAgent, PackCommunity, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi, PackWorkers } from '../../../shared/contracts/pack.ts';
+import type { PackCommandKind, PackHeader, PackHook, PackLauncher, PackMcpLaunch, PackMcpServer, PackOnDisk, PackJob, PackPrFlows as PackPrFlowsSection, PackSessions, PackSetting, PackWorker } from '../../../shared/contracts/pack.ts';
 import { packSecretEnvName, rendersPackServers } from '../../../mcp/core/agent-config.ts';
 import type { PackAgentContribution, PackAgentSkill } from '../../../session/core/pack-session-core.ts';
 import { packApproval, prFlowsPacksOf } from '../../github/core/pr-flows-core.ts';
@@ -34,13 +35,14 @@ function packFileUrl(pack: PackOnDisk, filePath: string, framePathOf: FramePathO
   return framePathOf(`packs/${pack.header.name}/${pack.fingerprint}/${filePath}`);
 }
 
-export function approvedPackPanels(packs: readonly PackOnDisk[], framePathOf: FramePathOf): PacksStatus['panels'] {
+export function approvedPackPanels(packs: readonly PackOnDisk[], framePathOf: FramePathOf, isAttentionRaised: (packName: string) => boolean): PacksStatus['panels'] {
   return packs.flatMap((pack) => packPanels(pack).flatMap((panel) => {
     const entryUrl = packFileUrl(pack, panel.entry, framePathOf);
     if (entryUrl === null) return [];
     return [{
       viewId: `pack:${pack.header.name}/${panel.id}`, id: panel.id, pack: pack.header.name, label: panel.label, entryUrl,
       iconUrl: panel.icon ? packFileUrl(pack, panel.icon, framePathOf) : null, reads: panel.reads, acts: panel.acts,
+      isAttentionRaised: panel.acts.includes('engine') && isAttentionRaised(pack.header.name),
     }];
   }));
 }
@@ -135,6 +137,34 @@ export function packJobsOf(pack: PackOnDisk): PackJob[] {
   return pack.jobs?.ok === true ? pack.jobs.value : [];
 }
 
+export function packWorkersOf(pack: PackOnDisk): PackWorker[] {
+  return pack.workers?.ok === true ? pack.workers.value : [];
+}
+
+export function workerRunRef(workerId: string): string {
+  return `worker:${workerId}`;
+}
+
+const WORKER_PROMPT_SETTING_PATTERN = /\{([A-Z][A-Z0-9_]*)\}/g;
+
+export function workerPromptSettingKeys(promptText: string): string[] {
+  return [...new Set([...promptText.matchAll(WORKER_PROMPT_SETTING_PATTERN)].map((match) => match[1] ?? ''))];
+}
+
+export function workerPromptText(promptText: string, textValuesByKey: Readonly<Record<string, string>>): string {
+  return [
+    'Glimmervoid runs you unattended for a pack the operator approved; nobody is there to answer a question.',
+    'Never post, reply, comment, react or send anything to any service.',
+    '',
+    UNTRUSTED_PREAMBLE,
+    '',
+    `Answer with one JSON value: use the Write tool to write it to ${WORKER_RESULT_FILENAME} in the current directory, and write no other file there.`,
+    'Every read outside the current directory is refused. Do not work around a refusal.',
+    '',
+    promptText.replace(WORKER_PROMPT_SETTING_PATTERN, (_placeholder, key: string) => textValuesByKey[key] ?? ''),
+  ].join('\n');
+}
+
 export function scheduledEntries(packs: readonly PackOnDisk[]): ScheduledPackEntry[] {
   return packs.flatMap((pack) => [
     ...packLaunchers(pack).flatMap((launcher): ScheduledPackEntry[] => (launcher.schedule ? [{ kind: 'launcher', pack: pack.header.name, launcher, schedule: launcher.schedule }] : [])),
@@ -162,7 +192,7 @@ function packAgentSection(pack: PackOnDisk): PackAgent | null {
   return pack.agent?.ok ? pack.agent.value : null;
 }
 
-function packFileText(pack: PackOnDisk, filePath: string): string {
+export function packFileText(pack: PackOnDisk, filePath: string): string {
   return pack.filesByPath.get(filePath)?.toString('utf8') ?? '';
 }
 
@@ -266,7 +296,7 @@ export function packCommandEnv(settings: readonly PackSetting[], commandRef: str
 }
 
 export function missingSettingKeys(settings: readonly PackSetting[], plainValuesByKey: Readonly<Record<string, string>>, foundSecretKeys: ReadonlySet<string>): string[] {
-  return settings.filter((setting) => (setting.kind === 'secret' ? !foundSecretKeys.has(setting.key) : (plainValuesByKey[setting.key] ?? '') === '')).map((setting) => setting.key);
+  return settings.filter((setting) => !setting.isOptional && (setting.kind === 'secret' ? !foundSecretKeys.has(setting.key) : (plainValuesByKey[setting.key] ?? '') === '')).map((setting) => setting.key);
 }
 
 const MASKED_SECRET_TEXT = '[secret]';
@@ -299,7 +329,7 @@ function communityRow(pack: PackOnDisk): PackRow['community'] {
 }
 
 function settingRows(pack: PackOnDisk): PackRow['settings'] {
-  return packSettingsOf(pack).map((setting) => ({ key: setting.key, label: setting.label, kind: setting.kind, hint: setting.hint ?? null, commands: setting.commands }));
+  return packSettingsOf(pack).map((setting) => ({ key: setting.key, label: setting.label, kind: setting.kind, hint: setting.hint ?? null, isOptional: setting.isOptional, commands: setting.commands }));
 }
 
 function serverSecretNotes(server: PackMcpServer): string[] {
@@ -309,7 +339,13 @@ function serverSecretNotes(server: PackMcpServer): string[] {
 
 function engineRow(pack: PackOnDisk): PackRow['engine'] {
   const engine = packEngineOf(pack);
-  return engine === null ? null : { command: engine.command };
+  return engine === null ? null : { command: engine.command, notifies: engine.notifies };
+}
+
+function workerRows(pack: PackOnDisk): PackRow['workers'] {
+  return packWorkersOf(pack).map((worker) => ({
+    id: worker.id, label: worker.label, access: worker.access, fetchDomains: worker.fetchDomains, model: worker.model ?? null, prompt: { path: worker.prompt, text: packFileText(pack, worker.prompt) },
+  }));
 }
 
 function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string>, operatorNames: OperatorMcpServerNames): Omit<PackRow, 'isPlacedByHand'> {
@@ -327,7 +363,7 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
     launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null })),
     sessions: packSessionSettings(pack), statusUrls: packStatusUrls(pack), agent: packAgentRow(pack),
     mcpServers: packMcpServers(pack).map((server) => ({ name: server.name, url: server.url, notes: [...serverSecretNotes(server), ...serverClashNotes(server.name, operatorNames)] })),
-    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), settings: settingRows(pack), community: communityRow(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), errors: sectionErrors,
+    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), settings: settingRows(pack), community: communityRow(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), workers: workerRows(pack), errors: sectionErrors,
   };
 }
 
@@ -335,7 +371,7 @@ export function packRow(packDir: string, read: PackRead, approvedFingerprints: R
   if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames), isPlacedByHand };
   return {
     name: path.basename(packDir), version: null, description: null, dir: packDir, state: 'invalid', fingerprint: null,
-    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], settings: [], community: null, jobs: [], engine: null, errors: read.errors, isPlacedByHand,
+    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], settings: [], community: null, jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
   };
 }
 
@@ -392,6 +428,7 @@ export function sourcePackDetails(header: PackHeader): SourcePackDetails {
     communitySources: parsedOrNull(PackCommunity, header.community)?.sources ?? [],
     engine: parsedOrNull(PackEngine, header.engine),
     jobs: parsedOrNull(PackJobs, header.jobs) ?? [],
+    workers: parsedOrNull(PackWorkers, header.workers) ?? [],
     settings: parsedOrNull(PackSettings, header.settings) ?? [],
   });
   const iconPath = ui?.panels.find((panel) => panel.icon !== undefined)?.icon ?? null;

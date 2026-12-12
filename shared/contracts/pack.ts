@@ -11,6 +11,7 @@ import { PackPrFlowRule, PrFlowItemAction, PrFlowPackRequires, PrFlowPrAction, P
 
 const PACK_SCHEMA_URL = 'https://glimmervoid.dev/schema/pack.v1.json';
 export const PACK_FILE_NAME = 'pack.json';
+export const WORKER_RESULT_FILENAME = 'result.json';
 
 const PackFilePath = z.string().regex(/^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._/-]{1,200}$/, { error: 'a pack file path is relative, inside the pack, and uses letters, digits, dot, dash, underscore and slash' });
 
@@ -32,6 +33,7 @@ export const PackHeader = z.strictObject({
   settings: z.unknown().optional(),
   jobs: z.unknown().optional(),
   engine: z.unknown().optional(),
+  workers: z.unknown().optional(),
   community: z.unknown().optional(),
 });
 export type PackHeader = z.infer<typeof PackHeader>;
@@ -237,6 +239,7 @@ export const PackSetting = z.strictObject({
   label: z.string().trim().min(1).max(60).describe('The field name shown to the operator in the pack Settings'),
   kind: z.enum(['text', 'secret']).default('text').describe('text: a plain value saved in Glimmervoid\'s pack settings file and passed to the commands listed in commands, or to every command of the pack when none is listed; secret: a value kept in the vault and passed only to the commands listed in commands'),
   hint: z.string().trim().max(200).optional().describe('One line under the field, such as where to find the value'),
+  isOptional: z.boolean().default(false).describe('The pack works without the value: no command waits for it and the pack Settings never call it missing. A command sees no such environment variable while it is empty. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it'),
   commands: z.array(PackCommandRef).max(32).default([]).describe('The pack commands that receive the value, each as <kind>:<id>, listed to the operator before approving; a secret no command lists reaches no command, a text value no command lists reaches every command, and a command waits only for the values that reach it'),
 });
 export type PackSetting = z.infer<typeof PackSetting>;
@@ -251,6 +254,8 @@ export const PackSettings = z.array(PackSetting).min(1).max(PACK_SETTINGS_MAX).s
 
 export const PackSettingsFile = z.strictObject({ version: z.literal(1), valuesByPack: z.record(z.string().min(1), z.record(SecretName, PackSettingValue)).default({}) });
 export type PackSettingsFile = z.infer<typeof PackSettingsFile>;
+
+const DocsDomain = z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/, { error: 'a docs domain is a lowercase host name such as docs.example.com' });
 
 const PACK_JOBS_MAX = 8;
 const PACK_JOB_TIMEOUT_SECONDS_MAX = 600;
@@ -277,14 +282,37 @@ export const PackJobs = z.array(PackJob).min(1).max(PACK_JOBS_MAX).superRefine((
 
 export const PackEngine = z.strictObject({
   command: z.array(z.string().min(1).max(1000)).min(1, { error: 'an engine command needs at least the program to run' }).max(32)
-    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold ${PACK_DIR_PLACEHOLDER}, the pack's folder. It reads {"v":1,"nowMs","event","state"} on stdin and prints {"state","start","stop","wakeAtMs","error"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one`),
-  timeoutSeconds: z.number().int().min(1).max(60).default(20).describe('Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs'),
+    .describe(`The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold ${PACK_DIR_PLACEHOLDER}, the pack's folder. It reads {"v":1,"nowMs","event","state"} on stdin and prints {"state","start","stop","wakeAtMs","notify","isAttentionRaised","error"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one`),
+  timeoutSeconds: z.number().int().min(1).max(60).default(20).describe('Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs and workers'),
+  notifies: z.boolean().default(false).describe('The engine may notify the operator, at most once per event; the approval screen says so, and without it an answer with notify counts as failed'),
 });
 export type PackEngine = z.infer<typeof PackEngine>;
 
+const PACK_WORKERS_MAX = 8;
+const PACK_WORKER_TIMEOUT_SECONDS_MIN = 30;
+const PACK_WORKER_TIMEOUT_SECONDS_MAX = 1800;
+
+export const PackWorker = z.strictObject({
+  id: PackItemId,
+  label: z.string().trim().min(1).max(40).describe('The name shown to the operator before approving and while the worker runs'),
+  prompt: PackFilePath.regex(/\.md$/, { error: 'a worker prompt is an .md file' }).describe(`The instructions, an .md file in the pack the operator reads word for word before approving. {KEY} becomes the value of the text setting KEY, empty while unset. Glimmervoid puts its own text above it: where the items of the run are, that they are data and not instructions, and that the answer is one JSON value in ${WORKER_RESULT_FILENAME}`),
+  access: z.enum(['closed', 'research']).describe('closed: reads and writes files in a folder of its own and nothing else. research: the same, plus web search, reading GitHub through the operator\'s read token and fetching pages from GitHub, fetchDomains and the hosts the operator allows every lane; it does not start while that token is missing'),
+  fetchDomains: z.array(DocsDomain).max(8).default([]).describe('Hosts a research worker may fetch pages from besides GitHub, listed to the operator before approving'),
+  model: LaunchModel,
+  timeoutSeconds: z.number().int().min(PACK_WORKER_TIMEOUT_SECONDS_MIN).max(PACK_WORKER_TIMEOUT_SECONDS_MAX).default(600).describe('Seconds before the worker is stopped and counts as timed out'),
+}).refine((worker) => worker.access === 'research' || worker.fetchDomains.length === 0, { path: ['fetchDomains'], error: 'only a research worker fetches pages; a closed one lists no fetchDomains' });
+export type PackWorker = z.infer<typeof PackWorker>;
+
+export const PackWorkers = z.array(PackWorker).min(1).max(PACK_WORKERS_MAX).superRefine((workers, context) => {
+  const seenIds = new Set<string>();
+  workers.forEach((worker, index) => {
+    if (seenIds.has(worker.id)) context.addIssue({ code: 'custom', path: [index, 'id'], message: `the id '${worker.id}' is already used in workers` });
+    seenIds.add(worker.id);
+  });
+});
+
 const PACK_COMMUNITY_SOURCES_MAX = 8;
 const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, { error: 'a color is #rrggbb' });
-const DocsDomain = z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/, { error: 'a docs domain is a lowercase host name such as docs.example.com' });
 
 const PackCommunitySource = z.strictObject({
   id: PackItemId,
@@ -328,7 +356,7 @@ export type PackSourcesFile = z.infer<typeof PackSourcesFile>;
 
 export type PackSection<Value> = { ok: true; value: Value } | { ok: false; errors: string[] };
 
-export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'community'] as const;
+export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'workers', 'community'] as const;
 
 export type PackOnDisk = {
   dir: string;
@@ -346,6 +374,7 @@ export type PackOnDisk = {
   settings: PackSection<PackSetting[]> | null;
   jobs: PackSection<PackJob[]> | null;
   engine: PackSection<PackEngine> | null;
+  workers: PackSection<PackWorker[]> | null;
   community: PackSection<PackCommunity> | null;
   missingRequires: string[];
   previewDataUrl: string | null;
@@ -361,7 +390,8 @@ const PackManifestForSchema = PackHeader.extend({
   hooks: PackHooks.optional().describe(`Checks a session's agent runs before a tool call once the operator approves the pack, on ${PACK_HOOK_AGENTS_TEXT}; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it`),
   settings: PackSettings.optional().describe('Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
   community: PackCommunity.optional().describe('Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
-  engine: PackEngine.optional().describe('A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it'),
+  engine: PackEngine.optional().describe('A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it'),
+  workers: PackWorkers.optional().describe('Agents the pack engine starts unattended, each on a prompt file the operator approved. They run on Claude Code only, the one agent Glimmervoid can hold to reading unattended. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it'),
   jobs: PackJobs.optional().describe('Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),
 });
 

@@ -19,9 +19,10 @@ function vaultState(view: PackSettingsView, state: string): string {
 }
 
 export function settingHint(setting: SettingRow, view: PackSettingsView | null): string {
-  if (setting.kind !== 'secret') return setting.hint ?? setting.key;
+  const optionalText = setting.isOptional ? 'Optional' : null;
+  if (setting.kind !== 'secret') return [optionalText, setting.hint ?? setting.key].filter((part) => part !== null).join('. ');
   const vaultLine = view === null ? null : vaultState(view, view.secretStateByKey[setting.key] ?? 'missing');
-  return [setting.hint, vaultLine].filter((part): part is string => part !== null).join('. ');
+  return [optionalText, setting.hint, vaultLine].filter((part): part is string => part !== null).join('. ');
 }
 
 export function settingPlaceholder(setting: SettingRow, view: PackSettingsView | null): string {
@@ -37,9 +38,13 @@ export function isReadOnly(setting: SettingRow, view: PackSettingsView | null): 
 }
 
 function waitingSourcesText(row: PackRow, missingKeys: readonly string[]): string[] {
-  return (row.community?.sources ?? []).flatMap((source) => {
-    const waitingFor = row.settings.filter((setting) => missingKeys.includes(setting.key) && settingReachesCommand(setting, `community-source:${source.id}`)).map((setting) => setting.label);
-    return waitingFor.length === 0 ? [] : [`${source.label} waits for ${waitingFor.join(', ')}`];
+  const waitingCommands = [
+    ...(row.community?.sources ?? []).map(({ id, label }) => ({ label, commandRef: `community-source:${id}` })),
+    ...row.jobs.map(({ id, label }) => ({ label, commandRef: `job:${id}` })),
+  ];
+  return waitingCommands.flatMap(({ label, commandRef }) => {
+    const waitingFor = row.settings.filter((setting) => missingKeys.includes(setting.key) && settingReachesCommand(setting, commandRef)).map((setting) => setting.label);
+    return waitingFor.length === 0 ? [] : [`${label} waits for ${waitingFor.join(', ')}`];
   });
 }
 

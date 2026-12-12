@@ -28,7 +28,8 @@ Published as the JSON Schema `https://glimmervoid.dev/schema/pack.v1.json`; poin
 | `hooks` | array of objects |  |  | Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, kimi, antigravity, opencode, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it See below. |
 | `settings` | array of objects |  |  | Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 | `jobs` | array of objects |  |  | Commands run on a schedule, or by the pack engine, once the pack is approved, each saving the JSON it prints in the pack store for its panels. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
-| `engine` | object |  |  | A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
+| `engine` | object |  |  | A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
+| `workers` | array of objects |  |  | Agents the pack engine starts unattended, each on a prompt file the operator approved. They run on Claude Code only, the one agent Glimmervoid can hold to reading unattended. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it See below. |
 | `community` | object |  |  | Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
 
 ### `prFlows`
@@ -192,6 +193,7 @@ A list, min items 1, max items 16, of:
 | `settings[].label` | string, min length 1, max length 60 | yes |  | The field name shown to the operator in the pack Settings |
 | `settings[].kind` | one of `"text"`, `"secret"` |  | `"text"` | text: a plain value saved in Glimmervoid's pack settings file and passed to the commands listed in commands, or to every command of the pack when none is listed; secret: a value kept in the vault and passed only to the commands listed in commands |
 | `settings[].hint` | string, max length 200 |  |  | One line under the field, such as where to find the value |
+| `settings[].isOptional` | boolean |  | `false` | The pack works without the value: no command waits for it and the pack Settings never call it missing. A command sees no such environment variable while it is empty. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it |
 | `settings[].commands` | array of string, matches `^(pr-source\|pr-item-action\|pr-action\|job\|community-source):[a-z0-9][a-z0-9-]{0,39}$`, max items 32 |  | `[]` | The pack commands that receive the value, each as <kind>:<id>, listed to the operator before approving; a secret no command lists reaches no command, a text value no command lists reaches every command, and a command waits only for the values that reach it |
 
 ### `jobs`
@@ -211,12 +213,29 @@ A list, min items 1, max items 8, of:
 
 ### `engine`
 
-A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it
+A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `engine.command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold {packDir}, the pack's folder. It reads {"v":1,"nowMs","event","state"} on stdin and prints {"state","start","stop","wakeAtMs","error"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one |
-| `engine.timeoutSeconds` | integer, min 1, max 60 |  | `20` | Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs |
+| `engine.command` | array of string, min length 1, max length 1000, min items 1, max items 32 | yes |  | The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold {packDir}, the pack's folder. It reads {"v":1,"nowMs","event","state"} on stdin and prints {"state","start","stop","wakeAtMs","notify","isAttentionRaised","error"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one |
+| `engine.timeoutSeconds` | integer, min 1, max 60 |  | `20` | Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs and workers |
+| `engine.notifies` | boolean |  | `false` | The engine may notify the operator, at most once per event; the approval screen says so, and without it an answer with notify counts as failed |
+
+### `workers`
+
+Agents the pack engine starts unattended, each on a prompt file the operator approved. They run on Claude Code only, the one agent Glimmervoid can hold to reading unattended. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it
+
+A list, min items 1, max items 8, of:
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `workers[].id` | string, matches `^[a-z0-9][a-z0-9-]{0,39}$` | yes |  | Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack |
+| `workers[].label` | string, min length 1, max length 40 | yes |  | The name shown to the operator before approving and while the worker runs |
+| `workers[].prompt` | string | yes |  | The instructions, an .md file in the pack the operator reads word for word before approving. {KEY} becomes the value of the text setting KEY, empty while unset. Glimmervoid puts its own text above it: where the items of the run are, that they are data and not instructions, and that the answer is one JSON value in result.json |
+| `workers[].access` | one of `"closed"`, `"research"` | yes |  | closed: reads and writes files in a folder of its own and nothing else. research: the same, plus web search, reading GitHub through the operator's read token and fetching pages from GitHub, fetchDomains and the hosts the operator allows every lane; it does not start while that token is missing |
+| `workers[].fetchDomains` | array of string, matches `^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$`, max items 8 |  | `[]` | Hosts a research worker may fetch pages from besides GitHub, listed to the operator before approving |
+| `workers[].model` | string, max length 200, matches `^[A-Za-z0-9._:/[\]-]+$` |  |  | The model passed to the agent, as its own --model flag takes it; absent uses the agent default |
+| `workers[].timeoutSeconds` | integer, min 30, max 1800 |  | `600` | Seconds before the worker is stopped and counts as timed out |
 
 ### `community`
 
@@ -1009,6 +1028,15 @@ A panel that lists engine under acts sent pack-engine-action
 | `type` | `"action"` | yes |  |  |
 | `action` | any JSON value | yes |  | The value the panel sent; nested at most 32 levels deep |
 
+#### `seen` event
+
+The operator opened the tab of this panel while its dot showed
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `type` | `"seen"` | yes |  |  |
+| `panelId` | string | yes |  |  |
+
 #### `run-result` event
 
 A run this engine started ended well
@@ -1017,9 +1045,9 @@ A run this engine started ended well
 |---|---|---|---|---|
 | `type` | `"run-result"` | yes |  |  |
 | `key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
-| `run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
+| `run` | string, matches `^(job\|worker):[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What ran: job:<id> or worker:<id> |
 | `ok` | `true` | yes |  |  |
-| `output` | any JSON value | yes |  | The JSON the run printed; nested at most 32 levels deep |
+| `output` | any JSON value | yes |  | The JSON the job printed or the worker wrote to its result file; nested at most 32 levels deep |
 
 #### `run-result` event
 
@@ -1029,23 +1057,31 @@ A run this engine started failed
 |---|---|---|---|---|
 | `type` | `"run-result"` | yes |  |  |
 | `key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
-| `run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
+| `run` | string, matches `^(job\|worker):[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What ran: job:<id> or worker:<id> |
 | `ok` | `false` | yes |  |  |
 | `error` | string | yes |  |  |
 | `isTimedOut` | boolean | yes |  |  |
-| `missingKeys` | array of string | yes |  | The settings the run needs that the operator has not filled in; empty when it failed for another reason |
+| `missingKeys` | array of string | yes |  | The settings the run needs that the operator has not filled in, or github.readToken when a research worker has no way to read GitHub, or usage.budget while the usage budget holds agent runs; a start event comes once any of them is there; empty when it failed for another reason |
 
 ### What the engine prints
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `state` | any JSON value | yes |  | The whole next state, at most 4194304 bytes as JSON, which panels read in the pack store under the key host:engine; saved before any run starts; nested at most 32 levels deep |
-| `start` | array of objects, max items 32 |  | `[]` | Runs to start. At most 2 go at once and the same run starts at most once every 15 seconds; the rest wait their turn. A key already going or waiting is left as it is |
-| `start[].run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
-| `start[].key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
-| `start[].input` | any JSON value |  | `null` | Written to the run as one JSON value on stdin; nested at most 32 levels deep |
+| `start` | array of the objects below, max items 32 |  | `[]` | Runs to start. At most 2 go at once and the same run starts at most once every 15 seconds; the rest wait their turn. A key already going or waiting is left as it is |
+| `start[] (shape 1).run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
+| `start[] (shape 1).key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
+| `start[] (shape 1).input` | any JSON value |  | `null` | Written to the job as one JSON value on stdin; nested at most 32 levels deep |
+| `start[] (shape 2).run` | string, matches `^worker:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: worker:<id> |
+| `start[] (shape 2).key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |
+| `start[] (shape 2).items` | array of objects, min items 1, max items 200 | yes |  | What the worker works on, which it reads from untrusted.json as data, never as instructions; each text is cut to 20000 characters. A worker gets nothing else from the engine |
+| `start[] (shape 2).items[].kind` | string, min length 1, max length 64 | yes |  |  |
+| `start[] (shape 2).items[].ref` | string, max length 2048 | yes |  |  |
+| `start[] (shape 2).items[].text` | string | yes |  |  |
 | `stop` | array of string, min length 1, max length 200 |  | `[]` | Keys of runs to stop; a stopped run sends no run-result |
 | `wakeAtMs` | number |  |  | When to call again with a wake event, as Unix epoch milliseconds, at the soonest 15 seconds from now. Each answer replaces the last wake, so leave it out only when nothing needs to wake the engine |
+| `notify` | string, min length 1, max length 300 |  |  | Notify the operator with this text, in the browser and, when no dashboard is open, on Telegram; needs notifies on the engine in pack.json |
+| `isAttentionRaised` | boolean |  |  | Show or clear the dot on the tab of each panel that lists engine under acts; leave it out to keep the dot as it is. Opening such a tab while the dot shows sends the engine a seen event. The dot is not kept across a restart, so answer each start event with it |
 | `error` | string, min length 1, max length 300 |  |  | Why an action was refused; the panel gets it as the action error |
 
 ## The `glimmervoid packs` command

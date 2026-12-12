@@ -92,6 +92,7 @@ export const CLIENT_MESSAGE_CLASS = {
   'pack-engine-action': 'mutating',
   'pack-folder-remove': 'mutating',
   'pack-launch': 'mutating',
+  'pack-panel-seen': 'signal',
   'pack-request-dismiss': 'signal',
   'pack-session-send': 'mutating',
   'pack-session-start': 'mutating',

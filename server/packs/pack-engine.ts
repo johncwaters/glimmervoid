@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { ENGINE_RUNS_AT_ONCE_MAX, ENGINE_STATE_MAX_BYTES, ENGINE_WAITING_ACTIONS_MAX, ENGINE_WAITING_RUNS_MAX, ENGINE_WAKE_GAP_MS, EngineOutput } from '../../shared/contracts/pack-engine.ts';
 import type { EngineEvent, EngineInput, EngineStart } from '../../shared/contracts/pack-engine.ts';
 import type { PackEngine, PackOnDisk } from '../../shared/contracts/pack.ts';
@@ -7,10 +8,11 @@ import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
 import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../../shared/timer-deps.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
 import { createKeyedSerialQueue } from '../spawn-gate.ts';
-import { packCommandRef, packEngineOf, packJobsOf } from './core/pack-core.ts';
-import { createPackCommandRunner, firstCharacters, packCommandWords } from './pack-command.ts';
+import { packCommandRef, packEngineOf, packJobsOf, packWorkersOf, workerRunRef } from './core/pack-core.ts';
+import { createPackCommandRunner, failedRun, firstCharacters, packCommandWords } from './pack-command.ts';
 import type { PackJobRunner, PackRunOutcome } from './pack-command.ts';
 import type { PackData } from './pack-data.ts';
+import type { RunPackWorker } from './pack-worker.ts';
 import type { PackCommandSettings } from './pack-settings.ts';
 import type { PackStore } from './pack-store.ts';
 
@@ -36,16 +38,28 @@ type LiveEngine = {
   failureCount: number;
   lastFailureAtMs: number;
   waitingActionCount: number;
+  isAttentionRaised: boolean;
 };
 
 const STOPPED: EventOutcome = { ok: false, error: 'the pack engine was stopped' };
 
-export function createPackEngines({ homeDir, packStore, packData, commandSettings, runOnce, log, now, setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn, clearTimeoutFn = DEFAULT_TIMER_FNS.clearTimeoutFn }: {
+function answerProblemOf(issue: z.core.$ZodIssue): string {
+  const issuesByShape = issue.code === 'invalid_union' ? issue.errors : [];
+  const issuesOfNamedRun = issuesByShape.find((issues) => issues.every(({ path }) => path[0] !== 'run'));
+  const problem = issuesOfNamedRun?.[0] ?? issuesByShape[0]?.[0];
+  if (problem === undefined) return `${issue.path.join('.') || '(root)'}: ${issue.message}`;
+  return `${[...issue.path, ...problem.path].join('.')}: ${problem.message}`;
+}
+
+export function createPackEngines({ homeDir, packStore, packData, commandSettings, runOnce, runWorker, notify, onAttentionChanged, log, now, setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn, clearTimeoutFn = DEFAULT_TIMER_FNS.clearTimeoutFn }: {
   homeDir: string;
   packStore: Pick<PackStore, 'packsInUse' | 'panelInUse'>;
   packData: Pick<PackData, 'readEngineState' | 'saveEngineState' | 'saveEngineError'>;
   commandSettings: (pack: PackOnDisk, commandRef: string) => Promise<PackCommandSettings>;
   runOnce: PackJobRunner['runOnce'];
+  runWorker: RunPackWorker;
+  notify: (packName: string, text: string) => void;
+  onAttentionChanged: () => void;
   log: { warn: (message: string) => void };
   now: () => number;
   setTimeoutFn?: SetTimeoutFn;
@@ -115,13 +129,12 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     if (!outcome.run.ok) return { ok: false, error: `failed: ${outcome.errorText(outcome.run.stderr) || 'no error output'}` };
     const parsed = EngineOutput.safeParse(parseJsonOrNull(outcome.run.stdout));
     if (parsed.success) return { ok: true, output: parsed.data };
-    const issue = parsed.error.issues[0];
-    return { ok: false, error: `printed an answer Glimmervoid cannot read: ${firstCharacters(`${issue.path.join('.') || '(root)'}: ${issue.message}`)}` };
+    return { ok: false, error: `printed an answer Glimmervoid cannot read: ${firstCharacters(answerProblemOf(parsed.error.issues[0]))}` };
   }
 
   function newRunsOf(live: LiveEngine, output: EngineOutput): { ok: true; waitingRuns: EngineStart[] } | { ok: false; error: string } {
-    const jobRefs = new Set(packJobsOf(live.pack).map((job) => packCommandRef('job', job.id)));
-    const unknownRun = output.start.find(({ run }) => !jobRefs.has(run));
+    const declaredRefs = new Set([...packJobsOf(live.pack).map((job) => packCommandRef('job', job.id)), ...packWorkersOf(live.pack).map((worker) => workerRunRef(worker.id))]);
+    const unknownRun = output.start.find(({ run }) => !declaredRefs.has(run));
     if (unknownRun) return { ok: false, error: `started ${unknownRun.run}, which the pack does not declare` };
     const stoppedKeys = new Set(output.stop);
     const waitingRuns = live.waitingRuns.filter(({ key }) => !stoppedKeys.has(key));
@@ -140,6 +153,7 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     if (live.lifetime.signal.aborted) return STOPPED;
     if (!answer.ok) return failed(live, answer.error);
     const { output } = answer;
+    if (output.notify !== undefined && !live.engine.notifies) return failed(live, 'sent a notification without notifies in pack.json');
     const newRuns = newRunsOf(live, output);
     if (!newRuns.ok) return failed(live, newRuns.error);
     const saved = await packData.saveEngineState(live.pack.header.name, live.pack.dir, output.state);
@@ -154,7 +168,15 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     startWaitingRuns(live);
     clearTimer(live, 'wakeTimer');
     if (output.wakeAtMs !== undefined) armWake(live, Math.max(output.wakeAtMs, now() + ENGINE_WAKE_GAP_MS));
+    if (output.notify !== undefined) notify(live.pack.header.name, output.notify);
+    if (output.isAttentionRaised !== undefined) setAttention(live, output.isAttentionRaised);
     return { ok: true, refusal: output.error ?? null };
+  }
+
+  function setAttention(live: LiveEngine, isAttentionRaised: boolean): void {
+    if (live.isAttentionRaised === isAttentionRaised) return;
+    live.isAttentionRaised = isAttentionRaised;
+    onAttentionChanged();
   }
 
   function sendEvent(live: LiveEngine, eventNow: () => EngineEvent | null): Promise<EventOutcome> {
@@ -171,12 +193,19 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     return { type: 'run-result', key, run, ok: false, error: outcome.error, isTimedOut: outcome.isTimedOut, missingKeys: outcome.missingKeys };
   }
 
+  async function runStarted({ pack }: LiveEngine, start: EngineStart, signal: AbortSignal): Promise<PackRunOutcome> {
+    if ('items' in start) {
+      const worker = packWorkersOf(pack).find(({ id }) => workerRunRef(id) === start.run);
+      return worker ? runWorker({ pack, worker, items: start.items, signal }) : failedRun(`${start.run} is gone from the pack`);
+    }
+    const job = packJobsOf(pack).find(({ id }) => packCommandRef('job', id) === start.run);
+    return job ? runOnce(pack, job, { input: start.input, signal }) : failedRun(`${start.run} is gone from the pack`);
+  }
+
   async function finishRun(live: LiveEngine, engineRun: EngineRun): Promise<void> {
     const { start } = engineRun;
-    const job = packJobsOf(live.pack).find(({ id }) => packCommandRef('job', id) === start.run);
-    if (!job) return;
-    const outcome = await runOnce(live.pack, job, { input: start.input, signal: AbortSignal.any([live.lifetime.signal, engineRun.abort.signal]) })
-      .catch((error: unknown): PackRunOutcome => ({ ok: false, error: errorMessage(error), isTimedOut: false, missingKeys: [] }));
+    const outcome = await runStarted(live, start, AbortSignal.any([live.lifetime.signal, engineRun.abort.signal]))
+      .catch((error: unknown) => failedRun(errorMessage(error)));
     live.unsettledRuns.delete(engineRun);
     if (live.lifetime.signal.aborted) return;
     startWaitingRuns(live);
@@ -209,12 +238,13 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     enginesByPackName.delete(live.pack.header.name);
     live.lifetime.abort();
     for (const timerName of ['wakeTimer', 'retryTimer', 'runTimer'] as const) clearTimer(live, timerName);
+    if (live.isAttentionRaised) onAttentionChanged();
   }
 
   function startEngine(pack: PackOnDisk, engine: PackEngine): void {
     const live: LiveEngine = {
       pack, engine, lifetime: new AbortController(), runsByKey: new Map(), unsettledRuns: new Set(), waitingRuns: [], lastStartAtMsByRun: new Map(),
-      wakeTimer: null, retryTimer: null, runTimer: null, failureCount: 0, lastFailureAtMs: -Infinity, waitingActionCount: 0,
+      wakeTimer: null, retryTimer: null, runTimer: null, failureCount: 0, lastFailureAtMs: -Infinity, waitingActionCount: 0, isAttentionRaised: false,
     };
     enginesByPackName.set(pack.header.name, live);
     void sendEvent(live, () => startEvent(live));
@@ -242,6 +272,16 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     if (live) void sendEvent(live, () => startEvent(live));
   }
 
+  function workerAccessChanged(): void {
+    for (const [packName, { pack }] of enginesByPackName) {
+      if (packWorkersOf(pack).length > 0) settingsChanged(packName);
+    }
+  }
+
+  function isAttentionRaised(packName: string): boolean {
+    return enginesByPackName.get(packName)?.isAttentionRaised ?? false;
+  }
+
   async function panelAction({ pack: packName, panelId, action }: { pack: string; panelId: string; action: unknown }): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!packStore.panelInUse(packName, panelId)?.panel.acts.includes('engine')) return { ok: false, error: `panel ${panelId} of ${packName} is not approved with engine under acts` };
     const live = enginesByPackName.get(packName);
@@ -254,6 +294,12 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     return outcome.refusal === null ? { ok: true } : { ok: false, error: outcome.refusal };
   }
 
+  async function panelSeen({ pack: packName, panelId }: { pack: string; panelId: string }): Promise<void> {
+    const live = enginesByPackName.get(packName);
+    if (!live?.isAttentionRaised || !packStore.panelInUse(packName, panelId)?.panel.acts.includes('engine')) return;
+    await sendEvent(live, () => (live.isAttentionRaised ? { type: 'seen', panelId } : null));
+  }
+
   async function stop(): Promise<void> {
     isStopped = true;
     const engines = [...enginesByPackName.values()];
@@ -261,7 +307,7 @@ export function createPackEngines({ homeDir, packStore, packData, commandSetting
     await Promise.all(engines.map((live) => eventQueue.run(live.pack.header.name, () => undefined)));
   }
 
-  return { sync, settingsChanged, panelAction, stop };
+  return { sync, settingsChanged, workerAccessChanged, isAttentionRaised, panelAction, panelSeen, stop };
 }
 
 export type PackEngines = ReturnType<typeof createPackEngines>;

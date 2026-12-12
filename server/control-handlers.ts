@@ -159,7 +159,7 @@ interface ControlHandlerDeps {
   packs?: { statusFrame: () => PacksStatus; approve: (fingerprint: string) => Promise<{ ok: true } | { ok: false; error: string }>; dismissRequest: (packName: string) => void } | null;
   packLaunchers?: Pick<PackLaunchers, 'launchRequest' | 'panelSessionRequest' | 'panelMaySend' | 'attachSessionStarter'> | null;
   packData?: PackData | null;
-  packEngines?: Pick<PackEngines, 'panelAction' | 'settingsChanged'> | null;
+  packEngines?: Pick<PackEngines, 'panelAction' | 'panelSeen' | 'settingsChanged'> | null;
   packSettings?: PackSettingsStore | null;
   packSources?: Pick<PackSources, 'add' | 'update' | 'remove' | 'setPackEnabled' | 'removeHandPlacedFolder' | 'details'> | null;
   races?: Pick<RaceWiring, 'start' | 'status' | 'historyFrame' | 'judge' | 'pickWinner' | 'contestantDiffText' | 'listCases' | 'mineCases'> | null;

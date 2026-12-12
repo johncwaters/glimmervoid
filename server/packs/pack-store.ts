@@ -44,6 +44,7 @@ export type PackStore = EventEmitter & {
   packDirInUse(packName: string): string | null;
   setLauncherResolver(resolve: (project: string) => LauncherProjectResolution): void;
   setProviderStatuses(statusesOf: (urls: readonly string[]) => ProviderStatus[]): void;
+  setAttentionLookup(isAttentionRaised: (packName: string) => boolean): void;
   setSourceRows(sourceRows: () => readonly PackSourceRow[]): void;
   statusUrlsInUse(): string[];
   launcherProjectsInUse(): string[];
@@ -81,6 +82,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
   let stopHomeWatch: StopWatching = () => {};
   let isStopped = false;
   let resolveLauncherProject = (_project: string): LauncherProjectResolution => ({ ok: false, reason: 'projects are still being matched' });
+  let isAttentionRaisedOf = (_packName: string): boolean => false;
   let providerStatusesOf = (_urls: readonly string[]): ProviderStatus[] => [];
   let sourceRowsOf = (): readonly PackSourceRow[] => [];
   let operatorMcpServerNames: OperatorMcpServerNames = NO_OPERATOR_MCP_SERVER_NAMES;
@@ -223,7 +225,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
   function statusFrame(): PacksStatus {
     const inUse = packsInUse();
     return {
-      type: 'packs-status', packs: rows(), sources: [...sourceRowsOf()], themes: approvedPackThemes(inUse), panels: approvedPackPanels(inUse, (innerPath) => keyedFramePath(frameSecret, innerPath)),
+      type: 'packs-status', packs: rows(), sources: [...sourceRowsOf()], themes: approvedPackThemes(inUse), panels: approvedPackPanels(inUse, (innerPath) => keyedFramePath(frameSecret, innerPath), (packName) => isAttentionRaisedOf(packName)),
       launchers: approvedPackLaunchers(inUse, resolveLauncherProject), providers: providerStatusesOf(statusUrlsOf(inUse)), warnings: [...(homeWarning === null ? [] : [homeWarning]), ...unmatchedScheduleWarnings(inUse, resolveLauncherProject)],
     };
   }
@@ -354,6 +356,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
     dismissRequest, reopenRequest: (packName: string) => { dismissedFingerprintByPackName.delete(packName); }, isRequestDismissed,
     setLauncherResolver: (resolve: (project: string) => LauncherProjectResolution) => { resolveLauncherProject = resolve; },
     setProviderStatuses: (statusesOf: (urls: readonly string[]) => ProviderStatus[]) => { providerStatusesOf = statusesOf; },
+    setAttentionLookup: (isAttentionRaised: (packName: string) => boolean) => { isAttentionRaisedOf = isAttentionRaised; },
     setSourceRows: (sourceRows: () => readonly PackSourceRow[]) => { sourceRowsOf = sourceRows; },
     statusUrlsInUse: () => statusUrlsOf(packsInUse()),
     launcherProjectsInUse: () => launcherProjects(packsInUse()),

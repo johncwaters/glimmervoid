@@ -8,7 +8,7 @@ A pack can run commands on the operator's machine, start agent sessions, and put
 
 No tool action, CLI command or panel can approve a pack. An agent installs a pack and calls `request-approval`, which only points the operator at the Packs tab, because an agent that could approve its own pack could grant itself anything a pack grants.
 
-The pack's page in the Packs tab shows what each section grants before the operator decides: every launcher prompt word for word, the agent context file, the panel `reads` and `acts`, whether sessions skip permission prompts, and the MCP servers and status URLs. Install on that page approves in the same tap, because the operator has just read the same facts: it sends the fingerprint the page showed, so a source that changed meanwhile installs unapproved and the page asks again. Grants are declared up front so the operator judges what the pack can do, not what its code happens to do today.
+The pack's page in the Packs tab shows what each section grants before the operator decides: every launcher and worker prompt word for word, what each worker may reach, whether the pack notifies, the agent context file, the panel `reads` and `acts`, whether sessions skip permission prompts, and the MCP servers and status URLs. Install on that page approves in the same tap, because the operator has just read the same facts: it sends the fingerprint the page showed, so a source that changed meanwhile installs unapproved and the page asks again. Grants are declared up front so the operator judges what the pack can do, not what its code happens to do today.
 
 The manifest `description` is the one line on a card, so setup steps and limits belong in the pack's `README.md`, which its page shows. Every example carries both a README and a preview or themes, because a card without a picture says little about what a pack is for; `tests/gates/example-packs.test.ts` fails when one is missing.
 
@@ -17,6 +17,7 @@ The manifest `description` is the one line on a card, so setup steps and limits 
 - **Panels** run in a sandboxed frame with an opaque origin and a fixed Content-Security-Policy: no network, no cookies or storage, no navigation, no access to the dashboard page. A panel sees only the bridge topics listed in its `reads`, and acts as the operator only through the actions its `acts` allows. The pack store is the one place a panel keeps state, capped so a panel cannot fill the disk.
 - **Commands** (prFlows) run without a shell, from the Glimmervoid home folder, with Glimmervoid's own secrets stripped from their environment. They print JSON that Glimmervoid parses and caps, so a broken command shows an error on the pull request instead of breaking the view.
 - **The engine** is a command Glimmervoid calls for each event, not a process a pack keeps running, so a crash loses nothing: the last saved state stands and a `start` event says which runs are still alive. Glimmervoid, not the pack, does the waiting, retrying and limiting, so a pack that loops can start a job only every 15 seconds. The engine never gets a secret, because it decides and its jobs act.
+- **Workers** are agents nobody watches reading text anyone could have written, so a pack picks one of two postures Glimmervoid owns and cannot write a tool rule of its own. The prompt is a file the operator approved, and what the engine passes at run time arrives apart from it, marked as untrusted, so outside text never becomes an instruction the operator did not read. A worker cannot post anywhere: its one way out is a result file the engine reads. Workers run on Claude Code only, the one agent whose permission rules are proven to hold a run to reading.
 - **Sessions** a pack starts follow the pack's `sessions` settings, which the operator approved. A pack whose panels both read reviews and start sessions gets a warning, because text other people wrote could steer what it starts.
 - **Agent context and skills** reach sessions as a copy of the approved files, so an unapproved edit never reaches a running agent.
 - **MCP secrets** come from the vault, only once the operator allows that secret for the project, and travel by environment variable, never argv.
@@ -30,7 +31,7 @@ A pack asks for its values in `settings` instead of `requires.env`, because the 
 - Approve itself, or change after approval without asking again.
 - Hold symlinks or exceed 1 MiB, so the approved bytes are the bytes that run.
 - Reach the network from a panel, or load anything from outside the pack.
-- Hand a secret to its engine, or have the engine start anything the approval screen did not list.
+- Hand a secret to its engine or a worker, choose a worker's tools, or have the engine start anything the approval screen did not list.
 - Run anything at install time: install copies files and checks them, nothing more.
 - Read the dashboard page, other packs' stores, or Glimmervoid's secrets.
 

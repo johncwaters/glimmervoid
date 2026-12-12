@@ -74,8 +74,12 @@ function commandName(row: PackRow, commandRef: string): string {
   return namedCommands(row).find((command) => command.commandRef === commandRef)?.name ?? `My PRs command ${commandRef.slice(commandRef.indexOf(':') + 1)}`;
 }
 
+function settingName(setting: PackRow['settings'][number]): string {
+  return `${setting.label} (${setting.key})${setting.isOptional ? ', optional,' : ''}`;
+}
+
 function receiversText(row: PackRow, setting: PackRow['settings'][number]): string {
-  if (setting.kind === 'text' && setting.commands.length === 0) return 'passed to every command of the pack';
+  if (setting.kind === 'text' && setting.commands.length === 0) return `passed to every command of the pack${row.workers.length === 0 ? '' : ' and filled into the prompts of its unattended agents'}`;
   if (setting.commands.length === 0) return 'passed to no command yet';
   return `passed to ${setting.commands.map((commandRef) => commandName(row, commandRef)).join(' and ')} only`;
 }
@@ -99,10 +103,21 @@ function jobStartText(row: PackRow, schedule: string | null): string {
   return row.engine === null ? scheduleText(schedule) : `${scheduleText(schedule)}, and when the engine starts it`;
 }
 
+function engineStartsText(row: PackRow): string {
+  const startedKinds = [...(row.jobs.length === 0 ? [] : ['jobs']), ...(row.workers.length === 0 ? [] : ['unattended agents'])];
+  return startedKinds.length === 0 ? 'in the background whenever Glimmervoid runs' : `in the background whenever Glimmervoid runs, starting the ${startedKinds.join(' and ')} below by itself`;
+}
+
+export const WORKER_ACCESS_TEXT: { readonly [Access in PackRow['workers'][number]['access']]: string } = {
+  closed: 'reads and writes only in a temporary folder of its own',
+  research: 'searches the web and reads GitHub with your read token, and writes only in a temporary folder of its own',
+};
+
 function runsItems(row: PackRow): PackGrantItem[] {
   return [
     ...(row.community?.sources ?? []).map((source) => grantItem(commandName(row, `community-source:${source.id}`), `on every Community poll${source.isJudged ? ', messages judged first' : ''}`, [commandFold(source.command)])),
-    ...(row.engine === null ? [] : [grantItem('Engine', 'in the background whenever Glimmervoid runs, starting the jobs below by itself', [commandFold(row.engine.command)])]),
+    ...(row.engine === null ? [] : [grantItem('Engine', engineStartsText(row), [commandFold(row.engine.command)])]),
+    ...row.workers.map((worker) => grantItem(`Unattended agent ${worker.label}`, `Claude Code${worker.model === null ? '' : ` (${worker.model})`}, when the engine starts it, with nobody watching; ${WORKER_ACCESS_TEXT[worker.access]}`, [{ label: 'Prompt', text: worker.prompt.text }])),
     ...row.jobs.map((job) => grantItem(commandName(row, `job:${job.id}`), jobStartText(row, job.schedule), [commandFold(job.command)])),
     ...row.launchers.map((launcher) => grantItem(`Launcher ${launcher.label}`, launcherDetail(launcher), [{ label: 'Prompt', text: launcher.prompt }])),
     ...row.hooks.map((hook) => grantItem(`Hook ${hook.id}`, `before ${hook.tools.join(' and ')} tool calls in every session: ${hook.description}`, [commandFold(hook.command)])),
@@ -114,6 +129,7 @@ function webItems(row: PackRow): PackGrantItem[] {
   const docsDomains = row.community?.docsDomains ?? [];
   return [
     ...(docsDomains.length === 0 ? [] : [grantItem(docsDomains.join(', '), `research runs read docs there for ${row.community?.product ?? 'its'} questions`)]),
+    ...row.workers.filter((worker) => worker.access === 'research').map((worker) => grantItem(`Unattended agent ${worker.label}`, `web search, GitHub${worker.fetchDomains.map((domain) => `, ${domain}`).join('')} and the hosts your settings allow every lane`)),
     ...(row.statusUrls.length === 0 ? [] : [grantItem(row.statusUrls.map(hostOf).join(', '), 'status pages read every five minutes')]),
     ...row.mcpServers.map((server) => grantItem(`MCP server ${server.name}`, `${hostOf(server.url)}, added to every session; with no secret the agent asks you to sign in`, [{ label: 'Address', text: server.url }])),
   ];
@@ -143,6 +159,7 @@ function dashboardItems(row: PackRow): PackGrantItem[] {
   return [
     ...row.panels.map((panel) => grantItem(`Panel ${panel.label}`, panelDetail(panel))),
     ...(row.themes.length === 0 ? [] : [grantItem(plural(row.themes.length, 'theme'))]),
+    ...(row.engine?.notifies ? [grantItem('Notifications', 'in the browser, and on Telegram when no dashboard is open')] : []),
   ];
 }
 
@@ -150,11 +167,11 @@ export function packGrantSections(row: PackRow): PackGrantSection[] {
   const secretSettings = row.settings.filter((setting) => setting.kind === 'secret');
   const sections: PackGrantSection[] = [
     { title: 'Runs on this machine', items: runsItems(row) },
-    { title: 'Gets from your vault', items: secretSettings.map((setting) => grantItem(`${setting.label} (${setting.key})`, receiversText(row, setting))) },
+    { title: 'Gets from your vault', items: secretSettings.map((setting) => grantItem(settingName(setting), receiversText(row, setting))) },
     { title: 'Reaches the web', items: webItems(row) },
     { title: 'Changes every session', items: sessionItems(row) },
     { title: 'Adds to the dashboard', items: dashboardItems(row) },
-    { title: 'Asks you for', items: row.settings.filter((setting) => setting.kind === 'text').map((setting) => grantItem(`${setting.label} (${setting.key})`, receiversText(row, setting))) },
+    { title: 'Asks you for', items: row.settings.filter((setting) => setting.kind === 'text').map((setting) => grantItem(settingName(setting), receiversText(row, setting))) },
   ];
   return sections.filter((section) => section.items.length > 0);
 }
@@ -163,7 +180,7 @@ function steeringWarnings(row: PackRow): string[] {
   if (!row.panels.some((panel) => panel.acts.includes('sessions'))) return [];
   const readsReviews = row.panels.some((panel) => panel.reads.includes('reviews'));
   const readsProviders = row.statusUrls.length > 0 && row.panels.some((panel) => panel.reads.includes('providers'));
-  const outsideTexts = [...(readsReviews ? ['pull request text other people wrote'] : []), ...(readsProviders ? ['incident text the status pages write'] : [])];
+  const outsideTexts = [...(readsReviews ? ['pull request text other people wrote'] : []), ...(readsProviders ? ['incident text the status pages write'] : []), ...(row.workers.length > 0 ? ['what its unattended agents wrote'] : [])];
   if (outsideTexts.length === 0) return [];
   return [`This pack reads ${outsideTexts.join(' and ')} and can start agents, and its panels share one store, so that text could steer what it runs.`];
 }
@@ -195,6 +212,7 @@ type PackContents = {
   communitySources: readonly unknown[];
   engine: unknown;
   jobs: readonly unknown[];
+  workers: readonly unknown[];
   settings: readonly unknown[];
 };
 
@@ -210,6 +228,7 @@ export function packKindLabels(row: PackContents): string[] {
     ...(row.prFlows ? ['PR commands'] : []),
     ...(row.communitySources.length === 0 ? [] : ['Community sources']),
     ...(row.engine ? ['Background engine'] : []),
+    ...(row.workers.length === 0 ? [] : ['Unattended agents']),
     ...(row.jobs.length === 0 ? [] : ['Jobs']),
     ...(row.settings.length === 0 ? [] : ['Settings']),
   ];

@@ -8,10 +8,10 @@ export type AgentAccountId = z.infer<typeof AgentAccountId>;
 
 export const LANE_ACCOUNT_AGENT_ID = 'claude-code';
 
-export const LaneAccountLane = z.enum(['team-review', 'radar', 'community', 'task-title']);
+export const LaneAccountLane = z.enum(['team-review', 'radar', 'community', 'packs', 'task-title']);
 export type LaneAccountLane = z.infer<typeof LaneAccountLane>;
 
-export const LaneAccounts = z.partialRecord(LaneAccountLane, AgentAccountId.nullable(), { error: 'laneAccounts must map a lane to an agentAccounts id, or to null for the machine login' });
+export const LaneAccounts = z.record(z.string(), AgentAccountId.nullable(), { error: 'laneAccounts must map a lane to an agentAccounts id, or to null for the machine login' });
 export type LaneAccounts = z.infer<typeof LaneAccounts>;
 
 export const DEFAULT_LOCAL_ACCOUNT_LABEL = 'Local login';

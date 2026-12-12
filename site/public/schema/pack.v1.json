@@ -901,6 +901,11 @@
             "type": "string",
             "maxLength": 200
           },
+          "isOptional": {
+            "default": false,
+            "description": "The pack works without the value: no command waits for it and the pack Settings never call it missing. A command sees no such environment variable while it is empty. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it",
+            "type": "boolean"
+          },
           "commands": {
             "default": [],
             "description": "The pack commands that receive the value, each as <kind>:<id>, listed to the operator before approving; a secret no command lists reaches no command, a text value no command lists reaches every command, and a command waits only for the values that reach it",
@@ -975,7 +980,7 @@
       }
     },
     "engine": {
-      "description": "A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it",
+      "description": "A command that keeps the pack working in the background once it is approved: Glimmervoid calls it with each event (start, wake, a panel action, the end of a run) and it answers with its next state, the jobs and workers to start and when to wake it. A call that fails is tried again after a growing wait. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it",
       "type": "object",
       "properties": {
         "command": {
@@ -987,20 +992,97 @@
             "minLength": 1,
             "maxLength": 1000
           },
-          "description": "The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold {packDir}, the pack's folder. It reads {\"v\":1,\"nowMs\",\"event\",\"state\"} on stdin and prints {\"state\",\"start\",\"stop\",\"wakeAtMs\",\"error\"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one"
+          "description": "The program and its arguments, run without a shell from the Glimmervoid home folder once per event; an argument may hold {packDir}, the pack's folder. It reads {\"v\":1,\"nowMs\",\"event\",\"state\"} on stdin and prints {\"state\",\"start\",\"stop\",\"wakeAtMs\",\"notify\",\"isAttentionRaised\",\"error\"} on stdout, as the engine JSON Schema of packs guide describes. Its environment has the text settings that list no command and never a secret; a job does the work that needs one"
         },
         "timeoutSeconds": {
           "default": 20,
-          "description": "Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs",
+          "description": "Seconds before a call is stopped and counts as failed. Events of one pack are handled one at a time, so a slow call holds up a click; leave slow work to jobs and workers",
           "type": "integer",
           "minimum": 1,
           "maximum": 60
+        },
+        "notifies": {
+          "default": false,
+          "description": "The engine may notify the operator, at most once per event; the approval screen says so, and without it an answer with notify counts as failed",
+          "type": "boolean"
         }
       },
       "required": [
         "command"
       ],
       "additionalProperties": false
+    },
+    "workers": {
+      "description": "Agents the pack engine starts unattended, each on a prompt file the operator approved. They run on Claude Code only, the one agent Glimmervoid can hold to reading unattended. Glimmervoid releases after 0.72.3 read it; older ones refuse a manifest that sets it",
+      "minItems": 1,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "Unique within its list in this pack, and scoped to the pack name so it never clashes with another pack"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The name shown to the operator before approving and while the worker runs"
+          },
+          "prompt": {
+            "type": "string",
+            "allOf": [
+              {
+                "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.?(?:\\/|$))[A-Za-z0-9._/-]{1,200}$"
+              },
+              {
+                "pattern": "\\.md$"
+              }
+            ],
+            "description": "The instructions, an .md file in the pack the operator reads word for word before approving. {KEY} becomes the value of the text setting KEY, empty while unset. Glimmervoid puts its own text above it: where the items of the run are, that they are data and not instructions, and that the answer is one JSON value in result.json"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "research"
+            ],
+            "description": "closed: reads and writes files in a folder of its own and nothing else. research: the same, plus web search, reading GitHub through the operator's read token and fetching pages from GitHub, fetchDomains and the hosts the operator allows every lane; it does not start while that token is missing"
+          },
+          "fetchDomains": {
+            "default": [],
+            "description": "Hosts a research worker may fetch pages from besides GitHub, listed to the operator before approving",
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$"
+            }
+          },
+          "model": {
+            "description": "The model passed to the agent, as its own --model flag takes it; absent uses the agent default",
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9._:/[\\]-]+$"
+          },
+          "timeoutSeconds": {
+            "default": 600,
+            "description": "Seconds before the worker is stopped and counts as timed out",
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 1800
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "prompt",
+          "access"
+        ],
+        "additionalProperties": false
+      }
     },
     "community": {
       "description": "Question sources the Community tab polls once the pack is approved, and what the questions are about. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it",

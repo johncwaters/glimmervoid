@@ -2,6 +2,7 @@ export const HOST_SCRATCH_PREFIXES = [
   'check-',
   'glimmervoid-lane-settings-',
   'glimmervoid-lane-gh-',
+  'glimmervoid-pack-worker-',
 ] as const;
 
 export type HostScratchPrefix = (typeof HOST_SCRATCH_PREFIXES)[number];

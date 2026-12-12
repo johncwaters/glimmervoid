@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackCommunity, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PacksState } from '../../shared/contracts/pack.ts';
-import type { PackHook, PackJob, PackOnDisk, PackSection, PackSetting } from '../../shared/contracts/pack.ts';
+import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackCommunity, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PackWorkers, PacksState } from '../../shared/contracts/pack.ts';
+import type { PackHook, PackJob, PackOnDisk, PackSection, PackSetting, PackWorker } from '../../shared/contracts/pack.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
-import { packCommandRefsOf, packPreviewDataUrl } from './core/pack-core.ts';
+import { packCommandRefsOf, packPreviewDataUrl, workerPromptSettingKeys } from './core/pack-core.ts';
 import type { z } from 'zod';
 import { firstCommandOnPath } from '../stable-node-path.ts';
 
@@ -162,6 +162,24 @@ function withJobsStarted(jobs: PackSection<PackJob[]> | null, hasEngine: boolean
   return errors.length === 0 ? jobs : { ok: false, errors };
 }
 
+const VISIBLE_PROMPT_PATTERN = /^(?:(?!\p{Default_Ignorable_Code_Point})\P{C}|[\r\n\t])*$/u;
+
+function withWorkersReady(workers: PackSection<PackWorker[]> | null, { hasEngine, settings, filesByPath }: { hasEngine: boolean; settings: PackSection<PackSetting[]> | null; filesByPath: ReadonlyMap<string, Buffer> }): PackSection<PackWorker[]> | null {
+  if (workers === null || !workers.ok) return workers;
+  if (!hasEngine) return { ok: false, errors: [`${PACK_FILE_NAME} workers: the pack has no engine, so nothing would start them`] };
+  const promptKeys = new Set(settings?.ok === true ? settings.value.filter((setting) => setting.kind === 'text' && setting.commands.length === 0).map((setting) => setting.key) : []);
+  const errors = workers.value.flatMap((worker, index) => {
+    const promptFile = filesByPath.get(worker.prompt);
+    if (!promptFile) return [`${PACK_FILE_NAME} workers.${index}.prompt: ${worker.prompt} is not a file in the pack`];
+    const promptText = promptFile.toString('utf8');
+    if (!VISIBLE_PROMPT_PATTERN.test(promptText)) return [`${PACK_FILE_NAME} workers.${index}.prompt: ${worker.prompt} holds a control, format or invisible character, so the operator could not see all the worker gets`];
+    return workerPromptSettingKeys(promptText)
+      .filter((key) => !promptKeys.has(key))
+      .map((key) => `${PACK_FILE_NAME} workers.${index}.prompt: ${worker.prompt} holds {${key}}, which is not a text setting that lists no command`);
+  });
+  return errors.length === 0 ? workers : { ok: false, errors };
+}
+
 function withSettingCommandsDeclared(settings: PackSection<PackSetting[]> | null, prFlows: PackSection<PackPrFlows> | null, jobs: PackSection<PackJob[]> | null, community: PackSection<PackCommunity> | null): PackSection<PackSetting[]> | null {
   if (settings === null || !settings.ok) return settings;
   const communitySourceIds = community?.ok === true ? community.value.sources.map((source) => source.id) : [];
@@ -221,7 +239,8 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   const community = withSourceIconsPresent(parseSection(PackCommunity, header.data.community, 'community'), read.filesByPath);
   const settings = withSettingCommandsDeclared(parseSection(PackSettings, header.data.settings, 'settings'), prFlows, jobs, community);
   if (header.data.preview !== undefined && !read.filesByPath.has(header.data.preview)) read.errors.push(`${PACK_FILE_NAME} preview: ${header.data.preview} is not a file in the pack`);
-  const sections = { prFlows, ui, launchers, sessions, status, agent, mcp, hooks, settings, jobs, engine, community };
+  const workers = withWorkersReady(parseSection(PackWorkers, header.data.workers, 'workers'), { hasEngine: header.data.engine !== undefined, settings, filesByPath: read.filesByPath });
+  const sections = { prFlows, ui, launchers, sessions, status, agent, mcp, hooks, settings, jobs, engine, workers, community };
   if (read.errors.length > 0) return { ok: false, errors: [...read.errors, ...PACK_SECTION_NAMES.map((name) => sections[name]).flatMap(sectionErrors)], filesByPath, header: header.data };
   return {
     ok: true,

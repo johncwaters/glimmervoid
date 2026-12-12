@@ -12,6 +12,7 @@ export const LANE_TITLES: Readonly<Record<LaneAccountLane, string>> = Object.fre
   'team-review': 'Team review',
   radar: 'Radar',
   community: 'Community',
+  packs: 'Pack workers',
   'task-title': 'Task titles',
 });
 
@@ -19,6 +20,7 @@ const LANE_DESCRIPTIONS: Readonly<Record<LaneAccountLane, string>> = Object.free
   'team-review': 'Reviews the pull requests your teams are asked on.',
   radar: 'Investigates PostHog errors and traffic spikes.',
   community: 'Researches community questions and drafts replies.',
+  packs: 'Runs the unattended agents that approved packs start.',
   'task-title': 'Names session cards from their first prompt.',
 });
 

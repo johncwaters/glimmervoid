@@ -58,7 +58,7 @@ const JOB_OUTPUT_MAX_BYTES = 1024 * 1024;
 
 export type PackRunOutcome = { ok: true; output: unknown } | { ok: false; error: string; isTimedOut: boolean; missingKeys: string[] };
 
-function failedRun(error: string, details: { isTimedOut?: boolean; missingKeys?: string[] } = {}): PackRunOutcome {
+export function failedRun(error: string, details: { isTimedOut?: boolean; missingKeys?: string[] } = {}): PackRunOutcome {
   return { ok: false, error, isTimedOut: false, missingKeys: [], ...details };
 }
 

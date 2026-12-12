@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 import { STATES } from '../shared/states.ts';
 import { TraceRecord } from '../shared/contracts/trace.ts';
+import { PackWorkers } from '../shared/contracts/pack.ts';
 import { parseAntigravityUsageLine } from '../server/usage/core/usage-antigravity-core.ts';
 import { createCodexUsageState, parseCodexUsageLine } from '../server/usage/core/usage-codex-core.ts';
 import { parseUsageLine } from '../server/usage/core/usage-entry-core.ts';
@@ -712,3 +713,11 @@ test('an OpenCode question held for the parent fails the question tool with the 
   await assert.rejects(beforeToolRuns({ sessionID: 'ses-1', tool: 'question', input: questionInput }), { message: answeredReason }, 'the held question fails with the parent answers');
   await beforeToolRuns({ sessionID: 'ses-1', tool: 'bash', input: { command: 'ls' } });
 });
+
+for (const agent of ['codex', 'antigravity']) {
+  test(`a pack cannot put a worker on ${agent}, which has no proven way to hold an unattended run to reading the web and GitHub`, () => {
+    const worker = { id: 'study', label: 'Study', prompt: 'study.md', access: 'research' };
+    assert.equal(PackWorkers.safeParse([worker]).success, true);
+    assert.equal(PackWorkers.safeParse([{ ...worker, agent }]).success, false);
+  });
+}

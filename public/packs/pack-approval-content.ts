@@ -1,7 +1,7 @@
 import { flush } from 'solid-js';
 import type { PackRow } from '#shared/contracts/control/pack-messages.ts';
 import { packVaultName } from '#shared/contracts/secrets.ts';
-import { ACT_GRANT_TEXT_BY_ACT, packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
+import { ACT_GRANT_TEXT_BY_ACT, WORKER_ACCESS_TEXT, packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
 import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
 import { COMMUNITY_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
@@ -132,6 +132,13 @@ function agentLines(row: PackRow): PackDetailLine[] {
   ];
 }
 
+function workerLines(row: PackRow): PackDetailLine[] {
+  return row.workers.flatMap((worker) => [
+    textLine(`Unattended agent ${worker.label}: Claude Code${worker.model === null ? '' : ` (${worker.model})`}, ${WORKER_ACCESS_TEXT[worker.access]}${worker.fetchDomains.length === 0 ? '' : `, fetching pages from ${worker.fetchDomains.join(', ')} too`}. It runs with nobody watching, whenever the engine starts it, on this prompt (${worker.prompt.path}), where {KEY} is the text setting of that name:`),
+    promptLine(worker.prompt.text),
+  ]);
+}
+
 function mcpServerLines(row: PackRow): PackDetailLine[] {
   return row.mcpServers.map((server) => textLine(`MCP server: ${server.name} at ${server.url}, added to every session you start; with no secret the agent asks you to sign in`));
 }
@@ -153,6 +160,7 @@ function packLines(row: PackRow): PackDetailLine[] {
     ...panelLines(row),
     ...launcherLines(row),
     ...agentLines(row),
+    ...workerLines(row),
     ...mcpServerLines(row),
     ...[...packWarnings(row), ...row.errors].map(warningLine),
   ];

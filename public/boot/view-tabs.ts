@@ -113,6 +113,15 @@ let shouldPersistActiveView = true;
 let savedViewAwaitingSurface: string | null = null;
 function acknowledgeViewAttention(view: string) {
   findViewTab(view)?.attention?.acknowledge();
+  tellPackEngineTabSeen(view);
+}
+
+const shownPackPanelByViewId = new Map<string, PackPanelView>();
+
+function tellPackEngineTabSeen(view: string) {
+  const panel = shownPackPanelByViewId.get(view);
+  if (!panel?.isAttentionRaised) return;
+  sendControlMsg({ type: 'pack-panel-seen', pack: panel.pack, panelId: panel.id });
 }
 
 let unsentShownView: string | null = null;
@@ -319,16 +328,19 @@ function dropTabOn(view: string, event: DragEvent) {
 }
 
 const PACK_VIEW_PREFIX = 'pack:';
-const shownPackPanelByViewId = new Map<string, PackPanelView>();
 
 function addPackView(panel: PackPanelView): DashboardView {
   const viewTab = createPackView(panel);
   VIEW_TABS.push(viewTab);
   DEFAULT_VIEW_ORDER.push(viewTab.view);
-  const packTab = headerTabOf({ view: viewTab.view, label: panel.label, iconPath: BOARDS_ICON_PATH, iconUrl: panel.iconUrl ?? null, isAvailable: !viewTab.tab.hidden, hasAttention: false });
+  const packTab = headerTabOf({ view: viewTab.view, label: panel.label, iconPath: BOARDS_ICON_PATH, iconUrl: panel.iconUrl ?? null, isAvailable: !viewTab.tab.hidden, hasAttention: true });
   headerTabsState.update((state) => ({ ...state, tabs: [...state.tabs, packTab] }));
   for (const phonePanel of phonePanelsFromDesktopViews([viewTab])) addPhonePanel({ ...phonePanel, iconUrl: panel.iconUrl ?? null });
   return viewTab;
+}
+
+function isViewOnScreen(view: string): boolean {
+  return isPhoneShellActive() ? uiState.snapshot().phoneScreen === view : getActiveView() === view;
 }
 
 function syncPackViews(panels: readonly PackPanelView[]) {
@@ -344,6 +356,8 @@ function syncPackViews(panels: readonly PackPanelView[]) {
     if (shownPanel && (shownPanel.label !== panel.label || shownPanel.iconUrl !== panel.iconUrl)) headerTabsState.update((state) => withHeaderTabChange(state, viewTab.view, { label: panel.label, iconUrl: panel.iconUrl ?? null }));
     shownPackPanelByViewId.set(panel.viewId, panel);
     showPackPanel(panel);
+    setViewAttention(panel.viewId, panel.isAttentionRaised);
+    if (panel.isAttentionRaised && !shownPanel?.isAttentionRaised && isViewOnScreen(panel.viewId)) tellPackEngineTabSeen(panel.viewId);
     setSurfaceAvailable(viewTab, true);
   }
   applyTabOrder(lastSavedViewOrder);
