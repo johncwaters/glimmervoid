@@ -28,7 +28,7 @@ const UNLOADED_REASON_TEXT: Readonly<Record<UnloadedReason, string>> = {
   'entry-name': `named ${BOARD_PAGE_ENTRY_PATH}, the name the board gives the shown page itself`,
   'not-a-regular-file': 'not a regular file',
   unreadable: 'not readable',
-  'over-cap': `past the bundle limit of ${BOARD_PAGE_MEMBERS_MAX} files or the board file size cap`,
+  'over-cap': `past the bundle limit of ${BOARD_PAGE_MEMBERS_MAX} files or its total size limit`,
 };
 
 function isScannedMember(memberPath: string): boolean {

@@ -97,11 +97,6 @@ function attachPayload(toolArguments: ToolArguments, context: CallContext): Reco
   return { sub: 'attach', path: context.resolveSessionPath(toolArguments.path) };
 }
 
-function importPayload(toolArguments: ToolArguments, context: CallContext): Record<string, unknown> {
-  if (typeof toolArguments.path !== 'string') return { sub: 'import' };
-  return { sub: 'import', path: context.resolveSessionPath(toolArguments.path) };
-}
-
 function boardPictureRoute(): ActionRoute {
   return {
     verb: 'whiteboard', presenter: 'board-picture', required: ['board'], accepts: ['board', 'region', 'shouldIncludePlan'], hints: READS,
@@ -157,7 +152,7 @@ const SESSION_TOOL: GroupedTool = {
 const WHITEBOARD_TOOL: GroupedTool = {
   name: 'whiteboard',
   title: 'Glimmervoid whiteboards',
-  description: `Draw on a shared dashboard whiteboard, only when the operator asks for the board, else use display. new joins the board this project's sessions share, or creates it; list names project boards (all: true for every board); other actions need an existing board. get reads a board with changes since your last read (boards over ${WHITEBOARD_LIMITS.readPage} elements return an outline plus the focus region); query pages elements by region, ids or text; view returns an inline PNG (pass region on large boards); render writes a PNG (scale 1-3) or SVG file and returns its path. put applies ops (add, set, remove, board, align, order); box place is {at}, {near}, aside, or plan (for a box with step); shapes: ${BOX_SHAPES.join(', ')}; wire steps to order them or wire slide boxes for Present; notes use shape note wired dashed to their subject. get, put and view return layout warnings (shouldIncludePlan: true for plan steps); get adds each box's drawn rect. connect/disconnect follow changes; delete removes a project board; attach stores media and returns media for a box; doc reads a saved Markdown, Fountain, CSV, TSV or XLSX box; export/import write or open a .glimmerboard file; run spawns sessions for ready planned steps.`,
+  description: `Draw on a shared dashboard whiteboard, only when the operator asks for the board, else use display. new joins the board this project's sessions share, or creates it; list names project boards (all: true for every board); other actions need an existing board. get reads a board with changes since your last read (boards over ${WHITEBOARD_LIMITS.readPage} elements return an outline plus the focus region); query pages elements by region, ids or text; view returns an inline PNG (pass region on large boards); render writes a PNG (scale 1-3) or SVG file and returns its path. put applies ops (add, set, remove, board, align, order); box place is {at}, {near}, aside, or plan (for a box with step); shapes: ${BOX_SHAPES.join(', ')}; wire steps to order them or wire slide boxes for Present; notes use shape note wired dashed to their subject. get, put and view return layout warnings (shouldIncludePlan: true for plan steps); get adds each box's drawn rect. connect/disconnect follow changes; delete removes a project board; attach stores media and returns media for a box; doc reads a saved Markdown, Fountain, CSV, TSV or XLSX box; run spawns sessions for ready planned steps.`,
   loadsUpfront: true,
   fields: {
     board: BoardField.optional(),
@@ -172,7 +167,7 @@ const WHITEBOARD_TOOL: GroupedTool = {
     ids: z.array(z.string()).min(1).max(WHITEBOARD_LIMITS.readPage).optional().describe('query: element ids'),
     text: z.string().min(1).max(WHITEBOARD_LIMITS.queryText).optional().describe('query: search text'),
     cursor: z.string().max(40).optional().describe('get/query: nextCursor for next page'),
-    path: z.string().min(1).max(4096).optional().describe('attach/import: file path'),
+    path: z.string().min(1).max(4096).optional().describe('attach: file path'),
     format: z.enum(['png', 'svg']).optional().describe('render: png or svg'),
     scale: z.number().int().min(1).max(3).optional().describe('render: PNG scale 1-3 (default 2)'),
   },
@@ -189,9 +184,7 @@ const WHITEBOARD_TOOL: GroupedTool = {
     doc: whiteboardRoute('doc', ['board', 'box'], { required: ['board', 'box'], hints: READS, presenter: 'reply-text' }),
     delete: whiteboardRoute('delete', ['board'], { required: ['board'], hints: { ...DESTROYS, idempotent: true } }),
     attach: { verb: 'whiteboard', required: ['path'], accepts: ['path'], hints: { ...WRITES, idempotent: true }, toPayload: attachPayload },
-    export: whiteboardRoute('export', ['board'], { required: ['board'], hints: { ...WRITES, idempotent: true } }),
     run: whiteboardRoute('run', ['board'], { required: ['board'], hints: WRITES }),
-    import: { verb: 'whiteboard', required: ['path'], accepts: ['path'], hints: WRITES, toPayload: importPayload },
   },
 };
 

@@ -16,12 +16,14 @@ import { z } from 'zod';
 import { createBackend } from '../server/backend/backend.ts';
 import { AGENT_REPLY_SCHEMAS, AGENT_URL_ENV } from '../shared/contracts/session.ts';
 import { runAgentApiCli } from '../server/agent-api-cli.ts';
-import { Board, BOARD_DECK_MIME, BOARD_WORKBOOK_UNPACKED_CAP_BYTES, boardMediaOriginalFilename, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_FILE_VERSION, BOARD_PAGE_PARAMS_MESSAGE, BoardOutline, BoardRegion, BoxMedia, BOARD_SHEET_CAP_BYTES, Element, Op, OperatorOp, pointOfBox, sparseElement, WHITEBOARD_LIMITS } from '../shared/contracts/whiteboard.ts';
+import { Board, BOARD_DECK_MIME, BOARD_WORKBOOK_UNPACKED_CAP_BYTES, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BoardOutline, BoardRegion, BoxMedia, BOARD_SHEET_CAP_BYTES, Element, Op, OperatorOp, pointOfBox, sparseElement, WHITEBOARD_LIMITS } from '../shared/contracts/whiteboard.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { closeSocket, dashboardClient, openRecordingSocket, waitForMessage } from './helpers/dashboard-ws.ts';
 import type { Backend } from './helpers/lanes.ts';
 import { agentIngressBase, settleBackendShutdown } from './helpers/lanes.ts';
 import { createTaskTitleRefiner } from '../server/task-title-refiner.ts';
+import { boardPictureFile } from '../server/whiteboard/board-picture.ts';
+import { filePictureLimitsOf } from '../mcp/core/board-reading.ts';
 import { openBoardStore, openWhiteboardWiring, restartWhiteboardWiring } from './helpers/whiteboard-closables.ts';
 import { planSteps } from '../shared/whiteboard-plan-core.ts';
 import { createPlanRuns } from '../server/plan-run-wiring.ts';
@@ -107,6 +109,13 @@ async function shutDown(booted: BootedBackend | null): Promise<void> {
 function running(): BootedBackend {
   if (!fixture.booted) throw new Error('the backend was never booted');
   return fixture.booted;
+}
+
+async function drawnBoardPicture(boardId: string, format: 'svg' | 'png'): Promise<Buffer> {
+  const { layouts, assets } = running().backend.whiteboards;
+  const picture = await boardPictureFile(layouts, assets, boardId, { format, region: null, limits: filePictureLimitsOf(2) });
+  if (!picture.ok) throw new Error(picture.error);
+  return picture.bytes;
 }
 
 async function whiteboard(sessionId: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -654,18 +663,11 @@ test('an agent attaches media once by content at full fidelity, a box shows it f
   assert.equal((await fetch(assetUrl(`${media.asset}.webp`))).status, 404);
   assert.equal((await fetch(assetUrl(`${media.asset}.preview.webp`))).status, 404);
   assert.equal((await fetch(assetUrl(`${'0'.repeat(64)}.png`))).status, 404);
-  const exportUrl = (board: string, filename: string) => `${running().base}/whiteboards/pictures/${board}/${filename}`;
-  const exportedPng = await fetch(exportUrl(boardId, 'picture.png'));
-  assert.deepEqual([exportedPng.status, exportedPng.headers.get('content-type'), exportedPng.headers.get('content-disposition')], [200, 'image/png', 'attachment']);
-  const exportedSize = await sharp(Buffer.from(await exportedPng.arrayBuffer())).metadata();
-  const exportedSvg = await fetch(exportUrl(boardId, 'picture.svg'));
-  assert.equal(exportedSvg.headers.get('content-type'), 'image/svg+xml');
-  const exportedMarkup = await exportedSvg.text();
-  assert.match(exportedMarkup, /data:image\/png;base64,/);
-  const drawnWidth = Number(/ width="([0-9.]+)"/.exec(exportedMarkup)?.[1]);
-  assert.equal(exportedSize.width, Math.round(drawnWidth * 2));
-  assert.equal((await fetch(exportUrl(boardId, 'picture.gif'))).status, 404);
-  assert.equal((await fetch(exportUrl('no-such-board', 'picture.png'))).status, 404);
+  const png = await drawnBoardPicture(boardId, 'png');
+  const svgMarkup = (await drawnBoardPicture(boardId, 'svg')).toString('utf8');
+  assert.match(svgMarkup, /data:image\/png;base64,/);
+  const drawnWidth = Number(/ width="([0-9.]+)"/.exec(svgMarkup)?.[1]);
+  assert.equal((await sharp(png).metadata()).width, Math.round(drawnWidth * 2));
   const pasted = await fetch(`${running().base}/whiteboards/assets`, { method: 'POST', body: shotBytes, headers: { 'content-type': 'image/png', 'x-glimmervoid-upload-name': 'shot.png' } });
   assert.deepEqual(await pasted.json(), { ok: true, media: { ...media, source: { from: 'upload', name: 'shot.png' } } });
   const crossSite = await fetch(`${running().base}/whiteboards/assets`, { method: 'POST', body: shotBytes, headers: { 'content-type': 'text/plain', origin: 'https://evil.example', 'x-glimmervoid-upload-name': 'shot.png' } });
@@ -743,7 +745,7 @@ test('an agent attaches media once by content at full fidelity, a box shows it f
   const savedDocText = `${abstractText}\nedited on the board\n`;
   const docRead = await whiteboard(PLANNER_ID, { sub: 'doc', board: boardId, box: 'abstract' });
   assert.deepEqual([docRead.status, docRead.body], [200, { ok: true, box: 'abstract', text: savedDocText }], 'an agent reads the text the box shows now, not the text it attached');
-  const docPictureMarkup = await (await fetch(exportUrl(boardId, 'picture.svg'))).text();
+  const docPictureMarkup = (await drawnBoardPicture(boardId, 'svg')).toString('utf8');
   const textCards = [...docPictureMarkup.matchAll(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g)].map((match) => Buffer.from(match[1] ?? '', 'base64').toString('utf8'));
   assert.ok(textCards.some((card) => card.includes('# Abstract') && card.includes('&lt;b&gt;kept as text&lt;/b&gt;')), 'a board picture draws the first lines of a document card as escaped text, not a placeholder');
   const notADoc = await whiteboard(PLANNER_ID, { sub: 'doc', board: boardId, box: 'login' });
@@ -850,198 +852,12 @@ test('a board picture draws an HTML page card as the page looks, scripts run, in
     { op: 'add', element: { kind: 'box', id: 'drawn', title: 'Drawn page', place: { at: { x: 40, y: 40 } }, media: { ...(page.body.media as Record<string, unknown>), alt: 'drawn page' } } },
   ] });
   assert.equal(put.status, 200, JSON.stringify(put.body));
-  const pictureMarkup = await (await fetch(`${running().base}/whiteboards/pictures/${boardId}/picture.svg`)).text();
+  const pictureMarkup = (await drawnBoardPicture(boardId, 'svg')).toString('utf8');
   const embeddedPngs = [...pictureMarkup.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map((match) => Buffer.from(match[1] ?? '', 'base64'));
   assert.equal(embeddedPngs.length, 1, 'the page card is drawn from a picture of the page, not a placeholder rect');
   const { data: centerPixel } = await sharp(embeddedPngs[0]).extract({ left: 100, top: 100, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
   const [red = 0, green = 0, blue = 0] = centerPixel;
   assert.ok(green > 200 && red < 40 && blue < 40, `the picture shows the page after its module script ran, green not red or the board backdrop: ${[red, green, blue].join(',')}`);
-});
-
-test('a board file carries its board id, so importing it overwrites that board in place like a saved game, a file of a board not here opens as that board, copies number plainly, and a damaged file is refused whole', async (context) => {
-  const { default: sharp } = await import('sharp');
-  const shareDir = path.join(fixture.tmpDir, PLANNER_ID, 'share');
-  fs.mkdirSync(shareDir);
-  fs.writeFileSync(path.join(shareDir, 'flow.png'), await sharp({ create: { width: 64, height: 32, channels: 3, background: '#7cb4f2' } }).png().toBuffer());
-  fs.writeFileSync(path.join(shareDir, 'flow.html'), '<!doctype html><script src="app.js"></script><p>flow</p>');
-  fs.writeFileSync(path.join(shareDir, 'app.js'), 'document.body.dataset.ready = "yes";');
-  const boardId = await newBoard('Shared flow');
-  const picture = (await whiteboard(PLANNER_ID, { sub: 'attach', path: 'share/flow.png' })).body.media as BoxMedia;
-  const page = (await whiteboard(PLANNER_ID, { sub: 'attach', path: 'share/flow.html' })).body.media as BoxMedia;
-  for (const sameBytesName of ['parts.md', 'parts.csv']) fs.writeFileSync(path.join(shareDir, sameBytesName), 'name,qty\nbolt,4\n');
-  const partsDoc = (await whiteboard(PLANNER_ID, { sub: 'attach', path: 'share/parts.md' })).body.media as BoxMedia;
-  const partsSheet = (await whiteboard(PLANNER_ID, { sub: 'attach', path: 'share/parts.csv' })).body.media as BoxMedia;
-  assert.deepEqual([partsDoc.kind, partsSheet.kind, partsDoc.asset], ['doc', 'sheet', partsSheet.asset]);
-  const put = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [
-    { op: 'board', caption: 'how a login flows', legend: [{ tone: 'fail', label: 'refused' }] },
-    { op: 'add', element: { kind: 'box', id: 'shot', title: 'Login', place: { at: { x: 40, y: 40 } }, media: { ...picture, alt: 'login screen' }, refs: ['server/auth.ts#L12'] } },
-    { op: 'add', element: { kind: 'box', id: 'demo', title: 'Demo', place: { at: { x: 400, y: 40 } }, media: page } },
-    { op: 'add', element: { kind: 'box', id: 'parts-doc', title: 'Parts notes', place: { at: { x: 40, y: 800 } }, media: partsDoc } },
-    { op: 'add', element: { kind: 'box', id: 'parts-sheet', title: 'Parts', place: { at: { x: 400, y: 800 } }, media: partsSheet } },
-    { op: 'add', element: { kind: 'box', id: 'why', shape: 'note', title: 'Check the refusal', place: { at: { x: 40, y: 400 } } } },
-    { op: 'add', element: { kind: 'wire', id: 'shot-demo', from: 'shot', to: 'demo', tone: 'fail' } },
-    { op: 'add', element: { kind: 'frame', id: 'flow', title: 'Flow', contains: ['shot', 'demo'] } },
-  ] });
-  assert.equal(put.status, 200, JSON.stringify(put.body));
-  const grown = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [
-    { op: 'add', element: { kind: 'box', id: 'later', title: 'Later', place: { at: { x: 800, y: 40 } } } },
-    { op: 'add', element: { kind: 'wire', id: '1', from: 'demo', to: 'later' } },
-    { op: 'set', id: 'flow', fields: { contains: ['shot', 'demo', 'later'] } },
-  ] });
-  assert.equal(grown.status, 200, JSON.stringify(grown.body));
-  const original = await boardOf(PLANNER_ID, boardId);
-
-  const outPath = path.join(fixture.tmpDir, 'flow.glimmerboard');
-  const exported = await runPlannerCli(context, ['whiteboard', 'export', boardId, '--out', outPath]);
-  assert.equal(exported.exitCode, 0, exported.printed);
-  const fileText = zlib.gunzipSync(fs.readFileSync(outPath)).toString('utf8');
-  for (const machineDetail of [fixture.tmpDir, '"sessionId"', '"codeSessionId"']) assert.equal(fileText.includes(machineDetail), false, `the board file carries no ${machineDetail}`);
-
-  const parsedFile = JSON.parse(fileText) as { board: { id: string; title: string; elements: Record<string, Record<string, unknown>> }; assets: Record<string, { name: string; bytes: string; members: Record<string, string> }> };
-  assert.equal(parsedFile.board.id, boardId, 'the board file names its board');
-  const gzippedFile = (file: unknown) => zlib.gzipSync(JSON.stringify(file));
-  const importFile = async (name: string, bytes: Buffer) => {
-    fs.writeFileSync(path.join(fixture.tmpDir, PLANNER_ID, name), bytes);
-    return whiteboard(PLANNER_ID, { sub: 'import', path: name });
-  };
-  const boardCount = async () => ((await whiteboard(PLANNER_ID, { sub: 'list', all: true })).body.boards as unknown[]).length;
-  const boardsBeforeImports = await boardCount();
-
-  const friendEdit = structuredClone(parsedFile);
-  friendEdit.board.title = 'Shared flow, reviewed';
-  const friendNote = friendEdit.board.elements.why;
-  assert.ok(friendNote);
-  friendNote.title = 'Refusal checked';
-  delete friendEdit.board.elements.later;
-  delete friendEdit.board.elements['1'];
-  const friendFrame = friendEdit.board.elements.flow;
-  assert.ok(friendFrame);
-  friendFrame.contains = ['shot', 'demo'];
-  const { shot: friendShot, ...elementsBelowShot } = friendEdit.board.elements;
-  assert.ok(friendShot);
-  friendEdit.board.elements = { ...elementsBelowShot, shot: friendShot };
-  const friendPath = path.join(fixture.tmpDir, PLANNER_ID, 'friend.glimmerboard');
-  fs.writeFileSync(friendPath, gzippedFile(friendEdit));
-  const imported = await runPlannerCli(context, ['whiteboard', 'import', friendPath]);
-  assert.equal(imported.exitCode, 0, imported.printed);
-  const overwritten = (JSON.parse(imported.printed) as { board: { id: string; title: string } }).board;
-  assert.deepEqual([overwritten.id, overwritten.title], [boardId, 'Shared flow, reviewed'], 'a file of a board already here overwrites it under the file title');
-  const afterFriend = await boardOf(PLANNER_ID, boardId);
-  assert.deepEqual(Object.keys(afterFriend.board.elements).sort(), ['demo', 'flow', 'parts-doc', 'parts-sheet', 'shot', 'shot-demo', 'why']);
-  assert.equal(afterFriend.board.elements.why?.title, 'Refusal checked');
-  const boxIdsBottomUp = (elements: Record<string, Record<string, unknown>>) => Object.values(elements).filter((element) => element.kind === 'box').map((element) => element.id);
-  assert.deepEqual(boxIdsBottomUp(afterFriend.board.elements), boxIdsBottomUp(friendEdit.board.elements), 'the board comes back stacked as the file has it, with the friend\'s Login card brought to the front');
-  assert.deepEqual(afterFriend.board.elements.shot, original.board.elements.shot, 'an element the file did not change stays as it was');
-  assert.ok(Number(afterFriend.board.version) > Number(original.board.version), 'the overwrite is a put, so sessions reading the board see it');
-  assert.equal(await boardCount(), boardsBeforeImports, 'importing a board already here adds no board');
-
-  const elsewhere = { ...structuredClone(friendEdit), board: { ...structuredClone(friendEdit.board), id: crypto.randomUUID() } };
-  const elsewhereDemo = elsewhere.board.elements.demo;
-  assert.ok(elsewhereDemo);
-  elsewhereDemo.feeds = ['sessions'];
-  const opened = await importFile('elsewhere.glimmerboard', gzippedFile(elsewhere));
-  assert.deepEqual((await boardOf(PLANNER_ID, elsewhere.board.id)).board.elements.demo?.feeds, [], 'an imported page never brings the session feed with it, since its frame can reach the network');
-  assert.deepEqual([(opened.body.board as { id: string }).id, (opened.body.board as { title: string }).title], [elsewhere.board.id, 'Shared flow, reviewed (2)'], 'a board not here opens under the file id, numbered beside a clashing title');
-  const reopened = await importFile('elsewhere.glimmerboard', gzippedFile(elsewhere));
-  assert.deepEqual([(reopened.body.board as { id: string }).id, (reopened.body.board as { title: string }).title], [elsewhere.board.id, 'Shared flow, reviewed (2)'], 'importing the same file again changes no name');
-  const numbered = { ...structuredClone(elsewhere), board: { ...structuredClone(elsewhere.board), id: crypto.randomUUID(), title: 'Shared flow, reviewed (2)' } };
-  const third = await importFile('numbered.glimmerboard', gzippedFile(numbered));
-  assert.equal((third.body.board as { title: string }).title, 'Shared flow, reviewed (3)', 'a copy number counts on, never stacks');
-
-  const caseFile = structuredClone(parsedFile);
-  const casePage = caseFile.assets[boardMediaOriginalFilename(page)];
-  assert.ok(casePage);
-  const asBase64 = (text: string) => Buffer.from(text).toString('base64');
-  casePage.members = { 'App.js': asBase64('upper'), 'app.js': asBase64('lower'), lib: asBase64('file'), 'lib/x.js': asBase64('nested') };
-  caseFile.board.id = crypto.randomUUID();
-  const caseImport = await importFile('case.glimmerboard', gzippedFile(caseFile));
-  assert.equal(caseImport.status, 200, JSON.stringify(caseImport.body));
-  const caseBoard = await boardOf(PLANNER_ID, caseFile.board.id);
-  const casePageAsset = (caseBoard.board.elements.demo?.media as BoxMedia | undefined)?.asset ?? '';
-  const openedPage = await fetch(`${running().base}/frames/open/whiteboards/pages/${casePageAsset}/index.html`, { redirect: 'manual' });
-  const casePageBase = `${running().base}${String(openedPage.headers.get('location')).replace(/index\.html$/, '')}`;
-  const servedMembers = await Promise.all(['App.js', 'app.js', 'lib', 'lib/x.js'].map(async (memberPath) => (await fetch(`${casePageBase}${memberPath}`)).text()));
-  assert.deepEqual(servedMembers, ['upper', 'lower', 'file', 'nested'], 'page files whose names differ only in case, or nest under a file name, each serve their own bytes');
-
-  const downloaded = await fetch(`${running().base}/whiteboards/files/${boardId}/board.glimmerboard`);
-  assert.equal(downloaded.status, 200);
-  assert.equal(downloaded.headers.get('content-disposition'), 'attachment');
-  const uploaded = await fetch(`${running().base}/whiteboards/files`, { method: 'POST', body: Buffer.from(await downloaded.arrayBuffer()), headers: { 'content-type': 'application/gzip' } });
-  const uploadReply = await uploaded.json() as { ok: boolean; board: { id: string; title: string } };
-  assert.deepEqual([uploaded.status, uploadReply.ok, uploadReply.board.id, uploadReply.board.title], [200, true, boardId, 'Shared flow, reviewed'], 'the dashboard imports what it downloads, over the same board');
-  const crossSite = await fetch(`${running().base}/whiteboards/files`, { method: 'POST', body: Buffer.from(fileText), headers: { origin: 'https://elsewhere.example' } });
-  assert.equal(crossSite.status, 403);
-
-  const boardCountBefore = await boardCount();
-  const escapingPage = structuredClone(parsedFile);
-  const pageAsset = escapingPage.assets[boardMediaOriginalFilename(page)];
-  assert.ok(pageAsset);
-  pageAsset.members = { '../escaped.js': pageAsset.members['app.js'] ?? '' };
-  const damagedFiles = [
-    { name: 'not-gzip.glimmerboard', bytes: Buffer.from(fileText), error: /not a Glimmervoid board file/ },
-    { name: 'escaping.glimmerboard', bytes: zlib.gzipSync(JSON.stringify(escapingPage)), error: /page file path is relative/ },
-    { name: 'future.glimmerboard', bytes: zlib.gzipSync(JSON.stringify({ ...parsedFile, version: BOARD_FILE_VERSION + 1 })), error: /another Glimmervoid version/ },
-    { name: 'truncated.glimmerboard', bytes: fs.readFileSync(outPath).subarray(0, 200), error: /not a Glimmervoid board file/ },
-  ];
-  for (const damaged of damagedFiles) {
-    fs.writeFileSync(path.join(fixture.tmpDir, PLANNER_ID, damaged.name), damaged.bytes);
-    const refused = await whiteboard(PLANNER_ID, { sub: 'import', path: damaged.name });
-    assert.match(String(refused.body.error), damaged.error, damaged.name);
-  }
-  assert.equal(fs.existsSync(path.join(fixture.tmpDir, PLANNER_ID, 'escaped.js')), false);
-  assert.equal(((await whiteboard(PLANNER_ID, { sub: 'list', all: true })).body.boards as unknown[]).length, boardCountBefore, 'a refused import leaves no board behind');
-  const { id: _exportedBoardId, ...releasedBoard } = structuredClone(parsedFile.board);
-  delete releasedBoard.elements['parts-sheet'];
-  const releasedAssets = Object.fromEntries(Object.entries(parsedFile.assets).filter(([filename]) => !filename.endsWith('.csv')).map(([filename, asset]) => [filename.split('.')[0], asset]));
-  const versionTwoFile = { ...structuredClone(parsedFile), version: 2, board: releasedBoard, assets: releasedAssets };
-  fs.writeFileSync(path.join(fixture.tmpDir, PLANNER_ID, 'released.glimmerboard'), zlib.gzipSync(JSON.stringify(versionTwoFile)));
-  const versionTwoImport = await whiteboard(PLANNER_ID, { sub: 'import', path: 'released.glimmerboard' });
-  assert.equal(versionTwoImport.status, 200, JSON.stringify(versionTwoImport.body));
-  const versionTwoCopy = await boardOf(PLANNER_ID, (versionTwoImport.body.board as { id: string }).id);
-  const { 'parts-sheet': _sheetBox, ...originalWithoutSheet } = original.board.elements;
-  const withoutSource = (elements: Record<string, Record<string, unknown>>) => Object.fromEntries(Object.entries(elements).map(([id, element]) => [id, element.media ? { ...element, media: { ...element.media as object, source: null } } : element]));
-  assert.deepEqual(withoutSource(versionTwoCopy.board.elements), withoutSource(originalWithoutSheet), 'a version 2 file, its files keyed by asset id alone, still imports');
-
-  const exportCopy = path.join(glimmervoidStatePath('whiteboards'), 'exports', `${boardId}.glimmerboard`);
-  assert.equal(fs.existsSync(exportCopy), true);
-  assert.equal((await whiteboard(PLANNER_ID, { sub: 'delete', board: boardId })).status, 200);
-  await waitFor(() => !fs.existsSync(exportCopy), 'a deleted board leaves no board file of it behind');
-});
-
-test('a board file overwrites its board even when the board is not loaded yet after a restart, brings back a board deleted this run, and a version 1 file with no board id opens as a new board', async () => {
-  const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'board-file-restart-'));
-  const beforeRestart = openWhiteboardWiring({ boardsRoot });
-  const boardId = ((await beforeRestart.handleOperator.create('Saved game')) as { summary: { id: string } }).summary.id;
-  const box = (id: string, title: string) => ({ op: 'add', element: { kind: 'box', id, title, place: { at: { x: 40, y: 40 } } } });
-  assert.equal((await beforeRestart.handleOperator.put(boardId, z.array(Op).parse([box('a', 'alpha'), box('b', 'beta')]))).ok, true);
-  const exported = await beforeRestart.handleOperator.exportFile(boardId);
-  assert.ok(exported.ok);
-  const savedGame = JSON.parse(zlib.gunzipSync(exported.bytes).toString('utf8')) as { version: number; board: { id?: string; elements: Record<string, { title: string }> } };
-  const friendEdit = structuredClone(savedGame);
-  const friendBox = friendEdit.board.elements.a;
-  assert.ok(friendBox);
-  friendBox.title = 'alpha, edited';
-  delete friendEdit.board.elements.b;
-
-  const afterRestart = await restartWhiteboardWiring(beforeRestart, { boardsRoot });
-  const overwritten = await afterRestart.handleOperator.importFile(zlib.gzipSync(JSON.stringify(friendEdit)));
-  assert.equal(overwritten.status, 200, JSON.stringify(overwritten.body));
-  const elementTitles = async (wiring: typeof afterRestart, id: string) => [...((await wiring.handleOperator.get(id)).board?.elements.values() ?? [])].map((element) => [element.id, 'title' in element ? element.title : null]);
-  const replyOf = (reply: { body: unknown }) => reply.body as { board?: { id: string }; error?: string };
-  assert.deepEqual(await elementTitles(afterRestart, boardId), [['a', 'alpha, edited']]);
-
-  assert.equal((await afterRestart.handleOperator.remove(boardId)).ok, true);
-  const restored = await afterRestart.handleOperator.importFile(exported.bytes);
-  assert.equal(restored.status, 200, JSON.stringify(restored.body));
-  assert.deepEqual(await elementTitles(afterRestart, boardId), [['a', 'alpha'], ['b', 'beta']], 'a board deleted this run comes back usable from its file');
-
-  const firstVersionFile = { ...structuredClone(savedGame), version: 1, board: { ...structuredClone(savedGame.board), id: undefined } };
-  const opened = await afterRestart.handleOperator.importFile(zlib.gzipSync(JSON.stringify(firstVersionFile)));
-  assert.equal(opened.status, 200, JSON.stringify(opened.body));
-  assert.notEqual(replyOf(opened).board?.id, boardId, 'a version 1 file names no board, so it opens as a new one');
-  const unnamedCurrentFile = { ...structuredClone(savedGame), board: { ...structuredClone(savedGame.board), id: undefined } };
-  const refused = await afterRestart.handleOperator.importFile(zlib.gzipSync(JSON.stringify(unnamedCurrentFile)));
-  assert.match(String(replyOf(refused).error), /names its board by a UUID/);
 });
 
 test('a board linked to a folder in its worktree writes board.jsonl and its media there, writes nothing when nothing changed, merges a pulled change with a local one, follows the folder on its own, and stops writing while the file is mid-merge', async () => {

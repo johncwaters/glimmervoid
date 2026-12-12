@@ -52,12 +52,10 @@ import { mountCustomSoundRoutes } from '../custom-sounds-routes.ts';
 import { sessionUploadsDirectory } from '../uploads-wiring.ts';
 import { clientDir } from '../runtime-paths.ts';
 import type { WhiteboardAssetStore } from '../whiteboard/whiteboard-assets.ts';
-import type { WhiteboardLayouts, WhiteboardPort } from '../whiteboard/whiteboard-wiring.ts';
+import type { WhiteboardLayouts } from '../whiteboard/whiteboard-wiring.ts';
 import { ASSET_INPUT_CAP_BYTES } from '../whiteboard/whiteboard-assets.ts';
 import { BOARD_PAGE_INLINE_BUDGET_BYTES, pageWithInlinedMembers } from '../whiteboard/page-bundle.ts';
-import { BOARD_PAGE_ARROW_KEYS, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_CONTENT_WIDTH_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_FEED_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, BOARD_PAGE_SCROLLED_MESSAGE, BOARD_PAGE_THEME_MESSAGE, BOARD_PAGE_ZOOMED_MESSAGE, BOARD_MIDDLE_MOUSE_BUTTON, BOARD_MEDIA_MOUSE_PAN_BUTTONS, BOARD_MEDIA_MOUSE_PAN_BUTTONS_MASK, BOARD_PRIMARY_MOUSE_BUTTON, WHITEBOARD_ASSET_ROUTE, WHITEBOARD_FILE_ROUTE, WHITEBOARD_PICTURE_ROUTE, BOARD_FILE_CAP_BYTES, BOARD_FILE_DOWNLOAD_NAME, BOARD_PAGE_ENTRY_PATH, BOARD_PAGE_SAVED_NAME_QUERY, savableFileName } from '../../shared/contracts/whiteboard.ts';
-import { filePictureLimitsOf } from '../../mcp/core/board-reading.ts';
-import { PICTURE_FORMATS, boardPictureFile } from '../whiteboard/board-picture.ts';
+import { BOARD_PAGE_ARROW_KEYS, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_CONTENT_WIDTH_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_FEED_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, BOARD_PAGE_SCROLLED_MESSAGE, BOARD_PAGE_THEME_MESSAGE, BOARD_PAGE_ZOOMED_MESSAGE, BOARD_MIDDLE_MOUSE_BUTTON, BOARD_MEDIA_MOUSE_PAN_BUTTONS, BOARD_MEDIA_MOUSE_PAN_BUTTONS_MASK, BOARD_PRIMARY_MOUSE_BUTTON, WHITEBOARD_ASSET_ROUTE, BOARD_PAGE_ENTRY_PATH, BOARD_PAGE_SAVED_NAME_QUERY, savableFileName } from '../../shared/contracts/whiteboard.ts';
 import { buildUploadFilename, decideUploadType, exceedsUploadCap, imageMimeForUploadFilename, isSafePathSegment } from '../core/upload-core.ts';
 import { declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead } from '../http-body.ts';
 import { UPLOAD_FAILURE_REPLIES, UPLOAD_OVER_CAP_ERROR, receiveUpload, streamRequestToFile } from './http/backend-http-uploads.ts';
@@ -150,7 +148,6 @@ interface BackendHttpDependencies {
   frameSecret?: Buffer;
   getWhiteboardAssets?: () => WhiteboardAssetStore | null;
   getWhiteboardLayouts?: () => WhiteboardLayouts | null;
-  getWhiteboardFiles?: () => WhiteboardFiles | null;
   getPrActionReports?: () => Pick<PrFlowsWiring, 'acceptPrActionReport'> | null;
   sshSigner?: Pick<SshSigner, 'sign'> | null;
   githubUserCredential?: () => Promise<GithubUserGrant | null>;
@@ -525,15 +522,6 @@ function isPage(servable: { contentType: string }): boolean {
   return servable.contentType.startsWith('text/html');
 }
 
-const BOARD_EXPORT_SCALE = 2;
-const PICTURE_CONTENT_TYPE_BY_FORMAT = { svg: 'image/svg+xml', png: 'image/png' } as const;
-
-async function exportedBoardPicture(layouts: WhiteboardLayouts, assets: WhiteboardAssetStore | null, boardId: string, format: typeof PICTURE_FORMATS[number]): ReturnType<typeof boardPictureFile> {
-  const found = await layouts.findBoardId(boardId, null);
-  if (!found.ok) return { ok: false, status: found.reply.status, error: 'no such board' };
-  return boardPictureFile(layouts, assets, found.boardId, { format, region: null, limits: filePictureLimitsOf(BOARD_EXPORT_SCALE) });
-}
-
 function serveBoardAsset(req: Request, res: Response, servable: { path: string; contentType: string }): void {
   const answerMissing = () => {
     if (!res.headersSent) res.status(404).end();
@@ -552,30 +540,6 @@ async function reserveIncomingUnlessAborted(req: Request, assets: WhiteboardAsse
   const incomingPath = await assets.reserveIncomingPath();
   req.off('error', markAbortedBeforeReceive);
   return isAbortedBeforeReceive || req.destroyed ? null : incomingPath;
-}
-
-type WhiteboardFiles = Pick<WhiteboardPort['handleOperator'], 'exportFile' | 'importFile'>;
-
-function boardFileUploadRefusalOf(reason: keyof typeof UPLOAD_FAILURE_REPLIES): Awaited<ReturnType<WhiteboardFiles['importFile']>> {
-  return { status: UPLOAD_FAILURE_REPLIES[reason].status, body: { ok: false, error: UPLOAD_FAILURE_REPLIES[reason].error } };
-}
-
-async function receiveBoardFile({ req, assets, files }: { req: Request; assets: WhiteboardAssetStore; files: WhiteboardFiles }): ReturnType<WhiteboardFiles['importFile']> {
-  const overCap = { status: 413, body: { ok: false as const, error: `the board file is larger than the ${BOARD_FILE_CAP_BYTES / (1024 * 1024)} MB a board file holds` } };
-  const declaredBytes = declaredContentLength(req);
-  if (declaredBytes !== null && declaredBytes > BOARD_FILE_CAP_BYTES) {
-    req.resume();
-    return overCap;
-  }
-  const incomingPath = await reserveIncomingUnlessAborted(req, assets);
-  if (incomingPath === null) return boardFileUploadRefusalOf('aborted');
-  try {
-    const received = await streamRequestToFile({ req, savedPath: incomingPath, capBytes: BOARD_FILE_CAP_BYTES });
-    if (!received.ok) return received.reason === 'over-cap' ? overCap : boardFileUploadRefusalOf(received.reason);
-    return await files.importFile(await fsp.readFile(incomingPath));
-  } finally {
-    await fsp.rm(incomingPath, { force: true }).catch(() => {});
-  }
 }
 
 async function receiveBoardMedia({ req, assets, name }: { req: Request; assets: WhiteboardAssetStore; name: string }): ReturnType<WhiteboardAssetStore['adoptIncoming']> {
@@ -1154,50 +1118,6 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     );
   });
 
-  app.post(WHITEBOARD_FILE_ROUTE, (req, res) => {
-    const assets = dependencies.getWhiteboardAssets?.() ?? null;
-    const files = dependencies.getWhiteboardFiles?.() ?? null;
-    const answer = (status: number, body: Record<string, unknown>) => {
-      if (!res.headersSent) res.status(status).json(body);
-    };
-    const origin = req.headers.origin;
-    if (origin && !decideOriginAllowed(origin, remote.allowedOrigins, { listenerPorts: listenerPortsFor(req.socket) })) {
-      answer(403, { ok: false, error: 'origin not allowed' });
-      req.resume();
-      return;
-    }
-    if (!assets || !files) {
-      answer(503, { ok: false, error: 'boards are not ready yet' });
-      req.resume();
-      return;
-    }
-    void receiveBoardFile({ req, assets, files }).then(
-      (outcome) => answer(outcome.status, outcome.body),
-      () => answer(500, { ok: false, error: 'the board file could not be imported' }),
-    );
-  });
-
-  app.get(`${WHITEBOARD_FILE_ROUTE}/:boardId/${BOARD_FILE_DOWNLOAD_NAME}`, (req, res) => {
-    const files = dependencies.getWhiteboardFiles?.() ?? null;
-    if (!files) {
-      res.status(503).json({ ok: false, error: 'boards are not ready yet' });
-      return;
-    }
-    void files.exportFile(req.params.boardId).then((exported) => {
-      if (!exported.ok) {
-        res.status(exported.status).json({ ok: false, error: exported.error });
-        return;
-      }
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Content-Disposition', 'attachment');
-      res.setHeader('Content-Type', 'application/gzip');
-      res.status(200).end(exported.bytes);
-    }, () => {
-      res.status(500).json({ ok: false, error: 'the board could not be exported' });
-    });
-  });
-
   app.get(`${WHITEBOARD_ASSET_ROUTE}/:filename`, (req, res) => {
     const servable = dependencies.getWhiteboardAssets?.()?.servableOf(req.params.filename) ?? null;
     if (!servable) {
@@ -1216,29 +1136,6 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     }
     res.setHeader('Content-Disposition', inlineDispositionOf(savedName));
     serveBoardAsset(req, res, servable);
-  });
-
-  app.get(`${WHITEBOARD_PICTURE_ROUTE}/:boardId/:filename`, (req, res) => {
-    const format = PICTURE_FORMATS.find((known) => req.params.filename === `picture.${known}`);
-    const layouts = dependencies.getWhiteboardLayouts?.() ?? null;
-    if (!format || !layouts) {
-      res.status(format ? 503 : 404).json({ ok: false, error: format ? 'boards are not ready yet' : 'a board exports as picture.svg or picture.png' });
-      return;
-    }
-    void exportedBoardPicture(layouts, dependencies.getWhiteboardAssets?.() ?? null, req.params.boardId, format).then((picture) => {
-      if (!picture.ok) {
-        res.status(picture.status).json({ ok: false, error: picture.error });
-        return;
-      }
-      res.setHeader('Content-Security-Policy', BOARD_MEDIA_SANDBOX_POLICY);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Content-Disposition', 'attachment');
-      res.setHeader('Content-Type', PICTURE_CONTENT_TYPE_BY_FORMAT[format]);
-      res.status(200).end(picture.bytes);
-    }, () => {
-      res.status(500).json({ ok: false, error: 'the board could not be exported' });
-    });
   });
 
   mountCustomSoundRoutes(app, { soundsDir: customSoundsDir });

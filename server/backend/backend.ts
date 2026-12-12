@@ -305,7 +305,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     fetchLinkPreview: createLinkPreviewFetcher(),
     getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath),
     packPreviews: boardPackPreviews,
-    getWhiteboardFiles: () => whiteboards.handleOperator,
     previewPortOf: (sessionId) => sessionPreviews.portOf(sessionId),
     frameSecret,
   });

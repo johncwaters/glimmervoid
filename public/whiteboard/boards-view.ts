@@ -4,7 +4,7 @@ import { refPathOf, refsOfElement } from '#shared/whiteboard-anchor-core.ts';
 import { ElementInput } from '#shared/contracts/whiteboard.ts';
 import { noteBoxTextOf } from '#shared/contracts/whiteboard-ops-core.ts';
 import { SHAPE_TRAITS } from '#shared/whiteboard-shapes.ts';
-import { BoardPageArrow, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_TUNED_QUERY, BoardPageContentWidth, BOARD_PAGE_ZOOMED_MESSAGE, BoardPageGesture, BOARD_MEDIA_EXTENSION_BY_MIME, BOARD_MEDIA_MAX_EDGE_PX, boardMediaNamedPath, boardMediaSavedName, BOARD_PAGE_SAVED_NAME_QUERY, boardPagePath, dialValuesOfBox, BOARD_FILE_DOWNLOAD_NAME, BOARD_FILE_EXTENSION, BOARD_LINK_PATH_MAX_LENGTH, WHITEBOARD_FILE_ROUTE, WHITEBOARD_LIMITS, WHITEBOARD_PICTURE_ROUTE } from '#shared/contracts/whiteboard.ts';
+import { BoardPageArrow, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_TUNED_QUERY, BoardPageContentWidth, BOARD_PAGE_ZOOMED_MESSAGE, BoardPageGesture, BOARD_MEDIA_EXTENSION_BY_MIME, BOARD_MEDIA_MAX_EDGE_PX, boardMediaNamedPath, boardMediaSavedName, BOARD_PAGE_SAVED_NAME_QUERY, boardPagePath, dialValuesOfBox, BOARD_LINK_PATH_MAX_LENGTH, WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import { COMPACT_FLOORED_AGO, elapsedText } from '#shared/display-text.ts';
 import { createActionStatus } from '../action-status.ts';
 import { el, isRealInputOwningKey, markAsNotCredential } from '../dom-helpers.ts';
@@ -14,7 +14,6 @@ import { SHEET_WIDTH_HANDLE_PX, sheetWidthHandle, wireSheetWidth } from '../shee
 import { button, menuButton } from '../ui/button.ts';
 import { createDeckFrame, forwardDeckKey } from './deck-frame.ts';
 import { emptyState } from '../ui/empty-state.ts';
-import { radio } from '../ui/checkbox.ts';
 import { field } from '../ui/field.ts';
 import { createPressable, labelIconPressable } from '../ui/pressable.ts';
 import { buildMenuItem, popupMenu } from '../ui/popup-menu.ts';
@@ -51,7 +50,7 @@ import { openSheetEditor } from './sheet-editor.ts';
 import type { SheetSaveOutcome } from './sheet-editor.ts';
 import type { DocSource } from '../doc-editor/doc-editor.ts';
 import {
-  boardSummariesOf, boardsConnectedTo, createBoard, deleteBoard, disconnectSessionFromBoard, importBoardFile, onBoardChanged, onBoardListChanged, openFileInReview, requestBoardReview, requestBoardSlides, saveLinkedBoardDoc, onBoardFocusRequested, sendBoardOps, takeBoardFocusFor, takeOpenBoardRequest, uploadBoardMedia,
+  boardSummariesOf, boardsConnectedTo, createBoard, deleteBoard, disconnectSessionFromBoard, onBoardChanged, onBoardListChanged, openFileInReview, requestBoardReview, requestBoardSlides, saveLinkedBoardDoc, onBoardFocusRequested, sendBoardOps, takeBoardFocusFor, takeOpenBoardRequest, uploadBoardMedia,
 } from './board-store.ts';
 import { clock } from '#shared/clock.ts';
 import { getPhoneSessionId } from '../phone/phone-shell-gate.ts';
@@ -157,7 +156,6 @@ type RecordedSend = { ok: true; isUndoable: boolean; version: number | null } | 
 type SentOps = { isSent: boolean; version: number | null };
 
 const status = createActionStatus('action-status wb-status');
-const emptyStatus = createActionStatus('action-status wb-empty-status');
 type UndoEntry = { ops: OperatorOp[]; expected: DiffBefore };
 const historyByBoardId = new Map<string, UndoHistory<UndoEntry>>();
 let historyQueue: Promise<unknown> = Promise.resolve();
@@ -443,8 +441,6 @@ function buildBoardMenu(onBoardSettings: () => void) {
   const unlinkItem = actionItem('Unlink folder', unlinkBoardFolder);
   const actionItems = [
     actionItem('New board', newBoardFromDialog),
-    actionItem('Import board', pickBoardFileToImport),
-    actionItem('Export board', openExportBoardDialog),
     actionItem('Present', () => void presentBoard()),
     actionItem('Link to folder', linkBoardFromDialog),
     unlinkItem,
@@ -1338,16 +1334,6 @@ function addFrame(): void {
   });
 }
 
-const BOARD_EXPORT_FORMATS = [
-  { value: 'svg', label: 'SVG picture', routeTemplate: `${WHITEBOARD_PICTURE_ROUTE}/{boardId}/picture.svg`, extension: '.svg' },
-  { value: 'png', label: 'PNG picture', routeTemplate: `${WHITEBOARD_PICTURE_ROUTE}/{boardId}/picture.png`, extension: '.png' },
-  { value: 'board-file', label: 'Board file, to import elsewhere', routeTemplate: `${WHITEBOARD_FILE_ROUTE}/{boardId}/${BOARD_FILE_DOWNLOAD_NAME}`, extension: BOARD_FILE_EXTENSION },
-] as const;
-
-function buildExportFormatChoice(format: typeof BOARD_EXPORT_FORMATS[number], isChecked: boolean): HTMLLabelElement {
-  return radio({ name: 'board-export-format', value: format.value, label: format.label, checked: isChecked }).element;
-}
-
 function suggestedLinkPathOf(summary: BoardSummary): string {
   const folderName = summary.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const basePath = `boards/${folderName || 'board'}`;
@@ -1375,68 +1361,6 @@ function linkBoardFromDialog(): void {
 
 function unlinkBoardFolder(): void {
   void sendOps([{ op: 'board', link: null }]);
-}
-
-function openExportBoardDialog(): void {
-  if (!selectedSummary()) return;
-  const { dialog, close, actions, btnCancel } = buildDialogShell({ title: 'Export board' });
-  const formatList = el('fieldset', 'dialog-workspace-list');
-  formatList.setAttribute('aria-label', 'Export format');
-  formatList.append(...BOARD_EXPORT_FORMATS.map((format, index) => buildExportFormatChoice(format, index === 0)));
-  const btnExport = button({ variant: 'primary', label: 'Export' });
-  actions.append(btnExport);
-  dialog.append(formatList, actions);
-  btnCancel.addEventListener('click', close);
-  btnExport.addEventListener('click', () => {
-    const pickedValue = formatList.querySelector<HTMLInputElement>('input:checked')?.value;
-    const pickedFormat = BOARD_EXPORT_FORMATS.find((format) => format.value === pickedValue);
-    if (!pickedFormat) return;
-    close();
-    void downloadBoardExport(pickedFormat.routeTemplate, pickedFormat.extension);
-  });
-  requestAnimationFrame(() => btnExport.focus());
-}
-
-async function downloadBoardExport(routeTemplate: string, extension: string): Promise<void> {
-  const summary = selectedSummary();
-  if (!summary) return;
-  const response = await fetch(routeTemplate.replace('{boardId}', encodeURIComponent(summary.id))).catch(() => null);
-  if (!response?.ok) {
-    const refusal: unknown = await response?.json().catch(() => null);
-    const reason = typeof refusal === 'object' && refusal !== null && 'error' in refusal && typeof refusal.error === 'string' ? refusal.error : 'the board could not be exported';
-    status.show('error', reason);
-    return;
-  }
-  const exportUrl = URL.createObjectURL(await response.blob());
-  const download = el('a');
-  download.href = exportUrl;
-  download.download = `${summary.title}${extension}`;
-  download.click();
-  URL.revokeObjectURL(exportUrl);
-}
-
-function pickBoardFileToImport(): void {
-  const picker = el('input');
-  picker.type = 'file';
-  picker.accept = BOARD_FILE_EXTENSION;
-  picker.addEventListener('change', () => {
-    const file = picker.files?.[0];
-    if (file) void importPickedBoardFile(file);
-  });
-  picker.click();
-}
-
-async function importPickedBoardFile(file: File): Promise<void> {
-  const shownStatus = selectedSummary() ? status : emptyStatus;
-  shownStatus.show('busy', `Importing ${file.name}`);
-  const outcome = await importBoardFile(file);
-  if (!outcome.ok) {
-    shownStatus.show('error', outcome.error);
-    return;
-  }
-  emptyStatus.clear();
-  pickBoard(outcome.boardId);
-  status.show('ok', `Imported ${file.name}`);
 }
 
 function confirmDeleteBoard(): void {
@@ -1674,7 +1598,7 @@ export function mountBoardHost(): HTMLElement {
   }));
   canvas.append(viewport, emptyBoardHint, topChrome, bottomLeftStack);
   const emptyText = el('span', null, EMPTY_TEXT);
-  const empty = emptyState({ text: emptyText, actions: [button({ variant: 'secondary', label: 'new board', action: 'new-board', onClick: newBoardFromDialog }), button({ variant: 'secondary', label: 'import board', action: 'import-board', onClick: pickBoardFileToImport }), emptyStatus.element], variant: 'boxed' });
+  const empty = emptyState({ text: emptyText, actions: [button({ variant: 'secondary', label: 'new board', action: 'new-board', onClick: newBoardFromDialog })], variant: 'boxed' });
   empty.classList.add('wb-empty');
 
   host.replaceChildren(canvas, empty);

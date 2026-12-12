@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { BOARD_FILE_FORMAT, BOARD_FILE_VERSION, Board, Element, WHITEBOARD_LIMITS, boxIdOfEnd, sparseElement } from '../../shared/contracts/whiteboard.ts';
+import { BOARD_FILE_FORMAT, Board, Element, WHITEBOARD_LIMITS, boxIdOfEnd, sparseElement } from '../../shared/contracts/whiteboard.ts';
 import type { BoxMedia, WireEnd } from '../../shared/contracts/whiteboard.ts';
 import { exportedElementOf } from './board-file-core.ts';
 import type { BoardContent } from './board-file-core.ts';
@@ -8,7 +8,7 @@ import type { BoardContent } from './board-file-core.ts';
 type BoardDocument = { headerLine: string; lineById: ReadonlyMap<string, string>; stackKeyById: ReadonlyMap<string, string> };
 type DecodedDocument = { ok: true; document: BoardDocument; content: BoardContent } | { ok: false; error: string };
 
-const STACKED_DOCUMENT_VERSION = BOARD_FILE_VERSION + 1;
+const STACKED_DOCUMENT_VERSION = 7;
 const FIRST_READABLE_DOCUMENT_VERSION = 4;
 const READABLE_DOCUMENT_VERSIONS = Array.from({ length: STACKED_DOCUMENT_VERSION - FIRST_READABLE_DOCUMENT_VERSION + 1 }, (_, offset) => FIRST_READABLE_DOCUMENT_VERSION + offset);
 

@@ -56,8 +56,6 @@ export const Near = z.object({
 }).strict().meta({ id: 'Near' });
 
 export const WHITEBOARD_ASSET_ROUTE = '/whiteboards/assets';
-export const WHITEBOARD_PICTURE_ROUTE = '/whiteboards/pictures';
-export const WHITEBOARD_FILE_ROUTE = '/whiteboards/files';
 const WHITEBOARD_PAGE_ROUTE = '/whiteboards/pages';
 export const FRAME_ROUTE = '/frames';
 export const FRAME_OPEN_ROUTE = `${FRAME_ROUTE}/open`;
@@ -353,55 +351,9 @@ export const Board = z.object({
 
 export const BoardHead = Board.omit({ elements: true });
 
-export const BOARD_FILE_EXTENSION = '.glimmerboard';
-export const BOARD_FILE_DOWNLOAD_NAME = `board${BOARD_FILE_EXTENSION}`;
 export const BOARD_FILE_FORMAT = 'glimmervoid-board';
-export const BOARD_FILE_VERSION = 6;
-const READABLE_BOARD_FILE_VERSIONS = [1, 2, 3, 4, 5, BOARD_FILE_VERSION] as const;
-const ASSET_ID_KEYED_BOARD_FILE_VERSIONS: ReadonlySet<number> = new Set([1, 2]);
 export const BOARD_FILE_CAP_BYTES = 256 * 1024 * 1024;
-export const BOARD_FILE_ELEMENTS_MAX = 20_000;
 export const BOARD_PAGE_MEMBERS_MAX = 256;
-
-const BOARD_FILE_MEMBER_PATH_MAX = 512;
-
-function isContainedMemberPath(memberPath: string): boolean {
-  if (memberPath.startsWith('/') || memberPath.includes('\\') || memberPath.includes('\u0000')) return false;
-  return memberPath.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
-}
-
-const BoardFileMemberPath = z.string().min(1).max(BOARD_FILE_MEMBER_PATH_MAX)
-  .refine(isContainedMemberPath, { error: 'a page file path is relative, with no empty, dot or dot-dot segment' });
-
-const BoardFileAsset = z.object({
-  name: z.string().min(1).max(SOURCE_NAME_MAX),
-  bytes: z.base64(),
-  members: z.record(BoardFileMemberPath, z.base64()).default({})
-    .refine((members) => Object.keys(members).length <= BOARD_PAGE_MEMBERS_MAX, { error: `a page carries at most ${BOARD_PAGE_MEMBERS_MAX} files` }),
-}).strict();
-
-const BOARD_FILE_ASSET_KEY_TEXT = 'a board file names each file it carries by its asset id and extension, or by its asset id alone before version 3';
-
-function filenameKeyedAssetsOf(board: Pick<Board, 'elements'>, assetsByAssetId: Record<string, BoardFileAsset>): Record<string, BoardFileAsset> {
-  const assetsByFilename: Record<string, BoardFileAsset> = {};
-  for (const box of board.elements.valuesOfKind('box')) {
-    const asset = box.media ? assetsByAssetId[box.media.asset] : undefined;
-    if (box.media && asset) assetsByFilename[boardMediaOriginalFilename(box.media)] = asset;
-  }
-  return assetsByFilename;
-}
-
-export const BoardFile = z.object({
-  format: z.literal(BOARD_FILE_FORMAT, { error: 'this is not a Glimmervoid board file' }),
-  version: z.literal(READABLE_BOARD_FILE_VERSIONS, { error: `this board file is from another Glimmervoid version; this one reads versions ${READABLE_BOARD_FILE_VERSIONS.join(', ')}` }),
-  board: Board.pick({ title: true, caption: true, legend: true, elements: true }).extend({ id: z.uuid({ error: 'a board file names its board by a UUID' }).optional() }),
-  assets: z.record(z.string().regex(/^[0-9a-f]{64}(\.[a-z0-9]+)?$/, { error: BOARD_FILE_ASSET_KEY_TEXT }), BoardFileAsset),
-}).strict()
-  .refine((file) => Object.keys(file.assets).every((key) => key.includes('.') !== ASSET_ID_KEYED_BOARD_FILE_VERSIONS.has(file.version)), { error: BOARD_FILE_ASSET_KEY_TEXT, path: ['assets'] })
-  .refine((file) => file.version !== BOARD_FILE_VERSION || file.board.id !== undefined, { error: 'a board file names its board by a UUID', path: ['board', 'id'] })
-  .transform((file) => (ASSET_ID_KEYED_BOARD_FILE_VERSIONS.has(file.version) ? { ...file, assets: filenameKeyedAssetsOf(file.board, file.assets) } : file));
-export type BoardFile = z.infer<typeof BoardFile>;
-export type BoardFileAsset = z.infer<typeof BoardFileAsset>;
 
 export const Op = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), element: ElementInput }).strict(),
@@ -437,8 +389,6 @@ export const BoardSummary = z.object({
   queuedBySessionId: z.record(z.string(), z.number().int()),
   link: z.object({ path: BoardLinkPath, state: z.enum(LINK_STATES), text: z.string() }).strict().nullable(),
 }).strict();
-
-export const BoardFileImportReply = z.object({ ok: z.literal(true), board: BoardSummary, note: z.string() }).strict();
 
 export const BoardAttachments = z.record(z.string(), z.string());
 export const BoardSessionAreas = z.object({
@@ -495,10 +445,8 @@ export const WhiteboardAgentRequest = z.discriminatedUnion('sub', [
     link: z.boolean().optional().describe('link a Markdown, CSV, TSV, XLSX or HTML card to the file, so the card follows every change to it live and an operator save of a Markdown, CSV or TSV card writes it'),
     near: Near.optional().describe('place the card beside this box instead of where show would put it'),
   }).strict(),
-  z.object({ sub: z.literal('export'), board: BoardRef }).strict(),
-  z.object({ sub: z.literal('import'), path: z.string().min(1, { error: 'import needs the board file path' }).max(4096) }).strict(),
   z.object({ sub: z.literal('run'), board: BoardRef }).strict(),
-], { error: 'whiteboard takes new, list, connect, disconnect, get, query, put, doc, delete, attach, show, export, import or run' });
+], { error: 'whiteboard takes new, list, connect, disconnect, get, query, put, doc, delete, attach, show or run' });
 
 export const WorthALookPath = z.object({ path: z.string(), reason: z.string() }).strict();
 
@@ -543,7 +491,6 @@ export const WhiteboardAgentReply = z.union([
   z.object({ ok: z.literal(true), board: BoardSummary, outline: BoardOutline, focus: BoardRegion, ...ElementPage, changes: z.array(BoardChange), review: BoardReview.optional(), boardLinkNote: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), version: z.number().int(), ...ElementPage, missingIds: z.array(z.string()) }).strict(),
   z.object({ ok: z.literal(true), board: BoardSummary, note: z.string(), boardLinkNote: z.string().optional() }).strict(),
-  z.object({ ok: z.literal(true), board: BoardSummary, wrote: z.string(), note: z.string(), boardLinkNote: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), boards: z.array(BoardSummary) }).strict(),
   z.object({ ok: z.literal(true), board: Board, changes: z.array(BoardChange), review: BoardReview.optional(), boardLinkNote: z.string().optional() }).strict(),
   z.object({ ok: z.literal(true), version: z.number().int(), warnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings).optional(), boardLinkNote: z.string().optional() }).strict(),

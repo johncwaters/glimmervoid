@@ -556,13 +556,15 @@
 
 .wb-image-viewer-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 8px 12px;
   padding: 8px 8px 8px 16px;
 }
 
 .wb-image-viewer-header > .dialog-title {
-  margin-right: auto;
+  flex: 1 1 160px;
   min-width: 0;
   overflow-wrap: anywhere;
 }

@@ -10,6 +10,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { createBackend } from '../server/backend/backend.ts';
+import { stableLauncherPath } from '../server/runtime-paths.ts';
 import { REFUSAL_REASON } from '../server/core/agent-api-core.ts';
 import { waitFor } from './helpers/wait-for.ts';
 import { mcpCredentialFor } from '../mcp/core/credentials.ts';
@@ -53,7 +54,7 @@ async function boot(): Promise<BootedBackend> {
   const projectDir = path.join(tmpDir, 'project');
   fs.mkdirSync(projectDir);
   const configPath = path.join(tmpDir, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }, { id: DONE_MEANS_OFF_SESSION_ID, name: 'done means off contestant', path: projectDir, raceId: 'race-ab', isDoneMeansOff: true }], customAgents: [{ id: 'stub', label: 'Stub', command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
+  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }, { id: DONE_MEANS_OFF_SESSION_ID, name: 'done means off contestant', path: projectDir, raceId: 'race-ab', isDoneMeansOff: true }], customAgents: [{ id: 'stub', label: 'Stub', command: stableLauncherPath(), args: ['-e', 'setInterval(() => {}, 1000)'] }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
   process.env.GLIMMERVOID_CONFIG = configPath;
   const server = http.createServer();
   const backend = createBackend(server, { staticDir: null });
