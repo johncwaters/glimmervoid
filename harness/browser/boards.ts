@@ -833,9 +833,11 @@ async function verifyKeyboardEditing(open: OpenBoard, boxId: string): Promise<vo
   await page.keyboard.press('Escape');
   await page.keyboard.press('q');
   await page.keyboard.press('s');
-  const lockedOne = await placeBoxWithTool(open, { x: 60, y: 300 }, 'Locked one');
+  const firstBoxRect = await screenRectOf(open, boxId);
+  const belowFirstBoxY = firstBoxRect.y + firstBoxRect.height - viewportBox.y + 60;
+  const lockedOne = await placeBoxWithTool(open, { x: 60, y: belowFirstBoxY }, 'Locked one');
   assert.equal(await activeToolOf(panel), 'note', 'a locked tool stays picked after a placement');
-  const lockedTwo = await placeBoxWithTool(open, { x: 60, y: 420 }, 'Locked two');
+  const lockedTwo = await placeBoxWithTool(open, { x: 60, y: belowFirstBoxY + 120 }, 'Locked two');
   await viewport.focus();
   await page.keyboard.press('q');
   await page.keyboard.press('Escape');
@@ -2324,11 +2326,16 @@ export async function createBoardOverControl(page: Page, boardTitle: string): Pr
   return CreatedReply.parse(await controlReplyOf(page, 'whiteboard-create', { title: boardTitle })).summary.id;
 }
 
+async function waitForBoardBesideSession(center: Locator, boardTitle: string): Promise<void> {
+  await openBoardTitle(center, boardTitle).waitFor({ state: 'attached' });
+  assert.equal(await openBoardTitle(center, boardTitle).isVisible(), false, 'the pane beside a session drops the board title');
+}
+
 export async function showBoardInFocus(page: Page, sessionId: string, boardTitle: string): Promise<Locator> {
   await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
   await page.locator('#focus-pane-board').waitFor({ state: 'visible' });
   const center = page.locator('#focus-center');
-  await openBoardTitle(center, boardTitle).waitFor();
+  await waitForBoardBesideSession(center, boardTitle);
   return center;
 }
 
@@ -2375,10 +2382,6 @@ export async function verifyBoards(page: Page, layout: Layout, sessionId: string
     assert.ok(canvasBounds && titleIslandBounds && viewIslandBounds);
     assert.ok(titleIslandBounds.y + titleIslandBounds.height <= canvasBounds.y, 'the board menu, name and version sit in the Board pane header, above the canvas');
     assert.ok(viewIslandBounds.y + viewIslandBounds.height <= canvasBounds.y, 'Fit, Undo and Redo sit in the Board pane header, above the canvas');
-    const renamedTitle = `${boardTitle} renamed`;
-    await renameOpenBoard(page, panel, boardTitle, renamedTitle, 'Enter');
-    await renameOpenBoard(page, panel, renamedTitle, 'discarded title', 'Escape');
-    await renameOpenBoard(page, panel, renamedTitle, boardTitle, 'Enter');
     await pickToolByKey(open, 's');
     assert.equal(await activeToolOf(panel), 'note', 'S picks the note tool');
     const toolHint = panel.locator('.wb-tool-hint');
@@ -2527,7 +2530,7 @@ export async function verifyBoards(page: Page, layout: Layout, sessionId: string
     await verifyPairedSessionDisconnect(page, panel);
   }
   assert.equal(await panel.getByRole('button', { name: 'Fit', exact: true }).isVisible(), true);
-  assert.equal(await panel.getByRole('button', { name: boardTitle, exact: true }).count(), 1);
+  assert.equal(await openBoardTitle(panel, boardTitle).count(), 1);
   await verifyBoardFileRoundTrip(page, panel, boardTitle);
   if (layout === 'desktop') await verifyMoveOnLargeBoard(page);
   if (layout === 'phone') await verifyPhoneBoardsOpensShownSessionBoard(page, panel, sessionId, boardTitle);
@@ -2568,7 +2571,7 @@ async function verifyBoardFileRoundTrip(page: Page, panel: Locator, boardTitle: 
   await openBoardMenuItem(page, panel, 'Import board');
   await (await chooserOpened).setFiles(savedPath);
   await panel.getByText(`Imported ${download.suggestedFilename()}`).waitFor();
-  assert.equal(await panel.getByRole('button', { name: boardTitle, exact: true }).count(), 1);
+  assert.equal(await openBoardTitle(panel, boardTitle).count(), 1);
   assert.equal(await panel.getByRole('button', { name: `${boardTitle} (2)`, exact: true }).count(), 0);
 }
 
@@ -2581,11 +2584,38 @@ async function verifyPairedSessionDisconnect(page: Page, panel: Locator): Promis
   await sessionIsland.getByText('is not connected to this board').waitFor();
 }
 
+async function verifyTitleRenameOnLoneBoard(page: Page, boardTitle: string): Promise<void> {
+  const panel = page.locator('#focus-center');
+  await page.locator('.focus-rail .session-row[data-board-id]', { hasText: boardTitle }).click();
+  await openBoardTitle(panel, boardTitle).waitFor();
+  const renamedTitle = `${boardTitle} renamed`;
+  await renameOpenBoard(page, panel, boardTitle, renamedTitle, 'Enter');
+  await renameOpenBoard(page, panel, renamedTitle, 'discarded title', 'Escape');
+  await renameOpenBoard(page, panel, renamedTitle, boardTitle, 'Enter');
+}
+
+async function dragBoardToHalfWidth(page: Page): Promise<void> {
+  const center = await page.locator('#focus-center').boundingBox();
+  const divider = await page.locator('.pane-divider[aria-orientation="vertical"]').boundingBox();
+  assert.ok(center && divider);
+  await page.mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(center.x + center.width / 2, divider.y + divider.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await pollFor('the board takes half the center', BOARD_TIMEOUT_MS, async () => {
+    const pane = await page.locator('#focus-pane-board').boundingBox();
+    return pane && Math.abs(pane.width - center.width / 2) < 20 ? true : null;
+  });
+}
+
 async function openDesktopBoard(page: Page, sessionId: string, boardTitle: string): Promise<OpenBoard> {
   assert.equal(await page.locator('#tab-boards').isVisible(), false, 'Boards has no desktop header tab; boards live in Focus');
   const boardId = await createBoardOverControl(page, boardTitle);
+  await verifyTitleRenameOnLoneBoard(page, boardTitle);
   await controlReplyOf(page, 'whiteboard-connect', { boardId, sessionId });
-  return { page, panel: await showBoardInFocus(page, sessionId, boardTitle), boardId };
+  const panel = await showBoardInFocus(page, sessionId, boardTitle);
+  await dragBoardToHalfWidth(page);
+  return { page, panel, boardId };
 }
 
 async function verifyTagsFollow(header: Locator, leadingLabel: Locator, message: string): Promise<void> {
@@ -2643,7 +2673,6 @@ export async function verifyBoardPane(page: Page, sessionId: string, projectDire
   await splitBoardHalf.click();
   const panel = page.locator('#focus-center');
   const open: OpenBoard = { page, panel, boardId };
-  await openBoardTitle(panel, boardTitle).waitFor();
   await verifyBoardToolsInBoardPane(panel, boardTitle);
   const canvasBox = await panel.locator('.wb-canvas').boundingBox();
   const cardBox = await card.boundingBox();
@@ -2825,7 +2854,7 @@ export async function verifyRailDrag(page: Page, sessionId: string, projectDirec
 async function focusSessionOnBoard(page: Page, sessionId: string, boardTitle: string): Promise<void> {
   await page.locator(`.focus-rail .session-row[data-id="${sessionId}"] .session-row-glyph`).first().click();
   await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor();
-  await openBoardTitle(page.locator('#focus-center'), boardTitle).waitFor();
+  await waitForBoardBesideSession(page.locator('#focus-center'), boardTitle);
 }
 
 async function verifyBoardOpenBesideBothSessions(page: Page, shared: { firstSessionId: string; secondSessionId: string; boardId: string; boardTitle: string }): Promise<void> {
@@ -2908,7 +2937,7 @@ async function verifyBoardRowsInRail(page: Page, panel: Locator, sessionId: stri
   assert.equal(await page.locator('.focus-rail .session-row[data-board-id].focused').count(), 0, 'picking a session leaves the board row');
   await laterRow.dragTo(sessionRow);
   await waitForSplitBoardTitle(page, sessionId, laterTitle);
-  await openBoardTitle(panel, laterTitle).waitFor();
+  await waitForBoardBesideSession(panel, laterTitle);
   assert.equal(await page.locator('.pane-layout .pane-group[data-pane="board"]').count(), 1, 'dropping a board row on a session splits it');
   await page.locator('.pane-group[data-pane="board"] > .pane-header').dragTo(sessionRow);
   await waitForSplitBoardTitle(page, sessionId, null);
@@ -2930,11 +2959,11 @@ async function verifyBoardSplitFollowsPicks(page: Page, panel: Locator, sessionI
   await waitForSplitBoardTitle(page, sessionId, null);
   await applyHarnessAgentChange(page, sessionId, secondBoardId);
   await page.keyboard.press(SHOW_BOARD_CHANGE_KEY);
-  await openBoardTitle(panel, secondTitle).waitFor();
+  await waitForBoardBesideSession(panel, secondTitle);
   await waitForSplitBoardTitle(page, sessionId, secondTitle);
   await page.waitForFunction((id) => document.querySelector(`.focus-rail .session-row[data-id="${id}"]`)?.getAttribute('data-active-pane') === 'board', sessionId);
   await page.locator('.focus-rail .session-row[data-board-id]', { hasText: unrelatedTitle }).dragTo(page.locator(`.focus-rail .session-row[data-id="${sessionId}"]`).first());
-  await openBoardTitle(panel, unrelatedTitle).waitFor();
+  await waitForBoardBesideSession(panel, unrelatedTitle);
   await waitForSplitBoardTitle(page, sessionId, unrelatedTitle);
   const laterTitle = `Later plan ${sessionId.slice(0, 8)}`;
   await createBoardOverControl(page, laterTitle);
@@ -3027,7 +3056,7 @@ async function verifyRailArrowsReachBoardRows(page: Page, boardTitle: string): P
 }
 
 async function verifyBoardToolsInBoardPane(panel: Locator, boardTitle: string): Promise<void> {
-  await openBoardTitle(panel, boardTitle).waitFor();
+  await waitForBoardBesideSession(panel, boardTitle);
   const boardPane = panel.locator('#focus-pane-board');
   assert.equal(await panel.locator('.pane-strip .wb-top-left').count(), 0, 'the board title bar carries no board tools');
   assert.equal(await boardPane.locator('.wb-presence .wb-presence-pill').count(), 0, 'the board names no pill for the only connected session, the one centered beside it');
@@ -3246,12 +3275,14 @@ async function verifyMoveOnLargeBoard(page: Page): Promise<void> {
   await page.mouse.move(grabAt.x, grabAt.y);
   await page.mouse.down();
   const sceneBuildsAtGrab = await sceneBuildsOf(panel);
+  await page.keyboard.down('Control');
   await page.mouse.move(grabAt.x + largeDragOffset.x, grabAt.y + largeDragOffset.y, { steps: 20 });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const drag = await stopFrameRecorder(page);
   assert.equal(await sceneBuildsOf(panel), sceneBuildsAtGrab, 'dragging on a 1,000-element board never rebuilds the board scene');
   const versionBeforeDrop = before.version;
   await page.mouse.up();
+  await page.keyboard.up('Control');
   const camera = await cameraOf(open);
   const droppedDeltaX = Math.round(largeDragOffset.x / camera.scale);
   const droppedDeltaY = Math.round(largeDragOffset.y / camera.scale);
