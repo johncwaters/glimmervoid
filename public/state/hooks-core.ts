@@ -85,8 +85,8 @@ export function applyHooksServerMessage(
   message: ServerMessage,
   helpers: CollectionHelpers<HooksCollectionState>,
 ): void {
+  if (message.type === 'snapshot' || message.type === 'hooks-updated') draft.isReportStale = true;
   if (message.type === 'hooks-updated') {
-    draft.isReportStale = true;
     if (draft.updatedCount === message.count) return;
     draft.updatedCount = message.count;
     draft.serverRevision += 1;

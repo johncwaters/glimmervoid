@@ -215,21 +215,44 @@ async function draftReplacementProblem(page: Page, row: Locator): Promise<string
   return null;
 }
 
-async function leaveAndReturn(page: Page): Promise<void> {
+async function leaveAndReturn(page: Page, whileAway: () => Promise<void> = async () => {}): Promise<void> {
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
   if (isPhone) {
     await page.locator('button.phone-nav-item').first().click();
     await page.locator('.hooks-panel').waitFor({ state: 'hidden', timeout: 5000 });
+    await whileAway();
     await page.locator(PHONE_MORE_SELECTOR).first().click();
     await page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
   }
   if (!isPhone) {
     await page.locator(DESKTOP_SETTINGS_TAB_SELECTOR, { hasText: /^Packs$/ }).first().click();
     await page.locator('.hooks-panel').waitFor({ state: 'hidden', timeout: 5000 });
+    await whileAway();
     await page.locator(DESKTOP_SETTINGS_TAB_SELECTOR, { hasText: /^Settings$/ }).first().click();
   }
   await page.locator('.hooks-panel').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForTimeout(300);
+}
+
+async function reconnect(page: Page): Promise<void> {
+  const reopenedSocket = page.waitForEvent('websocket', { predicate: (socket) => new URL(socket.url()).pathname.endsWith('/control'), timeout: 10000 });
+  await page.evaluate(`import('/control-ws.ts').then((control) => control.replaceControlSocket())`);
+  await (await reopenedSocket).waitForEvent('framereceived', { predicate: ({ payload }) => String(payload).includes('"type":"snapshot"'), timeout: 10000 });
+}
+
+async function reconnectProblem(page: Page, suffix: string): Promise<string | null> {
+  const outdatedRow = page.locator(`article.hooks-row[aria-label="Planted outdated ${suffix}"]`);
+  await page.evaluate(`import('/state/collections/hooks.ts').then((hooks) => {
+    const { report } = hooks.hooksSnapshot();
+    const outdatedHook = { id: 'outdated-${suffix}', name: 'Planted outdated ${suffix}', event: 'Stop', type: 'command', command: 'echo outdated', enabled: true };
+    hooks.applyHooksReport({ ...report, type: 'hooks-report', hooks: [...report.hooks, outdatedHook], requestId: undefined });
+  })`);
+  await outdatedRow.waitFor({ state: 'visible', timeout: 5000 });
+  await leaveAndReturn(page);
+  if (await outdatedRow.count() !== 1) return 'a view switch with no reconnect asks for the hooks again';
+  await leaveAndReturn(page, () => reconnect(page));
+  const isRefreshed = await outdatedRow.waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false);
+  return isRefreshed ? null : 'the hooks page keeps an outdated hook after a reconnect';
 }
 
 async function editorProblem(page: Page, suffix: string): Promise<string | null> {
@@ -390,6 +413,9 @@ export async function verifyHooks(page: Page): Promise<HooksCheckResult> {
     if (remainingCount !== 0) {
       return { ok: false, detail: `deleted hook "${editedName}" reappeared after reload` };
     }
+
+    const outdatedProblem = await reconnectProblem(page, suffix);
+    if (outdatedProblem) return { ok: false, detail: outdatedProblem };
 
     return {
       ok: true,

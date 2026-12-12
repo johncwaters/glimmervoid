@@ -472,7 +472,7 @@ export const COLLECTION_OF = {
   'session-worktree-ready': 'sessions',
   'session-worktree-warning': 'sessions',
   'settings-updated': 'settings',
-  'snapshot': ['sessions', 'session-wakes'],
+  'snapshot': ['hooks', 'sessions', 'session-wakes'],
   'team-review-status': 'team-review',
   'update-progress': 'update',
   'update-status': 'update',
