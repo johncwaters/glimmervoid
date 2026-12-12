@@ -303,7 +303,8 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await phoneView.waitFor({ timeout: PANE_TIMEOUT_MS });
   await page.locator(`${PHONE_DISPLAY} [data-action="close-session-display"]`).click();
   await phoneView.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
-  await openPhoneTerminal();
+  await page.screenshot({ path: `${shotPrefix}--empty.png` });
+  await page.locator(`${PHONE_DISPLAY} [data-action="open-session"]`).click();
   await sendPhoneCommand('display-link');
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
   await showLinkedDisplay(page, '.phone-card-slot', sessionId, `${shotPrefix}--display-link.png`);

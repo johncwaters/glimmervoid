@@ -208,10 +208,18 @@ html[data-arrow-pad] .phone-key-arrow { display: none; }
 .phone-panel > :not(.settings-view) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
 .phone-panel > .phone-display-view { display: flex; flex-direction: column; overflow: hidden; }
-.phone-display-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--border-dim); background: var(--bg-header); }
+.phone-display-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: max(6px, env(safe-area-inset-top)) 8px 6px 14px; border-bottom: 1px solid var(--border-dim); background: var(--bg-header); }
 .phone-display-session { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--type-meta); text-overflow: ellipsis; white-space: nowrap; }
 .phone-display-body { position: relative; }
-.phone-display-empty { flex: 1 1 auto; display: grid; place-items: center; padding: 16px; }
+.phone-display-trail[data-empty] { visibility: hidden; }
+.phone-display-empty { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; padding: 16px; }
+.phone-display-empty > .ui-empty-state { margin: 0; }
+.phone-display-empty .ui-empty-state-actions { margin-top: 16px; }
+.phone-display-outline { flex: none; width: 200px; height: 136px; fill: none; stroke: var(--border-hover); stroke-width: 1.5; }
+@media (max-height: 420px) { .phone-display-outline { display: none; } }
+.phone-display-outline-frame { stroke: var(--accent-dim); stroke-width: 2; }
+.phone-display-outline-title { stroke-width: 4; }
+.phone-display-outline-bars { stroke: var(--border); stroke-width: 12; }
 .phone-display-view > [hidden] { display: none; }
 
 .phone-settings > .settings-view { flex: 1 1 auto; min-height: 0; }
