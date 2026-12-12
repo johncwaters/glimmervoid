@@ -25,12 +25,15 @@ export interface PackPageActions {
   dismiss: () => void;
   openPanel: () => void;
   remove: () => void;
+  chooseTheme: (themeId: string) => void;
+  launch: (launcherId: string) => void;
 }
 
 export interface PackPageProps {
   view: Accessor<PackPageView | null>;
   isWaiting: Accessor<boolean>;
   status: Accessor<{ tone: 'busy' | 'error' | null; text: string }>;
+  shownThemeId: Accessor<string | null>;
   requestSettings: SettingsRequest;
   actions: PackPageActions;
 }
@@ -56,49 +59,55 @@ export function PackPage(props: PackPageProps): JSX.Element {
                 </div>
                 <p class="pack-page-meta">{view().metaText}</p>
                 <Show when={view().description}>{(description) => <p class="pack-page-description">{description()}</p>}</Show>
-                <Show when={view().readState !== 'reading' || view().step !== 'install'} fallback={<p class="pack-page-note">{READING_PACK_TEXT}</p>}>
+                <Show when={view().readState !== 'reading' || view().step !== 'install'}>
                   <For each={view().problems} keyed={false}>{(problem) => <p class="pack-page-problem">{problem()}</p>}</For>
                   <Show when={view().step === 'install' || view().step === 'approve'}>
-                    <Show when={view().grantSummary}>{(summary) => <p class="pack-page-note">{summary()}</p>}</Show>
                     <For each={view().warnings} keyed={false}>{(warning) => <p class="pack-page-problem">{warning()}</p>}</For>
                   </Show>
+                </Show>
+                <div class="pack-page-act">
                   <div class="pack-page-actions">
-                    <Show when={view().step === 'install'}>
-                      <Button variant="primary" label="Install" action="pack-install" disabled={view().fingerprint === null || isBusy()} onClick={() => props.actions.install()} />
-                    </Show>
-                    <Show when={view().step === 'approve'}>
-                      <Button variant="primary" label="Approve" action="pack-approve" disabled={view().readState !== 'read' || view().fingerprint === null || isBusy()} onClick={() => props.actions.approve()} />
-                      <Button variant="quiet" label="Dismiss" action="pack-dismiss" disabled={isBusy()} onClick={() => props.actions.dismiss()} />
-                    </Show>
-                    <Show when={view().step === 'use' && view().hasPanel}>
-                      <Button variant="primary" label="Open panel" action="pack-open-panel" onClick={() => props.actions.openPanel()} />
+                    <Show when={view().readState !== 'reading' || view().step !== 'install'} fallback={<p class="pack-page-note">{READING_PACK_TEXT}</p>}>
+                      <Show when={view().step === 'install'}>
+                        <Button variant="primary" label="Install" action="pack-install" disabled={view().readState !== 'read' || view().fingerprint === null || isBusy()} onClick={() => props.actions.install()} />
+                      </Show>
+                      <Show when={view().step === 'approve'}>
+                        <Button variant="primary" label="Approve" action="pack-approve" disabled={view().readState !== 'read' || view().fingerprint === null || isBusy()} onClick={() => props.actions.approve()} />
+                        <Button variant="quiet" label="Dismiss" action="pack-dismiss" disabled={isBusy()} onClick={() => props.actions.dismiss()} />
+                      </Show>
+                      <Show when={view().step === 'use' && view().hasPanel}>
+                        <Button variant="primary" label="Open panel" action="pack-open-panel" onClick={() => props.actions.openPanel()} />
+                      </Show>
                     </Show>
                   </div>
-                </Show>
-                <Show when={view().step === 'approve'}>
+                  <div class="pack-page-status">
+                    <ActionStatusLine class="pack-page-status-text" tone={props.status().tone} text={props.status().text} />
+                    <Show when={view().readState === 'failed'}>
+                      <Button variant="secondary" size="small" label="Read files" action="pack-read-files" onClick={() => props.actions.readAgain()} />
+                    </Show>
+                  </div>
+                </div>
+                <Show when={view().readState !== 'reading' && (view().step === 'install' || view().step === 'approve')}>
+                  <Show when={view().grantSummary}>{(summary) => <p class="pack-page-note">{summary()}</p>}</Show>
                   <p class="pack-page-trust">{PACK_TRUST_LINE}</p>
                 </Show>
-                <div class="pack-page-status">
-                  <ActionStatusLine class="pack-page-status-text" tone={props.status().tone} text={props.status().text} />
-                  <Show when={view().readState === 'failed'}>
-                    <Button variant="secondary" size="small" label="Read files" action="pack-read-files" onClick={() => props.actions.readAgain()} />
-                  </Show>
-                </div>
               </div>
             </header>
             <Show when={view().setup}>
-              {(setup) => <PackSetup setup={setup()} requestSettings={props.requestSettings} />}
+              {(setup) => <PackSetup setup={setup()} shownThemeId={props.shownThemeId()} isBusy={isBusy()} requestSettings={props.requestSettings} onTheme={props.actions.chooseTheme} onLaunch={props.actions.launch} />}
             </Show>
-            <Show when={view().readState !== 'reading'}>
+            <Show keyed when={view().readState !== 'reading' && view().step}>
               <div class="pack-page-body" data-has-readme={view().readme === null ? undefined : ''}>
                 <div class="pack-page-side">
-                  <section aria-label="What it can do">
-                    <h2 class="pack-page-section-title">What it can do</h2>
-                    <PackGrants sections={view().grantSections} />
-                    <Show when={view().step === 'use'}>
-                      <For each={view().warnings} keyed={false}>{(warning) => <p class="pack-page-problem">{warning()}</p>}</For>
-                    </Show>
-                  </section>
+                  <Show when={view().grantSections.length > 0}>
+                    <section aria-label="What it can do">
+                      <h2 class="pack-page-section-title">What it can do</h2>
+                      <PackGrants sections={view().grantSections} />
+                      <Show when={view().step === 'use'}>
+                        <For each={view().warnings} keyed={false}>{(warning) => <p class="pack-page-problem">{warning()}</p>}</For>
+                      </Show>
+                    </section>
+                  </Show>
                   <section aria-label="Details">
                     <h2 class="pack-page-section-title">Details</h2>
                     <dl class="pack-page-facts">

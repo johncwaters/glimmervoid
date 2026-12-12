@@ -8,7 +8,7 @@ A pack can run commands on the operator's machine, start agent sessions, and put
 
 No tool action, CLI command or panel can approve a pack. An agent installs a pack and calls `request-approval`, which only points the operator at the Packs tab, because an agent that could approve its own pack could grant itself anything a pack grants.
 
-The approval screen shows what each section grants before the operator decides: every launcher prompt word for word, the agent context file, the panel `reads` and `acts`, whether sessions skip permission prompts, and the MCP servers and status URLs. Grants are declared up front so the operator judges what the pack can do, not what its code happens to do today.
+The pack's page in the Packs tab shows what each section grants before the operator decides: every launcher prompt word for word, the agent context file, the panel `reads` and `acts`, whether sessions skip permission prompts, and the MCP servers and status URLs. Install on that page approves in the same tap, because the operator has just read the same facts: it sends the fingerprint the page showed, so a source that changed meanwhile installs unapproved and the page asks again. Grants are declared up front so the operator judges what the pack can do, not what its code happens to do today.
 
 ## The trust boundary
 
@@ -32,4 +32,4 @@ A pack asks for its values in `settings` instead of `requires.env`, because the 
 
 ## Pack sources
 
-`glimmervoid packs add <https URL>` clones a team repository of packs with git hooks and symlinks off and only https allowed, so cloning runs no code from the repository. Every pack in it stays off until the operator enables it, which installs it unapproved. `update` pulls and reinstalls the enabled packs; a changed file means a new fingerprint and a new approval. A source never replaces a copy someone else installed since, so a hand-edited pack is not overwritten behind the operator's back.
+`glimmervoid packs add <https URL>` clones a team repository of packs with git hooks and symlinks off and only https allowed, so cloning runs no code from the repository. Every pack in it stays off until the operator installs it from its page. `update` pulls and reinstalls the enabled packs; a changed file means a new fingerprint and a new approval. A source never replaces a copy someone else installed since, so a hand-edited pack is not overwritten behind the operator's back.

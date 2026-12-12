@@ -490,6 +490,25 @@ async function verifyPageReturnsToItsCard(page: Page): Promise<PacksCheckResult>
   return { ok: true, detail: `${layout} back returned from the ${packName} page to its card at the same scroll place` };
 }
 
+async function verifyInstallOffersTheNextStep(page: Page): Promise<PacksCheckResult> {
+  const packName = 'night-shift';
+  const pageAction = (action: string) => page.locator(`.pack-page [data-action="${action}"]`);
+  const themeBefore = await page.evaluate(() => document.documentElement.dataset.theme ?? null);
+  await page.locator(`.packs-card[data-pack-name="${packName}"]`).click();
+  await pageAction('pack-install').click({ timeout: 10_000 });
+  const themeTile = pageAction('pack-theme').first();
+  await themeTile.waitFor({ state: 'visible', timeout: 10_000 });
+  if (await pageAction('pack-approve').count() > 0) return { ok: false, detail: `${packName} still asks for approval after Install` };
+  await themeTile.click();
+  const themeAfter = await page.evaluate(() => document.documentElement.dataset.theme ?? null);
+  const isMarked = await themeTile.getAttribute('aria-pressed');
+  if (themeAfter === themeBefore || isMarked !== 'true') return { ok: false, detail: `picking a ${packName} theme left the dashboard on ${themeAfter}` };
+  await pageAction('pack-remove').click();
+  await pageAction('pack-install').waitFor({ state: 'visible', timeout: 10_000 });
+  await pageAction('back-to-packs').click();
+  return { ok: true, detail: `Install turned ${packName} on in one tap and its theme tile changed the dashboard` };
+}
+
 async function verifyPhoneLinkOpensPackPage(page: Page): Promise<PacksCheckResult> {
   const layout = await page.evaluate(() => document.documentElement.dataset.layout ?? 'desktop');
   if (layout !== 'phone') return { ok: true, detail: 'pack link check runs on the phone' };
@@ -508,13 +527,15 @@ export async function verifyPacks(page: Page): Promise<PacksCheckResult> {
   if (!flowCheck.ok) return flowCheck;
   const returnCheck = await verifyPageReturnsToItsCard(page);
   if (!returnCheck.ok) return returnCheck;
+  const installCheck = await verifyInstallOffersTheNextStep(page);
+  if (!installCheck.ok) return installCheck;
   const detailCheck = await verifyDetailKeepsInputAcrossPacksChange(page);
   if (!detailCheck.ok) return detailCheck;
   const catalogCheck = await verifyCatalogKeepsInputAcrossPacksChange(page);
   if (!catalogCheck.ok) return catalogCheck;
   const panelCheck = await verifyPanelNoticeKeepsFrame(page);
   if (!panelCheck.ok) return panelCheck;
-  return { ok: true, detail: `${linkCheck.detail}; ${flowCheck.detail}; ${returnCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}; ${panelCheck.detail}` };
+  return { ok: true, detail: `${linkCheck.detail}; ${flowCheck.detail}; ${returnCheck.detail}; ${installCheck.detail}; ${detailCheck.detail}; ${catalogCheck.detail}; ${panelCheck.detail}` };
 }
 
 async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
@@ -694,6 +715,11 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         const approveButton = document.querySelector<HTMLButtonElement>(approveButtonSelector);
         if (!approveButton) return { ok: false, detail: 'Approve button missing on the probe-pending-pack page' };
 
+        const isErrorOnPageOnly = () => {
+          const pageError = document.querySelector('.pack-page-status-text')?.textContent ?? '';
+          return pageError.trim() !== '' && document.getElementById('header-error-notice')?.hidden !== false;
+        };
+
         let sawOptimisticApproved = false;
         const approveObserver = new MutationObserver(() => {
           if (findInstalledCardByName('probe-pending-pack')?.dataset.packState === 'approved') {
@@ -711,11 +737,10 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         const approveRollbackError = await waitForCondition(
           () => {
             const card = findInstalledCardByName('probe-pending-pack');
-            const notice = document.getElementById('header-error-notice');
-            return card?.dataset.packState === 'pending' && Boolean(notice && !notice.hidden);
+            return card?.dataset.packState === 'pending' && isErrorOnPageOnly();
           },
           5000,
-          'pack-approve rollback to pending with visible header notice',
+          'pack-approve rollback to pending with the error on the page and no header notice over it',
         );
         approveObserver.disconnect();
         if (!sawOptimisticApproved) {
@@ -724,7 +749,6 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         if (approveRollbackError) return { ok: false, detail: approveRollbackError };
 
         document.querySelector<HTMLElement>('.pack-page [data-action="back-to-packs"]')?.click();
-        actionStatusMod.clearHeaderError('Approve pack');
 
         const removeButtonSelector = '.pack-page button[data-action="pack-remove"]';
         findInstalledCardByName('probe-source-pack')?.click();
@@ -753,11 +777,10 @@ async function verifyPackFlows(page: Page): Promise<PacksCheckResult> {
         const removeRollbackError = await waitForCondition(
           () => {
             const card = findInstalledCardByName('probe-source-pack');
-            const notice = document.getElementById('header-error-notice');
-            return card !== null && Boolean(notice && !notice.hidden);
+            return card !== null && isErrorOnPageOnly();
           },
           5000,
-          'pack-source-enable(false) rollback restoring probe-source-pack with visible header notice',
+          'pack-source-enable(false) rollback restoring probe-source-pack with the error on the page and no header notice over it',
         );
         removeObserver.disconnect();
         if (!sawOptimisticRemoved) {

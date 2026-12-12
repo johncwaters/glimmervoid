@@ -1,6 +1,6 @@
-import type { PackRow, PackSourceRow, PacksStatus } from '#shared/contracts/control/pack-messages.ts';
+import type { PackRow, PackSourceRow, PacksStatus, PackThemeSwatch } from '#shared/contracts/control/pack-messages.ts';
 import { packVaultName } from '#shared/contracts/secrets.ts';
-import { packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
+import { capitalized, launcherDetail, packGrantSections, packKindLabels, packWarnings } from '#shared/pack-approval.ts';
 import type { PackGrantSection } from '#shared/pack-approval.ts';
 import type { PackPageTarget } from './pack-page-store.ts';
 import { packCoverOf } from './pack-cover-core.ts';
@@ -10,11 +10,15 @@ export type PackChip = { text: string; tone: 'failed' | 'warning' | 'accent' };
 
 export type PackDetails = { row: PackRow | null; readme: string | null; error: string | null };
 type PackFact = { label: string; text: string };
+type PackThemeChoice = { themeId: string; label: string; swatch: PackThemeSwatch };
+type PackLauncherChoice = { launcherId: string; label: string; detail: string; disabledReason: string | null };
 type PackRemoval = { kind: 'source'; slug: string } | { kind: 'folder'; dir: string };
 
 export interface PackSetupView {
   settingsRow: PackRow | null;
   settingsKey: string | null;
+  themes: readonly PackThemeChoice[];
+  launchers: readonly PackLauncherChoice[];
   sessionsNote: string | null;
 }
 
@@ -46,6 +50,9 @@ type PackOffer = { source: PackSourceRow; pack: SourcePack };
 
 export const PACK_TRUST_LINE = 'This approves exactly the files listed here. Any change to them asks again.';
 const META_SEPARATOR = ' . ';
+const CHANGED_FILES_TEXT = 'The files changed, so this pack is still off. Check them again, then approve.';
+const EARLIER_FILES_TEXT = 'The source went back to files you approved before, so those are on. Check them here.';
+const NEW_WARNING_TEXT = 'This pack is still off: it has a warning it did not have before. Read it, then approve.';
 const SESSIONS_NOTE = 'New sessions pick this pack up. Sessions already running keep what they started with.';
 const GRANT_SUMMARY_BY_TITLE: Readonly<Record<string, string>> = {
   'Runs on this machine': 'runs commands on this machine',
@@ -103,14 +110,25 @@ function readStateOf(details: PackDetails | null): PackPageView['readState'] {
   return details.error === null ? 'read' : 'failed';
 }
 
-function setupOf(row: PackRow): PackSetupView | null {
+function launcherChoicesOf(row: PackRow, status: PacksStatus): PackLauncherChoice[] {
+  return status.launchers.filter((startable) => startable.pack === row.name).flatMap((startable) => {
+    const launcher = row.launchers.find((candidate) => candidate.id === startable.id);
+    return launcher ? [{ launcherId: launcher.id, label: launcher.label, detail: capitalized(launcherDetail(launcher)), disabledReason: startable.disabledReason === null ? null : capitalized(startable.disabledReason) }] : [];
+  });
+}
+
+function setupOf(row: PackRow, status: PacksStatus): PackSetupView | null {
+  const isInUse = row.missingRequires.length === 0;
   const reachesSessions = row.agent !== null || row.mcpServers.length > 0 || row.hooks.length > 0;
   const setup: PackSetupView = {
     settingsRow: row.settings.length === 0 ? null : row,
     settingsKey: row.settings.length === 0 ? null : `fingerprint ${row.fingerprint ?? 'none'}`,
-    sessionsNote: row.missingRequires.length === 0 && reachesSessions ? SESSIONS_NOTE : null,
+    themes: isInUse ? row.themes.map((theme) => ({ themeId: `${row.name}/${theme.id}`, label: theme.label, swatch: theme.swatch })) : [],
+    launchers: launcherChoicesOf(row, status),
+    sessionsNote: isInUse && reachesSessions ? SESSIONS_NOTE : null,
   };
-  return setup.settingsKey === null && setup.sessionsNote === null ? null : setup;
+  const hasSetup = setup.settingsKey !== null || setup.themes.length > 0 || setup.launchers.length > 0 || setup.sessionsNote !== null;
+  return hasSetup ? setup : null;
 }
 
 function factsOf(row: PackRow | null, offer: PackOffer | null): PackFact[] {
@@ -129,6 +147,13 @@ function factsOf(row: PackRow | null, offer: PackOffer | null): PackFact[] {
 function removalOf(installedRow: PackRow | null, offer: PackOffer | null): PackRemoval | null {
   if (offer?.pack.isEnabled) return { kind: 'source', slug: offer.source.slug };
   return installedRow?.isPlacedByHand ? { kind: 'folder', dir: installedRow.dir } : null;
+}
+
+export function installHoldReason(installedRow: PackRow, shown: Pick<PackPageView, 'fingerprint' | 'warnings'>): string | null {
+  if (installedRow.state === 'invalid' || installedRow.errors.length > 0) return installedRow.errors[0] ?? 'This pack could not be read after it was installed.';
+  if (installedRow.fingerprint !== shown.fingerprint) return installedRow.state === 'approved' ? EARLIER_FILES_TEXT : CHANGED_FILES_TEXT;
+  if (installedRow.state === 'approved') return null;
+  return packWarnings(installedRow).every((warning) => shown.warnings.includes(warning)) ? null : NEW_WARNING_TEXT;
 }
 
 export function packPageViewOf(status: PacksStatus, target: PackPageTarget, details: PackDetails | null, glyphPathOf: (kinds: readonly string[]) => string): PackPageView | null {
@@ -162,7 +187,7 @@ export function packPageViewOf(status: PacksStatus, target: PackPageTarget, deta
     readState: readStateOf(details),
     grantSummary: grantSummaryOf(grantSections),
     hasPanel: status.panels.some((panel) => panel.pack === target.packName),
-    setup: installedRow !== null && step === 'use' ? setupOf(installedRow) : null,
+    setup: installedRow !== null && step === 'use' ? setupOf(installedRow, status) : null,
     grantSections,
     facts: factsOf(row, offer),
     files: row?.files ?? [],

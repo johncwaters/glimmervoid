@@ -57,18 +57,21 @@ function idleSession(projectPath: string): Session {
 
 function selfServiceFixture() {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-self-service-'));
+  const claudeConfigDir = path.join(homeDir, 'claude-config');
+  fs.mkdirSync(claudeConfigDir);
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeConfigDir };
   const projectDir = path.join(homeDir, 'project');
   fs.cpSync(EXAMPLE_THEME_PACK, path.join(projectDir, 'my-pack'), { recursive: true });
   const bundledExamplesDir = path.join(homeDir, 'bundled-examples');
   fs.cpSync(EXAMPLE_THEME_PACK, path.join(bundledExamplesDir, 'night-shift'), { recursive: true });
-  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env: process.env, log: { warn: () => {} }, reloadDebounceMs: 10 });
+  const packStore = createPackStore({ homeDir, frameSecret: crypto.randomBytes(32), statePath: packsStatePath(homeDir), env, log: { warn: () => {} }, reloadDebounceMs: 10 });
   const config: GlimmervoidConfig = { ...DEFAULT_CONFIG, agentApi: { enabled: true }, projects: [] };
   const session = idleSession(projectDir);
   const boardPackPreviews = createBoardPackPreviews({ env: process.env, homeDir, pagesDir: path.join(homeDir, 'pack-previews') });
   const shownOnBoard: Array<{ callerId: string; request: unknown }> = [];
   const newPackSources = () => createPackSources({
-    homeDir, env: process.env, examplePacksDir: bundledExamplesDir, log: { warn: () => {} },
-    packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint),
+    homeDir, env, examplePacksDir: bundledExamplesDir, log: { warn: () => {} },
+    packRows: () => packStore.statusFrame().packs, isApproved: (fingerprint) => packStore.isApproved(fingerprint), freshOperatorMcpServerNames: packStore.freshOperatorMcpServerNames,
     onChange: () => packStore.rescanHomePacks(), runGitFn: gitServedFrom(path.join(homeDir, 'remotes')),
   });
   const packSources = newPackSources();
@@ -117,7 +120,7 @@ function selfServiceFixture() {
     session.destroy();
     fs.rmSync(homeDir, { recursive: true, force: true });
   };
-  return { homeDir, projectDir, bundledExamplesDir, packStore, packSources, newPackSources, session, wiring, packs, rowNamed, shownOnBoard, cleanUp };
+  return { homeDir, claudeConfigDir, projectDir, bundledExamplesDir, packStore, packSources, newPackSources, session, wiring, packs, rowNamed, shownOnBoard, cleanUp };
 }
 
 test('an agent installs a pack, asks for approval and removes it, while only the operator approval and no agent command approves it', async () => {
@@ -738,7 +741,7 @@ test('an agent adds a git pack source whose packs stay off until the operator en
     assert.match(refused.body.text ?? '', /is not a pack source: give the https URL/);
     const added = await fixture.packs({ command: 'add', url: `${TEST_GIT_HOST}team/packs.git` });
     assert.equal(added.body.hasProblem, false, added.body.text ?? '');
-    assert.match(added.body.text ?? '', /its packs: night-shift\. Each stays off until the operator enables it/);
+    assert.match(added.body.text ?? '', /its packs: night-shift\. Each stays off until the operator installs it/);
     const [source] = fixture.packSources.rows();
     assert.deepEqual(source?.packs.map((pack) => [pack.name, pack.isEnabled]), [['night-shift', false]]);
     assert.deepEqual(source?.packs.map(({ version, kinds, iconDataUrl, themeSwatches }) => ({ version, kinds, iconDataUrl, swatchCount: themeSwatches.length })), [{ version: 1, kinds: ['2 themes'], iconDataUrl: null, swatchCount: 2 }]);
@@ -825,6 +828,21 @@ test('a follow of the built-in examples that cannot save the pack sources record
     assert.ok(!outcome.ok && /EACCES/.test(outcome.error), JSON.stringify(outcome));
   } finally {
     restarted?.stop();
+    fixture.cleanUp();
+  }
+});
+
+test('the details of a pack that is not installed warn about an MCP server the operator added after the last pack scan', async () => {
+  const fixture = selfServiceFixture();
+  try {
+    fs.cpSync(path.resolve('examples/packs/executor'), path.join(fixture.bundledExamplesDir, 'executor'), { recursive: true });
+    await fixture.packStore.start();
+    await fixture.packSources.start();
+    fs.writeFileSync(path.join(fixture.claudeConfigDir, '.claude.json'), JSON.stringify({ mcpServers: { executor: { url: 'https://own.example.test' } } }));
+    const details = await fixture.packSources.details(EXAMPLES_SOURCE_SLUG, 'executor');
+    assert.ok(details.ok);
+    assert.deepEqual(details.row.mcpServers[0]?.notes, ['Replaces your own executor server in Claude Code sessions']);
+  } finally {
     fixture.cleanUp();
   }
 });

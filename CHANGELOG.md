@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Updates on Windows install from the dashboard.** A standalone Windows install can now download an update and finish it with Restart, as on macOS and Linux. Before, it asked you to run the installer again by hand.
 - **An agent's message links to the display it showed you.** After an agent shows something in the Display pane, its reply now ends with a link named after it, the way board links work. Click or tap the link in the terminal and choose Show me: the phone opens its Display screen, and the desktop opens the session in Focus with the display beside it. Show me also brings back a display you closed.
 - **Every pack has an image and its own page.** On the Packs tab, each pack is now a card with a picture: its preview, its themes drawn as small dashboards, or a cover made from what the pack adds. Tap a card to open the pack's page, on desktop and phone. All packs, or the phone's back gesture, returns you to the list where you left it. If a pack has a README, the page shows it.
+- **Install a pack in one tap, then use it from the same page.** Install now also approves the files the page showed you. If those files changed in the meantime, the pack stays off and the page asks again. Once a pack is on, its page offers what comes next: theme tiles that change the dashboard when you tap them, its settings, a Start button for each launcher, and Open panel.
 
 ### Removed
 

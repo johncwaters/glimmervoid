@@ -10,7 +10,8 @@ import { parseJsonOrNull } from '../core/json-core.ts';
 import { firstLine } from '../core/text-core.ts';
 import { runGit } from '../git/git-exec.ts';
 import { writeTextAtomic } from '../json-file.ts';
-import { PACK_ICON_MAX_BYTES, PACK_PREVIEW_MAX_BYTES, NO_OPERATOR_MCP_SERVER_NAMES, SOURCE_ICONS_MAX_BYTES, packIconDataUrl, packPreviewDataUrl, packRow, sourcePackDetails, withinPreviewBudget } from './core/pack-core.ts';
+import { NO_OPERATOR_MCP_SERVER_NAMES, PACK_ICON_MAX_BYTES, PACK_PREVIEW_MAX_BYTES, SOURCE_ICONS_MAX_BYTES, packIconDataUrl, packMcpServers, packPreviewDataUrl, packRow, sourcePackDetails, withinPreviewBudget } from './core/pack-core.ts';
+import type { OperatorMcpServerNames } from './core/pack-core.ts';
 import { packSourceOf } from './core/pack-sources-core.ts';
 import { PACK_MAX_TOTAL_BYTES, PACKS_DIR_NAME, readPackDir } from './pack-files.ts';
 import { installPack, readInstalledFingerprints, removeHandPlacedPack, removeInstalledPack } from './pack-install.ts';
@@ -44,6 +45,7 @@ type PackSourcesDeps = {
   log: { warn: (text: string) => void };
   packRows: () => readonly PackRow[];
   isApproved: (fingerprint: string) => boolean;
+  freshOperatorMcpServerNames: () => Promise<OperatorMcpServerNames>;
   onChange: () => Promise<void> | void;
   runGitFn?: GitRunner;
 };
@@ -100,7 +102,7 @@ function gitFailureText(step: string, error: string): string {
   return `${step} failed: ${firstLine(error) || 'git gave no reason'}`;
 }
 
-export function createPackSources({ homeDir, env, examplePacksDir, log, packRows, isApproved, onChange, runGitFn = runGit }: PackSourcesDeps) {
+export function createPackSources({ homeDir, env, examplePacksDir, log, packRows, isApproved, freshOperatorMcpServerNames, onChange, runGitFn = runGit }: PackSourcesDeps) {
   const sourcesDir = path.join(homeDir, PACK_SOURCES_DIR_NAME);
   const ledgerPath = path.join(homeDir, PACK_SOURCES_FILE_NAME);
   const installDeps = { homeDir, env, packRows, isApproved };
@@ -179,7 +181,7 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
     await writeSources([...read.sources, { url: target.url, slug: target.slug, enabledPacks: [] }]);
     const packs = await packFoldersIn(cloneDir, 0);
     const packsText = packs.length === 0 ? 'it holds no pack folders' : `its packs: ${packs.map((pack) => pack.name).join(', ')}`;
-    return { ok: true, text: `Added the pack source ${target.slug} from ${target.url}; ${packsText}. Each stays off until the operator enables it in the Packs tab, and then waits for approval.` };
+    return { ok: true, text: `Added the pack source ${target.slug} from ${target.url}; ${packsText}. Each stays off until the operator installs it from its page in the Packs tab.` };
   }
 
   async function isInstalledCopyCurrent(pack: SourcePack, installedFingerprints: Readonly<Record<string, string>> | null): Promise<boolean> {
@@ -309,9 +311,10 @@ export function createPackSources({ homeDir, env, examplePacksDir, log, packRows
     if (packDir === undefined) return { ok: false, error: `No pack named ${packName} ${slug === null ? 'is installed' : `in ${slug}`}` };
     const read = await readPackDir(packDir, env);
     const approvedFingerprints = new Set(read.ok && isApproved(read.pack.fingerprint) ? [read.pack.fingerprint] : []);
+    const operatorServerNames = read.ok && packMcpServers(read.pack).length > 0 ? await freshOperatorMcpServerNames() : NO_OPERATOR_MCP_SERVER_NAMES;
     const readmePath = read.ok ? [...read.pack.filesByPath.keys()].find((filePath) => PACK_README_FILE_NAME.test(filePath)) : undefined;
     const readmeBytes = read.ok && readmePath !== undefined ? read.pack.filesByPath.get(readmePath) : undefined;
-    return { ok: true, row: packRow(packDir, read, approvedFingerprints, false, NO_OPERATOR_MCP_SERVER_NAMES), readme: readmeBytes === undefined ? null : shownReadme(readmeBytes) };
+    return { ok: true, row: packRow(packDir, read, approvedFingerprints, false, operatorServerNames), readme: readmeBytes === undefined ? null : shownReadme(readmeBytes) };
   }
 
   function removeNow(slug: string): Promise<SourceOutcome> {

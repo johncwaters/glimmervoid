@@ -166,13 +166,20 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    min-width: 184px;
   }
 
-  .pack-page-actions:empty { display: none; }
-
-  .pack-page-status {
+  .pack-page-act {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 2lh;
+  }
+
+  .pack-page-status {
+    flex: 1 1 24ch;
+    display: flex;
     align-items: center;
     gap: 12px;
     min-height: 2lh;
@@ -322,6 +329,9 @@
   html[data-layout='phone'] .pack-page-body[data-has-readme] > .pack-page-side { order: 0; }
 
   html[data-layout='phone'] .pack-page-actions {
+    flex: 1 0 100%;
+    min-height: 44px;
+    align-items: center;
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
@@ -329,9 +339,16 @@
 
   html[data-layout='phone'] .pack-page-actions:empty { display: none; }
 
+  html:not([data-layout='phone']) .pack-page-status:not(:has(> :not([hidden]))) { display: none; }
+
   @media (max-width: 760px) {
     .pack-page-head,
     .pack-page-body[data-has-readme] { grid-template-columns: minmax(0, 1fr); }
     .pack-page-body[data-has-readme] > .pack-page-side { order: 0; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pack-page-setup,
+    .pack-page-body { animation: dialogFadeIn 160ms ease-out; }
   }
 }

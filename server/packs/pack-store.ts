@@ -53,6 +53,7 @@ type PackStore = EventEmitter & {
   agentContributionsInUse(): ReturnType<typeof packAgentContributions>;
   mcpServersForSession(agentId: string, cwd: string): Promise<PackMcpServer[]>;
   sharedMcpServers(agentId: string): PackMcpServer[];
+  freshOperatorMcpServerNames(): Promise<OperatorMcpServerNames>;
 };
 
 export function createPackStore({ homeDir, statePath, env, log, frameSecret, reloadDebounceMs = PACK_RELOAD_DEBOUNCE_MS }: {
@@ -84,8 +85,9 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
   let sourceRowsOf = (): readonly PackSourceRow[] => [];
   let operatorMcpServerNames: OperatorMcpServerNames = NO_OPERATOR_MCP_SERVER_NAMES;
 
-  async function refreshOperatorMcpServerNames(): Promise<void> {
+  async function freshOperatorMcpServerNames(): Promise<OperatorMcpServerNames> {
     operatorMcpServerNames = await readOperatorMcpServerNames(env);
+    return operatorMcpServerNames;
   }
 
   function warnUnwatchable(target: string, reason: string): void {
@@ -113,7 +115,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
     const read = await readPackDir(packDir, env);
     installedFingerprintsByName = await readInstalledFingerprints(homeDir);
     readsByDir.set(packDir, read);
-    await refreshOperatorMcpServerNames();
+    await freshOperatorMcpServerNames();
     if (!isStopped) emitter.emit('changed');
   }
 
@@ -135,7 +137,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
     const knownDirs = [...new Set([...found.packDirs, ...listedWatchersByDir.keys()])];
     const [freshReads] = await Promise.all([
       Promise.all(knownDirs.map(async (packDir) => [packDir, await readPackDir(packDir, env)] as const)),
-      refreshOperatorMcpServerNames(),
+      freshOperatorMcpServerNames(),
     ]);
     installedFingerprintsByName = await readInstalledFingerprints(homeDir);
     if (isStopped) return;
@@ -348,7 +350,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
   }
 
   return Object.assign(emitter, {
-    start, stop, rescanHomePacks, setListedPaths, statusFrame, servableFile, approvedPacks, approve, panelPackDir, packsInUse, packInUse: (packName: string) => packsInUse().find((pack) => pack.header.name === packName) ?? null, approvedPack: (packName: string) => approvedEntries().find(({ pack }) => pack.header.name === packName)?.pack ?? null, packDirInUse: (packName: string) => packEntriesInUse().find(({ pack }) => pack.header.name === packName)?.packDir ?? null, isApproved: (fingerprint: string) => approvedFingerprints.has(fingerprint),
+    start, stop, freshOperatorMcpServerNames, rescanHomePacks, setListedPaths, statusFrame, servableFile, approvedPacks, approve, panelPackDir, packsInUse, packInUse: (packName: string) => packsInUse().find((pack) => pack.header.name === packName) ?? null, approvedPack: (packName: string) => approvedEntries().find(({ pack }) => pack.header.name === packName)?.pack ?? null, packDirInUse: (packName: string) => packEntriesInUse().find(({ pack }) => pack.header.name === packName)?.packDir ?? null, isApproved: (fingerprint: string) => approvedFingerprints.has(fingerprint),
     dismissRequest, reopenRequest: (packName: string) => { dismissedFingerprintByPackName.delete(packName); }, isRequestDismissed,
     setLauncherResolver: (resolve: (project: string) => LauncherProjectResolution) => { resolveLauncherProject = resolve; },
     setProviderStatuses: (statusesOf: (urls: readonly string[]) => ProviderStatus[]) => { providerStatusesOf = statusesOf; },

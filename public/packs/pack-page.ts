@@ -1,21 +1,30 @@
-import { DEFAULT_REPLY_TIMEOUT_MS, requestFailureText } from '../action-status.ts';
+import { snapshot } from 'solid-js';
+import { DEFAULT_REPLY_TIMEOUT_MS, clearHeaderError, requestFailureText } from '../action-status.ts';
 import { sendControlRequest } from '../control-ws.ts';
+import { revealAddedSession } from '../session-actions.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
 import packFolderRemoveAction from '../state/actions/pack-folder-remove.ts';
+import packLaunchAction from '../state/actions/pack-launch.ts';
 import packSourceEnableAction from '../state/actions/pack-source-enable.ts';
 import { onPacksStatusReceived, packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
 import type { ActionResult } from '../state/define-action.ts';
+import { reportTerminalColors } from '../terminal-color-report.ts';
+import { applyTheme, currentThemeColors, onThemeShown } from '../theme.ts';
+import { setThemeId } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { PackPageActions, PackPageProps } from './PackPage.tsx';
 import { kindGlyphPath, packRequestStatusOf, requestDismissal, requestPackApproval, runPackRequest } from './pack-approval-content.ts';
 import type { PackRequestOutcome } from './pack-approval-content.ts';
-import { packPageViewOf, packSlugToRead } from './pack-page-core.ts';
+import { installHoldReason, packPageViewOf, packSlugToRead } from './pack-page-core.ts';
 import type { PackDetails, PackPageView } from './pack-page-core.ts';
 import { closePackPage, onPackPageChanged, openPackPageTarget } from './pack-page-store.ts';
 import { requestSettings } from './pack-settings-view.ts';
 import { openFirstPackPanel } from './pack-views.ts';
 
-const shownPacks = createSyncedSignal({ status: packsSnapshot() });
+const PAGE_ERROR_SOURCES = ['Packs', 'Approve pack', 'Remove pack folder', 'Add session'] as const;
+const requestedPackNames = new Set<string>();
+const shownPacks = createSyncedSignal({ status: snapshot(packsSnapshot()) });
+const shownThemeId = createSyncedSignal(currentThemeColors().id);
 const shownDetails = createSyncedSignal<PackDetails | null>(null);
 let latestReadId = 0;
 
@@ -40,9 +49,26 @@ async function refreshDetails(): Promise<void> {
   if (readId === latestReadId) shownDetails.update(details);
 }
 
-function rereadDetails(): void {
-  shownDetails.update(null);
+function showLatestPacks(): void {
+  if (requestedPackNames.has(openPackPageTarget()?.packName ?? '')) return;
+  shownPacks.update({ status: snapshot(packsSnapshot()) });
   void refreshDetails();
+}
+
+async function runPageRequest(packName: string, busyText: string, request: () => Promise<PackRequestOutcome>): Promise<boolean> {
+  requestedPackNames.add(packName);
+  const isDone = await runPackRequest(packName, busyText, request);
+  requestedPackNames.delete(packName);
+  const isErrorOnPage = !isDone && openPackPageTarget()?.packName === packName && document.querySelector('.pack-page')?.checkVisibility() === true;
+  if (isErrorOnPage) PAGE_ERROR_SOURCES.forEach((source) => { clearHeaderError(source); });
+  showLatestPacks();
+  return isDone;
+}
+
+function rereadDetails(): void {
+  latestReadId += 1;
+  shownDetails.update(null);
+  showLatestPacks();
 }
 
 function pageView(): PackPageView | null {
@@ -67,25 +93,51 @@ async function outcomeOf(action: Promise<ActionResult>): Promise<PackRequestOutc
 function install(): void {
   const view = pageView();
   const slug = view?.sourceSlug;
-  if (!view || !slug) return;
-  void runPackRequest(view.packName, `Installing ${view.packName}`, () => outcomeOf(packSourceEnableAction({ slug, pack: view.packName, isEnabled: true })));
+  if (!view || !slug || view.fingerprint === null) return;
+  const { fingerprint, packName, warnings } = view;
+  void runPageRequest(packName, `Installing ${packName}`, async () => {
+    const enabled = await outcomeOf(packSourceEnableAction({ slug, pack: packName, isEnabled: true }));
+    if (!enabled.ok) return enabled;
+    const installedRow = packsSnapshot()?.packs.find((row) => row.name === packName);
+    const holdReason = installedRow ? installHoldReason(installedRow, { fingerprint, warnings }) : null;
+    if (holdReason !== null) return { ok: false, error: holdReason };
+    return installedRow?.state === 'approved' ? enabled : requestPackApproval(fingerprint, packName);
+  });
+}
+
+function chooseTheme(themeId: string): void {
+  setThemeId(themeId);
+  applyTheme(themeId);
+  reportTerminalColors();
+}
+
+function launch(launcherId: string): void {
+  const view = pageView();
+  const launcher = view?.setup?.launchers.find((candidate) => candidate.launcherId === launcherId);
+  if (!view || !launcher) return;
+  void runPageRequest(view.packName, `Starting ${launcher.label}`, async () => {
+    const launched = await packLaunchAction({ pack: view.packName, launcherId });
+    if (!launched.ok) return { ok: false, error: launched.error.message };
+    if (launched.reply.type === 'add-session-result' && launched.reply.sessionId) revealAddedSession(launched.reply.sessionId);
+    return { ok: true };
+  });
 }
 
 function approve(): void {
   const view = pageView();
   if (!view || view.fingerprint === null) return;
   const { fingerprint, packName } = view;
-  void runPackRequest(packName, `Approving ${packName}`, () => requestPackApproval(fingerprint, packName));
+  void runPageRequest(packName, `Approving ${packName}`, () => requestPackApproval(fingerprint, packName));
 }
 
 function dismiss(): void {
   const view = pageView();
   if (!view) return;
-  void runPackRequest(view.packName, `Dismissing the request for ${view.packName}`, () => requestDismissal(view.packName));
+  void runPageRequest(view.packName, `Dismissing the request for ${view.packName}`, () => requestDismissal(view.packName));
 }
 
 async function removeFolder(dir: string, packName: string): Promise<void> {
-  const isRemoved = await runPackRequest(packName, `Removing ${packName}`, () => outcomeOf(packFolderRemoveAction({ dir, packName })));
+  const isRemoved = await runPageRequest(packName, `Removing ${packName}`, () => outcomeOf(packFolderRemoveAction({ dir, packName })));
   if (isRemoved && openPackPageTarget()?.packName === packName) closePackPage();
 }
 
@@ -94,7 +146,7 @@ function remove(): void {
   if (!view || view.removal === null) return;
   const { packName, removal } = view;
   if (removal.kind === 'source') {
-    void runPackRequest(packName, `Removing ${packName}`, () => outcomeOf(packSourceEnableAction({ slug: removal.slug, pack: packName, isEnabled: false })));
+    void runPageRequest(packName, `Removing ${packName}`, () => outcomeOf(packSourceEnableAction({ slug: removal.slug, pack: packName, isEnabled: false })));
     return;
   }
   openConfirmDialog({
@@ -117,12 +169,15 @@ const actions: PackPageActions = {
     if (target) openFirstPackPanel(target.packName);
   },
   remove,
+  chooseTheme,
+  launch,
 };
 
 export const packPageProps: PackPageProps = {
   view: pageView,
   isWaiting: () => shownPacks.read().status === null,
   status: pageStatus,
+  shownThemeId: shownThemeId.read,
   requestSettings,
   actions,
 };
@@ -131,8 +186,6 @@ onPackPageChanged(rereadDetails);
 onPacksStatusReceived(() => {
   if (shownDetails.peek()?.error) void refreshDetails();
 });
-watchPacksCollection(() => {
-  shownPacks.update({ status: packsSnapshot() });
-  void refreshDetails();
-});
+onThemeShown(() => { shownThemeId.update(currentThemeColors().id); });
+watchPacksCollection(showLatestPacks);
 void refreshDetails();

@@ -639,6 +639,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     log: { warn: () => {} },
     packRows: () => packStore.statusFrame().packs,
     isApproved: (fingerprint) => packStore.isApproved(fingerprint),
+    freshOperatorMcpServerNames: packStore.freshOperatorMcpServerNames,
     onChange: async () => {
       await packStore.rescanHomePacks();
       broadcastPacksIfChanged();
@@ -718,6 +719,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     assert.equal('appliedSeq' in (dismissReply ?? {}), false);
 
     const fingerprint = packStore.statusFrame().packs.find((row) => row.name === 'demo-pack')?.fingerprint;
+    assert.equal(fingerprint, detailsReply.row.fingerprint, 'Install approves the files the page read, so the installed copy must match them');
     assert.ok(fingerprint);
     await connection.send({ type: 'pack-approve', requestId: 'approve-1', fingerprint });
 

@@ -80,7 +80,7 @@ function receiversText(row: PackRow, setting: PackRow['settings'][number]): stri
   return `passed to ${setting.commands.map((commandRef) => commandName(row, commandRef)).join(' and ')} only`;
 }
 
-function launcherDetail(launcher: PackRow['launchers'][number]): string {
+export function launcherDetail(launcher: PackRow['launchers'][number]): string {
   const setup = [launcher.model, launcher.effort].filter((choice) => choice !== null).join(', ');
   return `starts ${launcher.agent}${setup === '' ? '' : ` (${setup})`} in ${launcher.project}${launcher.schedule === null ? '' : `, ${scheduleText(launcher.schedule)}`}`;
 }
