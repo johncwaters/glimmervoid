@@ -47,7 +47,7 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestI
     const ingested = await ingestImage(path.resolve(caller.cwd, element.path), caller.id);
     if (!ingested.ok) return ingested;
     const { asset, mime, width, height, hasPreview } = ingested.media;
-    if (!isDisplayImageMime(mime)) return { ok: false, status: 400, error: `${path.basename(element.path)} is not a PNG, JPEG, WebP, GIF or SVG picture; show other files on the board with show` };
+    if (!isDisplayImageMime(mime)) return { ok: false, status: 400, error: `${path.basename(element.path)} is not a PNG, JPEG, WebP, GIF or SVG picture; show a screenshot or a frame of it here instead, and use show to put the file on a board only when the operator asks for it` };
     return { ok: true, element: { type: 'image', asset, mime, width, height, hasPreview, alt: element.alt } };
   }
 

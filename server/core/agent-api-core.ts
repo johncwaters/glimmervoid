@@ -556,7 +556,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     missingArgumentHint: 'this command needs a line or a commit, for example "glimmervoid why server/index.ts:12" or "glimmervoid why 86f8f05"',
   },
   whiteboard: {
-    whenToUse: 'Use it in Studio, or in Focus only when the operator asks for the board; in Focus show diagrams, plans and everything else with display instead',
+    whenToUse: 'Use it only when the operator asks for the board; show diagrams, plans and everything else with display instead',
     usage: 'whiteboard new|list|connect|disconnect|get|put|render|delete|plan',
     subcommands: WHITEBOARD_SUBCOMMANDS,
     summary: 'Create, connect to, read, edit, plan on and delete a shared whiteboard the operator and connected sessions edit together',
