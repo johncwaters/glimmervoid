@@ -310,13 +310,13 @@ function createControlClient(options: ControlClientOptions): ControlClient {
 let _messageHandler: ControlMessageHandler | null = null;
 let lastAdoptedHandshake: AdoptedHandshake | null = null;
 let _connectionStateCallback: ConnectionStateCallback | null = null;
-let _controlSocketChangeListener: ControlSocketChangeListener | null = null;
+const controlSocketChangeListeners = new Set<ControlSocketChangeListener>();
 let _unreadableServerMessageListener: UnreadableServerMessageListener | null = null;
 
 const localClient = createControlClient({
   onMessage: (message) => _messageHandler?.(message),
   onStateChange: (state, label) => _connectionStateCallback?.(state, label),
-  onSocketChange: (change) => _controlSocketChangeListener?.(change),
+  onSocketChange: (change) => controlSocketChangeListeners.forEach((listener) => { listener(change); }),
   onUnreadableMessage: () => _unreadableServerMessageListener?.(),
   onAnswerSeq: (seq) => advanceSeq(seq),
   onOpened: (adopted) => {
@@ -333,7 +333,7 @@ export function setConnectionStateCallback(fn: ConnectionStateCallback) {
 }
 
 export function onControlSocketChange(listener: ControlSocketChangeListener) {
-  _controlSocketChangeListener = listener;
+  controlSocketChangeListeners.add(listener);
 }
 
 export function onUnreadableServerMessage(listener: UnreadableServerMessageListener) {

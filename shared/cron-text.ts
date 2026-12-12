@@ -17,7 +17,7 @@ function hourlyText(minute: string, hour: string): string | null {
 function weekdaysText(dayOfWeek: string): string | null {
   if (dayOfWeek === '1-5') return 'weekdays';
   if (!/^[0-7](,[0-7])*$/.test(dayOfWeek)) return null;
-  const names = dayOfWeek.split(',').map((day) => `${WEEKDAY_NAMES[Number(day)]}s`);
+  const names = [...new Set(dayOfWeek.split(',').map((day) => `${WEEKDAY_NAMES[Number(day)]}s`))];
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 

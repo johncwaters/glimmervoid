@@ -18,8 +18,8 @@ let hasReportSendFailed = false;
 let hasDisconnectedSinceReport = false;
 let latestRequestId: string | null = null;
 
-onControlSocketChange((isConnected) => {
-  if (!isConnected) hasDisconnectedSinceReport = true;
+onControlSocketChange((change) => {
+  if (change !== 'connecting') hasDisconnectedSinceReport = true;
 });
 
 function notifyChangeListeners(): void {

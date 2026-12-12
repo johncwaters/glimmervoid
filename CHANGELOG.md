@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dismiss on a pack's page says what it did.** The page now tells you the request is dismissed and that the pack stays off until you approve it. Before, nothing on the page changed.
+- **Hooks settings catch up after a lost connection.** Opening Settings, Hooks after the dashboard reconnected could show the list from before the drop. It now loads again.
+- **A pack schedule that writes Sunday as both 0 and 7 reads "Sundays"** instead of "Sundays and Sundays".
 - **Windows connects to GitHub and can stop when idle.** The local doorman, which GitHub connection and stopping when idle go through, never came up on Windows because its lock file could not be locked. It now starts.
 - **Claude Code starts when Glimmervoid runs as root.** Claude Code refuses to skip permission prompts as root, so in a container or on a server run as root every session ended at once. Sessions there now start and ask for permission instead.
 - **An update cut off by sleep tries again soon after you wake the computer.** A download interrupted by a closed laptop counted as a failure, and each one pushed the next try further away.

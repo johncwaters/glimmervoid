@@ -69,6 +69,10 @@ test('a dashboard request whose control socket is replaced before the answer arr
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  let openedCountHeardByEarlierListener = 0;
+  control.onControlSocketChange((change) => {
+    if (change === 'opened') openedCountHeardByEarlierListener += 1;
+  });
   let openedSocketCount = 0;
   control.onControlSocketChange((change) => {
     if (change === 'opened') openedSocketCount += 1;
@@ -80,6 +84,7 @@ test('a dashboard request whose control socket is replaced before the answer arr
   const settledAnswer = answer.then((reply) => reply, (error: Error) => error);
   control.replaceControlSocket();
   await waitUntil(() => openedSocketCount === 2);
+  assert.equal(openedCountHeardByEarlierListener, 2, 'a listener registered later replaced the earlier one');
 
   const reply = await settledAnswer;
   assert.ok(!(reply instanceof Error), `the request rejected: ${reply instanceof Error ? reply.message : ''}`);

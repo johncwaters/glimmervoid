@@ -22,10 +22,12 @@ import { requestSettings } from './pack-settings-view.ts';
 import { openFirstPackPanel } from './pack-views.ts';
 
 const PAGE_ERROR_SOURCES = ['Packs', 'Approve pack', 'Remove pack folder', 'Add session'] as const;
+const DISMISSED_TEXT = 'Dismissed. Off until you approve it.';
 const requestedPackNames = new Set<string>();
 const shownPacks = createSyncedSignal({ status: snapshot(packsSnapshot()) });
 const shownThemeId = createSyncedSignal(currentThemeColors().id);
 const shownDetails = createSyncedSignal<PackDetails | null>(null);
+const dismissedRequest = createSyncedSignal<{ packName: string; fingerprint: string | null } | null>(null);
 let latestReadId = 0;
 
 async function readPackDetails(slug: string | null, packName: string): Promise<PackDetails> {
@@ -78,11 +80,18 @@ function pageView(): PackPageView | null {
   return packPageViewOf(status, target, shownDetails.read(), kindGlyphPath);
 }
 
+function isShownRequestDismissed(): boolean {
+  const view = pageView();
+  const dismissed = dismissedRequest.read();
+  return view?.step === 'approve' && dismissed?.packName === view.packName && dismissed.fingerprint === view.fingerprint;
+}
+
 function pageStatus(): ReturnType<PackPageProps['status']> {
   const requestStatus = packRequestStatusOf(openPackPageTarget()?.packName ?? '');
   if (requestStatus) return requestStatus;
   const readError = pageView()?.readError ?? null;
-  return readError === null ? { tone: null, text: '' } : { tone: 'error', text: readError };
+  if (readError !== null) return { tone: 'error', text: readError };
+  return { tone: null, text: isShownRequestDismissed() ? DISMISSED_TEXT : '' };
 }
 
 async function outcomeOf(action: Promise<ActionResult>): Promise<PackRequestOutcome> {
@@ -130,10 +139,15 @@ function approve(): void {
   void runPageRequest(packName, `Approving ${packName}`, () => requestPackApproval(fingerprint, packName));
 }
 
+async function dismissRequest(packName: string, fingerprint: string | null): Promise<void> {
+  dismissedRequest.update(null);
+  const isDismissed = await runPageRequest(packName, `Dismissing the request for ${packName}`, () => requestDismissal(packName));
+  if (isDismissed && openPackPageTarget()?.packName === packName) dismissedRequest.update({ packName, fingerprint });
+}
+
 function dismiss(): void {
   const view = pageView();
-  if (!view) return;
-  void runPageRequest(view.packName, `Dismissing the request for ${view.packName}`, () => requestDismissal(view.packName));
+  if (view) void dismissRequest(view.packName, view.fingerprint);
 }
 
 async function removeFolder(dir: string, packName: string): Promise<void> {
@@ -182,7 +196,10 @@ export const packPageProps: PackPageProps = {
   actions,
 };
 
-onPackPageChanged(rereadDetails);
+onPackPageChanged(() => {
+  dismissedRequest.update(null);
+  rereadDetails();
+});
 onPacksStatusReceived(() => {
   if (shownDetails.peek()?.error) void refreshDetails();
 });
