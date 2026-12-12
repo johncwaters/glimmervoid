@@ -207,10 +207,14 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     if (await launcher.shouldDetachDesktopBus()) env.DBUS_SESSION_BUS_ADDRESS = DETACHED_DESKTOP_BUS_ADDRESS;
 
     const { resumeSessionId, launchPrompt } = port.planLaunchPrompt(env, resumePrompt);
+    const pathEnvKey = Object.keys(env).find((key) => key.toLowerCase() === "path");
     const agentArgs = adapter.buildArgs({
       dangerouslySkipPermissions: port.dangerouslySkipPermissions(),
       resumeSessionId,
       cwd: port.cwd(),
+      shellPath: pathEnvKey ? (env[pathEnvKey] ?? null) : null,
+      prependPathDirs: port.prependPathDirs(),
+      shellEnv: env,
       extraArgs: [...port.extraArgs(), ...launchArgs, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
       initialPrompt: launchPrompt,
     });

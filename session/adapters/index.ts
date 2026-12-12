@@ -148,6 +148,9 @@ interface AgentArgsOptions {
   dangerouslySkipPermissions?: boolean;
   resumeSessionId?: string | null;
   cwd?: string | null;
+  shellPath?: string | null;
+  prependPathDirs?: readonly string[];
+  shellEnv?: Readonly<Record<string, string | undefined>> | null;
   extraArgs?: string[];
   initialPrompt?: string | null;
 }

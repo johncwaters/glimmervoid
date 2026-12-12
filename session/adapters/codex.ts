@@ -2,7 +2,8 @@ import { HOOK_TOOLS, mergeCodexPreToolUse } from '../core/hook-tools.ts';
 import type { ResolvedHookTool } from '../core/hook-tools.ts';
 import type { InstalledHooks, UserHook } from '../core/user-hooks-core.ts';
 
-import type fs from "node:fs";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "../../server/child-process-safe.ts";
 import { hookLaunch } from "../../server/runtime-paths.ts";
@@ -26,6 +27,8 @@ import type { UserHookTrust } from "../codex-hook-trust.ts";
 import type { CodexAppServerCommand } from "../../server/codex-app-server-request.ts";
 import { canonicalizePath } from "../../shared/canonical-paths.ts";
 import { errorMessage } from "../../shared/text.ts";
+import { isPathInside } from "../../shared/paths.ts";
+import { glimmervoidHomeDir } from "../../server/core/config-path-core.ts";
 import type { CodexHookPlan, CodexUnreadNoticeHook, MatchedRelayHook } from "../core/codex-version-core.ts";
 import type {
   AgentAdapterShape,
@@ -536,14 +539,646 @@ function osSandboxArgs({ dangerouslySkipPermissions }: { dangerouslySkipPermissi
   return dangerouslySkipPermissions ? ["--no-daemon"] : ["--no-daemon", "-s", "danger-full-access"];
 }
 
+const INHERIT_WHOLE_ENVIRONMENT_ARGS = ["-c", 'shell_environment_policy.inherit="all"'];
+const MAX_CODEX_CONFIG_BYTES = 262144;
+const CMD_UNSAFE_CLI_RE = /[&|<>^%!"'\r\n\x00-\x1f\x7f]/;
+const BARE_TOML_KEY_CHAR_RE = /[A-Za-z0-9_-]/;
+const REQUIRED_INCLUDE_PATTERNS = ["GLIMMERVOID_*", "GIT_CONFIG_*"];
+const REQUIRED_ENV_PROBES = [
+  "GLIMMERVOID_AGENT_URL",
+  "GLIMMERVOID_SIGN_URL",
+  "GLIMMERVOID_HOOK_URL",
+  "GLIMMERVOID_MCP_TOKEN",
+  "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_KEY_0",
+  "GIT_CONFIG_VALUE_0",
+  "GIT_CONFIG_PARAMETERS",
+];
+
+interface CodexShellPolicy {
+  path?: string;
+  includeOnly?: string[];
+  exclude?: string[];
+}
+
+interface ParsedCodexConfig {
+  shellPolicy: CodexShellPolicy;
+  projectTrustByFolder: Map<string, string>;
+}
+
+interface TomlCursor {
+  text: string;
+  index: number;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function readSmallRegularFile(filePath: string, allowSymlinks: boolean): string | null {
+  try {
+    const stat = allowSymlinks ? fs.statSync(filePath) : fs.lstatSync(filePath);
+    if (!stat.isFile()) return null;
+    const noFollowFlag = !allowSymlinks && typeof fs.constants.O_NOFOLLOW === "number" ? fs.constants.O_NOFOLLOW : 0;
+    const fd = fs.openSync(filePath, fs.constants.O_RDONLY | noFollowFlag);
+    try {
+      const fdStat = fs.fstatSync(fd);
+      if (!fdStat.isFile()) return null;
+      const maxLength = Math.min(fdStat.size, MAX_CODEX_CONFIG_BYTES);
+      if (maxLength === 0) return "";
+      const buffer = Buffer.alloc(maxLength);
+      let offset = 0;
+      while (offset < maxLength) {
+        const bytesRead = fs.readSync(fd, buffer, offset, maxLength - offset, offset);
+        if (bytesRead <= 0) break;
+        offset += bytesRead;
+      }
+      return buffer.subarray(0, offset).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+function skipInlineWhitespace(cursor: TomlCursor): void {
+  while (cursor.index < cursor.text.length) {
+    const ch = cursor.text[cursor.index];
+    if (ch !== " " && ch !== "\t") return;
+    cursor.index += 1;
+  }
+}
+
+function skipToLineEnd(cursor: TomlCursor): void {
+  while (cursor.index < cursor.text.length) {
+    const ch = cursor.text[cursor.index];
+    cursor.index += 1;
+    if (ch === "\n") return;
+  }
+}
+
+function skipWhitespaceAndComments(cursor: TomlCursor): void {
+  while (cursor.index < cursor.text.length) {
+    const ch = cursor.text[cursor.index];
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+      cursor.index += 1;
+      continue;
+    }
+    if (ch === "#") {
+      skipToLineEnd(cursor);
+      continue;
+    }
+    return;
+  }
+}
+
+function decodeHexCodePoint(cursor: TomlCursor, digitCount: number): string | null {
+  const hex = cursor.text.slice(cursor.index, cursor.index + digitCount);
+  if (hex.length !== digitCount || !/^[0-9A-Fa-f]+$/.test(hex)) return null;
+  const codePoint = Number.parseInt(hex, 16);
+  if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) return null;
+  cursor.index += digitCount;
+  return String.fromCodePoint(codePoint);
+}
+
+function decodeBasicEscape(cursor: TomlCursor, isMultiline: boolean): string | null {
+  if (cursor.index >= cursor.text.length) return null;
+  const ch = cursor.text[cursor.index];
+  cursor.index += 1;
+  if (ch === '"') return '"';
+  if (ch === "\\") return "\\";
+  if (ch === "b") return "\b";
+  if (ch === "f") return "\f";
+  if (ch === "n") return "\n";
+  if (ch === "r") return "\r";
+  if (ch === "t") return "\t";
+  if (ch === "u") return decodeHexCodePoint(cursor, 4);
+  if (ch === "U") return decodeHexCodePoint(cursor, 8);
+  if (isMultiline && (ch === " " || ch === "\t" || ch === "\r" || ch === "\n")) {
+    let sawNewline = ch === "\n";
+    while (cursor.index < cursor.text.length) {
+      const next = cursor.text[cursor.index];
+      if (next === "\n") sawNewline = true;
+      if (next !== " " && next !== "\t" && next !== "\r" && next !== "\n") break;
+      cursor.index += 1;
+    }
+    return sawNewline ? "" : null;
+  }
+  return null;
+}
+
+function readBasicString(cursor: TomlCursor, allowMultiline: boolean): string | null {
+  if (cursor.text[cursor.index] !== '"') return null;
+  const isMultiline = allowMultiline && cursor.text.startsWith('"""', cursor.index);
+  cursor.index += isMultiline ? 3 : 1;
+  if (isMultiline) {
+    if (cursor.text.startsWith("\r\n", cursor.index)) cursor.index += 2;
+    if (cursor.text[cursor.index] === "\n") cursor.index += 1;
+  }
+  let output = "";
+  while (cursor.index < cursor.text.length) {
+    if (isMultiline && cursor.text.startsWith('"""', cursor.index)) {
+      cursor.index += 3;
+      let extraQuotes = 0;
+      while (extraQuotes < 2 && cursor.text[cursor.index] === '"') {
+        output += '"';
+        cursor.index += 1;
+        extraQuotes += 1;
+      }
+      return output;
+    }
+    const ch = cursor.text[cursor.index];
+    if (!isMultiline && ch === '"') {
+      cursor.index += 1;
+      return output;
+    }
+    if (!isMultiline && (ch === "\n" || ch === "\r")) return null;
+    if (ch === "\\") {
+      cursor.index += 1;
+      const decoded = decodeBasicEscape(cursor, isMultiline);
+      if (decoded === null) return null;
+      output += decoded;
+      continue;
+    }
+    output += ch;
+    cursor.index += 1;
+  }
+  return null;
+}
+
+function readLiteralString(cursor: TomlCursor, allowMultiline: boolean): string | null {
+  if (cursor.text[cursor.index] !== "'") return null;
+  const isMultiline = allowMultiline && cursor.text.startsWith("'''", cursor.index);
+  cursor.index += isMultiline ? 3 : 1;
+  if (isMultiline) {
+    if (cursor.text.startsWith("\r\n", cursor.index)) cursor.index += 2;
+    if (cursor.text[cursor.index] === "\n") cursor.index += 1;
+  }
+  const start = cursor.index;
+  while (cursor.index < cursor.text.length) {
+    if (isMultiline && cursor.text.startsWith("'''", cursor.index)) {
+      const value = cursor.text.slice(start, cursor.index);
+      cursor.index += 3;
+      let suffix = "";
+      while (suffix.length < 2 && cursor.text[cursor.index] === "'") {
+        suffix += "'";
+        cursor.index += 1;
+      }
+      return `${value}${suffix}`;
+    }
+    const ch = cursor.text[cursor.index];
+    if (!isMultiline && ch === "'") {
+      const value = cursor.text.slice(start, cursor.index);
+      cursor.index += 1;
+      return value;
+    }
+    if (!isMultiline && (ch === "\n" || ch === "\r")) return null;
+    cursor.index += 1;
+  }
+  return null;
+}
+
+function readKeySegment(cursor: TomlCursor): string | null {
+  skipInlineWhitespace(cursor);
+  if (cursor.index >= cursor.text.length) return null;
+  const ch = cursor.text[cursor.index];
+  if (ch === '"') return readBasicString(cursor, false);
+  if (ch === "'") return readLiteralString(cursor, false);
+  const start = cursor.index;
+  while (cursor.index < cursor.text.length && BARE_TOML_KEY_CHAR_RE.test(cursor.text[cursor.index])) {
+    cursor.index += 1;
+  }
+  if (cursor.index === start) return null;
+  return cursor.text.slice(start, cursor.index);
+}
+
+function readDottedKey(cursor: TomlCursor): string[] | null {
+  const first = readKeySegment(cursor);
+  if (first === null) return null;
+  const segments = [first];
+  for (;;) {
+    skipInlineWhitespace(cursor);
+    if (cursor.text[cursor.index] !== ".") return segments;
+    cursor.index += 1;
+    const next = readKeySegment(cursor);
+    if (next === null) return null;
+    segments.push(next);
+  }
+}
+
+function assignNestedKey(target: Record<string, unknown>, segments: readonly string[], value: unknown): void {
+  let current: Record<string, unknown> = target;
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    const key = segments[i];
+    const existing = current[key];
+    if (!isPlainRecord(existing)) {
+      const child: Record<string, unknown> = {};
+      current[key] = child;
+      current = child;
+      continue;
+    }
+    current = existing;
+  }
+  current[segments[segments.length - 1]] = value;
+}
+
+function readTomlArray(cursor: TomlCursor): unknown[] | null {
+  cursor.index += 1;
+  const items: unknown[] = [];
+  for (;;) {
+    skipWhitespaceAndComments(cursor);
+    if (cursor.index >= cursor.text.length) return null;
+    if (cursor.text[cursor.index] === "]") {
+      cursor.index += 1;
+      return items;
+    }
+    const item = readTomlValue(cursor);
+    if (item === undefined) return null;
+    items.push(item);
+    skipWhitespaceAndComments(cursor);
+    if (cursor.text[cursor.index] === ",") {
+      cursor.index += 1;
+      continue;
+    }
+    if (cursor.text[cursor.index] === "]") {
+      cursor.index += 1;
+      return items;
+    }
+    return null;
+  }
+}
+
+function readInlineTable(cursor: TomlCursor): Record<string, unknown> | null {
+  cursor.index += 1;
+  const table: Record<string, unknown> = {};
+  for (;;) {
+    skipWhitespaceAndComments(cursor);
+    if (cursor.index >= cursor.text.length) return null;
+    if (cursor.text[cursor.index] === "}") {
+      cursor.index += 1;
+      return table;
+    }
+    const keyPath = readDottedKey(cursor);
+    skipInlineWhitespace(cursor);
+    if (keyPath === null || cursor.text[cursor.index] !== "=") return null;
+    cursor.index += 1;
+    skipInlineWhitespace(cursor);
+    const value = readTomlValue(cursor);
+    if (value === undefined) return null;
+    assignNestedKey(table, keyPath, value);
+    skipWhitespaceAndComments(cursor);
+    if (cursor.text[cursor.index] === ",") {
+      cursor.index += 1;
+      continue;
+    }
+    if (cursor.text[cursor.index] === "}") {
+      cursor.index += 1;
+      return table;
+    }
+    return null;
+  }
+}
+
+function readTomlValue(cursor: TomlCursor): unknown {
+  skipInlineWhitespace(cursor);
+  if (cursor.index >= cursor.text.length) return undefined;
+  const ch = cursor.text[cursor.index];
+  if (ch === '"') return readBasicString(cursor, true) ?? undefined;
+  if (ch === "'") return readLiteralString(cursor, true) ?? undefined;
+  if (ch === "[") return readTomlArray(cursor) ?? undefined;
+  if (ch === "{") return readInlineTable(cursor) ?? undefined;
+  const start = cursor.index;
+  while (cursor.index < cursor.text.length) {
+    const tokenChar = cursor.text[cursor.index];
+    if (tokenChar === "," || tokenChar === "}" || tokenChar === "]" || tokenChar === "#" || tokenChar === "\r" || tokenChar === "\n") break;
+    cursor.index += 1;
+  }
+  const raw = cursor.text.slice(start, cursor.index).trim();
+  if (!raw) return undefined;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return raw;
+}
+
+function applyConfigValue(parsed: ParsedCodexConfig, fullPath: readonly string[], value: unknown): void {
+  if (fullPath.length === 0) return;
+  if (fullPath[0] === "shell_environment_policy") {
+    if (fullPath.length === 1 && isPlainRecord(value)) {
+      for (const [key, entry] of Object.entries(value)) {
+        applyConfigValue(parsed, ["shell_environment_policy", key], entry);
+      }
+      return;
+    }
+    if (fullPath.length === 2 && fullPath[1] === "set" && isPlainRecord(value)) {
+      if (typeof value.PATH === "string") parsed.shellPolicy.path = value.PATH;
+      return;
+    }
+    if (fullPath.length === 3 && fullPath[1] === "set" && fullPath[2] === "PATH" && typeof value === "string") {
+      parsed.shellPolicy.path = value;
+      return;
+    }
+    if (fullPath.length === 2 && fullPath[1] === "include_only" && isStringList(value)) {
+      parsed.shellPolicy.includeOnly = value;
+      return;
+    }
+    if (fullPath.length === 2 && fullPath[1] === "exclude" && isStringList(value)) {
+      parsed.shellPolicy.exclude = value;
+      return;
+    }
+    return;
+  }
+  if (fullPath[0] !== "projects") return;
+  if (fullPath.length === 1 && isPlainRecord(value)) {
+    for (const [folder, entry] of Object.entries(value)) {
+      applyConfigValue(parsed, ["projects", folder], entry);
+    }
+    return;
+  }
+  if (fullPath.length === 2 && isPlainRecord(value)) {
+    if (typeof value.trust_level === "string") parsed.projectTrustByFolder.set(fullPath[1], value.trust_level);
+    return;
+  }
+  if (fullPath.length === 3 && fullPath[2] === "trust_level" && typeof value === "string") {
+    parsed.projectTrustByFolder.set(fullPath[1], value);
+  }
+}
+
+function parseCodexConfig(configText: string): ParsedCodexConfig {
+  const parsed: ParsedCodexConfig = { shellPolicy: {}, projectTrustByFolder: new Map() };
+  const cursor: TomlCursor = { text: configText, index: 0 };
+  let currentTable: string[] = [];
+  while (cursor.index < cursor.text.length) {
+    skipWhitespaceAndComments(cursor);
+    if (cursor.index >= cursor.text.length) break;
+    if (cursor.text[cursor.index] === "[") {
+      const isArrayTable = cursor.text[cursor.index + 1] === "[";
+      cursor.index += isArrayTable ? 2 : 1;
+      const headerKey = readDottedKey(cursor);
+      skipInlineWhitespace(cursor);
+      const closing = isArrayTable ? "]]" : "]";
+      if (headerKey !== null && cursor.text.startsWith(closing, cursor.index)) {
+        cursor.index += closing.length;
+        currentTable = isArrayTable ? ["__array__", ...headerKey] : headerKey;
+      }
+      skipToLineEnd(cursor);
+      continue;
+    }
+    const keyPath = readDottedKey(cursor);
+    skipInlineWhitespace(cursor);
+    if (keyPath === null || cursor.text[cursor.index] !== "=") {
+      skipToLineEnd(cursor);
+      continue;
+    }
+    cursor.index += 1;
+    const value = readTomlValue(cursor);
+    if (value !== undefined) applyConfigValue(parsed, [...currentTable, ...keyPath], value);
+    skipToLineEnd(cursor);
+  }
+  return parsed;
+}
+
+function hasGitMarker(directory: string): boolean {
+  try {
+    fs.lstatSync(path.join(directory, ".git"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function projectConfigDirs(cwd: string): string[] {
+  const resolvedCwd = path.resolve(cwd);
+  const walked: string[] = [];
+  let directory = resolvedCwd;
+  for (;;) {
+    walked.push(directory);
+    if (hasGitMarker(directory)) return walked.reverse();
+    const parent = path.dirname(directory);
+    if (parent === directory) return [resolvedCwd];
+    directory = parent;
+  }
+}
+
+function comparableFolderKey(folder: string, foldCase: boolean): string {
+  const resolved = path.resolve(folder);
+  return foldCase ? resolved.toLowerCase() : resolved;
+}
+
+function buildTrustLookup(projectTrustByFolder: ReadonlyMap<string, string>, foldCase: boolean): Map<string, string> {
+  const lookup = new Map<string, string>();
+  for (const [folder, trustLevel] of projectTrustByFolder) {
+    lookup.set(comparableFolderKey(folder, foldCase), trustLevel);
+    lookup.set(comparableFolderKey(canonicalizePath(folder), foldCase), trustLevel);
+  }
+  return lookup;
+}
+
+function isProjectMarkedUntrusted(
+  projectDirs: readonly string[],
+  trustLookup: ReadonlyMap<string, string>,
+  foldCase: boolean,
+): boolean {
+  for (let i = projectDirs.length - 1; i >= 0; i -= 1) {
+    const directory = projectDirs[i];
+    const trustLevel = trustLookup.get(comparableFolderKey(directory, foldCase))
+      ?? trustLookup.get(comparableFolderKey(canonicalizePath(directory), foldCase));
+    if (trustLevel !== undefined) return trustLevel !== "trusted";
+  }
+  return false;
+}
+
+function resolveEffectiveShellPolicy(
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>>,
+  foldCase: boolean,
+): CodexShellPolicy {
+  const codexHomeOverride = typeof env.CODEX_HOME === "string" ? env.CODEX_HOME.trim() : "";
+  const activeCodexHome = codexHomeOverride ? path.resolve(codexHomeOverride) : path.join(os.homedir(), ".codex");
+  const userConfigText = readSmallRegularFile(path.join(activeCodexHome, "config.toml"), true);
+  const userConfig = userConfigText === null ? { shellPolicy: {}, projectTrustByFolder: new Map<string, string>() } : parseCodexConfig(userConfigText);
+  const effective: CodexShellPolicy = { ...userConfig.shellPolicy };
+  const projectDirs = projectConfigDirs(cwd);
+  const trustLookup = buildTrustLookup(userConfig.projectTrustByFolder, foldCase);
+  if (isProjectMarkedUntrusted(projectDirs, trustLookup, foldCase)) return effective;
+
+  const excludedUserDirs = new Set<string>();
+  for (const folder of userConfigFolders({ ...env })) {
+    excludedUserDirs.add(comparableFolderKey(folder, foldCase));
+    excludedUserDirs.add(comparableFolderKey(canonicalizePath(folder), foldCase));
+  }
+
+  for (const directory of projectDirs) {
+    const codexDir = path.join(directory, ".codex");
+    if (excludedUserDirs.has(comparableFolderKey(codexDir, foldCase))) continue;
+    if (excludedUserDirs.has(comparableFolderKey(canonicalizePath(codexDir), foldCase))) continue;
+    const projectConfigText = readSmallRegularFile(path.join(codexDir, "config.toml"), false);
+    if (projectConfigText === null) continue;
+    const projectPolicy = parseCodexConfig(projectConfigText).shellPolicy;
+    if (projectPolicy.path !== undefined) effective.path = projectPolicy.path;
+    if (projectPolicy.includeOnly !== undefined) effective.includeOnly = projectPolicy.includeOnly;
+    if (projectPolicy.exclude !== undefined) effective.exclude = projectPolicy.exclude;
+  }
+  return effective;
+}
+
+function containsGlimmervoidExecutable(directory: string, isWindows: boolean): boolean {
+  const names = isWindows ? ["glimmervoid.exe", "glimmervoid.cmd", "glimmervoid"] : ["glimmervoid"];
+  for (const name of names) {
+    try {
+      if (fs.statSync(path.join(directory, name)).isFile()) return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
+function collectGlimmervoidPathDirs(
+  shellPath: string | null,
+  prependPathDirs: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  foldCase: boolean,
+): string[] {
+  const seen = new Set<string>();
+  const collected: string[] = [];
+  const addDirectory = (directory: string): void => {
+    if (!directory) return;
+    const key = comparableFolderKey(directory, foldCase);
+    if (seen.has(key)) return;
+    seen.add(key);
+    collected.push(directory);
+  };
+  for (const directory of prependPathDirs) addDirectory(directory);
+  if (!shellPath) return collected;
+
+  const activeGlimmervoidHome = glimmervoidHomeDir(os.homedir(), env);
+  const defaultGlimmervoidHome = glimmervoidHomeDir(os.homedir(), {});
+  const shellEntries = shellPath.split(path.delimiter).filter(Boolean);
+  for (const entry of shellEntries) {
+    if (isPathInside(activeGlimmervoidHome, entry, { foldCase }) || isPathInside(defaultGlimmervoidHome, entry, { foldCase })) {
+      addDirectory(entry);
+    }
+  }
+  const executableDir = shellEntries.find((entry) => containsGlimmervoidExecutable(entry, foldCase));
+  if (executableDir) addDirectory(executableDir);
+  return collected;
+}
+
+function matchesCodexEnvPattern(pattern: string, name: string): boolean {
+  const loweredPattern = pattern.toLowerCase();
+  const loweredName = name.toLowerCase();
+  let patternIndex = 0;
+  let nameIndex = 0;
+  let starIndex = -1;
+  let matchIndex = 0;
+  while (nameIndex < loweredName.length) {
+    if (patternIndex < loweredPattern.length && (loweredPattern[patternIndex] === "?" || loweredPattern[patternIndex] === loweredName[nameIndex])) {
+      patternIndex += 1;
+      nameIndex += 1;
+      continue;
+    }
+    if (patternIndex < loweredPattern.length && loweredPattern[patternIndex] === "*") {
+      starIndex = patternIndex;
+      matchIndex = nameIndex;
+      patternIndex += 1;
+      continue;
+    }
+    if (starIndex !== -1) {
+      patternIndex = starIndex + 1;
+      matchIndex += 1;
+      nameIndex = matchIndex;
+      continue;
+    }
+    return false;
+  }
+  while (patternIndex < loweredPattern.length && loweredPattern[patternIndex] === "*") {
+    patternIndex += 1;
+  }
+  return patternIndex === loweredPattern.length;
+}
+
+function safeTomlCliString(value: string): string | null {
+  if (CMD_UNSAFE_CLI_RE.test(value)) return null;
+  return `'${value}'`;
+}
+
+function encodeCliStringArray(values: readonly string[]): string | null {
+  const encoded: string[] = [];
+  for (const value of values) {
+    const literal = safeTomlCliString(value);
+    if (literal === null) return null;
+    encoded.push(literal);
+  }
+  return `[${encoded.join(",")}]`;
+}
+
+function shellEnvironmentArgs({
+  cwd,
+  shellPath,
+  prependPathDirs,
+  shellEnv,
+}: {
+  cwd: string | null;
+  shellPath: string | null;
+  prependPathDirs: readonly string[];
+  shellEnv: Readonly<Record<string, string | undefined>> | null;
+}): string[] {
+  const args = [...INHERIT_WHOLE_ENVIRONMENT_ARGS];
+  if (!cwd) return args;
+  const effectiveEnv = shellEnv ?? process.env;
+  const foldCase = process.platform === "win32";
+  const effectivePolicy = resolveEffectiveShellPolicy(cwd, effectiveEnv, foldCase);
+
+  if (effectivePolicy.path !== undefined) {
+    const glimmervoidDirs = collectGlimmervoidPathDirs(shellPath, prependPathDirs, effectiveEnv, foldCase);
+    if (glimmervoidDirs.length > 0) {
+      const mergedPath = effectivePolicy.path.length > 0
+        ? [...glimmervoidDirs, effectivePolicy.path].join(path.delimiter)
+        : glimmervoidDirs.join(path.delimiter);
+      const encodedPath = safeTomlCliString(mergedPath);
+      if (encodedPath !== null) args.push("-c", `shell_environment_policy.set.PATH=${encodedPath}`);
+    }
+  }
+
+  if (effectivePolicy.includeOnly !== undefined) {
+    const missingRequired = REQUIRED_INCLUDE_PATTERNS.filter(
+      (required) => !effectivePolicy.includeOnly?.some((pattern) => pattern.toUpperCase() === required),
+    );
+    if (missingRequired.length > 0) {
+      const encodedIncludeOnly = encodeCliStringArray([...effectivePolicy.includeOnly, ...missingRequired]);
+      if (encodedIncludeOnly !== null) args.push("-c", `shell_environment_policy.include_only=${encodedIncludeOnly}`);
+    }
+  }
+
+  if (effectivePolicy.exclude !== undefined) {
+    const remainingExcludes = effectivePolicy.exclude.filter(
+      (pattern) => !REQUIRED_ENV_PROBES.some((probe) => matchesCodexEnvPattern(pattern, probe)),
+    );
+    if (remainingExcludes.length < effectivePolicy.exclude.length) {
+      const encodedExcludes = encodeCliStringArray(remainingExcludes);
+      if (encodedExcludes !== null) args.push("-c", `shell_environment_policy.exclude=${encodedExcludes}`);
+    }
+  }
+
+  return args;
+}
+
 function buildArgs({
   dangerouslySkipPermissions = false,
   resumeSessionId = null,
   cwd = null,
+  shellPath = null,
+  prependPathDirs = [],
+  shellEnv = null,
   extraArgs = [],
   initialPrompt = null,
 }: AgentArgsOptions = {}): string[] {
-  const args = [...UPDATE_CHECK_ARGS];
+  const args = [...UPDATE_CHECK_ARGS, ...shellEnvironmentArgs({ cwd, shellPath, prependPathDirs, shellEnv })];
   if (resumeSessionId) args.push("resume", resumeSessionId);
   if (resumeSessionId && cwd) args.push("-C", cwd);
   if (dangerouslySkipPermissions) args.push(...SKIP_PERMISSIONS_ARGS);

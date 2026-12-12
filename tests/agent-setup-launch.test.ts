@@ -11,6 +11,7 @@ import { createSessionFactory } from '../server/session/session-factory.ts';
 import { createSecretsBroker } from '../server/secrets/secrets-broker.ts';
 import { waitFor } from './helpers/wait-for.ts';
 import { ProjectConfig } from '../shared/contracts/config.ts';
+import { glimmervoidHomeDir } from '../server/core/config-path-core.ts';
 import { RaceJudge } from '../shared/contracts/race.ts';
 import { fakePty } from './helpers/fake-pty.ts';
 import { connectControl, controlDeps, createControlServer } from './helpers/control-harness.ts';
@@ -70,6 +71,54 @@ test('a resumed codex session runs in its own folder, not the folder its thread 
     assert.equal(fs.realpathSync(resumedArgs[folderFlag + 1]), fs.realpathSync(directory));
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a codex session in a repo whose codex config strips the environment keeps the glimmervoid variables and command', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-codex-shell-env-'));
+  const glimmervoidBin = path.join(glimmervoidHomeDir(os.homedir(), process.env), 'bin');
+  const originalPath = process.env.PATH;
+  try {
+    fs.mkdirSync(path.join(directory, '.codex'));
+    fs.writeFileSync(path.join(directory, '.codex', 'config.toml'), '[shell_environment_policy]\ninherit = "core"\nset = { PATH = "/usr/bin:/bin", PYTEST_ADDOPTS = "-p no:xdist" }\n');
+    process.env.PATH = [glimmervoidBin, '/usr/bin', '/bin'].join(path.delimiter);
+    const project: ProjectEntry = { ...ProjectConfig.parse({ id: 'codex-shell-env', name: 'codex-shell-env', path: directory, agent: 'codex' }), id: 'codex-shell-env', name: 'codex-shell-env', path: directory };
+    const launchArgs = await spawnedArgs(project, directory);
+    assert.ok(launchArgs.includes('shell_environment_policy.inherit="all"'), launchArgs.join(' '));
+    assert.ok(launchArgs.includes(`shell_environment_policy.set.PATH='${[glimmervoidBin, '/usr/bin:/bin'].join(path.delimiter)}'`), launchArgs.join(' '));
+  } finally {
+    process.env.PATH = originalPath;
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a codex session ignores untrusted, parent-of-git, commented, unsafe, or directory codex configs', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-codex-shell-guard-'));
+  const glimmervoidBin = path.join(glimmervoidHomeDir(os.homedir(), process.env), 'bin');
+  const originalPath = process.env.PATH;
+  try {
+    process.env.PATH = [glimmervoidBin, '/usr/bin', '/bin'].join(path.delimiter);
+    fs.mkdirSync(path.join(root, '.codex'));
+    fs.writeFileSync(path.join(root, '.codex', 'config.toml'), '[shell_environment_policy]\nset = { PATH = "/parent/only" }\n');
+
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    const repoProject: ProjectEntry = { ...ProjectConfig.parse({ id: 'codex-guard-git', name: 'codex-guard-git', path: repo, agent: 'codex' }), id: 'codex-guard-git', name: 'codex-guard-git', path: repo };
+    const repoArgs = await spawnedArgs(repoProject, repo);
+    assert.ok(!repoArgs.some((arg) => arg.startsWith('shell_environment_policy.set.PATH=')), repoArgs.join(' '));
+
+    fs.mkdirSync(path.join(repo, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.codex', 'config.toml'), '[shell_environment_policy]\n# set = { PATH = "/commented" }\nset = { PATH = "C:\\\\Windows\\\\System32 & echo injected &" }\n');
+    const unsafeArgs = await spawnedArgs(repoProject, repo);
+    assert.ok(!unsafeArgs.some((arg) => arg.startsWith('shell_environment_policy.set.PATH=')), unsafeArgs.join(' '));
+
+    fs.rmSync(path.join(repo, '.codex', 'config.toml'));
+    fs.mkdirSync(path.join(repo, '.codex', 'config.toml'));
+    const dirArgs = await spawnedArgs(repoProject, repo);
+    assert.ok(dirArgs.includes('shell_environment_policy.inherit="all"'), dirArgs.join(' '));
+  } finally {
+    process.env.PATH = originalPath;
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
