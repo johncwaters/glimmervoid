@@ -1,5 +1,6 @@
 import { For, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import type { MobileKey, StickyModifierState } from '../mobile-keys.ts';
 import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowStepsForDrag, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, STRIP_SLOTS } from '../mobile-keys.ts';
 import { createLineIcon, KEYBOARD_ICON_PATH } from '../svg-dom.ts';
@@ -29,6 +30,7 @@ type KeyStripActions = {
   setMoreOpen: (isOpen: boolean) => void;
   toggleKeyboard: () => void;
   uploadFile: (file: File) => void;
+  countPress: (keyId: OperatorActionOf<'phone-keys'>) => void;
 };
 
 type KeyStripProps = {
@@ -46,7 +48,7 @@ function isModifierSlot(slotId: string): slotId is ModifierSlot {
   return slotId === CONTROL_SLOT || slotId === ALT_SLOT;
 }
 
-function createHoldToRepeat(press: () => void): { onPointerDown: PointerHandler; onPointerEnd: PointerHandler; onClick: (event: MouseEvent) => void; stop: () => void } {
+function createHoldToRepeat(press: () => void, countPress: () => void): { onPointerDown: PointerHandler; onPointerEnd: PointerHandler; onClick: (event: MouseEvent) => void; stop: () => void } {
   let repeatTimer: ReturnType<typeof setTimeout> | null = null;
   let heldPointerId: number | null = null;
   let hasRepeatedThisHold = false;
@@ -58,6 +60,7 @@ function createHoldToRepeat(press: () => void): { onPointerDown: PointerHandler;
   }
 
   function repeat(): void {
+    if (!hasRepeatedThisHold) countPress();
     hasRepeatedThisHold = true;
     press();
     repeatTimer = setTimeout(repeat, REPEAT_INTERVAL_MS);
@@ -81,26 +84,31 @@ function createHoldToRepeat(press: () => void): { onPointerDown: PointerHandler;
     onClick: (event) => {
       const isKeyboardActivation = event.detail === 0;
       if (hasRepeatedThisHold && !isKeyboardActivation) return;
+      countPress();
       press();
     },
   };
 }
 
-function createArrowDrag(sendWithModifiers: (bytes: string | null) => void): { onPointerDown: PointerHandler; onPointerMove: PointerHandler; onPointerEnd: PointerHandler } {
+function createArrowDrag({ sendWithModifiers, countPress }: KeyStripActions): { onPointerDown: PointerHandler; onPointerMove: PointerHandler; onPointerEnd: PointerHandler } {
   let dragOrigin: { x: number; y: number } | null = null;
   let activePointerId: number | null = null;
+  let hasSentArrowThisDrag = false;
   return {
     onPointerDown: (event) => {
       event.preventDefault();
       if (activePointerId !== null) return;
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
       activePointerId = event.pointerId;
+      hasSentArrowThisDrag = false;
       dragOrigin = { x: event.clientX, y: event.clientY };
     },
     onPointerMove: (event) => {
       if (event.pointerId !== activePointerId || !dragOrigin) return;
       const arrowSteps = arrowStepsForDrag(event.clientX - dragOrigin.x, event.clientY - dragOrigin.y);
       if (!arrowSteps) return;
+      if (!hasSentArrowThisDrag) countPress('arrow-pad');
+      hasSentArrowThisDrag = true;
       for (let step = 0; step < arrowSteps.stepCount; step++) sendWithModifiers(mobileKeyBytes(arrowSteps.arrowKeyId));
       dragOrigin = { x: dragOrigin.x + arrowSteps.consumedX, y: dragOrigin.y + arrowSteps.consumedY };
     },
@@ -113,7 +121,7 @@ function createArrowDrag(sendWithModifiers: (bytes: string | null) => void): { o
 }
 
 function RepeatingKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps }): JSX.Element {
-  const hold = createHoldToRepeat(() => { props.strip.actions.sendWithModifiers(mobileKeyBytes(props.mobileKey.id)); });
+  const hold = createHoldToRepeat(() => { props.strip.actions.sendWithModifiers(mobileKeyBytes(props.mobileKey.id)); }, () => { props.strip.actions.countPress(props.mobileKey.id); });
   onCleanup(hold.stop);
   return (
     <Pressable
@@ -138,7 +146,10 @@ function PressKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps;
       aria-label={props.mobileKey.title}
       disabled={isUploadKey(props.mobileKey) && props.strip.state.read().isUploading}
       onPointerDown={keepTerminalFocus}
-      onClick={props.onPress}
+      onClick={() => {
+        props.strip.actions.countPress(props.mobileKey.id);
+        props.onPress();
+      }}
     >
       {props.mobileKey.iconPath && createLineIcon(props.mobileKey.iconPath, '1.5')}
     </Pressable>
@@ -160,13 +171,16 @@ function ModifierKey(props: { slot: ModifierSlot; strip: KeyStripProps }): JSX.E
       aria-pressed={modifierState() === 'off' ? 'false' : 'true'}
       data-locked={modifierState() === 'locked' ? '' : undefined}
       onPointerDown={keepTerminalFocus}
-      onClick={(event) => { props.strip.actions.tapModifier(props.slot, event.timeStamp); }}
+      onClick={(event) => {
+        props.strip.actions.countPress(props.slot);
+        props.strip.actions.tapModifier(props.slot, event.timeStamp);
+      }}
     />
   );
 }
 
 function ArrowPad(props: { strip: KeyStripProps }): JSX.Element {
-  const drag = createArrowDrag(props.strip.actions.sendWithModifiers);
+  const drag = createArrowDrag(props.strip.actions);
   return (
     <Pressable
       class="phone-key phone-arrow-pad"
@@ -225,23 +239,31 @@ function KeyStrip(props: KeyStripProps): JSX.Element {
         <For each={MORE_SHEET_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressSheetKey} />}</For>
       </div>
       <div class="phone-key-strip" role="toolbar" aria-label="Terminal keys">
-        <For each={STRIP_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />}</For>
         <Pressable
           class="phone-key phone-key-more"
           text="More"
+          data-key="more"
           aria-label="More keys"
           aria-expanded={stripState().isMoreOpen ? 'true' : 'false'}
           aria-controls={MORE_SHEET_ID}
           data-modifier-held={isModifierHeldOutOfSight() ? '' : undefined}
           onPointerDown={keepTerminalFocus}
-          onClick={() => { props.actions.setMoreOpen(!props.state.peek().isMoreOpen); }}
+          onClick={() => {
+            props.actions.countPress('more');
+            props.actions.setMoreOpen(!props.state.peek().isMoreOpen);
+          }}
         />
+        <For each={STRIP_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />}</For>
         <Pressable
           class="phone-key phone-key-keyboard"
+          data-key="keyboard"
           aria-label="Keyboard"
           aria-pressed={stripState().isKeyboardOpen ? 'true' : 'false'}
           onPointerDown={keepTerminalFocus}
-          onClick={() => { props.actions.toggleKeyboard(); }}
+          onClick={() => {
+            props.actions.countPress('keyboard');
+            props.actions.toggleKeyboard();
+          }}
         >
           {createLineIcon(KEYBOARD_ICON_PATH, '1.5')}
         </Pressable>

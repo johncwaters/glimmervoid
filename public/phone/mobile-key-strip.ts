@@ -1,6 +1,7 @@
 import type { MobileKey, TerminalTextAction } from '../mobile-keys.ts';
 import type { StickyModifierEvent } from '../mobile-keys.ts';
 import { ALT_SLOT, CONTROL_SLOT, isClipboardKey, terminalTextActionOf, mobileKeyBytes, nextStickyModifierState } from '../mobile-keys.ts';
+import { reportDashboardTelemetry } from '../control-ws.ts';
 import { uploadFileToSession } from '../session-upload.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { mountKeyStrip } from './KeyStrip.tsx';
@@ -123,6 +124,7 @@ export function createMobileKeyStrip({ send, getSessionId, reportProblem, toggle
       setMoreOpen: (isOpen) => { strip.update((state) => ({ ...state, isMoreOpen: isOpen })); },
       toggleKeyboard,
       uploadFile: (file) => { void uploadFile(file); },
+      countPress: (keyId) => { reportDashboardTelemetry('operator_action', { surface: 'phone-keys', action: keyId }); },
     },
   });
 

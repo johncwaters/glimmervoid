@@ -17,11 +17,11 @@ const HOLD_LONG_ENOUGH_TO_REPEAT_MS = 700;
 const QUIET_AFTER_RELEASE_MS = 1000;
 const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-nav'];
 const WORKING_STATES: string[] = [STATES.INITIALIZING, STATES.STARTING, STATES.RUNNING];
-const ROW_KEY_IDS = ['attach', 'esc', 'left', 'up', 'down', 'right', 'enter'];
+const ROW_KEY_IDS = ['more', 'esc', 'left', 'up', 'down', 'right', 'enter', 'attach', 'keyboard'];
 const PHONE_LANDSCAPE = { width: 740, height: 360 };
 
 declare global {
-  interface Window { sentTerminalInputs?: string[]; terminalDataSocket?: WebSocket }
+  interface Window { sentTerminalInputs?: string[]; countedPhoneKeys?: string[]; terminalDataSocket?: WebSocket }
 }
 
 export const terminalTextarea = '.phone-card-slot .xterm-helper-textarea';
@@ -30,6 +30,7 @@ export async function recordTerminalInputs(page: Page) {
   await page.evaluate(() => {
     const isAlreadyRecording = window.sentTerminalInputs !== undefined;
     window.sentTerminalInputs = [];
+    window.countedPhoneKeys = [];
     if (isAlreadyRecording) return;
     const originalSend = WebSocket.prototype.send;
     WebSocket.prototype.send = function recordInput(this: WebSocket, frame) {
@@ -37,6 +38,7 @@ export async function recordTerminalInputs(page: Page) {
         window.terminalDataSocket = this;
         window.sentTerminalInputs?.push(JSON.parse(frame).data);
       }
+      if (typeof frame === 'string' && frame.includes('"phone-keys"')) window.countedPhoneKeys?.push(JSON.parse(frame).properties.action);
       return originalSend.call(this, frame);
     };
   });
@@ -158,6 +160,10 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
   const upArrowsAfterRelease = (await sentInputs(page)).filter((input) => input === ARROW_UP_BYTES).length;
   assert.ok(upArrowsAfterRelease <= upArrowsAtRelease, `the repeat stops when the finger lifts (${upArrowsAtRelease} at release, ${upArrowsAfterRelease} a second later)`);
+  await page.locator(`${keyStrip} [data-key="left"]`).click();
+  await toggleMoreSheet(page, true);
+  await toggleMoreSheet(page, false);
+  assert.deepEqual(await page.evaluate(() => window.countedPhoneKeys), ['up', 'left', 'more', 'more'], 'each press counts once, a held arrow included, and a swipe not at all');
   await typeCommand('');
 
   const terminalBoxesBeforeCard = await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS);

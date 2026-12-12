@@ -32,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Attach a file from the phone key row.** A paperclip now sits left of Esc above the phone keyboard, so a photo or file is one tap away. It replaces Attach in More.
+- **Attach a file from the phone key row.** A paperclip now sits beside the Keyboard key above the phone keyboard, so a photo or file is one tap away. It replaces Attach in More, and More moved to the far left.
+- **Telemetry counts presses on the phone key row.** When telemetry is on, `operator_action` also says which button you pressed above the phone keyboard, such as Enter, Esc or Attach, so rarely used ones can make room. It never includes anything you type, and turning telemetry off stops it too.
 - **Display has its own icon on the phone.** The tab shows a presentation screen on an easel in place of a plain monitor.
 - **Board and display links in the terminal open on the first click or tap.** You no longer choose Show me in a popup first. On desktop, resting the pointer on a link still shows its title and Copy link. A right click, or dragging across a link to select its text, no longer opens it; that goes for web links too.
 - **An empty Display screen on the phone tells you what it is for.** It names the session, draws a faint outline of a display, and has one button that takes you to the session, or to Focus when no session is selected.

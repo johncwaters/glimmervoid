@@ -1,3 +1,4 @@
+import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import { PAPERCLIP_ICON_PATH } from './svg-dom.ts';
 
 const CLIPBOARD_ACTION = 'clipboard';
@@ -11,7 +12,7 @@ const TERMINAL_TEXT_ACTIONS: ReadonlySet<string> = new Set<TerminalTextAction>([
 const ARROW_PAD_STEP_PX = 24;
 
 export interface MobileKey {
-  id: string;
+  id: OperatorActionOf<'phone-keys'>;
   label: string;
   bytes: string | null;
   action?: string;
@@ -48,7 +49,7 @@ export const ARROWS_SLOT = 'arrows';
 export const CONTROL_SLOT = 'ctrl';
 export const ALT_SLOT = 'alt';
 
-export const STRIP_SLOTS: readonly string[] = Object.freeze(['attach', 'esc', ARROWS_SLOT, 'enter']);
+export const STRIP_SLOTS: readonly string[] = Object.freeze(['esc', ARROWS_SLOT, 'enter', 'attach']);
 
 export const MORE_SHEET_SLOTS: readonly string[] = Object.freeze([ALT_SLOT, CONTROL_SLOT, 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output']);
 
