@@ -374,6 +374,7 @@ export const Board = z.object({
     .transform((elements) => elementTableOf(Object.values(elements)))),
   createdAt: z.number(),
   updatedAt: z.number(),
+  archivedAt: z.number().nullable().default(null),
 }).strict();
 
 export const BoardHead = Board.omit({ elements: true });
@@ -469,7 +470,6 @@ export const BoardAttachments = z.record(z.string(), z.string());
 export const BoardSessionAreas = z.object({
   areaLeftByRootSessionIdByBoardId: z.record(z.string(), z.record(z.string(), z.number())).default({}),
   rootIdBySessionId: z.record(z.string(), z.string()).default({}),
-  ownBoardProjectKeysBySessionId: z.record(z.string(), z.array(z.string())).default({}),
 });
 
 export const BoardRecord = z.object({

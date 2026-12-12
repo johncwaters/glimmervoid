@@ -431,7 +431,26 @@ function markRead(record: BoardRecord, sessionId: string): BoardRecord {
 const ARCHIVE_AFTER_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 
 function isBoardArchived(record: BoardRecord, nowMs: number): boolean {
+  if (record.board.archivedAt !== null) return true;
   return Object.keys(record.cursorBySessionId).length === 0 && nowMs - record.board.updatedAt > ARCHIVE_AFTER_IDLE_MS;
+}
+
+function extraProjectBoardIdsToArchive(records: Iterable<BoardRecord>, nowMs: number): string[] {
+  const activeByProjectKey = new Map<string, BoardRecord[]>();
+  for (const record of records) {
+    if (record.board.project === null || record.board.link !== null || isCodeMapBoardTitle(record.board.title) || isBoardArchived(record, nowMs)) continue;
+    const key = caseFoldedPathKey(path.resolve(record.board.project));
+    const group = activeByProjectKey.get(key) ?? [];
+    group.push(record);
+    activeByProjectKey.set(key, group);
+  }
+  const extraIds: string[] = [];
+  for (const group of activeByProjectKey.values()) {
+    if (group.length <= 1) continue;
+    group.sort((left, right) => right.board.updatedAt - left.board.updatedAt || right.board.createdAt - left.board.createdAt || left.board.id.localeCompare(right.board.id));
+    for (const extra of group.slice(1)) extraIds.push(extra.board.id);
+  }
+  return extraIds;
 }
 
 function isSameProject(left: string | null, right: string | null): boolean {
@@ -546,7 +565,7 @@ function projectBoardIdsInJoinOrder(records: Iterable<BoardRecord>, project: str
   const joinable = [...records].filter((record) => isSameProject(record.board.project, project) && record.board.link === null && !isCodeMapBoardTitle(record.board.title) && !isBoardArchived(record, nowMs));
   const isInUse = (record: BoardRecord) => Object.keys(record.cursorBySessionId).length > 0;
   const inUse = joinable.filter(isInUse).sort((left, right) => left.board.createdAt - right.board.createdAt);
-  const idle = joinable.filter((record) => !isInUse(record) && record.createdBy !== null).sort((left, right) => right.board.updatedAt - left.board.updatedAt);
+  const idle = joinable.filter((record) => !isInUse(record)).sort((left, right) => right.board.updatedAt - left.board.updatedAt);
   return [...inUse, ...idle].map((record) => record.board.id);
 }
 
@@ -822,6 +841,6 @@ function habitWarningsOf(boardAfter: Board, ops: readonly Op[]): string[] {
   return [...likeTitledWarnings(boardAfter, addedBoxes), ...allWordsWarnings(ops, addedBoxes)];
 }
 
-export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, serverCardPoint, shownBoxOp, wordCountOf, SHOWN_BOX_WIDTH };
+export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, extraProjectBoardIdsToArchive, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, serverCardPoint, shownBoxOp, wordCountOf, SHOWN_BOX_WIDTH };
 export type { ShownCard };
 export { ATTACHED_BOARD_NOTE, attachedBoardNoticeLineFor, BOARD_CONTEXT_NOTE, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, isFiledFor, isListedFor, isSameProject, markRead, projectBoardsNoticeFor, recordPut, resolveBoardRef, summarizeBoard };

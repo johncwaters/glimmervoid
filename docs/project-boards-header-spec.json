@@ -1,0 +1,368 @@
+{
+ "status": "challenged",
+ "request": "Make boards belong to a project, not to sessions, in the Focus rail: each project header gets a board show/hide toggle with aria-pressed and a constant accessible label; a project has only one active non-Studio board (archiving extras on load, never deleting); opening beside focused session of that project or alone in center; remove session board chips, split board member lines, board rows, Archived block, auto-split, and boardsOffSessions.",
+ "repoRoot": ".",
+ "nodes": [
+  {
+   "id": "G1",
+   "kind": "goal",
+   "text": "In the Focus rail a board belongs to its project, not to any session, each project has at most one active non-Studio board, and the project header toggles it open or closed.",
+   "problem": "An operator reading the Focus rail sees boards hung under sessions as link chips, split lines and rows, projects accumulate multiple boards, and boards pop open beside sessions the operator never asked for.",
+   "upstream": "none: the Focus rail and whiteboard wiring own how boards map to projects and appear in the rail (public/focus-view/roster-groups-core.ts:225, server/whiteboard/whiteboard-wiring.ts:1954).",
+   "risk": "medium",
+   "criteria": [
+    "Each Focus rail project group header shows a board toggle button with a board icon, a constant accessible label, and aria-pressed true while that project's board is open; a project with a board and no sessions still gets a header.",
+    "Pressing a project header's board toggle opens that project's board (creating it if the project has none yet) beside the focused session when one belongs to that project, or alone in the center otherwise; pressing it while open hides or closes that board.",
+    "No session row in the Focus rail shows a board link chip or a split board member line, and no board rows or Archived block appear in the Focus rail list.",
+    "An agent connecting a board to a session no longer auto-splits it beside that session, and boardsOffSessions is retired from client, config schema, defaults, file-only settings, forget-session, and rail-parity harness.",
+    "A project has at most one active non-Studio board: creating or importing a second board for a project reuses the existing project board, and Studio code-map boards stay separate.",
+    "Existing projects with multiple active non-Studio boards keep the most recently changed board active and explicitly archive all extras via persisted archivedAt without deleting them.",
+    "The Focus rail has zero layout shift, and before/after pictures of the Focus rail are shown in the Display pane."
+   ]
+  },
+  {
+   "id": "N1",
+   "kind": "nonGoal",
+   "text": "Changing the phone board list, which keeps its board rows."
+  },
+  {
+   "id": "N2",
+   "kind": "nonGoal",
+   "text": "Changing the server's board-to-session connections that agents use; only the Focus rail stops showing them."
+  },
+  {
+   "id": "N3",
+   "kind": "nonGoal",
+   "text": "Changing the Studio code-map board."
+  },
+  {
+   "id": "D1",
+   "kind": "decision",
+   "question": "Where does a project's board control live and how does it show state?",
+   "answer": "A board toggle button in each Focus rail project group header (after the rule and before the add button) with a board icon, constant accessible label, and aria-pressed while that project's board is open.",
+   "why": "Operator decided toggle button in RosterGroupHeader with aria-pressed.",
+   "source": "decided",
+   "evidence": "public/focus-view/RosterGroupHeader.tsx:17"
+  },
+  {
+   "id": "D2",
+   "kind": "decision",
+   "question": "May the board button label carry a count or state?",
+   "answer": "No: the button carries only its board icon and a constant accessible label; open state is communicated via aria-pressed.",
+   "why": "House rule: a button label never carries a count or state.",
+   "source": "read",
+   "evidence": "~/.claude/AGENTS.md:93",
+   "isConstraint": true
+  },
+  {
+   "id": "D3",
+   "kind": "decision",
+   "question": "Should a project header show the board button when the project has no board yet?",
+   "answer": "Yes: every project header shows the board toggle; pressing it when no board exists creates and opens the project's board.",
+   "why": "Operator picked showing the toggle on every project header and creating on click.",
+   "source": "decided",
+   "evidence": "public/whiteboard/board-store.ts:142"
+  },
+  {
+   "id": "D4",
+   "kind": "decision",
+   "question": "How does toggling the project board open and close?",
+   "answer": "If a session of that project is focused, open via openOperatorSplit; otherwise open alone via centerBoard. Pressing while open (or using the board pane's hide control) closes the split or centered board.",
+   "why": "Operator specified openOperatorSplit when a project session is focused and centerBoard otherwise.",
+   "source": "decided",
+   "evidence": "public/focus-view/focus-view.ts:535"
+  },
+  {
+   "id": "D5",
+   "kind": "decision",
+   "question": "How many active boards can a project have?",
+   "answer": "At most one active non-Studio board per project: drop the wantsOwnBoard opt-out, make agent new, operator create (with project), and import reuse the project's existing active board; Studio code-map boards stay separate.",
+   "why": "Operator decided one board per project across joinProjectBoard, createBoardFor, board-store createBoard, and import.",
+   "source": "decided",
+   "evidence": "server/whiteboard/whiteboard-wiring.ts:1954"
+  },
+  {
+   "id": "D6",
+   "kind": "decision",
+   "question": "What happens to existing projects that already have multiple boards?",
+   "answer": "Keep the most recently changed board as the project board and explicitly archive the extras via a persisted archivedAt field on Board; never delete them.",
+   "why": "Operator chose keeping the most recently changed board and explicitly archiving extras since isArchived was previously only a 30-day idle heuristic.",
+   "source": "decided",
+   "evidence": "server/core/whiteboard-store-core.ts:433"
+  },
+  {
+   "id": "D7",
+   "kind": "decision",
+   "question": "What session-attached board UI leaves the Focus rail?",
+   "answer": "Remove sessionRowBoardSignals and its app.ts registration (keeping openBoardForSession), remove the split board member line in rail rows, remove board rows and the Archived block in FocusRail, and remove splitNewConnections auto-split.",
+   "why": "Operator listed all four removals so boards no longer appear attached to sessions in the Focus rail.",
+   "source": "decided",
+   "evidence": "public/whiteboard/board-chips.ts:40"
+  },
+  {
+   "id": "D8",
+   "kind": "decision",
+   "question": "What happens to boardsOffSessions?",
+   "answer": "Retire boardsOffSessions entirely from focus-view, roster-groups-core, browser-config, config-store, config-defaults, forget-session-core, file-only-settings, and rail-parity harness with no shims.",
+   "why": "Its only reader is splitNewConnections; z.object strips unknown keys from existing config files.",
+   "source": "read",
+   "evidence": "shared/contracts/browser-config.ts:255"
+  },
+  {
+   "id": "D9",
+   "kind": "decision",
+   "question": "Does this add a lifecycle state machine?",
+   "answer": "No: aria-pressed derives from centeredBoardId and splitBoardIdOf(focusedSessionId), and archivedAt is a nullable timestamp field.",
+   "why": "No new persisted state machine or timed phase is introduced.",
+   "source": "assumed",
+   "evidence": "public/focus-view/focus-view.ts:89",
+   "lifecycle": "none"
+  },
+  {
+   "id": "D10",
+   "kind": "decision",
+   "question": "Where are the UI mockups and visual proof?",
+   "answer": "Variant C mockup lives beside this spec, and before/after screenshots of the real Focus rail go in the Display pane.",
+   "why": "Operator requested before and after pictures of the rail in the Display pane.",
+   "source": "decided",
+   "evidence": "~/.agents/specs/glimmervoid/project-boards-header.mockups/boards4.png",
+   "mockup": "none"
+  },
+  {
+   "id": "I1",
+   "kind": "design",
+   "layer": "program",
+   "title": "One active board per project and explicit archive",
+   "at": "server/core/whiteboard-store-core.ts",
+   "code": "// shared/contracts/whiteboard.ts: Board adds archivedAt: z.number().nullable().default(null)\n// isBoardArchived(record, nowMs): record.board.archivedAt !== null || (no connections && idle > 30d)\n// extraProjectBoardIdsToArchive(records, nowMs): per project (non-null, non-code-map, non-archived), sort updatedAt desc / createdAt desc / id asc, return ids after [0]\n// whiteboard-wiring.ts: archiveExtraProjectBoards() after loadBoards/fileUnfiledBoards; drop wantsOwnBoard; createBoardFor/handleOperator.create(title, project)/importBoardFile reuse active project board"
+  },
+  {
+   "id": "I2",
+   "kind": "design",
+   "layer": "program",
+   "title": "Project header board toggle and rail cleanup",
+   "at": "public/focus-view/focus-rail-core.ts",
+   "code": "// board-store.ts indexes project boards on snapshot (O(1) lookup per project in refreshFocusRoster)\n// RosterGroupHeaderModel adds boardId: string | null, isBoardOpen: boolean\n// RosterGroupHeader renders board toggle button (data-action=\"toggle-group-board\", aria-label=\"Project board\", aria-pressed) after .session-group-rule\n// focus-view.ts: toggleProjectBoard(projectKey, projectPath, label, boardId) -> if open, close; else create if missing, then openOperatorSplit if focused session in project else centerBoard\n// FocusRail.tsx & focus-rail-core.ts: drop ARCHIVED_BOARDS_ITEM, board rows, split-board drop; railSplitOf omits board member"
+  },
+  {
+   "id": "U1",
+   "kind": "unit",
+   "title": "Enforce one active non-Studio board per project and archive extras on load",
+   "reads": [
+    "server/core/whiteboard-store-core.ts",
+    "server/whiteboard/whiteboard-wiring.ts",
+    "shared/contracts/whiteboard.ts"
+   ],
+   "changes": [
+    "shared/contracts/whiteboard.ts",
+    "shared/contracts/whiteboard-ops-core.ts",
+    "shared/contracts/control/whiteboard-messages.ts",
+    "server/core/whiteboard-store-core.ts",
+    "server/whiteboard/whiteboard-wiring.ts",
+    "server/control/handlers/whiteboard-handlers.ts",
+    "public/whiteboard/board-store.ts"
+   ],
+   "checks": [
+    {
+     "run": "node --test tests/whiteboard-wiring.test.ts"
+    }
+   ],
+   "serves": [
+    5,
+    6
+   ],
+   "budgetWaiver": "whiteboard-wiring.ts and whiteboard.ts are single large modules where edits are localized to board creation, join, import, and load."
+  },
+  {
+   "id": "U2",
+   "kind": "unit",
+   "title": "Add Focus rail header board toggle, drop session board UI, and retire boardsOffSessions",
+   "reads": [
+    "public/focus-view/RosterGroupHeader.tsx",
+    "public/focus-view/focus-rail-core.ts",
+    "public/focus-view/FocusRail.tsx",
+    "public/whiteboard/board-chips.ts"
+   ],
+   "changes": [
+    "public/focus-view/RosterGroupHeader.tsx",
+    "public/focus-view/focus-rail-core.ts",
+    "public/focus-view/FocusRail.tsx",
+    "public/focus-view/focus-view.ts",
+    "public/focus-view/roster-groups-core.ts",
+    "public/focus-view/rail-groups.css",
+    "public/focus-view/focus-rail.css",
+    "public/whiteboard/board-chips.ts",
+    "public/whiteboard/board-store.ts",
+    "public/app.ts",
+    "shared/contracts/browser-config.ts",
+    "server/config-store.ts",
+    "server/config/config-defaults.ts",
+    "server/core/forget-session-core.ts",
+    "shared/settings/file-only-settings.ts",
+    "harness/browser/rail-parity.ts",
+    "CHANGELOG.md"
+   ],
+   "checks": [
+    {
+     "run": "node --test tests/gates/ui-primitives.test.ts"
+    }
+   ],
+   "serves": [
+    1,
+    2,
+    3,
+    4,
+    7
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "U1",
+   "kind": "implements",
+   "to": "D5"
+  },
+  {
+   "from": "U1",
+   "kind": "implements",
+   "to": "D6"
+  },
+  {
+   "from": "U1",
+   "kind": "implements",
+   "to": "I1"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D1"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D2"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D3"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D4"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D7"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D8"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D9"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "D10"
+  },
+  {
+   "from": "U2",
+   "kind": "implements",
+   "to": "I2"
+  },
+  {
+   "from": "U2",
+   "kind": "dependsOn",
+   "to": "U1"
+  }
+ ],
+ "challengeLedger": {
+  "lanes": [
+   "simplify",
+   "scale"
+  ],
+  "steps": [
+   {
+    "step": 1,
+    "unitIds": [
+     "U1"
+    ],
+    "verdicts": [
+     {
+      "step": 1,
+      "verdict": "KEEP",
+      "because": "Every listed file is required to add persisted Board.archivedAt, drop wantsOwnBoard, enforce one active non-Studio board per project, and pass project on operator board creation across the Zod/TypeScript boundary.",
+      "evidence": "shared/contracts/whiteboard.ts:362-377,472; shared/contracts/whiteboard-ops-core.ts:721-732; shared/contracts/control/whiteboard-messages.ts:59; server/core/whiteboard-store-core.ts:433-435; server/whiteboard/whiteboard-wiring.ts:1957-1958; server/control/handlers/whiteboard-handlers.ts:41; public/whiteboard/board-store.ts:142-148",
+      "lane": "simplify"
+     },
+     {
+      "step": 1,
+      "verdict": "KEEP",
+      "because": "bound: O(B) in stored boards B time and space, which is already linear and inherent to scanning all board heads on load to archive extras per project and looking up a project's active board on cold create or import calls.",
+      "evidence": "server/whiteboard/whiteboard-wiring.ts:473-497, server/core/whiteboard-store-core.ts:545-551",
+      "lane": "scale"
+     }
+    ],
+    "outcome": "kept"
+   },
+   {
+    "step": 2,
+    "unitIds": [
+     "U2"
+    ],
+    "verdicts": [
+     {
+      "step": 2,
+      "verdict": "KEEP",
+      "because": "Every listed file is needed to add the project header board toggle (reusing OutlineIconButton from public/ui/Button.tsx:135-170 and .ui-button[aria-pressed=\"true\"] from public/ui/button.css:194-198), remove Focus rail board rows, chips, and split board lines while preserving phone board rows, and record the operator-visible change in CHANGELOG.md.",
+      "evidence": "public/focus-view/RosterGroupHeader.tsx:17-45; public/focus-view/focus-rail-core.ts:13,42-46,66-69; public/focus-view/FocusRail.tsx:89-96; public/focus-view/rail-groups.css:30-31,43-44; public/focus-view/focus-rail.css:22,63; public/whiteboard/board-chips.ts:40-44; public/app.ts:24,65; public/phone/BoardScreen.tsx:70-71",
+      "lane": "simplify"
+     },
+     {
+      "step": 2,
+      "verdict": "SHRINK",
+      "because": "bound: O(B log B + S + P log P) in boards B, sessions S, and projects P per hot-path refreshFocusRoster if boardsByProject keeps sorting all B boards including archived extras; rewrite to drop the sort and look up each project's single active board from a snapshot-indexed Map beside boardsBySessionId in board-store.ts so rail refreshes do O(P) board lookups instead of O(B log B).",
+      "evidence": "public/focus-view/roster-groups-core.ts:225-237, public/focus-view/focus-view.ts:151-155,881-912, public/whiteboard/board-store.ts:70-89",
+      "lane": "scale"
+     }
+    ],
+    "outcome": "shrunk"
+   },
+   {
+    "step": 3,
+    "unitIds": [
+     "U2"
+    ],
+    "verdicts": [
+     {
+      "step": 3,
+      "verdict": "SHRINK",
+      "because": "Merge into step 2 because splitNewConnections is already in D7 (step 2), boardsOffSessions only exists to gate splitNewConnections in focus-view.ts, both steps touch focus-view.ts and roster-groups-core.ts, and the remaining six files are 1-to-10-line deletions of the dead config key.",
+      "evidence": "public/focus-view/focus-view.ts:290,335,525,531,536,637; public/focus-view/roster-groups-core.ts:139,207; shared/contracts/browser-config.ts:255; server/config-store.ts:348; server/config/config-defaults.ts:21; server/core/forget-session-core.ts:3,9,17; shared/settings/file-only-settings.ts:66; harness/browser/rail-parity.ts:677-720",
+      "lane": "simplify"
+     },
+     {
+      "step": 3,
+      "verdict": "KEEP",
+      "because": "bound: O(1) in boards B, connections C, and sessions S after deletion (down from O(B * C) per snapshot in splitNewConnections and O(S) in boardsOffSessions filtering), which is inherent to removing dead code.",
+      "evidence": "public/focus-view/roster-groups-core.ts:207-214, server/core/forget-session-core.ts:9-17, public/focus-view/focus-view.ts:290,531,536",
+      "lane": "scale"
+     }
+    ],
+    "outcome": "shrunk"
+   }
+  ]
+ },
+ "challengeStamp": "CHALLENGE: 1 kept, 2 shrunk, 0 cut",
+ "challengedUnitIds": [
+  "U1",
+  "U2"
+ ]
+}

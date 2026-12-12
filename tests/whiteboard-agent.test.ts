@@ -143,7 +143,10 @@ async function boardOf(sessionId: string, boardId: string) {
 const plannerBoardIds: string[] = [];
 
 async function newBoard(title: string): Promise<string> {
-  for (const earlierBoardId of plannerBoardIds.splice(0)) await whiteboard(PLANNER_ID, { sub: 'disconnect', board: earlierBoardId });
+  for (const earlierBoardId of plannerBoardIds.splice(0)) {
+    await whiteboard(PLANNER_ID, { sub: 'disconnect', board: earlierBoardId });
+    await whiteboard(PLANNER_ID, { sub: 'delete', board: earlierBoardId });
+  }
   const created = await whiteboard(PLANNER_ID, { sub: 'new', title });
   assert.equal(created.status, 200);
   const board = created.body.board as { id: string };
@@ -947,13 +950,9 @@ test('a board file carries its board id, so importing it overwrites that board i
   assert.ok(elsewhereDemo);
   elsewhereDemo.feeds = ['sessions'];
   const opened = await importFile('elsewhere.glimmerboard', gzippedFile(elsewhere));
-  assert.deepEqual((await boardOf(PLANNER_ID, elsewhere.board.id)).board.elements.demo?.feeds, [], 'an imported page never brings the session feed with it, since its frame can reach the network');
-  assert.deepEqual([(opened.body.board as { id: string }).id, (opened.body.board as { title: string }).title], [elsewhere.board.id, 'Shared flow, reviewed (2)'], 'a board not here opens under the file id, numbered beside a clashing title');
-  const reopened = await importFile('elsewhere.glimmerboard', gzippedFile(elsewhere));
-  assert.deepEqual([(reopened.body.board as { id: string }).id, (reopened.body.board as { title: string }).title], [elsewhere.board.id, 'Shared flow, reviewed (2)'], 'importing the same file again changes no name');
-  const numbered = { ...structuredClone(elsewhere), board: { ...structuredClone(elsewhere.board), id: crypto.randomUUID(), title: 'Shared flow, reviewed (2)' } };
-  const third = await importFile('numbered.glimmerboard', gzippedFile(numbered));
-  assert.equal((third.body.board as { title: string }).title, 'Shared flow, reviewed (3)', 'a copy number counts on, never stacks');
+  assert.equal((opened.body.board as { id: string }).id, boardId, 'importing another board into a project with an active board updates the project board instead of making a second one');
+  assert.deepEqual((await boardOf(PLANNER_ID, boardId)).board.elements.demo?.feeds, [], 'an imported page never brings the session feed with it, since its frame can reach the network');
+  assert.equal(await boardCount(), boardsBeforeImports, 'importing into a project with a board adds no second board');
 
   const caseFile = structuredClone(parsedFile);
   const casePage = caseFile.assets[boardMediaOriginalFilename(page)];
@@ -961,9 +960,10 @@ test('a board file carries its board id, so importing it overwrites that board i
   const asBase64 = (text: string) => Buffer.from(text).toString('base64');
   casePage.members = { 'App.js': asBase64('upper'), 'app.js': asBase64('lower'), lib: asBase64('file'), 'lib/x.js': asBase64('nested') };
   caseFile.board.id = crypto.randomUUID();
+  caseFile.board.title = 'Shared flow, reviewed';
   const caseImport = await importFile('case.glimmerboard', gzippedFile(caseFile));
   assert.equal(caseImport.status, 200, JSON.stringify(caseImport.body));
-  const caseBoard = await boardOf(PLANNER_ID, caseFile.board.id);
+  const caseBoard = await boardOf(PLANNER_ID, (caseImport.body.board as { id: string }).id);
   const casePageAsset = (caseBoard.board.elements.demo?.media as BoxMedia | undefined)?.asset ?? '';
   const openedPage = await fetch(`${running().base}/frames/open/whiteboards/pages/${casePageAsset}/index.html`, { redirect: 'manual' });
   const casePageBase = `${running().base}${String(openedPage.headers.get('location')).replace(/index\.html$/, '')}`;
@@ -1069,6 +1069,8 @@ test('a board linked to a folder in its worktree writes board.jsonl and its medi
   const intoGit = await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'board', link: 'sub/.GIT/boards' }] });
   assert.match(String(intoGit.body.error), /leads into \.git/);
   await put([{ op: 'board', link: 'boards/plan' }]);
+  plannerBoardIds.splice(plannerBoardIds.indexOf(boardId), 1);
+  await whiteboard(PLANNER_ID, { sub: 'disconnect', board: boardId });
   const otherBoardId = await newBoard('Second board on the folder');
   for (const sameFolder of ['boards/./plan/', 'Boards/Plan']) {
     const sharedFolder = await whiteboard(PLANNER_ID, { sub: 'put', board: otherBoardId, ops: [{ op: 'board', link: sameFolder }] });
@@ -1478,9 +1480,10 @@ test('a box placed near another stays where it was drawn when that box moves, an
 
 test('the operator connects and disconnects a session from the dashboard, and a removed session leaves every board and keeps the boards only it was on', async () => {
   const boardId = await newBoard('operator links');
-  const leaverOnlyBoardId = await newBoard('leaver only');
-  const plannerLeft = await whiteboard(PLANNER_ID, { sub: 'disconnect', board: leaverOnlyBoardId });
-  assert.equal(plannerLeft.status, 200);
+  const leaverCreated = await whiteboard(LEAVER_ID, { sub: 'new', title: 'leaver only' });
+  assert.equal(leaverCreated.status, 200);
+  const leaverOnlyBoardId = (leaverCreated.body.board as { id: string }).id;
+  await whiteboard(LEAVER_ID, { sub: 'disconnect', board: leaverOnlyBoardId });
   const client = await dashboardClient(boundPort(running().server));
   const control = await openRecordingSocket<{ type: string; requestId?: string; ok?: boolean; error?: string; summary?: { connectedSessionIds: string[] }; boards?: { id: string; connectedSessionIds: string[] }[] }>(client);
   try {
@@ -1540,7 +1543,7 @@ test('the operator connects and disconnects a session from the dashboard, and a 
     await waitForMessage(control.received, (frame) => control.received.indexOf(frame) >= framesBeforeRemoval && frame.type === 'whiteboards-snapshot'
       && frame.boards?.some((board) => board.id === boardId && !board.connectedSessionIds.includes(LEAVER_ID)) === true
       && frame.boards.some((board) => board.id === leaverOnlyBoardId && board.connectedSessionIds.length === 0), 'the snapshot without the removed session, still holding the board only it was on');
-    const listed = await whiteboard(PLANNER_ID, { sub: 'list' });
+    const listed = await whiteboard(PLANNER_ID, { sub: 'list', all: true });
     assert.deepEqual((listed.body.boards as { id: string; connectedSessionIds: string[] }[]).filter((board) => board.id === leaverOnlyBoardId).map((board) => board.connectedSessionIds), [[]]);
     assert.equal((await boardOf(PLANNER_ID, leaverOnlyBoardId)).board.version, 0);
   } finally {
@@ -1929,7 +1932,7 @@ test('once its code session is gone a board checks refs against its project, the
   assert.deepEqual(movedReview?.anchorWarnings.filter((warning) => warning.includes('could not be read')), []);
 });
 
-test('a new Studio session first prompt names the five newest boards of its project in use, once, and a Focus session hears of none', async () => {
+test('a new Studio session first prompt names its project board once, and a Focus session hears of none', async () => {
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-notice-'));
   let clockMs = Date.UTC(2026, 0, 1);
   const wiring = openWhiteboardWiring({ boardsRoot, now: () => clockMs, reachesCodeMap: (sessionId) => sessionId !== 'notice-focus' });
@@ -1943,21 +1946,20 @@ test('a new Studio session first prompt names the five newest boards of its proj
   };
   await newBoardAt(author, 'Archived plan');
   clockMs += 31 * 24 * 60 * 60 * 1000;
-  const projectBoardIds: string[] = [];
-  for (const title of ['Plan 1', 'Plan 2', 'Plan 3', 'Plan 4', 'Plan 5', 'Plan 6']) projectBoardIds.push(await newBoardAt(author, title));
+  const projectBoardId = await newBoardAt(author, 'Plan 1');
+  assert.equal(await newBoardAt(author, 'Plan 2'), projectBoardId, 'a second board in the same project joins the existing one');
   await newBoardAt({ id: 'notice-stranger', name: 'stranger', project: path.join(boardsRoot, 'other') }, 'Other plan');
 
-  const named = projectBoardIds.slice(1).reverse().map((boardId, index) => `"Plan ${6 - index}" (${boardId})`).join(', ');
-  assert.equal(wiring.takeBoardNotice('notice-newcomer', project), `This project has whiteboards from other sessions, newest first: ${named}. Read one with whiteboard get <id>, or connect to follow its changes.`);
+  assert.equal(wiring.takeBoardNotice('notice-newcomer', project), `This project has whiteboards from other sessions, newest first: "Plan 1" (${projectBoardId}). Read one with whiteboard get <id>, or connect to follow its changes.`);
   assert.equal(wiring.takeBoardNotice('notice-newcomer', project), null);
   assert.equal(wiring.takeBoardNotice('notice-focus', project), null);
   assert.equal(wiring.takeBoardNotice('notice-elsewhere', path.join(boardsRoot, 'empty')), null);
 
   const restarted = await restartWhiteboardWiring(wiring, { boardsRoot, now: () => clockMs });
   await restarted.loaded;
-  await restarted.handleAgent({ ...author, id: 'notice-newcomer' }, { sub: 'connect', board: projectBoardIds[5] ?? '' });
+  await restarted.handleAgent({ ...author, id: 'notice-newcomer' }, { sub: 'connect', board: projectBoardId });
   assert.equal(restarted.takeBoardNotice(author.id, project), null);
-  assert.ok(!restarted.takeBoardNotice('notice-newcomer', project)?.includes('Plan 6'));
+  assert.equal(restarted.takeBoardNotice('notice-newcomer', project), null);
 });
 
 test('the next prompt tells a connected session once per new change to read the board before changing it, leaving the changes unread', async () => {
@@ -2319,9 +2321,9 @@ test('sessions of a project share one board, each in an area of its own, even wh
 
   assert.equal((await wiring.handleAgent(third, { sub: 'delete', board: sharedId })).status, 409, 'a session on a shared board cannot delete the work of the others');
   await wiring.handleAgent(third, { sub: 'disconnect', board: sharedId });
-  const own = await wiring.handleAgent(third, { sub: 'new', title: 'third alone' });
-  assert.notEqual((own.body as { board: { id: string } }).board.id, sharedId);
-  assert.equal(await showFrom(callerOf('area-fifth'), 'fifth.png'), sharedId, 'a newer board of one session does not draw the next session off the board in use');
+  const rejoined = await wiring.handleAgent(third, { sub: 'new', title: 'third alone' });
+  assert.equal((rejoined.body as { board: { id: string } }).board.id, sharedId, 'disconnecting and creating a new board still rejoins the project board');
+  assert.equal(await showFrom(callerOf('area-fifth'), 'fifth.png'), sharedId);
 });
 
 test('a file card is not shown again in place over an operator edit the change log cap dropped', async () => {

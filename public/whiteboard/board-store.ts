@@ -139,8 +139,8 @@ async function finishPendingBoardDelete(boardId: string): Promise<void> {
   reportHeaderError({ source: 'Delete board', message: outcome.error === ANSWER_UNKNOWN_TEXT ? outcome.error : `${boardName} was not deleted: ${outcome.error}` });
 }
 
-export async function createBoard(title: string): Promise<{ ok: true; boardId: string } | { ok: false; error: string }> {
-  const outcome = await runBoardCommand('whiteboard-create', { title });
+export async function createBoard(title: string, project?: string | null): Promise<{ ok: true; boardId: string } | { ok: false; error: string }> {
+  const outcome = await runBoardCommand('whiteboard-create', project ? { title, project } : { title });
   if (!outcome.ok) return outcome;
   const boardId = outcome.reply.summary?.id;
   if (!boardId) return { ok: false, error: 'The server created no board.' };

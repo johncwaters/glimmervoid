@@ -401,8 +401,11 @@ for (const agent of ['claude-code', 'codex']) {
 async function newBoardAfterLeavingOthers(credential: string, title: string): Promise<Record<string, unknown>> {
   const listed = await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'list' } }, credential));
   const boards = (listed.structuredContent as { boards: { id: string; connectedSessionIds: string[] }[] }).boards;
-  for (const board of boards.filter((listedBoard) => listedBoard.connectedSessionIds.includes(SESSION_ID))) {
-    await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'disconnect', board: board.id } }, credential));
+  for (const board of boards) {
+    if (board.connectedSessionIds.includes(SESSION_ID)) {
+      await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'disconnect', board: board.id } }, credential));
+    }
+    await resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'delete', board: board.id } }, credential));
   }
   return resultOf(await callMcp('tools/call', { name: 'whiteboard', arguments: { action: 'new', title } }, credential));
 }
