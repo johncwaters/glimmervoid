@@ -31,6 +31,7 @@ import {
   shownBoardOf,
   startFrameRecorder,
   stopFrameRecorder,
+  openPhoneBoards,
 } from './boards.ts';
 import { pollFor } from './review-changes.ts';
 import { WHITEBOARD_LIMITS } from '../../shared/whiteboard-constants.ts';
@@ -253,7 +254,7 @@ async function openFeelBoard(page: Page, viewport: Viewport): Promise<FeelBoard>
   for (const ops of scaleBoardPuts(BOARD_FEEL_ELEMENT_COUNT)) await controlReplyOf(page, 'whiteboard-op', { boardId, ops });
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
   const panelSelector = isPhone ? '.boards-view' : '#focus-center';
-  if (isPhone) await page.locator('.phone-nav > .phone-nav-item[data-screen="boards"]').click();
+  if (isPhone) await openPhoneBoards(page);
   if (!isPhone) await page.locator(`.focus-rail .session-row[data-board-id="${boardId}"]`).click();
   const panel = page.locator(panelSelector);
   await openBoardTitle(panel, LARGE_MOVE_BOARD_TITLE).waitFor();

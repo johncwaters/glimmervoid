@@ -2337,15 +2337,20 @@ async function submitTextDialog(page: Page, label: string, value: string, confir
   await page.getByRole('button', { name: confirmLabel, exact: true }).click();
 }
 
+const PHONE_BOARDS_MENU_ITEM = '.phone-nav-more-menu [data-screen="boards"]';
+
+export async function openPhoneBoards(page: Page): Promise<void> {
+  await page.locator('button.phone-nav-item[aria-expanded]').click();
+  await page.locator(PHONE_BOARDS_MENU_ITEM).click();
+}
+
 export async function verifyBoards(page: Page, layout: Layout, sessionId: string): Promise<void> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
   if (layout === 'phone') {
     const navButtonLabels = await page.locator('.phone-nav > .phone-nav-item:not([hidden]) .phone-nav-label').allTextContents();
-    assert.deepEqual(navButtonLabels, ['Focus', 'Session', 'Boards', 'More']);
-    assert.equal(await page.locator('.phone-nav-more-menu [data-screen="boards"]').count(), 0);
-    const boardsNavButton = page.locator('.phone-nav > .phone-nav-item[data-screen="boards"]');
-    await boardsNavButton.click();
-    assert.equal(await boardsNavButton.getAttribute('aria-current'), 'page');
+    assert.deepEqual(navButtonLabels, ['Focus', 'Session', 'Display', 'More']);
+    await openPhoneBoards(page);
+    assert.equal(await page.locator(PHONE_BOARDS_MENU_ITEM).getAttribute('aria-current'), 'page');
   }
   const boardTitle = `Ingest plan ${layout}`;
   const desktopBoard = layout === 'desktop' ? await openDesktopBoard(page, sessionId, boardTitle) : null;
@@ -2536,7 +2541,7 @@ async function verifyPhoneBoardsOpensShownSessionBoard(page: Page, panel: Locato
   await page.getByRole('button', { name: 'Focus', exact: true }).click();
   await page.locator(`section.phone-screen[data-screen="board"] .session-row[data-id="${sessionId}"]`).click();
   await page.locator('section.phone-screen[data-screen="terminal"]').waitFor({ state: 'visible' });
-  await page.locator('.phone-nav > .phone-nav-item[data-screen="boards"]').click();
+  await openPhoneBoards(page);
   await openBoardTitle(panel, connectedBoardTitle).waitFor();
   assert.equal(await panel.locator('.wb-presence').isVisible(), false, 'the phone board header shows no connected count');
 }

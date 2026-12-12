@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Add session no longer shows pack launchers that run on a schedule.** A scheduled launcher starts by itself, so it now appears only in its pack's details on the Packs tab, and its scheduled runs are unchanged. If its project matches nothing on this machine, the Packs tab warns you. Launchers without a schedule keep their button.
+- **Display is on the phone.** The phone's bottom bar now has a Display button where Boards was. It shows what the agent of the session you last opened is showing you: numbers, charts, pictures, or a draft to edit. Boards moved to the More menu.
+
 - **Code in the Display pane wraps.** Long code lines now wrap inside the code block instead of hiding behind a sideways scroll, so a whole line reads at once.
 
 - **Agents show everything in the Display pane and use the board only when you ask for it.** Diagrams, plans, mockups and slides now land in the Display pane beside the session (a mockup or slide as a picture), instead of on a whiteboard you did not ask for. A prompt asking for a graph or diagram now points the agent at the Display pane (boxes and arrows, a tree or a chart), and no prompt nudges agents to the board unless you name the board. A new session is no longer pointed at other sessions' boards outside Studio. Studio sessions keep using their board.

@@ -4,6 +4,7 @@ import { ServerMessage } from '../../shared/contracts/control-messages.ts';
 import type { CardDialogName } from './card-dialogs.ts';
 import { focusTerminal, openCardDialog, readPath } from './card-dialogs.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { openPhoneBoards } from './boards.ts';
 
 export type SecondViewerAct = 'remove' | 'restart';
 
@@ -370,7 +371,7 @@ async function countWakeCancels(page: Page, faults: ControlFaultController, sess
 }
 
 async function countBoardCreates(page: Page, faults: ControlFaultController): Promise<{ fromField: SecondEnter; fromButton: SecondEnter }> {
-  await page.locator('.phone-nav > .phone-nav-item[data-screen="boards"]').click();
+  await openPhoneBoards(page);
   await page.locator('.boards-view .wb-empty').getByRole('button', { name: 'new board', exact: true }).click();
   await page.getByRole('textbox', { name: 'Board title', exact: true }).fill('One board');
   await paintTwice(page);
