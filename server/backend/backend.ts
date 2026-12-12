@@ -92,9 +92,6 @@ import { assetRoot, bundled, examplePacksDir, packageRoot, refuseUnstableSelfLau
 import { createTelemetry } from '../telemetry.ts';
 import { createSessionDisplays } from '../session/session-displays.ts';
 import { createSessionPreviews } from '../session/session-previews.ts';
-import { createCodemapService } from '../codemap/codemap-wiring.ts';
-import { createCodemapClient } from '../codemap/codemap-client.ts';
-import { configuredIntegrationBranch } from '../core/integration-branch-core.ts';
 import { createSessionDocsWiring } from '../session/session-docs-wiring.ts';
 import { glimmervoidStatePath, prepareConfigFolder } from '../glimmervoid-state.ts';
 import { COMMIT_SESSIONS_FOLDER_NAME, PROVENANCE_WRITER_FILE_NAME, createCommitSessions, createProvenanceWriterId } from '../commit-sessions.ts';
@@ -386,14 +383,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     dashboardOrigin: () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`,
     drawPage: createPageDrawer({ servePageFile: (request, response, assetId, memberPath) => serveBoardPageFile(request, response, whiteboards.assets, assetId, memberPath) }),
   });
-  const codemap = createCodemapService({ detectDefaultBranch: (probe) => assembledGitWorkspace.detectDefaultBranch(probe), whiteboards, mapBoardFilePath: glimmervoidStatePath('codemap-board.json'), perRepoMapBoardsFilePath: glimmervoidStatePath('codemap-boards.json'), configuredMainlineBranch: () => configuredIntegrationBranch(configStore.config), homeDir: glimmervoidHomeDir(),
-    changesOfSession: async (sessionId) => {
-      const session = getSessionAny(sessionId);
-      if (!session) return null;
-      const changeMap = await changeMaps.build(session);
-      return { name: session.name, repos: changeMap.repos.map((repo) => ({ root: repo.root, paths: repo.files.map((file) => file.path) })) };
-    },
-  });
   const reviews = createReviewWiring({
     reviewsRoot: glimmervoidStatePath(REVIEWS_FOLDER_NAME),
     broadcastControl: broadcastControlFromWebSockets,
@@ -403,7 +392,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const sessions = new Map<string, Session>();
   const agentSessions = new Map<string, Session>();
   const fileClaims = createFileClaims({ findLiveSession: (sessionId) => allLiveSessions().find((session) => session.id === sessionId && session.state !== STATES.DONE && session.state !== STATES.FAILED) ?? null });
-  const changeMaps = createChangeMapService({ sessions: joinSessionRegistries(sessions, agentSessions), scanFiles: createCodemapClient().scanFiles, claimsByOthersOf: fileClaims.claimsByOthersOf });
+  const changeMaps = createChangeMapService({ sessions: joinSessionRegistries(sessions, agentSessions), claimsByOthersOf: fileClaims.claimsByOthersOf });
   const verification = createVerificationWiring({
     getVerificationConfig: () => configStore.config.verification,
     builtInChecks: { outcomesOf: async (session) => whiteboards.layoutChecksOf(session.id), requiredIdsOf: async () => [], freshnessOf: (session) => whiteboards.layoutFreshnessOf(session.id) },
@@ -607,7 +596,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     sessionPreviews,
     sessionDisplays,
     verification,
-    codemap,
     logger: console,
   });
   const remoteSetup = createRemoteSetupWiring({
@@ -655,7 +643,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
 
   function wireSessionEvents(session: Session): void {
     wireSessionStatusEvents(session);
-    codemap.attachSession(session);
     laneAssembly.races.attachSession(session);
     const noteIfBusy = (): void => {
       if (isSessionBusy(session)) idleStop.noteBusy();
@@ -698,7 +685,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     logger: console,
   });
-  void codemap.removePerRepoMapBoards();
   sessionRegistry.initialize();
   const reconcileProjectsOnReload = sessionRegistry.applyConfigReload;
 
@@ -1068,7 +1054,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     commitSigning,
     hostReady,
     whiteboards,
-    codemap,
     reviews,
     changeMaps,
     verification,

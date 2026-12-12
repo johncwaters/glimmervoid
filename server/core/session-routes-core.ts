@@ -156,10 +156,6 @@ function claimRoute(caller: SessionKindFacts): RouteVerdict {
   return { answers: false, reason: 'a lane session cannot claim files, because a lane works in a throwaway folder no other session edits' };
 }
 
-function codemapRoute(): RouteVerdict {
-  return { answers: false, reason: 'the code map is not available' };
-}
-
 const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: SessionRoleFacts) => RouteVerdict>> = Object.freeze({
   push: pushRoute,
   spawn: spawnRoute,
@@ -192,7 +188,6 @@ const COMMAND_ROUTES: Readonly<Record<AgentApiVerb | SessionCommand, (facts: Ses
   claim: claimRoute,
   preview: previewRoute,
   display: displayRoute,
-  codemap: codemapRoute,
 });
 
 type ToolHintedCommand = 'show' | 'spawn' | 'push' | 'settings' | 'review' | 'checkout';

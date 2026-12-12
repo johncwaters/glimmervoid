@@ -36,7 +36,6 @@ import type { CommitSigning } from '../commit-signing.ts';
 import type { VerificationWiring } from '../verification/verification-wiring.ts';
 import type { SessionReviewWiring } from '../review/session-review-wiring.ts';
 import type { HostReadyReader } from '../ready-host.ts';
-import type { CodemapService } from '../codemap/codemap-wiring.ts';
 
 interface SnapshotLane {
   snapshotMessage: () => Record<string, unknown>;
@@ -128,7 +127,6 @@ interface BackendControlDependencies {
   commitSigning: Pick<CommitSigning, 'act'>;
   hostReady: HostReadyReader;
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
-  codemap: Pick<CodemapService, 'boxesOfSession' | 'boxRectsOf' | 'setFolderOpen' | 'branchTargetOf' | 'openArea' | 'repoOfBox' | 'listedRepos' | 'mapBoardIdOfRepo' | 'studioAreas' | 'boxesOfStudioPaths'> | null;
   reviews: ReviewPort;
   changeMaps: ChangeMapService;
   verification: Pick<VerificationWiring, 'latestRun'>;
@@ -225,7 +223,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     commitSigning: dependencies.commitSigning,
     hostReady: dependencies.hostReady,
     whiteboards: dependencies.whiteboards,
-    codemap: dependencies.codemap,
     reviews: dependencies.reviews,
     changeMaps: dependencies.changeMaps,
     verification: dependencies.verification,

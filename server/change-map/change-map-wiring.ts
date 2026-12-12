@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChangeMap } from '../../shared/contracts/change-map.ts';
-import type { ChangedFile, RepoChangeMap } from '../../shared/contracts/change-map.ts';
-import type { FileImports } from '../../shared/contracts/codemap.ts';
+import type { ChangedFile, FileImports, RepoChangeMap } from '../../shared/contracts/change-map.ts';
 import type { ChangeScope } from '../../session/worktree/worktree-lifecycle-context.ts';
 import { gitCommandFailure, runGit } from '../git/git-exec.ts';
 import {
@@ -20,8 +19,15 @@ import { claimCollisions } from '../core/file-claims-core.ts';
 import { IS_CASE_INSENSITIVE_FILESYSTEM } from '../file-claims.ts';
 import type { FileClaim } from '../core/file-claims-core.ts';
 import type { FileEditsByPath } from './core/change-ownership-core.ts';
-import { buildImportGraph, computeBlastRadius } from '../core/import-graph-core.ts';
-import { isImportManifestPath, isSourcePath } from '../core/import-language-core.ts';
+import {
+  blankOutsideScriptRegions,
+  buildImportGraph,
+  computeBlastRadius,
+  extractImportSpecifiers,
+  extractPythonImportSpecifiers,
+  scriptSourceSpecifiers,
+} from '../core/import-graph-core.ts';
+import { importLanguageOf, isImportManifestPath, isSourcePath } from '../core/import-language-core.ts';
 import { createTsconfigPathsResolver, parseTsconfigJsonc, resolveExtendsPath } from '../core/tsconfig-paths-core.ts';
 import type { TsconfigPaths } from '../core/tsconfig-paths-core.ts';
 import { computeCrossRepoLinks, indexImportersByPackage, readPackageManifest } from '../core/workspace-links-core.ts';
@@ -65,9 +71,39 @@ export function joinSessionRegistries(...registries: ReadonlyMap<string, ChangeM
 
 type ScanFiles = (root: string, repoPaths: readonly string[]) => Promise<Map<string, FileImports>>;
 
+const EMPTY_FILE_IMPORTS: FileImports = { specifiers: [], declaredNames: [] };
+
+function scanSourceText(repoPath: string, sourceText: string): FileImports {
+  const scanner = importLanguageOf(repoPath)?.scanner;
+  if (!scanner || scanner.kind === 'grammar') return EMPTY_FILE_IMPORTS;
+  if (scanner.kind === 'python') return { specifiers: extractPythonImportSpecifiers(sourceText), declaredNames: [] };
+  if (scanner.kind === 'typescript') return { specifiers: extractImportSpecifiers(sourceText), declaredNames: [] };
+  const scriptText = blankOutsideScriptRegions(sourceText, scanner.host);
+  const sourceSpecifiers = scanner.host === 'html' ? scriptSourceSpecifiers(sourceText) : [];
+  return { specifiers: [...new Set([...extractImportSpecifiers(scriptText), ...sourceSpecifiers])], declaredNames: [] };
+}
+
+export async function scanSourceFiles(root: string, repoPaths: readonly string[]): Promise<Map<string, FileImports>> {
+  const scannedByPath = new Map<string, FileImports>();
+  for (let index = 0; index < repoPaths.length; index += FILE_READ_BATCH) {
+    const batch = repoPaths.slice(index, index + FILE_READ_BATCH);
+    const batchResults = await Promise.all(batch.map(async (repoPath) => {
+      const sourceText = await fs.promises.readFile(path.join(root, repoPath), 'utf8').catch(() => null);
+      if (sourceText === null) return null;
+      if (Buffer.byteLength(sourceText) > MAX_FACT_FILE_BYTES) return [repoPath, EMPTY_FILE_IMPORTS] as const;
+      return [repoPath, scanSourceText(repoPath, sourceText)] as const;
+    }));
+    for (const entry of batchResults) {
+      if (entry) scannedByPath.set(entry[0], entry[1]);
+    }
+    if (index + FILE_READ_BATCH < repoPaths.length) await yieldToEventLoop();
+  }
+  return scannedByPath;
+}
+
 interface ChangeMapServiceOptions {
   sessions: ChangeMapSessionSource;
-  scanFiles: ScanFiles;
+  scanFiles?: ScanFiles;
   runGit?: (args: string[], cwd: string) => Promise<string>;
   nowFn?: () => number;
   claimsByOthersOf?: (sessionId: string) => readonly FileClaim[];
@@ -256,7 +292,7 @@ export type ChangeMapService = ReturnType<typeof createChangeMapService>;
 
 export function createChangeMapService({
   sessions,
-  scanFiles,
+  scanFiles = scanSourceFiles,
   runGit = runGitAsync,
   nowFn = clock.nowMs,
   claimsByOthersOf = () => [],

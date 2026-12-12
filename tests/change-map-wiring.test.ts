@@ -6,12 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { ChangeMap } from '../shared/contracts/change-map.ts';
 import type { ChangeScope } from '../session/worktree/worktree-lifecycle-context.ts';
-import { createChangeMapService, joinSessionRegistries } from '../server/change-map/change-map-wiring.ts';
+import { createChangeMapService, joinSessionRegistries, scanSourceFiles } from '../server/change-map/change-map-wiring.ts';
 import type { ChangeMapSession } from '../server/change-map/change-map-wiring.ts';
 import { git, hasGit } from './helpers/git-fixture.ts';
-import { createCodemapClient } from '../server/codemap/codemap-client.ts';
 
-const { scanFiles } = createCodemapClient();
+const scanFiles = scanSourceFiles;
 
 function writeRepoFile(root: string, repoPath: string, contents: string): void {
   fs.mkdirSync(path.dirname(path.join(root, repoPath)), { recursive: true });
@@ -80,32 +79,6 @@ test('a failed git read under the default runner shows as a repo error, never as
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('a blob:none partial clone maps its mainline, fetching only the missing blobs the map reads and refusing an option as its remote', { skip: !hasGit() }, async () => {
-  const { root } = createFixtureRepo();
-  writeRepoFile(root, 'docs/notes.md', 'not read by the map\n');
-  writeRepoFile(root, 'tsconfig.json', '{ "extends": "./tsconfig.base.json" }\n');
-  writeRepoFile(root, 'tsconfig.base.json', '{ "compilerOptions": { "baseUrl": ".", "paths": { "@server/*": ["server/*"] } } }\n');
-  writeRepoFile(root, 'server/c.ts', "import { b } from '@server/b.ts';\nexport const c = b;\n");
-  const mainline = commitAll(root, 'docs: notes');
-  const uploadPack = 'git -c uploadpack.allowFilter=true -c uploadpack.allowAnySHA1InWant=true upload-pack';
-  const cloneDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-codemap-partial-'));
-  git(['clone', '-q', '--bare', '--filter=blob:none', '-u', uploadPack, `file://${root}`, cloneDir]);
-  git(['config', 'remote.origin.uploadpack', uploadPack], cloneDir);
-  const injectedCloneDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-codemap-partial-'));
-  git(['clone', '-q', '--bare', '--filter=blob:none', '-u', uploadPack, `file://${root}`, injectedCloneDir]);
-  const injectionMarker = path.join(injectedCloneDir, 'injected');
-  git(['config', '--unset', 'remote.origin.promisor'], injectedCloneDir);
-  git(['config', 'extensions.partialclone', `--upload-pack=touch ${injectionMarker}`], injectedCloneDir);
-  const extract = await createCodemapClient().extract(cloneDir, mainline);
-  const edges = [...extract.importerIndexes].map((importerIndex, edgeIndex) => `${extract.paths[importerIndex]} imports ${extract.paths[extract.importedIndexes[edgeIndex] ?? -1]}`);
-  assert.ok(edges.includes('server/b.ts imports server/a.ts'));
-  assert.ok(edges.includes('server/c.ts imports server/b.ts'));
-  const missingObjects = git(['rev-list', '--objects', '--missing=print', mainline], cloneDir).split('\n').filter((line) => line.startsWith('?'));
-  assert.ok(missingObjects.length > 0);
-  await assert.rejects(createCodemapClient().extract(injectedCloneDir, mainline), /not a remote name/);
-  assert.equal(fs.existsSync(injectionMarker), false);
 });
 
 test('change map joins git facts for a real repo into one contract-valid map, finding a sibling in another session registry', { skip: !hasGit() }, async () => {
@@ -425,46 +398,6 @@ test('Python, Go, C, C++, shell, Zig, Solidity, CSS, Ruby, Rust, Dart, and PHP i
     const scriptBlast = repo.blastRadius.find((fact) => fact.path === 'site/lib/format.ts');
     assert.deepEqual(scriptBlast?.directDependents, ['site/components/Badge.svelte', 'site/components/Card.vue', 'site/docs/guide.mdx', 'site/index.html', 'site/pages/index.astro']);
     assert.deepEqual(repo.blastRadius.find((fact) => fact.path === 'site/lib/other.ts')?.directDependents ?? [], []);
-    const goBlast = repo.blastRadius.find((fact) => fact.path === 'shop/cart/tax.go');
-    assert.deepEqual(goBlast?.directDependents, ['shop/checkout/checkout_test.go', 'shop/cmd/shop/main.go']);
-    assert.deepEqual(goBlast?.dependentTests, ['shop/checkout/checkout_test.go']);
-    assert.deepEqual(repo.blastRadius.find((fact) => fact.path === 'shop/other/other.go')?.directDependents ?? [], []);
-    const dotnetBlast = repo.blastRadius.find((fact) => fact.path === 'native/dotnet/Shop/Cart.cs');
-    assert.deepEqual(dotnetBlast?.directDependents, ['native/dotnet/App/Program.cs', 'native/dotnet/Shop.Tests/CartTests.cs']);
-    assert.deepEqual(dotnetBlast?.dependentTests, ['native/dotnet/Shop.Tests/CartTests.cs']);
-    const extract = await createCodemapClient().extract(root, base);
-    const goEdges = [...extract.importerIndexes].map((importerIndex, edgeIndex) => `${extract.paths[importerIndex]} imports ${extract.paths[extract.importedIndexes[edgeIndex] ?? -1]}`).filter((edge) => edge.endsWith('.go'));
-    assert.deepEqual(goEdges.sort(), ['shop/checkout/checkout_test.go imports shop/cart/cart.go', 'shop/checkout/checkout_test.go imports shop/cart/tax.go', 'shop/cmd/shop/main.go imports shop/cart/cart.go', 'shop/cmd/shop/main.go imports shop/cart/tax.go']);
-    const nativeEdges = [...extract.importerIndexes].map((importerIndex, edgeIndex) => `${extract.paths[importerIndex]} imports ${extract.paths[extract.importedIndexes[edgeIndex] ?? -1]}`).filter((edge) => edge.startsWith('native/'));
-    assert.deepEqual(nativeEdges.sort(), [
-      'native/Vault.sol imports native/Token.sol',
-      'native/app.cpp imports native/include/core/api.h',
-      'native/app.rb imports native/lib/shop/cart.rb',
-      'native/build.zig imports native/util.zig',
-      'native/dart/lib/shop_ui.dart imports native/dart/lib/src/cart.dart',
-      'native/dart/test/cart_test.dart imports native/dart/lib/src/cart.dart',
-      'native/dotnet/App/Program.cs imports native/dotnet/Shop/Cart.cs',
-      'native/dotnet/App/Program.cs imports native/dotnet/Shop/Tax.cs',
-      'native/dotnet/Shop.Tests/CartTests.cs imports native/dotnet/Shop/Cart.cs',
-      'native/dotnet/Shop.Tests/CartTests.cs imports native/dotnet/Shop/Tax.cs',
-      'native/ex/lib/shop/checkout.ex imports native/ex/lib/shop/cart.ex',
-      'native/ex/lib/shop/checkout.ex imports native/ex/lib/shop/pricing.ex',
-      'native/jvm/src/main/java/com/shop/Checkout.java imports native/jvm/src/main/java/com/shop/model/Item.java',
-      'native/jvm/src/main/kotlin/com/shop/Pricing.kt imports native/jvm/src/main/java/com/shop/model/Item.java',
-      'native/jvm/src/main/scala/com/shop/Report.scala imports native/jvm/src/main/java/com/shop/model/Item.java',
-      'native/php/src/Checkout.php imports native/php/src/Cart/Cart.php',
-      'native/php/src/Checkout.php imports native/php/src/helpers.php',
-      'native/run.sh imports native/lib.sh',
-      'native/site.css imports native/base.css',
-      'native/spec/cart_spec.rb imports native/lib/shop/cart.rb',
-      'native/src/main.rs imports native/src/config.rs',
-      'native/src/main.rs imports native/src/parser.rs',
-      'native/src/main.rs imports native/tokens/src/kind.rs',
-      'native/src/parser.rs imports native/src/parser/lexer.rs',
-      'native/src/parser/lexer.rs imports native/src/config.rs',
-      'native/tokens/src/lib.rs imports native/tokens/src/kind.rs',
-      'native/util.c imports native/util.h',
-    ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

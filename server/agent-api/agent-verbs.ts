@@ -32,7 +32,6 @@ import { createKeyedSerialQueue } from '../spawn-gate.ts';
 import { createPlanRuns } from '../plan-run-wiring.ts';
 import type { PlanRunPorts } from '../plan-run-wiring.ts';
 import type { WhiteboardAgentRequest } from '../../shared/contracts/whiteboard.ts';
-import type { AgentCodemapRequest } from '../../shared/contracts/codemap.ts';
 import { COMMAND_ROUTES } from '../../session/core/session-routes.ts';
 import { checkCommand } from 'cc-safety-net/api';
 import { agentDoneCheckIdOf } from '../../shared/contracts/verification.ts';
@@ -80,18 +79,6 @@ function whiteboardCallerOf(session: Session) {
 
 function needingSessionOf(session: Session): { id: string; project: string; cwd: string } {
   return { id: session.id, project: session.path, cwd: session.effectiveCwd() };
-}
-
-function repoRelativePath(rootDir: string, target: string): string {
-  if (!path.isAbsolute(target)) return target;
-  const relativePath = path.relative(rootDir, target);
-  return relativePath.startsWith('..') || path.isAbsolute(relativePath) ? target : relativePath.split(path.sep).join('/');
-}
-
-function repoRelativeCodemapRequest(rootDir: string, request: AgentCodemapRequest): AgentCodemapRequest {
-  if (request.sub === 'where') return { ...request, target: repoRelativePath(rootDir, request.target) };
-  if (request.sub === 'impact') return { ...request, paths: request.paths.map((target) => repoRelativePath(rootDir, target)) };
-  return request;
 }
 
 type WaitedOutcome<T> = { kind: 'finished'; value: T } | { kind: 'still-running'; ticket: string } | { kind: 'unknown-ticket' };
@@ -152,7 +139,7 @@ function createWaitedCalls(waitLimitMs: number, ticketKeepMs: number) {
 }
 
 function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChannels, { spawn, describeMemoryShortfall }: AgentSpawner, wakes: WakeWiring, memory: MemoryStore) {
-  const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionPreviews, sessionDisplays, verification, codemap } = runtime;
+  const { config, agentSessions, listAllSessions, listBoardSessions, sessionDocs, operatorState, whiteboards, lookupWhy, channelsByChildId, childIdsToDiscard, secrets, races, startRace, reviewComments, repoClones, readBudgetHoldReason, fileClaims, sessionPreviews, sessionDisplays, verification } = runtime;
   const clonesByFolder = createKeyedSerialQueue();
   const waitedCalls = createWaitedCalls(AGENT_REPLY_WAIT_LIMIT_MS, STILL_RUNNING_TICKET_KEEP_MS);
   const planRuns = createPlanRuns({ warn: (message) => runtime.logger?.warn(message) });
@@ -646,11 +633,6 @@ function createAgentVerbHandlers(runtime: AgentApiRuntime, channels: ChildChanne
     },
     memory: async (session, request) => {
       const outcome = await memory.handle({ projectPath: session.path, name: session.name }, request);
-      return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
-    },
-    codemap: async (session, request) => {
-      if (!codemap) return refusal(503, 'the code map is not available in this Glimmervoid');
-      const outcome = await codemap.handle({ repoDir: session.path, worktreeDir: session.worktreeDir, sessionId: session.id }, repoRelativeCodemapRequest(session.worktreeDir ?? session.path, request));
       return outcome.ok ? { status: 200, body: outcome.reply } : refusal(outcome.status, outcome.error);
     },
     whiteboard,

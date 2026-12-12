@@ -28,14 +28,12 @@ const GlimmervoidCall = z.union([CliCall, McpCall]);
 type GlimmervoidCall = z.infer<typeof GlimmervoidCall>;
 type McpCall = z.infer<typeof McpCall>;
 const dashboardChangingVerbs = new Set(['spawn', 'whiteboard', 'preview']);
-const dashboardChangingCodemapSubcommands = new Set(['overlay']);
 const agentPathPrefix = '/agent/';
 const previewBasePattern = new RegExp(`^${PREVIEW_ROUTE}/[^/]+`);
 const previewContentTypeByExtension: Record<string, string> = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
 };
 const PreviewPayload = z.object({ port: z.number().int().nullable() });
-const CodemapPayload = z.object({ sub: z.string() });
 
 function routeMcpCall(call: McpCall, worktreePath: string) {
   const tool = GROUPED_TOOLS.find((candidate) => candidate.name === call.tool);
@@ -48,7 +46,6 @@ function changesDashboard(call: GlimmervoidCall): boolean {
   if ('args' in call) return call.exitCode === 0 && dashboardChangingVerbs.has(call.args[0] ?? '');
   const route = routeMcpCall(call, process.cwd());
   if (route === null) return false;
-  if (route.verb === 'codemap') return dashboardChangingCodemapSubcommands.has(CodemapPayload.parse(route.payload).sub);
   return dashboardChangingVerbs.has(route.verb);
 }
 

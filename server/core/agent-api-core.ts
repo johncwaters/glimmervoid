@@ -12,7 +12,6 @@ import { AgentNeedRequest, MAX_NAMES_PER_NEED } from '../../shared/contracts/sec
 import { AgentArenaRequest } from '../../shared/contracts/race.ts';
 import { AgentWakeRequest } from '../../shared/contracts/wakes.ts';
 import { AgentMemoryRequest } from '../../shared/contracts/memory.ts';
-import { AgentCodemapRequest } from '../../shared/contracts/codemap.ts';
 import { AgentClaimRequest } from '../../shared/contracts/file-claims.ts';
 import { AgentDisplayRequest } from '../../shared/contracts/session-displays.ts';
 import { AgentPreviewRequest } from '../../shared/contracts/session-previews.ts';
@@ -86,7 +85,6 @@ interface AgentRequestByVerb {
   claim: AgentClaimRequest;
   preview: AgentPreviewRequest;
   display: AgentDisplayRequest;
-  codemap: AgentCodemapRequest;
 }
 
 type AgentRequestOf<V extends AgentApiVerb> = AgentRequestByVerb[V];
@@ -242,7 +240,6 @@ const REQUEST_PARSERS: { readonly [V in AgentApiVerb]: RequestParser<AgentReques
   claim: bodyParser(AgentClaimRequest),
   preview: bodyParser(AgentPreviewRequest),
   display: bodyParser(AgentDisplayRequest),
-  codemap: bodyParser(AgentCodemapRequest),
 });
 
 type CheckedAgentReply = { ok: true; reply: AgentReplyOf<AgentApiVerb> } | { ok: false; reply: AgentRefusalReply; issue: string };
@@ -638,13 +635,6 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
     whenToUse: 'Use it by default to show or explain anything to the operator, such as a few metrics over a chart beside a table, a diagram as a flow, or a finding with its proof, instead of a whiteboard',
     summary: 'Show one view in the Display pane beside this session in Focus, composed as a title, a root id and elements by id (display show \'{"title":"Signups","root":"main","elements":{"main":{"type":"stack","children":["total","trend"]},"total":{"type":"metric","label":"signups","value":4812,"change":"+12%","tone":"good"},"trend":{"type":"line-chart","title":"Signups per day","points":[{"label":"Mon","value":610},{"label":"Tue","value":702}]}}}\'); element types: stack, grid, card, tabs and compare hold children by id, and heading, text, metric, badge, progress, table, bar-chart, line-chart, flow, code, tree, timeline, callout and image (a picture file by path, with alt) show content; each show replaces the whole view, and display clear removes it',
     missingArgumentHint: 'this command needs show and a JSON display, or clear, for example "glimmervoid display clear"',
-    isPassthrough: true,
-  },
-  codemap: {
-    usage: 'codemap map|where|impact|check|shrink|export|overlay|setup|allow',
-    whenToUse: 'Use it before a grep sweep to orient in the repo, find where a file or exported name sits, or see what a change reaches',
-    summary: "Read this repo's module map at its mainline commit (codemap map), where a file or exported name sits with its neighbors and the entrances reaching it (codemap where <path or name>), the dependents, tests and entrances a set of files reaches (codemap impact <path>...), or the new module imports this branch adds that the repo's setup does not allow (codemap check), drop the allowed imports mainline no longer has (codemap shrink), turn this repo's import gate back on (codemap setup), write an export the setup enables into this worktree (codemap export lint|map), or tint the modules a session changed on the map board until cleared (codemap overlay session [id]), draw a design spec as plan steps (codemap overlay spec <slug>), or clear both (codemap overlay none); every reply names the commit and whether the map is current; a repo's module imports are gated from its first map, and outside a session the operator turns that gate off (codemap setup <repo> --gate off), enables exports (codemap setup <repo> --exports lint,map) and allows one with its reason (codemap allow <repo> <from> <to> --reason <why>)",
-    missingArgumentHint: 'this command needs an action, for example "glimmervoid codemap map" or "glimmervoid codemap where server/index.ts"',
     isPassthrough: true,
   },
   limits: { usage: 'limits', whenToUse: 'Use it when a command is refused, to see why', summary: 'List which of these commands answer here and why the rest do not', missingArgumentHint: null },

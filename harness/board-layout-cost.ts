@@ -6,20 +6,12 @@ import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 
-import { z } from 'zod';
-
 import { execFileAsync } from '../server/child-process-safe.ts';
-import { createCodemapClient } from '../server/codemap/codemap-client.ts';
-import { readCodemapSetup, repoKeyOf } from '../server/codemap/codemap-store.ts';
-import { glimmervoidHomeDir } from '../server/core/config-path-core.ts';
-import { buildCodemapModel, mapBoardOpsOf, mapStampOpsOf } from '../server/core/codemap-graph-core.ts';
-const CODE_MAP_BOARD_TITLE = 'Code map';
-import { runGit } from '../server/git/git-exec.ts';
 import type { Board } from '../shared/contracts/whiteboard.ts';
-import { Element, Op, pointOfBox, WHITEBOARD_LIMITS } from '../shared/contracts/whiteboard.ts';
+import { Element, pointOfBox, WHITEBOARD_LIMITS } from '../shared/contracts/whiteboard.ts';
 import { layoutBoard, placeBoardWithMemory } from '../shared/whiteboard-layout-core.ts';
 import { emptyFlatRects, flatRectsOf, forEachTouchingPairAcross, setFlatRect } from '../shared/whiteboard-sweep-core.ts';
-import { applyOps, CODEMAP_AUTHOR, createBoard } from '../shared/contracts/whiteboard-ops-core.ts';
+import { createBoard } from '../shared/contracts/whiteboard-ops-core.ts';
 import type { PlacedLayout } from '../shared/whiteboard-layout-core.ts';
 import { elementTableOf } from '../shared/contracts/whiteboard-element-table.ts';
 
@@ -158,21 +150,6 @@ function wiresThroughBoxesOf(board: Board, boardLayout: PlacedLayout): number {
   return throughWireIds.size;
 }
 
-async function codemapBoard(repoDir: string): Promise<Board> {
-  const head = await runGit(['rev-parse', 'HEAD'], { cwd: repoDir });
-  if (!head.ok) throw new Error(`${repoDir} is not a git checkout`);
-  const repoKey = (await repoKeyOf(repoDir)) ?? repoDir;
-  const setupLookup = await readCodemapSetup(glimmervoidHomeDir(os.homedir(), process.env), repoKey);
-  const moduleLayout = setupLookup.kind === 'ok' ? setupLookup.setup.modules : null;
-  const model = buildCodemapModel(await createCodemapClient().extract(repoDir, head.out.trim()), moduleLayout);
-  const area = { repoKey: repoDir, title: path.basename(repoDir), origin: { x: 0, y: 0 }, isFolded: false, hasRedWiresElsewhere: false };
-  const stampOps = mapStampOpsOf({ sha: model.sha, mainlineSha: model.sha, state: 'current', reason: null }, new Map(), area);
-  const ops = z.array(Op).parse([...stampOps, ...mapBoardOpsOf(model, new Map(), [], { churnByModule: null, overlaidModules: new Set(), folderChoices: new Map(), matrixMedia: null }, area)]);
-  const drawn = applyOps(createBoard({ id: '00000000-0000-4000-8000-000000000001', title: CODE_MAP_BOARD_TITLE, nowMs: 0 }), ops, CODEMAP_AUTHOR, 0);
-  if (!drawn.ok) throw new Error(`the code map of ${repoDir} did not draw: ${drawn.error}`);
-  return drawn.board;
-}
-
 async function layoutAtRef(ref: string, scratchDirectory: string): Promise<LayoutBoard> {
   const archivePath = path.join(scratchDirectory, 'shared.tar');
   await execFileAsync('git', ['-C', REPO_ROOT, 'archive', '--output', archivePath, ref, 'shared'], { maxBuffer: 64 * 1024 * 1024 });
@@ -189,7 +166,6 @@ async function main(): Promise<number> {
       'compare-ref': { type: 'string' },
       'same-warnings': { type: 'boolean', default: false },
       'same-layout': { type: 'boolean', default: false },
-      codemap: { type: 'string' },
       'budget-ms': { type: 'string' },
       'expect-routed': { type: 'boolean', default: false },
       edit: { type: 'boolean', default: false },
@@ -204,8 +180,7 @@ async function main(): Promise<number> {
   let failureCount = 0;
   try {
     const referenceLayout = compareRef ? await layoutAtRef(compareRef, scratchDirectory) : null;
-    const codemapRepoDir = values.codemap === undefined ? null : path.resolve(values.codemap);
-    const coldBoards = codemapRepoDir ? [await codemapBoard(codemapRepoDir)] : sizes.map((size) => inkedBoard(benchmarkBoard(size), strokeCount));
+    const coldBoards = sizes.map((size) => inkedBoard(benchmarkBoard(size), strokeCount));
     for (const coldBoard of coldBoards) {
       const size = coldBoard.elements.size;
       const board = values.edit ? movedBoxesBoard(coldBoard) : coldBoard;

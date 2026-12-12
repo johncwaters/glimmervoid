@@ -1,6 +1,4 @@
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { BRANCH_PROMPT_PREFIX } from '../../shared/board-branch-core.ts';
 import { BOARD_ASK_QUESTION, LONG_CHECKOUT_REPLY, SHOWN_PAGE_FILE_NAME, SHOWN_PAGE_HTML, SHOWN_PAGE_REPLY, SHOW_CARD_BELOW_COMMAND, SHOWN_CARD_SVG } from './cases-core.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,16 +111,6 @@ function readEndpoint(settingsPath: string | null): HookEndpoint | null {
 const endpoint = readEndpoint(settingsPathFromArgv(process.argv.slice(2)));
 
 const BOARD_ANSWER_PREFIX = 'Answer to your board question';
-const BRANCH_FOLLOW_UP = 'branch-follow-up';
-const BRANCH_DRAFT_REQUEST = 'Draft refunds';
-const GIT_IDENTITY_ARGS = ['-c', 'user.name=Fake Agent', '-c', 'user.email=fake-agent@localhost', '-c', 'commit.gpgsign=false'];
-
-function commitRefunds(): void {
-  fs.mkdirSync(path.join('src', 'payments'), { recursive: true });
-  fs.writeFileSync(path.join('src', 'payments', 'refund-policy.js'), "export function refund(charge) {\n  return { ...charge, refunded: true };\n}\n");
-  execFileSync('git', ['add', 'src/payments/refund-policy.js'], { stdio: 'ignore' });
-  execFileSync('git', [...GIT_IDENTITY_ARGS, 'commit', '--no-verify', '-m', 'Add refunds beside the card module'], { stdio: 'ignore' });
-}
 
 function answerPrompt(command: string, replyText: string): void {
   postHook('userpromptsubmit', { hook_event_name: 'UserPromptSubmit', prompt: command });
@@ -388,26 +376,6 @@ function dispatch(command: string, isPasted = false): void {
   }
   if (command.startsWith(BOARD_ANSWER_PREFIX)) {
     answerPrompt(command, 'Noted.');
-    dispatch('stop');
-    return;
-  }
-  if (command.startsWith(BRANCH_PROMPT_PREFIX) && command.endsWith(BRANCH_DRAFT_REQUEST)) {
-    setTitle(WORKING_GLYPH, 'working');
-    fs.mkdirSync(path.join('src', 'payments'), { recursive: true });
-    fs.writeFileSync(path.join('src', 'payments', 'refund-draft.js'), 'export const draft = true;\n');
-    answerPrompt(command, 'Drafted refunds, not committed yet.');
-    dispatch('stop');
-    return;
-  }
-  if (command.startsWith(BRANCH_PROMPT_PREFIX)) {
-    setTitle(WORKING_GLYPH, 'working');
-    commitRefunds();
-    answerPrompt(command, 'Committed refunds in src/payments/refund-policy.js.');
-    dispatch('stop');
-    return;
-  }
-  if (command === BRANCH_FOLLOW_UP) {
-    answerPrompt(command, 'Refunds reuse the charge from src/payments/card.js.');
     dispatch('stop');
     return;
   }

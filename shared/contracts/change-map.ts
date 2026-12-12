@@ -108,6 +108,12 @@ export const RepoChangeMap = z.strictObject({
 });
 export type RepoChangeMap = z.infer<typeof RepoChangeMap>;
 
+export const FileImports = z.strictObject({
+  specifiers: z.array(z.string()),
+  declaredNames: z.array(z.string()),
+});
+export type FileImports = z.infer<typeof FileImports>;
+
 export const ChangeMap = z.strictObject({
   sessionId: z.string().min(1),
   sig: z.string().nullable(),

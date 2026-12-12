@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - **Wargames is gone.** The Wargames tab, the `glimmervoid wargames` command and the agents' Wargames tool are removed. On the next start Glimmervoid drops any leftover seat sessions and deletes their temporary folders and private agent homes. Your match history is not deleted: it stays in `~/.glimmervoid/wargames` and `~/.glimmervoid/wargames-archive`, and you can delete those folders yourself.
-- **Studio is removed.** The Studio tab, Studio Director, board asks, Studio PR cards, and Studio-only chat components have been removed. Saved Studio sessions in `config.json` are dropped automatically on start while Focus sessions stay intact.
+- **Studio and the code map generator are removed.** The Studio tab, Studio Director, board asks, Studio PR cards, Studio-only chat components, and code map generator have been removed. Saved Studio sessions in `config.json` are dropped automatically on start while Focus sessions stay intact.
 
 ### Changed
 

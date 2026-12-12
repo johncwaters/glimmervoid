@@ -103,8 +103,6 @@ Runtime: `express`, `ws`, `node-pty` (a real PTY; needs C++ build tools, VS Buil
 
 `croner` parses wake times and cron patterns.
 
-`@vscode/tree-sitter-wasm` runs `tree-sitter-wasms` import grammars past TS/JS and Python: WASM, one build per platform.
-
 `@anthropic-ai/sandbox-runtime` sandboxes sessions (`sessionSandbox`; on macOS only its proxy), keeping the server's home, vault and credentials from agents.
 
 `solid-js` and `@solidjs/web` provide the Solid 2 component model for dashboard islands (client-only; compiled by `@solidjs/vite-plugin`).
