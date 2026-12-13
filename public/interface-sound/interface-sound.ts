@@ -10,7 +10,7 @@ const TAKE_URLS_BY_SOUND = {
   nextSession: [new URL('./next-session.wav', import.meta.url).href],
 } as const;
 const TAKE_SAMPLE_RATE = 24_000;
-const SOUND_VOLUME = 0.1;
+const SOUND_VOLUME = 0.05;
 const LOCK_DELAY_MS = 25;
 const LATEST_START_MS = 60;
 const FAST_PRESS_GAP_MS = 100;

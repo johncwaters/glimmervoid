@@ -24,7 +24,7 @@ export const CUSTOM_SOUNDS_ROUTE = '/custom-sounds';
 export const TONES_BY_SOUND_ID: Readonly<Record<string, ToneSequence & { label: string }>> = Object.freeze({
   chime: {
     label: 'Chime',
-    peakGain: 0.048,
+    peakGain: 0.024,
     tones: [
       { frequency: 659.25, startSeconds: 0, durationSeconds: 0.35, waveform: 'sine' },
       { frequency: 987.77, startSeconds: 0.14, durationSeconds: 0.5, waveform: 'sine' },
@@ -32,7 +32,7 @@ export const TONES_BY_SOUND_ID: Readonly<Record<string, ToneSequence & { label: 
   },
   ping: {
     label: 'Soft ping',
-    peakGain: 0.08,
+    peakGain: 0.04,
     tones: [
       { frequency: 1046.5, startSeconds: 0, durationSeconds: 0.12, waveform: 'triangle' },
       { frequency: 1046.5, startSeconds: 0.13, durationSeconds: 0.12, waveform: 'triangle' },
@@ -41,7 +41,7 @@ export const TONES_BY_SOUND_ID: Readonly<Record<string, ToneSequence & { label: 
   },
   beep: {
     label: 'Beep',
-    peakGain: 0.075,
+    peakGain: 0.0375,
     tones: [{ frequency: 880, startSeconds: 0, durationSeconds: 0.2, waveform: 'sine' }],
   },
 });
