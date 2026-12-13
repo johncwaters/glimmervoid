@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Add Session opens without jumping.** The list keeps its size while your repositories are scanned, so a scrollbar no longer flashes as the dialog appears. In a window about 600 pixels tall, only the list scrolls now, not the dialog around it too.
 - **Tapping a link in the phone terminal no longer opens the keyboard.** A tap on a display, board, pack or web link opens just the link. A tap anywhere else in the terminal still brings the keyboard up.
 - **Dismiss on a pack's page says what it did.** The page now tells you the request is dismissed and that the pack stays off until you approve it. Before, nothing on the page changed.
 - **Hooks settings catch up after a lost connection.** Opening Settings, Hooks after the dashboard reconnected could show the list from before the drop. It now loads again.

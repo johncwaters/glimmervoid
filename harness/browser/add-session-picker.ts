@@ -363,6 +363,21 @@ async function verifyRememberedPicksWhateverReplyOrder(page: Page, dialog: Locat
   }
 }
 
+async function verifyScanKeepsListHeight(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
+  const list = dialog.locator('#add-session-pick .add-session-list');
+  const listHeight = () => list.evaluate((element) => element.clientHeight);
+  const scanStatus = dialog.locator('.add-session-scan [role="status"]');
+  const releaseScan = faults.holdReplyUntilReleased('scan-repo-roots');
+  await openPicker(page, trigger, dialog);
+  await list.getByRole('option').first().waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  await scanStatus.waitFor({ timeout: DIALOG_TIMEOUT_MS });
+  const heightDuringScan = await listHeight();
+  releaseScan();
+  await scanStatus.waitFor({ state: 'hidden', timeout: DIALOG_TIMEOUT_MS });
+  assert.equal(await listHeight(), heightDuringScan, 'the list keeps its height when the repository scan ends');
+  await closePicker(dialog);
+}
+
 async function verifyLoadErrors(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
   faults.failRequestType('get-settings', SETTINGS_FAILURE_TEXT);
   await openPicker(page, trigger, dialog);
@@ -722,12 +737,13 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyEscapeReturnsFocus(page, dialog, trigger);
     await verifyWorkspacePicks(page, dialog, trigger, faults);
     await verifyRememberedPicksWhateverReplyOrder(page, dialog, trigger, faults, pickedSetup.wordText);
+    await verifyScanKeepsListHeight(page, dialog, trigger, faults);
     await verifyLoadErrors(page, dialog, trigger, faults);
     await verifyRepoRootsAdderInPicker(page, dialog, trigger, faults);
     await verifyPathBoxEnter(page, dialog, trigger, faults);
     const explainFailure = await startMenuRecord(page);
     await verifyAccountMenu(page, faults).catch(async (error: unknown) => { throw new Error(await explainFailure(error), { cause: error }); });
-    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
+    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, list height held through the scan, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {

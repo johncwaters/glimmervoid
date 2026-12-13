@@ -134,7 +134,12 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
 .add-session-pick:not(:has(> .dialog-repo-roots:not([hidden]))),
 #add-session-workspace,
 #add-session-folder {
-  height: 352px;
+  height: 368px;
+  min-height: 200px;
+}
+
+.add-session-scan {
+  min-height: 16px;
 }
 
 .add-session-pick:not([data-slot="project"]) > .dialog-repo-roots {
