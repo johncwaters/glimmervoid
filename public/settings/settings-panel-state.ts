@@ -8,7 +8,7 @@ import type { SettingsPanelState } from './settings-panel-core.ts';
 import type { SettingsPayload, SettingsValues } from './settings-view-core.ts';
 import { settingsHash } from '../settings-link.ts';
 import { getThemeList } from '../theme.ts';
-import { isFlyingAnimalsEnabled, isInterfaceSoundsEnabled, getSoundId, getThemeId, isNotificationsEnabled, isPhoneArrowPad, isSoundEnabled, getNextAttentionKeyCode, getReviewsTurnLimit } from '../ui-prefs.ts';
+import { isFlyingAnimalsEnabled, isInterfaceSoundsEnabled, getSoundId, getThemeId, isNotificationsEnabled, isPushEnabled, isPhoneArrowPad, isSoundEnabled, getNextAttentionKeyCode, getReviewsTurnLimit } from '../ui-prefs.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 
 type SaveTone = 'saving' | 'saved' | 'error';
@@ -115,6 +115,7 @@ function browserPreferences() {
     interfaceSoundsEnabled: isInterfaceSoundsEnabled(),
     soundId: resolveSoundId(getSoundId()),
     notificationsEnabled: isNotificationsEnabled(),
+    pushEnabled: isPushEnabled(),
     phoneArrowPad: isPhoneArrowPad(),
     reviewsTurnLimit: getReviewsTurnLimit(),
     nextAttentionKeyCode: getNextAttentionKeyCode(),

@@ -8,10 +8,11 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { applyFlyingAnimals } from '../flying-animals.ts';
 import { applyPhoneArrowPad, applyTheme } from '../theme.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
-import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit } from '../ui-prefs.ts';
+import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
+import { changePushEnabled } from '../web-push.ts';
 import { refreshRowOrPage } from './settings-panel-navigation.ts';
 import { fieldErrorById, pendingSaveById, refreshRowFoot, refreshShortcutGroups, saveStatusById, settingsPayload, storedValue, storedValues, viewMap } from './settings-panel-state.ts';
 import type { SaveStatus } from './settings-panel-state.ts';
@@ -59,6 +60,11 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
   if (setting.path === 'pref:soundId') {
     setSoundId(String(value));
     playAlertSound(String(value));
+    return;
+  }
+  if (setting.path === 'pref:pushEnabled') {
+    setPushEnabled(value === true);
+    changePushEnabled(value === true);
     return;
   }
   if (setting.path !== 'pref:notificationsEnabled') return;

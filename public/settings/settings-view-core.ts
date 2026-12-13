@@ -861,6 +861,7 @@ type StatusSlotKind =
   | 'none'
   | 'usage-last-report'
   | 'desktop-notifications'
+  | 'push-delivery'
   | 'telemetry-enabled'
   | 'telegram-delivery'
   | 'vault-connection'
@@ -873,6 +874,7 @@ export function statusSlotKindOf(
   if (setting.control === 'readonly') return { kind: 'none', envWarningText: '' };
   if (setting.status === 'usage-last-report') return { kind: 'usage-last-report', envWarningText: '' };
   if (setting.id === 'desktop-notifications') return { kind: 'desktop-notifications', envWarningText: '' };
+  if (setting.id === 'push-notifications') return { kind: 'push-delivery', envWarningText: '' };
   if (setting.id === 'telemetry-enabled') return { kind: 'telemetry-enabled', envWarningText: '' };
   if (setting.status === 'telegram-delivery') return { kind: 'telegram-delivery', envWarningText: '' };
   if (setting.status === 'vault-connection') return { kind: 'vault-connection', envWarningText: '' };
@@ -990,6 +992,14 @@ export function decideTelegramTestOutcome(
 ): ActionFeedbackState {
   if (isOk) return { isBusy: false, tone: 'ok', text: 'Sent. Check the Telegram chat for the test message.' };
   return { isBusy: false, tone: 'error', text: `Not sent: ${errorText ?? 'Telegram refused the message.'}` };
+}
+
+export function decidePushTestOutcome(
+  isOk: boolean,
+  errorText: string | undefined,
+): ActionFeedbackState {
+  if (isOk) return { isBusy: false, tone: 'ok', text: 'Sent. It arrives on this device in a moment.' };
+  return { isBusy: false, tone: 'error', text: `Not sent: ${errorText ?? 'The push service refused the message.'}` };
 }
 
 export function decideTelemetryDeletionOutcome(isOk: boolean): ActionFeedbackState {

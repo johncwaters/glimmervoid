@@ -29,6 +29,7 @@ import { pruneTerminalDrafts, setTerminalDraft } from '../ui-prefs.ts';
 import { showBoardSessionFeed } from '../whiteboard/board-session-feed.ts';
 import { watchCollection } from '../state/define-collection.ts';
 import sessionsCollection, { onSessionsServerMessage } from '../state/collections/sessions.ts';
+import { openLinkedSessionAfterSnapshot } from './hash-routes.ts';
 import { noteSnapshotReceived } from './connection-screen.ts';
 import { markShownPhoneSessionSeen } from './viewer-focus.ts';
 
@@ -108,6 +109,7 @@ function handleSnapshot(rows: ServerMessageOf<'snapshot'>['sessions']) {
   refreshAttentionSurfaces();
   syncTraceSessionsFromCards();
   markShownPhoneSessionSeen();
+  openLinkedSessionAfterSnapshot();
   noteSnapshotReceived();
 }
 

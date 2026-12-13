@@ -330,5 +330,6 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Alert sounds | `true` | Play a sound when a session needs you, like the note button at the foot of the sidebar. |
 | Alert sound | `"chime"` | Sound played when a session needs you, including files you add to ~/.glimmervoid/sounds/. |
 | Desktop notifications | `true` | Notify you when a session needs you and the dashboard is in the background. |
+| Push notifications on this device | `false` | Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed. |
 | Reviewing now limit | `5` | How many pull requests the Reviews Reviewing now column holds at once. 0 means no cap. |
 | Jump to the next session needing you | `"KeyJ"` | Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you. |

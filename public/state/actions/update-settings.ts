@@ -32,6 +32,10 @@ export function requestTelegramTest(status: ActionStatus): Promise<ServerMessage
   return requestWithStatus('telegram-test', {}, status, { busyText: 'Sending a test message to Telegram.' });
 }
 
+export function requestPushTest(endpoint: string, status: ActionStatus): Promise<ServerMessage | null> {
+  return requestWithStatus('push-test', { endpoint }, status, { busyText: 'Sending a test notification.' });
+}
+
 export function requestTelemetryDeletion(status: ActionStatus): Promise<ServerMessage | null> {
   return requestWithStatus('request-telemetry-deletion', {}, status, { busyText: 'Sending the deletion request.', timeoutMs: TELEMETRY_DELETION_TIMEOUT_MS });
 }

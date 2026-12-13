@@ -2,10 +2,19 @@ import type { OfflinePageKind } from './offline-page-kind-core.ts';
 
 type ExtendableEventLike = Event & { waitUntil(pending: Promise<unknown>): void };
 type FetchEventLike = Event & { request: Request; respondWith(response: Promise<Response>): void };
-type ServiceWorkerScopeLike = { skipWaiting(): Promise<void>; clients: { claim(): Promise<void> } };
+type PushEventLike = ExtendableEventLike & { data: { text(): string } | null };
+type NotificationClickEventLike = ExtendableEventLike & { notification: Notification };
+type WindowClientLike = { frameType: string; focus(): Promise<unknown>; navigate(url: string): Promise<unknown> };
+type ServiceWorkerScopeLike = {
+  skipWaiting(): Promise<void>;
+  registration: { showNotification(title: string, options: NotificationOptions & { renotify: boolean }): Promise<void> };
+  clients: { claim(): Promise<void>; matchAll(options: { type: 'window' }): Promise<WindowClientLike[]>; openWindow(url: string): Promise<unknown> };
+};
+type PushNotice = { title: string; body: string; navigate: string; tag: string };
 
 const SERVER_PROBE_PATH = '/manifest.webmanifest';
 const SERVER_PROBE_INTERVAL_MS = 2000;
+const NOTIFICATION_ICON_PATH = '/app-icons/icon-192.png';
 const START_LINK = 'glimmervoid://start';
 
 const TAILSCALE_APP_LINK = 'intent://navigate#Intent;scheme=tailscale;package=com.tailscale.ipn;end';
@@ -102,6 +111,35 @@ function isServiceWorkerScope(scope: object): scope is ServiceWorkerScopeLike {
   return 'skipWaiting' in scope && 'clients' in scope;
 }
 
+function isPushEvent(event: Event): event is PushEventLike {
+  return isExtendableEvent(event) && 'data' in event;
+}
+
+function isNotificationClickEvent(event: Event): event is NotificationClickEventLike {
+  return isExtendableEvent(event) && 'notification' in event;
+}
+
+function pushNoticeOf(payloadText: string): PushNotice {
+  const fallback = { title: 'Glimmervoid', body: 'A session needs you.', navigate: '/', tag: 'glimmervoid' };
+  try {
+    const payload: { notification?: Partial<PushNotice> } = JSON.parse(payloadText);
+    return { ...fallback, ...payload.notification };
+  } catch {
+    return fallback;
+  }
+}
+
+async function openLink(scope: ServiceWorkerScopeLike, link: string): Promise<void> {
+  const openPages = await scope.clients.matchAll({ type: 'window' });
+  const dashboard = openPages.find((page) => page.frameType === 'top-level');
+  if (!dashboard) {
+    await scope.clients.openWindow(link);
+    return;
+  }
+  await dashboard.focus();
+  await dashboard.navigate(link);
+}
+
 function offlinePageResponse(): Response {
   return new Response(offlinePageHtml(offlinePageKindForThisHost), { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
@@ -125,4 +163,22 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (!isFetchEvent(event) || event.request.mode !== 'navigate') return;
   event.respondWith(navigateOrOfflinePage(event.request));
+});
+
+self.addEventListener('push', (event) => {
+  if (!isPushEvent(event) || !isServiceWorkerScope(workerScope)) return;
+  const { title, body, navigate, tag } = pushNoticeOf(event.data?.text() ?? '');
+  event.waitUntil(workerScope.registration.showNotification(title, { body, tag, renotify: true, icon: NOTIFICATION_ICON_PATH, data: navigate }));
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  if (!isExtendableEvent(event) || !isServiceWorkerScope(workerScope)) return;
+  event.waitUntil(workerScope.registration.showNotification('Push notifications need a refresh', { body: 'The browser ended the old subscription. Open Glimmervoid on this device to keep getting them.', tag: 'glimmervoid-push-refresh', renotify: true, icon: NOTIFICATION_ICON_PATH, data: '/' }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  if (!isNotificationClickEvent(event) || !isServiceWorkerScope(workerScope)) return;
+  event.notification.close();
+  const link: unknown = event.notification.data;
+  event.waitUntil(openLink(workerScope, typeof link === 'string' ? link : '/'));
 });

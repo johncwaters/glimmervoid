@@ -3,6 +3,7 @@ import { el } from '../dom-helpers.ts';
 import { createNotificationPermissionControl } from '../notifications.ts';
 import { VaultConnection } from '../secrets/VaultConnection.tsx';
 import { mountIsland } from '../ui/island.ts';
+import { SettingsPushDelivery } from './SettingsPushDelivery.tsx';
 import { SettingsReadoutLines } from './SettingsReadoutLines.tsx';
 import { SettingsTelegramDelivery } from './SettingsTelegramDelivery.tsx';
 import { SettingsTelemetryData } from './SettingsTelemetryData.tsx';
@@ -33,6 +34,8 @@ export function buildStatusSlot(setting: SettingsSetting): HTMLElement | null {
       return mountedSlot('settings-view-status-block settings-view-status-slot', () => SettingsReadoutLines({ title: 'Last report', lines: readUsageStatusLines() }));
     case 'desktop-notifications':
       return notificationPermissionSlot(setting);
+    case 'push-delivery':
+      return mountedSlot('settings-view-status-slot settings-push-delivery', () => SettingsPushDelivery());
     case 'telemetry-enabled':
       return mountedSlot('settings-view-status-slot settings-telemetry-data', () => SettingsTelemetryData());
     case 'telegram-delivery':

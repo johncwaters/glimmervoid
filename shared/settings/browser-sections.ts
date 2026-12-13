@@ -55,6 +55,11 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
       description: 'Notify you when a session needs you and the dashboard is in the background.',
       control: 'toggle', keywords: ['browser', 'attention'], defaultValue: true, ...BROWSER_NOW,
     },
+    {
+      id: 'push-notifications', path: 'pref:pushEnabled', title: 'Push notifications on this device',
+      description: 'Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed.',
+      control: 'toggle', keywords: ['phone', 'mobile', 'iphone', 'android', 'web push', 'alert'], defaultValue: false, ...BROWSER_NOW,
+    },
   ],
 };
 

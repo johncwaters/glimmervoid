@@ -86,7 +86,7 @@ export function requestFailureText(reason: unknown, timeoutMs: number): string {
   return message || NOT_CONNECTED_TEXT;
 }
 
-type StatusRequestType = 'request-telemetry-deletion' | 'telegram-test';
+type StatusRequestType = 'push-test' | 'request-telemetry-deletion' | 'telegram-test';
 
 export async function requestWithStatus(type: StatusRequestType, payload: Record<string, unknown>, status: ActionStatus, { busyText, timeoutMs = DEFAULT_REPLY_TIMEOUT_MS }: { busyText?: string; timeoutMs?: number } = {}): Promise<ServerMessage | null> {
   if (busyText) status.show('busy', busyText);

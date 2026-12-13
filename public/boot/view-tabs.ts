@@ -27,7 +27,7 @@ import type { DashboardView } from './view-registry.ts';
 import { moveViewId, orderViewIds, refreshViewOnReason, refreshVisibleViews, viewAvailabilityFromSettings } from '../view-registry-core.ts';
 import type { ViewAttention, ViewRefreshReason } from '../view-registry-core.ts';
 import { confirmServerRestart } from '../server-power.ts';
-import { activatePacksHash } from './hash-routes.ts';
+import { activatePacksHash, activateSessionHash } from './hash-routes.ts';
 
 function openSettings(section?: string) {
   if (section) activateSettingsSection(section);
@@ -372,6 +372,10 @@ function syncPackViews(panels: readonly PackPanelView[]) {
 
 function selectInitialView() {
   if (activatePacksHash(location.hash)) return;
+  if (activateSessionHash(location.hash)) {
+    activateView('focus', { persist: false });
+    return;
+  }
   const savedView = getSavedActiveView();
   const isInitialSettingsLink = isSettingsHash(location.hash);
   if (isInitialSettingsLink) {
