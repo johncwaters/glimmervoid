@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { createWebPushTargets } from '../notifications/channels/web-push.ts';
 import { createWebPush } from '../server/web-push/web-push.ts';
 import { encryptPushPayload } from '../server/web-push/web-push-encryption.ts';
 
@@ -137,4 +138,39 @@ test('a push reaches the subscribed device and stops once the subscription is go
   webPush.unsubscribe(subscriptionAt('/three').endpoint);
   await sendDuringUnsubscribe;
   assert.equal(webPush.lastFailure(), null, 'a device that turned push off mid send is not named as failed');
+});
+
+test('a session push names the project, Glimmervoid and the agent, because Chrome flags vague text as spam', async () => {
+  const sentTexts: string[] = [];
+  const sessionById = new Map([
+    ['named', { name: 'fix login', projectName: 'my-app', agentLabel: 'Claude Code' }],
+    ['unnamed', { name: 'my-app', projectName: 'my-app', agentLabel: 'Codex CLI' }],
+  ]);
+  const [target] = createWebPushTargets({
+    webPush: {
+      reachableRecipientIds: () => ['phone-1'],
+      send: async (_recipientId, { title, body }) => {
+        sentTexts.push(`${title} | ${body}`);
+        return { ok: true, isFinal: false, error: null };
+      },
+    },
+    getSession: (sessionId) => sessionById.get(sessionId),
+    recordOutcome: () => {},
+  })();
+  assert.ok(target);
+  const push = (sessionId: string, message: string) => target.send([{ sessionId, category: 'waiting', message, raisedAtMs: 0, hasReachedPhone: false, sends: null }]);
+
+  await push('named', 'fix login is waiting for your reply');
+  await push('named', 'fix login: Keep the old login page?');
+  await push('unnamed', 'my-app failed');
+  await push('named', 'old name is waiting for your reply');
+  await push('closed', 'fix login is waiting for your reply');
+
+  assert.deepEqual(sentTexts, [
+    'fix login (my-app) | Glimmervoid: Claude Code is waiting for your reply',
+    'fix login (my-app) | Glimmervoid: Claude Code: Keep the old login page?',
+    'my-app | Glimmervoid: Codex CLI failed',
+    'fix login (my-app) | Glimmervoid: old name is waiting for your reply',
+    'Glimmervoid | fix login is waiting for your reply',
+  ]);
 });

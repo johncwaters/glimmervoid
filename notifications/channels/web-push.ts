@@ -3,13 +3,30 @@ import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { sessionHash } from '../../shared/session-link.ts';
 import type { PhoneTarget } from '../phone-alerts.ts';
 
+interface AlertedSession {
+  name: string;
+  projectName: string;
+  agentLabel: string;
+}
+
 interface WebPushTargetDeps {
   webPush: Pick<WebPush, 'reachableRecipientIds' | 'send'>;
-  getSessionName: (sessionId: string) => string | undefined;
+  getSession: (sessionId: string) => AlertedSession | undefined;
   recordOutcome: OutcomeRecorder;
 }
 
-function createWebPushTargets({ webPush, getSessionName, recordOutcome }: WebPushTargetDeps): () => PhoneTarget[] {
+function withAgentAsSubject(message: string, { name, agentLabel }: AlertedSession): string {
+  const isAboutSession = message.startsWith(`${name} `) || message.startsWith(`${name}: `);
+  return isAboutSession ? `${agentLabel}${message.slice(name.length)}` : message;
+}
+
+function noticeTextOf(message: string, session: AlertedSession | undefined): { title: string; body: string } {
+  if (!session) return { title: 'Glimmervoid', body: message };
+  const { name, projectName } = session;
+  return { title: name === projectName ? name : `${name} (${projectName})`, body: `Glimmervoid: ${withAgentAsSubject(message, session)}` };
+}
+
+function createWebPushTargets({ webPush, getSession, recordOutcome }: WebPushTargetDeps): () => PhoneTarget[] {
   return () => webPush.reachableRecipientIds().map((recipientId) => ({
     id: `push:${recipientId}`,
     rateLimitKey: recipientId,
@@ -18,8 +35,7 @@ function createWebPushTargets({ webPush, getSessionName, recordOutcome }: WebPus
     async send([alert]) {
       if (!alert) return { kind: 'delivered' };
       const { ok, isFinal } = await webPush.send(recipientId, {
-        title: getSessionName(alert.sessionId) ?? 'Glimmervoid',
-        body: alert.message,
+        ...noticeTextOf(alert.message, getSession(alert.sessionId)),
         tag: `glimmervoid-session-${alert.sessionId}`,
         hash: sessionHash(alert.sessionId),
       });

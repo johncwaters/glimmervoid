@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { NotificationManager } from '../../notifications/notification-manager.ts';
 import { createTelegramTargets } from '../../notifications/channels/telegram.ts';
@@ -7,6 +8,7 @@ import { createWebPush } from '../web-push/web-push.ts';
 import { createTelegramInbound } from '../telegram-inbound.ts';
 import { createWebNotificationChannel } from '../../notifications/channels/web-notification.ts';
 import { createPhoneAlerts } from '../../notifications/phone-alerts.ts';
+import { getAdapter } from '../../session/adapters/index.ts';
 import type { Session } from '../../session/sessions.ts';
 import type { ControlBroadcast, ControlConnectionHandler } from './backend-websockets.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
@@ -84,7 +86,16 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
   });
   const slackTargets = createSlackTargets(() => config.slack?.webhookUrl);
   const webPush = createWebPush({ storePath: glimmervoidStatePath('web-push.json'), isDeviceTrusted, onFailureChanged: onPushFailureChanged });
-  const webPushTargets = createWebPushTargets({ webPush, getSessionName: (sessionId) => sessions.get(sessionId)?.name, recordOutcome });
+  const webPushTargets = createWebPushTargets({
+    webPush,
+    getSession: (sessionId) => {
+      const session = sessions.get(sessionId);
+      if (!session) return undefined;
+      const projectName = (session.workspaceRepos ?? [session.path]).map((repoPath) => path.basename(repoPath)).join(', ');
+      return { name: session.name, projectName, agentLabel: getAdapter(session.agentId)?.label ?? session.agentId };
+    },
+    recordOutcome,
+  });
   const phoneAlerts = createPhoneAlerts({
     filePath: glimmervoidStatePath('phone-alerts.json'),
     targets: () => [...telegramTargets(), ...slackTargets(), ...webPushTargets()],

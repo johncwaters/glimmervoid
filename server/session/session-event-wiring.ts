@@ -74,7 +74,7 @@ interface NotifyCopyContext {
 
 function waitingCopy(name: string, context: NotifyCopyContext): string {
   if (context.agentNote) return `${name}: ${context.agentNote}`;
-  return `${name} needs your input`;
+  return `${name} is waiting for your reply`;
 }
 
 const NOTIFY_MESSAGES: Record<string, (name: string, context: NotifyCopyContext) => string> = {
