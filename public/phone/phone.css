@@ -1,3 +1,4 @@
+html[data-layout="phone"] { --bg-terminal: var(--bg); }
 html[data-layout="phone"] .app-shell { display: none; }
 
 .phone-shell { display: none; }
@@ -154,7 +155,7 @@ html[data-layout="phone"] .session-row-item:has(> .session-row.focused) { outlin
   align-items: stretch;
   gap: 4px;
   padding: 6px 8px;
-  background: var(--bg-surface);
+  background: var(--bg);
   border-top: 1px solid var(--border-dim);
 }
 .phone-key-strip { overflow: hidden; }
@@ -270,8 +271,6 @@ html[data-layout="phone"] .pr-link { display: inline-flex; align-items: center; 
   background: var(--bg-header);
   padding-bottom: env(safe-area-inset-bottom);
 }
-html[data-layout="phone"] .phone-screens:has(> [data-screen="terminal"]:not([hidden])) + .phone-keys { --key-gap-fill: var(--bg-surface); }
-html[data-layout="phone"] .phone-keys .cassette-key { height: 72px; }
 html[data-layout="phone"] .phone-keys .cassette-key-lamp { background: var(--state-waiting); }
 html[data-layout="phone"] .more-view { padding-top: env(safe-area-inset-top); }
 html[data-layout="phone"] .phone-shell[data-keyboard="open"] :is(.phone-keys, .phone-notice-slot, .phone-terminal-bar:not(:focus-within)) { display: none; }

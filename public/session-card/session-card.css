@@ -1,5 +1,5 @@
 .session-card {
-  background: var(--bg-card);
+  background: var(--bg-terminal);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -314,7 +314,7 @@
   min-height: 0;
   overflow: clip;
 
-  background: var(--bg-card);
+  background: var(--bg-terminal);
 }
 
 .session-card[data-snapshot-loading="true"] .terminal-wrap .xterm {
@@ -334,7 +334,7 @@
 .terminal-wrap::before {
   content: '';
   inset: 0;
-  background: color-mix(in oklab, var(--bg-card) 88%, transparent);
+  background: color-mix(in oklab, var(--bg-terminal) 88%, transparent);
 }
 
 .terminal-connecting {
@@ -437,7 +437,7 @@
   justify-content: center;
   border: 2px dashed var(--accent);
   border-radius: var(--radius);
-  background: color-mix(in oklab, var(--bg-card) 85%, transparent);
+  background: color-mix(in oklab, var(--bg-terminal) 85%, transparent);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -458,12 +458,12 @@
 
 .terminal-wrap .xterm {
   height: 100%;
-  background-color: var(--bg-card);
+  background-color: var(--bg-terminal);
 }
 
 .terminal-wrap .xterm-viewport {
   border-radius: 4px;
-  background-color: var(--bg-card);
+  background-color: var(--bg-terminal);
 }
 
 .session-card[data-grid="following"] .terminal-wrap .xterm {

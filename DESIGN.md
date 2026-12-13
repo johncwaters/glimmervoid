@@ -30,7 +30,7 @@ A violet-tinted graphite dark palette, one vivid violet accent, and a strict, co
 
 ### Neutral
 - **Graphite** (`--bg`): The base canvas behind everything.
-- **Card Graphite** (`--bg-card`): Card and panel fills, the terminal pane background, one step up from the canvas.
+- **Card Graphite** (`--bg-card`): Card and panel fills, the desktop terminal pane background (on the phone a terminal fills the screen, so it takes the canvas color), one step up from the canvas.
 - **Header Graphite** (`--bg-header`): The session rail and the gap a pressed view key leaves.
 - **Inset Graphite** (`--bg-surface`): Inset surfaces, inputs, the next tonal step up.
 - **Rule** (`--border`) / **Dim Rule** (`--border-dim`) / **Lifted Rule** (`--border-hover`): The three-step border ramp. Dim for quiet internal dividers, base for component edges, lifted for hover and elevated surfaces (menus, dialogs).

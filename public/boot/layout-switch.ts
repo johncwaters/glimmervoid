@@ -7,6 +7,7 @@ import { activatePhoneShell, deactivatePhoneShell, getPhoneSessionId, isPhoneShe
 import { queryTag } from '../dom-helpers.ts';
 import { getActiveView } from '../ui-prefs.ts';
 import { noticeStack } from '../ui/notice.ts';
+import { recolorTerminals } from '../session-card/terminal.ts';
 import { isSettingsHash } from '../settings-link.ts';
 import { activateSettingsSection, canReturnToSettingsList, onPhoneSettingsScreenChanged, returnToSettingsList } from '../settings/settings-panel-bridge.ts';
 import { mountedViewModule } from './view-registry.ts';
@@ -51,6 +52,7 @@ function linkedPackScreenId(): string | undefined {
 }
 
 function applyFormFactorLayout(layout: string) {
+  recolorTerminals();
   if (layout === 'phone') {
     const carriedSessionId = getFocusedSessionId();
     for (const viewTab of VIEW_TABS) mountedViewModule(viewTab.view)?.deactivate?.();

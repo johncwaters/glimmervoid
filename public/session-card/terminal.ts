@@ -8,7 +8,14 @@ import { loadXtermRuntime, readLoadedXtermRuntime } from './xterm-runtime.ts';
 import type { XtermRuntime } from './xterm-runtime.ts';
 import { initTerminalInputQueue, sendQueuedInput, sendTerminalInput, setInputHeldForWakeCheck, wireFileTransfer } from './terminal-input.ts';
 import { connectDataWs, ensureConnectingOverlay, isStillCurrentAndDetached, refreshTerminalLink, requestDeepHistoryAtTop, sessionUisAwaitingXterm, syncTerminalOutputFlow } from './terminal-data-socket.ts';
+import { getTerminalTheme } from '../theme.ts';
 import { setupTerminal } from './terminal-setup.ts';
+
+function recolorTerminals() {
+  for (const ui of sessionUIs.values()) {
+    if (ui.term) ui.term.options.theme = getTerminalTheme();
+  }
+}
 
 function holdTerminalInputDuringWakeCheck() {
   setInputHeldForWakeCheck(true);
@@ -96,4 +103,4 @@ function setTerminalActiveViewer(ui: SessionUi | null | undefined, sessionId: st
   ui._setActiveViewer?.(isActive);
 }
 
-export { ensureTerminalReady, ensureTerminalSetup, holdTerminalInputDuringWakeCheck, releaseHeldTerminalInput, setTerminalActiveViewer, syncGridOnEngagementEdge };
+export { recolorTerminals, ensureTerminalReady, ensureTerminalSetup, holdTerminalInputDuringWakeCheck, releaseHeldTerminalInput, setTerminalActiveViewer, syncGridOnEngagementEdge };

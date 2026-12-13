@@ -80,10 +80,10 @@ function defineTheme(palette: ThemePalette): ThemeDefinition {
     label: palette.label,
     colors: { ...themeCssColors(palette), ...brandCssColors(palette.mode) },
     terminal: {
-      background:   '--bg-card',
+      background:   '--bg-terminal',
       foreground:   '--text',
       cursor:       '--accent',
-      cursorAccent: '--bg-card',
+      cursorAccent: '--bg-terminal',
       ...ANSI_NEUTRALS_BY_MODE[palette.mode],
       ...ANSI_HUES_BY_MODE[palette.mode],
       ...buildAccentAnsi(palette),

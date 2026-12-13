@@ -75,6 +75,7 @@
   --bg-card:     #1b1721;
   --bg-header:   #15121b;
   --bg-surface:  #211d29;
+  --bg-terminal: var(--bg-card);
   --border:      #3b3448;
   --border-dim:  #2b2636;
   --border-hover:#4b435a;

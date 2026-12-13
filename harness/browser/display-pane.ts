@@ -438,6 +438,9 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await typeIntoDoc(page, PHONE_DISPLAY, ' Typed on the phone.');
   await page.setViewportSize({ width: 1280, height: 800 });
   await focusEditor.waitFor({ timeout: PANE_TIMEOUT_MS });
+  const terminalFills = await page.locator('.terminal-wrap:visible').first().evaluate((wrap) => [wrap, wrap.querySelector('.xterm-scrollable-element') ?? wrap.querySelector('.xterm-viewport')]
+    .map((element) => element ? getComputedStyle(element).backgroundColor : 'missing'));
+  assert.equal(terminalFills[1], terminalFills[0], 'an open terminal takes the desktop background when the layout widens');
   assert.equal(await phoneEditor.count(), 0, 'the hidden phone screen lets go of the draft');
   assert.ok(fs.readFileSync(notesPath, 'utf8').includes('Typed on the phone.'), 'the draft is saved before the desktop layout opens it');
   await page.screenshot({ path: `${shotPrefix}--draft-after-widening.png` });
