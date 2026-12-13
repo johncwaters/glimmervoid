@@ -10,7 +10,7 @@ import {
 } from './alert-sound-core.ts';
 import type { SoundOption, ToneSequence } from './alert-sound-core.ts';
 
-const CUSTOM_SOUND_VOLUME = 0.3;
+const CUSTOM_SOUND_VOLUME = 0.12;
 
 let knownCustomSoundNames: readonly string[] | null = null;
 
