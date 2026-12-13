@@ -166,6 +166,8 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'settings-updated', requestId: 'settings-1', settings: { debugMode: true } },
   { type: 'telegram-test-result', requestId: 'telegram-test-1', ok: false, error: 'Telegram answered 401: Unauthorized', telegramDelivery: { setupWarning: null, lastFailure: { message: 'Telegram answered 401: Unauthorized', failedAt: NOW } } },
   { type: 'telegram-test-result', requestId: 'telegram-test-2', ok: false, error: 'Telegram is not running on this server.', telegramDelivery: null },
+  { type: 'push-result', requestId: 'push-key-1', ok: true, error: null, publicKey: 'BOr2PublicKey' },
+  { type: 'push-result', requestId: 'push-test-1', ok: false, error: 'This device is not subscribed.' },
   { type: 'pong', requestId: 'ping-1' },
   { type: 'agent-accounts-result', requestId: 'accounts-2', ok: true, accountId: 'claude-a1b2c3', error: null, appliedSeq: 1 },
   { type: 'agent-accounts', requestId: 'accounts-1', accounts: [{ accountId: 'claude-a1b2c3', agent: 'claude-code', label: 'Team Max', plan: 'Team Max', detail: null, login: { state: 'signed-in', verificationUrl: null, userCode: null, needsPastedCode: false, reason: null }, usedBy: [], isPending: false, isDefault: true, lanes: ['team-review'] }], error: null },

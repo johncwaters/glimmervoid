@@ -44,7 +44,7 @@ test('linked PRs persist on the project entry, broadcast on change and survive a
         configStore: store, config: store.config, recordLane: () => {},
         usage: { refreshSessions: () => {}, nudgeSession: () => {} },
         broadcastControl: (message) => { broadcasts.push(replayLog.stamp(message)); },
-        telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
+        completionDefer: { noteStateChange: () => {}, recheck: () => {} },
         notificationManager: { acknowledge: () => {}, trigger: () => {}, noteOperatorActivity: () => {} },
         attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
         logger: { error: () => {}, log: () => {}, warn: () => {} },

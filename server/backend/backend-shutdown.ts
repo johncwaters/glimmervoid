@@ -20,7 +20,7 @@ interface BackendShutdownDependencies {
   stopUpdateCheck: () => void;
   stopUpdateApply?: () => unknown;
   notificationManager: { destroy: () => void };
-  telegramChannel: { destroy: () => void };
+  completionDefer: { destroy: () => void };
   sessions: Map<string, ShutdownSession>;
   agentSessions: Map<string, ShutdownSession>;
   reviewSessions: Map<string, ShutdownSession>;
@@ -48,6 +48,7 @@ interface BackendShutdownDependencies {
   whiteboards?: { stopFollowingLinkedFolders: () => void; close: () => Promise<void> } | null;
   traceChangeBroadcast?: Stoppable | null;
   telegramOutbox: { idle: () => unknown };
+  webPush?: { idle: () => unknown };
   configStore?: { idle: () => unknown };
   bootWork: Promise<unknown>[];
   ownedPaths: { idle: () => unknown };
@@ -106,7 +107,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     if (dependencies.stopUpdateApply) stoppers.add('update-apply', () => dependencies.stopUpdateApply?.());
 
     dependencies.notificationManager.destroy();
-    dependencies.telegramChannel.destroy();
+    dependencies.completionDefer.destroy();
     if (dependencies.races) stoppers.add('races', () => dependencies.races?.stopWatching());
     const pendingReaps: Promise<unknown>[] = [];
     destroySessions([dependencies.sessions], pendingReaps);
@@ -163,6 +164,8 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     }
 
     stoppers.add('telegram-outbox', () => dependencies.telegramOutbox.idle());
+    const webPush = dependencies.webPush;
+    if (webPush) stoppers.add('web-push-outbox', () => webPush.idle());
     destroySessions([dependencies.taskTitleSessions ?? new Map(), dependencies.raceSessions ?? new Map()], pendingReaps);
     const outcomes = dependencies.outcomes;
     if (outcomes) stoppers.add('outcomes', () => outcomes.stop());

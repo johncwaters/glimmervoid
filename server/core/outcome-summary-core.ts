@@ -17,6 +17,8 @@ function emptyOutcomeCounts(): OutcomeCounts {
     notifyFailed: 0,
     telegramDelivered: 0,
     telegramFailed: 0,
+    webPushDelivered: 0,
+    webPushFailed: 0,
     hookRejected403: 0,
     hookRejected404: 0,
     hookRejectedNonLoopback: 0,

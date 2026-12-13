@@ -42,6 +42,7 @@ interface RemoteAuth {
   isUpgradeAuthorized(req: IncomingMessage): boolean;
   mountPairRoutes(app: Express): void;
   authenticate(req: IncomingMessage): AuthOutcome;
+  isDeviceTrusted(deviceId: string): boolean;
   devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null;
   trustOf(req: IncomingMessage): RequestTrust;
   stop(): Promise<void> | null;
@@ -106,6 +107,10 @@ function createRemoteAuth({
     if (!verdict.ok) return { ok: false, reason: verdict.reason, device: null };
     if (seenStore && !isStopped) seenStore.touch(device.id);
     return { ok: true, reason: null, device };
+  }
+
+  function isDeviceTrusted(deviceId: string): boolean {
+    return decideDeviceAuth({ record: pairingsStore.findDevice(deviceId), now: now(), maxAgeMs: deviceMaxAgeMs, secretMatches: true }).ok;
   }
 
   function devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null {
@@ -197,7 +202,7 @@ function createRemoteAuth({
     return seenStore?.pending ?? null;
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, devicePairingFor, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, devicePairingFor, trustOf, stop };
 }
 
 export { createRemoteAuth };

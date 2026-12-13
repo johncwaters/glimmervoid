@@ -4,6 +4,7 @@ import type { ReadGithubIssue } from './github/github-issue-reader.ts';
 import type { PackSources } from './packs/pack-sources.ts';
 import type fs from 'node:fs';
 import type { z } from 'zod';
+import type { WebPush } from './web-push/web-push.ts';
 import type { WebSocket } from 'ws';
 import { ClientMessage, configIssueMessage, type ClientMessageOf, type ServerMessageOf } from '../shared/contracts/index.ts';
 import type { PacksStatus } from '../shared/contracts/control/pack-messages.ts';
@@ -55,6 +56,7 @@ import type { HostReadyReader } from './ready-host.ts';
 import { createGithubHandlers } from './control/handlers/github-handlers.ts';
 import { createInspectHandlers } from './control/handlers/inspect-handlers.ts';
 import { createLaneHandlers } from './control/handlers/lane-handlers.ts';
+import { createPushHandlers } from './control/handlers/push-handlers.ts';
 import { createRaceHandlers } from './control/handlers/race-handlers.ts';
 import type { RaceWiring } from './race/race-wiring.ts';
 import { createRadarHandlers } from './control/handlers/radar-handlers.ts';
@@ -166,6 +168,7 @@ interface ControlHandlerDeps {
   getSessionMeters?: (() => readonly unknown[]) | null;
   controlReplayLog?: ReplayLog | null;
   telegramDelivery?: TelegramDeliveryControl | null;
+  webPush?: WebPush | null;
   conversationFs?: typeof fs;
   conversationGit?: (args: string[], cwd: string) => Promise<string>;
   conversationProjectsDir?: string;
@@ -230,6 +233,7 @@ function registerControlHandlers(onControlConnection: (handleConnection: Control
     session,
     createWorktreeHandlers(context, deps),
     createSettingsHandlers(context, deps),
+    createPushHandlers(context, deps),
     createWhiteboardHandlers(context, deps),
     createReviewHandlers(context, deps),
     createInspectHandlers(context, deps),

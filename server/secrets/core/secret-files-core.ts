@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, configBackupPath } from '../../core/glimmervoid-state-core.ts';
+import { HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, WEB_PUSH_FILENAME, configBackupPath } from '../../core/glimmervoid-state-core.ts';
 
 const VAULT_COMPANION_FILENAME = 'vault-companion.json';
 const WATCHER_LINK_KEY_FILENAME = 'watcher-link.key';
@@ -51,7 +51,7 @@ function glimmervoidSecretPaths({ glimmervoidHome, configPath, stateRoot }: { gl
     configPath,
     configBackupPath({ configPath, stateRoot }),
     path.dirname(configSecretsPath(configPath)),
-    ...[stateRoot, path.dirname(configPath)].flatMap((folder) => [HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME].map((name) => path.join(folder, name))),
+    ...[stateRoot, path.dirname(configPath)].flatMap((folder) => [HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, WEB_PUSH_FILENAME].map((name) => path.join(folder, name))),
     path.join(glimmervoidHome, SECRETS_DIRNAME),
     legacyVaultCompanionPath(glimmervoidHome),
     legacyWatcherLinkKeyPath(glimmervoidHome),

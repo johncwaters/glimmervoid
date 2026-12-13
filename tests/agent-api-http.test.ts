@@ -1197,7 +1197,7 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
     recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: (message: Record<string, unknown>) => { statusFrames.push(message); },
-    telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
+    completionDefer: { noteStateChange: () => {}, recheck: () => {} },
     notificationManager: { acknowledge: () => {}, trigger: () => {}, noteOperatorActivity: () => {} },
     attachSessionPrLink: () => {},
     closeSessionDataClients: () => {},
@@ -2237,7 +2237,7 @@ function notificationWiring(
     recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: hooks.broadcastControl ?? (() => {}),
-    telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
+    completionDefer: { noteStateChange: () => {}, recheck: () => {} },
     notificationManager: {
       acknowledge: hooks.acknowledge ?? (() => {}),
       trigger: (_id, category, message) => { triggered.push({ category, message }); },

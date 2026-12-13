@@ -57,7 +57,7 @@ async function bootHarness(session: Session): Promise<WaitingInputHarness> {
     recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: () => {},
-    telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
+    completionDefer: { noteStateChange: () => {}, recheck: () => {} },
     notificationManager: {
       acknowledge: (id) => { acknowledgedIds.push(id); },
       trigger: () => {},

@@ -433,6 +433,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     dataWss,
     broadcastControl,
     recordOutcome,
+    isDeviceTrusted: remoteAuth.isDeviceTrusted,
     logger: console,
   });
   const {
@@ -441,8 +442,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     investigationSessions,
     notificationManager,
     reviewSessions,
-    telegramChannel,
+    completionDefer,
     telegramOutbox,
+    webPush,
   } = notifications;
 
   function getSessionAny(id: string): Session | null {
@@ -617,7 +619,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     recordLane,
     usage,
     broadcastControl,
-    telegramChannel,
+    completionDefer,
     notificationManager,
     attachSessionPrLink,
     traceWiring,
@@ -890,7 +892,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     stopUpdateCheck: updateCheck.stop,
     stopUpdateApply: updateApply.stop,
     notificationManager,
-    telegramChannel,
+    completionDefer,
     sessions,
     agentSessions,
     reviewSessions,
@@ -923,6 +925,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     traceChangeBroadcast,
     taskTitleRefiner: laneAssembly.taskTitleRefiner,
     telegramOutbox,
+    webPush,
     heartbeat,
     outcomes,
     telemetry,
@@ -1013,6 +1016,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     agentAccounts,
     remoteSetup,
     telegramDelivery: notifications.telegramDelivery,
+    webPush,
     generateProjectId,
     makeSession,
     wireSessionEvents,

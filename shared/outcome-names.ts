@@ -3,6 +3,8 @@ export const OUTCOME_NAMES = [
   'notifyFailed',
   'telegramDelivered',
   'telegramFailed',
+  'webPushDelivered',
+  'webPushFailed',
   'hookRejected403',
   'hookRejected404',
   'hookRejectedNonLoopback',

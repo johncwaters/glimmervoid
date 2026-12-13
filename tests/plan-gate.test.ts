@@ -34,7 +34,7 @@ test('the dashboard approves or rejects a held Claude plan only while the plan g
     configStore: { save: (mutate) => { mutate(config); return config; } }, config, recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: (message) => { if (message.type === 'session-status' && 'planGate' in message) planGateFrames.push(message.planGate); },
-    telegramChannel: { noteStateChange: () => {}, recheck: () => {} },
+    completionDefer: { noteStateChange: () => {}, recheck: () => {} },
     notificationManager: { acknowledge: () => {}, trigger: () => {}, noteOperatorActivity: () => {} },
     attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
     logger: { error: () => {}, log: () => {}, warn: () => {} },

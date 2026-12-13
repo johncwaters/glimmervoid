@@ -2,6 +2,8 @@ import type { WebSocket } from 'ws';
 import { NotificationManager } from '../../notifications/notification-manager.ts';
 import { createTelegramChannel, decideTelegramNotification } from '../../notifications/channels/telegram.ts';
 import { createSlackChannel } from '../../notifications/channels/slack.ts';
+import { createWebPushChannel } from '../../notifications/channels/web-push.ts';
+import { createWebPush } from '../web-push/web-push.ts';
 import { createTelegramInbound } from '../telegram-inbound.ts';
 import { createWebNotificationChannel } from '../../notifications/channels/web-notification.ts';
 import { createTelegramCompletionDefer } from '../../notifications/telegram-completion-defer.ts';
@@ -45,13 +47,14 @@ interface BackendNotificationDependencies {
   dataWss: DataWsServer;
   broadcastControl: ControlBroadcast;
   recordOutcome?: OutcomeRecorder;
+  isDeviceTrusted: (deviceId: string) => boolean;
   logger: Pick<Console, 'warn'>;
 }
 
 function createBackendNotifications(dependencies: BackendNotificationDependencies) {
   const {
     config, sessions, controlWss, onControlConnection, viewerControlClientCount,
-    dataWss, broadcastControl, recordOutcome = () => {}, logger,
+    dataWss, broadcastControl, recordOutcome = () => {}, isDeviceTrusted, logger,
   } = dependencies;
   const notificationManager = new NotificationManager({
     escalationIntervalMs: ESCALATION_INTERVAL_MS,
@@ -106,15 +109,46 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     phoneEscalation: true,
   }).send;
 
-  const telegramChannel = createTelegramCompletionDefer({
+  const telegramCompletionDefer = createTelegramCompletionDefer({
     deliver: (sessionId: string, category: string, message: string, context?: Partial<NotificationContext>) => sendTelegramNotification(sessionId, category, message, context),
     onDeferredSend: (sessionId) => notificationManager.markPhoneReached(sessionId),
   });
-  notificationManager.registerChannel('telegram', telegramChannel, {
+  notificationManager.registerChannel('telegram', telegramCompletionDefer, {
     offDashboard: true,
     canEscalate: canTelegramEscalate,
   });
   void telegramOutbox.replay();
+
+  const webPush = createWebPush({
+    storePath: glimmervoidStatePath('web-push.json'),
+    outboxPath: glimmervoidStatePath('web-push-outbox.json'),
+    isDeviceTrusted,
+    recordOutcome,
+  });
+  const webPushCompletionDefer = createTelegramCompletionDefer({
+    deliver: createWebPushChannel({
+      hasSubscriber: webPush.hasSubscriber,
+      deliver: webPush.deliver,
+      getConnectionCount: viewerControlClientCount,
+      getActiveAgentCount: activeAgentCount,
+      getSessionName: (sessionId: string) => sessions.get(sessionId)?.name,
+    }),
+    onDeferredSend: (sessionId) => notificationManager.markPhoneReached(sessionId),
+  });
+  notificationManager.registerChannel('web-push', webPushCompletionDefer, { offDashboard: true, canEscalate: webPush.hasSubscriber });
+  void webPush.replay();
+  const completionDefers = [telegramCompletionDefer, webPushCompletionDefer];
+  const completionDefer = {
+    noteStateChange(sessionId: string): void {
+      for (const defer of completionDefers) defer.noteStateChange(sessionId);
+    },
+    recheck(sessionId: string): void {
+      for (const defer of completionDefers) defer.recheck(sessionId);
+    },
+    destroy(): void {
+      for (const defer of completionDefers) defer.destroy();
+    },
+  };
 
   const slack = createSlackChannel({
     getConfig: () => config,
@@ -165,7 +199,8 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     investigationSessions,
     notificationManager,
     reviewSessions,
-    telegramChannel,
+    completionDefer,
+    webPush,
     telegramInbound,
     telegramDelivery: {
       status: telegramDeliveryStatus,

@@ -34,6 +34,8 @@ const GLIMMERVOID_STATE_NAMES = Object.freeze([
   'usage-scan-snapshot.json',
   'usage-warehouse.json',
   'wakes.json',
+  'web-push-outbox.json',
+  'web-push.json',
   'whiteboards',
 ] as const);
 
@@ -42,6 +44,7 @@ type GlimmervoidStateName = typeof GLIMMERVOID_STATE_NAMES[number];
 const HOST_SIGNING_KEY_FOLDER_NAME: GlimmervoidStateName = 'commit-signing';
 const PAIRINGS_FILENAME: GlimmervoidStateName = 'pairings.json';
 const PAIRINGS_SEEN_FILENAME: GlimmervoidStateName = 'pairings-seen.json';
+const WEB_PUSH_FILENAME: GlimmervoidStateName = 'web-push.json';
 
 const SESSION_ID_IN_NAME = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -82,6 +85,8 @@ const CONFIG_FOLDER_MOVE_BY_NAME: Readonly<Record<GlimmervoidStateName, ConfigFo
   'usage-scan-snapshot.json': WHOLE,
   'usage-warehouse.json': WHOLE,
   'wakes.json': WHOLE,
+  'web-push-outbox.json': { kind: 'left' },
+  'web-push.json': { kind: 'left' },
   whiteboards: { kind: 'wholeWhenHolding', markers: [BOARD_STORE_FILENAME] },
 });
 
@@ -110,5 +115,5 @@ function nameForCopyFromConfigFolder(name: string, nowMs: number): string {
   return `${name}.from-config-${nowMs}`;
 }
 
-export { GLIMMERVOID_STATE_NAMES, HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
+export { GLIMMERVOID_STATE_NAMES, HOST_SIGNING_KEY_FOLDER_NAME, PAIRINGS_FILENAME, PAIRINGS_SEEN_FILENAME, WEB_PUSH_FILENAME, configBackupName, configBackupPath, configFolderMoveOf, configStateFolderOf, isSessionEntryName, nameForCopyFromConfigFolder };
 export type { GlimmervoidStateName };

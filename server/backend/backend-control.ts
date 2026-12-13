@@ -91,6 +91,7 @@ interface BackendControlDependencies {
   agentAccounts: NonNullable<ControlHandlerDeps['agentAccounts']>;
   remoteSetup: NonNullable<ControlHandlerDeps['remoteSetup']>;
   telegramDelivery: TelegramDeliveryControl;
+  webPush: NonNullable<ControlHandlerDeps['webPush']>;
   generateProjectId: () => string;
   makeSession: (project: ProjectEntry, config: GlimmervoidConfig) => Session;
   wireSessionEvents: (session: Session) => void;
@@ -161,6 +162,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     flushCollection: dependencies.flushCollection,
     controlReplayLog,
     telegramDelivery: dependencies.telegramDelivery,
+    webPush: dependencies.webPush,
     generateProjectId: dependencies.generateProjectId,
     makeSession: dependencies.makeSession,
     wireSessionEvents: dependencies.wireSessionEvents,

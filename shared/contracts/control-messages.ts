@@ -11,6 +11,7 @@ import { whiteboardClientVariants, whiteboardServerVariants } from './control/wh
 import { raceClientVariants, raceServerVariants } from './control/race-messages.ts';
 import { systemClientVariants, systemServerVariants } from './control/system-messages.ts';
 import { packClientVariants, packServerVariants } from './control/pack-messages.ts';
+import { pushClientVariants, pushServerVariants } from './control/push-messages.ts';
 import { reviewClientVariants, reviewServerVariants } from './control/review-messages.ts';
 
 export {
@@ -77,6 +78,7 @@ const clientVariants = [
   ...raceClientVariants,
   ...systemClientVariants,
   ...packClientVariants,
+  ...pushClientVariants,
   ...reviewClientVariants,
   ...idOnlyClientVariants,
 ] as const;
@@ -95,6 +97,7 @@ const serverVariants = [
   ...raceServerVariants,
   ...systemServerVariants,
   ...packServerVariants,
+  ...pushServerVariants,
   ...reviewServerVariants,
 ] as const;
 

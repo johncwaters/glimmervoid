@@ -32,7 +32,7 @@ type FlushedControlBroadcast = (message: ControlMessageRecord) => Promise<void>;
 
 const CONTROL_FLUSH_CAP_MS = 1000;
 
-type ControlSocket = WebSocket & { glimmervoidTrust?: RequestTrust };
+type ControlSocket = WebSocket & { glimmervoidTrust?: RequestTrust; glimmervoidDeviceId?: string | null };
 
 type UpgradeSocket = Duplex & { localPort?: number };
 
@@ -46,7 +46,7 @@ interface ViewerSizeRecord {
 
 interface BackendWebSocketDependencies {
   remote: { allowedOrigins: string[] };
-  remoteAuth: { isUpgradeAuthorized: (request: IncomingMessage) => boolean };
+  remoteAuth: { isUpgradeAuthorized: (request: IncomingMessage) => boolean; authenticate?: (request: IncomingMessage) => { device: { id: string } | null } };
   remoteListenerPort: () => number | null;
   allowedHosts: string[];
   listenerPortsFor: (socket: { localPort?: number | null } | null) => number[];
@@ -500,6 +500,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       if (trust === 'local') dashboardOrigin = webOriginOf(request.headers.origin) ?? dashboardOrigin;
       controlWss.handleUpgrade(request, socket, head, (webSocket) => {
         (webSocket as ControlSocket).glimmervoidTrust = trust;
+        if (trust === 'remote') (webSocket as ControlSocket).glimmervoidDeviceId = remoteAuth.authenticate?.(request).device?.id ?? null;
         controlWss.emit('connection', webSocket, request);
       });
       return;
