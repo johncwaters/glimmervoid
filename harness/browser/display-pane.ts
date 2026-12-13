@@ -322,6 +322,11 @@ async function verifyLivePages(options: LivePageOptions): Promise<void> {
   await livePage.getByRole('button', { name: 'Add row' }).click();
   await pollFor('the frame grows with its content', PANE_TIMEOUT_MS, async () => ((await contentHeight()) > 200 && (await frameHeight()) === (await contentHeight()) ? true : null));
   await page.screenshot({ path: `${shotPrefix}--live-page.png` });
+  fs.writeFileSync(path.join(pageDirectory, 'look.css'), 'html,body{height:100%}body{overflow:auto}ul{margin:0;padding:0;list-style:none}li{margin:0;height:300px}');
+  await pollFor('the saved page reloads', PANE_TIMEOUT_MS, async () => ((await livePage.getByRole('listitem').count()) === 0 ? true : null));
+  await livePage.getByRole('button', { name: 'Add row' }).click();
+  await livePage.getByRole('button', { name: 'Add row' }).click();
+  await pollFor('a page pinned to its viewport height shows all its content', PANE_TIMEOUT_MS, async () => ((await frameHeight()) > 600 ? true : null));
   await showFromAgent('display-page-ambiguous');
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await view.count(), 1, 'a page naming both a path and a port is refused and the shown view stays');

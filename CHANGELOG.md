@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A page in the Display pane is no longer cut off.** A mockup whose styles tie the page to the height of its window, as Glimmervoid's own do, showed only its first few lines and had to be scrolled in a small box. It now opens at its full height.
 - **A picture in Display no longer stays an empty box.** While it has not arrived, its frame says Loading picture. If it does not load, the frame says so and keeps trying, and it tries at once when you come back to the dashboard or the connection returns.
 - **Coming back to a screen no longer outlines something you only tapped.** On the phone, returning to Focus after typing in a session could draw a focus ring around the attention bar, as if it needed you. A control you reached with the keyboard still gets its ring back.
 - **A lost server connection shows once, in the terminal.** The red "The server is not answering" notice no longer covers the top of the screen. The terminal's Connecting view now says what to check after 10 seconds, and it goes away when the connection returns.
