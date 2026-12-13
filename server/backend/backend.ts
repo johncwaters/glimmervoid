@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { remoteListenerPortPath, resolveLocalPort } from '../core/remote-config.ts';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +34,7 @@ import { configFileViewOf, readSettingsForAgent } from '../core/settings-readout
 import { readPacksForAgent } from '../packs/pack-agent.ts';
 import { createPreviewUpgrades } from '../preview-proxy.ts';
 import { createBackendWebSockets } from './backend-websockets.ts';
+import { attachTransferConnections } from './transfer-socket.ts';
 import type { ControlBroadcast } from './backend-websockets.ts';
 import { createBackendShutdown } from './backend-shutdown.ts';
 import { createBoardPackPreviews } from '../packs/pack-preview-server.ts';
@@ -167,11 +169,11 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   void scanAgentCommands();
   const port = options.localPort ?? resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: config.port, defaultPort: DEFAULT_CONFIG.port });
   homeLock.updatePort(port);
-  const boundDashboardPort = (): number => {
+  const boundDashboardAddress = (): AddressInfo | null => {
     const address = httpServer.address();
-    if (address === null || typeof address === 'string') return port;
-    return address.port;
+    return typeof address === 'string' ? null : address;
   };
+  const boundDashboardPort = (): number => boundDashboardAddress()?.port ?? port;
   const updateHomeLockPortOnListen = (): void => { homeLock.updatePort(boundDashboardPort()); };
 
   const trust = createBackendTrust({
@@ -336,6 +338,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     controlWss,
     onControlConnection,
     dataWss,
+    transferWss,
     controlReplayLog,
     sessionDataClients,
     sessionViewerStates,
@@ -431,6 +434,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     onControlConnection,
     viewerControlClientCount,
     dataWss,
+    transferWss,
     broadcastControl,
     recordOutcome,
     isDeviceTrusted: remoteAuth.isDeviceTrusted,
@@ -937,6 +941,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     remoteListenerPortFile: { stop: withdrawRemoteListenerPort },
     controlWss,
     dataWss,
+    transferWss,
   });
   const shutdown = () => {
     httpServer.off('listening', updateHomeLockPortOnListen);
@@ -1061,6 +1066,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   }));
 
   webSockets.attachDataConnection();
+  attachTransferConnections({ transferWss, dashboardAddress: boundDashboardAddress, logger: console });
   const { handleUpgrade } = webSockets;
   httpServer.on('upgrade', handleUpgrade);
   updateApply.startAfterListening(httpServer);

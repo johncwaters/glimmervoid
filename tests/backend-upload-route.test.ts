@@ -13,6 +13,8 @@ import { createBackend } from '../server/backend/backend.ts';
 import { MAX_UPLOAD_BYTES } from '../server/core/upload-core.ts';
 import { imageFileNameOf } from '../server/trace/core/trace-image-core.ts';
 import type { Session } from '../session/sessions.ts';
+import { dashboardClient, openSocket } from './helpers/dashboard-ws.ts';
+import type { DashboardClient } from './helpers/dashboard-ws.ts';
 import { capturingPty } from './helpers/fake-pty.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import type { Backend } from './helpers/lanes.ts';
@@ -349,6 +351,71 @@ test('a session with no live terminal is refused 409 and keeps no orphan file', 
   assert.deepEqual(await res.json(), { error: 'session has no live terminal' });
   assert.equal(await waitForUploadCount(SESSION_ID, before), before, 'an upload nobody can paste is not left behind');
   assert.deepEqual(ptyWrites, []);
+});
+
+interface TransferEnd {
+  closeCode: number;
+  frames: string[];
+}
+
+async function transferOf(client: DashboardClient, request: unknown, chunks: readonly Buffer[] = []): Promise<TransferEnd> {
+  const socket = await openSocket(client, '/transfer');
+  const frames: string[] = [];
+  socket.on('message', (frame: Buffer) => frames.push(frame.toString('utf8')));
+  const ended = new Promise<TransferEnd>((resolve) => socket.on('close', (closeCode: number) => resolve({ closeCode, frames })));
+  socket.send(JSON.stringify(request));
+  for (const chunk of chunks) socket.send(chunk);
+  return ended;
+}
+
+function uploadRequestOf(sizeBytes: number) {
+  return { kind: 'upload', sessionId: SESSION_ID, encodedFileName: 'shot.png', contentType: 'image/png', sizeBytes };
+}
+
+test('an upload over the transfer socket is delivered once, with the same cap and replies as the route', async () => {
+  attachFakePty();
+  const client = await dashboardClient(boundPort(ctx().server));
+  const halves = [Buffer.from('89504e47', 'hex'), Buffer.from('0d0a1a0a', 'hex')];
+
+  const delivered = await transferOf(client, uploadRequestOf(8), halves);
+  assert.equal(delivered.closeCode, 1000);
+  assert.equal(JSON.parse(delivered.frames[0] ?? '').status, 200);
+  const { path: savedPath } = JSON.parse(delivered.frames.slice(1).join(''));
+  assert.deepEqual(fs.readFileSync(savedPath), Buffer.concat(halves));
+  assert.deepEqual(ptyWrites, [`\x1b[200~${savedPath} \x1b[201~`]);
+  fs.rmSync(savedPath, { force: true });
+
+  const before = listUploads(SESSION_ID).length;
+  const overCapChunks = Array.from({ length: 300 }, () => Buffer.alloc(64 * 1024, 0x41));
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const overCap = await transferOf(client, uploadRequestOf(300 * 64 * 1024), overCapChunks);
+    assert.equal(overCap.closeCode, 1000, 'a refusal sent while the file still streams is delivered, not lost');
+    assert.equal(JSON.parse(overCap.frames[0] ?? '').status, 413);
+  }
+
+  const cutShort = await openSocket(client, '/transfer');
+  cutShort.send(JSON.stringify(uploadRequestOf(8)));
+  cutShort.send(Buffer.from('89504e47', 'hex'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  cutShort.terminate();
+  assert.equal(await waitForUploadCount(SESSION_ID, before), before, 'a cut upload leaves no file');
+  assert.equal(ptyWrites.length, 1, 'a refused or cut upload never pastes');
+});
+
+test('the transfer socket needs the page token and origin, and reaches only pictures and uploads', async () => {
+  const client = await dashboardClient(boundPort(ctx().server));
+  await assert.rejects(openSocket({ ...client, options: { origin: 'http://127.0.0.1:1' } }, '/transfer'), /401/);
+  await assert.rejects(openSocket({ ...client, url: (path) => client.url(path).replace(/token=.*/, 'token=wrong') }, '/transfer'), /401/);
+
+  const refusedRequests = [
+    { kind: 'picture', filename: '../../control-token' },
+    { kind: 'picture', filename: `${'a'.repeat(64)}.html` },
+    { ...uploadRequestOf(0), sessionId: '..' },
+    { kind: 'settings' },
+  ];
+  for (const request of refusedRequests) assert.deepEqual(await transferOf(client, request), { closeCode: 1008, frames: [] });
+  const missingPicture = await transferOf(client, { kind: 'picture', filename: `${'a'.repeat(64)}.png` });
+  assert.equal(JSON.parse(missingPicture.frames[0] ?? '').status, 404);
 });
 
 test('dashboard files are sent as their brotli sibling when br is accepted and hashed assets cache as immutable', async () => {

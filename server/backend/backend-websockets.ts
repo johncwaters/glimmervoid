@@ -22,6 +22,7 @@ import { classifyUpgradePath, dataSessionIdFromUrl, upgradeTokenFromUrl } from '
 import { resolveSessionSize } from '../core/viewer-size-core.ts';
 import { hasOpenSessionViewer } from '../core/memory-admission-core.ts';
 import type { DataSocketViewerState } from '../core/memory-admission-core.ts';
+import { TRANSFER_FRAME_MAX_BYTES } from './transfer-socket.ts';
 import { createWsSender } from '../ws-sender.ts';
 import type { WsSender } from '../ws-sender.ts';
 import { clock } from '../../shared/clock.ts';
@@ -64,6 +65,7 @@ interface BackendWebSockets {
   controlWss: WebSocketServer;
   onControlConnection(handleConnection: ControlConnectionHandler): void;
   dataWss: WebSocketServer;
+  transferWss: WebSocketServer;
   controlReplayLog: ReplayLog;
   sessionDataClients: Map<string, Map<WebSocket, ViewerSizeRecord | null>>;
   sessionViewerStates(sessionId: string): DataSocketViewerState[];
@@ -139,6 +141,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
   } = dependencies;
   const controlWss = new WebSocketServer({ noServer: true, maxPayload: CONTROL_FRAME_MAX_BYTES, perMessageDeflate: true });
   const dataWss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024, perMessageDeflate: true });
+  const transferWss = new WebSocketServer({ noServer: true, maxPayload: TRANSFER_FRAME_MAX_BYTES, perMessageDeflate: false });
   const controlConnectionHandlers: ControlConnectionHandler[] = [(socket) => {
     recordOutcome('controlWsOpened');
     const openedAtMs = clock.nowMs();
@@ -475,15 +478,14 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     }
 
     const authenticated = trust === 'remote' ? remoteAuth.isUpgradeAuthorized(request) : false;
-    const dashboardRoute = route === 'control' || route === 'data';
     const decision = decideUpgradeAccess({
       trust,
       origin: request.headers.origin,
       allowedOrigins: remote.allowedOrigins,
       authenticated,
       listenerPorts: listenerPortsFor(socket),
-      dashboardRoute,
-      tokenOk: dashboardRoute ? tokenMatches(upgradeTokenFromUrl(request.url)) : false,
+      dashboardRoute: true,
+      tokenOk: tokenMatches(upgradeTokenFromUrl(request.url)),
     });
     if (!decision.allow) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
@@ -505,6 +507,12 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       });
       return;
     }
+    if (route === 'transfer') {
+      transferWss.handleUpgrade(request, socket, head, (webSocket) => {
+        transferWss.emit('connection', webSocket, request);
+      });
+      return;
+    }
     dataWss.handleUpgrade(request, socket, head, (webSocket) => {
       dataWss.emit('connection', webSocket, request);
     });
@@ -516,6 +524,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       controlConnectionHandlers.push(handleConnection);
     },
     dataWss,
+    transferWss,
     controlReplayLog,
     sessionDataClients,
     sessionViewerStates,

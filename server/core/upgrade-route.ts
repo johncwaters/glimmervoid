@@ -1,3 +1,5 @@
+import { TRANSFER_PATH } from '../../shared/contracts/transfer-messages.ts';
+
 const DATA_PATH_PREFIX = '/terminals/';
 
 function upgradePathname(rawUrl: unknown): string {
@@ -7,9 +9,10 @@ function upgradePathname(rawUrl: unknown): string {
   return rawUrl.slice(0, queryOrFragmentAt);
 }
 
-function classifyUpgradePath(rawUrl: unknown): 'control' | 'data' | 'unknown' {
+function classifyUpgradePath(rawUrl: unknown): 'control' | 'data' | 'transfer' | 'unknown' {
   const pathname = upgradePathname(rawUrl);
   if (pathname === '/control') return 'control';
+  if (pathname === TRANSFER_PATH) return 'transfer';
   if (pathname.startsWith(DATA_PATH_PREFIX)) return 'data';
   return 'unknown';
 }

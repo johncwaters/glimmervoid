@@ -45,6 +45,7 @@ interface BackendNotificationDependencies {
   onControlConnection: (handleConnection: ControlConnectionHandler) => void;
   viewerControlClientCount: () => number;
   dataWss: DataWsServer;
+  transferWss: DataWsServer;
   broadcastControl: ControlBroadcast;
   recordOutcome?: OutcomeRecorder;
   isDeviceTrusted: (deviceId: string) => boolean;
@@ -54,7 +55,7 @@ interface BackendNotificationDependencies {
 function createBackendNotifications(dependencies: BackendNotificationDependencies) {
   const {
     config, sessions, controlWss, onControlConnection, viewerControlClientCount,
-    dataWss, broadcastControl, recordOutcome = () => {}, isDeviceTrusted, logger,
+    dataWss, transferWss, broadcastControl, recordOutcome = () => {}, isDeviceTrusted, logger,
   } = dependencies;
   const notificationManager = new NotificationManager({
     escalationIntervalMs: ESCALATION_INTERVAL_MS,
@@ -171,7 +172,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
   });
   telegramInbound.start();
 
-  const heartbeat = createHeartbeat({ servers: [controlWss, dataWss] });
+  const heartbeat = createHeartbeat({ servers: [controlWss, dataWss, transferWss] });
   onControlConnection((socket) => {
     socket.on('error', (error) => {
       logger.warn(`[control-ws] Error: ${error.message}`);
@@ -179,6 +180,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     heartbeat.track(socket);
   });
   dataWss.on('connection', (socket) => heartbeat.track(socket));
+  transferWss.on('connection', (socket) => heartbeat.track(socket));
   heartbeat.start();
   const reviewSessions = new Map<string, Session>();
   const investigationSessions = new Map<string, Session>();

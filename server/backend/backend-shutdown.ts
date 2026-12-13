@@ -63,6 +63,7 @@ interface BackendShutdownDependencies {
   remoteListenerPortFile?: Stoppable | null;
   controlWss: CloseableWebSocketServer;
   dataWss: CloseableWebSocketServer;
+  transferWss: CloseableWebSocketServer;
 }
 
 interface CloseableWebSocketServer {
@@ -174,6 +175,7 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     dependencies.heartbeat.stop();
     closeWebSocketServer(dependencies.controlWss);
     closeWebSocketServer(dependencies.dataWss);
+    closeWebSocketServer(dependencies.transferWss);
     stoppers.add('boot-work', async () => {
       await Promise.allSettled(dependencies.bootWork);
       return dependencies.ownedPaths.idle();

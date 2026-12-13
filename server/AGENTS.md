@@ -83,7 +83,7 @@ Each entry is a rule, its why, and where it is pinned. Mechanism lives in the co
 - Glimmervoid binds localhost only. Any local PROCESS is trusted; it is deliberately NOT "any local web page", and three layers keep a page on another local port out of the control WS.
 - Host allow-list first (`server/core/host-policy.ts`). An ABSENT Host passes, since rebinding always carries a name and refusing it would only break HTTP/1.0 clients.
 - Port-exact Origin, the port read from the socket so nothing a client sends decides it; a mismatch falls THROUGH to the allow-list. Browser channels demand an Origin, non-browser ingresses do not.
-- A per-process page token guards local control and data upgrades, riding the query string since a browser cannot set a WS handshake header. `GET /control-token` refuses a disallowed Origin outright.
+- A per-process page token guards local control, data and transfer upgrades, riding the query string since a browser cannot set a WS handshake header. `GET /control-token` refuses a disallowed Origin outright.
 - Trust is the LISTENER PORT, never a header or IP: a reverse proxy makes remote traffic look loopback, so an IP or `X-Forwarded-For` rule would hand every visitor local trust.
 - Sessions reach `/hook` and `/agent` on their OWN loopback listener, never the dashboard port, and that port must not also serve `GET /control-token` or the control WS.
 - `POST /pr-action/:runId/report` stays on the dashboard port: its caller is a server-started PR action command that outlives restarts, and the session listener's port is fresh each boot.

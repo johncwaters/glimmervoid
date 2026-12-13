@@ -11,6 +11,7 @@ import { mountPatchDiff } from '../review/diff-view.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
+import { transferOverSocket } from '../transfer-socket.ts';
 import { Button } from '../ui/Button.tsx';
 import { CopyButton } from '../ui/CopyButton.tsx';
 import { Meter } from '../ui/Meter.tsx';
@@ -215,67 +216,71 @@ type PicturePhase = 'loading' | 'failed' | 'shown';
 
 const PICTURE_STATUS_TEXT: Readonly<Record<PicturePhase, string>> = { loading: 'Loading picture', failed: 'Picture did not load. Trying again.', shown: '' };
 
+const PICTURE_REQUEST_HEAD_START_MS = 1000;
+const PICTURE_SILENCE_LIMIT_MS = 5000;
+
 function PictureFrame(props: { element: ElementOf<'image'> }): JSX.Element {
   const [phase, setPhase] = createSignal<PicturePhase>('loading');
-  const [shownRequestNumber, setShownRequestNumber] = createSignal(0);
-  const racingPicture = new Image();
-  let lastRequestNumber = 0;
+  const [transferredUrl, setTransferredUrl] = createSignal<string | null>(null);
+  let runningTransfer = new AbortController();
   let failuresInARow = 0;
-  let retryTimer: number | null = null;
-  const cancelRetryTimer = (): void => {
-    if (retryTimer !== null) window.clearTimeout(retryTimer);
-    retryTimer = null;
+  let transferTimer: number | null = null;
+  const media = () => ({ ...props.element, kind: 'image' as const });
+  const originalUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media())}`;
+  const drawnFilename = () => boardMediaDrawnFilename(media()) ?? boardMediaOriginalFilename(media());
+  const drawnUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${drawnFilename()}`;
+  const releaseTransferredUrl = (): void => {
+    const url = untrack(transferredUrl);
+    if (url !== null) URL.revokeObjectURL(url);
   };
-  const requestAgain = (): void => {
-    cancelRetryTimer();
-    lastRequestNumber += 1;
-    setShownRequestNumber(lastRequestNumber);
+  const stopTransfer = (): void => {
+    if (transferTimer !== null) window.clearTimeout(transferTimer);
+    transferTimer = null;
+    runningTransfer.abort();
+  };
+  const transferAfter = (delayMs: number): void => {
+    stopTransfer();
+    transferTimer = window.setTimeout(() => { void transferPicture(); }, delayMs);
   };
   const retryAfterFailure = (): void => {
     setPhase('failed');
-    cancelRetryTimer();
-    retryTimer = window.setTimeout(requestAgain, nextReconnectDelayMs(failuresInARow));
+    transferAfter(nextReconnectDelayMs(failuresInARow));
     failuresInARow += 1;
   };
-  const raceRunningRequest = (): void => {
-    lastRequestNumber += 1;
-    const racingRequestNumber = lastRequestNumber;
-    racingPicture.src = urlOfRequest(racingRequestNumber);
-    racingPicture.decode().then(() => {
-      if (untrack(phase) === 'shown') return;
-      cancelRetryTimer();
-      setShownRequestNumber(racingRequestNumber);
-    }, () => {});
-  };
-  const requestOnReturn = (): void => {
-    if (untrack(phase) === 'shown') return;
-    failuresInARow = 0;
-    if (retryTimer === null) {
-      raceRunningRequest();
+  const transferPicture = async (): Promise<void> => {
+    stopTransfer();
+    const transfer = new AbortController();
+    runningTransfer = transfer;
+    const outcome = await transferOverSocket({ kind: 'picture', filename: untrack(drawnFilename) }, { silenceLimitMs: PICTURE_SILENCE_LIMIT_MS, signal: transfer.signal });
+    if (transfer.signal.aborted) return;
+    if (outcome.kind === 'lost' || outcome.status !== 200) {
+      retryAfterFailure();
       return;
     }
-    setPhase('loading');
-    requestAgain();
+    releaseTransferredUrl();
+    setTransferredUrl(URL.createObjectURL(outcome.body));
   };
-  const cancelRacingRequest = (): void => racingPicture.removeAttribute('src');
+  const transferOnReturn = (): void => {
+    if (untrack(phase) === 'shown') return;
+    failuresInARow = 0;
+    setPhase('loading');
+    void transferPicture();
+  };
   const noteShown = (): void => {
     setPhase('shown');
-    cancelRetryTimer();
-    cancelRacingRequest();
+    stopTransfer();
+    releaseTransferredUrl();
   };
-  const stopWatchingReturns = onConnectionReturn(requestOnReturn);
+  transferAfter(PICTURE_REQUEST_HEAD_START_MS);
+  const stopWatchingReturns = onConnectionReturn(transferOnReturn);
   onCleanup(() => {
-    cancelRetryTimer();
+    stopTransfer();
     stopWatchingReturns();
-    cancelRacingRequest();
+    releaseTransferredUrl();
   });
-  const media = () => ({ ...props.element, kind: 'image' as const });
-  const originalUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media())}`;
-  const drawnUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaDrawnFilename(media()) ?? boardMediaOriginalFilename(media())}`;
-  const urlOfRequest = (requestNumber: number) => (requestNumber === 0 ? drawnUrl() : `${drawnUrl()}?retry=${requestNumber}`);
   return (
     <a class="display-image" data-phase={phase()} href={originalUrl()} target="_blank" rel="noopener">
-      <img class="display-image-picture" src={urlOfRequest(shownRequestNumber())} width={props.element.width} height={props.element.height} alt={props.element.alt} onLoad={noteShown} onError={retryAfterFailure} />
+      <img class="display-image-picture" src={transferredUrl() ?? drawnUrl()} width={props.element.width} height={props.element.height} alt={props.element.alt} onLoad={noteShown} onError={retryAfterFailure} />
       <span class="display-image-status" hidden={phase() === 'shown'}>{PICTURE_STATUS_TEXT[phase()]}</span>
     </a>
   );

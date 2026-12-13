@@ -593,6 +593,9 @@ export function boardPagePath(media: Pick<BoxMedia, 'asset'>): string {
   return `${FRAME_OPEN_ROUTE}${WHITEBOARD_PAGE_ROUTE}/${media.asset}/${BOARD_PAGE_ENTRY_PATH}`;
 }
 
+const PICTURE_EXTENSIONS = Object.entries(BOARD_MEDIA_EXTENSION_BY_MIME).filter(([mime]) => mime.startsWith('image/')).map(([, extension]) => extension.slice(1));
+export const BOARD_PICTURE_FILENAME_PATTERN = new RegExp(`^[0-9a-f]{64}(\\.preview\\.webp|\\.(${PICTURE_EXTENSIONS.join('|')}))$`);
+
 export function boardMediaDrawnFilename(media: Pick<BoxMedia, 'kind' | 'asset' | 'mime' | 'hasPreview'>): string | null {
   if (media.hasPreview) return `${media.asset}.preview.webp`;
   return media.kind === 'image' ? boardMediaOriginalFilename(media) : null;

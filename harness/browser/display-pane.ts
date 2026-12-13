@@ -171,7 +171,49 @@ interface PictureRecoveryOptions {
 }
 
 const PICTURE_REQUESTS = '**/whiteboards/assets/**';
+const UPLOAD_REQUESTS = '**/upload/**';
 const SLOW_PICTURE_MS = 2000;
+const PICTURE_AFTER_WAKE_MS = 5000;
+
+type TransferFate = 'pass' | 'hang' | 'close';
+
+interface TransferControls {
+  setFate: (fate: TransferFate) => Promise<void>;
+  serverFrames: () => Promise<string[]>;
+  release: () => Promise<void>;
+}
+
+type TransferControlledWindow = Window & typeof globalThis & { transferFate: TransferFate; transferFrames: string[]; OriginalWebSocket: typeof WebSocket };
+
+async function controlTransfers(page: Page): Promise<TransferControls> {
+  const silentServer = net.createServer((connection) => { connection.on('error', () => {}); });
+  await new Promise<void>((resolve) => { silentServer.listen(0, '127.0.0.1', resolve); });
+  const silentPort = (silentServer.address() as AddressInfo).port;
+  const closedPort = await freePort();
+  await page.evaluate((portByFate) => {
+    const controlled = window as TransferControlledWindow;
+    controlled.transferFate = 'pass';
+    controlled.transferFrames = [];
+    controlled.OriginalWebSocket = window.WebSocket;
+    window.WebSocket = class extends controlled.OriginalWebSocket {
+      constructor(address: string | URL) {
+        const url = new URL(address);
+        const isTransfer = url.pathname === '/transfer';
+        if (isTransfer && controlled.transferFate !== 'pass') url.port = String(portByFate[controlled.transferFate]);
+        super(url);
+        if (isTransfer) this.addEventListener('message', (event) => { controlled.transferFrames.push(typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data)); });
+      }
+    };
+  }, { hang: silentPort, close: closedPort });
+  return {
+    setFate: (fate) => page.evaluate((nextFate) => { (window as TransferControlledWindow).transferFate = nextFate; }, fate),
+    serverFrames: () => page.evaluate(() => (window as TransferControlledWindow).transferFrames),
+    release: async () => {
+      await page.evaluate(() => { window.WebSocket = (window as TransferControlledWindow).OriginalWebSocket; });
+      silentServer.close();
+    },
+  };
+}
 
 async function arePicturesDrawn(pictures: Locator): Promise<true | null> {
   const isEveryPictureDrawn = await pictures.evaluateAll((images) => images.length === 2 && images.every((image) => (image as HTMLImageElement).naturalWidth === 320));
@@ -184,38 +226,66 @@ async function verifyPictureRecovery({ page, displaySelector, shotPrefix, showPi
   const statuses = view.locator('.display-image-status');
   const waitForStatus = (text: string) => pollFor(`both frames read ${text}`, PANE_TIMEOUT_MS, async () => ((await statuses.filter({ visible: true }).allTextContents()).join('|') === `${text}|${text}` ? true : null));
 
+  const returnToPage = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const transfers = await controlTransfers(page);
+
   await page.route(PICTURE_REQUESTS, () => {});
+  await transfers.setFate('hang');
   await showPictures();
   await view.waitFor({ timeout: PANE_TIMEOUT_MS });
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--pictures-hanging.png` });
   await waitForStatus('Loading picture');
-  await page.unroute(PICTURE_REQUESTS);
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await transfers.setFate('pass');
+  await returnToPage();
   await pollFor('pictures whose requests hung draw on return to the page', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
   assert.equal(await statuses.filter({ visible: true }).count(), 0, 'a drawn picture has no status');
 
+  await showPictures();
+  await waitForStatus('Loading picture');
+  await pollFor('pictures draw by themselves while every ordinary request hangs', PICTURE_AFTER_WAKE_MS, () => arePicturesDrawn(pictures));
+  const drawnOverSocket = await pictures.evaluateAll((images) => images.map((image) => (image as HTMLImageElement).src.startsWith('blob:')));
+  assert.deepEqual(drawnOverSocket, [true, true], 'both pictures arrived over their own socket');
+  await page.unroute(PICTURE_REQUESTS);
+
+  await transfers.setFate('hang');
   await page.route(PICTURE_REQUESTS, async (route) => {
-    if (route.request().url().includes('retry=')) return;
     await new Promise((resolve) => { setTimeout(resolve, SLOW_PICTURE_MS); });
     await route.continue().catch(() => {});
   });
   await showPictures();
   await waitForStatus('Loading picture');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await returnToPage();
   await pollFor('a slow picture still draws when the operator returns while it downloads', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
   await page.unroute(PICTURE_REQUESTS);
   const frameHeights = () => view.locator('.display-image').evaluateAll((frames) => frames.map((frame) => Math.round(frame.getBoundingClientRect().height)));
   const drawnHeights = await frameHeights();
 
+  await transfers.setFate('close');
   await page.route(PICTURE_REQUESTS, (route) => route.abort());
   await showPictures();
   await waitForStatus('Picture did not load. Trying again.');
   assert.deepEqual(await frameHeights(), drawnHeights, 'a frame keeps the size of its picture after a failed request');
   await page.screenshot({ path: `${shotPrefix}--pictures-failed.png` });
-  await page.unroute(PICTURE_REQUESTS);
+  await transfers.setFate('pass');
   await pollFor('pictures whose requests failed draw by themselves', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
+  await page.unroute(PICTURE_REQUESTS);
   await page.screenshot({ path: `${shotPrefix}--pictures-recovered.png` });
+  await transfers.release();
+}
+
+async function verifyPhoneUpload(page: Page): Promise<void> {
+  const transfers = await controlTransfers(page);
+  await page.route(UPLOAD_REQUESTS, () => {});
+  await page.locator('.phone-file-picker').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.alloc(300_000, 0x41) });
+  const [reply, body] = await pollFor('the server confirms the file while every ordinary upload hangs', PICTURE_AFTER_WAKE_MS, async () => {
+    const frames = await transfers.serverFrames();
+    return frames.length >= 2 ? frames : null;
+  });
+  assert.equal(JSON.parse(reply ?? '').status, 200);
+  assert.equal(JSON.parse(body ?? '').ok, true);
+  await transfers.release();
+  await page.unroute(UPLOAD_REQUESTS);
 }
 
 interface LivePageOptions extends Omit<DisplayPaneOptions, 'sessionId'> {
@@ -559,6 +629,8 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await verifyPictureRecovery({ page, displaySelector: PHONE_DISPLAY, shotPrefix, showPictures: () => showFromAgent('display-image') });
   await verifyLivePages({ page, displaySelector: PHONE_DISPLAY, showFromAgent, projectDirectory, shotPrefix });
   await openPhoneTerminal();
+  await verifyPhoneUpload(page);
+  await sendPhoneCommand('');
   await sendPhoneCommand('doc-surface');
   await pollFor('the agent writes its doc', PANE_TIMEOUT_MS, async () => (fs.existsSync(notesPath) ? true : null));
   await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
