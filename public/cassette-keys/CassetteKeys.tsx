@@ -2,7 +2,7 @@ import { For, Show, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createLineIcon } from '../svg-dom.ts';
 import { isSoundEnabled } from '../ui-prefs.ts';
-import { playKeyDown, playKeyLock, unlockKeySound } from './cassette-sound.ts';
+import { loadKeySounds, playKeyDown, playKeyLock, unlockKeySound } from './cassette-sound.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 
 export interface CassetteKey {
@@ -30,6 +30,7 @@ export function CassetteKeys(props: CassetteKeysProps): JSX.Element {
   let keyDownId: string | null = null;
   let heldSinceMs = 0;
   let releaseTimer = 0;
+  if (isSoundEnabled()) loadKeySounds();
 
   const pushDown = (id: string) => {
     window.clearTimeout(releaseTimer);
