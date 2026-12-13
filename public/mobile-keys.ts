@@ -46,10 +46,11 @@ export const MOBILE_KEYS: readonly Readonly<MobileKey>[] = Object.freeze([
 export const ARROW_KEY_IDS: readonly string[] = Object.freeze(['left', 'up', 'down', 'right']);
 
 export const ARROWS_SLOT = 'arrows';
+export const MORE_SLOT = 'more';
 export const CONTROL_SLOT = 'ctrl';
 export const ALT_SLOT = 'alt';
 
-export const STRIP_SLOTS: readonly string[] = Object.freeze(['esc', ARROWS_SLOT, 'enter', 'attach']);
+export const STRIP_SLOTS: readonly string[] = Object.freeze(['esc', MORE_SLOT, ARROWS_SLOT, 'enter', 'attach']);
 
 export const MORE_SHEET_SLOTS: readonly string[] = Object.freeze([ALT_SLOT, CONTROL_SLOT, 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output']);
 

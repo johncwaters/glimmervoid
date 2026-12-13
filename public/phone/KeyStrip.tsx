@@ -2,7 +2,7 @@ import { For, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import type { MobileKey, StickyModifierState } from '../mobile-keys.ts';
-import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowStepsForDrag, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, STRIP_SLOTS } from '../mobile-keys.ts';
+import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowStepsForDrag, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, MORE_SLOT, STRIP_SLOTS } from '../mobile-keys.ts';
 import { createLineIcon, KEYBOARD_ICON_PATH } from '../svg-dom.ts';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -208,10 +208,30 @@ function SlotKeys(props: { slotId: string; strip: KeyStripProps; onPressKey: (ke
   return <MobileKeyButton mobileKey={mobileKey} strip={props.strip} onPress={() => { props.onPressKey(mobileKey); }} />;
 }
 
+function MoreKey(props: { strip: KeyStripProps }): JSX.Element {
+  const stripState = () => props.strip.state.read();
+  const isModifierHeldOutOfSight = () => !stripState().isMoreOpen && Object.values(stripState().modifiers).some((modifier) => modifier !== 'off');
+  return (
+    <Pressable
+      class="phone-key phone-key-more"
+      text="More"
+      data-key={MORE_SLOT}
+      aria-label="More keys"
+      aria-expanded={stripState().isMoreOpen ? 'true' : 'false'}
+      aria-controls={MORE_SHEET_ID}
+      data-modifier-held={isModifierHeldOutOfSight() ? '' : undefined}
+      onPointerDown={keepTerminalFocus}
+      onClick={() => {
+        props.strip.actions.countPress(MORE_SLOT);
+        props.strip.actions.setMoreOpen(!props.strip.state.peek().isMoreOpen);
+      }}
+    />
+  );
+}
+
 function KeyStrip(props: KeyStripProps): JSX.Element {
   let filePicker: HTMLInputElement | undefined;
   const stripState = () => props.state.read();
-  const isModifierHeldOutOfSight = () => !stripState().isMoreOpen && Object.values(stripState().modifiers).some((modifier) => modifier !== 'off');
 
   function pressRowKey(key: Readonly<MobileKey>): void {
     if (isUploadKey(key)) {
@@ -239,21 +259,7 @@ function KeyStrip(props: KeyStripProps): JSX.Element {
         <For each={MORE_SHEET_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressSheetKey} />}</For>
       </div>
       <div class="phone-key-strip" role="toolbar" aria-label="Terminal keys">
-        <Pressable
-          class="phone-key phone-key-more"
-          text="More"
-          data-key="more"
-          aria-label="More keys"
-          aria-expanded={stripState().isMoreOpen ? 'true' : 'false'}
-          aria-controls={MORE_SHEET_ID}
-          data-modifier-held={isModifierHeldOutOfSight() ? '' : undefined}
-          onPointerDown={keepTerminalFocus}
-          onClick={() => {
-            props.actions.countPress('more');
-            props.actions.setMoreOpen(!props.state.peek().isMoreOpen);
-          }}
-        />
-        <For each={STRIP_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />}</For>
+        <For each={STRIP_SLOTS}>{(slotId) => (slotId === MORE_SLOT ? <MoreKey strip={props} /> : <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />)}</For>
         <Pressable
           class="phone-key phone-key-keyboard"
           data-key="keyboard"
