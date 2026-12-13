@@ -166,6 +166,25 @@ async function returnRestoresFocus(page: Page) {
   assert.equal(focusAfterReturn.label, focusLabel, `returning to ${screen} restores focus to the control it left on`);
 }
 
+async function tappedControlReturnsWithoutFocusRing(page: Page) {
+  const boardSection = page.locator('section.phone-screen[data-screen="board"]');
+  const terminalSection = page.locator('section.phone-screen[data-screen="terminal"]');
+  const attentionJumpRow = boardSection.locator('.attention-banner-jump-row');
+  const isRingShown = () => attentionJumpRow.evaluate((row) => row.matches(':focus-visible'));
+  await phoneKey(page, 'board').tap();
+  await boardSection.waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
+  await attentionJumpRow.tap();
+  assert.equal(await isRingShown(), false, 'tapping the attention banner shows no focus ring');
+  await phoneKey(page, 'terminal').tap();
+  await terminalSection.waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
+  await terminalSection.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.press('Shift');
+  await phoneKey(page, 'board').tap();
+  await boardSection.waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
+  await page.waitForFunction(() => document.activeElement?.matches('.attention-banner-jump-row'), undefined, { timeout: MENU_TIMEOUT_MS });
+  assert.equal(await isRingShown(), false, 'returning to Focus after typing shows no focus ring on the tapped attention banner');
+}
+
 export async function verifyPhoneMoreMenuReach(page: Page, captureDirectory: string, capturePrefix: string): Promise<string> {
   const originalViewport = page.viewportSize();
   assert.ok(originalViewport, 'the page has a viewport');
@@ -182,7 +201,8 @@ export async function verifyPhoneMoreMenuReach(page: Page, captureDirectory: str
   await resizeShell(page, originalViewport);
   await swipeBackReturnsToMore(page);
   await returnRestoresFocus(page);
+  await tappedControlReturnsWithoutFocusRing(page);
   await reloadUnwindsMoreHistory(page);
   await noKeyStaysHeld(page);
-  return `with ${itemCount} items listed, the first and last More rows land on their views with More alone pushed in and Tab reaches every item at ${PHONE_SIZES.map((size) => size.name).join(', ')}, and Back from a view returns to More then Focus, returning to settings restores its focus, a reload on a view that is gone leaves no More entry under Focus, and no key stays held after two overlapping fingers without Web Audio`;
+  return `with ${itemCount} items listed, the first and last More rows land on their views with More alone pushed in and Tab reaches every item at ${PHONE_SIZES.map((size) => size.name).join(', ')}, and Back from a view returns to More then Focus, returning to settings restores its focus, a tapped attention banner returns without a focus ring, a reload on a view that is gone leaves no More entry under Focus, and no key stays held after two overlapping fingers without Web Audio`;
 }

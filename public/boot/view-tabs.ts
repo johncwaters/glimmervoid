@@ -149,7 +149,12 @@ function tellPackEngineTabSeen(view: string) {
 }
 
 let unsentShownView: string | null = null;
-const savedFocusByView = new Map<string, HTMLElement>();
+interface SavedFocus {
+  element: HTMLElement;
+  isFocusRingShown: boolean;
+}
+
+const savedFocusByView = new Map<string, SavedFocus>();
 
 function viewContainerFor(view: string): HTMLElement | null {
   if (isPhoneShellActive()) {
@@ -169,7 +174,7 @@ function recordFocusInView(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return;
   const viewId = viewIdForElement(target);
   if (!viewId) return;
-  savedFocusByView.set(viewId, target);
+  savedFocusByView.set(viewId, { element: target, isFocusRingShown: target.matches(':focus-visible') });
 }
 
 function isFocusableInContainer(element: HTMLElement, container: HTMLElement): boolean {
@@ -180,11 +185,11 @@ function isFocusableInContainer(element: HTMLElement, container: HTMLElement): b
 
 function restoreViewFocus(view: string) {
   if (isModalOpen()) return;
-  const savedElement = savedFocusByView.get(view);
-  if (!savedElement) return;
+  const savedFocus = savedFocusByView.get(view);
+  if (!savedFocus) return;
   const container = viewContainerFor(view);
-  if (!container || !isFocusableInContainer(savedElement, container)) return;
-  savedElement.focus({ preventScroll: true });
+  if (!container || !isFocusableInContainer(savedFocus.element, container)) return;
+  savedFocus.element.focus({ preventScroll: true, focusVisible: savedFocus.isFocusRingShown });
 }
 
 function reportViewShown(view: string) {
