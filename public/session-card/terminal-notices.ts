@@ -4,6 +4,7 @@ import type { ActionStatus, ActionStatusTone } from '../action-status.ts';
 import type { SessionUi } from './card-registry.ts';
 import { el, writeClipboardText } from '../dom-helpers.ts';
 import { button } from '../ui/button.ts';
+import { SERVER_UNREACHABLE_DETAIL } from '../connection-supervisor-core.ts';
 
 type TerminalNoticeKind = 'keys' | 'clipboard';
 
@@ -112,7 +113,9 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   const copyButton = button({ variant: 'primary', label: 'Copy to clipboard', onClick: () => copyOfferedClipboardText(ui) });
   clipboardPrompt.append(el('span', 'terminal-clipboard-prompt-text', CLIPBOARD_PROMPT_TEXT), copyButton);
   const noticeStack = el('div', 'terminal-notices');
-  noticeStack.append(clipboardPrompt, status.element);
+  const unreachableNotice = createActionStatus('terminal-notice terminal-unreachable-notice');
+  unreachableNotice.show('busy', SERVER_UNREACHABLE_DETAIL);
+  noticeStack.append(clipboardPrompt, status.element, unreachableNotice.element);
 
   const jumpToLatest = el('div', 'terminal-jump-latest');
   jumpToLatest.hidden = true;

@@ -364,6 +364,23 @@
   display: none;
 }
 
+.terminal-connecting-detail {
+  position: absolute;
+  top: calc(100% + 8px);
+  width: 36ch;
+  font-family: var(--font-mono);
+  font-size: var(--type-meta);
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-dim);
+}
+
+body:not([data-server-unreachable]) .terminal-connecting-detail,
+.session-card:not([data-link="connecting"]) .terminal-connecting-detail {
+  display: none;
+}
+
 .terminal-notices {
   position: absolute;
   top: 8px;
@@ -387,6 +404,8 @@
   pointer-events: auto;
 }
 
+body:not([data-server-unreachable]) .terminal-unreachable-notice,
+.session-card:not([data-link="connecting"][data-has-held-input="true"]) .terminal-unreachable-notice,
 .terminal-notice[hidden],
 .terminal-clipboard-prompt[hidden],
 .terminal-jump-latest[hidden] {

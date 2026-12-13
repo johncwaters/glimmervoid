@@ -270,6 +270,8 @@ function readGridOf(viewer: Viewer, sessionId: string): Promise<GridReading | nu
   return viewer.page.evaluate(readGrid, { sessionId, registryUrl: CARD_REGISTRY_URL });
 }
 
+const OUTAGE_DETAIL_TIMEOUT_MS = 30_000;
+
 function cardSlotSelector(viewer: Viewer): string {
   if (viewer.layout === 'phone') return PHONE_CARD_SLOT;
   return DESKTOP_CARD_SLOT;
@@ -666,6 +668,18 @@ async function runOffline(viewer: Viewer, sessionId: string, deadlines: Deadline
     return { ok: true, reading, detail: `data socket state ${String(reading.dataWsState)}` };
   }, { label: `viewer ${viewer.id} went offline`, timeoutMs: deadlines.stepMs, intervalMs: deadlines.pollIntervalMs });
   return outcomeFor('socket-dropped', dropped);
+}
+
+async function runOutageToldInTerminal(viewer: Viewer): Promise<StepOutcome> {
+  const detail = viewer.page.locator(`${cardSlotSelector(viewer)} .terminal-connecting-detail`);
+  const isDetailShown = await detail.waitFor({ state: 'visible', timeout: OUTAGE_DETAIL_TIMEOUT_MS }).then(() => true, () => false);
+  if (!isDetailShown) return failedOutcome('outage-told-in-terminal', 'the terminal never said the server is not answering');
+  if (await viewer.page.locator('#header-error-notice').isVisible()) return failedOutcome('outage-told-in-terminal', 'a header notice tells the same outage again');
+  await viewer.page.locator(`${cardSlotSelector(viewer)} .xterm-helper-textarea`).press('x');
+  const heldKeysNotice = viewer.page.locator(`${cardSlotSelector(viewer)} .terminal-unreachable-notice`);
+  const isHeldKeysNoticeShown = await heldKeysNotice.waitFor({ state: 'visible', timeout: OUTAGE_DETAIL_TIMEOUT_MS }).then(() => true, () => false);
+  if (!isHeldKeysNoticeShown) return failedOutcome('outage-told-in-terminal', 'typing during the outage hides what to check');
+  return passedOutcome('outage-told-in-terminal', 'the terminal alone tells the outage');
 }
 
 async function runOnline(viewer: Viewer, sessionId: string, deadlines: Deadlines): Promise<StepOutcome> {
@@ -1785,6 +1799,7 @@ export async function runCase({
       return runType(viewer, `burst ${step.lines}`);
     }
     if (step.kind === 'offline') return runOffline(viewer, sessionId, deadlines);
+    if (step.kind === 'assert-outage-told-in-terminal') return runOutageToldInTerminal(viewer);
     if (step.kind === 'online') return runOnline(viewer, sessionId, deadlines);
     if (step.kind === 'foreground') return runEngagement(viewer, true, step.quiet === true);
     if (step.kind === 'wait') {

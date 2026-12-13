@@ -1,10 +1,11 @@
 import { refreshAgentAccounts } from '../agent-logins.ts';
-import { clearHeaderError, reportHeaderError } from '../action-status.ts';
+import { clearHeaderError } from '../action-status.ts';
 import { decideAppReveal, MAX_REVEAL_WAIT_MS } from '../app-reveal-core.ts';
 import type { RevealInput } from '../app-reveal-core.ts';
 import { refreshOpenAddSessionDialog } from '../dialogs.ts';
 import { sendControlRequest, setConnectionStateCallback } from '../control-ws.ts';
 import { onTenantWakingChange } from '../connection-supervisor.ts';
+import { SERVER_UNREACHABLE_DETAIL } from '../connection-supervisor-core.ts';
 import { queryTag } from '../dom-helpers.ts';
 import { revealFlyingAnimals } from '../flying-animals.ts';
 import { refreshFirstRunChecklist, revealFirstRunChecklist } from '../onboarding/first-run-loader.ts';
@@ -92,8 +93,6 @@ function showLivenessProbeState(state: string, label: string) {
 
 const SERVER_UNREACHABLE_HINT_DELAY_MS = 10000;
 const SERVER_ERROR_SOURCE = 'Server';
-const SERVER_UNREACHABLE_TEXT = 'The server is not answering. Check the terminal running Glimmervoid for errors, or start it again with glimmervoid. This page reconnects on its own.';
-const SERVER_UNREACHABLE_LOADING_DETAIL = 'Server not answering. Check the Glimmervoid terminal for errors, or run glimmervoid. This page retries on its own.';
 let serverUnreachableHintTimer: number | null = null;
 let isServerUnreachableHintShown = false;
 let controlSocketState = 'disconnected';
@@ -122,18 +121,15 @@ function noteTenantWakingChange(isWaking: boolean) {
 
 function showReconnectingLoadingStatus() {
   loadingStatus.textContent = 'Reconnecting to server...';
-  loadingDetail.textContent = SERVER_UNREACHABLE_LOADING_DETAIL;
+  loadingDetail.textContent = SERVER_UNREACHABLE_DETAIL;
   loadingDetail.hidden = !isServerUnreachableHintShown;
 }
 
 function showServerUnreachableHint() {
   serverUnreachableHintTimer = null;
   isServerUnreachableHintShown = true;
-  if (!appRevealed) {
-    showReconnectingLoadingStatus();
-    return;
-  }
-  reportHeaderError({ source: SERVER_ERROR_SOURCE, message: SERVER_UNREACHABLE_TEXT });
+  document.body.toggleAttribute('data-server-unreachable', true);
+  if (!appRevealed) showReconnectingLoadingStatus();
 }
 
 function scheduleServerUnreachableHint() {
@@ -156,6 +152,7 @@ function restartServerUnreachableCountdownOnVisibilityChange() {
 function clearServerUnreachableHint() {
   cancelServerUnreachableCountdown();
   isServerUnreachableHintShown = false;
+  document.body.removeAttribute('data-server-unreachable');
   loadingDetail.hidden = true;
   clearHeaderError(SERVER_ERROR_SOURCE);
 }

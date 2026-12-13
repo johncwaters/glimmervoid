@@ -3,6 +3,7 @@ const WAKE_PROBE_DEADLINE_MS = 1_500;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const HEARTBEAT_DEADLINE_MS = 3_000;
 export const HANDSHAKE_DEADLINE_MS = 2_000;
+export const SERVER_UNREACHABLE_DETAIL = 'Server not answering. Check the Glimmervoid terminal for errors, or run glimmervoid. This page retries on its own.';
 const SUSPENSION_GAP_MS = 5_000;
 const WAKE_CHECK_INTERVAL_MS = 1_000;
 

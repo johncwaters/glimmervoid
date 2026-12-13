@@ -2,7 +2,7 @@ import type { Terminal } from '@xterm/xterm';
 import type { SessionUi } from './card-registry.ts';
 import { el } from '../dom-helpers.ts';
 import { nextReconnectDelayMs } from '../reconnect-backoff.ts';
-import { HANDSHAKE_DEADLINE_MS } from '../connection-supervisor-core.ts';
+import { HANDSHAKE_DEADLINE_MS, SERVER_UNREACHABLE_DETAIL } from '../connection-supervisor-core.ts';
 import { noteWakeMark } from '../wake-timeline.ts';
 import { createHandshakeRace } from '../handshake-race-core.ts';
 import type { HandshakeRace } from '../handshake-race-core.ts';
@@ -173,10 +173,15 @@ function buildConnectingMark() {
   return mark;
 }
 
+const CONNECTING_LINES = [
+  { className: 'terminal-connecting-label', text: 'Connecting' },
+  { className: 'terminal-connecting-detail', text: SERVER_UNREACHABLE_DETAIL },
+];
+
 function ensureConnectingOverlay(termWrap: HTMLElement) {
   if (findConnectingOverlay(termWrap)) return;
   const overlay = el('div', 'terminal-connecting');
-  overlay.append(buildConnectingMark(), el('span', 'terminal-connecting-label', 'Connecting'));
+  overlay.append(buildConnectingMark(), ...CONNECTING_LINES.map(({ className, text }) => el('span', className, text)));
   termWrap.append(overlay);
 }
 

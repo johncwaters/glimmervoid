@@ -68,6 +68,7 @@ export type Step =
   | { kind: 'burst'; lines: number; viewer?: ViewerId }
   | { kind: 'offline'; viewer?: ViewerId }
   | { kind: 'online'; viewer?: ViewerId }
+  | { kind: 'assert-outage-told-in-terminal'; viewer?: ViewerId }
   | { kind: 'foreground'; quiet?: boolean; viewer?: ViewerId }
   | { kind: 'wait'; durationMs: number; viewer?: ViewerId }
   | { kind: 'background'; quiet?: boolean; viewer?: ViewerId }
@@ -513,6 +514,7 @@ export const SCENARIOS: readonly Scenario[] = [
       { kind: 'open' },
       { kind: 'settle' },
       { kind: 'offline' },
+      { kind: 'assert-outage-told-in-terminal' },
       { kind: 'online' },
       { kind: 'settle' },
       { kind: 'shot', name: 'reattached' },
