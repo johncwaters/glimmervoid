@@ -378,6 +378,27 @@ async function verifyScanKeepsListHeight(page: Page, dialog: Locator, trigger: L
   await closePicker(dialog);
 }
 
+async function verifyOpeningNeverScrollsOverlay(page: Page, dialog: Locator, trigger: Locator): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openPicker(page, trigger, dialog);
+  const overlayScrollTop = await dialog.evaluate((element) => {
+    element.style.animation = 'none';
+    element.getBoundingClientRect();
+    element.style.animation = '';
+    const [openingAnimation] = element.getAnimations();
+    if (!openingAnimation || !element.parentElement) return null;
+    openingAnimation.pause();
+    openingAnimation.currentTime = 0;
+    element.parentElement.scrollTop = 1000;
+    const scrollTop = element.parentElement.scrollTop;
+    openingAnimation.finish();
+    return scrollTop;
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(overlayScrollTop, 0, 'the overlay has nothing to scroll while the dialog animates in');
+  await closePicker(dialog);
+}
+
 async function verifyLoadErrors(page: Page, dialog: Locator, trigger: Locator, faults: ControlFaultController): Promise<void> {
   faults.failRequestType('get-settings', SETTINGS_FAILURE_TEXT);
   await openPicker(page, trigger, dialog);
@@ -738,12 +759,13 @@ export async function verifyAddSessionPicker(page: Page, faults: ControlFaultCon
     await verifyWorkspacePicks(page, dialog, trigger, faults);
     await verifyRememberedPicksWhateverReplyOrder(page, dialog, trigger, faults, pickedSetup.wordText);
     await verifyScanKeepsListHeight(page, dialog, trigger, faults);
+    await verifyOpeningNeverScrollsOverlay(page, dialog, trigger);
     await verifyLoadErrors(page, dialog, trigger, faults);
     await verifyRepoRootsAdderInPicker(page, dialog, trigger, faults);
     await verifyPathBoxEnter(page, dialog, trigger, faults);
     const explainFailure = await startMenuRecord(page);
     await verifyAccountMenu(page, faults).catch(async (error: unknown) => { throw new Error(await explainFailure(error), { cause: error }); });
-    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, list height held through the scan, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
+    return { ok: true, detail: 'slot order and focus, agent and model keys, effort step and back row, signed-out hint, start request fields, find Enter on match and miss, #128 with IME, start pending and disabled, workspace one-repo error and two-repo start, refused start, remembered picks whatever reply order, list height held through the scan, no overlay scroll while opening, settings and agent load errors, path box IME and Enter, repository adder rows, folder and URL clone, pack launcher idle and in flight, every theme, Tab inside, Escape returns focus, account menu on screen, its dialogs and leaving Settings' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {
