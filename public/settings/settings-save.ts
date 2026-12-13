@@ -8,9 +8,10 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { applyFlyingAnimals } from '../flying-animals.ts';
 import { applyPhoneArrowPad, applyTheme } from '../theme.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
-import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit } from '../ui-prefs.ts';
+import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
+import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { refreshRowOrPage } from './settings-panel-navigation.ts';
 import { fieldErrorById, pendingSaveById, refreshRowFoot, refreshShortcutGroups, saveStatusById, settingsPayload, storedValue, storedValues, viewMap } from './settings-panel-state.ts';
 import type { SaveStatus } from './settings-panel-state.ts';
@@ -49,6 +50,10 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
   }
   if (setting.path === 'pref:soundEnabled') {
     applySoundEnabled(value === true);
+    return;
+  }
+  if (setting.path === 'pref:interfaceSoundsEnabled') {
+    setInterfaceSoundsEnabled(value === true);
     return;
   }
   if (setting.path === 'pref:soundId') {
@@ -134,7 +139,10 @@ function confirmTeamReviewWithoutSkill(enabledSetting: SettingsSetting) {
     title: enabledSetting.title,
     message: 'No review skill is chosen yet. Pick one in Review skill below and turn team review on again, or turn it on now to review with no skill, where the agent uses whatever skills it has.',
     confirmLabel: 'Turn on with no skill',
-    onConfirm: () => { void saveTeamReviewEnabledWithoutSkill(enabledSetting); },
+    onConfirm: () => {
+      playInterfaceSound('switchOn');
+      void saveTeamReviewEnabledWithoutSkill(enabledSetting);
+    },
   });
 }
 

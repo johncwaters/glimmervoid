@@ -26,3 +26,9 @@ export function switchDescriptor(input: SwitchDescriptorInput): SwitchDescriptor
     disabled: input.disabled ?? false,
   };
 }
+
+export function soundOfFlip({ askedFor, settledOn }: { askedFor: boolean; settledOn: boolean }): ('switchOn' | 'switchOff')[] {
+  const wasFlipRefused = askedFor !== settledOn;
+  if (wasFlipRefused) return [];
+  return [askedFor ? 'switchOn' : 'switchOff'];
+}

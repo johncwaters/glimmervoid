@@ -324,6 +324,7 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Setting | Default | Notes |
 |---------|---------|-------|
 | Theme | `"glimmer"` | Color scheme for the dashboard. |
+| Interface sounds | `true` | Play quiet tape deck clicks when you press the view keys, fold the sidebar, flip a switch or jump to the next session. |
 | Swipe arrow pad on phone | `false` | Swap the phone arrow keys for one pad you swipe on. |
 | Flying animals | `false` | Show animated animals flying across the dashboard. |
 | Alert sounds | `true` | Play a sound when a session needs you, like the note button at the foot of the sidebar. |

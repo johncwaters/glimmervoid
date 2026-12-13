@@ -1,8 +1,7 @@
 import { For, Show, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createLineIcon } from '../svg-dom.ts';
-import { isSoundEnabled } from '../ui-prefs.ts';
-import { loadKeySounds, playKeyDown, playKeyLock, unlockKeySound } from './cassette-sound.ts';
+import { loadInterfaceSounds, playInterfaceSound, unlockInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 
 export interface CassetteKey {
@@ -30,7 +29,7 @@ export function CassetteKeys(props: CassetteKeysProps): JSX.Element {
   let keyDownId: string | null = null;
   let heldSinceMs = 0;
   let releaseTimer = 0;
-  if (isSoundEnabled()) loadKeySounds();
+  loadInterfaceSounds();
 
   const pushDown = (id: string) => {
     window.clearTimeout(releaseTimer);
@@ -38,12 +37,12 @@ export function CassetteKeys(props: CassetteKeysProps): JSX.Element {
     heldSinceMs = performance.now();
     setLockingId(null);
     setHeldId(id);
-    if (isSoundEnabled()) playKeyDown();
+    playInterfaceSound('keyDown');
     props.onPress(id);
   };
   const lock = (id: string) => {
     setLockingId(id);
-    if (isSoundEnabled()) playKeyLock();
+    playInterfaceSound('keyLock');
     navigator.vibrate?.(LOCK_BUZZ_MS);
   };
   const letGo = (id: string) => {
@@ -61,7 +60,7 @@ export function CassetteKeys(props: CassetteKeysProps): JSX.Element {
     pushDown(id);
   };
   const letGoWithPointer = (id: string) => {
-    if (isSoundEnabled()) unlockKeySound();
+    unlockInterfaceSound();
     letGo(id);
   };
   const pressWithKeyboard = (event: MouseEvent, id: string) => {

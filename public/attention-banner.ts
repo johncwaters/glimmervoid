@@ -7,6 +7,7 @@ import { createPressable } from './ui/pressable.ts';
 import type { AttentionCounts, AttentionKind, AttentionTile } from './attention-core.ts';
 import { ATTENTION_TILE_SIZES_PX, attentionSummaryText, fitAttentionTiles } from './attention-core.ts';
 import { paintStatusIcon } from './status-icon.ts';
+import { playInterfaceSound } from './interface-sound/interface-sound.ts';
 
 const NO_ATTENTION: AttentionCounts = { waitingCount: 0, finishedCount: 0, failedCount: 0 };
 
@@ -358,7 +359,9 @@ function flightTiming(targetRect: DOMRect | null): KeyframeAnimationOptions {
 
 export function pressAttentionBanner(banner: HTMLElement) {
   const motion = motionOf(banner);
-  if (banner.hasAttribute('data-empty')) showAllClearLine(banner, motion);
+  const hasSessionToOpen = !banner.hasAttribute('data-empty');
+  if (hasSessionToOpen) playInterfaceSound('nextSession');
+  if (!hasSessionToOpen) showAllClearLine(banner, motion);
   for (const animation of motion.pressAnimations) animation.cancel();
   motion.pressAnimations = [];
   if (!canAnimate(banner)) return;

@@ -5,6 +5,7 @@ import { saveSessionOrder } from '../focus-view/focus-view.ts';
 import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
 
 const LONG_PRESS_MS = 450;
+const ROW_DROP_BUZZ_MS = 10;
 const PRESS_SLOP_PX = 8;
 
 type DropSide = 'before' | 'after';
@@ -98,6 +99,7 @@ export function wireBoardRowReorder(listEl: HTMLElement, deps: BoardReorderDeps)
     isClickAfterDragPending = true;
     endGesture();
     if (!drop) return;
+    navigator.vibrate?.(ROW_DROP_BUZZ_MS);
     saveSessionOrder(sessionOrderAfterDrop(deps.rowsInBoardOrder(), sessionOrderOf(settingsPayloadSnapshot()), sessionId, drop.targetId, drop.side), deps.repaint);
   });
 

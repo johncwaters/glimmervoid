@@ -14,6 +14,11 @@ export const BROWSER_APPEARANCE: SettingsSection = {
       control: 'select', optionsFrom: 'themes', keywords: ['color', 'palette'], defaultValue: 'glimmer', ...BROWSER_NOW,
     },
     {
+      id: 'interface-sounds', path: 'pref:interfaceSoundsEnabled', title: 'Interface sounds',
+      description: 'Play quiet tape deck clicks when you press the view keys, fold the sidebar, flip a switch or jump to the next session.',
+      control: 'toggle', keywords: ['audio', 'sound', 'click', 'keys', 'mute', 'tape'], defaultValue: true, ...BROWSER_NOW,
+    },
+    {
       id: 'phone-arrow-pad', path: 'pref:phoneArrowPad', title: 'Swipe arrow pad on phone',
       description: 'Swap the phone arrow keys for one pad you swipe on.',
       control: 'toggle', keywords: ['experimental', 'mobile', 'keys', 'arrows', 'swipe', 'gesture'], defaultValue: false, ...BROWSER_NOW,

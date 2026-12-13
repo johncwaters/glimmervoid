@@ -1,6 +1,7 @@
 import { createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { switchDescriptor } from './switch-core.ts';
+import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
+import { soundOfFlip, switchDescriptor } from './switch-core.ts';
 
 type SwitchName = { label: string; labelledBy?: never } | { labelledBy: string; label?: never };
 
@@ -18,6 +19,12 @@ export function Switch(props: SwitchProps): JSX.Element {
     disabled: props.disabled,
   }));
 
+  const flip = (input: HTMLInputElement) => {
+    const isChecked = input.checked;
+    props.onChange(isChecked);
+    queueMicrotask(() => soundOfFlip({ askedFor: isChecked, settledOn: input.checked }).forEach(playInterfaceSound));
+  };
+
   return (
     <input
       class={descriptor().className}
@@ -27,7 +34,7 @@ export function Switch(props: SwitchProps): JSX.Element {
       aria-labelledby={descriptor().ariaLabelledBy}
       checked={descriptor().checked}
       disabled={descriptor().disabled}
-      onChange={(event) => props.onChange(event.currentTarget.checked)}
+      onChange={(event) => flip(event.currentTarget)}
     />
   );
 }

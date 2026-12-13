@@ -15,6 +15,7 @@ export type ReviewsLayout = 'board' | 'list';
 
 interface UiPrefs {
   soundEnabled: boolean;
+  interfaceSoundsEnabled: boolean;
   soundId: string;
   themeId: string;
   themeColors: Record<string, string>;
@@ -66,6 +67,7 @@ function normalizeReviewsTurnLimit(value: unknown): number {
 
 const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   soundEnabled: asBoolean(true),
+  interfaceSoundsEnabled: asBoolean(true),
   soundId: asString(DEFAULT_SOUND_ID),
   themeId: asString('glimmer'),
   themeColors: asCustomPropertyMap,
@@ -107,6 +109,7 @@ function load(): UiPrefs {
   const stored = getJSON<Record<string, unknown>>(STORAGE_KEY, {});
   const prefs: Partial<UiPrefs> = {};
   for (const key of Object.keys(PREFS) as (keyof UiPrefs)[]) normalizeInto(prefs, key, stored?.[key]);
+  if (stored?.interfaceSoundsEnabled === undefined) prefs.interfaceSoundsEnabled = prefs.soundEnabled;
   return prefs as UiPrefs;
 }
 
@@ -129,6 +132,9 @@ function write<Key extends keyof UiPrefs>(key: Key, value: unknown) {
 
 export const isSoundEnabled = () => read('soundEnabled');
 export const setSoundEnabled = (enabled: boolean) => write('soundEnabled', enabled);
+
+export const isInterfaceSoundsEnabled = () => read('interfaceSoundsEnabled');
+export const setInterfaceSoundsEnabled = (enabled: boolean) => write('interfaceSoundsEnabled', enabled);
 
 export const getSoundId = () => read('soundId');
 export const setSoundId = (id: string) => write('soundId', id);

@@ -39,6 +39,7 @@ import { paneItemOf } from './display-pane-core.ts';
 import type { FocusCenterFacts } from './focus-center-core.ts';
 import { isSameCenterFacts } from './focus-center-core.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
+import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow, tetherAttentionTile } from '../attention-banner.ts';
 import type { SessionRowSource, SessionRowSplit, SessionRowView } from '../SessionRow.tsx';
 import { reportHeaderError } from '../action-status.ts';
@@ -601,6 +602,7 @@ function paintRailCollapsed() {
 
 export function toggleRailCollapsed() {
   const isCollapsed = !railCollapsed.peek();
+  playInterfaceSound(isCollapsed ? 'doorClose' : 'doorOpen');
   setRailCollapsed(isCollapsed);
   railCollapsed.update(isCollapsed);
   paintRailCollapsed();

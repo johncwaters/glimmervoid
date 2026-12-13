@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { SettingsSetting } from '#shared/settings/registry.ts';
 import { notificationsSupported } from '../notifications.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
+import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { Switch } from '../ui/Switch.tsx';
 import { commitSetting } from './settings-save.ts';
 import { storedValue } from './settings-panel-state.ts';
@@ -28,7 +29,11 @@ export function SettingsToggleControl(props: { setting: SettingsSetting; version
     }
     const input = wrapper?.querySelector('input');
     if (input) input.checked = false;
-    openConfirmDialog({ title: decision.title, message: decision.message, confirmLabel: 'Turn on', danger: true, onConfirm: () => commitSetting(props.setting, true) });
+    const turnOn = () => {
+      playInterfaceSound('switchOn');
+      commitSetting(props.setting, true);
+    };
+    openConfirmDialog({ title: decision.title, message: decision.message, confirmLabel: 'Turn on', danger: true, onConfirm: turnOn });
   };
   return (
     <div class="settings-view-toggle-wrap" ref={(element) => { wrapper = element; }}>
