@@ -167,6 +167,7 @@ function createWebPush({ storePath, isDeviceTrusted, onFailureChanged = () => {}
     },
     sendTest,
     reachableRecipientIds: () => [...new Set(store.subscriptions().filter(isTrusted).map(recipientIdOf))],
+    isPhone: (recipientId: string) => subscriptionsOf(recipientId).some(({ isPhone }) => isPhone === true),
     send: sendToRecipient,
     lastFailure(): DeliveryFailure | null {
       if (!lastFailure || !isTrusted(lastFailure.subscription)) return null;

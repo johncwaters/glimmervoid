@@ -13,12 +13,13 @@ const DEFAULT_RETRY_INTERVAL_MS = 60_000;
 const DEFAULT_PHONE_ESCALATION_MS = 300_000;
 
 type PhoneSendOutcome =
-  | { kind: 'delivered' }
+  | { kind: 'delivered'; isUnconfirmed?: boolean }
   | { kind: 'refused' }
   | { kind: 'retry'; retryAfterMs?: number };
 
 interface PhoneTarget {
   id: string;
+  role?: 'phone-push' | 'phone-push-fallback';
   rateLimitKey: string;
   groupWindowMs: number;
   nextBatchOf: (alerts: readonly PhoneAlert[]) => readonly PhoneAlert[];
@@ -138,9 +139,18 @@ function createPhoneAlerts({
     return Infinity;
   }
 
-  function sendNextBatch(target: PhoneTarget, nowMs: number): number {
+  function isPhonePushExpected(alert: PhoneAlert, liveTargets: readonly PhoneTarget[], nowMs: number): boolean {
+    return liveTargets.some(({ id, role, rateLimitKey }) => role === 'phone-push' && isWaitingFor(alert, id) && (pausedUntilMsByRateLimitKey.get(rateLimitKey) ?? 0) <= nowMs);
+  }
+
+  function canSendTo(target: PhoneTarget, alert: PhoneAlert, liveTargets: readonly PhoneTarget[], nowMs: number): boolean {
+    if (!isWaitingFor(alert, target.id)) return false;
+    return target.role !== 'phone-push-fallback' || !isPhonePushExpected(alert, liveTargets, nowMs);
+  }
+
+  function sendNextBatch(target: PhoneTarget, liveTargets: readonly PhoneTarget[], nowMs: number): number {
     if (targetIdsInFlight.has(target.id)) return Infinity;
-    const waitingAlerts = [...alertsBySessionId.values()].filter((alert) => isWaitingFor(alert, target.id));
+    const waitingAlerts = [...alertsBySessionId.values()].filter((alert) => canSendTo(target, alert, liveTargets, nowMs));
     const pausedUntilMs = pausedUntilMsByRateLimitKey.get(target.rateLimitKey);
     if (waitingAlerts.length === 0) {
       if (pausedUntilMs !== undefined && pausedUntilMs <= nowMs) pausedUntilMsByRateLimitKey.delete(target.rateLimitKey);
@@ -169,7 +179,13 @@ function createPhoneAlerts({
     recheck();
   }
 
-  function settleBatch({ id: targetId, rateLimitKey }: PhoneTarget, liveBatch: readonly PhoneAlert[], outcome: PhoneSendOutcome): void {
+  function targetIdsSatisfiedBy({ id, role }: PhoneTarget): Set<string> {
+    if (role === undefined) return new Set([id]);
+    return new Set([id, ...targets().filter((target) => target.role !== undefined && target.role !== role).map((target) => target.id)]);
+  }
+
+  function settleBatch(target: PhoneTarget, liveBatch: readonly PhoneAlert[], outcome: PhoneSendOutcome): void {
+    const { id: targetId, rateLimitKey } = target;
     if (outcome.kind === 'refused') {
       for (const alert of liveBatch) setRefused(alert, targetId, true);
       return;
@@ -179,9 +195,10 @@ function createPhoneAlerts({
       for (const alert of liveBatch) moveBehindOthers(alert);
       return;
     }
+    const satisfiedTargetIds = outcome.isUnconfirmed ? new Set([targetId]) : targetIdsSatisfiedBy(target);
     for (const alert of liveBatch) {
       alert.hasReachedPhone = true;
-      alert.sends = alert.sends?.filter((send) => send.targetId !== targetId) ?? [];
+      alert.sends = alert.sends?.filter((send) => !satisfiedTargetIds.has(send.targetId)) ?? [];
     }
     for (const alert of alertsBySessionId.values()) setRefused(alert, targetId, false);
   }
@@ -211,7 +228,7 @@ function createPhoneAlerts({
     const liveTargets = targets();
     const waitsMs = [...alertsBySessionId.values()].map((alert) => advanceAlert(alert, liveTargets, nowMs));
     save();
-    waitsMs.push(...liveTargets.map((target) => sendNextBatch(target, nowMs)));
+    waitsMs.push(...liveTargets.map((target) => sendNextBatch(target, liveTargets, nowMs)));
     if (savedText === null) waitsMs.push(retryIntervalMs);
     wakeIn(Math.min(...waitsMs));
   }

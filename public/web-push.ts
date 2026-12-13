@@ -11,6 +11,8 @@ type PushState = { kind: 'off' | 'connecting' } | { kind: 'on'; endpoint: string
 const BLOCKED_TEXT = 'Blocked by the browser. Allow notifications for this site in its site settings, then turn this off and on.';
 const NOT_ALLOWED_TEXT = 'This browser has not allowed notifications. Turn this off and on, then choose Allow.';
 
+const PHONE_USER_AGENT = /iPhone|Android.*Mobile/;
+
 export const pushState = createSyncedSignal<PushState>({ kind: 'off' });
 let pendingChange: Promise<void> = Promise.resolve();
 let notifyPushChoice = () => {};
@@ -67,7 +69,7 @@ async function connectPush(permission: NotificationPermission): Promise<PushStat
   if (!publicKey) throw new Error('The server sent no push key.');
   const { endpoint, keys } = (await subscribeWithKey(pushManager, publicKey)).toJSON();
   if (!endpoint) throw new Error('The browser gave no push address.');
-  await acceptedPushReply(sendControlRequest('push-subscribe', { subscription: { endpoint, p256dh: keys?.p256dh, auth: keys?.auth, origin: location.origin } }));
+  await acceptedPushReply(sendControlRequest('push-subscribe', { subscription: { endpoint, p256dh: keys?.p256dh, auth: keys?.auth, origin: location.origin, isPhone: PHONE_USER_AGENT.test(navigator.userAgent) } }));
   const previousEndpoint = getPushEndpoint();
   if (previousEndpoint !== endpoint) await retireEndpoint(previousEndpoint);
   setPushEndpoint(endpoint);

@@ -28,7 +28,8 @@ function alertsFittingOneMessage(alerts: readonly PhoneAlert[]): readonly PhoneA
 }
 
 function outcomeOf({ ok, isUnanswered, statusCode, retryAfterMs }: SendTelegramResult): PhoneSendOutcome {
-  if (ok || isUnanswered) return { kind: 'delivered' };
+  if (ok) return { kind: 'delivered' };
+  if (isUnanswered) return { kind: 'delivered', isUnconfirmed: true };
   if (FINAL_REFUSAL_CODES.has(statusCode)) return { kind: 'refused' };
   return { kind: 'retry', retryAfterMs };
 }
@@ -45,6 +46,7 @@ function createTelegramTargets({ getConfig, getHeldAskId, send, recordOutcome }:
 
   const targetFor = (botToken = '', chatId = ''): PhoneTarget => ({
     id: 'telegram',
+    role: 'phone-push-fallback',
     rateLimitKey: `${botToken} ${chatId}`,
     groupWindowMs: GROUP_WINDOW_MS,
     nextBatchOf: (alerts) => (isTagged() ? alerts.slice(0, 1) : alertsFittingOneMessage(alerts)),

@@ -149,6 +149,7 @@ test('a session push names the project, Glimmervoid and the agent, because Chrom
   const [target] = createWebPushTargets({
     webPush: {
       reachableRecipientIds: () => ['phone-1'],
+      isPhone: () => true,
       send: async (_recipientId, { title, body }) => {
         sentTexts.push(`${title} | ${body}`);
         return { ok: true, isFinal: false, error: null };

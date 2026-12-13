@@ -10,6 +10,7 @@ export const WebPushSubscription = z.object({
   p256dh: z.base64url().length(P256_POINT_CHARS),
   auth: z.base64url().length(AUTH_SECRET_CHARS),
   origin: z.url({ protocol: /^https?$/ }).max(MAX_ORIGIN_CHARS),
+  isPhone: z.boolean().optional(),
 });
 export type WebPushSubscription = z.infer<typeof WebPushSubscription>;
 

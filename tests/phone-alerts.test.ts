@@ -22,10 +22,11 @@ function openState(context: TestContext) {
   return path.join(stateDir, 'phone-alerts.json');
 }
 
-function fakePhone(id: string) {
+function fakePhone(id: string, role?: PhoneTarget['role']) {
   const phone = { sent: [] as string[], outcome: { kind: 'delivered' } as PhoneSendOutcome };
   const target: PhoneTarget = {
     id,
+    role,
     rateLimitKey: id,
     groupWindowMs: 0,
     nextBatchOf: (alerts) => alerts.slice(0, 1),
@@ -128,6 +129,38 @@ test('a refused ping waits for a settings change and a rate limit waits the time
   await passMinutes(context, 1);
   await shutDown();
   assert.equal(phone.sent.length, 4, 'a refusal of the old settings does not use up the retry the save asked for');
+});
+
+test('Telegram sends only what no phone push can deliver, so one alert pings once', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START_MS });
+  const telegram = fakePhone('telegram', 'phone-push-fallback');
+  const phonePush = fakePhone('push:phone', 'phone-push');
+  const laptopPush = fakePhone('push:laptop');
+  const targets = [telegram.target, phonePush.target, laptopPush.target];
+  const { manager, shutDown } = startServer(openState(context), targets);
+
+  manager.trigger('s1', 'waiting', 'push works');
+  await passMinutes(context, 60);
+  phonePush.phone.outcome = { kind: 'retry' };
+  manager.trigger('s2', 'waiting', 'push is down');
+  await passMinutes(context, 60);
+  telegram.phone.outcome = { kind: 'delivered', isUnconfirmed: true };
+  manager.trigger('s5', 'waiting', 'both are down');
+  await passMinutes(context, 5.5);
+  phonePush.phone.outcome = { kind: 'delivered' };
+  await passMinutes(context, 60);
+  telegram.phone.outcome = { kind: 'delivered' };
+  phonePush.phone.outcome = { kind: 'refused' };
+  manager.trigger('s3', 'waiting', 'push is refused');
+  await passMinutes(context, 60);
+  targets.splice(1, 1);
+  manager.trigger('s4', 'waiting', 'only the laptop has push');
+  await passMinutes(context, 60);
+  await shutDown();
+
+  assert.deepEqual(phonePush.phone.sent, ['push works', 'push is down', 'both are down', 'both are down', 'push is refused']);
+  assert.deepEqual(telegram.phone.sent, ['push is down', 'both are down', 'push is refused', 'only the laptop has push']);
+  assert.deepEqual(laptopPush.phone.sent, ['push works', 'push is down', 'both are down', 'push is refused', 'only the laptop has push']);
 });
 
 const SEND_TIMEOUT_MS = 100;

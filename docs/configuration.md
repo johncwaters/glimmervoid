@@ -18,7 +18,7 @@ A block key such as `posthog` accepts more nested keys than listed here; `shared
 
 ### Telegram
 
-One bot for session, review and PostHog alerts.
+One bot for session, review and PostHog alerts. A phone with push notifications on gets session alerts there, and Telegram only steps in when that push cannot be sent.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|

@@ -46,12 +46,12 @@ function createWebPushStore(filePath: string, warn: (message: string) => void) {
   return {
     vapidKey: () => loadOrCreate().vapidKey,
     subscriptions: (): readonly StoredPushSubscription[] => read()?.subscriptions ?? [],
-    subscribe({ endpoint, p256dh, auth, origin }: WebPushSubscription, deviceId: string | null): void {
+    subscribe({ endpoint, p256dh, auth, origin, isPhone }: WebPushSubscription, deviceId: string | null): void {
       const current = loadOrCreate();
       const known = current.subscriptions.find((stored) => stored.endpoint === endpoint);
-      const isUnchanged = known?.p256dh === p256dh && known.auth === auth && known.origin === origin && known.deviceId === deviceId;
+      const isUnchanged = known?.p256dh === p256dh && known.auth === auth && known.origin === origin && known.isPhone === isPhone && known.deviceId === deviceId;
       if (isUnchanged) return;
-      const updated = { id: known?.id ?? crypto.randomUUID(), deviceId, endpoint, p256dh, auth, origin };
+      const updated = { id: known?.id ?? crypto.randomUUID(), deviceId, endpoint, p256dh, auth, origin, isPhone };
       save({ ...current, subscriptions: [...current.subscriptions.filter((stored) => stored !== known), updated] });
     },
     unsubscribe: (endpoint: string) => removeWhere((stored) => stored.endpoint === endpoint),

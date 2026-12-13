@@ -7,7 +7,7 @@ export const MACHINE_TELEGRAM: SettingsSection = {
   level: 'machine',
   parent: 'browser-notifications',
   title: 'Telegram',
-  description: 'One bot for session, review and PostHog alerts.',
+  description: 'One bot for session, review and PostHog alerts. A phone with push notifications on gets session alerts there, and Telegram only steps in when that push cannot be sent.',
   legacyIds: ['telegram', 'notifications'],
   settings: [
     {

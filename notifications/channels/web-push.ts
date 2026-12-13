@@ -10,7 +10,7 @@ interface AlertedSession {
 }
 
 interface WebPushTargetDeps {
-  webPush: Pick<WebPush, 'reachableRecipientIds' | 'send'>;
+  webPush: Pick<WebPush, 'reachableRecipientIds' | 'isPhone' | 'send'>;
   getSession: (sessionId: string) => AlertedSession | undefined;
   recordOutcome: OutcomeRecorder;
 }
@@ -29,6 +29,7 @@ function noticeTextOf(message: string, session: AlertedSession | undefined): { t
 function createWebPushTargets({ webPush, getSession, recordOutcome }: WebPushTargetDeps): () => PhoneTarget[] {
   return () => webPush.reachableRecipientIds().map((recipientId) => ({
     id: `push:${recipientId}`,
+    role: webPush.isPhone(recipientId) ? 'phone-push' : undefined,
     rateLimitKey: recipientId,
     groupWindowMs: 0,
     nextBatchOf: (alerts) => alerts.slice(0, 1),
