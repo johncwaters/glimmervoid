@@ -17,6 +17,7 @@ let hiddenSinceMs = document.visibilityState === 'visible' ? null : clock.nowMs(
 let heartbeatTimer: number | null = null;
 let handshakeTimer: number | null = null;
 let wakeCheckTimer: number | null = null;
+const connectionReturnListeners = new Set<() => void>();
 let tenantWakingListener: (isWaking: boolean) => void = () => {};
 let currentOutage: Outage | null = null;
 let hasControlEverOpened = false;
@@ -129,6 +130,7 @@ function dispatchConnectionEvent(event: ConnectionEvent) {
     hasControlEverOpened = true;
   }
   for (const action of decision.actions) runConnectionAction(action);
+  if (event.kind === 'shown' || event.kind === 'control-opened') connectionReturnListeners.forEach((listener) => { listener(); });
 }
 
 function noteVisibilityChange() {
@@ -170,6 +172,11 @@ function watchNetworkChanges() {
     noteNetworkMark('link');
     dispatchConnectionEvent({ kind: 'network-changed' });
   });
+}
+
+export function onConnectionReturn(listener: () => void): () => void {
+  connectionReturnListeners.add(listener);
+  return () => { connectionReturnListeners.delete(listener); };
 }
 
 export function onTenantWakingChange(listener: (isWaking: boolean) => void) {

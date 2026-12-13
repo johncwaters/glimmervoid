@@ -1,10 +1,12 @@
 import type { JSX } from '@solidjs/web';
-import { For, Match, Switch, createSignal, onCleanup } from 'solid-js';
+import { For, Match, Switch, createSignal, onCleanup, untrack } from 'solid-js';
 import type { DisplayElement, SessionDisplay } from '#shared/contracts/session-displays.ts';
 import type { SessionDoc } from '#shared/contracts/session.ts';
 import { parseUnifiedDiff } from '#shared/unified-diff.ts';
 import { WHITEBOARD_ASSET_ROUTE, boardMediaDrawnFilename, boardMediaOriginalFilename } from '#shared/contracts/whiteboard.ts';
+import { onConnectionReturn } from '../connection-supervisor.ts';
 import type { DocCloseCause } from '../doc-editor/doc-editor.ts';
+import { nextReconnectDelayMs } from '../reconnect-backoff.ts';
 import { mountPatchDiff } from '../review/diff-view.ts';
 import { displayClosedAtOf, displayOf } from '../state/collections/session-displays.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
@@ -209,15 +211,78 @@ function DiffView(props: { element: ElementOf<'diff'> }): JSX.Element {
   return <For each={[props.element.patch]}>{(patch) => <DiffFigure patch={patch} />}</For>;
 }
 
-function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {
+type PicturePhase = 'loading' | 'failed' | 'shown';
+
+const PICTURE_STATUS_TEXT: Readonly<Record<PicturePhase, string>> = { loading: 'Loading picture', failed: 'Picture did not load. Trying again.', shown: '' };
+
+function PictureFrame(props: { element: ElementOf<'image'> }): JSX.Element {
+  const [phase, setPhase] = createSignal<PicturePhase>('loading');
+  const [shownRequestNumber, setShownRequestNumber] = createSignal(0);
+  const racingPicture = new Image();
+  let lastRequestNumber = 0;
+  let failuresInARow = 0;
+  let retryTimer: number | null = null;
+  const cancelRetryTimer = (): void => {
+    if (retryTimer !== null) window.clearTimeout(retryTimer);
+    retryTimer = null;
+  };
+  const requestAgain = (): void => {
+    cancelRetryTimer();
+    lastRequestNumber += 1;
+    setShownRequestNumber(lastRequestNumber);
+  };
+  const retryAfterFailure = (): void => {
+    setPhase('failed');
+    cancelRetryTimer();
+    retryTimer = window.setTimeout(requestAgain, nextReconnectDelayMs(failuresInARow));
+    failuresInARow += 1;
+  };
+  const raceRunningRequest = (): void => {
+    lastRequestNumber += 1;
+    const racingRequestNumber = lastRequestNumber;
+    racingPicture.src = urlOfRequest(racingRequestNumber);
+    racingPicture.decode().then(() => {
+      if (untrack(phase) === 'shown') return;
+      cancelRetryTimer();
+      setShownRequestNumber(racingRequestNumber);
+    }, () => {});
+  };
+  const requestOnReturn = (): void => {
+    if (untrack(phase) === 'shown') return;
+    failuresInARow = 0;
+    if (retryTimer === null) {
+      raceRunningRequest();
+      return;
+    }
+    setPhase('loading');
+    requestAgain();
+  };
+  const cancelRacingRequest = (): void => racingPicture.removeAttribute('src');
+  const noteShown = (): void => {
+    setPhase('shown');
+    cancelRetryTimer();
+    cancelRacingRequest();
+  };
+  const stopWatchingReturns = onConnectionReturn(requestOnReturn);
+  onCleanup(() => {
+    cancelRetryTimer();
+    stopWatchingReturns();
+    cancelRacingRequest();
+  });
   const media = () => ({ ...props.element, kind: 'image' as const });
   const originalUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaOriginalFilename(media())}`;
   const drawnUrl = () => `${WHITEBOARD_ASSET_ROUTE}/${boardMediaDrawnFilename(media()) ?? boardMediaOriginalFilename(media())}`;
+  const urlOfRequest = (requestNumber: number) => (requestNumber === 0 ? drawnUrl() : `${drawnUrl()}?retry=${requestNumber}`);
   return (
-    <a class="display-image" href={originalUrl()} target="_blank" rel="noopener">
-      <img class="display-image-picture" src={drawnUrl()} width={props.element.width} height={props.element.height} alt={props.element.alt} />
+    <a class="display-image" data-phase={phase()} href={originalUrl()} target="_blank" rel="noopener">
+      <img class="display-image-picture" src={urlOfRequest(shownRequestNumber())} width={props.element.width} height={props.element.height} alt={props.element.alt} onLoad={noteShown} onError={retryAfterFailure} />
+      <span class="display-image-status" hidden={phase() === 'shown'}>{PICTURE_STATUS_TEXT[phase()]}</span>
     </a>
   );
+}
+
+function ImageView(props: { element: ElementOf<'image'> }): JSX.Element {
+  return <For each={[props.element.asset]}>{() => <PictureFrame element={props.element} />}</For>;
 }
 
 function PageFrame(props: { element: ElementOf<'page'>; lastFittedHeight: FittedHeight }): JSX.Element {

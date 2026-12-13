@@ -136,10 +136,14 @@ async function verifyExplainElements(page: Page, shotPrefix: string): Promise<vo
   await page.screenshot({ path: `${shotPrefix}--explain-timeline.png` });
 }
 
-async function verifyImages(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
+async function writePictures(projectDirectory: string): Promise<void> {
   const sharp = (await import('sharp')).default;
   await sharp({ create: { width: 320, height: 180, channels: 3, background: '#f84d4c' } }).png().toFile(path.join(projectDirectory, 'display-before.png'));
   await sharp({ create: { width: 320, height: 180, channels: 3, background: '#3fb950' } }).png().toFile(path.join(projectDirectory, 'display-after.png'));
+}
+
+async function verifyImages(page: Page, projectDirectory: string, shotPrefix: string): Promise<void> {
+  await writePictures(projectDirectory);
   await sendAgentCommand(page, 'display-image');
   const view = page.locator(`${DISPLAY_PANE} .display-view[aria-label="Pictures"]`);
   await view.waitFor({ timeout: PANE_TIMEOUT_MS });
@@ -156,6 +160,62 @@ async function verifyImages(page: Page, projectDirectory: string, shotPrefix: st
   await sendAgentCommand(page, 'display-image-missing');
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await view.count(), 1, 'a missing picture is refused and the shown view stays');
+  await verifyPictureRecovery({ page, displaySelector: DISPLAY_PANE, shotPrefix, showPictures: () => sendAgentCommand(page, 'display-image') });
+}
+
+interface PictureRecoveryOptions {
+  page: Page;
+  displaySelector: string;
+  shotPrefix: string;
+  showPictures: () => Promise<void>;
+}
+
+const PICTURE_REQUESTS = '**/whiteboards/assets/**';
+const SLOW_PICTURE_MS = 2000;
+
+async function arePicturesDrawn(pictures: Locator): Promise<true | null> {
+  const isEveryPictureDrawn = await pictures.evaluateAll((images) => images.length === 2 && images.every((image) => (image as HTMLImageElement).naturalWidth === 320));
+  return isEveryPictureDrawn ? true : null;
+}
+
+async function verifyPictureRecovery({ page, displaySelector, shotPrefix, showPictures }: PictureRecoveryOptions): Promise<void> {
+  const view = page.locator(`${displaySelector} .display-view[aria-label="Pictures"]`);
+  const pictures = view.locator('.display-image-picture');
+  const statuses = view.locator('.display-image-status');
+  const waitForStatus = (text: string) => pollFor(`both frames read ${text}`, PANE_TIMEOUT_MS, async () => ((await statuses.filter({ visible: true }).allTextContents()).join('|') === `${text}|${text}` ? true : null));
+
+  await page.route(PICTURE_REQUESTS, () => {});
+  await showPictures();
+  await view.waitFor({ timeout: PANE_TIMEOUT_MS });
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  await page.screenshot({ path: `${shotPrefix}--pictures-hanging.png` });
+  await waitForStatus('Loading picture');
+  await page.unroute(PICTURE_REQUESTS);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await pollFor('pictures whose requests hung draw on return to the page', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
+  assert.equal(await statuses.filter({ visible: true }).count(), 0, 'a drawn picture has no status');
+
+  await page.route(PICTURE_REQUESTS, async (route) => {
+    if (route.request().url().includes('retry=')) return;
+    await new Promise((resolve) => { setTimeout(resolve, SLOW_PICTURE_MS); });
+    await route.continue().catch(() => {});
+  });
+  await showPictures();
+  await waitForStatus('Loading picture');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await pollFor('a slow picture still draws when the operator returns while it downloads', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
+  await page.unroute(PICTURE_REQUESTS);
+  const frameHeights = () => view.locator('.display-image').evaluateAll((frames) => frames.map((frame) => Math.round(frame.getBoundingClientRect().height)));
+  const drawnHeights = await frameHeights();
+
+  await page.route(PICTURE_REQUESTS, (route) => route.abort());
+  await showPictures();
+  await waitForStatus('Picture did not load. Trying again.');
+  assert.deepEqual(await frameHeights(), drawnHeights, 'a frame keeps the size of its picture after a failed request');
+  await page.screenshot({ path: `${shotPrefix}--pictures-failed.png` });
+  await page.unroute(PICTURE_REQUESTS);
+  await pollFor('pictures whose requests failed draw by themselves', PANE_TIMEOUT_MS, () => arePicturesDrawn(pictures));
+  await page.screenshot({ path: `${shotPrefix}--pictures-recovered.png` });
 }
 
 interface LivePageOptions extends Omit<DisplayPaneOptions, 'sessionId'> {
@@ -484,15 +544,15 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await sendPhoneCommand('display-link');
   await tapDisplayLink(page, sessionId);
   await phoneView.waitFor({ state: 'visible', timeout: PANE_TIMEOUT_MS });
-  await verifyLivePages({
-    page, displaySelector: PHONE_DISPLAY, projectDirectory, shotPrefix,
-    showFromAgent: async (command) => {
-      await openPhoneTerminal();
-      await sendPhoneCommand(command);
-      await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
-      await page.locator(PHONE_DISPLAY_NAV).click();
-    },
-  });
+  const showFromAgent = async (command: string) => {
+    await openPhoneTerminal();
+    await sendPhoneCommand(command);
+    await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+    await page.locator(PHONE_DISPLAY_NAV).click();
+  };
+  await writePictures(projectDirectory);
+  await verifyPictureRecovery({ page, displaySelector: PHONE_DISPLAY, shotPrefix, showPictures: () => showFromAgent('display-image') });
+  await verifyLivePages({ page, displaySelector: PHONE_DISPLAY, showFromAgent, projectDirectory, shotPrefix });
   await openPhoneTerminal();
   await sendPhoneCommand('doc-surface');
   await pollFor('the agent writes its doc', PANE_TIMEOUT_MS, async () => (fs.existsSync(notesPath) ? true : null));
@@ -539,7 +599,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await page.setViewportSize({ width: 1280, height: 800 });
   await discard.click({ timeout: PANE_TIMEOUT_MS });
   await focusEditor.locator('.doc-markup-paper', { hasText: 'Rewritten by the agent' }).waitFor({ timeout: PANE_TIMEOUT_MS });
-  return 'the link of a closed display opens the Display screen with it, a live page and an app on a local port run there, a rename changes the name on the open Display screen, an open draft is saved and follows the layout from phone to desktop and back, and a draft that cannot be saved stays until it is discarded';
+  return 'the link of a closed display opens the Display screen with it, a live page and an app on a local port run there, pictures whose requests hang or fail say so and draw once requests succeed, a rename changes the name on the open Display screen, an open draft is saved and follows the layout from phone to desktop and back, and a draft that cannot be saved stays until it is discarded';
 }
 
 export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<string> {
@@ -586,5 +646,5 @@ export async function verifyDisplayPane(options: DisplayPaneOptions): Promise<st
   await sendAgentCommand(page, 'display-clear');
   await page.locator(DISPLAY_PANE).waitFor({ state: 'hidden', timeout: PANE_TIMEOUT_MS });
   await verifySwitchKeepsGrid(page, sessionId);
-  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, two diffs, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, a live page typed in and pressed with its frame following its content and an app on a local port running its module script, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
+  return 'malformed tree refused, a composed view of grid, card, badge, progress, row stack, line chart, table and tabs shown from the pane top without focus moving, replaced whole by the next show, closed for good across a reload until its link in the terminal brings it back, a flow drawn as rows of boxes and arrows, compare, callout, code, two diffs, tree and timeline drawn with their tones, marks and nesting and their details hidden until opened, two pictures in a compare served from the asset route at their aspect with their height reserved before load and a missing picture refused, pictures whose requests hang or fail saying so and drawing once requests succeed, a live page typed in and pressed with its frame following its content and an app on a local port running its module script, a surfaced doc shown open in the editor as the one item, saved before the next show replaces it or discarded when the operator says so, saved on close, closed for good from its own close control, and switching between a session with a Display pane and one without claims only the final grid of each arriving session';
 }
