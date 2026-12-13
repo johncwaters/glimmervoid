@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import { clock } from '../../shared/clock.ts';
+import type { DeliveryFailure } from '../../shared/contracts/index.ts';
+import type { WebPushSubscription } from '../../shared/contracts/web-push.ts';
 import { cutToLength } from '../../shared/display-text.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isFinalHttpRefusal } from '../core/http-refusal-core.ts';
@@ -29,11 +31,13 @@ interface PushSendResult {
   ok: boolean;
   error: string | null;
   isFinal?: boolean;
+  isOutdated?: boolean;
 }
 
 interface WebPushOptions {
   storePath: string;
   isDeviceTrusted: (deviceId: string) => boolean;
+  onFailureChanged?: () => void;
   warn?: (message: string) => void;
 }
 
@@ -66,17 +70,46 @@ function postPush(endpoint: string, headers: Record<string, string | number>, bo
   });
 }
 
-function createWebPush({ storePath, isDeviceTrusted, warn = console.warn }: WebPushOptions) {
+function createWebPush({ storePath, isDeviceTrusted, onFailureChanged = () => {}, warn = console.warn }: WebPushOptions) {
   const store = createWebPushStore(storePath, warn);
   const vapidAuthorization = createVapidAuthorizer(clock.nowMs);
+  let lastFailure: (DeliveryFailure & { subscription: StoredPushSubscription }) | null = null;
+
+  function forgetFailureWhere(isSettled: (failed: StoredPushSubscription) => boolean): void {
+    if (!lastFailure || !isSettled(lastFailure.subscription)) return;
+    lastFailure = null;
+    onFailureChanged();
+  }
+
+  function noteOutcome(subscription: StoredPushSubscription, { ok, error, isOutdated }: PushSendResult): void {
+    if (ok) {
+      forgetFailureWhere((failed) => recipientIdOf(failed) === recipientIdOf(subscription));
+      return;
+    }
+    if (isOutdated) return;
+    lastFailure = { subscription, message: error ?? 'The send failed.', failedAt: clock.nowMs() };
+    onFailureChanged();
+  }
+
+  function isStored({ id }: StoredPushSubscription): boolean {
+    return store.subscriptions().some((stored) => stored.id === id);
+  }
 
   function isTrusted({ deviceId }: StoredPushSubscription): boolean {
     return deviceId === null || isDeviceTrusted(deviceId);
   }
 
+  function subscriptionsOf(recipientId: string): StoredPushSubscription[] {
+    return store.subscriptions().filter((stored) => recipientIdOf(stored) === recipientId);
+  }
+
   async function sendTo(subscription: StoredPushSubscription | undefined, notice: WebPushNotice): Promise<PushSendResult> {
     if (!subscription) return { ok: false, error: 'This device is not subscribed.', isFinal: true };
     if (!isTrusted(subscription)) return { ok: false, error: 'This device is not paired.', isFinal: true };
+    return postNotice(subscription, notice);
+  }
+
+  async function postNotice(subscription: StoredPushSubscription, notice: WebPushNotice): Promise<PushSendResult> {
     const pushService = new URL(subscription.endpoint).host;
     let hasEncrypted = false;
     try {
@@ -91,28 +124,54 @@ function createWebPush({ storePath, isDeviceTrusted, warn = console.warn }: WebP
         Urgency: 'high',
       }, body);
       if (statusCode >= 200 && statusCode < 300) return { ok: true, error: null };
-      if (GONE_STATUS_CODES.has(statusCode)) store.remove(subscription.id);
       warn(`[web-push] ${pushService} answered ${statusCode}`);
-      return { ok: false, error: `${pushService} answered ${statusCode}`, isFinal: isFinalHttpRefusal(statusCode) };
+      const wasRemovedMeanwhile = !isStored(subscription);
+      if (GONE_STATUS_CODES.has(statusCode)) {
+        store.remove(subscription.id);
+        return { ok: false, error: `${pushService} says the device is no longer subscribed. Turn push notifications on again on that device.`, isFinal: true, isOutdated: wasRemovedMeanwhile || subscriptionsOf(recipientIdOf(subscription)).length > 0 };
+      }
+      return { ok: false, error: `${pushService} answered ${statusCode}`, isFinal: isFinalHttpRefusal(statusCode), isOutdated: wasRemovedMeanwhile };
     } catch (error) {
       warn(`[web-push] ${pushService} did not take the push: ${errorMessage(error)}`);
-      return { ok: false, error: errorMessage(error), isFinal: !hasEncrypted };
+      return { ok: false, error: errorMessage(error), isFinal: !hasEncrypted, isOutdated: !isStored(subscription) };
     }
   }
 
   async function sendToRecipient(recipientId: string, notice: WebPushNotice): Promise<PushSendResult> {
-    const subscriptions = store.subscriptions().filter((stored) => recipientIdOf(stored) === recipientId);
+    const subscriptions = subscriptionsOf(recipientId);
     const results = await Promise.all(subscriptions.map((subscription) => sendTo(subscription, notice)));
-    return results.find(({ ok }) => ok) ?? results.find(({ isFinal }) => !isFinal) ?? results[0] ?? sendTo(undefined, notice);
+    const outcome = results.find(({ ok }) => ok) ?? results.find(({ isFinal }) => !isFinal) ?? results[0];
+    const [subscription] = subscriptions;
+    if (!outcome || !subscription) return sendTo(undefined, notice);
+    noteOutcome(subscription, outcome);
+    return outcome;
+  }
+
+  async function sendTest(endpoint: string): Promise<PushSendResult> {
+    const subscription = store.subscriptions().find((stored) => stored.endpoint === endpoint);
+    const outcome = await sendTo(subscription, TEST_NOTICE);
+    if (subscription && isTrusted(subscription)) noteOutcome(subscription, outcome);
+    return outcome;
   }
 
   return {
     publicKey: () => vapidPublicKeyOf(store.vapidKey()),
-    subscribe: store.subscribe,
-    unsubscribe: store.unsubscribe,
-    sendTest: (endpoint: string) => sendTo(store.subscriptions().find((stored) => stored.endpoint === endpoint), TEST_NOTICE),
+    subscribe(subscription: WebPushSubscription, deviceId: string | null): void {
+      const isAlreadySubscribed = store.subscriptions().some((stored) => stored.endpoint === subscription.endpoint);
+      store.subscribe(subscription, deviceId);
+      if (!isAlreadySubscribed) forgetFailureWhere((failed) => deviceId !== null && failed.deviceId === deviceId);
+    },
+    unsubscribe(endpoint: string): void {
+      store.unsubscribe(endpoint);
+      forgetFailureWhere((failed) => failed.endpoint === endpoint);
+    },
+    sendTest,
     reachableRecipientIds: () => [...new Set(store.subscriptions().filter(isTrusted).map(recipientIdOf))],
     send: sendToRecipient,
+    lastFailure(): DeliveryFailure | null {
+      if (!lastFailure || !isTrusted(lastFailure.subscription)) return null;
+      return { message: lastFailure.message, failedAt: lastFailure.failedAt };
+    },
   };
 }
 

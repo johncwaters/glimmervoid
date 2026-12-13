@@ -205,6 +205,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     applyConfigReload,
     applySettingsReload,
     telegramDelivery = null,
+    webPush = null,
     agentAccounts = null,
     remoteSetup = null,
     githubAppGrants = NO_GITHUB_APP_GRANTS,
@@ -212,7 +213,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
   } = deps;
 
   function buildSettingsPayload() {
-    return buildSettingsPayloadFrom({ configStore, telegramDelivery: telegramDelivery?.status() ?? null});
+    return buildSettingsPayloadFrom({ configStore, telegramDelivery: telegramDelivery?.status() ?? null, pushFailure: webPush?.lastFailure() ?? null });
   }
 
   function handleGetSettings(msg: ClientMessageOf<'get-settings'>, ws: ControlSocket): void {

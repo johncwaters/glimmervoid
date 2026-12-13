@@ -45,13 +45,14 @@ interface BackendNotificationDependencies {
   broadcastControl: ControlBroadcast;
   recordOutcome?: OutcomeRecorder;
   isDeviceTrusted: (deviceId: string) => boolean;
+  onPushFailureChanged: () => void;
   logger: Pick<Console, 'warn'>;
 }
 
 function createBackendNotifications(dependencies: BackendNotificationDependencies) {
   const {
     config, sessions, controlWss, onControlConnection,
-    dataWss, transferWss, broadcastControl, recordOutcome = () => {}, isDeviceTrusted, logger,
+    dataWss, transferWss, broadcastControl, recordOutcome = () => {}, isDeviceTrusted, onPushFailureChanged, logger,
   } = dependencies;
   let lastTelegramFailure: TelegramDeliveryStatus['lastFailure'] = null;
 
@@ -82,7 +83,7 @@ function createBackendNotifications(dependencies: BackendNotificationDependencie
     recordOutcome,
   });
   const slackTargets = createSlackTargets(() => config.slack?.webhookUrl);
-  const webPush = createWebPush({ storePath: glimmervoidStatePath('web-push.json'), isDeviceTrusted });
+  const webPush = createWebPush({ storePath: glimmervoidStatePath('web-push.json'), isDeviceTrusted, onFailureChanged: onPushFailureChanged });
   const webPushTargets = createWebPushTargets({ webPush, getSessionName: (sessionId) => sessions.get(sessionId)?.name, recordOutcome });
   const phoneAlerts = createPhoneAlerts({
     filePath: glimmervoidStatePath('phone-alerts.json'),

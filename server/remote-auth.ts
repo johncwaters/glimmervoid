@@ -34,6 +34,7 @@ interface RemoteAuthOptions {
   seenStore?: SeenStore | null;
   now?: () => number;
   deviceMaxAgeMs?: number;
+  onPairingsChanged?: () => void;
   log?: (message: string) => void;
 }
 
@@ -84,6 +85,7 @@ function createRemoteAuth({
   seenStore = null,
   now = clock.nowMs,
   deviceMaxAgeMs = DEFAULT_DEVICE_MAX_AGE_MS,
+  onPairingsChanged = () => {},
   log = console.log,
 }: RemoteAuthOptions): RemoteAuth {
   const ownerLogin = remote.ownerLogin;
@@ -91,6 +93,7 @@ function createRemoteAuth({
   let isStopped = false;
   const stopWatch = pairingsStore.watch(() => {
     log('[remote] pairings.json changed - device list reloaded');
+    onPairingsChanged();
   });
 
   function authenticate(req: IncomingMessage): AuthOutcome {

@@ -4,7 +4,7 @@ import { sendControlRequest } from './control-ws.ts';
 import { ensureNotificationPermission } from './notifications.ts';
 import { serviceWorkerUrl } from './offline-page-kind-core.ts';
 import { createSyncedSignal } from './ui/store-signal.ts';
-import { isPushEnabled } from './ui-prefs.ts';
+import { getPushEndpoint, isPushEnabled, setPushEndpoint } from './ui-prefs.ts';
 
 type PushState = { kind: 'off' | 'connecting' } | { kind: 'on'; endpoint: string } | { kind: 'failed'; reason: string };
 
@@ -54,6 +54,11 @@ async function subscribeWithKey(pushManager: PushManager, applicationServerKey: 
   });
 }
 
+async function retireEndpoint(endpoint: string | null): Promise<void> {
+  if (endpoint === null) return;
+  await acceptedPushReply(sendControlRequest('push-unsubscribe', { endpoint }));
+}
+
 async function connectPush(permission: NotificationPermission): Promise<PushState> {
   if (permission === 'denied') return { kind: 'failed', reason: BLOCKED_TEXT };
   if (permission !== 'granted') return { kind: 'failed', reason: NOT_ALLOWED_TEXT };
@@ -63,15 +68,19 @@ async function connectPush(permission: NotificationPermission): Promise<PushStat
   const { endpoint, keys } = (await subscribeWithKey(pushManager, publicKey)).toJSON();
   if (!endpoint) throw new Error('The browser gave no push address.');
   await acceptedPushReply(sendControlRequest('push-subscribe', { subscription: { endpoint, p256dh: keys?.p256dh, auth: keys?.auth, origin: location.origin } }));
+  const previousEndpoint = getPushEndpoint();
+  if (previousEndpoint !== endpoint) await retireEndpoint(previousEndpoint);
+  setPushEndpoint(endpoint);
   return { kind: 'on', endpoint };
 }
 
 async function disconnectPush(): Promise<PushState> {
   const pushManager = await readyPushManager();
   const subscription = await pushManager.getSubscription();
-  if (!subscription) return { kind: 'off' };
-  await subscription.unsubscribe();
-  await acceptedPushReply(sendControlRequest('push-unsubscribe', { endpoint: subscription.endpoint }));
+  const endpoint = subscription?.endpoint ?? getPushEndpoint();
+  await subscription?.unsubscribe();
+  await retireEndpoint(endpoint);
+  setPushEndpoint(null);
   return { kind: 'off' };
 }
 

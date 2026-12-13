@@ -1,5 +1,5 @@
 import { cachedAgentResolvability, isBuiltInAgentId } from '../session/adapters/index.ts';
-import type { CustomAgentDeclaration, CustomAgentSummaryRow, TelegramDeliveryStatus } from '../shared/contracts/index.ts';
+import type { CustomAgentDeclaration, CustomAgentSummaryRow, DeliveryFailure, TelegramDeliveryStatus } from '../shared/contracts/index.ts';
 import type { TeamReviewEnvironment } from '../shared/contracts/team-review-environment.ts';
 import type { TeamReviewSettingsSource } from './github/core/team-review-core.ts';
 import { currentTeamReviewEnvironment } from './github/team-review-environment.ts';
@@ -13,6 +13,7 @@ interface SettingsPayloadOptions {
     config: { customAgents?: CustomAgentDeclaration[]; sessionSandbox?: boolean } & Partial<TeamReviewSettingsSource>;
   };
   telegramDelivery?: TelegramDeliveryStatus | null;
+  pushFailure?: DeliveryFailure | null;
   readTeamReviewEnvironment?: () => TeamReviewEnvironment;
   readAgentModels?: () => AgentModelCatalog;
 }
@@ -32,7 +33,7 @@ function summarizeCustomAgents(declarations: readonly CustomAgentDeclaration[]):
 }
 
 function buildSettingsPayload({
-  configStore, telegramDelivery = null, readTeamReviewEnvironment = currentTeamReviewEnvironment, readAgentModels = currentAgentModelCatalog,
+  configStore, telegramDelivery = null, pushFailure = null, readTeamReviewEnvironment = currentTeamReviewEnvironment, readAgentModels = currentAgentModelCatalog,
 }: SettingsPayloadOptions): Record<string, unknown> {
   return {
     ...configStore.getSettings(),
@@ -41,6 +42,7 @@ function buildSettingsPayload({
     saneYoloAvailable: !!resolvePackageBin('cc-safety-net', 'cc-safety-net'),
     customAgents: summarizeCustomAgents(configStore.config.customAgents ?? []),
     telegramDelivery,
+    pushFailure,
     teamReviewEnvironment: readTeamReviewEnvironment(),
     agentModels: readAgentModels(),
   };

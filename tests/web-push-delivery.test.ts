@@ -8,6 +8,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { createWebPush } from '../server/web-push/web-push.ts';
 import { encryptPushPayload } from '../server/web-push/web-push-encryption.ts';
@@ -29,12 +30,14 @@ function decryptPush(body: Buffer, device: crypto.ECDH, auth: Buffer): string {
 
 async function startPushService(t: { after: (cleanup: () => void) => void }) {
   const received: { headers: IncomingHttpHeaders; body: Buffer }[] = [];
-  const service = { statusCode: 201, received, origin: '' };
+  const service = { statusCode: 201, statusByPath: new Map<string | undefined, number>(), received, origin: '' };
   const server = http.createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     received.push({ headers: request.headers, body: Buffer.concat(chunks) });
-    response.writeHead(service.statusCode).end();
+    const pinnedStatus = service.statusByPath.get(request.url);
+    if (pinnedStatus !== undefined) await delay(LATE_ANSWER_MS);
+    response.writeHead(pinnedStatus ?? service.statusCode).end();
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   t.after(() => server.close());
@@ -42,6 +45,7 @@ async function startPushService(t: { after: (cleanup: () => void) => void }) {
   return service;
 }
 
+const LATE_ANSWER_MS = 50;
 const NOTICE = { title: 'fix-login', body: 'Needs your answer', tag: 'glimmervoid-session-s1', hash: '#session/s1' };
 
 test('the payload encryption reproduces the RFC 8291 example', () => {
@@ -108,6 +112,7 @@ test('a push reaches the subscribed device and stops once the subscription is go
   await pushToEveryDevice(webPush);
   assert.equal(pushService.received.length, 2);
   assert.deepEqual(webPush.reachableRecipientIds(), []);
+  assert.match(webPush.lastFailure()?.message ?? '', /no longer subscribed/);
 
   pushService.statusCode = 201;
   webPush.subscribe(subscriptionAt('/two'), 'phone-2');
@@ -118,4 +123,18 @@ test('a push reaches the subscribed device and stops once the subscription is go
   trustedDeviceIds.add('phone-2');
   await pushToEveryDevice(webPush);
   assert.equal(pushService.received.length, 3);
+  assert.ok(webPush.lastFailure(), 'another device getting its push does not hide the failure');
+  webPush.subscribe(subscriptionAt('/three'), 'phone-1');
+  assert.equal(webPush.lastFailure(), null);
+
+  pushService.statusByPath.set('/one', 410);
+  webPush.subscribe(subscriptionAt('/one'), 'phone-1');
+  assert.equal((await webPush.send('phone-1', NOTICE)).ok, true);
+  assert.equal(webPush.lastFailure(), null, 'a device that got the push on its new address is not named as failed');
+
+  pushService.statusByPath.set('/three', 503);
+  const sendDuringUnsubscribe = webPush.send('phone-1', NOTICE);
+  webPush.unsubscribe(subscriptionAt('/three').endpoint);
+  await sendDuringUnsubscribe;
+  assert.equal(webPush.lastFailure(), null, 'a device that turned push off mid send is not named as failed');
 });

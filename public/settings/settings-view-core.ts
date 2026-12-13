@@ -1,4 +1,4 @@
-import { CustomAgentSummaryRow, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
+import { CustomAgentSummaryRow, DeliveryFailure, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { WorkflowsSettings } from '#shared/contracts/workflows.ts';
 import type { WorkflowRule } from '#shared/contracts/workflows.ts';
@@ -964,6 +964,13 @@ export function workflowRuleStatusOf(
   const feedback = Object.hasOwn(state.feedbackById, ruleId) ? state.feedbackById[ruleId] : undefined;
   if (feedback) return { isPending: false, tone: feedback.tone, text: feedback.text };
   return { isPending: false, tone: null, text: '' };
+}
+
+export function pushFailureLineOf(pushFailure: unknown, formatTimestamp: (failedAt: number) => string): string | null {
+  const parsedFailure = DeliveryFailure.safeParse(pushFailure);
+  if (!parsedFailure.success) return null;
+  const { failedAt, message } = parsedFailure.data;
+  return `The last push to one of your devices failed at ${formatTimestamp(failedAt)}: ${message}`;
 }
 
 export function telegramDeliveryLinesOf(

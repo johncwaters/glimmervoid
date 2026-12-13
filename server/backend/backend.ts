@@ -180,6 +180,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     localPort: port,
     remoteConfig: config.remote,
     env: process.env,
+    onPairingsChanged: () => broadcastSettings?.(),
   });
   const {
     remote,
@@ -437,6 +438,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     broadcastControl,
     recordOutcome,
     isDeviceTrusted: remoteAuth.isDeviceTrusted,
+    onPushFailureChanged: () => broadcastSettings?.(),
     logger: console,
   });
   const {
@@ -1070,7 +1072,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   httpServer.once('listening', startPostTurnLeftoverCleanup);
   httpServer.once('listening', updateHomeLockPortOnListen);
 
-  broadcastSettings = () => broadcastControl?.({ type: 'settings-updated', settings: buildSettingsPayload({ configStore, telegramDelivery: notifications.telegramDelivery.status() }) });
+  broadcastSettings = () => broadcastControl?.({ type: 'settings-updated', settings: buildSettingsPayload({ configStore, telegramDelivery: notifications.telegramDelivery.status(), pushFailure: notifications.webPush.lastFailure() }) });
   const agentModelCatalog = startLiveSettingsSources({ onChange: () => broadcastSettings?.(), log: console });
   const stopFollowingTeamReviewEnvironment = onTeamReviewEnvironmentChanged(() => broadcastSettings?.());
   const stopConfigFileWatch = configStore.watchForChanges((newConfig) => {

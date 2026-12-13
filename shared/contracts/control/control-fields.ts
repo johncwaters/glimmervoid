@@ -90,9 +90,11 @@ export const AgentLoginStatus = z.object({
 }).strict();
 export type AgentLoginStatus = z.infer<typeof AgentLoginStatus>;
 export const AgentLoginStatuses = z.array(AgentLoginStatus);
+export const DeliveryFailure = z.object({ message: z.string(), failedAt: timestamp });
+export type DeliveryFailure = z.infer<typeof DeliveryFailure>;
 export const TelegramDeliveryStatus = z.object({
   setupWarning: nullableString,
-  lastFailure: z.object({ message: z.string(), failedAt: timestamp }).nullable(),
+  lastFailure: DeliveryFailure.nullable(),
 });
 export type TelegramDeliveryStatus = z.infer<typeof TelegramDeliveryStatus>;
 

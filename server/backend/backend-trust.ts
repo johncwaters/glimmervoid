@@ -9,6 +9,7 @@ interface BackendTrustDependencies {
   localPort: number;
   remoteConfig: unknown;
   env: NodeJS.ProcessEnv;
+  onPairingsChanged: () => void;
 }
 
 interface BackendTrust {
@@ -46,6 +47,7 @@ function createBackendTrust(dependencies: BackendTrustDependencies): BackendTrus
     remoteListenerPort,
     pairingsStore: createPairingsStore({ filePath: defaultPairingsPath() }),
     seenStore: createSeenStore({ filePath: defaultSeenPath() }),
+    onPairingsChanged: dependencies.onPairingsChanged,
   });
 
   function tokenMatches(presented: unknown): boolean {

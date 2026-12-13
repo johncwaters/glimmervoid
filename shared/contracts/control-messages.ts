@@ -24,7 +24,7 @@ export {
   ConnectableAgent,
   AgentLoginStatus,
   AgentLoginStatuses,
-  TelegramDeliveryStatus,
+  DeliveryFailure, TelegramDeliveryStatus,
   SessionCardFields,
   NotifyAlertGroup,
   SessionStatusFields,
