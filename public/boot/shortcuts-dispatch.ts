@@ -2,6 +2,7 @@ import { isRealInputOwningKey } from '../dom-helpers.ts';
 import { focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { jumpToNextReview } from '../github/review-queue-store.ts';
+import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { openAddSessionDialog, requestSessionRemoval, setAddedSessionRevealer, setArmedSessionRowRevealer, spawnQuickSession, undoNewestPendingClose } from '../session-actions.ts';
 import { isModalOpen } from '../session-card/modal.ts';
@@ -61,7 +62,10 @@ function runDashboardShortcut({ action, step }: ResolvedDashboardShortcut) {
       return true;
     case 'next-attention':
       if (isPhoneLayout()) return false;
-      if (!isFocusActive() && getActiveView() === 'prs' && jumpToNextReview()) return true;
+      if (!isFocusActive() && getActiveView() === 'prs' && jumpToNextReview()) {
+        playInterfaceSound('nextSession');
+        return true;
+      }
       focusNextAttention();
       return true;
     case 'rail-step':

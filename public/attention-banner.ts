@@ -359,9 +359,8 @@ function flightTiming(targetRect: DOMRect | null): KeyframeAnimationOptions {
 
 export function pressAttentionBanner(banner: HTMLElement) {
   const motion = motionOf(banner);
-  const hasSessionToOpen = !banner.hasAttribute('data-empty');
-  if (hasSessionToOpen) playInterfaceSound('nextSession');
-  if (!hasSessionToOpen) showAllClearLine(banner, motion);
+  playInterfaceSound('nextSession');
+  if (banner.hasAttribute('data-empty')) showAllClearLine(banner, motion);
   for (const animation of motion.pressAnimations) animation.cancel();
   motion.pressAnimations = [];
   if (!canAnimate(banner)) return;
