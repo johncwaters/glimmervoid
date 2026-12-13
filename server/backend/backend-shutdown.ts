@@ -43,6 +43,8 @@ interface BackendShutdownDependencies {
   starHint?: Stoppable | null;
   traceWiring?: Stoppable | null;
   uploadsWiring?: Stoppable | null;
+  sessionDisplays?: Stoppable | null;
+  previewUpgrades?: Stoppable | null;
   whiteboards?: { stopFollowingLinkedFolders: () => void; close: () => Promise<void> } | null;
   traceChangeBroadcast?: Stoppable | null;
   telegramOutbox: { idle: () => unknown };
@@ -149,6 +151,8 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     }
     const uploadsWiring = dependencies.uploadsWiring;
     if (uploadsWiring) stoppers.add('uploads', () => uploadsWiring.stop());
+    dependencies.sessionDisplays?.stop();
+    dependencies.previewUpgrades?.stop();
     const whiteboards = dependencies.whiteboards;
     if (whiteboards) {
       whiteboards.stopFollowingLinkedFolders();

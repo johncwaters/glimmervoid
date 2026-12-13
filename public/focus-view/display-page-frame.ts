@@ -12,13 +12,19 @@ function displayPageUrlOf(source: DisplayPage['source']): string {
   return source.kind === 'port' ? source.basePath : `${boardPagePath(source)}?${BOARD_PAGE_PANE_QUERY}`;
 }
 
-export function mountDisplayPage(host: HTMLElement, page: DisplayPage): () => void {
+export interface FittedHeight {
+  css: string;
+}
+
+export function mountDisplayPage(host: HTMLElement, page: DisplayPage, lastFittedHeight: FittedHeight): () => void {
   const frame = createSandboxedFrame({ source: { kind: 'url', url: displayPageUrlOf(page.source) }, className: 'display-page-frame', title: page.alt, allowsScripts: true });
-  if (page.height !== undefined) frame.style.height = `${page.height}px`;
+  frame.style.height = page.height === undefined ? lastFittedHeight.css : `${page.height}px`;
   const fitToContent = (event: MessageEvent<unknown>): void => {
     if (event.source !== frame.contentWindow) return;
     const report = BoardPageContentHeight.safeParse(event.data);
-    if (report.success) frame.style.height = `${Math.min(Math.max(report.data.contentHeight, FITTED_HEIGHT_MIN_PX), FITTED_HEIGHT_MAX_PX)}px`;
+    if (!report.success) return;
+    lastFittedHeight.css = `${Math.min(Math.max(report.data.contentHeight, FITTED_HEIGHT_MIN_PX), FITTED_HEIGHT_MAX_PX)}px`;
+    frame.style.height = lastFittedHeight.css;
   };
   if (page.height === undefined) window.addEventListener('message', fitToContent);
   themePageOnLoad(frame, host);

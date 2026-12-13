@@ -1,9 +1,12 @@
+import '../support/disable-telemetry.ts';
+import '../support/git-local-env.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
+import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
+import { createServer } from 'vite';
 import { controlReplyOf } from './boards.ts';
 import { CARD_REGISTRY_URL, readGrid } from './probe.ts';
 import { pollFor } from './review-changes.ts';
@@ -13,6 +16,7 @@ const PANE_TIMEOUT_MS = 5000;
 const REFUSAL_SETTLE_MS = 800;
 const DISPLAY_PANE = '#focus-pane-display';
 const TERMINAL_INPUT = '#focus-pane-terminal textarea';
+const EDITED_PAGE = '<!doctype html><div style="height:300px"><p id="draft"></p></div><script type="module" src="./edited.js"></script>';
 const LINE_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
 
 interface DisplayPaneOptions {
@@ -159,22 +163,82 @@ interface LivePageOptions extends Omit<DisplayPaneOptions, 'sessionId'> {
   showFromAgent: (command: string) => Promise<void>;
 }
 
-async function verifyRunningApp({ page, displaySelector, showFromAgent, shotPrefix }: LivePageOptions): Promise<void> {
-  const app = http.createServer((request, response) => {
-    const isScript = request.url?.endsWith('/assets/app.js');
-    response.setHeader('content-type', isScript ? 'text/javascript' : 'text/html');
-    response.end(isScript ? "document.body.textContent = 'app running';" : '<!doctype html><body><script type="module" crossorigin src="./assets/app.js"></script>');
+async function freePort(): Promise<number> {
+  const listener = net.createServer();
+  await new Promise<void>((resolve) => { listener.listen(0, '127.0.0.1', resolve); });
+  const { port } = listener.address() as AddressInfo;
+  await new Promise((resolve) => { listener.close(resolve); });
+  return port;
+}
+
+async function verifyRunningApp({ page, displaySelector, showFromAgent, projectDirectory, shotPrefix }: LivePageOptions): Promise<void> {
+  const appDirectory = path.join(projectDirectory, 'display-app');
+  const labelPath = path.join(appDirectory, 'label.js');
+  fs.mkdirSync(appDirectory, { recursive: true });
+  fs.writeFileSync(path.join(appDirectory, 'index.html'), '<!doctype html><body><input aria-label="Draft"><p id="label"></p><script type="module" src="./main.js"></script>');
+  fs.writeFileSync(path.join(appDirectory, 'main.js'), "import { label } from './label.js';\nconst show = (text) => { document.getElementById('label').textContent = text; };\nshow(label);\nimport.meta.hot.accept('./label.js', (updated) => show(updated.label));\n");
+  fs.writeFileSync(labelPath, "export const label = 'app running';\n");
+  const port = await freePort();
+  const updateAddresses: string[] = [];
+  page.on('websocket', (socket) => {
+    socket.on('framereceived', ({ payload }) => { if (String(payload).includes('"type":"update"')) updateAddresses.push(socket.url()); });
   });
-  await new Promise<void>((resolve) => { app.listen(0, '127.0.0.1', resolve); });
+  await showFromAgent(`display-port-${port}`);
+  const appFrame = page.locator(`${displaySelector} .display-view[aria-label="Live app"] .display-page-frame`);
+  const basePath = await appFrame.getAttribute('src', { timeout: PANE_TIMEOUT_MS });
+  assert.ok(basePath, 'the shown port has a base path');
+  const app = await createServer({ configFile: false, root: appDirectory, base: basePath, cacheDir: path.join(appDirectory, '.vite'), logLevel: 'error', server: { host: '127.0.0.1', port, strictPort: true } });
+  await app.listen();
   try {
-    await showFromAgent(`display-port-${(app.address() as AddressInfo).port}`);
+    await showFromAgent(`display-port-${port}`);
     const runningApp = page.locator(`${displaySelector} .display-view[aria-label="Live app"]`).frameLocator('.display-page-frame');
     await runningApp.getByText('app running').waitFor({ timeout: PANE_TIMEOUT_MS });
+    await runningApp.getByRole('textbox', { name: 'Draft' }).fill('kept while editing');
+    await pollFor('the app opens its hot reload socket', PANE_TIMEOUT_MS, async () => (app.ws.clients.size > 0 ? true : null));
+    fs.writeFileSync(labelPath, "export const label = 'app edited';\n");
+    await runningApp.getByText('app edited').waitFor({ timeout: PANE_TIMEOUT_MS });
+    assert.equal(await runningApp.getByRole('textbox', { name: 'Draft' }).inputValue(), 'kept while editing', 'a hot update keeps what the operator typed');
+    assert.deepEqual(updateAddresses.map((address) => new URL(address).host), [new URL(page.url()).host], "the update arrives through the dashboard's own address");
     await page.screenshot({ path: `${shotPrefix}--live-app.png` });
+    await showFromAgent('display-page');
+    await appFrame.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
+    await pollFor('the hot reload socket ends with its display', PANE_TIMEOUT_MS, async () => (app.ws.clients.size === 0 ? true : null));
   } finally {
-    app.closeAllConnections();
-    app.close();
+    await app.close();
   }
+}
+
+async function verifySavedPageReloads(page: Page, variants: Locator, pageDirectory: string): Promise<void> {
+  await variants.getByRole('tab', { name: 'Side by side' }).click();
+  const editedPage = variants.frameLocator('.display-page-frame[title="Page being edited"]');
+  const siblingPage = variants.frameLocator('.display-page-frame[title="Page left alone"]');
+  const editedFrame = variants.locator('.display-page-frame[title="Page being edited"]');
+  await editedPage.getByText('first draft').waitFor({ timeout: PANE_TIMEOUT_MS });
+  await siblingPage.getByRole('textbox', { name: 'Note' }).fill('typed in the sibling');
+  const fittedHeight = await pollFor('the edited page is fitted', PANE_TIMEOUT_MS, async () => {
+    const height = (await editedFrame.boundingBox())?.height ?? 0;
+    return height >= 300 ? height : null;
+  });
+  const watchedHeights = page.evaluate((frameSelector) => new Promise<number[]>((resolve) => {
+    const heights: number[] = [];
+    const startedAt = performance.now();
+    const sample = (): void => {
+      heights.push(...[...document.querySelectorAll(frameSelector)].map((frame) => frame.getBoundingClientRect().height).filter((height) => height > 0));
+      if (performance.now() - startedAt > 2500) {
+        resolve([...new Set(heights)]);
+        return;
+      }
+      requestAnimationFrame(sample);
+    };
+    sample();
+  }), '.display-page-frame[title="Page being edited"]');
+  fs.writeFileSync(path.join(pageDirectory, 'edited.js'), "document.getElementById('draft').textContent = 'second draft';");
+  await editedPage.getByText('second draft').waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.deepEqual(await watchedHeights, [fittedHeight], 'the saved page reloads without its frame changing height');
+  fs.writeFileSync(path.join(pageDirectory, 'edited.html'), EDITED_PAGE.replace('</p>', '</p><b>saved markup</b>'));
+  await editedPage.getByText('saved markup').waitFor({ timeout: PANE_TIMEOUT_MS });
+  assert.equal(await siblingPage.getByRole('textbox', { name: 'Note' }).inputValue(), 'typed in the sibling', 'the page beside it is left alone');
+  assert.equal(await variants.getByRole('tab', { name: 'Side by side' }).getAttribute('aria-selected'), 'true', 'the chosen tab stays chosen');
 }
 
 async function verifyLivePages(options: LivePageOptions): Promise<void> {
@@ -202,6 +266,9 @@ async function verifyLivePages(options: LivePageOptions): Promise<void> {
   await page.waitForTimeout(REFUSAL_SETTLE_MS);
   assert.equal(await view.count(), 1, 'a page naming both a path and a port is refused and the shown view stays');
   fs.writeFileSync(path.join(pageDirectory, 'full.html'), '<!doctype html><style>body{min-height:100vh;padding:24px}button{transition:background .05s}button.on{background:red}</style><button onclick="this.classList.toggle(\'on\')">Toggle</button>');
+  fs.writeFileSync(path.join(pageDirectory, 'edited.html'), EDITED_PAGE);
+  fs.writeFileSync(path.join(pageDirectory, 'edited.js'), "document.getElementById('draft').textContent = 'first draft';");
+  fs.writeFileSync(path.join(pageDirectory, 'sibling.html'), '<!doctype html><input aria-label="Note">');
   await showFromAgent('display-page-tabs');
   const variants = page.locator(`${displaySelector} .display-view[aria-label="Page variants"]`);
   await variants.getByRole('tab', { name: 'Full height' }).click();
@@ -215,6 +282,8 @@ async function verifyLivePages(options: LivePageOptions): Promise<void> {
     await page.waitForTimeout(150);
   }
   assert.equal((await fullHeightFrame.boundingBox())?.height, heightBeforeTransitions, 'a page as tall as its viewport does not grow with every transition');
+  await verifySavedPageReloads(page, variants, pageDirectory);
+  await page.screenshot({ path: `${shotPrefix}--saved-page.png` });
   await verifyRunningApp(options);
 }
 

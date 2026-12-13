@@ -177,6 +177,12 @@ function bundleIdOf(pageHash: string, members: readonly BundleMember[]): string 
   return crypto.createHash('sha256').update(JSON.stringify(manifestOf(pageHash, members))).digest('hex');
 }
 
+const REASONS_A_LATER_SAVE_CAN_CLEAR: ReadonlySet<UnloadedReason> = new Set(['missing', 'unreadable', 'not-a-regular-file', 'over-cap']);
+
+function loadableLaterFilePathsOf(pageSourcePath: string, unloaded: readonly UnloadedReference[]): string[] {
+  return unloaded.filter(({ reason }) => REASONS_A_LATER_SAVE_CAN_CLEAR.has(reason)).map(({ from, url }) => path.resolve(path.dirname(pageSourcePath), referencedPackPath(from, url)));
+}
+
 function unloadedNote(unloaded: readonly UnloadedReference[]): string | null {
   if (unloaded.length === 0) return null;
   const listed = unloaded.slice(0, MAX_LISTED_UNLOADED).map((reference) => `${reference.url} in ${reference.from} (${UNLOADED_REASON_TEXT[reference.reason]})`);
@@ -185,5 +191,5 @@ function unloadedNote(unloaded: readonly UnloadedReference[]): string | null {
   return `${fileCount}: ${listed.join(', ')}${unlisted > 0 ? `, and ${unlisted} more` : ''}; put each file in the page folder or below and refer to it by a relative path`;
 }
 
-export { BOARD_PAGE_INLINE_BUDGET_BYTES, bundleIdOf, collectPageBundle, manifestOf, pageWithInlinedMembers, unloadedNote };
+export { BOARD_PAGE_INLINE_BUDGET_BYTES, bundleIdOf, collectPageBundle, loadableLaterFilePathsOf, manifestOf, pageWithInlinedMembers, unloadedNote };
 export type { BundleMember, StoredMember, UnloadedReference };

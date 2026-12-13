@@ -1,7 +1,7 @@
 declare module "ws" {
   import type { EventEmitter } from "node:events";
   import type { AddressInfo } from "node:net";
-  import type { IncomingMessage, Server as HttpServer } from "node:http";
+  import type { ClientRequest, IncomingMessage, Server as HttpServer } from "node:http";
   import type { Duplex } from "node:stream";
 
   type WebSocketError = Error & { code?: string };
@@ -24,6 +24,7 @@ declare module "ws" {
     on(event: "error", listener: (error: WebSocketError) => void): this;
     on(event: "message", listener: (data: Buffer, isBinary: boolean) => void): this;
     on(event: "pong", listener: (data: Buffer) => void): this;
+    on(event: "unexpected-response", listener: (request: ClientRequest, response: IncomingMessage) => void): this;
 
     on(event: string, listener: (...args: unknown[]) => void): this;
   }
@@ -48,6 +49,7 @@ declare module "ws" {
       callback: (client: WebSocket, request: IncomingMessage) => void,
     ): void;
     on(event: "connection", listener: (socket: WebSocket, request: IncomingMessage) => void): this;
+    on(event: "headers", listener: (headers: string[], request: IncomingMessage) => void): this;
     on(event: "listening", listener: () => void): this;
     on(event: "error", listener: (error: WebSocketError) => void): this;
   }

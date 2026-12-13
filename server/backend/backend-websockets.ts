@@ -52,6 +52,7 @@ interface BackendWebSocketDependencies {
   listenerPortsFor: (socket: { localPort?: number | null } | null) => number[];
   tokenMatches: (token: string | null) => boolean;
   hasOtherUpgradeListener?: boolean;
+  tryPreviewUpgrade?: (request: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
   getSession: (id: string) => Session | null;
   recordOutcome?: OutcomeRecorder;
   logger: Pick<Console, 'warn'>;
@@ -131,6 +132,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     listenerPortsFor,
     tokenMatches,
     hasOtherUpgradeListener = false,
+    tryPreviewUpgrade = () => false,
     getSession,
     recordOutcome = () => {},
     logger,
@@ -463,6 +465,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     const route = classifyUpgradePath(request.url);
     const trust = classifyRequestOrigin({ localPort: socket.localPort, remoteListenerPort: remoteListenerPort() });
     if (route === 'unknown') {
+      if (decideHostAllowed(request.headers.host, allowedHosts) && tryPreviewUpgrade(request, socket, head)) return;
       if (trust === 'remote' || !hasOtherUpgradeListener) socket.destroy();
       return;
     }
