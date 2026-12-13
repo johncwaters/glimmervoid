@@ -4,7 +4,7 @@
 # assets
 
 ## Purpose
-Repo-level static assets for documentation, served as Vite's `publicDir`. The only third-party media in this folder is the bundled CommitMono font, which ships with its SIL OFL licence beside it, plus `octicons-LICENSE.txt`, the MIT licence for the Octicons paths copied into `public/github/pr-status-icon.ts`. The tape deck sounds in `public/interface-sound/` are cut from Freesound recordings 423870 by albertomarun (keys), 403247 by Nekkowe (switches, next session) and 376059 by stecman (door), all CC0 with no licence file needed. Built-in alert sounds are synthesized in `public/alert-sound-core.ts`, and operator sounds are served from `<glimmervoid home>/sounds/` by `server/custom-sounds-routes.ts`.
+Repo-level static assets for documentation, served as Vite's `publicDir`. The only third-party media in this folder is the bundled CommitMono font, which ships with its SIL OFL licence beside it, plus `octicons-LICENSE.txt`, the MIT licence for the Octicons paths copied into `public/github/pr-status-icon.ts`. The tape deck sounds in `public/interface-sound/` are cut from Freesound recordings 423870 and 423874 by albertomarun (keys, next session), 403247 by Nekkowe (switches) and 450524 and 450525 by kyles (door), all CC0 with no licence file needed. Built-in alert sounds are synthesized in `public/alert-sound-core.ts`, and operator sounds are served from `<glimmervoid home>/sounds/` by `server/custom-sounds-routes.ts`.
 
 ## Subdirectories
 
