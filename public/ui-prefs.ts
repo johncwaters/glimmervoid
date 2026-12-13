@@ -261,3 +261,7 @@ export const pruneTerminalDrafts = (liveSessionIds: ReadonlySet<string>): void =
 const STAR_REQUEST_CLAIM_KEY = claimKey('star-hint', 'card');
 export const isStarRequestClaimed = (now: number) => isNotificationClaimed(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
 export const claimStarRequest = (now: number) => claimNotification(localStorageBackend, STAR_REQUEST_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
+
+const PUSH_TIP_CLAIM_KEY = claimKey('push-tip', 'phone');
+export const isPushTipClaimed = (now: number) => isNotificationClaimed(localStorageBackend, PUSH_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
+export const claimPushTip = (now: number) => claimNotification(localStorageBackend, PUSH_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);

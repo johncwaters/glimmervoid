@@ -13,10 +13,21 @@ const NOT_ALLOWED_TEXT = 'This browser has not allowed notifications. Turn this 
 
 export const pushState = createSyncedSignal<PushState>({ kind: 'off' });
 let pendingChange: Promise<void> = Promise.resolve();
+let notifyPushChoice = () => {};
+
+function isPushSupported(): boolean {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+export function canOfferPush(): boolean {
+  if (!window.isSecureContext || isPushEnabled()) return false;
+  if (isPushSupported()) return Notification.permission !== 'denied';
+  return 'standalone' in navigator;
+}
 
 export function pushSupportHint(): string | null {
   if (!window.isSecureContext) return 'Push notifications need HTTPS, and this page is plain HTTP. Open the dashboard at its HTTPS address, or use Telegram.';
-  if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) return null;
+  if (isPushSupported()) return null;
   if ('standalone' in navigator) return 'On an iPhone or iPad, open the Share menu, choose Add to Home Screen, then open Glimmervoid from its new icon and turn this on there.';
   return 'This browser does not support push notifications.';
 }
@@ -76,7 +87,12 @@ function queueConnect(permission: Promise<NotificationPermission>): void {
   queuePushChange(async () => connectPush(await permission), (reason) => ({ kind: 'failed', reason: `Could not turn on push notifications: ${reason}` }));
 }
 
+export function onPushChoice(listener: () => void): void {
+  notifyPushChoice = listener;
+}
+
 export function changePushEnabled(isEnabled: boolean): void {
+  notifyPushChoice();
   if (pushSupportHint() !== null) return;
   if (isEnabled) {
     queueConnect(ensureNotificationPermission());

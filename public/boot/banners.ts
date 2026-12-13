@@ -1,18 +1,20 @@
-import type { ServerMessageOf } from '#shared/contracts/control-messages.ts';
+import type { NoticeId, ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { clock } from '#shared/clock.ts';
 import { trackedReportNoticeText } from '#shared/post-turn-leftovers.ts';
 import { REPO_SLUG } from '#shared/repo.ts';
 import { reportDashboardTelemetry } from '../control-ws.ts';
 import { el } from '../dom-helpers.ts';
 import { openExternalUrl } from '../external-link.ts';
+import { isPhoneLayout } from '../form-factor.ts';
 import { button } from '../ui/button.ts';
 import { createNotice, noticeStack } from '../ui/notice.ts';
-import type { Notice } from '../ui/notice.ts';
 import { UPDATES_ACTIONS_SETTING_ID, UPDATES_SECTION_ID } from '../feature-surfaces-core.ts';
 import { createSettingsLink } from '../settings-link.ts';
 import { shouldShowTelemetryNotice } from '../telemetry-notice-core.ts';
-import { claimStarRequest, getDismissedUpdate, isStarRequestClaimed, isTelemetryNoticeDismissed, setDismissedUpdate, setTelemetryNoticeDismissed } from '../ui-prefs.ts';
+import { claimPushTip, claimStarRequest, getDismissedUpdate, isPushTipClaimed, isStarRequestClaimed, isTelemetryNoticeDismissed, setDismissedUpdate, setTelemetryNoticeDismissed } from '../ui-prefs.ts';
 import { updateBanner } from '../updates-view-core.ts';
+import { canOfferPush, onPushChoice } from '../web-push.ts';
+import { activateSettingsHash } from './hash-routes.ts';
 import { confirmServerRestart } from '../server-power.ts';
 import { onUpdateApplied } from '../state/collections/update.ts';
 
@@ -40,10 +42,10 @@ const telemetryNotice = createNotice({
   onDismiss: () => setTelemetryNoticeDismissed(true),
 });
 
-let dismissShownTip = () => {};
-const starNotice = createNotice({ id: 'star-notice', isTip: true, dismissLabel: 'Dismiss', onDismiss: () => dismissShownTip() });
+const starTip = createTip('star-notice');
+const pushTip = createTip('push-notice');
 
-noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element, starNotice.element);
+noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element, starTip.notice.element, pushTip.notice.element);
 
 function noticeLink(label: string, href: string, isExternal: boolean) {
   const link = el('a', 'notice-link', label);
@@ -130,7 +132,7 @@ type TipNoticeContent = {
   meta?: string;
   actionLabel: string;
   onAction: () => void;
-  onDismiss: () => void;
+  onDismiss?: () => void;
   claimOnSight: () => boolean;
 };
 
@@ -154,21 +156,28 @@ function watchUntilSeen(element: HTMLElement, onSeen: () => void) {
   return stopWatching;
 }
 
-function showTipNotice(notice: Notice, { text, meta = '', actionLabel, onAction, onDismiss, claimOnSight }: TipNoticeContent) {
+function createTip(id: NoticeId) {
   let stopWatching = () => {};
-  const closeTip = () => {
+  let dismissShownTip = () => {};
+  const close = () => {
     stopWatching();
     notice.hide();
   };
-  const actionButton = button({ variant: 'primary', size: 'small', label: actionLabel, action: 'open-tip', onClick: () => { closeTip(); onAction(); } });
-  dismissShownTip = () => {
-    closeTip();
-    onDismiss();
+  const notice = createNotice({ id, isTip: true, dismissLabel: 'Dismiss', onDismiss: () => dismissShownTip() });
+
+  const show = ({ text, meta = '', actionLabel, onAction, onDismiss = () => {}, claimOnSight }: TipNoticeContent) => {
+    const actionButton = button({ variant: 'primary', size: 'small', label: actionLabel, action: 'open-tip', onClick: () => { close(); onAction(); } });
+    dismissShownTip = () => {
+      close();
+      onDismiss();
+    };
+    notice.show({ text, meta, actions: [actionButton] });
+    stopWatching = watchUntilSeen(notice.element, () => {
+      if (!claimOnSight()) close();
+    });
   };
-  notice.show({ text, meta, actions: [actionButton] });
-  stopWatching = watchUntilSeen(notice.element, () => {
-    if (!claimOnSight()) closeTip();
-  });
+
+  return { notice, show, close };
 }
 
 function reportStarAction(action: 'shown' | 'open' | 'dismiss') {
@@ -176,12 +185,12 @@ function reportStarAction(action: 'shown' | 'open' | 'dismiss') {
 }
 
 function showStarNotice() {
-  if (starNotice.isShown()) return;
+  if (starTip.notice.isShown()) return;
   if (isStarRequestClaimed(clock.nowMs())) {
     reportStarAction('shown');
     return;
   }
-  showTipNotice(starNotice, {
+  starTip.show({
     text: 'Enjoying Glimmervoid? A star on GitHub helps others find it.',
     actionLabel: 'Star on GitHub',
     onAction: () => {
@@ -197,4 +206,18 @@ function showStarNotice() {
   });
 }
 
-export { showPostTurnLeftoversBanner, showStarNotice, syncTelemetryBanner };
+let wasPushTipShown = false;
+
+function showPushNotice() {
+  if (wasPushTipShown || !isPhoneLayout() || !canOfferPush() || isPushTipClaimed(clock.nowMs())) return;
+  wasPushTipShown = true;
+  onPushChoice(pushTip.close);
+  pushTip.show({
+    text: 'This phone can notify you when a session needs you, even with Glimmervoid closed.',
+    actionLabel: 'Set up notifications',
+    onAction: () => { activateSettingsHash(createSettingsLink('browser-notifications', 'push-notifications', 'Push notifications').hash); },
+    claimOnSight: () => claimPushTip(clock.nowMs()),
+  });
+}
+
+export { showPostTurnLeftoversBanner, showPushNotice, showStarNotice, syncTelemetryBanner };
