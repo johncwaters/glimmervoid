@@ -1,8 +1,9 @@
 import type { Terminal } from '@xterm/xterm';
 import type { SessionUi } from './card-registry.ts';
 import { el } from '../dom-helpers.ts';
+import { isPhoneLayout } from '../form-factor.ts';
 import { nextReconnectDelayMs } from '../reconnect-backoff.ts';
-import { HANDSHAKE_DEADLINE_MS, SERVER_UNREACHABLE_DETAIL } from '../connection-supervisor-core.ts';
+import { HANDSHAKE_DEADLINE_MS } from '../connection-supervisor-core.ts';
 import { noteWakeMark } from '../wake-timeline.ts';
 import { createHandshakeRace } from '../handshake-race-core.ts';
 import type { HandshakeRace } from '../handshake-race-core.ts';
@@ -15,11 +16,14 @@ import type { DataFrameState } from './grid-core.ts';
 import { dataAttachPath, readDataFrame, shouldRequestDeepHistory } from './grid-core.ts';
 import { isCardBorrowed, uiState } from '../ui-state-core.ts';
 import { decideTerminalLinkState } from './terminal-link-core.ts';
-import { reportEveryLineToServerLog, reportToServerLog } from '../control-ws.ts';
+import { replaceControlSocket, reportEveryLineToServerLog, reportToServerLog } from '../control-ws.ts';
+import { button } from '../ui/button.ts';
 import { describeDataAttach, FAST_TERMINAL_CLOSE_MS, LOGGED_FAST_CLOSE_COUNTS, SCREEN_RESET } from '#shared/contracts/data-messages.ts';
 import { BRAND_MARK_BRACKETS, BRAND_MARK_VIEWBOX } from '#shared/brand-mark.ts';
+import { clock } from '#shared/clock.ts';
 import { createSvgShape } from '../svg-dom.ts';
-import { isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
+import { onSessionTick } from './session-tick.ts';
+import { CONNECTION_LOST_TEXT, isScrolledAwayFromLatest, refreshJumpToLatest } from './terminal-notices.ts';
 import { cleanupTerminalInput, handleTerminalInputAck, isInputHeldForWakeCheck, resetTerminalInputInFlight, sendQueuedInput } from './terminal-input.ts';
 
 let nextDataSocketId = 0;
@@ -173,16 +177,33 @@ function buildConnectingMark() {
   return mark;
 }
 
-const CONNECTING_LINES = [
-  { className: 'terminal-connecting-label', text: 'Connecting' },
-  { className: 'terminal-connecting-detail', text: SERVER_UNREACHABLE_DETAIL },
-];
+const RECONNECTING_TEXT = 'Reconnecting';
+
+const buildConnectingPart = (className: string, text = '') => el('div', className, text);
+
+function buildConnectionLost(termWrap: HTMLElement) {
+  const connectionLost = buildConnectingPart('terminal-connection-lost');
+  const headline = buildConnectingPart('terminal-connection-lost-headline', CONNECTION_LOST_TEXT);
+  headline.setAttribute('role', 'alert');
+  connectionLost.append(
+    headline,
+    buildConnectingPart('terminal-connection-lost-next-try', RECONNECTING_TEXT),
+    button({ variant: 'secondary', label: 'Reconnect', onClick: () => reconnectNow(termWrap) }),
+  );
+  return connectionLost;
+}
 
 function ensureConnectingOverlay(termWrap: HTMLElement) {
   if (findConnectingOverlay(termWrap)) return;
   const overlay = el('div', 'terminal-connecting');
-  overlay.append(buildConnectingMark(), ...CONNECTING_LINES.map(({ className, text }) => el('span', className, text)));
+  overlay.append(buildConnectingMark(), buildConnectingPart('terminal-connecting-label', 'Connecting'), buildConnectionLost(termWrap));
   termWrap.append(overlay);
+}
+
+function reconnectNow(termWrap: HTMLElement) {
+  replaceControlSocket();
+  reconnectShownTerminals();
+  if (!isPhoneLayout()) termWrap.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus();
 }
 
 const terminalLinkSubscribers = new Set<() => void>();
@@ -245,12 +266,46 @@ function detachDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   ui._resetGridClaim?.();
 }
 
-const pendingRetryTimerBySessionUi = new WeakMap<SessionUi, ReturnType<typeof setTimeout>>();
+interface PendingRetry {
+  timer: ReturnType<typeof setTimeout>;
+  dueAtMs: number;
+}
+
+const pendingRetryBySessionUi = new WeakMap<SessionUi, PendingRetry>();
 
 function cancelPendingRetry(ui: SessionUi) {
-  clearTimeout(pendingRetryTimerBySessionUi.get(ui));
-  pendingRetryTimerBySessionUi.delete(ui);
+  clearTimeout(pendingRetryBySessionUi.get(ui)?.timer);
+  pendingRetryBySessionUi.delete(ui);
+  paintNextTry(ui);
 }
+
+function scheduleRetry(ui: SessionUi, delayMs: number, retry: () => void) {
+  cancelPendingRetry(ui);
+  const timer = setTimeout(() => {
+    cancelPendingRetry(ui);
+    retry();
+  }, delayMs);
+  pendingRetryBySessionUi.set(ui, { timer, dueAtMs: clock.nowMs() + delayMs });
+  paintNextTry(ui);
+}
+
+function nextTryText(ui: SessionUi) {
+  const dueAtMs = pendingRetryBySessionUi.get(ui)?.dueAtMs ?? 0;
+  const secondsUntilNextTry = Math.ceil((dueAtMs - clock.nowMs()) / 1000);
+  if (secondsUntilNextTry <= 0) return RECONNECTING_TEXT;
+  return `${RECONNECTING_TEXT} in ${secondsUntilNextTry} s`;
+}
+
+function paintNextTry(ui: SessionUi) {
+  const nextTry = ui.termWrap.querySelector(':scope > .terminal-connecting .terminal-connection-lost-next-try');
+  if (nextTry) nextTry.textContent = nextTryText(ui);
+}
+
+onSessionTick(() => {
+  for (const ui of sessionUIs.values()) {
+    if (pendingRetryBySessionUi.has(ui)) paintNextTry(ui);
+  }
+});
 
 function detachThenReconnect(sessionId: string, ui: SessionUi, term: Terminal, delayMs: number) {
   detachDataWs(sessionId, ui, term);
@@ -259,14 +314,13 @@ function detachThenReconnect(sessionId: string, ui: SessionUi, term: Terminal, d
     connectDataWs(sessionId, ui, term);
     return;
   }
-  pendingRetryTimerBySessionUi.set(ui, setTimeout(() => {
-    pendingRetryTimerBySessionUi.delete(ui);
+  scheduleRetry(ui, delayMs, () => {
     if (!isStillCurrentAndDetached(sessionId, ui)) return;
     void loadPageToken().catch(() => {}).then(() => {
       if (!isStillCurrentAndDetached(sessionId, ui)) return;
       connectDataWs(sessionId, ui, term);
     });
-  }, delayMs));
+  });
 }
 
 function reconnectIfDeferredAndShown(ui: SessionUi, sessionId: string) {
@@ -436,11 +490,9 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   const raceAgainAfterBackoff = () => {
     const retryDelayMs = nextReconnectDelayMs(ui._dataWsRetryAttempt || 0);
     ui._dataWsRetryAttempt = (ui._dataWsRetryAttempt || 0) + 1;
-    pendingRetryTimerBySessionUi.set(ui, setTimeout(() => {
-      pendingRetryTimerBySessionUi.delete(ui);
-      if (ui.dataWs !== ws) return;
-      raceAnotherAttempt();
-    }, retryDelayMs));
+    scheduleRetry(ui, retryDelayMs, () => {
+      if (ui.dataWs === ws) raceAnotherAttempt();
+    });
   };
   const handshakeTimer = setTimeout(() => {
     if (ws.readyState !== WebSocket.CONNECTING || ui.dataWs !== ws) return;
@@ -583,7 +635,7 @@ function reconnectShownTerminals() {
 
 function closeUntilShown(sessionId: string, ui: SessionUi, term: Terminal) {
   const abandonedSocket = ui.dataWs;
-  if (!abandonedSocket && !pendingRetryTimerBySessionUi.has(ui)) return;
+  if (!abandonedSocket && !pendingRetryBySessionUi.has(ui)) return;
   detachUntilShown(sessionId, ui, term);
   abandonedSocket?.close();
 }

@@ -4,7 +4,6 @@ import type { ActionStatus, ActionStatusTone } from '../action-status.ts';
 import type { SessionUi } from './card-registry.ts';
 import { el, writeClipboardText } from '../dom-helpers.ts';
 import { button } from '../ui/button.ts';
-import { SERVER_UNREACHABLE_DETAIL } from '../connection-supervisor-core.ts';
 
 type TerminalNoticeKind = 'keys' | 'clipboard';
 
@@ -18,6 +17,8 @@ interface TerminalNotices {
 }
 
 const terminalNoticesBySessionUi = new WeakMap<SessionUi, TerminalNotices>();
+
+const CONNECTION_LOST_TEXT = 'Connection lost';
 
 const OK_NOTICE_CLEAR_MS = 5000;
 
@@ -114,7 +115,7 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   clipboardPrompt.append(el('span', 'terminal-clipboard-prompt-text', CLIPBOARD_PROMPT_TEXT), copyButton);
   const noticeStack = el('div', 'terminal-notices');
   const unreachableNotice = createActionStatus('terminal-notice terminal-unreachable-notice');
-  unreachableNotice.show('busy', SERVER_UNREACHABLE_DETAIL);
+  unreachableNotice.show('error', CONNECTION_LOST_TEXT);
   noticeStack.append(clipboardPrompt, status.element, unreachableNotice.element);
 
   const jumpToLatest = el('div', 'terminal-jump-latest');
@@ -132,4 +133,4 @@ function buildTerminalNotices(termWrap: HTMLElement, ui: SessionUi, term: Termin
   terminalNoticesBySessionUi.set(ui, { status, shownKind: null, clearTimerId: null, clipboardPrompt, pendingClipboardText: null, jumpToLatest });
 }
 
-export { buildTerminalNotices, clearTerminalNotice, copyTextToClipboard, decodeOsc52Payload, isScrolledAwayFromLatest, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure, showTerminalNotice };
+export { CONNECTION_LOST_TEXT, buildTerminalNotices, clearTerminalNotice, copyTextToClipboard, decodeOsc52Payload, isScrolledAwayFromLatest, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure, showTerminalNotice };

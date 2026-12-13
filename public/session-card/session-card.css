@@ -364,21 +364,42 @@
   display: none;
 }
 
-.terminal-connecting-detail {
+.terminal-connection-lost {
   position: absolute;
-  top: calc(100% + 8px);
-  width: 36ch;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transform: translateY(calc(100% - 1lh));
   font-family: var(--font-mono);
+  font-size: var(--type-body);
+  white-space: nowrap;
+}
+
+.terminal-connection-lost-headline {
+  font-weight: 700;
+  color: var(--state-failed);
+}
+
+.terminal-connection-lost-next-try {
   font-size: var(--type-meta);
-  line-height: 1.5;
-  text-align: center;
-  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
   color: var(--text-dim);
 }
 
-body:not([data-server-unreachable]) .terminal-connecting-detail,
-.session-card:not([data-link="connecting"]) .terminal-connecting-detail {
+.terminal-connection-lost button {
+  margin-top: 10px;
+  pointer-events: auto;
+}
+
+body:not([data-server-unreachable]) .terminal-connection-lost,
+.session-card:not([data-link="connecting"]) .terminal-connection-lost {
   display: none;
+}
+
+body[data-server-unreachable] .session-card[data-link="connecting"] .terminal-connecting-label {
+  visibility: hidden;
 }
 
 .terminal-notices {

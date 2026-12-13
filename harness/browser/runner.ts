@@ -671,14 +671,15 @@ async function runOffline(viewer: Viewer, sessionId: string, deadlines: Deadline
 }
 
 async function runOutageToldInTerminal(viewer: Viewer): Promise<StepOutcome> {
-  const detail = viewer.page.locator(`${cardSlotSelector(viewer)} .terminal-connecting-detail`);
-  const isDetailShown = await detail.waitFor({ state: 'visible', timeout: OUTAGE_DETAIL_TIMEOUT_MS }).then(() => true, () => false);
-  if (!isDetailShown) return failedOutcome('outage-told-in-terminal', 'the terminal never said the server is not answering');
+  const connectionLost = viewer.page.locator(`${cardSlotSelector(viewer)} .terminal-connection-lost`);
+  const isConnectionLostShown = await connectionLost.waitFor({ state: 'visible', timeout: OUTAGE_DETAIL_TIMEOUT_MS }).then(() => true, () => false);
+  if (!isConnectionLostShown) return failedOutcome('outage-told-in-terminal', 'the terminal never said the connection is lost');
   if (await viewer.page.locator('#header-error-notice').isVisible()) return failedOutcome('outage-told-in-terminal', 'a header notice tells the same outage again');
+  await connectionLost.getByRole('button', { name: 'Reconnect' }).click();
   await viewer.page.locator(`${cardSlotSelector(viewer)} .xterm-helper-textarea`).press('x');
   const heldKeysNotice = viewer.page.locator(`${cardSlotSelector(viewer)} .terminal-unreachable-notice`);
   const isHeldKeysNoticeShown = await heldKeysNotice.waitFor({ state: 'visible', timeout: OUTAGE_DETAIL_TIMEOUT_MS }).then(() => true, () => false);
-  if (!isHeldKeysNoticeShown) return failedOutcome('outage-told-in-terminal', 'typing during the outage hides what to check');
+  if (!isHeldKeysNoticeShown) return failedOutcome('outage-told-in-terminal', 'typing during the outage hides that the connection is lost');
   return passedOutcome('outage-told-in-terminal', 'the terminal alone tells the outage');
 }
 

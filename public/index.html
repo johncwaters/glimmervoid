@@ -146,6 +146,11 @@
       animation: none;
     }
 
+    body[data-server-unreachable] .terminal-connecting .loading-mark-bracket {
+      animation: none;
+      stroke: var(--text-muted);
+    }
+
     @keyframes loading-mark-scan {
       0%, 30%, 100% { transform: none; stroke: var(--text-head, #efedf6); }
       12% { transform: translate(calc(var(--dx) * 6px), calc(var(--dy) * 6px)); stroke: var(--accent, #b688fe); }
