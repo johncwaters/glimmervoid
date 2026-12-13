@@ -43,9 +43,9 @@ const telemetryNotice = createNotice({
 });
 
 const starTip = createTip('star-notice');
-const pushTip = createTip('push-notice');
+let pushTip: ReturnType<typeof createTip> | null = null;
 
-noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element, starTip.notice.element, pushTip.notice.element);
+noticeStack().append(updateNotice.element, leftoversNotice.element, telemetryNotice.element, starTip.notice.element);
 
 function noticeLink(label: string, href: string, isExternal: boolean) {
   const link = el('a', 'notice-link', label);
@@ -206,11 +206,10 @@ function showStarNotice() {
   });
 }
 
-let wasPushTipShown = false;
-
 function showPushNotice() {
-  if (wasPushTipShown || !isPhoneLayout() || !canOfferPush() || isPushTipClaimed(clock.nowMs())) return;
-  wasPushTipShown = true;
+  if (pushTip || !isPhoneLayout() || !canOfferPush() || isPushTipClaimed(clock.nowMs())) return;
+  pushTip = createTip('push-notice');
+  noticeStack().append(pushTip.notice.element);
   onPushChoice(pushTip.close);
   pushTip.show({
     text: 'This phone can notify you when a session needs you, even with Glimmervoid closed.',
