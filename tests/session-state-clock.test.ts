@@ -39,7 +39,7 @@ test('the dashboard clock of a starting session runs on through its first workin
         });
       }
     },
-    completionDefer: { noteStateChange: () => {}, recheck: () => {} },
+    phoneAlerts: { recheck: () => {} },
     notificationManager: { acknowledge: () => {}, trigger: () => {}, noteOperatorActivity: () => {} },
     attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
     logger: { error: () => {}, log: () => {}, warn: () => {} },

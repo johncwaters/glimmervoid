@@ -1,5 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
+import { z } from 'zod';
 
 interface TelegramBody {
   chat_id: string;
@@ -33,6 +34,8 @@ interface SendTelegramResult {
   ok: boolean;
   error: string | null;
   isUnanswered?: boolean;
+  statusCode?: number;
+  retryAfterMs?: number;
 }
 
 const TELEGRAM_API_BASE_URL = 'https://api.telegram.org';
@@ -46,18 +49,23 @@ function isUnansweredError(error: unknown): boolean {
   return error instanceof Error && 'isUnanswered' in error && error.isUnanswered === true;
 }
 
-function telegramRefusalText(statusCode: number, responseText: string): string {
-  const description = telegramErrorDescription(responseText);
-  return description ? `Telegram answered ${statusCode}: ${description}` : `Telegram answered ${statusCode}`;
+function telegramRefusal(statusCode: number, responseText: string): Error & { statusCode: number; retryAfterMs?: number } {
+  const { description, retryAfterSeconds } = telegramRefusalDetails(responseText);
+  const refusal = new Error(description ? `Telegram answered ${statusCode}: ${description}` : `Telegram answered ${statusCode}`);
+  return Object.assign(refusal, { statusCode, retryAfterMs: retryAfterSeconds === undefined ? undefined : retryAfterSeconds * 1000 });
 }
 
-function telegramErrorDescription(responseText: string): string {
+const RefusalBody = z.object({
+  description: z.string().optional().catch(undefined),
+  parameters: z.object({ retry_after: z.number().positive().optional() }).optional().catch(undefined),
+});
+
+function telegramRefusalDetails(responseText: string): { description: string; retryAfterSeconds?: number } {
   try {
-    const parsed: unknown = JSON.parse(responseText);
-    if (typeof parsed !== 'object' || parsed === null || !('description' in parsed)) return '';
-    return typeof parsed.description === 'string' ? parsed.description.slice(0, 200) : '';
+    const { description = '', parameters } = RefusalBody.parse(JSON.parse(responseText));
+    return { description: description.slice(0, 200), retryAfterSeconds: parameters?.retry_after };
   } catch {
-    return '';
+    return { description: '' };
   }
 }
 
@@ -88,7 +96,7 @@ function defaultTransport(url: string, bodyObject: TelegramBody, options?: Teleg
             resolve();
             return;
           }
-          reject(new Error(telegramRefusalText(statusCode, Buffer.concat(responseChunks).toString('utf8'))));
+          reject(telegramRefusal(statusCode, Buffer.concat(responseChunks).toString('utf8')));
         });
       },
     );
@@ -134,8 +142,10 @@ async function sendTelegramMessage({
   } catch (err) {
     const message = err instanceof Error && err.message ? err.message : String(err);
     console.warn(`[${tag}] ${message}`);
-    return { ok: false, error: message, isUnanswered: isUnansweredError(err) };
+    const { statusCode, retryAfterMs } = (err ?? {}) as Partial<ReturnType<typeof telegramRefusal>>;
+    return { ok: false, error: message, isUnanswered: isUnansweredError(err), statusCode, retryAfterMs };
   }
 }
 
 export { sendTelegramMessage };
+export type { SendTelegramResult };

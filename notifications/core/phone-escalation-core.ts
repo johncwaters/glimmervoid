@@ -3,24 +3,37 @@ type PhoneEscalationDecision =
   | { action: 'seen' }
   | { action: 'wait'; delayMs: number };
 
+interface OperatorActivity {
+  activeSinceMs: number;
+  lastMs: number;
+}
+
 interface PhoneEscalationInput {
   pendingSinceMs: number;
-  lastOperatorActivityMs: number | null;
+  operatorActivity: OperatorActivity | null;
   nowMs: number;
   phoneEscalationMs: number;
 }
 
+function continueOperatorActivity(activity: OperatorActivity | null, nowMs: number, phoneEscalationMs: number): OperatorActivity {
+  const hasPaused = activity === null || nowMs - activity.lastMs >= phoneEscalationMs;
+  return { activeSinceMs: hasPaused ? nowMs : activity.activeSinceMs, lastMs: nowMs };
+}
+
 function decidePhoneEscalation({
   pendingSinceMs,
-  lastOperatorActivityMs,
+  operatorActivity,
   nowMs,
   phoneEscalationMs,
 }: PhoneEscalationInput): PhoneEscalationDecision {
-  if (lastOperatorActivityMs === null || lastOperatorActivityMs < pendingSinceMs) return { action: 'escalate' };
-  const operatorIdleMs = nowMs - lastOperatorActivityMs;
+  if (operatorActivity === null || operatorActivity.lastMs < pendingSinceMs) return { action: 'escalate' };
+  const operatorIdleMs = nowMs - operatorActivity.lastMs;
   if (operatorIdleMs >= phoneEscalationMs) return { action: 'escalate' };
-  if (lastOperatorActivityMs >= pendingSinceMs + phoneEscalationMs) return { action: 'seen' };
+  const hasTypedSinceTheWait = operatorActivity.activeSinceMs < pendingSinceMs + phoneEscalationMs;
+  const seenCountsFromMs = hasTypedSinceTheWait ? pendingSinceMs : operatorActivity.activeSinceMs;
+  if (operatorActivity.lastMs >= seenCountsFromMs + phoneEscalationMs) return { action: 'seen' };
   return { action: 'wait', delayMs: phoneEscalationMs - operatorIdleMs };
 }
 
-export { decidePhoneEscalation };
+export { continueOperatorActivity, decidePhoneEscalation };
+export type { OperatorActivity };

@@ -588,7 +588,7 @@ function wireToStore(session: Session, store: ConfigStore): void {
     configStore: store, config: store.config, recordLane: () => {},
     usage: { refreshSessions: () => {}, nudgeSession: () => {} },
     broadcastControl: () => {},
-    completionDefer: { noteStateChange: () => {}, recheck: () => {} },
+    phoneAlerts: { recheck: () => {} },
     notificationManager: { acknowledge: () => {}, trigger: () => {}, noteOperatorActivity: () => {} },
     attachSessionPrLink: () => {}, closeSessionDataClients: () => {},
     logger: { error: () => {}, log: () => {}, warn: () => {} },

@@ -1,25 +1,29 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
-import { createTelegramOutbox } from '../../notifications/telegram-outbox.ts';
 import { clock } from '../../shared/clock.ts';
-import { QueuedWebPush } from '../../shared/contracts/web-push.ts';
-import type { WebPushNotice } from '../../shared/contracts/web-push.ts';
-import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
+import { cutToLength } from '../../shared/display-text.ts';
 import { errorMessage } from '../../shared/text.ts';
+import { isFinalHttpRefusal } from '../core/http-refusal-core.ts';
 import { createVapidAuthorizer, encryptPushPayload, vapidPublicKeyOf } from './web-push-encryption.ts';
 import { createWebPushStore } from './web-push-store.ts';
 import type { StoredPushSubscription } from './web-push-store.ts';
 
 const DECLARATIVE_PUSH_VERSION = 8030;
-const PUSH_LIFETIME_SECONDS = 6 * 60 * 60;
+const PUSH_LIFETIME_SECONDS = 24 * 60 * 60;
 const PUSH_TIMEOUT_MS = 10_000;
 const MAX_TITLE_CHARS = 100;
 const MAX_BODY_CHARS = 300;
 const MAX_TOPIC_CHARS = 32;
 const GONE_STATUS_CODES = new Set([404, 410]);
-const RETRYABLE_REFUSAL_CODES = new Set([408, 425, 429]);
 const TEST_NOTICE: WebPushNotice = { title: 'Glimmervoid', body: 'Test notification. Sessions that need you reach this device.', tag: 'glimmervoid-test', hash: '' };
+
+interface WebPushNotice {
+  title: string;
+  body: string;
+  tag: string;
+  hash: string;
+}
 
 interface PushSendResult {
   ok: boolean;
@@ -29,11 +33,8 @@ interface PushSendResult {
 
 interface WebPushOptions {
   storePath: string;
-  outboxPath: string;
   isDeviceTrusted: (deviceId: string) => boolean;
-  recordOutcome?: OutcomeRecorder;
   warn?: (message: string) => void;
-  retryIntervalMs?: number;
 }
 
 function topicOf(tag: string): string {
@@ -42,11 +43,11 @@ function topicOf(tag: string): string {
 
 function pushPayloadOf({ title, body, tag, hash }: WebPushNotice, origin: string): string {
   const navigate = new URL(`/${hash}`, origin).href;
-  return JSON.stringify({ web_push: DECLARATIVE_PUSH_VERSION, notification: { title: title.slice(0, MAX_TITLE_CHARS), body: body.slice(0, MAX_BODY_CHARS), navigate, tag } });
+  return JSON.stringify({ web_push: DECLARATIVE_PUSH_VERSION, notification: { title: cutToLength(title, MAX_TITLE_CHARS), body: cutToLength(body, MAX_BODY_CHARS), navigate, tag } });
 }
 
-function isFinalRefusal(statusCode: number): boolean {
-  return statusCode >= 400 && statusCode < 500 && !RETRYABLE_REFUSAL_CODES.has(statusCode);
+function recipientIdOf({ deviceId, id }: StoredPushSubscription): string {
+  return deviceId ?? id;
 }
 
 function postPush(endpoint: string, headers: Record<string, string | number>, body: Buffer): Promise<number> {
@@ -65,7 +66,7 @@ function postPush(endpoint: string, headers: Record<string, string | number>, bo
   });
 }
 
-function createWebPush({ storePath, outboxPath, isDeviceTrusted, recordOutcome = () => {}, warn = console.warn, retryIntervalMs }: WebPushOptions) {
+function createWebPush({ storePath, isDeviceTrusted, warn = console.warn }: WebPushOptions) {
   const store = createWebPushStore(storePath, warn);
   const vapidAuthorization = createVapidAuthorizer(clock.nowMs);
 
@@ -92,36 +93,26 @@ function createWebPush({ storePath, outboxPath, isDeviceTrusted, recordOutcome =
       if (statusCode >= 200 && statusCode < 300) return { ok: true, error: null };
       if (GONE_STATUS_CODES.has(statusCode)) store.remove(subscription.id);
       warn(`[web-push] ${pushService} answered ${statusCode}`);
-      return { ok: false, error: `${pushService} answered ${statusCode}`, isFinal: isFinalRefusal(statusCode) };
+      return { ok: false, error: `${pushService} answered ${statusCode}`, isFinal: isFinalHttpRefusal(statusCode) };
     } catch (error) {
       warn(`[web-push] ${pushService} did not take the push: ${errorMessage(error)}`);
       return { ok: false, error: errorMessage(error), isFinal: !hasEncrypted };
     }
   }
 
-  const outbox = createTelegramOutbox({
-    filePath: outboxPath,
-    recordOutcome: (outcome) => recordOutcome(outcome === 'telegramDelivered' ? 'webPushDelivered' : 'webPushFailed'),
-    retryIntervalMs,
-    warn: (message) => warn(message.replace('[telegram-outbox]', '[web-push-outbox]')),
-    send: async ({ text }) => {
-      const { subscriptionId, notice } = QueuedWebPush.parse(JSON.parse(text));
-      const { ok, isFinal } = await sendTo(store.subscriptions().find((stored) => stored.id === subscriptionId), notice);
-      return { ok, isUnanswered: isFinal };
-    },
-  });
+  async function sendToRecipient(recipientId: string, notice: WebPushNotice): Promise<PushSendResult> {
+    const subscriptions = store.subscriptions().filter((stored) => recipientIdOf(stored) === recipientId);
+    const results = await Promise.all(subscriptions.map((subscription) => sendTo(subscription, notice)));
+    return results.find(({ ok }) => ok) ?? results.find(({ isFinal }) => !isFinal) ?? results[0] ?? sendTo(undefined, notice);
+  }
 
   return {
     publicKey: () => vapidPublicKeyOf(store.vapidKey()),
     subscribe: store.subscribe,
     unsubscribe: store.unsubscribe,
     sendTest: (endpoint: string) => sendTo(store.subscriptions().find((stored) => stored.endpoint === endpoint), TEST_NOTICE),
-    hasSubscriber: () => store.subscriptions().some(isTrusted),
-    async deliver(notice: WebPushNotice): Promise<void> {
-      await Promise.all(store.subscriptions().filter(isTrusted).map(({ id }) => outbox.deliver(JSON.stringify({ subscriptionId: id, notice }))));
-    },
-    replay: outbox.replay,
-    idle: outbox.idle,
+    reachableRecipientIds: () => [...new Set(store.subscriptions().filter(isTrusted).map(recipientIdOf))],
+    send: sendToRecipient,
   };
 }
 

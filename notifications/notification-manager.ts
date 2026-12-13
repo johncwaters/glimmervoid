@@ -2,7 +2,7 @@ import { errorMessage } from "../shared/text.ts";
 import { EventEmitter } from 'node:events';
 
 import { NOTIFICATION_STATES as NS, NOTIFICATION_TRANSITIONS } from '../shared/notification-states.ts';
-import { decidePhoneEscalation } from './core/phone-escalation-core.ts';
+import type { PhoneAlerts } from './phone-alerts.ts';
 import { ATTENTION_NOTE_NOTIFY_CATEGORY, QUIET_NOTIFY_CATEGORIES } from '../shared/contracts/session.ts';
 import type { OutcomeRecorder } from '../shared/outcome-names.ts';
 import type { NotificationState } from '../shared/notification-states.ts';
@@ -16,15 +16,10 @@ interface AlertGroup {
   sessionIds: string[];
 }
 
-export interface NotificationContext {
+interface NotificationContext {
   escalationCount: number;
   timestamp: number;
-  phoneEscalation?: boolean;
   group?: NotifyAlertGroup;
-}
-
-interface ChannelDelivery {
-  send?: boolean;
 }
 
 type NotificationChannelFn = (
@@ -32,13 +27,11 @@ type NotificationChannelFn = (
   category: string,
   message: string,
   context: NotificationContext,
-) => ChannelDelivery | undefined;
+) => void;
 
 interface RegisteredChannel {
   name: string;
   fn: NotificationChannelFn;
-  offDashboard: boolean;
-  canEscalate: () => boolean;
 }
 
 interface NotificationEntry {
@@ -47,18 +40,15 @@ interface NotificationEntry {
   message: string | null;
   timer: NodeJS.Timeout | null;
   escalationCount: number;
-  phoneTimer: NodeJS.Timeout | null;
-  hasReachedPhone: boolean;
-  pendingSinceMs: number;
 }
 
 interface NotificationManagerOptions {
   escalationIntervalMs?: number;
   alertGroupWindowMs?: number;
-  phoneEscalationMs?: number;
 }
 
 interface NotificationManagerDependencies extends NotificationManagerOptions {
+  phoneAlerts?: Pick<PhoneAlerts, 'raise' | 'clear' | 'noteOperatorActivity'> | null;
   recordOutcome?: OutcomeRecorder;
   now?: () => number;
 }
@@ -77,16 +67,15 @@ class NotificationManager extends EventEmitter {
   _channels: RegisteredChannel[];
   _escalationIntervalMs: number;
   _alertGroupWindowMs: number;
-  _phoneEscalationMs: number;
+  _phoneAlerts: Pick<PhoneAlerts, 'raise' | 'clear' | 'noteOperatorActivity'> | null;
   _alertGroup: AlertGroup | null;
   _recordOutcome: OutcomeRecorder;
   _now: () => number;
-  _lastOperatorActivityMs: number | null;
 
   constructor({
     escalationIntervalMs = 300000,
     alertGroupWindowMs = 3000,
-    phoneEscalationMs = 300000,
+    phoneAlerts = null,
     recordOutcome = () => {},
     now = () => clock.nowMs(),
   }: NotificationManagerDependencies = {}) {
@@ -95,11 +84,10 @@ class NotificationManager extends EventEmitter {
     this._channels = [];
     this._escalationIntervalMs = escalationIntervalMs;
     this._alertGroupWindowMs = alertGroupWindowMs;
-    this._phoneEscalationMs = phoneEscalationMs;
+    this._phoneAlerts = phoneAlerts;
     this._alertGroup = null;
     this._recordOutcome = recordOutcome;
     this._now = now;
-    this._lastOperatorActivityMs = null;
   }
 
 
@@ -108,12 +96,8 @@ class NotificationManager extends EventEmitter {
     return entry ? entry.state : NS.IDLE;
   }
 
-  registerChannel(
-    name: string,
-    fn: NotificationChannelFn,
-    { offDashboard = false, canEscalate = () => true }: { offDashboard?: boolean; canEscalate?: () => boolean } = {},
-  ): void {
-    this._channels.push({ name, fn, offDashboard, canEscalate });
+  registerChannel(name: string, fn: NotificationChannelFn): void {
+    this._channels.push({ name, fn });
   }
 
   trigger(sessionName: string, category: string, message: string): boolean {
@@ -126,30 +110,24 @@ class NotificationManager extends EventEmitter {
     entry.category = category;
     entry.message = message;
     entry.escalationCount = 0;
-    return this._transition(sessionName, 'trigger');
+    const hasAlerted = this._transition(sessionName, 'trigger');
+    if (hasAlerted && !isQuietCategory(category)) this._phoneAlerts?.raise(sessionName, category, message);
+    return hasAlerted;
   }
 
   acknowledge(sessionName: string): void {
+    this._phoneAlerts?.clear(sessionName);
     const entry = this._entries.get(sessionName);
     if (!entry || entry.state === NS.IDLE) return;
     this._transition(sessionName, 'acknowledge');
   }
 
   noteOperatorActivity(): void {
-    this._lastOperatorActivityMs = this._now();
-  }
-
-  markPhoneReached(sessionName: string): void {
-    const entry = this._entries.get(sessionName);
-    if (!entry) return;
-    this._markPhoneReached(entry);
+    this._phoneAlerts?.noteOperatorActivity();
   }
 
   destroy(): void {
-    for (const [, entry] of this._entries) {
-      this._clearTimer(entry);
-      this._clearPhoneTimer(entry);
-    }
+    for (const [, entry] of this._entries) this._clearTimer(entry);
     this._entries.clear();
     this._alertGroup = null;
     this._channels = [];
@@ -165,9 +143,6 @@ class NotificationManager extends EventEmitter {
         message: null,
         timer: null,
         escalationCount: 0,
-        phoneTimer: null,
-        hasReachedPhone: false,
-        pendingSinceMs: 0,
       });
     }
   }
@@ -205,9 +180,6 @@ class NotificationManager extends EventEmitter {
   _entryHook(sessionName: string, entry: NotificationEntry, state: NotificationState): void {
     switch (state) {
       case NS.PENDING:
-        this._clearPhoneTimer(entry);
-        entry.hasReachedPhone = false;
-        entry.pendingSinceMs = this._now();
         this._transition(sessionName, 'deliver');
         break;
 
@@ -216,8 +188,6 @@ class NotificationManager extends EventEmitter {
         if (entry.category === 'waiting') {
           this._armEscalation(sessionName, entry);
         }
-        if (isQuietCategory(entry.category)) break;
-        this._armPhoneEscalation(sessionName, entry);
         break;
 
       case NS.ESCALATED:
@@ -226,23 +196,13 @@ class NotificationManager extends EventEmitter {
         this._armEscalation(sessionName, entry);
         break;
 
-      case NS.ESCALATED_PHONE:
-        this._deliverViaChannels(sessionName, entry, { phoneEscalation: true }, (channel) => channel.offDashboard);
-        this._markPhoneReached(entry);
-        if (entry.category === 'waiting') {
-          this._armEscalation(sessionName, entry);
-        }
-        break;
-
       case NS.ACKNOWLEDGED:
         this._clearTimer(entry);
-        this._clearPhoneTimer(entry);
         this._transition(sessionName, 'reset');
         break;
 
       case NS.IDLE:
         this._clearTimer(entry);
-        this._clearPhoneTimer(entry);
         this._entries.delete(sessionName);
         break;
     }
@@ -255,42 +215,8 @@ class NotificationManager extends EventEmitter {
     }, this._escalationIntervalMs);
   }
 
-  _armPhoneEscalation(sessionName: string, entry: NotificationEntry, delayMs = this._phoneEscalationMs): void {
-    if (entry.hasReachedPhone) return;
-    if (entry.phoneTimer !== null) return;
-    if (!(this._phoneEscalationMs > 0)) return;
-    if (!this._channels.some((channel) => channel.offDashboard && channel.canEscalate())) return;
-    this._schedulePhoneCheck(sessionName, entry, delayMs);
-  }
-
-  _schedulePhoneCheck(sessionName: string, entry: NotificationEntry, delayMs: number): void {
-    entry.phoneTimer = setTimeout(() => {
-      entry.phoneTimer = null;
-      this._resolvePhoneEscalation(sessionName, entry);
-    }, delayMs);
-    entry.phoneTimer.unref();
-  }
-
-  _resolvePhoneEscalation(sessionName: string, entry: NotificationEntry): void {
-    const decision = decidePhoneEscalation({
-      pendingSinceMs: entry.pendingSinceMs,
-      lastOperatorActivityMs: this._lastOperatorActivityMs,
-      nowMs: this._now(),
-      phoneEscalationMs: this._phoneEscalationMs,
-    });
-    if (decision.action === 'wait') {
-      this._schedulePhoneCheck(sessionName, entry, decision.delayMs);
-      return;
-    }
-    if (decision.action === 'seen') {
-      this._markPhoneReached(entry);
-      return;
-    }
-    this._transition(sessionName, 'phone_escalation');
-  }
-
   _exitHook(_sessionName: string, entry: NotificationEntry, state: NotificationState): void {
-    if (state === NS.DELIVERED || state === NS.ESCALATED || state === NS.ESCALATED_PHONE) {
+    if (state === NS.DELIVERED || state === NS.ESCALATED) {
       this._clearTimer(entry);
     }
   }
@@ -298,11 +224,11 @@ class NotificationManager extends EventEmitter {
 
   _deliverToDashboard(sessionName: string, entry: NotificationEntry): void {
     if (isQuietCategory(entry.category)) {
-      this._deliverViaChannels(sessionName, entry, null, (channel) => !channel.offDashboard);
+      this._deliverViaChannels(sessionName, entry);
       return;
     }
     const group = this._placeInAlertGroup(sessionName);
-    this._deliverViaChannels(sessionName, entry, { group }, (channel) => !channel.offDashboard);
+    this._deliverViaChannels(sessionName, entry, group);
   }
 
   _placeInAlertGroup(sessionName: string): NotifyAlertGroup {
@@ -318,26 +244,17 @@ class NotificationManager extends EventEmitter {
     return { id: currentGroup.id, isStart: false, sessionIds: [...currentGroup.sessionIds] };
   }
 
-  _deliverViaChannels(
-    sessionName: string,
-    entry: NotificationEntry,
-    extraContext: { phoneEscalation?: boolean; group?: NotifyAlertGroup } | null = null,
-    channelFilter: ((channel: RegisteredChannel) => boolean) | null = null,
-  ): void {
+  _deliverViaChannels(sessionName: string, entry: NotificationEntry, group?: NotifyAlertGroup): void {
     const { category, message } = entry;
     if (category === null || message === null) return;
     const context = {
       escalationCount: entry.escalationCount,
       timestamp: clock.nowMs(),
-      ...(extraContext || {}),
+      ...(group ? { group } : {}),
     };
-    const hadReachedPhone = entry.hasReachedPhone;
     for (const channel of this._channels) {
-      if (channelFilter && !channelFilter(channel)) continue;
-      if (channel.offDashboard && hadReachedPhone) continue;
       try {
-        const delivery = channel.fn(sessionName, category, message, context);
-        if (channel.offDashboard && delivery?.send === true) this._markPhoneReached(entry);
+        channel.fn(sessionName, category, message, context);
         this._recordOutcome('notifyDelivered');
       } catch (err) {
         this._recordOutcome('notifyFailed');
@@ -346,24 +263,10 @@ class NotificationManager extends EventEmitter {
     }
   }
 
-
-
   _clearTimer(entry: NotificationEntry): void {
     if (entry.timer !== null) {
       clearTimeout(entry.timer);
       entry.timer = null;
-    }
-  }
-
-  _markPhoneReached(entry: NotificationEntry): void {
-    entry.hasReachedPhone = true;
-    this._clearPhoneTimer(entry);
-  }
-
-  _clearPhoneTimer(entry: NotificationEntry): void {
-    if (entry.phoneTimer != null) {
-      clearTimeout(entry.phoneTimer);
-      entry.phoneTimer = null;
     }
   }
 }

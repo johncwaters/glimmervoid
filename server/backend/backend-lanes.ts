@@ -60,7 +60,7 @@ import { createPackSettings } from '../packs/pack-settings.ts';
 import type { PackVault } from '../packs/pack-settings.ts';
 import { NO_COMMAND_SETTINGS, createPackJobRunner } from '../packs/pack-command.ts';
 import { createPackWorkerRunner, createPackWorkerSpawn, researchWorkerBlocker } from '../packs/pack-worker.ts';
-import { decideTelegramNotification } from '../../notifications/channels/telegram.ts';
+import { telegramTestRefusal } from '../core/telegram-delivery-core.ts';
 import { sendTelegramMessage } from '../telegram-transport.ts';
 import { createPackEngines } from '../packs/pack-engine.ts';
 import { packCommandRef } from '../packs/core/pack-core.ts';
@@ -324,7 +324,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     broadcastControl({ type: 'notify', session: `pack:${packName}`, category: 'packs', message, escalationCount: 0 });
     const botToken = String(configStore.config.telegram?.botToken ?? '');
     const chatId = String(configStore.config.telegram?.chatId ?? '');
-    if (decideTelegramNotification({ botToken, chatId, connectionCount: viewerControlClientCount() }).send) void sendTelegramMessage({ botToken, chatId, text: message, tag: 'packs' });
+    if (viewerControlClientCount() === 0 && telegramTestRefusal({ botToken, chatId }) === null) void sendTelegramMessage({ botToken, chatId, text: message, tag: 'packs' });
   };
   const packEngines = createPackEngines({
     homeDir: glimmervoidHome, packStore, packData, commandSettings: (pack, commandRef) => packSettings.commandSettings(pack, commandRef), runOnce: packJobs.runOnce, runWorker: runPackWorker,

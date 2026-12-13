@@ -46,7 +46,7 @@ interface SessionEventDependencies {
   recordLane: (sessionId: string, lane: string, vendor?: string) => void;
   usage: { refreshSessions: () => void; nudgeSession: (transcriptPath?: string | null) => void };
   broadcastControl: (message: ControlMessageRecord) => void;
-  completionDefer: { noteStateChange: (id: string) => void; recheck: (id: string) => void };
+  phoneAlerts: { recheck: () => void };
   notificationManager: {
     acknowledge: (id: string) => void;
     trigger: (id: string, category: string, message: string) => void;
@@ -281,7 +281,6 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       pendingStatus = null;
       clearCompactionConfirm();
       isAcknowledgeDeferredForCompaction = false;
-      dependencies.completionDefer.noteStateChange(session.id);
       captureSessionEnded(cause);
     });
 
@@ -301,7 +300,6 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
         spawnedAtMs = clock.nowMs();
         dependencies.telemetry?.capture('session_started', { adapter: adapterBucket(session.agentId) });
       }
-      dependencies.completionDefer.noteStateChange(session.id);
       noteStatus({
         transition: { from: pendingStatus?.transition?.from ?? from, to, event },
         stateSince: session.stateSince,
@@ -386,6 +384,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
       if (!isSelfWake) notifyGate.reset();
       if (!isSelfWake) moveGlimmervoidCycle('cycle-start');
       releaseDeferredAcknowledge();
+      if (!isSelfWake) dependencies.notificationManager.acknowledge(session.id);
     });
     session.on('waiting-input-acknowledged', () => dependencies.notificationManager.acknowledge(session.id));
     session.on('operator-input', () => {
@@ -404,7 +403,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     });
     session.on('agents-change', (payload: { activeAgents: number; awaitingBackgroundTasks: boolean }) => {
       persistWasWorking();
-      dependencies.completionDefer.recheck(session.id);
+      dependencies.phoneAlerts.recheck();
       noteStatus({ activeAgents: payload.activeAgents, awaitingBackgroundTasks: payload.awaitingBackgroundTasks });
     });
     session.on('snooze-cause-change', ({ snoozeCause }: { snoozeCause: SnoozeCause | null }) => {

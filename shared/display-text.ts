@@ -89,3 +89,7 @@ export function byteSizeText(byteCount: number, largestUnit: ByteSizeLargestUnit
   if (byteCount < BYTES_PER_GB) return `${(byteCount / BYTES_PER_MB).toFixed(1)} MB`;
   return `${(byteCount / BYTES_PER_GB).toFixed(2)} GB`;
 }
+
+export function cutToLength(text: string, maxLength: number): string {
+  return text.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, '');
+}

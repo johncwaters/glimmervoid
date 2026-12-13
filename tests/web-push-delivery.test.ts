@@ -61,7 +61,11 @@ test('a push reaches the subscribed device and stops once the subscription is go
   const pushService = await startPushService(t);
   const storePath = path.join(stateDir, 'web-push.json');
   const trustedDeviceIds = new Set(['phone-1', 'phone-2']);
-  const openWebPush = () => createWebPush({ storePath, outboxPath: path.join(stateDir, 'outbox.json'), isDeviceTrusted: (deviceId) => trustedDeviceIds.has(deviceId), warn: () => {} });
+  const openWebPush = () => createWebPush({ storePath, isDeviceTrusted: (deviceId) => trustedDeviceIds.has(deviceId), warn: () => {} });
+
+  const pushToEveryDevice = async (webPush: ReturnType<typeof openWebPush>) => {
+    for (const recipientId of webPush.reachableRecipientIds()) await webPush.send(recipientId, NOTICE);
+  };
 
   const device = crypto.createECDH('prime256v1');
   device.generateKeys();
@@ -75,7 +79,7 @@ test('a push reaches the subscribed device and stops once the subscription is go
 
   openWebPush().subscribe(subscriptionAt('/one'), 'phone-1');
   const webPush = openWebPush();
-  await webPush.deliver(NOTICE);
+  await pushToEveryDevice(webPush);
 
   const [push] = pushService.received;
   assert.ok(push);
@@ -100,18 +104,18 @@ test('a push reaches the subscribed device and stops once the subscription is go
   if (process.platform !== 'win32') assert.equal(fs.statSync(storePath).mode & 0o777, 0o600);
 
   pushService.statusCode = 410;
-  await webPush.deliver(NOTICE);
-  await webPush.deliver(NOTICE);
+  await pushToEveryDevice(webPush);
+  await pushToEveryDevice(webPush);
   assert.equal(pushService.received.length, 2);
-  assert.equal(webPush.hasSubscriber(), false);
+  assert.deepEqual(webPush.reachableRecipientIds(), []);
 
   pushService.statusCode = 201;
   webPush.subscribe(subscriptionAt('/two'), 'phone-2');
   trustedDeviceIds.delete('phone-2');
-  assert.equal(webPush.hasSubscriber(), false);
-  await webPush.deliver(NOTICE);
+  assert.deepEqual(webPush.reachableRecipientIds(), []);
+  await pushToEveryDevice(webPush);
   assert.equal(pushService.received.length, 2);
   trustedDeviceIds.add('phone-2');
-  await webPush.deliver(NOTICE);
+  await pushToEveryDevice(webPush);
   assert.equal(pushService.received.length, 3);
 });

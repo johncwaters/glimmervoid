@@ -562,7 +562,7 @@ test('server state kept beside a config outside the Glimmervoid home moves into 
     const isInside = (parent: string, child: string) => child === parent || child.startsWith(`${parent}${path.sep}`);
     const isReadable = (filePath: string) => !filesystem.denyRead.some((denied) => isInside(denied, filePath)) || filesystem.allowRead.some((allowed) => isInside(allowed, filePath));
     const isUnderDeniedFolder = (filePath: string) => filesystem.denyRead.some((denied) => denied !== filePath && isInside(denied, filePath));
-    const lateCreatedFile = glimmervoidStatePath('telegram-outbox.json', stateRoot);
+    const lateCreatedFile = glimmervoidStatePath('phone-alerts.json', stateRoot);
     const renamedOverFile = glimmervoidStatePath('pairings.json', stateRoot);
     const stagedTempFile = `${glimmervoidStatePath('memory.json', stateRoot)}.4242.0123abcd.tmp`;
     const backupFile = path.join(stateRoot, 'glimmervoid.json.bak');

@@ -4,7 +4,7 @@
 # channels
 
 ## Purpose
-Notification delivery adapters consumed by `notification-manager.ts`. Channels are dumb pipes: all grouping, suppression, and escalation logic lives in the NotificationManager, not here.
+Delivery adapters. Dumb pipes: the browser channel serves `notification-manager.ts`, the phone targets serve `phone-alerts.ts`, and all waiting, grouping, retry and suppression lives in those two.
 
 ## Key Files
 
@@ -15,8 +15,7 @@ Notification delivery adapters consumed by `notification-manager.ts`. Channels a
 ## For AI Agents
 
 ### Working In This Directory
-- Keep channels stateless delivery pipes. New suppression/dedup logic goes in `notification-manager.ts`.
-- A new channel should expose the same adapter shape the manager already consumes (see `web-notification.ts`).
+- Keep adapters stateless. A phone target only reports `delivered`, `refused` or `retry`; what happens next is decided in `phone-alerts.ts`.
 
 ### Testing Requirements
 - Channel changes are verified by triggering a notification in `npm run dev`.
@@ -24,7 +23,7 @@ Notification delivery adapters consumed by `notification-manager.ts`. Channels a
 ## Dependencies
 
 ### Internal
-- `notifications/notification-manager.ts` - the only consumer
+- `notifications/notification-manager.ts`, `notifications/phone-alerts.ts` - the consumers
 - `server/backend/backend.ts` - control-WS broadcast used by `web-notification.ts`
 
 <!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->

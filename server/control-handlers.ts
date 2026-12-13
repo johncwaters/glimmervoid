@@ -5,6 +5,7 @@ import type { PackSources } from './packs/pack-sources.ts';
 import type fs from 'node:fs';
 import type { z } from 'zod';
 import type { WebPush } from './web-push/web-push.ts';
+import type { PhoneAlerts } from '../notifications/phone-alerts.ts';
 import type { WebSocket } from 'ws';
 import { ClientMessage, configIssueMessage, type ClientMessageOf, type ServerMessageOf } from '../shared/contracts/index.ts';
 import type { PacksStatus } from '../shared/contracts/control/pack-messages.ts';
@@ -169,6 +170,7 @@ interface ControlHandlerDeps {
   controlReplayLog?: ReplayLog | null;
   telegramDelivery?: TelegramDeliveryControl | null;
   webPush?: WebPush | null;
+  phoneAlerts?: Pick<PhoneAlerts, 'retryRefused'> | null;
   conversationFs?: typeof fs;
   conversationGit?: (args: string[], cwd: string) => Promise<string>;
   conversationProjectsDir?: string;

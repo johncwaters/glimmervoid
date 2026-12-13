@@ -92,6 +92,7 @@ interface BackendControlDependencies {
   remoteSetup: NonNullable<ControlHandlerDeps['remoteSetup']>;
   telegramDelivery: TelegramDeliveryControl;
   webPush: NonNullable<ControlHandlerDeps['webPush']>;
+  phoneAlerts: NonNullable<ControlHandlerDeps['phoneAlerts']>;
   generateProjectId: () => string;
   makeSession: (project: ProjectEntry, config: GlimmervoidConfig) => Session;
   wireSessionEvents: (session: Session) => void;
@@ -163,6 +164,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     controlReplayLog,
     telegramDelivery: dependencies.telegramDelivery,
     webPush: dependencies.webPush,
+    phoneAlerts: dependencies.phoneAlerts,
     generateProjectId: dependencies.generateProjectId,
     makeSession: dependencies.makeSession,
     wireSessionEvents: dependencies.wireSessionEvents,

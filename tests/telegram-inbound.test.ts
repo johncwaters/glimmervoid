@@ -5,7 +5,7 @@ import { Session } from '../session/sessions.ts';
 import { fakePty } from './helpers/fake-pty.ts';
 import { createTelegramInbound } from '../server/telegram-inbound.ts';
 import { sessionTagFor } from '../server/core/telegram-inbound-core.ts';
-import { createTelegramChannel } from '../notifications/channels/telegram.ts';
+import { createTelegramTargets } from '../notifications/channels/telegram.ts';
 
 function replyUpdate(updateId: number, chat: { id: number; type: string }, senderId: number, text: string, repliedTo: string) {
   return { update_id: updateId, message: { chat, from: { id: senderId }, text, reply_to_message: { text: repliedTo } } };
@@ -63,14 +63,13 @@ test('a Telegram reply answers only the question its alert or prompt was sent fo
   const replaced = session.holdConversationPermission(payload, replacedAsk.signal);
   assert.ok(replaced);
   const alerts: string[] = [];
-  const alertFor = createTelegramChannel({
-    getConfig: () => ({ telegram: { botToken: 'token', chatId: '42', acceptReplies: true } }),
-    getConnectionCount: () => 0,
-    getSessionName: () => session.name,
+  const [telegram] = createTelegramTargets({
+    getConfig: () => ({ botToken: 'token', chatId: '42', acceptReplies: true }),
     getHeldAskId: () => session._conversationApproval?.requestId ?? null,
-    taggedOutbox: { deliver: async (text) => { alerts.push(text); } },
-  });
-  alertFor(session.id, 'input', 'fixer is waiting on a question');
+    send: async (text) => { alerts.push(text); return { ok: true, error: null }; },
+    recordOutcome: () => {},
+  })();
+  await telegram?.send([{ sessionId: session.id, category: 'input', message: 'fixer is waiting on a question', raisedAtMs: 0, hasReachedPhone: false, sends: null }]);
   const [replacedAlert] = alerts;
   assert.ok(replacedAlert);
   replacedAsk.abort();

@@ -1,35 +1,33 @@
-import { decideOffDashboardChannel } from './telegram.ts';
-import type { TelegramDecision } from './telegram.ts';
-import type { NotificationContext } from '../notification-manager.ts';
-import type { WebPushNotice } from '../../shared/contracts/web-push.ts';
+import type { WebPush } from '../../server/web-push/web-push.ts';
+import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { sessionHash } from '../../shared/session-link.ts';
+import type { PhoneTarget } from '../phone-alerts.ts';
 
-interface WebPushChannelDeps {
-  hasSubscriber: () => boolean;
-  deliver: (notice: WebPushNotice) => Promise<void>;
-  getConnectionCount: () => number;
-  getActiveAgentCount: (sessionId: string) => number;
+interface WebPushTargetDeps {
+  webPush: Pick<WebPush, 'reachableRecipientIds' | 'send'>;
   getSessionName: (sessionId: string) => string | undefined;
+  recordOutcome: OutcomeRecorder;
 }
 
-function createWebPushChannel({ hasSubscriber, deliver, getConnectionCount, getActiveAgentCount, getSessionName }: WebPushChannelDeps) {
-  return function webPushChannel(sessionId: string, category: string, message: string, context?: Partial<NotificationContext>): TelegramDecision {
-    const decision = decideOffDashboardChannel({
-      isConfigured: hasSubscriber(),
-      connectionCount: getConnectionCount(),
-      phoneEscalation: context?.phoneEscalation === true,
-      category,
-      activeAgents: category === 'complete' ? getActiveAgentCount(sessionId) : 0,
-    });
-    if (!decision.send) return decision;
-    void deliver({
-      title: getSessionName(sessionId) ?? 'Glimmervoid',
-      body: message || 'Session needs attention',
-      tag: `glimmervoid-session-${sessionId}`,
-      hash: sessionHash(sessionId),
-    });
-    return decision;
-  };
+function createWebPushTargets({ webPush, getSessionName, recordOutcome }: WebPushTargetDeps): () => PhoneTarget[] {
+  return () => webPush.reachableRecipientIds().map((recipientId) => ({
+    id: `push:${recipientId}`,
+    rateLimitKey: recipientId,
+    groupWindowMs: 0,
+    nextBatchOf: (alerts) => alerts.slice(0, 1),
+    async send([alert]) {
+      if (!alert) return { kind: 'delivered' };
+      const { ok, isFinal } = await webPush.send(recipientId, {
+        title: getSessionName(alert.sessionId) ?? 'Glimmervoid',
+        body: alert.message,
+        tag: `glimmervoid-session-${alert.sessionId}`,
+        hash: sessionHash(alert.sessionId),
+      });
+      recordOutcome(ok ? 'webPushDelivered' : 'webPushFailed');
+      if (ok) return { kind: 'delivered' };
+      return { kind: isFinal ? 'refused' : 'retry' };
+    },
+  }));
 }
 
-export { createWebPushChannel };
+export { createWebPushTargets };

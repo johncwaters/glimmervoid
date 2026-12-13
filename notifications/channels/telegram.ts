@@ -1,122 +1,63 @@
-import { sendTelegramMessage } from '../../server/telegram-transport.ts';
-import { decideOffDashboardDelivery } from '../../server/core/client-presence.ts';
-import type { NotificationContext } from '../notification-manager.ts';
 import { sessionTagFor, withoutSessionTags } from '../../server/core/telegram-inbound-core.ts';
+import { telegramTestRefusal } from '../../server/core/telegram-delivery-core.ts';
+import type { SendTelegramResult } from '../../server/telegram-transport.ts';
+import type { PhoneAlert } from '../../shared/contracts/phone-alerts.ts';
+import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
+import { cutToLength } from '../../shared/display-text.ts';
+import type { PhoneSendOutcome, PhoneTarget } from '../phone-alerts.ts';
 
-interface TelegramDecision {
-  send: boolean;
-  reason: string;
+const GROUP_WINDOW_MS = 3000;
+const MESSAGE_MAX_CHARS = 4096;
+const MESSAGE_SEPARATOR = '\n';
+const FINAL_REFUSAL_CODES: ReadonlySet<number | undefined> = new Set([400, 401, 403, 404]);
+
+interface TelegramTargetDeps {
+  getConfig: () => { botToken?: string; chatId?: string; acceptReplies?: boolean } | null | undefined;
+  getHeldAskId: (sessionId: string) => string | null;
+  send: (text: string) => Promise<SendTelegramResult>;
+  recordOutcome: OutcomeRecorder;
 }
 
-interface TelegramGateInput {
-  botToken: string | undefined;
-
-  chatId: string | undefined;
-
-  connectionCount: number;
-
-  phoneEscalation?: boolean;
-  category?: string | null;
-  activeAgents?: number;
-}
-
-interface OffDashboardGateInput {
-  isConfigured: boolean;
-  connectionCount: number;
-  phoneEscalation: boolean;
-  category: string | null;
-  activeAgents: number;
-}
-
-function decideOffDashboardChannel({ isConfigured, connectionCount, phoneEscalation, category, activeAgents }: OffDashboardGateInput): TelegramDecision {
-  if (!isConfigured) return { send: false, reason: 'not-configured' };
-  if (category === 'complete' && activeAgents > 0) return { send: false, reason: 'active-agents' };
-  if (phoneEscalation) return { send: true, reason: 'unacknowledged-escalation' };
-  if (!decideOffDashboardDelivery(connectionCount)) return { send: false, reason: 'dashboard-open' };
-  return { send: true, reason: 'no-dashboard-audience' };
-}
-
-function decideTelegramNotification({
-  botToken,
-  chatId,
-  connectionCount,
-  phoneEscalation = false,
-  category = null,
-  activeAgents = 0,
-}: TelegramGateInput): TelegramDecision {
-  return decideOffDashboardChannel({
-    isConfigured: Boolean(botToken?.trim() && chatId?.trim()),
-    connectionCount,
-    phoneEscalation: phoneEscalation === true,
-    category,
-    activeAgents,
+function alertsFittingOneMessage(alerts: readonly PhoneAlert[]): readonly PhoneAlert[] {
+  let messageLength = 0;
+  const firstLeftOut = alerts.findIndex(({ message }, index) => {
+    messageLength += message.length + (index === 0 ? 0 : MESSAGE_SEPARATOR.length);
+    return index > 0 && messageLength > MESSAGE_MAX_CHARS;
   });
+  return firstLeftOut === -1 ? alerts : alerts.slice(0, firstLeftOut);
 }
 
-function formatTelegramText(sessionName: string, message: string): string {
-  return message || `${sessionName} needs attention`;
+function outcomeOf({ ok, isUnanswered, statusCode, retryAfterMs }: SendTelegramResult): PhoneSendOutcome {
+  if (ok || isUnanswered) return { kind: 'delivered' };
+  if (FINAL_REFUSAL_CODES.has(statusCode)) return { kind: 'refused' };
+  return { kind: 'retry', retryAfterMs };
 }
 
-interface TelegramChannelDeps {
-  getConfig: () => { telegram?: { botToken?: string; chatId?: string; acceptReplies?: boolean } | null } | null;
+function createTelegramTargets({ getConfig, getHeldAskId, send, recordOutcome }: TelegramTargetDeps): () => PhoneTarget[] {
+  const isTagged = () => getConfig()?.acceptReplies === true;
 
-  getConnectionCount: () => number;
-  getActiveAgentCount?: (sessionId: string) => number;
-  getSessionName?: (sessionId: string) => string | undefined;
-  getHeldAskId?: (sessionId: string) => string | null;
+  function textOf(alerts: readonly PhoneAlert[]): string {
+    const [firstAlert] = alerts;
+    if (!firstAlert || !isTagged()) return cutToLength(alerts.map(({ message }) => message).join(MESSAGE_SEPARATOR), MESSAGE_MAX_CHARS);
+    const tag = ` ${sessionTagFor(firstAlert.sessionId, getHeldAskId(firstAlert.sessionId))}`;
+    return `${cutToLength(withoutSessionTags(firstAlert.message), MESSAGE_MAX_CHARS - tag.length)}${tag}`;
+  }
 
-  outbox?: { deliver: (text: string) => Promise<void> } | null;
-
-  taggedOutbox?: { deliver: (text: string) => Promise<void> } | null;
-
-  send?: (message: { botToken: string; chatId: string; text: string; tag?: string }) => unknown;
-}
-
-function createTelegramChannel({
-  getConfig,
-  getConnectionCount,
-  getActiveAgentCount = () => 0,
-  getSessionName = () => undefined,
-  getHeldAskId = () => null,
-  outbox = null,
-  taggedOutbox = null,
-  send = sendTelegramMessage,
-}: TelegramChannelDeps): (sessionName: string, category: string, message: string, context?: Partial<NotificationContext>) => TelegramDecision {
-  return function telegramChannel(sessionId, category, message, context) {
-    const config = getConfig() || {};
-    const telegram = config.telegram || {};
-    const botToken = telegram.botToken;
-    const chatId = telegram.chatId;
-    const activeAgents = category === 'complete' ? getActiveAgentCount(sessionId) : 0;
-    const decision = decideTelegramNotification({
-      botToken,
-      chatId,
-      connectionCount: getConnectionCount(),
-      phoneEscalation: context?.phoneEscalation === true,
-      category,
-      activeAgents,
-    });
-    if (!decision.send) return decision;
-    if (!botToken || !chatId) return decision;
-    const alertText = formatTelegramText(getSessionName(sessionId) || sessionId, message);
-    const isTagged = telegram.acceptReplies === true;
-    const text = isTagged ? `${withoutSessionTags(alertText)} ${sessionTagFor(sessionId, getHeldAskId(sessionId))}` : alertText;
-    const target = isTagged ? taggedOutbox ?? outbox : outbox;
-
-    if (target) {
-      void target.deliver(text);
-      return decision;
-    }
-
-    send({
-      botToken,
-      chatId,
-      text,
-      tag: 'channel:telegram',
-    });
-    return decision;
+  const targetFor = (botToken = '', chatId = ''): PhoneTarget => ({
+    id: 'telegram',
+    rateLimitKey: `${botToken} ${chatId}`,
+    groupWindowMs: GROUP_WINDOW_MS,
+    nextBatchOf: (alerts) => (isTagged() ? alerts.slice(0, 1) : alertsFittingOneMessage(alerts)),
+    async send(alerts) {
+      const result = await send(textOf(alerts));
+      recordOutcome(result.ok ? 'telegramDelivered' : 'telegramFailed');
+      return outcomeOf(result);
+    },
+  });
+  return () => {
+    const { botToken, chatId } = getConfig() ?? {};
+    return telegramTestRefusal({ botToken, chatId }) === null ? [targetFor(botToken, chatId)] : [];
   };
 }
 
-export { createTelegramChannel, decideOffDashboardChannel, decideTelegramNotification, formatTelegramText };
-export type { TelegramDecision };
+export { createTelegramTargets };

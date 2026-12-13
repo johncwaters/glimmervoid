@@ -16,7 +16,7 @@ function invalidPushReply(_msg: unknown, requestId: string | null, message: stri
   return { type: 'push-result', requestId, ok: false, error: message };
 }
 
-function createPushHandlers(_context: ControlContext, { webPush = null }: ControlHandlerDeps): ControlHandlerGroup {
+function createPushHandlers(_context: ControlContext, { webPush = null, phoneAlerts = null }: ControlHandlerDeps): ControlHandlerGroup {
   async function answer(msg: PushRequest, ws: ControlSocket, act: (push: WebPush) => PushAnswer | Promise<PushAnswer>): Promise<void> {
     try {
       const { ok, error, publicKey } = webPush ? await act(webPush) : PUSH_OFF;
@@ -30,6 +30,7 @@ function createPushHandlers(_context: ControlContext, { webPush = null }: Contro
     'push-key': (msg, ws) => answer(msg, ws, (push) => ({ ok: true, error: null, publicKey: push.publicKey() })),
     'push-subscribe': (msg, ws) => answer(msg, ws, (push) => {
       push.subscribe(msg.subscription, ws.glimmervoidDeviceId ?? null);
+      phoneAlerts?.retryRefused();
       return { ok: true, error: null };
     }),
     'push-unsubscribe': (msg, ws) => answer(msg, ws, (push) => {

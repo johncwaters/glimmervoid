@@ -19,9 +19,3 @@ export const WebPushStoreFile = z.object({
   subscriptions: z.array(WebPushSubscription.extend({ id: z.string(), deviceId: z.string().nullable(), endpoint: z.url() })),
 });
 export type WebPushStoreFile = z.infer<typeof WebPushStoreFile>;
-
-export const QueuedWebPush = z.object({
-  subscriptionId: z.string(),
-  notice: z.object({ title: z.string(), body: z.string(), tag: z.string(), hash: z.string() }),
-});
-export type WebPushNotice = z.infer<typeof QueuedWebPush>['notice'];
