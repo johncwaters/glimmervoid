@@ -70,6 +70,7 @@
 
   --rail-inset-block: 10px;
   --rail-inset-inline: 8px;
+  --scrollbar-lane: 8px;
 
   --bg:          #0f0d15;
   --bg-card:     #1b1721;
@@ -170,6 +171,8 @@ html[data-layout="phone"] {
     scroll-behavior: auto;
   }
 }
+
+:where(textarea) { padding-right: var(--scrollbar-lane); }
 
 html, body {
   height: 100%;

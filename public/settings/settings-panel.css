@@ -872,7 +872,8 @@
 }
 
 [data-layout="phone"] .settings-view-nav {
-  padding: 0;
+  margin-right: calc(-1 * var(--scrollbar-lane));
+  padding: 0 var(--scrollbar-lane) 0 0;
   overscroll-behavior: contain;
 }
 

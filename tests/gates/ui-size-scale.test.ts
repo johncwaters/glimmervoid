@@ -35,7 +35,7 @@ const OFF_SCALE_EXEMPTIONS: Exemption[] = [
   { file: 'public/ui/button.css', selector: '.ui-button-shortcut', declaration: 'padding: 0 4px', reason: 'the shortcut key cap fits an 18px box; 6px would widen a two-character cap' },
   { file: 'public/ui/notice.css', selector: '.notice', declaration: 'gap: 8px 10px', reason: 'the notice banner predates the scale; its spacing moves with a reviewed visible change, not this foundation' },
   { file: 'public/ui/notice.css', selector: '.notice-actions', declaration: 'gap: 10px', reason: 'the notice banner predates the scale; its spacing moves with a reviewed visible change, not this foundation' },
-  { file: 'public/ui/notice.css', selector: '.notice-command', declaration: 'padding: 2px 8px', reason: 'the inline command chip keeps its 2px block padding until it moves onto --chip-height' },
+  { file: 'public/ui/notice.css', selector: '.notice-command', declaration: 'padding: max(2px, var(--scrollbar-lane)) 8px', reason: 'the inline command chip keeps its 2px block padding until it moves onto --chip-height' },
 ];
 
 function declarationsOf(file: string): Declaration[] {

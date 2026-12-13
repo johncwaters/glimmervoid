@@ -1,4 +1,4 @@
-.more-view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--bg); }
+.more-view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding-right: var(--scrollbar-lane); overflow-y: auto; background: var(--bg); }
 .more-view[hidden] { display: none; }
 .more-rows { display: flex; flex: 1 0 auto; flex-direction: column; }
 .more-row {

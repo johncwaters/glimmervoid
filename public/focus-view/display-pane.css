@@ -36,7 +36,7 @@
 .display-stat-change[data-tone="good"] { color: var(--state-complete); }
 .display-stat-change[data-tone="warn"] { color: var(--state-waiting); }
 .display-stat-change[data-tone="bad"] { color: var(--state-failed); }
-.display-table-scroll { overflow-x: auto; }
+.display-table-scroll { padding-bottom: var(--scrollbar-lane); overflow-x: auto; }
 .display-table { width: 100%; border-collapse: collapse; font-size: var(--type-meta); }
 .display-table th { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
 .display-table td { padding: 3px 6px; border-bottom: 1px solid var(--border-dim); color: var(--text); }

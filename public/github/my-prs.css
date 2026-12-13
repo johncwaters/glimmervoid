@@ -81,7 +81,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px var(--rail-inset-inline) 32px;
+  padding: 6px max(var(--rail-inset-inline), var(--scrollbar-lane)) 32px var(--rail-inset-inline);
 }
 
 
@@ -240,6 +240,7 @@ html:not([data-layout="phone"]) .pr-queue-row:not(.pr-queue-row-compact) { min-h
 .pr-detail-host {
   min-width: 0;
   min-height: 0;
+  padding-right: var(--scrollbar-lane);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

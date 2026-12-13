@@ -31,7 +31,7 @@ ul.plan-list { list-style: disc; }
 .plan-table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
 .plan-code { margin: 0 0 1.2em; padding: 14px; border: 1px solid var(--border-dim); border-radius: var(--radius); background: var(--bg-surface); color: var(--text-head); }
 .plan-code code { white-space: pre; }
-.plan-table-wrap { margin: 0 0 1.2em; }
+.plan-table-wrap { margin: 0 0 1.2em; padding-bottom: var(--scrollbar-lane); }
 .plan-table { width: 100%; border-collapse: collapse; }
 .plan-table th,
 .plan-table td { padding: 7px 9px; border: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
@@ -63,6 +63,7 @@ html[data-layout="phone"] .plan-control { min-height: 40px; }
 
 .plan-gate-body {
   max-height: 40vh;
+  padding: 0 var(--scrollbar-lane) var(--scrollbar-lane) 0;
   overflow: auto;
 }
 

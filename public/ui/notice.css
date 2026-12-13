@@ -54,6 +54,7 @@
 @layer primitive-look {
   .app-main > .notice-stack {
     max-height: 40vh;
+    padding-right: var(--scrollbar-lane);
     overflow-y: auto;
     background: var(--bg);
   }
@@ -111,7 +112,7 @@
     white-space: pre;
     font-family: var(--font-mono);
     font-size: var(--type-meta);
-    padding: 2px 8px;
+    padding: max(2px, var(--scrollbar-lane)) 8px;
     border-radius: var(--radius);
     background: var(--bg-card);
     border: 1px solid var(--border-dim);

@@ -20,7 +20,7 @@
   flex-direction: column;
   gap: 6px;
   min-height: 0;
-  padding: var(--rail-inset-block) var(--rail-inset-inline) 0;
+  padding: var(--rail-inset-block) max(var(--rail-inset-inline), var(--scrollbar-lane)) 0 var(--rail-inset-inline);
   overflow-y: auto;
 }
 .focus-rail-list { display: flex; flex-direction: column; }

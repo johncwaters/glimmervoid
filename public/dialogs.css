@@ -19,6 +19,7 @@
   background: var(--scrim);
   animation: dialogFadeIn 150ms ease;
 
+  padding-inline: var(--scrollbar-lane);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -238,7 +239,7 @@ html[data-layout="phone"] dialog.dialog {
   overscroll-behavior: contain;
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 var(--scrollbar-lane) 0 0;
   border: 0;
 }
 

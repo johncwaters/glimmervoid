@@ -42,7 +42,7 @@ html[data-layout="phone"] .phone-shell[hidden] { display: none; }
 .phone-topbar > .status-indicator,
 .phone-topbar .header-connection { min-width: 0; overflow: hidden; }
 
-.phone-notice-slot { position: absolute; top: 0; left: 0; right: 0; z-index: 6; max-height: 40%; overflow-y: auto; }
+.phone-notice-slot { position: absolute; top: 0; left: 0; right: 0; z-index: 6; max-height: 40%; padding-right: var(--scrollbar-lane); overflow-y: auto; }
 .phone-notice-slot:has(.notice:not([hidden])) { padding-top: env(safe-area-inset-top); background: var(--bg-surface); box-shadow: var(--shadow-lg); }
 html[data-layout="phone"] .notice > * { order: 2; }
 html[data-layout="phone"] .notice[data-tip] > .notice-meta { display: none; }
@@ -206,8 +206,9 @@ html[data-arrow-pad] .phone-key-arrow { display: none; }
 .phone-page-changes .review-reader[data-level="diff"] .review-reader-files { display: none; }
 .phone-page-changes .review-reader-file { min-height: 44px; }
 
-.phone-panel > :not(.settings-view) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.phone-panel > :not(.settings-view) { flex: 1 1 auto; min-height: 0; padding-right: var(--scrollbar-lane); overflow-y: auto; overscroll-behavior: contain; }
 
+.phone-panel > :is(.phone-display-view, .boards-screen, .pack-panel-view) { padding-right: 0; }
 .phone-panel > .phone-display-view { display: flex; flex-direction: column; overflow: hidden; }
 .phone-display-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: max(6px, env(safe-area-inset-top)) 8px 6px 14px; border-bottom: 1px solid var(--border-dim); background: var(--bg-header); }
 .phone-display-session { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--type-meta); text-overflow: ellipsis; white-space: nowrap; }
@@ -232,7 +233,7 @@ html[data-layout="phone"] .pr-view[hidden] { display: none; }
 html[data-layout="phone"] .pr-mode-root { display: block; }
 html[data-layout="phone"] .pr-mode-root[hidden] { display: none; }
 html[data-layout="phone"] .pr-queue { overflow: visible; }
-html[data-layout="phone"] .pr-detail-host { overflow: visible; }
+html[data-layout="phone"] .pr-detail-host { overflow: visible; padding-right: 0; }
 html[data-layout="phone"] .pr-columns { display: flex; flex-direction: column; min-height: 0; }
 html[data-layout="phone"] .pr-queue { padding: 8px 0 16px; }
 html[data-layout="phone"] .pr-queue-pane { border-right: 0; border-bottom: 1px solid var(--border-dim); }

@@ -205,6 +205,7 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  padding-right: var(--scrollbar-lane);
   overflow-y: auto;
   border: 1px solid var(--border-dim);
   border-radius: var(--radius);
@@ -249,7 +250,6 @@ html[data-layout="phone"] .add-session-dialog .dialog-actions {
 ul.add-session-list,
 .add-session-list-options {
   margin: 0;
-  padding: 0;
   list-style: none;
 }
 
@@ -350,6 +350,7 @@ ul.add-session-list,
   height: 3em;
   font-size: var(--type-meta);
   line-height: 1.5;
+  padding-right: var(--scrollbar-lane);
   overflow-y: auto;
 }
 
@@ -361,7 +362,7 @@ ul.add-session-list,
   overflow-y: auto;
   min-width: 0;
   margin: 0 0 10px;
-  padding: 0;
+  padding: 0 var(--scrollbar-lane) 0 0;
   border: 0;
 }
 

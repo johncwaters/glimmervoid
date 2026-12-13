@@ -10,7 +10,7 @@
   align-self: stretch;
   width: 100%;
   margin: 0;
-  padding: 0;
+  padding: 0 var(--scrollbar-lane);
 }
 
 .quiet-void {
