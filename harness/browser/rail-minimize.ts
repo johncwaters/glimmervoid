@@ -49,18 +49,18 @@ async function keepSeededSessionsLocal(page: Page): Promise<void> {
   });
 }
 
-async function seedSessions(page: Page): Promise<void> {
+export async function seedSessions(page: Page): Promise<void> {
   await keepSeededSessionsLocal(page);
   await ingest(page, SEEDED_SESSIONS.flatMap(framesOf));
   await page.locator('#focus-rail .session-row[data-id="mock-df-2"]').waitFor({ state: 'visible' });
 }
 
 async function isCollapsed(page: Page): Promise<boolean> {
-  return page.evaluate(() => document.querySelector('.focus-view')?.hasAttribute('data-rail-collapsed') ?? false);
+  return page.evaluate(() => document.getElementById('app-body')?.hasAttribute('data-rail-collapsed') ?? false);
 }
 
 async function railWidth(page: Page): Promise<number> {
-  return page.evaluate(() => document.getElementById('focus-rail')?.getBoundingClientRect().width ?? 0);
+  return page.evaluate(() => document.querySelector('.rail')?.getBoundingClientRect().width ?? 0);
 }
 
 async function stripRects(page: Page): Promise<string> {
@@ -72,7 +72,7 @@ async function stripRects(page: Page): Promise<string> {
 
 async function flyoutText(page: Page): Promise<string | null> {
   return page.evaluate(() => {
-    const railRight = document.getElementById('focus-rail')?.getBoundingClientRect().right ?? 0;
+    const railRight = document.querySelector('.rail')?.getBoundingClientRect().right ?? 0;
     const shown = [...document.querySelectorAll<HTMLElement>('#focus-rail .session-row-main')].find((rowMain) => getComputedStyle(rowMain).display !== 'none');
     if (!shown) return null;
     const rect = shown.getBoundingClientRect();
@@ -117,10 +117,10 @@ export async function verifyRailMinimize({ page, shotPrefix }: RailMinimizeOptio
     await foldDotfiles(page);
     assert.equal(await rowHeight(page, 'mock-df-1'), 0, 'folding dotfiles hides its rows in the open rail');
 
-    await page.locator('#focus-rail .rail-toggle').click();
+    await page.locator('.rail-toggle').click();
     await page.waitForTimeout(300);
     assert.equal(await isCollapsed(page), true, 'the Session rail button minimizes the rail');
-    assert.equal(await page.locator('#focus-rail .rail-toggle').getAttribute('aria-expanded'), 'false', 'the button reports the rail as collapsed');
+    assert.equal(await page.locator('.rail-toggle').getAttribute('aria-expanded'), 'false', 'the button reports the rail as collapsed');
     assert.ok(await railWidth(page) <= STRIP_MAX_WIDTH_PX, `the strip is at most ${STRIP_MAX_WIDTH_PX}px wide`);
     assert.equal(await page.locator('#focus-rail .attention-banner-status').getAttribute('data-compact-count'), '3', 'the compact tile counts the 3 sessions needing the operator');
     assert.ok(await rowHeight(page, 'mock-df-1') > 0, 'a folded project shows its sessions in the strip');
@@ -167,9 +167,9 @@ export async function verifyRailMinimize({ page, shotPrefix }: RailMinimizeOptio
     assert.equal(await isCollapsed(page), true, 'the rail shortcut minimizes the rail');
 
     await page.reload();
-    await page.locator('#focus-rail .rail-toggle').waitFor({ state: 'visible' });
+    await page.locator('.rail-toggle').waitFor({ state: 'visible' });
     assert.equal(await isCollapsed(page), true, 'the rail stays minimized across a reload');
-    await page.locator('#focus-rail .rail-toggle').click();
+    await page.locator('.rail-toggle').click();
     assert.equal(await isCollapsed(page), false, 'the rail opens again after a reload');
     return { ok: true, detail: 'button and shortcut minimize and restore, strip width, compact count, folds, flyout on hover and focus, Cmd+J while minimized, reload' };
   } catch (error) {

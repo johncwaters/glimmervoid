@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Page, Request, Route } from 'playwright-core';
+import { showView } from './show-view.ts';
 
 const BOOT_TIMEOUT_MS = 30_000;
 const MOUNT_TIMEOUT_MS = 20_000;
@@ -16,7 +17,7 @@ const LAZY_VIEW_MODULE_PATHS = new Set([
   PACKS_MODULE_PATH,
   SETTINGS_MODULE_PATH,
 ]);
-const RAIL_STATUS_KEY_SELECTOR = '#focus-rail details.rail-status-key';
+const RAIL_STATUS_KEY_SELECTOR = '.rail details.rail-status-key';
 
 export interface LazyViewsCheckResult {
   ok: boolean;
@@ -108,9 +109,9 @@ export async function verifyLazyViews(page: Page): Promise<LazyViewsCheckResult>
     assert.equal(await page.locator('#view-packs > *').count(), 0, 'the idle prefetch loads the Packs view without mounting it: #view-packs stays empty');
 
     await page.evaluate(countSettingsShellAdditions);
-    await page.locator('#tab-settings').click();
-    await page.locator('#tab-focus').click();
-    await page.locator('#tab-settings').click();
+    await showView(page, 'settings');
+    await showView(page, 'focus');
+    await showView(page, 'settings');
     releaseSettingsModule();
     await page.locator('#view-settings .settings-view-shell').first().waitFor({ state: 'attached', timeout: MOUNT_TIMEOUT_MS });
     await new Promise((resolve) => setTimeout(resolve, MOUNT_SETTLE_MS));

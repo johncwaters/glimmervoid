@@ -388,7 +388,7 @@ async function verifySwitchKeepsGrid(page: Page, sessionWithDisplayId: string): 
 }
 
 const PHONE_DISPLAY = '.phone-screen[data-screen="display"]';
-const PHONE_DISPLAY_NAV = '.phone-nav > .phone-nav-item[data-screen="display"]';
+const PHONE_DISPLAY_NAV = '#phone-key-display';
 
 async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefix }: DisplayPaneOptions): Promise<string> {
   const phoneViewport = page.viewportSize();
@@ -397,7 +397,7 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   const phoneEditor = page.locator(`${PHONE_DISPLAY} .display-doc-editor`);
   const focusEditor = page.locator(`${DISPLAY_PANE} .display-doc-editor`);
   const phoneView = page.locator(`${PHONE_DISPLAY} .display-view`);
-  const openPhoneTerminal = () => page.locator('.phone-nav > .phone-nav-item[data-screen="terminal"]').click();
+  const openPhoneTerminal = () => page.locator('#phone-key-terminal').click();
   const sendPhoneCommand = async (command: string) => {
     await page.locator('.phone-card-slot textarea.xterm-helper-textarea').focus();
     await page.keyboard.type(command);

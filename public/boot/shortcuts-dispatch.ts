@@ -1,16 +1,16 @@
 import { isRealInputOwningKey } from '../dom-helpers.ts';
-import { activateFocusOnNextAttention, focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
+import { focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { jumpToNextReview } from '../github/review-queue-store.ts';
 import { showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
-import { requestSessionRemoval, setAddedSessionRevealer, setArmedSessionRowRevealer, spawnQuickSession, undoNewestPendingClose } from '../session-actions.ts';
+import { openAddSessionDialog, requestSessionRemoval, setAddedSessionRevealer, setArmedSessionRowRevealer, spawnQuickSession, undoNewestPendingClose } from '../session-actions.ts';
 import { isModalOpen } from '../session-card/modal.ts';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { resolveDashboardShortcut } from '../shortcuts-core.ts';
 import type { ResolvedDashboardShortcut } from '../shortcuts-core.ts';
 import { getSelectedId } from '../review/selection.ts';
 import { getActiveView } from '../ui-state-core.ts';
-import { activateView, centerSessionInFocus, focusViewTabIfFocused, stepViewTab } from './view-tabs.ts';
+import { centerSessionInFocus, stepView } from './view-tabs.ts';
 
 function focusedTerminalSessionId() {
   const focusedCard = document.activeElement?.closest<HTMLElement>('.session-card');
@@ -31,7 +31,7 @@ function revealArmedSessionRow(id: string) {
 function addSessionLikeTheFocusedOne() {
   const sourceId = focusedTerminalSessionId() ?? getSelectedId();
   if (!sourceId) {
-    document.getElementById('btn-add-session-header')?.click();
+    openAddSessionDialog();
     return;
   }
   spawnQuickSession(sourceId);
@@ -48,36 +48,32 @@ function runDashboardShortcut({ action, step }: ResolvedDashboardShortcut) {
     case 'show-board-change':
       return isFocusActive() && showFocusedBoardChange();
     case 'rail-toggle':
-      if (!isFocusActive() || isPhoneLayout()) return false;
+      if (isPhoneLayout()) return false;
       toggleRailCollapsed();
       return true;
     case 'shell-focus':
       return isFocusActive() && toggleShellFocus();
     case 'new-session':
-      document.getElementById('btn-add-session-header')?.click();
+      openAddSessionDialog();
       return true;
     case 'quick-session':
       addSessionLikeTheFocusedOne();
       return true;
     case 'next-attention':
       if (isPhoneLayout()) return false;
-      if (isFocusActive()) {
-        focusNextAttention();
-        return true;
-      }
-      if (getActiveView() === 'prs' && jumpToNextReview()) return true;
-      activateFocusOnNextAttention(() => activateView('focus'));
+      if (!isFocusActive() && getActiveView() === 'prs' && jumpToNextReview()) return true;
+      focusNextAttention();
       return true;
     case 'rail-step':
-      if (!isFocusActive()) return false;
+      if (isPhoneLayout()) return false;
       focusAdjacentInRail(step);
       return true;
     case 'view-step':
       if (isPhoneLayout()) return false;
-      focusViewTabIfFocused(stepViewTab(getActiveView(), step));
+      stepView(getActiveView(), step);
       return true;
     case 'session-nth':
-      if (!isFocusActive()) return false;
+      if (isPhoneLayout()) return false;
       focusNthInRail(step);
       return true;
   }

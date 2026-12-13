@@ -68,7 +68,6 @@
 
 :root {
 
-  --header-control-height: 34px;
   --rail-inset-block: 10px;
   --rail-inset-inline: 8px;
 
@@ -141,7 +140,6 @@
   --chip-height: 20px;
   --chip-padding-inline: 6px;
 
-  --header-h:  52px;
   --content-max: none;
 
   --transition-fast: 150ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -190,27 +188,6 @@ body {
   overflow: hidden;
 }
 
-.header {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  flex-shrink: 0;
-  background: var(--bg-header);
-  border-bottom: 1px solid var(--border);
-
-}
-
-.header-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 10px clamp(12px, 2vw, 32px);
-  max-width: var(--content-max);
-  margin: 0 auto;
-}
-
 .header-title {
   font-family: var(--font-mono);
   font-size: var(--type-display);
@@ -236,7 +213,7 @@ body {
 }
 .header-mark-light { fill: var(--accent); }
 
-:is(.header-brand, .phone-topbar):has(.header-connection[data-reconnected]) .header-mark-light {
+:is(.rail-brand, .phone-topbar):has(.header-connection[data-reconnected]) .header-mark-light {
   animation: header-reconnected-pulse 1.4s ease-in-out 2;
 }
 
@@ -246,15 +223,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.header-brand, .phone-topbar):has(.header-connection[data-reconnected]) .header-mark-light { animation: none; }
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-shrink: 0;
-  margin-left: auto;
+  :is(.rail-brand, .phone-topbar):has(.header-connection[data-reconnected]) .header-mark-light { animation: none; }
 }
 
 .status-indicator {
@@ -309,20 +278,6 @@ html[data-layout="phone"] .add-session-actions .action-status-text,
   transition: color var(--transition-med);
 }
 
-@media (max-width: 900px) {
-  .header .connection-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 .connection-dot {
   width: 7px;
   height: 7px;
@@ -333,20 +288,6 @@ html[data-layout="phone"] .add-session-actions .action-status-text,
 
 .header-connection[data-state="connected"] .connection-dot {
   display: none;
-}
-
-.header-brand .connection-dot {
-  position: absolute;
-  top: 50%;
-  left: 8px;
-  translate: 0 -50%;
-}
-
-.header-brand .connection-label {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  line-height: 1;
 }
 
 .header-connection[data-state="disconnected"] .connection-dot {
@@ -385,6 +326,7 @@ html[data-layout="phone"] .add-session-actions .action-status-text,
 }
 
 .app-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;

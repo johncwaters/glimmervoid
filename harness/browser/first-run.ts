@@ -295,7 +295,7 @@ async function verifyReturningBackdrop(page: Page, shotPrefix: string): Promise<
   assert.ok(page.workers().some((worker) => worker.url().includes(QUIET_VOID_WORKER_URL)), 'the backdrop paints in its own worker, off the main thread');
   const backdropBox = await backdrop.boundingBox();
   assert.ok(backdropBox && backdropBox.width > 200 && backdropBox.height > 200, `the backdrop fills the empty area, got ${JSON.stringify(backdropBox)}`);
-  assert.equal(await page.locator('[data-action="add-session"]').first().isVisible(), true, 'the header Session button stays visible over the backdrop');
+  assert.equal(await page.locator('[data-action="add-session"]').filter({ visible: true }).count(), 1, 'the Session row stays visible over the backdrop');
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--first-run-returning-backdrop.png` });
   await showEmptyStateAsShownSessions(page, false);
@@ -373,7 +373,7 @@ export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }
     if (duplicates.length > 0) differences.push(`step changes reported more than once: ${duplicates.join(', ')}`);
     const relayTearText = relayTearPhases.length === 0 ? '' : `; ${EFFECT_RELAY_TEAR} on ${[...new Set(relayTearPhases)].join(', ')}`;
     if (differences.length > 0) return { ok: false, detail: `${differences.join('; ')}${relayTearText}` };
-    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, ${notificationsDetail}, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, each step change reported once, a returning browser gets the quiet void backdrop and keeps the header Session button${relayTearText}` };
+    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, ${notificationsDetail}, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, each step change reported once, a returning browser gets the quiet void backdrop and keeps the Session row${relayTearText}` };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, detail: `${phase}: ${message}${differences.length > 0 ? `; also ${differences.join('; ')}` : ''}` };

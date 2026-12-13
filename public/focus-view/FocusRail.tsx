@@ -2,6 +2,7 @@ import { For, Match, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { RailItem, FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
+import { AddSessionRow } from './AddSessionRow.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { PaneToggleButton } from '../ui/PaneToggleButton.tsx';
 import { RosterGroupHeader } from './RosterGroupHeader.tsx';
@@ -35,7 +36,14 @@ interface FocusRailRowEvents {
   onItemMounted: (sessionId: string, item: HTMLElement) => void;
 }
 
+export interface RailParts {
+  brand: HTMLElement;
+  viewKeys: HTMLElement;
+  tools: HTMLElement;
+}
+
 interface FocusRailProps {
+  parts: RailParts;
   head: HTMLElement;
   statusLegend: HTMLElement;
   isStatusKeyInitiallyOpen: boolean;
@@ -90,51 +98,58 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
     </Switch>
   );
   return (
-    <nav
-      class="focus-rail"
-      id="focus-rail"
-      aria-label="Session roster"
-      aria-keyshortcuts={props.keyShortcuts}
-      data-fold-motion={props.isFoldMotion ? 'true' : undefined}
-      ref={(rail) => props.railRef(rail)}
-      onClick={(event) => props.events.onRailClick(event)}
-      onKeyDown={(event) => props.events.onRailKeyDown(event)}
-      onDragOver={(event) => props.events.onRailDragOver(event)}
-      onDrop={(event) => props.events.onRailDrop(event)}
-    >
+    <div class="rail">
       <div class="rail-header">
-        <span class="rail-header-title">Sessions</span>
+        {props.parts.brand}
         <PaneToggleButton label="Session rail" action="toggle-rail" paneSide="left" isCollapsed={props.isCollapsed} class="rail-toggle" onClick={() => props.events.onToggleCollapsed()} />
       </div>
-      {props.head}
-      <details class="rail-section rail-status-key" open={props.isStatusKeyInitiallyOpen} onToggle={(event) => props.events.onStatusKeyToggle(event.currentTarget.open)}>
-        <summary class="rail-section-summary">Status key</summary>
-        {props.statusLegend}
-      </details>
-      <For each={props.groups} keyed={(group) => group.key}>
-        {(group) => (
-          <>
-            <RosterGroupHeader group={group()} onAdd={props.events.onAdd} onToggleBoard={props.events.onToggleBoard} canFold />
-            <div
-              class="focus-rail-list"
-              role="listbox"
-              aria-label={`${group().label} sessions`}
-              data-folded={String(group().isFolded)}
-              onMouseDown={(event) => props.events.onMouseDown(event)}
-              onPointerOver={(event) => props.events.onPointerOver(event)}
-              onPointerOut={(event) => props.events.onPointerOut(event)}
-              onDragStart={(event) => props.events.onDragStart(event)}
-              onDragEnd={() => props.events.onDragEnd()}
-              onDragOver={(event) => props.events.onDragOver(event)}
-              onDragLeave={(event) => props.events.onDragLeave(event)}
-              onDrop={(event) => props.events.onDrop(event)}
-            >
-              <For each={group().items} keyed={railItemKeyOf}>{(item) => itemContent(item, group)}</For>
-            </div>
-          </>
-        )}
-      </For>
-    </nav>
+      {props.parts.viewKeys}
+      <nav
+        class="focus-rail"
+        id="focus-rail"
+        aria-label="Session roster"
+        aria-keyshortcuts={props.keyShortcuts}
+        data-fold-motion={props.isFoldMotion ? 'true' : undefined}
+        ref={(rail) => props.railRef(rail)}
+        onClick={(event) => props.events.onRailClick(event)}
+        onKeyDown={(event) => props.events.onRailKeyDown(event)}
+        onDragOver={(event) => props.events.onRailDragOver(event)}
+        onDrop={(event) => props.events.onRailDrop(event)}
+      >
+        {props.head}
+        <For each={props.groups} keyed={(group) => group.key}>
+          {(group) => (
+            <>
+              <RosterGroupHeader group={group()} onAdd={props.events.onAdd} onToggleBoard={props.events.onToggleBoard} canFold />
+              <div
+                class="focus-rail-list"
+                role="listbox"
+                aria-label={`${group().label} sessions`}
+                data-folded={String(group().isFolded)}
+                onMouseDown={(event) => props.events.onMouseDown(event)}
+                onPointerOver={(event) => props.events.onPointerOver(event)}
+                onPointerOut={(event) => props.events.onPointerOut(event)}
+                onDragStart={(event) => props.events.onDragStart(event)}
+                onDragEnd={() => props.events.onDragEnd()}
+                onDragOver={(event) => props.events.onDragOver(event)}
+                onDragLeave={(event) => props.events.onDragLeave(event)}
+                onDrop={(event) => props.events.onDrop(event)}
+              >
+                <For each={group().items} keyed={railItemKeyOf}>{(item) => itemContent(item, group)}</For>
+              </div>
+            </>
+          )}
+        </For>
+      </nav>
+      <AddSessionRow />
+      <div class="rail-foot">
+        <details class="rail-status-key" open={props.isStatusKeyInitiallyOpen} onToggle={(event) => props.events.onStatusKeyToggle(event.currentTarget.open)}>
+          <summary class="rail-section-summary">Status key</summary>
+          {props.statusLegend}
+        </details>
+        {props.parts.tools}
+      </div>
+    </div>
   );
 }
 

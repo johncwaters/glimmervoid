@@ -24,6 +24,14 @@ type ViewSource<PanelElement> =
   | { module: ViewModule<PanelElement>; load?: never }
   | { load: () => Promise<ViewModule<PanelElement>>; module?: never };
 
+type DesktopPlacement = 'key' | 'more' | 'none';
+type PhonePlacement = 'own-screen' | 'key' | 'more';
+
+export interface ViewPlacement {
+  readonly desktop: DesktopPlacement;
+  readonly phone: PhonePlacement;
+}
+
 interface ViewDefinitionFields {
   view: string;
   label: string;
@@ -34,10 +42,7 @@ interface ViewDefinitionFields {
   refreshOn?: readonly ViewRefreshReason[];
   onAvailabilityChange?: (isAvailable: boolean) => void;
   onConnectionChange?: (isConnected: boolean) => void;
-  hasOwnPhoneScreen?: boolean;
-  isPhoneNavScreen?: boolean;
-  isPhoneOnly?: boolean;
-  isDesktopOnly?: boolean;
+  placement: ViewPlacement;
   hasPanelChrome?: boolean;
 }
 

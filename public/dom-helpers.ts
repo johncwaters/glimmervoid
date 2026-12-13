@@ -122,20 +122,6 @@ export function stateChip(state: string, awaitingBackgroundTasks = false) {
   return { icon, label: label.toUpperCase(), isMonitoring };
 }
 
-export function observeHeaderHeight(barEl: HTMLElement | null | undefined) {
-  if (!barEl) return;
-  let pendingRaf: number | null = null;
-  const syncHeaderHeight = () => {
-    pendingRaf = null;
-    const height = barEl.offsetHeight;
-    if (height > 0) document.documentElement.style.setProperty('--header-h', `${height}px`);
-  };
-  new ResizeObserver(() => {
-    if (pendingRaf !== null) return;
-    pendingRaf = requestAnimationFrame(syncHeaderHeight);
-  }).observe(barEl);
-}
-
 export function buildPanelSection(prefix: string, title: string | null | undefined, hint?: string | null) {
   const section = el('section', `${prefix}-section`);
   const head = el('div', `${prefix}-section-head`);

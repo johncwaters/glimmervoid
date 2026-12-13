@@ -1,0 +1,109 @@
+.cassette-deck {
+  --key-travel: 11px;
+  --key-overtravel: 17px;
+  --key-front: 19px;
+  --key-pop: linear(0, 0.7 24%, 1.12 46%, 0.97 72%, 1);
+  display: flex;
+  flex: none;
+  background: var(--key-gap-fill);
+}
+
+.cassette-key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 70px;
+  padding: 0;
+  overflow: clip;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.cassette-key + .cassette-key { border-left: 1px solid var(--border-dim); }
+.cassette-key:focus-visible { z-index: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.cassette-key-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  transform: translateY(0);
+  transition: transform 160ms var(--key-pop);
+}
+.cassette-key-body::after {
+  content: '';
+  flex: none;
+  height: var(--key-front);
+  background: color-mix(in oklab, var(--bg-surface) 65%, var(--bg-header));
+  border-top: 1px solid var(--border-dim);
+}
+.cassette-key-cap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: 700 var(--type-meta)/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: var(--bg-surface);
+  transition: background-color 60ms linear, color 60ms linear;
+}
+.cassette-key-cap :is(.line-icon, .pack-tab-icon) { width: 16px; height: 16px; }
+.cassette-key-lamp { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.cassette-key-lamp[data-attention="hand"] { width: 8px; height: 8px; background: var(--state-waiting); }
+.cassette-key-cap .cassette-key-lamp { position: absolute; top: 13px; right: 13px; }
+
+.cassette-key-clamp {
+  --clamp-arm: 7px;
+  position: absolute;
+  inset: 5px;
+  border: 1.5px solid var(--accent);
+  mask: linear-gradient(#000 0 0) 0 0, linear-gradient(#000 0 0) 100% 0, linear-gradient(#000 0 0) 0 100%, linear-gradient(#000 0 0) 100% 100%;
+  mask-size: var(--clamp-arm) var(--clamp-arm);
+  mask-repeat: no-repeat;
+  opacity: 0;
+  transform: scale(1.14, 1.2);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .cassette-key:hover { color: var(--text-head); }
+}
+
+.cassette-key[data-latched] { color: var(--accent); }
+.cassette-key[data-latched] .cassette-key-cap {
+  background: color-mix(in oklab, var(--accent) 14%, var(--bg-header));
+}
+.cassette-key[data-latched] .cassette-key-body { transform: translateY(var(--key-travel)); transition: transform 70ms ease-in; }
+.cassette-key[data-latched] .cassette-key-clamp { opacity: 1; transform: none; }
+
+.cassette-key[data-held] .cassette-key-body { transform: translateY(var(--key-overtravel)); transition: transform 50ms cubic-bezier(0.6, 0, 1, 0.8); }
+.cassette-key[data-held] .cassette-key-clamp { opacity: 0; transform: scale(1.14, 1.2); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cassette-key[data-locking] .cassette-key-body { animation: cassette-key-catch 130ms linear; }
+  .cassette-key[data-locking] .cassette-key-clamp { animation: cassette-key-clamp 130ms linear; }
+}
+
+@keyframes cassette-key-catch {
+  0% { transform: translateY(var(--key-overtravel)); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6); }
+  34% { transform: translateY(calc(var(--key-travel) - 1px)); }
+  58% { transform: translateY(calc(var(--key-travel) + 1px)); }
+  72%, 100% { transform: translateY(var(--key-travel)); }
+}
+@keyframes cassette-key-clamp {
+  0%, 20% { opacity: 0; transform: scale(1.14, 1.2); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6); }
+  60% { opacity: 1; transform: scale(0.94, 0.9); }
+  100% { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cassette-deck .cassette-key :is(.cassette-key-body, .cassette-key-cap) { transition-duration: 0ms; }
+}

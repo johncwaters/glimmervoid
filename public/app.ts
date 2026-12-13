@@ -28,7 +28,7 @@ import { loadPageToken } from './ws-token.ts';
 import { wireViewerFocus } from './boot/viewer-focus.ts';
 import { mountViewTabs, openBoardsSurface, openDisplayOfSession } from './boot/view-tabs.ts';
 import { wireHashRouting } from './boot/hash-routes.ts';
-import { mountHeaderControls, mountHeaderTrays } from './boot/header-controls.ts';
+import { mountRailControls, mountRailTrays } from './boot/rail-controls.ts';
 import { mountConnectionScreen, scheduleServerUnreachableHint } from './boot/connection-screen.ts';
 import { wireSessionsCollection, wireStatusPainters } from './boot/session-frames.ts';
 import { wireSettingsCollection } from './boot/dashboard-settings.ts';
@@ -75,11 +75,11 @@ setAccountSignIn((agentId, accountId) => {
 wireMessageDispatch();
 
 
-mountHeaderControls();
+mountRailControls();
 
 wireHashRouting();
 
-mountHeaderTrays();
+mountRailTrays();
 
 mountViewTabs();
 

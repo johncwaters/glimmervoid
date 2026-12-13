@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { ingest } from './attention.ts';
+import { showView } from './show-view.ts';
 
 const SEARCH_BOX = '.settings-view-search';
 const RESULT_LIST = '.settings-view-search-results';
@@ -85,7 +86,7 @@ async function showSettingsAgain(page: Page): Promise<void> {
 export async function verifySettingsSearchFocus(page: Page, captureDirectory: string, capturePrefix: string): Promise<string> {
   await page.addInitScript(recordVisibilityObservers);
   await page.reload();
-  await page.locator('#header-tabs button', { hasText: /^Settings$/ }).first().click();
+  await showView(page, 'settings');
   await page.locator(SEARCH_BOX).fill(QUERY);
   await page.locator(OPEN_BUTTON).first().waitFor({ timeout: STEP_TIMEOUT_MS });
   await page.locator(RESULT_LIST).evaluate((list, listMark) => { list.dataset[listMark] = 'marked'; }, LIST_MARK);

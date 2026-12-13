@@ -29,10 +29,10 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     control: 'number', range: SPAWNED_SESSIONS_RANGE, unit: SESSIONS, keywords: ['spawn', 'children', 'child sessions', 'parallel', 'agent api'], defaultValue: SPAWNED_SESSIONS_DEFAULT, takesEffect: 'now', fileOnlyReason: TUNING_KNOB, ...FILE_ONLY,
   },
   {
-    id: 'tab-order', path: 'viewTabOrder', title: 'Tab order', group: 'machine-sessions',
-    description: 'Order of the dashboard tabs, set by dragging tabs in the header.',
-    control: 'list', keywords: ['tabs', 'order', 'rearrange', 'reorder', 'header', 'more', 'menu'], defaultValue: [], takesEffect: 'now',
-    fileOnlyReason: 'Set by dragging tabs in the header.', ...FILE_ONLY,
+    id: 'tab-order', path: 'viewTabOrder', title: 'View order', group: 'machine-sessions',
+    description: 'Order of the dashboard views, set by dragging rows in More.',
+    control: 'list', keywords: ['tabs', 'order', 'rearrange', 'reorder', 'views', 'more', 'menu'], defaultValue: [], takesEffect: 'now',
+    fileOnlyReason: 'Set by dragging rows in More.', ...FILE_ONLY,
   },
   {
     id: 'session-review-model', path: 'sessionReview.model', title: 'Reviewer model', group: 'machine-session-review',

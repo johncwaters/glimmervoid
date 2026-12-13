@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { ConsoleMessage, Locator, Page } from 'playwright-core';
+import { showView } from './show-view.ts';
 
 const STEP_TIMEOUT_MS = 10_000;
 const MOTION_SETTLE_MS = 800;
@@ -312,7 +313,7 @@ async function verifyKeyboardJump(page: Page, banner: Locator): Promise<void> {
 
 async function showBoard(page: Page, isPhone: boolean): Promise<void> {
   if (!isPhone) return;
-  await page.locator('.phone-nav > .phone-nav-item[data-screen="board"]').click();
+  await showView(page, 'board');
   await settle(page);
 }
 

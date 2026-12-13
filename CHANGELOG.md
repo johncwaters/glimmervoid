@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Cassette keys replace the top bar on desktop.** Focus, Reviews, Usage and More are now thick keys under the logo on the session sidebar. One is always pushed in and locks in place with a click sound, which the alert sound button mutes. With no bar on top, sessions get more height, and the sidebar with your sessions and the Alt+J banner (Cmd+J on a Mac) stays beside every view. Radar, Arena, Packs, Settings and pack tabs open from More, a screen of its own; press More again to return to the list, and drag a row there to change the order. Add a session from the row at the end of the session list. Celebrations, keyboard shortcuts and mute sit at the foot of the sidebar.
+- **The phone has the same cassette keys.** Focus, Session, Display and More replace the flat bottom bar. More is now a full screen instead of a pop-up, and Back from a view you opened there returns to it. Add a session from the row after your last one; the button in the top bar is gone.
 - **Attach a file from the phone key row.** A paperclip now sits beside the Keyboard key above the phone keyboard, so a photo or file is one tap away. It replaces Attach in More, and More moved next to Esc, which stays on the far left.
 - **Telemetry counts presses on the phone key row.** When telemetry is on, `operator_action` also says which button you pressed above the phone keyboard, such as Enter, Esc or Attach, so rarely used ones can make room. It never includes anything you type, and turning telemetry off stops it too.
 - **Display has its own icon on the phone.** The tab shows a presentation screen on an easel in place of a plain monitor.
@@ -45,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Adding a repository starts with what is on your machine.** Folders found here, opening a folder and creating a repository now come before the GitHub box. More places are searched for repositories: `~/work`, `~/GitHub`, your home folder itself, and on Windows and Linux also `~/Documents/GitHub` and `~/Desktop`. Your home folder is offered, never added by itself.
 - **Ctrl, Tab and Shift+Tab moved to More on the phone key row.** The row above the phone keyboard now always shows the same keys, so each key is wider. Tap More for Ctrl, Tab and Shift+Tab. While Ctrl or Alt is held with the menu closed, More lights up.
 - **Add session no longer shows pack launchers that run on a schedule.** A scheduled launcher starts by itself, so it now appears only in its pack's details on the Packs tab, and its scheduled runs are unchanged. If its project matches nothing on this machine, the Packs tab warns you. Launchers without a schedule keep their button.
-- **Display is on the phone.** The phone's bottom bar now has a Display button where Boards was. It shows what the agent of the session you last opened is showing you: numbers, charts, pictures, or a draft to edit. Boards moved to the More menu.
+- **Display is on the phone.** The phone's bottom bar now has a Display button where Boards was. It shows what the agent of the session you last opened is showing you: numbers, charts, pictures, or a draft to edit. Boards moved to More.
 
 - **Code in the Display pane wraps.** Long code lines now wrap inside the code block instead of hiding behind a sideways scroll, so a whole line reads at once.
 

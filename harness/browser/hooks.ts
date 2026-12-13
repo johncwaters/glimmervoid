@@ -1,9 +1,7 @@
 import crypto from 'node:crypto';
 import type { Locator, Page } from 'playwright-core';
+import { showView } from './show-view.ts';
 
-const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';
-const PHONE_SETTINGS_MENU_SELECTOR = 'button.phone-nav-menu-item[data-screen="settings"]';
-const DESKTOP_SETTINGS_TAB_SELECTOR = '#header-tabs button';
 const SETTINGS_NAV_ITEM_SELECTOR = 'button.settings-view-nav-item';
 
 export interface HooksCheckResult {
@@ -21,13 +19,7 @@ async function openHooksPage(page: Page): Promise<void> {
     await newHookButton.waitFor({ state: 'visible', timeout: 10000 });
     return;
   }
-  if (layout === 'phone') {
-    await page.locator(PHONE_MORE_SELECTOR).first().click();
-    await page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
-  }
-  if (layout !== 'phone') {
-    await page.locator(DESKTOP_SETTINGS_TAB_SELECTOR, { hasText: /^Settings$/ }).first().click();
-  }
+  await showView(page, 'settings');
   const hooksNav = page.locator(SETTINGS_NAV_ITEM_SELECTOR, { hasText: /^Hooks$/ }).first();
   await hooksNav.waitFor({ state: 'visible', timeout: 10000 });
   await hooksNav.click();
@@ -217,17 +209,9 @@ async function draftReplacementProblem(page: Page, row: Locator): Promise<string
 
 async function leaveAndReturn(page: Page): Promise<void> {
   const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
-  if (isPhone) {
-    await page.locator('button.phone-nav-item').first().click();
-    await page.locator('.hooks-panel').waitFor({ state: 'hidden', timeout: 5000 });
-    await page.locator(PHONE_MORE_SELECTOR).first().click();
-    await page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
-  }
-  if (!isPhone) {
-    await page.locator(DESKTOP_SETTINGS_TAB_SELECTOR, { hasText: /^Packs$/ }).first().click();
-    await page.locator('.hooks-panel').waitFor({ state: 'hidden', timeout: 5000 });
-    await page.locator(DESKTOP_SETTINGS_TAB_SELECTOR, { hasText: /^Settings$/ }).first().click();
-  }
+  await showView(page, isPhone ? 'board' : 'packs');
+  await page.locator('.hooks-panel').waitFor({ state: 'hidden', timeout: 5000 });
+  await showView(page, 'settings');
   await page.locator('.hooks-panel').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForTimeout(300);
 }

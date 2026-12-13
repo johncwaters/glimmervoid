@@ -1,7 +1,6 @@
 import type { AdoptableElement } from '../dom-helpers.ts';
 import { flush } from 'solid-js';
 import { adoptElement, releaseElement } from '../dom-helpers.ts';
-import { isModalOpen } from '../ui/modal-state.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { jumpTargetCount } from '../attention-core.ts';
 import { getRestorableSessionId, isSessionShown, requestSessionOpen, selectSession } from '../session-actions.ts';
@@ -11,7 +10,7 @@ import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { registerSessionPages } from '../session-pages/pages.ts';
 import type { SessionPageHost } from '../page-registry.ts';
 import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessionPageChange, openSessionPage, releaseSessionPageHost, sessionPages, setSessionPageHost, stepBackInSessionPage } from '../page-registry.ts';
-import { FOCUS_ICON_PATH, MORE_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
+import { FOCUS_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
 import { uiState } from '../ui-state-core.ts';
 import { createBoardScreen } from './board-screen.ts';
 import type { PhonePanel } from './phone-panels-core.ts';
@@ -21,6 +20,7 @@ import type { PhoneShellScreen, PhoneShellView } from './PhoneShell.tsx';
 
 const BOARD = 'board';
 const TERMINAL = 'terminal';
+const MORE = 'more';
 
 interface PhoneScreenSpec {
   id: string;
@@ -44,8 +44,6 @@ const NAV_SCREENS: readonly PhoneScreenSpec[] = Object.freeze([
 let panels: PhonePanel<AdoptableElement>[] = [];
 let shellEl: HTMLDivElement | null = null;
 let noticeSlotEl: HTMLElement | null = null;
-let moreButtonEl: HTMLElement | null = null;
-let moreMenuEl: HTMLElement | null = null;
 const screenIds = new Set<string>();
 const pageScreenIds = new Set<string>();
 let mountElById = new Map<string, HTMLElement>();
@@ -57,7 +55,6 @@ const shellView = createSyncedSignal<PhoneShellView>({
   attentionById: {},
   unavailableIds: [],
   isFocusDotShown: false,
-  isMoreMenuOpen: false,
   panels: [],
 });
 let hooks: PhoneShellHooks = {};
@@ -100,14 +97,6 @@ function isScreenUnavailable(screenId: string) {
   return shellView.peek().unavailableIds.includes(screenId);
 }
 
-function setMoreMenuOpen(isOpen: boolean) {
-  shellView.update((view) => (view.isMoreMenuOpen === isOpen ? view : { ...view, isMoreMenuOpen: isOpen }));
-}
-
-function isMoreMenuOpen() {
-  return shellView.peek().isMoreMenuOpen;
-}
-
 function build() {
   if (shellEl) return;
 
@@ -130,22 +119,15 @@ function build() {
     state: shellView,
     screens,
     navButtons: [
-      { id: BOARD, label: NAV_SCREENS[0].label, iconPath: NAV_SCREENS[0].iconPath, dot: 'focus' },
-      { id: TERMINAL, label: NAV_SCREENS[1].label, iconPath: NAV_SCREENS[1].iconPath, dot: 'none' },
+      { id: BOARD, label: NAV_SCREENS[0].label, iconPath: NAV_SCREENS[0].iconPath, hasFocusDot: true },
+      { id: TERMINAL, label: NAV_SCREENS[1].label, iconPath: NAV_SCREENS[1].iconPath, hasFocusDot: false },
     ],
-    moreIconPath: MORE_ICON_PATH,
+    moreScreenId: MORE,
     rootScreenOf,
     onShowScreen: showScreen,
-    onMenuItem: (screenId) => {
-      setMoreMenuOpen(false);
-      showScreen(screenId);
-    },
-    onToggleMore: () => setMoreMenuOpen(!isMoreMenuOpen()),
   });
   shellEl = slots.shell;
   noticeSlotEl = slots.noticeSlot;
-  moreButtonEl = slots.moreButton;
-  moreMenuEl = slots.moreMenu;
   mountElById = slots.mountById;
   pageBarSlotById = slots.barSlotById;
   document.body.appendChild(shellEl);
@@ -153,16 +135,6 @@ function build() {
   window.visualViewport?.addEventListener('resize', syncVisualViewport);
   window.visualViewport?.addEventListener('scroll', syncVisualViewport);
   window.addEventListener('popstate', onPopState);
-  document.addEventListener('click', (event) => {
-    if (!isMoreMenuOpen()) return;
-    if (!moreMenuEl || !moreButtonEl || !(event.target instanceof Node)) return;
-    if (moreMenuEl.contains(event.target) || moreButtonEl.contains(event.target)) return;
-    setMoreMenuOpen(false);
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || !isMoreMenuOpen() || isModalOpen()) return;
-    setMoreMenuOpen(false);
-  });
 }
 
 function goBackFromSession() {
@@ -225,7 +197,16 @@ function rootScreenOf(screenId: string) {
   return isPageScreen(screenId) ? TERMINAL : screenId;
 }
 
-function historyStateFor(screenId: string, depth: number) {
+function isOpenedFromMore(screenId: string) {
+  return panels.some((panel) => panel.id === screenId && !panel.isNavScreen);
+}
+
+function historyScreenAt(screenId: string, depth: number) {
+  return depth === 1 && isOpenedFromMore(screenId) ? MORE : screenId;
+}
+
+function historyStateFor(shownScreenId: string, depth: number) {
+  const screenId = historyScreenAt(shownScreenId, depth);
   if (depth > 1) return { glimmervoidScreen: screenId, glimmervoidNested: true, glimmervoidDepth: depth };
   return { glimmervoidScreen: screenId };
 }
@@ -257,11 +238,12 @@ function goBackWithin(screenId: string) {
 
 function desiredHistoryDepth(screenId: string) {
   if (screenId === BOARD) return 0;
-  return canGoBackWithin(screenId) ? 2 : 1;
+  const ownDepth = isOpenedFromMore(screenId) ? 2 : 1;
+  return canGoBackWithin(screenId) ? ownDepth + 1 : ownDepth;
 }
 
 function isCurrentHistoryStateFor(screenId: string, depth: number) {
-  return screenIdFromHistoryState(history.state) === screenId && historyDepthOf(history.state) === depth;
+  return screenIdFromHistoryState(history.state) === historyScreenAt(screenId, depth) && historyDepthOf(history.state) === depth;
 }
 
 export function syncPhoneHistory() {
@@ -283,13 +265,8 @@ export function syncPhoneHistory() {
 
 function adoptInheritedHistory() {
   const inherited = screenIdFromHistoryState(history.state);
-  if (inherited && canShowScreen(inherited)) {
-    pushedHistoryDepth = historyDepthOf(history.state);
-    return inherited;
-  }
-  if (inherited) history.replaceState(null, '');
-  pushedHistoryDepth = 0;
-  return BOARD;
+  pushedHistoryDepth = historyDepthOf(history.state);
+  return inherited && canShowScreen(inherited) ? inherited : BOARD;
 }
 
 function onPopState(event: PopStateEvent) {
@@ -326,7 +303,6 @@ function applyScreen(requestedScreenId: string) {
   const screenId = isPageScreen(requestedScreenId) && !isPageOpened ? TERMINAL : requestedScreenId;
   if (screenId !== requestedScreenId) uiState.dispatch('setPhoneScreen', screenId);
   if (!isPageScreen(screenId)) closeSessionPage();
-  setMoreMenuOpen(false);
   placeSessionBar(screenId);
   shellView.update((view) => ({ ...view, screenId }));
   flush();
@@ -416,7 +392,6 @@ export function deactivatePhoneShell() {
   for (const panel of panels) releaseElement(panel.el);
   for (const control of (hooks.headerControls || [])) releaseElement(control);
   releaseElement(hooks.noticeStack);
-  setMoreMenuOpen(false);
   shellEl.hidden = true;
   shellEl.removeAttribute('data-keyboard');
   resetSoftKeyboardBaseline();

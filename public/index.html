@@ -245,35 +245,30 @@
   </div>
 
   <div class="app-shell">
-    <header class="header">
-      <div class="header-inner">
-        <div class="header-left">
-          <div class="header-brand">
-            <h1 class="header-title"><svg class="header-mark" viewBox="-4 -4 108 108" aria-hidden="true"><path class="header-mark-frame" d="M33 29L50 12L67 29M71 33L88 50L71 67M67 71L50 88L33 71M29 67L12 50L29 33"/><path class="header-mark-light" d="M50 39L61 50L50 61L39 50Z"/></svg>Glimmervoid</h1>
-            <div class="status-indicator" id="status-indicator">
-              <span class="header-connection" id="connection-status" role="status" aria-label="Server connection">
-                <span class="connection-dot"></span>
-                <span class="connection-label">Connecting</span>
-              </span>
-            </div>
+    <div class="app-body" id="app-body">
+      <div class="focus-rail-host" id="focus-rail-host">
+        <div class="rail-brand" id="rail-brand">
+          <h1 class="header-title"><svg class="header-mark" viewBox="-4 -4 108 108" aria-hidden="true"><path class="header-mark-frame" d="M33 29L50 12L67 29M71 33L88 50L71 67M67 71L50 88L33 71M29 67L12 50L29 33"/><path class="header-mark-light" d="M50 39L61 50L50 61L39 50Z"/></svg>Glimmervoid</h1>
+          <div class="status-indicator" id="status-indicator">
+            <span class="header-connection" id="connection-status" role="status" aria-label="Server connection">
+              <span class="connection-dot"></span>
+              <span class="connection-label">Connecting</span>
+            </span>
           </div>
-          <div class="contents" id="header-tabs-host"></div>
         </div>
-        <div class="header-right">
+        <div class="rail-keys" id="view-keys-host"></div>
+        <div class="rail-tools" id="rail-tools">
           <div class="celebration-tray" id="celebration-tray" data-state="empty">
             <span class="celebration-tray-count" id="celebration-tray-count" aria-live="polite"></span>
           </div>
         </div>
       </div>
-    </header>
-    <div class="notice-stack" id="notice-stack"></div>
-    <div class="app-body" id="app-body">
+      <hr class="focus-rail-resizer" id="focus-rail-resizer" aria-orientation="vertical" aria-label="Resize session rail" aria-valuenow="240" tabindex="0">
       <main class="app-main" id="app-main">
+        <div class="notice-stack" id="notice-stack"></div>
         <section class="sessions" id="sessions-container">
         </section>
-        <section class="focus-view" id="view-focus" role="tabpanel" aria-labelledby="tab-focus" hidden>
-          <div class="focus-rail-host" id="focus-rail-host"></div>
-          <hr class="focus-rail-resizer" id="focus-rail-resizer" aria-orientation="vertical" aria-label="Resize session rail" aria-valuenow="240" tabindex="0">
+        <section class="focus-view" id="view-focus" hidden>
           <div class="focus-center" id="focus-center"></div>
         </section>
       </main>

@@ -118,7 +118,7 @@ export async function readSessionGrid(page: Page, sessionId: string): Promise<Gr
 export async function selectSession(page: Page, sessionId: string): Promise<void> {
   const phoneRow = page.locator(`.phone-board-list button.session-row[data-id="${sessionId}"]`);
   const selectDesktop = async () => {
-    await page.locator('#tab-focus').click();
+    await page.locator('#view-key-focus').click();
     await page.locator(`.focus-rail button.session-row[data-id="${sessionId}"]`).click();
   };
   await (await phoneRow.isVisible() ? phoneRow.click() : selectDesktop());

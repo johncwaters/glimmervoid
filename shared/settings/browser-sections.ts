@@ -35,7 +35,7 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
     {
       id: 'alert-sounds-enabled', path: 'pref:soundEnabled', title: 'Alert sounds',
       legacyIds: [{ sectionId: 'browser-appearance', settingId: 'alert-sounds-enabled' }],
-      description: 'Play a sound when a session needs you, like the note button in the header.',
+      description: 'Play a sound when a session needs you, like the note button at the foot of the sidebar.',
       control: 'toggle', keywords: ['audio', 'mute', 'sound', 'notification'], defaultValue: true, ...BROWSER_NOW,
     },
     {

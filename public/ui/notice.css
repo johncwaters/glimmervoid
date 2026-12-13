@@ -4,9 +4,9 @@
     flex-direction: column;
   }
 
-  .app-shell > .notice-stack {
-    position: fixed;
-    top: var(--header-h);
+  .app-main > .notice-stack {
+    position: absolute;
+    top: 0;
     left: 0;
     right: 0;
     z-index: 99;
@@ -52,13 +52,13 @@
 }
 
 @layer primitive-look {
-  .app-shell > .notice-stack {
+  .app-main > .notice-stack {
     max-height: 40vh;
     overflow-y: auto;
     background: var(--bg);
   }
 
-  .app-shell > .notice-stack:has(.notice:not([hidden])) {
+  .app-main > .notice-stack:has(.notice:not([hidden])) {
     box-shadow: var(--shadow-lg);
   }
 

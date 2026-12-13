@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import type { ConsoleMessage, Locator, Page } from 'playwright-core';
 import type { ControlFaultController } from './continuity.ts';
+import { showView } from './show-view.ts';
 
-const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';
-const PHONE_SETTINGS_MENU_SELECTOR = 'button.phone-nav-menu-item[data-screen="settings"]';
 const STEP_TIMEOUT_MS = 10000;
 const SETTLE_MS = 300;
 const HELD_REPLY_MS = 2000;
@@ -33,12 +32,7 @@ interface SettingsSecretsOptions {
 }
 
 async function openSection(page: Page, sectionId: string): Promise<void> {
-  const layout = await page.evaluate(() => document.documentElement.dataset.layout ?? 'desktop');
-  if (layout === 'phone') {
-    await page.locator(PHONE_MORE_SELECTOR).first().click();
-    await page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
-  }
-  if (layout !== 'phone') await page.locator('#header-tabs button', { hasText: /^Settings$/ }).first().click();
+  await showView(page, 'settings');
   const backToSections = page.locator('button[data-action="back-to-settings-list"]:visible');
   if (await backToSections.count() > 0) await backToSections.first().click();
   await page.locator(`[data-settings-section="${sectionId}"]`).first().click();

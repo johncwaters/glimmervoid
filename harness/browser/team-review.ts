@@ -8,6 +8,7 @@ import type { TeamReviewAction, TeamReviewThread } from '../../shared/contracts/
 import type { Layout } from './cases-core.ts';
 import { shortcutPlatformFor } from '../../public/shortcuts-core.ts';
 import { nextSyntheticControlSeq, showQueue, verifyMyPrKeepMergeable } from './my-prs.ts';
+import { showView } from './show-view.ts';
 
 const REVIEWED_HEAD = 'a'.repeat(40);
 const PREVIOUS_HEAD = 'b'.repeat(40);
@@ -277,7 +278,7 @@ async function verifyCanonicalTeamPrFields(page: Page, layout: Layout, snapshot:
     await chip.waitFor({ state: 'visible' });
     assert.equal(await chip.getAttribute('title'), null);
     assert.equal(await chip.locator('.pr-status-icon').evaluate((icon) => icon.outerHTML), teamIcon);
-    await openReviewsView(page, layout);
+    await showView(page, 'prs');
     await showQueue(page);
   }
   await showQueue(page);
@@ -303,7 +304,7 @@ async function verifyPhoneDetailScreen(page: Page, status: TeamReviewStatus): Pr
   assert.equal(await pane.isVisible(), false);
   assert.match(await root.locator('.review-queue-position').textContent() ?? '', /^2 of \d+ in Ready$/);
   const barBox = await root.locator('.pr-decision-bar').boundingBox();
-  const navBox = await page.locator('.phone-nav').boundingBox();
+  const navBox = await page.locator('.phone-keys').boundingBox();
   assert.ok(barBox && navBox && barBox.y + barBox.height <= navBox.y + 1);
   const buttonRows = await root.locator('.pr-decision-bar > button').evaluateAll((buttons) => new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size);
   assert.equal(buttonRows, 4);
@@ -773,16 +774,6 @@ async function verifyBoardCardBottomRowsFit(page: Page): Promise<void> {
   assert.deepEqual(await orgDot.evaluate((dot) => [dot.getBoundingClientRect().width, dot.getBoundingClientRect().height]), [8, 8]);
 }
 
-async function showPhoneScreen(page: Page, screen: string): Promise<void> {
-  const navItem = page.locator(`.phone-nav > .phone-nav-item[data-screen="${screen}"]`);
-  if (await navItem.isVisible()) {
-    await navItem.click();
-    return;
-  }
-  await page.locator('.phone-nav > .phone-nav-item', { hasText: 'More' }).click();
-  await page.locator(`.phone-nav-more-menu [data-screen="${screen}"]`).click();
-}
-
 async function writeUiPrefs(page: Page, patch: Record<string, unknown>): Promise<void> {
   await page.evaluate((prefsPatch) => {
     const prefs = JSON.parse(localStorage.getItem('glimmervoid-ui-prefs') ?? '{}') as Record<string, unknown>;
@@ -799,14 +790,14 @@ async function waitForText(page: Page, selector: string, text: string | null): P
 async function verifyPhoneReviewingNowAfterReturn(page: Page): Promise<void> {
   assert.equal(await page.locator('.pr-queue-section[data-group="now"]').count(), 0);
   assert.equal((await page.locator('.pr-queue-section[data-group="turn"] .review-group-heading > span').first().textContent())?.trim(), 'Ready');
-  await showPhoneScreen(page, 'board');
+  await showView(page, 'board');
   await writeUiPrefs(page, { reviewsTurnLimit: 1, reviewsPulledKeys: ['team:Acme/app#1', 'team:Acme/app#2'] });
-  await showPhoneScreen(page, 'prs');
+  await showView(page, 'prs');
   await waitForText(page, REVIEWING_NOW_COUNT, '2 / 1');
   assert.equal(await page.locator(REVIEWING_NOW_COUNT).getAttribute('data-over'), 'true');
   await writeUiPrefs(page, { reviewsTurnLimit: 5, reviewsPulledKeys: [] });
-  await showPhoneScreen(page, 'board');
-  await showPhoneScreen(page, 'prs');
+  await showView(page, 'board');
+  await showView(page, 'prs');
   await waitForText(page, REVIEWING_NOW_COUNT, null);
 }
 
@@ -1034,7 +1025,7 @@ async function verifyWideDetailKeepsBoard(page: Page): Promise<void> {
     const prefs = JSON.parse(localStorage.getItem('glimmervoid-ui-prefs') ?? '{}') as Record<string, unknown>;
     localStorage.setItem('glimmervoid-ui-prefs', JSON.stringify({ ...prefs, reviewsBoardDetailWidth: 960 }));
   });
-  await page.setViewportSize({ width: 1600, height: originalViewport.height });
+  await page.setViewportSize({ width: 1920, height: originalViewport.height });
   await page.waitForFunction(() => Math.round(document.querySelector('.pr-detail-host')?.getBoundingClientRect().width ?? 0) === 960);
   await page.setViewportSize(originalViewport);
   await page.waitForFunction((reservePx) => {
@@ -1147,14 +1138,6 @@ async function verifyBoard(page: Page): Promise<void> {
   await page.locator('.pr-queue-row[data-review-key="Acme/app#5"]').click();
 }
 
-async function openReviewsView(page: Page, layout: Layout): Promise<void> {
-  if (layout === 'phone') {
-    await page.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('button', { name: 'Reviews', exact: true }).click();
-  }
-  if (layout === 'desktop') await page.locator('#tab-prs').click();
-}
-
 async function replyToSessionOpen(page: Page, reply: { ok: boolean; sessionId?: string; sessionName?: string; error?: string }): Promise<{ key: string; type: string }> {
   return page.evaluate(async (outcome) => {
     const requestText = document.documentElement.dataset.teamReviewSessionOpen;
@@ -1202,7 +1185,7 @@ async function verifyOpenInSession(page: Page, layout: Layout, snapshot: TeamRev
       await replyToSessionOpen(page, { ok: true, sessionId, sessionName: 'pr-app-1' });
       if (layout === 'phone') await page.locator('section.phone-screen[data-screen="terminal"]').waitFor({ state: 'visible' });
       if (layout === 'desktop') await page.waitForFunction(() => document.body.dataset.activeView === 'focus');
-      await openReviewsView(page, layout);
+      await showView(page, 'prs');
     }
   } finally {
     await page.evaluate(() => {
@@ -1216,7 +1199,7 @@ async function verifyOpenInSession(page: Page, layout: Layout, snapshot: TeamRev
 export async function verifyTeamReviewRows(page: Page, layout: Layout, sessionId: string): Promise<void> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
   await page.route('https://avatars.githubusercontent.com/**', (route) => route.fulfill({ status: 204 }));
-  await openReviewsView(page, layout);
+  await showView(page, 'prs');
   const status = createStatus();
   await applyStatus(page, status);
   await showQueue(page);

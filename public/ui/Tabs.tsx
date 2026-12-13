@@ -6,15 +6,6 @@ import { Pressable } from './Pressable.tsx';
 import { tabsDescriptor } from './tabs-core.ts';
 import type { TabItem } from './tabs-core.ts';
 
-interface TabsDrag {
-  dropTargetValue: string | null;
-  onDragStart: (value: string, event: DragEvent) => void;
-  onDragOver: (value: string, event: DragEvent) => void;
-  onDragLeave: () => void;
-  onDrop: (value: string, event: DragEvent) => void;
-  onDragEnd: () => void;
-}
-
 interface TabsProps<Item extends TabItem> {
   listId: string;
   listClass: string;
@@ -25,7 +16,6 @@ interface TabsProps<Item extends TabItem> {
   onClickSelect: (value: string) => void;
   triggerClass: string;
   renderTrigger: (item: Accessor<Item>) => JSX.Element;
-  drag?: TabsDrag;
 }
 
 export function Tabs<Item extends TabItem>(props: TabsProps<Item>): JSX.Element {
@@ -50,15 +40,8 @@ export function Tabs<Item extends TabItem>(props: TabsProps<Item>): JSX.Element 
             aria-selected={descriptor().shownValue === item().value ? 'true' : 'false'}
             tabindex={descriptor().shownValue === item().value ? 0 : -1}
             class={props.triggerClass}
-            draggable={props.drag === undefined ? undefined : 'true'}
-            data-drop-target={props.drag?.dropTargetValue === item().value ? 'true' : undefined}
             onClick={() => props.onClickSelect(item().value)}
             onKeyDown={(event: KeyboardEvent) => selectByKey(item().value, event)}
-            onDragStart={(event: DragEvent) => props.drag?.onDragStart(item().value, event)}
-            onDragOver={(event: DragEvent) => props.drag?.onDragOver(item().value, event)}
-            onDragLeave={() => props.drag?.onDragLeave()}
-            onDrop={(event: DragEvent) => props.drag?.onDrop(item().value, event)}
-            onDragEnd={() => props.drag?.onDragEnd()}
           >
             {props.renderTrigger(item)}
           </Pressable>

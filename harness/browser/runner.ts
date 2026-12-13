@@ -41,7 +41,8 @@ import { verifyTracePanel } from './trace-panel.ts';
 import { verifyAgentSignIn } from './agent-sign-in.ts';
 import { verifyAttention } from './attention.ts';
 import { verifyRailMinimize } from './rail-minimize.ts';
-import { verifyHeaderTabs } from './header-tabs.ts';
+import { showView } from './show-view.ts';
+import { verifyViewKeys } from './view-keys.ts';
 import { verifyPaneLayout } from './pane-layout.ts';
 import { verifyDisplayPane } from './display-pane.ts';
 import { verifyLazyViews } from './lazy-views.ts';
@@ -94,16 +95,12 @@ const GRID_SETTLE_HOLD_MS = 600;
 const WEB_SOCKET_OPEN = 1;
 const PHONE_CARD_SLOT = '.phone-card-slot';
 const DESKTOP_CARD_SLOT = '#focus-pane-terminal';
-const DESKTOP_LEAVE_FOCUS_SELECTOR = '#tab-settings';
-const DESKTOP_ENTER_FOCUS_SELECTOR = '#tab-focus';
 const PHONE_BACK_SELECTOR = 'button[data-action="back-to-board"]';
 const PHONE_TERMINAL_RUNNING_SELECTOR = '.phone-screen[data-screen="terminal"] .phone-terminal-bar[data-state="RUNNING"]';
 const PHONE_TERMINAL_MENU_SELECTOR = '.phone-screen[data-screen="terminal"] button[data-action="session-menu"]';
 const PHONE_TERMINAL_REMOVE_SELECTOR = '.phone-screen[data-screen="terminal"] button[data-action="session-remove"]';
 const ARMED_ROW_REMOVE_SELECTOR = '.phone-board-list button[data-action="confirm-remove-session"]:visible';
 const PHONE_REMOVE_RETURN_MS = 4000;
-const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';
-const PHONE_SETTINGS_MENU_SELECTOR = 'button.phone-nav-menu-item[data-screen="settings"]';
 const SETTINGS_SECTION_SELECTOR = 'button.settings-view-nav-item';
 interface RememberedGrid {
   cols: number;
@@ -382,7 +379,7 @@ async function runOpen(viewer: Viewer, sessionId: string, deadlines: Deadlines):
     const isListed = await rosterEntry.count() > 0;
     if (isListed && await rosterEntry.isVisible()) return { ok: true, detail: 'the session is listed' };
     if (isListed && viewer.layout === 'desktop') {
-      await viewer.page.locator(DESKTOP_ENTER_FOCUS_SELECTOR).first().click();
+      await showView(viewer.page, 'focus');
       return { ok: false, detail: 'the roster is listed behind another view' };
     }
     const ids = await listedIds(viewer);
@@ -398,8 +395,8 @@ async function runOpen(viewer: Viewer, sessionId: string, deadlines: Deadlines):
 }
 
 async function runBack(viewer: Viewer, sessionId: string, deadlines: Deadlines): Promise<StepOutcome> {
-  const selector = viewer.layout === 'phone' ? PHONE_BACK_SELECTOR : DESKTOP_LEAVE_FOCUS_SELECTOR;
-  await viewer.page.locator(selector).first().click();
+  if (viewer.layout === 'phone') await viewer.page.locator(PHONE_BACK_SELECTOR).first().click();
+  if (viewer.layout === 'desktop') await showView(viewer.page, 'settings');
   const released = await pollUntil(async () => {
     const reading = await readGridOf(viewer, sessionId);
     if (!reading) return { ok: true, detail: 'the card no longer carries a terminal' };
@@ -424,8 +421,7 @@ async function waitForSettingsHistory(
 }
 
 async function runAssertSettingsBack(viewer: Viewer, deadlines: Deadlines): Promise<StepOutcome> {
-  await viewer.page.locator(PHONE_MORE_SELECTOR).first().click();
-  await viewer.page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
+  await showView(viewer.page, 'settings');
   const atList = await waitForSettingsHistory(viewer, 'settings list shown', { phoneScreen: 'settings', settingsScreen: 'list' }, deadlines);
   if (!atList.ok) return failedOutcome('settings-list', atList.detail);
   const listHistoryLength = (await viewer.page.evaluate(readSettingsHistory)).historyLength;
@@ -433,10 +429,13 @@ async function runAssertSettingsBack(viewer: Viewer, deadlines: Deadlines): Prom
   const atSection = await waitForSettingsHistory(viewer, 'section has its own history entry', { phoneScreen: 'settings', settingsScreen: 'section', historyLength: listHistoryLength + 1, isNestedEntry: true }, deadlines);
   if (!atSection.ok) return failedOutcome('settings-section-entry', atSection.detail);
   await viewer.page.evaluate(() => history.back());
-  const backAtList = await waitForSettingsHistory(viewer, 'back lands on the settings list', { phoneScreen: 'settings', settingsScreen: 'list', isNestedEntry: false }, deadlines);
+  const backAtList = await waitForSettingsHistory(viewer, 'back lands on the settings list', { phoneScreen: 'settings', settingsScreen: 'list' }, deadlines);
   if (!backAtList.ok) return failedOutcome('settings-back-to-list', backAtList.detail);
   await viewer.page.evaluate(() => history.back());
-  const backAtBoard = await waitForSettingsHistory(viewer, 'second back lands on the board', { phoneScreen: 'board' }, deadlines);
+  const backAtMore = await waitForSettingsHistory(viewer, 'second back lands on More', { phoneScreen: 'more' }, deadlines);
+  if (!backAtMore.ok) return failedOutcome('settings-back-to-more', backAtMore.detail);
+  await viewer.page.evaluate(() => history.back());
+  const backAtBoard = await waitForSettingsHistory(viewer, 'third back lands on the board', { phoneScreen: 'board' }, deadlines);
   if (!backAtBoard.ok) return failedOutcome('settings-back-to-board', backAtBoard.detail);
   return runSettingsToggleSaves(viewer, deadlines);
 }
@@ -454,8 +453,7 @@ async function waitForToggleSave(viewer: Viewer, label: string, statusText: stri
 }
 
 async function runSettingsToggleSaves(viewer: Viewer, deadlines: Deadlines): Promise<StepOutcome> {
-  await viewer.page.locator(PHONE_MORE_SELECTOR).first().click();
-  await viewer.page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
+  await showView(viewer.page, 'settings');
   await viewer.page.locator('[data-settings-section="machine-sessions"]').first().click();
   const toggle = viewer.page.locator(SETTINGS_SAVE_TOGGLE_SELECTOR).first();
   await toggle.scrollIntoViewIfNeeded();
@@ -1056,21 +1054,20 @@ async function expectRemovedOnSchedule(viewer: Viewer, sessionId: string, closed
 
 async function leaveRosterAndReturn(viewer: Viewer, deadlines: Deadlines): Promise<void> {
   if (viewer.layout === 'phone') {
-    await viewer.page.locator(PHONE_MORE_SELECTOR).first().click();
-    await viewer.page.locator(PHONE_SETTINGS_MENU_SELECTOR).first().click();
+    await showView(viewer.page, 'settings');
     const atSettings = await waitForSettingsHistory(viewer, 'settings shown', { phoneScreen: 'settings' }, deadlines);
     if (!atSettings.ok) throw new Error(atSettings.detail);
     await sleep(UNDO_CLOSE_AWAY_MS);
-    await viewer.page.evaluate(() => history.back());
+    await showView(viewer.page, 'board');
     const atBoard = await waitForSettingsHistory(viewer, 'back on the board', { phoneScreen: 'board' }, deadlines);
     if (!atBoard.ok) throw new Error(atBoard.detail);
     return;
   }
-  await viewer.page.locator(DESKTOP_LEAVE_FOCUS_SELECTOR).first().click();
-  await viewer.page.locator('.focus-rail').first().waitFor({ state: 'hidden', timeout: deadlines.stepMs });
+  await showView(viewer.page, 'settings');
+  await viewer.page.locator('#view-focus').waitFor({ state: 'hidden', timeout: deadlines.stepMs });
   await sleep(UNDO_CLOSE_AWAY_MS);
-  await viewer.page.locator(DESKTOP_ENTER_FOCUS_SELECTOR).first().click();
-  await viewer.page.locator('.focus-rail').first().waitFor({ state: 'visible', timeout: deadlines.stepMs });
+  await showView(viewer.page, 'focus');
+  await viewer.page.locator('#view-focus').waitFor({ state: 'visible', timeout: deadlines.stepMs });
 }
 
 async function runAssertUndoClose(viewer: Viewer, projectDirectory: string, deadlines: Deadlines): Promise<StepOutcome> {
@@ -1127,7 +1124,7 @@ async function addSessionAwayFromIt(viewer: Viewer): Promise<void> {
     await viewer.page.locator('.phone-board-list [data-action="add-group-session"]').first().click();
     return;
   }
-  await viewer.page.locator(DESKTOP_LEAVE_FOCUS_SELECTOR).first().click();
+  await showView(viewer.page, 'settings');
   await viewer.page.keyboard.press('Alt+Shift+Digit0');
 }
 
@@ -1875,10 +1872,10 @@ export async function runCase({
       if (!check.ok) return failedOutcome('confirm-dialog', check.detail);
       return passedOutcome('confirm-dialog', check.detail);
     }
-    if (step.kind === 'assert-header-tabs') {
-      const check = await verifyHeaderTabs(viewer.page);
-      if (!check.ok) return failedOutcome('header-tabs', check.detail);
-      return passedOutcome('header-tabs', check.detail);
+    if (step.kind === 'assert-view-keys') {
+      const check = await verifyViewKeys({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
+      if (!check.ok) return failedOutcome('view-keys', check.detail);
+      return passedOutcome('view-keys', check.detail);
     }
     if (step.kind === 'assert-lazy-views') {
       const check = await verifyLazyViews(viewer.page);

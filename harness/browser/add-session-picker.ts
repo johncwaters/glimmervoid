@@ -4,6 +4,7 @@ import { verifyComboboxArrows, verifyListThemes, verifyTabStaysInside } from './
 import type { ControlFaultController } from './continuity.ts';
 import { expectNoLateShift } from './layout-shift.ts';
 import { doesFocusSettleOn, startMenuRecord } from './menu-record.ts';
+import { showView } from './show-view.ts';
 
 const DIALOG_TIMEOUT_MS = 20_000;
 const FIND_MODEL_NAME = 'Find or type a model';
@@ -660,11 +661,7 @@ async function verifyAccountMenu(page: Page, faults: ControlFaultController): Pr
     accounts: [null, ...MENU_ACCOUNT_IDS].map((accountId) => ({ agent: 'claude-code', accountId, label: accountId ?? 'Personal', plan: null, usedBy: [], lanes: [], isDefault: accountId === null, isPending: false, detail: null, login: signedIn })),
   });
   const isPhoneLayout = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
-  if (isPhoneLayout) {
-    await page.locator('button.phone-nav-item[aria-expanded]').first().click();
-    await page.locator('button.phone-nav-menu-item[data-screen="settings"]').first().click();
-  }
-  if (!isPhoneLayout) await page.locator('#tab-settings').click();
+  await showView(page, 'settings');
   await verifySettingsKeys(page, isPhoneLayout);
   await page.locator('[data-settings-section="machine-accounts"]').first().click();
   await page.locator('[data-action="agent-account-menu"]').nth(MENU_ACCOUNT_IDS.length - 1).waitFor({ timeout: DIALOG_TIMEOUT_MS });

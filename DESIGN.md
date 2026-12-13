@@ -25,13 +25,13 @@ This system explicitly rejects the generic AI-SaaS dashboard (no gradient hero, 
 A violet-tinted graphite dark palette, one vivid violet accent, and a strict, color-blind-safe vocabulary of semantic state colors. Glimmer (the default theme) is documented here; Glimmer Light swaps the same token names to a light scheme, and Phyrexian, Midnight, Golgari, and Compleated swap them to oil-black violet with an orchid accent, blue-purple, green-black, and a light scheme respectively, among other alternate themes.
 
 ### Primary
-- **Glimmer Violet** (`--accent`): The one accent. Primary actions, current selection, focus rings, the active tab underline, the wordmark glyph, connection highlights. It appears on a small fraction of any screen on purpose.
+- **Glimmer Violet** (`--accent`): The one accent. Primary actions, current selection, focus rings, the pushed-in view key, the wordmark glyph, connection highlights. It appears on a small fraction of any screen on purpose.
 - **Dusk Plum** (`--accent-dim`): The accent's darker partner, for accent borders, CTA strokes, and pulse low-points where the full accent would shout.
 
 ### Neutral
 - **Graphite** (`--bg`): The base canvas behind everything.
 - **Card Graphite** (`--bg-card`): Card and panel fills, the terminal pane background, one step up from the canvas.
-- **Header Graphite** (`--bg-header`): The sticky header bar.
+- **Header Graphite** (`--bg-header`): The session rail and the gap a pressed view key leaves.
 - **Inset Graphite** (`--bg-surface`): Inset surfaces, inputs, the next tonal step up.
 - **Rule** (`--border`) / **Dim Rule** (`--border-dim`) / **Lifted Rule** (`--border-hover`): The three-step border ramp. Dim for quiet internal dividers, base for component edges, lifted for hover and elevated surfaces (menus, dialogs).
 - **Paper** (`--text-head`): Headings and emphasized text.
@@ -206,13 +206,14 @@ Every "nothing here yet" placeholder is `emptyState()` from `public/ui/empty-sta
 - **Layout belongs to the parent:** `emptyState()` takes no class, so a caller adds its own placement class for padding or grid position.
 
 ### Navigation
-- **Primary view tabs:** mono `--type-meta`, Ash at rest. Each tab leads with its view's line icon, the same one the phone bar and More menu draw, so a view looks the same on every device. The tabs sit bare in the header with no track; the selected tab takes the Settings nav selection (lavender text and icon, a faint lavender wash, a full 1px lavender-tinted border) and never a glow or a heavier weight, so selection never shifts layout. An optional activity dot shows steady lavender when a tab has something new; it never pulses, because a tab dot that animates for minutes reads as noise.
+- **View keys:** the primary views are a row of cassette deck keys (`public/cassette-keys/CassetteKeys.tsx`), under the logo on the session rail and along the bottom of the phone. One key is always pushed in and stays down, so the keys name the view on screen without a title bar. A key travels down under the pointer and locks a little above the bottom of its travel; the pushed-in key takes lavender ink and corner brackets, never a glow. The row has no box around it and the gap above a pushed-in key is the color of what it sits on, so it reads as part of the surface. A small steady lamp shows when a view has something new; it never pulses, because a lamp that animates for minutes reads as noise.
+- **More:** a screen, not a pop-up, that lists every view without a key. Its key stays pushed in inside those views, and pressing it again returns to the list.
 
 ### State Badge (signature)
 - Uppercase mono, `--type-meta`, 700, 0.08em tracking, colored by `data-state` and always preceded by a status icon: a bare SVG mark, never a symbol cut out of a filled circle, because the shape alone must name the status at 12px. Every surface and the site legend draw it from `shared/state-icons.ts`, so no view keeps its own copy. The live states borrow the brand mark (Working a small solid diamond, Monitoring an eye, Starting spinning brackets, an ended session a closed outline, a session not started yet the unlit brackets); the states you act on or read an outcome from keep plain symbols (question mark, check, X, pause bars), because clarity at 12px beats family resemblance. Starting spins and blurs at top speed, Working pings once per burst of terminal output, and a change of state animates to the next icon in under half a second with its color blended in OKLCH. Icon motion is transform and opacity inside a fixed box, so it never shifts layout.
 
 ### Brand Mark
-- Four corner brackets around a small diamond light, from `shared/brand-mark.ts`: the wordmark glyph (site nav and dashboard header), the favicon (whose light turns amber or red when a session needs you or failed) and the loading screen. While connecting the brackets scan; when the dashboard is ready the mark spins once like a vault dial, the brackets clamp, the light comes on and the mark bursts away.
+- Four corner brackets around a small diamond light, from `shared/brand-mark.ts`: the wordmark glyph (site nav and dashboard session rail), the favicon (whose light turns amber or red when a session needs you or failed) and the loading screen. While connecting the brackets scan; when the dashboard is ready the mark spins once like a vault dial, the brackets clamp, the light comes on and the mark bursts away.
 
 ### Terminal Pane (signature, the core view)
 - An xterm.js surface filling each card on the Card Graphite background. The server is a dumb pipe; xterm renders all ANSI. The terminal theme is derived from the active CSS-variable palette at runtime, so it stays in lockstep with the chrome. Chrome around it must never compete with it for contrast or color.
@@ -221,7 +222,7 @@ Every "nothing here yet" placeholder is `emptyState()` from `public/ui/empty-sta
 A small uppercase warning chip on any session spawned with skip-permissions. `--type-meta`, 700, 0.08em uppercase in the perms-warn amber-orange (`--perms-warn`), with a full 1px border at 55% and a 14% tinted fill at 2px radius, the same box weight as every other header tag so it never reads larger than its neighbors. Quiet but unmistakable. The chip reads SANE YOLO when the guard is active, retaining amber to signal skipped permission prompts. Note the full border: it deliberately replaced an earlier colored `border-left`, per the side-stripe ban.
 
 ### Dropdown Menu
-The header overflow menu. An Card Graphite panel with a 1px lifted border, `--radius`, and shadow-lg to lift it off the plane; min-width 180px; scales in over 100ms.
+The pane header overflow menu. An Card Graphite panel with a 1px lifted border, `--radius`, and shadow-lg to lift it off the plane; min-width 180px; scales in over 100ms.
 - **Items:** `--type-meta`, 700 mono, 8px 14px padding, with a fixed 1.2em mono-safe glyph column so labels stay aligned. Hover is a 6% text wash to Paper.
 - **Variants:** warning items recolor to Needs Input amber, danger items to Failed red, each tinting its own hover. A muted glyph uses a line-through to mark an off or disabled option.
 - **Divider:** a 1px Rule rule inset 8px from each edge.
@@ -275,4 +276,4 @@ Process (motion, inline feedback, failure and empty states) comes from the `desi
 | Destructive confirm | `openConfirmDialog` (`public/session-card/modal.ts`) |
 | Success | the changed thing shows its new state in place, as settings rows show "saved" |
 
-No toasts: transient corner notices are not used anywhere; an outcome with no local home goes to the header status line (`reportUnsourcedError` in `public/action-status.ts`). Information nobody asked for (an error with no local home, an update, the GitHub star request, a Your day tip) is a row in the one notice stack (`public/ui/notice.ts`), which lies over the top of the page on desktop and phone and moves nothing.
+No toasts: transient corner notices are not used anywhere; an outcome with no local home goes to the status line (`reportUnsourcedError` in `public/action-status.ts`). Information nobody asked for (an error with no local home, an update, the GitHub star request, a Your day tip) is a row in the one notice stack (`public/ui/notice.ts`), which lies over the top of the page on desktop and phone and moves nothing.

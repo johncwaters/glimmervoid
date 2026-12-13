@@ -200,7 +200,6 @@ export function shortcutGroupsFor(platform: ShortcutPlatform, nextAttentionKeyCo
       title: 'Navigation',
       items: [
         { combos: [[UP], [DOWN]], label: 'Move rail highlight (rail focused)' },
-        { combos: [[LEFT], [RIGHT]], label: 'Switch view tab (tab focused)' },
       ],
     },
     {

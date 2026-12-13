@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Locator, Page } from 'playwright-core';
+import { showView } from './show-view.ts';
 
 declare global {
   interface Window { railLog?: string[]; isRailLogOn?: boolean; railProbeTerm?: unknown; railPointer?: { x: number; y: number }; phoneReorderLog?: string[]; isRemovalRefusalStubbed?: boolean; escapeSeenBy?: string[] }
@@ -175,9 +176,9 @@ async function probeSameXterm(page: Page, realSessionId: string): Promise<Record
   await page.locator(pillSelector(realSessionId)).click();
   await page.waitForTimeout(SETTLE_MS);
   const afterOther = await readTerm();
-  await page.locator('#tab-settings').click();
+  await showView(page, 'settings');
   await page.waitForTimeout(SETTLE_MS);
-  await page.locator('#tab-focus').click();
+  await showView(page, 'focus');
   await page.waitForTimeout(SETTLE_MS);
   return { first, afterOther, afterViewSwitch: await readTerm() };
 }
@@ -287,7 +288,7 @@ async function pressCenterOf(page: Page, selector: string): Promise<void> {
 
 async function layoutReading(page: Page): Promise<Record<string, unknown>> {
   return page.evaluate(() => ({
-    view: document.querySelector('[role="tab"][aria-selected="true"]')?.id ?? null,
+    view: document.querySelector('#view-keys-host [aria-current="page"]')?.id ?? null,
     panes: [...document.querySelectorAll<HTMLElement>('#focus-center .pane-group')].map((pane) => `${pane.dataset.pane} ${pane.hidden}`),
   }));
 }
@@ -431,7 +432,7 @@ async function shownPhoneScreen(page: Page): Promise<string | null> {
 
 async function returnToPhoneBoard(page: Page): Promise<void> {
   if (await shownPhoneScreen(page) === 'board') return;
-  await page.locator('.phone-nav > .phone-nav-item[data-screen="board"]').click();
+  await showView(page, 'board');
   await page.waitForTimeout(SETTLE_MS);
 }
 
@@ -451,12 +452,14 @@ async function probePhoneReorder(page: Page, framesSent: readonly string[], show
     for (const type of ['pointercancel', 'pointerup']) window.addEventListener(type, () => window.phoneReorderLog?.push(type), true);
   });
 
+  await page.locator(rowSelector(shownSessionId)).scrollIntoViewIfNeeded();
   await touchAt('touchStart', await centerOf(shownSessionId));
   await touchAt('touchEnd');
   await page.waitForTimeout(SETTLE_MS);
   const screenAfterTap = await shownPhoneScreen(page);
   assert.equal(screenAfterTap, 'terminal', 'a tap on a phone Board row opens its session');
   await returnToPhoneBoard(page);
+  await page.locator(rowSelector('rail-fixture-00')).scrollIntoViewIfNeeded();
 
   await touchAt('touchStart', await centerOf('rail-fixture-00'));
   await page.waitForTimeout(PHONE_LONG_PRESS_HOLD_MS);
@@ -611,7 +614,7 @@ async function probeFold(page: Page, shot: (name: string) => Promise<void>): Pro
   const byButton = await read();
   await alpha.locator('.session-group-count').click();
   await page.waitForTimeout(SETTLE_MS);
-  const details = page.locator('.focus-rail details.rail-status-key');
+  const details = page.locator('.rail details.rail-status-key');
   await details.locator('summary').click();
   await page.waitForTimeout(SETTLE_MS);
   await shot('status-key-open');
@@ -812,7 +815,7 @@ export async function writeRailParity({ page, sessionId, isPhone, shotPrefix, co
   };
   const recorded: Record<string, unknown> = {};
   if (isPhone) {
-    await page.locator('.phone-nav > .phone-nav-item[data-screen="board"]').click();
+    await showView(page, 'board');
     await page.waitForTimeout(SETTLE_MS);
   }
   await shot('one-session');

@@ -25,7 +25,7 @@ export type Step =
   | { kind: 'assert-agent-sign-in'; viewer?: ViewerId }
   | { kind: 'assert-attention'; viewer?: ViewerId }
   | { kind: 'assert-rail-minimize'; viewer?: ViewerId }
-  | { kind: 'assert-header-tabs'; viewer?: ViewerId }
+  | { kind: 'assert-view-keys'; viewer?: ViewerId }
   | { kind: 'assert-lazy-views'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
   | { kind: 'assert-boards'; viewer?: ViewerId }
@@ -870,9 +870,9 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [{ kind: 'open' }, { kind: 'assert-confirm-dialog' }],
   },
   {
-    name: 'header-tabs',
-    viewports: ['desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-header-tabs' }],
+    name: 'view-keys',
+    viewports: ['desktop-800', 'desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-view-keys' }],
   },
   {
     name: 'lazy-views',

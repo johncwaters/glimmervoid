@@ -15,7 +15,7 @@ const ARROW_RIGHT_BYTES = '\x1b[C';
 const ARROW_UP_BYTES = '\x1b[A';
 const HOLD_LONG_ENOUGH_TO_REPEAT_MS = 700;
 const QUIET_AFTER_RELEASE_MS = 1000;
-const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-nav'];
+const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-keys'];
 const WORKING_STATES: string[] = [STATES.INITIALIZING, STATES.STARTING, STATES.RUNNING];
 const ROW_KEY_IDS = ['esc', 'more', 'left', 'up', 'down', 'right', 'enter', 'attach', 'keyboard'];
 const PHONE_LANDSCAPE = { width: 740, height: 360 };
@@ -170,7 +170,7 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   await showTipNotice(page);
   assert.deepEqual(await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS), terminalBoxesBeforeCard, 'showing the star request moves nothing on the phone Terminal screen');
   await assertElementsDoNotOverlap(page, starNotice, keyStrip, 'the star request stays clear of the phone key strip');
-  await assertElementsDoNotOverlap(page, starNotice, '.phone-nav', 'the star request stays clear of the phone bottom nav');
+  await assertElementsDoNotOverlap(page, starNotice, '.phone-keys', 'the star request stays clear of the phone keys');
 
   const moreSheet = page.locator('.phone-key-more-sheet');
   const control = moreSheet.locator('[data-key="ctrl"]');

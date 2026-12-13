@@ -1,16 +1,16 @@
 import { sendControlMsg } from '../control-ws.ts';
 import { queryTag } from '../dom-helpers.ts';
-import { onFlush } from 'solid-js';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { BOARDS_ICON_PATH } from '../svg-dom.ts';
-import { HeaderTabs } from './HeaderTabs.tsx';
-import { headerTabOf, withHeaderTabAttention, withHeaderTabChange, withHeaderTabOrder } from './header-tabs-core.ts';
-import type { HeaderTabsState } from './header-tabs-core.ts';
+import { CassetteKeys } from '../cassette-keys/CassetteKeys.tsx';
+import { MoreScreen } from './MoreScreen.tsx';
+import { MORE_VIEW, desktopKeysOf, latchedKeyOf, moreRowsOf, withEntryChange, withEntryOrder } from './view-keys-core.ts';
+import type { ViewListState } from './view-keys-core.ts';
 import type { FeatureSurfaceSettings } from '../feature-surfaces-core.ts';
-import { centerSessionQuietly, openChangesInFocus, openRequestedBoardInFocus } from '../focus-view/focus-view.ts';
+import { centerSessionQuietly, openChangesInFocus, openRequestedBoardInFocus, refreshFocusRoster } from '../focus-view/focus-view.ts';
 import { phonePanelsFromDesktopViews } from '../phone/phone-panels-core.ts';
 import { addPhonePanel, getVisiblePhoneSessionId, isPhoneShellActive, orderPhonePanels, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
+import { isPhoneLayout, onLayoutChange } from '../form-factor.ts';
 import { wrapIndex } from '../roving-keys-core.ts';
 import { activateSettingsSection, setFeatureTabViews } from '../settings/settings-panel-bridge.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
@@ -20,7 +20,7 @@ import { hasSession } from '../session-card/lifecycle.ts';
 import { isModalOpen } from '../ui/modal-state.ts';
 import { getActiveView as getSavedActiveView, setActiveView } from '../ui-prefs.ts';
 import { getActiveView, uiState } from '../ui-state-core.ts';
-import { createDashboardViews, createPackView, mountEagerViews, mountedViewModule, showView } from './view-registry.ts';
+import { createDashboardViews, createPackView, isAvailableOnDesktop, mountEagerViews, mountedViewModule, showView } from './view-registry.ts';
 import { onPackPanelsChange, retirePackPanel, setPackViewOpener, showPackPanel } from '../packs/pack-views.ts';
 import type { PackPanelView } from '../packs/pack-views.ts';
 import type { DashboardView } from './view-registry.ts';
@@ -60,13 +60,26 @@ function clearSettingsHash() {
   history.replaceState(history.state, '', `${location.pathname}${location.search}`);
 }
 
-const headerTabsState = createSyncedSignal<HeaderTabsState>({ tabs: [], activeView: 'focus', dropTargetView: null });
+const viewList = createSyncedSignal<ViewListState>({ entries: [], activeView: 'focus', dropTargetView: null, isPhone: false });
 const latestAttentionByView = new Map<string, ViewAttention>();
 
 function setViewAttention(view: string, attention: ViewAttention) {
   latestAttentionByView.set(view, attention);
   setPhoneScreenAttention(view, attention);
-  headerTabsState.update((state) => withHeaderTabAttention(state, view, attention));
+  viewList.update((state) => withEntryChange(state, view, { attention }));
+}
+
+function mountMoreScreen(panel: HTMLElement) {
+  mountIsland(panel, () => MoreScreen({
+    get rows() { return moreRowsOf(viewList.read()); },
+    get dropTargetView() { return viewList.read().dropTargetView; },
+    onOpen: openView,
+    onDragStart: startRowDrag,
+    onDragOver: dragRowOver,
+    onDragLeave: () => setDropTargetView(null),
+    onDrop: dropRowOn,
+    onDragEnd: () => { draggedViewId = null; },
+  }));
 }
 
 const VIEW_TABS = createDashboardViews({
@@ -88,13 +101,23 @@ const VIEW_TABS = createDashboardViews({
     return true;
   },
   setViewAttention,
+  showFocus: () => activateView('focus'),
+  mountMoreScreen,
 });
 
-headerTabsState.update((state) => ({
-  ...state,
-  tabs: VIEW_TABS.map((viewTab) => headerTabOf({ view: viewTab.view, label: viewTab.label, iconPath: viewTab.iconPath, iconUrl: null, isAvailable: !viewTab.tab.hidden, hasAttention: viewTab.attention !== undefined })),
-}));
-for (const [view, attention] of latestAttentionByView) headerTabsState.update((state) => withHeaderTabAttention(state, view, attention));
+viewList.update((state) => ({ ...state, entries: VIEW_TABS.map((viewTab) => entryOf(viewTab, null)) }));
+
+function entryOf(viewTab: DashboardView, iconUrl: string | null) {
+  return {
+    view: viewTab.view,
+    label: viewTab.label,
+    iconPath: viewTab.iconPath,
+    iconUrl,
+    isAvailable: !viewTab.tab.hidden,
+    attention: latestAttentionByView.get(viewTab.view) ?? null,
+    placement: viewTab.placement,
+  };
+}
 
 function currentViewOrder() {
   return VIEW_TABS.map((viewTab) => viewTab.view);
@@ -107,7 +130,7 @@ function findViewTab(view: string) {
 }
 
 function isViewAvailable(view: string) {
-  return VIEW_TABS.some((viewTab) => viewTab.view === view && !viewTab.tab.hidden);
+  return VIEW_TABS.some((viewTab) => viewTab.view === view && isAvailableOnDesktop(viewTab));
 }
 
 let shouldPersistActiveView = true;
@@ -216,7 +239,7 @@ function activateView(view: string, { section, setting, persist = true }: Activa
   for (const v of VIEW_TABS) {
     if (v.el) v.el.hidden = v.view !== view;
   }
-  headerTabsState.update((state) => ({ ...state, activeView: view }));
+  viewList.update((state) => ({ ...state, activeView: view }));
 
   if (prev !== view) mountedViewModule(prev)?.deactivate?.();
   showView(viewTab, (module) => {
@@ -234,7 +257,7 @@ function activateView(view: string, { section, setting, persist = true }: Activa
 function setSurfaceAvailable(viewTab: DashboardView, isAvailable: boolean) {
   const { view } = viewTab;
   viewTab.tab.hidden = !isAvailable;
-  headerTabsState.update((state) => withHeaderTabChange(state, view, { isAvailable }));
+  viewList.update((state) => withEntryChange(state, view, { isAvailable }));
   setPhoneScreenAvailable(view, isAvailable);
   viewTab.onAvailabilityChange?.(isAvailable);
   if (isPhoneShellActive()) return;
@@ -256,35 +279,18 @@ function applyTabOrder(savedViewOrder: readonly string[] | undefined) {
   const isAlreadyOrdered = VIEW_TABS.every((viewTab, index) => viewTab.view === orderedViewIds[index]);
   if (isAlreadyOrdered) return;
   VIEW_TABS.sort((first, second) => orderedViewIds.indexOf(first.view) - orderedViewIds.indexOf(second.view));
-  headerTabsState.update((state) => withHeaderTabOrder(state, VIEW_TABS.map((viewTab) => viewTab.view)));
+  viewList.update((state) => withEntryOrder(state, VIEW_TABS.map((viewTab) => viewTab.view)));
   orderPhonePanels(orderedViewIds);
 }
 
 function availableViewTabs() {
-  return VIEW_TABS.filter((viewTab) => !viewTab.tab.hidden);
+  return VIEW_TABS.filter(isAvailableOnDesktop);
 }
 
-function isHeaderTabFocused() {
-  return document.activeElement?.closest('#header-tabs [role="tab"]') != null;
-}
-
-function focusHeaderTab(view: string) {
-  document.getElementById(`tab-${view}`)?.focus();
-}
-
-function stepViewTab(fromView: string, direction: number) {
-  const wasHeaderTabFocused = isHeaderTabFocused();
+function stepView(fromView: string, direction: number) {
   const availableTabs = availableViewTabs();
   const fromIndex = availableTabs.findIndex((viewTab) => viewTab.view === fromView);
-  const nextView = availableTabs[wrapIndex(fromIndex, direction, availableTabs.length)].view;
-  activateView(nextView);
-  if (wasHeaderTabFocused) focusHeaderTab(nextView);
-  return nextView;
-}
-
-function focusViewTabIfFocused(view: string) {
-  if (!isHeaderTabFocused()) return;
-  focusHeaderTab(view);
+  activateView(availableTabs[wrapIndex(fromIndex, direction, availableTabs.length)].view);
 }
 
 let draggedViewId: string | null = null;
@@ -293,39 +299,34 @@ function saveTabOrder(nextViewOrder: string[]) {
   void updateSettingsAction({ settings: { viewTabOrder: nextViewOrder } });
 }
 
-function dropDraggedTabOn(targetView: string) {
+function dropDraggedRowOn(targetView: string) {
   const movedView = draggedViewId;
   draggedViewId = null;
   if (!movedView || movedView === targetView) return;
-  const viewOrder = currentViewOrder();
+  const viewOrder = currentViewOrder().filter((view) => view !== MORE_VIEW);
   saveTabOrder(moveViewId(viewOrder, movedView, viewOrder.indexOf(targetView)));
 }
 
-function selectHeaderTabByKey(view: string) {
-  activateView(view);
-  onFlush(() => focusHeaderTab(view));
-}
-
 function setDropTargetView(dropTargetView: string | null) {
-  headerTabsState.update((state) => (state.dropTargetView === dropTargetView ? state : { ...state, dropTargetView }));
+  viewList.update((state) => (state.dropTargetView === dropTargetView ? state : { ...state, dropTargetView }));
 }
 
-function startTabDrag(view: string, event: DragEvent) {
+function startRowDrag(view: string, event: DragEvent) {
   draggedViewId = view;
   event.dataTransfer?.setData('text/plain', view);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 }
 
-function dragTabOver(view: string, event: DragEvent) {
+function dragRowOver(view: string, event: DragEvent) {
   if (!draggedViewId || draggedViewId === view) return;
   event.preventDefault();
   setDropTargetView(view);
 }
 
-function dropTabOn(view: string, event: DragEvent) {
+function dropRowOn(view: string, event: DragEvent) {
   event.preventDefault();
   setDropTargetView(null);
-  dropDraggedTabOn(view);
+  dropDraggedRowOn(view);
 }
 
 const PACK_VIEW_PREFIX = 'pack:';
@@ -334,8 +335,8 @@ function addPackView(panel: PackPanelView): DashboardView {
   const viewTab = createPackView(panel);
   VIEW_TABS.push(viewTab);
   DEFAULT_VIEW_ORDER.push(viewTab.view);
-  const packTab = headerTabOf({ view: viewTab.view, label: panel.label, iconPath: BOARDS_ICON_PATH, iconUrl: panel.iconUrl ?? null, isAvailable: !viewTab.tab.hidden, hasAttention: true });
-  headerTabsState.update((state) => ({ ...state, tabs: [...state.tabs, packTab] }));
+  const packEntry = entryOf(viewTab, panel.iconUrl ?? null);
+  viewList.update((state) => ({ ...state, entries: [...state.entries, packEntry] }));
   for (const phonePanel of phonePanelsFromDesktopViews([viewTab])) addPhonePanel({ ...phonePanel, iconUrl: panel.iconUrl ?? null });
   return viewTab;
 }
@@ -354,7 +355,7 @@ function syncPackViews(panels: readonly PackPanelView[]) {
   for (const panel of panels) {
     const viewTab = findViewTab(panel.viewId) ?? addPackView(panel);
     const shownPanel = shownPackPanelByViewId.get(panel.viewId);
-    if (shownPanel && (shownPanel.label !== panel.label || shownPanel.iconUrl !== panel.iconUrl)) headerTabsState.update((state) => withHeaderTabChange(state, viewTab.view, { label: panel.label, iconUrl: panel.iconUrl ?? null }));
+    if (shownPanel && (shownPanel.label !== panel.label || shownPanel.iconUrl !== panel.iconUrl)) viewList.update((state) => withEntryChange(state, viewTab.view, { label: panel.label, iconUrl: panel.iconUrl ?? null }));
     shownPackPanelByViewId.set(panel.viewId, panel);
     showPackPanel(panel);
     setViewAttention(panel.viewId, panel.isAttentionRaised);
@@ -381,9 +382,16 @@ function selectInitialView() {
 function restoreDesktopViews() {
   const restoredView = getActiveView();
   activateView(isViewAvailable(restoredView) ? restoredView : 'focus', { persist: shouldPersistActiveView });
+  refreshFocusRoster();
+}
+
+function syncMoreRowsToLayout() {
+  viewList.update((state) => ({ ...state, isPhone: isPhoneLayout() }));
 }
 
 function mountViewTabs() {
+  syncMoreRowsToLayout();
+  onLayoutChange(syncMoreRowsToLayout);
   setFeatureTabViews(VIEW_TABS);
   mountEagerViews(VIEW_TABS);
 
@@ -400,15 +408,12 @@ function mountViewTabs() {
   });
 
   document.addEventListener('focusin', (event) => recordFocusInView(event.target));
-  mountIsland(queryTag(document, '#header-tabs-host', 'div'), () => HeaderTabs({
-    state: headerTabsState.read,
-    onKeySelect: selectHeaderTabByKey,
-    onClickSelect: (view) => activateView(view),
-    onDragStart: startTabDrag,
-    onDragOver: dragTabOver,
-    onDragLeave: () => setDropTargetView(null),
-    onDrop: dropTabOn,
-    onDragEnd: () => { draggedViewId = null; },
+  mountIsland(queryTag(document, '#view-keys-host', 'div'), () => CassetteKeys({
+    label: 'Primary views',
+    idPrefix: 'view-key',
+    get keys() { return desktopKeysOf(viewList.read()); },
+    get latchedId() { return latchedKeyOf(viewList.read()); },
+    onPress: activateView,
   }));
   selectInitialView();
   onPackPanelsChange(syncPackViews);
@@ -423,7 +428,6 @@ export {
   applyTabOrder,
   centerSessionInFocus,
   clearSettingsHash,
-  focusViewTabIfFocused,
   mountViewTabs,
   openBoardsSurface,
   openDisplayOfSession,
@@ -432,5 +436,5 @@ export {
   refreshViewsIfVisible,
   resendUnsentShownView,
   restoreDesktopViews,
-  stepViewTab,
+  stepView,
 };

@@ -35,7 +35,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 | `session-actions.ts` | Shared session action entry points for dashboard surfaces |
 | `ui/` | Shared UI primitives, one `.ts`/`.css` pair each, CSS in the `primitives` layer. `pressable.ts` is the ONLY creator of a `<button>`; action buttons use `button()` from `button.ts`, other pressables (rows, chips, toggles) `createPressable()`, a rule the ui-primitives gate enforces; a native dropdown is `select()` from `select.ts`. A trigger plus menu panel is `popupMenu()` from `popup-menu.ts`, items from its `buildMenuItem()` |
 | `dom-helpers.ts` | `el()` DOM utility, `adoptElement()` / `releaseElement()` (move a live element and put it back), and the chrome the tab panels share: `buildPanelSection()` (class prefix parameterized, so the per-panel CSS is unchanged), `projectsOf()` and `isPanelHidden()` |
-| `style.css` and the other `components` layer stylesheets | Fonts, root tokens and the header in `style.css`; component styles, `[data-state]` rules, animations and pseudo-elements in the files `tailwind.css` imports after it. Each is one contiguous run of the former single stylesheet, so the import order is the cascade order: moving an import reorders rules |
+| `style.css` and the other `components` layer stylesheets | Fonts, root tokens and the brand lockup in `style.css`; component styles, `[data-state]` rules, animations and pseudo-elements in the files `tailwind.css` imports after it. Each is one contiguous run of the former single stylesheet, so the import order is the cascade order: moving an import reorders rules |
 | `tailwind.css` | Tailwind v4 entry: `@theme` block mapping colors, fonts, radii, and the ordered import list of the `components` layer |
 | `perf.html` / `perf-harness.ts` / `perf-corpus.ts` | Dev-only manual perf harness (K xterm terminals under dense ANSI load); never bundled into production |
 
@@ -43,10 +43,11 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 
 | Directory | Purpose |
 |-----------|---------|
-| `boot/` | The boot surfaces, called from `app.ts` in this order: connection screen, session frames, message dispatch, banners, header controls, hash routes, header trays, view tabs, layout switch, power menu, shortcut dispatch, viewer focus, client errors; plus `handlers/` (one control message handler group per surface, merged by the pure `boot/core/message-dispatch-core.ts`, which refuses a type two groups claim; the dispatch gate reads both wire ends the same way) |
+| `boot/` | The boot surfaces, called from `app.ts` in this order: connection screen, session frames, message dispatch, banners, rail controls, hash routes, rail trays, view keys, layout switch, power menu, shortcut dispatch, viewer focus, client errors; plus `handlers/` (one control message handler group per surface, merged by the pure `boot/core/message-dispatch-core.ts`, which refuses a type two groups claim; the dispatch gate reads both wire ends the same way) |
 | `session-card/` | Session card modules: terminal, lifecycle, DOM, naming, WebGL pool (see `session-card/AGENTS.md`) |
 | `focus-view/` | Focus view: roster rail + centered card, attention queue (see `focus-view/AGENTS.md`) |
-| `phone/` | Phone layout: the Board (labelled Focus) and Terminal behind a bottom nav, plus one More screen per desktop tab, rendered only under `[data-layout="phone"]` (see `phone/AGENTS.md`) |
+| `cassette-keys/` | The deck keys that switch views, with their click sound; the rail mounts them on desktop, the shell on phone |
+| `phone/` | Phone layout: the Board (labelled Focus) and Terminal behind the deck keys, plus one screen per other view under More, rendered only under `[data-layout="phone"]` (see `phone/AGENTS.md`) |
 | `plan/` | Safe markdown parsing and rendering for docs and board documents (see `plan/AGENTS.md`) |
 | `review/` | Worktree review: `review-store.ts` owns per-session merge state and sends the merge, discard and diff control messages; the change reader and the Focus review bar only render it. `selection.ts` is the one source of the selected session |
 | `usage/` | Usage tab: the DOM shell and its pure formatting core |

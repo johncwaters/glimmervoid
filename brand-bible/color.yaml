@@ -43,7 +43,7 @@ tokens:
     value: "#15121b"
     role: surface
     name: Header Graphite
-    use: The sticky header bar.
+    use: The session rail and the gap a pressed view key leaves.
   bg-surface:
     value: "#211d29"
     role: surface
@@ -88,7 +88,7 @@ tokens:
     value: "#b688fe"
     role: brand
     name: Glimmer Violet
-    use: "The one accent: primary actions, selection, focus rings, the active tab underline, the wordmark glyph."
+    use: "The one accent: primary actions, selection, focus rings, the pushed-in view key, the wordmark glyph."
   accent-dim:
     value: "#7a4aba"
     role: brand

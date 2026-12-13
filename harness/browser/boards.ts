@@ -17,6 +17,7 @@ import { percentile } from '../load-cost/report-core.ts';
 import { layoutBoard, storedRectsOfBoxes } from '../../shared/whiteboard-layout-core.ts';
 import type { PlacedBox } from '../../shared/whiteboard-layout-core.ts';
 import { inflated, pointsOfPath, unionOf } from '../../shared/whiteboard-route-core.ts';
+import { phoneKey, showView, viewKey } from './show-view.ts';
 
 const UNCOVERED_FILE_NAME = 'board-uncovered.txt';
 const WORKTREE_TIMEOUT_MS = 15000;
@@ -2368,20 +2369,17 @@ async function submitTextDialog(page: Page, label: string, value: string, confir
   await page.getByRole('button', { name: confirmLabel, exact: true }).click();
 }
 
-const PHONE_BOARDS_MENU_ITEM = '.phone-nav-more-menu [data-screen="boards"]';
-
 export async function openPhoneBoards(page: Page): Promise<void> {
-  await page.locator('button.phone-nav-item[aria-expanded]').click();
-  await page.locator(PHONE_BOARDS_MENU_ITEM).click();
+  await showView(page, 'boards');
 }
 
 export async function verifyBoards(page: Page, layout: Layout, sessionId: string): Promise<void> {
   await page.locator('#loading-screen').waitFor({ state: 'hidden' });
   if (layout === 'phone') {
-    const navButtonLabels = await page.locator('.phone-nav > .phone-nav-item:not([hidden]) .phone-nav-label').allTextContents();
+    const navButtonLabels = await page.locator('.phone-keys .cassette-key-label').allTextContents();
     assert.deepEqual(navButtonLabels, ['Focus', 'Session', 'Display', 'More']);
     await openPhoneBoards(page);
-    assert.equal(await page.locator(PHONE_BOARDS_MENU_ITEM).getAttribute('aria-current'), 'page');
+    assert.equal(await phoneKey(page, 'more').getAttribute('aria-current'), 'page');
   }
   const boardTitle = `Ingest plan ${layout}`;
   const desktopBoard = layout === 'desktop' ? await openDesktopBoard(page, sessionId, boardTitle) : null;
@@ -2605,7 +2603,7 @@ async function dragBoardToHalfWidth(page: Page): Promise<void> {
 }
 
 async function openDesktopBoard(page: Page, sessionId: string, boardTitle: string): Promise<OpenBoard> {
-  assert.equal(await page.locator('#tab-boards').isVisible(), false, 'Boards has no desktop header tab; boards live in Focus');
+  assert.equal(await viewKey(page, 'boards').count(), 0, 'Boards has no desktop key; boards live in Focus');
   const { boardId, toggle } = await createLoneBoard(page, boardTitle);
   await verifyTitleRenameOnLoneBoard(page, boardTitle, toggle);
   await controlReplyOf(page, 'whiteboard-connect', { boardId, sessionId });
@@ -2702,7 +2700,7 @@ export async function verifyBoardPane(page: Page, sessionId: string, projectDire
   const spaceBelowStepPx = islandBox.y - (fittedStepBox.y + fittedStepBox.height);
   assert.ok(spaceAboveStepPx > 0 && spaceBelowStepPx > 0, 'fit keeps the board clear of the session island');
   await inspect.getByRole('button', { name: `Open ${UNCOVERED_FILE_NAME} in review`, exact: true }).click();
-  await page.locator('#tab-focus[aria-selected="true"]').waitFor();
+  await page.locator('#view-key-focus[aria-current="page"]').waitFor();
   await page.locator(`.review-reader .review-reader-file[data-path="${UNCOVERED_FILE_NAME}"][aria-current="true"]`).waitFor({ timeout: REVIEW_TIMEOUT_MS });
   await page.keyboard.press('Escape');
   await page.locator('.review-reader').waitFor({ state: 'detached' });

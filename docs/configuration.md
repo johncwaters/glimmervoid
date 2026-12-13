@@ -47,7 +47,7 @@ How sessions start and where projects are found.
 | `hiddenAgents` | Agents in Add Session | `[]` | Agents left out of the Add Session picker. Switch an agent off here to hide it; the default agent always stays. |
 | `autoResume` | Auto-resume sessions on startup | `true` | Resume sessions that were live when Glimmervoid last stopped or crashed. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `spawnedSessionsMax` | Spawned sessions per session | `3` | Most sessions one session should have spawned and live at once; a spawn past it still starts, and its reply recommends queueing work until one finishes. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `viewTabOrder` | Tab order | `[]` | Order of the dashboard tabs, set by dragging tabs in the header. **File-only.** Set by dragging tabs in the header. |
+| `viewTabOrder` | View order | `[]` | Order of the dashboard views, set by dragging rows in More. **File-only.** Set by dragging rows in More. |
 | `debugMode` | Debug mode | `false` | Show session-card diagnostics for state, transitions and detection signals. **File-only.** A diagnostic switch kept out of the Settings view; change it in config.json while investigating. |
 | `sessionOrder` | Session order | `[]` | Order of sessions within each project in the sidebar and the phone Board, as session ids; a session not listed goes after the listed ones. **File-only.** Set by dragging sessions in the sidebar, or pressing and holding them on the phone Board. |
 | `splitBoards` | Boards beside sessions | `[]` | Boards shown beside a session in the sidebar on every device, as session id and board id pairs. **File-only.** Set by the Project board button on a project in the sidebar, or by opening another board beside a session. |
@@ -326,7 +326,7 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Theme | `"glimmer"` | Color scheme for the dashboard. |
 | Swipe arrow pad on phone | `false` | Swap the phone arrow keys for one pad you swipe on. |
 | Flying animals | `false` | Show animated animals flying across the dashboard. |
-| Alert sounds | `true` | Play a sound when a session needs you, like the note button in the header. |
+| Alert sounds | `true` | Play a sound when a session needs you, like the note button at the foot of the sidebar. |
 | Alert sound | `"chime"` | Sound played when a session needs you, including files you add to ~/.glimmervoid/sounds/. |
 | Desktop notifications | `true` | Notify you when a session needs you and the dashboard is in the background. |
 | Reviewing now limit | `5` | How many pull requests the Reviews Reviewing now column holds at once. 0 means no cap. |

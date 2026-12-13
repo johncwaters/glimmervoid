@@ -10,7 +10,7 @@ import { noticeStack } from '../ui/notice.ts';
 import { isSettingsHash } from '../settings-link.ts';
 import { activateSettingsSection, canReturnToSettingsList, onPhoneSettingsScreenChanged, returnToSettingsList } from '../settings/settings-panel-bridge.ts';
 import { mountedViewModule } from './view-registry.ts';
-import { btnAddSession, btnHelp, btnMute } from './header-controls.ts';
+import { btnHelp, btnMute } from './rail-controls.ts';
 import { VIEW_TABS, acknowledgeViewAttention, clearSettingsHash, refreshViewOnShow, restoreDesktopViews } from './view-tabs.ts';
 
 function mountPhoneLayout() {
@@ -35,7 +35,6 @@ function mountPhoneLayout() {
       queryTag(document, '.header-title', 'h1'),
       queryTag(document, '#status-indicator', 'div'),
       queryTag(document, '#celebration-tray', 'div'),
-      btnAddSession,
       btnHelp,
       btnMute,
     ],

@@ -5,6 +5,7 @@ import type { clearHeaderError } from '../../public/action-status.ts';
 import type { packsSnapshot } from '../../public/state/collections/packs.ts';
 import type { ingestControlMessage } from '../../public/state/ingest.ts';
 import type { currentSeq } from '../../public/state/seq.ts';
+import { showView } from './show-view.ts';
 
 const PACKS_COLLECTION_URL = '/state/collections/packs.ts';
 const INGEST_MODULE_URL = '/state/ingest.ts';
@@ -33,20 +34,7 @@ interface ActionStatusModule {
 }
 
 async function openPacksView(page: Page): Promise<string | null> {
-  const layout = await page.evaluate(() => document.documentElement.dataset.layout ?? 'desktop');
-  if (layout === 'phone') {
-    const moreButton = page.locator('button.phone-nav-item[aria-expanded]');
-    await moreButton.waitFor({ state: 'visible', timeout: 5000 });
-    await moreButton.click();
-    const packsMenuItem = page.locator('button.phone-nav-menu-item[data-screen="packs"]');
-    await packsMenuItem.waitFor({ state: 'visible', timeout: 5000 });
-    await packsMenuItem.click();
-  }
-  if (layout !== 'phone') {
-    const packsTab = page.locator('#tab-packs');
-    await packsTab.waitFor({ state: 'visible', timeout: 5000 });
-    await packsTab.click();
-  }
+  await showView(page, 'packs');
   const packsBody = page.locator('.packs-body');
   await packsBody.waitFor({ state: 'visible', timeout: 5000 });
   return null;
@@ -421,11 +409,11 @@ async function verifyPanelNoticeKeepsFrame(page: Page): Promise<PacksCheckResult
         const shownError = await waitForCondition(() => document.querySelector<HTMLIFrameElement>(frameSelector)?.checkVisibility() === true, 3000, 'the probe panel frame to show');
         if (shownError) return { ok: false, detail: `Open panel left the probe panel frame hidden: ${shownError}` };
         if (document.documentElement.dataset.layout === 'phone') {
-          const menuGlyphOf = (panelId: string) => document.querySelector(`.phone-nav-menu-item[data-screen="pack:${probePackName}/${panelId}"] .phone-nav-glyph`);
+          const menuGlyphOf = (panelId: string) => document.querySelector(`[id="more-row-pack:${probePackName}/${panelId}"]`);
           const lineIconPath = menuGlyphOf('main')?.querySelector('svg.line-icon path')?.getAttribute('d') ?? '';
-          if (lineIconPath === '') return { ok: false, detail: 'the phone More menu row of a pack panel without an icon draws no line icon' };
+          if (lineIconPath === '') return { ok: false, detail: 'the phone More row of a pack panel without an icon draws no line icon' };
           const packIcon = menuGlyphOf('icon')?.querySelector<HTMLImageElement>('img.pack-tab-icon');
-          if (packIcon?.getAttribute('src') !== probeIconUrl || packIcon.referrerPolicy !== 'no-referrer') return { ok: false, detail: 'the phone More menu row of a pack panel with an icon does not draw that icon the way its desktop tab does' };
+          if (packIcon?.getAttribute('src') !== probeIconUrl || packIcon.referrerPolicy !== 'no-referrer') return { ok: false, detail: 'the phone More row of a pack panel with an icon does not draw that icon the way its desktop tab does' };
         }
         const firstFrame = document.querySelector<HTMLIFrameElement>(frameSelector);
         if (!firstFrame) return { ok: false, detail: 'the probe panel frame is missing' };
@@ -567,13 +555,7 @@ async function restorePacksStatus(page: Page, originalStatus: PacksStatus | null
 
 async function openProbeTab(page: Page): Promise<void> {
   const viewId = `pack:${OPEN_PROBE_PACK}/main`;
-  const isPhone = await page.evaluate(() => document.documentElement.dataset.layout === 'phone');
-  if (isPhone) {
-    await page.locator('button.phone-nav-item[aria-expanded]').click();
-    await page.locator(`button.phone-nav-menu-item[data-screen="${viewId}"]`).click();
-    return;
-  }
-  await page.locator('[role="tab"]', { hasText: 'Open probe' }).click();
+  await showView(page, viewId);
 }
 
 async function verifyPanelOpensOnlyOnClick(page: Page): Promise<PacksCheckResult> {

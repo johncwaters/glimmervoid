@@ -214,7 +214,7 @@ async function verifyCardLines({ page, sessionId, shotPrefix }: CardChromeOption
   await noteDismissButton.focus();
   await callOnCard(page, sessionId, MODULE_URLS.problems, 'setSessionAttentionNotes', [{ origin: 'loop-guard', note: 'third note', at: 3 }]);
   assert.ok(await noteDismissButton.evaluate((element) => element === document.activeElement), 'a repainted line leaves focus on Dismiss');
-  await noteDismissButton.click();
+  await page.keyboard.press('Enter');
   await callOnCard(page, sessionId, MODULE_URLS.problems, 'setSessionAttentionNotes', [{ origin: 'loop-guard', note: 'third note', at: 3 }]);
   assert.equal(await card.locator('> .session-attention-note').count(), 0, 'a dismissed note stays dismissed');
   await callOnCard(page, sessionId, MODULE_URLS.problems, 'setSessionFailureReason', null);

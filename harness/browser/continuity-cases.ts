@@ -3,6 +3,7 @@ import type { CLIENT_MESSAGE_CLASS, CollectionName } from '#shared/contracts/con
 import type { Layout } from './cases-core.ts';
 import { ACTION_CONTINUITY_STUBS, COLLECTION_CONTINUITY_STUBS } from './continuity-stubs.ts';
 import type { ControlFaultController } from './continuity.ts';
+import { showView } from './show-view.ts';
 
 type MutatingClientMessageType = {
   [Type in keyof typeof CLIENT_MESSAGE_CLASS]: (typeof CLIENT_MESSAGE_CLASS)[Type] extends 'mutating' ? Type : never;
@@ -49,8 +50,7 @@ export interface CollectionContinuityCase {
   prepare: (ctx: ContinuityCaseContext, check: CollectionCheckId) => Promise<CollectionCaseHandle>;
 }
 
-const PHONE_MORE_SELECTOR = 'button.phone-nav-item[aria-expanded]';
-const PHONE_BOARD_TAB_SELECTOR = 'button.phone-nav-item[data-screen="board"]';
+const PHONE_BOARD_TAB_SELECTOR = '#phone-key-board';
 const PHONE_BACK_SELECTOR = 'button[data-action="back-to-board"]';
 
 const MODULE_URLS = {
@@ -125,27 +125,16 @@ async function openFocusBoard(page: Page, layout: Layout): Promise<void> {
     }
     return;
   }
-  const focusTab = page.locator('#tab-focus').first();
-  if (await focusTab.isVisible()) await focusTab.click();
+  await showView(page, 'focus');
 }
 
 async function openSettingsSection(page: Page, layout: Layout, sectionName: string | null): Promise<void> {
+  await showView(page, 'settings');
   if (layout === 'phone') {
-    const moreButton = page.locator(PHONE_MORE_SELECTOR).first();
-    await moreButton.waitFor({ state: 'visible', timeout: 5000 });
-    await moreButton.click();
-    const settingsItem = page.locator('button.phone-nav-menu-item[data-screen="settings"]').first();
-    await settingsItem.waitFor({ state: 'visible', timeout: 5000 });
-    await settingsItem.click();
     if (sectionName === null) return;
     if (sectionName === 'Hooks' && await page.locator('.hooks-panel').isVisible()) return;
     const settingsBack = page.locator('button[data-action="back-to-settings-list"]').first();
     if (await settingsBack.isVisible()) await settingsBack.click();
-  }
-  if (layout !== 'phone') {
-    const settingsTab = page.locator('#tab-settings').first();
-    await settingsTab.waitFor({ state: 'visible', timeout: 5000 });
-    await settingsTab.click();
   }
   if (sectionName === null) return;
   const navItem = page.locator('button.settings-view-nav-item', { hasText: new RegExp(`^${sectionName}$`) }).first();
@@ -234,20 +223,8 @@ async function verifySettingsFieldKeys(page: Page, layout: Layout, faults: Contr
   return null;
 }
 
-async function openPacksScreen(page: Page, layout: Layout): Promise<void> {
-  if (layout === 'phone') {
-    const moreButton = page.locator(PHONE_MORE_SELECTOR).first();
-    await moreButton.waitFor({ state: 'visible', timeout: 5000 });
-    await moreButton.click();
-    const packsItem = page.locator('button.phone-nav-menu-item[data-screen="packs"]').first();
-    await packsItem.waitFor({ state: 'visible', timeout: 5000 });
-    await packsItem.click();
-  }
-  if (layout !== 'phone') {
-    const packsTab = page.locator('#tab-packs').first();
-    await packsTab.waitFor({ state: 'visible', timeout: 5000 });
-    await packsTab.click();
-  }
+async function openPacksScreen(page: Page): Promise<void> {
+  await showView(page, 'packs');
   await page.locator('.packs-body').waitFor({ state: 'visible', timeout: 5000 });
 }
 
@@ -512,8 +489,8 @@ function packSourceRequestCase(name: 'pack-source-add' | 'pack-source-update'): 
     name,
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx, check) {
-      const { page, layout, faults } = ctx;
-      await openPacksScreen(page, layout);
+      const { page, faults } = ctx;
+      await openPacksScreen(page);
       await seedPacksFixture(page);
       if (check === 'C5') {
         faults.stubRequestReply(name, (_frame, nextSeq) => ({
@@ -759,7 +736,7 @@ function storeReaderCase({ name, show, problem, restore }: StoreReaderCaseSpec):
         scrollSelector: 'body',
         focusSelector: null,
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openFocusBoard(page, layout);
         },
         verifyAfterReturn: () => problem(ctx),
@@ -1178,8 +1155,8 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     name: 'pack-approve',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx, check) {
-      const { page, layout, faults } = ctx;
-      await openPacksScreen(page, layout);
+      const { page, faults } = ctx;
+      await openPacksScreen(page);
       await preloadModules(page, [MODULE_URLS.packApprove]);
       await seedPacksFixture(page);
       if (check === 'C5') {
@@ -1310,8 +1287,8 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     name: 'pack-folder-remove',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx, check) {
-      const { page, layout, faults } = ctx;
-      await openPacksScreen(page, layout);
+      const { page, faults } = ctx;
+      await openPacksScreen(page);
       await preloadModules(page, [MODULE_URLS.packFolderRemove]);
       await seedPacksFixture(page);
       if (check === 'C5') {
@@ -1351,8 +1328,8 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     name: 'pack-source-enable',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx, check) {
-      const { page, layout, faults } = ctx;
-      await openPacksScreen(page, layout);
+      const { page, faults } = ctx;
+      await openPacksScreen(page);
       await preloadModules(page, [MODULE_URLS.packSourceEnable]);
       await seedPacksFixture(page);
       if (check === 'C5') {
@@ -1392,8 +1369,8 @@ export const ACTION_CONTINUITY_CASES: readonly ActionContinuityCase[] = [
     name: 'pack-source-remove',
     checks: ['C1', 'C2', 'C5'],
     async prepare(ctx, check) {
-      const { page, layout, faults } = ctx;
-      await openPacksScreen(page, layout);
+      const { page, faults } = ctx;
+      await openPacksScreen(page);
       await preloadModules(page, [MODULE_URLS.packSourceRemove]);
       await seedPacksFixture(page);
       if (check === 'C5') {
@@ -1677,7 +1654,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         scrollSelector: '.settings-view-main, .settings-view-body',
         focusSelector: '.hooks-panel [data-action="new-hook"]',
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openSettingsSection(page, layout, null);
         },
         verifyAfterReturn: async () => {
@@ -1686,7 +1663,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
           await nameInput.waitFor({ state: 'visible', timeout: 5000 });
           const draftName = 'Keep editor draft across view return';
           await nameInput.fill(draftName);
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openSettingsSection(page, layout, null);
           const editorState = await page.evaluate((expectedName) => {
             const input = document.querySelector<HTMLInputElement>('.hooks-editor input[placeholder="Lint after edits"]');
@@ -1712,7 +1689,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
     checks: ['C3', 'C4'],
     async prepare(ctx) {
       const { page, layout } = ctx;
-      await openPacksScreen(page, layout);
+      await openPacksScreen(page);
       await mountContinuityPackFrame(page);
       await preloadModules(page, [MODULE_URLS.ingest, MODULE_URLS.seq]);
       await page.evaluate(async ({ ingestUrl, seqUrl, packName }) => {
@@ -1737,7 +1714,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         focusSelector: '.packs-body button',
         switchAwayAndBack: async () => {
           await openFocusBoard(page, layout);
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
         },
         verifyAfterReturn: () => page.evaluate(() => {
           const frame = document.getElementById('continuity-pack-frame') as HTMLIFrameElement | null;
@@ -1776,7 +1753,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         focusSelector: null,
         allowControlRequestsOnC4: true,
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openFocusBoard(page, layout);
         },
         verifyAfterReturn: () => page.evaluate((selector) => {
@@ -1799,7 +1776,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         scrollSelector: 'body',
         focusSelector: null,
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openFocusBoard(page, layout);
         },
         verifyAfterReturn: () => page.evaluate(({ collectionUrl, targetSessionId, docPath }) => {
@@ -1834,7 +1811,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         scrollSelector: 'body',
         focusSelector: null,
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openFocusBoard(page, layout);
         },
         verifyAfterReturn: () => page.evaluate(({ collectionUrl, accountId }) => {
@@ -1864,7 +1841,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         scrollSelector: `#${SECRETS_CASE_CONTAINER_ID}`,
         focusSelector: null,
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openFocusBoard(page, layout);
         },
         verifyAfterReturn: () => page.evaluate(({ containerId, title }) => {
@@ -1880,14 +1857,14 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
     checks: ['C3', 'C4'],
     async prepare(ctx) {
       const { page, layout } = ctx;
-      await openPacksScreen(page, layout);
+      await openPacksScreen(page);
       return {
         listSelector: '.packs-grid, .packs-list',
         scrollSelector: '.packs-body',
         focusSelector: '.packs-body button',
         switchAwayAndBack: async () => {
           await openFocusBoard(page, layout);
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
         },
         cleanup: async () => {},
       };
@@ -1904,7 +1881,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         scrollSelector: layout === 'phone' ? '.phone-board-list' : '.focus-rail',
         focusSelector: rosterRowSelector(layout, sessionId),
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openFocusBoard(page, layout);
         },
         cleanup: async () => {},
@@ -1926,7 +1903,7 @@ export const COLLECTION_CONTINUITY_CASES: readonly CollectionContinuityCase[] = 
         scrollSelector: '.settings-view-main, .settings-view-body',
         focusSelector: 'button.settings-view-nav-item',
         switchAwayAndBack: async () => {
-          await openPacksScreen(page, layout);
+          await openPacksScreen(page);
           await openSettingsSection(page, layout, null);
         },
         verifyAfterReturn: () => verifySettingsFieldKeys(page, layout, ctx.faults),

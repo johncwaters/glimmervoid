@@ -72,7 +72,7 @@ import Animals from './Animals.astro';
   .celebration-demo:not([data-on-screen="true"]) .celebration-tray[data-state="queued"]::before, .celebration-demo:not([data-on-screen="true"]) .celebration-tray[data-state="queued"] .btn-celebrations-icon, .celebration-demo:not([data-on-screen="true"]) .trophy-arrow { animation-play-state: paused; }
   .celebration-demo:has(.celebration-tray:not([data-state="queued"])) .trophy-callout { opacity: 0; }
   .queue-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border-dim); }
-  .queue-merge { height: var(--header-control-height); border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; font-size: var(--type-body); padding: 0 14px; min-height: 40px; cursor: pointer; }
+  .queue-merge { border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; font-size: var(--type-body); padding: 0 14px; min-height: 40px; cursor: pointer; }
   .queue-merge:hover { border-color: var(--accent); color: var(--text-head); }
   @media (max-width: 640px) {
     .celebration-demo { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; width: 100%; gap: 12px; margin-bottom: 28px; padding: 14px; }

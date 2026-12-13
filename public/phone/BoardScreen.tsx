@@ -1,6 +1,7 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { RosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
+import { AddSessionRow } from '../focus-view/AddSessionRow.tsx';
 import { RosterGroupHeader } from '../focus-view/RosterGroupHeader.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
@@ -84,6 +85,7 @@ function BoardScreen(props: BoardScreenProps & { slots: Partial<BoardScreenSlots
         <p class="phone-empty-title" hidden={isFirstRun()}>No sessions</p>
         <p class="phone-empty-desc" hidden={isFirstRun()}>Spawn a session to start watching.</p>
       </div>
+      <AddSessionRow />
       {props.attentionBanner}
     </>
   );

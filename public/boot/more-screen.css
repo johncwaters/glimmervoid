@@ -1,0 +1,25 @@
+.more-view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--bg); }
+.more-view[hidden] { display: none; }
+.more-rows { display: flex; flex: 1 0 auto; flex-direction: column; }
+.more-row {
+  display: flex;
+  flex: 1 0 44px;
+  align-items: center;
+  gap: 16px;
+  max-height: 68px;
+  padding: 0 20px;
+  border: 0;
+  border-bottom: 1px solid var(--border-dim);
+  background: transparent;
+  font: 400 var(--type-body)/1 var(--font-mono);
+  color: var(--text);
+  cursor: pointer;
+}
+.more-row :is(.line-icon, .pack-tab-icon) { width: 20px; height: 20px; color: var(--text-dim); }
+.more-row[data-drop-target="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.more-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) {
+  .more-row:hover { background: color-mix(in oklab, var(--text) 6%, transparent); }
+}
+.more-row-lamp { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--accent); }
+.more-row-lamp[data-attention="hand"] { width: 8px; height: 8px; background: var(--state-waiting); }

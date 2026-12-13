@@ -1,5 +1,4 @@
 import { flush } from 'solid-js';
-import { observeHeaderHeight } from '../dom-helpers.ts';
 import type { SessionRowView } from '../SessionRow.tsx';
 import type { SessionRow } from '../attention-core.ts';
 import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
@@ -80,8 +79,6 @@ export function createBoardScreen({ onSelectSession, shownSessionId }: { onSelec
   const boardRowById = new Map<string, BoardRowNodes>();
   const groupKeyBySessionId = new Map<string, string>();
   let boardRowsInOrder: BoardRow[] = [];
-
-  observeHeaderHeight(topBar);
 
   function pressRow(rowView: SessionRowView, event: MouseEvent) {
     if (rowView.variant === 'board') {

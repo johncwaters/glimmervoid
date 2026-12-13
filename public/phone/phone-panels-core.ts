@@ -1,6 +1,6 @@
 import type { PrimaryView } from '../view-registry-core.ts';
 
-type DesktopView<PanelElement> = Pick<PrimaryView<PanelElement>, 'view' | 'label' | 'iconPath' | 'el' | 'hasOwnPhoneScreen' | 'isPhoneNavScreen' | 'isDesktopOnly'>;
+type DesktopView<PanelElement> = Pick<PrimaryView<PanelElement>, 'view' | 'label' | 'iconPath' | 'el' | 'placement'>;
 
 export interface PhonePanel<PanelElement> {
   id: string;
@@ -13,13 +13,13 @@ export interface PhonePanel<PanelElement> {
 
 export function phonePanelsFromDesktopViews<PanelElement>(desktopViews: readonly DesktopView<PanelElement>[]): PhonePanel<PanelElement>[] {
   return desktopViews
-    .filter((desktopView) => !desktopView.hasOwnPhoneScreen && !desktopView.isDesktopOnly)
+    .filter((desktopView) => desktopView.placement.phone !== 'own-screen')
     .map((desktopView) => ({
       id: desktopView.view,
       label: desktopView.label.trim(),
       iconPath: desktopView.iconPath,
       iconUrl: null,
-      isNavScreen: desktopView.isPhoneNavScreen === true,
+      isNavScreen: desktopView.placement.phone === 'key',
       el: desktopView.el,
     }));
 }
