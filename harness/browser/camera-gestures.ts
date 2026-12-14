@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Page, Request } from 'playwright-core';
 import { CARD_REGISTRY_URL } from './probe.ts';
-import { seedSessions } from './rail-minimize.ts';
+import { seedLongProject, seedSessions } from './rail-minimize.ts';
 import { showView, viewKey } from './show-view.ts';
 
 interface CameraGesturesOptions {
@@ -33,7 +33,7 @@ interface HarnessSpeech {
 }
 
 declare global {
-  interface Window { harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[] }
+  interface Window { harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[]; harnessSoundCount?: number }
 }
 
 const PHOTO_DIRECTORY = path.join(import.meta.dirname, 'fixtures', 'gestures');
@@ -41,7 +41,7 @@ const PHOTOS: readonly GesturePhoto[] = ['palm', 'pointing_up', 'pinch', 'phone'
 const CENTRED: HandPlace = { x: 0, y: 0, tiltDegrees: 0 };
 const POINTING_RIGHT: HandPlace = { x: 0, y: 0, tiltDegrees: -90 };
 const HAND_SCALE = 0.5;
-const MOVE_STEP_PX = 6;
+const MOVE_STEP_PX = 4;
 const FLICK_PX = 230;
 const FLICK_MS = 180;
 const STEP_TIMEOUT_MS = 20_000;
@@ -50,6 +50,8 @@ const LONG_HOLD_MS = 2500;
 const RELEASE_MS = 600;
 const SHORT_DOWNLOAD_MS = 800;
 const LONG_DOWNLOAD_MS = 7000;
+const LONG_PROJECT_SESSIONS = 14;
+const TRACKER_JUMP_PX = 190;
 const GESTURE_CODE = /\.wasm(?:\?|$)|\.task(?:\?|$)|gesture-worker|gesture-control|hand-camera|tasks-vision/;
 const JUMP_KEY = process.platform === 'darwin' ? 'Meta+KeyJ' : 'Alt+KeyJ';
 const SETTING = '[data-setting-id="camera-gestures"]';
@@ -338,6 +340,7 @@ async function verifyCarry(page: Page, originId: string, shotPrefix: string, rea
   const neighborId = railIds[originIndex + direction];
   assert.ok(neighborId, `a session sits beside ${originId}`);
   const fistY = await moveHandTo(page, 'fist', neighborId, direction);
+  await page.waitForTimeout(RELEASE_MS);
   await showHand(page, 'palm', { ...CENTRED, y: fistY });
   await waitForSelected(page, neighborId, 'opening the hand opens the session the words go to');
   await page.locator(`${BAR}[data-trouble]`, { hasText: 'has ended' }).waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -487,8 +490,69 @@ async function verifyGrab(page: Page, shotPrefix: string): Promise<void> {
   await showHand(page, null);
   await page.waitForTimeout(250);
   const secondY = await moveHandTo(page, 'pinch', secondAboveId, -1, firstY);
+  await page.waitForTimeout(RELEASE_MS);
   await showHand(page, 'palm', { ...CENTRED, y: secondY });
   await waitForSelected(page, secondAboveId, 'letting go opens the highlighted session');
+  await lowerHand(page);
+}
+
+async function countSounds(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    window.harnessSoundCount = 0;
+    AudioBufferSourceNode.prototype.start = function startCounted(this: AudioBufferSourceNode, ...startArguments: Parameters<typeof start>) {
+      window.harnessSoundCount = (window.harnessSoundCount ?? 0) + 1;
+      start.apply(this, startArguments);
+    };
+  });
+}
+
+async function aimLeanPx(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const aimedRow = document.querySelector('[data-aiming] .session-row[aria-selected="true"]')?.closest('.session-row-item');
+    return aimedRow ? new DOMMatrix(getComputedStyle(aimedRow, '::after').transform).f : 0;
+  });
+}
+
+async function verifyLongReach(page: Page, shotPrefix: string): Promise<void> {
+  await seedLongProject(page, LONG_PROJECT_SESSIONS);
+  await countSounds(page);
+  const soundCount = () => page.evaluate(() => window.harnessSoundCount ?? 0);
+  const railIds = await railIdsOf(page);
+  const [firstId, lastId] = [railIds[0], railIds.at(-1)];
+  assert.ok(firstId && lastId && railIds.length >= 20, `the list is long (${railIds.length})`);
+  await page.locator(`#focus-rail .session-row[data-id="${firstId}"]`).click();
+  await waitForSelected(page, firstId, 'a click selects the first session');
+
+  await raisePalm(page);
+  await showHand(page, 'pinch', { ...CENTRED, y: -90 });
+  await page.locator(BAR, { hasText: 'Choosing:' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.waitForTimeout(RELEASE_MS);
+  for (let jump = 0; jump < 5; jump += 1) {
+    await showHand(page, 'pinch', { ...CENTRED, y: -90 + TRACKER_JUMP_PX });
+    await page.waitForTimeout(40);
+    await showHand(page, 'pinch', { ...CENTRED, y: -90 });
+    await page.waitForTimeout(200);
+    assert.equal(await highlightedSession(page), firstId, 'a one frame jump of the hand moves no row');
+  }
+  assert.equal(await soundCount(), 0, 'nothing sounds while no row moves');
+  await showHand(page, 'pinch', { ...CENTRED, y: -72 });
+  await page.waitForTimeout(RELEASE_MS);
+  assert.equal(await highlightedSession(page), firstId, 'a short move stays on the row');
+  assert.equal(await aimLeanPx(page), 0, 'reduced motion keeps the outline still');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForTimeout(RELEASE_MS);
+  assert.ok(await aimLeanPx(page) > 3, `the outline leans toward the next row (${await aimLeanPx(page)}px)`);
+  await page.screenshot({ path: `${shotPrefix}-9-leaning.png` });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const lastY = await moveHandTo(page, 'pinch', lastId, 1, -72);
+  await page.screenshot({ path: `${shotPrefix}-9-long-reach.png` });
+  const soundsOfRows = await soundCount();
+  assert.ok(soundsOfRows > 0 && soundsOfRows < railIds.length, `rows sound at most once a frame (${soundsOfRows})`);
+  await page.waitForTimeout(RELEASE_MS);
+  await showHand(page, 'palm', { ...CENTRED, y: lastY });
+  await waitForSelected(page, lastId, 'one grab reaches and opens the end of a long list');
+  assert.ok(await soundCount() > soundsOfRows, 'letting go sounds');
   await lowerHand(page);
 }
 
@@ -544,6 +608,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await verifyDialogBlocks(page);
 
     await verifyGrab(page, shotPrefix);
+    await verifyLongReach(page, shotPrefix);
     await verifyDictation(page, shotPrefix);
 
     assert.ok((await trackStates(page)).includes('live'), 'the camera is live while the setting is on');
@@ -554,7 +619,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const dashboardOrigin = new URL(page.url()).origin;
     const strayUrls = requestUrls.filter((url) => /^(?:https?|wss?):/.test(url) && new URL(url).host !== new URL(dashboardOrigin).host);
     assert.deepEqual(strayUrls, [], 'no request leaves the dashboard origin');
-    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a pinch grabs the list and letting go opens the highlighted session, a missing speech pack downloads from the bar, a phone hand types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
+    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

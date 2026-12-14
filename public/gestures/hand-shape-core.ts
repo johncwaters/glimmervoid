@@ -7,6 +7,7 @@ const PINCH_CLOSED_GAP = 0.5;
 const PINCH_OPEN_GAP = 0.65;
 const PINCHING_INDEX_REACH = 0.9;
 const SPREAD_THUMB_REACH = 1.35;
+const MAX_HAND_UNIT_OF_FRAME = 0.1;
 const RAISED_COSINE = 0.5;
 const SIDEWAYS_COSINE = 0.7;
 
@@ -92,12 +93,14 @@ export function readHandShape({ screen, world, frameWidth, frameHeight }: HandPo
   const middleTip = inPixels[MIDDLE_TIP];
   const palmCentre = midpointOf(wrist, inPixels[MIDDLE_KNUCKLE]);
   const measures = measureHand(world);
+  const palmWidth = Math.max(distanceBetween(inPixels[INDEX_KNUCKLE], inPixels[PINKY_KNUCKLE]), distanceBetween(wrist, inPixels[MIDDLE_KNUCKLE]));
   return {
     pose: poseFrom(measures, inPixels),
     areThumbAndIndexApart: measures.thumbIndexGap > PINCH_OPEN_GAP,
     isRaised: wrist.y - middleTip.y >= RAISED_COSINE * distanceBetween(wrist, middleTip),
     x: palmCentre.x,
     y: palmCentre.y,
-    palmWidth: Math.max(distanceBetween(inPixels[INDEX_KNUCKLE], inPixels[PINKY_KNUCKLE]), distanceBetween(wrist, inPixels[MIDDLE_KNUCKLE])),
+    palmWidth,
+    handUnit: Math.min(palmWidth, MAX_HAND_UNIT_OF_FRAME * frameHeight),
   };
 }

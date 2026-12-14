@@ -1,6 +1,7 @@
 import { runDashboardShortcut } from '../boot/shortcuts-dispatch.ts';
-import { aimedSessionInRail, aimInRail, getFocusedSessionId, openAimedSession, stopAimingInRail } from '../focus-view/focus-view.ts';
+import { aimedSessionInRail, aimInRail, getFocusedSessionId, leanAimInRail, openAimedSession, roomInRail, stopAimingInRail } from '../focus-view/focus-view.ts';
 import { isPhoneLayout } from '../form-factor.ts';
+import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
 import { isModalOpen } from '../session-card/modal.ts';
 import { isCameraGesturesEnabled } from '../ui-prefs.ts';
@@ -205,7 +206,9 @@ function pickUpWords() {
 }
 
 function openAimed() {
-  if (targetSessionId) openAimedSession(targetSessionId);
+  if (!targetSessionId) return;
+  playInterfaceSound('nextSession');
+  openAimedSession(targetSessionId);
 }
 
 function deliverWords() {
@@ -221,6 +224,10 @@ function runEffect(effect: GestureEffect) {
       runDashboardShortcut(effect.shortcut);
       return;
     case 'aim':
+      playInterfaceSound('keyDown');
+      aimAt(aimInRail(targetSessionId, effect.step));
+      return;
+    case 'settle-aim':
       aimAt(aimInRail(targetSessionId, effect.step));
       return;
     case 'start-aiming':
@@ -268,7 +275,7 @@ function startCamera() {
       if (cameraRun === run) advance({ kind: 'ready' });
     },
     read: (reading) => {
-      if (cameraRun === run) advance({ kind: 'frame', reading, isBlocked: areGesturesBlocked(), hasParkedWords: words?.phase === 'parked' });
+      if (cameraRun === run) advance({ kind: 'frame', reading, isBlocked: areGesturesBlocked(), hasParkedWords: words?.phase === 'parked', room: roomInRail(targetSessionId) });
     },
     trouble: (trouble) => {
       if (cameraRun !== run) return;
@@ -304,6 +311,7 @@ function advance(event: GestureEvent) {
   gesture = step.state;
   syncCamera();
   step.effects.forEach(runEffect);
+  if (gesture.grip) leanAimInRail(gesture.grip.lean);
   cameraLightState.update(cameraLightStateNow());
   refreshBar();
 }

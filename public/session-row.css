@@ -49,10 +49,20 @@
 }
 [data-aiming] .session-row-item:has(> .session-row.focused),
 [data-aiming] .session-row:focus-visible { outline-color: transparent; }
-[data-aiming] .session-row-item:has(> .session-row[aria-selected="true"]) {
-  z-index: 2;
+[data-aiming] .session-row-item:has(> .session-row[aria-selected="true"]) { z-index: 2; }
+[data-aiming] .session-row-item:has(> .session-row[aria-selected="true"])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-aiming] .session-row-item:has(> .session-row[aria-selected="true"])::after {
+    transform: translateY(calc(var(--aim-lean, 0) * 40%));
+    transition: transform 60ms linear;
+  }
 }
 .session-row.focused .session-row-name { color: var(--accent); }
 

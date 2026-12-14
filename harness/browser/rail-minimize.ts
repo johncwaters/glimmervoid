@@ -55,6 +55,12 @@ export async function seedSessions(page: Page): Promise<void> {
   await page.locator('#focus-rail .session-row[data-id="mock-df-2"]').waitFor({ state: 'visible' });
 }
 
+export async function seedLongProject(page: Page, sessionCount: number): Promise<void> {
+  const sessions = Array.from({ length: sessionCount }, (_, index): SeededSession => ({ id: `mock-long-${index}`, name: `long-${index}`, path: '/home/demo/long', state: 'RUNNING', unseenOutcome: null, taskTitle: `Long list ${index + 1}` }));
+  await ingest(page, sessions.flatMap(framesOf));
+  await page.locator(`#focus-rail .session-row[data-id="mock-long-${sessionCount - 1}"]`).waitFor({ state: 'attached' });
+}
+
 async function isCollapsed(page: Page): Promise<boolean> {
   return page.evaluate(() => document.getElementById('app-body')?.hasAttribute('data-rail-collapsed') ?? false);
 }

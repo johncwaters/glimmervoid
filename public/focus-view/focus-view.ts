@@ -1305,7 +1305,17 @@ export function aimedSessionInRail(): string | null {
   return railEl?.hasAttribute('data-aiming') ? railTabStop.peek() : null;
 }
 
-export function aimInRail(fromId: string | null, step: -1 | 0 | 1): string | null {
+export function roomInRail(fromId: string | null): { above: number; below: number } {
+  const shownIds = railVisibleIds().filter(isSessionShown);
+  const fromIndex = fromId === null ? -1 : shownIds.indexOf(fromId);
+  return fromIndex < 0 ? { above: 0, below: 0 } : { above: fromIndex, below: shownIds.length - 1 - fromIndex };
+}
+
+export function leanAimInRail(lean: number) {
+  railEl?.style.setProperty('--aim-lean', lean.toFixed(2));
+}
+
+export function aimInRail(fromId: string | null, step: number): string | null {
   if (!active) showFocus();
   if (fromId !== null) unfoldProjectOf(fromId);
   const shownIds = railVisibleIds().filter(isSessionShown);
@@ -1321,6 +1331,7 @@ export function aimInRail(fromId: string | null, step: -1 | 0 | 1): string | nul
 
 export function stopAimingInRail() {
   railEl?.toggleAttribute('data-aiming', false);
+  railEl?.style.removeProperty('--aim-lean');
   setRailTabStop(getFocusedSessionId());
 }
 

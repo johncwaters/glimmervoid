@@ -7,6 +7,7 @@ export interface HandSighting {
   x: number;
   y: number;
   palmWidth: number;
+  handUnit: number;
 }
 
 export interface HandReading {
