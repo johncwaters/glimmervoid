@@ -39,6 +39,7 @@ export type Step =
   | { kind: 'assert-review-changes'; viewer?: ViewerId }
   | { kind: 'assert-phone-changes'; viewer?: ViewerId }
   | { kind: 'assert-key-strip-contexts'; viewer?: ViewerId }
+  | { kind: 'assert-touch-desktop-key-bar'; viewer?: ViewerId }
   | { kind: 'assert-fullscreen-app-row'; viewer?: ViewerId }
   | { kind: 'assert-terminal-typing'; viewer?: ViewerId }
   | { kind: 'search-terminal-typing'; viewer?: ViewerId }
@@ -629,6 +630,8 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [
       { kind: 'open' },
       { kind: 'settle', expectGrid: 'exact' },
+      { kind: 'assert-touch-desktop-key-bar' },
+      { kind: 'shot', name: 'touch-desktop' },
       { kind: 'resize', width: 393, height: 852 },
       { kind: 'settle', expectGrid: 'exact' },
     ],

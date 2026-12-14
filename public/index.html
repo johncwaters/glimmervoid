@@ -47,6 +47,16 @@
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
 
+    @media (pointer: coarse) {
+      html:not([data-layout="phone"]) body {
+        position: fixed;
+        top: var(--visible-top, 0px);
+        left: 0;
+        width: 100%;
+        height: var(--visible-height, 100%);
+      }
+    }
+
     .app-shell { display: none; }
     html:not([data-layout="phone"]) .app-ready .app-shell { display: contents; }
     .app-ready:not(.app-revealed) .app-shell > * { visibility: hidden; }

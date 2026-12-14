@@ -72,15 +72,13 @@ function resetSoftKeyboardBaseline() {
   baselineViewportWidthPx = 0;
 }
 
-function syncVisualViewport() {
+function syncSoftKeyboardOpen() {
   const viewport = window.visualViewport;
   if (!shellEl) return;
   if (!active || !viewport) {
     shellEl.removeAttribute('data-keyboard');
     return;
   }
-  shellEl.style.setProperty('--phone-vh', `${viewport.height}px`);
-  shellEl.style.setProperty('--phone-vv-top', `${viewport.offsetTop}px`);
   if (viewport.width !== baselineViewportWidthPx) {
     baselineViewportWidthPx = viewport.width;
     keyboardClosedBaselineHeightPx = 0;
@@ -132,8 +130,7 @@ function build() {
   pageBarSlotById = slots.barSlotById;
   document.body.appendChild(shellEl);
 
-  window.visualViewport?.addEventListener('resize', syncVisualViewport);
-  window.visualViewport?.addEventListener('scroll', syncVisualViewport);
+  window.visualViewport?.addEventListener('resize', syncSoftKeyboardOpen);
   window.addEventListener('popstate', onPopState);
 }
 
@@ -367,7 +364,7 @@ export function activatePhoneShell({ sessionId, linkedScreenId }: { sessionId?: 
     adoptElement(panel.el, mountElById.get(panel.id));
     panel.el.hidden = false;
   }
-  syncVisualViewport();
+  syncSoftKeyboardOpen();
   if (sessionId) terminalScreen.show(sessionId);
   const startScreen = adoptInheritedHistory();
   refreshPhoneBoard();

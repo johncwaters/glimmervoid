@@ -7,9 +7,9 @@ html[data-layout="phone"] .phone-shell {
   position: fixed;
   left: 0;
 
-  top: var(--phone-vv-top, 0px);
+  top: var(--visible-top, 0px);
   width: 100%;
-  height: var(--phone-vh, 100dvh);
+  height: var(--visible-height, 100dvh);
 
   z-index: 100;
   display: flex;
@@ -149,6 +149,9 @@ html[data-layout="phone"] .session-row-item:has(> .session-row.focused) { outlin
   flex-direction: column;
 }
 .phone-key-block[hidden] { display: none; }
+@media not (pointer: coarse) {
+  .focus-center > .phone-key-block { display: none; }
+}
 .phone-key-strip,
 .phone-key-more-sheet {
   display: flex;

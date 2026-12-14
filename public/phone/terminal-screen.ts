@@ -6,40 +6,27 @@ import { mountSessionName } from '../session-card/SessionName.tsx';
 import { mountTaskTitle } from '../session-card/TaskTitle.tsx';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionUIs } from '../session-card/card-registry.ts';
-import { openSelectSheet } from '../session-card/SelectSheet.tsx';
-import { copyLastOutput, copyScreen } from '../session-card/touch-select.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
 import { onSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
-import { sendTerminalInput } from '../session-card/terminal-input.ts';
 import { createSessionPageButtons } from '../page-registry.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { NOT_CONNECTED_TEXT } from '../updates-view-core.ts';
 import { resetClockText } from '../usage-limit-text.ts';
-import type { TerminalTextAction } from '../mobile-keys.ts';
-import { createMobileKeyStrip } from './mobile-key-strip.ts';
+import { createTerminalKeyBar } from './terminal-key-bar.ts';
 import { mountTerminalScreen } from './TerminalScreen.tsx';
 import type { TerminalChromeState } from './TerminalScreen.tsx';
 
 export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
-  const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null, keyStatusText: '' });
-  const setKeyStatusText = (text: string) => { chrome.update((current) => ({ ...current, keyStatusText: text })); };
-  const { element: keyStrip, takeModifiedCharacter, setKeyboardOpen } = createMobileKeyStrip({
-    send: sendToShownTerminal,
-    getSessionId: () => shownId,
-    reportProblem: setKeyStatusText,
-    toggleKeyboard: toggleTerminalKeyboard,
-    pasteText: pasteIntoTerminal,
-    runTextAction: runTerminalTextAction,
-  });
+  const chrome = createSyncedSignal<TerminalChromeState>({ shownSession: null });
+  const keyBar = createTerminalKeyBar(() => shownId);
   const pageButtons = createSessionPageButtons({ style: 'phone' });
   const { screen, topBar, badge, nameHost, titleHost, actionSlot, cardSlot } = mountTerminalScreen({
     state: chrome,
     pageButtons: pageButtons.element,
-    keyStrip,
+    keyStrip: keyBar.element,
     onBack: () => onBack?.(),
-    onCardSlotFocusChange: syncKeyboardOpen,
   });
+  keyBar.listenIn(cardSlot);
   const nameField = mountSessionName(nameHost, '', { className: 'phone-terminal-name', beginEdit: () => (shownId ? beginRename(shownId, { returnsFocusToTerminal: false }) : null) });
   const titleField = mountTaskTitle(titleHost, null, { className: 'session-task-title phone-terminal-title', beginEdit: () => (shownId ? beginTitleEdit(shownId) : null) });
 
@@ -49,135 +36,31 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
   let adoptedTags: HTMLDivElement | null = null;
   let fieldBorrowerUi: SessionUi | null = null;
 
-  function sendToShownTerminal(data: string | null | undefined) {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    if (!ui) return;
-    ui._resetSoftKeyboardBuffer?.();
-    if (sendTerminalInput(ui, data)) { setKeyStatusText(''); return; }
-    setKeyStatusText(NOT_CONNECTED_TEXT);
-  }
-
-  function runTerminalTextAction(action: TerminalTextAction) {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    if (!ui?.term) {
-      setKeyStatusText(NOT_CONNECTED_TEXT);
-      return;
-    }
-    if (action === 'select') {
-      blurShownTerminal();
-      openSelectSheet(ui);
-      return;
-    }
-    if (action === 'copy-screen') {
-      copyScreen(ui);
-      return;
-    }
-    copyLastOutput(ui);
-  }
-
-  function pasteIntoTerminal(text: string) {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    if (!ui?.term) {
-      setKeyStatusText(NOT_CONNECTED_TEXT);
-      return;
-    }
-    ui._resetSoftKeyboardBuffer?.();
-    ui.term.paste(text);
-  }
-
-  function isShownTerminalFocused() {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    const textarea = ui?.term?.textarea;
-    return !!textarea && document.activeElement === textarea;
-  }
-
-  function focusShownTerminal() {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    ui?.term?.focus();
-  }
-
-  function blurShownTerminal() {
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    ui?.term?.blur();
-  }
-
-  function focusedCardTextField() {
-    const focused = document.activeElement;
-    if (!(focused instanceof HTMLElement) || !cardSlot.contains(focused) || isShownTerminalFocused()) return null;
-    return focused.isContentEditable || focused.matches('input, textarea') ? focused : null;
-  }
-
-  function toggleTerminalKeyboard() {
-    if (isShownTerminalFocused()) {
-      blurShownTerminal();
-      return;
-    }
-    const cardTextField = focusedCardTextField();
-    if (cardTextField) {
-      cardTextField.blur();
-      return;
-    }
-    focusShownTerminal();
-  }
-
-  function syncKeyboardOpen() {
-    setKeyboardOpen(isShownTerminalFocused());
-  }
-
   function isTerminalTap(target: EventTarget | null) {
     const ui = shownId ? sessionUIs.get(shownId) : null;
     if (!ui || !(target instanceof Element)) return false;
     return target === ui.termWrap || ui.term?.element?.contains(target) === true;
   }
 
-  function isTypedIntoTerminal(event: Event) {
-    const textarea = (shownId ? sessionUIs.get(shownId) : null)?.term?.textarea;
-    return !!textarea && event.target === textarea;
-  }
-
   cardSlot.addEventListener('click', (event) => {
-    if (isTerminalTap(event.target)) focusShownTerminal();
+    if (isTerminalTap(event.target)) keyBar.focusTerminal();
   });
-
-  function sendHeldControlChord(typedCharacter: string) {
-    if (typedCharacter.length !== 1) return false;
-    const modifiedBytes = takeModifiedCharacter(typedCharacter);
-    if (!modifiedBytes) return false;
-    sendToShownTerminal(modifiedBytes);
-    return true;
-  }
-
-  cardSlot.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || !isTypedIntoTerminal(event)) return;
-    if (!sendHeldControlChord(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }, true);
-
-  cardSlot.addEventListener('input', (event) => {
-    if (!(event instanceof InputEvent) || !event.data || !isTypedIntoTerminal(event)) return;
-    if (!sendHeldControlChord(event.data.slice(-1))) return;
-    event.stopPropagation();
-    const ui = shownId ? sessionUIs.get(shownId) : null;
-    ui?._resetSoftKeyboardBuffer?.();
-  }, true);
 
   function paint() {
     const ui = shownId ? sessionUIs.get(shownId) : null;
     const hasSession = !!ui;
-    keyStrip.hidden = !hasSession;
+    keyBar.element.hidden = !hasSession;
     pageButtons.element.hidden = !hasSession;
     pageButtons.showSession(hasSession ? shownId : null);
-    syncKeyboardOpen();
+    keyBar.syncKeyboardOpen();
     if (!hasSession) {
-      chrome.update((current) => ({ ...current, shownSession: null }));
+      chrome.update({ shownSession: null });
       return;
     }
     const state = ui.currentState || STATES.DORMANT;
-    chrome.update((current) => ({
-      ...current,
+    chrome.update({
       shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs) : null },
-    }));
+    });
     const sessionName = ui.card?.dataset.session || shownId;
     nameField.show(sessionName ?? '');
     titleField.show(ui.taskTitle, sessionName ?? '');
@@ -270,7 +153,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     const ui = shownId ? sessionUIs.get(shownId) : null;
     if (!ui) return;
     const elapsedText = sessionElapsedText(ui);
-    chrome.update((current) => (current.shownSession ? { ...current, shownSession: { ...current.shownSession, elapsedText } } : current));
+    chrome.update((current) => (current.shownSession ? { shownSession: { ...current.shownSession, elapsedText } } : current));
   });
 
   paint();

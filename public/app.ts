@@ -6,6 +6,7 @@ import { connectControl, reportToServerLog, sendControlMsg } from './control-ws.
 import { queryTag } from './dom-helpers.ts';
 import { routeExternalAnchorsThroughHost } from './external-link.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
+import { trackVisibleViewport } from './visible-viewport.ts';
 import { initFormFactor, isPhoneLayout, onLayoutChange } from './form-factor.ts';
 import { paintSessionPrRows, sessionRowPrSignals } from './github/session-pr-chips.ts';
 import { mountHealthMonitor } from './health-monitor.ts';
@@ -48,6 +49,7 @@ onUnicornThemeEntered(() => {
 applyFlyingAnimals(isFlyingAnimalsEnabled());
 
 initFormFactor();
+trackVisibleViewport();
 routeExternalAnchorsThroughHost(document);
 
 mountConnectionScreen();

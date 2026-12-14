@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The terminal keys show on big touch screens too.** Esc, the arrows, Ctrl and the rest of the key bar now sit under the terminal on a tablet or an unfolded phone held sideways, not only in the phone layout, and the dashboard shrinks to stay above the on-screen keyboard instead of hiding your prompt behind it. Swipe typing, suggestions and autocorrect work in the terminal there as they do on a phone. Nothing changes with a mouse.
 - **The close button on a session row no longer covers the time.** When you point at a row in the Focus rail, its X takes the place of the elapsed time instead of landing on top of it, clears the needs-you number in the corner, and a long title fades out beneath it.
 - **The Display pane opens to the right of the terminal.** If you arranged your Focus panes before the Display pane existed, a display opened under the terminal and took its height. It now opens on the right. A layout that already had it under everything is moved over once, on the first load after this update, at the size you gave it; after that the Display pane stays wherever you drag it.
 - **Pages no longer shift sideways when a scrollbar appears.** On a phone or tablet the scrollbar now floats in its own clear strip at the edge, never on top of text or buttons, and on a computer Settings keeps its space, so turning on a setting that makes the page longer leaves everything in place.

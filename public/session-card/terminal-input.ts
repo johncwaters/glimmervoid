@@ -1,7 +1,7 @@
 import { clock } from '#shared/clock.ts';
 import type { Terminal } from '@xterm/xterm';
 import type { SessionUi } from './card-registry.ts';
-import { isPhoneLayout } from '../form-factor.ts';
+import { usesSoftKeyboard } from '../form-factor.ts';
 import { SHELL_AGENT_ID } from './agent-core.ts';
 import { bytesForBackwardDeletion, bytesForSoftKeyboardEdit, isImeProcessingKeydown, isPlainTypedKey, isTypedInputType } from './ime-core.ts';
 import { renderScheduler } from '../render-scheduler.ts';
@@ -248,14 +248,14 @@ function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: Sessio
   const resetSoftKeyboardBuffer = () => {
     alreadySentText = '';
     unsentWordToRestoreOnFocus = '';
-    if (!isPhoneLayout()) return;
+    if (!usesSoftKeyboard()) return;
     if (textarea.value === '') return;
     textarea.value = '';
   };
   ui._resetSoftKeyboardBuffer = resetSoftKeyboardBuffer;
 
   const restoreUnsentWord = () => {
-    if (!isPhoneLayout()) return;
+    if (!usesSoftKeyboard()) return;
     const unsentWord = unsentWordToRestoreOnFocus;
     unsentWordToRestoreOnFocus = '';
     if (unsentWord === '') return;
@@ -273,7 +273,7 @@ function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: Sessio
   };
 
   textarea.addEventListener('focus', () => {
-    syncPhoneKeyboardHints(textarea, ui);
+    syncSoftKeyboardHints(textarea, ui);
     restoreUnsentWord();
   });
 
@@ -291,7 +291,7 @@ function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: Sessio
     handler: (event: HTMLElementEventMap[EventName]) => void,
   ) => {
     termWrap.addEventListener(type, (event) => {
-      if (!isPhoneLayout()) {
+      if (!usesSoftKeyboard()) {
         resyncBaseline();
         return;
       }
@@ -347,8 +347,8 @@ function wireSoftKeyboardInput(termWrap: HTMLElement, term: Terminal, ui: Sessio
   });
 }
 
-function syncPhoneKeyboardHints(textarea: HTMLTextAreaElement, ui: SessionUi) {
-  if (!isPhoneLayout()) {
+function syncSoftKeyboardHints(textarea: HTMLTextAreaElement, ui: SessionUi) {
+  if (!usesSoftKeyboard()) {
     textarea.removeAttribute('enterkeyhint');
     textarea.setAttribute('autocorrect', 'off');
     textarea.setAttribute('autocapitalize', 'off');

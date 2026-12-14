@@ -31,6 +31,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 | `shortcuts.ts` | DOM shell for `shortcuts-core.ts`: platform detection from the user agent, chords drawn through `ui/keycap.ts` |
 | `form-factor-core.ts` | Pure `decideLayout({ coarse, narrowWidth })` -> `'phone' \| 'desktop'`: the one predicate choosing between the two first-class layouts |
 | `form-factor.ts` | Its IO shell: evaluates the two media queries, stamps `<html data-layout>`, notifies subscribers on a live flip |
+| `visible-viewport.ts` | Publishes the area above the soft keyboard as `--visible-height` and `--visible-top`, since iOS shrinks only the visual viewport; both layouts size from it on touch |
 | `card-host.ts` | THE session-card re-parenting seam (`borrowCard` / `releaseCard`), one borrower per slot (`terminal`, `shell`) and a card in one slot at a time; shared by the Focus center and the phone Terminal screen |
 | `session-actions.ts` | Shared session action entry points for dashboard surfaces |
 | `ui/` | Shared UI primitives, one `.ts`/`.css` pair each, CSS in the `primitives` layer. `pressable.ts` is the ONLY creator of a `<button>`; action buttons use `button()` from `button.ts`, other pressables (rows, chips, toggles) `createPressable()`, a rule the ui-primitives gate enforces; a native dropdown is `select()` from `select.ts`. A trigger plus menu panel is `popupMenu()` from `popup-menu.ts`, items from its `buildMenuItem()` |

@@ -8,7 +8,7 @@ import { heightWithKeyboardUp, layoutFor, needsSocketRoute } from './cases-core.
 import type { HarnessCase, Layout, ResolvedStep, Step, ViewerId, Viewport } from './cases-core.ts';
 import { DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LINK_URL, LINK_ROW_LINK_TEXT, LINK_ROW_NUMBER, LINK_ROW_PLAIN_TEXT, MOTION_REPORT_PREFIX, expectedRows, parseStatusRow } from './frame-core.ts';
 import { controlReplyOf, createBoardOverControl, verifyBoardPane, verifyRailDrag, verifyBoardScale, verifyBoards } from './boards.ts';
-import { verifyFullScreenAppRow, verifyTerminalTyping, verifyTouchSelectCopy, verifyKeyStripContexts } from './key-strip.ts';
+import { verifyFullScreenAppRow, verifyTerminalTyping, verifyTouchSelectCopy, verifyKeyStripContexts, verifyTouchDesktopKeyBar } from './key-strip.ts';
 import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
 import { assertBoardFeel } from './board-feel.ts';
@@ -1739,6 +1739,9 @@ export async function runCase({
     }
     if (step.kind === 'assert-key-strip-contexts') {
       return passedOutcome('key-strip-contexts', await verifyKeyStripContexts(viewer.page, async (command) => { await runType(viewer, command); }, path.join(artifacts.shotsDir, key)));
+    }
+    if (step.kind === 'assert-touch-desktop-key-bar') {
+      return passedOutcome('touch-desktop-key-bar', await verifyTouchDesktopKeyBar(viewer.page, path.join(artifacts.shotsDir, key)));
     }
     if (step.kind === 'assert-fullscreen-app-row') {
       return passedOutcome('fullscreen-app-row', await verifyFullScreenAppRow(viewer.page, async (command) => { await runType(viewer, command); }));

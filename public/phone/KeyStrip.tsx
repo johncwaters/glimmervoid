@@ -1,4 +1,4 @@
-import { For, onCleanup } from 'solid-js';
+import { For, createUniqueId, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
 import type { MobileKey, StickyModifierState } from '../mobile-keys.ts';
@@ -10,7 +10,6 @@ import type { createSyncedSignal } from '../ui/store-signal.ts';
 
 const REPEAT_START_DELAY_MS = 400;
 const REPEAT_INTERVAL_MS = 60;
-const MORE_SHEET_ID = 'phone-key-more-sheet';
 const KEY_BY_ID: ReadonlyMap<string, Readonly<MobileKey>> = new Map(MOBILE_KEYS.map((key) => [key.id, key]));
 
 type ModifierSlot = typeof CONTROL_SLOT | typeof ALT_SLOT;
@@ -208,7 +207,7 @@ function SlotKeys(props: { slotId: string; strip: KeyStripProps; onPressKey: (ke
   return <MobileKeyButton mobileKey={mobileKey} strip={props.strip} onPress={() => { props.onPressKey(mobileKey); }} />;
 }
 
-function MoreKey(props: { strip: KeyStripProps }): JSX.Element {
+function MoreKey(props: { strip: KeyStripProps; moreSheetId: string }): JSX.Element {
   const stripState = () => props.strip.state.read();
   const isModifierHeldOutOfSight = () => !stripState().isMoreOpen && Object.values(stripState().modifiers).some((modifier) => modifier !== 'off');
   return (
@@ -218,7 +217,7 @@ function MoreKey(props: { strip: KeyStripProps }): JSX.Element {
       data-key={MORE_SLOT}
       aria-label="More keys"
       aria-expanded={stripState().isMoreOpen ? 'true' : 'false'}
-      aria-controls={MORE_SHEET_ID}
+      aria-controls={props.moreSheetId}
       data-modifier-held={isModifierHeldOutOfSight() ? '' : undefined}
       onPointerDown={keepTerminalFocus}
       onClick={() => {
@@ -230,6 +229,7 @@ function MoreKey(props: { strip: KeyStripProps }): JSX.Element {
 }
 
 function KeyStrip(props: KeyStripProps): JSX.Element {
+  const moreSheetId = `phone-key-more-sheet-${createUniqueId()}`;
   let filePicker: HTMLInputElement | undefined;
   const stripState = () => props.state.read();
 
@@ -255,11 +255,11 @@ function KeyStrip(props: KeyStripProps): JSX.Element {
 
   return (
     <>
-      <div class="phone-key-more-sheet" id={MORE_SHEET_ID} role="toolbar" aria-label="More terminal keys" hidden={!stripState().isMoreOpen}>
+      <div class="phone-key-more-sheet" id={moreSheetId} role="toolbar" aria-label="More terminal keys" hidden={!stripState().isMoreOpen}>
         <For each={MORE_SHEET_SLOTS}>{(slotId) => <SlotKeys slotId={slotId} strip={props} onPressKey={pressSheetKey} />}</For>
       </div>
       <div class="phone-key-strip" role="toolbar" aria-label="Terminal keys">
-        <For each={STRIP_SLOTS}>{(slotId) => (slotId === MORE_SLOT ? <MoreKey strip={props} /> : <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />)}</For>
+        <For each={STRIP_SLOTS}>{(slotId) => (slotId === MORE_SLOT ? <MoreKey strip={props} moreSheetId={moreSheetId} /> : <SlotKeys slotId={slotId} strip={props} onPressKey={pressRowKey} />)}</For>
         <Pressable
           class="phone-key phone-key-keyboard"
           data-key="keyboard"

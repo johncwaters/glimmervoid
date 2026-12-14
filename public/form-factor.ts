@@ -44,6 +44,10 @@ export function isPhoneLayout() {
   return uiState.snapshot().layout === 'phone';
 }
 
+export function usesSoftKeyboard() {
+  return isPhoneLayout() || !!coarsePointerQuery?.matches;
+}
+
 export function onLayoutChange(notify: (layout: string) => void) {
   return uiState.subscribe((state, changedKeys) => {
     if (!changedKeys.includes('layout')) return;

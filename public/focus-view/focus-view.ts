@@ -30,6 +30,7 @@ import { mountFocusRail } from './FocusRail.tsx';
 import type { RailParts } from './FocusRail.tsx';
 import { isPhoneLayout } from '../form-factor.ts';
 import { mountFocusCenter } from './FocusCenter.tsx';
+import { createTerminalKeyBar } from '../phone/terminal-key-bar.ts';
 import { mountBoardPaneControls } from './BoardPaneControls.tsx';
 import { mountDisplayPane } from './DisplayPane.tsx';
 import { displayClosedAtOf, displayOf, onSessionDisplaysApplied } from '../state/collections/session-displays.ts';
@@ -91,6 +92,7 @@ let centeredBoardId: string | null = null;
 let splitBoardBySession: SplitBoardBySession = {};
 let splitShellBySession: SplitBoardBySession = {};
 let activePane: Pane = 'terminal';
+let terminalKeyBar: ReturnType<typeof createTerminalKeyBar> | null = null;
 let placedRailGroups: PlacedRailGroup[] = [];
 let pressedPane: Pane = 'terminal';
 const railGroups = createSyncedSignal<readonly FocusRailGroup<SessionRowView>[]>([]);
@@ -399,9 +401,16 @@ function detachShell(hostId: string) {
   saveShellSplits(closeSplit(splitShellBySession, hostId));
 }
 
+function sessionIdOfActiveTerminal(): string | null {
+  if (centeredBoardId) return null;
+  const centeredId = getFocusedSessionId();
+  return activePane === 'shell' ? splitShellIdOf(centeredId) ?? centeredId : centeredId;
+}
+
 function notePaneFocused(pane: Pane) {
   if (pane === activePane) return;
   activePane = pane;
+  terminalKeyBar?.syncKeyboardOpen();
   repaintRailSplits();
 }
 
@@ -982,6 +991,23 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   paintShellPane(centeredBoardId ? null : centeredId);
   pageButtons?.showSession(centeredBoardId ? null : centeredId);
   paintUnsplitSlot();
+  paintTerminalKeyBar();
+}
+
+function mountTerminalKeyBar() {
+  if (isPhoneLayout() || !centerEl || !cardSlotEl || !paneLayout) return null;
+  const keyBar = createTerminalKeyBar(sessionIdOfActiveTerminal);
+  keyBar.listenIn(cardSlotEl);
+  keyBar.listenIn(paneLayout.windowOf('shell').body);
+  centerEl.append(keyBar.element);
+  return keyBar;
+}
+
+function paintTerminalKeyBar() {
+  terminalKeyBar ??= mountTerminalKeyBar();
+  if (!terminalKeyBar) return;
+  terminalKeyBar.element.hidden = sessionIdOfActiveTerminal() === null;
+  terminalKeyBar.syncKeyboardOpen();
 }
 
 function connectedSessionNameOf(board: BoardSummary) {

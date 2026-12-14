@@ -5,7 +5,6 @@ import { paintAgentMark } from '../session-card/agent-mark.ts';
 import { promptStatusLabel } from '../session-row/core/session-row-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
 import { BACK_ICON_PATH, createLineIcon } from '../svg-dom.ts';
-import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
@@ -22,7 +21,6 @@ type ShownSessionStatus = {
 
 type TerminalChromeState = {
   shownSession: ShownSessionStatus | null;
-  keyStatusText: string;
 };
 
 type TerminalScreenProps = {
@@ -30,7 +28,6 @@ type TerminalScreenProps = {
   pageButtons: HTMLElement;
   keyStrip: HTMLElement;
   onBack: () => void;
-  onCardSlotFocusChange: () => void;
 };
 
 type TerminalScreenSlots = {
@@ -108,13 +105,10 @@ function TerminalBody(props: TerminalScreenProps & { topBar: HTMLElement; slots:
         ref={(element) => { props.slots.cardSlot = element; }}
         class="phone-card-slot"
         hidden={!hasSession()}
-        onFocusIn={() => props.onCardSlotFocusChange()}
-        onFocusOut={() => queueMicrotask(props.onCardSlotFocusChange)}
       />
       <Show when={!hasSession()}>
         <EmptyState title="No session selected" text="Select a session from the board to watch it here." variant="centered" />
       </Show>
-      <ActionStatusLine class="phone-key-status m-0 px-3 py-1 text-meta text-state-failed" tone={props.state.read().keyStatusText ? 'error' : null} text={props.state.read().keyStatusText} />
       {props.keyStrip}
     </>
   );

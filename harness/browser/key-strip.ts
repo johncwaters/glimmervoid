@@ -632,3 +632,49 @@ export async function verifyTouchSelectCopy(page: Page, typeCommand: (command: s
   assert.notEqual(await copyScreenText(page), screenBeforeDrag, 'a finger that rests and then drags still scrolls');
   return 'Copy screen copies the rows; a still hold lays the text under the finger for a native selection, also after wide characters, a hold lifted with nothing selected leaves no layer, and a rest then drag still scrolls';
 }
+
+async function typeOnSoftKeyboard(page: Page, character: string): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const processingKey = { key: 'Unidentified', windowsVirtualKeyCode: 229 };
+  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...processingKey });
+  await cdp.send('Input.insertText', { text: character });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...processingKey });
+  await cdp.detach();
+}
+
+export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): Promise<string> {
+  const focusKeyBar = page.locator('.focus-center > .phone-key-block');
+  await focusKeyBar.waitFor({ timeout: CONTEXT_TIMEOUT_MS });
+  await recordTerminalInputs(page);
+  await focusKeyBar.locator('[data-key="right"]').tap();
+  await focusKeyBar.locator('.phone-key-more').tap();
+  await focusKeyBar.locator('[data-key="ctrl"]').tap();
+  await focusKeyBar.locator('.phone-key-more').tap();
+  await page.locator('.focus-center .xterm-helper-textarea').first().focus();
+  await page.keyboard.type('a');
+  await focusKeyBar.locator('.phone-key-more').tap();
+  await focusKeyBar.locator('[data-key="ctrl"]').tap();
+  await focusKeyBar.locator('.phone-key-more').tap();
+  await typeOnSoftKeyboard(page, 'b');
+  await typeOnSoftKeyboard(page, 'd');
+  await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  assert.deepEqual(await sentInputs(page), [ARROW_RIGHT_BYTES, '\x01', '\x02', 'd'], 'a tapped arrow and a held Ctrl reach the shown session, and a soft keyboard letter under Ctrl is not typed as well');
+
+  const keyboardHeightPx = 300;
+  const visibleHeightPx = await page.evaluate((keyboardPx) => {
+    const visibleHeight = window.innerHeight - keyboardPx;
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => visibleHeight });
+    window.visualViewport?.dispatchEvent(new Event('resize'));
+    return visibleHeight;
+  }, keyboardHeightPx);
+  await page.waitForFunction((limitPx) => ['.focus-center > .phone-key-block', '.focus-center .xterm-screen'].every((selector) => {
+    const box = document.querySelector(selector)?.getBoundingClientRect();
+    return box !== undefined && box.height > 0 && box.bottom <= limitPx;
+  }), visibleHeightPx, { timeout: CONTEXT_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}--keyboard-up.png` });
+  await page.evaluate(() => {
+    if (window.visualViewport) Reflect.deleteProperty(window.visualViewport, 'height');
+    window.visualViewport?.dispatchEvent(new Event('resize'));
+  });
+  return 'keys under Focus reach the session, sticky Ctrl included, and the bar and terminal stay above the soft keyboard';
+}
