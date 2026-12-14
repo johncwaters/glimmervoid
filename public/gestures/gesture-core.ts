@@ -2,7 +2,7 @@ import type { ResolvedDashboardShortcut } from '../shortcuts-core.ts';
 import type { TerminalPromptAnswer } from '#shared/contracts/terminal-prompt.ts';
 import { holdWheel, isVoiceChoice, leanWheel, openOverWheel, questionOf, wheelAround } from './answer-wheel-core.ts';
 import type { WheelAim } from './answer-wheel-core.ts';
-import type { HandReading, HandSighting, Pose, WaitingPrompt } from './gesture-types.ts';
+import type { CameraReading, HandReading, HandSighting, Pose, WaitingPrompt } from './gesture-types.ts';
 import { gripFrom, keepHolding, noteOpening, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
 import type { Grip, ListRoom, TrackedPoint } from './grip-core.ts';
 
@@ -34,6 +34,8 @@ export interface GestureState {
   wheel: WheelAim | null;
   recentPlaces: readonly TrackedPoint[];
   recentPath: readonly TrackedPoint[];
+  handPlace: TrackedPoint | null;
+  otherHandPlace: TrackedPoint | null;
 }
 
 export type GestureEvent =
@@ -100,7 +102,32 @@ export const GESTURES_OFF: GestureState = {
   wheel: null,
   recentPlaces: [],
   recentPath: [],
+  handPlace: null,
+  otherHandPlace: null,
 };
+
+function idleCandidatesOf(hands: readonly HandSighting[]): readonly HandSighting[] {
+  const raisedHands = hands.filter((hand) => hand.isRaised);
+  return raisedHands.length > 0 ? raisedHands : hands;
+}
+
+function freshPlace(place: TrackedPoint | null, atMs: number): TrackedPoint | null {
+  return place && atMs - place.atMs <= HAND_LOST_GRACE_MS ? place : null;
+}
+
+function distanceBetween({ x, y }: HandSighting, place: TrackedPoint | null): number {
+  return place ? Math.hypot(x - place.x, y - place.y) : 0;
+}
+
+export function readingInUse(state: GestureState, { hands, ...frame }: CameraReading): HandReading {
+  const handPlace = freshPlace(state.handPlace, frame.atMs);
+  const otherHandPlace = handPlace && freshPlace(state.otherHandPlace, frame.atMs);
+  const isOtherHand = (hand: HandSighting) => otherHandPlace !== null && distanceBetween(hand, otherHandPlace) < distanceBetween(hand, handPlace);
+  const candidates = state.phase === 'idle' ? idleCandidatesOf(hands) : hands.filter((hand) => !isOtherHand(hand));
+  const hand = [...candidates].sort((first, second) => distanceBetween(first, handPlace) - distanceBetween(second, handPlace))[0] ?? null;
+  const isSameHand = (sighting: HandSighting) => hand !== null && Math.hypot(sighting.x - hand.x, sighting.y - hand.y) <= hand.handUnit;
+  return { ...frame, hand, otherHands: hands.filter((sighting) => !isSameHand(sighting)) };
+}
 
 export function isCameraWanted({ phase }: GestureState): boolean {
   return phase !== 'off' && phase !== 'failed';
@@ -197,11 +224,14 @@ function withPlace(state: GestureState, hand: HandSighting | null, atMs: number)
   return { recentPlaces, recentPath: steadyPlace ? [...freshPath, steadyPlace] : freshPath };
 }
 
-function withReading(state: GestureState, { hand, atMs }: HandReading): GestureState {
+function withReading(state: GestureState, { hand, otherHands, atMs }: HandReading): GestureState {
+  const [otherHand] = otherHands;
   return {
     ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs),
     lastFrameAtMs: atMs,
     handLastSeenMs: hand ? atMs : state.handLastSeenMs,
+    handPlace: hand ? placeOf(hand, atMs) : state.handPlace,
+    otherHandPlace: otherHand ? placeOf(otherHand, atMs) : state.otherHandPlace,
     ...withPlace(state, hand, atMs),
   };
 }

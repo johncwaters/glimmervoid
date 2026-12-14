@@ -18,7 +18,7 @@ import { mountGestureBar } from './GestureBar.tsx';
 import { installSpeechPack, startDictation, typeIntoOpenPrompt, waitForQuestionToClose } from './dictation.ts';
 import { DICTATION_NOTICE_TEXT, doesNoticeStay, gestureBarViewOf } from './gesture-bar-core.ts';
 import type { DictationNotice, GestureBarView } from './gesture-bar-core.ts';
-import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted } from './gesture-core.ts';
+import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted, readingInUse } from './gesture-core.ts';
 import type { GestureEffect, GestureEvent } from './gesture-core.ts';
 import type { CameraTrouble, Dictation, DictationOutcome, DictationTrouble, HandCamera, PromptTrouble, SpeechPackOutcome, TerminalQuestion, WaitingPrompt } from './gesture-types.ts';
 import { startHandCamera } from './hand-camera.ts';
@@ -278,8 +278,9 @@ function startCamera() {
       showCameraStream(stream);
       advance({ kind: 'ready' });
     },
-    read: (reading) => {
+    read: (cameraReading) => {
       if (cameraRun !== run) return;
+      const reading = readingInUse(gesture, cameraReading);
       const isBlocked = areGesturesBlocked();
       advance({ kind: 'frame', reading, isBlocked, room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
       noteReading(gesture, reading, isBlocked);

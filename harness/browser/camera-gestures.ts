@@ -30,6 +30,7 @@ interface HandPlace {
 interface HarnessCamera {
   shownPhoto: GesturePhoto | null;
   place: HandPlace;
+  otherHand: { photo: GesturePhoto; place: HandPlace } | null;
   tracks: MediaStreamTrack[];
 }
 
@@ -50,6 +51,8 @@ const CENTRED: HandPlace = { x: 0, y: 0, tiltDegrees: 0 };
 const POINTING_RIGHT: HandPlace = { x: 0, y: 0, tiltDegrees: -90 };
 const THUMB_DOWN: HandPlace = { x: 0, y: 0, tiltDegrees: 180 };
 const HAND_SCALE = 0.5;
+const HANGING_LEFT: HandPlace = { x: -150, y: 0, tiltDegrees: 180 };
+const RAISED_RIGHT: HandPlace = { x: 150, y: 0, tiltDegrees: 0 };
 const MOVE_STEP_PX = 4;
 const STEP_TIMEOUT_MS = 20_000;
 const MODEL_TIMEOUT_MS = 60_000;
@@ -84,7 +87,7 @@ async function replaceCamera(page: Page): Promise<void> {
       await image.decode();
       return [photo, image];
     })));
-    const camera: HarnessCamera = { shownPhoto: null, place: { x: 0, y: 0, tiltDegrees: 0 }, tracks: [] };
+    const camera: HarnessCamera = { shownPhoto: null, place: { x: 0, y: 0, tiltDegrees: 0 }, otherHand: null, tracks: [] };
     window.harnessCamera = camera;
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -94,14 +97,18 @@ async function replaceCamera(page: Page): Promise<void> {
     window.setInterval(() => {
       pen.fillStyle = '#777';
       pen.fillRect(0, 0, canvas.width, canvas.height);
-      const image = camera.shownPhoto === null ? undefined : images.get(camera.shownPhoto);
-      if (!image) return;
-      const scale = Math.min(canvas.width / image.width, canvas.height / image.height) * handScale;
-      pen.save();
-      pen.translate(canvas.width / 2 + camera.place.x, canvas.height / 2 + camera.place.y);
-      pen.rotate(camera.place.tiltDegrees * Math.PI / 180);
-      pen.drawImage(image, -image.width * scale / 2, -image.height * scale / 2, image.width * scale, image.height * scale);
-      pen.restore();
+      const drawHand = (photo: GesturePhoto | null, place: HandPlace) => {
+        const image = photo === null ? undefined : images.get(photo);
+        if (!image) return;
+        const scale = Math.min(canvas.width / image.width, canvas.height / image.height) * handScale;
+        pen.save();
+        pen.translate(canvas.width / 2 + place.x, canvas.height / 2 + place.y);
+        pen.rotate(place.tiltDegrees * Math.PI / 180);
+        pen.drawImage(image, -image.width * scale / 2, -image.height * scale / 2, image.width * scale, image.height * scale);
+        pen.restore();
+      };
+      drawHand(camera.shownPhoto, camera.place);
+      if (camera.otherHand) drawHand(camera.otherHand.photo, camera.otherHand.place);
     }, 33);
     navigator.mediaDevices.getUserMedia = async () => {
       const stream = canvas.captureStream(30);
@@ -146,6 +153,13 @@ async function showHand(page: Page, photo: GesturePhoto | null, place: HandPlace
     if (!window.harnessCamera) throw new Error('the harness camera is not installed');
     Object.assign(window.harnessCamera, next);
   }, { shownPhoto: photo, place });
+}
+
+async function showOtherHand(page: Page, otherHand: HarnessCamera['otherHand']): Promise<void> {
+  await page.evaluate((next) => {
+    if (!window.harnessCamera) throw new Error('the harness camera is not installed');
+    window.harnessCamera.otherHand = next;
+  }, otherHand);
 }
 
 async function highlightedSession(page: Page): Promise<string | null> {
@@ -209,8 +223,8 @@ async function selectStart(page: Page): Promise<void> {
   await waitForSelected(page, START_SESSION_ID, 'a click selects the starting session');
 }
 
-async function raisePalm(page: Page, timeout = STEP_TIMEOUT_MS): Promise<void> {
-  await showHand(page, 'palm');
+async function raisePalm(page: Page, timeout = STEP_TIMEOUT_MS, place: HandPlace = CENTRED): Promise<void> {
+  await showHand(page, 'palm', place);
   await page.locator(BAR, { hasText: 'Hand on' }).waitFor({ timeout });
 }
 
@@ -494,6 +508,28 @@ async function verifyGrab(page: Page, shotPrefix: string): Promise<void> {
   await page.waitForTimeout(RELEASE_MS);
   await showHand(page, 'palm', { ...CENTRED, y: secondY });
   await waitForSelected(page, secondAboveId, 'letting go opens the highlighted session');
+  await lowerHand(page);
+}
+
+async function verifyTwoHands(page: Page, shotPrefix: string): Promise<void> {
+  await selectStart(page);
+  await showOtherHand(page, { photo: 'palm', place: HANGING_LEFT });
+  await page.waitForTimeout(RELEASE_MS);
+  await raisePalm(page, STEP_TIMEOUT_MS, RAISED_RIGHT);
+  await page.screenshot({ path: `${shotPrefix}-6-two-hands.png` });
+  await showHand(page, 'pinch', RAISED_RIGHT);
+  await page.locator(BAR, { hasText: 'Choosing:' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showOtherHand(page, { photo: 'palm', place: { ...HANGING_LEFT, tiltDegrees: 0 } });
+  await page.waitForTimeout(LONG_HOLD_MS);
+  assert.equal(await page.locator(BAR, { hasText: 'Choosing:' }).count(), 1, 'a palm raised by the other hand does not let go of the grab');
+  assert.equal(await openSession(page), START_SESSION_ID, 'the other hand opens nothing');
+  await showHand(page, null);
+  await page.waitForTimeout(150);
+  await showHand(page, 'pinch', RAISED_RIGHT);
+  await page.waitForTimeout(RELEASE_MS);
+  assert.equal(await page.locator(BAR, { hasText: 'Choosing:' }).count(), 1, 'losing the grabbing hand for a moment does not hand the grab to the other hand');
+  assert.equal(await openSession(page), START_SESSION_ID, 'the other hand opens nothing after the grabbing hand drops out');
+  await showOtherHand(page, null);
   await lowerHand(page);
 }
 
@@ -799,6 +835,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await verifyThumbs(page, shotPrefix);
     await verifyWheel(page, shotPrefix);
     await verifyGrab(page, shotPrefix);
+    await verifyTwoHands(page, shotPrefix);
     await verifyLongReach(page, shotPrefix);
     await verifyDictation(page, shotPrefix);
 

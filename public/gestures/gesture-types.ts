@@ -35,17 +35,22 @@ export interface HandSighting {
 
 export interface HandReading {
   hand: HandSighting | null;
+  otherHands: readonly HandSighting[];
   atMs: number;
   readMs: number;
   frameWidth: number;
   frameHeight: number;
 }
 
+export interface CameraReading extends Omit<HandReading, 'hand' | 'otherHands'> {
+  hands: readonly HandSighting[];
+}
+
 export type CameraTrouble = 'insecure-address' | 'camera-blocked' | 'camera-missing' | 'camera-busy' | 'model-failed';
 
 export interface HandCameraEvents {
   ready(stream: MediaStream): void;
-  read(reading: HandReading): void;
+  read(reading: CameraReading): void;
   trouble(trouble: CameraTrouble): void;
 }
 
