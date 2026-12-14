@@ -53,7 +53,11 @@ import {
   codexRootCandidates,
   codexSessionIdFromPath,
   decideFileRead,
-  decodeScanSnapshot,
+  decodeScanSnapshotHeader,
+  decodeSnapshotEntryBatch,
+  snapshotEntryBatchText,
+  snapshotTextOf,
+  SNAPSHOT_ENTRY_BATCH_SIZE,
   dedupeCodexFiles,
   grokHomes,
   kimiHomes,
@@ -71,7 +75,7 @@ import {
   shouldPersistWarehouse,
   splitLines,
 } from './core/usage-scan-core.ts';
-import type { PassOutcome, VendorRoot } from './core/usage-scan-core.ts';
+import type { PassOutcome, UsageScanSnapshotHeader, VendorRoot } from './core/usage-scan-core.ts';
 import {
   mergeWarehouse,
   pruneWarehouse,
@@ -601,7 +605,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   });
 
   const snapshotConfigKey = scanConfigKey({ appVersion, vendors, extraProjectsDirs, costMode, retainDays, hasMonthlyBudget: budget.monthlyUsd !== null, env, homeDir });
-  let loadedSnapshot: UsageScanSnapshot | null | undefined;
+  let loadedSnapshotRaw: { raw: unknown } | null | undefined;
   let snapshotLoad: Promise<void> | null = null;
   let startupSnapshotRead: 'pending' | 'read' | 'unreadable' = 'pending';
   let lastSnapshotAttemptMs: number | null = null;
@@ -615,7 +619,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     warn: laneLog.warn,
     parse: (raw) => ({ raw }),
     adopt: (loaded) => {
-      loadedSnapshot = loaded ? decodeScanSnapshot(loaded.raw, snapshotConfigKey) : null;
+      loadedSnapshotRaw = loaded;
     },
   });
 
@@ -943,7 +947,29 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     return { bytesRead, partial, failed: false, skipped: false };
   }
 
-  function restoreSnapshot(snapshot: UsageScanSnapshot): void {
+  function restoreSnapshotEntries(snapshotEntries: UsageScanSnapshotEntry[]): void {
+    for (const { syntheticPrimary, ...snapshotEntry } of snapshotEntries) {
+      const storedEntry: StoredEntry = priceEntry(snapshotEntry);
+      if (syntheticPrimary) storedEntry[SYNTHETIC_PRIMARY] = syntheticPrimary;
+      indexEntry(entries.push(storedEntry) - 1, storedEntry);
+    }
+  }
+
+  async function restoreSnapshot(raw: unknown): Promise<void> {
+    await yieldNowFn();
+    const decoded = decodeScanSnapshotHeader(raw, snapshotConfigKey);
+    if (!decoded) return;
+    const { header: snapshot, rawEntries } = decoded;
+    await yieldNowFn();
+    for (let batchStart = 0; batchStart < rawEntries.length; batchStart += SNAPSHOT_ENTRY_BATCH_SIZE) {
+      const snapshotEntries = decodeSnapshotEntryBatch(rawEntries.slice(batchStart, batchStart + SNAPSHOT_ENTRY_BATCH_SIZE));
+      if (!snapshotEntries) {
+        resetStore();
+        return;
+      }
+      restoreSnapshotEntries(snapshotEntries);
+      await yieldNowFn();
+    }
     for (const [file, cursor] of Object.entries(snapshot.files)) {
       fileStates.set(file, {
         ...cursor,
@@ -954,15 +980,8 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     for (const [dbPath, cursor] of Object.entries(snapshot.openCodeCursors ?? {})) {
       openCodeCursors.set(dbPath, { ...cursor });
     }
-    for (const { syntheticPrimary, ...snapshotEntry } of snapshot.entries) {
-      const storedEntry: StoredEntry = priceEntry(snapshotEntry);
-      if (syntheticPrimary) storedEntry[SYNTHETIC_PRIMARY] = syntheticPrimary;
-      entries.push(storedEntry);
-    }
     noteCodexRateLimits(snapshot.codexRateLimits);
-    rebuildIndexes();
     sessionTotalsByVendorKey = null;
-    rebuildMissingModels();
     const savedAtMs = Date.parse(snapshot.savedAt);
     lastSnapshotAttemptMs = Number.isFinite(savedAtMs) ? savedAtMs : null;
   }
@@ -971,10 +990,10 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     if (!snapshotPath) return Promise.resolve();
     snapshotLoad ??= (async () => {
       await snapshotStore.load();
-      const snapshot = loadedSnapshot;
-      loadedSnapshot = null;
-      startupSnapshotRead = snapshot === undefined ? 'unreadable' : 'read';
-      if (snapshot && !force) restoreSnapshot(snapshot);
+      const loaded = loadedSnapshotRaw;
+      loadedSnapshotRaw = null;
+      startupSnapshotRead = loaded === undefined ? 'unreadable' : 'read';
+      if (loaded && !force) await restoreSnapshot(loaded.raw);
     })();
     return snapshotLoad;
   }
@@ -986,7 +1005,16 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     return { ...snapshotEntry, syntheticPrimary };
   }
 
-  function buildSnapshot(): UsageScanSnapshot {
+  async function buildSnapshotText(): Promise<string> {
+    const entryBatchTexts: string[] = [];
+    for (let batchStart = 0; batchStart < entries.length; batchStart += SNAPSHOT_ENTRY_BATCH_SIZE) {
+      entryBatchTexts.push(snapshotEntryBatchText(entries.slice(batchStart, batchStart + SNAPSHOT_ENTRY_BATCH_SIZE).map(snapshotEntryOf)));
+      await yieldNowFn();
+    }
+    return `${snapshotTextOf(buildSnapshotHeader(), entryBatchTexts)}\n`;
+  }
+
+  function buildSnapshotHeader(): UsageScanSnapshotHeader {
     const files: UsageScanSnapshot['files'] = {};
     for (const [file, cursor] of fileStates) {
       if (cursor) files[file] = cursor;
@@ -1001,7 +1029,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
       savedAt: new Date(nowFn()).toISOString(),
       files,
       openCodeCursors: serializedOpenCodeCursors,
-      entries: entries.map(snapshotEntryOf),
       codexRateLimits: latestCodexRateLimits(),
     };
   }
@@ -1009,10 +1036,11 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
   async function persistSnapshot(): Promise<void> {
     lastSnapshotAttemptMs = nowFn();
     await snapshotStore.load();
-    loadedSnapshot = null;
+    loadedSnapshotRaw = null;
     snapshotWriteCount += 1;
     const bytesCoveredByWrite = bytesReadSinceSnapshot;
-    const isWritten = await snapshotStore.write(snapshotWriteCount, () => `${JSON.stringify(buildSnapshot())}\n`);
+    const snapshotText = await buildSnapshotText();
+    const isWritten = await snapshotStore.write(snapshotWriteCount, () => snapshotText);
     if (isWritten) bytesReadSinceSnapshot -= bytesCoveredByWrite;
   }
 

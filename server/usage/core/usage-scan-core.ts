@@ -6,7 +6,8 @@ import { ANTIGRAVITY_TRANSCRIPT_FILENAME } from './usage-antigravity-core.ts';
 import { splitLines } from '../../../shared/text.ts';
 import { KIMI_USAGE_FILENAME } from './usage-kimi-core.ts';
 import { openCodeDbPaths } from './usage-opencode-core.ts';
-import { UsageScanSnapshot } from '../../../shared/contracts/usage-scan-snapshot.ts';
+import { z } from 'zod';
+import { UsageScanSnapshot, UsageScanSnapshotEntry } from '../../../shared/contracts/usage-scan-snapshot.ts';
 
 export type PassOutcome = 'complete' | 'byte-limited' | 'io-failed';
 
@@ -84,8 +85,12 @@ function shouldPersistWarehouse(
 }
 
 const SCAN_SNAPSHOT_VERSION = 1;
-const SCAN_SNAPSHOT_INGEST_DIGEST = 'b30f77c8f76192fa';
+const SCAN_SNAPSHOT_INGEST_DIGEST = 'aae55f04bff2eb6f';
 const SCAN_SNAPSHOT_MIN_INTERVAL_MS = 30 * 60 * 1000;
+const SNAPSHOT_ENTRY_BATCH_SIZE = 2000;
+const UsageScanSnapshotWithRawEntries = UsageScanSnapshot.extend({ entries: z.array(z.unknown()) });
+const UsageScanSnapshotEntryBatch = z.array(UsageScanSnapshotEntry);
+type UsageScanSnapshotHeader = Omit<UsageScanSnapshot, 'entries'>;
 
 function scanConfigKey(
   { appVersion, vendors, extraProjectsDirs, costMode, retainDays, hasMonthlyBudget, env, homeDir }: {
@@ -121,12 +126,28 @@ function scanConfigKey(
   });
 }
 
-function decodeScanSnapshot(raw: unknown, configKey: string): UsageScanSnapshot | null {
-  const parsed = UsageScanSnapshot.safeParse(raw);
+function decodeScanSnapshotHeader(raw: unknown, configKey: string): { header: UsageScanSnapshotHeader; rawEntries: unknown[] } | null {
+  const parsed = UsageScanSnapshotWithRawEntries.safeParse(raw);
   if (!parsed.success) return null;
   if (parsed.data.version !== SCAN_SNAPSHOT_VERSION) return null;
   if (parsed.data.configKey !== configKey) return null;
-  return parsed.data;
+  const { entries: rawEntries, ...header } = parsed.data;
+  return { header, rawEntries };
+}
+
+function decodeSnapshotEntryBatch(rawEntries: unknown[]): UsageScanSnapshotEntry[] | null {
+  const parsed = UsageScanSnapshotEntryBatch.safeParse(rawEntries);
+  return parsed.success ? parsed.data : null;
+}
+
+function snapshotEntryBatchText(entryBatch: readonly UsageScanSnapshotEntry[]): string {
+  return JSON.stringify(entryBatch).slice(1, -1);
+}
+
+function snapshotTextOf(header: UsageScanSnapshotHeader, entryBatchTexts: readonly string[]): string {
+  const headerText = JSON.stringify(header);
+  const nonEmptyBatchTexts = entryBatchTexts.filter((batchText) => batchText !== '');
+  return `${headerText.slice(0, -1)},"entries":[${nonEmptyBatchTexts.join(',')}]}`;
 }
 
 function shouldPersistSnapshot(
@@ -256,4 +277,5 @@ function codexSessionIdFromPath(filePath: unknown): string | null {
   return base || null;
 }
 
-export { expandTilde, decideFileRead, projectDirCandidates, resolveProjectsDirs, scopedClaudeRoots, splitLines, passOutcome, shouldPersistWarehouse, SCAN_SNAPSHOT_VERSION, SCAN_SNAPSHOT_INGEST_DIGEST, SCAN_SNAPSHOT_MIN_INTERVAL_MS, scanConfigKey, decodeScanSnapshot, shouldPersistSnapshot, continuationDelayMs, shouldEvaluateDespiteIoFailures, codexHomes, grokHomes, kimiHomes, antigravityBrainRoots, antigravityBrainRootCandidates, antigravityMetadataPathForBrainRoot, piSessionRootCandidates, codexRootCandidates, codexFallbackRoots, sessionsRootCandidates, codexSessionIdFromPath, dedupeCodexFiles, isUsageFile };
+export { expandTilde, decideFileRead, projectDirCandidates, resolveProjectsDirs, scopedClaudeRoots, splitLines, passOutcome, shouldPersistWarehouse, SCAN_SNAPSHOT_VERSION, SCAN_SNAPSHOT_INGEST_DIGEST, SCAN_SNAPSHOT_MIN_INTERVAL_MS, scanConfigKey, decodeScanSnapshotHeader, decodeSnapshotEntryBatch, snapshotEntryBatchText, snapshotTextOf, SNAPSHOT_ENTRY_BATCH_SIZE, shouldPersistSnapshot, continuationDelayMs, shouldEvaluateDespiteIoFailures, codexHomes, grokHomes, kimiHomes, antigravityBrainRoots, antigravityBrainRootCandidates, antigravityMetadataPathForBrainRoot, piSessionRootCandidates, codexRootCandidates, codexFallbackRoots, sessionsRootCandidates, codexSessionIdFromPath, dedupeCodexFiles, isUsageFile };
+export type { UsageScanSnapshotHeader };

@@ -16,5 +16,11 @@
     "digest": "113ccd21a08e3387",
     "class": "removal",
     "summary": "the operator asked to delete the change map; diffHeaderPath loses its export because the change map was its only outside caller"
+  },
+  {
+    "feature": "usage",
+    "digest": "71ea5fae2e4ea909",
+    "class": "performance",
+    "summary": "the usage scan snapshot held the event loop about 170 ms when restored at boot and about 65 ms each time it was written, pausing every session; it is now validated, priced, indexed and serialized in batches that yield, about 85 ms and 15 ms on the usage snapshot bench"
   }
 ]
