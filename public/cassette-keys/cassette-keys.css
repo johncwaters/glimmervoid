@@ -60,36 +60,25 @@
 .cassette-key-lamp[data-attention="hand"] { width: 8px; height: 8px; background: var(--state-waiting); }
 .cassette-key-cap .cassette-key-lamp { position: absolute; top: 9px; right: 11px; }
 
-.cassette-key-clamp {
-  --clamp-arm: 6px;
-  position: absolute;
-  inset: 4px;
-  border: 1.5px solid var(--accent);
-  mask: linear-gradient(#000 0 0) 0 0, linear-gradient(#000 0 0) 100% 0, linear-gradient(#000 0 0) 0 100%, linear-gradient(#000 0 0) 100% 100%;
-  mask-size: var(--clamp-arm) var(--clamp-arm);
-  mask-repeat: no-repeat;
-  opacity: 0;
-  transform: scale(1.14, 1.2);
-  pointer-events: none;
-}
-
 @media (hover: hover) {
   .cassette-key:hover { color: var(--text-head); }
 }
 
-.cassette-key[data-latched] { color: var(--accent); }
+.cassette-key[data-latched] { color: color-mix(in oklab, var(--accent) 35%, var(--text-head)); }
 .cassette-key[data-latched] .cassette-key-cap {
-  background: color-mix(in oklab, var(--accent) 14%, var(--bg-header));
+  background: linear-gradient(to top, color-mix(in oklab, var(--accent) 32%, var(--bg-surface)), color-mix(in oklab, var(--accent) 10%, var(--bg-surface)));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 60%, var(--bg-surface));
+}
+.cassette-key[data-latched] .cassette-key-body::after {
+  background: color-mix(in oklab, var(--accent) 70%, var(--bg-surface));
+  border-top-color: color-mix(in oklab, var(--accent) 60%, var(--bg-surface));
 }
 .cassette-key[data-latched] .cassette-key-body { transform: translateY(var(--key-travel)); transition: transform 70ms ease-in; }
-.cassette-key[data-latched] .cassette-key-clamp { opacity: 1; transform: none; }
 
 .cassette-key[data-held] .cassette-key-body { transform: translateY(var(--key-overtravel)); transition: transform 50ms cubic-bezier(0.6, 0, 1, 0.8); }
-.cassette-key[data-held] .cassette-key-clamp { opacity: 0; transform: scale(1.14, 1.2); }
 
 @media (prefers-reduced-motion: no-preference) {
   .cassette-key[data-locking] .cassette-key-body { animation: cassette-key-catch 130ms linear; }
-  .cassette-key[data-locking] .cassette-key-clamp { animation: cassette-key-clamp 130ms linear; }
 }
 
 @keyframes cassette-key-catch {
@@ -97,11 +86,6 @@
   34% { transform: translateY(calc(var(--key-travel) - 1px)); }
   58% { transform: translateY(calc(var(--key-travel) + 1px)); }
   72%, 100% { transform: translateY(var(--key-travel)); }
-}
-@keyframes cassette-key-clamp {
-  0%, 20% { opacity: 0; transform: scale(1.14, 1.2); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.6); }
-  60% { opacity: 1; transform: scale(0.94, 0.9); }
-  100% { opacity: 1; transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

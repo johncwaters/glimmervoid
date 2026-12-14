@@ -92,7 +92,6 @@ export function CassetteKeys(props: CassetteKeysProps): JSX.Element {
                 {key().iconUrl === null ? createLineIcon(key().iconPath) : <img class="pack-tab-icon" src={key().iconUrl ?? ''} alt="" decoding="async" referrerpolicy="no-referrer" />}
                 <span class="cassette-key-label">{key().label}</span>
                 <Show when={key().attention.isActive}><span class="cassette-key-lamp" data-attention={key().attention.level ?? undefined} aria-hidden="true" /></Show>
-                <span class="cassette-key-clamp" aria-hidden="true" />
               </span>
             </span>
           </Pressable>
