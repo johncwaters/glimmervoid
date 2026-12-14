@@ -251,6 +251,7 @@ test('the alias and moved-setting tables come from the legacy ids and resolve to
   });
   assert.deepEqual(SETTINGS_MOVED_SETTINGS, {
     'browser-appearance': { 'alert-sounds-enabled': 'browser-notifications', 'alert-sound': 'browser-notifications', 'desktop-notifications': 'browser-notifications', 'reviews-turn-limit': 'lanes-team-review' },
+    'browser-shortcuts': { 'next-attention-key': 'browser-notifications' },
     'lanes-team-review': { 'team-review-auto-rebase-my-prs': 'lanes-my-prs', 'lanes-fetch-domains': 'machine-privacy' },
     'machine-home': { 'agent-accounts': 'machine-accounts' },
     'machine-safety': { 'branch-gc-delete-unmerged': 'machine-worktrees' },

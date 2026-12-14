@@ -67,7 +67,8 @@ const WHEEL = '.answer-wheel';
 const LEANING_RIGHT: HandPlace = { x: -65, y: -35, tiltDegrees: 0 };
 const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
 const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
-const CAMERA_LIGHT = '#rail-tools [data-action="toggle-camera-view"]';
+const CAMERA_LIGHT = '#rail-tools [data-action="turn-off-camera-gestures"]';
+const CAMERA_VIEW_SWITCH = '[data-setting-id="camera-view"] input[role="switch"]';
 const START_SESSION_ID = 'mock-gv-3';
 const CONFIRM_TITLE = 'Harness dialog over gestures';
 
@@ -213,9 +214,9 @@ async function raisePalm(page: Page, timeout = STEP_TIMEOUT_MS): Promise<void> {
   await page.locator(BAR, { hasText: 'Hand on' }).waitFor({ timeout });
 }
 
-async function openShortcutSettings(page: Page): Promise<void> {
+async function openCameraSettings(page: Page): Promise<void> {
   await showView(page, 'settings');
-  await page.evaluate(() => { location.hash = '#settings/browser-shortcuts'; });
+  await page.evaluate(() => { location.hash = '#settings/browser-camera'; });
   await page.locator(SETTING).waitFor({ timeout: STEP_TIMEOUT_MS });
 }
 
@@ -225,7 +226,7 @@ async function lowerHand(page: Page): Promise<void> {
 }
 
 async function flipSetting(page: Page): Promise<void> {
-  await openShortcutSettings(page);
+  await openCameraSettings(page);
   await page.locator(`${SETTING} input[role="switch"]`).click();
 }
 
@@ -242,9 +243,13 @@ async function sessionsTheKeyOpens(page: Page): Promise<[string, string]> {
 }
 
 async function verifyOffByDefault(page: Page, requestUrls: readonly string[]): Promise<void> {
-  await openShortcutSettings(page);
+  await showView(page, 'settings');
+  await page.evaluate(() => { location.hash = '#settings/browser-shortcuts'; });
+  await page.locator('.settings-view-shortcuts').waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.equal(await page.locator('[data-setting-id]').count(), 0, 'the Help page holds no settings');
+  await openCameraSettings(page);
   const settingIds = await page.locator('[data-setting-id]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-setting-id')));
-  assert.deepEqual(settingIds.slice(0, 2), ['next-attention-key', 'camera-gestures'], 'the setting is second on the Help page');
+  assert.deepEqual(settingIds, ['camera-gestures', 'camera-view'], 'the Camera page holds the gestures switch, then the debug view switch');
   assert.equal(await page.locator(`${SETTING} input[role="switch"]`).isChecked(), false, 'camera gestures start off');
   assert.deepEqual(requestUrls.filter((url) => GESTURE_CODE.test(url)), [], 'nothing of the hand model loads while the setting is off');
   assert.deepEqual(await trackStates(page), [], 'no camera opens while the setting is off');
@@ -264,7 +269,9 @@ async function verifyRecordedHands(): Promise<void> {
 
 async function verifyCameraView(page: Page, shotPrefix: string): Promise<void> {
   const cameraView = page.locator('.camera-view');
-  await page.locator(CAMERA_LIGHT).click();
+  await openCameraSettings(page);
+  await page.locator(CAMERA_VIEW_SWITCH).click();
+  await selectStart(page);
   await cameraView.getByText('No hand', { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, 'pinch');
   await cameraView.getByText('Pinch', { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -278,8 +285,8 @@ async function verifyCameraView(page: Page, shotPrefix: string): Promise<void> {
   const copiedLog = await page.evaluate(() => document.body.dataset.copiedLog ?? '');
   assert.match(copiedLog, /\| idle \| pinch \|/, 'the log says the pinch was read before the palm');
   assert.match(copiedLog, /\| engaged \| palm \|/, 'the log says the palm started the gestures');
-  await openShortcutSettings(page);
-  await page.locator('[data-setting-id="camera-view"] input[role="switch"]').click();
+  await openCameraSettings(page);
+  await page.locator(CAMERA_VIEW_SWITCH).click();
   await cameraView.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
   await selectStart(page);
   await lowerHand(page);
@@ -796,14 +803,16 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await verifyDictation(page, shotPrefix);
 
     assert.ok((await trackStates(page)).includes('live'), 'the camera is live while the setting is on');
-    await flipSetting(page);
+    await page.locator(CAMERA_LIGHT).click();
     await page.waitForFunction(() => window.harnessCamera?.tracks.every((track) => track.readyState === 'ended'), undefined, { timeout: STEP_TIMEOUT_MS });
     await page.locator(BAR).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
     await page.locator(CAMERA_LIGHT).waitFor({ state: 'hidden', timeout: STEP_TIMEOUT_MS });
+    await openCameraSettings(page);
+    assert.equal(await page.locator(`${SETTING} input[role="switch"]`).isChecked(), false, 'the hand icon switched the setting off');
     const dashboardOrigin = new URL(page.url()).origin;
     const strayUrls = requestUrls.filter((url) => /^(?:https?|wss?):/.test(url) && new URL(url).host !== new URL(dashboardOrigin).host);
     assert.deepEqual(strayUrls, [], 'no request leaves the dashboard origin');
-    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and waits unsent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line into the session open at that moment, words a session cannot take wait for one that can, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
+    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and waits unsent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line into the session open at that moment, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon switches gestures off and ends every track, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

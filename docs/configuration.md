@@ -333,7 +333,7 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Alert sound | `"chime"` | Sound played when a session needs you, fails or finishes. Chime and Soft keys play a different pair of notes for each. Files you add to ~/.glimmervoid/sounds/ show up here too. |
 | Desktop notifications | `true` | Notify you when a session needs you and the dashboard is in the background. |
 | Push notifications on this device | `false` | Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed. |
-| Reviewing now limit | `5` | How many pull requests the Reviews Reviewing now column holds at once. 0 means no cap. |
 | Jump to the next session needing you | `"KeyJ"` | Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you. |
-| Camera gestures | `false` | Hold up an open palm until the light fills, then point right for the next session needing you, pinch to move through the session list, or make a phone hand to dictate. Video and speech stay in this browser. |
-| Camera view | `false` | While Camera gestures is on, show what the camera sees and which sign it reads. The hand icon under the session list does the same. |
+| Camera gestures | `false` | Hold up an open palm until the light fills, then point right for the next session needing you, pinch to move through the session list, or make a phone hand to dictate. Video and speech stay in this browser. The hand icon under the session list turns this off. |
+| Camera debug view | `false` | While Camera gestures is on, show what the camera sees and which sign it reads. |
+| Reviewing now limit | `5` | How many pull requests the Reviews Reviewing now column holds at once. 0 means no cap. |

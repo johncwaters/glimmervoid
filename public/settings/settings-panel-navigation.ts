@@ -7,7 +7,7 @@ import { onSoundEnabledChange } from '../mute-button.ts';
 import { parseSettingsSearchHash, settingsSearchHash } from '../settings-link.ts';
 import { requestHooksReport } from '../state/collections/hooks.ts';
 import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/collections/settings.ts';
-import { getSoundId, isCameraViewEnabled, onCameraViewEnabledChange } from '../ui-prefs.ts';
+import { getSoundId, isCameraGesturesEnabled, onCameraGesturesEnabledChange } from '../ui-prefs.ts';
 import type { ViewRefreshReason } from '../view-registry-core.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { SETTINGS_MOVED_SETTINGS, SETTINGS_REGISTRY, SETTINGS_SECTION_ALIASES } from '#shared/settings/registry.ts';
@@ -334,7 +334,7 @@ export function refreshRowOrPage(setting: SettingsSetting, options?: { force?: b
 
 export function startSettingsPanel() {
   onSoundEnabledChange((isEnabled) => syncToggleValue('alert-sounds-enabled', isEnabled));
-  onCameraViewEnabledChange(() => syncToggleValue('camera-view', isCameraViewEnabled()));
+  onCameraGesturesEnabledChange(() => syncToggleValue('camera-gestures', isCameraGesturesEnabled()));
   setSettingsPayload(settingsPayloadSnapshot());
   hydrate(settingsPayload);
   setPhoneSettingsScreenProbe(currentPhoneSettingsScreen);

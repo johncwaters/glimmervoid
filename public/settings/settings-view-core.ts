@@ -58,7 +58,7 @@ const PATHS_SUMMARIZED_IN_PAYLOAD: ReadonlySet<string> = new Set(['customAgents'
 const INTEGER_TOLERANCE = 1e-9;
 const SETTINGS_NAVIGATION_GROUPS = [
   { heading: '', sectionIds: ['machine-home'] },
-  { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-shortcuts'] },
+  { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-camera', 'browser-shortcuts'] },
   { heading: 'Agents', sectionIds: ['machine-sessions', 'machine-accounts', 'machine-github', 'machine-hooks', 'machine-packs'] },
   { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-team-review', 'lanes-posthog'] },
   { heading: 'Privacy and security', sectionIds: ['machine-safety', 'machine-vault', 'machine-privacy'] },

@@ -1,6 +1,6 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { isCameraViewEnabled, onCameraViewEnabledChange, setCameraViewEnabled } from '../ui-prefs.ts';
+import { isCameraViewEnabled, onCameraViewEnabledChange } from '../ui-prefs.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -71,14 +71,6 @@ function CameraView(): JSX.Element {
       )}
     </Show>
   );
-}
-
-export function isCameraViewOpen(): boolean {
-  return isOpen.read();
-}
-
-export function toggleCameraView(): void {
-  setCameraViewEnabled(!isOpen.peek());
 }
 
 export function showCameraStream(stream: MediaStream | null): void {

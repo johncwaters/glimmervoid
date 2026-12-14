@@ -2,9 +2,9 @@ import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { queryTag } from '../dom-helpers.ts';
 import { createLineIcon, HAND_ICON_PATH } from '../svg-dom.ts';
+import { setCameraGesturesEnabled } from '../ui-prefs.ts';
 import { OutlineIconButton } from '../ui/Button.tsx';
 import { mountIsland } from '../ui/island.ts';
-import { isCameraViewOpen, toggleCameraView } from './CameraView.tsx';
 
 export type CameraLightState = 'starting' | 'watching';
 
@@ -14,11 +14,10 @@ function CameraLight(props: { state: CameraLightState | null }): JSX.Element {
       <OutlineIconButton
         states={['idle', 'lit']}
         state={props.state === 'watching' ? 'lit' : 'idle'}
-        label="Camera view"
+        label="Turn off camera gestures"
         icon={createLineIcon(HAND_ICON_PATH, '1.4')}
-        action="toggle-camera-view"
-        ariaExpanded={isCameraViewOpen() ? 'true' : 'false'}
-        onClick={toggleCameraView}
+        action="turn-off-camera-gestures"
+        onClick={() => setCameraGesturesEnabled(false)}
       />
     </Show>
   );
