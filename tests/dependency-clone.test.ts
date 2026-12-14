@@ -355,10 +355,11 @@ test('a seed whose session closes before it starts installs nothing and frees th
   assert.deepEqual(nextSeed.install.results.map((result) => result.ok), [true, true]);
 });
 
-test('only a worktree whose agent hook files run from node_modules holds its agent for the install', { skip: !CAN_INSTALL }, async () => {
+test('only a worktree whose agent hook files run from node_modules holds its agent for the install, whatever coherence config it keeps', { skip: !CAN_INSTALL }, async () => {
   const { mainCheckout, worktreeDir } = await makeInstallableRepoWithWorktree();
   const hookConfigRelPaths = ['.claude/settings.json', '.codex/hooks.json'];
   writeJson(path.join(worktreeDir, '.codex', 'hooks.json'), { hooks: { SessionStart: [{ command: 'node scripts/start.js' }] } });
+  writeJson(path.join(worktreeDir, 'coherence.config.json'), {});
 
   const plainSeed = seedWorktreeDependencies({ mainCheckout, worktreeDir, signal: new AbortController().signal, hookConfigRelPaths });
 
