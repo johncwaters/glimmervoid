@@ -5,8 +5,7 @@ import { hasNoTerminal } from '../session-card/terminal-data-socket.ts';
 import { isInputHeldForWakeCheck } from '../session-card/terminal-input.ts';
 import type { Dictation, DictationEvents, DictationTrouble, SpeechPackOutcome } from './gesture-types.ts';
 
-const PACK_CHECK_LIMIT_MS = 5000;
-const PACK_STATUS_LIMIT_MS = 1000;
+const PACK_STATUS_LIMIT_MS = 5000;
 const LAST_RESULTS_LIMIT_MS = 2000;
 const PROMPT_LINK_LIMIT_MS = 3000;
 const PROMPT_LINK_CHECK_MS = 50;
@@ -20,6 +19,13 @@ const TROUBLE_BY_SPEECH_ERROR: Partial<Record<SpeechRecognitionErrorCode, Dictat
   'language-not-supported': 'pack-missing',
   'not-allowed': 'microphone-blocked',
 };
+
+interface RunningInstall {
+  language: string;
+  outcome: Promise<SpeechPackOutcome>;
+}
+
+let runningInstall: RunningInstall | null = null;
 
 function findOnDeviceRecognition(): SpeechRecognitionConstructor | null {
   const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
@@ -75,7 +81,17 @@ export async function typeIntoPrompt(sessionId: string, text: string, isStillWan
   return null;
 }
 
-export async function installSpeechPack(): Promise<SpeechPackOutcome> {
+export function installSpeechPack(): Promise<SpeechPackOutcome> {
+  if (runningInstall?.language === navigator.language) return runningInstall.outcome;
+  const install: RunningInstall = {
+    language: navigator.language,
+    outcome: requestSpeechPack().finally(() => { if (runningInstall === install) runningInstall = null; }),
+  };
+  runningInstall = install;
+  return install.outcome;
+}
+
+async function requestSpeechPack(): Promise<SpeechPackOutcome> {
   const Recognition = findOnDeviceRecognition();
   if (!Recognition) return 'unsupported';
   try {
@@ -93,10 +109,12 @@ function readPackStatus(Recognition: SpeechRecognitionConstructor) {
   ]);
 }
 
-async function findPackTrouble(Recognition: SpeechRecognitionConstructor): Promise<DictationTrouble> {
+async function findPackTrouble(Recognition: SpeechRecognitionConstructor): Promise<DictationTrouble | null> {
   const packStatus = await readPackStatus(Recognition);
+  if (packStatus === 'available') return null;
   if (packStatus === 'unavailable') return 'language-unsupported';
-  return packStatus === 'downloading' ? 'pack-downloading' : 'pack-missing';
+  const isDownloading = packStatus === 'downloading' || runningInstall?.language === navigator.language;
+  return isDownloading ? 'pack-downloading' : 'pack-missing';
 }
 
 export function startDictation(sessionId: string, isAnsweringQuestion: boolean, events: DictationEvents): Dictation {
@@ -151,16 +169,12 @@ export function startDictation(sessionId: string, isAnsweringQuestion: boolean, 
     if (hasEnded()) return;
     const Recognition = findOnDeviceRecognition();
     if (!Recognition) { end('unsupported'); return; }
-    const troubleBeforeInstall = findTargetTrouble();
-    if (troubleBeforeInstall) { end(troubleBeforeInstall); return; }
+    const troubleBeforePackCheck = findTargetTrouble();
+    if (troubleBeforePackCheck) { end(troubleBeforePackCheck); return; }
 
-    const packOutcome = await Promise.race([
-      installSpeechPack(),
-      new Promise<'failed'>((resolve) => { limitTimer = setTimeout(() => resolve('failed'), PACK_CHECK_LIMIT_MS); }),
-    ]);
-    clearTimeout(limitTimer);
+    const packTrouble = await findPackTrouble(Recognition);
     if (hasEnded()) return;
-    if (packOutcome !== 'ready') { end(await findPackTrouble(Recognition)); return; }
+    if (packTrouble) { end(packTrouble); return; }
 
     const troubleBeforeListening = findTargetTrouble();
     if (troubleBeforeListening) { end(troubleBeforeListening); return; }

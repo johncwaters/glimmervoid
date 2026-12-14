@@ -79,7 +79,7 @@ const CAMERA_TROUBLE_TEXT: Readonly<Record<CameraTrouble, string>> = {
 };
 
 export const DICTATION_NOTICE_TEXT: Readonly<Record<DictationNotice, (sessionName: string) => string>> = {
-  unsupported: () => 'Dictation needs Chrome or Edge 139 or newer on a computer.',
+  unsupported: () => 'Dictation needs Chrome or Edge 139, Firefox 160, or newer, on a computer.',
   'pack-missing': () => 'The speech pack is missing.',
   'pack-downloading': () => 'The speech pack is downloading.',
   'pack-ready': () => 'The speech pack is ready. Dictate again.',

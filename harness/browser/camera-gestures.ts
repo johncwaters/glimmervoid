@@ -109,14 +109,17 @@ async function replaceSpeechRecognition(page: Page): Promise<void> {
   await page.evaluate(() => {
     const speech: HarnessSpeech = { runs: [], wasPackAskedForInClick: false, hasPack: true, packDownloadMs: 0 };
     window.harnessSpeech = speech;
+    let hasFreshClick = false;
+    document.addEventListener('click', () => { hasFreshClick = true; }, true);
     class HarnessRecognition {
       static async install() {
+        if (!hasFreshClick) throw new DOMException('install() requires transient user activation', 'NotAllowedError');
+        hasFreshClick = false;
         speech.wasPackAskedForInClick ||= navigator.userActivation.isActive;
         await new Promise((resolve) => setTimeout(resolve, speech.packDownloadMs));
         return speech.hasPack;
       }
       static async available() {
-        if (speech.packDownloadMs > 0) return 'downloading';
         return speech.hasPack ? 'available' : 'downloadable';
       }
       processLocally = false;
@@ -405,13 +408,19 @@ async function verifyPackDownload(page: Page, shotPrefix: string): Promise<void>
   await download.click();
   await page.locator(BAR, { hasText: 'speech pack is ready' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   assert.equal(await download.count(), 0, 'a ready speech pack offers no download');
-  await setHasPack(page, true, LONG_DOWNLOAD_MS);
+  await setHasPack(page, false);
+  await raisePalm(page);
+  await showHand(page, 'phone');
+  await page.locator(BAR, { hasText: 'speech pack is missing' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, null);
+  await setHasPack(page, false, LONG_DOWNLOAD_MS);
+  await download.click();
   await raisePalm(page);
   await showHand(page, 'phone');
   await page.locator(BAR, { hasText: 'speech pack is downloading' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, null);
-  await page.locator(BAR, { hasText: 'speech pack is ready' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await setHasPack(page, true);
+  await page.locator(BAR, { hasText: 'speech pack is ready' }).waitFor({ timeout: STEP_TIMEOUT_MS });
 }
 
 async function verifyDictation(page: Page, shotPrefix: string): Promise<void> {
