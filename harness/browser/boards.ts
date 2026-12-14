@@ -3056,6 +3056,16 @@ async function verifyBoardToolsInBoardPane(panel: Locator, boardTitle: string): 
   assert.deepEqual(await headerViewButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Fit', 'Undo'], 'the Board pane header carries Fit and Undo');
   const hoverNames = await headerViewButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title')));
   assert.ok(hoverNames.every((name) => typeof name === 'string' && name.length > 0), `every header view button carries a native hover name, got ${hoverNames.join(' | ')}`);
+  const boardPaneWindow = panel.locator('section:has(> #focus-pane-board)');
+  await boardPaneWindow.getByRole('button', { name: 'Board actions', exact: true }).click();
+  const boardMenu = boardPaneWindow.getByRole('menu', { name: 'Board menu', exact: true });
+  await boardMenu.waitFor();
+  const menuBounds = await boardMenu.boundingBox();
+  const paneBounds = await boardPaneWindow.boundingBox();
+  assert.ok(menuBounds && paneBounds);
+  assert.ok(menuBounds.x >= paneBounds.x && menuBounds.x + menuBounds.width <= paneBounds.x + paneBounds.width, `the board menu opens inside its pane, at ${Math.round(menuBounds.x)} to ${Math.round(menuBounds.x + menuBounds.width)} px in a pane from ${Math.round(paneBounds.x)} to ${Math.round(paneBounds.x + paneBounds.width)} px`);
+  await panel.page().keyboard.press('Escape');
+  await boardMenu.waitFor({ state: 'hidden' });
 }
 
 const SCALE_BOARD_ELEMENTS = 20000;

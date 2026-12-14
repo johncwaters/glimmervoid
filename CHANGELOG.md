@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The board menu opens fully on screen.** Beside a session, the three-dot menu in the board pane header ran off the right edge and cut its items short. It now opens toward the left, inside the pane.
 - **The terminal keys show on big touch screens too.** Esc, the arrows, Ctrl and the rest of the key bar now sit in one thin row under the terminal on a tablet or an unfolded phone held sideways, not only in the phone layout, and the dashboard shrinks to stay above the on-screen keyboard instead of hiding your prompt behind it. Finger scrolling, pressing and holding to select text, swipe typing, suggestions and autocorrect work in the terminal there as they do on a phone. Nothing changes with a mouse.
 - **A pack's new tab name or icon shows at once.** Before, it waited for a page reload.
 - **The close button on a session row no longer covers the time.** When you point at a row in the Focus rail, its X takes the place of the elapsed time instead of landing on top of it, clears the needs-you number in the corner, and a long title fades out beneath it.
