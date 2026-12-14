@@ -85,6 +85,8 @@
 .rail-brand { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; }
 .rail-brand .header-title { flex: none; font-size: var(--type-title); }
 .rail-brand :is(.status-indicator, .header-connection) { min-width: 0; }
+.app-body:not([data-rail-collapsed]) .rail-brand .status-indicator { display: flex; }
+.rail-brand .connection-dot { flex: none; }
 .rail-brand .connection-label { overflow: hidden; text-overflow: ellipsis; }
 .rail-toggle { flex: none; }
 

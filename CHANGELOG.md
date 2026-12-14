@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Reconnecting no longer runs under the session list's minimize button.** When the dashboard loses the server, the label beside the red dot now stops short of the button, cut off if it has to be. Widen the session list to read the whole label.
 - **Sessions in a repository with Coherence turned off start right away.** A repository that keeps `coherence.config.json` but no longer runs Coherence's agent hooks, such as Glimmervoid itself, used to hold every new session until its whole npm install finished, a minute or more when another repository was installing at the same time, and some sessions never started. Now a session waits for its install only when one of its agent hook files runs something from `node_modules`, and Coherence is pre-installed only for a repository whose hooks run it.
 - **Codex questions now show as needing you.** When Codex asks a question while it keeps working, its session now says it is waiting for you instead of working.
 - **The Packs page in Settings lines up again.** On a wide window, its intro text sat far to the left of the title. It now starts at the same edge as the rest of the page.
