@@ -22,7 +22,7 @@ const CUSTOM_SOUND_PREFIX = 'custom:';
 export const CUSTOM_SOUNDS_ROUTE = '/custom-sounds';
 
 const CHIME_TONES: ToneSequence = {
-  peakGain: 0.024,
+  peakGain: 0.096,
   tones: [
     { frequency: 659.25, startSeconds: 0, durationSeconds: 0.35, waveform: 'sine' },
     { frequency: 987.77, startSeconds: 0.14, durationSeconds: 0.5, waveform: 'sine' },
@@ -46,7 +46,7 @@ export const TONES_BY_SOUND_ID: Readonly<Record<string, ToneSequence & { label: 
   'soft-keys': { label: 'Soft keys', ...CHIME_TONES },
   ping: {
     label: 'Soft ping',
-    peakGain: 0.04,
+    peakGain: 0.16,
     tones: [
       { frequency: 1046.5, startSeconds: 0, durationSeconds: 0.12, waveform: 'triangle' },
       { frequency: 1046.5, startSeconds: 0.13, durationSeconds: 0.12, waveform: 'triangle' },
@@ -55,7 +55,7 @@ export const TONES_BY_SOUND_ID: Readonly<Record<string, ToneSequence & { label: 
   },
   beep: {
     label: 'Beep',
-    peakGain: 0.0375,
+    peakGain: 0.15,
     tones: [{ frequency: 880, startSeconds: 0, durationSeconds: 0.2, waveform: 'sine' }],
   },
 });
