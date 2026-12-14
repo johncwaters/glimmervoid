@@ -8,9 +8,24 @@ import {
   resolveSoundId as resolveSoundIdAgainst,
   soundOptions as soundOptionsFrom,
 } from './alert-sound-core.ts';
-import type { SoundOption, ToneSequence } from './alert-sound-core.ts';
+import type { AlertNews, SoundOption, ToneSequence } from './alert-sound-core.ts';
 
 const CUSTOM_SOUND_VOLUME = 0.06;
+const TAKE_VOLUME = 0.05;
+const TAKE_TIMEOUT_MS = 1500;
+
+const TAKE_URLS_BY_SOUND_ID: Readonly<Record<string, Readonly<Record<AlertNews, string>>>> = {
+  chime: {
+    needsYou: new URL('./alert-sound-takes/chime-needs-you.wav', import.meta.url).href,
+    failed: new URL('./alert-sound-takes/chime-failed.wav', import.meta.url).href,
+    finished: new URL('./alert-sound-takes/chime-finished.wav', import.meta.url).href,
+  },
+  'soft-keys': {
+    needsYou: new URL('./alert-sound-takes/soft-keys-needs-you.wav', import.meta.url).href,
+    failed: new URL('./alert-sound-takes/soft-keys-failed.wav', import.meta.url).href,
+    finished: new URL('./alert-sound-takes/soft-keys-finished.wav', import.meta.url).href,
+  },
+};
 
 let knownCustomSoundNames: readonly string[] | null = null;
 
@@ -71,9 +86,9 @@ export function playToneSequence(sound: ToneSequence) {
   closeAfterSeconds(audioContext, lastEndSeconds);
 }
 
-async function fetchCustomSoundBytes(fileName: string): Promise<ArrayBuffer | null> {
+async function fetchSoundBytes(soundUrl: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
   try {
-    const response = await fetch(customSoundUrl(fileName), { credentials: 'same-origin' });
+    const response = await fetch(soundUrl, { credentials: 'same-origin', signal });
     if (!response.ok) return null;
     return await response.arrayBuffer();
   } catch {
@@ -81,14 +96,20 @@ async function fetchCustomSoundBytes(fileName: string): Promise<ArrayBuffer | nu
   }
 }
 
-async function playCustomSound(fileName: string): Promise<boolean> {
-  const encodedSound = await fetchCustomSoundBytes(fileName);
+interface SoundFile {
+  soundUrl: string;
+  gain: number;
+  timeoutMs?: number;
+}
+
+async function playSoundFile({ soundUrl, gain, timeoutMs }: SoundFile): Promise<boolean> {
+  const encodedSound = await fetchSoundBytes(soundUrl, timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined);
   if (!encodedSound) return false;
   const audioContext = openAlertAudioContext();
   try {
     const decodedSound = await audioContext.decodeAudioData(encodedSound);
     const volume = audioContext.createGain();
-    volume.gain.value = CUSTOM_SOUND_VOLUME;
+    volume.gain.value = gain;
     volume.connect(audioContext.destination);
     const source = audioContext.createBufferSource();
     source.buffer = decodedSound;
@@ -147,23 +168,30 @@ export function playNyanJingle() {
   }
 }
 
-function playDefaultSoundInstead() {
+function soundFileOf(soundId: string, news: AlertNews): SoundFile | null {
+  const customFileName = customSoundFileName(soundId);
+  if (customFileName) return { soundUrl: customSoundUrl(customFileName), gain: CUSTOM_SOUND_VOLUME };
+  const takeUrl = TAKE_URLS_BY_SOUND_ID[soundId]?.[news];
+  return takeUrl ? { soundUrl: takeUrl, gain: TAKE_VOLUME, timeoutMs: TAKE_TIMEOUT_MS } : null;
+}
+
+function playTonesInstead(soundId: string) {
   try {
-    playTones(DEFAULT_SOUND_ID);
+    playTones(soundId);
   } catch {
   }
 }
 
-export function playAlertSound(soundId: string) {
+export function playAlertSound(soundId: string, news: AlertNews) {
   try {
     const resolvedSoundId = resolveSoundId(soundId);
-    const fileName = customSoundFileName(resolvedSoundId);
-    if (!fileName) {
+    const soundFile = soundFileOf(resolvedSoundId, news);
+    if (!soundFile) {
       playTones(resolvedSoundId);
       return;
     }
-    void playCustomSound(fileName).then((wasPlayed) => {
-      if (!wasPlayed) playDefaultSoundInstead();
+    void playSoundFile(soundFile).then((wasPlayed) => {
+      if (!wasPlayed) playTonesInstead(resolvedSoundId);
     });
   } catch {
   }

@@ -59,7 +59,7 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
   }
   if (setting.path === 'pref:soundId') {
     setSoundId(String(value));
-    playAlertSound(String(value));
+    playAlertSound(String(value), 'needsYou');
     return;
   }
   if (setting.path === 'pref:pushEnabled') {

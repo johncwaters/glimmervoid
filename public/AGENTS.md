@@ -21,7 +21,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 | `render-scheduler.ts` | Global xterm WRITE scheduler: callback-gated round-robin with per-frame budget |
 | `notifications.ts` | Native Web Notifications (browser routes to Windows Action Center); replaces the server-side toast path |
 | `notify-dedupe-core.ts` | Pure cross-tab claim (short-TTL localStorage) so exactly one open tab raises each notification |
-| `alert-sound.ts` / `alert-sound-core.ts` | Alert sounds: synthesized built-ins plus the operator's own files from `GET /custom-sounds`; any id no longer present resolves to the default |
+| `alert-sound.ts` / `alert-sound-core.ts` | Alert sounds: rendered takes per kind of news and synthesized tones, plus the operator's own files from `GET /custom-sounds`; any id no longer present resolves to the default |
 | `health-monitor.ts` | Footer panel rendering server memory/leak telemetry from `health-snapshot` messages |
 | `settings/HooksPage.tsx` / `settings/hook-editor-state.ts` / `hooks-view-core.ts` | Settings Hooks page: operator Claude Code hooks (`request-hooks-report`, `save-hook`, `delete-hook`) over a pure core owning every string and draft rule |
 | `trace-panel.ts` / `trace-view-core.ts` | Trace tab: one session's recorded trace paged over `session-trace`, over a pure core owning turn grouping and row labels |

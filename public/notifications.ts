@@ -1,5 +1,7 @@
 import type { NotifyAlertGroup, ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import { QUIET_NOTIFY_CATEGORIES } from '#shared/contracts/session.ts';
+import { ALERT_NEWS_URGENCY, alertNewsToSound } from './alert-sound-core.ts';
+import type { AlertNews } from './alert-sound-core.ts';
 import { clearHeaderError, reportHeaderError } from './action-status.ts';
 import { describeFailure } from './client-error-core.ts';
 import { reportToServerLog, sendControlMsg } from './control-ws.ts';
@@ -27,9 +29,11 @@ function loadAlertSound(): Promise<AlertSoundModule | null> {
   return pendingAlertSoundLoad;
 }
 
-function playAlertChime() {
+function soundAlert({ group, category }: ServerMessageOf<'notify'>) {
   const soundId = getSoundId();
-  void loadAlertSound().then((alertSound) => alertSound?.playAlertSound(soundId));
+  const news = alertNewsToSound(soundId, category);
+  if (!claimGroupSound(group, news) || !isSoundEnabled()) return;
+  void loadAlertSound().then((alertSound) => alertSound?.playAlertSound(soundId, news));
 }
 
 function getNotificationApi() {
@@ -159,12 +163,13 @@ function showAlertGroupBanner(msg: ServerMessageOf<'notify'>, group: NotifyAlert
   }
 }
 
-let soundedGroupId: number | null = null;
+let lastSoundedGroup: { id: number; urgency: number } | null = null;
 
-function claimGroupSound(group: NotifyAlertGroup | undefined): boolean {
+function claimGroupSound(group: NotifyAlertGroup | undefined, news: AlertNews): boolean {
   if (!group) return true;
-  if (group.id === soundedGroupId) return false;
-  soundedGroupId = group.id;
+  const urgency = ALERT_NEWS_URGENCY[news];
+  if (group.id === lastSoundedGroup?.id && urgency <= lastSoundedGroup.urgency) return false;
+  lastSoundedGroup = { id: group.id, urgency };
   return true;
 }
 
@@ -176,8 +181,7 @@ function alertWhileFocused(msg: ServerMessageOf<'notify'>) {
     sendControlMsg({ type: 'alert-seen', id: msg.session });
     return;
   }
-  if (!claimGroupSound(msg.group)) return;
-  if (isSoundEnabled()) playAlertChime();
+  soundAlert(msg);
 }
 
 function showBanner(msg: ServerMessageOf<'notify'>, group: NotifyAlertGroup | undefined) {
@@ -214,8 +218,9 @@ export function alertFromNotify(msg: ServerMessageOf<'notify'>) {
     if (!isBannerSilentOnThisPlatform()) return;
   }
   if (isDesktopNotificationWanted(false) && notificationPermission() === 'denied') reportBlockedNotificationsOnce();
-  if (group?.isStart === false || !claimGroupSound(group)) return;
-  if (isSoundEnabled()) playAlertChime();
+  const isGroupStartedUnheard = group?.isStart === false && group.id !== lastSoundedGroup?.id;
+  if (isGroupStartedUnheard) return;
+  soundAlert(msg);
 }
 
 function showDesktopNotification({

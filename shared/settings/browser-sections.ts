@@ -15,7 +15,7 @@ export const BROWSER_APPEARANCE: SettingsSection = {
     },
     {
       id: 'interface-sounds', path: 'pref:interfaceSoundsEnabled', title: 'Interface sounds',
-      description: 'Play quiet tape deck clicks when you press the view keys, fold the sidebar, flip a switch or jump to the next session.',
+      description: 'Play quiet tape deck clicks when you press the view keys, fold the sidebar or flip a switch, and a soft swish when you jump to the next session.',
       control: 'toggle', keywords: ['audio', 'sound', 'click', 'keys', 'mute', 'tape'], defaultValue: true, ...BROWSER_NOW,
     },
     {
@@ -46,7 +46,7 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
     {
       id: 'alert-sound', path: 'pref:soundId', title: 'Alert sound',
       legacyIds: [{ sectionId: 'browser-appearance', settingId: 'alert-sound' }],
-      description: 'Sound played when a session needs you, including files you add to ~/.glimmervoid/sounds/.',
+      description: 'Sound played when a session needs you, fails or finishes. Chime and Soft keys play a different pair of notes for each. Files you add to ~/.glimmervoid/sounds/ show up here too.',
       control: 'select', optionsFrom: 'sounds', keywords: ['audio', 'notification', 'custom'], defaultValue: 'chime', ...BROWSER_NOW,
     },
     {

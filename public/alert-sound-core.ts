@@ -21,15 +21,28 @@ export const DEFAULT_SOUND_ID = 'chime';
 const CUSTOM_SOUND_PREFIX = 'custom:';
 export const CUSTOM_SOUNDS_ROUTE = '/custom-sounds';
 
+const CHIME_TONES: ToneSequence = {
+  peakGain: 0.024,
+  tones: [
+    { frequency: 659.25, startSeconds: 0, durationSeconds: 0.35, waveform: 'sine' },
+    { frequency: 987.77, startSeconds: 0.14, durationSeconds: 0.5, waveform: 'sine' },
+  ],
+};
+
+export type AlertNews = 'needsYou' | 'failed' | 'finished';
+
+export const ALERT_NEWS_URGENCY: Readonly<Record<AlertNews, number>> = { finished: 1, failed: 2, needsYou: 3 };
+const SOUND_IDS_TELLING_NEWS_APART: ReadonlySet<string> = new Set(['chime', 'soft-keys']);
+const ALERT_NEWS_BY_NOTIFY_CATEGORY: ReadonlyMap<string, AlertNews> = new Map([['complete', 'finished'], ['failed', 'failed']]);
+
+export function alertNewsToSound(soundId: string, category: string | undefined): AlertNews {
+  if (!SOUND_IDS_TELLING_NEWS_APART.has(soundId)) return 'needsYou';
+  return ALERT_NEWS_BY_NOTIFY_CATEGORY.get(category ?? '') ?? 'needsYou';
+}
+
 export const TONES_BY_SOUND_ID: Readonly<Record<string, ToneSequence & { label: string }>> = Object.freeze({
-  chime: {
-    label: 'Chime',
-    peakGain: 0.024,
-    tones: [
-      { frequency: 659.25, startSeconds: 0, durationSeconds: 0.35, waveform: 'sine' },
-      { frequency: 987.77, startSeconds: 0.14, durationSeconds: 0.5, waveform: 'sine' },
-    ],
-  },
+  chime: { label: 'Chime', ...CHIME_TONES },
+  'soft-keys': { label: 'Soft keys', ...CHIME_TONES },
   ping: {
     label: 'Soft ping',
     peakGain: 0.04,
