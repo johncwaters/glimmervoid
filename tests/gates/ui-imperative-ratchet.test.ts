@@ -30,7 +30,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/focus-view/focus-view.ts': { el: 0, addEventListener: 1 },
     'public/gestures/gesture-control.ts': { el: 0, addEventListener: 1 },
     'public/github/lane-read-token-step.ts': { el: 6, addEventListener: 2 },
-    'public/github/my-prs-panel.ts': { el: 96, addEventListener: 6 },
+    'public/github/my-prs-panel.ts': { el: 92, addEventListener: 6 },
     'public/github/session-pr-chips.ts': { el: 3, addEventListener: 1 },
     'public/host-ready/host-ready-rows.ts': { el: 9, addEventListener: 0 },
     'public/mute-button.ts': { el: 0, addEventListener: 1 },

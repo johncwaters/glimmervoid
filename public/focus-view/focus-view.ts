@@ -50,7 +50,7 @@ import { onSettingsPayloadChanged, patchSettingsPayload, settingsPayloadSnapshot
 import { WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
 import { boardIdOfProject, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, createBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest } from '../whiteboard/board-store.ts';
-import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
+import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-agent-change-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
 import type { PaneLayout } from './PaneLayout.tsx';
 import { createPaneLayout } from './PaneLayout.tsx';

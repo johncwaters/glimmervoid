@@ -125,6 +125,8 @@ function brotliOutputPlugin(): Plugin {
   };
 }
 
+const LAZY_ONLY_MODULE_PATH = /[\\/](?:public[\\/](?:whiteboard|github|settings|gestures|radar|arena|usage|phone|plan|merge-celebration|onboarding)[\\/]|shared[\\/](?:contracts[\\/])?whiteboard-)/;
+
 export default defineConfig({
   plugins: [
     solid({ include: SOLID_COMPILED_SOURCES }),
@@ -160,9 +162,17 @@ export default defineConfig({
       output: {
         entryFileNames: (chunk) => (chunk.name === 'service-worker' ? 'service-worker.js' : 'assets/[name]-[hash].js'),
         codeSplitting: {
+          minSize: 20_000,
           groups: [
-            { name: 'xterm', test: /node_modules[\\/]@xterm[\\/]/ },
-            { name: 'zod', test: /node_modules[\\/]zod[\\/]/ },
+            { name: 'xterm', test: /node_modules[\\/]@xterm[\\/]/, priority: 30 },
+            { name: 'zod', test: /node_modules[\\/]zod[\\/]/, priority: 30 },
+            { name: 'solid', test: /node_modules[\\/](?:solid-js|@solidjs|@kobalte)[\\/]/, priority: 25 },
+            {
+              name: 'app-common',
+              test: (id) => (/[\\/](?:public|shared)[\\/]/.test(id)) && !LAZY_ONLY_MODULE_PATH.test(id),
+              minShareCount: 2,
+              priority: 10,
+            },
           ],
         },
       },

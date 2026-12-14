@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Faster dashboard cold loads.** The initial bundle no longer loads the pull-request panel or whiteboard layout engine before you open those views, and Vite groups shared startup code into fewer chunks (down from 69 to 5 initial scripts, saving ~73 KB compressed on first load).
+
 - **The Focus sidebar hides projects with no sessions.** A project shows in the sidebar only while it has a session, so a project with just a board no longer leaves an empty header. Start a session in it to bring it back, header and Project board button included.
 
 - **Help holds only help.** The key that jumps to the next session needing you is now set under Settings, Notifications, and Settings, Help lists only the keyboard shortcuts and what each icon means.

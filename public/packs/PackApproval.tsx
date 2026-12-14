@@ -4,7 +4,7 @@ import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { PackRow } from '#shared/contracts/control/pack-messages.ts';
 import type { PackGrantSection } from '#shared/pack-approval.ts';
-import { approvalDetails } from '../github/my-prs-panel.ts';
+import { approvalDetailLines } from '../github/pr-flow-approval-details-core.ts';
 import { createLineIcon } from '../svg-dom.ts';
 import { ActionStatusLine } from '../ui/ActionStatusLine.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -45,9 +45,9 @@ const DETAIL_CLASS_BY_KIND = { text: 'settings-view-setting-description', warnin
 function PackApproval(props: PackApprovalProps): JSX.Element {
   const glyphPath = createMemo(() => props.view()?.glyphPath ?? '');
   const isBusy = createMemo(() => props.status()?.tone === 'busy');
-  const prFlowNodes = createMemo(() => {
+  const prFlowLines = createMemo(() => {
     const prFlows = props.view()?.row.prFlows;
-    return prFlows ? approvalDetails(prFlows) : [];
+    return prFlows ? approvalDetailLines(prFlows) : [];
   });
 
   return (
@@ -98,7 +98,9 @@ function PackApproval(props: PackApprovalProps): JSX.Element {
             <For each={view().detailLines} keyed={false}>
               {(line) => <Dynamic component={DETAIL_TAG_BY_KIND[line().kind]} class={DETAIL_CLASS_BY_KIND[line().kind]}>{line().text}</Dynamic>}
             </For>
-            {prFlowNodes()}
+            <For each={prFlowLines()} keyed={false}>
+              {(line) => <Dynamic component={line().tag} class={line().className}>{line().text}</Dynamic>}
+            </For>
           </details>
           <Show
             when={view().isApproved}
