@@ -29,6 +29,11 @@ function loadAlertSound(): Promise<AlertSoundModule | null> {
   return pendingAlertSoundLoad;
 }
 
+export function keepChosenAlertSound(): void {
+  if (!isSoundEnabled()) return;
+  void loadAlertSound().then((alertSound) => alertSound?.keepAlertSound(getSoundId()));
+}
+
 function soundAlert({ group, category }: ServerMessageOf<'notify'>) {
   const soundId = getSoundId();
   const news = alertNewsToSound(soundId, category);

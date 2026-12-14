@@ -29,7 +29,8 @@ const CHIME_TONES: ToneSequence = {
   ],
 };
 
-export type AlertNews = 'needsYou' | 'failed' | 'finished';
+export const ALERT_NEWS = ['needsYou', 'failed', 'finished'] as const;
+export type AlertNews = (typeof ALERT_NEWS)[number];
 
 export const ALERT_NEWS_URGENCY: Readonly<Record<AlertNews, number>> = { finished: 1, failed: 2, needsYou: 3 };
 const SOUND_IDS_TELLING_NEWS_APART: ReadonlySet<string> = new Set(['chime', 'soft-keys']);

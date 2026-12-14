@@ -12,6 +12,8 @@ import { refreshFirstRunChecklist, revealFirstRunChecklist } from '../onboarding
 import { reloadOpenPackStores } from '../packs/pack-bridge-host.ts';
 import { countShownConnectingTerminals, onTerminalLinkChange } from '../session-card/terminal-data-socket.ts';
 import { getActiveView } from '../ui-state-core.ts';
+import { onSoundEnabledChange } from '../mute-button.ts';
+import { keepChosenAlertSound } from '../notifications.ts';
 import { prefetchViewsWhenIdle, reloadOnceIfBundleRetired } from './view-registry.ts';
 import { applyDashboardSettings, reportOperatorTimezone } from './dashboard-settings.ts';
 import { playLoadingUnlock } from '../loading-unlock.ts';
@@ -52,6 +54,8 @@ function revealApp() {
   if (appRevealed) return;
   appRevealed = true;
   prefetchViewsWhenIdle(VIEW_TABS);
+  keepChosenAlertSound();
+  onSoundEnabledChange(keepChosenAlertSound);
   revealFlyingAnimals();
   revealFirstRunChecklist();
   playLoadingUnlock(loadingScreen).then(fadeOutLoadingScreen, fadeOutLoadingScreen);
