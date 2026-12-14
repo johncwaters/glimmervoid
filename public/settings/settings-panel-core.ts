@@ -54,12 +54,11 @@ interface FeatureListRowDisplay {
   description: string;
 }
 
-type SettingsPageKind = 'shortcuts' | 'about' | 'status-key' | 'features' | 'hooks' | 'standard';
+type SettingsPageKind = 'shortcuts' | 'about' | 'features' | 'hooks' | 'standard';
 
 interface SettingsSpecialPageIds {
   shortcuts: string;
   about: string;
-  statusKey: string;
   features: string;
   hooks: string;
 }
@@ -236,7 +235,6 @@ export function aboutVersionTextOf(appVersion: unknown): string {
 export function pageKindOf(pageId: string, specialIds: SettingsSpecialPageIds): SettingsPageKind {
   if (pageId === specialIds.shortcuts) return 'shortcuts';
   if (pageId === specialIds.about) return 'about';
-  if (pageId === specialIds.statusKey) return 'status-key';
   if (pageId === specialIds.features) return 'features';
   if (pageId === specialIds.hooks) return 'hooks';
   return 'standard';

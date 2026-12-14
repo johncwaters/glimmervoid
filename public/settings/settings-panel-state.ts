@@ -54,15 +54,6 @@ const HOOKS_SECTION: SettingsSection = Object.freeze({
 });
 
 const SHORTCUTS_PAGE_ID = 'browser-shortcuts';
-const STATUS_KEY_PAGE_ID = 'browser-status-key';
-
-const STATUS_KEY_SECTION: SettingsSection = Object.freeze({
-  id: STATUS_KEY_PAGE_ID,
-  level: 'browser',
-  title: 'Status key',
-  description: 'What each session status and pull request icon means.',
-  settings: [],
-});
 
 const ABOUT_PAGE_ID = 'browser-about';
 
@@ -97,10 +88,8 @@ function buildSettingsViewMap(): readonly SettingsSection[] {
     ...section,
     settings: section.settings.map(resolveSettingOptions),
   }));
-  const statusKeyIndex = sections.findIndex((section) => section.id === SHORTCUTS_PAGE_ID) + 1;
-  const withStatusKey = [...sections.slice(0, statusKeyIndex), STATUS_KEY_SECTION, ...sections.slice(statusKeyIndex)];
-  const firstLaneIndex = withStatusKey.findIndex((section) => section.level === 'lanes');
-  return Object.freeze([...withStatusKey.slice(0, firstLaneIndex), PACKS_SECTION, HOOKS_SECTION, FEATURES_SECTION, ...withStatusKey.slice(firstLaneIndex), ABOUT_SECTION]);
+  const firstLaneIndex = sections.findIndex((section) => section.level === 'lanes');
+  return Object.freeze([...sections.slice(0, firstLaneIndex), PACKS_SECTION, HOOKS_SECTION, FEATURES_SECTION, ...sections.slice(firstLaneIndex), ABOUT_SECTION]);
 }
 
 const saveStatusById = new Map<string, SaveStatus>();
@@ -243,5 +232,5 @@ function refreshVisibleRows() {
   notifySettingsStateChanged({ kind: 'all-rows' });
 }
 
-export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, STATUS_KEY_PAGE_ID, availableSettingsSections, currentPanelState, fieldErrorById, notifyPanelChanged, onPanelChanged, onSettingsStateChanged, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshShortcutGroups, refreshVisibleRows, setDraftDirty, hydrate, selectedPage, settingsPayload, storedValues, viewMap, setPanelState, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, settingById, storedValue, websiteUrl };
+export { ABOUT_PAGE_ID, FEATURES_PAGE_ID, GITHUB_PAGE_ID, HOOKS_PAGE_ID, PACKS_PAGE_ID, VAULT_PAGE_ID, SHORTCUTS_PAGE_ID, availableSettingsSections, currentPanelState, fieldErrorById, notifyPanelChanged, onPanelChanged, onSettingsStateChanged, refreshReadout, refreshRow, refreshRowFoot, refreshSettingsStatus, refreshShortcutGroups, refreshVisibleRows, setDraftDirty, hydrate, selectedPage, settingsPayload, storedValues, viewMap, setPanelState, setSettingsPayload, pendingSaveById, rebuildSettingsViewMap, replaceSettingsHash, saveStatusById, sectionOfSetting, settingById, storedValue, websiteUrl };
 export type { SaveStatus };

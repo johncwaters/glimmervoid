@@ -37,7 +37,6 @@ import {
   HOOKS_PAGE_ID,
   PACKS_PAGE_ID,
   SHORTCUTS_PAGE_ID,
-  STATUS_KEY_PAGE_ID,
   VAULT_PAGE_ID,
   onPanelChanged,
   replaceSettingsHash,
@@ -53,7 +52,7 @@ import { SCOPE_LABELS, fileOnlySearchCard, pageScopeOf, rowChipsOf } from './set
 type PanelStateAccessor = Accessor<SettingsPanelState>;
 
 const FLYING_ANIMALS_SETTING_ID = 'flying-animals';
-const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, statusKey: STATUS_KEY_PAGE_ID, features: FEATURES_PAGE_ID, hooks: HOOKS_PAGE_ID };
+const SPECIAL_PAGE_IDS = { shortcuts: SHORTCUTS_PAGE_ID, about: ABOUT_PAGE_ID, features: FEATURES_PAGE_ID, hooks: HOOKS_PAGE_ID };
 const LEAD_AFTER_STACK_PAGE_IDS: ReadonlySet<string> = new Set([VAULT_PAGE_ID]);
 const PAGE_LEADS: Readonly<Record<string, () => JSX.Element>> = {
   [PACKS_PAGE_ID]: SettingsPacksLead,
@@ -263,9 +262,9 @@ export function SettingsPage(props: { page: SettingsSection; panelState: PanelSt
         <Match when={kind === 'shortcuts'}>
           <SettingsStack page={props.page} panelState={props.panelState} />
           <SettingsShortcutGroups />
+          {[renderStatusLegend(), renderPrStatusLegend()]}
         </Match>
         <Match when={kind === 'about'}><SettingsAbout /></Match>
-        <Match when={kind === 'status-key'}>{[renderStatusLegend(), renderPrStatusLegend()]}</Match>
         <Match when={kind === 'features'}><SettingsFeatureList /></Match>
         <Match when={kind === 'hooks'}><HooksPage /></Match>
         <Match when={kind === 'standard'}>

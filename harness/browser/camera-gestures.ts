@@ -179,7 +179,7 @@ async function sessionsTheKeyOpens(page: Page): Promise<[string, string]> {
 async function verifyOffByDefault(page: Page, requestUrls: readonly string[]): Promise<void> {
   await openShortcutSettings(page);
   const settingIds = await page.locator('[data-setting-id]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-setting-id')));
-  assert.deepEqual(settingIds.slice(0, 2), ['next-attention-key', 'camera-gestures'], 'the setting is second on the Keyboard shortcuts page');
+  assert.deepEqual(settingIds.slice(0, 2), ['next-attention-key', 'camera-gestures'], 'the setting is second on the Help page');
   assert.equal(await page.locator(`${SETTING} input[role="switch"]`).isChecked(), false, 'camera gestures start off');
   assert.deepEqual(requestUrls.filter((url) => GESTURE_CODE.test(url)), [], 'nothing of the hand model loads while the setting is off');
   assert.deepEqual(await trackStates(page), [], 'no camera opens while the setting is off');

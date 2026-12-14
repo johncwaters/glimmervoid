@@ -13,7 +13,6 @@ import type { SessionRowView } from '../SessionRow.tsx';
 interface FocusRailEvents {
   onAdd: (path: string | undefined, label: string | undefined) => void;
   onToggleBoard: (group: RosterGroupHeaderModel) => void;
-  onStatusKeyToggle: (isOpen: boolean) => void;
   onToggleCollapsed: () => void;
   onMouseDown: (event: MouseEvent) => void;
   onPointerOver: (event: PointerEvent) => void;
@@ -46,8 +45,6 @@ export interface RailParts {
 interface FocusRailProps {
   parts: RailParts;
   head: HTMLElement;
-  statusLegend: HTMLElement;
-  isStatusKeyInitiallyOpen: boolean;
   keyShortcuts: string;
   isFoldMotion: boolean;
   railRef: (rail: HTMLElement) => void;
@@ -135,12 +132,8 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
           )}
         </For>
       </nav>
-      <AddSessionRow />
       <div class="rail-foot">
-        <details class="rail-status-key" open={props.isStatusKeyInitiallyOpen} onToggle={(event) => props.events.onStatusKeyToggle(event.currentTarget.open)}>
-          <summary class="rail-section-summary">Status key</summary>
-          {props.statusLegend}
-        </details>
+        <AddSessionRow />
         {props.parts.tools}
       </div>
     </div>

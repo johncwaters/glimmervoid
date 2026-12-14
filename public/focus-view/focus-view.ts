@@ -1,7 +1,6 @@
 import { borrowCard, getBorrowedCardId, releaseCard } from '../card-host.ts';
 import { wireColumnResizer } from '../column-resizer.ts';
 import { adoptElement, releaseElement } from '../dom-helpers.ts';
-import { renderStatusLegend } from '../status-legend.ts';
 import { showFirstRunChecklist } from '../onboarding/first-run-loader.ts';
 import { getRestorableSessionId, isSessionShown, quickAddSession, readSessionRows, requestSessionOpen, requestSessionRemoval, selectSession, undoPendingClose } from '../session-actions.ts';
 import { markSessionSeen } from '../session-card/lifecycle.ts';
@@ -16,7 +15,7 @@ import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { SHELL_AGENT_ID } from '../session-card/agent-core.ts';
-import { getRailFoldedProjectKeys, getRailWidth, isRailCollapsed, isRailStatusKeyOpen, setRailCollapsed, setRailFoldedProjectKeys, setRailStatusKeyOpen, setRailWidth, forgetSplitsSavedInThisBrowser, splitsSavedInThisBrowser } from '../ui-prefs.ts';
+import { getRailFoldedProjectKeys, getRailWidth, isRailCollapsed, setRailCollapsed, setRailFoldedProjectKeys, setRailWidth, forgetSplitsSavedInThisBrowser, splitsSavedInThisBrowser } from '../ui-prefs.ts';
 import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
@@ -259,12 +258,9 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
     head: railHeadEl,
     keyShortcuts: railAriaKeyShortcuts(SHORTCUT_PLATFORM),
     railRef: (rail) => { railEl = rail; },
-    statusLegend: renderStatusLegend(),
-    isStatusKeyInitiallyOpen: isRailStatusKeyOpen(),
     events: {
       onAdd: quickAddSession,
       onToggleBoard: (group) => void toggleProjectBoard(group),
-      onStatusKeyToggle: setRailStatusKeyOpen,
       onToggleCollapsed: toggleRailCollapsed,
       onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
       onPointerOver: (event) => tetherRowOf(event.target, event.relatedTarget, true),

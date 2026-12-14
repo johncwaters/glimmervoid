@@ -614,14 +614,7 @@ async function probeFold(page: Page, shot: (name: string) => Promise<void>): Pro
   const byButton = await read();
   await alpha.locator('.session-group-count').click();
   await page.waitForTimeout(SETTLE_MS);
-  const details = page.locator('.rail details.rail-status-key');
-  await details.locator('summary').click();
-  await page.waitForTimeout(SETTLE_MS);
-  await shot('status-key-open');
-  const isStatusKeyOpen = await details.evaluate((element) => element instanceof HTMLDetailsElement && element.open);
-  await details.locator('summary').click();
-  await page.waitForTimeout(SETTLE_MS);
-  return { byLabel, byKey, byButton, byCount: await read(), isStatusKeyOpen };
+  return { byLabel, byKey, byButton, byCount: await read() };
 }
 
 async function probeMidDrag(page: Page, shot: (name: string) => Promise<void>): Promise<unknown> {

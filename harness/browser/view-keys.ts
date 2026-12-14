@@ -143,9 +143,14 @@ export async function verifyViewKeys({ page, shotPrefix }: ViewKeysOptions): Pro
       await expectShown(page, 'more', 'more', `pressing More inside ${view}`);
     }
 
-    await showView(page, 'settings');
+    await page.locator('#rail-tools [data-action="open-shortcuts-help"]').click();
+    await expectShown(page, 'settings', 'more', 'pressing Help');
+    await page.locator('#view-settings .shortcut-groups').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#view-settings .status-legend').count(), 2, 'Help explains the session statuses and the pull request icons');
     await page.waitForTimeout(400);
-    await page.screenshot({ path: `${shotPrefix}-4-settings.png` });
+    await page.screenshot({ path: `${shotPrefix}-4-help.png` });
+    await page.locator('#view-settings .status-legend').last().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shotPrefix}-5-help-status-key.png` });
     await page.locator('#focus-rail .session-row[data-id="mock-gv-3"]').click();
     await expectShown(page, 'focus', 'focus', 'pressing a session from Settings');
     assert.equal(await page.locator('#focus-rail .session-row[aria-selected="true"]').getAttribute('data-id'), 'mock-gv-3', 'the pressed session is the one shown');

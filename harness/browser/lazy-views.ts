@@ -17,7 +17,7 @@ const LAZY_VIEW_MODULE_PATHS = new Set([
   PACKS_MODULE_PATH,
   SETTINGS_MODULE_PATH,
 ]);
-const RAIL_STATUS_KEY_SELECTOR = '.rail details.rail-status-key';
+const RAIL_FOOT_SELECTOR = '.rail .rail-foot';
 
 export interface LazyViewsCheckResult {
   ok: boolean;
@@ -55,8 +55,8 @@ function countSettingsShellAdditions(): void {
   }).observe(settingsPanel, { childList: true, subtree: true });
 }
 
-function countRailStatusKeys(page: Page): Promise<number> {
-  return page.locator(RAIL_STATUS_KEY_SELECTOR).count();
+function countRailFeet(page: Page): Promise<number> {
+  return page.locator(RAIL_FOOT_SELECTOR).count();
 }
 
 async function waitForRequestedPath(requestedUrls: readonly string[], modulePath: string): Promise<string> {
@@ -96,7 +96,7 @@ export async function verifyLazyViews(page: Page): Promise<LazyViewsCheckResult>
   await page.route(settingsModuleRoute, holdSettingsModule);
   try {
     await openDashboardAtSettings(page);
-    assert.equal(await countRailStatusKeys(page), 1, 'the eager Focus view is mounted at boot although Settings opened first: one Focus rail status key');
+    assert.equal(await countRailFeet(page), 1, 'the eager Focus view is mounted at boot although Settings opened first: one Focus rail footer');
     const requestedPathsBeforePrefetch = requestedLazyModuleUrls.map((url) => new URL(url).pathname);
     assert.deepEqual(requestedPathsBeforePrefetch, [SETTINGS_MODULE_PATH], 'before the idle prefetch, the only lazy view module requested is the shown Settings view');
 
@@ -117,7 +117,7 @@ export async function verifyLazyViews(page: Page): Promise<LazyViewsCheckResult>
     await new Promise((resolve) => setTimeout(resolve, MOUNT_SETTLE_MS));
     const addedSettingsShellCount = await page.evaluate(() => window.addedSettingsShellCount);
     assert.equal(addedSettingsShellCount, 1, 'Settings shown three times while its module loads mounts once: one .settings-view-shell added');
-    assert.equal(await countRailStatusKeys(page), 1, 'showing Focus again mounts nothing more: still one Focus rail status key');
+    assert.equal(await countRailFeet(page), 1, 'showing Focus again mounts nothing more: still one Focus rail footer');
     return { ok: true, detail: 'Focus mounted at boot under #settings, no lazy module but Settings before the idle prefetch, Packs prefetched unmounted, Settings mounted once across three shows of a held load' };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

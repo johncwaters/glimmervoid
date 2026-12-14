@@ -66,14 +66,14 @@ export const BROWSER_NOTIFICATIONS: SettingsSection = {
 export const BROWSER_SHORTCUTS: SettingsSection = {
   id: 'browser-shortcuts',
   level: 'browser',
-  title: 'Keyboard shortcuts',
-  description: 'Keys that jump around the dashboard.',
+  title: 'Help',
+  description: 'Keyboard shortcuts, and what each session status and pull request icon means.',
   legacyIds: ['shortcuts'],
   settings: [
     {
       id: 'next-attention-key', path: 'pref:nextAttentionKeyCode', title: 'Jump to the next session needing you',
       description: 'Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you.',
-      control: 'shortcut-key', keywords: ['shortcut', 'keyboard', 'hotkey', 'jump', 'next', 'attention'], defaultValue: 'KeyJ', ...BROWSER_NOW,
+      control: 'shortcut-key', keywords: ['shortcut', 'shortcuts', 'keyboard', 'hotkey', 'jump', 'next', 'attention'], defaultValue: 'KeyJ', ...BROWSER_NOW,
     },
     {
       id: 'camera-gestures', path: 'pref:cameraGesturesEnabled', title: 'Camera gestures',
