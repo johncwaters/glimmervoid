@@ -11,13 +11,16 @@ import { isCameraGesturesEnabled } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { mountCameraLight } from './CameraLight.tsx';
 import type { CameraLightState } from './CameraLight.tsx';
+import { mountAnswerWheel } from './AnswerWheel.tsx';
+import { answerWheelViewOf, questionOf } from './answer-wheel-core.ts';
+import type { AnswerWheelView } from './answer-wheel-core.ts';
 import { mountGestureBar } from './GestureBar.tsx';
-import { installSpeechPack, startDictation, typeIntoPrompt } from './dictation.ts';
-import { doesNoticeStay, gestureBarViewOf } from './gesture-bar-core.ts';
+import { installSpeechPack, startDictation, typeIntoPrompt, waitForQuestionToClose } from './dictation.ts';
+import { DICTATION_NOTICE_TEXT, doesNoticeStay, gestureBarViewOf } from './gesture-bar-core.ts';
 import type { DictationNotice, GestureBarView } from './gesture-bar-core.ts';
-import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted, gripPoseOf } from './gesture-core.ts';
+import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted } from './gesture-core.ts';
 import type { GestureEffect, GestureEvent } from './gesture-core.ts';
-import type { CameraTrouble, Dictation, DictationOutcome, DictationTrouble, HandCamera, SpeechPackOutcome, WaitingPrompt } from './gesture-types.ts';
+import type { CameraTrouble, Dictation, DictationOutcome, DictationTrouble, HandCamera, SpeechPackOutcome, TerminalQuestion, WaitingPrompt } from './gesture-types.ts';
 import { startHandCamera } from './hand-camera.ts';
 
 const DICTATION_NOTICE_MS = 8000;
@@ -43,10 +46,12 @@ interface DictationRun {
 interface SpokenWords {
   sessionId: string;
   text: string;
+  answeredQuestion: TerminalQuestion | null;
   phase: 'in-hand' | 'typing' | 'parked';
 }
 
 const cameraLightState = createSyncedSignal<CameraLightState | null>(null);
+const wheelView = createSyncedSignal<AnswerWheelView | null>(null);
 const barView = createSyncedSignal<GestureBarView | null>(null);
 let gesture = GESTURES_OFF;
 let cameraRun: CameraRun | null = null;
@@ -60,13 +65,28 @@ let targetSessionId: string | null = null;
 let targetSessionName = '';
 let hasMounted = false;
 
+function wheelViewNow(): AnswerWheelView | null {
+  const question = questionOf(gesture.waitingPrompt);
+  if (!question || isModalOpen() || words?.phase === 'typing') return null;
+  if (gesture.phase !== 'answering' && gesture.phase !== 'engaged') return null;
+  const notice = dictationNotice === null || dictationNotice === 'session-asking' ? '' : DICTATION_NOTICE_TEXT[dictationNotice](targetSessionName);
+  return answerWheelViewOf(question, gesture.wheel, notice);
+}
+
+function refreshWheel() {
+  const nextView = wheelViewNow();
+  if (JSON.stringify(nextView) !== JSON.stringify(wheelView.peek())) wheelView.update(nextView);
+}
+
 function refreshBar() {
-  const nextView = gestureBarViewOf({
+  refreshWheel();
+  const nextView = wheelView.peek() ? null : gestureBarViewOf({
     gesture,
     isBlocked: isModalOpen(),
     sessionName: targetSessionName,
     openSessionName: shownNameOf(getFocusedSessionId()),
     transcript: words?.text ?? '',
+    answeredQuestion: words?.answeredQuestion?.question ?? '',
     areWordsParked: words?.phase === 'parked',
     isDelivering: words?.phase === 'typing',
     cameraTrouble,
@@ -156,11 +176,12 @@ function beginDictation() {
     return;
   }
   aimAt(sessionId);
-  const spokenWords: SpokenWords = { sessionId, text: '', phase: 'in-hand' };
+  const answeredQuestion = questionOf(waitingPromptOfOpenSession());
+  const spokenWords: SpokenWords = { sessionId, text: '', answeredQuestion, phase: 'in-hand' };
   words = spokenWords;
   const run: DictationRun = { dictation: null, isFinishing: false };
   dictationRun = run;
-  run.dictation = startDictation(sessionId, {
+  run.dictation = startDictation(sessionId, answeredQuestion !== null, {
     heard: (transcript) => {
       if (dictationRun !== run) return;
       spokenWords.text = transcript;
@@ -200,7 +221,14 @@ function finishDictation() {
   dictationRun.dictation?.finish();
 }
 
+async function closeAnsweredQuestion({ sessionId, answeredQuestion }: SpokenWords) {
+  if (!answeredQuestion || targetSessionId !== sessionId || sessionsCollection.state.byId[sessionId]?.terminalPrompt?.promptId !== answeredQuestion.promptId) return;
+  const closing = await answerTerminalPromptAction({ id: sessionId, promptId: answeredQuestion.promptId, answer: { kind: 'close' } });
+  if (closing.ok) await waitForQuestionToClose(sessionId);
+}
+
 async function typeWords(typedWords: SpokenWords) {
+  await closeAnsweredQuestion(typedWords);
   const trouble = targetSessionId === null ? 'no-session-chosen' : await typeIntoPrompt(targetSessionId, typedWords.text, () => words === typedWords);
   if (words !== typedWords) return;
   if (trouble) {
@@ -292,7 +320,7 @@ function runEffect(effect: GestureEffect) {
 
 function areGesturesBlocked() {
   if (isModalOpen() || words?.phase === 'typing') return true;
-  return gripPoseOf(gesture) !== null && aimedSessionInRail() !== targetSessionId;
+  return gesture.grip !== null && aimedSessionInRail() !== targetSessionId;
 }
 
 function startCamera() {
@@ -337,6 +365,8 @@ function advance(event: GestureEvent) {
   const step = advanceGesture(gesture, event);
   const hasChangedPhase = step.state.phase !== gesture.phase;
   if (hasChangedPhase && (step.state.phase === 'engaged' || step.state.phase === 'off')) clearDictationNotice();
+  const leanedIndex = step.state.wheel?.leanedIndex ?? null;
+  if (leanedIndex !== null && leanedIndex !== gesture.wheel?.leanedIndex) playInterfaceSound('keyDown');
   gesture = step.state;
   syncCamera();
   step.effects.forEach(runEffect);
@@ -359,6 +389,7 @@ export function syncGestureControl(): void {
   if (!hasMounted) {
     hasMounted = true;
     mountGestureBar(barView.read, () => { void downloadSpeechPack(); });
+    mountAnswerWheel(wheelView.read);
     mountCameraLight(cameraLightState.read);
     document.addEventListener('visibilitychange', syncGestureControl);
   }

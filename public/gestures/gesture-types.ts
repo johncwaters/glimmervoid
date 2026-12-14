@@ -4,6 +4,8 @@ export type Pose = 'palm' | 'point-right' | 'pinch' | 'phone' | 'fist' | 'thumb-
 
 export type WaitingPrompt = TerminalPrompt | 'by-hand';
 
+export type TerminalQuestion = Extract<TerminalPrompt, { kind: 'question' }>;
+
 export interface HandSighting {
   pose: Pose | null;
   isRaised: boolean;

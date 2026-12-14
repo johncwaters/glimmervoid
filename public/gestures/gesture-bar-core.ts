@@ -26,11 +26,12 @@ export interface GestureBarView {
 export type DictationNotice = DictationTrouble | 'pack-ready' | 'pack-failed' | 'no-session-open' | 'no-session-chosen';
 
 interface GestureBarFacts {
-  gesture: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt'>;
+  gesture: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel'>;
   isBlocked: boolean;
   sessionName: string;
   openSessionName: string;
   transcript: string;
+  answeredQuestion: string;
   areWordsParked: boolean;
   isDelivering: boolean;
   cameraTrouble: CameraTrouble | null;
@@ -151,7 +152,7 @@ export function gestureBarViewOf(facts: GestureBarFacts): GestureBarView | null 
   const light = lightFrom(facts);
   const download = dictationNotice === null || facts.isDelivering ? null : DOWNLOAD_BY_NOTICE[dictationNotice] ?? null;
   if (gesture.phase === 'failed' && cameraTrouble) return { status: CAMERA_TROUBLE_TEXT[cameraTrouble], asked: '', hints: [], transcript, isTrouble: true, download: null, light };
-  if (gesture.phase === 'dictating') return { status: `Listening for ${sessionName}`, asked: '', hints: hintsFrom(DICTATION_HINTS, facts), transcript, isTrouble: false, download: null, light };
+  if (gesture.phase === 'dictating') return { status: `Listening for ${sessionName}`, asked: facts.answeredQuestion, hints: hintsFrom(DICTATION_HINTS, facts), transcript, isTrouble: false, download: null, light };
   if (gesture.phase === 'grabbing') return { status: `Choosing: ${sessionName}`, asked: '', hints: hintsFrom(GRABBING_HINTS, facts), transcript: '', isTrouble: false, download: null, light };
   if (gesture.phase === 'carrying') return { status: sessionName ? `Carrying words for ${sessionName}` : 'Carrying words. Move to choose a session.', asked: '', hints: hintsFrom(CARRYING_HINTS, facts), transcript, isTrouble: false, download: null, light };
   if (gesture.phase === 'engaged') {

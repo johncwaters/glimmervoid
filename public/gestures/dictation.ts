@@ -10,6 +10,8 @@ const PACK_STATUS_LIMIT_MS = 1000;
 const LAST_RESULTS_LIMIT_MS = 2000;
 const PROMPT_LINK_LIMIT_MS = 3000;
 const PROMPT_LINK_CHECK_MS = 50;
+const QUESTION_CLOSE_LIMIT_MS = 3000;
+const QUESTION_CLOSE_SETTLE_MS = 500;
 const NOT_READY_STATES = [STATES.DORMANT, STATES.STARTING, STATES.INITIALIZING];
 const PASSING_TROUBLES: readonly (DictationTrouble | null)[] = ['terminal-reconnecting', 'session-starting'];
 
@@ -42,6 +44,10 @@ function transcriptOf(results: SpeechRecognitionResultList): string {
   return toSinglePromptLine(Array.from(results, (spokenPhrase) => spokenPhrase[0]?.transcript ?? '').join(' '));
 }
 
+function pauseFor(durationMs: number): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, durationMs); });
+}
+
 function findPromptTrouble(ui: SessionUi | undefined): DictationTrouble | null {
   if (!ui || hasNoTerminal(ui) || RESTARTABLE_STATES.some((state) => state === ui.currentState)) return 'session-gone';
   if (NOT_READY_STATES.some((state) => state === ui.currentState)) return 'session-starting';
@@ -49,10 +55,16 @@ function findPromptTrouble(ui: SessionUi | undefined): DictationTrouble | null {
   return !ui.term || ui.dataWs?.readyState !== WebSocket.OPEN || isInputHeldForWakeCheck ? 'terminal-reconnecting' : null;
 }
 
+export async function waitForQuestionToClose(sessionId: string): Promise<void> {
+  const giveUpAtMs = performance.now() + QUESTION_CLOSE_LIMIT_MS;
+  while (sessionUIs.get(sessionId)?.currentState === STATES.WAITING && performance.now() < giveUpAtMs) await pauseFor(PROMPT_LINK_CHECK_MS);
+  await pauseFor(QUESTION_CLOSE_SETTLE_MS);
+}
+
 export async function typeIntoPrompt(sessionId: string, text: string, isStillWanted: () => boolean): Promise<DictationTrouble | null> {
   const giveUpAtMs = performance.now() + PROMPT_LINK_LIMIT_MS;
   while (PASSING_TROUBLES.includes(findPromptTrouble(sessionUIs.get(sessionId))) && performance.now() < giveUpAtMs) {
-    await new Promise((resolve) => { setTimeout(resolve, PROMPT_LINK_CHECK_MS); });
+    await pauseFor(PROMPT_LINK_CHECK_MS);
   }
   if (!isStillWanted()) return null;
   const ui = sessionUIs.get(sessionId);
@@ -87,13 +99,17 @@ async function findPackTrouble(Recognition: SpeechRecognitionConstructor): Promi
   return packStatus === 'downloading' ? 'pack-downloading' : 'pack-missing';
 }
 
-export function startDictation(sessionId: string, events: DictationEvents): Dictation {
+export function startDictation(sessionId: string, isAnsweringQuestion: boolean, events: DictationEvents): Dictation {
   let recognition: SpeechRecognition | null = null;
   let transcript = '';
   let phase: 'preparing' | 'listening' | 'finishing' | 'ended' = 'preparing';
   let limitTimer: ReturnType<typeof setTimeout> | undefined;
 
   const hasEnded = () => phase === 'ended';
+  const findTargetTrouble = () => {
+    const trouble = findPromptTrouble(sessionUIs.get(sessionId));
+    return isAnsweringQuestion && trouble === 'session-asking' ? null : trouble;
+  };
 
   function end(trouble: DictationTrouble | null) {
     if (hasEnded()) return;
@@ -135,7 +151,7 @@ export function startDictation(sessionId: string, events: DictationEvents): Dict
     if (hasEnded()) return;
     const Recognition = findOnDeviceRecognition();
     if (!Recognition) { end('unsupported'); return; }
-    const troubleBeforeInstall = findPromptTrouble(sessionUIs.get(sessionId));
+    const troubleBeforeInstall = findTargetTrouble();
     if (troubleBeforeInstall) { end(troubleBeforeInstall); return; }
 
     const packOutcome = await Promise.race([
@@ -146,7 +162,7 @@ export function startDictation(sessionId: string, events: DictationEvents): Dict
     if (hasEnded()) return;
     if (packOutcome !== 'ready') { end(await findPackTrouble(Recognition)); return; }
 
-    const troubleBeforeListening = findPromptTrouble(sessionUIs.get(sessionId));
+    const troubleBeforeListening = findTargetTrouble();
     if (troubleBeforeListening) { end(troubleBeforeListening); return; }
     listen(Recognition);
   }

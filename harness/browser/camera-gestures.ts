@@ -34,7 +34,7 @@ interface HarnessSpeech {
 }
 
 declare global {
-  interface Window { harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[]; harnessSoundCount?: number; harnessAnswers?: unknown[] }
+  interface Window { harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[]; harnessSoundCount?: number; harnessAnswers?: unknown[]; harnessTakesAnswers?: boolean }
 }
 
 const PHOTO_DIRECTORY = path.join(import.meta.dirname, 'fixtures', 'gestures');
@@ -58,6 +58,10 @@ const GESTURE_CODE = /\.wasm(?:\?|$)|\.task(?:\?|$)|gesture-worker|gesture-contr
 const JUMP_KEY = process.platform === 'darwin' ? 'Meta+KeyJ' : 'Alt+KeyJ';
 const SETTING = '[data-setting-id="camera-gestures"]';
 const BAR = '.gesture-bar';
+const WHEEL = '.answer-wheel';
+const LEANING_RIGHT: HandPlace = { x: -65, y: -35, tiltDegrees: 0 };
+const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
+const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
 const CAMERA_LIGHT = '#rail-tools [data-action="open-camera-gestures"]';
 const START_SESSION_ID = 'mock-gv-3';
 const CONFIRM_TITLE = 'Harness dialog over gestures';
@@ -461,6 +465,9 @@ async function verifyDictation(page: Page, shotPrefix: string): Promise<void> {
   await setSession(page, sessionId, 'IDLE', WebSocket.CLOSED);
   await finishIntoTrouble(page, 'is reconnecting');
   assert.deepEqual(await readPastes(), ['run the tests', 'carry this'], 'nothing is typed into an ended session or held for a lost terminal link');
+
+  await setSession(page, sessionId, 'IDLE');
+  await verifyVoiceAnswer(page, sessionId, shotPrefix);
 }
 
 async function verifyGrab(page: Page, shotPrefix: string): Promise<void> {
@@ -505,55 +512,176 @@ async function recordAnswers(page: Page): Promise<void> {
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function sendRecorded(this: WebSocket, payload: Parameters<WebSocket['send']>[0]) {
       const message: unknown = typeof payload === 'string' && payload.includes('answer-terminal-prompt') ? JSON.parse(payload) : null;
-      if (typeof message === 'object' && message !== null && 'promptId' in message && 'answer' in message) answers.push([message.promptId, message.answer]);
-      send.call(this, payload);
+      if (typeof message !== 'object' || message === null || !('promptId' in message) || !('answer' in message) || !('requestId' in message)) {
+        send.call(this, payload);
+        return;
+      }
+      answers.push([message.promptId, message.answer]);
+      if (!window.harnessTakesAnswers) {
+        send.call(this, payload);
+        return;
+      }
+      const reply = { type: 'session-action-result', requestId: message.requestId, ok: true, appliedSeq: 0 };
+      queueMicrotask(() => { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(reply) })); });
     };
   });
 }
 
-async function setPrompt(page: Page, terminalPrompt: Record<string, unknown> | null, state: 'WAITING' | 'RUNNING' = 'WAITING'): Promise<void> {
-  await ingest(page, [{ type: 'session-status', id: START_SESSION_ID, session: 'gv-3', timestamp: Date.now(), transition: { from: 'RUNNING', to: state, event: 'prompt_detected' }, terminalPrompt }]);
+async function setPrompt(page: Page, terminalPrompt: Record<string, unknown> | null, state: 'WAITING' | 'RUNNING' = 'WAITING', sessionId = START_SESSION_ID): Promise<void> {
+  await ingest(page, [{ type: 'session-status', id: sessionId, session: sessionId, timestamp: Date.now(), transition: { from: 'RUNNING', to: state, event: 'prompt_detected' }, terminalPrompt }]);
 }
 
 function commandPrompt(summary: string): Record<string, unknown> & { promptId: string } {
   return { kind: 'permission', promptId: crypto.randomUUID(), summary };
 }
 
+function questionPrompt(question: string, options: string[]): Record<string, unknown> & { promptId: string } {
+  return { kind: 'question', promptId: crypto.randomUUID(), question, options };
+}
+
+async function readAnswers(page: Page): Promise<unknown[]> {
+  return page.evaluate(() => window.harnessAnswers ?? []);
+}
+
+async function waitForAnswers(page: Page, expected: unknown[], message: string): Promise<void> {
+  await page.waitForFunction((count) => window.harnessAnswers?.length === count, expected.length, { timeout: STEP_TIMEOUT_MS }).catch(() => undefined);
+  assert.deepEqual(await readAnswers(page), expected, message);
+}
+
+async function raiseToWheel(page: Page): Promise<void> {
+  await showHand(page, null);
+  await page.locator(WHEEL).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  await showHand(page, 'palm');
+  await page.locator(WHEEL, { hasText: 'Lean toward an answer' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.waitForTimeout(RELEASE_MS);
+}
+
+async function pinchAnswer(page: Page, place: HandPlace, label: string): Promise<void> {
+  await showHand(page, 'palm', place);
+  await page.locator('.answer-wheel-label[data-look="leaned"]', { hasText: label }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, 'pinch', place);
+  await page.locator('.answer-wheel-label[data-look="held"]', { hasText: label }).waitFor({ timeout: STEP_TIMEOUT_MS });
+}
+
+async function verifyWheel(page: Page, shotPrefix: string): Promise<void> {
+  await page.evaluate(() => { window.harnessAnswers?.splice(0); });
+  const asked = questionPrompt('How should old sign-in links behave?', ['Redirect them', 'Show a notice']);
+  await selectStart(page);
+  await setPrompt(page, asked);
+  await showHand(page, 'palm');
+  await raiseToWheel(page);
+  await showHand(page, 'pinch');
+  await page.waitForTimeout(LONG_HOLD_MS);
+  assert.equal(await page.locator('.answer-wheel-label:not([data-look="plain"])').count(), 0, 'a pinch with no lean takes no answer');
+  await raiseToWheel(page);
+  await showHand(page, 'palm', LEANING_RIGHT);
+  await page.locator('.answer-wheel-label[data-look="leaned"]', { hasText: 'Redirect them' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}-12-wheel-lean.png` });
+  await pinchAnswer(page, LEANING_RIGHT, 'Redirect them');
+  await page.screenshot({ path: `${shotPrefix}-13-wheel-held.png` });
+  await showHand(page, 'pinch', LEANING_DOWN);
+  await page.locator(WHEEL, { hasText: 'Let go to cancel' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, 'palm', LEANING_DOWN);
+  await page.waitForTimeout(LONG_HOLD_MS);
+  assert.deepEqual(await readAnswers(page), [], 'dragging off an answer before letting go cancels it');
+
+  await raiseToWheel(page);
+  await pinchAnswer(page, LEANING_RIGHT, 'Redirect them');
+  await showHand(page, null);
+  await page.waitForTimeout(250);
+  await showHand(page, 'palm', LEANING_DOWN);
+  await page.waitForTimeout(LONG_HOLD_MS);
+  assert.deepEqual(await readAnswers(page), [], 'a hand lost while dragging off and seen open elsewhere cancels it');
+
+  await raiseToWheel(page);
+  await pinchAnswer(page, LEANING_RIGHT, 'Redirect them');
+  const longLabel = 'Keep them working for thirty more days, then send everyone who opens one a fresh link by email and log who still used the old address';
+  const next = questionPrompt('Which of these should the cleanup do first?', [longLabel, 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']);
+  await setPrompt(page, next);
+  await page.locator(WHEEL, { hasText: 'Which of these' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, 'palm', LEANING_RIGHT);
+  await page.waitForTimeout(RELEASE_MS);
+  assert.deepEqual(await readAnswers(page), [], 'an answer held for one question never reaches the next');
+  await raiseToWheel(page);
+  await showHand(page, 'palm', { x: -20, y: -70, tiltDegrees: 0 });
+  await page.locator('.answer-wheel-label[data-look="leaned"]', { hasText: 'Keep them working' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}-14-wheel-full.png` });
+
+  await setPrompt(page, asked);
+  await raiseToWheel(page);
+  await pinchAnswer(page, LEANING_DOWN, 'Show a notice');
+  assert.deepEqual(await readAnswers(page), [], 'holding an answer sends nothing');
+  await showHand(page, 'palm', LEANING_DOWN);
+  await waitForAnswers(page, [[asked.promptId, { kind: 'option', optionIndex: 1, label: 'Show a notice' }]], 'letting go on an answer sends it once');
+  await showHand(page, null);
+  await setPrompt(page, null, 'RUNNING');
+  await page.locator(WHEEL).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+}
+
+async function verifyVoiceAnswer(page: Page, sessionId: string, shotPrefix: string): Promise<void> {
+  await page.evaluate(() => {
+    window.harnessAnswers?.splice(0);
+    window.harnessPastes?.splice(0);
+    window.harnessTakesAnswers = true;
+  });
+  await page.locator(`#focus-rail .session-row[data-id="${sessionId}"]`).click();
+  await waitForSelected(page, sessionId, 'a click selects the session that asks');
+  const asked = questionPrompt('Which way?', ['North', 'South']);
+  await setPrompt(page, asked, 'WAITING', sessionId);
+  await setSession(page, sessionId, 'WAITING');
+  await raiseToWheel(page);
+  await pinchAnswer(page, LEANING_LEFT, 'Answer by voice');
+  const earlierRuns = await page.evaluate(() => window.harnessSpeech?.runs.length ?? 0);
+  await showHand(page, 'palm', LEANING_LEFT);
+  await page.waitForFunction((count) => (window.harnessSpeech?.runs.length ?? 0) > count, earlierRuns, { timeout: STEP_TIMEOUT_MS });
+  await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.say('west, by the river'));
+  await page.locator('.gesture-bar-transcript', { hasText: 'west' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}-15-voice-answer.png` });
+  await page.waitForTimeout(RELEASE_MS);
+  assert.deepEqual(await readAnswers(page), [], 'the question stays open while you speak');
+  await showHand(page, 'phone');
+  await waitForAnswers(page, [[asked.promptId, { kind: 'close' }]], 'ending the dictation closes the question');
+  await page.waitForTimeout(RELEASE_MS);
+  assert.deepEqual(await page.evaluate(() => window.harnessPastes), [], 'no words are typed while the question is still open');
+  await setPrompt(page, null, 'RUNNING', sessionId);
+  await setSession(page, sessionId, 'IDLE');
+  await page.waitForFunction(() => window.harnessPastes?.length === 1, undefined, { timeout: STEP_TIMEOUT_MS });
+  assert.deepEqual(await page.evaluate(() => window.harnessPastes), ['west, by the river'], 'the spoken answer waits in the prompt, unsent');
+  await page.evaluate(() => { window.harnessTakesAnswers = false; });
+  await showHand(page, null);
+  await page.waitForTimeout(RELEASE_MS * 2);
+}
+
 async function verifyThumbs(page: Page, shotPrefix: string): Promise<void> {
   await recordAnswers(page);
-  const readAnswers = () => page.evaluate(() => window.harnessAnswers);
-  const waitForAnswers = async (expected: unknown[], message: string) => {
-    await page.waitForFunction((count) => window.harnessAnswers?.length === count, expected.length, { timeout: STEP_TIMEOUT_MS }).catch(() => undefined);
-    assert.deepEqual(await readAnswers(), expected, message);
-  };
   await selectStart(page);
   await raisePalm(page);
   await showHand(page, 'thumb_up');
   await page.waitForTimeout(LONG_HOLD_MS);
-  assert.deepEqual(await readAnswers(), [], 'a thumb answers nothing while nothing is asked');
+  assert.deepEqual(await readAnswers(page), [], 'a thumb answers nothing while nothing is asked');
 
   const approved = commandPrompt('Bash: npm test -- --only camera-gestures');
   await setPrompt(page, approved);
   await page.locator('.gesture-bar-asked', { hasText: 'npm test' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await page.waitForTimeout(LONG_HOLD_MS);
-  assert.deepEqual(await readAnswers(), [], 'a thumb already up answers no prompt that appears under it');
+  assert.deepEqual(await readAnswers(page), [], 'a thumb already up answers no prompt that appears under it');
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
   await showHand(page, 'thumb_up');
   await waitForHeld(page, 'Thumb up');
   await page.screenshot({ path: `${shotPrefix}-10-approve.png` });
   const approval = [approved.promptId, { kind: 'approve' }];
-  await waitForAnswers([approval], 'a held thumb up approves');
+  await waitForAnswers(page, [approval], 'a held thumb up approves');
 
   const denied = commandPrompt('Bash: rm -rf build');
   await setPrompt(page, denied);
   await page.waitForTimeout(LONG_HOLD_MS);
-  await waitForAnswers([approval], 'one long hold approves one command');
+  await waitForAnswers(page, [approval], 'one long hold approves one command');
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
   await showHand(page, 'thumb_up', THUMB_DOWN);
   const answers = [approval, [denied.promptId, { kind: 'deny' }]];
-  await waitForAnswers(answers, 'a held thumb down denies');
+  await waitForAnswers(page, answers, 'a held thumb down denies');
 
   await showHand(page, null);
   await setPrompt(page, null);
@@ -561,7 +689,7 @@ async function verifyThumbs(page: Page, shotPrefix: string): Promise<void> {
   await showHand(page, 'thumb_up');
   await page.locator(`${BAR}[data-trouble]`, { hasText: 'Answer it by hand' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}-11-by-hand.png` });
-  await waitForAnswers(answers, 'a prompt nothing can answer safely is left alone');
+  await waitForAnswers(page, answers, 'a prompt nothing can answer safely is left alone');
   await setPrompt(page, null, 'RUNNING');
   await lowerHand(page);
 }
@@ -678,6 +806,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await verifyDialogBlocks(page);
 
     await verifyThumbs(page, shotPrefix);
+    await verifyWheel(page, shotPrefix);
     await verifyGrab(page, shotPrefix);
     await verifyLongReach(page, shotPrefix);
     await verifyDictation(page, shotPrefix);
@@ -690,7 +819,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const dashboardOrigin = new URL(page.url()).origin;
     const strayUrls = requestUrls.filter((url) => /^(?:https?|wss?):/.test(url) && new URL(url).host !== new URL(dashboardOrigin).host);
     assert.deepEqual(strayUrls, [], 'no request leaves the dashboard origin');
-    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
+    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and waits unsent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

@@ -1,0 +1,103 @@
+.answer-wheel {
+  display: grid;
+  gap: 8px;
+  width: min(680px, 100%);
+  padding: 14px 20px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--type-body);
+  text-align: center;
+  animation: answer-wheel-arrive 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes answer-wheel-arrive { from { opacity: 0; transform: scale(0.96); } }
+
+.answer-wheel-question {
+  color: var(--text-head);
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.answer-wheel-choices {
+  position: relative;
+  height: 216px;
+}
+.answer-wheel-choices > svg {
+  position: absolute;
+  inset: 4px auto auto calc(50% - 104px);
+  width: 208px;
+  height: 208px;
+}
+
+.answer-wheel-wedge {
+  fill: var(--bg-surface);
+  stroke: var(--border-hover);
+}
+.answer-wheel-wedge[data-look="leaned"] {
+  fill: color-mix(in oklab, var(--accent) 28%, var(--bg-surface));
+  stroke: var(--accent);
+}
+.answer-wheel-wedge[data-look="held"] {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.answer-wheel-hub {
+  fill: var(--bg);
+  stroke: var(--border-hover);
+}
+.answer-wheel-spoke {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.answer-wheel-hand {
+  fill: var(--bg);
+  stroke: var(--text-head);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.answer-wheel-hand[data-holding] { stroke: var(--accent); }
+
+.answer-wheel-label {
+  position: absolute;
+  width: calc(50% - 116px);
+  line-height: 1.4;
+}
+.answer-wheel-label[data-grows="both"] {
+  top: calc(50% + var(--label-offset));
+  transform: translateY(-50%);
+}
+.answer-wheel-label[data-grows="down"] { top: calc(50% + var(--label-offset) - 10px); }
+.answer-wheel-label[data-grows="up"] { bottom: calc(50% - var(--label-offset) - 10px); }
+.answer-wheel-label[data-side="left"] {
+  right: calc(50% + 116px);
+  text-align: right;
+}
+.answer-wheel-label[data-side="right"] {
+  left: calc(50% + 116px);
+  text-align: left;
+}
+.answer-wheel-label > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.answer-wheel-label:not([data-look="plain"]) {
+  z-index: 1;
+  background: var(--bg-card);
+  color: var(--accent);
+  font-weight: 700;
+}
+.answer-wheel-label:not([data-look="plain"]) > span { -webkit-line-clamp: none; }
+
+.answer-wheel-foot { color: var(--text-dim); }
+
+@media (prefers-reduced-motion: reduce) {
+  .answer-wheel { animation: none; }
+}
