@@ -49,6 +49,7 @@ const GESTURE_CODE = /\.wasm(?:\?|$)|\.task(?:\?|$)|gesture-worker|gesture-contr
 const JUMP_KEY = process.platform === 'darwin' ? 'Meta+KeyJ' : 'Alt+KeyJ';
 const SETTING = '[data-setting-id="camera-gestures"]';
 const BAR = '.gesture-bar';
+const CAMERA_LIGHT = '#rail-tools [data-action="open-camera-gestures"]';
 const START_SESSION_ID = 'mock-gv-3';
 const CONFIRM_TITLE = 'Harness dialog over gestures';
 
@@ -236,6 +237,7 @@ async function verifyOffByDefault(page: Page, requestUrls: readonly string[]): P
   assert.equal(await page.locator(`${SETTING} input[role="switch"]`).isChecked(), false, 'camera gestures start off');
   assert.deepEqual(requestUrls.filter((url) => GESTURE_CODE.test(url)), [], 'nothing of the hand model loads while the setting is off');
   assert.deepEqual(await trackStates(page), [], 'no camera opens while the setting is off');
+  assert.equal(await page.locator(CAMERA_LIGHT).count(), 0, 'no camera light shows while the setting is off');
 }
 
 async function verifyDialogBlocks(page: Page): Promise<void> {
@@ -460,6 +462,11 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await raisePalm(page, MODEL_TIMEOUT_MS);
     await page.screenshot({ path: `${shotPrefix}-1-hand-on.png` });
     await lowerHand(page);
+    await page.locator(`${CAMERA_LIGHT}[data-outline-state="lit"]`).waitFor({ timeout: STEP_TIMEOUT_MS });
+    await page.screenshot({ path: `${shotPrefix}-1-camera-light.png` });
+    await page.locator(CAMERA_LIGHT).click();
+    await page.locator(SETTING).waitFor({ timeout: STEP_TIMEOUT_MS });
+    await selectStart(page);
 
     await showHand(page, 'pointing_up');
     assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'pointing up without the palm does nothing');
@@ -488,6 +495,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await flipSetting(page);
     await page.waitForFunction(() => window.harnessCamera?.tracks.every((track) => track.readyState === 'ended'), undefined, { timeout: STEP_TIMEOUT_MS });
     await page.locator(BAR).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+    await page.locator(CAMERA_LIGHT).waitFor({ state: 'hidden', timeout: STEP_TIMEOUT_MS });
     const dashboardOrigin = new URL(page.url()).origin;
     const strayUrls = requestUrls.filter((url) => /^(?:https?|wss?):/.test(url) && new URL(url).host !== new URL(dashboardOrigin).host);
     assert.deepEqual(strayUrls, [], 'no request leaves the dashboard origin');

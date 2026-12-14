@@ -1,0 +1,31 @@
+import { Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { openSettings } from '../boot/view-tabs.ts';
+import { queryTag } from '../dom-helpers.ts';
+import { createLineIcon, HAND_ICON_PATH } from '../svg-dom.ts';
+import { OutlineIconButton } from '../ui/Button.tsx';
+import { mountIsland } from '../ui/island.ts';
+
+export type CameraLightState = 'starting' | 'watching';
+
+function CameraLight(props: { state: CameraLightState | null }): JSX.Element {
+  return (
+    <Show when={props.state}>
+      <OutlineIconButton
+        states={['idle', 'lit']}
+        state={props.state === 'watching' ? 'lit' : 'idle'}
+        label="Camera gestures"
+        icon={createLineIcon(HAND_ICON_PATH, '1.4')}
+        action="open-camera-gestures"
+        onClick={() => openSettings('browser-shortcuts')}
+      />
+    </Show>
+  );
+}
+
+export function mountCameraLight(readState: () => CameraLightState | null): void {
+  const host = document.createElement('div');
+  host.className = 'camera-light-host';
+  queryTag(document, '#rail-tools', 'div').prepend(host);
+  mountIsland(host, () => <CameraLight state={readState()} />);
+}

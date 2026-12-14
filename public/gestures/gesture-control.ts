@@ -5,6 +5,8 @@ import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
 import { isModalOpen } from '../session-card/modal.ts';
 import { isCameraGesturesEnabled } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
+import { mountCameraLight } from './CameraLight.tsx';
+import type { CameraLightState } from './CameraLight.tsx';
 import { mountGestureBar } from './GestureBar.tsx';
 import { startDictation, typeIntoPrompt } from './dictation.ts';
 import { gestureBarViewOf } from './gesture-bar-core.ts';
@@ -33,6 +35,7 @@ interface SpokenWords {
   phase: 'in-hand' | 'typing' | 'parked';
 }
 
+const cameraLightState = createSyncedSignal<CameraLightState | null>(null);
 const barView = createSyncedSignal<GestureBarView | null>(null);
 let gesture = GESTURES_OFF;
 let cameraRun: CameraRun | null = null;
@@ -276,7 +279,13 @@ function advance(event: GestureEvent) {
   gesture = step.state;
   syncCamera();
   step.effects.forEach(runEffect);
+  cameraLightState.update(cameraLightStateNow());
   refreshBar();
+}
+
+function cameraLightStateNow(): CameraLightState | null {
+  if (!isCameraWanted(gesture)) return null;
+  return gesture.phase === 'starting' ? 'starting' : 'watching';
 }
 
 function lifecycleEventNow(): GestureEvent {
@@ -288,6 +297,7 @@ export function syncGestureControl(): void {
   if (!hasMounted) {
     hasMounted = true;
     mountGestureBar(barView.read);
+    mountCameraLight(cameraLightState.read);
     document.addEventListener('visibilitychange', syncGestureControl);
   }
   advance(lifecycleEventNow());
