@@ -1,8 +1,9 @@
-export type Pose = 'palm' | 'point' | 'victory' | 'fist';
+export type Pose = 'palm' | 'point-right' | 'pinch' | 'phone' | 'fist';
 
 export interface HandSighting {
   pose: Pose | null;
   isRaised: boolean;
+  areThumbAndIndexApart: boolean;
   x: number;
   y: number;
   palmWidth: number;
@@ -25,6 +26,8 @@ export interface HandCamera {
   setFramesPerSecond(framesPerSecond: number): void;
   stop(): void;
 }
+
+export type SpeechPackOutcome = 'ready' | 'failed' | 'unsupported' | 'language-unsupported';
 
 export type DictationTrouble = 'unsupported' | 'pack-missing' | 'pack-downloading' | 'language-unsupported' | 'microphone-blocked' | 'speech-failed' | 'session-asking' | 'session-gone' | 'session-starting' | 'terminal-reconnecting';
 

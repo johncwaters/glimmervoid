@@ -2,8 +2,13 @@ import type { HandSighting, Pose } from './gesture-types.ts';
 
 const STRAIGHT_FINGER_REACH = 1.45;
 const FOLDED_FINGER_REACH = 1.1;
-const TUCKED_THUMB_REACH = 0.75;
+const FIST_THUMB_GAP = 0.75;
+const PINCH_CLOSED_GAP = 0.5;
+const PINCH_OPEN_GAP = 0.65;
+const PINCHING_INDEX_REACH = 0.9;
+const SPREAD_THUMB_REACH = 1.35;
 const RAISED_COSINE = 0.5;
+const SIDEWAYS_COSINE = 0.7;
 
 const WRIST = 0;
 const THUMB_TIP = 4;
@@ -43,22 +48,42 @@ function bendFrom(reach: number): FingerBend {
   return reach < FOLDED_FINGER_REACH ? 'folded' : 'unsure';
 }
 
-function poseFrom(world: readonly HandPoint[]): Pose | null {
+interface HandMeasures {
+  bends: readonly FingerBend[];
+  indexReach: number;
+  thumbReach: number;
+  thumbIndexGap: number;
+}
+
+function measureHand(world: readonly HandPoint[]): HandMeasures {
   const palmCentre = midpointOf(world[WRIST], world[MIDDLE_KNUCKLE]);
   const palmWidth = distanceBetween(world[INDEX_KNUCKLE], world[PINKY_KNUCKLE]);
-  const bends = [INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP].map((tip) => bendFrom(distanceBetween(world[tip], palmCentre) / palmWidth));
-  const [index, middle, ring, pinky] = bends;
+  const reachOf = (tip: number) => distanceBetween(world[tip], palmCentre) / palmWidth;
+  return {
+    bends: [INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP].map((tip) => bendFrom(reachOf(tip))),
+    indexReach: reachOf(INDEX_TIP),
+    thumbReach: reachOf(THUMB_TIP),
+    thumbIndexGap: distanceBetween(world[THUMB_TIP], world[INDEX_TIP]) / palmWidth,
+  };
+}
+
+function isIndexPointingRight(inPixels: readonly HandPoint[]): boolean {
+  const knuckle = inPixels[INDEX_KNUCKLE];
+  const tip = inPixels[INDEX_TIP];
+  const operatorsRightward = knuckle.x - tip.x;
+  return operatorsRightward >= SIDEWAYS_COSINE * distanceBetween(knuckle, tip);
+}
+
+function poseFrom({ bends, indexReach, thumbReach, thumbIndexGap }: HandMeasures, inPixels: readonly HandPoint[]): Pose | null {
+  const [index, , , pinky] = bends;
   const straightCount = bends.filter((bend) => bend === 'straight').length;
   const foldedCount = bends.filter((bend) => bend === 'folded').length;
-  if (foldedCount >= 3 && straightCount === 0) {
-    const thumbReach = distanceBetween(world[THUMB_TIP], world[INDEX_TIP]) / palmWidth;
-    return thumbReach < TUCKED_THUMB_REACH ? 'fist' : null;
-  }
+  if (thumbIndexGap < PINCH_CLOSED_GAP && indexReach >= PINCHING_INDEX_REACH) return 'pinch';
+  if (pinky === 'straight' && straightCount === 1 && thumbReach > SPREAD_THUMB_REACH) return 'phone';
+  if (foldedCount >= 3 && straightCount === 0) return thumbIndexGap < FIST_THUMB_GAP ? 'fist' : null;
   if (index !== 'straight') return null;
-  if (straightCount === 1) return foldedCount >= 2 ? 'point' : null;
-  if (middle !== 'straight') return null;
-  if (straightCount >= 3) return 'palm';
-  return ring === 'folded' || pinky === 'folded' ? 'victory' : null;
+  if (straightCount === 1) return foldedCount >= 2 && isIndexPointingRight(inPixels) ? 'point-right' : null;
+  return straightCount >= 3 ? 'palm' : null;
 }
 
 export function readHandShape({ screen, world, frameWidth, frameHeight }: HandPoints): HandSighting {
@@ -66,8 +91,10 @@ export function readHandShape({ screen, world, frameWidth, frameHeight }: HandPo
   const wrist = inPixels[WRIST];
   const middleTip = inPixels[MIDDLE_TIP];
   const palmCentre = midpointOf(wrist, inPixels[MIDDLE_KNUCKLE]);
+  const measures = measureHand(world);
   return {
-    pose: poseFrom(world),
+    pose: poseFrom(measures, inPixels),
+    areThumbAndIndexApart: measures.thumbIndexGap > PINCH_OPEN_GAP,
     isRaised: wrist.y - middleTip.y >= RAISED_COSINE * distanceBetween(wrist, middleTip),
     x: palmCentre.x,
     y: palmCentre.y,

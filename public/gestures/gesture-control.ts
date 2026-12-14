@@ -8,16 +8,23 @@ import { createSyncedSignal } from '../ui/store-signal.ts';
 import { mountCameraLight } from './CameraLight.tsx';
 import type { CameraLightState } from './CameraLight.tsx';
 import { mountGestureBar } from './GestureBar.tsx';
-import { startDictation, typeIntoPrompt } from './dictation.ts';
-import { gestureBarViewOf } from './gesture-bar-core.ts';
+import { installSpeechPack, startDictation, typeIntoPrompt } from './dictation.ts';
+import { doesNoticeStay, gestureBarViewOf } from './gesture-bar-core.ts';
 import type { DictationNotice, GestureBarView } from './gesture-bar-core.ts';
-import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted, isMovingWithFist } from './gesture-core.ts';
+import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted, gripPoseOf } from './gesture-core.ts';
 import type { GestureEffect, GestureEvent } from './gesture-core.ts';
-import type { CameraTrouble, Dictation, DictationOutcome, HandCamera } from './gesture-types.ts';
+import type { CameraTrouble, Dictation, DictationOutcome, DictationTrouble, HandCamera, SpeechPackOutcome } from './gesture-types.ts';
 import { startHandCamera } from './hand-camera.ts';
 
 const DICTATION_NOTICE_MS = 8000;
 const PARKED_WORDS_MS = 30_000;
+
+const NOTICE_BY_PACK_OUTCOME: Readonly<Record<SpeechPackOutcome, DictationNotice>> = {
+  ready: 'pack-ready',
+  failed: 'pack-failed',
+  unsupported: 'unsupported',
+  'language-unsupported': 'language-unsupported',
+};
 
 interface CameraRun {
   camera: HandCamera | null;
@@ -77,10 +84,28 @@ function clearDictationNotice() {
 function showDictationNotice(notice: DictationNotice) {
   window.clearTimeout(dictationNoticeTimer);
   dictationNotice = notice;
+  if (doesNoticeStay(notice)) return;
   dictationNoticeTimer = window.setTimeout(() => {
     clearDictationNotice();
     refreshBar();
   }, DICTATION_NOTICE_MS);
+}
+
+function showDictationTrouble(trouble: DictationTrouble) {
+  if (trouble === 'pack-downloading') {
+    void downloadSpeechPack();
+    return;
+  }
+  showDictationNotice(trouble);
+}
+
+async function downloadSpeechPack() {
+  showDictationNotice('pack-downloading');
+  refreshBar();
+  const packOutcome = await installSpeechPack();
+  if (!isCameraGesturesEnabled()) return;
+  showDictationNotice(NOTICE_BY_PACK_OUTCOME[packOutcome]);
+  refreshBar();
 }
 
 function dropWords() {
@@ -139,7 +164,7 @@ function settleDictation(spokenWords: SpokenWords, { trouble, transcript }: Dict
   if (!transcript) {
     dropWords();
     advance({ kind: wasDictating ? 'dictation-ended' : 'nothing-heard' });
-    if (trouble) showDictationNotice(trouble);
+    if (trouble) showDictationTrouble(trouble);
     refreshBar();
     return;
   }
@@ -149,7 +174,7 @@ function settleDictation(spokenWords: SpokenWords, { trouble, transcript }: Dict
     if (isTypingWanted) spokenWords.phase = 'typing';
     if (!isTypingWanted) parkWords();
   }
-  if (trouble) showDictationNotice(trouble);
+  if (trouble) showDictationTrouble(trouble);
   if (spokenWords.phase === 'typing') void typeWords(spokenWords);
   refreshBar();
 }
@@ -231,7 +256,7 @@ function runEffect(effect: GestureEffect) {
 
 function areGesturesBlocked() {
   if (isModalOpen() || words?.phase === 'typing') return true;
-  return isMovingWithFist(gesture) && aimedSessionInRail() !== targetSessionId;
+  return gripPoseOf(gesture) !== null && aimedSessionInRail() !== targetSessionId;
 }
 
 function startCamera() {
@@ -296,7 +321,7 @@ function lifecycleEventNow(): GestureEvent {
 export function syncGestureControl(): void {
   if (!hasMounted) {
     hasMounted = true;
-    mountGestureBar(barView.read);
+    mountGestureBar(barView.read, () => { void downloadSpeechPack(); });
     mountCameraLight(cameraLightState.read);
     document.addEventListener('visibilitychange', syncGestureControl);
   }

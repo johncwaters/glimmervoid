@@ -3,7 +3,7 @@ import { sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { hasNoTerminal } from '../session-card/terminal-data-socket.ts';
 import { isInputHeldForWakeCheck } from '../session-card/terminal-input.ts';
-import type { Dictation, DictationEvents, DictationTrouble } from './gesture-types.ts';
+import type { Dictation, DictationEvents, DictationTrouble, SpeechPackOutcome } from './gesture-types.ts';
 
 const PACK_CHECK_LIMIT_MS = 5000;
 const PACK_STATUS_LIMIT_MS = 1000;
@@ -63,21 +63,26 @@ export async function typeIntoPrompt(sessionId: string, text: string, isStillWan
   return null;
 }
 
-export async function installSpeechPack(): Promise<boolean> {
+export async function installSpeechPack(): Promise<SpeechPackOutcome> {
   const Recognition = findOnDeviceRecognition();
-  if (!Recognition) return false;
+  if (!Recognition) return 'unsupported';
   try {
-    return await Recognition.install({ langs: [navigator.language], processLocally: true });
+    if (await Recognition.install({ langs: [navigator.language], processLocally: true })) return 'ready';
+    return await readPackStatus(Recognition) === 'unavailable' ? 'language-unsupported' : 'failed';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
-async function findPackTrouble(Recognition: SpeechRecognitionConstructor): Promise<DictationTrouble> {
-  const packStatus = await Promise.race([
+function readPackStatus(Recognition: SpeechRecognitionConstructor) {
+  return Promise.race([
     Recognition.available({ langs: [navigator.language], processLocally: true }).catch(() => null),
     new Promise<null>((resolve) => { setTimeout(() => resolve(null), PACK_STATUS_LIMIT_MS); }),
   ]);
+}
+
+async function findPackTrouble(Recognition: SpeechRecognitionConstructor): Promise<DictationTrouble> {
+  const packStatus = await readPackStatus(Recognition);
   if (packStatus === 'unavailable') return 'language-unsupported';
   return packStatus === 'downloading' ? 'pack-downloading' : 'pack-missing';
 }
@@ -133,13 +138,13 @@ export function startDictation(sessionId: string, events: DictationEvents): Dict
     const troubleBeforeInstall = findPromptTrouble(sessionUIs.get(sessionId));
     if (troubleBeforeInstall) { end(troubleBeforeInstall); return; }
 
-    const isPackReady = await Promise.race([
+    const packOutcome = await Promise.race([
       installSpeechPack(),
-      new Promise<false>((resolve) => { limitTimer = setTimeout(() => resolve(false), PACK_CHECK_LIMIT_MS); }),
+      new Promise<'failed'>((resolve) => { limitTimer = setTimeout(() => resolve('failed'), PACK_CHECK_LIMIT_MS); }),
     ]);
     clearTimeout(limitTimer);
     if (hasEnded()) return;
-    if (!isPackReady) { end(await findPackTrouble(Recognition)); return; }
+    if (packOutcome !== 'ready') { end(await findPackTrouble(Recognition)); return; }
 
     const troubleBeforeListening = findPromptTrouble(sessionUIs.get(sessionId));
     if (troubleBeforeListening) { end(troubleBeforeListening); return; }

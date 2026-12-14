@@ -1,10 +1,11 @@
 import { For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { Button } from '../ui/Button.tsx';
 import { Keycap } from '../ui/Keycap.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { GestureBarView } from './gesture-bar-core.ts';
 
-function GestureBar(props: { view: GestureBarView | null }): JSX.Element {
+function GestureBar(props: { view: GestureBarView | null; onDownload: () => void }): JSX.Element {
   return (
     <Show when={props.view}>
       {(view) => (
@@ -15,6 +16,9 @@ function GestureBar(props: { view: GestureBarView | null }): JSX.Element {
               {(pose) => <span ref={(element) => element.style.setProperty('--fill-duration', `${untrack(() => view().light?.fillMs ?? 0)}ms`)} class="gesture-bar-light" data-pose={pose} aria-hidden="true" />}
             </Show>
             <span class="gesture-bar-status">{view().status}</span>
+            <Show when={view().download}>
+              {(download) => <Button variant="primary" size="small" label="Download" class="gesture-bar-download" disabled={download() === 'running'} onClick={() => props.onDownload()} />}
+            </Show>
             <For each={view().hints} keyed={false}>
               {(hint) => (
                 <span class="gesture-bar-hint">
@@ -30,9 +34,9 @@ function GestureBar(props: { view: GestureBarView | null }): JSX.Element {
   );
 }
 
-export function mountGestureBar(readView: () => GestureBarView | null): void {
+export function mountGestureBar(readView: () => GestureBarView | null, onDownload: () => void): void {
   const host = document.createElement('div');
   host.className = 'gesture-bar-host';
   document.body.append(host);
-  mountIsland(host, () => <GestureBar view={readView()} />);
+  mountIsland(host, () => <GestureBar view={readView()} onDownload={onDownload} />);
 }

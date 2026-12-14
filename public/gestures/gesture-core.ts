@@ -6,6 +6,8 @@ const TRACKING_GAP_MS = 300;
 const HAND_LOST_GRACE_MS = 1000;
 const ATTENTIVE_FRAMES_PER_SECOND = 20;
 const RESTING_FRAMES_PER_SECOND = 4;
+const LOWERING_PALM_WIDTHS_PER_SECOND = 3;
+const LOWERING_WINDOW_MS = 150;
 const PALM_WIDTHS_PER_ROW = 0.8;
 const FLICK_WINDOW_MS = 300;
 const FLICK_MIN_PALM_WIDTHS = 1.5;
@@ -16,7 +18,7 @@ type GesturePhase = 'off' | 'starting' | 'idle' | 'engaged' | 'grabbing' | 'dict
 
 interface Grip {
   anchorY: number;
-  lastFistY: number;
+  lastY: number;
   palmWidth: number;
 }
 
@@ -67,21 +69,23 @@ const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, 
     palm: { holdMs: 800, phase: 'engaged', effects: [] },
   },
   engaged: {
-    point: { holdMs: 500, phase: 'engaged', effects: [{ kind: 'shortcut', shortcut: { action: 'next-attention', step: 0 } }] },
-    victory: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'start-dictation' }] },
-    fist: { holdMs: 350, phase: 'grabbing', effects: [{ kind: 'start-aiming' }] },
+    'point-right': { holdMs: 500, phase: 'engaged', effects: [{ kind: 'shortcut', shortcut: { action: 'next-attention', step: 0 } }] },
+    phone: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'start-dictation' }] },
+    pinch: { holdMs: 250, phase: 'grabbing', effects: [{ kind: 'start-aiming' }] },
   },
   grabbing: {
     palm: { holdMs: 0, phase: 'engaged', effects: [{ kind: 'open-aimed' }] },
   },
   dictating: {
-    victory: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'finish-dictation' }] },
+    phone: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'finish-dictation' }] },
     fist: { holdMs: 350, phase: 'carrying', effects: [{ kind: 'pick-up-words' }] },
   },
   carrying: {
     palm: { holdMs: 0, phase: 'engaged', effects: [{ kind: 'deliver-words' }] },
   },
 };
+
+const GRIP_POSE_BY_PHASE: Partial<Record<GesturePhase, Pose>> = { grabbing: 'pinch', carrying: 'fist' };
 
 const PICK_UP_PARKED_WORDS: PoseOutcome = { holdMs: 350, phase: 'carrying', effects: [{ kind: 'pick-up-words' }] };
 
@@ -117,13 +121,14 @@ export function framesPerSecondFor(state: GestureState): number {
   return state.phase === 'dictating' || !isHandLost(state) ? ATTENTIVE_FRAMES_PER_SECOND : RESTING_FRAMES_PER_SECOND;
 }
 
-export function isMovingWithFist({ phase }: Pick<GestureState, 'phase'>): boolean {
-  return phase === 'grabbing' || phase === 'carrying';
+export function gripPoseOf({ phase }: Pick<GestureState, 'phase'>): Pose | null {
+  return GRIP_POSE_BY_PHASE[phase] ?? null;
 }
 
-export function holdMsOfHeldPose({ phase, heldPose }: Pick<GestureState, 'phase' | 'heldPose'>): number | null {
-  if (heldPose === null) return null;
-  return POSE_OUTCOMES_BY_PHASE[phase]?.[heldPose]?.holdMs ?? null;
+export function outcomeOfHeldPose({ phase, heldPose }: Pick<GestureState, 'phase' | 'heldPose'>, hasParkedWords: boolean): PoseOutcome | undefined {
+  if (heldPose === null) return undefined;
+  if (phase === 'engaged' && heldPose === 'fist' && hasParkedWords) return PICK_UP_PARKED_WORDS;
+  return POSE_OUTCOMES_BY_PHASE[phase]?.[heldPose];
 }
 
 function unchanged(state: GestureState): GestureStep {
@@ -138,9 +143,17 @@ function stopWith(state: GestureState, phase: 'off' | 'failed'): GestureStep {
   return { state: { ...GESTURES_OFF, phase }, effects: EFFECTS_OF_LETTING_GO[state.phase] ?? [] };
 }
 
-function countedPoseOf(phase: GesturePhase, hand: HandSighting | null): Pose | null {
+function isLowering(path: readonly TrackedPoint[], { y, palmWidth }: HandSighting, atMs: number): boolean {
+  const earlier = path.find((point) => atMs - point.atMs <= LOWERING_WINDOW_MS);
+  return earlier !== undefined && (y - earlier.y) / palmWidth > LOWERING_PALM_WIDTHS_PER_SECOND * (atMs - earlier.atMs) / 1000;
+}
+
+function countedPoseOf({ phase, recentPath }: GestureState, hand: HandSighting | null, atMs: number): Pose | null {
   if (!hand) return null;
-  return phase === 'idle' && hand.pose === 'palm' && !hand.isRaised ? null : hand.pose;
+  const pose = phase === 'grabbing' ? (hand.areThumbAndIndexApart ? 'palm' : 'pinch') : hand.pose;
+  if (pose !== 'palm') return pose;
+  if (phase === 'idle') return hand.isRaised ? pose : null;
+  return gripPoseOf({ phase }) !== null && isLowering(recentPath, hand, atMs) ? null : pose;
 }
 
 function withHeldPose(state: GestureState, shownPose: Pose | null, atMs: number): GestureState {
@@ -165,7 +178,7 @@ function pathWith(path: readonly TrackedPoint[], hand: HandSighting | null, atMs
 
 function withReading(state: GestureState, { hand, atMs }: HandReading): GestureState {
   return {
-    ...withHeldPose(state, countedPoseOf(state.phase, hand), atMs),
+    ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs),
     lastFrameAtMs: atMs,
     handLastSeenMs: hand ? atMs : state.handLastSeenMs,
     recentPath: pathWith(state.recentPath, hand, atMs),
@@ -185,28 +198,27 @@ function isFlicking({ recentPath, grip }: GestureState): boolean {
   });
 }
 
-function moveGrip(state: GestureState, hand: HandSighting | null, hadFistLastFrame: boolean): GestureStep {
-  if (!state.grip || !hand || hand.pose !== 'fist') return unchanged(state);
-  const { anchorY, lastFistY, palmWidth } = state.grip;
-  if (!hadFistLastFrame) return unchanged({ ...state, grip: { anchorY: anchorY + hand.y - lastFistY, lastFistY: hand.y, palmWidth } });
+function moveGrip(state: GestureState, hand: HandSighting | null, hadGripLastFrame: boolean): GestureStep {
+  if (!state.grip || !hand || state.shownPose !== gripPoseOf(state)) return unchanged(state);
+  const { anchorY, lastY, palmWidth } = state.grip;
+  if (!hadGripLastFrame) return unchanged({ ...state, grip: { anchorY: anchorY + hand.y - lastY, lastY: hand.y, palmWidth } });
   const rowHeight = palmWidth * PALM_WIDTHS_PER_ROW;
   const crossedRows = Math.trunc((hand.y - anchorY) / rowHeight);
   const step: GestureEffect = { kind: 'aim', step: crossedRows < 0 ? -1 : 1 };
   return {
-    state: { ...state, grip: { anchorY: anchorY + crossedRows * rowHeight, lastFistY: hand.y, palmWidth } },
+    state: { ...state, grip: { anchorY: anchorY + crossedRows * rowHeight, lastY: hand.y, palmWidth } },
     effects: Array.from({ length: Math.abs(crossedRows) }, () => step),
   };
 }
 
-function outcomeOf(state: GestureState, hasParkedWords: boolean): PoseOutcome | undefined {
-  if (state.heldPose === null || state.hasActedOnHold || state.shownPose !== state.heldPose) return undefined;
-  const isPickingUp = state.phase === 'engaged' && state.heldPose === 'fist' && hasParkedWords;
-  const outcome = isPickingUp ? PICK_UP_PARKED_WORDS : POSE_OUTCOMES_BY_PHASE[state.phase]?.[state.heldPose];
+function readyOutcomeOf(state: GestureState, hasParkedWords: boolean): PoseOutcome | undefined {
+  if (state.hasActedOnHold || state.shownPose !== state.heldPose) return undefined;
+  const outcome = outcomeOfHeldPose(state, hasParkedWords);
   return outcome && state.heldForMs >= outcome.holdMs ? outcome : undefined;
 }
 
 function gripFrom(hand: HandSighting | null): Grip | null {
-  return hand && { anchorY: hand.y, lastFistY: hand.y, palmWidth: hand.palmWidth };
+  return hand && { anchorY: hand.y, lastY: hand.y, palmWidth: hand.palmWidth };
 }
 
 function advanceFrame(state: GestureState, { reading, isBlocked, hasParkedWords }: FrameEvent): GestureStep {
@@ -215,12 +227,12 @@ function advanceFrame(state: GestureState, { reading, isBlocked, hasParkedWords 
   if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen)) return letGoInto(seen, 'idle');
   if (isBlocked) {
     const spent = { ...seen, hasActedOnHold: seen.heldPose !== null };
-    return isMovingWithFist(spent) ? letGoInto(spent, 'engaged') : unchanged(spent);
+    return gripPoseOf(spent) !== null ? letGoInto(spent, 'engaged') : unchanged(spent);
   }
   if (seen.phase === 'carrying' && isFlicking(seen)) return letGoInto({ ...seen, hasActedOnHold: true }, 'idle');
-  const outcome = outcomeOf(seen, hasParkedWords);
-  if (!outcome) return moveGrip(seen, reading.hand, state.shownPose === 'fist');
-  const grip = isMovingWithFist(outcome) ? gripFrom(reading.hand) : null;
+  const outcome = readyOutcomeOf(seen, hasParkedWords);
+  if (!outcome) return moveGrip(seen, reading.hand, state.shownPose === seen.shownPose);
+  const grip = gripPoseOf(outcome) !== null ? gripFrom(reading.hand) : null;
   return { state: { ...seen, phase: outcome.phase, hasActedOnHold: true, grip, recentPath: [] }, effects: outcome.effects };
 }
 

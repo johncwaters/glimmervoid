@@ -1,5 +1,6 @@
 import { playAlertSound } from '../alert-sound.ts';
 import { installSpeechPack } from '../gestures/dictation.ts';
+import { DICTATION_NOTICE_TEXT } from '../gestures/gesture-bar-core.ts';
 import { ensureNotificationPermission } from '../notifications.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
 import { isSkillChoicePending } from './team-review-settings-core.ts';
@@ -9,7 +10,7 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { applyFlyingAnimals } from '../flying-animals.ts';
 import { applyPhoneArrowPad, applyTheme } from '../theme.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
-import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit, setCameraGesturesEnabled } from '../ui-prefs.ts';
+import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, isCameraGesturesEnabled, setReviewsTurnLimit, setCameraGesturesEnabled } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
@@ -20,8 +21,16 @@ import type { SaveStatus } from './settings-panel-state.ts';
 import { SAVED_STATUS_MS } from './settings-view-core.ts';
 
 const TEAM_REVIEW_ENABLED_ID = 'team-review-enabled';
-const savedStatusTimerById = new Map<string, number>();
+const PACK_TROUBLE_STATUS_MS = 20_000;
+const passingStatusTimerById = new Map<string, number>();
 let saveQueue = Promise.resolve();
+
+async function downloadSpeechPack(setting: SettingsSetting) {
+  const packOutcome = await installSpeechPack();
+  if (!isCameraGesturesEnabled()) return;
+  if (packOutcome === 'failed') showPassingStatus(setting, { tone: 'error', text: 'The speech pack did not download. Dictate to try again.' }, PACK_TROUBLE_STATUS_MS);
+  if (packOutcome === 'language-unsupported') showPassingStatus(setting, { tone: 'error', text: DICTATION_NOTICE_TEXT['language-unsupported']('') }, PACK_TROUBLE_STATUS_MS);
+}
 
 function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
   if (setting.path === 'pref:phoneArrowPad') {
@@ -36,7 +45,7 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
     return;
   }
   if (setting.path === 'pref:cameraGesturesEnabled') {
-    if (value === true) void installSpeechPack();
+    if (value === true) void downloadSpeechPack(setting);
     setCameraGesturesEnabled(value === true);
     return;
   }
@@ -79,17 +88,21 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
 }
 
 function setSaveStatus(setting: SettingsSetting, status: SaveStatus | null) {
-  const timer = savedStatusTimerById.get(setting.id);
+  const timer = passingStatusTimerById.get(setting.id);
   if (timer !== undefined) clearTimeout(timer);
-  savedStatusTimerById.delete(setting.id);
+  passingStatusTimerById.delete(setting.id);
   if (status) saveStatusById.set(setting.id, status);
   if (!status) saveStatusById.delete(setting.id);
   refreshRowFoot(setting);
 }
 
+function showPassingStatus(setting: SettingsSetting, status: SaveStatus, forMs: number) {
+  setSaveStatus(setting, status);
+  passingStatusTimerById.set(setting.id, window.setTimeout(() => setSaveStatus(setting, null), forMs));
+}
+
 function markSaved(setting: SettingsSetting) {
-  setSaveStatus(setting, { tone: 'saved', text: 'Saved' });
-  savedStatusTimerById.set(setting.id, window.setTimeout(() => setSaveStatus(setting, null), SAVED_STATUS_MS));
+  showPassingStatus(setting, { tone: 'saved', text: 'Saved' }, SAVED_STATUS_MS);
 }
 
 function isTeamReviewTurningOnWithoutSkill(setting: SettingsSetting, value: unknown): boolean {

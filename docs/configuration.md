@@ -335,4 +335,4 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Push notifications on this device | `false` | Notify this phone or computer when a session has waited five minutes for you, even with the dashboard closed. |
 | Reviewing now limit | `5` | How many pull requests the Reviews Reviewing now column holds at once. 0 means no cap. |
 | Jump to the next session needing you | `"KeyJ"` | Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you. |
-| Camera gestures | `false` | Hold up an open palm until the light fills, then point up for the next session needing you, make a fist to grab the session list, or make a victory sign to dictate. Video and speech stay in this browser. |
+| Camera gestures | `false` | Hold up an open palm until the light fills, then point right for the next session needing you, pinch to move through the session list, or make a phone hand to dictate. Video and speech stay in this browser. |

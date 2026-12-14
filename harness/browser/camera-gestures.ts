@@ -11,7 +11,7 @@ interface CameraGesturesOptions {
   shotPrefix: string;
 }
 
-type GesturePhoto = 'palm' | 'pointing_up' | 'victory' | 'fist';
+type GesturePhoto = 'palm' | 'pointing_up' | 'pinch' | 'phone' | 'fist';
 
 interface HandPlace {
   x: number;
@@ -28,6 +28,8 @@ interface HarnessCamera {
 interface HarnessSpeech {
   runs: { isOnDevice: boolean; say: (transcript: string) => void; endByItself: () => void }[];
   wasPackAskedForInClick: boolean;
+  hasPack: boolean;
+  packDownloadMs: number;
 }
 
 declare global {
@@ -35,8 +37,9 @@ declare global {
 }
 
 const PHOTO_DIRECTORY = path.join(import.meta.dirname, 'fixtures', 'gestures');
-const PHOTOS: readonly GesturePhoto[] = ['palm', 'pointing_up', 'victory', 'fist'];
+const PHOTOS: readonly GesturePhoto[] = ['palm', 'pointing_up', 'pinch', 'phone', 'fist'];
 const CENTRED: HandPlace = { x: 0, y: 0, tiltDegrees: 0 };
+const POINTING_RIGHT: HandPlace = { x: 0, y: 0, tiltDegrees: -90 };
 const HAND_SCALE = 0.5;
 const MOVE_STEP_PX = 6;
 const FLICK_PX = 230;
@@ -45,6 +48,8 @@ const STEP_TIMEOUT_MS = 20_000;
 const MODEL_TIMEOUT_MS = 60_000;
 const LONG_HOLD_MS = 2500;
 const RELEASE_MS = 600;
+const SHORT_DOWNLOAD_MS = 800;
+const LONG_DOWNLOAD_MS = 7000;
 const GESTURE_CODE = /\.wasm(?:\?|$)|\.task(?:\?|$)|gesture-worker|gesture-control|hand-camera|tasks-vision/;
 const JUMP_KEY = process.platform === 'darwin' ? 'Meta+KeyJ' : 'Alt+KeyJ';
 const SETTING = '[data-setting-id="camera-gestures"]';
@@ -94,12 +99,17 @@ async function replaceCamera(page: Page): Promise<void> {
 
 async function replaceSpeechRecognition(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const speech: HarnessSpeech = { runs: [], wasPackAskedForInClick: false };
+    const speech: HarnessSpeech = { runs: [], wasPackAskedForInClick: false, hasPack: true, packDownloadMs: 0 };
     window.harnessSpeech = speech;
     class HarnessRecognition {
       static async install() {
         speech.wasPackAskedForInClick ||= navigator.userActivation.isActive;
-        return true;
+        await new Promise((resolve) => setTimeout(resolve, speech.packDownloadMs));
+        return speech.hasPack;
+      }
+      static async available() {
+        if (speech.packDownloadMs > 0) return 'downloading';
+        return speech.hasPack ? 'available' : 'downloadable';
       }
       processLocally = false;
       onresult: ((event: { results: { transcript: string }[][] }) => void) | null = null;
@@ -144,14 +154,14 @@ async function openSession(page: Page): Promise<string | null> {
   return page.locator('#focus-rail .session-row.focused').first().getAttribute('data-id');
 }
 
-async function moveFistTo(page: Page, sessionId: string, direction: -1 | 1, startY = 0): Promise<number> {
-  let fistY = startY;
-  for (; Math.abs(fistY - startY) < 200; fistY += direction * MOVE_STEP_PX) {
-    await showHand(page, 'fist', { ...CENTRED, y: fistY });
+async function moveHandTo(page: Page, photo: 'pinch' | 'fist', sessionId: string, direction: -1 | 1, startY = 0): Promise<number> {
+  let handY = startY;
+  for (; Math.abs(handY - startY) < 200; handY += direction * MOVE_STEP_PX) {
+    await showHand(page, photo, { ...CENTRED, y: handY });
     await page.waitForTimeout(90);
-    if (await highlightedSession(page) === sessionId) return fistY;
+    if (await highlightedSession(page) === sessionId) return handY;
   }
-  throw new Error(`the fist moved ${fistY - startY}px and ${sessionId} was never highlighted (${await highlightedSession(page)})`);
+  throw new Error(`the ${photo} moved ${handY - startY}px and ${sessionId} was never highlighted (${await highlightedSession(page)})`);
 }
 
 async function railIdsOf(page: Page): Promise<(string | null)[]> {
@@ -249,8 +259,8 @@ async function verifyDialogBlocks(page: Page): Promise<void> {
   }, { modalUrl: '/session-card/modal.ts', title: CONFIRM_TITLE });
   const dialog = page.getByRole('dialog').filter({ hasText: CONFIRM_TITLE });
   await dialog.waitFor();
-  await showHand(page, 'fist');
-  assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'an open dialog blocks a fist');
+  await showHand(page, 'pinch');
+  assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'an open dialog blocks a pinch');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'a pose held while the dialog was open stays spent after it closes');
@@ -273,7 +283,7 @@ async function recordPastesOfRealSession(page: Page): Promise<string> {
 async function dictate(page: Page, transcript: string): Promise<void> {
   const earlierRuns = await page.evaluate(() => window.harnessSpeech?.runs.length ?? 0);
   await raisePalm(page);
-  await showHand(page, 'victory');
+  await showHand(page, 'phone');
   await page.waitForFunction((count) => (window.harnessSpeech?.runs.length ?? 0) > count, earlierRuns, { timeout: STEP_TIMEOUT_MS });
   assert.equal(await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.isOnDevice), true, 'speech is recognised on the device');
   await page.evaluate((spoken) => window.harnessSpeech?.runs.at(-1)?.say(spoken), transcript);
@@ -295,7 +305,7 @@ async function setSession(page: Page, sessionId: string, state: 'IDLE' | 'WAITIN
 async function finishIntoTrouble(page: Page, troubleText: string): Promise<void> {
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
-  await showHand(page, 'victory');
+  await showHand(page, 'phone');
   await page.locator(`${BAR}[data-trouble]`, { hasText: troubleText }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
@@ -327,7 +337,7 @@ async function verifyCarry(page: Page, originId: string, shotPrefix: string, rea
   const direction = originIndex > 0 ? -1 : 1;
   const neighborId = railIds[originIndex + direction];
   assert.ok(neighborId, `a session sits beside ${originId}`);
-  const fistY = await moveFistTo(page, neighborId, direction);
+  const fistY = await moveHandTo(page, 'fist', neighborId, direction);
   await showHand(page, 'palm', { ...CENTRED, y: fistY });
   await waitForSelected(page, neighborId, 'opening the hand opens the session the words go to');
   await page.locator(`${BAR}[data-trouble]`, { hasText: 'has ended' }).waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -357,21 +367,61 @@ async function verifyCarry(page: Page, originId: string, shotPrefix: string, rea
   await lowerHand(page);
 }
 
+async function setHasPack(page: Page, hasPack: boolean, packDownloadMs = 0): Promise<void> {
+  await page.evaluate((next) => { if (window.harnessSpeech) Object.assign(window.harnessSpeech, next); }, { hasPack, packDownloadMs });
+}
+
+async function setTabHidden(page: Page, isHidden: boolean): Promise<void> {
+  await page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, isHidden);
+}
+
+async function verifyPackDownload(page: Page, shotPrefix: string): Promise<void> {
+  const download = page.locator(`${BAR} .gesture-bar-download`);
+  await setHasPack(page, false);
+  await raisePalm(page);
+  await showHand(page, 'phone');
+  await page.locator(BAR, { hasText: 'speech pack is missing' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, null);
+  await page.screenshot({ path: `${shotPrefix}-8-pack-missing.png` });
+  await setHasPack(page, false, SHORT_DOWNLOAD_MS);
+  await download.click();
+  await setTabHidden(page, true);
+  await page.waitForTimeout(SHORT_DOWNLOAD_MS * 2);
+  await setTabHidden(page, false);
+  await page.locator(BAR, { hasText: 'did not download' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await setHasPack(page, true);
+  await download.click();
+  await page.locator(BAR, { hasText: 'speech pack is ready' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.equal(await download.count(), 0, 'a ready speech pack offers no download');
+  await setHasPack(page, true, LONG_DOWNLOAD_MS);
+  await raisePalm(page);
+  await showHand(page, 'phone');
+  await page.locator(BAR, { hasText: 'speech pack is downloading' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, null);
+  await page.locator(BAR, { hasText: 'speech pack is ready' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await setHasPack(page, true);
+}
+
 async function verifyDictation(page: Page, shotPrefix: string): Promise<void> {
   const readPastes = () => page.evaluate(() => window.harnessPastes);
   const sessionId = await recordPastesOfRealSession(page);
   await page.locator(`#focus-rail .session-row[data-id="${sessionId}"]`).click();
   await waitForSelected(page, sessionId, 'a click selects the session with a terminal');
 
+  await verifyPackDownload(page, shotPrefix);
+
   await dictate(page, 'run the\r\ntests');
-  assert.deepEqual(await readPastes(), [], 'holding the first victory sign does not end the dictation');
+  assert.deepEqual(await readPastes(), [], 'holding the first phone hand does not end the dictation');
   await page.screenshot({ path: `${shotPrefix}-3-dictating.png` });
   await showHand(page, null);
   await page.waitForTimeout(LONG_HOLD_MS);
   await page.locator(BAR, { hasText: 'Listening for' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-  await showHand(page, 'victory');
+  await showHand(page, 'phone');
   await page.locator(BAR).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
-  assert.deepEqual(await readPastes(), ['run the tests'], 'a second victory sign puts one line in the prompt with no Enter');
+  assert.deepEqual(await readPastes(), ['run the tests'], 'a second phone hand puts one line in the prompt with no Enter');
 
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
@@ -388,7 +438,7 @@ async function verifyDictation(page: Page, shotPrefix: string): Promise<void> {
   await setSession(page, sessionId, 'WAITING');
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
-  await showHand(page, 'victory');
+  await showHand(page, 'phone');
   await page.locator(`${BAR}[data-trouble]`, { hasText: 'is asking you something' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   assert.equal((await page.locator('.gesture-bar-transcript').textContent())?.trim(), 'one', 'the refused words stay on the bar');
   assert.deepEqual(await readPastes(), ['run the tests', 'carry this'], 'nothing is typed into a session that is asking');
@@ -417,28 +467,28 @@ async function verifyGrab(page: Page, shotPrefix: string): Promise<void> {
   const stateBefore = await stateOf(lastId);
 
   await raisePalm(page);
-  await showHand(page, 'fist');
+  await showHand(page, 'pinch');
   await page.locator(BAR, { hasText: 'Choosing:' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   assert.equal(await highlightedSession(page), START_SESSION_ID, 'grabbing highlights the open session');
-  const lastY = await moveFistTo(page, lastId, 1);
-  await showHand(page, 'fist', { ...CENTRED, y: lastY + 90 });
+  const lastY = await moveHandTo(page, 'pinch', lastId, 1);
+  await showHand(page, 'pinch', { ...CENTRED, y: lastY + 90 });
   await page.waitForTimeout(RELEASE_MS);
   assert.equal(await highlightedSession(page), lastId, 'the highlight stops at the last session');
   await page.screenshot({ path: `${shotPrefix}-5-grabbed.png` });
-  assert.equal(await openSession(page), START_SESSION_ID, 'moving the fist opens nothing');
+  assert.equal(await openSession(page), START_SESSION_ID, 'moving the pinch opens nothing');
   assert.equal(await stateOf(lastId), stateBefore, 'passing a session does not mark it seen');
   await lowerHand(page);
   assert.deepEqual([await openSession(page), await highlightedSession(page)], [START_SESSION_ID, null], 'lowering the hand cancels the grab');
 
   await raisePalm(page);
-  await showHand(page, 'fist', { ...CENTRED, y: 80 });
+  await showHand(page, 'pinch', { ...CENTRED, y: 80 });
   await page.locator(BAR, { hasText: 'Choosing:' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-  const firstY = await moveFistTo(page, aboveId, -1, 80);
+  const firstY = await moveHandTo(page, 'pinch', aboveId, -1, 80);
   await showHand(page, null);
   await page.waitForTimeout(250);
-  const secondY = await moveFistTo(page, secondAboveId, -1, firstY);
+  const secondY = await moveHandTo(page, 'pinch', secondAboveId, -1, firstY);
   await showHand(page, 'palm', { ...CENTRED, y: secondY });
-  await waitForSelected(page, secondAboveId, 'opening the hand opens the highlighted session');
+  await waitForSelected(page, secondAboveId, 'letting go opens the highlighted session');
   await lowerHand(page);
 }
 
@@ -455,7 +505,10 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await verifyOffByDefault(page, requestUrls);
     const [firstId, secondId] = await sessionsTheKeyOpens(page);
 
+    await setHasPack(page, false);
     await flipSetting(page);
+    await page.locator(SETTING, { hasText: 'The speech pack did not download.' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+    await setHasPack(page, true);
     await page.waitForFunction(() => (window.harnessCamera?.tracks.length ?? 0) > 0, undefined, { timeout: STEP_TIMEOUT_MS });
     assert.equal(await page.evaluate(() => window.harnessSpeech?.wasPackAskedForInClick), true, 'the click that switches gestures on asks for the speech pack');
     await selectStart(page);
@@ -468,23 +521,25 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await page.locator(SETTING).waitFor({ timeout: STEP_TIMEOUT_MS });
     await selectStart(page);
 
-    await showHand(page, 'pointing_up');
-    assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'pointing up without the palm does nothing');
-    assert.equal(await page.locator(BAR).count(), 0, 'pointing up without the palm shows no bar');
+    await showHand(page, 'pointing_up', POINTING_RIGHT);
+    assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'pointing without the palm does nothing');
+    assert.equal(await page.locator(BAR).count(), 0, 'pointing without the palm shows no bar');
 
     await raisePalm(page);
-    await showHand(page, 'pointing_up', { ...CENTRED, tiltDegrees: 40 });
-    await waitForHeld(page, 'Point up');
-    await waitForSelected(page, firstId, 'palm then pointing up opens the session the shortcut opens');
-    await page.screenshot({ path: `${shotPrefix}-2-point-up.png` });
+    await showHand(page, 'pointing_up', POINTING_RIGHT);
+    await waitForHeld(page, 'Point right');
+    await waitForSelected(page, firstId, 'palm then pointing right opens the session the shortcut opens');
+    await page.screenshot({ path: `${shotPrefix}-2-point-right.png` });
     await showHand(page, null);
     await page.waitForTimeout(200);
-    await showHand(page, 'pointing_up', { ...CENTRED, tiltDegrees: 40 });
+    await showHand(page, 'pointing_up', POINTING_RIGHT);
     assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [firstId], 'one long hold fires once, even when the camera loses the hand for a moment');
     await showHand(page, null);
     await page.waitForTimeout(RELEASE_MS);
     await showHand(page, 'pointing_up');
-    await waitForSelected(page, secondId, 'lowering the finger and pointing again moves on');
+    assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [firstId], 'pointing up does nothing');
+    await showHand(page, 'pointing_up', POINTING_RIGHT);
+    await waitForSelected(page, secondId, 'pointing right again moves on');
 
     await verifyDialogBlocks(page);
 
@@ -499,7 +554,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const dashboardOrigin = new URL(page.url()).origin;
     const strayUrls = requestUrls.filter((url) => /^(?:https?|wss?):/.test(url) && new URL(url).host !== new URL(dashboardOrigin).host);
     assert.deepEqual(strayUrls, [], 'no request leaves the dashboard origin');
-    return { ok: true, detail: 'off by default with no model loaded, palm arms, point up matches the shortcut and fires once per hold, dialog blocks, a fist grabs the list and an open hand opens the highlighted session, victory types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
+    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a pinch grabs the list and letting go opens the highlighted session, a missing speech pack downloads from the bar, a phone hand types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

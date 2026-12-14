@@ -58,6 +58,8 @@
   font-weight: 700;
 }
 
+.gesture-bar-download { pointer-events: auto; }
+
 .gesture-bar-hint {
   display: inline-flex;
   align-items: center;
