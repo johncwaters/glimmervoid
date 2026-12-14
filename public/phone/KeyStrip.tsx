@@ -1,15 +1,16 @@
 import { For, createUniqueId, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { OperatorActionOf } from '#shared/contracts/control-messages.ts';
-import type { MobileKey, StickyModifierState } from '../mobile-keys.ts';
-import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowStepsForDrag, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, MORE_SLOT, STRIP_SLOTS } from '../mobile-keys.ts';
+import type { ArrowKeyId, MobileKey, StickyModifierState } from '../mobile-keys.ts';
+import { ALT_SLOT, ARROW_KEY_IDS, ARROWS_SLOT, arrowSlide, CONTROL_SLOT, isUploadKey, mobileKeyBytes, MOBILE_KEYS, MORE_SHEET_SLOTS, MORE_SLOT, STRIP_SLOTS } from '../mobile-keys.ts';
 import { createLineIcon, KEYBOARD_ICON_PATH } from '../svg-dom.ts';
 import { mountIsland } from '../ui/island.ts';
 import { Pressable } from '../ui/Pressable.tsx';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
 
 const REPEAT_START_DELAY_MS = 400;
-const REPEAT_INTERVAL_MS = 60;
+const HOLD_REPEAT_INTERVAL_MS = 60;
+const SLIDE_REPEAT_START_DELAY_MS = 300;
 const KEY_BY_ID: ReadonlyMap<string, Readonly<MobileKey>> = new Map(MOBILE_KEYS.map((key) => [key.id, key]));
 
 type ModifierSlot = typeof CONTROL_SLOT | typeof ALT_SLOT;
@@ -47,34 +48,72 @@ function isModifierSlot(slotId: string): slotId is ModifierSlot {
   return slotId === CONTROL_SLOT || slotId === ALT_SLOT;
 }
 
-function createHoldToRepeat(press: () => void, countPress: () => void): { onPointerDown: PointerHandler; onPointerEnd: PointerHandler; onClick: (event: MouseEvent) => void; stop: () => void } {
+type ArrowHold = { onPointerDown: PointerHandler; onPointerMove: PointerHandler; onPointerEnd: PointerHandler; onClick: (event: MouseEvent) => void; stop: () => void };
+
+function createArrowHold({ sendWithModifiers, countPress }: KeyStripActions, pressedKeyId: OperatorActionOf<'phone-keys'> | null): ArrowHold {
   let repeatTimer: ReturnType<typeof setTimeout> | null = null;
   let heldPointerId: number | null = null;
-  let hasRepeatedThisHold = false;
+  let pressPoint = { x: 0, y: 0 };
+  let slidArrowKeyId: ArrowKeyId | null = null;
+  let lastSentAtMs = 0;
+  let repeatIntervalMs = HOLD_REPEAT_INTERVAL_MS;
+  let hasSentThisHold = false;
 
-  function stop(): void {
+  function stopRepeating(): void {
     if (repeatTimer !== null) clearTimeout(repeatTimer);
     repeatTimer = null;
-    heldPointerId = null;
   }
 
-  function repeat(): void {
-    if (!hasRepeatedThisHold) countPress();
-    hasRepeatedThisHold = true;
-    press();
-    repeatTimer = setTimeout(repeat, REPEAT_INTERVAL_MS);
+  function stop(): void {
+    stopRepeating();
+    heldPointerId = null;
+    slidArrowKeyId = null;
+  }
+
+  function sendHeldArrow(arrowKeyId: string, countedAs: OperatorActionOf<'phone-keys'>): void {
+    if (!hasSentThisHold) countPress(countedAs);
+    hasSentThisHold = true;
+    lastSentAtMs = performance.now();
+    sendWithModifiers(mobileKeyBytes(arrowKeyId));
+  }
+
+  function repeatAfter(delayMs: number, arrowKeyId: string, countedAs: OperatorActionOf<'phone-keys'>): void {
+    stopRepeating();
+    repeatTimer = setTimeout(() => {
+      sendHeldArrow(arrowKeyId, countedAs);
+      repeatAfter(repeatIntervalMs, arrowKeyId, countedAs);
+    }, delayMs);
   }
 
   return {
     stop,
     onPointerDown: (event) => {
       event.preventDefault();
-      if (event.button !== 0) return;
-      stop();
-      hasRepeatedThisHold = false;
+      if (event.button !== 0 || heldPointerId !== null) return;
+      hasSentThisHold = false;
+      repeatIntervalMs = HOLD_REPEAT_INTERVAL_MS;
       heldPointerId = event.pointerId;
+      pressPoint = { x: event.clientX, y: event.clientY };
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-      repeatTimer = setTimeout(repeat, REPEAT_START_DELAY_MS);
+      if (pressedKeyId) repeatAfter(REPEAT_START_DELAY_MS, pressedKeyId, pressedKeyId);
+    },
+    onPointerMove: (event) => {
+      if (event.pointerId !== heldPointerId) return;
+      const slide = arrowSlide(event.clientX - pressPoint.x, event.clientY - pressPoint.y, slidArrowKeyId);
+      if (!slide) {
+        if (slidArrowKeyId) stopRepeating();
+        slidArrowKeyId = null;
+        return;
+      }
+      const isFaster = slide.repeatIntervalMs < repeatIntervalMs;
+      repeatIntervalMs = slide.repeatIntervalMs;
+      if (slide.arrowKeyId === slidArrowKeyId) {
+        if (isFaster) repeatAfter(Math.max(0, lastSentAtMs + repeatIntervalMs - performance.now()), slide.arrowKeyId, 'arrow-pad');
+        return;
+      }
+      slidArrowKeyId = slide.arrowKeyId;
+      sendHeldArrow(slide.arrowKeyId, 'arrow-pad');
+      repeatAfter(SLIDE_REPEAT_START_DELAY_MS, slide.arrowKeyId, 'arrow-pad');
     },
     onPointerEnd: (event) => {
       if (event.pointerId !== heldPointerId) return;
@@ -82,53 +121,24 @@ function createHoldToRepeat(press: () => void, countPress: () => void): { onPoin
     },
     onClick: (event) => {
       const isKeyboardActivation = event.detail === 0;
-      if (hasRepeatedThisHold && !isKeyboardActivation) return;
-      countPress();
-      press();
+      if (!pressedKeyId || (hasSentThisHold && !isKeyboardActivation)) return;
+      countPress(pressedKeyId);
+      sendWithModifiers(mobileKeyBytes(pressedKeyId));
     },
   };
 }
 
-function createArrowDrag({ sendWithModifiers, countPress }: KeyStripActions): { onPointerDown: PointerHandler; onPointerMove: PointerHandler; onPointerEnd: PointerHandler } {
-  let dragOrigin: { x: number; y: number } | null = null;
-  let activePointerId: number | null = null;
-  let hasSentArrowThisDrag = false;
-  return {
-    onPointerDown: (event) => {
-      event.preventDefault();
-      if (activePointerId !== null) return;
-      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-      activePointerId = event.pointerId;
-      hasSentArrowThisDrag = false;
-      dragOrigin = { x: event.clientX, y: event.clientY };
-    },
-    onPointerMove: (event) => {
-      if (event.pointerId !== activePointerId || !dragOrigin) return;
-      const arrowSteps = arrowStepsForDrag(event.clientX - dragOrigin.x, event.clientY - dragOrigin.y);
-      if (!arrowSteps) return;
-      if (!hasSentArrowThisDrag) countPress('arrow-pad');
-      hasSentArrowThisDrag = true;
-      for (let step = 0; step < arrowSteps.stepCount; step++) sendWithModifiers(mobileKeyBytes(arrowSteps.arrowKeyId));
-      dragOrigin = { x: dragOrigin.x + arrowSteps.consumedX, y: dragOrigin.y + arrowSteps.consumedY };
-    },
-    onPointerEnd: (event) => {
-      if (event.pointerId !== activePointerId) return;
-      activePointerId = null;
-      dragOrigin = null;
-    },
-  };
-}
-
-function RepeatingKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps }): JSX.Element {
-  const hold = createHoldToRepeat(() => { props.strip.actions.sendWithModifiers(mobileKeyBytes(props.mobileKey.id)); }, () => { props.strip.actions.countPress(props.mobileKey.id); });
+function ArrowKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps }): JSX.Element {
+  const hold = createArrowHold(props.strip.actions, props.mobileKey.id);
   onCleanup(hold.stop);
   return (
     <Pressable
-      class={props.mobileKey.isArrow ? 'phone-key phone-key-arrow' : 'phone-key'}
+      class="phone-key phone-key-arrow"
       text={props.mobileKey.label}
       data-key={props.mobileKey.id}
       aria-label={props.mobileKey.title}
       onPointerDown={hold.onPointerDown}
+      onPointerMove={hold.onPointerMove}
       onPointerUp={hold.onPointerEnd}
       onPointerCancel={hold.onPointerEnd}
       onClick={hold.onClick}
@@ -139,7 +149,7 @@ function RepeatingKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripPr
 function PressKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps; onPress: () => void }): JSX.Element {
   return (
     <Pressable
-      class={props.mobileKey.isArrow ? 'phone-key phone-key-arrow' : 'phone-key'}
+      class="phone-key"
       text={props.mobileKey.label}
       data-key={props.mobileKey.id}
       aria-label={props.mobileKey.title}
@@ -156,7 +166,7 @@ function PressKey(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps;
 }
 
 function MobileKeyButton(props: { mobileKey: Readonly<MobileKey>; strip: KeyStripProps; onPress: () => void }): JSX.Element {
-  if (props.mobileKey.repeats) return <RepeatingKey mobileKey={props.mobileKey} strip={props.strip} />;
+  if (props.mobileKey.isArrow) return <ArrowKey mobileKey={props.mobileKey} strip={props.strip} />;
   return <PressKey mobileKey={props.mobileKey} strip={props.strip} onPress={props.onPress} />;
 }
 
@@ -179,15 +189,16 @@ function ModifierKey(props: { slot: ModifierSlot; strip: KeyStripProps }): JSX.E
 }
 
 function ArrowPad(props: { strip: KeyStripProps }): JSX.Element {
-  const drag = createArrowDrag(props.strip.actions);
+  const hold = createArrowHold(props.strip.actions, null);
+  onCleanup(hold.stop);
   return (
     <Pressable
       class="phone-key phone-arrow-pad"
       text="Swipe for arrows"
-      onPointerDown={drag.onPointerDown}
-      onPointerMove={drag.onPointerMove}
-      onPointerUp={drag.onPointerEnd}
-      onPointerCancel={drag.onPointerEnd}
+      onPointerDown={hold.onPointerDown}
+      onPointerMove={hold.onPointerMove}
+      onPointerUp={hold.onPointerEnd}
+      onPointerCancel={hold.onPointerEnd}
     />
   );
 }

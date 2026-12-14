@@ -13,6 +13,10 @@ const keyStrip = '.phone-key-strip';
 const starNotice = '#star-notice';
 const ARROW_RIGHT_BYTES = '\x1b[C';
 const ARROW_UP_BYTES = '\x1b[A';
+const ARROW_LEFT_BYTES = '\x1b[D';
+const SLIDE_REPEAT_WAIT_MS = 600;
+const WOBBLE_MS = 900;
+const SLOWEST_SLIDE_MAX_ARROWS = 5;
 const HOLD_LONG_ENOUGH_TO_REPEAT_MS = 700;
 const QUIET_AFTER_RELEASE_MS = 1000;
 const TERMINAL_STEADY_SELECTORS = ['.phone-terminal-bar', '.phone-card-slot', keyStrip, '.phone-keys'];
@@ -148,8 +152,32 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   for (let step = 1; step <= 10; step += 1) {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: rightArrow.x - step * 20, y: rightArrow.y }] });
   }
+  await page.waitForTimeout(SLIDE_REPEAT_WAIT_MS);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  assert.equal((await sentInputs(page)).filter((input) => input === ARROW_RIGHT_BYTES).length, 0, 'a swipe that starts on an arrow types no arrow');
+  const inputsFromSlide = await sentInputs(page);
+  assert.equal(inputsFromSlide.filter((input) => input === ARROW_RIGHT_BYTES).length, 0, 'a slide goes where the finger goes, not where the pressed arrow points');
+  const leftArrowsFromSlide = inputsFromSlide.filter((input) => input === ARROW_LEFT_BYTES).length;
+  assert.ok(leftArrowsFromSlide > 1, `a held slide keeps sending its arrow (${leftArrowsFromSlide})`);
+  await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  assert.equal((await sentInputs(page)).filter((input) => input === ARROW_LEFT_BYTES).length, leftArrowsFromSlide, 'a slide stops when the finger lifts');
+
+  const countArrowsFromWobble = async (firstOffset: ScreenPoint, secondOffset: ScreenPoint) => {
+    const inputsBefore = (await sentInputs(page)).length;
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [rightArrow] });
+    const wobbleEndsAtMs = Date.now() + WOBBLE_MS;
+    for (let move = 0; Date.now() < wobbleEndsAtMs; move++) {
+      const offset = move % 2 === 0 ? firstOffset : secondOffset;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: rightArrow.x + offset.x, y: rightArrow.y + offset.y }] });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    return (await sentInputs(page)).length - inputsBefore;
+  };
+  const arrowsAtStartEdge = await countArrowsFromWobble({ x: -25, y: 0 }, { x: -22, y: 0 });
+  const arrowsOnDiagonal = await countArrowsFromWobble({ x: -40, y: -38 }, { x: -40, y: -42 });
+  const arrowsAtSpeedEdge = await countArrowsFromWobble({ x: -66, y: 0 }, { x: -62, y: 0 });
+  assert.ok(arrowsAtStartEdge <= SLOWEST_SLIDE_MAX_ARROWS && arrowsOnDiagonal <= SLOWEST_SLIDE_MAX_ARROWS, `a trembling finger does not flood arrows (${arrowsAtStartEdge} at the start edge, ${arrowsOnDiagonal} on the diagonal)`);
+  assert.ok(arrowsAtSpeedEdge > 3, `a trembling finger at a speed edge keeps repeating (${arrowsAtSpeedEdge})`);
+  await page.evaluate(() => { window.countedPhoneKeys = ['arrow-pad']; });
 
   const upArrow = await centerOf(page, `${keyStrip} [data-key="up"]`);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [upArrow] });
@@ -163,7 +191,7 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   await page.locator(`${keyStrip} [data-key="left"]`).click();
   await toggleMoreSheet(page, true);
   await toggleMoreSheet(page, false);
-  assert.deepEqual(await page.evaluate(() => window.countedPhoneKeys), ['up', 'left', 'more', 'more'], 'each press counts once, a held arrow included, and a swipe not at all');
+  assert.deepEqual(await page.evaluate(() => window.countedPhoneKeys), ['arrow-pad', 'up', 'left', 'more', 'more'], 'each press counts once, a slide and a held arrow included');
   await typeCommand('');
 
   const terminalBoxesBeforeCard = await steadyBoxesOf(page, TERMINAL_STEADY_SELECTORS);
@@ -203,7 +231,7 @@ export async function verifyKeyStripContexts(page: Page, typeCommand: (command: 
   assert.deepEqual([gridBeforeShots.statusRows, gridBeforeShots.termRows], [gridBeforeShots.ptyRows, gridBeforeShots.ptyRows], `the agent's screen is painted at the current grid before the shots (${JSON.stringify(gridBeforeShots)})`);
   await shootHeldControlAndMoreSheet(page, shotPrefix);
 
-  return 'one row for working and ready, without Ctrl, Tab or Shift+Tab; a swipe types no arrow; a held arrow repeats and stops on release; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released from the More sheet, with More lit while it is held out of sight; the More sheet keeps Alt and closes on a key';
+  return 'one row for working and ready, without Ctrl, Tab or Shift+Tab; a slide on an arrow sends arrows its way until the finger lifts; a held arrow repeats and stops on release; the star request is a notice that moves nothing; a notice, a tip and both lie over the top of Terminal and move nothing at every phone size; a tip waits unseen with the keyboard open and counts as seen once it closes; Ctrl once, locked and released from the More sheet, with More lit while it is held out of sight; the More sheet keeps Alt and closes on a key';
 }
 
 async function shootHeldControlAndMoreSheet(page: Page, shotPrefix: string) {
@@ -530,7 +558,7 @@ async function waitForScreenText(page: Page, expectedText: string) {
 async function cellCenter(page: Page, screenText: string, rowNumber: number, column: number): Promise<ScreenPoint> {
   const size = /cols=(\d+) rows=(\d+)/.exec(screenText);
   assert.ok(size, 'the fake agent prints its size');
-  const screenBox = await page.locator('.phone-card-slot .xterm-screen').boundingBox();
+  const screenBox = await page.locator(':is(.phone-card-slot, .focus-center) .xterm-screen').boundingBox();
   assert.ok(screenBox, 'the terminal screen is on screen');
   const cellWidth = screenBox.width / Number(size[1]);
   const cellHeight = screenBox.height / Number(size[2]);
@@ -660,6 +688,25 @@ export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): 
   await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
   assert.deepEqual(await sentInputs(page), [ARROW_RIGHT_BYTES, '\x01', '\x02', 'd'], 'a tapped arrow and a held Ctrl reach the shown session, and a soft keyboard letter under Ctrl is not typed as well');
 
+  const barBox = await focusKeyBar.locator('.phone-key-strip').boundingBox();
+  assert.ok(barBox && barBox.height <= 42, `the key bar is one thin row (${barBox?.height}px)`);
+
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const touch = await page.context().newCDPSession(page);
+  const screenText = await waitForScreenText(page, 'cols=');
+  const digitsPoint = await cellCenter(page, screenText, 2, 20);
+  await pressAndHold(page, touch, digitsPoint);
+  await selectMirrorWordAt(page, digitsPoint);
+  await assertSelectionUnderFinger(page, digitsPoint, 'a long-pressed word in the desktop layout');
+  await releaseTouch(touch);
+  await clearSelection(page);
+  await recordTerminalInputs(page);
+  for (let tap = 0; tap < 2; tap++) await page.touchscreen.tap(digitsPoint.x, digitsPoint.y);
+  await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  await page.touchscreen.tap(digitsPoint.x, digitsPoint.y);
+  await page.waitForTimeout(QUIET_AFTER_RELEASE_MS);
+  assert.deepEqual(await sentInputs(page), ['\t'], 'two quick taps send one Tab and a single tap sends nothing');
+
   const keyboardHeightPx = 300;
   const visibleHeightPx = await page.evaluate((keyboardPx) => {
     const visibleHeight = window.innerHeight - keyboardPx;
@@ -676,5 +723,5 @@ export async function verifyTouchDesktopKeyBar(page: Page, shotPrefix: string): 
     if (window.visualViewport) Reflect.deleteProperty(window.visualViewport, 'height');
     window.visualViewport?.dispatchEvent(new Event('resize'));
   });
-  return 'keys under Focus reach the session, sticky Ctrl included, and the bar and terminal stay above the soft keyboard';
+  return 'keys under Focus reach the session, sticky Ctrl included, in one thin row, a long press selects the word under the finger, two quick taps send Tab, and the bar and terminal stay above the soft keyboard';
 }

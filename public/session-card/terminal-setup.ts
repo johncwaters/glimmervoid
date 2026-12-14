@@ -9,6 +9,7 @@ import { decideGridActions, decideGridEngagementEdge, retainGridClaimForReconnec
 import { createTerminalLinkPopup } from './terminal-link-popup.ts';
 import { osc8LinkHandler, registerUrlLinkProvider } from './terminal-links.ts';
 import { isSelectionMirrorShown, showSelectionMirror } from './selection-mirror.ts';
+import { mobileKeyBytes } from '../mobile-keys.ts';
 import { wireTouchScroll } from './touch-scroll.ts';
 import { reacquireWebglIfStale, releaseWebgl, tryLoadWebGL } from './webgl-pool.ts';
 import type { XtermRuntime } from './xterm-runtime.ts';
@@ -265,7 +266,14 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
   });
 
   wireSoftKeyboardInput(termWrap, term, ui);
-  wireTouchScroll(termWrap, term, () => showSelectionMirror(term, termWrap, () => ui._syncGrid?.()), () => ui._resetSoftKeyboardBuffer?.());
+  wireTouchScroll(termWrap, term, {
+    onStillHold: () => showSelectionMirror(term, termWrap, () => ui._syncGrid?.()),
+    onScrollSentAsArrowKeys: () => ui._resetSoftKeyboardBuffer?.(),
+    onDoubleTap: () => {
+      ui._resetSoftKeyboardBuffer?.();
+      sendTerminalInput(ui, mobileKeyBytes('tab'));
+    },
+  });
 }
 
 export { setupTerminal };

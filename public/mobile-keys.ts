@@ -9,7 +9,17 @@ export type TerminalTextAction = 'select' | 'copy-screen' | 'copy-output';
 
 const TERMINAL_TEXT_ACTIONS: ReadonlySet<string> = new Set<TerminalTextAction>(['select', 'copy-screen', 'copy-output']);
 
-const ARROW_PAD_STEP_PX = 24;
+const ARROW_SLIDE_START_PX = 24;
+const ARROW_SLIDE_RELEASE_PX = 12;
+const ARROW_SLIDE_TURN_RATIO = 1.5;
+const SLOWEST_SLIDE_REPEAT_INTERVAL_MS = 250;
+
+const ARROW_SLIDE_SPEEDS = [
+  { fromPx: 120, repeatIntervalMs: 40 },
+  { fromPx: 64, repeatIntervalMs: 110 },
+] as const;
+
+export type ArrowKeyId = 'left' | 'up' | 'down' | 'right';
 
 export interface MobileKey {
   id: OperatorActionOf<'phone-keys'>;
@@ -18,7 +28,6 @@ export interface MobileKey {
   action?: string;
   iconPath?: string;
   isArrow?: boolean;
-  repeats?: boolean;
   title: string;
 }
 
@@ -26,10 +35,10 @@ export const MOBILE_KEYS: readonly Readonly<MobileKey>[] = Object.freeze([
   Object.freeze({ id: 'esc', label: 'Esc', bytes: '\x1b', title: 'Send Escape' }),
   Object.freeze({ id: 'tab', label: 'Tab', bytes: '\x09', title: 'Send Tab' }),
   Object.freeze({ id: 'shift-tab', label: `${String.fromCharCode(0x21e7)}Tab`, bytes: '\x1b[Z', title: 'Send Shift+Tab' }),
-  Object.freeze({ id: 'left', label: String.fromCharCode(0x2190), bytes: '\x1b[D', isArrow: true, repeats: true, title: 'Arrow left' }),
-  Object.freeze({ id: 'up', label: String.fromCharCode(0x2191), bytes: '\x1b[A', isArrow: true, repeats: true, title: 'Arrow up' }),
-  Object.freeze({ id: 'down', label: String.fromCharCode(0x2193), bytes: '\x1b[B', isArrow: true, repeats: true, title: 'Arrow down' }),
-  Object.freeze({ id: 'right', label: String.fromCharCode(0x2192), bytes: '\x1b[C', isArrow: true, repeats: true, title: 'Arrow right' }),
+  Object.freeze({ id: 'left', label: String.fromCharCode(0x2190), bytes: '\x1b[D', isArrow: true, title: 'Arrow left' }),
+  Object.freeze({ id: 'up', label: String.fromCharCode(0x2191), bytes: '\x1b[A', isArrow: true, title: 'Arrow up' }),
+  Object.freeze({ id: 'down', label: String.fromCharCode(0x2193), bytes: '\x1b[B', isArrow: true, title: 'Arrow down' }),
+  Object.freeze({ id: 'right', label: String.fromCharCode(0x2192), bytes: '\x1b[C', isArrow: true, title: 'Arrow right' }),
   Object.freeze({ id: 'enter', label: 'Enter', bytes: '\r', title: 'Send Enter' }),
   Object.freeze({ id: 'slash', label: '/', bytes: '/', title: 'Type a slash' }),
   Object.freeze({ id: 'pipe', label: '|', bytes: '|', title: 'Type a pipe' }),
@@ -90,25 +99,20 @@ export function isUploadKey(key: Pick<MobileKey, 'action'> | null | undefined) {
   return !!key && key.action === UPLOAD_ACTION;
 }
 
-function arrowKeyIdForDrag(deltaX: number, deltaY: number, stepPx: number = ARROW_PAD_STEP_PX): string | null {
-  const isHorizontal = Math.abs(deltaX) >= Math.abs(deltaY);
-  const distance = isHorizontal ? deltaX : deltaY;
-  if (Math.abs(distance) < stepPx) return null;
-  if (isHorizontal) return distance > 0 ? 'right' : 'left';
-  return distance > 0 ? 'down' : 'up';
+function isHorizontalSlide(deltaXPx: number, deltaYPx: number, slidArrowKeyId: ArrowKeyId | null): boolean {
+  const horizontalPx = Math.abs(deltaXPx);
+  const verticalPx = Math.abs(deltaYPx);
+  if (slidArrowKeyId === null) return horizontalPx >= verticalPx;
+  if (slidArrowKeyId === 'left' || slidArrowKeyId === 'right') return horizontalPx * ARROW_SLIDE_TURN_RATIO >= verticalPx;
+  return horizontalPx > verticalPx * ARROW_SLIDE_TURN_RATIO;
 }
 
-export function arrowStepsForDrag(deltaX: number, deltaY: number, stepPx: number = ARROW_PAD_STEP_PX) {
-  const arrowKeyId = arrowKeyIdForDrag(deltaX, deltaY, stepPx);
-  if (!arrowKeyId) return null;
-  const isHorizontal = arrowKeyId === 'left' || arrowKeyId === 'right';
-  const distance = isHorizontal ? deltaX : deltaY;
-  const stepCount = Math.floor(Math.abs(distance) / stepPx);
-  const consumedPx = Math.sign(distance) * stepCount * stepPx;
-  return {
-    arrowKeyId,
-    stepCount,
-    consumedX: isHorizontal ? consumedPx : deltaX,
-    consumedY: isHorizontal ? deltaY : consumedPx,
-  };
+export function arrowSlide(deltaXPx: number, deltaYPx: number, slidArrowKeyId: ArrowKeyId | null): { arrowKeyId: ArrowKeyId; repeatIntervalMs: number } | null {
+  const isHorizontal = isHorizontalSlide(deltaXPx, deltaYPx, slidArrowKeyId);
+  const distancePx = isHorizontal ? deltaXPx : deltaYPx;
+  const leastDistancePx = slidArrowKeyId === null ? ARROW_SLIDE_START_PX : ARROW_SLIDE_RELEASE_PX;
+  if (Math.abs(distancePx) < leastDistancePx) return null;
+  const repeatIntervalMs = ARROW_SLIDE_SPEEDS.find(({ fromPx }) => Math.abs(distancePx) >= fromPx)?.repeatIntervalMs ?? SLOWEST_SLIDE_REPEAT_INTERVAL_MS;
+  const [backwardKeyId, forwardKeyId] = isHorizontal ? ['left', 'right'] as const : ['up', 'down'] as const;
+  return { arrowKeyId: distancePx > 0 ? forwardKeyId : backwardKeyId, repeatIntervalMs };
 }

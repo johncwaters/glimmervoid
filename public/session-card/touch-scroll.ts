@@ -1,4 +1,5 @@
 import type { Terminal } from '@xterm/xterm';
+import { usesSoftKeyboard } from '../form-factor.ts';
 import type { InertiaState, VelocitySample } from './touch-scroll-core.ts';
 import {
   beginInertia,
@@ -36,10 +37,17 @@ function findTouch(touchList: TouchList, identifier: number) {
   return null;
 }
 
-export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHold: () => void, onScrollSentAsArrowKeys: () => void) {
-  if (hasNativeTouchScroll(term)) return;
+const DOUBLE_TAP_WINDOW_MS = 300;
+const DOUBLE_TAP_SLOP_PX = 30;
 
-  const isPhoneLayout = () => document.documentElement.dataset.layout === 'phone';
+interface TerminalTouchHandlers {
+  onStillHold: () => void;
+  onScrollSentAsArrowKeys: () => void;
+  onDoubleTap: () => void;
+}
+
+export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, { onStillHold, onScrollSentAsArrowKeys, onDoubleTap }: TerminalTouchHandlers) {
+  if (hasNativeTouchScroll(term)) return;
 
   let activeTouchId: number | null = null;
   let startX = 0;
@@ -48,6 +56,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
   let lastY = 0;
   let touchStartedAtMs = 0;
   let stillHoldTimer: ReturnType<typeof setTimeout> | null = null;
+  let previousTap: { x: number; y: number; atMs: number } | null = null;
   let isMirrorUpForTouch = false;
   let isScrolling = false;
   let pendingPx = 0;
@@ -76,7 +85,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
 
   const fireStillHold = () => {
     stillHoldTimer = null;
-    if (activeTouchId === null || isScrolling || !isPhoneLayout()) return;
+    if (activeTouchId === null || isScrolling || !usesSoftKeyboard()) return;
     const heldMs = performance.now() - touchStartedAtMs;
     if (!isLongPress({ deltaXPx: lastX - startX, deltaYPx: lastY - startY, heldMs, longPressMs: SELECTION_MIRROR_HOLD_MS })) return;
     isMirrorUpForTouch = true;
@@ -95,6 +104,15 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
     isScrolling = false;
     pendingPx = 0;
     velocitySamples = [];
+  };
+
+  const completesDoubleTap = (tappedAtMs: number) => {
+    const firstTap = previousTap;
+    previousTap = { x: lastX, y: lastY, atMs: tappedAtMs };
+    if (!firstTap || tappedAtMs - firstTap.atMs > DOUBLE_TAP_WINDOW_MS) return false;
+    if (Math.hypot(lastX - firstTap.x, lastY - firstTap.y) > DOUBLE_TAP_SLOP_PX) return false;
+    previousTap = null;
+    return true;
   };
 
   const dispatchWheelNotches = (scrollLines: number, clientX: number, clientY: number) => {
@@ -116,7 +134,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
   const runInertiaFrame = () => {
     inertiaFrame = null;
     if (!inertiaState) return;
-    if (!termWrap.isConnected || !isPhoneLayout() || routesToApplication()) {
+    if (!termWrap.isConnected || !usesSoftKeyboard() || routesToApplication()) {
       cancelInertia();
       return;
     }
@@ -155,7 +173,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
     isMirrorUpForTouch = false;
     const isSelectionKept = hideSelectionMirrorUnlessSelected(termWrap);
     const startsOnSelectionLayer = isSelectionKept && event.target instanceof Element && event.target.closest(SELECTION_LAYER_SELECTOR) !== null;
-    if (!isPhoneLayout() || event.touches.length !== 1 || startsOnSelectionLayer) {
+    if (!usesSoftKeyboard() || event.touches.length !== 1 || startsOnSelectionLayer) {
       endGesture();
       return;
     }
@@ -173,7 +191,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
   }, { passive: true });
 
   termWrap.addEventListener('touchmove', (event) => {
-    if (activeTouchId === null || !isPhoneLayout()) return;
+    if (activeTouchId === null || !usesSoftKeyboard()) return;
     const touch = findTouch(event.touches, activeTouchId);
     if (!touch) return;
 
@@ -229,6 +247,7 @@ export function wireTouchScroll(termWrap: HTMLElement, term: Terminal, onStillHo
       endGesture();
       return;
     }
+    if (isTap && event.target instanceof Node && term.element?.contains(event.target) && completesDoubleTap(event.timeStamp)) onDoubleTap();
     if (!isScrolling || routesToApplication()) {
       endGesture();
       return;
