@@ -8,7 +8,7 @@ import { moreRow, phoneKey } from './show-view.ts';
 const ROWS = '.phone-screen[data-screen="more"] .more-rows';
 const ROW = '.more-row';
 const ROW_ID_PREFIX = 'more-row-';
-const EVERY_BUILT_IN_MENU_PANEL = ['prs', 'usage', 'radar', 'boards', 'trace', 'benchmarks', 'packs', 'settings'];
+const EVERY_BUILT_IN_MENU_PANEL = ['prs', 'usage', 'radar', 'display', 'boards', 'trace', 'benchmarks', 'packs', 'settings'];
 const MENU_TIMEOUT_MS = 10_000;
 const TAP_TIMEOUT_MS = 3000;
 const LANDSCAPE = { name: 'landscape-740', width: 740, height: 360 };
@@ -80,6 +80,43 @@ async function menuScreens(page: Page) {
   return page.locator(`${ROWS} ${ROW}`).evaluateAll((items, idPrefix) => items.map((item) => item.id.slice(idPrefix.length)), ROW_ID_PREFIX);
 }
 
+const phoneKeyIds = (page: Page) => page.locator('.phone-keys .cassette-key').evaluateAll((keys) => keys.map((key) => key.id.replace(/^phone-key-/, '')).join());
+
+async function tapPin(page: Page, view: string, expectedKeys: string) {
+  await openMenu(page);
+  await page.locator(`[id="more-pin-${view}"]`).tap();
+  await page.waitForFunction((expected) => [...document.querySelectorAll('.phone-keys .cassette-key')].map((key) => key.id.replace(/^phone-key-/, '')).join() === expected, expectedKeys, { timeout: MENU_TIMEOUT_MS })
+    .catch(async () => assert.equal(await phoneKeyIds(page), expectedKeys, `the keys after tapping the ${view} pin`));
+}
+
+async function pinnedViewGetsTheFreeKey(page: Page, captureDirectory: string, capturePrefix: string) {
+  assert.equal(await phoneKeyIds(page), 'board,terminal,display,more', 'Display has the free key until the operator picks another');
+  await tapPin(page, 'benchmarks', 'board,terminal,benchmarks,more');
+  await page.screenshot({ path: path.join(captureDirectory, `${capturePrefix}--more-menu-pinned.png`) });
+  await phoneKey(page, 'board').tap();
+  await phoneKey(page, 'benchmarks').tap();
+  await page.locator('section.phone-screen[data-screen="benchmarks"]').waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
+  assert.equal(await page.locator('.phone-keys .cassette-key[data-latched]').evaluateAll((keys) => keys.map((key) => key.id).join()), 'phone-key-benchmarks', 'the pinned view lights its own key');
+  await page.goBack();
+  await page.locator('section.phone-screen[data-screen="board"]').waitFor({ state: 'visible', timeout: MENU_TIMEOUT_MS });
+  const packView = 'pack:pin-probe/main';
+  const showPackPanel = (label: string) => page.evaluate(async ({ viewId, panelLabel, ingestUrl, seqUrl }) => {
+    const { ingestControlMessage } = (await import(ingestUrl)) as { ingestControlMessage: (message: unknown) => void };
+    const { currentSeq } = (await import(seqUrl)) as { currentSeq: () => number };
+    ingestControlMessage({
+      type: 'packs-status', seq: currentSeq() + 1, packs: [], sources: [], themes: [], launchers: [], providers: [], warnings: [],
+      panels: panelLabel === '' ? [] : [{ viewId, id: 'main', pack: 'pin-probe', label: panelLabel, entryUrl: 'about:blank#pin-probe', iconUrl: null, reads: [], acts: [], isAttentionRaised: false }],
+    });
+  }, { viewId: packView, panelLabel: label, ingestUrl: '/state/ingest.ts', seqUrl: '/state/seq.ts' });
+  await showPackPanel('Old name');
+  await tapPin(page, packView, `board,terminal,${packView},more`);
+  await showPackPanel('New name');
+  await phoneKey(page, packView).getByText('New name').waitFor({ timeout: MENU_TIMEOUT_MS });
+  await tapPin(page, packView, 'board,terminal,more');
+  await showPackPanel('');
+  await tapPin(page, 'display', 'board,terminal,display,more');
+}
+
 async function tapItemAndLand(page: Page, screen: string, place: string) {
   await openMenu(page);
   await moreRow(page, screen).tap({ timeout: TAP_TIMEOUT_MS }).catch((error: unknown) => {
@@ -94,7 +131,10 @@ async function tabThroughEveryItem(page: Page, place: string) {
   const screens = await menuScreens(page);
   await moreRow(page, screens[0]).focus();
   for (const screen of screens) {
-    if (screen !== screens[0]) await page.keyboard.press('Tab');
+    if (screen !== screens[0]) {
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+    }
     const focused = await page.evaluate(() => {
       const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const box = active?.getBoundingClientRect();
@@ -199,6 +239,7 @@ export async function verifyPhoneMoreMenuReach(page: Page, captureDirectory: str
     await tabThroughEveryItem(page, size.name);
   }
   await resizeShell(page, originalViewport);
+  await pinnedViewGetsTheFreeKey(page, captureDirectory, capturePrefix);
   await swipeBackReturnsToMore(page);
   await returnRestoresFocus(page);
   await tappedControlReturnsWithoutFocusRing(page);

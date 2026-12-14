@@ -6,13 +6,15 @@ import type { WorkflowRule } from '../../shared/contracts/workflows.ts';
 import { DEFAULT_SESSION_MEMORY_RESERVE_MB } from '../core/memory-admission-core.ts';
 import { DEFAULT_WORKTREE_DISK_RESERVE_GB } from '../core/disk-headroom-core.ts';
 import type { ProjectEntry, GlimmervoidConfig } from './config-types.ts';
-import { PACK_SCHEDULED_SESSIONS_DEFAULT, SKIP_PERMISSIONS_BY_DEFAULT, SPAWNED_SESSIONS_DEFAULT } from '../../shared/settings-ranges.ts';
+import { PACK_SCHEDULED_SESSIONS_DEFAULT, PHONE_VIEW_KEYS_DEFAULT, SKIP_PERMISSIONS_BY_DEFAULT, SPAWNED_SESSIONS_DEFAULT, VIEW_KEYS_DEFAULT } from '../../shared/settings-ranges.ts';
 
 const DEFAULT_CONFIG = {
   port: 3000,
   debugMode: false,
   linkPreviews: true,
   viewTabOrder: [] as string[],
+  viewKeys: [...VIEW_KEYS_DEFAULT],
+  phoneViewKeys: [...PHONE_VIEW_KEYS_DEFAULT],
   operatorTimezone: null as string | null,
   sessionOrder: [] as string[],
   hiddenAgents: [] as string[],

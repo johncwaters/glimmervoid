@@ -4,19 +4,19 @@ import { pickStrongestAttention } from '../attention-core.ts';
 import { CassetteKeys } from '../cassette-keys/CassetteKeys.tsx';
 import type { CassetteKey } from '../cassette-keys/CassetteKeys.tsx';
 import { viewAttentionState } from '../view-registry-core.ts';
+import type { PhoneKey } from './phone-panels-core.ts';
 import { mountIsland } from '../ui/island.ts';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
 
 type DotAttention = string | boolean;
 
-type PhoneShellPanel = { id: string; label: string; iconPath: string; iconUrl: string | null; isNavScreen: boolean };
-
 type PhoneShellView = {
   screenId: string | null;
   attentionById: Readonly<Record<string, DotAttention>>;
   unavailableIds: readonly string[];
+  chosenKeys: readonly PhoneKey[];
   isFocusDotShown: boolean;
-  panels: readonly PhoneShellPanel[];
+  panels: readonly PhoneKey[];
 };
 
 type PhoneNavButton = { id: string; label: string; iconPath: string; hasFocusDot: boolean };
@@ -42,8 +42,9 @@ type PhoneShellSlots = {
 function PhoneShell(props: PhoneShellProps & { slots: Partial<PhoneShellSlots> & Pick<PhoneShellSlots, 'mountById' | 'barSlotById'> }): JSX.Element {
   const view = () => props.state.read();
   const isUnavailable = (screenId: string) => view().unavailableIds.includes(screenId);
-  const navPanels = () => view().panels.filter((panel) => panel.isNavScreen && !isUnavailable(panel.id));
-  const morePanels = () => view().panels.filter((panel) => !panel.isNavScreen);
+  const isKeyed = (screenId: string) => view().chosenKeys.some((key) => key.id === screenId);
+  const navPanels = () => [...view().chosenKeys, ...view().panels.filter((panel) => panel.id === props.moreScreenId)];
+  const morePanels = () => view().panels.filter((panel) => panel.id !== props.moreScreenId && !isKeyed(panel.id));
   const latchedKeyId = () => {
     const screenId = view().screenId;
     if (screenId === null) return null;

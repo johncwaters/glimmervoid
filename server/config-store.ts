@@ -340,6 +340,8 @@ function createConfigStore({
       debugMode: config.debugMode ?? effectiveDefaults.debugMode,
       linkPreviews: config.linkPreviews ?? effectiveDefaults.linkPreviews,
       viewTabOrder: config.viewTabOrder ?? DEFAULT_CONFIG.viewTabOrder,
+      viewKeys: config.viewKeys ?? DEFAULT_CONFIG.viewKeys,
+      phoneViewKeys: config.phoneViewKeys ?? DEFAULT_CONFIG.phoneViewKeys,
       operatorTimezone: config.operatorTimezone ?? DEFAULT_CONFIG.operatorTimezone,
       sessionOrder: config.sessionOrder ?? DEFAULT_CONFIG.sessionOrder,
       hiddenAgents: config.hiddenAgents ?? DEFAULT_CONFIG.hiddenAgents,

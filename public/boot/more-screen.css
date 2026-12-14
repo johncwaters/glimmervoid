@@ -1,15 +1,15 @@
 .more-view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding-right: var(--scrollbar-lane); overflow-y: auto; background: var(--bg); }
 .more-view[hidden] { display: none; }
 .more-rows { display: flex; flex: 1 0 auto; flex-direction: column; }
+.more-row-line { display: flex; flex: 1 0 44px; max-height: 68px; border-bottom: 1px solid var(--border-dim); }
 .more-row {
   display: flex;
-  flex: 1 0 44px;
+  flex: 1 1 0;
   align-items: center;
   gap: 16px;
-  max-height: 68px;
+  min-width: 0;
   padding: 0 20px;
   border: 0;
-  border-bottom: 1px solid var(--border-dim);
   background: transparent;
   font: 400 var(--type-body)/1 var(--font-mono);
   color: var(--text);
@@ -18,7 +18,13 @@
 .more-row :is(.line-icon, .pack-tab-icon) { width: 20px; height: 20px; color: var(--text-dim); }
 .more-row[data-drop-target="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
 .more-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.more-row-pin { display: grid; flex: none; place-items: center; width: 56px; padding: 0; border: 0; background: transparent; color: var(--text-dim); cursor: pointer; }
+.more-row-pin .line-icon { width: 16px; height: 16px; }
+.more-row-pin[aria-pressed="true"] { color: var(--accent); }
+.more-row-pin[aria-pressed="true"] .line-icon path { fill: currentColor; }
+.more-row-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: hover) {
+  .more-row-pin:hover { background: color-mix(in oklab, var(--text) 6%, transparent); }
   .more-row:hover { background: color-mix(in oklab, var(--text) 6%, transparent); }
 }
 .more-row-lamp { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--accent); }

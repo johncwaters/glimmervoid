@@ -13,6 +13,8 @@ import {
   SPAWNED_SESSIONS_RANGE,
   USAGE_RETAIN_DAYS_RANGE,
   WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE,
+  VIEW_KEYS_DEFAULT,
+  PHONE_VIEW_KEYS_DEFAULT,
 } from '../settings-ranges.ts';
 import { FILE_ONLY, INVESTIGATIONS, SESSIONS, MINUTES, HOURS, DAYS, USERS, TUNING_KNOB, DIAGNOSTIC, PROCESS_SETTING, STRUCTURED_VALUE, BY_RULE } from './registry-fields.ts';
 import type { SettingsSetting } from './registry-fields.ts';
@@ -33,6 +35,18 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     description: 'Order of the dashboard views, set by dragging rows in More.',
     control: 'list', keywords: ['tabs', 'order', 'rearrange', 'reorder', 'views', 'more', 'menu'], defaultValue: [], takesEffect: 'now',
     fileOnlyReason: 'Set by dragging rows in More.', ...FILE_ONLY,
+  },
+  {
+    id: 'view-keys', path: 'viewKeys', title: 'View buttons', group: 'machine-sessions',
+    description: 'Views with a button between Focus and More on a computer, at most 2, longest pinned first.',
+    control: 'list', keywords: ['buttons', 'keys', 'pin', 'views', 'more', 'menu', 'packs'], defaultValue: VIEW_KEYS_DEFAULT, takesEffect: 'now',
+    fileOnlyReason: 'Set by the pins in More.', ...FILE_ONLY,
+  },
+  {
+    id: 'phone-view-keys', path: 'phoneViewKeys', title: 'Phone view button', group: 'machine-sessions',
+    description: 'View with a button between Session and More on a phone, at most 1.',
+    control: 'list', keywords: ['buttons', 'keys', 'pin', 'views', 'more', 'menu', 'packs', 'phone'], defaultValue: PHONE_VIEW_KEYS_DEFAULT, takesEffect: 'now',
+    fileOnlyReason: 'Set by the pins in More on the phone.', ...FILE_ONLY,
   },
   {
     id: 'session-review-model', path: 'sessionReview.model', title: 'Reviewer model', group: 'machine-session-review',

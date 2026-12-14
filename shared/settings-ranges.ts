@@ -41,6 +41,11 @@ export const USAGE_BUDGET_RANGE = POSITIVE_NUMBER_RANGE;
 
 export const WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE = Object.freeze({ min: 1, max: 5 });
 
+export const VIEW_KEYS_MAX = 2;
+export const PHONE_VIEW_KEYS_MAX = 1;
+export const VIEW_KEYS_DEFAULT: readonly string[] = Object.freeze(['prs', 'usage']);
+export const PHONE_VIEW_KEYS_DEFAULT: readonly string[] = Object.freeze(['display']);
+
 export const SETTINGS_RANGES = Object.freeze({
   PORT_RANGE,
   POSTHOG_MAX_CONCURRENT_RANGE,

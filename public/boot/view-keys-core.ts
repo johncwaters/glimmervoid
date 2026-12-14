@@ -2,10 +2,11 @@ import type { CassetteKey } from '../cassette-keys/CassetteKeys.tsx';
 import { pickStrongestAttention } from '../attention-core.ts';
 import type { ViewAttention, ViewPlacement } from '../view-registry-core.ts';
 import { viewAttentionState } from '../view-registry-core.ts';
+import { PHONE_VIEW_KEYS_MAX, VIEW_KEYS_MAX } from '#shared/settings-ranges.ts';
 
 export const MORE_VIEW = 'more';
 
-export interface ViewEntry {
+interface ViewEntry {
   readonly view: string;
   readonly label: string;
   readonly iconPath: string;
@@ -15,11 +16,17 @@ export interface ViewEntry {
   readonly placement: ViewPlacement;
 }
 
+type KeyLayout = 'desktop' | 'phone';
+export type ChosenKeys = Readonly<Record<KeyLayout, readonly string[]>>;
+
+const CHOSEN_KEYS_MAX: Readonly<Record<KeyLayout, number>> = { desktop: VIEW_KEYS_MAX, phone: PHONE_VIEW_KEYS_MAX };
+
 export interface ViewListState {
   readonly entries: readonly ViewEntry[];
   readonly activeView: string;
   readonly dropTargetView: string | null;
   readonly isPhone: boolean;
+  readonly chosenKeys: ChosenKeys;
 }
 
 export function withEntryChange(state: ViewListState, view: string, change: Partial<Omit<ViewEntry, 'view'>>): ViewListState {
@@ -31,25 +38,45 @@ export function withEntryOrder(state: ViewListState, orderedViews: readonly stri
   return { ...state, entries: orderedViews.flatMap((view) => entryByView.get(view) ?? []) };
 }
 
-function desktopMoreRowsOf(state: ViewListState): ViewEntry[] {
-  return state.entries.filter((entry) => entry.isAvailable && entry.placement.desktop === 'more');
+function choosableRowsOf(state: ViewListState, layout: KeyLayout): ViewEntry[] {
+  return state.entries.filter((entry) => entry.isAvailable && entry.placement[layout] === 'more');
 }
 
-export function moreRowsOf(state: ViewListState): ViewEntry[] {
-  if (!state.isPhone) return desktopMoreRowsOf(state);
-  return state.entries.filter((entry) => entry.isAvailable && entry.placement.phone === 'more');
+function chosenViewsOf(state: ViewListState, layout: KeyLayout): readonly string[] {
+  return state.chosenKeys[layout].slice(-CHOSEN_KEYS_MAX[layout]);
+}
+
+export function keyedViewsOf(state: ViewListState, layout: KeyLayout): ViewEntry[] {
+  const chosenViews = chosenViewsOf(state, layout);
+  return choosableRowsOf(state, layout).filter((entry) => chosenViews.includes(entry.view));
+}
+
+export function moreRowsOf(state: ViewListState): (ViewEntry & { readonly isPinned: boolean })[] {
+  const layout = state.isPhone ? 'phone' : 'desktop';
+  const chosenViews = chosenViewsOf(state, layout);
+  return choosableRowsOf(state, layout).map((entry) => ({ ...entry, isPinned: chosenViews.includes(entry.view) }));
+}
+
+export function withPinToggled(state: ViewListState, view: string): ChosenKeys {
+  const layout = state.isPhone ? 'phone' : 'desktop';
+  const chosenViews = chosenViewsOf(state, layout);
+  if (chosenViews.includes(view)) return { ...state.chosenKeys, [layout]: chosenViews.filter((chosenView) => chosenView !== view) };
+  const shownViews = new Set(keyedViewsOf(state, layout).map((entry) => entry.view));
+  const longestPinnedFirst = [...chosenViews.filter((chosenView) => !shownViews.has(chosenView)), ...chosenViews.filter((chosenView) => shownViews.has(chosenView)), view];
+  return { ...state.chosenKeys, [layout]: longestPinnedFirst.slice(-CHOSEN_KEYS_MAX[layout]) };
 }
 
 export function desktopKeysOf(state: ViewListState): CassetteKey[] {
-  const keyed = state.entries.filter((entry) => entry.isAvailable && entry.placement.desktop === 'key');
-  const moreLast = [...keyed.filter((entry) => entry.view !== MORE_VIEW), ...keyed.filter((entry) => entry.view === MORE_VIEW)];
-  return moreLast.map(({ view, label, iconPath, iconUrl, attention }) => {
-    const shownAttention = view === MORE_VIEW ? pickStrongestAttention(desktopMoreRowsOf(state).map((row) => row.attention)) : attention;
+  const keyedEntries = keyedViewsOf(state, 'desktop');
+  const unkeyedRows = choosableRowsOf(state, 'desktop').filter((row) => !keyedEntries.includes(row));
+  const fixedEntries = state.entries.filter((entry) => entry.placement.desktop === 'key');
+  const keys = [...fixedEntries.filter((entry) => entry.view !== MORE_VIEW), ...keyedEntries, ...fixedEntries.filter((entry) => entry.view === MORE_VIEW)];
+  return keys.map(({ view, label, iconPath, iconUrl, attention }) => {
+    const shownAttention = view === MORE_VIEW ? pickStrongestAttention(unkeyedRows.map((row) => row.attention)) : attention;
     return { id: view, label, iconPath, iconUrl, attention: viewAttentionState(shownAttention) };
   });
 }
 
 export function latchedKeyOf(state: ViewListState): string {
-  const shownEntry = state.entries.find((entry) => entry.view === state.activeView);
-  return shownEntry?.placement.desktop === 'key' ? shownEntry.view : MORE_VIEW;
+  return desktopKeysOf(state).find((key) => key.id === state.activeView)?.id ?? MORE_VIEW;
 }

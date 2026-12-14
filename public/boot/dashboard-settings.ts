@@ -1,4 +1,5 @@
 import { systemTimezone } from '#shared/clock.ts';
+import { PHONE_VIEW_KEYS_DEFAULT, VIEW_KEYS_DEFAULT } from '#shared/settings-ranges.ts';
 import type { BrowserConfig } from '#shared/contracts/browser-config.ts';
 import type { FeatureSurfaceSettings } from '../feature-surfaces-core.ts';
 import { refreshFirstRunChecklist } from '../onboarding/first-run-loader.ts';
@@ -13,9 +14,9 @@ import {
 import { applyPhoneArrowPad } from '../theme.ts';
 import { isPhoneArrowPad } from '../ui-prefs.ts';
 import { syncTelemetryBanner } from './banners.ts';
-import { applySurfaceSettings, applyTabOrder } from './view-tabs.ts';
+import { applyChosenKeys, applySurfaceSettings, applyTabOrder } from './view-tabs.ts';
 
-type DashboardSettings = FeatureSurfaceSettings & Pick<BrowserConfig, 'viewTabOrder' | 'operatorTimezone'>;
+type DashboardSettings = FeatureSurfaceSettings & Pick<BrowserConfig, 'viewTabOrder' | 'viewKeys' | 'phoneViewKeys' | 'operatorTimezone'>;
 
 let isSettingsCollectionWired = false;
 
@@ -25,6 +26,7 @@ function applyDashboardSettingsEffects(settings: DashboardSettings) {
   applySurfaceSettings(settings);
   syncTelemetryBanner(settings);
   applyTabOrder(settings.viewTabOrder);
+  applyChosenKeys({ desktop: settings.viewKeys ?? VIEW_KEYS_DEFAULT, phone: settings.phoneViewKeys ?? PHONE_VIEW_KEYS_DEFAULT });
 }
 
 function wireSettingsCollection() {

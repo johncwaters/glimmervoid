@@ -13,7 +13,7 @@ import { canStepBackInSessionPage, closeSessionPage, isSessionPageOpen, onSessio
 import { FOCUS_ICON_PATH, TERMINAL_ICON_PATH } from '../svg-dom.ts';
 import { uiState } from '../ui-state-core.ts';
 import { createBoardScreen } from './board-screen.ts';
-import type { PhonePanel } from './phone-panels-core.ts';
+import type { PhoneKey, PhonePanel } from './phone-panels-core.ts';
 import { createTerminalScreen } from './terminal-screen.ts';
 import { mountPhoneShellView } from './PhoneShell.tsx';
 import type { PhoneShellScreen, PhoneShellView } from './PhoneShell.tsx';
@@ -54,6 +54,7 @@ const shellView = createSyncedSignal<PhoneShellView>({
   screenId: null,
   attentionById: {},
   unavailableIds: [],
+  chosenKeys: [],
   isFocusDotShown: false,
   panels: [],
 });
@@ -195,7 +196,7 @@ function rootScreenOf(screenId: string) {
 }
 
 function isOpenedFromMore(screenId: string) {
-  return panels.some((panel) => panel.id === screenId && !panel.isNavScreen);
+  return screenId !== MORE && panels.some((panel) => panel.id === screenId) && !shellView.peek().chosenKeys.some((key) => key.id === screenId);
 }
 
 function historyScreenAt(screenId: string, depth: number) {
@@ -332,6 +333,11 @@ function showScreen(screenId: string) {
 export function orderPhonePanels(orderedViewIds: readonly string[]) {
   panels.sort((first, second) => orderedViewIds.indexOf(first.id) - orderedViewIds.indexOf(second.id));
   shellView.update((view) => ({ ...view, panels: [...panels] }));
+}
+
+export function setPhoneKeys(chosenKeys: readonly PhoneKey[]) {
+  shellView.update((view) => ({ ...view, chosenKeys }));
+  syncPhoneHistory();
 }
 
 export function addPhonePanel(panel: PhonePanel<AdoptableElement>) {

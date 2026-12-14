@@ -57,6 +57,50 @@ async function moreRowViews(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll('.more-row')].map((row) => row.id.replace(/^more-row-/, '')));
 }
 
+const viewPin = (page: Page, view: string) => page.locator(`[id="more-pin-${view}"]`);
+
+async function pressPin(page: Page, view: string, expectedKeys: string[], message: string): Promise<void> {
+  await viewPin(page, view).click();
+  await page.waitForFunction((expected) => [...document.querySelectorAll('#view-keys-host .cassette-key')].map((key) => key.id.replace(/^view-key-/, '')).join() === expected, expectedKeys.join(), { timeout: KEY_TIMEOUT_MS })
+    .catch(async () => assert.deepEqual((await readKeys(page)).keys, expectedKeys, message));
+}
+
+async function verifyPins(page: Page, shotPrefix: string): Promise<void> {
+  const packView = 'pack:pin-probe/main';
+  const showPackPanel = () => page.evaluate(async ({ viewId, ingestUrl, seqUrl }) => {
+    const { currentSeq } = (await import(seqUrl)) as { currentSeq: () => number };
+    const { ingestControlMessage } = (await import(ingestUrl)) as { ingestControlMessage: (message: unknown) => void };
+    ingestControlMessage({
+      type: 'packs-status', seq: currentSeq() + 1, packs: [], sources: [], themes: [], launchers: [], providers: [], warnings: [],
+      panels: [{ viewId, id: 'main', pack: 'pin-probe', label: 'A pack with a long name', entryUrl: 'about:blank#pin-probe', iconUrl: null, reads: [], acts: [], isAttentionRaised: false }],
+    });
+  }, { viewId: packView, ingestUrl: '/state/ingest.ts', seqUrl: '/state/seq.ts' });
+  await showPackPanel();
+  await viewKey(page, 'more').click();
+  assert.equal(await viewPin(page, 'focus').count() + await viewPin(page, 'more').count(), 0, 'Focus and More have no pin');
+  await pressPin(page, packView, ['focus', packView, 'more'], 'a pack panel takes a free key while the views chosen before are off');
+  await viewKey(page, packView).click();
+  await expectShown(page, packView, packView, 'pressing the pack key');
+  await viewKey(page, 'more').click();
+  await pressPin(page, 'benchmarks', ['focus', 'benchmarks', packView, 'more'], 'a second pin fills the last key');
+  await page.screenshot({ path: `${shotPrefix}-6-pinned-pack.png` });
+  await pressPin(page, packView, ['focus', 'benchmarks', 'more'], 'pressing a lit pin takes the key away');
+  await pressPin(page, packView, ['focus', 'benchmarks', packView, 'more'], 'the pack is pinned again, after Arena');
+  await pressPin(page, 'settings', ['focus', 'settings', packView, 'more'], 'a third pin replaces the one pinned longest ago');
+  await page.reload();
+  await viewKey(page, 'settings').waitFor({ timeout: KEY_TIMEOUT_MS });
+  assert.deepEqual((await readKeys(page)).keys, ['focus', 'settings', 'more'], 'the choice survives a reload, and a pack that is off has no key');
+  await showPackPanel();
+  await viewKey(page, packView).waitFor({ timeout: KEY_TIMEOUT_MS });
+  await viewKey(page, 'more').click();
+  await pressPin(page, 'settings', ['focus', packView, 'more'], 'pressing a lit pin takes the key away');
+  await pressPin(page, packView, ['focus', 'more'], 'Focus and More stay with nothing pinned');
+  await page.evaluate(async (actionUrl) => {
+    const { default: updateSettings } = (await import(actionUrl)) as { default: (input: { settings: Record<string, unknown> }) => Promise<unknown> };
+    await updateSettings({ settings: { viewKeys: ['prs', 'usage'] } });
+  }, '/state/actions/update-settings.ts');
+}
+
 async function verifyTouchTap(page: Page): Promise<void> {
   await showView(page, 'settings');
   const box = await viewKey(page, 'focus').boundingBox();
@@ -133,12 +177,12 @@ export async function verifyViewKeys({ page, shotPrefix }: ViewKeysOptions): Pro
     await verifyRailStays(page, 'more');
     const rowViews = await moreRowViews(page);
     assert.ok(rowViews.includes('settings') && rowViews.includes('packs'), `More lists the other views (${rowViews.join(', ')})`);
-    assert.equal(rowViews.some((view) => keys.includes(view) || view === 'boards' || view === 'prs'), false, 'More repeats no key and shows no view that is off or phone only');
+    assert.equal(rowViews.some((view) => ['focus', 'more', 'boards', 'prs'].includes(view)), false, 'More shows no fixed key and no view that is off or phone only');
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${shotPrefix}-3-more.png` });
     for (const view of rowViews) {
       await page.locator(`[id="more-row-${view}"]`).click();
-      await expectShown(page, view, 'more', `opening ${view} from More`);
+      await expectShown(page, view, keys.includes(view) ? view : 'more', `opening ${view} from More`);
       await viewKey(page, 'more').click();
       await expectShown(page, 'more', 'more', `pressing More inside ${view}`);
     }
@@ -164,7 +208,8 @@ export async function verifyViewKeys({ page, shotPrefix }: ViewKeysOptions): Pro
     await expectShown(page, 'usage', 'usage', 'Enter on Usage');
     await verifyTouchTap(page);
     await verifyThemes(page);
-    return { ok: true, detail: `one key pushed in, rail in every view, More opens ${rowViews.join(', ')}, session press and next attention from Settings, keyboard, touch, every theme` };
+    await verifyPins(page, shotPrefix);
+    return { ok: true, detail: `one key pushed in, rail in every view, More opens ${rowViews.join(', ')}, session press and next attention from Settings, keyboard, touch, every theme, pins` };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

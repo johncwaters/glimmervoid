@@ -1,6 +1,6 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
-import type { PhonePanel } from './phone-panels-core.ts';
+import type { PhoneKey, PhonePanel } from './phone-panels-core.ts';
 
 type PhoneShellModule = typeof import('./phone-shell.ts');
 type PhoneShellHooks = NonNullable<Parameters<PhoneShellModule['mountPhoneShell']>[0]>;
@@ -12,6 +12,7 @@ let mountHooks: PhoneShellHooks = {};
 let wantedActivation: { options: PhoneActivation } | null = null;
 let pendingNavigation: ((shell: PhoneShellModule) => void) | null = null;
 let latestPanelOrder: readonly string[] | null = null;
+let latestPhoneKeys: readonly PhoneKey[] = [];
 const availabilityByScreenId = new Map<string, boolean>();
 const attentionByScreenId = new Map<string, string | boolean | null>();
 
@@ -20,6 +21,7 @@ function loadPhoneShell(): Promise<PhoneShellModule | null> {
     (shell) => {
       shell.mountPhoneShell(mountHooks);
       if (latestPanelOrder) shell.orderPhonePanels(latestPanelOrder);
+      shell.setPhoneKeys(latestPhoneKeys);
       for (const [screenId, isAvailable] of availabilityByScreenId) shell.setPhoneScreenAvailable(screenId, isAvailable);
       for (const [screenId, attention] of attentionByScreenId) shell.setPhoneScreenAttention(screenId, attention);
       loadedShell = shell;
@@ -79,6 +81,11 @@ export function getVisiblePhoneSessionId(): string | null {
 export function orderPhonePanels(orderedViewIds: readonly string[]): void {
   latestPanelOrder = orderedViewIds;
   loadedShell?.orderPhonePanels(orderedViewIds);
+}
+
+export function setPhoneKeys(phoneKeys: readonly PhoneKey[]): void {
+  latestPhoneKeys = phoneKeys;
+  loadedShell?.setPhoneKeys(phoneKeys);
 }
 
 export function addPhonePanel(panel: PhonePanel<HTMLElement>): void {

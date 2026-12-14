@@ -204,6 +204,11 @@ function isSandboxHostEntry(entry: string): boolean {
   const topLabel = labels[labels.length - 1] ?? '';
   return !NUMERIC_LABEL.test(topLabel) && topLabel !== LOOPBACK_TOP_LABEL;
 }
+const viewIdList = (field: string) => z.array(
+  z.string({ error: `${field} must be an array of view ids` }),
+  { error: `${field} must be an array of view ids` },
+).optional();
+
 const sandboxHostList = (field: string) => z.array(
   z.string({ error: `${field} must be an array of host names` }).trim()
     .refine(isSandboxHostEntry, { message: `${field} entries must be host names such as example.com, *.example.com or example.com:8443; IP addresses and localhost are refused` }),
@@ -240,7 +245,9 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   }),
   debugMode: optionalBoolean('debugMode'),
   linkPreviews: optionalBoolean('linkPreviews'),
-  viewTabOrder: z.array(z.string({ error: 'viewTabOrder must be an array of view ids' }), { error: 'viewTabOrder must be an array of view ids' }).optional(),
+  viewTabOrder: viewIdList('viewTabOrder'),
+  viewKeys: viewIdList('viewKeys'),
+  phoneViewKeys: viewIdList('phoneViewKeys'),
   operatorTimezone: z.string({ error: 'operatorTimezone must be a timezone name' }).refine(isKnownTimezone, { error: 'operatorTimezone must be a known timezone name, such as Europe/Berlin' }).nullable().optional(),
   sessionOrder: z.array(z.string({ error: 'sessionOrder must be an array of session ids' }), { error: 'sessionOrder must be an array of session ids' }).optional(),
   hiddenAgents: z.array(z.string({ error: 'hiddenAgents must be an array of agent ids' }), { error: 'hiddenAgents must be an array of agent ids' }).optional(),

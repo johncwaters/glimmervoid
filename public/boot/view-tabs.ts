@@ -4,12 +4,12 @@ import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { CassetteKeys } from '../cassette-keys/CassetteKeys.tsx';
 import { MoreScreen } from './MoreScreen.tsx';
-import { MORE_VIEW, desktopKeysOf, latchedKeyOf, moreRowsOf, withEntryChange, withEntryOrder } from './view-keys-core.ts';
-import type { ViewListState } from './view-keys-core.ts';
+import { MORE_VIEW, desktopKeysOf, keyedViewsOf, latchedKeyOf, moreRowsOf, withEntryChange, withEntryOrder, withPinToggled } from './view-keys-core.ts';
+import type { ChosenKeys, ViewListState } from './view-keys-core.ts';
 import type { FeatureSurfaceSettings } from '../feature-surfaces-core.ts';
 import { centerSessionQuietly, openChangesInFocus, openRequestedBoardInFocus, refreshFocusRoster } from '../focus-view/focus-view.ts';
 import { phonePanelsFromDesktopViews } from '../phone/phone-panels-core.ts';
-import { addPhonePanel, getVisiblePhoneSessionId, isPhoneShellActive, orderPhonePanels, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
+import { addPhonePanel, getVisiblePhoneSessionId, isPhoneShellActive, orderPhonePanels, setPhoneKeys, setPhoneScreenAttention, setPhoneScreenAvailable, showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { isPhoneLayout, onLayoutChange } from '../form-factor.ts';
 import { wrapIndex } from '../roving-keys-core.ts';
 import { activateSettingsSection, setFeatureTabViews } from '../settings/settings-panel-bridge.ts';
@@ -26,6 +26,7 @@ import type { PackPanelView } from '../packs/pack-views.ts';
 import type { DashboardView } from './view-registry.ts';
 import { moveViewId, orderViewIds, refreshViewOnReason, refreshVisibleViews, viewAvailabilityFromSettings } from '../view-registry-core.ts';
 import type { ViewAttention, ViewRefreshReason } from '../view-registry-core.ts';
+import { PHONE_VIEW_KEYS_DEFAULT, VIEW_KEYS_DEFAULT } from '#shared/settings-ranges.ts';
 import { confirmServerRestart } from '../server-power.ts';
 import { activatePacksHash, activateSessionHash } from './hash-routes.ts';
 
@@ -60,7 +61,7 @@ function clearSettingsHash() {
   history.replaceState(history.state, '', `${location.pathname}${location.search}`);
 }
 
-const viewList = createSyncedSignal<ViewListState>({ entries: [], activeView: 'focus', dropTargetView: null, isPhone: false });
+const viewList = createSyncedSignal<ViewListState>({ entries: [], activeView: 'focus', dropTargetView: null, isPhone: false, chosenKeys: { desktop: VIEW_KEYS_DEFAULT, phone: PHONE_VIEW_KEYS_DEFAULT } });
 const latestAttentionByView = new Map<string, ViewAttention>();
 
 function setViewAttention(view: string, attention: ViewAttention) {
@@ -74,6 +75,7 @@ function mountMoreScreen(panel: HTMLElement) {
     get rows() { return moreRowsOf(viewList.read()); },
     get dropTargetView() { return viewList.read().dropTargetView; },
     onOpen: openView,
+    onTogglePin: togglePin,
     onDragStart: startRowDrag,
     onDragOver: dragRowOver,
     onDragLeave: () => setDropTargetView(null),
@@ -264,6 +266,7 @@ function setSurfaceAvailable(viewTab: DashboardView, isAvailable: boolean) {
   viewTab.tab.hidden = !isAvailable;
   viewList.update((state) => withEntryChange(state, view, { isAvailable }));
   setPhoneScreenAvailable(view, isAvailable);
+  syncPhoneKeys();
   viewTab.onAvailabilityChange?.(isAvailable);
   if (isPhoneShellActive()) return;
   if (!isAvailable && getActiveView() === view) activateView('focus');
@@ -286,6 +289,7 @@ function applyTabOrder(savedViewOrder: readonly string[] | undefined) {
   VIEW_TABS.sort((first, second) => orderedViewIds.indexOf(first.view) - orderedViewIds.indexOf(second.view));
   viewList.update((state) => withEntryOrder(state, VIEW_TABS.map((viewTab) => viewTab.view)));
   orderPhonePanels(orderedViewIds);
+  syncPhoneKeys();
 }
 
 function availableViewTabs() {
@@ -296,6 +300,20 @@ function stepView(fromView: string, direction: number) {
   const availableTabs = availableViewTabs();
   const fromIndex = availableTabs.findIndex((viewTab) => viewTab.view === fromView);
   activateView(availableTabs[wrapIndex(fromIndex, direction, availableTabs.length)].view);
+}
+
+function syncPhoneKeys() {
+  setPhoneKeys(keyedViewsOf(viewList.peek(), 'phone').map(({ view, label, iconPath, iconUrl }) => ({ id: view, label, iconPath, iconUrl })));
+}
+
+function applyChosenKeys(chosenKeys: ChosenKeys) {
+  viewList.update((state) => ({ ...state, chosenKeys }));
+  syncPhoneKeys();
+}
+
+function togglePin(view: string) {
+  const { desktop, phone } = withPinToggled(viewList.peek(), view);
+  void updateSettingsAction({ settings: viewList.peek().isPhone ? { phoneViewKeys: [...phone] } : { viewKeys: [...desktop] } });
 }
 
 let draggedViewId: string | null = null;
@@ -361,7 +379,7 @@ function syncPackViews(panels: readonly PackPanelView[]) {
     const viewTab = findViewTab(panel.viewId) ?? addPackView(panel);
     const shownPanel = shownPackPanelByViewId.get(panel.viewId);
     if (shownPanel && (shownPanel.label !== panel.label || shownPanel.iconUrl !== panel.iconUrl)) viewList.update((state) => withEntryChange(state, viewTab.view, { label: panel.label, iconUrl: panel.iconUrl ?? null }));
-    shownPackPanelByViewId.set(panel.viewId, panel);
+    shownPackPanelByViewId.set(panel.viewId, { ...panel });
     showPackPanel(panel);
     setViewAttention(panel.viewId, panel.isAttentionRaised);
     if (panel.isAttentionRaised && !shownPanel?.isAttentionRaised && isViewOnScreen(panel.viewId)) tellPackEngineTabSeen(panel.viewId);
@@ -433,6 +451,7 @@ export {
   VIEW_TABS,
   acknowledgeViewAttention,
   activateView,
+  applyChosenKeys,
   applySurfaceSettings,
   applyTabOrder,
   centerSessionInFocus,

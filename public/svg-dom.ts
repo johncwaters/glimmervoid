@@ -19,6 +19,7 @@ export const CLOSE_ICON_PATH = 'M4 4L12 12M12 4L4 12';
 export const CHECK_ICON_PATH = 'M3 8.5L6.5 12L13 4';
 export const UNDO_ICON_PATH = 'M5.5 3.5l-3 3l3 3 M2.5 6.5h7a3.5 3.5 0 0 1 0 7H7';
 export const REDO_ICON_PATH = 'M10.5 3.5l3 3l-3 3 M13.5 6.5h-7a3.5 3.5 0 0 0 0 7H9';
+export const PIN_ICON_PATH = 'M5.5 2.5h5 M6.5 2.5v4l-2.5 3h8l-2.5-3v-4 M8 9.5v4.5';
 export const PLUS_ICON_PATH = 'M8 3v10M3 8h10';
 export const SWITCH_ICON_PATH = 'M3 5.5h9.5M10 3l2.5 2.5L10 8 M13 10.5H3.5M6 8l-2.5 2.5L6 13';
 export const BACK_ICON_PATH = 'M10 3L5 8L10 13';
