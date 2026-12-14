@@ -11,7 +11,8 @@ import { onSessionTick, sessionElapsedText } from '../session-card/session-tick.
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';
 import { createSessionPageButtons } from '../page-registry.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { resetClockText } from '../usage-limit-text.ts';
+import { clock } from '#shared/clock.ts';
+import { resetClockText } from '../usage-limit-text-core.ts';
 import { createTerminalKeyBar } from './terminal-key-bar.ts';
 import { mountTerminalScreen } from './TerminalScreen.tsx';
 import type { TerminalChromeState } from './TerminalScreen.tsx';
@@ -59,7 +60,7 @@ export function createTerminalScreen({ onBack }: { onBack?: () => void }) {
     }
     const state = ui.currentState || STATES.DORMANT;
     chrome.update({
-      shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs) : null },
+      shownSession: { state, awaitingBackgroundTasks: ui.awaitingBackgroundTasks === true, pendingPromptKind: ui.pendingPromptKind ?? null, agentId: ui.agent ?? null, elapsedText: sessionElapsedText(ui), limitResetText: ui.usageLimit ? resetClockText(ui.usageLimit.resetsAtMs, clock.nowMs()) : null },
     });
     const sessionName = ui.card?.dataset.session || shownId;
     nameField.show(sessionName ?? '');

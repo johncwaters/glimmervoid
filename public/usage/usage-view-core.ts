@@ -1,6 +1,7 @@
 import { clock } from '#shared/clock.ts';
 import { numberOr, textOr } from '#shared/coerce.ts';
 import { elapsedText } from '#shared/display-text.ts';
+import { WEEKDAY_NAMES, resetClockText } from '../usage-limit-text-core.ts';
 import type { UsageBreakdownRow, UsageCoverageRow, UsageDailyVendorRow, UsageRangeRollup } from '#shared/contracts/usage-report.ts';
 import {
   NO_VALUE,
@@ -24,8 +25,6 @@ const PLAN_LIMIT_STALE_MS = HOUR_MS;
 const PROJECTION_MIN_ELAPSED_PCT = 10;
 const PACE_WARN_PCT = 80;
 const PACE_FAIL_PCT = 100;
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const VENDOR_LABELS: Readonly<Record<string, string>> = Object.freeze({
   claude: 'Claude Code',
@@ -260,17 +259,6 @@ function limitCards(
   return cards
     .sort((left, right) => right.pressure - left.pressure || left.card.vendorLabel.localeCompare(right.card.vendorLabel))
     .map((ranked) => ranked.card);
-}
-
-export function resetClockText(resetsAtMs: number | null, now: number): string {
-  if (resetsAtMs === null || !Number.isFinite(resetsAtMs) || resetsAtMs <= 0 || Math.abs(resetsAtMs) > 8.64e15) return '';
-  const hourMinuteText = clock.format(resetsAtMs, 'hour-minute');
-  if (clock.dayKeyOf(resetsAtMs) === clock.dayKeyOf(now)) return hourMinuteText;
-  const resetParts = clock.partsOf(resetsAtMs);
-  if (resetsAtMs - now < 7 * DAY_MS && resetParts.weekday !== clock.partsOf(now).weekday) {
-    return `${WEEKDAY_NAMES[resetParts.weekday]} ${hourMinuteText}`;
-  }
-  return `${MONTH_NAMES[resetParts.month - 1]} ${resetParts.day} ${hourMinuteText}`;
 }
 
 function projectionLineText(window: LimitWindowView, now: number): string {

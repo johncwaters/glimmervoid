@@ -26,7 +26,8 @@ import { Button } from './ui/Button.tsx';
 import { Pressable } from './ui/Pressable.tsx';
 import { trapTabWithin } from './ui/modal-state.ts';
 import { createSyncedSignal } from './ui/store-signal.ts';
-import { resetClockText } from './usage-limit-text.ts';
+import { clock } from '#shared/clock.ts';
+import { resetClockText } from './usage-limit-text-core.ts';
 
 interface SessionRowSplitMember {
   id: string;
@@ -119,7 +120,7 @@ function sessionFactsOf(source: SessionRowSource): SessionRowFacts {
     isShell: ui.agent === SHELL_AGENT_ID,
     state,
     chip: stateChip(state, ui.awaitingBackgroundTasks),
-    promptLabel: promptStatusLabel(ui.pendingPromptKind, usageLimit === null ? null : () => resetClockText(usageLimit.resetsAtMs)),
+    promptLabel: promptStatusLabel(ui.pendingPromptKind, usageLimit === null ? null : () => resetClockText(usageLimit.resetsAtMs, clock.nowMs())),
     pendingPromptKind: ui.pendingPromptKind,
     ownershipText: ownershipTextOf(ui),
     attentionPosition,
