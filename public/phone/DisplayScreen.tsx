@@ -1,7 +1,8 @@
 import type { JSX } from '@solidjs/web';
-import { Show } from 'solid-js';
+import { Show, onCleanup } from 'solid-js';
 import { mountDisplayPane } from '../focus-view/DisplayPane.tsx';
 import { paneItemOf } from '../focus-view/display-pane-core.ts';
+import { createQuietVoidBackdrop } from '../onboarding/QuietVoidBackdrop.tsx';
 import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
 import sessionDisplayCloseAction from '../state/actions/session-display-close.ts';
 import { sessionDocsOf } from '../state/collections/session-docs.ts';
@@ -38,21 +39,16 @@ function closeShownDisplay(): void {
   if (shownItem) void sessionDisplayCloseAction({ sessionId, shownAt: shownItem.at });
 }
 
-function EmptyDisplayOutline(): JSX.Element {
-  return (
-    <svg class="phone-display-outline" viewBox="0 0 200 136" aria-hidden="true">
-      <path class="phone-display-outline-frame" d="M1 17V1H17M183 1H199V17M199 119V135H183M17 135H1V119" />
-      <path class="phone-display-outline-title" d="M24 28H84" />
-      <path d="M24 49H64V65H24ZM24 91H64V107H24ZM44 65V91M40 86L44 91L48 86" />
-      <path class="phone-display-outline-bars" d="M96 107V83M116 107V67M136 107V75M156 107V49M176 107V59" />
-    </svg>
-  );
+function StarrySky(): JSX.Element {
+  const backdrop = createQuietVoidBackdrop();
+  onCleanup(backdrop.stop);
+  return backdrop.element;
 }
 
 function NoDisplay(props: { hasSession: boolean }): JSX.Element {
   return (
     <>
-      <EmptyDisplayOutline />
+      <StarrySky />
       <Show
         when={props.hasSession}
         fallback={<EmptyState variant="centered" text="No session selected" actions={<Button variant="secondary" label="Open Focus" action="open-focus" onClick={() => showPhoneScreen('board')} />} />}
@@ -76,7 +72,9 @@ function DisplayScreen(props: { slots: Partial<DisplayScreenSlots> }): JSX.Eleme
       </div>
       <div ref={(body) => { props.slots.body = body; }} class="pane-body phone-display-body" hidden={isNothingShown()} />
       <div class="phone-display-empty" hidden={!isNothingShown()}>
-        <NoDisplay hasSession={shownSession.read() !== null} />
+        <Show when={isNothingShown()}>
+          <NoDisplay hasSession={shownSession.read() !== null} />
+        </Show>
       </div>
     </>
   );

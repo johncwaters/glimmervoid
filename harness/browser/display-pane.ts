@@ -614,6 +614,8 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await phoneView.waitFor({ timeout: PANE_TIMEOUT_MS });
   await page.locator(`${PHONE_DISPLAY} [data-action="close-session-display"]`).click();
   await phoneView.waitFor({ state: 'detached', timeout: PANE_TIMEOUT_MS });
+  await page.locator(`${PHONE_DISPLAY} .quiet-void[data-painted]`).waitFor({ timeout: PANE_TIMEOUT_MS });
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
   await page.screenshot({ path: `${shotPrefix}--empty.png` });
   await page.locator(`${PHONE_DISPLAY} [data-action="open-session"]`).click();
   await sendPhoneCommand('display-link');
