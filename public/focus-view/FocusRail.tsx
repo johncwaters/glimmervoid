@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { RailItem, FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { UNSPLIT_SLOT_ITEM } from './focus-rail-core.ts';
 import { AddSessionRow } from './AddSessionRow.tsx';
+import { openSpeakerAhead } from '../interface-sound/interface-sound.ts';
 import { mountIsland } from '../ui/island.ts';
 import { PaneToggleButton } from '../ui/PaneToggleButton.tsx';
 import { RosterGroupHeader } from './RosterGroupHeader.tsx';
@@ -98,7 +99,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
     </Switch>
   );
   return (
-    <div class="rail">
+    <div class="rail" onPointerEnter={openSpeakerAhead}>
       <div class="rail-header">
         {props.parts.brand}
         <PaneToggleButton label="Session rail" action="toggle-rail" paneSide="left" isCollapsed={props.isCollapsed} class="rail-toggle" onClick={() => props.events.onToggleCollapsed()} />

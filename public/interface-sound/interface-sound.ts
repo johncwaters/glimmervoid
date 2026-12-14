@@ -12,10 +12,12 @@ const TAKE_URLS_BY_SOUND = {
 const TAKE_SAMPLE_RATE = 24_000;
 const SOUND_VOLUME = 0.05;
 const LOCK_DELAY_MS = 25;
-const LATEST_START_MS = 60;
+const LATEST_START_MS = 150;
 const FAST_PRESS_GAP_MS = 100;
 const CALM_PRESS_GAP_MS = 500;
 const FAST_PRESS_LEVEL = 0.6;
+const CHROMIUM_SILENT_SPEAKER_RELEASE_MS = 30_000;
+const SPEAKER_IDLE_MS = CHROMIUM_SILENT_SPEAKER_RELEASE_MS - 10_000;
 
 type InterfaceSound = keyof typeof TAKE_URLS_BY_SOUND;
 
@@ -24,10 +26,31 @@ let sharedAudioContext: AudioContext | null = null;
 let loadingTakes: Promise<void> | null = null;
 let lastPressAtMs = Number.NEGATIVE_INFINITY;
 let pressLevel = 1;
+let speakerIdleTimer = 0;
 
 function soundAudioContext(): AudioContext {
   sharedAudioContext ??= new AudioContext({ latencyHint: 'interactive' });
   return sharedAudioContext;
+}
+
+function releaseSpeaker(): void {
+  soundAudioContext().suspend().catch(() => {});
+}
+
+function releaseSpeakerAfterSilence(): void {
+  window.clearTimeout(speakerIdleTimer);
+  speakerIdleTimer = window.setTimeout(releaseSpeaker, SPEAKER_IDLE_MS);
+}
+
+async function openSpeaker(): Promise<void> {
+  const audioContext = soundAudioContext();
+  if (audioContext.state !== 'running') releaseSpeakerAfterSilence();
+  await audioContext.resume();
+}
+
+export function openSpeakerAhead(): void {
+  if (!isInterfaceSoundsEnabled() || !navigator.userActivation?.hasBeenActive) return;
+  openSpeaker().catch(() => {});
 }
 
 async function fetchTake(takeUrl: string): Promise<AudioBuffer> {
@@ -61,18 +84,28 @@ function notePress(): void {
   lastPressAtMs = pressedAtMs;
 }
 
-async function play(sound: InterfaceSound, delayMs: number): Promise<void> {
+function startTake(sound: InterfaceSound, delayMs: number, gain: number): void {
   const audioContext = soundAudioContext();
-  const gain = SOUND_VOLUME * pressLevel;
-  const askedAtMs = performance.now();
-  const resuming = audioContext.state === 'running' ? undefined : audioContext.resume();
-  await Promise.all([loadTakes(), resuming]);
-  if (performance.now() - askedAtMs > LATEST_START_MS) return;
   const takes = takesBySound.get(sound) ?? [];
   const buffer = takes[Math.floor(Math.random() * takes.length)];
   const source = new AudioBufferSourceNode(audioContext, { buffer, playbackRate: 0.97 + Math.random() * 0.06 });
   source.connect(new GainNode(audioContext, { gain })).connect(audioContext.destination);
-  source.start(audioContext.currentTime + delayMs / 1000);
+  const queuedAtSeconds = audioContext.currentTime;
+  source.start(queuedAtSeconds + delayMs / 1000);
+  releaseSpeakerAfterSilence();
+  window.setTimeout(() => {
+    const isSpeakerStillClosed = audioContext.currentTime === queuedAtSeconds;
+    if (isSpeakerStillClosed) source.disconnect();
+  }, LATEST_START_MS);
+}
+
+async function play(sound: InterfaceSound, delayMs: number): Promise<void> {
+  const gain = SOUND_VOLUME * pressLevel;
+  const askedAtMs = performance.now();
+  openSpeaker().catch(() => {});
+  if (!takesBySound.has(sound)) await loadTakes();
+  if (performance.now() - askedAtMs > LATEST_START_MS) return;
+  startTake(sound, delayMs, gain);
 }
 
 export function loadInterfaceSounds(): void {
@@ -90,11 +123,7 @@ export function playInterfaceSound(sound: InterfaceSound): void {
   play(sound, 0).catch(() => {});
 }
 
-async function resumeSoundAudio(): Promise<void> {
-  await soundAudioContext().resume();
-}
-
 export function unlockInterfaceSound(): void {
   if (!isInterfaceSoundsEnabled()) return;
-  resumeSoundAudio().catch(() => {});
+  openSpeaker().catch(() => {});
 }

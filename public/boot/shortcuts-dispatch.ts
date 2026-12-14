@@ -2,7 +2,7 @@ import { isRealInputOwningKey } from '../dom-helpers.ts';
 import { focusAdjacentInRail, focusCenteredSessionInput, focusNextAttention, focusNthInRail, isFocusActive, showFocusedBoardChange, toggleRailCollapsed, toggleShellFocus } from '../focus-view/focus-view.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { jumpToNextReview } from '../github/review-queue-store.ts';
-import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
+import { openSpeakerAhead, playInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { showPhoneScreen, showPhoneSession } from '../phone/phone-shell-gate.ts';
 import { openAddSessionDialog, requestSessionRemoval, setAddedSessionRevealer, setArmedSessionRowRevealer, spawnQuickSession, undoNewestPendingClose } from '../session-actions.ts';
 import { isModalOpen } from '../session-card/modal.ts';
@@ -93,6 +93,7 @@ function wireDashboardShortcuts() {
   setArmedSessionRowRevealer(revealArmedSessionRow);
   document.addEventListener('keydown', (e) => {
     if (e.repeat) return;
+    if (e.key === 'Alt' || e.key === 'Meta') openSpeakerAhead();
     if (isRealInputOwningKey(e)) return;
     const isTerminalFocused = document.activeElement?.classList.contains('xterm-helper-textarea') ?? false;
     if (!isTerminalFocused && isUndoCloseKey(e) && !isModalOpen() && undoNewestPendingClose()) {
