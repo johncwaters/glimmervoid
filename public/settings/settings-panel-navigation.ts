@@ -7,7 +7,7 @@ import { onSoundEnabledChange } from '../mute-button.ts';
 import { parseSettingsSearchHash, settingsSearchHash } from '../settings-link.ts';
 import { requestHooksReport } from '../state/collections/hooks.ts';
 import { onSettingsPayloadChanged, settingsPayloadSnapshot } from '../state/collections/settings.ts';
-import { getSoundId } from '../ui-prefs.ts';
+import { getSoundId, isCameraViewEnabled, onCameraViewEnabledChange } from '../ui-prefs.ts';
 import type { ViewRefreshReason } from '../view-registry-core.ts';
 import type { SettingsSection, SettingsSetting } from '#shared/settings/registry.ts';
 import { SETTINGS_MOVED_SETTINGS, SETTINGS_REGISTRY, SETTINGS_SECTION_ALIASES } from '#shared/settings/registry.ts';
@@ -310,13 +310,13 @@ function applySettingsUiEvent(change: SettingsUiEvent) {
   }
 }
 
-function syncSoundEnabledValue(isEnabled: boolean) {
-  if (storedValues['pref:soundEnabled'] === isEnabled) return;
-  const applySoundEnabled = () => { storedValues['pref:soundEnabled'] = isEnabled; };
-  if (applyRedrawingChangedSearch(applySoundEnabled)) return;
-  applySoundEnabled();
-  const setting = settingById('alert-sounds-enabled');
-  if (setting) refreshRow(setting);
+function syncToggleValue(settingId: string, isEnabled: boolean) {
+  const setting = settingById(settingId);
+  if (!setting || storedValues[setting.path] === isEnabled) return;
+  const applyValue = () => { storedValues[setting.path] = isEnabled; };
+  if (applyRedrawingChangedSearch(applyValue)) return;
+  applyValue();
+  refreshRow(setting);
 }
 
 function refreshFlyingAnimalsAvailability() {
@@ -333,7 +333,8 @@ export function refreshRowOrPage(setting: SettingsSetting, options?: { force?: b
 }
 
 export function startSettingsPanel() {
-  onSoundEnabledChange(syncSoundEnabledValue);
+  onSoundEnabledChange((isEnabled) => syncToggleValue('alert-sounds-enabled', isEnabled));
+  onCameraViewEnabledChange(() => syncToggleValue('camera-view', isCameraViewEnabled()));
   setSettingsPayload(settingsPayloadSnapshot());
   hydrate(settingsPayload);
   setPhoneSettingsScreenProbe(currentPhoneSettingsScreen);

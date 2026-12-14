@@ -28,7 +28,6 @@ export interface Grip {
   anchorRow: number;
   farthestY: number;
   handUnit: number;
-  palmWidth: number;
   y: number;
   framesHeld: number;
   openedAtMs: number | null;
@@ -42,8 +41,8 @@ interface GripMove {
   step: number;
 }
 
-export function gripFrom({ handUnit, palmWidth }: HandSighting, place: TrackedPoint): Grip {
-  return { anchorY: place.y, anchorRow: 0, farthestY: place.y, handUnit, palmWidth, y: place.y, framesHeld: STEADY_PLACE_COUNT, openedAtMs: null, row: 0, lean: 0, recentRows: [{ row: 0, atMs: place.atMs }] };
+export function gripFrom({ handUnit }: HandSighting, place: TrackedPoint): Grip {
+  return { anchorY: place.y, anchorRow: 0, farthestY: place.y, handUnit, y: place.y, framesHeld: STEADY_PLACE_COUNT, openedAtMs: null, row: 0, lean: 0, recentRows: [{ row: 0, atMs: place.atMs }] };
 }
 
 function rowsReached(distanceInHandUnits: number): number {

@@ -1,5 +1,6 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { isCameraViewEnabled, onCameraViewEnabledChange, setCameraViewEnabled } from '../ui-prefs.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -13,7 +14,7 @@ const KEPT_LOG_LINES = 200;
 const PINCHING_TIPS = [4, 8];
 const GAP_TRACK_WIDTH = 100;
 
-const isOpen = createSyncedSignal(false);
+const isOpen = createSyncedSignal(isCameraViewEnabled());
 const cameraStream = createSyncedSignal<MediaStream | null>(null);
 const view = createSyncedSignal<CameraViewState | null>(null);
 let logLines: readonly string[] = [];
@@ -77,11 +78,7 @@ export function isCameraViewOpen(): boolean {
 }
 
 export function toggleCameraView(): void {
-  isOpen.update(!isOpen.peek());
-}
-
-export function closeCameraView(): void {
-  isOpen.update(false);
+  setCameraViewEnabled(!isOpen.peek());
 }
 
 export function showCameraStream(stream: MediaStream | null): void {
@@ -89,12 +86,13 @@ export function showCameraStream(stream: MediaStream | null): void {
   view.update(null);
 }
 
-export function noteReading(gesture: GestureState, reading: HandReading, isBlocked: boolean, hasParkedWords: boolean): void {
+export function noteReading(gesture: GestureState, reading: HandReading, isBlocked: boolean): void {
   if (reading.hand || !logLines.at(-1)?.includes('| no hand |')) logLines = [...logLines.slice(1 - KEPT_LOG_LINES), logLineOf(gesture, reading, isBlocked)];
-  if (isOpen.peek()) view.update(cameraViewOf(gesture, reading, isBlocked, hasParkedWords));
+  if (isOpen.peek()) view.update(cameraViewOf(gesture, reading, isBlocked));
 }
 
 export function mountCameraView(): void {
+  onCameraViewEnabledChange(() => isOpen.update(isCameraViewEnabled()));
   const host = document.createElement('div');
   host.className = 'camera-view-host';
   document.body.append(host);

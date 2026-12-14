@@ -31,16 +31,15 @@ const STEP_BY_PHASE: Readonly<Record<GestureState['phase'], string>> = {
   grabbing: 'Moving the list',
   answering: 'Choosing an answer',
   dictating: 'Listening',
-  carrying: 'Carrying words',
 };
 
 const BEND_NAMES: Readonly<Record<FingerBend, string>> = { straight: 'Straight', folded: 'Folded', unsure: 'Between' };
 export const FINGER_NAMES = ['Index', 'Middle', 'Ring', 'Little'] as const;
 
-function engagedStepOf(gesture: GestureState, hasParkedWords: boolean): string {
+function engagedStepOf(gesture: GestureState): string {
   if (gesture.heldPose === null || gesture.heldPose === 'palm') return STEP_BY_PHASE.engaged;
   if (gesture.hasActedOnHold) return 'Change sign to go on';
-  return outcomeOfHeldPose(gesture, hasParkedWords) ? 'Keep holding' : 'Nothing to do with this sign';
+  return outcomeOfHeldPose(gesture) ? 'Keep holding' : 'Nothing to do with this sign';
 }
 
 function idlePalmStepOf(gesture: GestureState, hand: HandSighting): string {
@@ -48,10 +47,10 @@ function idlePalmStepOf(gesture: GestureState, hand: HandSighting): string {
   return hand.isRaised ? 'Keep your palm up' : 'Point your fingers up';
 }
 
-function stepOf(gesture: GestureState, { hand }: HandReading, isBlocked: boolean, hasParkedWords: boolean): string {
+function stepOf(gesture: GestureState, { hand }: HandReading, isBlocked: boolean): string {
   if (isBlocked) return 'Paused by a dialog or typing';
   if (gesture.phase === 'idle' && hand?.pose === 'palm') return idlePalmStepOf(gesture, hand);
-  return gesture.phase === 'engaged' ? engagedStepOf(gesture, hasParkedWords) : STEP_BY_PHASE[gesture.phase];
+  return gesture.phase === 'engaged' ? engagedStepOf(gesture) : STEP_BY_PHASE[gesture.phase];
 }
 
 function signOf({ hand }: HandReading): string {
@@ -59,11 +58,11 @@ function signOf({ hand }: HandReading): string {
   return hand.pose === null ? 'Unclear' : SIGN_NAMES[hand.pose];
 }
 
-export function cameraViewOf(gesture: GestureState, reading: HandReading, isBlocked: boolean, hasParkedWords: boolean): CameraViewState {
+export function cameraViewOf(gesture: GestureState, reading: HandReading, isBlocked: boolean): CameraViewState {
   const { hand, frameWidth, frameHeight } = reading;
   return {
     sign: signOf(reading),
-    step: stepOf(gesture, reading, isBlocked, hasParkedWords),
+    step: stepOf(gesture, reading, isBlocked),
     points: hand?.points ?? [],
     frameWidth,
     frameHeight,

@@ -10,7 +10,7 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { applyFlyingAnimals } from '../flying-animals.ts';
 import { applyPhoneArrowPad, applyTheme } from '../theme.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
-import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, isCameraGesturesEnabled, setReviewsTurnLimit, setCameraGesturesEnabled } from '../ui-prefs.ts';
+import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, isCameraGesturesEnabled, setReviewsTurnLimit, setCameraGesturesEnabled, setCameraViewEnabled } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
@@ -47,6 +47,10 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
   if (setting.path === 'pref:cameraGesturesEnabled') {
     if (value === true) void downloadSpeechPack(setting);
     setCameraGesturesEnabled(value === true);
+    return;
+  }
+  if (setting.path === 'pref:cameraViewEnabled') {
+    setCameraViewEnabled(value === true);
     return;
   }
   if (setting.path === 'pref:themeId') {

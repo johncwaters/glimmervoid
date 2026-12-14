@@ -80,5 +80,10 @@ export const BROWSER_SHORTCUTS: SettingsSection = {
       description: 'Hold up an open palm until the light fills, then point right for the next session needing you, pinch to move through the session list, or make a phone hand to dictate. Video and speech stay in this browser.',
       control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
     },
+    {
+      id: 'camera-view', path: 'pref:cameraViewEnabled', title: 'Camera view',
+      description: 'While Camera gestures is on, show what the camera sees and which sign it reads. The hand icon under the session list does the same.',
+      control: 'toggle', keywords: ['camera', 'debug', 'hand', 'gesture', 'webcam', 'log'], defaultValue: false, ...BROWSER_NOW,
+    },
   ],
 };

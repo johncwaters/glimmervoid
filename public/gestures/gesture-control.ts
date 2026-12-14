@@ -11,21 +11,20 @@ import { isCameraGesturesEnabled } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { mountCameraLight } from './CameraLight.tsx';
 import type { CameraLightState } from './CameraLight.tsx';
-import { closeCameraView, mountCameraView, noteReading, showCameraStream } from './CameraView.tsx';
+import { mountCameraView, noteReading, showCameraStream } from './CameraView.tsx';
 import { mountAnswerWheel } from './AnswerWheel.tsx';
 import { answerWheelViewOf, questionOf } from './answer-wheel-core.ts';
 import type { AnswerWheelView } from './answer-wheel-core.ts';
 import { mountGestureBar } from './GestureBar.tsx';
-import { installSpeechPack, startDictation, typeIntoPrompt, waitForQuestionToClose } from './dictation.ts';
+import { installSpeechPack, startDictation, typeIntoOpenPrompt, waitForQuestionToClose } from './dictation.ts';
 import { DICTATION_NOTICE_TEXT, doesNoticeStay, gestureBarViewOf } from './gesture-bar-core.ts';
 import type { DictationNotice, GestureBarView } from './gesture-bar-core.ts';
 import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted } from './gesture-core.ts';
 import type { GestureEffect, GestureEvent } from './gesture-core.ts';
-import type { CameraTrouble, Dictation, DictationOutcome, DictationTrouble, HandCamera, SpeechPackOutcome, TerminalQuestion, WaitingPrompt } from './gesture-types.ts';
+import type { CameraTrouble, Dictation, DictationOutcome, DictationTrouble, HandCamera, PromptTrouble, SpeechPackOutcome, TerminalQuestion, WaitingPrompt } from './gesture-types.ts';
 import { startHandCamera } from './hand-camera.ts';
 
 const DICTATION_NOTICE_MS = 8000;
-const PARKED_WORDS_MS = 30_000;
 
 const NOTICE_BY_PACK_OUTCOME: Readonly<Record<SpeechPackOutcome, DictationNotice>> = {
   ready: 'pack-ready',
@@ -41,14 +40,14 @@ interface CameraRun {
 
 interface DictationRun {
   dictation: Dictation | null;
-  isFinishing: boolean;
 }
 
 interface SpokenWords {
   sessionId: string;
   text: string;
   answeredQuestion: TerminalQuestion | null;
-  phase: 'in-hand' | 'typing' | 'parked';
+  phase: 'spoken' | 'typing' | 'waiting';
+  trouble: PromptTrouble | null;
 }
 
 const cameraLightState = createSyncedSignal<CameraLightState | null>(null);
@@ -61,7 +60,6 @@ let cameraTrouble: CameraTrouble | null = null;
 let dictationNotice: DictationNotice | null = null;
 let dictationNoticeTimer: number | undefined;
 let words: SpokenWords | null = null;
-let parkedWordsTimer: number | undefined;
 let targetSessionId: string | null = null;
 let targetSessionName = '';
 let hasMounted = false;
@@ -88,7 +86,7 @@ function refreshBar() {
     openSessionName: shownNameOf(getFocusedSessionId()),
     transcript: words?.text ?? '',
     answeredQuestion: words?.answeredQuestion?.question ?? '',
-    areWordsParked: words?.phase === 'parked',
+    wordsTrouble: words?.trouble ?? null,
     isDelivering: words?.phase === 'typing',
     cameraTrouble,
     dictationNotice,
@@ -144,28 +142,12 @@ async function downloadSpeechPack() {
   refreshBar();
 }
 
-function dropWords() {
-  window.clearTimeout(parkedWordsTimer);
-  words = null;
-}
-
 function discardWords() {
   const discardedRun = dictationRun;
   dictationRun = null;
-  dropWords();
+  words = null;
   clearDictationNotice();
   discardedRun?.dictation?.discard();
-}
-
-function parkWords() {
-  finishDictation();
-  if (!words) return;
-  words.phase = 'parked';
-  window.clearTimeout(parkedWordsTimer);
-  parkedWordsTimer = window.setTimeout(() => {
-    discardWords();
-    refreshBar();
-  }, PARKED_WORDS_MS);
 }
 
 function beginDictation() {
@@ -178,9 +160,9 @@ function beginDictation() {
   }
   aimAt(sessionId);
   const answeredQuestion = questionOf(waitingPromptOfOpenSession());
-  const spokenWords: SpokenWords = { sessionId, text: '', answeredQuestion, phase: 'in-hand' };
+  const spokenWords: SpokenWords = { sessionId, text: '', answeredQuestion, phase: 'spoken', trouble: null };
   words = spokenWords;
-  const run: DictationRun = { dictation: null, isFinishing: false };
+  const run: DictationRun = { dictation: null };
   dictationRun = run;
   run.dictation = startDictation(sessionId, answeredQuestion !== null, {
     heard: (transcript) => {
@@ -191,74 +173,47 @@ function beginDictation() {
     ended: (outcome) => {
       if (dictationRun !== run) return;
       dictationRun = null;
-      settleDictation(spokenWords, outcome, run.isFinishing);
+      settleDictation(spokenWords, outcome);
     },
   });
 }
 
-function settleDictation(spokenWords: SpokenWords, { trouble, transcript }: DictationOutcome, wasAskedToFinish: boolean) {
-  const wasDictating = gesture.phase === 'dictating';
-  if (!transcript) {
-    dropWords();
-    advance({ kind: wasDictating ? 'dictation-ended' : 'nothing-heard' });
-    if (trouble) showDictationTrouble(trouble);
-    refreshBar();
-    return;
-  }
-  if (wasDictating) {
-    advance({ kind: 'dictation-ended' });
-    const isTypingWanted = wasAskedToFinish && !trouble;
-    if (isTypingWanted) spokenWords.phase = 'typing';
-    if (!isTypingWanted) parkWords();
-  }
+function settleDictation(spokenWords: SpokenWords, { trouble, transcript }: DictationOutcome) {
+  if (transcript) spokenWords.phase = 'typing';
+  if (!transcript) words = null;
+  advance({ kind: 'dictation-ended' });
   if (trouble) showDictationTrouble(trouble);
-  if (spokenWords.phase === 'typing') void typeWords(spokenWords);
+  if (transcript) void typeWords(spokenWords);
   refreshBar();
 }
 
-function finishDictation() {
-  if (!dictationRun || dictationRun.isFinishing) return;
-  dictationRun.isFinishing = true;
-  dictationRun.dictation?.finish();
-}
-
 async function closeAnsweredQuestion({ sessionId, answeredQuestion }: SpokenWords) {
-  if (!answeredQuestion || targetSessionId !== sessionId || sessionsCollection.state.byId[sessionId]?.terminalPrompt?.promptId !== answeredQuestion.promptId) return;
+  if (!answeredQuestion || getFocusedSessionId() !== sessionId || sessionsCollection.state.byId[sessionId]?.terminalPrompt?.promptId !== answeredQuestion.promptId) return;
   const closing = await answerTerminalPromptAction({ id: sessionId, promptId: answeredQuestion.promptId, answer: { kind: 'close' } });
   if (closing.ok) await waitForQuestionToClose(sessionId);
 }
 
 async function typeWords(typedWords: SpokenWords) {
   await closeAnsweredQuestion(typedWords);
-  const trouble = targetSessionId === null ? 'no-session-chosen' : await typeIntoPrompt(targetSessionId, typedWords.text, () => words === typedWords);
+  await typeIntoOpenPrompt({
+    text: typedWords.text,
+    readOpenSessionId: getFocusedSessionId,
+    isStillWanted: () => words === typedWords,
+    noteTrouble: (trouble) => {
+      typedWords.phase = 'waiting';
+      typedWords.trouble = trouble;
+      refreshBar();
+    },
+  });
   if (words !== typedWords) return;
-  if (trouble) {
-    showDictationNotice(trouble);
-    parkWords();
-  }
-  if (!trouble) dropWords();
+  words = null;
   refreshBar();
-}
-
-function pickUpWords() {
-  window.clearTimeout(parkedWordsTimer);
-  clearDictationNotice();
-  if (words) words.phase = 'in-hand';
-  finishDictation();
-  if (words) aimAt(aimInRail(words.sessionId, 0));
 }
 
 function openAimed() {
   if (!targetSessionId) return;
   playInterfaceSound('nextSession');
   openAimedSession(targetSessionId);
-}
-
-function deliverWords() {
-  openAimed();
-  if (!words) return;
-  words.phase = 'typing';
-  if (!dictationRun) void typeWords(words);
 }
 
 function answerOpenSession({ promptId, answer }: Extract<GestureEffect, { kind: 'answer-prompt' }>) {
@@ -302,16 +257,7 @@ function runEffect(effect: GestureEffect) {
       beginDictation();
       return;
     case 'finish-dictation':
-      finishDictation();
-      return;
-    case 'pick-up-words':
-      pickUpWords();
-      return;
-    case 'deliver-words':
-      deliverWords();
-      return;
-    case 'park-words':
-      parkWords();
+      dictationRun?.dictation?.finish();
       return;
     case 'discard-words':
       discardWords();
@@ -337,8 +283,8 @@ function startCamera() {
     read: (reading) => {
       if (cameraRun !== run) return;
       const isBlocked = areGesturesBlocked();
-      advance({ kind: 'frame', reading, isBlocked, hasParkedWords: words?.phase === 'parked', room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
-      noteReading(gesture, reading, isBlocked, words?.phase === 'parked');
+      advance({ kind: 'frame', reading, isBlocked, room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
+      noteReading(gesture, reading, isBlocked);
     },
     trouble: (trouble) => {
       if (cameraRun !== run) return;
@@ -401,7 +347,5 @@ export function syncGestureControl(): void {
     mountCameraView();
     document.addEventListener('visibilitychange', syncGestureControl);
   }
-  const lifecycleEvent = lifecycleEventNow();
-  if (lifecycleEvent.kind === 'switched-off') closeCameraView();
-  advance(lifecycleEvent);
+  advance(lifecycleEventNow());
 }

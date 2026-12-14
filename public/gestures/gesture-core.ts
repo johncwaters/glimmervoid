@@ -13,14 +13,11 @@ const ATTENTIVE_FRAMES_PER_SECOND = 20;
 const RESTING_FRAMES_PER_SECOND = 4;
 const LOWERING_PALM_WIDTHS_PER_SECOND = 3;
 const LOWERING_WINDOW_MS = 150;
-const FLICK_WINDOW_MS = 300;
-const FLICK_MIN_PALM_WIDTHS = 1.5;
-const FLICK_MIN_PALM_WIDTHS_PER_SECOND = 9;
-const FLICK_MIN_SIDEWAYS_RATIO = 2;
+const RECENT_PATH_MS = 300;
 const THUMB_HOLD_MS = 800;
 const PINCH_HOLD_MS = 250;
 
-type GesturePhase = 'off' | 'starting' | 'idle' | 'engaged' | 'grabbing' | 'answering' | 'dictating' | 'carrying' | 'failed';
+type GesturePhase = 'off' | 'starting' | 'idle' | 'engaged' | 'grabbing' | 'answering' | 'dictating' | 'failed';
 
 export interface GestureState {
   phase: GesturePhase;
@@ -40,14 +37,14 @@ export interface GestureState {
 }
 
 export type GestureEvent =
-  | { kind: 'frame'; reading: HandReading; isBlocked: boolean; hasParkedWords: boolean; room: ListRoom; waitingPrompt: WaitingPrompt | null }
-  | { kind: 'switched-on' | 'ready' | 'trouble' | 'dictation-ended' | 'nothing-heard' | 'tab-hidden' | 'switched-off' };
+  | { kind: 'frame'; reading: HandReading; isBlocked: boolean; room: ListRoom; waitingPrompt: WaitingPrompt | null }
+  | { kind: 'switched-on' | 'ready' | 'trouble' | 'dictation-ended' | 'tab-hidden' | 'switched-off' };
 
 export type GestureEffect =
   | { kind: 'shortcut'; shortcut: ResolvedDashboardShortcut }
   | { kind: 'aim' | 'settle-aim'; step: number }
   | { kind: 'answer-prompt'; promptId: string; answer: TerminalPromptAnswer }
-  | { kind: 'ask-by-hand' | 'start-aiming' | 'cancel-aim' | 'open-aimed' | 'start-dictation' | 'finish-dictation' | 'pick-up-words' | 'deliver-words' | 'park-words' | 'discard-words' };
+  | { kind: 'ask-by-hand' | 'start-aiming' | 'cancel-aim' | 'open-aimed' | 'start-dictation' | 'finish-dictation' | 'discard-words' };
 
 type FrameEvent = Extract<GestureEvent, { kind: 'frame' }>;
 
@@ -76,23 +73,16 @@ const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, 
   },
   dictating: {
     phone: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'finish-dictation' }] },
-    fist: { holdMs: 350, phase: 'carrying', effects: [{ kind: 'pick-up-words' }] },
-  },
-  carrying: {
-    palm: { holdMs: 0, phase: 'engaged', effects: [{ kind: 'deliver-words' }] },
   },
 };
 
-const GRIP_POSE_BY_PHASE: Partial<Record<GesturePhase, Pose>> = { grabbing: 'pinch', answering: 'pinch', carrying: 'fist' };
+const GRIP_POSE_BY_PHASE: Partial<Record<GesturePhase, Pose>> = { grabbing: 'pinch', answering: 'pinch' };
 
 const ANSWER_BY_THUMB: Partial<Record<Pose, TerminalPromptAnswer>> = { 'thumb-up': { kind: 'approve' }, 'thumb-down': { kind: 'deny' } };
 
-const PICK_UP_PARKED_WORDS: PoseOutcome = { holdMs: 350, phase: 'carrying', effects: [{ kind: 'pick-up-words' }] };
-
 const EFFECTS_OF_LETTING_GO: Partial<Record<GesturePhase, readonly GestureEffect[]>> = {
   grabbing: [{ kind: 'cancel-aim' }],
-  dictating: [{ kind: 'park-words' }],
-  carrying: [{ kind: 'cancel-aim' }, { kind: 'park-words' }],
+  dictating: [{ kind: 'finish-dictation' }],
 };
 
 export const GESTURES_OFF: GestureState = {
@@ -142,7 +132,7 @@ function letGoOfAnswerOutcomeOf({ wheel, waitingPrompt }: Pick<GestureState, 'wh
   return { holdMs: 0, phase: 'engaged', effects: [{ kind: 'answer-prompt', promptId: question.promptId, answer: { kind: 'option', optionIndex: heldIndex, label: question.options[heldIndex] } }] };
 }
 
-export function outcomeOfHeldPose(state: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel'>, hasParkedWords: boolean): PoseOutcome | undefined {
+export function outcomeOfHeldPose(state: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt' | 'wheel'>): PoseOutcome | undefined {
   const { phase, heldPose, waitingPrompt, wheel } = state;
   if (heldPose === null) return undefined;
   if (phase === 'answering') return heldPose === 'palm' ? letGoOfAnswerOutcomeOf(state) : undefined;
@@ -151,7 +141,6 @@ export function outcomeOfHeldPose(state: Pick<GestureState, 'phase' | 'heldPose'
   }
   const thumbAnswer = ANSWER_BY_THUMB[heldPose];
   if (phase === 'engaged' && thumbAnswer) return thumbOutcomeOf(thumbAnswer, waitingPrompt);
-  if (phase === 'engaged' && heldPose === 'fist' && hasParkedWords) return PICK_UP_PARKED_WORDS;
   return POSE_OUTCOMES_BY_PHASE[phase]?.[heldPose];
 }
 
@@ -200,7 +189,7 @@ function placeOf({ x, y }: HandSighting, atMs: number): TrackedPoint {
 }
 
 function withPlace(state: GestureState, hand: HandSighting | null, atMs: number): Pick<GestureState, 'recentPlaces' | 'recentPath'> {
-  const isRecent = (place: TrackedPoint) => atMs - place.atMs <= FLICK_WINDOW_MS;
+  const isRecent = (place: TrackedPoint) => atMs - place.atMs <= RECENT_PATH_MS;
   const freshPlaces = state.recentPlaces.filter(isRecent);
   const recentPlaces = hand ? withLatestPlace(freshPlaces, placeOf(hand, atMs)) : freshPlaces;
   const steadyPlace = hand ? steadyPlaceOf(recentPlaces) : null;
@@ -217,19 +206,6 @@ function withReading(state: GestureState, { hand, atMs }: HandReading): GestureS
   };
 }
 
-function isFlicking({ recentPath, grip }: GestureState): boolean {
-  const latest = recentPath.at(-1);
-  if (!latest || !grip) return false;
-  return recentPath.some((earlier) => {
-    const sidewaysWidths = Math.abs(latest.x - earlier.x) / grip.palmWidth;
-    const verticalWidths = Math.abs(latest.y - earlier.y) / grip.palmWidth;
-    const elapsedSeconds = (latest.atMs - earlier.atMs) / 1000;
-    return sidewaysWidths >= FLICK_MIN_PALM_WIDTHS
-      && sidewaysWidths >= FLICK_MIN_SIDEWAYS_RATIO * verticalWidths
-      && sidewaysWidths >= FLICK_MIN_PALM_WIDTHS_PER_SECOND * elapsedSeconds;
-  });
-}
-
 function moveHeldList(state: GestureState, { reading: { hand, atMs }, room }: FrameEvent, isSamePoseAsLastFrame: boolean): GestureStep {
   if (!state.grip || !hand) return unchanged(state);
   if (state.shownPose === 'palm') return unchanged({ ...state, grip: noteOpening(state.grip, atMs) });
@@ -243,9 +219,9 @@ function settledAimOf({ grip }: GestureState): readonly GestureEffect[] {
   return step === 0 ? [] : [{ kind: 'settle-aim', step }];
 }
 
-function readyOutcomeOf(state: GestureState, hasParkedWords: boolean): PoseOutcome | undefined {
+function readyOutcomeOf(state: GestureState): PoseOutcome | undefined {
   if (state.hasActedOnHold || state.shownPose !== state.heldPose) return undefined;
-  const outcome = outcomeOfHeldPose(state, hasParkedWords);
+  const outcome = outcomeOfHeldPose(state);
   return outcome && state.heldForMs >= outcome.holdMs ? outcome : undefined;
 }
 
@@ -270,7 +246,7 @@ function withWheel(state: GestureState, { hand, atMs }: HandReading): GestureSta
 }
 
 function advanceFrame(state: GestureState, frame: FrameEvent): GestureStep {
-  const { reading, isBlocked, hasParkedWords } = frame;
+  const { reading, isBlocked } = frame;
   if (state.phase === 'off' || state.phase === 'starting' || state.phase === 'failed') return unchanged(state);
   const seen = withWheel(withWaitingPrompt(withReading(state, reading), frame.waitingPrompt), reading);
   if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen)) return letGoInto(seen, 'idle');
@@ -278,8 +254,7 @@ function advanceFrame(state: GestureState, frame: FrameEvent): GestureStep {
     const spent = { ...seen, hasActedOnHold: seen.heldPose !== null };
     return gripPoseOf(spent) !== null ? letGoInto(spent, 'engaged') : unchanged(spent);
   }
-  if (seen.phase === 'carrying' && isFlicking(seen)) return letGoInto({ ...seen, hasActedOnHold: true }, 'idle');
-  const outcome = readyOutcomeOf(seen, hasParkedWords);
+  const outcome = readyOutcomeOf(seen);
   if (!outcome) return moveHeldList(seen, frame, state.shownPose === seen.shownPose);
   const place = reading.hand && (steadyPlaceOf(seen.recentPlaces) ?? placeOf(reading.hand, reading.atMs));
   const isTakingAnswer = outcome.phase === 'answering';
@@ -298,8 +273,6 @@ export function advanceGesture(state: GestureState, event: GestureEvent): Gestur
       return unchanged(state.phase === 'starting' ? { ...state, phase: 'idle' } : state);
     case 'dictation-ended':
       return unchanged(state.phase === 'dictating' ? { ...state, phase: 'idle' } : state);
-    case 'nothing-heard':
-      return state.phase === 'carrying' ? { state: { ...state, phase: 'engaged', grip: null }, effects: [{ kind: 'cancel-aim' }] } : unchanged(state);
     case 'trouble':
       return state.phase === 'off' ? unchanged(state) : stopWith(state, 'failed');
     case 'tab-hidden':

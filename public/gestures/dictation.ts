@@ -3,22 +3,28 @@ import { sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { hasNoTerminal } from '../session-card/terminal-data-socket.ts';
 import { isInputHeldForWakeCheck } from '../session-card/terminal-input.ts';
-import type { Dictation, DictationEvents, DictationTrouble, SpeechPackOutcome } from './gesture-types.ts';
+import type { Dictation, DictationEvents, DictationTrouble, PromptTrouble, SpeechPackOutcome } from './gesture-types.ts';
 
 const PACK_STATUS_LIMIT_MS = 5000;
 const LAST_RESULTS_LIMIT_MS = 2000;
-const PROMPT_LINK_LIMIT_MS = 3000;
+const OPEN_PROMPT_LIMIT_MS = 30_000;
 const PROMPT_LINK_CHECK_MS = 50;
 const QUESTION_CLOSE_LIMIT_MS = 3000;
-const QUESTION_CLOSE_SETTLE_MS = 500;
+const PROMPT_SETTLE_MS = 500;
 const NOT_READY_STATES = [STATES.DORMANT, STATES.STARTING, STATES.INITIALIZING];
-const PASSING_TROUBLES: readonly (DictationTrouble | null)[] = ['terminal-reconnecting', 'session-starting'];
 
 const TROUBLE_BY_SPEECH_ERROR: Partial<Record<SpeechRecognitionErrorCode, DictationTrouble>> = {
   'service-not-allowed': 'pack-missing',
   'language-not-supported': 'pack-missing',
   'not-allowed': 'microphone-blocked',
 };
+
+interface OpenPromptTyping {
+  text: string;
+  readOpenSessionId(): string | null;
+  isStillWanted(): boolean;
+  noteTrouble(trouble: PromptTrouble): void;
+}
 
 interface RunningInstall {
   language: string;
@@ -64,21 +70,29 @@ function findPromptTrouble(ui: SessionUi | undefined): DictationTrouble | null {
 export async function waitForQuestionToClose(sessionId: string): Promise<void> {
   const giveUpAtMs = performance.now() + QUESTION_CLOSE_LIMIT_MS;
   while (sessionUIs.get(sessionId)?.currentState === STATES.WAITING && performance.now() < giveUpAtMs) await pauseFor(PROMPT_LINK_CHECK_MS);
-  await pauseFor(QUESTION_CLOSE_SETTLE_MS);
+  await pauseFor(PROMPT_SETTLE_MS);
 }
 
-export async function typeIntoPrompt(sessionId: string, text: string, isStillWanted: () => boolean): Promise<DictationTrouble | null> {
-  const giveUpAtMs = performance.now() + PROMPT_LINK_LIMIT_MS;
-  while (PASSING_TROUBLES.includes(findPromptTrouble(sessionUIs.get(sessionId))) && performance.now() < giveUpAtMs) {
+export async function typeIntoOpenPrompt({ text, readOpenSessionId, isStillWanted, noteTrouble }: OpenPromptTyping): Promise<void> {
+  const giveUpAtMs = performance.now() + OPEN_PROMPT_LIMIT_MS;
+  let readySinceMs = -Infinity;
+  let checkedSessionId = readOpenSessionId();
+  while (isStillWanted() && performance.now() < giveUpAtMs) {
+    const sessionId = readOpenSessionId();
+    const ui = sessionId === null ? undefined : sessionUIs.get(sessionId);
+    const trouble = sessionId === null ? 'no-session-open' : findPromptTrouble(ui);
+    if (trouble) noteTrouble(trouble);
+    if (sessionId !== checkedSessionId) readySinceMs = Infinity;
+    checkedSessionId = sessionId;
+    if (!trouble && performance.now() - readySinceMs >= PROMPT_SETTLE_MS) {
+      ui?._resetSoftKeyboardBuffer?.();
+      ui?.term?.paste(text);
+      return;
+    }
+    if (trouble) readySinceMs = Infinity;
+    if (!trouble) readySinceMs = Math.min(readySinceMs, performance.now());
     await pauseFor(PROMPT_LINK_CHECK_MS);
   }
-  if (!isStillWanted()) return null;
-  const ui = sessionUIs.get(sessionId);
-  const trouble = findPromptTrouble(ui);
-  if (trouble) return trouble;
-  ui?._resetSoftKeyboardBuffer?.();
-  ui?.term?.paste(text);
-  return null;
 }
 
 export function installSpeechPack(): Promise<SpeechPackOutcome> {
