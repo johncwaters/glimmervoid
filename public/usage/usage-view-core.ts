@@ -120,10 +120,6 @@ function shortProjectLabel(project: string): string {
   return parts.slice(-2).join('/');
 }
 
-function isUsageUnavailable(report: UsageReport | null | undefined): boolean {
-  return usageErrorLine(report).length > 0;
-}
-
 function formatPercent(value: unknown): string {
   const numeric = numberOr(value, null);
   if (numeric === null) return NO_VALUE;
@@ -328,20 +324,20 @@ export interface ChartStripGeometry {
   width: number;
   height: number;
   paper: { x: number; y: number; width: number; height: number };
-  holes: readonly { cx: number; cy: number }[];
-  minorLines: readonly StripLine[];
-  majorLines: readonly StripLine[];
-  axisLabels: readonly StripText[];
-  dayLabels: readonly StripText[];
-  valueLabels: readonly StripText[];
-  limitLine: StripLine | null;
-  limitLabel: StripText | null;
+  holes?: readonly { cx: number; cy: number }[];
+  minorLines?: readonly StripLine[];
+  majorLines?: readonly StripLine[];
+  axisLabels?: readonly StripText[];
+  dayLabels?: readonly StripText[];
+  valueLabels?: readonly StripText[];
+  limitLine?: StripLine;
+  limitLabel?: StripText;
   inkPath: string;
-  pacePath: string | null;
-  outLine: StripLine | null;
-  outLabel: StripText | null;
-  carriage: StripLine | null;
-  penPath: string | null;
+  pacePath?: string;
+  outLine?: StripLine;
+  outLabel?: StripText;
+  carriage?: StripLine;
+  penPath?: string;
 }
 
 interface PlotBox {
@@ -471,11 +467,11 @@ function limitStripGeometry(window: LimitWindowView, frame: StripFrame, now: num
     limitLine: { x1: box.left, y1: limitY, x2: box.right, y2: limitY },
     limitLabel: { x: box.left + 4, y: limitY - 4, text: 'LIMIT', anchor: 'start' },
     inkPath: penX === null || penY === null ? '' : pathThrough([[box.left, box.bottom], [penX, penY]]),
-    pacePath: penX === null || penY === null || paceEnd === null ? null : pathThrough([[penX, penY], paceEnd]),
-    outLine: outX === null ? null : { x1: outX, y1: box.top, x2: outX, y2: box.bottom },
-    outLabel: outX === null ? null : outLabelOf(outX, box, runOutText ? `OUT ${runOutText.toUpperCase()}` : 'OUT'),
-    carriage: penX === null ? null : { x1: penX, y1: 4, x2: penX, y2: frame.height - 8 },
-    penPath: penX === null || penY === null ? null : penMarkPath(penX, penY, 8),
+    pacePath: penX === null || penY === null || paceEnd === null ? undefined : pathThrough([[penX, penY], paceEnd]),
+    outLine: outX === null ? undefined : { x1: outX, y1: box.top, x2: outX, y2: box.bottom },
+    outLabel: outX === null ? undefined : outLabelOf(outX, box, runOutText ? `OUT ${runOutText.toUpperCase()}` : 'OUT'),
+    carriage: penX === null ? undefined : { x1: penX, y1: 4, x2: penX, y2: frame.height - 8 },
+    penPath: penX === null || penY === null ? undefined : penMarkPath(penX, penY, 8),
   };
 }
 
@@ -488,23 +484,13 @@ function contextStripGeometry(contextPct: number, frame: StripFrame): ChartStrip
     width: frame.width,
     height: frame.height,
     paper: { x: 0.5, y: 0.5, width: frame.width - 1, height: frame.height - 1 },
-    holes: [],
     minorLines: Array.from({ length: CONTEXT_GRID_COLUMNS - 1 }, (_slot, columnIndex) => {
       const gridX = xOf((columnIndex + 1) / CONTEXT_GRID_COLUMNS);
       return { x1: gridX, y1: box.top, x2: gridX, y2: box.bottom };
     }),
-    majorLines: [],
-    axisLabels: [],
-    dayLabels: [],
-    valueLabels: [],
     limitLine: { x1: box.left, y1: limitY, x2: box.right, y2: limitY },
-    limitLabel: null,
     inkPath: pathThrough([[box.left, box.bottom], [penX, yOf(contextPct)]]),
-    pacePath: null,
-    outLine: null,
-    outLabel: null,
     carriage: { x1: penX, y1: 1, x2: penX, y2: frame.height - 1 },
-    penPath: null,
   };
 }
 
@@ -572,14 +558,9 @@ function spendTraceGeometry(daily: readonly UsageDailyVendorRow[], frame: StripF
     valueLabels: totals.flatMap((totalUsd, dayIndex) => (showsEveryAmount || dayIndex === peakIndex
       ? [{ x: xOf(dayIndex + 0.5), y: yOf(totalUsd) - 8, text: formatUsd(totalUsd), anchor: 'middle' as const }]
       : [])),
-    limitLine: null,
-    limitLabel: null,
     inkPath: lastPoint === null ? '' : pathThrough([[box.left, yOf(totals[0] ?? 0)], ...dayPoints, [box.right, lastPoint[1]]]),
-    pacePath: null,
-    outLine: null,
-    outLabel: null,
-    carriage: lastPoint === null ? null : { x1: box.right, y1: 8, x2: box.right, y2: frame.height - 14 },
-    penPath: lastPoint === null ? null : penMarkPath(box.right, lastPoint[1], 10),
+    carriage: lastPoint === null ? undefined : { x1: box.right, y1: 8, x2: box.right, y2: frame.height - 14 },
+    penPath: lastPoint === null ? undefined : penMarkPath(box.right, lastPoint[1], 10),
   };
 }
 
@@ -596,7 +577,7 @@ export interface CounterCell {
   rollToChar: string | null;
 }
 
-export function counterCells(text: string, accentFromIndex: number | null, rollsLastDigit = false): CounterCell[] {
+function counterCells(text: string, accentFromIndex: number | null, rollsLastDigit: boolean): CounterCell[] {
   const characters = [...text];
   const lastIndex = characters.length - 1;
   return characters.map((char, charIndex) => {
@@ -664,7 +645,7 @@ function tapeAmountText(usd: number): string {
   return formatUsd(usd).replace('$', '').padStart(TAPE_AMOUNT_COLUMNS, FIGURE_SPACE);
 }
 
-export function tapeLines(rows: readonly UsageBreakdownRow[], totalUsd: number, tab: BreakdownTab = 'agent'): TapeLine[] {
+function tapeLines(rows: readonly UsageBreakdownRow[], totalUsd: number, tab: BreakdownTab): TapeLine[] {
   const nameOf = BREAKDOWN_NAMERS[tab];
   return rows.map((row) => {
     return {
@@ -747,7 +728,7 @@ function compareRunningRows(left: UsageSessionRow, right: UsageSessionRow): numb
   return (right.officialCostUSD ?? right.costUSD) - (left.officialCostUSD ?? left.costUSD);
 }
 
-export function runningRows(
+function runningRows(
   sessions: readonly UsageSessionRow[],
   meterOf: (sessionId: string) => SessionMeterView | null,
 ): RunningRowView[] {
@@ -795,7 +776,7 @@ function limitWindowModel(window: LimitWindowView, frame: StripFrame, now: numbe
     key: window.key,
     label: PACE_WINDOW_SPECS[window.key].label,
     usedText: formatPercent(window.usedPct),
-    counterCells: counterCells(usedCounterText(window.usedPct), null),
+    counterCells: counterCells(usedCounterText(window.usedPct), null, false),
     isOverPace: window.tone !== 'ok',
     strip: limitStripGeometry(window, frame, now),
     lineText: projectionLineText(window, now),
@@ -894,7 +875,7 @@ export function usagePanelView(input: UsagePanelInput, now: number): UsagePanelV
   const { report } = input;
   const ranges = report?.ranges;
   return {
-    unavailableText: report && isUsageUnavailable(report) ? usageErrorLine(report) : null,
+    unavailableText: usageErrorLine(report) || null,
     warning: report?.warning ?? null,
     scanTs: typeof report?.ts === 'number' && report.ts > 0 ? report.ts : null,
     limitCards: limitCards(input.planLimitsByVendor, input.accountPlanLimits, now),
