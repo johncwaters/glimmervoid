@@ -101,9 +101,11 @@
 .app-body[data-rail-collapsed] .rail-brand .header-title { width: 18px; overflow: hidden; }
 .app-body[data-rail-collapsed] .rail-brand .header-mark { width: 18px; height: 18px; }
 .app-body[data-rail-collapsed] :is(.connection-label, .cassette-key-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.app-body[data-rail-collapsed] .cassette-deck { flex-direction: column; }
-.app-body[data-rail-collapsed] .cassette-key { flex: none; width: 100%; height: 48px; }
-.app-body[data-rail-collapsed] .cassette-key + .cassette-key { border-top: 1px solid var(--border-dim); border-left: 0; }
+.app-body[data-rail-collapsed] .cassette-deck { --key-travel: 2px; --key-overtravel: 4px; --key-front: 4px; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; }
+.app-body[data-rail-collapsed] .cassette-key { flex: none; width: 40px; height: 40px; border: 1px solid var(--border-dim); border-radius: var(--radius); }
+.app-body[data-rail-collapsed] .cassette-key[data-latched] { border-width: 0; }
+.app-body[data-rail-collapsed] .cassette-key-cap { border-radius: var(--radius) var(--radius) 0 0; }
+.app-body[data-rail-collapsed] .cassette-key-cap .cassette-key-lamp { top: 4px; right: 4px; }
 .app-body[data-rail-collapsed] .roster-add-row { align-self: center; gap: 20px; width: 40px; padding: 0 13px; overflow: hidden; }
 .app-body[data-rail-collapsed] .rail-foot { display: flex; justify-content: center; padding: 6px 0; }
 .app-body[data-rail-collapsed] .rail-tools { position: static; flex-direction: column; }
@@ -128,29 +130,37 @@
 .app-body:not([data-rail-collapsed]) .focus-rail { --rail-inset-inline: 0px; gap: 2px; }
 .app-body:not([data-rail-collapsed]) .focus-rail > :not(.session-group-header, .focus-rail-list) { margin-inline: 8px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-group-header { margin-top: 8px; padding-right: 4px; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row { --rail-row-lines: calc(var(--row-line) * 2 + 3px); gap: 6px; min-height: calc(var(--rail-row-lines) + 20px); padding: 10px 8px; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item { --rail-row-lines: calc(var(--row-line) * 2 + 3px); --remove-center: calc(var(--rail-row-lines) / 2); --remove-right: 4px; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:has(:is(.session-row-links, .session-row-signals):not([hidden]), > .session-row:is([data-prompt="plan"], [data-prompt="rate-limit"])) { --remove-center: calc(var(--row-line) / 2); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:has(:is(.session-row-links, .session-row-signals):not([hidden]), > .session-row:is([data-prompt="plan"], [data-prompt="rate-limit"])):has(.session-row-attention-tab:not([hidden])) { --remove-right: 20px; }
+.app-body:not([data-rail-collapsed]) .focus-rail :is(.session-row-links, .session-row-signals) { position: relative; z-index: 3; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row { gap: 6px; min-height: calc(var(--rail-row-lines) + 20px); padding: 10px 8px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row > .session-row-glyph { align-self: var(--row-anchor-align, center); margin-top: 0; }
-.app-body:not([data-rail-collapsed]) .focus-rail :is(.session-row-name, .session-row-task, .session-row-split-member-title) {
+.app-body:not([data-rail-collapsed]) .focus-rail :is(.session-row-name, .session-row-split-member-title) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row-task[hidden] { display: none; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row > .session-row-main > .session-row-task { order: -1; color: var(--text-head); }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row[data-split] > .session-row-main > :is(.session-row-title, .session-row-split-member) { padding: 1px 4px; border-left: none; border-radius: var(--radius); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-title { align-items: flex-start; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-title > .agent-mark { margin-top: calc((var(--row-line) - 12px) / 2); }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row-links { padding-left: 0; border-left: none; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row { --elapsed-right: 8px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) { --elapsed-right: 24px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row-elapsed { position: absolute; top: 10px; right: var(--elapsed-right); display: flex; align-items: var(--row-anchor-align, center); height: var(--rail-row-lines); margin: 0; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) > .session-row-main > :is(.session-row-title, .session-row-task) { padding-right: 16px; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-elapsed:not(:empty)) > .session-row-main > :is(.session-row-title, .session-row-task) { padding-right: calc(8ch + var(--elapsed-right)); }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="remove-session"] { position: absolute; top: 2px; right: 2px; z-index: 2; margin: 0; translate: none; background: var(--bg-header); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) > .session-row-main > .session-row-title { padding-right: 16px; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-elapsed:not(:empty)) > .session-row-main > .session-row-title { padding-right: calc(8ch + var(--elapsed-right)); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="remove-session"] { position: absolute; top: calc(10px + var(--remove-center)); right: var(--remove-right); z-index: 2; margin: 0; translate: 0 -50%; }
+@media (hover: hover) {
+  .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:is(:hover, :focus-within) .session-row-elapsed { visibility: hidden; }
+  .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:is(:hover, :focus-within) :is(.session-row-title, .session-row-split-member) { mask-image: linear-gradient(to left, transparent calc(var(--remove-right) + 20px), black calc(var(--remove-right) + 36px)); }
+}
+@media (hover: none) {
+  .app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-elapsed:not(:empty)) { --elapsed-right: calc(var(--remove-right) + 32px); }
+  .app-body:not([data-rail-collapsed]) .focus-rail .session-row:not(:has(> .session-row-elapsed:not(:empty))) > .session-row-main > .session-row-title,
+  .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > .session-row > .session-row-main > .session-row-split-member[data-member] { padding-right: calc(var(--remove-right) + 32px); }
+}
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="undo-remove"] { position: absolute; top: 50%; right: 8px; z-index: 2; margin: 0; translate: 0 -50%; background: var(--bg-header); }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]):has(> .session-row-task:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 6px; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]):has(> .session-row-task:not([hidden])) > * { grid-column: 1 / -1; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-task:not([hidden])) > .session-row-title[data-repeats-group] { grid-area: 1 / 1; height: var(--row-line); padding-right: 0; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-task:not([hidden])) > .session-row-title[data-repeats-group] > .session-row-name { display: none; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]) > .session-row-task:not([hidden]) { grid-area: 1 / 2; }
 .app-body:not([data-rail-collapsed]) .attention-banner { width: calc(100% - 16px); }

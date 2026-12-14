@@ -83,7 +83,6 @@ type SessionRowProps = {
   view: SessionRowView;
   itemTag?: 'li' | 'div';
   isTabStop?: boolean;
-  isNameRepeatingGroup?: boolean;
   onPress: (event: MouseEvent) => void;
   onRemove?: () => void;
   onUndoRemove?: () => void;
@@ -110,14 +109,13 @@ function isOwnedSession(ui: SessionUi): boolean {
   return ownerId !== null && sessionUIs.has(ownerId);
 }
 
-function sessionFactsOf(source: SessionRowSource, isSplit: boolean): SessionRowFacts {
+function sessionFactsOf(source: SessionRowSource): SessionRowFacts {
   const { sessionId, ui, state, name, attentionPosition } = source;
   const usageLimit = ui.usageLimit ?? null;
   return {
     variant: 'session',
     name,
     taskTitle: ui.taskTitle,
-    isSplit,
     isShell: ui.agent === SHELL_AGENT_ID,
     state,
     chip: stateChip(state, ui.awaitingBackgroundTasks),
@@ -136,8 +134,8 @@ function pillFactsOf(view: PillRowView): SessionRowFacts {
   return { variant: 'pill', name: view.name, state, chip: stateChip(state, view.ui?.awaitingBackgroundTasks), promptLabel: promptStatusLabel(pendingPromptKind, null), pendingPromptKind };
 }
 
-function rowFactsOf(input: SessionRowSource | BoardRowView | PillRowView, isSplit: boolean): SessionRowFacts {
-  if (input.variant === 'session') return sessionFactsOf(input, isSplit);
+function rowFactsOf(input: SessionRowSource | BoardRowView | PillRowView): SessionRowFacts {
+  if (input.variant === 'session') return sessionFactsOf(input);
   if (input.variant === 'pill') return pillFactsOf(input);
   return { variant: 'board', title: input.title, connectedSessionName: input.connectedSessionName, deleteStartedAt: input.deleteStartedAt };
 }
@@ -193,7 +191,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   const isSplit = createMemo(() => splitBoard() !== null || splitShell() !== null);
   const splitBoardId = createMemo(() => splitBoard()?.id ?? null);
   const factsInput = createMemo(() => (props.view.variant === 'session' ? props.view.source : props.view));
-  const facts = createMemo(() => rowFactsOf(factsInput(), isSplit()));
+  const facts = createMemo(() => rowFactsOf(factsInput()));
   const display = createMemo(() => sessionRowDisplay(facts()));
   const glyphIcon = createMemo(() => display().glyphIcon);
   const isRemovalArmed = createMemo(() => display().isRemovalArmed);
@@ -279,7 +277,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
     >
       <span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />
       <span class="session-row-main">
-        <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined} data-repeats-group={props.isNameRepeatingGroup ? '' : undefined}>
+        <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined}>
           <span ref={(element) => { agentMarkElement = element; }} class="agent-mark session-row-agent" aria-hidden="true" hidden />
           <span class="session-row-name">{display().title}</span>
         </span>
@@ -303,7 +301,6 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
             );
           }}
         </Show>
-        <span class="session-row-task" hidden={display().isTaskHidden}>{display().task}</span>
         <span class="session-row-meta">
           <span class="session-row-label">{display().statusLabel}</span>
           <span ref={(element) => { statusSignalsElement = element; }} class="session-row-signals" hidden />
