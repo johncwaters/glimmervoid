@@ -1,4 +1,5 @@
 import { playAlertSound } from '../alert-sound.ts';
+import { installSpeechPack } from '../gestures/dictation.ts';
 import { ensureNotificationPermission } from '../notifications.ts';
 import { openConfirmDialog } from '../session-card/modal.ts';
 import { isSkillChoicePending } from './team-review-settings-core.ts';
@@ -8,7 +9,7 @@ import { applyNextAttentionKeyCode } from '../shortcuts.ts';
 import { applyFlyingAnimals } from '../flying-animals.ts';
 import { applyPhoneArrowPad, applyTheme } from '../theme.ts';
 import { reportTerminalColors } from '../terminal-color-report.ts';
-import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit } from '../ui-prefs.ts';
+import { setPhoneArrowPad, setFlyingAnimalsEnabled, setNotificationsEnabled, setPushEnabled, setInterfaceSoundsEnabled, setNextAttentionKeyCode, setSoundId, setThemeId, getNextAttentionKeyCode, setReviewsTurnLimit, setCameraGesturesEnabled } from '../ui-prefs.ts';
 import updateSettingsAction from '../state/actions/update-settings.ts';
 import { applySoundEnabled } from '../mute-button.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
@@ -32,6 +33,11 @@ function applyBrowserPreference(setting: SettingsSetting, value: unknown) {
     setNextAttentionKeyCode(String(value));
     applyNextAttentionKeyCode(getNextAttentionKeyCode());
     refreshShortcutGroups();
+    return;
+  }
+  if (setting.path === 'pref:cameraGesturesEnabled') {
+    if (value === true) void installSpeechPack();
+    setCameraGesturesEnabled(value === true);
     return;
   }
   if (setting.path === 'pref:themeId') {

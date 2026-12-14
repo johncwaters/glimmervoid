@@ -6,6 +6,9 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: '@mediapipe/tasks-vision'
+        versions: ['>=1.0.0']
     groups:
       development:
         dependency-type: development

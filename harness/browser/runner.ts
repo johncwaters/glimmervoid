@@ -43,6 +43,7 @@ import { verifyAttention } from './attention.ts';
 import { verifyRailMinimize } from './rail-minimize.ts';
 import { showView } from './show-view.ts';
 import { verifyViewKeys } from './view-keys.ts';
+import { verifyCameraGestures } from './camera-gestures.ts';
 import { verifyPaneLayout } from './pane-layout.ts';
 import { verifyDisplayPane } from './display-pane.ts';
 import { verifyLazyViews } from './lazy-views.ts';
@@ -1892,6 +1893,11 @@ export async function runCase({
       const check = await verifyViewKeys({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
       if (!check.ok) return failedOutcome('view-keys', check.detail);
       return passedOutcome('view-keys', check.detail);
+    }
+    if (step.kind === 'assert-camera-gestures') {
+      const check = await verifyCameraGestures({ page: viewer.page, shotPrefix: path.join(artifacts.shotsDir, key) });
+      if (!check.ok) return failedOutcome('camera-gestures', check.detail);
+      return passedOutcome('camera-gestures', check.detail);
     }
     if (step.kind === 'assert-lazy-views') {
       const check = await verifyLazyViews(viewer.page);

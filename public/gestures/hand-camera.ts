@@ -1,0 +1,117 @@
+import type { CameraTrouble, HandCamera, HandCameraEvents } from './gesture-types.ts';
+import type { CameraFrame, GestureWorkerMessage } from './gesture-worker.ts';
+
+type CameraPhase = 'opening' | 'idle' | 'reading' | 'stopped';
+
+const STARTING_FRAMES_PER_SECOND = 4;
+const CAMERA_REQUEST: MediaStreamConstraints = { video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false };
+
+function cameraTroubleFrom(error: unknown): CameraTrouble {
+  if (!(error instanceof DOMException)) return 'camera-missing';
+  if (error.name === 'NotAllowedError') return 'camera-blocked';
+  return error.name === 'NotReadableError' ? 'camera-busy' : 'camera-missing';
+}
+
+export function startHandCamera(events: HandCameraEvents): HandCamera {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  let phase: CameraPhase = 'opening';
+  let framesPerSecond = STARTING_FRAMES_PER_SECOND;
+  let stream: MediaStream | null = null;
+  let worker: Worker | null = null;
+  let frameTimer: ReturnType<typeof setInterval> | undefined;
+  let lastFrameAtMs = 0;
+
+  const hasStopped = () => phase === 'stopped';
+
+  function stop() {
+    phase = 'stopped';
+    clearInterval(frameTimer);
+    worker?.terminate();
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    video.srcObject = null;
+  }
+
+  function fail(trouble: CameraTrouble, cause: unknown) {
+    if (hasStopped()) return;
+    stop();
+    console.warn(`Hand camera stopped (${trouble}):`, cause);
+    events.trouble(trouble);
+  }
+
+  async function sendFrame() {
+    if (phase !== 'idle' || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    phase = 'reading';
+    const atMs = Math.max(performance.now(), lastFrameAtMs + 1);
+    lastFrameAtMs = atMs;
+    const image = await createImageBitmap(video);
+    if (hasStopped()) {
+      image.close();
+      return;
+    }
+    const frame: CameraFrame = { image, atMs };
+    worker?.postMessage(frame, [image]);
+  }
+
+  function scheduleFrames() {
+    clearInterval(frameTimer);
+    frameTimer = setInterval(() => {
+      sendFrame().catch((error: unknown) => fail('camera-missing', error));
+    }, 1000 / framesPerSecond);
+  }
+
+  function receive(message: GestureWorkerMessage) {
+    if (hasStopped()) return;
+    switch (message.kind) {
+      case 'ready':
+        phase = 'idle';
+        scheduleFrames();
+        events.ready();
+        return;
+      case 'reading':
+        phase = 'idle';
+        events.read(message.reading);
+        return;
+      case 'failed':
+        fail('model-failed', message.reason);
+        return;
+    }
+  }
+
+  function startWorker() {
+    worker = new Worker(new URL('./gesture-worker.ts', import.meta.url), { type: 'module', name: 'hand-gestures' });
+    worker.onmessage = (event: MessageEvent<GestureWorkerMessage>) => receive(event.data);
+    worker.onerror = (event) => fail('model-failed', event.message);
+  }
+
+  async function openCamera() {
+    if (hasStopped()) return;
+    if (!window.isSecureContext || !navigator.mediaDevices) {
+      fail('insecure-address', location.origin);
+      return;
+    }
+    stream = await navigator.mediaDevices.getUserMedia(CAMERA_REQUEST);
+    if (hasStopped()) {
+      stop();
+      return;
+    }
+    for (const track of stream.getTracks()) track.onended = () => fail('camera-missing', 'the camera track ended');
+    video.srcObject = stream;
+    await video.play();
+    if (!hasStopped()) startWorker();
+  }
+
+  queueMicrotask(() => {
+    openCamera().catch((error: unknown) => fail(cameraTroubleFrom(error), error));
+  });
+
+  return {
+    setFramesPerSecond(nextFramesPerSecond) {
+      if (hasStopped() || nextFramesPerSecond === framesPerSecond) return;
+      framesPerSecond = nextFramesPerSecond;
+      if (phase !== 'opening') scheduleFrames();
+    },
+    stop,
+  };
+}

@@ -75,5 +75,10 @@ export const BROWSER_SHORTCUTS: SettingsSection = {
       description: 'Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you.',
       control: 'shortcut-key', keywords: ['shortcut', 'keyboard', 'hotkey', 'jump', 'next', 'attention'], defaultValue: 'KeyJ', ...BROWSER_NOW,
     },
+    {
+      id: 'camera-gestures', path: 'pref:cameraGesturesEnabled', title: 'Camera gestures',
+      description: 'Hold up an open palm, then point up for the next session needing you, thumb up or down to step through sessions, or make a victory sign to dictate. Video and speech stay in this browser.',
+      control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
+    },
   ],
 };

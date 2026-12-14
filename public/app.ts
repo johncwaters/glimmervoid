@@ -6,7 +6,7 @@ import { connectControl, reportToServerLog, sendControlMsg } from './control-ws.
 import { queryTag } from './dom-helpers.ts';
 import { routeExternalAnchorsThroughHost } from './external-link.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
-import { initFormFactor } from './form-factor.ts';
+import { initFormFactor, isPhoneLayout, onLayoutChange } from './form-factor.ts';
 import { paintSessionPrRows, sessionRowPrSignals } from './github/session-pr-chips.ts';
 import { mountHealthMonitor } from './health-monitor.ts';
 import { whenBundledMonoFontLoads } from './mono-font.ts';
@@ -19,7 +19,7 @@ import { prewarmDataSocket } from './session-card/terminal-data-socket.ts';
 import { addSessionRowSignalSource } from './session-row/session-row-signals.ts';
 import { applyTheme, onUnicornThemeEntered } from './theme.ts';
 import { setTraceRequestSender } from './trace-store.ts';
-import { getLastFocusedSessionId, getThemeId, isFlyingAnimalsEnabled } from './ui-prefs.ts';
+import { getLastFocusedSessionId, getThemeId, isCameraGesturesEnabled, isFlyingAnimalsEnabled, onCameraGesturesEnabledChange } from './ui-prefs.ts';
 import { setUsageRequestSender } from './usage/usage-store.ts';
 import { setDisplayOpener } from './focus-view/display-link.ts';
 import { setBoardsViewOpener } from './whiteboard/board-chips.ts';
@@ -87,6 +87,19 @@ mountLayoutSwitch();
 
 
 wireDashboardShortcuts();
+
+let hasRequestedGestureControl = false;
+function syncCameraGestures() {
+  if (!hasRequestedGestureControl && (!isCameraGesturesEnabled() || isPhoneLayout())) return;
+  hasRequestedGestureControl = true;
+  void import('./gestures/gesture-control.ts').then(
+    (gestureControl) => gestureControl.syncGestureControl(),
+    (error: unknown) => reportToServerLog('camera-gestures', `gesture control failed to load: ${describeFailure(error)}`),
+  );
+}
+onCameraGesturesEnabledChange(syncCameraGestures);
+onLayoutChange(syncCameraGestures);
+syncCameraGestures();
 
 wireViewerFocus();
 wireClientErrorReporting();

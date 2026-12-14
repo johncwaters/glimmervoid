@@ -1,0 +1,51 @@
+.gesture-bar-host {
+  position: fixed;
+  inset: auto 16px 24px;
+  z-index: 120;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.gesture-bar {
+  display: grid;
+  gap: 8px;
+  max-width: min(960px, 100%);
+  padding: 10px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--type-body);
+}
+
+.gesture-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.gesture-bar-status {
+  color: var(--text-head);
+  font-weight: 700;
+}
+
+.gesture-bar-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.gesture-bar-transcript {
+  display: flex;
+  align-items: flex-end;
+  max-height: 4.5em;
+  overflow: hidden;
+  color: var(--text-head);
+  font-size: var(--type-title);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

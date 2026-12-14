@@ -18,6 +18,7 @@ const NON_VIEW_INFRASTRUCTURE_PATHS = new Set([
   'public/svg-dom.ts',
   'public/favicon.ts',
   'public/perf-harness.ts',
+  'public/gestures/hand-camera.ts',
 ]);
 
 const NON_PRIMITIVE_UI_PATHS = new Set([

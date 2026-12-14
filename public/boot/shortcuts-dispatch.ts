@@ -108,4 +108,4 @@ function wireDashboardShortcuts() {
   });
 }
 
-export { wireDashboardShortcuts };
+export { runDashboardShortcut, wireDashboardShortcuts };

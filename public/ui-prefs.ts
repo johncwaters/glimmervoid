@@ -26,6 +26,7 @@ interface UiPrefs {
   pushEndpoint: string | null;
   phoneArrowPad: boolean;
   nextAttentionKeyCode: string;
+  cameraGesturesEnabled: boolean;
   activeView: string;
   lastFocusedSessionId: string | null;
   railWidth: number | null;
@@ -80,6 +81,7 @@ const PREFS: { [Key in keyof UiPrefs]: (value: unknown) => UiPrefs[Key] } = {
   pushEndpoint: asNullableString,
   phoneArrowPad: asBoolean(false),
   nextAttentionKeyCode: (value: unknown): string => (isNextAttentionKeyCode(value) ? value : DEFAULT_NEXT_ATTENTION_KEY_CODE),
+  cameraGesturesEnabled: asBoolean(false),
   activeView: (value: unknown): string => (typeof value === 'string' && value !== 'boards' ? value : 'focus'),
   lastFocusedSessionId: asNullableString,
   railWidth: asNullableNumber,
@@ -154,6 +156,14 @@ export const isPhoneArrowPad = () => read('phoneArrowPad');
 export const setPhoneArrowPad = (enabled: boolean) => write('phoneArrowPad', enabled);
 export const getNextAttentionKeyCode = () => read('nextAttentionKeyCode');
 export const setNextAttentionKeyCode = (keyCode: string) => write('nextAttentionKeyCode', keyCode);
+
+const cameraGesturesListeners = new Set<() => void>();
+export const isCameraGesturesEnabled = () => read('cameraGesturesEnabled');
+export const setCameraGesturesEnabled = (enabled: boolean) => {
+  write('cameraGesturesEnabled', enabled);
+  for (const listener of cameraGesturesListeners) listener();
+};
+export const onCameraGesturesEnabledChange = (listener: () => void) => { cameraGesturesListeners.add(listener); };
 
 const GLIMMER_MOVE_DONE_KEY = 'glimmervoid-theme-moved-to-glimmer';
 

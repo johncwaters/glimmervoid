@@ -26,6 +26,7 @@ export type Step =
   | { kind: 'assert-attention'; viewer?: ViewerId }
   | { kind: 'assert-rail-minimize'; viewer?: ViewerId }
   | { kind: 'assert-view-keys'; viewer?: ViewerId }
+  | { kind: 'assert-camera-gestures'; viewer?: ViewerId }
   | { kind: 'assert-lazy-views'; viewer?: ViewerId }
   | { kind: 'assert-added-session-shown'; viewer?: ViewerId }
   | { kind: 'assert-boards'; viewer?: ViewerId }
@@ -875,6 +876,11 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'view-keys',
     viewports: ['desktop-800', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-view-keys' }],
+  },
+  {
+    name: 'camera-gestures',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-camera-gestures' }],
   },
   {
     name: 'lazy-views',

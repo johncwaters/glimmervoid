@@ -84,3 +84,4 @@
 @import "./onboarding/first-run.css" layer(components);
 @import "./onboarding/quiet-void.css" layer(components);
 @import "./chart-readout.css" layer(components);
+@import "./gestures/gesture-bar.css" layer(components);

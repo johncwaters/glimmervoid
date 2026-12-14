@@ -7,6 +7,11 @@ declare module '*?raw' {
   export default contents;
 }
 
+declare module '*?url' {
+  const assetUrl: string;
+  export default assetUrl;
+}
+
 declare module 'virtual:deck-viewer-source' {
   const viewerSource: string;
   export default viewerSource;
