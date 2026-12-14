@@ -629,6 +629,15 @@ async function verifyPhoneDisplay({ page, sessionId, projectDirectory, shotPrefi
   await verifyPictureRecovery({ page, displaySelector: PHONE_DISPLAY, shotPrefix, showPictures: () => showFromAgent('display-image') });
   await verifyLivePages({ page, displaySelector: PHONE_DISPLAY, showFromAgent, projectDirectory, shotPrefix });
   await openPhoneTerminal();
+  fs.writeFileSync(path.join(projectDirectory, 'display-page', 'look.css'), 'html,body{height:100%}#rows{height:700px}');
+  await sendPhoneCommand('display-page');
+  const pageLoadedHidden = page.locator(`${PHONE_DISPLAY} .display-view[aria-label="Live page"] .display-page-frame`);
+  await pageLoadedHidden.contentFrame().locator('#rows').waitFor({ state: 'attached', timeout: PANE_TIMEOUT_MS });
+  await page.waitForTimeout(REFUSAL_SETTLE_MS);
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await page.locator(PHONE_DISPLAY_NAV).click();
+  await pollFor('a page that loaded while Display was hidden shows in full', PANE_TIMEOUT_MS, async () => (((await pageLoadedHidden.boundingBox())?.height ?? 0) > 700 ? true : null));
+  await openPhoneTerminal();
   await verifyPhoneUpload(page);
   await sendPhoneCommand('');
   await sendPhoneCommand('doc-surface');
