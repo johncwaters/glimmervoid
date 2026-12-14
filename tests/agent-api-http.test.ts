@@ -1133,15 +1133,9 @@ test('a session with a live child refuses snooze and is passed over by the idle 
   const idleSessions = new Map([[fixture.parent.id, fixture.parent], [bystander.id, bystander]]);
   const health = createBackendHealth({
     sessions: idleSessions,
-    getAllSessions: () => [...idleSessions.values()],
     sessionDataClients: new Map(),
     nowMs: () => Date.now() + 60_000,
-    getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
     idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
-    controlWss: { clients: new Set() },
-    viewerControlClientCount: () => 0,
-    dataWss: { clients: new Set() },
-    broadcastControl: () => {},
   });
   try {
     for (const idleSession of idleSessions.values()) {
@@ -1177,16 +1171,10 @@ test('newly idle and recently viewed sessions are protected across the 60s hiber
   const pressureSessions = new Map([[reloading.id, reloading], [freshUnviewed.id, freshUnviewed], [staleUnviewed.id, staleUnviewed]]);
   const pressureHealth = createBackendHealth({
     sessions: pressureSessions,
-    getAllSessions: () => [...pressureSessions.values()],
     sessionDataClients: new Map(),
     lastTerminalViewerLeftAtMs: pressureViewerLeftAtMs,
     nowMs: () => currentNowMs,
-    getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
     idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
-    controlWss: { clients: new Set() },
-    viewerControlClientCount: () => 0,
-    dataWss: { clients: new Set() },
-    broadcastControl: () => {},
     logger: { log: (line: string) => pressureLogs.push(line) },
   });
   const persistedConfig: { projects: Record<string, unknown>[] } = { projects: [{ id: staleUnviewed.id }] };
@@ -1275,17 +1263,11 @@ test('a session open in Chat with no terminal grid claim is protected from memor
   let currentNowMs = nowBase + 120_000;
   const health = createBackendHealth({
     sessions: liveSessions,
-    getAllSessions: () => [...liveSessions.values()],
     sessionDataClients: webSockets.sessionDataClients,
     sessionViewerStates: webSockets.sessionViewerStates,
     lastTerminalViewerLeftAtMs: webSockets.lastTerminalViewerLeftAtMs,
     nowMs: () => currentNowMs,
-    getMemoryGateStatus: () => ({ headroomBytes: 0, headroomReadAtMs: null, heldStartCount: 0 }),
     idleHibernation: { headroomFloorBytes: 1, readHeadroom: async () => ({ ok: true, headroomBytes: 0 }) },
-    controlWss: webSockets.controlWss,
-    viewerControlClientCount: () => 1,
-    dataWss: webSockets.dataWss,
-    broadcastControl: () => {},
     logger: { log: () => {} },
   });
 

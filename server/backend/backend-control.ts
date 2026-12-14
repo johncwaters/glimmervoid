@@ -102,7 +102,6 @@ interface BackendControlDependencies {
   requestRestart: () => unknown;
   acknowledgeSeenAlert: (sessionId: string) => void;
   setTerminalColors: (colors: TerminalColors) => void;
-  buildHealthSnapshot: () => Record<string, unknown>;
   getUpdateStatus: () => UpdateStatus | null;
   getUpdateJournal: () => UpdateJournal;
   getPostTurnLeftoversNotice: () => ServerMessageOf<'post-turn-leftovers'> | null;
@@ -174,7 +173,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     requestRestart: dependencies.requestRestart,
     acknowledgeSeenAlert: dependencies.acknowledgeSeenAlert,
     setTerminalColors: dependencies.setTerminalColors,
-    buildHealthSnapshot: dependencies.buildHealthSnapshot,
     getUpdateStatus: dependencies.getUpdateStatus,
     getUpdateJournal: dependencies.getUpdateJournal,
     getPostTurnLeftoversNotice: dependencies.getPostTurnLeftoversNotice,

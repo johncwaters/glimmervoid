@@ -6,7 +6,6 @@ import dismissAction from '../state/actions/dismiss.ts';
 import { showSessionActionFailure } from './card-actions.ts';
 import { isMonitoringState } from '../dom-helpers.ts';
 import { isPhoneLayout } from '../form-factor.ts';
-import { setHealthMonitorDebugMode } from '../health-monitor.ts';
 import { seedMergeStatus, setMergeStatus } from '../review/review-store.ts';
 import { setRunningActivity } from './activity.ts';
 import type { CardOptions } from './card-dom.ts';
@@ -52,10 +51,7 @@ export function getSessionCount() {
 export function applyTerminalSettings(settings: unknown) {
   const terminalSettings = (settings || {}) as { debugMode?: boolean; linkPreviews?: boolean };
   if (terminalSettings.linkPreviews != null) setLinkPreviewsEnabled(terminalSettings.linkPreviews);
-  if (terminalSettings.debugMode != null) {
-    setDebugMode(terminalSettings.debugMode);
-    setHealthMonitorDebugMode(terminalSettings.debugMode);
-  }
+  if (terminalSettings.debugMode != null) setDebugMode(terminalSettings.debugMode);
 }
 
 export function refreshTerminalFonts() {

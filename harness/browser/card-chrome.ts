@@ -9,7 +9,7 @@ const CHROME_TIMEOUT_MS = 5000;
 const SETTLE_MS = 400;
 const UNKNOWN_OUTCOME_PATTERN = /^The connection dropped before the server answered/;
 const REFUSAL_TEXT = 'Refused by the card-chrome case';
-const FROZEN_MOTION_STYLE = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .xterm, .session-row-elapsed, #server-health, .health-footer { visibility: hidden !important; } .xterm-helper-textarea { visibility: visible !important; }';
+const FROZEN_MOTION_STYLE = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .xterm, .session-row-elapsed, #server-health { visibility: hidden !important; } .xterm-helper-textarea { visibility: visible !important; }';
 const MODULE_URLS = {
   registry: '/session-card/card-registry.ts',
   account: '/session-card/card-account.ts',

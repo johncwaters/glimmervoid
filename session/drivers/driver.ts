@@ -1,7 +1,6 @@
 import type { SessionState } from "../../shared/states.ts";
 import type { DeliverOptions, DeliveryOutcome } from "../core/input-delivery-core.ts";
 import type { InputReadyCondition } from "../core/input-ready-core.ts";
-import type { OutputRingStats } from "../core/output-ring.ts";
 import type { createSessionHookLifecycle } from "../session-hook-lifecycle.ts";
 import type { SessionLaunch } from "../session-launch.ts";
 import type { PtyDriver } from "./pty-driver.ts";
@@ -65,7 +64,6 @@ interface SessionDriver {
   hasPendingPaste(): boolean;
   clearPendingPaste(): void;
   isDeliveryInFlight(isPromptOpen: boolean): boolean;
-  outputStats(): OutputRingStats | null;
   writeRaw(text: string, state: SessionState): boolean;
   dispose(): void;
   armInputReadyFallback(): void;

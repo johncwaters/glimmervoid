@@ -47,7 +47,7 @@ export function formatTurnMetrics(turn: TraceTurn): string {
   const rows = `${rowCount} ${rowCount === 1 ? 'row' : 'rows'}`;
   const tools = `${toolCallCount} ${toolCallCount === 1 ? 'tool' : 'tools'}`;
   const errors = `${errorCount} ${errorCount === 1 ? 'error' : 'errors'}`;
-  const bytes = byteSizeText(resultBytes, 'KB');
+  const bytes = byteSizeText(resultBytes);
   const durationText = formatClockOffset(traceTurnDurationMs(turn));
   return `${rows}, ${tools}, ${errors}, ${bytes}, ${durationText}`;
 }

@@ -59,7 +59,6 @@
 @import "./session-card/session-card.css" layer(components);
 @import "./dialogs.css" layer(components);
 @import "./add-session/add-session.css" layer(components);
-@import "./health-monitor.css" layer(components);
 @import "./view-panel.css" layer(components);
 @import "./merge-celebration/merge-celebration.css" layer(components);
 @import "./github/my-prs.css" layer(components);

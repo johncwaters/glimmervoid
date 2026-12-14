@@ -16,7 +16,7 @@ const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/branch-gc-poller.ts': { awakeOnly: 'housekeeping git fetch; nothing the operator acts on while the host sleeps' },
   'server/usage/usage-wiring.ts': { awakeOnly: 'scans local transcripts and pricing for a view read on an open dashboard' },
   'server/backend/backend-update.ts': { awakeOnly: 'update recheck runs only while a dashboard is connected' },
-  'server/backend/backend-health.ts': { awakeOnly: 'health snapshots for connected dashboards' },
+  'server/backend/backend-health.ts': { awakeOnly: 'snoozes idle sessions when this host runs low on memory; asleep, nothing runs to free' },
   'server/awake-timer.ts': { awakeOnly: 'counts awake time; reads nothing outside' },
   'server/idle-stop-wiring.ts': { awakeOnly: 'decides when to ask the doorman to stop this host' },
   'server/disk-headroom.ts': { awakeOnly: 'reads free disk space for session worktrees; asleep, no session writes, and the check runs again on wake' },

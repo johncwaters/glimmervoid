@@ -330,7 +330,6 @@ test('runAutoResume holds each start until memory headroom covers its reserve pl
     await runAutoResume(new Map([['first', first], ['second', second]]), cfg, createSpawnGate({ memoryAdmission }));
     assert.deepEqual(spawnedAtEachRecheck, [0, 0, 1, 1, 1, 1, 1, 1], 'first waits for headroom, second waits out the first reservation');
     assert.deepEqual(calls.map((call) => call.id), ['first', 'second']);
-    assert.deepEqual(memoryAdmission.gateStatus(), { headroomBytes: 700 * megabyte, headroomReadAtMs: clockMs, heldStartCount: 0 }, 'the health snapshot sees the last reading and no start left held');
   } finally {
     first.destroy(); second.destroy();
   }

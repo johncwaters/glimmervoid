@@ -399,7 +399,6 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
     hasPendingPaste: () => output.hasPendingPaste(),
     clearPendingPaste: () => output.clearPendingPaste(),
     isDeliveryInFlight: () => output.isDeliveryInFlight(),
-    outputStats: () => output.stats(),
     dispose: () => output.disposeScreenKeeper(),
     inputReadyCondition: options.inputReadyCondition,
     armInputReadyFallback,

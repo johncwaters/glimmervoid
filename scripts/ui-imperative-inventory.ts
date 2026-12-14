@@ -47,8 +47,8 @@ const CONVERSION_QUEUE_ROWS: readonly { row: number; label: string; includes: (r
   { row: 6, label: 'public/secrets/', includes: (repoPath) => repoPath.startsWith('public/secrets/'), planElCount: 47 },
   {
     row: 7,
-    label: 'public/dialogs.ts, attention-banner.ts, health-monitor.ts, trace-panel.ts',
-    includes: (repoPath) => ['public/dialogs.ts', 'public/attention-banner.ts', 'public/health-monitor.ts', 'public/trace-panel.ts'].includes(repoPath),
+    label: 'public/dialogs.ts, attention-banner.ts, trace-panel.ts',
+    includes: (repoPath) => ['public/dialogs.ts', 'public/attention-banner.ts', 'public/trace-panel.ts'].includes(repoPath),
     planElCount: 56,
   },
   { row: 8, label: 'public/phone/', includes: (repoPath) => repoPath.startsWith('public/phone/'), planElCount: 35 },

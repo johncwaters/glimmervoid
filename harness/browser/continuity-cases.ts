@@ -71,7 +71,6 @@ const MODULE_URLS = {
   agentLogins: '/agent-logins.ts',
   secretsSettings: '/secrets/secrets-settings.ts',
   serverPower: '/server-power.ts',
-  healthMonitor: '/health-monitor.ts',
   reviewStore: '/review/review-store.ts',
   secretApprovalsCollection: '/state/collections/secret-approvals.ts',
   agentAccountsCollection: '/state/collections/agent-accounts.ts',
@@ -754,22 +753,6 @@ async function isShutdownOffered(page: Page): Promise<boolean> {
   }, MODULE_URLS.serverPower);
 }
 
-const CONTINUITY_HEALTH_SNAPSHOT = {
-  uptimeSeconds: 60,
-  process: { rss: 1, heapUsed: 1, heapTotal: 1, external: 1, arrayBuffers: 1, activeResources: 1 },
-  sessions: { total: 0, alivePty: 0, totalDataListeners: 0, totalOutputBufferBytes: 0, list: [] },
-  websockets: { control: 1, data: 0, dataPerSessionTotal: 0 },
-  anomalies: { listenerMismatch: false, orphanPty: false, destroyedReachable: false },
-};
-
-async function setHealthFooterShown(page: Page, isShown: boolean): Promise<void> {
-  await preloadModules(page, [MODULE_URLS.healthMonitor]);
-  await page.evaluate(({ healthUrl, isDebugMode }) => {
-    const cache = Reflect.get(window, '__continuityModules') as Record<string, Record<string, unknown>>;
-    (cache[healthUrl].setHealthMonitorDebugMode as (on: boolean) => void)(isDebugMode);
-  }, { healthUrl: MODULE_URLS.healthMonitor, isDebugMode: isShown });
-}
-
 const CONTINUITY_UPDATE_VERSION = '99.1.0';
 
 const CONTINUITY_JOURNAL = { state: 'running', fromSha: null, toSha: null, toVersion: CONTINUITY_UPDATE_VERSION, channel: 'release', steps: [], activeStep: null, reason: null, startedAt: 1, finishedAt: null };
@@ -938,22 +921,6 @@ const STORE_READER_CASES: readonly CollectionContinuityCase[] = [
     },
     problem: async ({ page }) => (await isShutdownOffered(page) ? 'a remote dashboard was offered Shut down' : null),
     restore: ({ page }) => ingestStoreMessage(page, { type: 'client-trust', trust: 'local' }),
-  }),
-  storeReaderCase({
-    name: 'health',
-    show: async ({ page, faults }) => {
-      faults.overrideServerFrames('health-snapshot', { stats: CONTINUITY_HEALTH_SNAPSHOT });
-      await setHealthFooterShown(page, true);
-      await ingestStoreMessage(page, { type: 'health-snapshot', stats: CONTINUITY_HEALTH_SNAPSHOT });
-    },
-    problem: ({ page }) => page.evaluate(() => {
-      const footerText = document.querySelector('.health-footer:not([hidden]) .health-stats')?.textContent ?? '';
-      return footerText.includes('1m 0s') ? null : `the health footer showed no snapshot: ${footerText}`;
-    }),
-    restore: async ({ page, faults }) => {
-      faults.clearServerFrameOverrides();
-      await setHealthFooterShown(page, false);
-    },
   }),
   storeReaderCase({
     name: 'update',

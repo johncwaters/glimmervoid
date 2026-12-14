@@ -101,17 +101,10 @@ interface MemoryWaitOptions {
   onMemoryWait?: (isWaiting: boolean) => void;
 }
 
-interface MemoryGateStatus {
-  headroomBytes: number | null;
-  headroomReadAtMs: number | null;
-  heldStartCount: number;
-}
-
 interface MemoryAdmission {
   waitForHeadroom(kind: MemoryStartKind, options?: MemoryWaitOptions): Promise<MemoryReservation | null>;
   claim(reservation: MemoryReservation | null, claimant: MemoryClaimant | undefined): void;
   noteStartHeld(isHeld: boolean): void;
-  gateStatus(): MemoryGateStatus;
   describeShortfallNow(kind: MemoryStartKind): Promise<HeadroomShortfall | null>;
 }
 
@@ -143,12 +136,8 @@ function createMemoryAdmission({
   const claimantByReservation = new Map<MemoryReservation, MemoryClaimant>();
   let isInProbeFailureStreak = false;
   let heldStartCount = 0;
-  let latestHeadroomBytes: number | null = null;
-  let latestHeadroomReadAtMs: number | null = null;
 
-  function noteReading(reading: MemoryReading, readAtMs: number): void {
-    latestHeadroomReadAtMs = readAtMs;
-    latestHeadroomBytes = reading.ok ? reading.headroomBytes : null;
+  function noteReading(reading: MemoryReading): void {
     if (reading.ok) {
       isInProbeFailureStreak = false;
       return;
@@ -171,7 +160,7 @@ function createMemoryAdmission({
     const admittedAtMs = nowMs();
     const liveUnclaimed = liveReservations(reservations.filter((reservation) => !claimantByReservation.has(reservation)), admittedAtMs);
     reservations = [...claimantByReservation.keys(), ...liveUnclaimed];
-    noteReading(reading, admittedAtMs);
+    noteReading(reading);
     const isQueuedBehindHeldStart = isDryRun && reading.ok && heldStartCount > 0;
     if (!isQueuedBehindHeldStart && shouldAdmitStart({ reading, reserveBytes, reservations, nowMs: admittedAtMs })) {
       if (isDryRun) return { admitted: null, shortfall: null };
@@ -231,7 +220,6 @@ function createMemoryAdmission({
     waitForHeadroom,
     claim,
     noteStartHeld: (isHeld) => { heldStartCount += isHeld ? 1 : -1; },
-    gateStatus: () => ({ headroomBytes: latestHeadroomBytes, headroomReadAtMs: latestHeadroomReadAtMs, heldStartCount }),
     describeShortfallNow: async (kind) => (await admitOrDescribeShortfall(kind, { isDryRun: true })).shortfall,
   };
 }
@@ -519,4 +507,4 @@ function createHeavyCommandGate({
 }
 
 export { classifyHeavyCommand, createHeavyCommandGate, createKeyedSerialQueue, createMemoryAdmission, createSerialQueue, createSpawnGate, isQueueAdmissionTimeout, queueAdmissionTimeoutError };
-export type { MemoryAdmission, MemoryGateStatus };
+export type { MemoryAdmission };

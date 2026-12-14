@@ -94,11 +94,6 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/health-monitor.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
       "public/notifications.ts": {
         "sendControlMsg": 1,
         "sendControlRequest": 0,

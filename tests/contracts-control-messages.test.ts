@@ -191,7 +191,6 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
     mtime: NOW,
   }] },
   { type: 'resume-conversation-ack', id: 'session-1', resumeSessionId: 'conversation-1', ok: true, appliedSeq: 1 },
-  { type: 'health-snapshot', stats: { process: {}, sessions: {}, websockets: {} } },
   { type: 'radar-status', ts: NOW, intervalMinutes: 15, projects: [], investigations: [] },
   { type: 'radar-investigation-activity', projectId: 7, issueId: 'issue-1', inFlight: true, startedAt: NOW, trail: [{ at: NOW, tool: 'Read', detail: 'server/a.ts' }] },
   { type: 'radar-investigation-finished', projectId: 7, issueId: 'issue-1', verdict: 'NEEDS_HUMAN', summaryLine: 'the retry path double-fires', startedAt: NOW, trail: [{ at: NOW, tool: 'Read', detail: 'server/a.ts' }] },

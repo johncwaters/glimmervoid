@@ -131,7 +131,6 @@ interface ControlHandlerDeps {
   requestRestart?: (() => unknown) | null;
   acknowledgeSeenAlert?: ((sessionId: string) => void) | null;
   setTerminalColors?: ((colors: TerminalColors) => void) | null;
-  buildHealthSnapshot?: (() => unknown) | null;
   getUpdateStatus?: (() => UpdateStatus | null) | null;
   getUpdateJournal?: (() => UpdateJournal | null) | null;
   getPostTurnLeftoversNotice?: (() => ServerMessageOf<'post-turn-leftovers'> | null) | null;

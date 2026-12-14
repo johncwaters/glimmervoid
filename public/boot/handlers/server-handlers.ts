@@ -1,7 +1,6 @@
 import { reportHeaderError } from '../../action-status.ts';
 import '../../state/collections/agent-accounts.ts';
 import '../../state/collections/client-trust.ts';
-import '../../state/collections/health.ts';
 import { applyHooksReport, applyLateHookResult } from '../../state/collections/hooks.ts';
 import '../../state/collections/repository-clones.ts';
 import { applyAgentsListedBroadcast } from '../../dialogs.ts';

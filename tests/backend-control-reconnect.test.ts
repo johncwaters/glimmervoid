@@ -130,8 +130,8 @@ test('two control sockets each see strictly increasing seq across snapshots, bro
   const second = await openRecordingSocket<ControlFrame>(client, '/control');
   await waitForMessage(second.received, (frame) => frame.type === 'client-trust', 'second socket connect frames');
 
-  first.ws.send(JSON.stringify({ type: 'request-health-snapshot' }));
-  await waitForMessage(first.received, (frame) => frame.type === 'health-snapshot', 'unicast health-snapshot on first socket');
+  first.ws.send(JSON.stringify({ type: 'request-verification', id: SESSION_ID }));
+  await waitForMessage(first.received, (frame) => frame.type === 'verification-run', 'unicast verification-run on first socket');
 
   first.ws.send(JSON.stringify({ type: 'rename-session', requestId: 'rename-1', id: SESSION_ID, newName: 'renamed probe' }));
   const renamedOnFirst = await waitForMessage(first.received, (frame) => frame.type === 'session-renamed', 'broadcast session-renamed on first socket');

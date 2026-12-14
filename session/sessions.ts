@@ -1571,27 +1571,6 @@ class Session extends EventEmitter {
     };
   }
 
-  getHealthStats() {
-    return {
-      id: this.id,
-      name: this.name,
-      state: this.state,
-      destroyed: this._destroyed,
-      pendingRestart: this.pendingRestart,
-      hasPty: this.ptyProcess !== null,
-      ptyPid: this._driver.pid,
-      outputBufferEntries: this._driver.outputStats()?.entries ?? 0,
-      outputBufferBytes: this._driver.outputStats()?.bytes ?? 0,
-      outputBufferTotal: this._driver.outputStats()?.total ?? 0,
-      auditLogLength: this.auditLog.length,
-      dataListenerCount: this.listenerCount("data"),
-      hookSeen: this.hookSeen,
-      timers: {
-        killPoll: this._killPollTimer !== null,
-      },
-    };
-  }
-
   getDebugState() {
     return this._projectSnapshots().debug;
   }

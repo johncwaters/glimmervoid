@@ -16,7 +16,6 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     requestRestart,
     acknowledgeSeenAlert,
     setTerminalColors,
-    buildHealthSnapshot,
     getUpdateStatus,
     getUpdateJournal = null,
     getPostTurnLeftoversNotice = null,
@@ -87,7 +86,6 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
 
   function connectFrames(): readonly unknown[] {
     const frames: unknown[] = [];
-    if (buildHealthSnapshot) frames.push({ type: 'health-snapshot', stats: buildHealthSnapshot() });
     const update = typeof getUpdateStatus === 'function' ? getUpdateStatus() : null;
     if (update) frames.push({ type: 'update-status', ...update });
     const updateJournal = typeof getUpdateJournal === 'function' ? getUpdateJournal() : null;
@@ -122,10 +120,6 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
       const ok = await deps.telemetry?.requestDataDeletion?.() ?? false;
       ws.send(JSON.stringify({ type: 'telemetry-deletion-result', requestId: msg.requestId || null, ok }));
     },
-    'request-health-snapshot': (_msg: ClientMessageOf<'request-health-snapshot'>, ws: ControlSocket) => {
-      if (!buildHealthSnapshot) return;
-      ws.send(JSON.stringify({ type: 'health-snapshot', stats: buildHealthSnapshot() }));
-    },
   } satisfies ControlHandlerTable;
 
   const invalidReplies = {
@@ -134,7 +128,7 @@ function createServerHandlers(context: ControlContext, deps: ControlHandlerDeps)
     'update-apply': (_msg, requestId, message) => ({ type: 'update-action-result', requestId, ok: false, error: message }),
   } satisfies InvalidReplyTable;
 
-  return { handlers, invalidReplies, genericErrorTypes: ['request-health-snapshot'], connectFrames, afterConnect };
+  return { handlers, invalidReplies, connectFrames, afterConnect };
 }
 
 export { createServerHandlers };

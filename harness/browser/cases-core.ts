@@ -20,7 +20,6 @@ export type Step =
   | { kind: 'assert-confirm-dialog'; viewer?: ViewerId }
   | { kind: 'assert-add-session-picker'; viewer?: ViewerId }
   | { kind: 'assert-first-run'; viewer?: ViewerId }
-  | { kind: 'assert-health-monitor'; viewer?: ViewerId }
   | { kind: 'assert-trace-panel'; viewer?: ViewerId }
   | { kind: 'assert-agent-sign-in'; viewer?: ViewerId }
   | { kind: 'assert-attention'; viewer?: ViewerId }
@@ -899,11 +898,6 @@ export const SCENARIOS: readonly Scenario[] = [
     name: 'first-run',
     viewports: ['phone-393', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-first-run' }],
-  },
-  {
-    name: 'health-monitor',
-    viewports: ['phone-393', 'desktop-1280'],
-    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-health-monitor' }],
   },
   {
     name: 'trace-panel',

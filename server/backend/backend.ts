@@ -409,24 +409,17 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   });
   const loopGuard = createLoopGuardWiring({ getLoopGuardConfig: () => configStore.config.loopGuard, logger: console });
   const reactions = createReactionsWiring({ readReactions: () => configStore.config.reactions, logger: console });
-  const health = createBackendHealth({
+  const { healthInterval } = createBackendHealth({
     sessions,
-    getAllSessions: () => allLiveSessions(),
     sessionDataClients,
     sessionViewerStates,
     lastTerminalViewerLeftAtMs,
-    getMemoryGateStatus: () => laneAssembly.memoryAdmission.gateStatus(),
     idleHibernation: {
       headroomFloorBytes: hostResourceProfile.headroomFloorBytes,
       readHeadroom: () => resolveHeadroomReader(readMemoryHeadroom)(),
     },
-    controlWss,
-    viewerControlClientCount,
-    dataWss,
-    broadcastControl,
     logger: console,
   });
-  const { buildHealthSnapshot, healthInterval } = health;
 
   const notifications = createBackendNotifications({
     config,
@@ -1030,7 +1023,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     requestRestart,
     acknowledgeSeenAlert,
     setTerminalColors,
-    buildHealthSnapshot,
     getUpdateStatus: updateCheck.getStatus,
     getUpdateJournal: updateApply.getJournal,
     getPostTurnLeftoversNotice: () => (repositoriesTrackingPostTurnReports.length > 0 ? postTurnLeftoversMessage() : null),
