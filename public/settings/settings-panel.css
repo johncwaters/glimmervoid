@@ -225,7 +225,7 @@
 }
 
 .settings-view-section-description {
-  margin: 7px 0 0;
+  margin-block: 7px 0;
 }
 
 .settings-view-pack-prompt {
