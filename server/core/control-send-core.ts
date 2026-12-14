@@ -20,7 +20,7 @@ const REFRESHABLE_TYPES = new Set([
 ]);
 
 const DEFAULT_HIGH_WATER_MARK = 1 * 1024 * 1024;
-const DEFAULT_HARD_CEILING = 8 * 1024 * 1024;
+export const DEFAULT_HARD_CEILING = 8 * 1024 * 1024;
 
 function classifyControlMessage(type: string): ControlMessageClass {
   if (isReplayable(type)) return 'critical';

@@ -8,9 +8,10 @@ const REPO_ROOT = path.join(import.meta.dirname, '..');
 
 const BROWSER_FAKES = `
 const noop = () => {};
+globalThis.shownTexts = [];
 const media = { matches: false, addEventListener: noop, removeEventListener: noop };
 const fakeElement = () => ({ tagName: 'DIV', children: [], firstChild: null, dataset: {}, style: {}, classList: { add: noop, remove: noop, toggle: noop },
-  append: noop, prepend: noop, remove: noop, appendChild: noop, insertBefore: noop, replaceChildren: noop, addEventListener: noop,
+  append: noop, prepend: noop, remove: noop, appendChild: noop, insertBefore: noop, replaceChildren: (...nodes) => { globalThis.shownTexts.push(...nodes.filter((node) => typeof node === 'string')); }, addEventListener: noop,
   setAttribute: noop, removeAttribute: noop, toggleAttribute: noop, getAttribute: () => null, contains: () => false, querySelector: () => null });
 globalThis.window = { setInterval: () => 0, clearInterval: noop, setTimeout, clearTimeout, matchMedia: () => media, addEventListener: noop, removeEventListener: noop };
 globalThis.document = { hidden: false, body: fakeElement(), addEventListener: noop, removeEventListener: noop,
@@ -57,3 +58,19 @@ test('a write made in the tick an action starts paints before the reply, and the
 });
 
 
+
+const TIMED_OUT_RUN = `${BROWSER_FAKES}const { defineAction } = await import('./public/state/define-action.ts');
+const runTimedOutAction = defineAction({
+  type: 'pack-approve',
+  request: () => Promise.reject(new Error('Request timed out')),
+  rollbackNotice: 'The session was not added.',
+});
+await runTimedOutAction({});
+console.log(JSON.stringify(globalThis.shownTexts.at(-1)));
+`;
+
+test('an action the server did not answer in time says it may or may not have gone through, never that it failed', () => {
+  const output = execFileSync(process.execPath, ['--conditions=browser', '--conditions=development', '--input-type=module', '--eval', TIMED_OUT_RUN], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30_000 });
+  const shownText = JSON.parse(output.trim().split('\n').at(-1) ?? '""');
+  assert.match(shownText, /may or may not have gone through/);
+});

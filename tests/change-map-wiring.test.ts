@@ -177,6 +177,32 @@ test('an edit that leaves the name-status unchanged still refreshes the memoized
   }
 });
 
+test('a scan of another repo leaves an unchanged repo memoized and unscanned', async (t) => {
+  const rebuildLines = t.mock.method(console, 'info', () => {});
+  const first = createFixtureRepo();
+  const second = createFixtureRepo();
+  try {
+    const scannedPaths: string[] = [];
+    const countingScan: typeof scanFiles = (root, repoPaths) => {
+      scannedPaths.push(...repoPaths);
+      return scanFiles(root, repoPaths);
+    };
+    const firstSession = fixtureSession('first', 'First', () => [scopeOf(first.root, first.base)]);
+    const secondSession = fixtureSession('second', 'Second', () => [scopeOf(second.root, second.base)]);
+    const service = createChangeMapService({ scanFiles: countingScan, sessions: new Map([[firstSession.id, firstSession], [secondSession.id, secondSession]]) });
+    await service.build(firstSession);
+    await service.build(secondSession);
+    scannedPaths.length = 0;
+    rebuildLines.mock.resetCalls();
+    await service.build(firstSession);
+    assert.deepEqual(scannedPaths, []);
+    assert.equal(rebuildLines.mock.callCount(), 0);
+  } finally {
+    fs.rmSync(first.root, { recursive: true, force: true });
+    fs.rmSync(second.root, { recursive: true, force: true });
+  }
+});
+
 test('non-ASCII paths arrive unquoted from committed and untracked changes', { skip: !hasGit() }, async () => {
   const { root, base } = createFixtureRepo();
   try {

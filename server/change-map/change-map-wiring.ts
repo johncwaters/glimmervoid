@@ -20,9 +20,11 @@ import { IS_CASE_INSENSITIVE_FILESYSTEM } from '../file-claims.ts';
 import type { FileClaim } from '../core/file-claims-core.ts';
 import type { FileEditsByPath } from './core/change-ownership-core.ts';
 import {
+  BLAST_RADIUS_VISITS_PER_STEP,
+  IMPORT_GRAPH_PATHS_PER_STEP,
   blankOutsideScriptRegions,
-  buildImportGraph,
-  computeBlastRadius,
+  buildImportGraphSteps,
+  computeBlastRadiusSteps,
   extractImportSpecifiers,
   extractPythonImportSpecifiers,
   scriptSourceSpecifiers,
@@ -40,6 +42,7 @@ const GIT_TIMEOUT_MS = 15000;
 const GIT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const FILE_READ_BATCH = 64;
 const MAX_CACHED_FILES = 50000;
+const MAX_CACHED_SOURCE_FILES = 250000;
 const MAX_CACHED_LOGS = 16;
 const MAX_FACT_FILE_BYTES = 512 * 1024;
 const MAX_CACHED_COMMON_DIRS = 256;
@@ -157,6 +160,14 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => { setImmediate(resolve); });
 }
 
+async function drainWithYields<Value>(steps: Generator<void, Value>): Promise<Value> {
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+    await yieldToEventLoop();
+  }
+}
+
 function ignoreOutcome(): void {}
 
 function rememberBounded<Value>(valueByKey: Map<string, Value>, key: string, value: Value, maxEntries: number): void {
@@ -165,9 +176,16 @@ function rememberBounded<Value>(valueByKey: Map<string, Value>, key: string, val
   valueByKey.set(key, value);
 }
 
+let lastIssuedGeneration = 0;
+
+function issueGeneration(): number {
+  lastIssuedGeneration++;
+  return lastIssuedGeneration;
+}
+
 function createFileFactCache<Value>(derive: (text: string) => Value | null, oversizedValue: Value | null) {
   const factByAbsolutePath = new Map<string, CachedFileFact<Value>>();
-  let missGeneration = 0;
+  const generationByRoot = new Map<string, number>();
 
   async function deriveFromFile(absolutePath: string, sizeBytes: number): Promise<Value | null> {
     if (sizeBytes > MAX_FACT_FILE_BYTES) return oversizedValue;
@@ -175,14 +193,14 @@ function createFileFactCache<Value>(derive: (text: string) => Value | null, over
     return text === null ? null : derive(text);
   }
 
-  async function read(absolutePath: string): Promise<Value | null> {
+  async function read(root: string, absolutePath: string): Promise<Value | null> {
     const stats = await fs.promises.stat(absolutePath).catch(() => null);
     if (!stats?.isFile()) return null;
     const cached = factByAbsolutePath.get(absolutePath);
     if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) return cached.value;
     const value = await deriveFromFile(absolutePath, stats.size);
     if (value === null) return null;
-    missGeneration++;
+    rememberBounded(generationByRoot, root, issueGeneration(), MAX_CACHED_COMMON_DIRS);
     if (factByAbsolutePath.size >= MAX_CACHED_FILES) factByAbsolutePath.clear();
     factByAbsolutePath.set(absolutePath, { mtimeMs: stats.mtimeMs, size: stats.size, value });
     return value;
@@ -192,7 +210,7 @@ function createFileFactCache<Value>(derive: (text: string) => Value | null, over
     const valueByPath = new Map<string, Value>();
     for (let batchStart = 0; batchStart < repoPaths.length; batchStart += FILE_READ_BATCH) {
       const batch = repoPaths.slice(batchStart, batchStart + FILE_READ_BATCH);
-      const values = await Promise.all(batch.map((repoPath) => read(path.join(root, repoPath))));
+      const values = await Promise.all(batch.map((repoPath) => read(root, path.join(root, repoPath))));
       batch.forEach((repoPath, index) => {
         const value = values[index];
         if (value !== null) valueByPath.set(repoPath, value);
@@ -202,37 +220,52 @@ function createFileFactCache<Value>(derive: (text: string) => Value | null, over
     return valueByPath;
   }
 
-  return { readMany, generation: () => missGeneration };
+  return { readMany, generationOf: (root: string) => generationByRoot.get(root) ?? 0 };
 }
 
 const NO_FILE_IMPORTS: FileImports = { specifiers: [], declaredNames: [] };
 
-function createSpecifierCache(scanFiles: ScanFiles) {
-  const factByAbsolutePath = new Map<string, CachedFileFact<FileImports>>();
-  let missGeneration = 0;
+interface RootSpecifierFacts {
+  factByRepoPath: Map<string, CachedFileFact<FileImports>>;
+  generation: number;
+}
 
-  function remember(absolutePath: string, mtimeMs: number, size: number, fileImports: FileImports): void {
-    missGeneration++;
-    if (factByAbsolutePath.size >= MAX_CACHED_FILES) factByAbsolutePath.clear();
-    factByAbsolutePath.set(absolutePath, { mtimeMs, size, value: fileImports });
+function createSpecifierCache(scanFiles: ScanFiles) {
+  const factsByRoot = new Map<string, RootSpecifierFacts>();
+
+  function keepWithinCap(root: string, facts: RootSpecifierFacts): void {
+    factsByRoot.delete(root);
+    let cachedFileCount = facts.factByRepoPath.size;
+    for (const otherFacts of factsByRoot.values()) cachedFileCount += otherFacts.factByRepoPath.size;
+    for (const [otherRoot, otherFacts] of factsByRoot) {
+      if (cachedFileCount <= MAX_CACHED_SOURCE_FILES) break;
+      factsByRoot.delete(otherRoot);
+      cachedFileCount -= otherFacts.factByRepoPath.size;
+    }
+    factsByRoot.set(root, facts);
   }
 
   async function readMany(root: string, repoPaths: string[]): Promise<Map<string, FileImports>> {
+    const previousFacts = factsByRoot.get(root);
+    const factByRepoPath = new Map<string, CachedFileFact<FileImports>>();
     const importsByPath = new Map<string, FileImports>();
     const misses: { repoPath: string; mtimeMs: number; size: number }[] = [];
+    let storedMissCount = 0;
     for (let batchStart = 0; batchStart < repoPaths.length; batchStart += FILE_READ_BATCH) {
       const batch = repoPaths.slice(batchStart, batchStart + FILE_READ_BATCH);
       const statsInBatch = await Promise.all(batch.map((repoPath) => fs.promises.stat(path.join(root, repoPath)).catch(() => null)));
       batch.forEach((repoPath, index) => {
         const stats = statsInBatch[index];
         if (!stats?.isFile()) return;
-        const cached = factByAbsolutePath.get(path.join(root, repoPath));
+        const cached = previousFacts?.factByRepoPath.get(repoPath);
         if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+          factByRepoPath.set(repoPath, cached);
           importsByPath.set(repoPath, cached.value);
           return;
         }
         if (stats.size > MAX_FACT_FILE_BYTES) {
-          remember(path.join(root, repoPath), stats.mtimeMs, stats.size, NO_FILE_IMPORTS);
+          storedMissCount++;
+          factByRepoPath.set(repoPath, { mtimeMs: stats.mtimeMs, size: stats.size, value: NO_FILE_IMPORTS });
           importsByPath.set(repoPath, NO_FILE_IMPORTS);
           return;
         }
@@ -244,13 +277,18 @@ function createSpecifierCache(scanFiles: ScanFiles) {
     for (const miss of misses) {
       const fileImports = scannedByPath.get(miss.repoPath);
       if (!fileImports) continue;
-      remember(path.join(root, miss.repoPath), miss.mtimeMs, miss.size, fileImports);
+      factByRepoPath.set(miss.repoPath, { mtimeMs: miss.mtimeMs, size: miss.size, value: fileImports });
       importsByPath.set(miss.repoPath, fileImports);
+      storedMissCount++;
     }
+    const keptHitCount = factByRepoPath.size - storedMissCount;
+    const isUnchanged = previousFacts !== undefined && storedMissCount === 0 && keptHitCount === previousFacts.factByRepoPath.size;
+    const generation = isUnchanged ? previousFacts.generation : issueGeneration();
+    keepWithinCap(root, { factByRepoPath, generation });
     return importsByPath;
   }
 
-  return { readMany, generation: () => missGeneration };
+  return { readMany, generationOf: (root: string) => factsByRoot.get(root)?.generation ?? 0 };
 }
 
 function emptyRepoMap(scope: ChangeScope): RepoChangeMap {
@@ -457,13 +495,15 @@ export function createChangeMapService({
     const historyTip = scope.base || (await runGit(['rev-parse', 'HEAD'], scope.root)).trim();
     const memoKey = hashText(JSON.stringify([
       scope.name, scope.base, scope.committedNameStatus, scope.uncommittedNameStatus, hashText(repoPathsText),
-      specifierCache.generation(), tsconfigCache.generation(), importManifestCache.generation(), agentsTitleCache.generation(), packageJsonText, historyTip,
+      specifierCache.generationOf(scope.root), tsconfigCache.generationOf(scope.root), importManifestCache.generationOf(scope.root), agentsTitleCache.generationOf(scope.root), packageJsonText, historyTip,
     ]));
     const memoized = repoFactsByRoot.get(scope.root);
     if (memoized && memoized.memoKey === memoKey) return memoized.repoFacts;
+    const graphStartedAtMs = performance.now();
     const unscannedSourcePaths = repoPaths.filter((repoPath) => isSourcePath(repoPath) && !specifiersByPath.has(repoPath));
-    const graph = buildImportGraph({ specifiersByPath, importsMap: readImportsMap(packageJsonText), tsconfigTargets: createTsconfigPathsResolver(configsByPath), manifestTextByPath, declaredNamesByPath, unscannedSourcePaths });
-    const blastRadius = computeBlastRadius({ repoName, graph, changedPaths: presentPaths(files) });
+    const graph = await drainWithYields(buildImportGraphSteps({ specifiersByPath, importsMap: readImportsMap(packageJsonText), tsconfigTargets: createTsconfigPathsResolver(configsByPath), manifestTextByPath, declaredNamesByPath, unscannedSourcePaths }, IMPORT_GRAPH_PATHS_PER_STEP));
+    const blastRadius = await drainWithYields(computeBlastRadiusSteps({ repoName, graph, changedPaths: presentPaths(files) }, BLAST_RADIUS_VISITS_PER_STEP));
+    console.info(`[change-map] ${repoName} import graph rebuilt in ${Math.round(performance.now() - graphStartedAtMs)} ms (${specifiersByPath.size} source files, ${changedPaths.length} changed)`);
     const agentsDocs = [...agentsTitleByPath].map(([agentsPath, title]) => ({ path: agentsPath, title }));
     const commits = await commitsFor(scope.root, commonDir, historyTip);
     const { coChangeGaps, hotspots } = computeCoChange({ repoName, commits, changedPaths });
@@ -541,7 +581,7 @@ export function createChangeMapService({
       const packageFacts = await Promise.allSettled(scopes.map(async (scope): Promise<RepoPackageFacts> => {
         const inputs = await repoInputsFor(scope.root);
         const manifestsByPath = await packageManifestCache.readMany(scope.root, inputs.repoPaths.filter((repoPath) => path.posix.basename(repoPath) === 'package.json'));
-        const memoKey = hashText(JSON.stringify([specifierCache.generation(), hashText(inputs.repoPathsText)]));
+        const memoKey = hashText(JSON.stringify([specifierCache.generationOf(scope.root), hashText(inputs.repoPathsText)]));
         const memoized = importerIndexByRoot.get(scope.root);
         const importersByPackage = memoized && memoized.memoKey === memoKey
           ? memoized.importersByPackage

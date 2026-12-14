@@ -12,6 +12,7 @@ export type ReaderFile = Pick<DiffFile, 'path' | 'oldPath' | 'added' | 'removed'
   status: ReaderFileStatus;
   contentHash: string | null;
   isGenerated: boolean;
+  isTooLarge: boolean;
 };
 
 const STATUS_LETTER_BY_DIFF_STATUS: Record<string, ReaderFileStatus> = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' };
@@ -45,7 +46,10 @@ export interface ReviewView {
 export function readerFilesOf(payload: SessionDiffPayload | null | undefined): ReaderFile[] {
   if (!payload) return [];
   const generatedPaths = new Set(payload.generatedPaths);
-  const files = parseUnifiedDiff(payload.patch).map((file): ReaderFile => ({
+  const shownFiles = parseUnifiedDiff(payload.patch);
+  const omittedFiles = (payload.omittedPaths ?? []).map((path): DiffFile => ({ path, oldPath: null, status: 'modified', added: 0, removed: 0, binary: false, oldBlobId: null, patch: '' }));
+  const omittedPaths = new Set(payload.omittedPaths ?? []);
+  const files = [...shownFiles, ...omittedFiles].map((file): ReaderFile => ({
     path: file.path,
     oldPath: file.oldPath,
     status: STATUS_LETTER_BY_DIFF_STATUS[file.status] ?? 'M',
@@ -56,6 +60,7 @@ export function readerFilesOf(payload: SessionDiffPayload | null | undefined): R
     patch: file.patch,
     contentHash: payload.contentHashByPath[file.path] ?? null,
     isGenerated: generatedPaths.has(file.path),
+    isTooLarge: omittedPaths.has(file.path),
   }));
   return [...files.filter((file) => !file.isGenerated), ...files.filter((file) => file.isGenerated)];
 }

@@ -39,6 +39,7 @@ interface ReaderParts {
 const STATUS_NAME_BY_LETTER: Record<ReaderFile['status'], string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed' };
 
 const DIFF_LAYOUT_KEY = 'glimmervoid-review-diff-layout';
+const TOO_LARGE_FILE_TEXT = 'Too large to show here: this change set is too big to send whole, so later files come without their lines.';
 
 const DIFF_LAYOUTS: readonly { value: DiffLayout; label: string }[] = [
   { value: 'unified', label: 'Unified' },
@@ -355,8 +356,8 @@ function fileRow(file: ReaderFile, review: SessionReview) {
 
 function fileCounts(file: ReaderFile) {
   const counts = el('span', 'review-file-counts');
-  if (file.binary) {
-    counts.append(el('span', 'review-bin', 'bin'));
+  if (file.binary || file.isTooLarge) {
+    counts.append(el('span', 'review-bin', file.binary ? 'bin' : 'big'));
     return counts;
   }
   counts.append(el('span', 'review-add', `+${file.added}`), el('span', 'review-del', `-${file.removed}`));
@@ -607,15 +608,16 @@ function mountShownDiff(diff: HTMLElement, shown: { sessionId: string; file: Rea
   notice.hidden = true;
   const head = el('div', 'review-reader-diff-head');
   head.append(el('span', 'review-file-path', file.path), fileCounts(file));
-  diffLayoutSwitch = isWideEnoughForSplit && file.status !== 'A' && file.status !== 'D' && !file.binary ? layoutSwitch(shownLayout) : null;
+  const hasShownLines = !file.binary && !file.isTooLarge;
+  diffLayoutSwitch = isWideEnoughForSplit && file.status !== 'A' && file.status !== 'D' && hasShownLines ? layoutSwitch(shownLayout) : null;
   if (diffLayoutSwitch) head.append(diffLayoutSwitch.element);
   if (file.status !== 'D' && !file.binary) head.append(editFileButton(sessionId, file.path, notice));
   const viewed = viewedToggleFor(sessionId, file, notice);
   head.append(viewed.label);
   const updateNotice = updateNoticeRow();
   diff.append(head, updateNotice, notice);
-  if (file.binary) {
-    diff.append(el('div', 'review-file-binary', 'Binary file not shown'));
+  if (!hasShownLines) {
+    diff.append(el('div', 'review-file-binary', file.binary ? 'Binary file not shown' : TOO_LARGE_FILE_TEXT));
     shownDiff = { key, mounted: Promise.resolve(null), viewedToggle: viewed.box, updateNotice };
     return;
   }

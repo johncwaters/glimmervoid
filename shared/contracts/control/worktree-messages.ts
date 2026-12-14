@@ -49,6 +49,7 @@ export const worktreeServerVariants = [
     commits: z.array(SessionCommit),
     id: sessionId,
     patch: z.string(),
+    omittedPaths: z.array(z.string()).optional(),
     contentHashByPath: z.record(z.string(), z.string().nullable()),
     generatedPaths: z.array(z.string()),
     hasCommits: z.boolean(),

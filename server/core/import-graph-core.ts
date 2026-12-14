@@ -23,7 +23,7 @@ const MASKING_START = /[/'"`{}]/g;
 const WORD_BEFORE = /[\w$]+$/;
 const KEYWORDS_BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'instanceof', 'new', 'delete', 'void', 'throw', 'yield', 'await', 'of']);
 
-interface ImportGraph {
+export interface ImportGraph {
   dependentsByPath: Map<string, Set<string>>;
   dependentsByPackage: Map<string, Set<string>>;
   packageKeysByPath: Map<string, string[]>;
@@ -593,29 +593,50 @@ function resolveSpecifier(fromPath: string, specifier: string, repo: RepoResolut
   return [];
 }
 
-export function buildImportGraph({
-  specifiersByPath,
-  importsMap,
-  tsconfigTargets = () => [],
-  manifestTextByPath = new Map(),
-  declaredNamesByPath = new Map(),
-  unscannedSourcePaths = [],
-}: {
+interface ImportGraphInput {
   specifiersByPath: Map<string, string[]>;
   importsMap: Record<string, string>;
   tsconfigTargets?: (fromPath: string, specifier: string) => string[];
   manifestTextByPath?: ReadonlyMap<string, string>;
   declaredNamesByPath?: ReadonlyMap<string, readonly string[]>;
   unscannedSourcePaths?: readonly string[];
-}): ImportGraph {
+}
+
+export const IMPORT_GRAPH_PATHS_PER_STEP = 1000;
+
+function drainSteps<Value>(steps: Generator<void, Value>): Value {
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}
+
+export function buildImportGraph(input: ImportGraphInput): ImportGraph {
+  return drainSteps(buildImportGraphSteps(input, Number.POSITIVE_INFINITY));
+}
+
+export function* buildImportGraphSteps({
+  specifiersByPath,
+  importsMap,
+  tsconfigTargets = () => [],
+  manifestTextByPath = new Map(),
+  declaredNamesByPath = new Map(),
+  unscannedSourcePaths = [],
+}: ImportGraphInput, pathsPerStep: number): Generator<void, ImportGraph> {
   const knownPaths = new Set(specifiersByPath.keys());
   const sourcePaths = new Set([...knownPaths, ...unscannedSourcePaths]);
-  const repo: RepoResolution = { knownPaths, sourcePaths, filesByDirectory: filesByDirectoryOf(knownPaths), importsMap, tsconfigTargets, packages: manifestPackageIndexOf(manifestTextByPath), packageFilesByKey: new Map(), packageKeyBySpecifier: new Map(), targetFilesByLanguage: new Map(), declaredNamespaceByFamily: declaredNamespacesOf(declaredNamesByPath, knownPaths), pathsByBasename: pathsByBasenameOf(sourcePaths), suffixMatchBySuffix: new Map() };
+  const filesByDirectory = filesByDirectoryOf(knownPaths);
+  yield;
+  const pathsByBasename = pathsByBasenameOf(sourcePaths);
+  yield;
+  const repo: RepoResolution = { knownPaths, sourcePaths, filesByDirectory, importsMap, tsconfigTargets, packages: manifestPackageIndexOf(manifestTextByPath), packageFilesByKey: new Map(), packageKeyBySpecifier: new Map(), targetFilesByLanguage: new Map(), declaredNamespaceByFamily: declaredNamespacesOf(declaredNamesByPath, knownPaths), pathsByBasename, suffixMatchBySuffix: new Map() };
   const dependentsByPath = new Map(
     [...knownPaths].map((knownPath): [string, Set<string>] => [knownPath, new Set()]),
   );
   const dependentsByPackage = new Map<string, Set<string>>();
+  yield;
 
+  let pathsSinceStep = 0;
   for (const [fromPath, specifiers] of specifiersByPath) {
     for (const specifier of specifiers) {
       const declaredImport = resolveDeclaredImport(fromPath, specifier, repo);
@@ -629,6 +650,10 @@ export function buildImportGraph({
         if (importedPath !== fromPath) dependentsByPath.get(importedPath)?.add(fromPath);
       }
     }
+    pathsSinceStep++;
+    if (pathsSinceStep < pathsPerStep) continue;
+    pathsSinceStep = 0;
+    yield;
   }
 
   const packageKeysByPath = new Map<string, string[]>();
@@ -660,29 +685,6 @@ function isTestPath(repoPath: string): boolean {
   return TEST_PATH.test(repoPath);
 }
 
-function collectTransitiveDependents(graph: ImportGraph, changedPath: string, maxDepth: number): Set<string> {
-  const visitedPaths = new Set([changedPath]);
-  const queuedPaths = [{ repoPath: changedPath, depth: 0 }];
-
-  const expandedPackageKeys = new Set<string>();
-
-  for (let index = 0; index < queuedPaths.length; index++) {
-    const { repoPath, depth } = queuedPaths[index];
-    if (depth >= maxDepth) continue;
-    const unexpandedPackageKeys = (graph.packageKeysByPath.get(repoPath) ?? []).filter((packageKey) => !expandedPackageKeys.has(packageKey));
-    for (const packageKey of unexpandedPackageKeys) expandedPackageKeys.add(packageKey);
-    const packageDependents = unexpandedPackageKeys.flatMap((packageKey) => [...(graph.dependentsByPackage.get(packageKey) ?? [])]);
-    for (const dependentPath of [...(graph.dependentsByPath.get(repoPath) ?? []), ...packageDependents]) {
-      if (visitedPaths.has(dependentPath)) continue;
-      visitedPaths.add(dependentPath);
-      queuedPaths.push({ repoPath: dependentPath, depth: depth + 1 });
-    }
-  }
-
-  visitedPaths.delete(changedPath);
-  return visitedPaths;
-}
-
 export function originByDependentPath(dependentsByPath: ReadonlyMap<string, ReadonlySet<string>>, startPaths: Iterable<string>): Map<string, string> {
   const originByPath = new Map([...startPaths].map((startPath): [string, string] => [startPath, startPath]));
   const queuedPaths = [...originByPath.keys()];
@@ -704,37 +706,128 @@ function compareRepoPaths(leftPath: string, rightPath: string): number {
   return 0;
 }
 
-export function computeBlastRadius({
-  repoName,
-  graph,
-  changedPaths,
-  maxDepth = 6,
-}: {
+interface BlastRadiusInput {
   repoName: string;
   graph: ImportGraph;
   changedPaths: string[];
   maxDepth?: number;
-}): BlastRadiusFact[] {
+}
+
+export const BLAST_RADIUS_VISITS_PER_STEP = 100000;
+
+interface IndexedImportGraph {
+  pathById: string[];
+  idByPath: Map<string, number>;
+  dependentIdsById: Uint32Array[];
+  packageIdsById: Uint32Array[];
+  dependentIdsByPackageId: Uint32Array[];
+  isTestById: Uint8Array;
+  sortRankById: Uint32Array;
+  pathByRank: string[];
+}
+
+function idsOf(paths: Iterable<string>, idByPath: ReadonlyMap<string, number>): Uint32Array {
+  const ids: number[] = [];
+  for (const repoPath of paths) {
+    const id = idByPath.get(repoPath);
+    if (id !== undefined) ids.push(id);
+  }
+  return Uint32Array.from(ids);
+}
+
+function* indexImportGraph(graph: ImportGraph): Generator<void, IndexedImportGraph> {
+  const pathById = [...graph.dependentsByPath.keys()];
+  const idByPath = new Map(pathById.map((repoPath, id): [string, number] => [repoPath, id]));
+  yield;
+  const packageKeys = [...graph.dependentsByPackage.keys()];
+  const packageIdByKey = new Map(packageKeys.map((packageKey, id): [string, number] => [packageKey, id]));
+  const dependentIdsByPackageId = packageKeys.map((packageKey) => idsOf(graph.dependentsByPackage.get(packageKey) ?? [], idByPath));
+  const packageIdsById = pathById.map((repoPath) => Uint32Array.from((graph.packageKeysByPath.get(repoPath) ?? []).flatMap((packageKey) => {
+    const packageId = packageIdByKey.get(packageKey);
+    return packageId === undefined ? [] : [packageId];
+  })));
+  yield;
+  const idsInPathOrder = [...pathById.keys()].sort((leftId, rightId) => compareRepoPaths(pathById[leftId], pathById[rightId]));
+  const pathByRank = idsInPathOrder.map((id) => pathById[id]);
+  const sortRankById = new Uint32Array(pathById.length);
+  idsInPathOrder.forEach((id, rank) => { sortRankById[id] = rank; });
+  yield;
+  const dependentIdsById = pathById.map((repoPath) => idsOf(graph.dependentsByPath.get(repoPath) ?? [], idByPath));
+  yield;
+  const isTestById = Uint8Array.from(pathById, (repoPath) => (isTestPath(repoPath) ? 1 : 0));
+  yield;
+  return { pathById, idByPath, dependentIdsById, packageIdsById, dependentIdsByPackageId, isTestById, sortRankById, pathByRank };
+}
+
+function sortedPathsOfRanks(ranks: Uint32Array, pathByRank: readonly string[], limit: number): string[] {
+  return Array.from(ranks.sort().subarray(0, limit), (rank) => pathByRank[rank]);
+}
+
+export function computeBlastRadius(input: BlastRadiusInput): BlastRadiusFact[] {
+  return drainSteps(computeBlastRadiusSteps(input, Number.POSITIVE_INFINITY));
+}
+
+export function* computeBlastRadiusSteps({ repoName, graph, changedPaths, maxDepth = 6 }: BlastRadiusInput, visitsPerStep: number): Generator<void, BlastRadiusFact[]> {
+  const indexed = yield* indexImportGraph(graph);
+  const nodeCount = indexed.pathById.length;
+  const visitStampById = new Uint32Array(nodeCount);
+  const depthById = new Uint8Array(nodeCount);
+  const queuedIds = new Uint32Array(nodeCount);
+  const testRanks = new Uint32Array(nodeCount);
+  const expandStampByPackageId = new Uint32Array(indexed.dependentIdsByPackageId.length);
   const blastRadius: BlastRadiusFact[] = [];
+  let visitStamp = 0;
+  let visitsSinceStep = 0;
 
   for (const changedPath of new Set(changedPaths)) {
     if (isTestPath(changedPath)) continue;
-    const transitiveDependents = collectTransitiveDependents(graph, changedPath, maxDepth);
-    const dependentTests = [...transitiveDependents].filter(isTestPath).sort();
+    const changedId = indexed.idByPath.get(changedPath);
+    if (changedId === undefined) continue;
+    visitStamp++;
+    visitStampById[changedId] = visitStamp;
+    depthById[changedId] = 0;
+    queuedIds[0] = changedId;
+    let queueHead = 0;
+    let queueTail = 1;
+    let testCount = 0;
 
-    if (!graph.dependentsByPath.has(changedPath)) continue;
+    const visit = (dependentId: number, depth: number): void => {
+      if (visitStampById[dependentId] === visitStamp) return;
+      visitStampById[dependentId] = visitStamp;
+      depthById[dependentId] = depth;
+      queuedIds[queueTail++] = dependentId;
+      if (indexed.isTestById[dependentId] === 1) testRanks[testCount++] = indexed.sortRankById[dependentId];
+    };
+
+    while (queueHead < queueTail) {
+      const queuedId = queuedIds[queueHead++];
+      const depth = depthById[queuedId];
+      if (depth >= maxDepth) continue;
+      for (const dependentId of indexed.dependentIdsById[queuedId]) visit(dependentId, depth + 1);
+      for (const packageId of indexed.packageIdsById[queuedId]) {
+        if (expandStampByPackageId[packageId] === visitStamp) continue;
+        expandStampByPackageId[packageId] = visitStamp;
+        for (const dependentId of indexed.dependentIdsByPackageId[packageId]) visit(dependentId, depth + 1);
+      }
+    }
+
+    const transitiveDependentCount = queueTail - 1;
+    visitsSinceStep += queueTail;
     const directDependents = directDependentsOf(graph, changedPath);
-    if (directDependents.size === 0 && dependentTests.length === 0) continue;
-
-    blastRadius.push({
-      factId: changeMapFactId('blast', repoName, changedPath),
-      path: changedPath,
-      directDependents: [...directDependents].sort().slice(0, CHANGE_MAP_LIST_CAP),
-      directDependentCount: directDependents.size,
-      transitiveDependentCount: transitiveDependents.size,
-      dependentTests: dependentTests.slice(0, CHANGE_MAP_LIST_CAP),
-      dependentTestCount: dependentTests.length,
-    });
+    if (directDependents.size > 0 || testCount > 0) {
+      blastRadius.push({
+        factId: changeMapFactId('blast', repoName, changedPath),
+        path: changedPath,
+        directDependents: [...directDependents].sort().slice(0, CHANGE_MAP_LIST_CAP),
+        directDependentCount: directDependents.size,
+        transitiveDependentCount,
+        dependentTests: sortedPathsOfRanks(testRanks.subarray(0, testCount), indexed.pathByRank, CHANGE_MAP_LIST_CAP),
+        dependentTestCount: testCount,
+      });
+    }
+    if (visitsSinceStep < visitsPerStep) continue;
+    visitsSinceStep = 0;
+    yield;
   }
 
   blastRadius.sort((left, right) => right.transitiveDependentCount - left.transitiveDependentCount || compareRepoPaths(left.path, right.path));
