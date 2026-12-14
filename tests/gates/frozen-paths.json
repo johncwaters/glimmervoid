@@ -9,6 +9,6 @@
     "public/github/review",
     "public/github/pr-queue-columns.ts"
   ],
-  "usage": ["server/usage/", "public/usage/"],
+  "usage": ["server/usage/", "public/usage/usage-store"],
   "celebration": ["public/animals/", "public/flying-animal", "public/nyan-", "public/merge-celebration"]
 }

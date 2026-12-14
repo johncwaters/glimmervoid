@@ -51,7 +51,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 | `phone/` | Phone layout: the Board (labelled Focus) and Terminal behind the deck keys, plus one screen per other view under More, rendered only under `[data-layout="phone"]` (see `phone/AGENTS.md`) |
 | `plan/` | Safe markdown parsing and rendering for docs and board documents (see `plan/AGENTS.md`) |
 | `review/` | Worktree review: `review-store.ts` owns per-session merge state and sends the merge, discard and diff control messages; the change reader and the Focus review bar only render it. `selection.ts` is the one source of the selected session |
-| `usage/` | Usage tab: the DOM shell and its pure formatting core |
+| `usage/` | Usage tab: the Solid recorder view, its pure geometry and formatting core, and the frozen store |
 | `github/` | GitHub views: my PRs, team review, the PR queue and status icons, and the shared polling retry text |
 | `settings/` | Settings view: the DOM shell over the shared registry, pure search, hash, draft and phone-screen rules (`settings-link.ts` builds `#settings/` and `#settings?q=` links) |
 | `radar/` | Radar panel: the DOM shell, its pure view core and the hold rules |
@@ -80,7 +80,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 - Islands and stores: mount every island through `public/ui/island.ts` so it disposes automatically when its host leaves the DOM, and read legacy dashboard stores through `public/ui/store-signal.ts` as read-only signals so `.tsx` components never open a socket or touch `localStorage` directly.
 - New view files are `.tsx`: any new DOM-building view module under `public/` is a Solid 2 `.tsx` component on the conventions above, never a new imperative `.ts` view, so new UI does not grow the conversion backlog; the recorded imperative view list only shrinks, enforced by the solid-views gate.
 - Existing views convert only through a U3.2 task: never convert an existing imperative view as a side effect of a fix and never leave a view living in both `.ts` and `.tsx` forms outside `public/ui/`; a file leaves the recorded imperative view ledger only when a conversion task replaces and deletes it (or deletes it outright), enforced by the solid-views gate.
-- Never converted (decision 6): never add `.tsx` components inside the frozen features (Arena, Radar, Team Review, Usage, celebration extras), the board renderer and paint worker under `public/whiteboard/`, or the xterm terminal, because frozen features take crash, data-loss and security fixes only and the hot rendering and terminal paths stay imperative, enforced by the solid-views gate.
+- Never converted (decision 6): never add `.tsx` components inside the frozen features (Arena, Radar, Team Review, the usage store, celebration extras; the Usage view itself is unfrozen and Solid), the board renderer and paint worker under `public/whiteboard/`, or the xterm terminal, because frozen features take crash, data-loss and security fixes only and the hot rendering and terminal paths stay imperative, enforced by the solid-views gate.
 
 ### Testing Requirements
 - DOM modules are verified manually via `npm run dev`.

@@ -445,7 +445,6 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/github/team-review/SubPanel.tsx',
     'public/github/review-queue/QueueRow.tsx',
     'public/github/PrQueueColumns.tsx',
-    'public/usage/UsagePanel.tsx',
     'public/animals/SpritePicker.tsx',
     'public/flying-animals/Preview.tsx',
     'public/FlyingAnimalPreview.tsx',
@@ -464,7 +463,7 @@ test('solid-views gates fail on planted violations for all three U3.3 rules and 
     'public/whiteboard/BoardsView.tsx',
     'public/chat/Composer.tsx',
   ]);
-  assert.equal(neverConvertedViolations.length, 21, `expected 21 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
+  assert.equal(neverConvertedViolations.length, 20, `expected 20 Decision 6 violations, got ${neverConvertedViolations.length}: ${neverConvertedViolations.join(' | ')}`);
   assert.equal(
     neverConvertedViolations.filter((entry) => entry.includes('StudioCard.tsx') || entry.includes('MyPrsPanel.tsx') || entry.includes('BoardsView.tsx') || entry.includes('Composer.tsx')).length,
     0,

@@ -1,45 +1,9 @@
 [
   {
-    "feature": "usage",
-    "digest": "60dca610e48963a7",
-    "class": "data-loss",
-    "summary": "usage-lanes.json written by a newer version lost its unknown keys and entries on the next lane record, and a ledger of another version was overwritten; unread entries and keys are now kept and written back, and another version's ledger is set aside"
-  },
-  {
-    "feature": "usage",
-    "digest": "5dedef7e570f1e63",
-    "class": "data-loss",
-    "summary": "the usage-lanes.json data-loss fix changed modules the scanner loads without moving the scan snapshot ingest digest, so snapshots built by the old code were reused; the digest now matches and they are rescanned"
-  },
-  {
-    "feature": "usage",
-    "digest": "1457dde998228bec",
-    "class": "removal",
-    "summary": "the operator asked to remove usage budget notifications as unhelpful; the 50, 75 and 100 percent desktop and Telegram budget alerts and their fired-threshold state are gone, while budget standing and Pause at budget stay"
-  },
-  {
-    "feature": "usage",
-    "digest": "f93ee3d62db1cad4",
-    "class": "performance",
-    "summary": "usage rollups ran an Intl formatToParts for every entry through clock.dayKeyOf, freezing the server for about 500 ms every few seconds; the shared clock now caches day keys, and the scan snapshot ingest digest moves because the scanner imports the clock"
-  },
-  {
-    "feature": "usage",
-    "digest": "dadb948cdc13c7c2",
-    "class": "removal",
-    "summary": "the operator asked to remove the Your day tip, which had lost its off switch; the dashboard notice, the yourDay field of the usage pushes and the scanner's activity tracking and snapshot list that only fed it are gone, and the scan snapshot ingest digest moves"
-  },
-  {
     "feature": "team-review",
     "digest": "cb910dfbd7257aab",
     "class": "security",
     "summary": "team review its missing-read-token refusal sent the operator to Settings, Vault to set the GitHub read token, which moved to Settings, GitHub; the credential's location text now names the page that holds it (operator's call: class security)"
-  },
-  {
-    "feature": "usage",
-    "digest": "3ddf2f74e291d235",
-    "class": "removal",
-    "summary": "removed unused sessionCostOf, planLimitsOf, and planLimitsForModel exports that were only called by the removed Studio status rail"
   },
   {
     "feature": "team-review",

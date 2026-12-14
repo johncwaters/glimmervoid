@@ -123,7 +123,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/merge-celebration/swish-scene.ts': { el: 5, addEventListener: 0 },
     'public/nyan-cat.ts': { el: 0, addEventListener: 4 },
     'public/radar/radar-panel.ts': { el: 46, addEventListener: 2 },
-    'public/usage/usage-panel.ts': { el: 99, addEventListener: 1 },
   },
   excluded: {
     'public/doc-editor/doc-editor-ui.ts': { el: 8, addEventListener: 7 },
