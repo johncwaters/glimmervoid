@@ -263,6 +263,8 @@ export type AgentApiVerb = (typeof AGENT_API_VERBS)[number];
 export const STILL_RUNNING_VERBS: readonly AgentApiVerb[] = ['push', 'checkout', 'packs'];
 
 
+export const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+
 export const AgentSpawnRequest = z.object({
   prompt: z.string({ error: 'prompt must be a string' })
     .min(1, { error: 'prompt must not be empty' })
@@ -274,6 +276,8 @@ export const AgentSpawnRequest = z.object({
   effort: z.string({ error: 'effort must be a string' }).max(40, { error: 'effort must be at most 40 characters' }).regex(SAFE_LAUNCH_ARGUMENT_PATTERN, { error: 'effort uses only letters, digits and . _ : / [ ] -, because it reaches the agent command line' }).optional(),
   done: DoneMeansLines.optional(),
   account: z.string({ error: 'account must be a string' }).trim().min(1, { error: 'account must not be empty' }).max(60, { error: 'account must be at most 60 characters' }).optional(),
+  resume: z.string({ error: 'resume must be a string' }).regex(RESUME_ID_RE, { error: 'resume must be a conversation id: letters, digits, _ and -, starting with a letter or digit' }).optional(),
+  chrome: z.boolean({ error: 'chrome must be true or false' }).optional(),
 }).strict();
 
 const SessionTarget = z.string({ error: 'the session must be a string' }).min(1, { error: 'the session must not be empty' }).max(300, { error: 'the session must be at most 300 characters' });

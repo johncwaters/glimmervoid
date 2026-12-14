@@ -3,6 +3,7 @@ import { unreadNoticeFlagPath } from '../detection/settings-injector.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launchArgsFor } from '../shared/agent-models-core.ts';
+import { projectDirCandidates } from '../server/core/claude-config-paths-core.ts';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -558,6 +559,32 @@ test('a spawn naming a model and effort launches the child on them, and a comman
     assert.equal(fixture.childProjects.length, 1);
   } finally {
     fixture.destroyAll();
+  }
+});
+
+test('a spawn naming resume and chrome launches the child in that conversation with the browser flag, and refuses a missing conversation or chrome on an agent without one', async () => {
+  const conversationId = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const projectDir = path.join(projectDirCandidates(process.env, [], os.homedir())[0], 'resume-spawn-fixture');
+  fs.mkdirSync(projectDir, { recursive: true });
+  fs.writeFileSync(path.join(projectDir, `${conversationId}.jsonl`), '');
+  const fixture = wiringFixture();
+  try {
+    const reply = await fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'claude-code', resume: conversationId, chrome: true });
+    assert.equal(reply.status, 200);
+    assert.equal(fixture.childProjects[0].resumeSessionId, conversationId);
+    assert.deepEqual(fixture.created[0]._extraClaudeArgs, ['--chrome']);
+    const missing = await fixture.spawn(fixture.parent, { prompt: 'go on', agent: 'claude-code', resume: 'b1b2c3d4-0000-4000-8000-000000000002' });
+    assert.equal(missing.status, 400);
+    assert.match(String(missing.body.error), /No conversation b1b2c3d4-0000-4000-8000-000000000002 was found/);
+    const codexChrome = await fixture.spawn(fixture.parent, { prompt: 'browse', agent: 'codex', chrome: true });
+    assert.equal(codexChrome.status, 400);
+    assert.match(String(codexChrome.body.error), /chrome needs claude-code/);
+    const flagShaped = await fixture.spawn(fixture.parent, { prompt: 'go on', resume: '--dangerously-skip-permissions' });
+    assert.equal(flagShaped.status, 400);
+    assert.equal(fixture.childProjects.length, 1);
+  } finally {
+    fixture.destroyAll();
+    fs.rmSync(projectDir, { recursive: true, force: true });
   }
 });
 

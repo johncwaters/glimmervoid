@@ -10,6 +10,7 @@ import type { ProjectEntry } from '../config-store.ts';
 import { decideSpawnAllowance, deriveChildSessionName } from '../core/agent-api-core.ts';
 import type { ChildWorktree } from '../core/agent-api-core.ts';
 import { registerEphemeralSession } from '../lanes/ephemeral-session.ts';
+import { conversationResumeRefusal } from '../session/conversation-resume.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isQueueAdmissionTimeout } from '../spawn-gate.ts';
 import { clock } from '../../shared/clock.ts';
@@ -32,6 +33,12 @@ type SpawnOutcome =
 function spawnAgentSetup(agentId: string, request: AgentSpawnRequest): AgentSetup | undefined {
   const selection = choiceSelection(agentId, { model: request.model, effort: request.effort });
   return selection ? { ...selection, instructions: '' } : undefined;
+}
+
+function launchRefusal(agentId: string, request: AgentSpawnRequest, sessionFolder: string): string | null {
+  if (request.chrome && !getAdapter(agentId)?.browserArgs) return `${getAdapter(agentId)?.label ?? agentId} has no browser extension flag, so chrome needs claude-code`;
+  if (request.resume) return conversationResumeRefusal(agentId, request.resume, [sessionFolder]);
+  return null;
 }
 
 function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
@@ -90,6 +97,8 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       localLoginLabels: config.agentLocalAccountLabels ?? {},
     });
     if ('refusal' in childAccount) return { ok: false, status: 400, error: childAccount.refusal };
+    const refusal = launchRefusal(agentId, request, parent.path);
+    if (refusal !== null) return { ok: false, status: 400, error: refusal };
     const { hasParentEnded, memoryShortfall } = await describeMemoryShortfallWhileParentLives(parent);
     if (hasParentEnded) return { ok: false, status: 409, error: PARENT_ENDED_MESSAGE };
     if (memoryShortfall) return { ok: false, status: 503, error: memoryShortfall };
@@ -108,6 +117,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
       saneYolo: parent.saneYolo,
       agentSetup: spawnAgentSetup(agentId, request),
       ...(childAccount.accountId ? { accountId: childAccount.accountId } : {}),
+      ...(request.resume ? { resumeSessionId: request.resume } : {}),
     };
 
     let child: Session | null = null;
@@ -145,6 +155,7 @@ function createAgentSpawner(runtime: AgentApiRuntime, channels: ChildChannels) {
         ephemeral: true,
         initialPrompt: request.prompt,
         doneMeans: request.done ?? [],
+        ...(request.chrome ? { extraClaudeArgs: [...(getAdapter(agentId)?.browserArgs ?? [])] } : {}),
       });
       child = spawned;
       detachFromParent = openChildChannel(parent, spawned, name);

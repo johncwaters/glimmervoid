@@ -203,6 +203,7 @@ interface AgentAdapter {
   accountHomeProfile?: AgentHomeProfile;
   accountHomeEnvName?: string;
   credentialEnvNames?: readonly string[];
+  browserArgs?: readonly string[];
 }
 
 type AgentAdapterShape = AgentAdapter & Record<string, unknown>;

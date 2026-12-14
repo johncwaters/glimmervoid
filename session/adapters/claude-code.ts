@@ -206,6 +206,7 @@ const claudeCode = {
   trustFolder,
   accountHomeProfile: CLAUDE_HOME_PROFILE,
   credentialEnvNames: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"],
+  browserArgs: ["--chrome"],
   capabilities: {
     hooks: true,
     awaitingInput: true,
