@@ -37,7 +37,7 @@ export function noteSessionOutput(ui: SessionUi | null | undefined) {
 }
 
 export function refreshSessionActivity(ui: SessionUi | null | undefined) {
-  if (!ui || ui.currentState !== STATES.RUNNING) return;
+  if (!ui || ui.currentState !== STATES.RUNNING || !ui.dataWs) return;
   const next = performance.now() - (ui._lastOutputAt || 0) >= QUIET_AFTER_MS ? 'quiet' : 'active';
   if (ui._activity !== next) { ui._activity = next; render(ui, 'flag'); }
 }

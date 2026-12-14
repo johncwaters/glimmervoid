@@ -74,8 +74,6 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
   const state = asText(initialState) || STATES.DORMANT;
   const dom = buildCardDOM(id, asText(cardName), state, options);
 
-  const isDormant = state === STATES.DORMANT;
-
   container.appendChild(dom.card);
 
   let sessionUi: SessionUi;
@@ -129,10 +127,6 @@ export function createSessionCard(sessionId: unknown, cardName: unknown, initial
   paintSecretRequest(id);
 
   if (state === STATES.RUNNING) setRunningActivity(sessionUi, true);
-
-  if (!isDormant) {
-    ensureTerminalSetup(sessionUi, id);
-  }
 
   updateAttentionTitle();
   noteSessionCardsChanged();
@@ -314,7 +308,7 @@ export function applyState(
     setRunningActivity(ui, state === STATES.RUNNING);
   }
 
-  if (prevState === STATES.DORMANT && state !== STATES.DORMANT) {
+  if (prevState === STATES.DORMANT && state !== STATES.DORMANT && ui.isBorrowed) {
     ensureTerminalSetup(ui, sessionIdOf(sessionId));
   }
 
