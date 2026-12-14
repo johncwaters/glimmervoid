@@ -12,7 +12,7 @@ import { BETWEEN_TURN_STATES, KILLABLE_STATES, STATES } from '../../../shared/st
 import { errorMessage } from '../../../shared/text.ts';
 import { DEFAULT_AGENT_ID, canRunUnderAccount, getAdapter, isKnownAgentId } from '../../../session/adapters/index.ts';
 import { resolveNewSessionAccount } from '../../../session/core/agent-account-core.ts';
-import { RESUME_ID_RE, resolveResumeTarget } from '../../../session/core/auto-resume.ts';
+import { RESUME_ID_RE } from '../../../session/core/auto-resume.ts';
 import { claudeProjectsDir, listCodexRepoConversations, listRepoConversations } from '../../../session/core/conversation-history.ts';
 import { codexRolloutRoots } from '../../../session/adapters/codex.ts';
 import { planQuickSession } from '../../session/core/quick-session-core.ts';
@@ -31,7 +31,7 @@ import { runGit } from '../../git/git-exec.ts';
 import { machineSkipsPermissionsByDefault } from '../../session/core/session-registry-core.ts';
 import { decidePermissions } from '../../../shared/session-permissions.ts';
 import { resolvePackageBin } from '../../runtime-paths.ts';
-import { projectDirCandidates } from '../../usage/core/usage-scan-core.ts';
+import { conversationResumeRefusal } from '../../session/conversation-resume.ts';
 import type { ControlContext, MutatingControlMessage } from '../control-context.ts';
 import { SESSION_GONE_TEXT, isExistingDirectory, missingFolderError, replyTo, sendError } from '../control-context.ts';
 import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from '../core/control-dispatch-core.ts';
@@ -388,18 +388,8 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
   function addSessionResumeRefusal(msg: AddSessionRequest, agentId: string): AddSessionRefusal | null {
     const resumeSessionId = requestedConversationId(msg.resumeSessionId);
     if (!resumeSessionId) return null;
-    const adapter = getAdapter(agentId);
-    if (!adapter?.capabilities.resume) return { error: `A ${adapter?.label ?? agentId} session cannot resume a conversation` };
-    if (!RESUME_ID_RE.test(resumeSessionId)) return { error: 'Invalid conversation id' };
-    if (adapter.usageVendor !== 'claude') return null;
-    const projectsDirs = projectDirCandidates(process.env, [], os.homedir());
-    const sessionFolders = msg.repos ?? [(msg.path || '').trim()];
-    const resumeTarget = resolveResumeTarget(
-      { resumeSessionId, transcriptPath: null, projectsDirs, cwds: sessionFolders.filter(Boolean) },
-      { existsSync: fs.existsSync, readdirSync: fs.readdirSync },
-    );
-    if (resumeTarget.resumeSessionId) return null;
-    return { error: `No conversation ${resumeSessionId} was found under ${projectsDirs.join(', ')}` };
+    const refusal = conversationResumeRefusal(agentId, resumeSessionId, msg.repos ?? [(msg.path || '').trim()]);
+    return refusal === null ? null : { error: refusal };
   }
 
   function addSessionSetupRefusal(setup: AddSessionRequest['setup'], agentId: string): AddSessionRefusal | null {

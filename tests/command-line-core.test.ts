@@ -62,3 +62,14 @@ test('a flag after an agent command is parsed as a flag, never sent as a whitebo
     assert.deepEqual(receivedBodies, [{ sub: 'new', title: '--help' }, { prompt: 'fix the --help output' }]);
   });
 });
+
+test('spawn --resume and --chrome reach the agent API as resume and chrome', async () => {
+  await withCapturingIngress(async (runCli, receivedBodies) => {
+    assert.equal((await runCli(['spawn', '--resume', 'a1b2c3d4-0000-4000-8000-000000000001', '--chrome', 'go on'])).exitCode, 0);
+    assert.equal((await runCli(['spawn', 'plain'])).exitCode, 0);
+    assert.deepEqual(receivedBodies, [
+      { prompt: 'go on', resume: 'a1b2c3d4-0000-4000-8000-000000000001', chrome: true },
+      { prompt: 'plain' },
+    ]);
+  });
+});
