@@ -128,8 +128,8 @@
 .app-body:not([data-rail-collapsed]) .focus-rail { --rail-inset-inline: 0px; gap: 2px; }
 .app-body:not([data-rail-collapsed]) .focus-rail > :not(.session-group-header, .focus-rail-list) { margin-inline: 8px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-group-header { margin-top: 8px; padding-right: 4px; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row { gap: 6px; min-height: 0; padding: 6px 8px; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row > .session-row-glyph { align-self: flex-start; margin-top: calc((var(--row-line) - 12px) / 2); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row { --rail-row-lines: calc(var(--row-line) * 2 + 3px); gap: 6px; min-height: calc(var(--rail-row-lines) + 20px); padding: 10px 8px; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row > .session-row-glyph { align-self: var(--row-anchor-align, center); margin-top: 0; }
 .app-body:not([data-rail-collapsed]) .focus-rail :is(.session-row-name, .session-row-task, .session-row-split-member-title) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -143,10 +143,11 @@
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row-links { padding-left: 0; border-left: none; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row { --elapsed-right: 8px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) { --elapsed-right: 24px; }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row-elapsed { position: absolute; top: 6px; right: var(--elapsed-right); margin: 0; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-elapsed { position: absolute; top: 10px; right: var(--elapsed-right); display: flex; align-items: var(--row-anchor-align, center); height: var(--rail-row-lines); margin: 0; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-attention-tab:not([hidden])) > .session-row-main > :is(.session-row-title, .session-row-task) { padding-right: 16px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-elapsed:not(:empty)) > .session-row-main > :is(.session-row-title, .session-row-task) { padding-right: calc(8ch + var(--elapsed-right)); }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="remove-session"] { position: absolute; top: 2px; right: 2px; z-index: 2; margin: 0; translate: none; background: var(--bg-header); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="undo-remove"] { position: absolute; top: 50%; right: 8px; z-index: 2; margin: 0; translate: 0 -50%; background: var(--bg-header); }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]):has(> .session-row-task:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 6px; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-title[data-repeats-group]):has(> .session-row-task:not([hidden])) > * { grid-column: 1 / -1; }
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row:not([data-split]) > .session-row-main:has(> .session-row-task:not([hidden])) > .session-row-title[data-repeats-group] { grid-area: 1 / 1; height: var(--row-line); padding-right: 0; }

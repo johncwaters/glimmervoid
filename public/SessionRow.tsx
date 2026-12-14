@@ -151,10 +151,7 @@ function paintGlyph(glyph: HTMLElement, icon: SessionRowGlyphIcon): void {
 }
 
 function buildLinkListItem(signal: ActivatableSignal): HTMLElement {
-  const item = createSignalBadge({ ...signal, text: signal.detailText ?? signal.text }, { ...signal, className: `${signal.className ?? ''} session-row-link-item`.trim() });
-  const stateText = signal.stateText;
-  if (stateText) item.append((<span class="session-row-link-state">{stateText}</span>) as HTMLElement);
-  return item;
+  return createSignalBadge({ ...signal, text: signal.detailText ?? signal.text }, { ...signal, className: `${signal.className ?? ''} session-row-link-item`.trim() });
 }
 
 function paintRowSignals(statusSlot: HTMLElement, linksSlot: HTMLElement, paint: SignalPaint, revealLinks: () => void): void {

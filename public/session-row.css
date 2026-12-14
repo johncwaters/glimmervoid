@@ -193,7 +193,6 @@
 .session-row .session-row-links .signal { font-weight: 400; }
 .session-row-links .signal-text { flex: 1 1 auto; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; }
 .session-row-links > .signal { width: 100%; }
-.session-row-link-state { flex: 0 1 auto; min-width: 0; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
 .session-row-links > .signal-overflow::after { content: ' more'; }
 .session-row-links > .signal-overflow { cursor: pointer; }
 .session-row .signal { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: none; font-family: var(--font-mono); font-size: var(--type-meta); font-weight: 700; line-height: 14px; white-space: nowrap; cursor: pointer; }
