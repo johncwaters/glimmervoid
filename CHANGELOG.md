@@ -82,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Codex and other agents start however Glimmervoid was started.** A Glimmervoid started by a service, a remote workspace or another launcher with a short PATH could not find agents installed in your own folders, such as Codex in `~/.local/bin` or `~/.npm-global/bin`, so a new Codex session closed a moment after it opened. Glimmervoid now adds your login shell's PATH and the usual install folders when it starts, so it finds them.
+- **A session that dies right after it starts says why.** When an agent fails on its own within 30 seconds of starting, the server log now records its exit code and the last lines it printed, instead of nothing.
 - **Reconnecting no longer runs under the session list's minimize button.** When the dashboard loses the server, the label beside the red dot now stops short of the button, cut off if it has to be. Widen the session list to read the whole label.
 - **A big change set in a big repository no longer freezes the dashboard.** Opening a session whose branch changes thousands of files in a large repository could stop Glimmervoid from answering for half a minute at a time, so every terminal and button dropped and came back over and over. The map of what each change affects is now worked out in short pieces between other work, and over 25 times faster.
 - **Changes opens a huge change set instead of dropping the connection.** A branch that changes thousands of files could send Changes more than the dashboard connection holds, so it disconnected and tried again in a loop. Changes now lists every changed file, and the files past the first few megabytes are marked big and say they are too large to show here.

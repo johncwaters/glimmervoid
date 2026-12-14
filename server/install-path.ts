@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 
 import { runCommandSafely } from './child-process-safe.ts';
 import {
@@ -96,4 +97,9 @@ async function resolveInstallPath(toolNames: readonly string[]): Promise<Install
   return { extraPathEntries, searchedPathEntries: mergePathEntries(serverEntries, extraPathEntries), tools };
 }
 
-export { resolveInstallPath };
+async function widenedPathText(toolNames: readonly string[]): Promise<string> {
+  const { extraPathEntries } = await resolveInstallPath(toolNames);
+  return mergePathEntries(serverPathEntries(), extraPathEntries).join(path.delimiter);
+}
+
+export { resolveInstallPath, widenedPathText };

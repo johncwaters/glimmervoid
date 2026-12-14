@@ -1,16 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { BUILT_IN_AGENTS } from '../session/adapters/index.ts';
 import { clock } from '../shared/clock.ts';
 import { spawn } from './child-process-safe.ts';
 import { DEFAULT_CONFIG } from './config-store.ts';
 import { decideConfigPath, glimmervoidHomeDir } from './core/config-path-core.ts';
-import { mergePathEntries, splitPathEntries } from './git/core/dependency-clone-core.ts';
 import { createHostUrlOpener, launchDetachedOpener } from './host-url-opener.ts';
-import { resolveInstallPath } from './install-path.ts';
 import { selfLaunch } from './runtime-paths.ts';
 import { serverLogPath } from './server-log-file.ts';
 import {
@@ -64,18 +60,11 @@ async function probeDashboard(dashboardUrl: string): Promise<ProbeOutcome> {
   return classifyProbe(reply);
 }
 
-async function widenedPathText(): Promise<string> {
-  const agentCommandNames = BUILT_IN_AGENTS.map(({ adapter }) => adapter.commandName);
-  const { extraPathEntries } = await resolveInstallPath(agentCommandNames);
-  return mergePathEntries(splitPathEntries(process.env.PATH ?? ''), extraPathEntries).join(path.delimiter);
-}
-
 type StartedServer = { hasExited: () => boolean; release: () => void };
 
-async function startDetachedServer(): Promise<StartedServer> {
+function startDetachedServer(): StartedServer {
   const [launcher, ...launchArguments] = selfLaunch('cli');
   const server = spawn(launcher, launchArguments, {
-    env: { ...process.env, PATH: await widenedPathText() },
     stdio: 'ignore',
     detached: true,
     windowsHide: true,
@@ -148,7 +137,7 @@ async function ensureServerRunning(port: number, { quiet = false }: { quiet?: bo
     const outcome = await probeDashboard(dashboardUrl);
     const step = decideLaunchStep({ phase, outcome, hasChildExited: server?.hasExited() ?? false, elapsedMs: clock.nowMs() - phaseStartedAtMs });
     if (step.kind === 'start-server') {
-      server = await startDetachedServer();
+      server = startDetachedServer();
       if (!quiet) void runFirstAvailableCommand(notificationCommandsFor(process.platform, LAUNCH_DIALOG_TITLE, LAUNCH_STARTING_TEXT));
       phase = 'starting';
       phaseStartedAtMs = clock.nowMs();

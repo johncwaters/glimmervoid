@@ -38,4 +38,10 @@ if (!nodePty.ok) {
   process.exit(1);
 }
 
+if (process.env.GLIMMERVOID_TEST_PATH_WITHOUT_AGENTS !== '1') {
+  const { BUILT_IN_AGENTS } = await import('../session/adapters/index.ts');
+  const { widenedPathText } = await import('./install-path.ts');
+  process.env.PATH = await widenedPathText(BUILT_IN_AGENTS.map(({ adapter }) => adapter.commandName));
+}
+
 await import('./main.ts');
