@@ -236,6 +236,32 @@ export function placedPanesOf(visible: VisibleNode | null): PlacedPane[] {
   return visible === null ? [] : placeNode(visible, WHOLE_HOST, null);
 }
 
+type DrawnPane = Pick<PlacedPane, 'pane' | 'divider'>;
+
+const UNANIMATED_PANE: Pane = 'terminal';
+
+export function leavingPanesOf(shownPanes: ReadonlySet<Pane>, nextShownPanes: ReadonlySet<Pane>, isMotionReduced: boolean): ReadonlySet<Pane> {
+  if (isMotionReduced) return new Set<Pane>();
+  return new Set([...shownPanes].filter((pane) => pane !== UNANIMATED_PANE && !nextShownPanes.has(pane)));
+}
+
+export function isPaneLeaving(pane: Pane, leavingPanes: ReadonlySet<Pane>, shownPanes: ReadonlySet<Pane>): boolean {
+  return leavingPanes.has(pane) && !shownPanes.has(pane);
+}
+
+export function withoutLeavingPane(leavingPanes: ReadonlySet<Pane>, leftPane: Pane): ReadonlySet<Pane> {
+  return new Set([...leavingPanes].filter((pane) => pane !== leftPane));
+}
+
+export function hasPaneLeft(isLeaving: boolean, isOwnTransition: boolean, transitionedProperty: string): boolean {
+  return isLeaving && isOwnTransition && transitionedProperty === 'opacity';
+}
+
+export function drawnPanesOf(placedPanes: readonly PlacedPane[], leavingPanes: ReadonlySet<Pane>, shownPanes: ReadonlySet<Pane>): DrawnPane[] {
+  const leavingUnplaced = [...leavingPanes].filter((pane) => isPaneLeaving(pane, leavingPanes, shownPanes));
+  return [...placedPanes, ...leavingUnplaced.map((pane) => ({ pane, divider: null }))];
+}
+
 export function cssRectOf(rect: PaneRect): Record<'left' | 'top' | 'width' | 'height', string> {
   const cssOf = ({ fraction, px }: Extent) => `calc(${fraction * 100}% + ${px}px)`;
   return { left: cssOf(rect.left), top: cssOf(rect.top), width: cssOf(rect.width), height: cssOf(rect.height) };

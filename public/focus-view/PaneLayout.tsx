@@ -4,13 +4,14 @@ import type { JSX } from '@solidjs/web';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { getFocusLayout, setFocusLayout } from '../ui-prefs.ts';
-import { cssRectOf, dropZoneAt, movePane, placedPanesOf, resizeSplit, resizeVisiblePair, splitPositionOf, visibleLayout } from './pane-layout-core.ts';
+import { cssRectOf, drawnPanesOf, dropZoneAt, hasPaneLeft, isPaneLeaving, leavingPanesOf, movePane, placedPanesOf, resizeSplit, resizeVisiblePair, splitPositionOf, visibleLayout, withoutLeavingPane } from './pane-layout-core.ts';
 import type { DropZone, PaneRect, PlacedDivider, PlacedPane } from './pane-layout-core.ts';
 
 const DIVIDER_KEY_STEP = 0.05;
 const UNEDITABLE_DRAG_TARGETS = 'input, textarea, select, button, [contenteditable="true"]';
 const PANE_DRAG_MIME = 'application/x-glimmervoid-pane';
 const PANE_LABELS: Readonly<Record<Pane, string>> = { terminal: 'Agent pane', board: 'Board pane', display: 'Display pane', shell: 'Terminal pane' };
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const KEY_STEPS: Readonly<Record<string, number>> = { ArrowLeft: -DIVIDER_KEY_STEP, ArrowUp: -DIVIDER_KEY_STEP, ArrowRight: DIVIDER_KEY_STEP, ArrowDown: DIVIDER_KEY_STEP };
 
 interface PaneSlots {
@@ -56,8 +57,10 @@ function placedAt(rect: () => PaneRect | undefined): (element: HTMLElement) => v
 interface PaneWindowProps {
   pane: Pane;
   placed: PlacedPane | undefined;
+  isLeaving: boolean;
   dropZone: DropZone | undefined;
   keepSlots: (slots: PaneSlots) => void;
+  onLeft: () => void;
   onDragStart: (event: DragEvent) => void;
   onDragEnd: () => void;
   onDragOver: (event: DragEvent, element: HTMLElement) => void;
@@ -79,7 +82,12 @@ function PaneWindow(props: PaneWindowProps): JSX.Element {
       aria-label={PANE_LABELS[props.pane]}
       data-pane={props.pane}
       data-drop-zone={props.dropZone}
+      data-leaving={props.isLeaving ? '' : undefined}
+      inert={props.isLeaving}
       ref={placedAt(() => props.placed?.rect)}
+      onTransitionEnd={(event) => {
+        if (hasPaneLeft(props.isLeaving, event.target === event.currentTarget, event.propertyName)) props.onLeft();
+      }}
       onDragStart={(event) => {
         if (event.target instanceof Element && event.target.closest('.pane-header')) props.onDragStart(event);
       }}
@@ -159,6 +167,7 @@ export function createPaneLayout(): PaneLayout {
   element.className = 'pane-layout';
   const layout = createSyncedSignal<FocusLayout>(getFocusLayout());
   const shownPanes = createSyncedSignal<ReadonlySet<Pane>>(new Set<Pane>(['terminal']));
+  const leavingPanes = createSyncedSignal<ReadonlySet<Pane>>(new Set<Pane>());
   const dropTarget = createSyncedSignal<DropTarget | null>(null);
   const slotsByPane = new Map<Pane, PaneSlots>();
   const paneDragListeners: ((draggedPane: Pane | null) => void)[] = [];
@@ -198,10 +207,16 @@ export function createPaneLayout(): PaneLayout {
 
   function Layout(): JSX.Element {
     const placedPanes = createMemo(() => placedPanesOf(visibleLayout(layout.read(), shownPanes.read())));
+    const drawnPanes = createMemo(() => drawnPanesOf(placedPanes(), leavingPanes.read(), shownPanes.read()));
     const windowOf = (pane: Pane): JSX.Element => (
       <PaneWindow
         pane={pane}
         placed={placedPanes().find((placed) => placed.pane === pane)}
+        isLeaving={isPaneLeaving(pane, leavingPanes.read(), shownPanes.read())}
+        onLeft={() => {
+          leavingPanes.update((leaving) => withoutLeavingPane(leaving, pane));
+          flush();
+        }}
         dropZone={dropTarget.read()?.pane === pane ? dropTarget.read()?.zone : undefined}
         keepSlots={(slots) => { slotsByPane.set(pane, slots); }}
         onDragStart={(event) => {
@@ -231,7 +246,7 @@ export function createPaneLayout(): PaneLayout {
       flush();
     };
     return (
-      <For each={placedPanes()} keyed={(placed) => placed.pane}>
+      <For each={drawnPanes()} keyed={(drawn) => drawn.pane}>
         {(placed) => (
           <>
             <Show when={placed().divider}>
@@ -261,6 +276,7 @@ export function createPaneLayout(): PaneLayout {
       return slots;
     },
     showPanes: (nextShownPanes) => {
+      leavingPanes.update(leavingPanesOf(shownPanes.peek(), nextShownPanes, reducedMotion?.matches === true));
       shownPanes.update(nextShownPanes);
       flush();
     },

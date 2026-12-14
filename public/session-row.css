@@ -273,6 +273,11 @@
 .pane-layout[hidden] { display: none; }
 .pane-group, .pane-divider { position: absolute; left: var(--pane-left); top: var(--pane-top); width: var(--pane-width); height: var(--pane-height); }
 .pane-group { display: flex; flex-direction: column; }
+@media (prefers-reduced-motion: no-preference) {
+  .pane-group:not([data-pane="terminal"]) { transition: opacity var(--transition-med), translate var(--transition-med); }
+  @starting-style { .pane-group:not([data-pane="terminal"]) { opacity: 0; translate: 0 6px; } }
+}
+.pane-group[data-leaving] { z-index: 5; opacity: 0; translate: 0 6px; pointer-events: none; }
 .pane-header { position: relative; z-index: 4; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 8px 0 12px; background: var(--bg-surface); border-bottom: 1px solid var(--border-dim); font-size: var(--type-meta); cursor: grab; }
 .pane-layout[data-dragging] .pane-header { cursor: grabbing; }
 .pane-header .pane-header-title, .pane-header .session-task-title, .pane-header .session-name { font-size: var(--type-meta); font-weight: 400; color: var(--text-head); }
