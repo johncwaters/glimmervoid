@@ -77,3 +77,10 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+.gesture-bar-asked {
+  color: var(--text-head);
+  font-size: var(--type-title);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

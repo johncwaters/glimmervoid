@@ -1,4 +1,5 @@
 import type { SessionCardFields } from "../../shared/contracts/control-messages.ts";
+import type { TerminalPrompt } from "../../shared/contracts/terminal-prompt.ts";
 import type { AgentDoneLine, AttentionNote, AttentionOwner, ParentLink, ChatOutboxEntry, ConversationApproval, SnoozeCause, UnseenOutcome, UsageLimit } from "../../shared/contracts/session.ts";
 import type { LinkedPr } from "../../shared/contracts/my-prs.ts";
 import type { PlanGate } from "../../shared/contracts/plan-gate.ts";
@@ -102,6 +103,7 @@ interface SnapshotSource {
   attentionNotes: AttentionNote[];
   planGate: PlanGate | null;
   conversationApproval: ConversationApproval | null;
+  terminalPrompt: TerminalPrompt | null;
   chatOutbox: ChatOutboxEntry[];
   mergeStatus: string;
   mergeReason: string | null;
@@ -149,6 +151,7 @@ function projectSessionSnapshots(source: SnapshotSource) {
     attentionNotes: source.attentionNotes,
     planGate: source.planGate,
     conversationApproval: source.conversationApproval,
+    terminalPrompt: source.terminalPrompt,
     chatOutbox: source.chatOutbox,
     mergeStatus: source.mergeStatus,
     mergeReason: source.mergeReason,

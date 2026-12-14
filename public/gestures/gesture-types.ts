@@ -1,4 +1,8 @@
-export type Pose = 'palm' | 'point-right' | 'pinch' | 'phone' | 'fist';
+import type { TerminalPrompt } from '#shared/contracts/terminal-prompt.ts';
+
+export type Pose = 'palm' | 'point-right' | 'pinch' | 'phone' | 'fist' | 'thumb-up' | 'thumb-down';
+
+export type WaitingPrompt = TerminalPrompt | 'by-hand';
 
 export interface HandSighting {
   pose: Pose | null;

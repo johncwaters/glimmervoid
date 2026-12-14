@@ -60,7 +60,7 @@ interface SettingsFileInjection {
 interface HookedAgentHome {
   homeEnvName: string;
   readTrust(sessionFolder: string): Promise<void>;
-  prepareHome(env: Record<string, string | undefined>, sessionFolder: string, homeChoice: SessionAgentHomeChoice, packSkillDirs?: readonly string[]): { home: string; isTrusted: boolean } | { refusal: string };
+  prepareHome(env: Record<string, string | undefined>, sessionFolder: string, homeChoice: SessionAgentHomeChoice, packSkillDirs?: readonly string[]): { home: string; isTrusted: boolean; mayRebindPromptKeys: boolean } | { refusal: string };
   releaseHome(home: string, sessionFolder: string): void;
 }
 
@@ -80,6 +80,7 @@ interface ArgvConfigInjection {
   projectConfigCandidates: readonly ProjectConfigCandidate[];
   userConfigFolders(env: Record<string, string | undefined>): string[];
   mayContributeHooks(configText: unknown): boolean;
+  mayRebindPromptKeys?(configText: string): boolean;
   home?: HookedAgentHome;
 }
 
@@ -127,6 +128,16 @@ interface GeneratedHomeInjection {
 
 type HookInjection = SettingsFileInjection | ArgvConfigInjection | HomeHooksFileInjection | GeneratedHomeInjection;
 
+interface TerminalPromptKeys {
+  permissionSubjectByToolName: Readonly<Record<string, string>>;
+  approve: readonly string[];
+  deny: readonly string[];
+  questionToolName: string;
+  doesAgentWorkWhileAsking: boolean;
+  openOptions: readonly string[];
+  close: readonly string[];
+}
+
 interface AgentHookProfile extends HookProfile {
   injection: HookInjection;
   describeInstalledHooks?(flags: InstalledHookFlags): InstalledHooks;
@@ -134,6 +145,7 @@ interface AgentHookProfile extends HookProfile {
   createPayloadEnricher?(): (event: string, payload: HookPayload) => HookPayload;
   questionToolName?: string;
   questionHoldCapSeconds?: number;
+  terminalPromptKeys?: TerminalPromptKeys;
 }
 
 interface AgentTitleProfile extends TitleProfile {
@@ -501,4 +513,4 @@ export {
   isBuiltInAgentId,
   isFirstClassAgent,
 };
-export type { AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate, ScratchAgentHome };
+export type { TerminalPromptKeys, AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate, ScratchAgentHome };

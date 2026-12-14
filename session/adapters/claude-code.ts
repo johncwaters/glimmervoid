@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { EXIT_PLAN_MODE_TOOL_NAME } from "../../shared/contracts/plan-gate.ts";
 import { isBrailleChar, isSpinnerChar } from "../core/title-classifier-core.ts";
+import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import type { AgentEnvProfile, SpawnEnv } from "../core/spawn-env.ts";
 import { createClaudeFolderTrust } from "./claude-trust.ts";
 import { mainCheckoutOf } from "../../server/git-checkout-root.ts";
@@ -138,6 +139,15 @@ function mapHookToSignal(event: string, payload?: HookPayload): string | null {
 
 const hooks: AgentHookProfile = {
   questionToolName: ASK_USER_QUESTION_TOOL_NAME,
+  terminalPromptKeys: {
+    permissionSubjectByToolName: { Bash: "command", Write: "file_path", Edit: "file_path" },
+    approve: ["1"],
+    deny: [LONE_ESCAPE],
+    questionToolName: ASK_USER_QUESTION_TOOL_NAME,
+    doesAgentWorkWhileAsking: false,
+    openOptions: [],
+    close: [LONE_ESCAPE],
+  },
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

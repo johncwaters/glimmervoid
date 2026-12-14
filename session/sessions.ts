@@ -76,7 +76,7 @@ import { projectSessionSnapshots } from "./core/snapshot-projection.ts";
 import { promptWithDoneMeans } from "./core/done-means-prompt.ts";
 import type { UserHook } from "./core/user-hooks-core.ts";
 import type { DecisionEntry } from "./core/decision-log.ts";
-import { createSessionObservability } from "./session-observability.ts";
+import { createSessionObservability, type SessionRecorderPort } from "./session-observability.ts";
 import { createChatOutbox } from "./chat-outbox.ts";
 import type { ChatOutbox } from "./chat-outbox.ts";
 import type { ScreenSnapshot } from "./session-output.ts";
@@ -84,9 +84,10 @@ import type { ScreenKeeperFactory } from "./screen-keeper.ts";
 import { createSessionHookLifecycle } from "./session-hook-lifecycle.ts";
 import { folderTrustRoot } from "./core/copilot-trust-core.ts";
 import type { HookRouterPort } from "./session-hook-lifecycle.ts";
-import { createSessionWorktreeLifecycle } from "./session-worktree-lifecycle.ts";
+import { createSessionWorktreeLifecycle, holdAllWorktreeReaders } from "./session-worktree-lifecycle.ts";
 import type { SeedDependencies } from "../server/git/dependency-clone.ts";
 import type { GitWorkspace } from "./worktree/worktree-lifecycle-context.ts";
+import { createSessionTerminalPrompt } from "./session-terminal-prompt.ts";
 import { createSessionApprovalHolds } from "./session-approval-holds.ts";
 import type { SessionApprovalHolds } from "./session-approval-holds.ts";
 import { createSessionBackgroundTracking } from "./session-background-tracking.ts";
@@ -100,16 +101,9 @@ import { launchArgsFor } from "../shared/agent-models-core.ts";
 import type { PackAgentLaunch } from "./core/pack-session-core.ts";
 import type { AgentSetup } from "../shared/contracts/agent-models.ts";
 import { clock } from '../shared/clock.ts';
-import { cleanPastedText } from './core/input-delivery-core.ts';
+import { cleanPastedText, type DeliverOptions, type DeliveryOutcome } from './core/input-delivery-core.ts';
 import { describeSpawnFailure, stopReasonOf } from './core/spawn-failure-core.ts';
 import { nextPendingPromptToolName } from './core/pending-prompt-core.ts';
-import type { DeliverOptions, DeliveryOutcome } from './core/input-delivery-core.ts';
-
-async function holdAllWorktreeReaders(holds: Iterable<() => Promise<() => void>>): Promise<() => void> {
-  const outcomes = await Promise.allSettled([...holds].map((hold) => hold()));
-  const releases = outcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
-  return () => { for (const release of releases) release(); };
-}
 
 const DISMISSIBLE_STATES: Set<SessionState> = new Set([STATES.WAITING, STATES.COMPLETE]);
 const BETWEEN_PROMPT_STATES: ReadonlySet<SessionState> = new Set([STATES.IDLE, STATES.COMPLETE]);
@@ -123,20 +117,6 @@ type StartupSignal = "output" | "ready";
 type SnoozeRefusal = "in-progress" | "no-conversation" | "has-children" | "not-snoozable";
 type SnoozeOutcome = { ok: true } | { ok: false; reason: SnoozeRefusal };
 type LinkedChild = Pick<Session, "state" | "_destroyed">;
-
-interface SessionRecorderPort {
-  writeHeader(config: { agent?: string | null; cols?: number; rows?: number } & Record<string, unknown>): void;
-  writeData(data: string): void;
-  writeHook(event: string, payload: HookPayload | null | undefined): void;
-  writeState(from: SessionState, to: SessionState, event: string, detail: unknown): void;
-  writeDecision(entry: DecisionEntry): void;
-  writeInput(data: string): void;
-  writeResize(cols: number, rows: number): void;
-  writeFooter(reason: string, exitCode: number | null | undefined): void;
-  finishRecordingFile(): void;
-  close(): void;
-  maskDeliveredValues?(values: readonly string[]): void;
-}
 
 interface SessionOptions {
   customTitle?: string;
@@ -256,6 +236,7 @@ class Session extends EventEmitter {
   bypassHookTrust: boolean;
   _launch: SessionLaunch;
   _approvals: SessionApprovalHolds;
+  terminalPrompt: ReturnType<typeof createSessionTerminalPrompt>;
   backgroundTracking: ReturnType<typeof createSessionBackgroundTracking>;
   worktreeLifecycle: ReturnType<typeof createSessionWorktreeLifecycle>;
   _worktreeReaderHolds = new Set<() => Promise<() => void>>();
@@ -508,8 +489,10 @@ class Session extends EventEmitter {
       emitStopping: (isStopping) => { this.emit("stopping-change", { isStopping }); },
     });
     this._driver.terminal?.output.onDeliveryIdle(() => this._chatOutbox.drain());
-    this.on("state-change", ({ from, to }: { from: SessionState; to: SessionState }) => {
+    this.on("conversation-change", () => this.terminalPrompt.announce());
+    this.on("state-change", ({ from, to, event }: { from: SessionState; to: SessionState; event: string }) => {
       this._composer.noteStateChange(from, to);
+      if (from === STATES.WAITING && to !== STATES.WAITING) this.terminalPrompt.noteWaitingLeft(event);
       if (startsTurn(from, to)) this._chatOutbox.noteTurnStarted();
       this._chatOutbox.drain();
     });
@@ -522,6 +505,19 @@ class Session extends EventEmitter {
     this.usageVendor = this._adapter.usageVendor || "claude";
     this.bypassHookTrust = bypassHookTrust === true;
     this._chatUploadsDirectory = chatUploadsDirectory;
+    this.terminalPrompt = createSessionTerminalPrompt({
+      keys: () => (this._hooks.arePromptKeysRebound() ? null : this._adapter.hooks?.terminalPromptKeys ?? null),
+      port: {
+        isWaiting: () => !this._destroyed && this.state === STATES.WAITING,
+        isHeldElsewhere: () => this._conversationApproval !== null,
+        emitChange: (terminalPrompt) => this.emit("terminal-prompt-change", { terminalPrompt }),
+        typeKey: (key) => { this.write(key); this._composer.noteInput(key); },
+        endWait: (lastKey) => {
+          this._applyWaitingInputDecision(lastKey);
+          if (this.state === STATES.WAITING) this.transition("user_input");
+        },
+      },
+    });
     this._approvals = createSessionApprovalHolds({
       agentId: this.agentId,
       holdsQuestionsForParent: holdsQuestions,
@@ -614,6 +610,7 @@ class Session extends EventEmitter {
       ingestSignal: (raw) => this.ingestHookSignal(raw),
       observeHook: (event, payload) => {
         this._approvals.releaseAfterHookEvent(event, payload);
+        this.terminalPrompt.noteHookEvent(event, payload);
         this.emit("hook-event", { event, payload });
       },
       recordDecision: (entry) => this._recordDecision(entry),
@@ -1008,6 +1005,7 @@ class Session extends EventEmitter {
     if (raw && raw.signal === "awaiting-input") {
       const isNotificationInSameWaitingEpisode = String(raw.event || "").toLowerCase() === "notification" && this.state === STATES.WAITING;
       this._setPendingPromptKind(raw.promptKind || null, raw.promptToolName ?? null, isNotificationInSameWaitingEpisode);
+      this.terminalPrompt.noteAsked(raw.payload);
       const proposedPlanText = raw.payload?.[PROPOSED_PLAN_TEXT_FIELD];
       if (raw.promptKind === "plan" && typeof proposedPlanText === "string") this.emit("plan-proposed", { planText: proposedPlanText });
     }
@@ -1609,6 +1607,7 @@ class Session extends EventEmitter {
       attentionNotes: this.attentionNotes,
       planGate: this.planGate,
       conversationApproval: this._conversationApproval,
+      terminalPrompt: this.terminalPrompt.current(),
       chatOutbox: this._chatOutbox.entries(),
       mergeStatus: this.mergeStatus,
       mergeReason: this.mergeReason,
@@ -2146,6 +2145,7 @@ class Session extends EventEmitter {
     this._composer.noteInput(input);
     if (isOperatorKeystroke(input)) {
       this._lastOperatorInputAt = clock.nowMs();
+      this.terminalPrompt.noteOperatorKeystroke();
       this.emit("operator-input");
     }
     this._applyWaitingInputDecision(input);

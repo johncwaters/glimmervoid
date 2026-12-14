@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PLAN_GATE_FEEDBACK_MAX_CHARS, PlanDecision, PlanId } from '../plan-gate.ts';
+import { AnsweredTerminalPrompt } from '../terminal-prompt.ts';
 import { AgentDoneLine, MergeStatus, SessionSnapshot, SessionState, TaskTitle } from '../session.ts';
 import { LinkedPr } from '../my-prs.ts';
 import { WakeId, WakeView } from '../wakes.ts';
@@ -45,6 +46,7 @@ export const sessionClientVariants = [
   loose('cancel-wake', { id: sessionId, wake: WakeId, requestId }),
   loose('dismiss', { id: sessionId, force: z.unknown().optional(), expectedState: SessionState.optional(), requestId }),
   loose('plan-decision', { id: sessionId, planId: PlanId, decision: PlanDecision, feedback: z.string().max(PLAN_GATE_FEEDBACK_MAX_CHARS).optional(), requestId }),
+  loose('answer-terminal-prompt', { id: sessionId, ...AnsweredTerminalPrompt.shape, requestId }),
   loose('switch-session-account', { id: sessionId, accountId: AgentAccountId.nullable(), requestId }),
   loose('switch-session-model', { id: sessionId, setup: ModelSelection, requestId }),
   loose('secret-decision', { ...SecretDecision.shape, requestId }),

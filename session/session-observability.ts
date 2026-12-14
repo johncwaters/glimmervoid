@@ -1,11 +1,27 @@
 import { pushDecision } from "./core/decision-log.ts";
 import type { DecisionEntry } from "./core/decision-log.ts";
 import { DEFAULT_AGENT_ID } from "./adapters/index.ts";
+import type { HookPayload } from "../shared/contracts/index.ts";
+import type { SessionState } from "../shared/states.ts";
 
 const AUDIT_LOG_MAX = 200;
 
 interface DecisionRecorder {
   writeDecision?: (entry: DecisionEntry) => void;
+}
+
+export interface SessionRecorderPort {
+  writeHeader(config: { agent?: string | null; cols?: number; rows?: number } & Record<string, unknown>): void;
+  writeData(data: string): void;
+  writeHook(event: string, payload: HookPayload | null | undefined): void;
+  writeState(from: SessionState, to: SessionState, event: string, detail: unknown): void;
+  writeDecision(entry: DecisionEntry): void;
+  writeInput(data: string): void;
+  writeResize(cols: number, rows: number): void;
+  writeFooter(reason: string, exitCode: number | null | undefined): void;
+  finishRecordingFile(): void;
+  close(): void;
+  maskDeliveredValues?(values: readonly string[]): void;
 }
 
 interface SessionObservabilityOptions {

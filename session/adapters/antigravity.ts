@@ -11,6 +11,7 @@ import { canonicalizePath } from "../../shared/canonical-paths.ts";
 import { errorMessage } from "../../shared/text.ts";
 import { ANTIGRAVITY_PLUGIN_NAME, ANTIGRAVITY_QUESTION_TOOL_NAME, antigravityInstalledHooks, antigravitySessionSettings, createConversationTagger, hasRunningSubagent, hasRunningTask, packSkillWorkspacesOf, renderAntigravityPlugin } from "../core/antigravity-plugin-core.ts";
 import type { InstalledHooks } from "../core/user-hooks-core.ts";
+import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import type { AgentEnvProfile } from "../core/spawn-env.ts";
 import type { HookPayload } from "../../shared/contracts/index.ts";
 import type {
@@ -214,6 +215,15 @@ function describeInstalledHooks(): InstalledHooks {
 
 const hooks: AgentHookProfile = {
   questionToolName: ANTIGRAVITY_QUESTION_TOOL_NAME,
+  terminalPromptKeys: {
+    permissionSubjectByToolName: { run_command: "CommandLine" },
+    approve: ["1"],
+    deny: [LONE_ESCAPE],
+    questionToolName: ANTIGRAVITY_QUESTION_TOOL_NAME,
+    doesAgentWorkWhileAsking: false,
+    openOptions: [],
+    close: [LONE_ESCAPE],
+  },
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,

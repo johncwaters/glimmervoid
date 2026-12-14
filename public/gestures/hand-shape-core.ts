@@ -10,8 +10,11 @@ const SPREAD_THUMB_REACH = 1.35;
 const MAX_HAND_UNIT_OF_FRAME = 0.1;
 const RAISED_COSINE = 0.5;
 const SIDEWAYS_COSINE = 0.7;
+const OUTSTRETCHED_THUMB_REACH = 1.25;
+const UPRIGHT_COSINE = 0.8;
 
 const WRIST = 0;
+const THUMB_KNUCKLE = 2;
 const THUMB_TIP = 4;
 const INDEX_KNUCKLE = 5;
 const INDEX_TIP = 8;
@@ -75,13 +78,22 @@ function isIndexPointingRight(inPixels: readonly HandPoint[]): boolean {
   return operatorsRightward >= SIDEWAYS_COSINE * distanceBetween(knuckle, tip);
 }
 
+function thumbPoseOf(inPixels: readonly HandPoint[]): Pose | null {
+  const knuckle = inPixels[THUMB_KNUCKLE];
+  const tip = inPixels[THUMB_TIP];
+  const upward = knuckle.y - tip.y;
+  if (Math.abs(upward) < UPRIGHT_COSINE * distanceBetween(knuckle, tip)) return null;
+  return upward > 0 ? 'thumb-up' : 'thumb-down';
+}
+
 function poseFrom({ bends, indexReach, thumbReach, thumbIndexGap }: HandMeasures, inPixels: readonly HandPoint[]): Pose | null {
   const [index, , , pinky] = bends;
   const straightCount = bends.filter((bend) => bend === 'straight').length;
   const foldedCount = bends.filter((bend) => bend === 'folded').length;
   if (thumbIndexGap < PINCH_CLOSED_GAP && indexReach >= PINCHING_INDEX_REACH) return 'pinch';
   if (pinky === 'straight' && straightCount === 1 && thumbReach > SPREAD_THUMB_REACH) return 'phone';
-  if (foldedCount >= 3 && straightCount === 0) return thumbIndexGap < FIST_THUMB_GAP ? 'fist' : null;
+  if (foldedCount >= 3 && straightCount === 0 && thumbIndexGap < FIST_THUMB_GAP) return 'fist';
+  if (foldedCount === bends.length && thumbReach > OUTSTRETCHED_THUMB_REACH) return thumbPoseOf(inPixels);
   if (index !== 'straight') return null;
   if (straightCount === 1) return foldedCount >= 2 && isIndexPointingRight(inPixels) ? 'point-right' : null;
   return straightCount >= 3 ? 'palm' : null;

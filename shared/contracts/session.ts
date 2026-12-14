@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TerminalPrompt } from './terminal-prompt.ts';
 import { PlanGate } from './plan-gate.ts';
 
 import { STATES } from '../states.ts';
@@ -36,6 +37,7 @@ export const SnoozeCause = z.enum(['memory', 'budget', 'operator']);
 
 export const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion';
 export const REQUEST_USER_INPUT_TOOL_NAME = 'request_user_input';
+export const REQUEST_USER_INPUT_ASYNC_TOOL_NAME = 'request_user_input_async';
 
 export const CONVERSATION_APPROVAL_SUMMARY_MAX_CHARS = 4000;
 export { CONVERSATION_PERMISSION_HOOK_EVENT } from '../question-tool-hold.ts';
@@ -196,6 +198,7 @@ export const SessionSnapshot = z.object({
   attentionNotes: z.array(AttentionNote).default([]),
   planGate: PlanGate.nullable().default(null),
   conversationApproval: ConversationApproval.nullable().default(null),
+  terminalPrompt: TerminalPrompt.nullable().default(null),
   chatOutbox: z.array(ChatOutboxEntry).max(CHAT_OUTBOX_MAX_ENTRIES).default([]),
   doneMeans: z.array(z.string()).default([]),
   agentDoneLines: z.array(AgentDoneLine).default([]),

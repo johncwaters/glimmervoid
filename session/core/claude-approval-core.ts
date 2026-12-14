@@ -10,7 +10,7 @@ import type { PreToolDenyReply } from '../../shared/contracts/refocus.ts';
 import { preToolDenyReply } from './pack-hook-core.ts';
 import { isRecord } from '../../shared/coerce.ts';
 
-const MAIN_AGENT_KEY = '';
+export const MAIN_AGENT_KEY = '';
 const HOLD_KEEPING_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'agentstate',
   'notification',
@@ -44,7 +44,11 @@ const QUESTION_STILL_PENDING_MESSAGE = 'Your parent session has not answered yet
 const QUESTION_DISMISSED_MESSAGE = 'The operator dismissed this question without answering. Stop and wait for their next message.';
 const RELEASE_ON_SAME_CALL_EVENTS: ReadonlySet<string> = new Set([...TOOL_RESULT_HOOK_EVENTS, 'permissionresult']);
 
-function agentKeyOf(payload: Record<string, unknown>): string {
+export function isPromptRaisingHookEvent(event: string): boolean {
+  return HOLD_KEEPING_HOOK_EVENTS.has(event.toLowerCase());
+}
+
+export function agentKeyOf(payload: Record<string, unknown>): string {
   const agentId = payload.agent_id;
   return typeof agentId === 'string' && agentId.length > 0 ? agentId : MAIN_AGENT_KEY;
 }
@@ -80,7 +84,7 @@ function conversationQuestionShapeOf(question: unknown): unknown {
   if (typeof question !== 'object' || question === null) return question;
   const fields: Record<string, unknown> = { ...question };
   const options = Array.isArray(fields.options) ? fields.options.map((option: unknown) => (typeof option === 'string' ? { label: option } : option)) : [];
-  return { ...fields, options, multiSelect: fields.multiSelect ?? fields.is_multi_select };
+  return { ...fields, question: fields.question ?? fields.title, options, multiSelect: fields.multiSelect ?? fields.is_multi_select };
 }
 
 function isMarkedSecret(questionField: unknown): boolean {

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Page, Request } from 'playwright-core';
 import { CARD_REGISTRY_URL } from './probe.ts';
+import { ingest } from './attention.ts';
 import { seedLongProject, seedSessions } from './rail-minimize.ts';
 import { showView, viewKey } from './show-view.ts';
 
@@ -11,7 +12,7 @@ interface CameraGesturesOptions {
   shotPrefix: string;
 }
 
-type GesturePhoto = 'palm' | 'pointing_up' | 'pinch' | 'phone' | 'fist';
+type GesturePhoto = 'palm' | 'pointing_up' | 'pinch' | 'phone' | 'fist' | 'thumb_up';
 
 interface HandPlace {
   x: number;
@@ -33,13 +34,14 @@ interface HarnessSpeech {
 }
 
 declare global {
-  interface Window { harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[]; harnessSoundCount?: number }
+  interface Window { harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[]; harnessSoundCount?: number; harnessAnswers?: unknown[] }
 }
 
 const PHOTO_DIRECTORY = path.join(import.meta.dirname, 'fixtures', 'gestures');
-const PHOTOS: readonly GesturePhoto[] = ['palm', 'pointing_up', 'pinch', 'phone', 'fist'];
+const PHOTOS: readonly GesturePhoto[] = ['palm', 'pointing_up', 'pinch', 'phone', 'fist', 'thumb_up'];
 const CENTRED: HandPlace = { x: 0, y: 0, tiltDegrees: 0 };
 const POINTING_RIGHT: HandPlace = { x: 0, y: 0, tiltDegrees: -90 };
+const THUMB_DOWN: HandPlace = { x: 0, y: 0, tiltDegrees: 180 };
 const HAND_SCALE = 0.5;
 const MOVE_STEP_PX = 4;
 const FLICK_PX = 230;
@@ -496,6 +498,74 @@ async function verifyGrab(page: Page, shotPrefix: string): Promise<void> {
   await lowerHand(page);
 }
 
+async function recordAnswers(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const answers: unknown[] = [];
+    window.harnessAnswers = answers;
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function sendRecorded(this: WebSocket, payload: Parameters<WebSocket['send']>[0]) {
+      const message: unknown = typeof payload === 'string' && payload.includes('answer-terminal-prompt') ? JSON.parse(payload) : null;
+      if (typeof message === 'object' && message !== null && 'promptId' in message && 'answer' in message) answers.push([message.promptId, message.answer]);
+      send.call(this, payload);
+    };
+  });
+}
+
+async function setPrompt(page: Page, terminalPrompt: Record<string, unknown> | null, state: 'WAITING' | 'RUNNING' = 'WAITING'): Promise<void> {
+  await ingest(page, [{ type: 'session-status', id: START_SESSION_ID, session: 'gv-3', timestamp: Date.now(), transition: { from: 'RUNNING', to: state, event: 'prompt_detected' }, terminalPrompt }]);
+}
+
+function commandPrompt(summary: string): Record<string, unknown> & { promptId: string } {
+  return { kind: 'permission', promptId: crypto.randomUUID(), summary };
+}
+
+async function verifyThumbs(page: Page, shotPrefix: string): Promise<void> {
+  await recordAnswers(page);
+  const readAnswers = () => page.evaluate(() => window.harnessAnswers);
+  const waitForAnswers = async (expected: unknown[], message: string) => {
+    await page.waitForFunction((count) => window.harnessAnswers?.length === count, expected.length, { timeout: STEP_TIMEOUT_MS }).catch(() => undefined);
+    assert.deepEqual(await readAnswers(), expected, message);
+  };
+  await selectStart(page);
+  await raisePalm(page);
+  await showHand(page, 'thumb_up');
+  await page.waitForTimeout(LONG_HOLD_MS);
+  assert.deepEqual(await readAnswers(), [], 'a thumb answers nothing while nothing is asked');
+
+  const approved = commandPrompt('Bash: npm test -- --only camera-gestures');
+  await setPrompt(page, approved);
+  await page.locator('.gesture-bar-asked', { hasText: 'npm test' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.waitForTimeout(LONG_HOLD_MS);
+  assert.deepEqual(await readAnswers(), [], 'a thumb already up answers no prompt that appears under it');
+  await showHand(page, null);
+  await page.waitForTimeout(RELEASE_MS);
+  await showHand(page, 'thumb_up');
+  await waitForHeld(page, 'Thumb up');
+  await page.screenshot({ path: `${shotPrefix}-10-approve.png` });
+  const approval = [approved.promptId, { kind: 'approve' }];
+  await waitForAnswers([approval], 'a held thumb up approves');
+
+  const denied = commandPrompt('Bash: rm -rf build');
+  await setPrompt(page, denied);
+  await page.waitForTimeout(LONG_HOLD_MS);
+  await waitForAnswers([approval], 'one long hold approves one command');
+  await showHand(page, null);
+  await page.waitForTimeout(RELEASE_MS);
+  await showHand(page, 'thumb_up', THUMB_DOWN);
+  const answers = [approval, [denied.promptId, { kind: 'deny' }]];
+  await waitForAnswers(answers, 'a held thumb down denies');
+
+  await showHand(page, null);
+  await setPrompt(page, null);
+  await page.waitForTimeout(RELEASE_MS);
+  await showHand(page, 'thumb_up');
+  await page.locator(`${BAR}[data-trouble]`, { hasText: 'Answer it by hand' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}-11-by-hand.png` });
+  await waitForAnswers(answers, 'a prompt nothing can answer safely is left alone');
+  await setPrompt(page, null, 'RUNNING');
+  await lowerHand(page);
+}
+
 async function countSounds(page: Page): Promise<void> {
   await page.evaluate(() => {
     const start = AudioBufferSourceNode.prototype.start;
@@ -607,6 +677,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
 
     await verifyDialogBlocks(page);
 
+    await verifyThumbs(page, shotPrefix);
     await verifyGrab(page, shotPrefix);
     await verifyLongReach(page, shotPrefix);
     await verifyDictation(page, shotPrefix);
@@ -619,7 +690,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const dashboardOrigin = new URL(page.url()).origin;
     const strayUrls = requestUrls.filter((url) => /^(?:https?|wss?):/.test(url) && new URL(url).host !== new URL(dashboardOrigin).host);
     assert.deepEqual(strayUrls, [], 'no request leaves the dashboard origin');
-    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
+    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line, a fist carries words to another session, a flick puts them down, a session asking is never typed into, switching off ends every track, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

@@ -1,5 +1,6 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
 import type { AttentionOwner, ParentLink, SessionSnapshot, SessionState, SnoozeCause, UnseenOutcome, UsageLimit } from '#shared/contracts/session.ts';
+import type { TerminalPrompt } from '#shared/contracts/terminal-prompt.ts';
 import { STATES } from '#shared/states.ts';
 import type { CollectionHelpers } from './define-collection.ts';
 
@@ -27,6 +28,7 @@ interface SessionRecord {
   awaitingBackgroundTasks: boolean;
   isStopping: boolean;
   pendingPromptKind: string | null;
+  terminalPrompt: TerminalPrompt | null;
   usageLimit: UsageLimit | null;
   unseenOutcome: UnseenOutcome | null;
   failureReason: string | null;
@@ -74,6 +76,7 @@ function sessionRecordFromSnapshot(row: SessionSnapshot): SessionRecord {
     awaitingBackgroundTasks: row.awaitingBackgroundTasks === true,
     isStopping: row.isStopping === true,
     pendingPromptKind: row.pendingPromptKind ?? null,
+    terminalPrompt: row.terminalPrompt ?? null,
     usageLimit: row.usageLimit ?? null,
     unseenOutcome: row.unseenOutcome ?? null,
     failureReason: row.failureReason ?? null,
@@ -109,6 +112,7 @@ function sessionRecordFromCardFields(
     awaitingBackgroundTasks: previous?.awaitingBackgroundTasks ?? false,
     isStopping: false,
     pendingPromptKind: previous?.pendingPromptKind ?? null,
+    terminalPrompt: previous?.terminalPrompt ?? null,
     usageLimit: previous?.usageLimit ?? null,
     unseenOutcome: previous?.unseenOutcome ?? null,
     failureReason: msg.failureReason ?? null,
@@ -153,6 +157,7 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
       awaitingBackgroundTasks: msg.awaitingBackgroundTasks === true,
       isStopping: msg.isStopping === true,
       pendingPromptKind: msg.pendingPromptKind ?? null,
+      terminalPrompt: msg.terminalPrompt ?? null,
       usageLimit: msg.usageLimit ?? null,
       unseenOutcome: msg.unseenOutcome ?? null,
       failureReason: msg.failureReason ?? null,
@@ -175,6 +180,7 @@ function applySessionStatusToDraft(draft: SessionsCollectionState, msg: ServerMe
   if (msg.isStopping !== undefined) existing.isStopping = msg.isStopping;
   if (msg.unseenOutcome !== undefined) existing.unseenOutcome = msg.unseenOutcome;
   if (msg.pendingPromptKind !== undefined) existing.pendingPromptKind = msg.pendingPromptKind;
+  if (msg.terminalPrompt !== undefined) existing.terminalPrompt = msg.terminalPrompt;
   if (msg.usageLimit !== undefined) existing.usageLimit = msg.usageLimit;
   if (msg.accountId !== undefined) existing.accountId = msg.accountId;
 }
@@ -277,6 +283,11 @@ export function applyOptimisticSessionRestart(
   record.failureReason = null;
   record.unseenOutcome = null;
   record.pendingPromptKind = null;
+}
+
+export function applyOptimisticPromptAnswer(draft: SessionsCollectionState, sessionId: string, promptId: string): void {
+  const record = draft.byId[sessionId];
+  if (record?.terminalPrompt?.promptId === promptId) record.terminalPrompt = null;
 }
 
 export function applyOptimisticApprovalDecision(

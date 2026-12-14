@@ -15,6 +15,7 @@ interface HoldLight {
 
 export interface GestureBarView {
   status: string;
+  asked: string;
   hints: readonly GestureHint[];
   transcript: string;
   isTrouble: boolean;
@@ -25,9 +26,10 @@ export interface GestureBarView {
 export type DictationNotice = DictationTrouble | 'pack-ready' | 'pack-failed' | 'no-session-open' | 'no-session-chosen';
 
 interface GestureBarFacts {
-  gesture: Pick<GestureState, 'phase' | 'heldPose'>;
+  gesture: Pick<GestureState, 'phase' | 'heldPose' | 'waitingPrompt'>;
   isBlocked: boolean;
   sessionName: string;
+  openSessionName: string;
   transcript: string;
   areWordsParked: boolean;
   isDelivering: boolean;
@@ -41,6 +43,10 @@ const MOVE_HINTS: readonly HintRow[] = [
   ['point-right', 'Point right', 'Next needing you'],
   ['pinch', 'Pinch', 'Move through sessions'],
   ['phone', 'Phone hand', 'Dictate'],
+];
+const ANSWER_HINTS: readonly HintRow[] = [
+  ['thumb-up', 'Thumb up', 'Approve'],
+  ['thumb-down', 'Thumb down', 'Deny'],
 ];
 const PICK_UP_HINT: HintRow = ['fist', 'Fist', 'Pick up the words'];
 
@@ -101,9 +107,21 @@ function lightFrom({ gesture, isBlocked, areWordsParked }: GestureBarFacts): Hol
   return gesture.heldPose === null || !outcome ? null : { pose: gesture.heldPose, fillMs: outcome.holdMs };
 }
 
-function engagedStatusOf({ isBlocked, isDelivering, sessionName, dictationNotice }: GestureBarFacts): string {
+function askedOf({ gesture: { phase, waitingPrompt }, isBlocked, isDelivering }: GestureBarFacts): string | null {
+  if (phase !== 'engaged' || isBlocked || isDelivering || waitingPrompt === null || waitingPrompt === 'by-hand') return null;
+  return waitingPrompt.kind === 'permission' ? waitingPrompt.summary : null;
+}
+
+function engagedHintsOf(facts: GestureBarFacts): readonly GestureHint[] {
+  const firstRows = askedOf(facts) === null ? [] : ANSWER_HINTS;
+  return hintsFrom([...firstRows, ...MOVE_HINTS, ...(facts.areWordsParked ? [PICK_UP_HINT] : [])], facts);
+}
+
+function engagedStatusOf(facts: GestureBarFacts): string {
+  const { isBlocked, isDelivering, sessionName, openSessionName, dictationNotice } = facts;
   if (isDelivering) return `Typing into ${sessionName}`;
   if (dictationNotice) return DICTATION_NOTICE_TEXT[dictationNotice](sessionName);
+  if (askedOf(facts) !== null) return `${openSessionName} asks to run`;
   return isBlocked ? 'Hand on. Close the dialog to use it.' : 'Hand on';
 }
 
@@ -132,15 +150,14 @@ export function gestureBarViewOf(facts: GestureBarFacts): GestureBarView | null 
   const { gesture, isBlocked, sessionName, transcript, areWordsParked, cameraTrouble, dictationNotice } = facts;
   const light = lightFrom(facts);
   const download = dictationNotice === null || facts.isDelivering ? null : DOWNLOAD_BY_NOTICE[dictationNotice] ?? null;
-  if (gesture.phase === 'failed' && cameraTrouble) return { status: CAMERA_TROUBLE_TEXT[cameraTrouble], hints: [], transcript, isTrouble: true, download: null, light };
-  if (gesture.phase === 'dictating') return { status: `Listening for ${sessionName}`, hints: hintsFrom(DICTATION_HINTS, facts), transcript, isTrouble: false, download: null, light };
-  if (gesture.phase === 'grabbing') return { status: `Choosing: ${sessionName}`, hints: hintsFrom(GRABBING_HINTS, facts), transcript: '', isTrouble: false, download: null, light };
-  if (gesture.phase === 'carrying') return { status: sessionName ? `Carrying words for ${sessionName}` : 'Carrying words. Move to choose a session.', hints: hintsFrom(CARRYING_HINTS, facts), transcript, isTrouble: false, download: null, light };
+  if (gesture.phase === 'failed' && cameraTrouble) return { status: CAMERA_TROUBLE_TEXT[cameraTrouble], asked: '', hints: [], transcript, isTrouble: true, download: null, light };
+  if (gesture.phase === 'dictating') return { status: `Listening for ${sessionName}`, asked: '', hints: hintsFrom(DICTATION_HINTS, facts), transcript, isTrouble: false, download: null, light };
+  if (gesture.phase === 'grabbing') return { status: `Choosing: ${sessionName}`, asked: '', hints: hintsFrom(GRABBING_HINTS, facts), transcript: '', isTrouble: false, download: null, light };
+  if (gesture.phase === 'carrying') return { status: sessionName ? `Carrying words for ${sessionName}` : 'Carrying words. Move to choose a session.', asked: '', hints: hintsFrom(CARRYING_HINTS, facts), transcript, isTrouble: false, download: null, light };
   if (gesture.phase === 'engaged') {
-    const hints = hintsFrom(areWordsParked ? [...MOVE_HINTS, PICK_UP_HINT] : MOVE_HINTS, facts);
-    return { status: engagedStatusOf(facts), hints, transcript, isTrouble: isNoticeTrouble(dictationNotice) && !isBlocked, download, light };
+    return { status: engagedStatusOf(facts), asked: askedOf(facts) ?? '', hints: engagedHintsOf(facts), transcript, isTrouble: isNoticeTrouble(dictationNotice) && !isBlocked, download, light };
   }
   const status = restingStatusOf(facts);
   if (status === null) return null;
-  return { status, hints: areWordsParked ? hintsFrom(PARKED_HINTS, facts) : [], transcript, isTrouble: isNoticeTrouble(dictationNotice), download, light };
+  return { status, asked: '', hints: areWordsParked ? hintsFrom(PARKED_HINTS, facts) : [], transcript, isTrouble: isNoticeTrouble(dictationNotice), download, light };
 }

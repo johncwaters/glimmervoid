@@ -57,6 +57,7 @@ const SESSION = {
   workSince: null,
   taskTitle: null,
   taskTitleIsCustom: false,
+  terminalPrompt: null,
   dangerouslySkipPermissions: true,
   saneYolo: true,
   snoozeCause: null,

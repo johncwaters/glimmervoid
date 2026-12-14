@@ -22,6 +22,7 @@ const LEGACY_HOOK_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'S
 const EXTENDED_HOOK_EVENTS = [...LEGACY_HOOK_EVENTS, 'PreCompact', 'PostCompact', 'SubagentStart', 'SubagentStop'];
 const EXTENDED_MATCHED_RELAY_HOOKS: readonly MatchedRelayHook[] = [
   { event: 'PreToolUse', matcher: 'request_user_input' },
+  { event: 'PreToolUse', matcher: 'request_user_input_async' },
   { event: 'PostToolUse', matcher: 'Bash', isAsync: true },
   { event: 'PostToolUse', matcher: 'request_user_input' },
 ];

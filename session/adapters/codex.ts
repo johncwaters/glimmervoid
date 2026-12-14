@@ -8,8 +8,9 @@ import path from "node:path";
 import { execFileSync } from "../../server/child-process-safe.ts";
 import { hookLaunch } from "../../server/runtime-paths.ts";
 import { QUESTION_TOOL_HOLD_TIMEOUT_MS } from "../../shared/question-tool-hold.ts";
-import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_TOOL_NAME } from "../../shared/contracts/session.ts";
+import { CONVERSATION_PERMISSION_HOOK_EVENT, REQUEST_USER_INPUT_ASYNC_TOOL_NAME, REQUEST_USER_INPUT_TOOL_NAME } from "../../shared/contracts/session.ts";
 import { classifyAgentTitle, isBrailleChar } from "../core/title-classifier-core.ts";
+import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import type { AgentEnvProfile } from "../core/spawn-env.ts";
 import { buildHookCommand } from "../core/hook-command-core.ts";
 import { codexHomes, codexSessionIdFromPath } from "../../server/usage/core/usage-scan-core.ts";
@@ -52,6 +53,9 @@ const QUESTION_HOLD_MATCHER = `^${REQUEST_USER_INPUT_TOOL_NAME}$`;
 
 const HOOK_EVENTS = LEGACY_HOOK_EVENTS;
 
+const FOCUS_QUESTION_KEY = "\x1b[1;2D";
+const SKIP_QUESTION_KEY = "\x1d";
+
 const envProfile: AgentEnvProfile = { scrub: [], set: {} };
 
 const ACTION_REQUIRED_RE = /^\[\s*[.!]\s*\]\s*Action Required\b/;
@@ -86,7 +90,7 @@ const titleProfile: AgentTitleProfile = {
 };
 
 function isRequestUserInput(event: string, payload?: HookPayload): boolean {
-  return event === "pretooluse" && payload?.tool_name === REQUEST_USER_INPUT_TOOL_NAME;
+  return event === "pretooluse" && (payload?.tool_name === REQUEST_USER_INPUT_TOOL_NAME || payload?.tool_name === REQUEST_USER_INPUT_ASYNC_TOOL_NAME);
 }
 
 function hasQuestionHook(matchedRelayHooks: readonly MatchedRelayHook[]): boolean {
@@ -212,6 +216,12 @@ const HOOKS_DECLARATION_RE = /^[^\S\r\n]*(?:\[{1,2}[^\S\r\n]*["']?hooks\b|hooks[
 function mayContributeHooks(configText: unknown): boolean {
   if (typeof configText !== "string") return false;
   return HOOKS_DECLARATION_RE.test(configText);
+}
+
+const KEYMAP_DECLARATION_RE = /^[^#\r\n]*\bkeymap\b/m;
+
+function mayRebindPromptKeys(configText: string): boolean {
+  return KEYMAP_DECLARATION_RE.test(configText);
 }
 
 function userConfigFolders(env: Record<string, string | undefined>): string[] {
@@ -480,7 +490,7 @@ function releaseTrustedFolder(sessionFolder: string): void {
   trustedFolderByPath.delete(sessionFolder);
 }
 
-function prepareHome(env: Record<string, string | undefined>, sessionFolder: string, homeChoice: SessionAgentHomeChoice, packSkillDirs: readonly string[] = []): { home: string; isTrusted: boolean } | { refusal: string } {
+function prepareHome(env: Record<string, string | undefined>, sessionFolder: string, homeChoice: SessionAgentHomeChoice, packSkillDirs: readonly string[] = []): { home: string; isTrusted: boolean; mayRebindPromptKeys: boolean } | { refusal: string } {
   const hooks = codexHomeHooks();
   if (!hooks) return { refusal: HOOKS_BLOCK_REFUSAL };
   const trustedHashes = trustedHashesByHookTables.get(renderCodexHookTables(hooks)) ?? null;
@@ -492,7 +502,9 @@ function prepareHome(env: Record<string, string | undefined>, sessionFolder: str
   const canonicalGeneratedHome = canonicalPathForFutureFolder(generatedHome);
   const cachedUserHooks = homeChoice.isClean ? [] : (userHookTrustByRealHome.get(canonicalizePath(realHome)) ?? []);
   const folderProjectHookTrust = [sessionFolder, ...heldFolders.filter((folder) => folder !== sessionFolder)].flatMap((folder) => trustedFolderByPath.get(folder)?.projectHookTrust ?? []);
+  let operatorConfigText = "";
   const prepared = holdPreparedAgentHome(CODEX_HOME_PROFILE, env, (operatorText) => {
+    operatorConfigText = operatorText;
     const disabledKeys = disabledRealHomeHookRelativeKeys(operatorText, realHome);
     const userHookTrust: ProjectHookTrust[] = cachedUserHooks
       .filter(({ relativeKey }) => !disabledKeys.has(relativeKey))
@@ -503,7 +515,7 @@ function prepareHome(env: Record<string, string | undefined>, sessionFolder: str
     releaseTrustedFolder(sessionFolder);
     return prepared;
   }
-  return { home: prepared.home, isTrusted: trustedHashes !== null };
+  return { home: prepared.home, isTrusted: trustedHashes !== null, mayRebindPromptKeys: mayRebindPromptKeys(operatorConfigText) };
 }
 
 function releaseHome(home: string, sessionFolder: string): void {
@@ -513,6 +525,15 @@ function releaseHome(home: string, sessionFolder: string): void {
 
 const hooks: AgentHookProfile = {
   questionToolName: REQUEST_USER_INPUT_TOOL_NAME,
+  terminalPromptKeys: {
+    permissionSubjectByToolName: { Bash: "command", apply_patch: "command" },
+    approve: ["y"],
+    deny: [LONE_ESCAPE],
+    questionToolName: REQUEST_USER_INPUT_ASYNC_TOOL_NAME,
+    doesAgentWorkWhileAsking: true,
+    openOptions: [FOCUS_QUESTION_KEY],
+    close: [FOCUS_QUESTION_KEY, SKIP_QUESTION_KEY],
+  },
   mapSignal: mapHookToSignal,
   mapConfidence: mapHookConfidence,
   mapPromptKind: mapHookPromptKind,
@@ -526,6 +547,7 @@ const hooks: AgentHookProfile = {
     projectConfigCandidates: PROJECT_CONFIG_CANDIDATES,
     userConfigFolders,
     mayContributeHooks,
+    mayRebindPromptKeys,
     home: {
       homeEnvName: CODEX_HOME_PROFILE.homeEnvName,
       readTrust,

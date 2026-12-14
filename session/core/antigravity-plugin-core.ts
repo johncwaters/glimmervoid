@@ -163,6 +163,7 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
   let mainConversationId: string | null = null;
   let isTurnOpen = false;
   let pendingToolName: string | null = null;
+  let openToolCalls: ReturnType<typeof toolCallOf>[] = [];
   let lastOperatorPrompt: string | null = null;
   let lastInjectedStepInput: string | null = null;
 
@@ -185,12 +186,14 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
       hasRunningSubagent: isSubagentRunning,
       isTurnOpen,
       pendingToolName,
+      ...(payload.agent_state === "tool_use" && openToolCalls.length === 1 ? { tool_name: openToolCalls[0].name, tool_input: openToolCalls[0].args } : {}),
       ...(isAllIdle ? { background_tasks: [] } : {}),
     };
     if (isAllIdle) {
       isTurnOpen = false;
       pendingSubagentQueue.length = 0;
       pendingToolName = null;
+      openToolCalls = [];
     }
     return taggedPayload;
   }
@@ -216,17 +219,23 @@ function createConversationTagger(): (event: string, payload: HookPayloadRecord)
   }
 
   function trackParentTurn(normalizedEvent: string, payload: HookPayloadRecord): void {
-    if (normalizedEvent === "preinvocation") isTurnOpen = true;
+    if (normalizedEvent === "preinvocation") {
+      isTurnOpen = true;
+      openToolCalls = [];
+    }
     if (normalizedEvent === "stop" && payload.fullyIdle === true) isTurnOpen = false;
     if (normalizedEvent === "stop") pendingSubagentQueue.length = 0;
     if (normalizedEvent === "pretooluse") {
       const { id, name, args } = toolCallOf(payload);
       pendingToolName = name;
+      openToolCalls.push({ id, name, args });
       if (name === ANTIGRAVITY_SUBAGENT_TOOL_NAME) pendingSubagentQueue.push(subagentMetadataOf(id, args));
     }
     if (normalizedEvent === "posttooluse") {
       pendingToolName = null;
       const { id, name } = toolCallOf(payload);
+      const finishedIndex = openToolCalls.findIndex((call) => (id === null ? call.name === name : call.id === id));
+      openToolCalls.splice(finishedIndex, finishedIndex === -1 ? 0 : 1);
       const hasToolError = typeof payload.error === "string" && payload.error.length > 0;
       if (name === ANTIGRAVITY_SUBAGENT_TOOL_NAME && hasToolError && pendingSubagentQueue.length > 0) {
         const failedIndex = id === null ? 0 : pendingSubagentQueue.findIndex((entry) => entry.callId === id);

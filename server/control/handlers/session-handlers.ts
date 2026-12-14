@@ -38,6 +38,7 @@ import type { ControlHandlerGroup, ControlHandlerTable, InvalidReplyTable } from
 import { clock } from '../../../shared/clock.ts';
 import { buildIssuePrompt, deriveIssueSessionName } from '../../github/core/github-issue-prompt-core.ts';
 
+const PROMPT_GONE_TEXT = 'That prompt is no longer open. Look at the terminal and answer it by hand.';
 const UNREADABLE_SECRET_DECISION_TEXT = 'The server could not read this answer. A value may be too long to save.';
 
 type AddSessionRefusal = { error: string };
@@ -728,6 +729,16 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     replyApplied(ws, msg, 'switch-session-account-result', { id: msg.id, ok: refusal === null, ...(refusal ?? {}) });
   }
 
+  function handleAnswerTerminalPrompt(msg: ClientMessageOf<'answer-terminal-prompt'>, ws: ControlSocket): void {
+    const session = findSession(msg);
+    if (!session) {
+      replySessionAction(ws, msg, { id: msg.id, ok: false, error: SESSION_GONE_TEXT });
+      return;
+    }
+    const isTyped = session.terminalPrompt.answer(msg.promptId, msg.answer);
+    replySessionAction(ws, msg, isTyped ? { id: session.id, ok: true } : { id: session.id, ok: false, error: PROMPT_GONE_TEXT }, { id: session.id });
+  }
+
   function handlePlanDecision(msg: ClientMessageOf<'plan-decision'>, ws: ControlSocket): void {
     const session = findSession(msg);
     if (!session) {
@@ -960,6 +971,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     'set-workspace-repos': handleSetWorkspaceRepos,
     'set-session-title': handleSetSessionTitle,
     'plan-decision': handlePlanDecision,
+    'answer-terminal-prompt': handleAnswerTerminalPrompt,
     'switch-session-account': handleSwitchSessionAccount,
     'switch-session-model': handleSwitchSessionModel,
     'link-session-pr': handleLinkSessionPr,

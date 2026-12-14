@@ -2,6 +2,7 @@ import { GLIMMERVOID_CYCLE_SILENT_REASON, createNotifyGate, decideAcknowledge, e
 import type { GlimmervoidCycleEvent, GlimmervoidCyclePhase } from '../../session/core/notify-gate.ts';
 import { QUIET_FINISH_EVENT } from '../../session/core/state-machine.ts';
 import type { PlanGate } from '../../shared/contracts/plan-gate.ts';
+import type { TerminalPrompt } from '../../shared/contracts/terminal-prompt.ts';
 import { isPlanGateEnabled } from '../../session/core/plan-gate-core.ts';
 import type { ClaudeSessionIdEvent, Session } from '../../session/sessions.ts';
 import type { LateFinish } from '../../session/core/agent-tracker.ts';
@@ -422,6 +423,7 @@ function createSessionEventWiring(dependencies: SessionEventDependencies): (sess
     session.on('account-change', ({ accountId }: { accountId: string | null }) => noteStatus({ accountId }));
     session.on('plan-gate-change', ({ planGate }: { planGate: PlanGate | null }) => noteStatus({ planGate }));
     session.on('conversation-change', ({ conversationApproval }: { conversationApproval: ConversationApproval | null }) => noteStatus({ conversationApproval }));
+    session.on('terminal-prompt-change', ({ terminalPrompt }: { terminalPrompt: TerminalPrompt | null }) => noteStatus({ terminalPrompt }));
     session.on('chat-outbox-change', ({ chatOutbox }: { chatOutbox: ChatOutboxEntry[] }) => noteStatus({ chatOutbox }));
     session.on('plan-proposed', ({ planText }: { planText: string }) => {
       if (isPlanGateEnabled(dependencies.config.planGate)) session.proposePlan(planText);

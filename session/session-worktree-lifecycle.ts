@@ -78,6 +78,12 @@ function setUpWorkspaceMembers({ folder, sessionId, sessionName, repoPaths, shar
   };
 }
 
+async function holdAllWorktreeReaders(holds: Iterable<() => Promise<() => void>>): Promise<() => void> {
+  const outcomes = await Promise.allSettled([...holds].map((hold) => hold()));
+  const releases = outcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
+  return () => { for (const release of releases) release(); };
+}
+
 function createSessionWorktreeLifecycle({
   id,
   projectPath,
@@ -846,4 +852,4 @@ function createSessionWorktreeLifecycle({
   return api;
 }
 
-export { createSessionWorktreeLifecycle };
+export { createSessionWorktreeLifecycle, holdAllWorktreeReaders };

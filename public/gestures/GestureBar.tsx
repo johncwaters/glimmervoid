@@ -10,6 +10,7 @@ function GestureBar(props: { view: GestureBarView | null; onDownload: () => void
     <Show when={props.view}>
       {(view) => (
         <div class="gesture-bar" role="status" data-trouble={view().isTrouble ? '' : undefined}>
+          <Show when={view().asked}><div class="gesture-bar-asked">{view().asked}</div></Show>
           <Show when={view().transcript}><div class="gesture-bar-transcript"><span>{view().transcript}</span></div></Show>
           <div class="gesture-bar-row">
             <Show when={view().light?.pose} keyed>

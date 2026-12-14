@@ -95,6 +95,7 @@ interface SessionHookLifecycle {
   listenerPort(): number | null;
   hasInjection(): boolean;
   hasSettings(): boolean;
+  arePromptKeysRebound(): boolean;
 }
 
 function payloadEnricherFor(hookProfile: AgentHookProfile | null, agentEnv: () => Record<string, string | undefined>) {
@@ -110,6 +111,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
   let settingsHandle: ReturnType<typeof writeSessionSettings> | null = null;
   let hasWarnedSaneYoloHookMissing = false;
   let saneYoloState: SaneYoloState = "inactive";
+  let promptKeyOrigin: "default" | "rebound" = "default";
   let heldGeneratedHome: { releaseHome: (home: string) => void; home: string } | null = null;
 
   function saneYoloTool(): ResolvedHookTool | undefined {
@@ -148,7 +150,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
   function findProjectAgentConfig(
     candidates: readonly ProjectConfigCandidate[],
     userConfigFolders: readonly string[],
-    mayContributeHooks: ((contents: string) => boolean) | undefined,
+    isMatchingConfig: ((contents: string) => boolean) | undefined,
   ): string | null {
     const resolvedUserConfigFolders = new Set(userConfigFolders.map((folder) => path.resolve(folder)));
     let directory = options.effectiveCwd();
@@ -167,13 +169,19 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
           if (!isMissingFileError(error)) return candidate;
           continue;
         }
-        if (typeof mayContributeHooks === "function" && mayContributeHooks(contents)) return candidate;
+        if (typeof isMatchingConfig === "function" && isMatchingConfig(contents)) return candidate;
       }
       const parent = path.dirname(directory);
       if (parent === directory) return null;
       directory = parent;
     }
     return null;
+  }
+
+  function doesProjectRebindPromptKeys(injection: ArgvConfigInjection): boolean {
+    if (!injection.mayRebindPromptKeys) return false;
+    const readableCandidates = injection.projectConfigCandidates.filter(({ presenceIsHit }) => !presenceIsHit);
+    return findProjectAgentConfig(readableCandidates, injection.userConfigFolders(options.agentEnv()), injection.mayRebindPromptKeys) !== null;
   }
 
   function decideTrustBypass(injection: ArgvConfigInjection): boolean {
@@ -224,7 +232,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
     return [...(options.extraUserHooks ?? []), ...packHookUserHooks(options.agentId, hookLaunch("hook-tool-relay"), options.packHookFiles?.() ?? [])];
   }
 
-  function holdHookedHome(home: HookedAgentHome): { home: string; isTrusted: boolean } | { refusal: string } {
+  function holdHookedHome(home: HookedAgentHome): Exclude<ReturnType<HookedAgentHome["prepareHome"]>, { refusal: string }> | { refusal: string } {
     const sessionFolder = options.effectiveCwd();
     const prepared = home.prepareHome(process.env, sessionFolder, { isClean: options.isCleanHome ?? false, accountFolder: options.accountFolder(), isSandboxed: options.isOsSandboxed ?? false }, options.packSkillDirs?.() ?? []);
     if ("refusal" in prepared) return prepared;
@@ -236,6 +244,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
     releaseGeneratedHome();
     const hookedHome = injection.home ? holdHookedHome(injection.home) : null;
     if (hookedHome && "refusal" in hookedHome) return { ...NO_HOOK_INJECTION, refusal: `${options.agentId} cannot start: ${hookedHome.refusal}` };
+    promptKeyOrigin = hookedHome?.mayRebindPromptKeys === true || doesProjectRebindPromptKeys(injection) ? "rebound" : "default";
     const isTrustBypassed = decideTrustBypass(injection);
     const args = injection.buildHookArgs({
       bypassHookTrust: isTrustBypassed,
@@ -417,6 +426,7 @@ function createSessionHookLifecycle(options: SessionHookOptions): SessionHookLif
     listenerPort: resolveListenerPort,
     hasInjection: () => token !== null,
     hasSettings: () => settingsHandle !== null,
+    arePromptKeysRebound: () => promptKeyOrigin === "rebound",
   };
 }
 
