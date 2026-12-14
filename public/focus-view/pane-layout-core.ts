@@ -43,10 +43,17 @@ function withEveryPane(layout: FocusLayout): FocusLayout {
   const present = new Set(panesOf(layout));
   return EVERY_PANE.filter((pane) => !present.has(pane)).reduce<FocusLayout>((grown, missingPane) => ({
     kind: 'split',
-    direction: 'column',
+    direction: missingPane === 'shell' ? 'column' : 'row',
     children: [grown, missingPane],
     shares: [1 - NEW_PANE_SHARE, NEW_PANE_SHARE],
   }), layout);
+}
+
+export function withDisplayGrownUnderMovedRight(layout: FocusLayout): FocusLayout {
+  if (typeof layout === 'string' || layout.direction !== 'column' || layout.children.length !== 2) return layout;
+  const [paneGrownOnto, grownPane] = layout.children;
+  if (typeof paneGrownOnto === 'string' || grownPane !== 'display') return layout;
+  return flattenSameDirection({ ...layout, direction: 'row' });
 }
 
 export function parseFocusLayout(stored: unknown): FocusLayout {

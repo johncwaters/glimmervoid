@@ -4,7 +4,7 @@ import type { FocusLayout } from '#shared/contracts/focus-layout.ts';
 import { REVIEWS_TURN_LIMIT_DEFAULT, REVIEWS_TURN_LIMIT_RANGE } from '#shared/settings-ranges.ts';
 import { getJSON, getSessionString, localStorageBackend, removeSessionKeysWithPrefix, setJSON, setSessionString } from './local-store.ts';
 import { claimKey, claimNotification, isNotificationClaimed } from './notify-dedupe-core.ts';
-import { parseFocusLayout } from './focus-view/pane-layout-core.ts';
+import { parseFocusLayout, withDisplayGrownUnderMovedRight } from './focus-view/pane-layout-core.ts';
 import type { SplitBoardBySession } from './focus-view/roster-groups-core.ts';
 import { parseSplitBoardBySession, parseSplitShellBySession } from './focus-view/roster-groups-core.ts';
 import { DEFAULT_NEXT_ATTENTION_KEY_CODE, isNextAttentionKeyCode } from './shortcuts-core.ts';
@@ -187,7 +187,17 @@ export const setBoardInspectMoreOpen = (isOpen: boolean) => write('boardInspectM
 export const getRailFoldedProjectKeys = () => read('railFoldedProjectKeys');
 export const setRailFoldedProjectKeys = (projectKeys: readonly string[]) => write('railFoldedProjectKeys', [...projectKeys]);
 
-export const getFocusLayout = () => read('focusLayout');
+const DISPLAY_MOVE_DONE_KEY = 'glimmervoid-display-pane-moved-right';
+
+export function getFocusLayout(): FocusLayout {
+  const layout = read('focusLayout');
+  if (getJSON(DISPLAY_MOVE_DONE_KEY, false)) return layout;
+  setJSON(DISPLAY_MOVE_DONE_KEY, true);
+  const movedLayout = withDisplayGrownUnderMovedRight(layout);
+  if (movedLayout === layout) return layout;
+  write('focusLayout', movedLayout);
+  return movedLayout;
+}
 export const setFocusLayout = (layout: FocusLayout) => write('focusLayout', layout);
 
 export function splitsSavedInThisBrowser(): { boards: SplitBoardBySession; shells: SplitBoardBySession } {
