@@ -84,3 +84,82 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+.camera-view-host {
+  position: fixed;
+  inset: auto 16px 96px auto;
+  z-index: 119;
+}
+
+.camera-view {
+  display: grid;
+  gap: 8px;
+  width: 320px;
+  padding: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--type-body);
+}
+
+.camera-view-picture {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: var(--radius);
+  transform: scaleX(-1);
+}
+.camera-view-picture > video,
+.camera-view-picture > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.camera-view-point { fill: var(--text-head); }
+.camera-view-point[data-tip] { fill: var(--accent); }
+
+.camera-view-sign {
+  min-height: 1.5em;
+  color: var(--text-head);
+  font-size: var(--type-title);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.camera-view-step {
+  min-height: 1.5em;
+  line-height: 1.5;
+}
+
+.camera-view-tips {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.camera-view-gap {
+  width: 100%;
+  height: 10px;
+  background: var(--bg-surface);
+}
+.camera-view-gap-closed { fill: color-mix(in oklab, var(--accent) 40%, var(--bg-surface)); }
+.camera-view-gap-open { fill: var(--border-hover); }
+.camera-view-gap-now { fill: var(--text-head); }
+
+.camera-view-fingers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+.camera-view-fingers dd {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--text-head);
+  line-height: 1.5;
+}

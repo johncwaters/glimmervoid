@@ -6,7 +6,24 @@ export type WaitingPrompt = TerminalPrompt | 'by-hand';
 
 export type TerminalQuestion = Extract<TerminalPrompt, { kind: 'question' }>;
 
+export type FingerBend = 'straight' | 'folded' | 'unsure';
+
+export interface HandMeasures {
+  bends: readonly FingerBend[];
+  fingerReaches: readonly number[];
+  thumbReach: number;
+  fistThumbGap: number;
+  fingertipGap: number;
+}
+
+export interface PicturePoint {
+  x: number;
+  y: number;
+}
+
 export interface HandSighting {
+  measures: HandMeasures;
+  points: readonly PicturePoint[];
   pose: Pose | null;
   isRaised: boolean;
   areThumbAndIndexApart: boolean;
@@ -19,12 +36,15 @@ export interface HandSighting {
 export interface HandReading {
   hand: HandSighting | null;
   atMs: number;
+  readMs: number;
+  frameWidth: number;
+  frameHeight: number;
 }
 
 export type CameraTrouble = 'insecure-address' | 'camera-blocked' | 'camera-missing' | 'camera-busy' | 'model-failed';
 
 export interface HandCameraEvents {
-  ready(): void;
+  ready(stream: MediaStream): void;
   read(reading: HandReading): void;
   trouble(trouble: CameraTrouble): void;
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Page, Request } from 'playwright-core';
+import { readHandShape } from '../../public/gestures/hand-shape-core.ts';
 import { CARD_REGISTRY_URL } from './probe.ts';
 import { ingest } from './attention.ts';
 import { seedLongProject, seedSessions } from './rail-minimize.ts';
@@ -13,6 +14,12 @@ interface CameraGesturesOptions {
 }
 
 type GesturePhoto = 'palm' | 'pointing_up' | 'pinch' | 'phone' | 'fist' | 'thumb_up';
+
+interface RecordedHand {
+  pose: string;
+  worldMillimetres: [number, number, number][];
+  screenPixels: [number, number][];
+}
 
 interface HandPlace {
   x: number;
@@ -62,7 +69,7 @@ const WHEEL = '.answer-wheel';
 const LEANING_RIGHT: HandPlace = { x: -65, y: -35, tiltDegrees: 0 };
 const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
 const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
-const CAMERA_LIGHT = '#rail-tools [data-action="open-camera-gestures"]';
+const CAMERA_LIGHT = '#rail-tools [data-action="toggle-camera-view"]';
 const START_SESSION_ID = 'mock-gv-3';
 const CONFIRM_TITLE = 'Harness dialog over gestures';
 
@@ -259,6 +266,38 @@ async function verifyOffByDefault(page: Page, requestUrls: readonly string[]): P
   assert.deepEqual(requestUrls.filter((url) => GESTURE_CODE.test(url)), [], 'nothing of the hand model loads while the setting is off');
   assert.deepEqual(await trackStates(page), [], 'no camera opens while the setting is off');
   assert.equal(await page.locator(CAMERA_LIGHT).count(), 0, 'no camera light shows while the setting is off');
+}
+
+async function verifyRecordedHands(): Promise<void> {
+  const recordedHands = JSON.parse(await fs.readFile(path.join(PHOTO_DIRECTORY, 'recorded-hands.json'), 'utf8')) as RecordedHand[];
+  const posesRead = recordedHands.map(({ worldMillimetres, screenPixels }) => readHandShape({
+    world: worldMillimetres.map(([x, y, z]) => ({ x, y, z })),
+    screen: screenPixels.map(([x, y]) => ({ x, y, z: 0 })),
+    frameWidth: 1,
+    frameHeight: 1,
+  }).pose);
+  assert.deepEqual(posesRead, recordedHands.map(({ pose }) => pose), 'a webcam pinch and a sideways thumb up that once read as a palm read right');
+}
+
+async function verifyCameraView(page: Page, shotPrefix: string): Promise<void> {
+  const cameraView = page.locator('.camera-view');
+  await page.locator(CAMERA_LIGHT).click();
+  await cameraView.getByText('No hand', { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await showHand(page, 'pinch');
+  await cameraView.getByText('Pinch', { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await cameraView.getByText('Start with an open palm', { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.equal(await cameraView.locator('circle').count(), 21, 'the view draws every hand point');
+  await raisePalm(page);
+  await cameraView.getByText('Open palm', { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}-1-camera-view.png` });
+  await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { document.body.dataset.copiedLog = text; }; });
+  await cameraView.getByRole('button', { name: 'Copy log' }).click();
+  const copiedLog = await page.evaluate(() => document.body.dataset.copiedLog ?? '');
+  assert.match(copiedLog, /\| idle \| pinch \|/, 'the log says the pinch was read before the palm');
+  assert.match(copiedLog, /\| engaged \| palm \|/, 'the log says the palm started the gestures');
+  await page.locator(CAMERA_LIGHT).click();
+  await cameraView.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
+  await lowerHand(page);
 }
 
 async function verifyDialogBlocks(page: Page): Promise<void> {
@@ -788,9 +827,8 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await lowerHand(page);
     await page.locator(`${CAMERA_LIGHT}[data-outline-state="lit"]`).waitFor({ timeout: STEP_TIMEOUT_MS });
     await page.screenshot({ path: `${shotPrefix}-1-camera-light.png` });
-    await page.locator(CAMERA_LIGHT).click();
-    await page.locator(SETTING).waitFor({ timeout: STEP_TIMEOUT_MS });
-    await selectStart(page);
+    await verifyRecordedHands();
+    await verifyCameraView(page, shotPrefix);
 
     await showHand(page, 'pointing_up', POINTING_RIGHT);
     assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [START_SESSION_ID], 'pointing without the palm does nothing');

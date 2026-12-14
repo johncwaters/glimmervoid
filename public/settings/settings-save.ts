@@ -28,7 +28,7 @@ let saveQueue = Promise.resolve();
 async function downloadSpeechPack(setting: SettingsSetting) {
   const packOutcome = await installSpeechPack();
   if (!isCameraGesturesEnabled()) return;
-  if (packOutcome === 'failed') showPassingStatus(setting, { tone: 'error', text: 'The speech pack did not download. Dictate to try again.' }, PACK_TROUBLE_STATUS_MS);
+  if (packOutcome === 'failed') showPassingStatus(setting, { tone: 'error', text: 'The speech pack did not download. Dictate, then press Download.' }, PACK_TROUBLE_STATUS_MS);
   if (packOutcome === 'language-unsupported') showPassingStatus(setting, { tone: 'error', text: DICTATION_NOTICE_TEXT['language-unsupported']('') }, PACK_TROUBLE_STATUS_MS);
 }
 

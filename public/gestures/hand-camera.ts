@@ -61,13 +61,13 @@ export function startHandCamera(events: HandCameraEvents): HandCamera {
     }, 1000 / framesPerSecond);
   }
 
-  function receive(message: GestureWorkerMessage) {
+  function receive(message: GestureWorkerMessage, openStream: MediaStream) {
     if (hasStopped()) return;
     switch (message.kind) {
       case 'ready':
         phase = 'idle';
         scheduleFrames();
-        events.ready();
+        events.ready(openStream);
         return;
       case 'reading':
         phase = 'idle';
@@ -79,9 +79,9 @@ export function startHandCamera(events: HandCameraEvents): HandCamera {
     }
   }
 
-  function startWorker() {
+  function startWorker(openStream: MediaStream) {
     worker = new Worker(new URL('./gesture-worker.ts', import.meta.url), { type: 'module', name: 'hand-gestures' });
-    worker.onmessage = (event: MessageEvent<GestureWorkerMessage>) => receive(event.data);
+    worker.onmessage = (event: MessageEvent<GestureWorkerMessage>) => receive(event.data, openStream);
     worker.onerror = (event) => fail('model-failed', event.message);
   }
 
@@ -99,7 +99,7 @@ export function startHandCamera(events: HandCameraEvents): HandCamera {
     for (const track of stream.getTracks()) track.onended = () => fail('camera-missing', 'the camera track ended');
     video.srcObject = stream;
     await video.play();
-    if (!hasStopped()) startWorker();
+    if (!hasStopped()) startWorker(stream);
   }
 
   queueMicrotask(() => {

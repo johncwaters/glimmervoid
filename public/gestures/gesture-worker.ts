@@ -21,9 +21,11 @@ function reportFailure(error: unknown) {
 }
 
 function readHand(recognizer: GestureRecognizer, { image, atMs }: CameraFrame): HandReading {
+  const startedAtMs = performance.now();
   const { landmarks: [screen], worldLandmarks: [world] } = recognizer.recognizeForVideo(image, atMs);
-  if (!screen || !world) return { hand: null, atMs };
-  return { hand: readHandShape({ screen, world, frameWidth: image.width, frameHeight: image.height }), atMs };
+  const { width: frameWidth, height: frameHeight } = image;
+  const hand = screen && world ? readHandShape({ screen, world, frameWidth, frameHeight }) : null;
+  return { hand, atMs, readMs: performance.now() - startedAtMs, frameWidth, frameHeight };
 }
 
 async function loadRecognizer() {

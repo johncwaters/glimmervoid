@@ -11,6 +11,7 @@ import { isCameraGesturesEnabled } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { mountCameraLight } from './CameraLight.tsx';
 import type { CameraLightState } from './CameraLight.tsx';
+import { closeCameraView, mountCameraView, noteReading, showCameraStream } from './CameraView.tsx';
 import { mountAnswerWheel } from './AnswerWheel.tsx';
 import { answerWheelViewOf, questionOf } from './answer-wheel-core.ts';
 import type { AnswerWheelView } from './answer-wheel-core.ts';
@@ -328,11 +329,16 @@ function startCamera() {
   cameraRun = run;
   cameraTrouble = null;
   const camera = startHandCamera({
-    ready: () => {
-      if (cameraRun === run) advance({ kind: 'ready' });
+    ready: (stream) => {
+      if (cameraRun !== run) return;
+      showCameraStream(stream);
+      advance({ kind: 'ready' });
     },
     read: (reading) => {
-      if (cameraRun === run) advance({ kind: 'frame', reading, isBlocked: areGesturesBlocked(), hasParkedWords: words?.phase === 'parked', room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
+      if (cameraRun !== run) return;
+      const isBlocked = areGesturesBlocked();
+      advance({ kind: 'frame', reading, isBlocked, hasParkedWords: words?.phase === 'parked', room: roomInRail(targetSessionId), waitingPrompt: waitingPromptOfOpenSession() });
+      noteReading(gesture, reading, isBlocked, words?.phase === 'parked');
     },
     trouble: (trouble) => {
       if (cameraRun !== run) return;
@@ -352,6 +358,7 @@ function syncCamera() {
     const stoppedRun = cameraRun;
     cameraRun = null;
     stoppedRun?.camera?.stop();
+    showCameraStream(null);
     return;
   }
   if (!cameraRun) startCamera();
@@ -391,7 +398,10 @@ export function syncGestureControl(): void {
     mountGestureBar(barView.read, () => { void downloadSpeechPack(); });
     mountAnswerWheel(wheelView.read);
     mountCameraLight(cameraLightState.read);
+    mountCameraView();
     document.addEventListener('visibilitychange', syncGestureControl);
   }
-  advance(lifecycleEventNow());
+  const lifecycleEvent = lifecycleEventNow();
+  if (lifecycleEvent.kind === 'switched-off') closeCameraView();
+  advance(lifecycleEvent);
 }
