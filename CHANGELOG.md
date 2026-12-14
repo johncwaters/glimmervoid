@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Smoother session switching and status updates.** Focus switching now avoids a duplicate terminal refresh and rail repaint, updates only the outgoing and incoming session rows, and skips whiteboard feed serialization when no board is open.
 - **Faster startup with many open sessions.** Hidden session cards no longer initialize xterm.js or open terminal data sockets until you switch to them, avoiding a long main-thread stall on reconnect.
 - **Faster dashboard cold loads.** The initial bundle no longer loads the pull-request panel or whiteboard layout engine before you open those views, and Vite groups shared startup code into fewer chunks (down from 69 to 5 initial scripts, saving ~73 KB compressed on first load).
 - **Streaming sessions cost the server less on your own machine.** Terminal output going to a dashboard open on the same machine is no longer compressed on the way, which took almost half of the server's processor time while sessions streamed: 8 sessions with 2 viewers each streaming for 10 seconds went from about 2.6 seconds of processor time to about 1.5. A dashboard reached over remote access, Glimmervoid Cloud or another machine on your network still gets compressed output. A dashboard reached through an SSH port forward now gets it uncompressed; add `-C` to the `ssh` command to compress it there.

@@ -32,7 +32,6 @@ export function borrowCard(ui: SessionUi | null | undefined, sessionId: string, 
   if (!onRelease) runOnReleaseBySlot.delete(slot);
   uiState.dispatch(BORROW_ACTION_BY_SLOT[slot], sessionId);
 
-  ui._ensureTerminalReady?.();
   ui._setBorrowed?.(true);
   ui._ensureTerminalReady?.();
 }

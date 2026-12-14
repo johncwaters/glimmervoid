@@ -26,7 +26,7 @@ import { getSelectedId, setSelectedId } from '../review/selection.ts';
 import { markStatusDirty, setStatusPainter } from '../status-paint.ts';
 import { setTraceSessions } from '../trace-store.ts';
 import { pruneTerminalDrafts, setTerminalDraft } from '../ui-prefs.ts';
-import { showBoardSessionFeed } from '../whiteboard/board-session-feed.ts';
+import { notifyBoardSessionFeedChanged, setBoardSessionFeedReader } from '../whiteboard/board-session-feed.ts';
 import { watchCollection } from '../state/define-collection.ts';
 import sessionsCollection, { onSessionsServerMessage } from '../state/collections/sessions.ts';
 import { openLinkedSessionAfterSnapshot } from './hash-routes.ts';
@@ -34,13 +34,22 @@ import { noteSnapshotReceived } from './connection-screen.ts';
 import { markShownPhoneSessionSeen } from './viewer-focus.ts';
 
 
+const VALID_SESSION_STATES: ReadonlySet<string> = new Set(SessionState.options);
+
+function isSessionState(value: string): value is SessionState {
+  return VALID_SESSION_STATES.has(value);
+}
+
+setBoardSessionFeedReader(() => [...sessionUIs.entries()].flatMap(([sessionId, sessionUi]) => (
+  isSessionState(sessionUi.currentState)
+    ? [{ id: sessionId, name: sessionName(sessionUi), agent: sessionUi.agent ?? '', state: sessionUi.currentState }]
+    : []
+)));
+
 function refreshAttentionSurfaces() {
   refreshMyPrsSessionState();
   refreshPhoneBoard();
-  showBoardSessionFeed([...sessionUIs.entries()].flatMap(([sessionId, sessionUi]) => {
-    const parsedState = SessionState.safeParse(sessionUi.currentState);
-    return parsedState.success ? [{ id: sessionId, name: sessionName(sessionUi), agent: sessionUi.agent ?? '', state: parsedState.data }] : [];
-  }));
+  notifyBoardSessionFeedChanged();
 }
 
 function refreshRosterAndAttentionSurfaces() {

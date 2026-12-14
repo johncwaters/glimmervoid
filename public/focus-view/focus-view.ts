@@ -838,9 +838,10 @@ function onPillPick(id: string, pane: Pane = 'terminal') {
 function centerPickedSession(id: string, pane: Pane) {
   const ui = requestSessionOpen(id);
   if (!ui) return;
+  const previousFocusedId = getFocusedSessionId();
   activePane = pickablePaneOf(id, pane);
   focusSession(id);
-  repaintRailSplits();
+  if (previousFocusedId === getFocusedSessionId()) repaintRailSplits();
   if (activePane === 'board') {
     focusBoardPaneAfterSettle(id);
     return;
@@ -1231,12 +1232,13 @@ function focusSession(requestedId: string) {
   if (!active || !ui) return;
   markSessionSeen(id);
   selectSession(id);
-  if (id === getFocusedSessionId()) return;
+  const previousFocusedId = getFocusedSessionId();
+  if (id === previousFocusedId) return;
   releaseCenter();
   centeredBoardId = null;
   uiState.dispatch('focusSession', id);
   railTabStop.update(id);
-  refreshFocusRoster();
+  refreshFocusRoster(new Set(previousFocusedId ? [previousFocusedId, id] : [id]));
 }
 
 function updateCenter(hasSessions: boolean) {
