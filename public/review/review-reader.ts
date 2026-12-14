@@ -1,4 +1,3 @@
-import { repoNameForPath } from '#shared/change-map-view-core.ts';
 import { createPressable } from '../ui/pressable.ts';
 import { segmented } from '../ui/segmented.ts';
 import type { Segmented } from '../ui/segmented.ts';
@@ -13,7 +12,6 @@ import { openDocEditor } from '../doc-editor/doc-editor.ts';
 import sessionDocOpenAction from '../state/actions/session-doc-open.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 import { CHANGES_ICON_PATH } from '../svg-dom.ts';
-import { renderChangeTour, renderFileHints, renderWorthALook } from './change-map-view.ts';
 import type { ReviewComment } from '#shared/contracts/review-state.ts';
 import type { DiffAnnotation, DiffFileContents, DiffLineClick, DiffSide, MountedFileDiff } from './diff-view.ts';
 import { mountFileDiff, preloadDiffRenderer } from './diff-view.ts';
@@ -72,8 +70,6 @@ let placement: SessionPagePlacement | null = null;
 let shownSessionId: string | null = null;
 let selectedPath: string | null = null;
 let requestedPath: string | null = null;
-let isWorthALookShowingAll = false;
-let isTourOpen = false;
 let shownDiff: ShownDiff | null = null;
 let diffLayoutSwitch: Segmented<DiffLayout> | null = null;
 let diffWidthPx = 0;
@@ -100,8 +96,6 @@ function buildReader(): ReaderParts {
   });
   onSelectionChange(() => {
     selectedPath = null;
-    isWorthALookShowingAll = false;
-    isTourOpen = false;
     render();
     announceLevel();
   });
@@ -222,12 +216,6 @@ function renderFileColumn(fileColumn: HTMLElement, review: SessionReview) {
   appendFileGroup(fileColumn, 'Viewed', viewedFiles, review);
   appendFileGroup(fileColumn, 'Generated', generatedFiles, review);
   appendCommitGroup(fileColumn, review);
-  const worthALook = review.changeMapView
-    ? renderWorthALook(review.changeMapView, { isShowingAll: isWorthALookShowingAll, onShowAll: showAllWorthALook, onOpenFile: openFileFromWorthALook })
-    : null;
-  if (worthALook) fileColumn.append(worthALook);
-  const tour = review.changeMapView ? renderChangeTour(review.changeMapView, { isOpen: isTourOpen, onToggle: (isOpen) => { isTourOpen = isOpen; }, onOpenFile: openFileFromWorthALook }) : null;
-  if (tour) fileColumn.append(tour);
   fileColumn.scrollTop = scrollTop;
 }
 
@@ -264,7 +252,7 @@ function reviewerFindingRow(finding: SessionReviewResult['findings'][number]) {
   const row = createPressable('review-look-line', `${finding.severity} ${finding.line === null ? finding.path : `${finding.path}:${finding.line}`}`);
   row.dataset.severity = finding.severity;
   row.append(el('span', 'review-look-detail', finding.body));
-  row.addEventListener('click', () => openFileFromWorthALook(finding.path));
+  row.addEventListener('click', () => openFileByPath(finding.path));
   return row;
 }
 
@@ -308,14 +296,7 @@ function appendFileGroup(fileColumn: HTMLElement, groupName: string, files: read
   const list = el('div', 'review-reader-file-list');
   list.setAttribute('role', 'list');
   list.setAttribute('aria-label', groupName);
-  const repos = review.changeMapView && review.changeMapView.repos.length > 1 ? review.changeMapView.repos : [];
-  let previousRepoName: string | null = null;
-  for (const file of files) {
-    const repoName = repos.length > 0 ? repoNameForPath(repos, file.path) : null;
-    if (repoName && repoName !== previousRepoName) list.append(el('div', 'review-repo-label', repoName));
-    previousRepoName = repoName;
-    list.append(fileRow(file, review));
-  }
+  for (const file of files) list.append(fileRow(file, review));
   fileColumn.append(list);
 }
 
@@ -338,12 +319,6 @@ function fileRow(file: ReaderFile, review: SessionReview) {
   row.setAttribute('aria-current', String(file.path === selectedPath));
   const name = el('span', 'review-file-name');
   name.append(el('span', 'review-file-path', file.path));
-  const hints = renderFileHints(review.changeMapView?.hintsByOpenPath.get(file.path));
-  if (hints.length > 0) {
-    const hintRow = el('span', 'review-file-hints');
-    hintRow.append(...hints);
-    name.append(hintRow);
-  }
   const readState = fileReadStateOf(file, viewedHashByPathOf(review));
   row.dataset.readState = readState;
   if (readState === 'changed-again') name.append(el('span', 'review-changed-again', 'changed again'));
@@ -649,12 +624,7 @@ function editFileButton(sessionId: string, filePath: string, notice: HTMLElement
   return editButton;
 }
 
-function showAllWorthALook() {
-  isWorthALookShowingAll = true;
-  render();
-}
-
-function openFileFromWorthALook(openPath: string) {
+function openFileByPath(openPath: string) {
   const files = shownSessionId ? reviewOf(shownSessionId)?.files ?? [] : [];
   const file = findReaderFile(files, openPath);
   if (file) selectFile(file.path);

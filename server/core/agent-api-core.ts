@@ -609,7 +609,7 @@ const AGENT_COMMAND_HELP: { readonly [V in AgentApiVerb]: AgentCommandHelp } = O
   claim: {
     usage: 'claim add|release|list',
     whenToUse: 'Use it before editing a file another session in this project may also touch, to see who else is on it and to let them see you',
-    summary: "Claim a file this session is editing so other sessions in this project see it (claim add <path>, claim release <path>, claim list); claims never block, they end with the session, and a claimed file another session changes shows as a collision in its change map",
+    summary: "Claim a file this session is editing so other sessions in this project see it (claim add <path>, claim release <path>, claim list); claims never block and they end with the session",
     missingArgumentHint: 'this command needs an action, for example "glimmervoid claim add server/api.ts" or "glimmervoid claim list"',
     isPassthrough: true,
   },

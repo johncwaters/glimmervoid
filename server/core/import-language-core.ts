@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-export type EmbeddedScriptHost = 'astro' | 'vue' | 'svelte' | 'html' | 'mdx';
+type EmbeddedScriptHost = 'astro' | 'vue' | 'svelte' | 'html' | 'mdx';
 
 interface GrammarScanner {
   kind: 'grammar';
@@ -179,16 +179,7 @@ const IMPORT_LANGUAGES: readonly ImportLanguage[] = [
 
 const LANGUAGE_BY_EXTENSION = new Map(IMPORT_LANGUAGES.flatMap((language) => language.extensions.map((extension) => [extension, language] as const)));
 
-const IMPORT_MANIFEST_NAMES: ReadonlySet<string> = new Set(IMPORT_LANGUAGES.flatMap((language) => ('manifestName' in language.resolver && language.resolver.manifestName ? [language.resolver.manifestName] : [])));
-
 export function importLanguageOf(repoPath: string): ImportLanguage | null {
   return LANGUAGE_BY_EXTENSION.get(path.posix.extname(repoPath).toLowerCase()) ?? null;
 }
 
-export function isSourcePath(repoPath: string): boolean {
-  return importLanguageOf(repoPath) !== null;
-}
-
-export function isImportManifestPath(repoPath: string): boolean {
-  return IMPORT_MANIFEST_NAMES.has(path.posix.basename(repoPath));
-}

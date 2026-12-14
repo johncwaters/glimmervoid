@@ -140,7 +140,7 @@
         "onControlMessage": 0
       },
       "public/review/review-store.ts": {
-        "sendControlMsg": 6,
+        "sendControlMsg": 5,
         "sendControlRequest": 0,
         "onControlMessage": 0
       },

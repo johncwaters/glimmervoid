@@ -89,4 +89,4 @@ function githubRepoSlugFromRemote(remoteUrl: string): string | null {
   return `${owner}/${name}`;
 }
 
-export { FULL_SHA_RE, GH_SEGMENT, HEX_SHA_RE, diffHeaderPathsOf, githubRepoSlugFromRemote, isCredentialLikePath, isGithubDirectoryPath, parseRawCommitLog, shortSha };
+export { FULL_SHA_RE, GH_SEGMENT, diffHeaderPathsOf, githubRepoSlugFromRemote, isCredentialLikePath, isGithubDirectoryPath, parseRawCommitLog, shortSha };

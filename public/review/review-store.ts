@@ -1,10 +1,7 @@
 import { CHANGES_POLL_INTERVAL_MS } from '#shared/contracts/control-messages.ts';
-import { ChangeMap } from '#shared/contracts/change-map.ts';
 import { ReviewState } from '#shared/contracts/review-state.ts';
 import type { VerificationRun } from '#shared/contracts/verification.ts';
 import type { SessionReviewResult } from '#shared/contracts/session-review.ts';
-import type { ChangeMapView } from '#shared/change-map-view-core.ts';
-import { buildChangeMapView } from '#shared/change-map-view-core.ts';
 import { sendControlMsg } from '../control-ws.ts';
 import runSessionReviewAction from '../state/actions/run-session-review.ts';
 import { onSessionReviewResult, sessionReviewResultOf } from '../state/collections/session-review.ts';
@@ -21,7 +18,6 @@ export interface SessionReview extends ReviewView {
   files: ReaderFile[];
   commits: SessionDiffPayload['commits'];
   diffError: string | null;
-  changeMapView: ChangeMapView | null;
   isWorkspace: boolean;
   reviewState: ReviewState | null;
   verification: VerificationRun | null;
@@ -32,10 +28,8 @@ const statusById = new Map<string, string>();
 const reasonById = new Map<string, string | null>();
 const diffById = new Map<string, SessionDiffPayload | null>();
 const diffErrorById = new Map<string, string>();
-const mapById = new Map<string, ChangeMap | null>();
 const reviewStateById = new Map<string, ReviewState>();
 const filesByPayload = new WeakMap<SessionDiffPayload, ReaderFile[]>();
-const changeMapViewByMap = new WeakMap<ChangeMap, ChangeMapView>();
 const listeners = new Set<(sessionId: string) => void>();
 const onScreenSurfaces = new Set<Element>();
 let watchedSessionId: string | null = null;
@@ -58,15 +52,6 @@ function filesOf(payload: SessionDiffPayload | null | undefined): ReaderFile[] {
   const files = readerFilesOf(payload);
   filesByPayload.set(payload, files);
   return files;
-}
-
-function changeMapViewOf(map: ChangeMap | null | undefined): ChangeMapView | null {
-  if (!map) return null;
-  const cached = changeMapViewByMap.get(map);
-  if (cached) return cached;
-  const view = buildChangeMapView(map);
-  changeMapViewByMap.set(map, view);
-  return view;
 }
 
 function isWorkspaceSession(sessionId: string) {
@@ -95,7 +80,6 @@ export function reviewOf(sessionId: string): SessionReview | null {
     files,
     commits: payload?.commits ?? [],
     diffError,
-    changeMapView: changeMapViewOf(mapById.get(sessionId)),
     isWorkspace: isWorkspaceSession(sessionId),
     reviewState: reviewStateById.get(sessionId) ?? null,
     verification: verificationRunOf(sessionId),
@@ -103,24 +87,17 @@ export function reviewOf(sessionId: string): SessionReview | null {
   };
 }
 
-function requestChangeMap(sessionId: string) {
-  if (!mapById.has(sessionId)) mapById.set(sessionId, null);
-  sendControlMsg({ type: 'request-change-map', id: sessionId });
-}
-
 function requestDiff(sessionId: string) {
   sendControlMsg({ type: 'request-session-diff', id: sessionId });
   sendControlMsg({ type: 'request-review-state', id: sessionId });
   sendControlMsg({ type: 'request-verification', id: sessionId });
   sendControlMsg({ type: 'request-session-review', id: sessionId });
-  requestChangeMap(sessionId);
 }
 
 function dropDiffCache(sessionId: string): boolean {
   const hadCachedDiff = diffById.delete(sessionId);
   const hadDiffError = diffErrorById.delete(sessionId);
-  const hadChangeMap = mapById.delete(sessionId);
-  return hadCachedDiff || hadDiffError || hadChangeMap;
+  return hadCachedDiff || hadDiffError;
 }
 
 function applyStatus(sessionId: string, nextStatus: string, { isSnapshot = false } = {}) {
@@ -133,7 +110,7 @@ function applyStatus(sessionId: string, nextStatus: string, { isSnapshot = false
     announce(sessionId);
     return;
   }
-  const hasCachedDiff = diffById.has(sessionId) || diffErrorById.has(sessionId) || mapById.has(sessionId);
+  const hasCachedDiff = diffById.has(sessionId) || diffErrorById.has(sessionId);
   if (isSnapshot && hasCachedDiff) {
     if (isSelected) requestDiff(sessionId);
     if (!isSelected) dropDiffCache(sessionId);
@@ -176,15 +153,6 @@ export function setReviewState(id: unknown, state: unknown) {
   announce(sessionId);
 }
 
-export function setChangeMap(id: unknown, map: unknown) {
-  const sessionId = sessionIdOf(id);
-  if (!sessionId) return;
-  const parsed = ChangeMap.safeParse(map);
-  if (!parsed.success || parsed.data.sessionId !== sessionId) return;
-  mapById.set(sessionId, parsed.data);
-  announce(sessionId);
-}
-
 onVerificationRun(announce);
 
 onSessionReviewResult(announce);
@@ -210,18 +178,11 @@ export function reloadReview(id: unknown) {
   requestDiff(sessionId);
 }
 
-function hasChangeMapError(map: ChangeMap | null | undefined) {
-  if (!map) return false;
-  return Boolean(map.error) || map.repos.some((repo) => repo.error !== null);
-}
-
 export function refreshReview(id: unknown) {
   const sessionId = sessionIdOf(id);
   if (!sessionId || sessionId !== getSelectedId()) return;
   const isDiffStale = !diffById.has(sessionId) || diffErrorById.has(sessionId);
-  const isChangeMapStale = !mapById.has(sessionId) || hasChangeMapError(mapById.get(sessionId));
   if (isDiffStale) requestDiff(sessionId);
-  if (isChangeMapStale && !isDiffStale) requestChangeMap(sessionId);
   announce(sessionId);
 }
 
@@ -231,7 +192,6 @@ export function forgetReview(id: unknown) {
   reasonById.delete(sessionId);
   diffById.delete(sessionId);
   diffErrorById.delete(sessionId);
-  mapById.delete(sessionId);
   if (sessionId === getSelectedId()) {
     setSelectedId(null);
     return;

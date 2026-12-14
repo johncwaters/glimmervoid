@@ -370,7 +370,7 @@ const MEMORY_TOOL: GroupedTool = {
 const CLAIM_TOOL: GroupedTool = {
   name: 'claim',
   title: 'Glimmervoid file claims',
-  description: "Advisory file claims shared by every session in this project. add claims a file this session is editing and names any session that already claimed it; release drops a claim; list shows every claim in the project. Claims never block anyone and end with the session; a claimed file another session changes shows as a collision in its change map.",
+  description: "Advisory file claims shared by every session in this project. add claims a file this session is editing and names any session that already claimed it; release drops a claim; list shows every claim in the project. Claims never block anyone and end with the session.",
   loadsUpfront: false,
   fields: {
     path: z.string().min(1).max(1000).optional().describe("add, release: the file, absolute or relative to this session's directory"),

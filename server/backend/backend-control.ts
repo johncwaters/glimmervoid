@@ -28,7 +28,6 @@ import { errorMessage } from '../../shared/text.ts';
 import type { SessionDocsPort } from '../session/session-docs-wiring.ts';
 import type { WhiteboardPort } from '../whiteboard/whiteboard-wiring.ts';
 import type { ReviewPort } from '../review/review-wiring.ts';
-import type { ChangeMapService } from '../change-map/change-map-wiring.ts';
 import type { SecretsBroker } from '../secrets/secrets-broker.ts';
 import type { SecretSourceTestResult } from '../../shared/contracts/secrets.ts';
 import type { GithubConnection, GithubConnectionAction } from '../../shared/contracts/watcher-link.ts';
@@ -124,7 +123,6 @@ interface BackendControlDependencies {
   hostReady: HostReadyReader;
   whiteboards: Pick<WhiteboardPort, 'handleOperator' | 'snapshotMessage' | 'tiles' | 'readPlanBoard' | 'putWithoutReadCheck'>;
   reviews: ReviewPort;
-  changeMaps: ChangeMapService;
   verification: Pick<VerificationWiring, 'latestRun'>;
   sessionReview: Pick<SessionReviewWiring, 'latest' | 'run'>;
   serverBuild: () => string;
@@ -219,7 +217,6 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     hostReady: dependencies.hostReady,
     whiteboards: dependencies.whiteboards,
     reviews: dependencies.reviews,
-    changeMaps: dependencies.changeMaps,
     verification: dependencies.verification,
     sessionReview: dependencies.sessionReview,
     agentAccounts: dependencies.agentAccounts,

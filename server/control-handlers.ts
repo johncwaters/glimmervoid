@@ -43,7 +43,6 @@ import type { SessionDocsPort } from './session/session-docs-wiring.ts';
 import type { WhiteboardPort } from './whiteboard/whiteboard-wiring.ts';
 import type { ReviewPort } from './review/review-wiring.ts';
 import type { TracePage, TracePageRequest } from './trace-wiring.ts';
-import type { ChangeMapService } from './change-map/change-map-wiring.ts';
 import type { Telemetry } from './telemetry.ts';
 import type { AgentAccounts } from './agent-login/agent-accounts.ts';
 import type { RemoteSetupAgent, RemoteSetupOutcome } from './remote-setup-wiring.ts';
@@ -109,7 +108,6 @@ interface SessionWakesControl {
 interface ControlHandlerDeps {
   sessions: Map<string, Session>;
   agentSessions?: Map<string, Session>;
-  changeMaps: ChangeMapService;
   verification?: Pick<VerificationWiring, 'latestRun'> | null;
   sessionReview?: Pick<SessionReviewWiring, 'latest' | 'run'> | null;
   markChildWorktreeDiscard?: ((childId: string) => void) | null;

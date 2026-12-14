@@ -27,7 +27,6 @@ import { createWhiteboardWiring, WHITEBOARDS_FOLDER_NAME } from '../whiteboard/w
 import { createReviewWiring, REVIEWS_FOLDER_NAME } from '../review/review-wiring.ts';
 import type { ProvisionalBoardNaming } from '../whiteboard/whiteboard-wiring.ts';
 import { createPageDrawer } from '../whiteboard/page-drawing.ts';
-import { createChangeMapService, joinSessionRegistries } from '../change-map/change-map-wiring.ts';
 import { createRemoteSetupWiring } from '../remote-setup-wiring.ts';
 import type { AgentApiPort } from '../agent-api-wiring.ts';
 import { configFileViewOf, readSettingsForAgent } from '../core/settings-readout-core.ts';
@@ -397,7 +396,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const sessions = new Map<string, Session>();
   const agentSessions = new Map<string, Session>();
   const fileClaims = createFileClaims({ findLiveSession: (sessionId) => allLiveSessions().find((session) => session.id === sessionId && session.state !== STATES.DONE && session.state !== STATES.FAILED) ?? null });
-  const changeMaps = createChangeMapService({ sessions: joinSessionRegistries(sessions, agentSessions), claimsByOthersOf: fileClaims.claimsByOthersOf });
   const verification = createVerificationWiring({
     getVerificationConfig: () => configStore.config.verification,
     builtInChecks: { outcomesOf: async (session) => whiteboards.layoutChecksOf(session.id), requiredIdsOf: async () => [], freshnessOf: (session) => whiteboards.layoutFreshnessOf(session.id) },
@@ -1048,7 +1046,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     hostReady,
     whiteboards,
     reviews,
-    changeMaps,
     verification,
     sessionReview: laneAssembly.sessionReview,
     serverBuild: () => serverBuild,

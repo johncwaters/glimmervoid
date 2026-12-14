@@ -10,5 +10,11 @@
     "digest": "93edd676a3dfd363",
     "class": "removal",
     "summary": "the operator asked to move Community into the posthog-community pack; the Community queue that shared the review queue module is gone, and the review queue types lose the generics only it used"
+  },
+  {
+    "feature": "team-review",
+    "digest": "113ccd21a08e3387",
+    "class": "removal",
+    "summary": "the operator asked to delete the change map; diffHeaderPath loses its export because the change map was its only outside caller"
   }
 ]
