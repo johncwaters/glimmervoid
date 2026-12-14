@@ -2333,8 +2333,9 @@ export function projectBoardToggle(page: Page, project: string): Locator {
 }
 
 export async function createLoneBoard(page: Page, boardTitle: string): Promise<{ boardId: string; toggle: Locator }> {
-  const project = `/lone-board/${boardTitle.replaceAll(/[^a-zA-Z0-9]+/g, '-')}`;
+  const project = fs.mkdtempSync(path.join(os.homedir(), `lone-board-${boardTitle.replaceAll(/[^a-zA-Z0-9]+/g, '-')}-`));
   const boardId = await createBoardOverControl(page, boardTitle, project);
+  await controlReplyOf(page, 'add-session', { name: `lone-${boardId.slice(0, 8)}`, path: project, agent: 'shell' });
   return { boardId, toggle: projectBoardToggle(page, project) };
 }
 
@@ -2930,12 +2931,15 @@ async function verifyProjectBoardToggle(page: Page, panel: Locator, sessionId: s
   await page.locator('#focus-pane-board').waitFor({ state: 'detached' });
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'Hide board unpresses the project board toggle');
 
+  const sessionlessProject = `/sessionless/${sessionId.slice(0, 8)}`;
+  await createBoardOverControl(page, `Sessionless plan ${sessionId.slice(0, 8)}`, sessionlessProject);
   const loneTitle = `Lone plan ${sessionId.slice(0, 8)}`;
   const lone = await createLoneBoard(page, loneTitle);
+  assert.equal(await page.locator(`.focus-rail .session-group-header[data-path="${sessionlessProject}"]`).count(), 0, 'a project with a board and no session has no rail header');
   await lone.toggle.click();
   await openBoardTitle(panel, loneTitle).waitFor();
   await page.locator('#focus-pane-terminal').waitFor({ state: 'hidden' });
-  assert.equal(await lone.toggle.getAttribute('aria-pressed'), 'true', 'a project with a board and no session opens its board alone');
+  assert.equal(await lone.toggle.getAttribute('aria-pressed'), 'true', 'the board of a project the focused session is not in opens alone');
   await lone.toggle.click();
   await page.locator(`#focus-pane-terminal .session-card[data-id="${sessionId}"]`).waitFor({ state: 'visible' });
   assert.equal(await lone.toggle.getAttribute('aria-pressed'), 'false', 'closing a lone board goes back to the session that was focused');

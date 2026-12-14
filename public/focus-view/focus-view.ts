@@ -20,7 +20,7 @@ import { uiState } from '../ui-state-core.ts';
 import type { AttentionTile, SessionRow } from '../attention-core.ts';
 import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, orderRoster, pickAdjacent, sessionOrderAfterDrop, sessionOrderOf } from '../attention-core.ts';
 import type { SplitBoardBySession } from './roster-groups-core.ts';
-import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder, withBoardProjects } from './roster-groups-core.ts';
+import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder } from './roster-groups-core.ts';
 import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
 import type { FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
@@ -49,7 +49,7 @@ import updateSettingsAction from '../state/actions/update-settings.ts';
 import { onSettingsPayloadChanged, patchSettingsPayload, settingsPayloadSnapshot } from '../state/collections/settings.ts';
 import { WHITEBOARD_LIMITS } from '#shared/contracts/whiteboard.ts';
 import type { BoardSummary } from '#shared/contracts/whiteboard.ts';
-import { boardIdOfProject, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, createBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, projectsWithActiveBoard, requestBoardFocus, takeOpenBoardRequest } from '../whiteboard/board-store.ts';
+import { boardIdOfProject, boardSummariesOf, boardsConnectedTo, connectSessionToBoard, createBoard, detachBoardFromSession, isBoardDeleting, onBoardListChanged, pendingBoardDeleteStartedAt, requestBoardFocus, takeOpenBoardRequest } from '../whiteboard/board-store.ts';
 import { markAgentChangeShown, unshownAgentChangeOf } from '../whiteboard/board-tile-store.ts';
 import type { Pane } from '#shared/contracts/focus-layout.ts';
 import type { PaneLayout } from './PaneLayout.tsx';
@@ -933,7 +933,7 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
   });
 
   const openBoardId = openBoardIdNow();
-  placedRailGroups = withBoardProjects(roster.sessionGroups, projectsWithActiveBoard()).groups.map((group) => {
+  placedRailGroups = roster.sessionGroups.groups.map((group) => {
     const boardId = group.projectPath === null ? null : boardIdOfProject(group.projectPath);
     return {
       header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0, isBoardOpen: boardId !== null && boardId === openBoardId }),

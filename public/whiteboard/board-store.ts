@@ -232,10 +232,6 @@ export function boardIdOfProject(project: string): string | null {
   return boardId !== null && deletingBoardIds.has(boardId) ? null : boardId;
 }
 
-export function projectsWithActiveBoard(): string[] {
-  return [...boardByProject].flatMap(([project, board]) => (board.isArchived || deletingBoardIds.has(board.id) ? [] : [project]));
-}
-
 export function boardsConnectedTo(sessionId: string): readonly BoardSummary[] {
   return boardsBySessionId.get(sessionId) ?? [];
 }

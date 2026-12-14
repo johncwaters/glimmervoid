@@ -54,7 +54,7 @@ function sortedRoster<Row>(groups: RosterGroup<Row>[]): GroupedRoster<Row> {
   return { flat: groups.length <= 1, order: groups.map((g) => g.key), groups };
 }
 
-export function withBoardProjects<Row>(roster: GroupedRoster<Row>, boardProjectKeys: Iterable<string>): GroupedRoster<Row> {
+function withBoardProjects<Row>(roster: GroupedRoster<Row>, boardProjectKeys: Iterable<string>): GroupedRoster<Row> {
   const presentKeys = new Set(roster.order);
   const missingKeys = [...new Set(boardProjectKeys)].filter((key) => !presentKeys.has(key));
   if (missingKeys.length === 0) return roster;

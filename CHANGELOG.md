@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The Focus sidebar hides projects with no sessions.** A project shows in the sidebar only while it has a session, so a project with just a board no longer leaves an empty header. Start a session in it to bring it back, header and Project board button included.
+
 - **Slide on an arrow key, and double-tap for Tab.** On a touch screen, press any arrow in the terminal key bar and slide: arrows go the way your finger goes until you lift it, faster the farther you slide. A tap still sends one arrow. Two quick taps on the terminal send Tab. Pressing and holding text still selects it. The optional swipe pad works the same way.
 - **The status key moved to Help.** Press ? at the bottom of the session rail for the keyboard shortcuts and what each session status and pull request icon means, on one page. In Settings that page is now called Help, in place of Keyboard shortcuts and Status key. + Session took the status key's old place in the rail, beside the ? and sound buttons.
 - **The Usage tab reads like a chart recorder.** Each limit window draws on chart paper from its start to its reset, with the limit line, ink up to where you are now, a dashed line at your current pace, and an amber OUT mark when that pace runs out before the reset. Used percent sits on a small counter that turns amber when you are over pace. Spend shows as an odometer over a daily trace with each day labelled, and the Agent, Model, Project and Lane breakdown prints as an adding-machine tape with a total line. Running sessions show their context fill as a small strip.
