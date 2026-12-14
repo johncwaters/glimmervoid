@@ -422,16 +422,18 @@ addEventListener("load",function(){fit();if(document.fonts)document.fonts.ready.
 addEventListener("resize",fit);
 })(document.documentElement)</script>`.replaceAll('\n', ''));
 const BOARD_PAGE_INJECTIONS = [BOARD_PAGE_BASE_STYLE, BOARD_PAGE_PARAMS_BRIDGE, BOARD_PAGE_INPUT_REPORTER, BOARD_PAGE_CONTENT_FITTER];
-const PANE_PAGE_STYLE = Buffer.from('<style>@layer{:where(body){padding:4px}}</style>');
+const PANE_PAGE_STYLE = Buffer.from('<style>@layer{:where(body){padding:4px}html{box-sizing:border-box!important;padding-inline:var(--glimmervoid-viewport-page-inset,var(--glimmervoid-page-inset,18px))!important}}</style>');
 const PANE_PAGE_HEIGHT_REPORTER = Buffer.from(`<script>(function(dashboard,root){
-var sentHeight=-1,seenHeight=0,seenViewportHeight=innerHeight,startViewportHeight=innerHeight,pageChanges=0,seenPageChanges=0,queuedFrame=0,autoHeight=new CSSStyleSheet(),startHeightByElement=new WeakMap();
-autoHeight.replaceSync("html,body{height:auto!important}");autoHeight.disabled=true;document.adoptedStyleSheets.push(autoHeight);
+var sentHeight=-1,seenHeight=0,seenViewportHeight=innerHeight,startViewportHeight=innerHeight,pageChanges=0,seenPageChanges=0,queuedFrame=0,autoHeight=new CSSStyleSheet(),noInset=new CSSStyleSheet(),startHeightByElement=new WeakMap();
+autoHeight.replaceSync("html,body{height:auto!important}");autoHeight.disabled=true;noInset.replaceSync("html{--glimmervoid-viewport-page-inset:0px}");noInset.disabled=true;document.adoptedStyleSheets.push(autoHeight,noInset);
 function rootHeight(){return Math.ceil(root.getBoundingClientRect().height)}
 function naturalHeight(){autoHeight.disabled=false;var height=rootHeight();autoHeight.disabled=true;return height}
 function contentHeight(){var height=rootHeight();if(height!==innerHeight||(root.scrollHeight<=innerHeight&&seenHeight<=startViewportHeight))return height;var natural=naturalHeight();if(natural===height)return height;return Math.max(natural,startViewportHeight)}
 function send(height){if(height===sentHeight)return;sentHeight=height;dashboard.postMessage({type:${JSON.stringify(BOARD_PAGE_CONTENT_HEIGHT_MESSAGE)},contentHeight:height},"*")}
 function isHidden(){return innerHeight===0||root.getClientRects().length===0}
-function report(){if(isHidden())return;if(startViewportHeight===0)startViewportHeight=seenViewportHeight=innerHeight;var height=contentHeight(),heightGrowth=height-seenHeight,viewportGrowth=innerHeight-seenViewportHeight,isUnchanged=heightGrowth===0&&viewportGrowth===0,followsViewport=pageChanges===seenPageChanges&&(heightGrowth===viewportGrowth||(viewportGrowth>0&&heightGrowth>viewportGrowth));seenHeight=height;seenViewportHeight=innerHeight;seenPageChanges=pageChanges;if(!isUnchanged&&!(viewportGrowth!==0&&followsViewport))send(height)}
+function overflowsSideways(){return root.scrollWidth>root.clientWidth}
+function fitInset(){noInset.disabled=true;if(!overflowsSideways())return;noInset.disabled=false;if(overflowsSideways())noInset.disabled=true}
+function report(){if(isHidden())return;fitInset();if(startViewportHeight===0)startViewportHeight=seenViewportHeight=innerHeight;var height=contentHeight(),heightGrowth=height-seenHeight,viewportGrowth=innerHeight-seenViewportHeight,isUnchanged=heightGrowth===0&&viewportGrowth===0,followsViewport=pageChanges===seenPageChanges&&(heightGrowth===viewportGrowth||(viewportGrowth>0&&heightGrowth>viewportGrowth));seenHeight=height;seenViewportHeight=innerHeight;seenPageChanges=pageChanges;if(!isUnchanged&&!(viewportGrowth!==0&&followsViewport))send(height)}
 function queueReport(){if(queuedFrame!==0)return;queuedFrame=requestAnimationFrame(function(){queuedFrame=0;report()})}
 function remember(event){startHeightByElement.set(event.target,contentHeight())}
 function settle(event){if(startHeightByElement.get(event.target)===contentHeight())return;seenHeight=contentHeight();seenViewportHeight=innerHeight;seenPageChanges=pageChanges;send(seenHeight)}

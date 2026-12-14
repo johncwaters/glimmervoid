@@ -1,6 +1,6 @@
 import { BOARD_PAGE_THEME_MESSAGE } from '#shared/contracts/whiteboard.ts';
 
-const PAGE_THEME_VARIABLE_BY_COLOR = { background: '--bg-card', text: '--text', accent: '--accent', line: '--border' } as const;
+const PAGE_THEME_VARIABLE_BY_COLOR = { background: '--bg-card', text: '--text', accent: '--accent', line: '--border', 'page-inset': '--page-inset' } as const;
 
 const themeSourceByFrame = new Map<HTMLIFrameElement, Element>();
 let isWatchingTheme = false;

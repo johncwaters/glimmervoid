@@ -53,7 +53,7 @@ function NoDisplay(props: { hasSession: boolean }): JSX.Element {
         when={props.hasSession}
         fallback={<EmptyState variant="centered" text="No session selected" actions={<Button variant="secondary" label="Open Focus" action="open-focus" onClick={() => showPhoneScreen('board')} />} />}
       >
-        <EmptyState variant="centered" text="Nothing on display" actions={<Button variant="secondary" label="Open session" action="open-session" onClick={() => showPhoneScreen('terminal')} />} />
+        <EmptyState variant="centered" text="Nothing on display" />
       </Show>
     </>
   );
