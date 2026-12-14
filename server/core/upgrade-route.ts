@@ -1,6 +1,14 @@
 import { TRANSFER_PATH } from '../../shared/contracts/transfer-messages.ts';
+import { isLoopbackHost } from './remote-config.ts';
 
 const DATA_PATH_PREFIX = '/terminals/';
+const IPV4_MAPPED_PREFIX = '::ffff:';
+
+interface TerminalViewerFacts {
+  trust: 'local' | 'remote';
+  peerAddress: string | undefined;
+  hostHeader: string | undefined;
+}
 
 function upgradePathname(rawUrl: unknown): string {
   if (typeof rawUrl !== 'string') return '';
@@ -47,4 +55,20 @@ function upgradeTokenFromUrl(rawUrl: unknown): string | null {
   return null;
 }
 
-export { classifyUpgradePath, dataSessionIdFromUrl, upgradeTokenFromUrl };
+function isLoopbackPeerAddress(peerAddress: string | undefined): boolean {
+  if (peerAddress === undefined) return false;
+  const withoutMappedPrefix = peerAddress.startsWith(IPV4_MAPPED_PREFIX) ? peerAddress.slice(IPV4_MAPPED_PREFIX.length) : peerAddress;
+  return isLoopbackHost(withoutMappedPrefix);
+}
+
+function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
+  if (hostHeader === undefined || hostHeader === '') return false;
+  const parsedHost = URL.parse(`http://${hostHeader}`);
+  return parsedHost !== null && isLoopbackHost(parsedHost.hostname);
+}
+
+function isSameMachineViewer({ trust, peerAddress, hostHeader }: TerminalViewerFacts): boolean {
+  return trust === 'local' && isLoopbackPeerAddress(peerAddress) && isLoopbackHostHeader(hostHeader);
+}
+
+export { classifyUpgradePath, dataSessionIdFromUrl, isSameMachineViewer, upgradeTokenFromUrl };

@@ -18,7 +18,7 @@ import { awaitBounded } from '../core/shutdown-core.ts';
 import type { OutcomeRecorder } from '../../shared/outcome-names.ts';
 import { classifyRequestOrigin, decideUpgradeAccess } from '../core/request-trust.ts';
 import type { RequestTrust } from '../core/request-trust.ts';
-import { classifyUpgradePath, dataSessionIdFromUrl, upgradeTokenFromUrl } from '../core/upgrade-route.ts';
+import { classifyUpgradePath, dataSessionIdFromUrl, isSameMachineViewer, upgradeTokenFromUrl } from '../core/upgrade-route.ts';
 import { resolveSessionSize } from '../core/viewer-size-core.ts';
 import { hasOpenSessionViewer } from '../core/memory-admission-core.ts';
 import type { DataSocketViewerState } from '../core/memory-admission-core.ts';
@@ -35,7 +35,7 @@ const CONTROL_FLUSH_CAP_MS = 1000;
 
 type ControlSocket = WebSocket & { glimmervoidTrust?: RequestTrust; glimmervoidDeviceId?: string | null };
 
-type UpgradeSocket = Duplex & { localPort?: number };
+type UpgradeSocket = Duplex & { localPort?: number; remoteAddress?: string };
 
 const RETIRED_HUB_ROLE_HEADER = 'x-glimmervoid-role';
 
@@ -512,6 +512,9 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
         transferWss.emit('connection', webSocket, request);
       });
       return;
+    }
+    if (isSameMachineViewer({ trust, peerAddress: socket.remoteAddress, hostHeader: request.headers.host })) {
+      delete request.headers['sec-websocket-extensions'];
     }
     dataWss.handleUpgrade(request, socket, head, (webSocket) => {
       dataWss.emit('connection', webSocket, request);

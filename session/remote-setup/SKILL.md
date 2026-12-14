@@ -66,7 +66,7 @@ journalctl --user -u glimmervoid -n 50
 
 The local listener has no authentication and stays on loopback. Pick one route with the operator:
 
-- **Laptop over ssh**: `ssh -L 3000:127.0.0.1:3000 <host>` on the laptop, then open `http://localhost:3000`. Simplest, laptop only.
+- **Laptop over ssh**: `ssh -C -L 3000:127.0.0.1:3000 <host>` on the laptop, then open `http://localhost:3000`. Simplest, laptop only; `-C` compresses terminal output, which the server sends a loopback viewer uncompressed.
 - **Laptop and phone over Tailscale** (the devbox route):
   1. Install Tailscale on the host and join the tailnet: hand the operator `sudo tailscale up` since it prints a login URL.
   2. On the host, edit `~/.glimmervoid/config.json` by hand (`glimmervoid settings` cannot change `remote`), keeping every other key. Set `"remote": { "enabled": true, "port": 3456, "publicHost": "<machine>.<tailnet>.ts.net" }`. `port` must differ from the dashboard port. Optionally add `"ownerLogin": "<their tailscale login>"`.
