@@ -9,8 +9,7 @@ import answerTerminalPromptAction from '../state/actions/answer-terminal-prompt.
 import sessionsCollection from '../state/collections/sessions.ts';
 import { isCameraGesturesEnabled } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
-import { mountCameraLight } from './CameraLight.tsx';
-import type { CameraLightState } from './CameraLight.tsx';
+import { noteCameraWatching } from './CameraLight.tsx';
 import { mountCameraView, noteReading, showCameraStream } from './CameraView.tsx';
 import { mountAnswerWheel } from './AnswerWheel.tsx';
 import { answerWheelViewOf, questionOf } from './answer-wheel-core.ts';
@@ -50,7 +49,6 @@ interface SpokenWords {
   trouble: PromptTrouble | null;
 }
 
-const cameraLightState = createSyncedSignal<CameraLightState | null>(null);
 const wheelView = createSyncedSignal<AnswerWheelView | null>(null);
 const barView = createSyncedSignal<GestureBarView | null>(null);
 let gesture = GESTURES_OFF;
@@ -324,13 +322,8 @@ function advance(event: GestureEvent) {
   syncCamera();
   step.effects.forEach(runEffect);
   if (gesture.grip) leanAimInRail(gesture.grip.lean);
-  cameraLightState.update(cameraLightStateNow());
+  noteCameraWatching(isCameraWanted(gesture) && gesture.phase !== 'starting');
   refreshBar();
-}
-
-function cameraLightStateNow(): CameraLightState | null {
-  if (!isCameraWanted(gesture)) return null;
-  return gesture.phase === 'starting' ? 'starting' : 'watching';
 }
 
 function lifecycleEventNow(): GestureEvent {
@@ -343,7 +336,6 @@ export function syncGestureControl(): void {
     hasMounted = true;
     mountGestureBar(barView.read, () => { void downloadSpeechPack(); });
     mountAnswerWheel(wheelView.read);
-    mountCameraLight(cameraLightState.read);
     mountCameraView();
     document.addEventListener('visibilitychange', syncGestureControl);
   }

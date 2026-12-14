@@ -33,6 +33,7 @@ import { wireSessionsCollection, wireStatusPainters } from './boot/session-frame
 import { wireSettingsCollection } from './boot/dashboard-settings.ts';
 import { wireMessageDispatch } from './boot/message-dispatch.ts';
 import { mountLayoutSwitch } from './boot/layout-switch.ts';
+import { mountCameraLight } from './gestures/CameraLight.tsx';
 import { wireDashboardShortcuts } from './boot/shortcuts-dispatch.ts';
 import { wireClientErrorReporting } from './boot/client-errors.ts';
 import { serviceWorkerUrl } from './offline-page-kind-core.ts';
@@ -88,6 +89,7 @@ mountLayoutSwitch();
 
 wireDashboardShortcuts();
 
+mountCameraLight();
 let hasRequestedGestureControl = false;
 function syncCameraGestures() {
   if (!hasRequestedGestureControl && (!isCameraGesturesEnabled() || isPhoneLayout())) return;

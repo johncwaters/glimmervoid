@@ -3,7 +3,7 @@ export type ButtonSize = 'default' | 'small' | 'large';
 export type ButtonTextCase = 'upper' | 'sentence' | 'inline';
 export type ButtonShape = 'box' | 'pill';
 export type OutlineState = 'idle' | 'pressed' | 'off' | 'attention' | 'lit';
-type ToggledOutlineState = Extract<OutlineState, 'pressed' | 'off'>;
+type ToggledOutlineState = Extract<OutlineState, 'pressed' | 'off' | 'lit'>;
 export type IconVariant = 'icon' | 'primary-icon' | 'outline-icon' | 'floating-icon';
 
 type ButtonCoreOptions = {
@@ -56,7 +56,7 @@ type OutlineIconStateAttributes = {
 };
 
 function isToggledOutlineState(state: OutlineState): state is ToggledOutlineState {
-  return state === 'pressed' || state === 'off';
+  return state === 'pressed' || state === 'off' || state === 'lit';
 }
 
 function isIconButtonVariant(variant: ButtonVariant | 'outline-icon'): variant is IconVariant {
