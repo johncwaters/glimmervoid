@@ -37,9 +37,9 @@ const VENDOR_LABELS: Readonly<Record<string, string>> = Object.freeze({
   grok: 'Grok',
 });
 
-const PACE_WINDOW_SPECS: Readonly<Record<'fiveHour' | 'sevenDay', { lengthMs: number; label: string; shortLabel: string }>> = Object.freeze({
-  fiveHour: { lengthMs: 5 * HOUR_MS, label: '5 hour window', shortLabel: '5 hour' },
-  sevenDay: { lengthMs: 7 * DAY_MS, label: 'weekly window', shortLabel: 'Weekly' },
+const PACE_WINDOW_SPECS: Readonly<Record<'fiveHour' | 'sevenDay', { lengthMs: number; label: string }>> = Object.freeze({
+  fiveHour: { lengthMs: 5 * HOUR_MS, label: '5 hour' },
+  sevenDay: { lengthMs: 7 * DAY_MS, label: 'Weekly' },
 });
 
 const LIMIT_SOURCE_LABELS: Readonly<Record<UsageCoverageRow['limitSource'], string>> = Object.freeze({
@@ -59,26 +59,12 @@ type PaceTone = 'ok' | 'warn' | 'fail';
 
 interface LimitWindowView {
   key: 'fiveHour' | 'sevenDay';
-  label: string;
-  shortLabel: string;
   usedPct: number;
   elapsedPct: number | null;
   projectedPct: number | null;
   runsOutAtMs: number | null;
   resetsAtMs: number | null;
   tone: PaceTone;
-}
-
-interface LimitCardView {
-  key: string;
-  vendor: PlanLimitsVendor;
-  vendorLabel: string;
-  accountId: string | null;
-  reportedAtMs: number | null;
-  isStale: boolean;
-  tone: PaceTone;
-  binding: LimitWindowView;
-  other: LimitWindowView | null;
 }
 
 export interface CoverageRowView {
@@ -116,7 +102,7 @@ function laneLabelOf(lane: string): string {
 }
 
 function spendDeltaText(
-  rangeKey: 'today' | 'week' | 'month',
+  rangeKey: UsageRangeKey,
   currentCostUSD: number,
   previousCostUSD: number | null,
 ): string {
@@ -176,8 +162,6 @@ function buildLimitWindow(
     : null;
   return {
     key,
-    label: spec.label,
-    shortLabel: spec.shortLabel,
     usedPct: window.pct,
     elapsedPct,
     projectedPct,
@@ -191,22 +175,23 @@ function windowPressure(window: LimitWindowView): number {
   return Math.max(window.usedPct, window.projectedPct ?? 0);
 }
 
-function cardPressure(card: LimitCardView): number {
-  return windowPressure(card.binding);
+interface RankedLimitCard {
+  pressure: number;
+  card: LimitCardModel;
 }
 
 function buildLimitCardFromReading(
   reading: PlanLimits,
   now: number,
   bucket?: { id: string; label: string; isSoleDefault: boolean },
-): LimitCardView | null {
+): RankedLimitCard | null {
   const vendor = planLimitsVendorOf(reading);
   const fiveHour = buildLimitWindow('fiveHour', reading, now);
   const sevenDay = buildLimitWindow('sevenDay', reading, now);
   const windows = [fiveHour, sevenDay].filter((window): window is LimitWindowView => window !== null);
   if (windows.length === 0) return null;
   windows.sort((left, right) => windowPressure(right) - windowPressure(left) || right.usedPct - left.usedPct);
-  const [binding, other = null] = windows;
+  const [binding] = windows;
   const reportedAtMs = numberOr(reading.ts, null);
   const isStale = reportedAtMs !== null && now - reportedAtMs >= PLAN_LIMIT_STALE_MS;
   const accountId = textOr(reading.accountId, null);
@@ -216,26 +201,27 @@ function buildLimitCardFromReading(
   const showBucketLabel = showBucketKey && bucket.label.toLowerCase() !== baseVendorLabel.toLowerCase();
   const vendorLabel = showBucketLabel ? `${baseVendorLabel} / ${bucket.label}` : baseVendorLabel;
   return {
-    key,
-    vendor,
-    vendorLabel,
-    accountId,
-    reportedAtMs,
-    isStale,
-    tone: binding.tone,
-    binding,
-    other,
+    pressure: windowPressure(binding),
+    card: {
+      key,
+      vendorLabel,
+      accountId,
+      tone: binding.tone,
+      reportedAtMs,
+      isStale,
+      windows: windows.map((window, windowIndex) => limitWindowModel(window, windowIndex === 0 ? BINDING_STRIP_FRAME : OTHER_STRIP_FRAME, now)),
+    },
   };
 }
 
-function buildLimitCardsFromReading(reading: PlanLimits, now: number): LimitCardView[] {
+function buildLimitCardsFromReading(reading: PlanLimits, now: number): RankedLimitCard[] {
   const buckets = planLimitsBucketsOf(reading);
   if (buckets.length === 0) {
     const singleCard = buildLimitCardFromReading(reading, now);
     return singleCard ? [singleCard] : [];
   }
   const vendor = planLimitsVendorOf(reading);
-  const cards: LimitCardView[] = [];
+  const cards: RankedLimitCard[] = [];
   for (const bucket of buckets) {
     const isSoleDefault = buckets.length === 1 && bucket.id === vendor;
     const card = buildLimitCardFromReading(
@@ -248,11 +234,11 @@ function buildLimitCardsFromReading(reading: PlanLimits, now: number): LimitCard
   return cards;
 }
 
-export function limitCards(
+function limitCards(
   planLimitsByVendor: Readonly<Record<PlanLimitsVendor, PlanLimits | null>>,
   accountPlanLimits: readonly PlanLimits[],
   now: number,
-): LimitCardView[] {
+): LimitCardModel[] {
   const accountsByVendor = new Map<PlanLimitsVendor, PlanLimits[]>();
   for (const reading of accountPlanLimits) {
     const vendor = planLimitsVendorOf(reading);
@@ -260,7 +246,7 @@ export function limitCards(
     list.push(reading);
     accountsByVendor.set(vendor, list);
   }
-  const cards: LimitCardView[] = [];
+  const cards: RankedLimitCard[] = [];
   for (const vendor of ['claude', 'codex', 'kimi', 'antigravity'] as const) {
     const accountCards = (accountsByVendor.get(vendor) ?? [])
       .flatMap((reading) => buildLimitCardsFromReading(reading, now));
@@ -271,7 +257,9 @@ export function limitCards(
     const globalReading = planLimitsByVendor[vendor];
     if (globalReading) cards.push(...buildLimitCardsFromReading(globalReading, now));
   }
-  return cards.sort((left, right) => cardPressure(right) - cardPressure(left) || left.vendorLabel.localeCompare(right.vendorLabel));
+  return cards
+    .sort((left, right) => right.pressure - left.pressure || left.card.vendorLabel.localeCompare(right.card.vendorLabel))
+    .map((ranked) => ranked.card);
 }
 
 export function resetClockText(resetsAtMs: number | null, now: number): string {
@@ -368,15 +356,6 @@ export interface ChartStripGeometry {
   penPath: string | null;
 }
 
-interface LimitStripGeometry extends ChartStripGeometry {
-  penX: number | null;
-  penY: number | null;
-  limitY: number;
-  outX: number | null;
-  atResetPct: number | null;
-  majorTicks: readonly { x: number; label: string }[];
-}
-
 interface PlotBox {
   left: number;
   right: number;
@@ -405,6 +384,13 @@ function roundedCoordinate(value: number): number {
 
 function clampShare(share: number): number {
   return Math.min(Math.max(share, 0), 1);
+}
+
+function plotScales(box: PlotBox, scaleMax: number): { xOf: (share: number) => number; yOf: (value: number) => number } {
+  return {
+    xOf: (share) => roundedCoordinate(box.left + clampShare(share) * (box.right - box.left)),
+    yOf: (value) => roundedCoordinate(box.bottom - clampShare(value / scaleMax) * (box.bottom - box.top)),
+  };
 }
 
 function pathThrough(points: readonly (readonly [number, number])[]): string {
@@ -453,10 +439,9 @@ function outLabelOf(outX: number, box: PlotBox, text: string): StripText {
   return { x: outX - 4, y: box.top + 10, text, anchor: 'end' };
 }
 
-function limitStripGeometry(window: LimitWindowView, frame: StripFrame, now: number): LimitStripGeometry {
+function limitStripGeometry(window: LimitWindowView, frame: StripFrame, now: number): ChartStripGeometry {
   const box: PlotBox = { left: 34, right: frame.width - 14, top: 14, bottom: frame.height - 24 };
-  const xOf = (share: number) => roundedCoordinate(box.left + clampShare(share) * (box.right - box.left));
-  const yOf = (pct: number) => roundedCoordinate(box.bottom - (Math.min(Math.max(pct, 0), frame.scaleMaxPct) / frame.scaleMaxPct) * (box.bottom - box.top));
+  const { xOf, yOf } = plotScales(box, frame.scaleMaxPct);
   const lengthMs = PACE_WINDOW_SPECS[window.key].lengthMs;
   const windowStartMs = window.resetsAtMs === null ? null : window.resetsAtMs - lengthMs;
   const majorCount = window.key === 'fiveHour' ? 5 : 7;
@@ -503,19 +488,12 @@ function limitStripGeometry(window: LimitWindowView, frame: StripFrame, now: num
     outLabel: outX === null ? null : outLabelOf(outX, box, runOutText ? `OUT ${runOutText.toUpperCase()}` : 'OUT'),
     carriage: penX === null ? null : { x1: penX, y1: 4, x2: penX, y2: frame.height - 8 },
     penPath: penX === null || penY === null ? null : penMarkPath(penX, penY, 8),
-    penX,
-    penY,
-    limitY,
-    outX,
-    atResetPct,
-    majorTicks,
   };
 }
 
 function contextStripGeometry(contextPct: number, frame: StripFrame): ChartStripGeometry {
   const box: PlotBox = { left: 2, right: frame.width - 2, top: 4, bottom: frame.height - 3 };
-  const xOf = (share: number) => roundedCoordinate(box.left + clampShare(share) * (box.right - box.left));
-  const yOf = (pct: number) => roundedCoordinate(box.bottom - (Math.min(Math.max(pct, 0), frame.scaleMaxPct) / frame.scaleMaxPct) * (box.bottom - box.top));
+  const { xOf, yOf } = plotScales(box, frame.scaleMaxPct);
   const penX = xOf(CONTEXT_PEN_SHARE);
   const limitY = yOf(100);
   return {
@@ -579,8 +557,9 @@ function spendTraceGeometry(daily: readonly UsageDailyVendorRow[], frame: StripF
   const peakUsd = Math.max(0, ...totals);
   const step = spendTickStep((peakUsd * frame.scaleMaxPct) / 100);
   const scaleMaxUsd = Math.max(step, Math.ceil((peakUsd * frame.scaleMaxPct) / 100 / step) * step);
-  const xOf = (dayPosition: number) => roundedCoordinate(box.left + (dayPosition / Math.max(dayCount, 1)) * (box.right - box.left));
-  const yOf = (usd: number) => roundedCoordinate(box.bottom - (Math.min(Math.max(usd, 0), scaleMaxUsd) / scaleMaxUsd) * (box.bottom - box.top));
+  const scales = plotScales(box, scaleMaxUsd);
+  const xOf = (dayPosition: number) => scales.xOf(dayPosition / Math.max(dayCount, 1));
+  const { yOf } = scales;
   const tickValues = Array.from({ length: Math.round(scaleMaxUsd / step) + 1 }, (_slot, tickIndex) => tickIndex * step);
   const grid = verticalGrid(box, Math.max(dayCount, 1) * MINOR_LINES_PER_MAJOR);
   const peakIndex = totals.indexOf(peakUsd);
@@ -700,13 +679,12 @@ function tapeAmountText(usd: number): string {
 export function tapeLines(rows: readonly UsageBreakdownRow[], totalUsd: number, tab: BreakdownTab = 'agent'): TapeLine[] {
   const nameOf = BREAKDOWN_NAMERS[tab];
   return rows.map((row) => {
-    const cacheText = row.cacheHitPct === null ? NO_VALUE : formatPercent(row.cacheHitPct);
     return {
       key: row.key,
       name: nameOf(row.label),
       cost: tapeAmountText(row.costUSD),
       share: (totalUsd > 0 ? formatPercent((row.costUSD / totalUsd) * 100) : NO_VALUE).padStart(TAPE_SHARE_COLUMNS, FIGURE_SPACE),
-      detail: `in ${formatTokens(row.input)}  out ${formatTokens(row.output)}  cache ${cacheText}  ${formatCount(row.sessions)} sess`,
+      detail: `in ${formatTokens(row.input)}  out ${formatTokens(row.output)}  cache ${formatPercent(row.cacheHitPct)}  ${formatCount(row.sessions)} sess`,
     };
   });
 }
@@ -795,11 +773,11 @@ export function runningRows(
       agent: row.vendor ? vendorLabelOf(row.vendor) : NO_VALUE,
       model,
       isModelKnown: model !== NO_VALUE,
-      contextText: contextPct === null ? NO_VALUE : formatPercent(contextPct),
+      contextText: formatPercent(contextPct),
       contextStrip: contextPct === null ? null : contextStripGeometry(contextPct, CONTEXT_STRIP_FRAME),
       lastHourText: formatUsd(row.lastHourCostUSD ?? 0),
       sessionCostText: formatUsd(row.officialCostUSD ?? row.costUSD),
-      cacheHitText: row.cacheHitPct === null || row.cacheHitPct === undefined ? NO_VALUE : formatPercent(row.cacheHitPct),
+      cacheHitText: formatPercent(row.cacheHitPct),
     };
   });
 }
@@ -810,7 +788,7 @@ interface LimitWindowModel {
   usedText: string;
   counterCells: CounterCell[];
   isOverPace: boolean;
-  strip: LimitStripGeometry;
+  strip: ChartStripGeometry;
   lineText: string;
 }
 
@@ -827,26 +805,12 @@ export interface LimitCardModel {
 function limitWindowModel(window: LimitWindowView, frame: StripFrame, now: number): LimitWindowModel {
   return {
     key: window.key,
-    label: window.shortLabel,
+    label: PACE_WINDOW_SPECS[window.key].label,
     usedText: formatPercent(window.usedPct),
     counterCells: counterCells(usedCounterText(window.usedPct), null),
     isOverPace: window.tone !== 'ok',
     strip: limitStripGeometry(window, frame, now),
     lineText: projectionLineText(window, now),
-  };
-}
-
-function limitCardModel(card: LimitCardView, now: number): LimitCardModel {
-  const windows = [limitWindowModel(card.binding, BINDING_STRIP_FRAME, now)];
-  if (card.other) windows.push(limitWindowModel(card.other, OTHER_STRIP_FRAME, now));
-  return {
-    key: card.key,
-    vendorLabel: card.vendorLabel,
-    accountId: card.accountId,
-    tone: card.tone,
-    reportedAtMs: card.reportedAtMs,
-    isStale: card.isStale,
-    windows,
   };
 }
 
@@ -945,7 +909,7 @@ export function usagePanelView(input: UsagePanelInput, now: number): UsagePanelV
     unavailableText: report && isUsageUnavailable(report) ? usageErrorLine(report) : null,
     warning: report?.warning ?? null,
     scanTs: typeof report?.ts === 'number' && report.ts > 0 ? report.ts : null,
-    limitCards: limitCards(input.planLimitsByVendor, input.accountPlanLimits, now).map((card) => limitCardModel(card, now)),
+    limitCards: limitCards(input.planLimitsByVendor, input.accountPlanLimits, now),
     missingLimitsNote: noLocalLimitsNote(report?.coverage),
     runningRows: runningRows(input.sessions, input.meterOf),
     spend: report && ranges ? spendView(report, ranges[input.rangeKey], input.rangeKey, input.breakdownTab) : null,
@@ -956,4 +920,4 @@ export function usagePanelView(input: UsagePanelInput, now: number): UsagePanelV
 
 export const NO_LIMITS_TEXT = 'No agent has reported plan limits yet. Limits appear automatically after a Claude Code, Codex or Kimi Code turn.';
 
-export { NO_VALUE, formatCount, formatTokens, formatUsd };
+export { NO_VALUE };
