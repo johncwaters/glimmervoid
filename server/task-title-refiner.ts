@@ -47,7 +47,6 @@ interface RefinementRequest {
   recentPrompts: readonly string[];
   titleSources: TaskTitleSources;
   wantsSessionName: boolean;
-  sessionName: string;
   otherSessionNames: readonly string[];
 }
 
@@ -96,12 +95,11 @@ async function runTitleLane(laneName: string, promptFor: (resultPath: string) =>
 async function refineTaskTitle(request: RefinementRequest, model: string, spawnLane: LaneSpawn, signal: AbortSignal): Promise<RefinementOutcome> {
   const laneResult = await runTitleLane('Task title refinement', (resultPath) => buildTaskTitleRefinementPrompt({
     currentTitle: request.currentTitle, recentPrompts: request.recentPrompts, titleSources: request.titleSources, resultPath,
-    wantsSessionName: request.wantsSessionName, sessionName: request.sessionName, otherSessionNames: request.otherSessionNames,
+    wantsSessionName: request.wantsSessionName, otherSessionNames: request.otherSessionNames,
   }), model, spawnLane, signal);
   if (signal.aborted) return INVALID_OUTCOME;
   const proposedSessionName = request.wantsSessionName ? parseRefinedSessionName(laneResult) : null;
-  const sessionNamesToAvoid = proposedSessionName === null ? [request.sessionName] : [request.sessionName, proposedSessionName];
-  return { refinement: parseRefinedTaskTitle(laneResult, sessionNamesToAvoid), proposedSessionName };
+  return { refinement: parseRefinedTaskTitle(laneResult), proposedSessionName };
 }
 
 function createTaskTitleRefiner({ getConfig, spawnLane, renameSession, sessionNames = () => [], retitleBoard, nowFn = () => clock.nowMs(), logger = console }: TaskTitleRefinerOptions) {
@@ -229,7 +227,7 @@ function createTaskTitleRefiner({ getConfig, spawnLane, renameSession, sessionNa
     }
     const request: RefinementRequest = {
       session, revision: session.taskTitlePromptRevision, currentTitle: session.refinedTaskTitle, recentPrompts: session.recentTaskPrompts,
-      titleSources: session.persistedTaskTitle?.sources ?? {}, wantsSessionName: Boolean(renameSession) && hasAutoSessionName(session), sessionName: session.name,
+      titleSources: session.persistedTaskTitle?.sources ?? {}, wantsSessionName: Boolean(renameSession) && hasAutoSessionName(session),
       otherSessionNames: sessionNames().filter((name) => name !== session.name),
     };
     queuedBySession.set(session, request);

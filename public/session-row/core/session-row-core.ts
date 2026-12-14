@@ -24,11 +24,6 @@ export function mergeSignals(mergeStatus: string): Signal[] {
   return mergeSignal ? [{ ...mergeSignal, key: 'merge' }] : [];
 }
 
-function sessionRowNames(name: string, distinctTaskTitle: string | null, isSplit: boolean): { title: string; task: string } {
-  const namesTerminalByTask = isSplit && distinctTaskTitle !== null;
-  return { title: namesTerminalByTask ? distinctTaskTitle : name, task: namesTerminalByTask ? name : distinctTaskTitle ?? '' };
-}
-
 function attentionPositionText(attentionPosition: number | null): string | null {
   if (attentionPosition === null) return null;
   return attentionPosition === 1 ? 'next up' : `#${attentionPosition} in line`;
@@ -38,8 +33,8 @@ function attentionTabText(attentionPosition: number | null): string {
   return attentionPosition === null ? '' : String(attentionPosition);
 }
 
-function sessionRowAccessibleLabel(parts: { name: string; taskTitle: string | null | undefined; statusLabel: string; ownershipText: string | null; attentionPosition: number | null }): string {
-  return [parts.name, parts.taskTitle, parts.statusLabel, parts.ownershipText, attentionPositionText(parts.attentionPosition)].filter(Boolean).join(', ');
+function sessionRowAccessibleLabel(parts: { title: string; statusLabel: string; ownershipText: string | null; attentionPosition: number | null }): string {
+  return [parts.title, parts.statusLabel, parts.ownershipText, attentionPositionText(parts.attentionPosition)].filter(Boolean).join(', ');
 }
 
 function boardRowAccessibleLabel(title: string, connectedSessionName: string | null): string {
@@ -59,7 +54,6 @@ export type SessionRowFacts =
     variant: 'session';
     name: string;
     taskTitle: string | null;
-    isSplit: boolean;
     isShell: boolean;
     state: string;
     chip: SessionRowStatusChip;
@@ -80,8 +74,6 @@ interface SessionRowDisplay {
   glyphIcon: SessionRowGlyphIcon;
   statusLabel: string;
   title: string;
-  task: string;
-  isTaskHidden: boolean;
   accessibleLabel: string;
   attentionTab: string;
   isAttentionTabHidden: boolean;
@@ -94,10 +86,6 @@ interface SessionRowDisplay {
 
 const QUIET_ROW_DISPLAY = { attentionTab: '', isAttentionTabHidden: true, isAttentionHead: false, confirmName: '', confirmReason: '', isRemovalArmed: false } as const;
 
-function distinctTaskTitleOf(taskTitle: string | null | undefined, name: string): string | null {
-  return taskTitle && taskTitle !== name ? taskTitle : null;
-}
-
 function sessionPillAccessibleLabel(name: string, statusLabel: string): string {
   return `Focus session ${name}, ${statusLabel}`;
 }
@@ -106,18 +94,15 @@ function sessionVariantDisplay(facts: Extract<SessionRowFacts, { variant: 'sessi
   const status = facts.isShell
     ? { state: '', prompt: '', isMonitoring: false, glyphIcon: 'shell' as const, statusLabel: SHELL_LABEL }
     : { state: facts.state, prompt: facts.pendingPromptKind ?? '', isMonitoring: facts.chip.isMonitoring, glyphIcon: facts.chip.icon, statusLabel: facts.promptLabel ?? facts.chip.label };
-  const distinctTaskTitle = distinctTaskTitleOf(facts.taskTitle, facts.name);
-  const { title, task } = sessionRowNames(facts.name, distinctTaskTitle, facts.isSplit);
+  const title = facts.taskTitle || facts.name;
   return {
     ...status,
     title,
-    task,
-    isTaskHidden: distinctTaskTitle === null,
-    accessibleLabel: sessionRowAccessibleLabel({ name: facts.name, taskTitle: facts.taskTitle, statusLabel: status.statusLabel, ownershipText: facts.ownershipText, attentionPosition: facts.attentionPosition }),
+    accessibleLabel: sessionRowAccessibleLabel({ title, statusLabel: status.statusLabel, ownershipText: facts.ownershipText, attentionPosition: facts.attentionPosition }),
     attentionTab: attentionTabText(facts.attentionPosition),
     isAttentionTabHidden: facts.attentionPosition === null,
     isAttentionHead: facts.attentionPosition === 1,
-    confirmName: facts.removalReason === null ? '' : facts.name,
+    confirmName: facts.removalReason === null ? '' : title,
     confirmReason: facts.removalReason ?? '',
     isRemovalArmed: facts.removalReason !== null,
     closeStartedAt: facts.closeStartedAt,
@@ -133,8 +118,6 @@ function boardVariantDisplay(facts: Extract<SessionRowFacts, { variant: 'board' 
     glyphIcon: 'board',
     statusLabel: BOARD_LABEL,
     title: facts.title,
-    task: facts.connectedSessionName ?? '',
-    isTaskHidden: facts.connectedSessionName === null,
     accessibleLabel: boardRowAccessibleLabel(facts.title, facts.connectedSessionName),
     closeStartedAt: facts.deleteStartedAt,
   };
@@ -150,8 +133,6 @@ function pillVariantDisplay(facts: Extract<SessionRowFacts, { variant: 'pill' }>
     glyphIcon: facts.chip.icon,
     statusLabel,
     title: facts.name,
-    task: '',
-    isTaskHidden: true,
     accessibleLabel: sessionPillAccessibleLabel(facts.name, statusLabel),
     closeStartedAt: null,
   };

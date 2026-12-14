@@ -1,7 +1,7 @@
 import './helpers/isolate-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Session } from '../session/sessions.ts';
@@ -161,45 +161,21 @@ test('prompt and resolved task titles never cut an astral character in half', ()
   assert.equal(hasLoneSurrogate(resolvedTitle), false);
 });
 
-test('the refiner tells the lane the session name and refuses a title that starts with it', async () => {
+test('a refined title may start with the session name, since a session row shows the title alone', async () => {
   const session = new Session({ id: 's1', name: 'Markdown editor', path: '/project' });
-  const offeredTitles = ['Markdown editor WYSIWYG examples', 'WYSIWYG examples'];
-  const lanePrompts: string[] = [];
-  const unusableTitleWarnings: string[] = [];
-  let currentTimeMs = 1_000_000;
   const refiner = createTaskTitleRefiner({
     getConfig: () => ({}),
-    nowFn: () => currentTimeMs,
-    logger: { warn: (message: string) => unusableTitleWarnings.push(message) },
-    spawnLane: async ({ cwd }) => {
-      lanePrompts.push(await readFile(path.join(cwd, 'task-title-prompt.txt'), 'utf8'));
-      await writeFile(path.join(cwd, 'task-title-result.json'), JSON.stringify({ title: offeredTitles[lanePrompts.length - 1] }));
-    },
-  });
-  const waitUntil = (isSettled: () => boolean) => new Promise<void>((resolve, reject) => {
-    const giveUpAt = Date.now() + 5000;
-    const settleCheck = setInterval(() => {
-      if (Date.now() > giveUpAt) {
-        clearInterval(settleCheck);
-        reject(new Error('the refinement never settled'));
-        return;
-      }
-      if (!isSettled()) return;
-      clearInterval(settleCheck);
-      resolve();
-    }, 5);
+    spawnLane: async ({ cwd }) => { await writeFile(path.join(cwd, 'task-title-result.json'), JSON.stringify({ title: 'Markdown editor WYSIWYG examples' })); },
   });
   try {
     refiner.attachSession(session);
+    const titleRefined = new Promise<void>((resolve) => {
+      const applyRefinement = session.applyTaskTitleRefinement.bind(session);
+      session.applyTaskTitleRefinement = (refinement) => { applyRefinement(refinement); resolve(); };
+    });
     session.ingestHookSignal({ event: 'userpromptsubmit', signal: 'resume', source: 'hook', ts: 1, payload: { prompt: 'Show me WYSIWYG examples for the markdown editor' } });
-    await waitUntil(() => unusableTitleWarnings.length > 0);
-    assert.match(lanePrompts[0], /"Markdown editor"/);
-    assert.equal(session.refinedTaskTitle, null);
-    currentTimeMs += 60_000;
-    session.ingestHookSignal({ event: 'userpromptsubmit', signal: 'resume', source: 'hook', ts: 2, payload: { prompt: 'Add two more WYSIWYG examples please' } });
-    refiner.onTurnEnd(session);
-    await waitUntil(() => lanePrompts.length === 2 && session.refinedTaskTitle !== null);
-    assert.equal(session.refinedTaskTitle, 'WYSIWYG examples');
+    await titleRefined;
+    assert.equal(session.refinedTaskTitle, 'Markdown editor WYSIWYG examples');
   } finally {
     await refiner.stop();
     session.destroy();
