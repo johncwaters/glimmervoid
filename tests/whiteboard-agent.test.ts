@@ -1105,7 +1105,7 @@ test('refs are checked in the code session worktree: a missing file, a line past
   const laidOut = await runPlannerCli(context, ['whiteboard', 'get', boardId, '--layout']);
   assert.equal(laidOut.exitCode, 0);
   const { review } = JSON.parse(laidOut.printed) as { review: unknown };
-  assert.deepEqual(review, { codeSessionId: PLANNER_ID, anchorWarnings: expectedWarnings, stepWarnings: [], uncoveredPaths: [], worthALook: [], flaggedStepIds: [], notChecked: null, linkStates: [] });
+  assert.deepEqual(review, { codeSessionId: PLANNER_ID, anchorWarnings: expectedWarnings, stepWarnings: [], uncoveredPaths: [], flaggedStepIds: [], notChecked: null, linkStates: [] });
 });
 
 test('a board with no code session takes the first session of its project that connects, a session of another project leaves it, and the other sessions hear of it', async () => {
@@ -1699,7 +1699,7 @@ test('once its code session is gone a board checks refs against its project, the
   const project = path.join(boardsRoot, 'app');
   fs.mkdirSync(path.join(project, 'src'), { recursive: true });
   fs.writeFileSync(path.join(project, 'src', 'real.ts'), 'export {};\n', 'utf8');
-  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: (sessionId) => (sessionId === 'refs-successor' ? { root: project, buildChangeMap: () => Promise.reject(new Error('no change map in this test')) } : null) });
+  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: (sessionId) => (sessionId === 'refs-successor' ? { root: project, readChangeScopes: () => Promise.reject(new Error('no change scopes in this test')) } : null) });
   const creator = { id: 'refs-creator', name: 'creator', project };
   const successor = { id: 'refs-successor', name: 'successor', project };
   const boardId = ((await wiring.handleAgent(creator, { sub: 'new', title: 'Refs plan' })).body as { board: { id: string } }).board.id;
@@ -2307,7 +2307,7 @@ test('a spawned session shows and draws on the board of the session above it, wh
   const worktreeBySessionId = new Map([['parent', parentDir], ['child', childDir]]);
   const codeContextOf = (sessionId: string) => {
     const root = worktreeBySessionId.get(sessionId);
-    return root ? { root, buildChangeMap: () => Promise.reject(new Error('no change map in this test')) } : null;
+    return root ? { root, readChangeScopes: () => Promise.reject(new Error('no change scopes in this test')) } : null;
   };
   const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf, parentIdOf: (sessionId) => parentIdBySessionId.get(sessionId) ?? null });
   const grandchild = { id: 'grandchild', name: 'grandchild', project: childDir, cwd: childDir };
@@ -2416,7 +2416,7 @@ test('a linked page keeps its bundle on each read, follows edits to a file it re
   fs.chmodSync(path.join(worktree, 'report', 'locked.png'), 0o000);
   const pageText = '<!doctype html><html><body><img src="shot.png"><img src="locked.png"></body></html>';
   fs.writeFileSync(path.join(worktree, 'report', 'page.html'), pageText);
-  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: () => ({ root: worktree, buildChangeMap: () => Promise.reject(new Error('no change map in this test')) }) });
+  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: () => ({ root: worktree, readChangeScopes: () => Promise.reject(new Error('no change scopes in this test')) }) });
   const linker = { id: 'link-page-agent', name: 'linker', project: worktree, cwd: worktree };
 
   const shown = await wiring.handleAgent(linker, { sub: 'show', path: 'report/page.html', link: true });
@@ -2467,7 +2467,7 @@ test('a linked page follows live an edit in a subfolder it loads from, a rebuilt
     fs.writeFileSync(path.join(outFolder, 'page.html'), '<!doctype html><html><body><script type="module" src="./assets/app.js"></script></body></html>');
   };
   writeBuild('document.body.append("first");');
-  const codeContextOf = () => ({ root: worktree, buildChangeMap: () => Promise.reject(new Error('no change map in this test')) });
+  const codeContextOf = () => ({ root: worktree, readChangeScopes: () => Promise.reject(new Error('no change scopes in this test')) });
   const linker = { id: 'link-live-agent', name: 'linker', project: worktree, cwd: worktree };
   const firstWiring = openWhiteboardWiring({ boardsRoot, codeContextOf });
   const shown = await firstWiring.handleAgent(linker, { sub: 'show', path: 'out/page.html', link: true });
@@ -2513,7 +2513,7 @@ test('a linked card follows its file in the code session worktree on each read, 
   fs.writeFileSync(path.join(worktree, 'docs', 'plan.md'), '# Plan\n\nfirst draft\n', 'utf8');
   fs.writeFileSync(path.join(boardsRoot, 'outside.md'), '# Outside\n', 'utf8');
   const liveSessionIds = new Set(['link-agent']);
-  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: (sessionId) => (liveSessionIds.has(sessionId) ? { root: worktree, buildChangeMap: () => Promise.reject(new Error('no change map in this test')) } : null) });
+  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: (sessionId) => (liveSessionIds.has(sessionId) ? { root: worktree, readChangeScopes: () => Promise.reject(new Error('no change scopes in this test')) } : null) });
   const linker = { id: 'link-agent', name: 'linker', project: worktree, cwd: worktree };
 
   const shown = await wiring.handleAgent(linker, { sub: 'show', path: 'docs/plan.md', link: true });
@@ -2599,7 +2599,7 @@ test('an agent links a CSV or TSV sheet from its worktree and reads it back verb
   const quotedCsv = 'team,"note, with comma",q1\r\ninfra,"said ""hi""",1200\r\n';
   fs.writeFileSync(budgetPath, quotedCsv, 'utf8');
   fs.writeFileSync(path.join(worktree, 'scores.tsv'), 'name\tscore\nada\t9\n', 'utf8');
-  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: () => ({ root: worktree, buildChangeMap: () => Promise.reject(new Error('no change map in this test')) }) });
+  const wiring = openWhiteboardWiring({ boardsRoot, codeContextOf: () => ({ root: worktree, readChangeScopes: () => Promise.reject(new Error('no change scopes in this test')) }) });
   const linker = { id: 'sheet-agent', name: 'linker', project: worktree, cwd: worktree };
 
   const shown = await wiring.handleAgent(linker, { sub: 'show', path: 'budget.csv', link: true });

@@ -29,7 +29,7 @@ import { backdropOfBoard, elementPageOf, fitsOnePage } from '../../shared/contra
 import { referencedRefs, reviewBoard } from '../../shared/whiteboard-anchor-core.ts';
 import { cappedWarnings } from '../../shared/whiteboard-route-core.ts';
 import { readAnchorFileFacts, readChangeFacts } from './whiteboard-anchor-facts.ts';
-import type { ChangeMap } from '../../shared/contracts/change-map.ts';
+import type { ChangeScope } from '../../session/worktree/worktree-lifecycle-context.ts';
 import { planSteps, stepBoxesOf } from '../../shared/whiteboard-plan-core.ts';
 import type { PlanStep } from '../../shared/whiteboard-plan-core.ts';
 import { DEVICE_NAMES } from '../../shared/whiteboard-devices.ts';
@@ -210,7 +210,7 @@ function isProjectFolderPresent(projectPath: string): Promise<boolean> {
 
 interface CodeContext {
   root: string;
-  buildChangeMap: () => Promise<ChangeMap>;
+  readChangeScopes: () => Promise<ChangeScope[]>;
 }
 
 interface WhiteboardPort {
@@ -1098,7 +1098,7 @@ function createWhiteboardWiring({
     if (refRoot === null) return reviewBoard(board, null, elementIds);
     const anchorFileFacts = await readAnchorFileFacts(refRoot, referencedRefs(board, elementIds));
     if (!codeContext) return reviewBoard(board, { ...anchorFileFacts, changes: null }, elementIds);
-    const changes = readsChanges ? await readChangeFacts(codeContext.buildChangeMap) : null;
+    const changes = readsChanges ? await readChangeFacts(codeContext.readChangeScopes) : null;
     return reviewBoard(board, { ...anchorFileFacts, changes }, elementIds);
   }
 

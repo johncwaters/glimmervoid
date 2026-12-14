@@ -380,7 +380,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     reportBoardOpened: (report) => telemetry.capture('board_opened', report),
     codeContextOf: (sessionId) => {
       const session = getSessionAny(sessionId);
-      return session ? { root: session.effectiveCwd(), buildChangeMap: () => changeMaps.build(session) } : null;
+      return session ? { root: session.effectiveCwd(), readChangeScopes: () => session.getChangeScopes() } : null;
     },
     projectOf: (sessionId) => getSessionAny(sessionId)?.path ?? null,
     parentIdOf: (sessionId) => getSessionAny(sessionId)?.parent?.sessionId ?? null,

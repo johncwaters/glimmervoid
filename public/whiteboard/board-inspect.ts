@@ -27,7 +27,6 @@ interface BoardInspectorOptions {
   sendOps: (ops: Op[]) => Promise<boolean>;
   codeSessionChoices: () => readonly Choice[];
   openRef: (ref: string) => void;
-  worthALookReasonOf: (ref: string) => string | null;
   linkStateOf: (boxId: string) => LinkStateOfBox | null;
   addNoteOn: (boxId: string) => void;
   frameSelectedBoxes: () => void;
@@ -35,7 +34,7 @@ interface BoardInspectorOptions {
   removeSelected: () => void;
 }
 
-type ReviewRowOptions = Pick<BoardInspectorOptions, 'openRef' | 'worthALookReasonOf'>;
+type ReviewRowOptions = Pick<BoardInspectorOptions, 'openRef'>;
 
 interface SelectionActions {
   addNoteOn: (boxId: string) => void;
@@ -434,11 +433,6 @@ function elementSections(element: BoardElement, latestBoard: () => Board | null,
   }
 }
 
-function worthALookRows(ref: string, worthALookReasonOf: (ref: string) => string | null): HTMLElement[] {
-  const reason = worthALookReasonOf(ref);
-  return reason ? [el('p', 'wb-inspect-worth-a-look', `Worth a look: ${reason}`)] : [];
-}
-
 function openInReviewRows(board: Board, element: BoardElement, options: ReviewRowOptions): HTMLElement[] {
   const refs = refsOfElement(element);
   if (refs.length === 0) return [];
@@ -448,7 +442,7 @@ function openInReviewRows(board: Board, element: BoardElement, options: ReviewRo
     const openButton = actionButton(`review-${index}`, 'Open in review', () => options.openRef(ref), `Open ${ref} in review`);
     openButton.disabled = !hasCodeSession;
     row.append(el('code', 'wb-inspect-ref', ref), openButton);
-    return [row, ...worthALookRows(ref, options.worthALookReasonOf)];
+    return [row];
   });
   const hint = hasCodeSession ? [] : [el('p', 'wb-inspect-hint', 'Set the board code session to open refs in review.')];
   return [heading('In review'), ...rows, ...hint];

@@ -451,8 +451,6 @@ export const WhiteboardAgentRequest = z.discriminatedUnion('sub', [
   z.object({ sub: z.literal('run'), board: BoardRef }).strict(),
 ], { error: 'whiteboard takes new, list, connect, disconnect, get, query, put, doc, delete, attach, show or run' });
 
-export const WorthALookPath = z.object({ path: z.string(), reason: z.string() }).strict();
-
 export const LinkStateOfBox = z.object({ boxId: ElementId, state: z.enum(LINK_STATES), text: z.string() }).strict();
 
 export const BoardReview = z.object({
@@ -460,7 +458,6 @@ export const BoardReview = z.object({
   anchorWarnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings),
   stepWarnings: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings),
   uncoveredPaths: z.array(z.string()).max(WHITEBOARD_LIMITS.layoutWarnings),
-  worthALook: z.array(WorthALookPath).max(WHITEBOARD_LIMITS.layoutWarnings),
   flaggedStepIds: z.array(ElementId).max(WHITEBOARD_LIMITS.elements),
   notChecked: z.string().nullable(),
   linkStates: z.array(LinkStateOfBox).max(WHITEBOARD_LIMITS.elements).default([]),
@@ -685,7 +682,6 @@ export type RestoreRun = z.infer<typeof RestoreRun>;
 export type OperatorOp = z.infer<typeof OperatorOp>;
 export type BoardChange = z.infer<typeof BoardChange>;
 export type BoardReview = z.infer<typeof BoardReview>;
-export type WorthALookPath = z.infer<typeof WorthALookPath>;
 export type BoardHead = z.infer<typeof BoardHead>;
 export type BoardSummary = z.infer<typeof BoardSummary>;
 export type BoardOutline = z.infer<typeof BoardOutline>;

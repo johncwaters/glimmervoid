@@ -1,6 +1,6 @@
 import './whiteboard.css';
-import type { Board, BoardReview, BoardSummary, BoxMedia, DialValue, Element, Frame, LinkStateOfBox, Op, OperatorOp, WorthALookPath } from '#shared/contracts/whiteboard.ts';
-import { refPathOf, refsOfElement } from '#shared/whiteboard-anchor-core.ts';
+import type { Board, BoardReview, BoardSummary, BoxMedia, DialValue, Element, Frame, LinkStateOfBox, Op, OperatorOp } from '#shared/contracts/whiteboard.ts';
+import { refPathOf } from '#shared/whiteboard-anchor-core.ts';
 import { ElementInput } from '#shared/contracts/whiteboard.ts';
 import { noteBoxTextOf } from '#shared/contracts/whiteboard-ops-core.ts';
 import { SHAPE_TRAITS } from '#shared/whiteboard-shapes.ts';
@@ -569,18 +569,6 @@ function linkStateOf(boardId: string, boxId: string): LinkStateOfBox | null {
   return shownReview.review.linkStates.find((linkState) => linkState.boxId === boxId) ?? null;
 }
 
-function worthALookReasonOf(ref: string): string | null {
-  const refPath = refPathOf(ref);
-  return shownReviewOf(selectedBoard())?.worthALook.find((worth) => worth.path === refPath)?.reason ?? null;
-}
-
-function worthALookIdsOf(board: Board, worthALook: readonly WorthALookPath[]): Set<string> {
-  const worthALookPaths = new Set(worthALook.map((worth) => worth.path));
-  return new Set([...board.elements.values()]
-    .filter((element) => refsOfElement(element).some((ref) => worthALookPaths.has(refPathOf(ref) ?? '')))
-    .map((element) => element.id));
-}
-
 function openRefInReview(ref: string): void {
   const codeSessionId = selectedBoard()?.codeSessionId;
   const openPath = refPathOf(ref);
@@ -593,7 +581,6 @@ function paintReview(): void {
   const board = selectedBoard();
   const review = shownReviewOf(board);
   renderer.setReviewMarks({
-    worthALookIds: board && review ? worthALookIdsOf(board, review.worthALook) : new Set(),
     flaggedStepIds: new Set(review?.flaggedStepIds ?? []),
     agentChangedIds: new Set([...(selectedBoardId ? ringedAgentBoxIdsOf(selectedBoardId) : []), ...(guest?.markedBoxIds() ?? [])]),
   });
@@ -1618,7 +1605,7 @@ export function mountBoardHost(): HTMLElement {
     },
   });
   renderer = boardRenderer;
-  inspector = createBoardInspector({ container: inspectPanel, currentBoard: selectedBoard, layout: () => boardRenderer.layout(), sendOps, codeSessionChoices, openRef: openRefInReview, worthALookReasonOf, linkStateOf: (boxId) => (selectedBoardId ? linkStateOf(selectedBoardId, boxId) : null), addNoteOn, frameSelectedBoxes: addFrame, stackSelectedBoxes, removeSelected: () => editor?.removeSelected() });
+  inspector = createBoardInspector({ container: inspectPanel, currentBoard: selectedBoard, layout: () => boardRenderer.layout(), sendOps, codeSessionChoices, openRef: openRefInReview, linkStateOf: (boxId) => (selectedBoardId ? linkStateOf(selectedBoardId, boxId) : null), addNoteOn, frameSelectedBoxes: addFrame, stackSelectedBoxes, removeSelected: () => editor?.removeSelected() });
   editor = createBoardEditor({
     viewport,
     world,

@@ -692,7 +692,7 @@ function chromeGeometry(layout: BoardLayout, context: SceneContext): ElementGeom
   return { id: '', kind: 'frame', paintRank: -1, bounds: layout.bounds, parts: [{ layer: CHROME_LAYER, part: sealPart(part) }], hitShape: { kind: 'path', points: [] }, flow: null };
 }
 
-type Decoration = { kind: 'linked-wire'; wire: LaidOutWire } | { kind: 'linked-box'; box: LaidOutBox } | { kind: 'selected'; element: LaidOutElement } | { kind: 'wire-target'; element: LaidOutElement } | { kind: 'flagged'; element: LaidOutElement } | { kind: 'agent-changed'; element: LaidOutElement } | { kind: 'look'; element: Exclude<LaidOutElement, { kind: 'wire' }> };
+type Decoration = { kind: 'linked-wire'; wire: LaidOutWire } | { kind: 'linked-box'; box: LaidOutBox } | { kind: 'selected'; element: LaidOutElement } | { kind: 'wire-target'; element: LaidOutElement } | { kind: 'flagged'; element: LaidOutElement } | { kind: 'agent-changed'; element: LaidOutElement };
 
 function outlineDecoration(part: PartBuilder, element: LaidOutElement, color: Rgba, width: number): void {
   if (element.kind !== 'box' || element.angle === 0) {
@@ -731,10 +731,7 @@ function outlineUnturned(part: PartBuilder, element: LaidOutElement, color: Rgba
   pushRect(part, element, radiusByKind[element.kind], [0, 0, 0, 0], color, width, ALWAYS);
 }
 
-const LOOK_BADGE_RADIUS = 9;
 const AGENT_CHANGED_OUTLINE_WIDTH = 4;
-const LOOK_LABEL_GAP = 4;
-const LOOK_BADGE_LABEL = 'worth a look';
 
 function decorationPart(decorations: readonly Decoration[], context: SceneContext): GeometryPart {
   const { palette } = context;
@@ -756,14 +753,7 @@ function decorationPart(decorations: readonly Decoration[], context: SceneContex
       outlineDecoration(part, decoration.element, palette.waiting, 2.4);
       continue;
     }
-    if (decoration.kind === 'agent-changed') {
-      outlineDecoration(part, decoration.element, palette.running, AGENT_CHANGED_OUTLINE_WIDTH);
-      continue;
-    }
-    const center = { x: decoration.element.x + decoration.element.width, y: decoration.element.y };
-    pushCircle(part, center, LOOK_BADGE_RADIUS, palette.waiting, palette.cardBackground, 2, ALWAYS);
-    pushText(part, '!', center.x, center.y + 4, { size: palette.metaSize, color: palette.cardBackground, isBold: true, anchor: 'middle', minPixels: 0 });
-    pushText(part, LOOK_BADGE_LABEL, center.x - LOOK_BADGE_RADIUS - LOOK_LABEL_GAP, center.y - LOOK_LABEL_GAP, { size: palette.metaSize, color: palette.waiting, isBold: true, anchor: 'end', minPixels: 0 });
+    outlineDecoration(part, decoration.element, palette.running, AGENT_CHANGED_OUTLINE_WIDTH);
   }
   return sealPart(part);
 }

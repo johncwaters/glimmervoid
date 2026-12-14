@@ -2,11 +2,9 @@ import path from 'node:path';
 
 import { openContainedFile } from '../contained-file.ts';
 import type { ContainmentRefusal } from '../core/trace-tail-core.ts';
-import { buildChangeMapView } from '../../shared/change-map-view-core.ts';
-import type { ChangeMap } from '../../shared/contracts/change-map.ts';
-import type { WorthALookPath } from '../../shared/contracts/whiteboard.ts';
+import type { ChangeScope } from '../../session/worktree/worktree-lifecycle-context.ts';
 import { parseRef } from '../../shared/whiteboard-anchor-core.ts';
-import type { ChangeFacts, FileFact, ParsedRef } from '../../shared/whiteboard-anchor-core.ts';
+import type { ChangedPath, ChangeFacts, FileFact, ParsedRef } from '../../shared/whiteboard-anchor-core.ts';
 import { hashText } from '../core/text-hash-core.ts';
 import { errorMessage } from '../../shared/text.ts';
 
@@ -80,27 +78,37 @@ async function readAnchorFileFacts(root: string, refs: readonly string[]): Promi
   return { fileFactByPath, hashByRef };
 }
 
-function worthALookOf(map: ChangeMap): WorthALookPath[] {
-  const reasonsByPath = new Map<string, string[]>();
-  for (const line of buildChangeMapView(map).worthALook.flatMap((group) => group.lines)) {
-    const reasons = reasonsByPath.get(line.openPath) ?? [];
-    if (!reasons.includes(line.heading)) reasons.push(line.heading);
-    reasonsByPath.set(line.openPath, reasons);
+const CHANGE_STATUS_LETTERS = new Set(['A', 'C', 'M', 'T', 'D', 'R', '?']);
+
+function pathsOfNameStatus(nameStatusText: string): string[] {
+  const fields = nameStatusText.split(String.fromCharCode(0));
+  const changedPaths: string[] = [];
+  let fieldIndex = 0;
+  while (fieldIndex < fields.length) {
+    const statusLetter = fields[fieldIndex].charAt(0);
+    fieldIndex++;
+    if (!statusLetter) continue;
+    const isTwoPathRecord = statusLetter === 'R' || statusLetter === 'C';
+    const currentPath = fields[fieldIndex + (isTwoPathRecord ? 1 : 0)] ?? '';
+    fieldIndex += isTwoPathRecord ? 2 : 1;
+    if (CHANGE_STATUS_LETTERS.has(statusLetter) && currentPath) changedPaths.push(currentPath);
   }
-  return [...reasonsByPath].map(([openPath, reasons]) => ({ path: openPath, reason: reasons.join('; ') }));
+  return changedPaths;
 }
 
-function changeFactsOf(map: ChangeMap): ChangeFacts | null {
-  if (map.repos.length === 0 && !map.error) return null;
-  const changedPaths = map.repos.flatMap((repo) => repo.files.map((file) => ({ path: `${repo.sessionPathPrefix}${file.path}`, isCommitted: file.isCommitted })));
-  return { changedPaths, worthALook: worthALookOf(map), error: map.error ?? null };
+function changedPathsOfScope(scope: ChangeScope): ChangedPath[] {
+  const isCommittedByPath = new Map<string, boolean>();
+  for (const committedPath of pathsOfNameStatus(scope.committedNameStatus)) isCommittedByPath.set(committedPath, true);
+  for (const uncommittedPath of pathsOfNameStatus(scope.uncommittedNameStatus)) isCommittedByPath.set(uncommittedPath, false);
+  return [...isCommittedByPath].map(([repoPath, isCommitted]) => ({ path: `${scope.sessionPathPrefix}${repoPath}`, isCommitted }));
 }
 
-async function readChangeFacts(buildChangeMap: () => Promise<ChangeMap>): Promise<ChangeFacts | null> {
+async function readChangeFacts(readChangeScopes: () => Promise<ChangeScope[]>): Promise<ChangeFacts | null> {
   try {
-    return changeFactsOf(await buildChangeMap());
+    const scopes = await readChangeScopes();
+    return scopes.length === 0 ? null : { changedPaths: scopes.flatMap(changedPathsOfScope), error: null };
   } catch (error) {
-    return { changedPaths: [], worthALook: [], error: errorMessage(error) };
+    return { changedPaths: [], error: errorMessage(error) };
   }
 }
 
