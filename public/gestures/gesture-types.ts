@@ -1,9 +1,15 @@
-export type Pose = 'Open_Palm' | 'Pointing_Up' | 'Victory' | 'Thumb_Up' | 'Thumb_Down' | 'Closed_Fist';
+export type Pose = 'palm' | 'point' | 'victory' | 'fist';
+
+export interface HandSighting {
+  pose: Pose | null;
+  isRaised: boolean;
+  x: number;
+  y: number;
+  palmWidth: number;
+}
 
 export interface HandReading {
-  pose: Pose | null;
-  score: number;
-  hasHand: boolean;
+  hand: HandSighting | null;
   atMs: number;
 }
 
@@ -20,11 +26,16 @@ export interface HandCamera {
   stop(): void;
 }
 
-export type DictationTrouble = 'unsupported' | 'pack-missing' | 'pack-downloading' | 'language-unsupported' | 'microphone-blocked' | 'speech-failed' | 'session-asking' | 'session-gone' | 'terminal-reconnecting';
+export type DictationTrouble = 'unsupported' | 'pack-missing' | 'pack-downloading' | 'language-unsupported' | 'microphone-blocked' | 'speech-failed' | 'session-asking' | 'session-gone' | 'session-starting' | 'terminal-reconnecting';
+
+export interface DictationOutcome {
+  trouble: DictationTrouble | null;
+  transcript: string;
+}
 
 export interface DictationEvents {
   heard(transcript: string): void;
-  ended(trouble: DictationTrouble | null): void;
+  ended(outcome: DictationOutcome): void;
 }
 
 export interface Dictation {

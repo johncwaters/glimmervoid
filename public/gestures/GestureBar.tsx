@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Keycap } from '../ui/Keycap.tsx';
 import { mountIsland } from '../ui/island.ts';
@@ -11,6 +11,9 @@ function GestureBar(props: { view: GestureBarView | null }): JSX.Element {
         <div class="gesture-bar" role="status" data-trouble={view().isTrouble ? '' : undefined}>
           <Show when={view().transcript}><div class="gesture-bar-transcript"><span>{view().transcript}</span></div></Show>
           <div class="gesture-bar-row">
+            <Show when={view().light?.pose} keyed>
+              {(pose) => <span ref={(element) => element.style.setProperty('--fill-duration', `${untrack(() => view().light?.fillMs ?? 0)}ms`)} class="gesture-bar-light" data-pose={pose} aria-hidden="true" />}
+            </Show>
             <span class="gesture-bar-status">{view().status}</span>
             <For each={view().hints} keyed={false}>
               {(hint) => (

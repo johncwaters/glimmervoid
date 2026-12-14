@@ -77,7 +77,7 @@ export const BROWSER_SHORTCUTS: SettingsSection = {
     },
     {
       id: 'camera-gestures', path: 'pref:cameraGesturesEnabled', title: 'Camera gestures',
-      description: 'Hold up an open palm, then point up for the next session needing you, thumb up or down to step through sessions, or make a victory sign to dictate. Video and speech stay in this browser.',
+      description: 'Hold up an open palm until the light fills, then point up for the next session needing you, make a fist to grab the session list, or make a victory sign to dictate. Video and speech stay in this browser.',
       control: 'toggle', keywords: ['camera', 'hand', 'gesture', 'webcam', 'voice', 'dictation', 'speech', 'microphone'], defaultValue: false, ...BROWSER_NOW,
     },
   ],

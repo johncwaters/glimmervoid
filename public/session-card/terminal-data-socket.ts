@@ -659,4 +659,4 @@ function closeDataWs(ui: SessionUi, sessionId: string) {
   if (closingSocket && closingSocket.readyState <= WebSocket.OPEN) closingSocket.close();
 }
 
-export { closeDataWs, closeEveryTerminalUntilShown, connectDataWs, countShownConnectingTerminals, ensureConnectingOverlay, isSnapshotDraining, isStillCurrentAndDetached, onTerminalLinkChange, prewarmDataSocket, reconnectDataWs, reconnectShownTerminals, refreshTerminalLink, requestDeepHistoryAtTop, sessionUisAwaitingXterm, syncTerminalOutputFlow };
+export { closeDataWs, closeEveryTerminalUntilShown, connectDataWs, countShownConnectingTerminals, ensureConnectingOverlay, hasNoTerminal, isSnapshotDraining, isStillCurrentAndDetached, onTerminalLinkChange, prewarmDataSocket, reconnectDataWs, reconnectShownTerminals, refreshTerminalLink, requestDeepHistoryAtTop, sessionUisAwaitingXterm, syncTerminalOutputFlow };

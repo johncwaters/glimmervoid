@@ -18,6 +18,30 @@
   box-shadow: var(--shadow-lg);
   color: var(--text);
   font-size: var(--type-body);
+  animation: gesture-bar-appear 120ms ease-out 120ms backwards;
+}
+@keyframes gesture-bar-appear { from { opacity: 0; } }
+
+.gesture-bar-light {
+  position: relative;
+  flex: 0 0 14px;
+  height: 14px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+}
+.gesture-bar-light::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: gesture-bar-light-fill var(--fill-duration) linear backwards;
+}
+@keyframes gesture-bar-light-fill { from { transform: scale(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .gesture-bar { animation: none; }
+  .gesture-bar-light::before { animation-timing-function: step-end; }
 }
 
 .gesture-bar-row {

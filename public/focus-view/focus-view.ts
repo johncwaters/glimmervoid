@@ -1296,6 +1296,39 @@ export function focusAdjacentInRail(dir: number) {
   pillById.get(id)?.scrollIntoView({ block: 'nearest' });
 }
 
+function unfoldProjectOf(sessionId: string) {
+  const projectKey = rosterGroupKeyBySessionId.get(sessionId);
+  if (projectKey && foldedProjectKeys.has(projectKey)) toggleProjectFold(projectKey);
+}
+
+export function aimedSessionInRail(): string | null {
+  return railEl?.hasAttribute('data-aiming') ? railTabStop.peek() : null;
+}
+
+export function aimInRail(fromId: string | null, step: -1 | 0 | 1): string | null {
+  if (!active) showFocus();
+  if (fromId !== null) unfoldProjectOf(fromId);
+  const shownIds = railVisibleIds().filter(isSessionShown);
+  const startId = fromId ?? getFocusedSessionId() ?? shownIds[0];
+  if (!startId || !shownIds.includes(startId)) return null;
+  const aimedIndex = Math.min(Math.max(shownIds.indexOf(startId) + step, 0), shownIds.length - 1);
+  const aimedId = shownIds[aimedIndex];
+  railEl?.toggleAttribute('data-aiming', true);
+  setRailTabStop(aimedId);
+  pillById.get(aimedId)?.scrollIntoView({ block: 'nearest' });
+  return aimedId;
+}
+
+export function stopAimingInRail() {
+  railEl?.toggleAttribute('data-aiming', false);
+  setRailTabStop(getFocusedSessionId());
+}
+
+export function openAimedSession(sessionId: string) {
+  stopAimingInRail();
+  if (isSessionShown(sessionId)) onPillPick(sessionId);
+}
+
 window.addEventListener('focus', () => {
   const centeredId = getFocusedSessionId();
   if (active && centeredId) markSessionSeen(centeredId);
