@@ -226,6 +226,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
 
     const { resumeSessionId, launchPrompt } = port.planLaunchPrompt(env, resumePrompt);
     const pathEnvKey = Object.keys(env).find((key) => key.toLowerCase() === "path");
+    const shellPolicyReading = adapter.readShellPolicy ? await adapter.readShellPolicy(port.cwd(), env) : null;
     const agentArgs = adapter.buildArgs({
       dangerouslySkipPermissions: port.dangerouslySkipPermissions(),
       resumeSessionId,
@@ -236,6 +237,7 @@ function createPtyDriver(options: PtyDriverOptions): PtyDriver {
       injectedEnvKeys: Object.keys(injectedEnv),
       extraArgs: [...port.extraArgs(), ...launchArgs, ...cleanHomeArgs(adapter.id, port.isCleanHome()), ...claudePluginArgs(adapter.id, launcher.packLaunch), ...launcher.osSandboxArgs(port.dangerouslySkipPermissions())],
       initialPrompt: launchPrompt,
+      shellPolicyReading,
     });
 
     if (isStartSuperseded()) {

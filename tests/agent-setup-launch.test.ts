@@ -74,90 +74,43 @@ test('a resumed codex session runs in its own folder, not the folder its thread 
   }
 });
 
+function fakeCodexAnsweringConfigRead(binDirectory: string, shellPolicy: Record<string, unknown>): void {
+  const projectOrigin = { name: { type: 'project', dotCodexFolder: '.codex' }, version: 'sha256:0' };
+  const configRead = { config: { shell_environment_policy: shellPolicy }, origins: Object.fromEntries(Object.keys(shellPolicy).map((field) => [`shell_environment_policy.${field}`, projectOrigin])) };
+  const script = `#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('codex-cli 0.174.0'); process.exit(0); }
+let buffered = '';
+process.stdin.on('data', (chunk) => {
+  const lines = (buffered + chunk).split('\\n');
+  buffered = lines.pop();
+  for (const line of lines) {
+    const message = JSON.parse(line);
+    if (message.id === 1) process.stdout.write(JSON.stringify({ id: 1, result: {} }) + '\\n');
+    if (message.id === 2) process.stdout.write(JSON.stringify(message.method === 'config/read' ? { id: 2, result: ${JSON.stringify(configRead)} } : { id: 2, error: { message: 'unsupported' } }) + '\\n');
+  }
+});
+`;
+  fs.writeFileSync(path.join(binDirectory, 'fake-codex.mjs'), script.replace('#!/usr/bin/env node\n', ''));
+  fs.writeFileSync(path.join(binDirectory, 'codex'), script, { mode: 0o755 });
+  fs.writeFileSync(path.join(binDirectory, 'codex.cmd'), '@node "%~dp0fake-codex.mjs" %*\r\n');
+}
+
 test('a codex session in a repo whose codex config strips the environment keeps the glimmervoid variables and command', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-codex-shell-env-'));
-  const codexHome = path.join(directory, 'codex-home');
+  const fakeCodexBin = path.join(directory, 'fake-codex-bin');
   const glimmervoidBin = path.join(glimmervoidHomeDir(os.homedir(), process.env), 'bin');
   const originalPath = process.env.PATH;
-  const originalCodexHome = process.env.CODEX_HOME;
   try {
-    fs.mkdirSync(codexHome, { recursive: true });
-    fs.writeFileSync(path.join(codexHome, 'config.toml'), `[projects.${JSON.stringify(directory)}]\ntrust_level = "trusted"\n`);
-    fs.mkdirSync(path.join(directory, '.codex'));
-    fs.writeFileSync(path.join(directory, '.codex', 'config.toml'), '[shell_environment_policy]\ninherit = "core"\nset = { PATH = "/usr/bin:/bin", PYTEST_ADDOPTS = "-p no:xdist" }\n');
-    process.env.PATH = [glimmervoidBin, '/usr/bin', '/bin'].join(path.delimiter);
-    process.env.CODEX_HOME = codexHome;
+    fs.mkdirSync(fakeCodexBin);
+    fakeCodexAnsweringConfigRead(fakeCodexBin, { inherit: 'core', set: { PATH: '/usr/bin:/bin', PYTEST_ADDOPTS: '-p no:xdist' } });
+    process.env.PATH = [glimmervoidBin, fakeCodexBin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter);
     const project: ProjectEntry = { ...ProjectConfig.parse({ id: 'codex-shell-env', name: 'codex-shell-env', path: directory, agent: 'codex' }), id: 'codex-shell-env', name: 'codex-shell-env', path: directory };
     const launchArgs = await spawnedArgs(project, directory);
     assert.ok(launchArgs.includes('shell_environment_policy.inherit="all"'), launchArgs.join(' '));
     assert.ok(launchArgs.includes(`shell_environment_policy.set.PATH='${[glimmervoidBin, '/usr/bin:/bin'].join(path.delimiter)}'`), launchArgs.join(' '));
   } finally {
     process.env.PATH = originalPath;
-    if (originalCodexHome === undefined) delete process.env.CODEX_HOME;
-    if (originalCodexHome !== undefined) process.env.CODEX_HOME = originalCodexHome;
     fs.rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('a codex session ignores untrusted, parent-of-git, symlinked, malformed, or empty-allowlist codex configs', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-codex-shell-guard-'));
-  const codexHome = path.join(root, 'codex-home');
-  const glimmervoidBin = path.join(glimmervoidHomeDir(os.homedir(), process.env), 'bin');
-  const originalPath = process.env.PATH;
-  const originalCodexHome = process.env.CODEX_HOME;
-  try {
-    process.env.PATH = [glimmervoidBin, '/usr/bin', '/bin'].join(path.delimiter);
-    process.env.CODEX_HOME = codexHome;
-    fs.mkdirSync(codexHome, { recursive: true });
-    fs.writeFileSync(path.join(codexHome, 'config.toml'), '');
-
-    const repo = path.join(root, 'repo');
-    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
-    fs.mkdirSync(path.join(repo, '.codex'), { recursive: true });
-    fs.writeFileSync(path.join(repo, '.codex', 'config.toml'), '[shell_environment_policy]\nset = { PATH = "/unlisted/only" }\n');
-    const repoProject: ProjectEntry = { ...ProjectConfig.parse({ id: 'codex-guard-git', name: 'codex-guard-git', path: repo, agent: 'codex' }), id: 'codex-guard-git', name: 'codex-guard-git', path: repo };
-    const unlistedArgs = await spawnedArgs(repoProject, repo);
-    assert.ok(!unlistedArgs.some((arg) => arg.startsWith('shell_environment_policy.set.PATH=')), unlistedArgs.join(' '));
-
-    fs.writeFileSync(path.join(codexHome, 'config.toml'), `[projects.${JSON.stringify(repo)}]\ntrust_level = "untrusted"\n`);
-    const untrustedArgs = await spawnedArgs(repoProject, repo);
-    assert.ok(!untrustedArgs.some((arg) => arg.startsWith('shell_environment_policy.set.PATH=')), untrustedArgs.join(' '));
-
-    fs.writeFileSync(path.join(codexHome, 'config.toml'), `[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"\n`);
-    fs.mkdirSync(path.join(root, '.codex'));
-    fs.writeFileSync(path.join(root, '.codex', 'config.toml'), '[shell_environment_policy]\nset = { PATH = "/parent/only" }\n');
-    fs.rmSync(path.join(repo, '.codex'), { recursive: true, force: true });
-    const parentArgs = await spawnedArgs(repoProject, repo);
-    assert.ok(!parentArgs.some((arg) => arg.startsWith('shell_environment_policy.set.PATH=')), parentArgs.join(' '));
-
-    const externalCodex = path.join(root, 'external-codex');
-    fs.mkdirSync(externalCodex, { recursive: true });
-    fs.writeFileSync(path.join(externalCodex, 'config.toml'), '[shell_environment_policy]\nset = { PATH = "/via-symlink-dir" }\n');
-    fs.symlinkSync(externalCodex, path.join(repo, '.codex'));
-    const symDirArgs = await spawnedArgs(repoProject, repo);
-    assert.ok(!symDirArgs.some((arg) => arg.startsWith('shell_environment_policy.set.PATH=')), symDirArgs.join(' '));
-    fs.unlinkSync(path.join(repo, '.codex'));
-
-    fs.mkdirSync(path.join(repo, '.codex'), { recursive: true });
-    const deepNesting = `${'['.repeat(200)}${']'.repeat(200)}`;
-    fs.writeFileSync(
-      path.join(repo, '.codex', 'config.toml'),
-      `x = { __proto__.codexPolluted = "yes" }\ndeep = ${deepNesting}\n[shell_environment_policy]\ninclude_only = []\n# set = { PATH = "/commented" }\n`,
-    );
-    const hostileArgs = await spawnedArgs(repoProject, repo);
-    assert.equal(({} as Record<string, unknown>).codexPolluted, undefined);
-    assert.ok(!hostileArgs.some((arg) => arg.startsWith('shell_environment_policy.include_only=')), hostileArgs.join(' '));
-    assert.ok(!hostileArgs.some((arg) => arg.startsWith('shell_environment_policy.set.PATH=')), hostileArgs.join(' '));
-
-    fs.rmSync(path.join(repo, '.codex', 'config.toml'));
-    fs.mkdirSync(path.join(repo, '.codex', 'config.toml'));
-    const dirArgs = await spawnedArgs(repoProject, repo);
-    assert.ok(dirArgs.includes('shell_environment_policy.inherit="all"'), dirArgs.join(' '));
-  } finally {
-    process.env.PATH = originalPath;
-    if (originalCodexHome === undefined) delete process.env.CODEX_HOME;
-    if (originalCodexHome !== undefined) process.env.CODEX_HOME = originalCodexHome;
-    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

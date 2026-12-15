@@ -6,6 +6,7 @@ import type { InstalledHookFlags, InstalledHooks, UserHook } from '../core/user-
 import type { SessionAgentHomeChoice } from "../agent-home.ts";
 import claudeCode from "./claude-code.ts";
 import codex from "./codex.ts";
+import type { ResolvedCodexShellPolicy } from "./codex.ts";
 import gemini from "./gemini.ts";
 import qwen from "./qwen.ts";
 import copilot from "./copilot.ts";
@@ -164,6 +165,7 @@ interface AgentArgsOptions {
   platform?: NodeJS.Platform;
   extraArgs?: string[];
   initialPrompt?: string | null;
+  shellPolicyReading?: ResolvedCodexShellPolicy | null;
 }
 
 interface AgentSpawnCommandOptions {
@@ -198,6 +200,7 @@ interface AgentAdapter {
   osSandboxArgs?(options: { dangerouslySkipPermissions: boolean }): string[];
   settingsArgs?(settingsPath: string): string[];
   trustFolder?(sessionFolder: string, env: SpawnEnv): Promise<void>;
+  readShellPolicy?(sessionFolder: string, env: SpawnEnv): Promise<ResolvedCodexShellPolicy | null>;
   sessionIdOf?(payload: HookPayload): unknown;
   accountHomeProfile?: AgentHomeProfile;
   accountHomeEnvName?: string;
