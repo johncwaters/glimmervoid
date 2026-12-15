@@ -1,5 +1,3 @@
-import { clock } from '../../shared/clock.ts';
-
 const DEFAULT_AGENT_TTL_MS = 30 * 60 * 1000;
 
 type TimestampMap = Map<string, number>;
@@ -303,7 +301,7 @@ interface TaskRegistryOptions {
   agentTtlMs?: number;
   shellTaskTtlMs?: number;
   teammateTaskTtlMs?: number;
-  now?: () => number;
+  now: () => number;
 }
 
 interface TaskRegistryBreakdown {
@@ -358,8 +356,8 @@ function createTaskRegistry({
   agentTtlMs = DEFAULT_AGENT_TTL_MS,
   shellTaskTtlMs = DEFAULT_SHELL_TASK_TTL_MS,
   teammateTaskTtlMs = DEFAULT_TEAMMATE_TASK_TTL_MS,
-  now = clock.nowMs,
-}: TaskRegistryOptions = {}): TaskRegistry {
+  now,
+}: TaskRegistryOptions): TaskRegistry {
   const countedAgents: TimestampMap = new Map();
   const observedAgentIdsThisTurn = new Set<string>();
   const orphanAgentStops: TimestampMap = new Map();

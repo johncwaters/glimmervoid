@@ -116,7 +116,7 @@ function createSessionBackgroundTracking({
   detectScheduledWakeups,
   port,
 }: BackgroundTrackingOptions): SessionBackgroundTracking {
-  const tasks = agentTracker.createTaskRegistry({ agentTtlMs, shellTaskTtlMs, teammateTaskTtlMs });
+  const tasks = agentTracker.createTaskRegistry({ agentTtlMs, shellTaskTtlMs, teammateTaskTtlMs, now: clock.nowMs });
 
   const announcedBackgroundTaskTypes = new Map<string, string | null>();
   let gateHeldReady: GateHeldReady | null = null;

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import { mergeHandlerGroups } from '../server/control/core/control-dispatch-core.ts';
 import { createReplayLog } from '../server/core/control-replay-core.ts';
+import { clock } from '../shared/clock.ts';
 import type { ReplayLog } from '../server/core/control-replay-core.ts';
 import type { ControlConnection } from './helpers/control-harness.ts';
 import { connectControl, controlDeps, createControlServer } from './helpers/control-harness.ts';
@@ -78,7 +79,7 @@ function harnessWithReplay(replayLog: ReplayLog) {
 }
 
 test('a reconnect with ?since replays only the missed replayable broadcasts, after the snapshot', () => {
-  const replayLog = createReplayLog();
+  const replayLog = createReplayLog({ now: clock.nowMs });
   const h = harnessWithReplay(replayLog);
 
   replayLog.stamp({ type: 'notify', message: 'hi' });
@@ -91,9 +92,9 @@ test('a reconnect with ?since replays only the missed replayable broadcasts, aft
 });
 
 test('a reconnect after a server restart replays the new process broadcasts despite a cursor from the old process', () => {
-  const oldProcessLog = createReplayLog({ firstSeq: 0 });
+  const oldProcessLog = createReplayLog({ now: clock.nowMs, firstSeq: 0 });
   for (let i = 0; i < 1_000; i += 1) oldProcessLog.stamp({ type: 'session-changed', id: `old ${i}` });
-  const newProcessLog = createReplayLog();
+  const newProcessLog = createReplayLog({ now: clock.nowMs });
   newProcessLog.stamp({ type: 'session-error', id: 'a' });
   newProcessLog.stamp({ type: 'notify', message: 'new' });
 
@@ -102,7 +103,7 @@ test('a reconnect after a server restart replays the new process broadcasts desp
 });
 
 test('a cached lane status replayed on connect carries a fresh seq past the prior broadcast', () => {
-  const replayLog = createReplayLog();
+  const replayLog = createReplayLog({ now: clock.nowMs });
   const radarStatus = { type: 'radar-status', configured: true };
   const server = createControlServer(controlDeps({ projects: [] }, {
     broadcastControl: (msg) => { replayLog.stamp({ ...msg }); },

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createConfigStore } from '../server/config-store.ts';
 import type { ConfigStore, DefaultConfig, GlimmervoidConfig } from '../server/config-store.ts';
 import { createReplayLog } from '../server/core/control-replay-core.ts';
+import { clock } from '../shared/clock.ts';
 import type { ControlMessageRecord } from '../server/core/control-replay-core.ts';
 import { sendStampedControlFrame } from '../server/control/control-seq.ts';
 import { createPackData } from '../server/packs/pack-data.ts';
@@ -550,7 +551,7 @@ test('the team review environment announces its skill scan once it lands, so the
 });
 
 test('mutating settings and hook handlers broadcast before replying with appliedSeq', () => {
-  const replayLog = createReplayLog();
+  const replayLog = createReplayLog({ now: clock.nowMs });
   const cfg: GlimmervoidConfig = { projects: [] };
   const store = testConfigStore(cfg);
   const sockets: Parameters<typeof sendStampedControlFrame>[0][] = [];
@@ -614,7 +615,7 @@ test('pack-data-set and pack-source-enable broadcast before replying with applie
     prFlows: { rules: [{ name: 'Drop bot notes', action: 'dismiss', reason: 'noise' }] },
   }));
   fs.writeFileSync(path.join(demoPackDir, 'README.md'), '# Demo');
-  const replayLog = createReplayLog();
+  const replayLog = createReplayLog({ now: clock.nowMs });
   const cfg: GlimmervoidConfig = { projects: [] };
   const store = testConfigStore(cfg);
   const sockets: Parameters<typeof sendStampedControlFrame>[0][] = [];

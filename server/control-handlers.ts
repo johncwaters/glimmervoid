@@ -216,7 +216,7 @@ const REPLY_LEDGER_MAX_ENTRIES = 512;
 
 function registerControlHandlers(onControlConnection: (handleConnection: ControlConnectionHandler) => void, deps: ControlHandlerDeps) {
   const { serverBuild = () => null, controlReplayLog = null } = deps;
-  const seqLog = controlReplayLog ?? createReplayLog();
+  const seqLog = controlReplayLog ?? createReplayLog({ now: clock.nowMs });
   const replyLedger = createReplyLedger({ monotonicNowMs: () => performance.now(), keepMs: REPLY_LEDGER_KEEP_MS, maxEntries: REPLY_LEDGER_MAX_ENTRIES });
   const context = createControlContext(deps, replyLedger.answeringSocketOf);
   const session = createSessionHandlers(context, deps);

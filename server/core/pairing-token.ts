@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { clock } from '../../shared/clock.ts';
 
 const DEFAULT_TOKEN_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_DEVICE_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
@@ -42,18 +41,18 @@ function hashSecret(value: unknown): string {
 }
 
 function mintPairingToken({
-  now = clock.nowMs(),
+  now,
   ttlMs = DEFAULT_TOKEN_TTL_MS,
   randomBytes = crypto.randomBytes,
-}: { now?: number; ttlMs?: number; randomBytes?: RandomBytes } = {}): PairingToken {
+}: { now: number; ttlMs?: number; randomBytes?: RandomBytes }): PairingToken {
   const token = Buffer.from(randomBytes(32)).toString('base64url');
   return { token, tokenHash: hashSecret(token), createdAt: now, expiresAt: now + ttlMs };
 }
 
 function decideRedemption({
   record,
-  now = clock.nowMs(),
-}: { record?: RedeemableRecord | null; now?: number }): AuthDecision {
+  now,
+}: { record?: RedeemableRecord | null; now: number }): AuthDecision {
   if (!record) return { ok: false, reason: 'unknown' };
   if (record.usedAt) return { ok: false, reason: 'used' };
   if (typeof record.expiresAt === 'number' && now > record.expiresAt) return { ok: false, reason: 'expired' };
@@ -68,15 +67,15 @@ function mintDeviceCredential({ randomBytes = crypto.randomBytes }: { randomByte
 
 function decideDeviceAuth({
   record,
-  now = clock.nowMs(),
+  now,
   maxAgeMs = DEFAULT_DEVICE_MAX_AGE_MS,
   secretMatches,
 }: {
   record?: DeviceRecord | null;
-  now?: number;
+  now: number;
   maxAgeMs?: number;
   secretMatches?: unknown;
-} = {}): AuthDecision {
+}): AuthDecision {
   if (!record) return { ok: false, reason: 'unknown' };
   if (record.revokedAt) return { ok: false, reason: 'revoked' };
   if (typeof record.createdAt === 'number' && maxAgeMs > 0 && now - record.createdAt > maxAgeMs) {

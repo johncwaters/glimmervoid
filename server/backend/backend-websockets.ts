@@ -150,7 +150,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
       logger.warn(`[control-ws] closed after ${clock.nowMs() - openedAtMs} ms: code ${code}, reason '${reason.toString()}', ${controlWss.clients.size} control clients left`);
     });
   }];
-  const controlReplayLog = createReplayLog();
+  const controlReplayLog = createReplayLog({ now: clock.nowMs });
   controlWss.on('connection', (socket, request) => {
     attachControlSeq(socket as ControlSocket, controlReplayLog);
     for (const handleConnection of controlConnectionHandlers) handleConnection(socket, request);
