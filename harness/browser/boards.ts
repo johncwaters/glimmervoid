@@ -151,49 +151,6 @@ async function clickElement(open: OpenBoard, elementId: string): Promise<void> {
   await open.page.mouse.click(center.x, center.y);
 }
 
-async function boardBoxCenterWhere(page: Page, panel: Locator, boardId: string, isMatch: (element: BoardElement) => boolean): Promise<{ found: BoardElement; center: { x: number; y: number } }> {
-  const open: OpenBoard = { page, panel, boardId };
-  const { found, laidOut } = await pollFor('a matching board box laid out as a rect', BOARD_TIMEOUT_MS, async () => {
-    const board = await boardOf(open);
-    const shownVersionText = await open.panel.locator('.wb-board-meta').first().getAttribute('data-board-version').catch(() => null);
-    if (shownVersionText === null || Number(shownVersionText) !== board.version) return null;
-    const matched = [...board.elements.values()].find(isMatch);
-    if (matched === undefined) return null;
-    const matchedLayout = layoutBoard(board).elements.find((element) => element.id === matched.id);
-    if (matchedLayout === undefined || matchedLayout.kind === 'wire') return null;
-    return { found: matched, laidOut: matchedLayout };
-  });
-  return { found, center: centerOf(screenRectOn(await cameraOf(open), laidOut)) };
-}
-
-export async function boardElementsOf(page: Page, panel: Locator, boardId: string): Promise<BoardElement[]> {
-  return [...(await boardOf({ page, panel, boardId })).elements.values()];
-}
-
-export async function boxBoardRectsOf(page: Page, panel: Locator, boardId: string): Promise<Map<string, ScreenRect>> {
-  const laidOutRects = layoutBoard(await boardOf({ page, panel, boardId })).elements.flatMap((element) => (element.kind === 'box' ? [[element.id, { x: element.x, y: element.y, width: element.width, height: element.height }] as const] : []));
-  return new Map(laidOutRects);
-}
-
-export async function boxScreenRectsOf(page: Page, panel: Locator, boardId: string): Promise<Map<string, ScreenRect>> {
-  const open: OpenBoard = { page, panel, boardId };
-  const camera = await cameraOf(open);
-  const laidOutRects = layoutBoard(await boardOf(open)).elements.flatMap((element) => (element.kind === 'box' ? [[element.id, screenRectOn(camera, element)] as const] : []));
-  return new Map(laidOutRects);
-}
-
-export async function clickBoardBoxWhere(page: Page, panel: Locator, boardId: string, isMatch: (element: BoardElement) => boolean): Promise<BoardElement> {
-  const { found, center } = await boardBoxCenterWhere(page, panel, boardId, isMatch);
-  await page.mouse.click(center.x, center.y);
-  return found;
-}
-
-export async function hoverBoardBoxWhere(page: Page, panel: Locator, boardId: string, isMatch: (element: BoardElement) => boolean): Promise<BoardElement> {
-  const { found, center } = await boardBoxCenterWhere(page, panel, boardId, isMatch);
-  await page.mouse.move(center.x, center.y);
-  return found;
-}
-
 async function cursorAt(open: OpenBoard, point: { x: number; y: number }): Promise<string> {
   await open.page.mouse.move(point.x, point.y);
   return open.panel.locator('.wb-viewport').evaluate((viewport) => (viewport instanceof HTMLElement ? viewport.style.cursor : ''));

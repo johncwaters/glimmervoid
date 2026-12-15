@@ -35,7 +35,6 @@ import {
   summarize,
 } from './report-core.ts';
 import type { BrowserRunReport, CaseRecord, SurvivorCheck } from './report-core.ts';
-import { FAKE_PR_STATE_ENV, fakePrStatePathIn } from './fake-pr.ts';
 import { COLD_START_PAGE_READY_MS, DEFAULT_DEADLINES, errorText, runCase } from './runner.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -247,7 +246,7 @@ function writeAgentShim(shimDirectory: string): void {
     fs.chmodSync(shimPath, 0o755);
   }
   const ghShimPath = path.join(shimDirectory, 'gh');
-  const ghBody = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_GH_PATH)} ${JSON.stringify(fakePrStatePathIn(shimDirectory))} "$@"\n`;
+  const ghBody = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_GH_PATH)} "$@"\n`;
   fs.writeFileSync(ghShimPath, ghBody, 'utf8');
   fs.chmodSync(ghShimPath, 0o755);
 }
@@ -449,7 +448,6 @@ async function main(): Promise<number> {
     ...Object.fromEntries(XDG_BASE_FOLDER_VARIABLES.map((name) => [name, process.env[name]])),
     GH_CONFIG_DIR: process.env.GH_CONFIG_DIR,
     ...Object.fromEntries(GITHUB_LOGIN_VARIABLES.map((name) => [name, process.env[name]])),
-    [FAKE_PR_STATE_ENV]: process.env[FAKE_PR_STATE_ENV],
     ...Object.fromEntries(agentCredentialEnvNames().map((name) => [name, process.env[name]])),
   };
   for (const name of agentCredentialEnvNames()) delete process.env[name];
@@ -558,7 +556,6 @@ async function main(): Promise<number> {
     if (!isInsideFolder(tempDirectory, os.homedir())) throw new Error(`the harness backend's home ${os.homedir()} is outside the run's temp folder ${tempDirectory}`);
     const shimDirectory = path.join(tempDirectory, 'shim');
     writeAgentShim(shimDirectory);
-    process.env[FAKE_PR_STATE_ENV] = fakePrStatePathIn(shimDirectory);
     const agentCommandNames = new Set([...BUILT_IN_AGENTS.filter(({ tier }) => tier !== 'shell').map(({ adapter }) => adapter.commandName), ...HOST_LOGIN_COMMAND_NAMES]);
     const makeFolderInRunTemp = (prefix: string): string => fs.mkdtempSync(path.join(tempDirectory, prefix));
     process.env.PATH = `${shimDirectory}${path.delimiter}${pathWithoutAgentCommands(previousEnvironment.PATH ?? '', agentCommandNames, makeFolderInRunTemp)}`;

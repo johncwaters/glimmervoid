@@ -11,12 +11,3 @@ export function stubGlobalForTest(context: TestContext, globalName: string, stub
     Reflect.deleteProperty(globalThis, globalName);
   });
 }
-
-export function stubLocalStorageForTest(context: TestContext): Map<string, string> {
-  const storedValues = new Map<string, string>();
-  stubGlobalForTest(context, 'localStorage', {
-    getItem: (key: string) => storedValues.get(key) ?? null,
-    setItem: (key: string, value: string) => storedValues.set(key, value),
-  });
-  return storedValues;
-}

@@ -1,15 +1,6 @@
-import fs from 'node:fs';
-import { FAKE_PR_NUMBER, FAKE_PR_REPO, fakePrNodeOf } from './fake-pr.ts';
-import type { FakePrState } from './fake-pr.ts';
-
-const [statePath = '', ...args] = process.argv.slice(2);
+const args = process.argv.slice(2);
 const VIEWER_LOGIN = 'me';
-const ALIASED_PR_RE = /(pr\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ pullRequest\(number: (\d+)\)/g;
-
-function readState(): FakePrState | null {
-  if (!fs.existsSync(statePath)) return null;
-  return JSON.parse(fs.readFileSync(statePath, 'utf8')) as FakePrState;
-}
+const ALIASED_PR_RE = /(pr\d+): repository\(owner: "[^"]+", name: "[^"]+"\) \{ pullRequest\(number: \d+\)/g;
 
 function queryOf(argv: readonly string[]): string {
   const field = argv.find((arg) => arg.startsWith('query='));
@@ -17,16 +8,9 @@ function queryOf(argv: readonly string[]): string {
 }
 
 function graphqlAnswerOf(query: string): Record<string, unknown> {
-  const state = readState();
   const answerFields: Record<string, unknown> = { rateLimit: { cost: 1 } };
-  for (const [, alias, owner, name, numberText] of query.matchAll(ALIASED_PR_RE)) {
-    const isFakePr = state !== null && `${owner}/${name}`.toLowerCase() === FAKE_PR_REPO.toLowerCase() && Number(numberText) === FAKE_PR_NUMBER;
-    answerFields[alias ?? ''] = { pullRequest: isFakePr ? fakePrNodeOf(state) : null };
-  }
-  if (query.includes('search(')) {
-    const nodes = state === null ? [] : [fakePrNodeOf(state)];
-    answerFields.search = { issueCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes };
-  }
+  for (const [, alias] of query.matchAll(ALIASED_PR_RE)) answerFields[alias ?? ''] = { pullRequest: null };
+  if (query.includes('search(')) answerFields.search = { issueCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
   if (query.includes('viewer')) answerFields.viewer = { login: VIEWER_LOGIN };
   return answerFields;
 }

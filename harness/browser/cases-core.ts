@@ -1039,8 +1039,6 @@ export function selectCases(options: CasesForOptions = {}): CaseSelection {
   return { cases: resolved, unmatchedOnly };
 }
 
-export const RESUMED_AFTER_QUESTION_TEXT = 'Going with the rollout you picked.';
-export const KEPT_WORKING_AFTER_QUESTION_TEXT = 'Posted the rollout question and kept working.';
 export const BOARD_ASK_QUESTION = 'Should refunds go through the card module too, or keep their own charge path so the two can change apart later?';
 export const LONG_CHECKOUT_REPLY = `I changed src/checkout/checkout.js so the order total adds tax before the charge reaches the card module. ${'The tax table is read once per order, rounded to cents, and logged beside the order id for support. '.repeat(5)}`;
 
