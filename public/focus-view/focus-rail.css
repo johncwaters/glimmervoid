@@ -57,6 +57,8 @@
 @media (hover: hover) {
   .roster-add-row:hover { color: var(--text-head); background: var(--bg-surface); }
 }
+.rail-gestures { flex: none; display: flex; flex-direction: column; margin-top: auto; }
+.app-body:not([data-rail-collapsed]) .rail-gestures + .rail-foot { margin-top: 0; }
 .rail-foot { display: flex; flex: none; align-items: center; gap: 4px; margin-top: auto; min-height: 40px; padding-right: 6px; border-top: 1px solid var(--border-dim); }
 .rail-foot > .roster-add-row { flex: 1; min-height: 40px; }
 .rail-tools { display: flex; flex: none; align-items: center; gap: 4px; }

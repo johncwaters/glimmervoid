@@ -39,6 +39,7 @@ interface FocusRailRowEvents {
 export interface RailParts {
   brand: HTMLElement;
   viewKeys: HTMLElement;
+  gestures: HTMLElement;
   tools: HTMLElement;
 }
 
@@ -132,6 +133,7 @@ export function FocusRail(props: FocusRailProps): JSX.Element {
           )}
         </For>
       </nav>
+      {props.parts.gestures}
       <div class="rail-foot">
         <AddSessionRow />
         {props.parts.tools}

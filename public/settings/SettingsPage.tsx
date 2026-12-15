@@ -8,6 +8,7 @@ import { MACHINE_HOME } from '#shared/settings/machine-sections.ts';
 import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-surfaces-core.ts';
 import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
+import { GESTURE_GUIDE } from '../gestures/gesture-bar-core.ts';
 import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
 import { CommitSigning } from '../secrets/CommitSigning.tsx';
 import { GithubConnect } from '../secrets/GithubConnect.tsx';
@@ -18,7 +19,7 @@ import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts'
 import { shortcutGroupsFor } from '../shortcuts-core.ts';
 import { renderPrStatusLegend, renderStatusLegend } from '../status-legend.ts';
 import { Disclosure } from '../ui/Disclosure.tsx';
-import { KeyChord } from '../ui/Keycap.tsx';
+import { KeyChord, Keycap } from '../ui/Keycap.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { Tag } from '../ui/Tag.tsx';
@@ -155,7 +156,30 @@ function SettingsShortcutGroups(): JSX.Element {
           </div>
         )}
       </For>
+      <GestureGuideGroups />
     </div>
+  );
+}
+
+function GestureGuideGroups(): JSX.Element {
+  return (
+    <For each={GESTURE_GUIDE}>
+      {(group) => (
+        <div class="shortcut-group">
+          <h2 class="settings-view-subsection-title">{group.title}</h2>
+          <dl class="shortcut-rows">
+            <For each={group.rows}>
+              {(row) => (
+                <>
+                  <dt class="shortcut-label">{row.action}</dt>
+                  <dd class="shortcut-keys"><Keycap text={row.pose} /></dd>
+                </>
+              )}
+            </For>
+          </dl>
+        </div>
+      )}
+    </For>
   );
 }
 

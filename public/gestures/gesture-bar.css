@@ -12,12 +12,8 @@
 .gesture-bar {
   display: grid;
   gap: 8px;
-  max-width: min(960px, 100%);
-  padding: 10px 14px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-dim);
   color: var(--text);
   font-size: var(--type-body);
   animation: gesture-bar-appear 120ms ease-out 120ms backwards;
@@ -58,8 +54,6 @@
   font-weight: 700;
 }
 
-.gesture-bar-download { pointer-events: auto; }
-
 .gesture-bar-hint {
   display: inline-flex;
   align-items: center;
@@ -85,21 +79,11 @@
   overflow-wrap: anywhere;
 }
 
-.camera-view-host {
-  position: fixed;
-  inset: auto 16px 96px auto;
-  z-index: 119;
-}
-
 .camera-view {
   display: grid;
   gap: 8px;
-  width: 320px;
   padding: 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
+  border-top: 1px solid var(--border-dim);
   color: var(--text);
   font-size: var(--type-body);
 }
@@ -153,7 +137,7 @@
 
 .camera-view-fingers {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(8ch, 1fr));
   gap: 8px;
   margin: 0;
 }
@@ -162,4 +146,19 @@
   margin: 0;
   color: var(--text-head);
   line-height: 1.5;
+}
+
+.app-body[data-rail-collapsed] .rail-gestures {
+  position: fixed;
+  bottom: 16px;
+  left: 60px;
+  z-index: 120;
+  gap: 8px;
+  width: 320px;
+}
+.app-body[data-rail-collapsed] :is(.gesture-bar, .camera-view) {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
 }

@@ -127,6 +127,7 @@ function railPartsInPage(): RailParts {
   return {
     brand: queryTag(document, '#rail-brand', 'div'),
     viewKeys: queryTag(document, '#view-keys-host', 'div'),
+    gestures: queryTag(document, '#rail-gestures', 'div'),
     tools: queryTag(document, '#rail-tools', 'div'),
   };
 }

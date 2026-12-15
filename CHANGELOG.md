@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Camera gestures no longer cover your session.** The camera view and the gesture bar now sit at the bottom of the session rail instead of floating over the terminal (with the rail collapsed they still float beside it). The bar shows only the sign you are holding and what it does, and Help lists every gesture.
 - **Smoother session switching and status updates.** Focus switching now avoids a duplicate terminal refresh and rail repaint, updates only the outgoing and incoming session rows, and skips whiteboard feed serialization when no board is open.
 - **Faster startup with many open sessions.** Hidden session cards no longer initialize xterm.js or open terminal data sockets until you switch to them, avoiding a long main-thread stall on reconnect.
 - **Faster dashboard cold loads.** The initial bundle no longer loads the pull-request panel or whiteboard layout engine before you open those views, and Vite groups shared startup code into fewer chunks (down from 69 to 5 initial scripts, saving ~73 KB compressed on first load).

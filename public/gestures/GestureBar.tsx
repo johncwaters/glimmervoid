@@ -2,6 +2,7 @@ import { For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Button } from '../ui/Button.tsx';
 import { Keycap } from '../ui/Keycap.tsx';
+import { queryTag } from '../dom-helpers.ts';
 import { mountIsland } from '../ui/island.ts';
 import type { GestureBarView } from './gesture-bar-core.ts';
 
@@ -37,7 +38,7 @@ function GestureBar(props: { view: GestureBarView | null; onDownload: () => void
 
 export function mountGestureBar(readView: () => GestureBarView | null, onDownload: () => void): void {
   const host = document.createElement('div');
-  host.className = 'gesture-bar-host';
-  document.body.append(host);
+  host.className = 'gesture-bar-dock';
+  queryTag(document, '#rail-gestures', 'div').append(host);
   mountIsland(host, () => <GestureBar view={readView()} onDownload={onDownload} />);
 }

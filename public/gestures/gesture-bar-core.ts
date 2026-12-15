@@ -40,6 +40,10 @@ interface GestureBarFacts {
 
 type HintRow = readonly [pose: Pose | null, poseName: string, action: string];
 
+const START_HINTS: readonly HintRow[] = [
+  ['palm', 'Open palm', 'Hand on'],
+];
+
 const MOVE_HINTS: readonly HintRow[] = [
   ['point-right', 'Point right', 'Next needing you'],
   ['pinch', 'Pinch', 'Move through sessions'],
@@ -50,6 +54,13 @@ const ANSWER_HINTS: readonly HintRow[] = [
   ['thumb-down', 'Thumb down', 'Deny'],
 ];
 
+const WHEEL_GUIDE_ROWS: readonly HintRow[] = [
+  ['pinch', 'Pinch', 'Open the answers'],
+  [null, 'Lean', 'Aim at one'],
+  ['pinch', 'Pinch', 'Take it'],
+  [null, 'Let go', 'Answer'],
+];
+
 const GRABBING_HINTS: readonly HintRow[] = [
   [null, 'Move up or down', 'Choose a session'],
   ['palm', 'Let go', 'Open it'],
@@ -58,6 +69,23 @@ const GRABBING_HINTS: readonly HintRow[] = [
 
 const DICTATION_HINTS: readonly HintRow[] = [
   ['phone', 'Phone hand', 'Send'],
+];
+
+interface GestureGuideGroup {
+  title: string;
+  rows: readonly { pose: string; action: string }[];
+}
+
+function guideGroup(title: string, rows: readonly HintRow[]): GestureGuideGroup {
+  return { title, rows: rows.map(([, pose, action]) => ({ pose, action })) };
+}
+
+export const GESTURE_GUIDE: readonly GestureGuideGroup[] = [
+  guideGroup('Gestures', [...START_HINTS, ...MOVE_HINTS]),
+  guideGroup('When a session asks', ANSWER_HINTS),
+  guideGroup('When a session asks a question', WHEEL_GUIDE_ROWS),
+  guideGroup('Holding a session', GRABBING_HINTS),
+  guideGroup('Dictating', DICTATION_HINTS),
 ];
 
 const CAMERA_TROUBLE_TEXT: Readonly<Record<CameraTrouble, string>> = {
@@ -103,8 +131,9 @@ function askedOf({ gesture: { phase, waitingPrompt }, isBlocked, isDelivering }:
 }
 
 function engagedHintsOf(facts: GestureBarFacts): readonly GestureHint[] {
+  const heldMoveRows = MOVE_HINTS.filter(([pose]) => pose !== null && pose === facts.gesture.heldPose);
   const firstRows = askedOf(facts) === null ? [] : ANSWER_HINTS;
-  return hintsFrom([...firstRows, ...MOVE_HINTS], facts);
+  return hintsFrom([...firstRows, ...heldMoveRows], facts);
 }
 
 function engagedStatusOf(facts: GestureBarFacts): string {

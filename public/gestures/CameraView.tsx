@@ -2,6 +2,7 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isCameraViewEnabled, onCameraViewEnabledChange } from '../ui-prefs.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
+import { queryTag } from '../dom-helpers.ts';
 import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { cameraViewOf, FINGER_NAMES, LOG_HEADER, logLineOf } from './camera-view-core.ts';
@@ -86,7 +87,7 @@ export function noteReading(gesture: GestureState, reading: HandReading, isBlock
 export function mountCameraView(): void {
   onCameraViewEnabledChange(() => isOpen.update(isCameraViewEnabled()));
   const host = document.createElement('div');
-  host.className = 'camera-view-host';
-  document.body.append(host);
+  host.className = 'camera-view-dock';
+  queryTag(document, '#rail-gestures', 'div').prepend(host);
   mountIsland(host, () => <CameraView />);
 }
