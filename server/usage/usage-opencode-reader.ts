@@ -42,13 +42,12 @@ async function statOptionalFile(targetPath: string, fsPromises: StatFs): Promise
 }
 
 async function readOpenCodeDbPage(
-  { dbPath, cursor, force, fsPromises, pageSize = DEFAULT_PAGE_SIZE, maxPages = DEFAULT_MAX_PAGES_PER_PASS, yieldNowFn, laneLog }: {
+  { dbPath, cursor, force, fsPromises, pageSize = DEFAULT_PAGE_SIZE, yieldNowFn, laneLog }: {
     dbPath: string;
     cursor: OpenCodeDbCursor | null;
     force: boolean;
     fsPromises: StatFs;
     pageSize?: number;
-    maxPages?: number;
     yieldNowFn: () => Promise<void>;
     laneLog: LaneLog;
   },
@@ -104,7 +103,7 @@ async function readOpenCodeDbPage(
     const statement = database.prepare(
       "SELECT id, session_id, time_created, time_updated, data FROM message WHERE typeof(time_updated) IN ('integer', 'real') AND (time_updated > ? OR (time_updated = ? AND id > ?)) ORDER BY time_updated ASC, id ASC LIMIT ?",
     );
-    for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    for (let pageIndex = 0; pageIndex < DEFAULT_MAX_PAGES_PER_PASS; pageIndex += 1) {
       const rows = statement.all(watermarkUpdatedMs, watermarkUpdatedMs, watermarkId, pageSize);
       for (const rawRow of rows) {
         const row: OpenCodeMessageRow = {
@@ -124,7 +123,7 @@ async function readOpenCodeDbPage(
         break;
       }
       hasMore = true;
-      if (pageIndex + 1 < maxPages) await yieldNowFn();
+      if (pageIndex + 1 < DEFAULT_MAX_PAGES_PER_PASS) await yieldNowFn();
     }
   } catch (error) {
     laneLog.warn('opencode db read failed', { path: dbPath, error: errorMessage(error) });

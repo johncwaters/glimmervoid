@@ -28,7 +28,7 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['public/whiteboard/boards-view.ts', 4],
   ['server/agent-api/child-channels.ts', 1],
   ['server/branch-gc-poller.ts', 3],
-  ['server/core/transcript-tail-core.ts', 3],
+  ['server/core/transcript-tail-core.ts', 2],
   ['server/git/core/git-invocation-core.ts', 8],
   ['server/git/git-exec.ts', 3],
   ['server/git/git-workspace.ts', 3],

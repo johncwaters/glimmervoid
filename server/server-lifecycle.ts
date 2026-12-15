@@ -32,14 +32,11 @@ interface LifecycleOptions {
   onRestart?: (() => void) | null;
   spawn: RespawnFn;
   exit?: (code?: number) => unknown;
-  getArgv?: () => string[];
   cwd?: () => string;
   env?: NodeJS.ProcessEnv;
   log?: (message: string) => void;
   capMs?: number;
-  closeTimeoutMs?: number;
   beforeHandOff?: () => Promise<void>;
-  beforeHandOffCapMs?: number;
 }
 
 interface Lifecycle {
@@ -80,6 +77,7 @@ function closeExtraServers(extraServers: ClosableServer[]): void {
 }
 
 const BEFORE_HAND_OFF_CAP_MS = 300_000;
+const CLOSE_TIMEOUT_MS = 2000;
 
 function createLifecycle({
   shutdown,
@@ -88,20 +86,17 @@ function createLifecycle({
   onRestart = null,
   spawn,
   exit = process.exit,
-  getArgv = () => process.argv,
   cwd = () => process.cwd(),
   env = process.env,
   log = console.log,
   capMs = 3000,
-  closeTimeoutMs = 2000,
   beforeHandOff,
-  beforeHandOffCapMs = BEFORE_HAND_OFF_CAP_MS,
 }: LifecycleOptions): Lifecycle {
   let requested = false;
   let handOffPrepared = false;
 
   function fallbackTimer(fn: () => void, keepProcessAlive = false): NodeJS.Timeout {
-    const timeout = setTimeout(fn, closeTimeoutMs);
+    const timeout = setTimeout(fn, CLOSE_TIMEOUT_MS);
     if (!keepProcessAlive) unrefTimer(timeout);
     return timeout;
   }
@@ -117,9 +112,9 @@ function createLifecycle({
   async function prepareHandOffOnce(): Promise<void> {
     if (!beforeHandOff || handOffPrepared) return;
     handOffPrepared = true;
-    const outcome = await awaitBounded([reportBeforeHandOffFailure(beforeHandOff)], { capMs: beforeHandOffCapMs });
+    const outcome = await awaitBounded([reportBeforeHandOffFailure(beforeHandOff)], { capMs: BEFORE_HAND_OFF_CAP_MS });
     if (!outcome.timedOut) return;
-    log(`[lifecycle] before handoff exceeded ${beforeHandOffCapMs}ms - handing off anyway`);
+    log(`[lifecycle] before handoff exceeded ${BEFORE_HAND_OFF_CAP_MS}ms - handing off anyway`);
   }
 
   async function requestShutdown(): Promise<void> {
@@ -175,7 +170,7 @@ function createLifecycle({
     }
 
     async function spawnReplacement(): Promise<RespawnedProcess | null> {
-      const [launcher, ...relaunchArguments] = selfRelaunch(getArgv());
+      const [launcher, ...relaunchArguments] = selfRelaunch(process.argv);
       const replacement = spawn(launcher, relaunchArguments, {
         cwd: cwd(),
         stdio: 'ignore',

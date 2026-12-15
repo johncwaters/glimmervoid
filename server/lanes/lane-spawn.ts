@@ -43,7 +43,6 @@ type LaneSpawn = (options: {
   model?: string | null;
   effort?: string | null;
   signal?: AbortSignal | null;
-  onOutput?: (chunk: string) => void;
 }) => Promise<void>;
 
 interface LaneSpawnOptions {
@@ -121,7 +120,7 @@ function createLaneSpawn({
   createSession = (options) => new Session(options), settingsPermissions, spawnEnv = null,
   prepareMcp = prepareLaneMcp, getLaneAccessConfig = () => CLOSED_LANE_ACCESS_CONFIG, accountHomeFor = null,
 }: LaneSpawnOptions): LaneSpawn {
-  return async function spawnLaneSession({ id, name, prompt, cwd, repository = null, agent = DEFAULT_AGENT_ID, extraArgs = [], model = null, effort = null, signal = null, onOutput }) {
+  return async function spawnLaneSession({ id, name, prompt, cwd, repository = null, agent = DEFAULT_AGENT_ID, extraArgs = [], model = null, effort = null, signal = null }) {
     const isCodex = agent === CODEX_AGENT_ID;
     const isKimi = agent === KIMI_AGENT_ID;
     const isClaude = !isCodex && !isKimi;
@@ -176,7 +175,6 @@ function createLaneSpawn({
       };
       try {
         const laneSession = createSession(options);
-        if (onOutput) laneSession.on('data', onOutput);
         registerEphemeralSession({
           map: sessions, id, sess: laneSession, closeSessionDataClients, logPrefix: laneName, name, recordLane,
         });

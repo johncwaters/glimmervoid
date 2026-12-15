@@ -72,7 +72,6 @@ type WorktreeArgs = {
   branchSha?: string;
   prefixes?: string[];
   worktreeRoot?: string | null;
-  knownProjects?: unknown;
 };
 
 type MergeOutcome = {

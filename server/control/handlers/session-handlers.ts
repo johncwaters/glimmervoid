@@ -91,12 +91,12 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
     ws: ControlSocket,
     msg: MutatingControlMessage,
     outcome: { ok: boolean; error?: string | null; id?: string },
-    legacyError?: { id?: string; alwaysSendError?: boolean },
+    legacyError?: { id?: string },
   ): void {
     const error = outcome.error ?? null;
     replyApplied(ws, msg, 'session-action-result', { ...(outcome.id ? { id: outcome.id } : {}), ok: outcome.ok, error });
     if (outcome.ok || !error) return;
-    if (legacyError?.alwaysSendError || typeof msg.requestId !== 'string' || msg.requestId.length === 0) {
+    if (typeof msg.requestId !== 'string' || msg.requestId.length === 0) {
       sendError(ws, error, legacyError?.id ? { id: legacyError.id } : {});
     }
   }

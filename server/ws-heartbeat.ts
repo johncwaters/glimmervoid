@@ -22,7 +22,6 @@ interface HeartbeatOptions {
   now?: () => number;
   setIntervalFn?: SetIntervalFn;
   clearIntervalFn?: ClearIntervalFn;
-  onTerminate?: (socket: HeartbeatSocket) => void;
   warn?: (message: string) => void;
 }
 
@@ -40,7 +39,6 @@ function createHeartbeat({
   now = clock.nowMs,
   setIntervalFn = DEFAULT_TIMER_FNS.setIntervalFn,
   clearIntervalFn = DEFAULT_TIMER_FNS.clearIntervalFn,
-  onTerminate = () => {},
   warn = console.warn,
 }: HeartbeatOptions = {}): Heartbeat {
   let timer: NodeJS.Timeout | null = null;
@@ -61,7 +59,6 @@ function createHeartbeat({
       );
       for (const ws of terminate) {
         try { ws.terminate(); } catch {  }
-        onTerminate(ws);
       }
       for (const ws of ping) {
         try {

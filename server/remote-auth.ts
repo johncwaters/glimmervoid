@@ -33,7 +33,6 @@ interface RemoteAuthOptions {
   pairingsStore: PairingsStore;
   seenStore?: SeenStore | null;
   now?: () => number;
-  deviceMaxAgeMs?: number;
   onPairingsChanged?: () => void;
   log?: (message: string) => void;
 }
@@ -84,7 +83,6 @@ function createRemoteAuth({
   pairingsStore,
   seenStore = null,
   now = clock.nowMs,
-  deviceMaxAgeMs = DEFAULT_DEVICE_MAX_AGE_MS,
   onPairingsChanged = () => {},
   log = console.log,
 }: RemoteAuthOptions): RemoteAuth {
@@ -106,14 +104,14 @@ function createRemoteAuth({
     const device = pairingsStore.findDevice(parsed.id);
     if (!device) return { ok: false, reason: 'no-device', device: null };
     const secretMatches = hashesMatch(hashSecret(parsed.secret), device.secretHash);
-    const verdict = decideDeviceAuth({ record: device, now: now(), maxAgeMs: deviceMaxAgeMs, secretMatches });
+    const verdict = decideDeviceAuth({ record: device, now: now(), maxAgeMs: DEFAULT_DEVICE_MAX_AGE_MS, secretMatches });
     if (!verdict.ok) return { ok: false, reason: verdict.reason, device: null };
     if (seenStore && !isStopped) seenStore.touch(device.id);
     return { ok: true, reason: null, device };
   }
 
   function isDeviceTrusted(deviceId: string): boolean {
-    return decideDeviceAuth({ record: pairingsStore.findDevice(deviceId), now: now(), maxAgeMs: deviceMaxAgeMs, secretMatches: true }).ok;
+    return decideDeviceAuth({ record: pairingsStore.findDevice(deviceId), now: now(), maxAgeMs: DEFAULT_DEVICE_MAX_AGE_MS, secretMatches: true }).ok;
   }
 
   function devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null {

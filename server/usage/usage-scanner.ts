@@ -201,7 +201,6 @@ interface UsageScannerOptions {
   budget?: { dailyUsd?: unknown; monthlyUsd?: unknown } | null;
   laneMap?: (() => Map<string, string>) | null;
   logger?: Pick<Console, 'warn'>;
-  byteBudget?: number;
   chunkSize?: number;
   yieldNowFn?: () => Promise<void>;
 }
@@ -553,7 +552,6 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     budget: budgetDep = null,
     laneMap = null,
     logger = noopLogger,
-    byteBudget = DEFAULT_BYTE_BUDGET,
     chunkSize = DEFAULT_CHUNK_SIZE,
     yieldNowFn = yieldNow,
   } = deps;
@@ -1305,7 +1303,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     }
 
     for (const file of files) {
-      const remainingBudget = byteBudget - bytesReadThisPass;
+      const remainingBudget = DEFAULT_BYTE_BUDGET - bytesReadThisPass;
       if (remainingBudget <= 0) {
         partial = true;
         break;
@@ -1456,4 +1454,4 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
 type UsageScannerApi = Omit<ReturnType<typeof createUsageScanner>, '_entriesForTest'>;
 
 export { createUsageScanner };
-export type { UsageScannerApi, UsageScannerOptions };
+export type { UsageScannerApi };

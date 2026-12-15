@@ -22,7 +22,6 @@ interface SshSignerOptions {
   env?: NodeJS.ProcessEnv;
   agentSearchRoots?: readonly string[];
   wellKnownAgentSockets?: readonly string[];
-  ownerUid?: number | null;
   agentWaitMs?: number;
   agentRescanIntervalMs?: number;
   hostSigningKeys?: Pick<HostSigningKeyStore, 'signIfHeld'> | null;
@@ -56,7 +55,8 @@ async function forwardedSocketsIn(searchRoot: string, ownerUid: number | null): 
   return candidates.filter((candidate) => candidate !== null);
 }
 
-function createSshSigner({ env = process.env, agentSearchRoots = defaultAgentSearchRoots(), wellKnownAgentSockets = wellKnownAgentSocketPaths({ homeDir: os.homedir(), platform: process.platform }), ownerUid = process.getuid?.() ?? null, agentWaitMs = FORWARDED_AGENT_RECONNECT_WAIT_MS, agentRescanIntervalMs = AGENT_RESCAN_INTERVAL_MS, hostSigningKeys = null }: SshSignerOptions = {}): SshSigner {
+function createSshSigner({ env = process.env, agentSearchRoots = defaultAgentSearchRoots(), wellKnownAgentSockets = wellKnownAgentSocketPaths({ homeDir: os.homedir(), platform: process.platform }), agentWaitMs = FORWARDED_AGENT_RECONNECT_WAIT_MS, agentRescanIntervalMs = AGENT_RESCAN_INTERVAL_MS, hostSigningKeys = null }: SshSignerOptions = {}): SshSigner {
+  const ownerUid = process.getuid?.() ?? null;
   async function agentHolds(socketPath: string, publicKey: SshPublicKey): Promise<boolean> {
     const listing = await execFileAsync('ssh-add', ['-L'], { env: { ...env, SSH_AUTH_SOCK: socketPath }, timeout: AGENT_LISTING_TIMEOUT_MS, encoding: 'utf8' })
       .then(({ stdout }) => stdout, () => '');

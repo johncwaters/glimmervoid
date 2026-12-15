@@ -244,7 +244,6 @@ interface RepoResolution {
   sourcePaths: Set<string>;
   filesByDirectory: Map<string, string[]>;
   importsMap: Record<string, string>;
-  tsconfigTargets: (fromPath: string, specifier: string) => string[];
   packages: ManifestPackageIndex;
   packageFilesByKey: Map<string, string[]>;
   packageKeyBySpecifier: Map<string, string | null>;
@@ -389,7 +388,7 @@ function resolveSpecifier(fromPath: string, specifier: string, repo: RepoResolut
   const aliasTargets = specifier.startsWith('#')
     ? matchPathPatterns(specifier, Object.fromEntries(Object.entries(repo.importsMap).map(([alias, target]) => [alias, [target]])))
     : [];
-  const targets = isRelative ? [path.posix.join(path.posix.dirname(fromPath), specifier)] : specifier.startsWith('#') ? aliasTargets : repo.tsconfigTargets(fromPath, specifier);
+  const targets = isRelative ? [path.posix.join(path.posix.dirname(fromPath), specifier)] : specifier.startsWith('#') ? aliasTargets : [];
   for (const target of targets) {
     const candidatePath = path.posix.normalize(target.replace(/^\.\//, ''));
     if (candidatePath.startsWith('../') || candidatePath === '..' || path.posix.isAbsolute(candidatePath)) continue;
@@ -402,21 +401,17 @@ function resolveSpecifier(fromPath: string, specifier: string, repo: RepoResolut
 export function buildImportGraph({
   specifiersByPath,
   importsMap,
-  tsconfigTargets = () => [],
   manifestTextByPath = new Map(),
   declaredNamesByPath = new Map(),
-  unscannedSourcePaths = [],
 }: {
   specifiersByPath: Map<string, string[]>;
   importsMap: Record<string, string>;
-  tsconfigTargets?: (fromPath: string, specifier: string) => string[];
   manifestTextByPath?: ReadonlyMap<string, string>;
   declaredNamesByPath?: ReadonlyMap<string, readonly string[]>;
-  unscannedSourcePaths?: readonly string[];
 }): ImportGraph {
   const knownPaths = new Set(specifiersByPath.keys());
-  const sourcePaths = new Set([...knownPaths, ...unscannedSourcePaths]);
-  const repo: RepoResolution = { knownPaths, sourcePaths, filesByDirectory: filesByDirectoryOf(knownPaths), importsMap, tsconfigTargets, packages: manifestPackageIndexOf(manifestTextByPath), packageFilesByKey: new Map(), packageKeyBySpecifier: new Map(), targetFilesByLanguage: new Map(), declaredNamespaceByFamily: declaredNamespacesOf(declaredNamesByPath, knownPaths), pathsByBasename: pathsByBasenameOf(sourcePaths), suffixMatchBySuffix: new Map() };
+  const sourcePaths = new Set(knownPaths);
+  const repo: RepoResolution = { knownPaths, sourcePaths, filesByDirectory: filesByDirectoryOf(knownPaths), importsMap, packages: manifestPackageIndexOf(manifestTextByPath), packageFilesByKey: new Map(), packageKeyBySpecifier: new Map(), targetFilesByLanguage: new Map(), declaredNamespaceByFamily: declaredNamespacesOf(declaredNamesByPath, knownPaths), pathsByBasename: pathsByBasenameOf(sourcePaths), suffixMatchBySuffix: new Map() };
   const dependentsByPath = new Map(
     [...knownPaths].map((knownPath): [string, Set<string>] => [knownPath, new Set()]),
   );

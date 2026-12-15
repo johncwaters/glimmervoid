@@ -72,54 +72,6 @@ function sessionTraceFilePath(traceDirectory: string, glimmervoidSessionId: stri
   return path.join(traceDirectory, `${glimmervoidSessionId}${TRACE_SUFFIX}`);
 }
 
-function hasNoticeLine(content: string, vendorSessionId: string, text: string): boolean {
-  for (const line of content.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = TraceRecordSchema.safeParse(JSON.parse(line));
-      if (parsed.success && parsed.data.kind === 'notice' && parsed.data.vendorSessionId === vendorSessionId && parsed.data.text === text) {
-        return true;
-      }
-    } catch {
-      continue;
-    }
-  }
-  return false;
-}
-
-function appendTraceNoticeSync({
-  traceDirectory,
-  sessionId,
-  vendorSessionId,
-  text,
-  ts,
-}: {
-  traceDirectory: string;
-  sessionId: string;
-  vendorSessionId: string;
-  text: string;
-  ts: number;
-}): boolean {
-  const filePath = sessionTraceFilePath(traceDirectory, sessionId);
-  if (!filePath) return false;
-  const candidate = clippedToTraceLimits({
-    ts,
-    uuid: null,
-    parentUuid: null,
-    vendorSessionId,
-    kind: 'notice',
-    text,
-  });
-  const parsed = TraceRecordSchema.safeParse(candidate);
-  if (!parsed.success || parsed.data.kind !== 'notice') return false;
-  const content = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
-  if (hasNoticeLine(content, parsed.data.vendorSessionId, parsed.data.text)) return true;
-  const lineBreak = content === '' || content.endsWith('\n') ? '' : '\n';
-  fs.mkdirSync(traceDirectory, { recursive: true, mode: 0o700 });
-  fs.appendFileSync(filePath, `${lineBreak}${JSON.stringify(parsed.data)}\n`, { mode: 0o600 });
-  return true;
-}
-
 function createTraceRecordStore(context: TraceWiringContext) {
   const { traceDirectory, emitter, laneLog, nowFn, bindingByGlimmervoidSessionId, agentIdBySessionId, pendingRecordsBySessionId } = context;
   let hasEnsuredDirectory = false;
@@ -227,5 +179,5 @@ function createTraceRecordStore(context: TraceWiringContext) {
 
 type TraceRecordStore = ReturnType<typeof createTraceRecordStore>;
 
-export { appendTraceNoticeSync, createTraceRecordStore };
+export { createTraceRecordStore };
 export type { TracePage, TracePageRequest, TraceRecordStore };

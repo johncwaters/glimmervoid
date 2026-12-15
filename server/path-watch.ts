@@ -26,7 +26,6 @@ interface FolderEntryWatchOptions {
 
 interface TreeWatchOptions extends WatchOptions {
   isIgnored?: (relativePath: string) => boolean | Promise<boolean>;
-  maxFolders?: number;
 }
 
 interface TreeWalk {
@@ -368,7 +367,7 @@ function watchTreeNatively(walk: TreeWalk): StopWatching {
   };
 }
 
-function watchTree(root: string, onChange: () => void, { debounceMs = DEFAULT_DEBOUNCE_MS, onUnwatchable = ignoreUnwatchable, isIgnored = () => false, maxFolders = DEFAULT_MAX_TREE_FOLDERS }: TreeWatchOptions = {}): StopWatching {
+function watchTree(root: string, onChange: () => void, { debounceMs = DEFAULT_DEBOUNCE_MS, onUnwatchable = ignoreUnwatchable, isIgnored = () => false }: TreeWatchOptions = {}): StopWatching {
   const resolvedRoot = path.resolve(root);
   const watchStopping = new AbortController();
   let stopTreeWatch: StopWatching | null = null;
@@ -393,7 +392,7 @@ function watchTree(root: string, onChange: () => void, { debounceMs = DEFAULT_DE
     if (rootIdentity === null) return;
     watchedRootIdentity = rootIdentity;
     const treeStopping = new AbortController();
-    const walk: TreeWalk = { root: watchedRoot, notify: () => changeTimer.schedule(), isIgnoredFolder, maxFolders, onUnwatchable, watchedRealFolders: new Set(), stopped: treeStopping.signal };
+    const walk: TreeWalk = { root: watchedRoot, notify: () => changeTimer.schedule(), isIgnoredFolder, maxFolders: DEFAULT_MAX_TREE_FOLDERS, onUnwatchable, watchedRealFolders: new Set(), stopped: treeStopping.signal };
     const stopWalk = HAS_NATIVE_RECURSIVE_WATCH ? watchTreeNatively(walk) : watchTreeByFolder(walk);
     stopTreeWatch = () => {
       treeStopping.abort();

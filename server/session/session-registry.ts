@@ -60,8 +60,6 @@ interface ReconcileWorktreesOptions {
   sessions: Map<string, Session>;
   gitWorkspaceSync: RegistryGitWorkspace;
   integrationBranch: string | null;
-  onAdopt?: (session: Session, worktree: SessionWorktree) => void;
-  worktreeDirExists?: (path: string) => boolean;
   log?: (message: string) => void;
   warn?: (message: string) => void;
 }
@@ -141,8 +139,6 @@ function reconcileSessionWorktrees({
   sessions,
   gitWorkspaceSync,
   integrationBranch,
-  onAdopt,
-  worktreeDirExists = fs.existsSync,
   log = console.log,
   warn = console.warn,
 }: ReconcileWorktreesOptions): void {
@@ -156,14 +152,13 @@ function reconcileSessionWorktrees({
       configuredIntegrationBranch: integrationBranch,
     })) {
       const session = sessions.get(worktree.id);
-      if (session && isSameDirectoryPath(session.path, project.path) && worktreeDirExists(worktree.cwd)) {
+      if (session && isSameDirectoryPath(session.path, project.path) && fs.existsSync(worktree.cwd)) {
         session.adoptWorktree({
           worktreeDir: worktree.cwd,
           branch: worktree.branch,
           base: worktree.integrationBranch || integrationBranch,
           hasUnmergedWork: worktree.hasWork,
         });
-        if (onAdopt) onAdopt(session, worktree);
         log(`[worktree] re-adopted ${worktree.hasWork ? 'pending-review' : 'clean'} worktree for ${session.name} (${worktree.branch})`);
         continue;
       }

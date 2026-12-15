@@ -20,7 +20,6 @@ import type { PlanLimitsVendor, RateLimitWindows, StatuslineSnapshot } from './c
 import { CODEX_PLAN_LIMIT_ID, mergeCodexRateLimitBuckets } from './core/usage-codex-core.ts';
 import type { CodexRateLimitSnapshot } from './core/usage-codex-core.ts';
 import { createKimiPlanLimitsReader } from './usage-kimi-limits.ts';
-import type { KimiPlanLimitsSnapshot } from './core/usage-kimi-limits-core.ts';
 import { createJsonStateStore } from '../json-file.ts';
 import { createLaneLog } from '../lanes/lane-log.ts';
 import { loadPricing } from './usage-pricing.ts';
@@ -30,7 +29,7 @@ import type { UnsentServerMessageOf } from '../../shared/contracts/index.ts';
 import type { PricingResult } from './usage-pricing.ts';
 import type { Telemetry } from '../telemetry.ts';
 import { createUsageScanner } from './usage-scanner.ts';
-import type { UsageScannerApi, UsageScannerOptions } from './usage-scanner.ts';
+import type { UsageScannerApi } from './usage-scanner.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { DEFAULT_TIMER_FNS, unrefTimer } from '../../shared/timer-deps.ts';
@@ -125,12 +124,7 @@ interface UsageWiringOptions {
   laneMap?: (() => Map<string, string>) | null;
   telemetry?: Pick<Telemetry, 'captureAiGenerations'> | null;
   fsPromises?: typeof nodeFsPromises;
-  createScanner?: (deps?: UsageScannerOptions) => UsageScannerApi;
-  loadPricingFn?: typeof loadPricing;
-  readKimiPlanLimits?: () => Promise<KimiPlanLimitsSnapshot | null>;
-  scannerDeps?: Record<string, unknown>;
   nowFn?: () => number;
-  partialContinueMs?: number;
   setIntervalFn?: SetIntervalFn;
   clearIntervalFn?: ClearIntervalFn;
   setTimeoutFn?: SetTimeoutFn;
@@ -201,12 +195,7 @@ function createUsageWiring({
   laneMap = null,
   telemetry = null,
   fsPromises = nodeFsPromises,
-  createScanner = createUsageScanner,
-  loadPricingFn = loadPricing,
-  readKimiPlanLimits,
-  scannerDeps = {},
   nowFn = clock.nowMs,
-  partialContinueMs = PARTIAL_CONTINUE_MS,
   setIntervalFn = DEFAULT_TIMER_FNS.setIntervalFn,
   clearIntervalFn = DEFAULT_TIMER_FNS.clearIntervalFn,
   setTimeoutFn = DEFAULT_TIMER_FNS.setTimeoutFn,
@@ -215,7 +204,7 @@ function createUsageWiring({
   debug = false,
 }: UsageWiringOptions) {
   const laneLog = createLaneLog({ prefix: '[usage]', logger, debugFlag: debug });
-  const readKimiLimits = readKimiPlanLimits ?? createKimiPlanLimitsReader({ logger }).readPlanLimits;
+  const readKimiLimits = createKimiPlanLimitsReader({ logger }).readPlanLimits;
   let cfg = resolveUsageConfig(config.usage);
   let budgetHold: { kind: 'unread' } | { kind: 'read'; holdReason: string | null } = { kind: 'unread' };
   let lastPassOutcome: PassOutcome | null = null;
@@ -267,7 +256,7 @@ function createUsageWiring({
 
   async function loadPricingSafely(): Promise<PricingResult> {
     try {
-      return await loadPricingFn({ fetchEnabled: true, logger });
+      return await loadPricing({ fetchEnabled: true, logger });
     } catch (error) {
       laneLog.warn('pricing load failed', { error: errorMessage(error) });
       return { table: new Map(), source: 'unavailable', fetchedAt: null };
@@ -303,7 +292,7 @@ function createUsageWiring({
       pricing = loadedPricing;
       repriceSessionMeters();
       if (stopped) return;
-      scanner = createScanner({
+      scanner = createUsageScanner({
         pricingTable: loadedPricing.table,
         costMode: USAGE_COST_MODE,
         blockHours: USAGE_SESSION_BLOCK_HOURS,
@@ -317,7 +306,6 @@ function createUsageWiring({
         budget: cfg.budget,
         laneMap,
         logger,
-        ...scannerDeps,
       });
       await runPassAndPush({ force: false });
       armInterval();
@@ -395,7 +383,7 @@ function createUsageWiring({
   }
 
   function scheduleContinuation(outcome: PassOutcome): void {
-    const delayMs = continuationDelayMs({ outcome, ioFailureStreak, partialMs: partialContinueMs });
+    const delayMs = continuationDelayMs({ outcome, ioFailureStreak, partialMs: PARTIAL_CONTINUE_MS });
     if (delayMs === null) return;
     if (stopped || !scanner || continueTimer) return;
     continueTimer = setTimeoutFn(() => {

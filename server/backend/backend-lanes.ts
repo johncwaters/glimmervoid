@@ -93,11 +93,6 @@ const RACE_JUDGE_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Write']);
 const SESSION_REVIEW_TOOLS = RACE_JUDGE_TOOLS;
 const RACE_CHECK_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
-interface BackendLaneOptions {
-  branchGcWiringOptions?: Record<string, unknown>;
-  usageWiringOptions?: Record<string, unknown>;
-}
-
 interface BackendLaneDependencies {
   packVault: PackVault;
   config: GlimmervoidConfig;
@@ -120,7 +115,6 @@ interface BackendLaneDependencies {
   onControlConnection: (handleConnection: ControlConnectionHandler) => void;
   viewerControlClientCount: () => number;
   isViewerConnected: () => boolean;
-  options: BackendLaneOptions;
   notificationManager: { trigger(sessionName: string, category: string, message: string): unknown };
   telemetry: Telemetry;
   logger: Console;
@@ -153,7 +147,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     onControlConnection,
     viewerControlClientCount,
     isViewerConnected,
-    options,
     notificationManager,
     telemetry,
     logger,
@@ -206,7 +199,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     gitWorkspace,
     liveSessionIds: () => new Set(allLiveSessions().map((session) => session.id)),
     liveWorktreePaths,
-    ...(options.branchGcWiringOptions || {}),
   });
   const laneTelemetry: Pick<Telemetry, 'capture'> = telemetry;
   const getLaneAccessConfig = (repositoryFullName: string | null) => laneAccessConfigFor(configStore.config, githubAppGrants, repositoryFullName);
@@ -496,7 +488,6 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
     },
     logger,
     debug: () => configStore.getSettings().debugMode === true,
-    ...(options.usageWiringOptions || {}),
   });
   onControlConnection(() => {
     void usage.start();
@@ -616,4 +607,3 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
 }
 
 export { createBackendLanes };
-export type { BackendLaneOptions };

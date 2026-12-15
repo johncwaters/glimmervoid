@@ -85,7 +85,7 @@ function shouldPersistWarehouse(
 }
 
 const SCAN_SNAPSHOT_VERSION = 1;
-const SCAN_SNAPSHOT_INGEST_DIGEST = 'aae55f04bff2eb6f';
+const SCAN_SNAPSHOT_INGEST_DIGEST = 'febf4e47c3771be5';
 const SCAN_SNAPSHOT_MIN_INTERVAL_MS = 30 * 60 * 1000;
 const SNAPSHOT_ENTRY_BATCH_SIZE = 2000;
 const UsageScanSnapshotWithRawEntries = UsageScanSnapshot.extend({ entries: z.array(z.unknown()) });

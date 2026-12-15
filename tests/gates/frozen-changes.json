@@ -22,5 +22,17 @@
     "digest": "71ea5fae2e4ea909",
     "class": "performance",
     "summary": "the usage scan snapshot held the event loop about 170 ms when restored at boot and about 65 ms each time it was written, pausing every session; it is now validated, priced, indexed and serialized in batches that yield, about 85 ms and 15 ms on the usage snapshot bench"
+  },
+  {
+    "feature": "radar",
+    "digest": "f0c0b33eba2e1613",
+    "class": "removal",
+    "summary": "dead code sweep: the radar poller's waitForTrafficRetry option had no caller left once its tests were deleted, so the poller always waits its own retry delay"
+  },
+  {
+    "feature": "usage",
+    "digest": "2133f91ab73a86fe",
+    "class": "removal",
+    "summary": "dead code sweep: usage wiring and scanner options nothing passes any more (createScanner, loadPricingFn, readKimiPlanLimits, scannerDeps, partialContinueMs, byteBudget, maxPages) are gone; each always used its default; the scan snapshot ingest digest is bumped because the scanner source changed, and UsageScannerOptions loses its export now that only the scanner names it"
   }
 ]

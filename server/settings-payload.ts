@@ -4,7 +4,6 @@ import type { TeamReviewEnvironment } from '../shared/contracts/team-review-envi
 import type { TeamReviewSettingsSource } from './github/core/team-review-core.ts';
 import { currentTeamReviewEnvironment } from './github/team-review-environment.ts';
 import { currentAgentModelCatalog, startAgentModelCatalog } from './agent-models/agent-models.ts';
-import type { AgentModelCatalog } from '../shared/contracts/agent-models.ts';
 import { resolvePackageBin } from './runtime-paths.ts';
 
 interface SettingsPayloadOptions {
@@ -15,7 +14,6 @@ interface SettingsPayloadOptions {
   telegramDelivery?: TelegramDeliveryStatus | null;
   pushFailure?: DeliveryFailure | null;
   readTeamReviewEnvironment?: () => TeamReviewEnvironment;
-  readAgentModels?: () => AgentModelCatalog;
 }
 
 function summarizeCustomAgents(declarations: readonly CustomAgentDeclaration[]): CustomAgentSummaryRow[] {
@@ -33,7 +31,7 @@ function summarizeCustomAgents(declarations: readonly CustomAgentDeclaration[]):
 }
 
 function buildSettingsPayload({
-  configStore, telegramDelivery = null, pushFailure = null, readTeamReviewEnvironment = currentTeamReviewEnvironment, readAgentModels = currentAgentModelCatalog,
+  configStore, telegramDelivery = null, pushFailure = null, readTeamReviewEnvironment = currentTeamReviewEnvironment,
 }: SettingsPayloadOptions): Record<string, unknown> {
   return {
     ...configStore.getSettings(),
@@ -44,7 +42,7 @@ function buildSettingsPayload({
     telegramDelivery,
     pushFailure,
     teamReviewEnvironment: readTeamReviewEnvironment(),
-    agentModels: readAgentModels(),
+    agentModels: currentAgentModelCatalog(),
   };
 }
 

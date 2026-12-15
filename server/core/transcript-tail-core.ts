@@ -40,14 +40,6 @@ function createTailState(
   };
 }
 
-function splitKeepingEmpty(carry: string, chunkText: string): { lines: string[]; carry: string } {
-  const text = `${carry || ''}${chunkText || ''}`;
-  const lines = text.split(/\r?\n/);
-
-  const nextCarry = lines.pop();
-  return { lines, carry: nextCarry || '' };
-}
-
 function afterFirstBreak(text: string): string {
   const firstBreak = text.indexOf('\n');
   if (firstBreak === -1) return '';
@@ -55,7 +47,7 @@ function afterFirstBreak(text: string): string {
 }
 
 function applyRead(state: TailState, {
-  text = '', end = 0, stat = null, head = null, reset = false, dropPartial = false, keepEmptyLines = false,
+  text = '', end = 0, stat = null, head = null, reset = false, dropPartial = false,
 }: {
   text?: string;
   end?: number;
@@ -63,7 +55,6 @@ function applyRead(state: TailState, {
   head?: string | null;
   reset?: boolean;
   dropPartial?: boolean;
-  keepEmptyLines?: boolean;
 } = {}): string[] {
   if (reset || dropPartial) state.carry = '';
   if (reset) {
@@ -72,7 +63,7 @@ function applyRead(state: TailState, {
   }
   if (typeof head === 'string' && head.length > 0) state.head = head;
   const body = dropPartial ? afterFirstBreak(text) : text;
-  const split = keepEmptyLines ? splitKeepingEmpty(state.carry, body) : splitLines(state.carry, body);
+  const split = splitLines(state.carry, body);
   state.carry = split.carry;
   state.offset = Math.max(0, Math.floor(coercedNumberOr(end, state.offset)));
   state.size = Math.max(state.offset, Math.floor(coercedNumberOr(stat?.size, state.offset)));

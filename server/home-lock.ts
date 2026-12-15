@@ -38,7 +38,6 @@ interface AcquireHomeLockOptions {
   port: number | null;
   env?: Record<string, string | undefined>;
   startedAt?: string;
-  handoffWaitMs?: number;
   log?: Pick<Console, 'warn'>;
 }
 
@@ -348,7 +347,6 @@ function acquireHomeLockSync({
   port,
   env = process.env,
   startedAt = clock.now().toISOString(),
-  handoffWaitMs = HOME_LOCK_HANDOFF_WAIT_MS,
   log = console,
 }: AcquireHomeLockOptions): HomeLockHandle {
   const resolvedHomeDir = path.resolve(homeDir);
@@ -365,7 +363,7 @@ function acquireHomeLockSync({
   if ('lockedDirs' in attempt) return heldInThisProcess(stateDirsKey, createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt));
 
   if (handoffFromPid !== null) {
-    const deadlineMs = clock.nowMs() + handoffWaitMs;
+    const deadlineMs = clock.nowMs() + HOME_LOCK_HANDOFF_WAIT_MS;
     while (clock.nowMs() < deadlineMs) {
       if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(attempt.heldDir.stateDir))) break;
       Atomics.wait(SYNC_SLEEP_BUFFER, 0, 0, HANDOFF_POLL_INTERVAL_MS);
@@ -382,7 +380,6 @@ async function acquireHomeLockAsync({
   port,
   env = process.env,
   startedAt = clock.now().toISOString(),
-  handoffWaitMs = HOME_LOCK_HANDOFF_WAIT_MS,
   log = console,
 }: AcquireHomeLockOptions): Promise<HomeLockHandle> {
   const resolvedHomeDir = path.resolve(homeDir);
@@ -399,7 +396,7 @@ async function acquireHomeLockAsync({
   if ('lockedDirs' in attempt) return heldInThisProcess(stateDirsKey, createExclusiveHomeHandle(locks, attempt.lockedDirs, port, startedAt));
 
   if (handoffFromPid !== null) {
-    const deadlineMs = clock.nowMs() + handoffWaitMs;
+    const deadlineMs = clock.nowMs() + HOME_LOCK_HANDOFF_WAIT_MS;
     while (clock.nowMs() < deadlineMs) {
       if (!shouldWaitForPredecessor(handoffFromPid, readHomeLockHolder(attempt.heldDir.stateDir))) break;
       await sleep(HANDOFF_POLL_INTERVAL_MS);

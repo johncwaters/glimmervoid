@@ -32,15 +32,13 @@ function decideControlSend({
   bufferedAmount,
   type,
   highWaterMark = DEFAULT_HIGH_WATER_MARK,
-  hardCeiling = DEFAULT_HARD_CEILING,
 }: {
   bufferedAmount?: unknown;
   type: string;
   highWaterMark?: number;
-  hardCeiling?: number;
 }): ControlSendDecision {
   const buffered = typeof bufferedAmount === 'number' && Number.isFinite(bufferedAmount) ? bufferedAmount : 0;
-  if (buffered >= hardCeiling) return { action: 'close', reason: 'ceiling' };
+  if (buffered >= DEFAULT_HARD_CEILING) return { action: 'close', reason: 'ceiling' };
   if (buffered < highWaterMark) return { action: 'send', reason: null };
   if (classifyControlMessage(type) === 'refreshable') return { action: 'drop', reason: 'backpressure' };
   return { action: 'send', reason: null };

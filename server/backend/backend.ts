@@ -65,7 +65,6 @@ import { loadOrCreateLinkSecret } from '../../cloud/link/link-secret.ts';
 import { laneAccessConfigOf, NO_GITHUB_APP_GRANTS } from '../lanes/core/lane-permissions-core.ts';
 import type { GithubAppGrants } from '../lanes/core/lane-permissions-core.ts';
 import type { GithubUserGrant } from '../../shared/contracts/watcher-link.ts';
-import type { BackendLaneOptions } from './backend-lanes.ts';
 import type { AgentIngressDependencies } from './backend-http.ts';
 import { decideWasActiveFlip, machineSkipsPermissionsByDefault, shouldStartAfterModify } from '../session/core/session-registry-core.ts';
 import { createBackendHealth, resolveHeadroomReader } from './backend-health.ts';
@@ -124,14 +123,13 @@ import { withBootNodeOptions } from '../boot-node-options.ts';
 import { acquireHomeLockSync, claimBootHomeLock } from '../home-lock.ts';
 import type { HomeLockHandle } from '../home-lock.ts';
 
-interface CreateBackendOptions extends BackendLaneOptions {
+interface CreateBackendOptions {
   staticDir?: string | null;
   settingsDefaults?: Record<string, unknown>;
   checkForUpdate?: CheckForUpdate | null;
   onRestart?: (() => void) | null;
   exit?: (code?: number) => unknown;
   downloadUpdatesInBackground?: boolean;
-  configReloadDebounceMs?: number;
   localPort?: number;
 }
 
@@ -484,7 +482,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     onControlConnection,
     viewerControlClientCount,
     isViewerConnected,
-    options,
     notificationManager,
     telemetry,
     logger: console,
@@ -1070,7 +1067,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     broadcastSettings?.();
     broadcastControl?.(secretsBroker.approvalsMessage());
     secretsBroker.refreshCards();
-  }, { reloadDebounceMs: options.configReloadDebounceMs });
+  });
   stopConfigWatch = () => {
     stopConfigFileWatch();
     agentModelCatalog.stop();

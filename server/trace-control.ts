@@ -11,15 +11,11 @@ interface TraceAppendSource {
 interface TraceChangeBroadcastOptions {
   source: TraceAppendSource;
   broadcast: ControlBroadcast;
-  setTimeoutFunction?: (listener: () => void, delayMs: number) => NodeJS.Timeout;
-  clearTimeoutFunction?: (handle: NodeJS.Timeout) => void;
 }
 
 export function createTraceChangeBroadcast({
   source,
   broadcast,
-  setTimeoutFunction = setTimeout,
-  clearTimeoutFunction = clearTimeout,
 }: TraceChangeBroadcastOptions) {
   const pendingBroadcastBySessionId = new Map<string, NodeJS.Timeout>();
   let isStopped = false;
@@ -27,8 +23,8 @@ export function createTraceChangeBroadcast({
   source.on('trace-appended', ({ id }) => {
     if (isStopped || !id) return;
     const pending = pendingBroadcastBySessionId.get(id);
-    if (pending) clearTimeoutFunction(pending);
-    const handle = setTimeoutFunction(() => {
+    if (pending) clearTimeout(pending);
+    const handle = setTimeout(() => {
       pendingBroadcastBySessionId.delete(id);
       if (isStopped) return;
       broadcast({ type: 'session-trace-changed', id });
@@ -39,7 +35,7 @@ export function createTraceChangeBroadcast({
 
   function stop(): void {
     isStopped = true;
-    for (const handle of pendingBroadcastBySessionId.values()) clearTimeoutFunction(handle);
+    for (const handle of pendingBroadcastBySessionId.values()) clearTimeout(handle);
     pendingBroadcastBySessionId.clear();
   }
 
