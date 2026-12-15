@@ -7,7 +7,6 @@ import {
   KIMI_MCP_CONFIG_NAME,
   KIMI_PACK_SERVERS_NAME,
   MCP_CREDENTIAL_ENV,
-  PACK_SECRET_ENV_PREFIX,
   packSecretEnvName,
 } from '../../server/core/mcp-env-core.ts';
 import { mcpCredentialFor } from './credentials.ts';
@@ -247,4 +246,4 @@ function mcpLaunchFor({ agentId, listenerPort, sessionId, agentToken, packServer
   };
 }
 
-export { KIMI_MCP_BASE_NAME, KIMI_MCP_CONFIG_NAME, KIMI_PACK_SERVERS_NAME, MCP_CREDENTIAL_ENV, MCP_TOOL_TIMEOUT_SECONDS, MCP_URL_ENV, PACK_SECRET_ENV_PREFIX, copilotMcpArgs, copilotMcpConfigName, copilotMcpConfigText, kimiMcpFiles, mcpLaunchFor, packSecretEnvName, qwenMcpArgs, rendersPackServers, settingsHomeMcpServers };
+export { KIMI_MCP_BASE_NAME, KIMI_MCP_CONFIG_NAME, KIMI_PACK_SERVERS_NAME, MCP_CREDENTIAL_ENV, MCP_TOOL_TIMEOUT_SECONDS, MCP_URL_ENV, copilotMcpArgs, copilotMcpConfigName, copilotMcpConfigText, kimiMcpFiles, mcpLaunchFor, packSecretEnvName, qwenMcpArgs, rendersPackServers, settingsHomeMcpServers };

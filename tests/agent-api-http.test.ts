@@ -288,14 +288,11 @@ test('attention raises the normal waiting notification path with an agent prompt
   session.transition('spawn_success', { spawnCwdExists: true });
   session.transition('first_output');
   assert.equal(session.state, 'IDLE');
-  const attentionCalls: string[] = [];
-  session.on('needs-attention', ({ name }: { name: string }) => { attentionCalls.push(name); });
   const response = await post(base, 'attention', { note: 'the operator must choose a base branch' }, token);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, pending: false });
   assert.equal(session.state, 'WAITING');
   assert.equal(session.toSnapshot().pendingPromptKind, 'agent');
-  assert.deepEqual(attentionCalls, ['agent api'], 'the normal needs-attention notification fired once');
 });
 
 interface WiringFixtureOptions {

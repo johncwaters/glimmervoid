@@ -77,12 +77,11 @@ const titleProfile: AgentTitleProfile = {
   taskTitle: { readsTranscriptTitle: false, genericTitles: [ID, "Qwen Code"], agentSuffix: null },
 };
 
-const { hooksRefusal, expectedHooks, describeInstalledHooks, configFilePath } = settingsHomeHooks({
+const { hooksRefusal, expectedHooks, describeInstalledHooks } = settingsHomeHooks({
   agentId: ID,
   relayedEvents: HOOK_EVENTS,
   saneYoloEvent: SANE_YOLO_EVENT,
   saneYoloFlavor: QWEN_SANE_YOLO_FLAVOR,
-  homeProfile: QWEN_HOME_PROFILE,
   hookEntryFor: (commandHook) => ({ hooks: [commandHook] }),
 });
 
@@ -142,8 +141,6 @@ const qwen = {
   buildArgs,
   accountHomeProfile: QWEN_HOME_PROFILE,
   sessionIdOf,
-  mapHookToSignal,
-  configFilePath,
   capabilities: {
     hooks: true,
     awaitingInput: true,
@@ -152,7 +149,6 @@ const qwen = {
     planLimits: false,
     saneYolo: true,
     compactQuiet: false,
-    skipPermissionsFlag: true,
     headless: false,
     ptyInitialPrompt: true,
   },

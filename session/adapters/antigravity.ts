@@ -267,7 +267,6 @@ const antigravity = {
     planLimits: true,
     saneYolo: true,
     compactQuiet: true,
-    skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
   },

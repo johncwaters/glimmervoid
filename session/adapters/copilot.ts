@@ -80,12 +80,11 @@ const titleProfile: AgentTitleProfile = {
   taskTitle: { readsTranscriptTitle: false, genericTitles: [ID, "GitHub Copilot", "Copilot"], agentSuffix: null },
 };
 
-const { hooksRefusal, expectedHooks, describeInstalledHooks, configFilePath } = settingsHomeHooks({
+const { hooksRefusal, expectedHooks, describeInstalledHooks } = settingsHomeHooks({
   agentId: ID,
   relayedEvents: HOOK_EVENTS,
   saneYoloEvent: SANE_YOLO_EVENT,
   saneYoloFlavor: COPILOT_SANE_YOLO_FLAVOR,
-  homeProfile: COPILOT_HOME_PROFILE,
   hookEntryFor: (commandHook) => commandHook,
 });
 
@@ -156,8 +155,6 @@ const copilot = {
   buildArgs,
   accountHomeProfile: COPILOT_HOME_PROFILE,
   sessionIdOf,
-  mapHookToSignal,
-  configFilePath,
   capabilities: {
     hooks: true,
     awaitingInput: true,
@@ -166,7 +163,6 @@ const copilot = {
     planLimits: false,
     saneYolo: true,
     compactQuiet: false,
-    skipPermissionsFlag: true,
     headless: false,
     ptyInitialPrompt: true,
   },

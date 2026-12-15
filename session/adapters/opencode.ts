@@ -187,7 +187,6 @@ const opencode = {
   buildEnv,
   buildArgs,
   sessionIdOf,
-  mapHookToSignal,
   capabilities: {
     hooks: true,
     awaitingInput: true,
@@ -197,7 +196,6 @@ const opencode = {
     planLimits: false,
     saneYolo: false,
     compactQuiet: true,
-    skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
   },

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { EXIT_PLAN_MODE_TOOL_NAME } from "../../shared/contracts/plan-gate.ts";
-import { isBrailleChar, isSpinnerChar } from "../core/title-classifier-core.ts";
+import { isSpinnerChar } from "../core/title-classifier-core.ts";
 import { LONE_ESCAPE } from "../core/waiting-input-core.ts";
 import type { AgentEnvProfile, SpawnEnv } from "../core/spawn-env.ts";
 import { createClaudeFolderTrust } from "./claude-trust.ts";
@@ -215,7 +215,6 @@ const claudeCode = {
     planLimits: true,
     saneYolo: true,
     compactQuiet: true,
-    skipPermissionsFlag: true,
     headless: true,
     toolHookContext: true,
     resumeNoteByHook: true,
@@ -223,13 +222,6 @@ const claudeCode = {
   inputReady: "startup-hook",
   promptContextReply: "additional-context",
   emptiesInputOnLineKill: true,
-  isBrailleChar,
-  isSpinnerChar,
-  isKnownIdleChar,
-  mapHookToSignal,
-  mapHookConfidence,
-  mapHookPromptKind,
-  mapHookPromptToolName,
 } satisfies AgentAdapterShape;
 
 export default claudeCode;

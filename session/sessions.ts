@@ -57,7 +57,6 @@ import {
   TRANSITIONS,
   GUARDS,
   ENTRY_HOOKS,
-  EXIT_HOOKS,
   UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock, type StateClock,
 } from "./core/state-machine.ts";
 import { mapSignalToEvent } from "./core/status-mapper.ts";
@@ -1663,11 +1662,6 @@ class Session extends EventEmitter {
         this._recorder.writeState(from, to, event, detail);
       }
       return true;
-    }
-
-    const exitHook = EXIT_HOOKS[from];
-    if (exitHook) {
-      exitHook(this);
     }
 
     if (from === STATES.WAITING) {

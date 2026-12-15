@@ -173,7 +173,6 @@ const pi = {
     planLimits: false,
     saneYolo: false,
     compactQuiet: true,
-    skipPermissionsFlag: true,
     headless: false,
     subagentTurnStops: false,
   },

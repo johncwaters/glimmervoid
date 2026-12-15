@@ -1,11 +1,8 @@
 import { errorMessage } from "../shared/text.ts";
-import claudeCode from '../session/adapters/claude-code.ts';
 import type { OutcomeRecorder } from '../shared/outcome-names.ts';
 import { HookEnvelope } from '../shared/contracts/index.ts';
 import type { HookPayload } from '../shared/contracts/index.ts';
 import { clock } from '../shared/clock.ts';
-
-const { mapHookToSignal, mapHookConfidence, mapHookPromptKind } = claudeCode;
 
 export interface HookProfile {
   mapSignal(event: string, payload?: HookPayload): string | null;
@@ -147,4 +144,4 @@ class HookRouter {
   }
 }
 
-export { HookRouter, mapHookToSignal, mapHookConfidence, mapHookPromptKind };
+export { HookRouter };

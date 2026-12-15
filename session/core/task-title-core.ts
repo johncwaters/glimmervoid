@@ -11,7 +11,7 @@ import {
 } from '../../server/core/task-title-text-core.ts';
 import { AUTO_CONTINUE_PROMPT } from './auto-resume.ts';
 
-export { cleanTaskPrompt, extractPromptTaskTitle, fencedUntrustedSections };
+export { cleanTaskPrompt, extractPromptTaskTitle };
 export type { TaskTitleSources } from '../../shared/contracts/config.ts';
 
 export interface TaskTitleVocabulary {

@@ -120,15 +120,6 @@ const ENTRY_HOOKS: StateHookTable = {
       path: session.worktreeDir || session.path,
     });
   },
-  [STATES.WAITING](session) {
-    session.emit("needs-attention", { name: session.name });
-  },
-  [STATES.FAILED](session) {
-    session.emit("session-failed", { name: session.name });
-  },
-  [STATES.DONE](session) {
-    session.emit("session-done", { name: session.name });
-  },
 };
 
 const UNSEEN_OUTCOME_ON_ENTRY: ReadonlyMap<SessionState, UnseenOutcome | null> = new Map<SessionState, UnseenOutcome | null>([
@@ -138,12 +129,6 @@ const UNSEEN_OUTCOME_ON_ENTRY: ReadonlyMap<SessionState, UnseenOutcome | null> =
   [STATES.DORMANT, null],
   [STATES.DONE, null],
 ]);
-
-const EXIT_HOOKS: StateHookTable = {
-  [STATES.WAITING](session) {
-    session.emit("attention-cleared", { name: session.name });
-  },
-};
 
 type StateClock = {
   stateSince: number;
@@ -208,4 +193,4 @@ function createTransitionQueue(): TransitionQueue {
 }
 
 export type { StateClock };
-export { QUIET_FINISH_EVENT, TRANSITIONS, GUARDS, ENTRY_HOOKS, EXIT_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock };
+export { QUIET_FINISH_EVENT, TRANSITIONS, GUARDS, ENTRY_HOOKS, UNSEEN_OUTCOME_ON_ENTRY, createStateClock, createTransitionQueue, nextStateClock };

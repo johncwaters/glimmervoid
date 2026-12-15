@@ -38,7 +38,6 @@ interface AgentCapabilities {
   planLimits: boolean;
   saneYolo: boolean;
   compactQuiet: boolean;
-  skipPermissionsFlag: boolean;
   headless: boolean;
   subagentTurnStops?: boolean;
   announcesFinishedBackgroundWork?: boolean;
