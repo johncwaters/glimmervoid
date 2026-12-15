@@ -30,6 +30,19 @@ interface SettingsLegacyId {
   settingId: string;
 }
 
+export type SettingsStatusTag =
+  | 'agent-accounts'
+  | 'custom-agents'
+  | 'lane-accounts'
+  | 'remote-setup'
+  | 'server-power'
+  | 'speech-engine'
+  | 'telegram-delivery'
+  | 'update-actions'
+  | 'usage-last-report'
+  | 'vault-connection'
+  | 'workflows';
+
 export interface SettingsSetting {
   id: string;
   path: string;
@@ -60,7 +73,7 @@ export interface SettingsSetting {
   valueKind?: string;
   warning?: string;
   danger?: boolean;
-  status?: string;
+  status?: SettingsStatusTag;
   jsonSchema?: unknown;
   example?: unknown;
   visibleWhen?: SettingsVisibleWhen;

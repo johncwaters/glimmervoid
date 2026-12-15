@@ -4,7 +4,7 @@ import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { WorkflowsSettings } from '#shared/contracts/workflows.ts';
 import type { WorkflowRule } from '#shared/contracts/workflows.ts';
 import type { SettingsRange } from '#shared/settings-ranges.ts';
-import type { SettingsChoicePresentation, SettingsEffect, SettingsSection, SettingsSetting, SettingsVisibleCondition } from '#shared/settings/registry-fields.ts';
+import type { SettingsChoicePresentation, SettingsEffect, SettingsSection, SettingsSetting, SettingsStatusTag, SettingsVisibleCondition } from '#shared/settings/registry-fields.ts';
 import {
   cloneValue, deleteValueAtPath, displayText, displayValue, formatDisplayNumber, hasScaledUnit, isReadOnlySetting, setValueAtPath, settingsOf, valueAtPath,
   settingsGroupOf, wireValue,
@@ -885,16 +885,22 @@ export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> =
   unavailable: 'settings-readonly',
 });
 
-export function readoutKindOf(status: string | undefined): ReadoutKind {
-  if (status === 'server-power') return 'server-power';
-  if (status === 'agent-accounts') return 'agent-accounts';
-  if (status === 'lane-accounts') return 'lane-accounts';
-  if (status === 'remote-setup') return 'remote-setup';
-  if (status === 'update-actions') return 'update-actions';
-  if (status === 'custom-agents') return 'custom-agents';
-  if (status === 'workflows') return 'workflows';
-  if (status === 'speech-engine') return 'speech-engine';
-  return 'unavailable';
+const READOUT_KIND_BY_STATUS: Readonly<Record<SettingsStatusTag, ReadoutKind>> = {
+  'server-power': 'server-power',
+  'agent-accounts': 'agent-accounts',
+  'lane-accounts': 'lane-accounts',
+  'remote-setup': 'remote-setup',
+  'update-actions': 'update-actions',
+  'custom-agents': 'custom-agents',
+  workflows: 'workflows',
+  'speech-engine': 'speech-engine',
+  'telegram-delivery': 'unavailable',
+  'usage-last-report': 'unavailable',
+  'vault-connection': 'unavailable',
+};
+
+export function readoutKindOf(status: SettingsStatusTag | undefined): ReadoutKind {
+  return status ? READOUT_KIND_BY_STATUS[status] : 'unavailable';
 }
 
 type StatusSlotKind =
