@@ -1,4 +1,4 @@
-import { SPEECH_INSTALL_ROUTE, SPEECH_STATUS_ROUTE, SpeechEngineStatus } from '#shared/contracts/speech.ts';
+import { SPEECH_INSTALL_ROUTE, SPEECH_LANGUAGE_HEADER, SPEECH_STATUS_ROUTE, SPEECH_TRANSCRIBE_ROUTE, SpeechEngineStatus, SpeechTranscribeReply } from '#shared/contracts/speech.ts';
 import { loadPageToken } from '../ws-token.ts';
 
 async function postToSpeech(route: string, body?: Blob, headers: Record<string, string> = {}): Promise<unknown> {
@@ -28,4 +28,10 @@ export function readSpeechEngineStatus(): Promise<SpeechEngineStatus | null> {
 
 export function startSpeechEngineInstall(): Promise<SpeechEngineStatus | null> {
   return askForStatus(SPEECH_INSTALL_ROUTE);
+}
+
+export async function transcribePhrase(wav: Blob): Promise<SpeechTranscribeReply | null> {
+  const spokenLanguage = navigator.language.split('-')[0] ?? '';
+  const parsed = SpeechTranscribeReply.safeParse(await postToSpeech(SPEECH_TRANSCRIBE_ROUTE, wav, { 'content-type': 'audio/wav', [SPEECH_LANGUAGE_HEADER]: spokenLanguage }));
+  return parsed.success ? parsed.data : null;
 }

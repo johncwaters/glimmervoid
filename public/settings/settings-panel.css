@@ -974,6 +974,22 @@
   justify-content: flex-end;
 }
 
+.settings-speech-engine {
+  width: 100%;
+}
+
+.settings-speech-engine > [role="status"] {
+  order: 1;
+  flex: 1 0 100%;
+  height: 2lh;
+  overflow: hidden;
+  text-align: start;
+}
+
+[data-layout="phone"] .settings-speech-engine > [role="status"] {
+  height: 4lh;
+}
+
 .settings-telegram-test > [role="status"] {
   order: -1;
 }

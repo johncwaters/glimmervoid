@@ -846,6 +846,22 @@ export function speechEngineLineOf(status: SpeechEngineStatus | null): string {
   return `Not installed. ${megabytesOf(status.totalBytes)} MB to download.`;
 }
 
+type SpeechTestTrouble = 'not-installed' | 'engine-failed' | 'bad-audio' | 'microphone-blocked' | 'microphone-missing';
+
+const SPEECH_TEST_TROUBLE_LINES: Readonly<Record<SpeechTestTrouble, string>> = {
+  'not-installed': 'Whisper is not installed. Press Install.',
+  'engine-failed': 'Whisper did not start. Press Install, or pick a smaller model.',
+  'bad-audio': 'The recording could not be read. Press Test.',
+  'microphone-blocked': 'Microphone is blocked. Allow it in the browser, then press Test.',
+  'microphone-missing': 'No microphone found. Connect one, then press Test.',
+};
+
+export function speechTestLineOf(outcome: { text: string } | { trouble: SpeechTestTrouble } | null): string {
+  if (outcome === null) return 'Could not reach the server.';
+  if ('trouble' in outcome) return SPEECH_TEST_TROUBLE_LINES[outcome.trouble];
+  return outcome.text === '' ? 'Heard nothing. Press Test and speak.' : `Heard: ${outcome.text}`;
+}
+
 type ReadoutKind =
   | 'server-power'
   | 'agent-accounts'

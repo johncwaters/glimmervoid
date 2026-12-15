@@ -3,6 +3,8 @@ import { sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { hasNoTerminal } from '../session-card/terminal-data-socket.ts';
 import { isInputHeldForWakeCheck } from '../session-card/terminal-input.ts';
+import { settingsPayloadSnapshot } from '../state/collections/settings.ts';
+import { startWhisperDictation } from './whisper-dictation.ts';
 import type { Dictation, DictationEvents, DictationTrouble, PromptTrouble, SpeechPackOutcome } from './gesture-types.ts';
 
 const PACK_STATUS_LIMIT_MS = 5000;
@@ -34,6 +36,8 @@ interface RunningInstall {
 }
 
 let runningInstall: RunningInstall | null = null;
+
+const isWhisperChosen = () => settingsPayloadSnapshot().dictationEngine === 'whisper';
 
 function findOnDeviceRecognition(): SpeechRecognitionConstructor | null {
   const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
@@ -108,6 +112,7 @@ export async function typeIntoOpenPrompt(typing: OpenPromptTyping): Promise<void
 }
 
 export function installSpeechPack(): Promise<SpeechPackOutcome> {
+  if (isWhisperChosen()) return Promise.resolve('ready');
   if (runningInstall?.language === navigator.language) return runningInstall.outcome;
   const install: RunningInstall = {
     language: navigator.language,
@@ -154,6 +159,7 @@ export function startDictation(sessionId: string, isAnsweringQuestion: boolean, 
     const trouble = findPromptTrouble(sessionUIs.get(sessionId));
     return isAnsweringQuestion && trouble === 'session-asking' ? null : trouble;
   };
+  if (isWhisperChosen()) return startWhisperDictation({ findTargetTrouble, toPromptLine: toSinglePromptLine }, events);
 
   function end(trouble: DictationTrouble | null) {
     if (hasEnded()) return;

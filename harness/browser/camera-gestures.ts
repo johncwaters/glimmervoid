@@ -1,3 +1,4 @@
+import { SPEECH_PHRASE_CAP_BYTES, SPEECH_SAMPLE_RATE_HZ, SPEECH_STATUS_ROUTE, SPEECH_TRANSCRIBE_ROUTE } from '../../shared/contracts/speech.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -42,7 +43,7 @@ interface HarnessSpeech {
 }
 
 declare global {
-  interface Window { harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[]; harnessSoundCount?: number; harnessAnswers?: unknown[]; harnessTakesAnswers?: boolean }
+  interface Window { harnessVoice?: { speak(isSpeaking: boolean): void }; harnessCamera?: HarnessCamera; harnessSpeech?: HarnessSpeech; harnessPastes?: string[]; harnessSoundCount?: number; harnessAnswers?: unknown[]; harnessTakesAnswers?: boolean }
 }
 
 const PHOTO_DIRECTORY = path.join(import.meta.dirname, 'fixtures', 'gestures');
@@ -58,6 +59,8 @@ const MOVE_STEP_PX = 4;
 const STEP_TIMEOUT_MS = 20_000;
 const MODEL_TIMEOUT_MS = 60_000;
 const LONG_HOLD_MS = 2500;
+const SPOKEN_PHRASE_MS = 1200;
+const SETTINGS_COLLECTION_URL = '/state/collections/settings.ts';
 const RELEASE_MS = 600;
 const SHORT_DOWNLOAD_MS = 800;
 const LONG_DOWNLOAD_MS = 7000;
@@ -438,7 +441,83 @@ async function verifyPackDownload(page: Page, shotPrefix: string): Promise<void>
   await page.locator(BAR, { hasText: 'speech pack is ready' }).waitFor({ timeout: STEP_TIMEOUT_MS });
 }
 
-async function verifyDictation(page: Page, shotPrefix: string): Promise<void> {
+async function chooseDictationEngine(page: Page, dictationEngine: 'browser' | 'whisper'): Promise<void> {
+  await page.evaluate(async ({ settingsUrl, chosenEngine }) => {
+    const { patchSettingsPayload } = await import(settingsUrl) as typeof import('../../public/state/collections/settings.ts');
+    patchSettingsPayload({ dictationEngine: chosenEngine });
+  }, { settingsUrl: SETTINGS_COLLECTION_URL, chosenEngine: dictationEngine });
+}
+
+async function replaceMicrophone(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const openCamera = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      if (!constraints?.audio) return openCamera(constraints);
+      const audioContext = new AudioContext();
+      const voice = audioContext.createOscillator();
+      const loudness = audioContext.createGain();
+      const microphone = audioContext.createMediaStreamDestination();
+      loudness.gain.value = 0;
+      voice.connect(loudness).connect(microphone);
+      voice.start();
+      await audioContext.resume();
+      window.harnessVoice = { speak: (isSpeaking) => { loudness.gain.value = isSpeaking ? 0.5 : 0; } };
+      return microphone.stream;
+    };
+  });
+}
+
+async function sayPhrase(page: Page, transcriptSoFar: string): Promise<void> {
+  await page.waitForFunction(() => window.harnessVoice !== undefined, undefined, { timeout: STEP_TIMEOUT_MS });
+  await page.evaluate(() => window.harnessVoice?.speak(true));
+  await page.waitForTimeout(SPOKEN_PHRASE_MS);
+  await page.evaluate(() => window.harnessVoice?.speak(false));
+  await page.locator('.gesture-bar-transcript', { hasText: transcriptSoFar }).waitFor({ timeout: STEP_TIMEOUT_MS });
+}
+
+async function verifyWhisperDictation(page: Page, requestUrls: readonly string[]): Promise<void> {
+  const readPastes = async () => await page.evaluate(() => window.harnessPastes) ?? [];
+  const phraseHeaders: string[] = [];
+  let enginePhase = 'ready';
+  await page.route(`**${SPEECH_STATUS_ROUTE}`, (route) => route.fulfill({ json: { phase: enginePhase, part: null, receivedBytes: 0, totalBytes: 0, trouble: null } }));
+  await page.route(`**${SPEECH_TRANSCRIBE_ROUTE}`, (route) => {
+    const wav = route.request().postDataBuffer() ?? Buffer.alloc(0);
+    phraseHeaders.push(`${wav.toString('latin1', 0, 4)} ${wav.toString('latin1', 8, 12)} ${wav.readUInt32LE(24)} Hz, over ${SPEECH_PHRASE_CAP_BYTES} bytes: ${wav.length > SPEECH_PHRASE_CAP_BYTES}`);
+    return route.fulfill({ json: { text: `phrase ${phraseHeaders.length}` } });
+  });
+  await replaceMicrophone(page);
+  await chooseDictationEngine(page, 'whisper');
+  const sentBefore = await readPastes();
+
+  await raisePalm(page);
+  await showHand(page, 'phone');
+  await sayPhrase(page, 'phrase 1');
+  await showHand(page, null);
+  await page.waitForTimeout(LONG_HOLD_MS);
+  await sayPhrase(page, 'phrase 1 phrase 2');
+  assert.deepEqual(await readPastes(), sentBefore, 'Whisper keeps listening across a pause with the hand lowered');
+  await showHand(page, 'phone');
+  await waitForPastes(page, [...sentBefore, 'phrase 1 phrase 2', '\r'], 'a second phone hand sends the words Whisper heard');
+  const speechWavHeader = `RIFF WAVE ${SPEECH_SAMPLE_RATE_HZ} Hz, over ${SPEECH_PHRASE_CAP_BYTES} bytes: false`;
+  assert.deepEqual(phraseHeaders, [speechWavHeader, speechWavHeader], 'each phrase reaches the server as one small 16 kHz WAV, and silence is never sent');
+  assert.ok(requestUrls.some((url) => url.includes('/speech/pcm-tap-worklet.ts')), 'the microphone tap loads as an audio worklet');
+  await showHand(page, null);
+  await page.waitForTimeout(RELEASE_MS);
+
+  enginePhase = 'missing';
+  await raisePalm(page);
+  await showHand(page, 'phone');
+  await page.locator(BAR, { hasText: 'Whisper is not installed. Install it in Settings, under Dictation.' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.equal(phraseHeaders.length, 2, 'nothing is recorded for an engine that is not installed');
+  await showHand(page, null);
+  await page.waitForTimeout(RELEASE_MS);
+
+  await chooseDictationEngine(page, 'browser');
+  await page.unroute(`**${SPEECH_STATUS_ROUTE}`);
+  await page.unroute(`**${SPEECH_TRANSCRIBE_ROUTE}`);
+}
+
+async function verifyDictation(page: Page, shotPrefix: string, requestUrls: readonly string[]): Promise<void> {
   const readPastes = () => page.evaluate(() => window.harnessPastes);
   const sessionId = await recordPastesOfRealSession(page);
   await page.locator(`#focus-rail .session-row[data-id="${sessionId}"]`).click();
@@ -498,6 +577,7 @@ async function verifyDictation(page: Page, shotPrefix: string): Promise<void> {
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
 
+  await verifyWhisperDictation(page, requestUrls);
   await verifyVoiceAnswer(page, sessionId, shotPrefix);
 }
 
@@ -866,7 +946,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await verifyGrab(page, shotPrefix);
     await verifyTwoHands(page, shotPrefix);
     await verifyLongReach(page, shotPrefix);
-    await verifyDictation(page, shotPrefix);
+    await verifyDictation(page, shotPrefix, requestUrls);
 
     assert.ok((await trackStates(page)).includes('live'), 'the camera is live while the setting is on');
     await page.locator(CAMERA_LIGHT).click();
