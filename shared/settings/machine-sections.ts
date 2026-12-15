@@ -1,3 +1,4 @@
+import { DEFAULT_WHISPER_MODEL, DictationEngine, WHISPER_MODEL_LABELS, WhisperModel } from '../contracts/speech.ts';
 import { LOOP_GUARD_ON_STUCK, LOOP_GUARD_TURNS_RANGE, SKIP_PERMISSIONS_BY_DEFAULT, USAGE_BUDGET_RANGE } from '../settings-ranges.ts';
 import { MACHINE_NOW, MACHINE_NEW_SESSIONS, READOUT, TURNS, USD, capitalizedOptions } from './registry-fields.ts';
 import type { SettingsSection } from './registry-fields.ts';
@@ -237,6 +238,32 @@ export const MACHINE_GITHUB: SettingsSection = {
       legacyIds: [{ sectionId: 'machine-vault', settingId: 'github-read-token' }],
       description: 'Read-only fine-grained GitHub token lanes use for gh. Team review and the research agents of packs need it.',
       control: 'password', keywords: ['credential', 'token', 'gh', 'pull requests'], defaultValue: '', ...MACHINE_NOW,
+    },
+  ],
+};
+
+export const MACHINE_DICTATION: SettingsSection = {
+  id: 'machine-dictation',
+  level: 'machine',
+  title: 'Dictation',
+  description: 'Which speech engine turns your dictated words into text.',
+  settings: [
+    {
+      id: 'dictation-engine', path: 'dictationEngine', title: 'Dictation engine',
+      description: 'Browser uses the on-device speech recognition of Chrome, Edge or Firefox. Whisper runs on the machine Glimmervoid runs on; your audio goes there and nowhere else.',
+      control: 'select', presentation: 'segmented', options: capitalizedOptions(DictationEngine.options), keywords: ['voice', 'speech', 'whisper', 'microphone', 'transcribe', 'stt'], defaultValue: 'browser', ...MACHINE_NOW,
+    },
+    {
+      id: 'dictation-whisper-model', path: 'dictationWhisperModel', title: 'Whisper model',
+      description: 'Larger models hear more accurately and take longer. English models hear English only.',
+      control: 'select', options: WhisperModel.options.map((model) => ({ value: model, label: WHISPER_MODEL_LABELS[model] })), keywords: ['voice', 'speech', 'whisper', 'language', 'accuracy'], defaultValue: DEFAULT_WHISPER_MODEL,
+      visibleWhen: { path: 'dictationEngine', equals: 'whisper' }, ...MACHINE_NOW,
+    },
+    {
+      id: 'whisper-engine', path: 'status:speech-engine', title: 'Whisper',
+      description: 'Download the engine and the chosen model, then try them with your microphone.',
+      control: 'readonly', keywords: ['voice', 'speech', 'whisper', 'install', 'download', 'test', 'microphone'],
+      status: 'speech-engine', visibleWhen: { path: 'dictationEngine', equals: 'whisper' }, ...READOUT,
     },
   ],
 };

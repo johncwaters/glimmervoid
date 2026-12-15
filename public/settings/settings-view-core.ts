@@ -1,3 +1,4 @@
+import type { SpeechEngineStatus, SpeechInstallTrouble } from '#shared/contracts/speech.ts';
 import { CustomAgentSummaryRow, DeliveryFailure, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { WorkflowsSettings } from '#shared/contracts/workflows.ts';
@@ -58,7 +59,7 @@ const PATHS_SUMMARIZED_IN_PAYLOAD: ReadonlySet<string> = new Set(['customAgents'
 const INTEGER_TOLERANCE = 1e-9;
 const SETTINGS_NAVIGATION_GROUPS = [
   { heading: '', sectionIds: ['machine-home'] },
-  { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-camera', 'browser-shortcuts'] },
+  { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-camera', 'machine-dictation', 'browser-shortcuts'] },
   { heading: 'Agents', sectionIds: ['machine-sessions', 'machine-accounts', 'machine-github', 'machine-hooks', 'machine-packs'] },
   { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-team-review', 'lanes-posthog'] },
   { heading: 'Privacy and security', sectionIds: ['machine-safety', 'machine-vault', 'machine-privacy'] },
@@ -825,6 +826,26 @@ export const TELEMETRY_SENT_DETAIL: readonly string[] = Object.freeze([
   'Delete my data asks for everything sent under this install to be erased and starts a new install id.',
 ]);
 
+const BYTES_PER_MB = 1_000_000;
+
+const SPEECH_INSTALL_TROUBLE_LINES: Readonly<Record<SpeechInstallTrouble, string>> = {
+  'download-failed': 'The download failed. Press Install.',
+  'checksum-mismatch': 'The download did not match its checksum and was deleted. Press Install.',
+  'unpack-failed': 'The engine could not be unpacked. Press Install.',
+  'no-prebuilt-engine': 'No ready-made engine exists for this machine. Run brew install whisper-cpp on it, then press Install.',
+};
+
+const megabytesOf = (bytes: number) => Math.round(bytes / BYTES_PER_MB);
+
+export function speechEngineLineOf(status: SpeechEngineStatus | null): string {
+  if (status === null) return 'Could not reach the server.';
+  if (status.phase === 'ready') return 'Ready.';
+  if (status.phase === 'installing' && status.part === null) return 'Waiting to download.';
+  if (status.phase === 'installing') return `Downloading the ${status.part}, ${megabytesOf(status.receivedBytes)} of ${megabytesOf(status.totalBytes)} MB.`;
+  if (status.trouble) return SPEECH_INSTALL_TROUBLE_LINES[status.trouble];
+  return `Not installed. ${megabytesOf(status.totalBytes)} MB to download.`;
+}
+
 type ReadoutKind =
   | 'server-power'
   | 'agent-accounts'
@@ -833,6 +854,7 @@ type ReadoutKind =
   | 'update-actions'
   | 'custom-agents'
   | 'workflows'
+  | 'speech-engine'
   | 'unavailable';
 
 export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> = Object.freeze({
@@ -843,6 +865,7 @@ export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> =
   'update-actions': 'settings-view-status-block settings-update-status',
   'custom-agents': 'settings-view-status-block',
   workflows: 'settings-view-status-block',
+  'speech-engine': 'settings-view-status-block',
   unavailable: 'settings-readonly',
 });
 
@@ -854,6 +877,7 @@ export function readoutKindOf(status: string | undefined): ReadoutKind {
   if (status === 'update-actions') return 'update-actions';
   if (status === 'custom-agents') return 'custom-agents';
   if (status === 'workflows') return 'workflows';
+  if (status === 'speech-engine') return 'speech-engine';
   return 'unavailable';
 }
 

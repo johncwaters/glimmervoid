@@ -7,6 +7,7 @@ import { mountIsland } from '../ui/island.ts';
 import { SettingsAccounts } from './SettingsAccounts.tsx';
 import { SettingsLaneAccounts } from './SettingsLaneAccounts.tsx';
 import { SettingsReadoutLines } from './SettingsReadoutLines.tsx';
+import { SettingsSpeechEngine } from './SettingsSpeechEngine.tsx';
 import { SettingsServerPower } from './SettingsServerPower.tsx';
 import { SettingsUpdateStatus } from './SettingsUpdateStatus.tsx';
 import { SettingsWorkflowRules } from './SettingsWorkflowRules.tsx';
@@ -29,6 +30,8 @@ function readoutContentOf(kind: ReturnType<typeof readoutKindOf>): JSX.Element {
       return <SettingsReadoutLines title="Declared agents" lines={customAgentLinesOf(settingsPayload.customAgents)} />;
     case 'workflows':
       return <SettingsWorkflowRules />;
+    case 'speech-engine':
+      return <SettingsSpeechEngine />;
     case 'unavailable':
       return 'Not available';
   }

@@ -339,6 +339,8 @@ function createConfigStore({
       port: config.port,
       debugMode: config.debugMode ?? effectiveDefaults.debugMode,
       linkPreviews: config.linkPreviews ?? effectiveDefaults.linkPreviews,
+      dictationEngine: config.dictationEngine ?? DEFAULT_CONFIG.dictationEngine,
+      dictationWhisperModel: config.dictationWhisperModel ?? DEFAULT_CONFIG.dictationWhisperModel,
       viewTabOrder: config.viewTabOrder ?? DEFAULT_CONFIG.viewTabOrder,
       viewKeys: config.viewKeys ?? DEFAULT_CONFIG.viewKeys,
       phoneViewKeys: config.phoneViewKeys ?? DEFAULT_CONFIG.phoneViewKeys,

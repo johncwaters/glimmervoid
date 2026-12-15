@@ -27,6 +27,7 @@ interface SpeechInstallerOptions {
 interface SpeechInstaller {
   readStatus(model: WhisperModel): Promise<SpeechEngineStatus>;
   install(model: WhisperModel): Promise<SpeechEngineStatus>;
+  startInstall(model: WhisperModel): Promise<SpeechEngineStatus>;
   findServerBinary(): Promise<string | null>;
   modelPathOf(model: WhisperModel): string;
   events: EventEmitter<{ status: [SpeechEngineStatus] }>;
@@ -63,8 +64,9 @@ function createSpeechInstaller({ speechDir, platform = process.platform, arch = 
   const engineArchive = catalog.engineArchiveFor(platform, arch);
   const engineDir = path.join(speechDir, engineArchive ? `${catalog.engineFolderName}-${engineArchive.sha256.slice(0, 16)}` : catalog.engineFolderName);
   const modelsDir = path.join(speechDir, 'models');
-  let runningInstall: RunningInstall | null = null;
-  let lastTrouble: SpeechInstallTrouble | null = null;
+  const runningInstallByModel = new Map<WhisperModel, RunningInstall>();
+  const lastTroubleByModel = new Map<WhisperModel, SpeechInstallTrouble>();
+  let lastInstallSettled: Promise<unknown> = Promise.resolve();
 
   const modelPathOf = (model: WhisperModel) => path.join(modelsDir, storedFileNameOf(catalog.modelFileFor(model)));
 
@@ -132,10 +134,12 @@ function createSpeechInstaller({ speechDir, platform = process.platform, arch = 
   }
 
   async function readStatus(model: WhisperModel): Promise<SpeechEngineStatus> {
-    if (runningInstall?.model === model) return runningInstall.status;
+    const runningInstall = runningInstallByModel.get(model);
+    if (runningInstall) return runningInstall.status;
     const missingParts = await missingPartsOf(model);
     if (missingParts.length === 0) return { phase: 'ready', part: null, receivedBytes: 0, totalBytes: 0, trouble: null };
     const totalBytes = missingParts.reduce((sum, { bytes }) => sum + bytes, 0);
+    const lastTrouble = lastTroubleByModel.get(model) ?? null;
     return { phase: lastTrouble ? 'failed' : 'missing', part: null, receivedBytes: 0, totalBytes, trouble: lastTrouble };
   }
 
@@ -167,28 +171,35 @@ function createSpeechInstaller({ speechDir, platform = process.platform, arch = 
   }
 
   async function runInstall(run: RunningInstall): Promise<SpeechEngineStatus> {
-    lastTrouble = null;
+    lastTroubleByModel.delete(run.model);
     try {
       await installMissingParts(run);
     } catch (error) {
-      lastTrouble = troubleOf(error);
+      lastTroubleByModel.set(run.model, troubleOf(error));
     }
-    if (runningInstall === run) runningInstall = null;
+    runningInstallByModel.delete(run.model);
     const status = await readStatus(run.model);
     events.emit('status', status);
     return status;
   }
 
   function install(model: WhisperModel): Promise<SpeechEngineStatus> {
+    const runningInstall = runningInstallByModel.get(model);
     if (runningInstall) return runningInstall.outcome;
     const status: SpeechEngineStatus = { phase: 'installing', part: null, receivedBytes: 0, totalBytes: 0, trouble: null };
     const run: RunningInstall = { model, status, outcome: Promise.resolve(status) };
-    runningInstall = run;
-    run.outcome = runInstall(run);
+    runningInstallByModel.set(model, run);
+    run.outcome = lastInstallSettled.then(() => runInstall(run));
+    lastInstallSettled = run.outcome;
     return run.outcome;
   }
 
-  return { readStatus, install, findServerBinary, modelPathOf, events };
+  async function startInstall(model: WhisperModel): Promise<SpeechEngineStatus> {
+    void install(model);
+    return readStatus(model);
+  }
+
+  return { readStatus, install, startInstall, findServerBinary, modelPathOf, events };
 }
 
 export { createSpeechInstaller };

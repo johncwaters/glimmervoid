@@ -34,6 +34,15 @@ Session alerts posted to one Slack channel through an incoming webhook.
 |-----|---------|---------|-------|
 | `slack.webhookUrl` | Webhook URL | `""` | Incoming webhook URL from your Slack app (Incoming Webhooks, Add New Webhook). Session notifications send automatically once saved. |
 
+### Dictation
+
+Which speech engine turns your dictated words into text.
+
+| Key | Setting | Default | Notes |
+|-----|---------|---------|-------|
+| `dictationEngine` | Dictation engine | `"browser"` | Browser uses the on-device speech recognition of Chrome, Edge or Firefox. Whisper runs on the machine Glimmervoid runs on; your audio goes there and nowhere else. |
+| `dictationWhisperModel` | Whisper model | `"base.en"` | Larger models hear more accurately and take longer. English models hear English only. |
+
 ### Sessions
 
 How sessions start and where projects are found.

@@ -292,8 +292,9 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const frameSecret = crypto.randomBytes(32);
   const boardPackPreviews = createBoardPackPreviews({ env: process.env, homeDir: glimmervoidHomeDir(), pagesDir: path.join(glimmervoidHomeDir(), 'pack-previews') });
+  const dictationModel = () => configStore.config.dictationWhisperModel ?? DEFAULT_WHISPER_MODEL;
   const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
-  const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: () => DEFAULT_WHISPER_MODEL });
+  const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: dictationModel });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -310,7 +311,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     }),
     isLinkPreviewEnabled: () => config.linkPreviews !== false,
     fetchLinkPreview: createLinkPreviewFetcher(),
-    transcribeSpeech: speechEngine.transcribe,
+    speech: { transcribe: speechEngine.transcribe, readStatus: () => speechInstaller.readStatus(dictationModel()), startInstall: () => speechInstaller.startInstall(dictationModel()) },
     getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath),
     packPreviews: boardPackPreviews,
     isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port),

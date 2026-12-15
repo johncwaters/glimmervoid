@@ -14,7 +14,7 @@ import { execFileSync, spawn } from '../server/child-process-safe.ts';
 import type { SpeechCatalog } from '../server/speech/core/speech-engine-core.ts';
 import { createSpeechEngine } from '../server/speech/speech-engine.ts';
 import { createSpeechInstaller } from '../server/speech/speech-install.ts';
-import { SPEECH_LANGUAGE_HEADER, SPEECH_SAMPLE_RATE_HZ, SPEECH_TRANSCRIBE_ROUTE } from '../shared/contracts/speech.ts';
+import { SPEECH_INSTALL_ROUTE, SPEECH_LANGUAGE_HEADER, SPEECH_SAMPLE_RATE_HZ, SPEECH_STATUS_ROUTE, SPEECH_TRANSCRIBE_ROUTE, SpeechEngineStatus } from '../shared/contracts/speech.ts';
 import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.ts';
 
 const PAGE_TOKEN = 'speech-page-token';
@@ -115,7 +115,11 @@ test('a download that does not match its pinned sha256 is deleted and never inst
   const speechDir = path.join(workDir, 'speech');
   try {
     const installer = createSpeechInstaller({ speechDir, catalog: catalogFor(site.base, archive, sha256Of(Buffer.from('another model'))) });
-    const status = await installer.install('base.en');
+    const firstInstall = installer.install('base.en');
+    assert.equal((await installer.startInstall('small.en')).phase, 'installing');
+    assert.equal((await installer.readStatus('small.en')).phase, 'installing', 'a model asked for during another install waits its turn');
+    const status = await firstInstall;
+    assert.equal((await installer.install('small.en')).phase, 'failed');
     assert.equal(status.phase, 'failed');
     assert.equal(status.trouble, 'checksum-mismatch');
     assert.deepEqual(fs.readdirSync(path.join(speechDir, 'models')), []);
@@ -135,7 +139,7 @@ test('an installed engine transcribes a phrase posted to the speech route and re
   const site = await startDownloadSite({ '/engine.tar.gz': archive, '/model.bin': MODEL_BYTES });
   const installer = createSpeechInstaller({ speechDir: path.join(workDir, 'speech'), catalog: catalogFor(site.base, archive, sha256Of(MODEL_BYTES)) });
   const engine = createSpeechEngine({ installer, readModel: () => 'base.en', launchServer: (binaryPath, args) => spawn(process.execPath, [binaryPath, ...args], { stdio: 'ignore' }) });
-  const dashboard = http.createServer(createBackendHttpApp(appDependencies({ transcribeSpeech: engine.transcribe })));
+  const dashboard = http.createServer(createBackendHttpApp(appDependencies({ speech: { transcribe: engine.transcribe, readStatus: () => installer.readStatus('base.en'), startInstall: () => installer.startInstall('base.en') } })));
   await listenOnLoopback(dashboard);
   const base = `http://127.0.0.1:${boundPort(dashboard)}`;
   const postPhrase = (body: Buffer, headers: Record<string, string> = {}) => fetch(`${base}${SPEECH_TRANSCRIBE_ROUTE}`, {
@@ -144,10 +148,11 @@ test('an installed engine transcribes a phrase posted to the speech route and re
     body: new Uint8Array(body),
   });
   try {
-    const progress: string[] = [];
-    installer.events.on('status', ({ phase, part }) => progress.push(`${phase}:${part}`));
-    assert.equal((await installer.install('base.en')).phase, 'ready');
-    assert.deepEqual(progress, ['installing:engine', 'installing:model', 'ready:null']);
+    const postTo = (route: string) => fetch(`${base}${route}`, { method: 'POST', headers: { origin: base, 'x-glimmervoid-page-token': PAGE_TOKEN } });
+    assert.equal((await postTo(SPEECH_INSTALL_ROUTE)).status, 200);
+    let status = SpeechEngineStatus.parse(await (await postTo(SPEECH_STATUS_ROUTE)).json());
+    while (status.phase === 'installing') status = SpeechEngineStatus.parse(await (await postTo(SPEECH_STATUS_ROUTE)).json());
+    assert.equal(status.phase, 'ready');
 
     const heard = await postPhrase(speechWav(1600));
     assert.equal(heard.status, 200);

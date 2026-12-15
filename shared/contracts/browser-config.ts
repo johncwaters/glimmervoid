@@ -1,3 +1,4 @@
+import { DictationEngine, WhisperModel } from './speech.ts';
 import { z } from 'zod';
 import { AgentRulesBlock } from './memory.ts';
 import { ReactionsBlock } from './reactions.ts';
@@ -245,6 +246,8 @@ const createBrowserConfigShape = (isAbsolutePath: (directory: string) => boolean
   }),
   debugMode: optionalBoolean('debugMode'),
   linkPreviews: optionalBoolean('linkPreviews'),
+  dictationEngine: z.enum(DictationEngine.options, { error: 'dictationEngine must be browser or whisper' }).optional(),
+  dictationWhisperModel: z.enum(WhisperModel.options, { error: `dictationWhisperModel must be one of ${WhisperModel.options.join(', ')}` }).optional(),
   viewTabOrder: viewIdList('viewTabOrder'),
   viewKeys: viewIdList('viewKeys'),
   phoneViewKeys: viewIdList('phoneViewKeys'),
