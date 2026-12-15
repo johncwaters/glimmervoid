@@ -96,7 +96,7 @@ const PUT_GUIDE = [
   'The legend lists every wire style in use on its own; a board op with legend [{tone, dashed, label}] renames an entry or adds one.',
   'A put is applied whole or refused whole.',
   'glimmervoid whiteboard get <board> returns the board and a one-line summary of each change others made since this session last read it;',
-  'add --layout to see where every box, wire and label landed, which refs need fixing, which changed files no ref covers and which referenced files the review tab calls worth a look, or run glimmervoid whiteboard render <board> --out board.svg to draw it as the dashboard does.',
+  'add --layout to see where every box, wire and label landed, which refs need fixing and which changed files no ref covers, or run glimmervoid whiteboard render <board> --out board.svg to draw it as the dashboard does.',
 ].join(' ');
 
 interface WhiteboardCaller {
