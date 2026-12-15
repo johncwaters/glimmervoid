@@ -11,6 +11,7 @@ const OPEN_PROMPT_LIMIT_MS = 30_000;
 const PROMPT_LINK_CHECK_MS = 50;
 const QUESTION_CLOSE_LIMIT_MS = 3000;
 const PROMPT_SETTLE_MS = 500;
+const SERVER_SUBMIT_DELAY_MS = 300;
 const NOT_READY_STATES = [STATES.DORMANT, STATES.STARTING, STATES.INITIALIZING];
 
 const TROUBLE_BY_SPEECH_ERROR: Partial<Record<SpeechRecognitionErrorCode, DictationTrouble>> = {
@@ -21,6 +22,7 @@ const TROUBLE_BY_SPEECH_ERROR: Partial<Record<SpeechRecognitionErrorCode, Dictat
 
 interface OpenPromptTyping {
   text: string;
+  shouldPressEnter: boolean;
   readOpenSessionId(): string | null;
   isStillWanted(): boolean;
   noteTrouble(trouble: PromptTrouble): void;
@@ -73,7 +75,16 @@ export async function waitForQuestionToClose(sessionId: string): Promise<void> {
   await pauseFor(PROMPT_SETTLE_MS);
 }
 
-export async function typeIntoOpenPrompt({ text, readOpenSessionId, isStillWanted, noteTrouble }: OpenPromptTyping): Promise<void> {
+async function pressEnterOnceClear(sessionId: string | null, { readOpenSessionId, isStillWanted }: OpenPromptTyping): Promise<void> {
+  await pauseFor(SERVER_SUBMIT_DELAY_MS);
+  if (!isStillWanted() || sessionId === null || readOpenSessionId() !== sessionId) return;
+  const ui = sessionUIs.get(sessionId);
+  if (findPromptTrouble(ui)) return;
+  ui?.term?.input('\r');
+}
+
+export async function typeIntoOpenPrompt(typing: OpenPromptTyping): Promise<void> {
+  const { text, shouldPressEnter, readOpenSessionId, isStillWanted, noteTrouble } = typing;
   const giveUpAtMs = performance.now() + OPEN_PROMPT_LIMIT_MS;
   let readySinceMs = -Infinity;
   let checkedSessionId = readOpenSessionId();
@@ -87,6 +98,7 @@ export async function typeIntoOpenPrompt({ text, readOpenSessionId, isStillWante
     if (!trouble && performance.now() - readySinceMs >= PROMPT_SETTLE_MS) {
       ui?._resetSoftKeyboardBuffer?.();
       ui?.term?.paste(text);
+      if (shouldPressEnter) await pressEnterOnceClear(sessionId, typing);
       return;
     }
     if (trouble) readySinceMs = Infinity;
@@ -161,17 +173,21 @@ export function startDictation(sessionId: string, isAnsweringQuestion: boolean, 
 
   function listen(Recognition: SpeechRecognitionConstructor) {
     phase = 'listening';
+    const wordsFromEarlierRuns = transcript;
     recognition = createOnDeviceRecognition(Recognition);
     recognition.onresult = ({ results }) => {
       if (hasEnded()) return;
-      transcript = transcriptOf(results);
+      transcript = toSinglePromptLine(`${wordsFromEarlierRuns} ${transcriptOf(results)}`);
       events.heard(transcript);
     };
     recognition.onerror = ({ error }) => {
-      if (error === 'no-speech') { finish(); return; }
+      if (error === 'no-speech') return;
       end(TROUBLE_BY_SPEECH_ERROR[error] ?? 'speech-failed');
     };
-    recognition.onend = () => end(null);
+    recognition.onend = () => {
+      if (phase === 'listening') { listen(Recognition); return; }
+      end(null);
+    };
     try {
       recognition.start();
     } catch {

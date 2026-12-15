@@ -3,7 +3,7 @@ import type { CameraFrame, GestureWorkerMessage } from './gesture-worker.ts';
 
 type CameraPhase = 'opening' | 'idle' | 'reading' | 'stopped';
 
-const STARTING_FRAMES_PER_SECOND = 4;
+const STARTING_FRAMES_PER_SECOND = 10;
 const CAMERA_REQUEST: MediaStreamConstraints = { video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false };
 
 function cameraTroubleFrom(error: unknown): CameraTrouble {

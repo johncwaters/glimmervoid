@@ -10,7 +10,7 @@ const POSE_SETTLE_MS = 80;
 const TRACKING_GAP_MS = 300;
 const HAND_LOST_GRACE_MS = 1000;
 const ATTENTIVE_FRAMES_PER_SECOND = 20;
-const RESTING_FRAMES_PER_SECOND = 4;
+const RESTING_FRAMES_PER_SECOND = 10;
 const LOWERING_PALM_WIDTHS_PER_SECOND = 3;
 const LOWERING_WINDOW_MS = 150;
 const RECENT_PATH_MS = 300;
@@ -46,7 +46,7 @@ export type GestureEffect =
   | { kind: 'shortcut'; shortcut: ResolvedDashboardShortcut }
   | { kind: 'aim' | 'settle-aim'; step: number }
   | { kind: 'answer-prompt'; promptId: string; answer: TerminalPromptAnswer }
-  | { kind: 'ask-by-hand' | 'start-aiming' | 'cancel-aim' | 'open-aimed' | 'start-dictation' | 'finish-dictation' | 'discard-words' };
+  | { kind: 'ask-by-hand' | 'start-aiming' | 'cancel-aim' | 'open-aimed' | 'start-dictation' | 'send-dictation' | 'finish-dictation' | 'discard-words' };
 
 type FrameEvent = Extract<GestureEvent, { kind: 'frame' }>;
 
@@ -63,7 +63,7 @@ interface PoseOutcome {
 
 const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, PoseOutcome>>>> = {
   idle: {
-    palm: { holdMs: 800, phase: 'engaged', effects: [] },
+    palm: { holdMs: 300, phase: 'engaged', effects: [] },
   },
   engaged: {
     'point-right': { holdMs: 500, phase: 'engaged', effects: [{ kind: 'shortcut', shortcut: { action: 'next-attention', step: 0 } }] },
@@ -74,7 +74,7 @@ const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, 
     palm: { holdMs: 0, phase: 'engaged', effects: [{ kind: 'open-aimed' }] },
   },
   dictating: {
-    phone: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'finish-dictation' }] },
+    phone: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'send-dictation' }] },
   },
 };
 

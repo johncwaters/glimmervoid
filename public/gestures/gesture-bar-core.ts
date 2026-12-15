@@ -57,7 +57,7 @@ const GRABBING_HINTS: readonly HintRow[] = [
 ];
 
 const DICTATION_HINTS: readonly HintRow[] = [
-  ['phone', 'Phone hand', 'Type it'],
+  ['phone', 'Phone hand', 'Send'],
 ];
 
 const CAMERA_TROUBLE_TEXT: Readonly<Record<CameraTrouble, string>> = {

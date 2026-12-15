@@ -47,6 +47,7 @@ interface SpokenWords {
   answeredQuestion: TerminalQuestion | null;
   phase: 'spoken' | 'typing' | 'waiting';
   trouble: PromptTrouble | null;
+  shouldSend: boolean;
 }
 
 const wheelView = createSyncedSignal<AnswerWheelView | null>(null);
@@ -158,7 +159,7 @@ function beginDictation() {
   }
   aimAt(sessionId);
   const answeredQuestion = questionOf(waitingPromptOfOpenSession());
-  const spokenWords: SpokenWords = { sessionId, text: '', answeredQuestion, phase: 'spoken', trouble: null };
+  const spokenWords: SpokenWords = { sessionId, text: '', answeredQuestion, phase: 'spoken', trouble: null, shouldSend: false };
   words = spokenWords;
   const run: DictationRun = { dictation: null };
   dictationRun = run;
@@ -195,6 +196,7 @@ async function typeWords(typedWords: SpokenWords) {
   await closeAnsweredQuestion(typedWords);
   await typeIntoOpenPrompt({
     text: typedWords.text,
+    shouldPressEnter: typedWords.shouldSend,
     readOpenSessionId: getFocusedSessionId,
     isStillWanted: () => words === typedWords,
     noteTrouble: (trouble) => {
@@ -253,6 +255,10 @@ function runEffect(effect: GestureEffect) {
       return;
     case 'start-dictation':
       beginDictation();
+      return;
+    case 'send-dictation':
+      if (words) words.shouldSend = true;
+      dictationRun?.dictation?.finish();
       return;
     case 'finish-dictation':
       dictationRun?.dictation?.finish();

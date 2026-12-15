@@ -332,6 +332,7 @@ async function recordPastesOfRealSession(page: Page): Promise<string> {
     const pastes: string[] = [];
     window.harnessPastes = pastes;
     if (term) term.paste = (text) => { pastes.push(text); };
+    if (term) term.input = (keys) => { pastes.push(keys); };
     return sessionId;
   }, CARD_REGISTRY_URL);
 }
@@ -376,9 +377,9 @@ async function verifyWordsFollowOpenSession(page: Page, originId: string, readPa
   await page.locator(`#focus-rail .session-row[data-id="${otherId}"]`).click();
   await finishIntoTrouble(page, 'has ended');
   assert.equal((await page.locator('.gesture-bar-transcript').textContent())?.trim(), 'follow me', 'words the open session cannot take stay on the bar');
-  assert.deepEqual(await readPastes(), ['run the tests'], 'words are not typed into the session that was open before');
+  assert.deepEqual(await readPastes(), ['run the tests', '\r'], 'words are not typed into the session that was open before');
   await page.locator(`#focus-rail .session-row[data-id="${originId}"]`).click();
-  await waitForPastes(page, ['run the tests', 'follow me'], 'waiting words go into the next open session that can take them');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r'], 'waiting words go into the next open session that can take them');
 }
 
 async function waitForPastes(page: Page, expected: readonly string[], message: string): Promise<void> {
@@ -447,31 +448,49 @@ async function verifyDictation(page: Page, shotPrefix: string): Promise<void> {
   await page.locator(BAR, { hasText: 'Listening for' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await showHand(page, 'phone');
   await page.locator(BAR).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
-  assert.deepEqual(await readPastes(), ['run the tests'], 'a second phone hand puts one line in the prompt with no Enter');
+  await waitForPastes(page, ['run the tests', '\r'], 'a second phone hand puts one line in the prompt and presses Enter');
 
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
   await verifyWordsFollowOpenSession(page, sessionId, readPastes);
 
   await dictate(page, 'left alone');
+  await showHand(page, null);
+  await page.waitForTimeout(RELEASE_MS);
+  const runsBeforePause = await page.evaluate(() => window.harnessSpeech?.runs.length ?? 0);
   await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.endByItself());
-  await waitForPastes(page, ['run the tests', 'follow me', 'left alone'], 'speech that ends by itself is typed into the open session');
+  await page.waitForFunction((count) => (window.harnessSpeech?.runs.length ?? 0) > count, runsBeforePause, { timeout: STEP_TIMEOUT_MS });
+  await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.say('after a pause'));
+  await page.locator('.gesture-bar-transcript', { hasText: 'left alone after a pause' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.deepEqual(await readPastes(), ['run the tests', '\r', 'follow me', '\r'], 'speech that ends by itself keeps listening with the hand lowered');
+  await showHand(page, 'phone');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r'], 'words from before and after a pause go in as one message');
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
 
   await dictate(page, 'one');
   await setSession(page, sessionId, 'WAITING');
   await finishIntoTrouble(page, 'is asking you something');
-  assert.deepEqual(await readPastes(), ['run the tests', 'follow me', 'left alone'], 'nothing is typed into a session that is asking');
+  assert.deepEqual(await readPastes(), ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r'], 'nothing is typed or sent into a session that is asking');
   await page.screenshot({ path: `${shotPrefix}-4-session-asking.png` });
   await setSession(page, sessionId, 'IDLE');
-  await waitForPastes(page, ['run the tests', 'follow me', 'left alone', 'one'], 'the words go in once the session stops asking');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r', 'one', '\r'], 'the words go in once the session stops asking');
 
   await dictate(page, 'two');
   await setSession(page, sessionId, 'IDLE', WebSocket.CLOSED);
   await finishIntoTrouble(page, 'is reconnecting');
   await setSession(page, sessionId, 'IDLE');
-  await waitForPastes(page, ['run the tests', 'follow me', 'left alone', 'one', 'two'], 'the words go in once the terminal link is back');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r', 'one', '\r', 'two', '\r'], 'the words go in once the terminal link is back');
+
+  const sentSoFar = await readPastes() ?? [];
+  await dictate(page, 'half a thought');
+  await setTabHidden(page, true);
+  await setTabHidden(page, false);
+  await waitForPastes(page, [...sentSoFar, 'half a thought'], 'hiding the tab types the words');
+  await page.waitForTimeout(RELEASE_MS);
+  assert.deepEqual(await readPastes(), [...sentSoFar, 'half a thought'], 'hiding the tab mid-dictation never presses Enter');
+  await showHand(page, null);
+  await page.waitForTimeout(RELEASE_MS);
 
   await verifyVoiceAnswer(page, sessionId, shotPrefix);
 }
@@ -673,8 +692,7 @@ async function verifyVoiceAnswer(page: Page, sessionId: string, shotPrefix: stri
   assert.deepEqual(await page.evaluate(() => window.harnessPastes), [], 'no words are typed while the question is still open');
   await setPrompt(page, null, 'RUNNING', sessionId);
   await setSession(page, sessionId, 'IDLE');
-  await page.waitForFunction(() => window.harnessPastes?.length === 1, undefined, { timeout: STEP_TIMEOUT_MS });
-  assert.deepEqual(await page.evaluate(() => window.harnessPastes), ['west, by the river'], 'the spoken answer waits in the prompt, unsent');
+  await waitForPastes(page, ['west, by the river', '\r'], 'the spoken answer is typed and sent once the question closes');
   await page.evaluate(() => { window.harnessTakesAnswers = false; });
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS * 2);
@@ -855,7 +873,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const dashboardOrigin = new URL(page.url()).origin;
     const strayUrls = requestUrls.filter((url) => /^(?:https?|wss?):/.test(url) && new URL(url).host !== new URL(dashboardOrigin).host);
     assert.deepEqual(strayUrls, [], 'no request leaves the dashboard origin');
-    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and waits unsent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types one unsent line into the session open at that moment, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
+    return { ok: true, detail: 'off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
