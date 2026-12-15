@@ -33,11 +33,26 @@ function readHands(recognizer: GestureRecognizer, { image, atMs }: CameraFrame):
   return { hands, atMs, readMs: performance.now() - startedAtMs, frameWidth, frameHeight };
 }
 
-async function loadRecognizer() {
-  const recognizer = await GestureRecognizer.createFromOptions(
-    { wasmLoaderPath: wasmLoaderUrl, wasmBinaryPath: wasmBinaryUrl },
-    { baseOptions: { modelAssetPath: handModelUrl, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2, minHandPresenceConfidence: MIN_HAND_PRESENCE_CONFIDENCE },
+type HandModel = { modelAssetPath: string } | { modelAssetBuffer: Uint8Array };
+
+const wasmLoaderUrlThatRunsAgain = `${wasmLoaderUrl}?fresh-model`;
+
+function startRecognizer(handModel: HandModel, wasmLoaderPath: string): Promise<GestureRecognizer> {
+  return GestureRecognizer.createFromOptions(
+    { wasmLoaderPath, wasmBinaryPath: wasmBinaryUrl },
+    { baseOptions: { ...handModel, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2, minHandPresenceConfidence: MIN_HAND_PRESENCE_CONFIDENCE },
   );
+}
+
+async function downloadFreshHandModel(): Promise<Uint8Array> {
+  const response = await fetch(handModelUrl, { cache: 'reload' });
+  if (!response.ok) throw new Error(`hand model download failed (${response.status})`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function loadRecognizer() {
+  const recognizer = await startRecognizer({ modelAssetPath: handModelUrl }, wasmLoaderUrl)
+    .catch(async () => startRecognizer({ modelAssetBuffer: await downloadFreshHandModel() }, wasmLoaderUrlThatRunsAgain));
   self.onmessage = (event: MessageEvent<CameraFrame>) => {
     try {
       post({ kind: 'reading', reading: readHands(recognizer, event.data) });

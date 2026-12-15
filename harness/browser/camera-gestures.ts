@@ -244,6 +244,21 @@ async function lowerHand(page: Page): Promise<void> {
   await page.locator(BAR).waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
 }
 
+async function breakFirstHandModelDownload(page: Page): Promise<{ brokenServes: () => number; stop: () => Promise<void> }> {
+  const modelPattern = '**/gesture_recognizer*.task';
+  let brokenServeCount = 0;
+  await page.context().route(modelPattern, async (route) => {
+    if (brokenServeCount > 0) {
+      await route.continue();
+      return;
+    }
+    const intact = await route.fetch();
+    brokenServeCount += 1;
+    await route.fulfill({ response: intact, body: Buffer.alloc((await intact.body()).length) });
+  });
+  return { brokenServes: () => brokenServeCount, stop: () => page.context().unroute(modelPattern) };
+}
+
 async function flipSetting(page: Page): Promise<void> {
   await openCameraSettings(page);
   await page.locator(`${SETTING} input[role="switch"]`).click();
@@ -916,6 +931,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     await verifyOffByDefault(page, requestUrls);
     const [firstId, secondId] = await sessionsTheKeyOpens(page);
 
+    const firstHandModelDownload = await breakFirstHandModelDownload(page);
     await setHasPack(page, false);
     await flipSetting(page);
     await page.locator(SETTING, { hasText: 'The speech pack did not download.' }).waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -924,6 +940,8 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     assert.equal(await page.evaluate(() => window.harnessSpeech?.wasPackAskedForInClick), true, 'the click that switches gestures on asks for the speech pack');
     await selectStart(page);
     await raisePalm(page, MODEL_TIMEOUT_MS);
+    assert.ok(firstHandModelDownload.brokenServes() > 0, 'the first hand model download arrives broken');
+    await firstHandModelDownload.stop();
     await page.screenshot({ path: `${shotPrefix}-1-hand-on.png` });
     await lowerHand(page);
     await page.locator(`${CAMERA_LIGHT}[data-outline-state="pressed"][aria-pressed="true"]`).waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -980,7 +998,7 @@ export async function verifyCameraGestures({ page, shotPrefix }: CameraGesturesO
     const guideRow = page.locator('.shortcut-label', { hasText: 'Next needing you' });
     await guideRow.scrollIntoViewIfNeeded({ timeout: STEP_TIMEOUT_MS });
     await page.screenshot({ path: `${shotPrefix}-16-help-gestures.png` });
-    return { ok: true, detail: 'help lists every gesture, off by default with no model loaded, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
+    return { ok: true, detail: 'help lists every gesture, off by default with no model loaded, a hand model that fails to start is downloaded again and starts, palm arms, point right matches the shortcut and fires once per hold, dialog blocks, a held thumb approves or denies the one command it was shown for, letting go of an answer on the wheel sends it once and dragging off cancels, a spoken answer closes the question and is sent, a pinch grabs the list and letting go opens the highlighted session, one grab reaches the end of 20 sessions, a one frame jump moves nothing, a missing speech pack downloads from the bar, a phone hand types and sends one line into the session open at that moment, listening survives a pause, a hidden tab types without sending, words a session cannot take wait for one that can, a session asking is never typed into, the hand icon stays and switches gestures off, ending every track, and back on, no request leaves the origin' };
   } catch (error) {
     await page.screenshot({ path: `${shotPrefix}-failed.png` });
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };

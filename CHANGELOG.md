@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Camera gestures recover when the browser holds a broken saved copy of the hand model: the dashboard downloads it again instead of failing with "Hand reading stopped working" until you clear the site's data. A camera that still fails now records why in the server log.
+
 ## [0.73.0] - 2026-12-15
 
 ### Added

@@ -1,3 +1,5 @@
+import { describeFailure } from '../client-error-core.ts';
+import { reportToServerLog } from '../control-ws.ts';
 import type { CameraTrouble, HandCamera, HandCameraEvents } from './gesture-types.ts';
 import type { CameraFrame, GestureWorkerMessage } from './gesture-worker.ts';
 
@@ -36,7 +38,7 @@ export function startHandCamera(events: HandCameraEvents): HandCamera {
   function fail(trouble: CameraTrouble, cause: unknown) {
     if (hasStopped()) return;
     stop();
-    console.warn(`Hand camera stopped (${trouble}):`, cause);
+    reportToServerLog('camera-gestures', `hand camera stopped (${trouble}): ${describeFailure(cause)}`);
     events.trouble(trouble);
   }
 
