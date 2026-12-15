@@ -102,7 +102,7 @@ Runtime: `express`, `ws`, `node-pty` (a real PTY; needs C++ build tools, VS Buil
 
 `croner` parses wake times and cron patterns.
 
-`@pyroscope/nodejs` streams the server's CPU, wall and heap profiles to a local Pyroscope, loaded only when `GLIMMERVOID_PYROSCOPE_URL` is set.
+`@pyroscope/nodejs` is a dev dependency: only a source checkout or a `--binary --profiling` build can stream the server's profiles to `GLIMMERVOID_PYROSCOPE_URL`, so installs never carry its native code.
 
 `@anthropic-ai/sandbox-runtime` sandboxes sessions (`sessionSandbox`; on macOS only its proxy), keeping the server's home, vault and credentials from agents.
 

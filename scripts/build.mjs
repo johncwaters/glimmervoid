@@ -84,7 +84,7 @@ async function buildBinary() {
   const pkgTarget = `node${BINARY_NODE_MAJOR}-${pkgPlatform}-${process.arch}`;
   const binaryPkgConfigPath = path.join(repoRoot, 'pkg.binary.json');
   const packageManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-  const binaryPkgConfig = { ...packageManifest, pkg: { ...packageManifest.pkg, ignore: binaryPackageIgnores(process.platform, process.arch) } };
+  const binaryPkgConfig = { ...packageManifest, pkg: { ...packageManifest.pkg, ignore: binaryPackageIgnores(process.platform, process.arch, process.argv.includes('--profiling')) } };
   fs.writeFileSync(binaryPkgConfigPath, `${JSON.stringify(binaryPkgConfig, null, 2)}\n`);
   try {
     await packageExecutable([
@@ -119,7 +119,7 @@ function asLiteralGlob(text) {
   return text.replace(/[()[\]{}*?!+@|]/g, (globCharacter) => `[${globCharacter}]`);
 }
 
-function binaryPackageIgnores(platform, arch) {
+function binaryPackageIgnores(platform, arch, shouldIncludeProfiler) {
   const target = `${platform}-${arch}`;
   const otherArchitectures = `!(${arch})`;
   const windowsHelperArchitectures = platform === 'win32' ? otherArchitectures : '*';
@@ -130,7 +130,7 @@ function binaryPackageIgnores(platform, arch) {
     '**/*.d.{ts,mts,cts}',
     `@img/sharp-!(${target}|libvips-${target})/**`,
     `node-pty/prebuilds/!(${target})/**`,
-    `@datadog/pprof/prebuilds/!(${target})/**`,
+    ...(shouldIncludeProfiler ? [`@datadog/pprof/prebuilds/!(${target})/**`] : ['@pyroscope/**', '@datadog/pprof/**', 'pprof-format/**']),
     ...(platform === 'win32' ? [] : ['node-pty/third_party/**']),
     `@anthropic-ai/sandbox-runtime/vendor/srt-win/${windowsHelperArchitectures}/**`,
     `@anthropic-ai/sandbox-runtime/vendor/seccomp/${seccompArchitectures}/**`,

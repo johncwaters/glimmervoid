@@ -44,4 +44,4 @@ UNIT
 
 systemctl --user daemon-reload
 systemctl --user enable --now glimmervoid-pyroscope.service
-echo "Pyroscope runs at http://127.0.0.1:4040; glimmervoid.service sends it profiles from its next restart."
+echo "Pyroscope runs at http://127.0.0.1:4040; glimmervoid.service sends it profiles from its next restart, if its binary was built with: node scripts/build.mjs --binary --profiling"
