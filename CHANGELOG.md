@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-15
+
 ### Added
 
 - **Dictate with Whisper on your own machine.** Under Settings, Dictation, choose Whisper in place of the browser's speech recognition and pick a model, from 78 MB (English) to 574 MB (any language). Install downloads the whisper.cpp engine and the model onto the machine Glimmervoid runs on and checks each file against a known checksum before using it; Test records four seconds from your microphone and shows what Whisper heard. Dictation by phone hand and Answer by voice then work in any browser with a microphone, your words appear a phrase at a time as you pause, and your audio goes to that machine and nowhere else. Linux and Windows get a ready-made engine; on a Mac, run `brew install whisper-cpp` first. Browser stays the default.
