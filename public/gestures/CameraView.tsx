@@ -39,6 +39,9 @@ function CameraPicture(props: { stream: MediaStream; view: CameraViewState | nul
       <Show when={props.view}>
         {(shown) => (
           <svg viewBox={`0 0 ${shown().frameWidth} ${shown().frameHeight}`} aria-hidden="true">
+            <For each={shown().otherHandPoints} keyed={false}>
+              {(point) => <circle class="camera-view-point" data-other-hand="" cx={point().x} cy={point().y} r={shown().frameHeight / 90} />}
+            </For>
             <For each={shown().points} keyed={false}>
               {(point, index) => <circle class="camera-view-point" data-tip={PINCHING_TIPS.includes(index) ? '' : undefined} cx={point().x} cy={point().y} r={shown().frameHeight / 90} />}
             </For>

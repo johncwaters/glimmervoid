@@ -295,6 +295,11 @@ async function verifyCameraView(page: Page, shotPrefix: string): Promise<void> {
   await raisePalm(page);
   await cameraView.getByText('Open palm', { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
   await page.screenshot({ path: `${shotPrefix}-1-camera-view.png` });
+  await showOtherHand(page, { photo: 'fist', place: RAISED_LEFT });
+  await cameraView.locator('circle[data-other-hand]').nth(20).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.screenshot({ path: `${shotPrefix}-1-camera-view-two-hands.png` });
+  await showOtherHand(page, null);
+  await cameraView.locator('circle[data-other-hand]').first().waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
   await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { document.body.dataset.copiedLog = text; }; });
   await cameraView.getByRole('button', { name: 'Copy log' }).click();
   const copiedLog = await page.evaluate(() => document.body.dataset.copiedLog ?? '');

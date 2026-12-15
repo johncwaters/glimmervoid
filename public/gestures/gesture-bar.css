@@ -107,6 +107,7 @@
 
 .camera-view-point { fill: var(--text-head); }
 .camera-view-point[data-tip] { fill: var(--accent); }
+.camera-view-point[data-other-hand] { fill: var(--text-dim); opacity: 0.6; }
 
 .camera-view-sign {
   min-height: 1.5em;

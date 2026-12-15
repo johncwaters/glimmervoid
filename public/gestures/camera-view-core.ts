@@ -6,6 +6,7 @@ export interface CameraViewState {
   sign: string;
   step: string;
   points: readonly PicturePoint[];
+  otherHandPoints: readonly PicturePoint[];
   frameWidth: number;
   frameHeight: number;
   fingertipGap: number | null;
@@ -59,11 +60,12 @@ function signOf({ hand }: HandReading): string {
 }
 
 export function cameraViewOf(gesture: GestureState, reading: HandReading, isBlocked: boolean): CameraViewState {
-  const { hand, frameWidth, frameHeight } = reading;
+  const { hand, otherHands, frameWidth, frameHeight } = reading;
   return {
     sign: signOf(reading),
     step: stepOf(gesture, reading, isBlocked),
     points: hand?.points ?? [],
+    otherHandPoints: otherHands.flatMap((otherHand) => otherHand.points),
     frameWidth,
     frameHeight,
     fingertipGap: hand?.measures.fingertipGap ?? null,
