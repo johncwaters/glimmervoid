@@ -53,6 +53,11 @@ function withExecutableSuffix(name: string, platform: NodeJS.Platform): string {
 }
 
 const SHIPPED_RELAY_NAME = 'glimmervoid-relay';
+const SHIPPED_PROGRAM_NAMES: readonly string[] = Object.freeze(['glimmervoid', SHIPPED_RELAY_NAME, SHIPPED_FNOX_NAME]);
+
+function shippedProgramFileNames(platform: NodeJS.Platform): string[] {
+  return SHIPPED_PROGRAM_NAMES.map((name) => withExecutableSuffix(name, platform));
+}
 const BINARY_RUN_SUBCOMMAND = '__run';
 const WINDOWS_EXECUTABLE_EXTENSION = '.exe';
 
@@ -124,5 +129,5 @@ function computeRuntimePaths({ moduleFile, hasPackageJson, isBinary }: RuntimePa
   };
 }
 
-export { BINARY_RUN_SUBCOMMAND, computeRuntimePaths, relayExecutableBeside, relayExecutableProblemOf, relayRunnerOf };
+export { BINARY_RUN_SUBCOMMAND, computeRuntimePaths, relayExecutableBeside, relayExecutableProblemOf, relayRunnerOf, shippedProgramFileNames };
 export type { RelayRunner, SelfEntry };
