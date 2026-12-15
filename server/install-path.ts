@@ -77,15 +77,24 @@ async function resolveTool(toolName: string): Promise<ResolvedTool> {
   return { name: toolName, path: null, source: null };
 }
 
-function resolvedTool(toolName: string): Promise<ResolvedTool> {
-  const known = resolvedToolsByName.get(toolName);
-  if (known) return known;
+function startResolving(toolName: string): Promise<ResolvedTool> {
+  const pending = resolvedToolsByName.get(toolName);
+  if (pending) return pending;
   const resolving = resolveTool(toolName).then((tool) => {
     if (!tool.path) resolvedToolsByName.delete(toolName);
     return tool;
   });
   resolvedToolsByName.set(toolName, resolving);
   return resolving;
+}
+
+async function resolvedTool(toolName: string): Promise<ResolvedTool> {
+  const known = resolvedToolsByName.get(toolName);
+  if (!known) return startResolving(toolName);
+  const tool = await known;
+  if (tool.path === null || await firstExecutable([tool.path]) !== null) return tool;
+  if (resolvedToolsByName.get(toolName) === known) resolvedToolsByName.delete(toolName);
+  return startResolving(toolName);
 }
 
 async function resolveInstallPath(toolNames: readonly string[]): Promise<InstallPath> {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SpeechEngineStatus, SpeechInstallTrouble, WhisperModel } from '../../shared/contracts/speech.ts';
 import { execFileAsync } from '../child-process-safe.ts';
-import { commandCandidatesOnPath } from '../core/node-launch-core.ts';
+import { resolveInstallPath } from '../install-path.ts';
 import { WHISPER_CATALOG, WHISPER_SERVER_PROGRAM, storedFileNameOf } from './core/speech-engine-core.ts';
 import type { PinnedFile, SpeechCatalog } from './core/speech-engine-core.ts';
 
@@ -71,10 +71,8 @@ function createSpeechInstaller({ speechDir, platform = process.platform, arch = 
   const modelPathOf = (model: WhisperModel) => path.join(modelsDir, storedFileNameOf(catalog.modelFileFor(model)));
 
   async function findServerOnPath(): Promise<string | null> {
-    for (const candidate of commandCandidatesOnPath(WHISPER_SERVER_PROGRAM, env, platform)) {
-      if (await isFile(candidate)) return candidate;
-    }
-    return null;
+    const { tools: [whisperServer] } = await resolveInstallPath([WHISPER_SERVER_PROGRAM]);
+    return whisperServer?.path ?? null;
   }
 
   async function findServerBinary(): Promise<string | null> {
