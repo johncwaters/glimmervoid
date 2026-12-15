@@ -59,3 +59,28 @@ test('a scan snapshot the scanner writes in batches restores to the same entries
   assert.equal(restored.entries, ENTRY_COUNT);
   assert.deepEqual(reader.sessionTotals(), writer.sessionTotals());
 });
+
+test('dropping an entry past the retention window keeps every other entry of a history too long to spread into one call', async (t) => {
+  const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-usage-long-history-'));
+  t.after(() => { fs.rmSync(tempDirectory, { recursive: true, force: true }); });
+  const homeDir = path.join(tempDirectory, 'home');
+  fs.mkdirSync(path.join(homeDir, '.claude', 'projects'), { recursive: true });
+  const env = { HOME: homeDir };
+  const snapshotPath = path.join(tempDirectory, 'usage-scan-snapshot.json');
+  const nowMs = Date.now();
+  const recentEntryCount = 200_000;
+  const recentEntries = Array.from({ length: recentEntryCount }, (_unused, index) => entryAt(index, nowMs));
+  const expiredEntry = { ...entryAt(recentEntryCount, nowMs), timestampMs: nowMs - 91 * 24 * 60 * 60 * 1000 };
+  fs.writeFileSync(snapshotPath, JSON.stringify({
+    version: SCAN_SNAPSHOT_VERSION,
+    configKey: scanConfigKey({ ...SCANNER_SETTINGS, extraProjectsDirs: [], hasMonthlyBudget: false, env, homeDir }),
+    savedAt: new Date(nowMs).toISOString(),
+    files: {},
+    openCodeCursors: {},
+    entries: [...recentEntries, expiredEntry],
+    codexRateLimits: null,
+  }));
+
+  const scanner = createUsageScanner({ ...SCANNER_SETTINGS, env, homeDir, snapshotPath, logger: console });
+  assert.equal((await scanner.runPass()).entries, recentEntryCount);
+});

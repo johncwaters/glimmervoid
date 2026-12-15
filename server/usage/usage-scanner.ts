@@ -68,7 +68,7 @@ import {
   projectDirCandidates,
   resolveProjectsDirs,
   scanConfigKey,
-  scopedClaudeRoots,
+  scopedScanRoots,
   SCAN_SNAPSHOT_MIN_INTERVAL_MS,
   SCAN_SNAPSHOT_VERSION,
   shouldPersistSnapshot,
@@ -126,6 +126,7 @@ type ScannerFileSystem =
   Pick<typeof nodeFsPromises, 'mkdir' | 'writeFile' | 'rename' | 'rm' | 'appendFile' | 'readFile'>
   & {
     stat(filePath: string): Promise<ScannerFileStat>;
+    realpath(filePath: string): Promise<string>;
     readdir(dir: string, options: { withFileTypes: true }): Promise<Dirent[]>;
     open(filePath: string, flags: string): Promise<ScannerFileHandle>;
   };
@@ -418,6 +419,18 @@ async function resolveVendorRootsAsync(
     for (const root of surviving.roots) roots.push({ vendor: 'pi', dir: root.dir, kind: root.kind });
   }
   return { roots, ioFailures };
+}
+
+async function scopeRootsToDirs(
+  scopeDirs: readonly string[],
+  roots: readonly ScanRoot[],
+  fsPromises: ScannerFileSystem,
+): Promise<ScanRoot[] | null> {
+  const realDirOf = (dir: string) => fsPromises.realpath(dir).catch(() => path.resolve(dir));
+  return scopedScanRoots(
+    await Promise.all(scopeDirs.map(async (dir) => ({ dir, realDir: await realDirOf(dir) }))),
+    await Promise.all(roots.map(async (root) => ({ ...root, realDir: await realDirOf(root.dir) }))),
+  );
 }
 
 async function probeAntigravityBrainRoot(
@@ -1053,7 +1066,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     const pruned = pruneEntries(entries, { now: nowFn(), retainDays: entryRetentionDays() });
     if (pruned.kept.length === entries.length) return;
     entries.length = 0;
-    entries.push(...(pruned.kept as StoredEntry[]));
+    for (const keptEntry of pruned.kept as StoredEntry[]) entries.push(keptEntry);
     rebuildIndexes();
     sessionTotalsByVendorKey = null;
     rebuildMissingModels();
@@ -1282,13 +1295,15 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     claudeDirs = resolved.dirs;
     resolutionError = resolved.error;
     ioFailures += resolved.ioFailures;
-    const scopedRoots = force || !isHistoryCaughtUp ? null : scopedClaudeRoots(scopeDirs, claudeDirs);
-    const vendorRoots = scopedRoots ? { roots: [], ioFailures: 0 } : await resolveVendorRootsAsync({ fsPromises, env, homeDir, vendors, laneLog });
+    const vendorRoots = await resolveVendorRootsAsync({ fsPromises, env, homeDir, vendors, laneLog });
     ioFailures += vendorRoots.ioFailures;
-    const roots: ScanRoot[] = scopedRoots ?? [
+    const allRoots: ScanRoot[] = [
       ...claudeDirs.map((dir) => ({ vendor: 'claude', dir, kind: 'active' })),
       ...vendorRoots.roots,
     ];
+    const canScope = !force && isHistoryCaughtUp && scopeDirs !== null && scopeDirs.length > 0;
+    const scopedRoots = canScope ? await scopeRootsToDirs(scopeDirs, allRoots, fsPromises) : null;
+    const roots = scopedRoots ?? allRoots;
     if (!scopedRoots) dirs = roots.map((root) => root.dir);
     const walked = await walkSourceFiles(roots, fsPromises, laneLog);
     const files = walked.files;
@@ -1384,7 +1399,7 @@ function createUsageScanner(deps: UsageScannerOptions = {}) {
     lastOutcome = outcome;
     if (outcome === 'complete') isHistoryCaughtUp = true;
     lastIoFailures = ioFailures;
-    if (shouldPersistWarehouse({ outcome, storeReset: force })) await persistWarehouse();
+    if (!scopedRoots && shouldPersistWarehouse({ outcome, storeReset: force })) await persistWarehouse();
     if (!scopedRoots && outcome === 'complete') forgetVanishedFiles(files);
     bytesReadSinceSnapshot += bytesReadThisPass;
     const canOverwriteSnapshot = startupSnapshotRead !== 'unreadable' || isHistoryCaughtUp;

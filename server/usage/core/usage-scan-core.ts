@@ -3,6 +3,7 @@ import { codexHomes, configDirOverride, expandTilde, normalizeHomeCandidates, pr
 import { nextBackoffMs } from '../../../shared/backoff.ts';
 import { textOr } from '../../../shared/coerce.ts';
 import { ANTIGRAVITY_TRANSCRIPT_FILENAME } from './usage-antigravity-core.ts';
+import { isPathInside } from '../../../shared/paths.ts';
 import { splitLines } from '../../../shared/text.ts';
 import { KIMI_USAGE_FILENAME } from './usage-kimi-core.ts';
 import { openCodeDbPaths } from './usage-opencode-core.ts';
@@ -23,19 +24,25 @@ export interface VendorRoot {
   home: string;
 }
 
-function scopedClaudeRoots(
-  scopeDirs: readonly string[] | null | undefined,
-  claudeDirs: readonly string[],
-): { vendor: 'claude'; dir: string; kind: 'active' }[] | null {
-  if (!scopeDirs || scopeDirs.length === 0) return null;
-  const isInside = (candidate: string, parent: string) => candidate.startsWith(`${parent}${path.sep}`);
-  const roots: string[] = [];
-  for (const scopeDir of [...new Set(scopeDirs.map((dir) => path.resolve(dir)))].sort((left, right) => left.length - right.length)) {
-    if (!claudeDirs.some((claudeDir) => isInside(scopeDir, claudeDir))) return null;
-    if (roots.some((root) => isInside(scopeDir, root))) continue;
-    roots.push(scopeDir);
+interface ResolvedDir {
+  dir: string;
+  realDir: string;
+}
+
+function scopedScanRoots<Root extends { vendor: string; dir: string }>(
+  scopeDirs: readonly ResolvedDir[],
+  roots: readonly (Root & ResolvedDir)[],
+): Root[] | null {
+  const scopedRoots: Root[] = [];
+  for (const scopeDir of [...scopeDirs].sort((left, right) => left.realDir.length - right.realDir.length)) {
+    const ownerAsWritten = roots.find((root) => isPathInside(root.dir, scopeDir.dir, { allowEqual: false }));
+    const owner = ownerAsWritten ?? roots.find((root) => isPathInside(root.realDir, scopeDir.realDir, { allowEqual: false }));
+    if (!owner || owner.vendor === 'antigravity') return null;
+    const claudeProjectDir = ownerAsWritten ? path.resolve(scopeDir.dir) : path.join(owner.dir, path.relative(owner.realDir, scopeDir.realDir));
+    const ownerRoots = owner.vendor === 'claude' ? [{ ...owner, dir: claudeProjectDir }] : roots.filter((root) => root.vendor === owner.vendor);
+    scopedRoots.push(...ownerRoots.filter(({ dir }) => !scopedRoots.some((scopedRoot) => isPathInside(scopedRoot.dir, dir))));
   }
-  return roots.map((dir) => ({ vendor: 'claude', dir, kind: 'active' }));
+  return scopedRoots.length > 0 ? scopedRoots : null;
 }
 
 function decideFileRead(
@@ -85,7 +92,7 @@ function shouldPersistWarehouse(
 }
 
 const SCAN_SNAPSHOT_VERSION = 1;
-const SCAN_SNAPSHOT_INGEST_DIGEST = 'febf4e47c3771be5';
+const SCAN_SNAPSHOT_INGEST_DIGEST = '0b286051d45a6ae2';
 const SCAN_SNAPSHOT_MIN_INTERVAL_MS = 30 * 60 * 1000;
 const SNAPSHOT_ENTRY_BATCH_SIZE = 2000;
 const UsageScanSnapshotWithRawEntries = UsageScanSnapshot.extend({ entries: z.array(z.unknown()) });
@@ -277,5 +284,5 @@ function codexSessionIdFromPath(filePath: unknown): string | null {
   return base || null;
 }
 
-export { expandTilde, decideFileRead, projectDirCandidates, resolveProjectsDirs, scopedClaudeRoots, splitLines, passOutcome, shouldPersistWarehouse, SCAN_SNAPSHOT_VERSION, SCAN_SNAPSHOT_INGEST_DIGEST, SCAN_SNAPSHOT_MIN_INTERVAL_MS, scanConfigKey, decodeScanSnapshotHeader, decodeSnapshotEntryBatch, snapshotEntryBatchText, snapshotTextOf, SNAPSHOT_ENTRY_BATCH_SIZE, shouldPersistSnapshot, continuationDelayMs, shouldEvaluateDespiteIoFailures, codexHomes, grokHomes, kimiHomes, antigravityBrainRoots, antigravityBrainRootCandidates, antigravityMetadataPathForBrainRoot, piSessionRootCandidates, codexRootCandidates, codexFallbackRoots, sessionsRootCandidates, codexSessionIdFromPath, dedupeCodexFiles, isUsageFile };
+export { expandTilde, decideFileRead, projectDirCandidates, resolveProjectsDirs, scopedScanRoots, splitLines, passOutcome, shouldPersistWarehouse, SCAN_SNAPSHOT_VERSION, SCAN_SNAPSHOT_INGEST_DIGEST, SCAN_SNAPSHOT_MIN_INTERVAL_MS, scanConfigKey, decodeScanSnapshotHeader, decodeSnapshotEntryBatch, snapshotEntryBatchText, snapshotTextOf, SNAPSHOT_ENTRY_BATCH_SIZE, shouldPersistSnapshot, continuationDelayMs, shouldEvaluateDespiteIoFailures, codexHomes, grokHomes, kimiHomes, antigravityBrainRoots, antigravityBrainRootCandidates, antigravityMetadataPathForBrainRoot, piSessionRootCandidates, codexRootCandidates, codexFallbackRoots, sessionsRootCandidates, codexSessionIdFromPath, dedupeCodexFiles, isUsageFile };
 export type { UsageScanSnapshotHeader };

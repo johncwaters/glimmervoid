@@ -40,8 +40,8 @@ function readLedgerEntry(rawEntry: unknown): LoadedLedgerEntry | null {
   return entry === null ? null : { entry, rawEntry };
 }
 
-function isSameLedgerEntry(first: LaneLedgerEntry, second: LaneLedgerEntry): boolean {
-  return first.vendor === second.vendor && first.sessionId === second.sessionId && first.lane === second.lane && first.ts === second.ts;
+function ledgerEntryKey({ vendor, sessionId, lane, ts }: LaneLedgerEntry): string {
+  return JSON.stringify([vendor, sessionId, lane, ts]);
 }
 
 function createLaneLedger({
@@ -55,7 +55,7 @@ function createLaneLedger({
   let entries: LaneLedgerEntry[] = [];
   let loadedLedger: VersionOneEntriesDocument | null = null;
   let entriesThisVersionCannotRead: unknown[] = [];
-  let loadedEntries: LoadedLedgerEntry[] = [];
+  let loadedRawEntryByKey = new Map<string, unknown>();
   const opsQueue = createSerialQueue();
 
   const store = createJsonStateStore<VersionOneEntriesDocument>({
@@ -69,7 +69,7 @@ function createLaneLedger({
       loadedLedger = ledger;
       const { understood, unread } = splitEntriesByReadability(ledger?.entries ?? [], readLedgerEntry);
       entriesThisVersionCannotRead = unread;
-      loadedEntries = understood;
+      loadedRawEntryByKey = new Map(understood.map((loaded) => [ledgerEntryKey(loaded.entry), loaded.rawEntry]));
       entries = pruneLedger(understood.map((loaded) => loaded.entry), { now: nowFn(), retainDays });
     },
   });
@@ -79,7 +79,7 @@ function createLaneLedger({
   }
 
   async function persist(): Promise<void> {
-    const entriesAsWritten = entries.map((entry) => loadedEntries.find((loaded) => isSameLedgerEntry(loaded.entry, entry))?.rawEntry ?? entry);
+    const entriesAsWritten = entries.map((entry) => loadedRawEntryByKey.get(ledgerEntryKey(entry)) ?? entry);
     const ledger = { ...loadedLedger, version: 1, updatedAt: new Date(nowFn()).toISOString(), entries: [...entriesThisVersionCannotRead, ...entriesAsWritten] };
     await store.write(ledger, () => `${JSON.stringify(ledger, null, 2)}\n`);
   }
