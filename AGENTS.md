@@ -40,7 +40,7 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 - All sessions share one event loop: no sync git or fs on recurring paths (polls, turn-end, watchers). Use async `execFile` with yields. One-shot cold paths may stay sync.
 - House character style: no literal em dash, en dash, ellipsis character, or emoji anywhere (source, tests, docs, commits). When code must emit one, build it via `String.fromCharCode`.
 - Prefer the seam pattern: pure logic in `session/core/` or a `*-core` module, thin IO shells around it. A pure core imports no Session and reads no clock.
-- Inter-module communication via Node `EventEmitter`, not globals or direct coupling.
+- Modules import their collaborators directly. A source many modules react to (a `Session`, status sources, the notification manager) is a Node `EventEmitter`, so a new listener never edits the emitter.
 - Sessions are keyed by stable UUID `id`; `name` is display-only.
 - Wire and persisted shapes are Zod schemas in `shared/contracts/`; boundaries parse and fail closed, and types come from `z.infer`, never hand-duplicated.
 
@@ -77,7 +77,7 @@ Arena, Radar, Team Review, Usage's data side (`server/usage/` and the usage stor
 ## Coding Style
 
 - No classes unless the pattern genuinely requires instance state.
-- Propagate errors via EventEmitter `error` events or callbacks, not thrown exceptions in async paths.
+- Async code throws or rejects; the route, timer or listener that started the work catches it, because an escaped throw is only logged on its way to killing the one process every session shares.
 
 ## Development Workflow
 
