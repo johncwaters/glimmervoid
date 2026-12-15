@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Leaner Display views.** Agents now show only what you need to judge or act on, and leave out commit hashes, branches, ids and other bookkeeping.
 - **Camera gestures no longer cover your session.** The camera view and the gesture bar now sit at the bottom of the session rail instead of floating over the terminal (with the rail collapsed they still float beside it). The bar shows only the sign you are holding and what it does, and Help lists every gesture. The camera view also draws a second hand it sees, dimmer than the one in use.
 - **Smoother session switching and status updates.** Focus switching now avoids a duplicate terminal refresh and rail repaint, updates only the outgoing and incoming session rows, and skips whiteboard feed serialization when no board is open.
 - **Faster startup with many open sessions.** Hidden session cards no longer initialize xterm.js or open terminal data sockets until you switch to them, avoiding a long main-thread stall on reconnect.
