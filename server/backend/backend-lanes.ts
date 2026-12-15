@@ -7,7 +7,7 @@ import type { ControlBroadcast, ControlConnectionHandler } from './backend-webso
 import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
 import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
-import { deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
+import { deleteRetiredAcpHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
 import { createRaceWiring } from '../race/race-wiring.ts';
 import { contestantDiff, contestantDiffStats } from '../race/race-diff.ts';
 import { REMOVED_CONTESTANT } from '../../shared/race-core.ts';
@@ -541,6 +541,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       () => void deleteRetiredRemoteSessionData(glimmervoidHome, glimmervoidStatePath('agent-logins'), logger),
       () => void races.loadRaces(raceIdsOf(configStore.config.projects)).then(() => races.startWatching()),
       () => void deleteRetiredWargamesSeats(configStore.retiredWargamesMatchFolders, logger),
+      () => void deleteRetiredAcpHomes(glimmervoidHome, logger),
       () => traceWiring?.start().catch((error: unknown) => logger.warn(`[trace] start failed: ${errorMessage(error)}`)),
       () => uploadsWiring.start().catch((error: unknown) => logger.warn(`[uploads] start failed: ${errorMessage(error)}`)),
     ];

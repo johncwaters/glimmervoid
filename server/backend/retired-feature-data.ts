@@ -1,6 +1,7 @@
-import { readdir, readFile, rm, rmdir, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { removeEveryPrivateAgentHome } from '../../session/agent-home.ts';
+import { makeFoldersWritable, removeEveryPrivateAgentHome } from '../../session/agent-home.ts';
+import { AGENT_HOME_IN_USE_LOCK_NAME, AGENT_HOME_SOURCES_NAME } from '../../session/core/agent-home-core.ts';
 import { errorMessage } from '../../shared/text.ts';
 import type { RemovalCause } from '../../shared/contracts/removal-record.ts';
 import { recordSweptPath } from '../removal-journal.ts';
@@ -11,6 +12,10 @@ const RETIRED_SUITE_FOLDERS: readonly string[] = Object.freeze(['runs', 'work'])
 const RETIRED_WORKTREES_FOLDER = 'worktrees';
 const RETIRED_ISSUES_CACHE_FILE = 'issues-cache.json';
 const RETIRED_CODER_OWNED_WORKSPACES_FILE = 'coder-owned-workspaces.json';
+const RETIRED_ACP_HOME_FOLDER = 'acp';
+const CODEX_AGENT_HOMES_FOLDER = path.join('agent-homes', 'codex');
+const SANDBOXED_HOMES_FOLDER = 'sandboxed';
+const SANDBOXED_ACCOUNT_HOME_PREFIX = 'account-';
 
 interface RetiredWorktreeRemover {
   removeWorktreeByPath(args: { projectPath: string; cwd: string; cause: 'benchmark' }): Promise<{ ok: boolean; err?: string; removalKept?: string }>;
@@ -113,4 +118,44 @@ async function deleteRetiredWargamesSeats(matchFolders: readonly string[], log: 
   for (const failure of await removeEveryPrivateAgentHome()) log.warn(`[retired] ${failure}`);
 }
 
-export { deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats };
+function retiredAcpHome(folderPath: string): RetiredPath {
+  return { retiredPath: path.join(folderPath, RETIRED_ACP_HOME_FOLDER), kind: 'folder', cause: 'acp', checkPassed: 'acp-driver-retired' };
+}
+
+function isRealFolder(folderPath: string): Promise<boolean> {
+  return lstat(folderPath).then((stats) => stats.isDirectory(), () => false);
+}
+
+async function holdsGeneratedHomeMarker(folderPath: string): Promise<boolean> {
+  const markerChecks = [AGENT_HOME_SOURCES_NAME, AGENT_HOME_IN_USE_LOCK_NAME].map((markerName) => lstat(path.join(folderPath, markerName)).then(() => true, () => false));
+  return (await Promise.all(markerChecks)).includes(true);
+}
+
+async function isGeneratedAcpHome(acpPath: string): Promise<boolean> {
+  if (!(await isRealFolder(acpPath))) return false;
+  if (await holdsGeneratedHomeMarker(acpPath)) return true;
+  const entries = await readdir(acpPath, { withFileTypes: true }).catch(() => []);
+  const variantChecks = entries.filter((entry) => entry.isDirectory()).map((entry) => holdsGeneratedHomeMarker(path.join(acpPath, entry.name)));
+  return (await Promise.all(variantChecks)).includes(true);
+}
+
+async function realChildFolders(folderPath: string, namePrefix: string): Promise<string[]> {
+  if (!(await isRealFolder(folderPath))) return [];
+  const entries = await readdir(folderPath, { withFileTypes: true }).catch(() => []);
+  return entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(namePrefix)).map((entry) => path.join(folderPath, entry.name));
+}
+
+async function deleteRetiredAcpHomes(glimmervoidHome: string, log: Pick<Console, 'warn'> = console): Promise<void> {
+  const codexHomes = path.join(glimmervoidHome, CODEX_AGENT_HOMES_FOLDER);
+  if (!(await isRealFolder(codexHomes))) return;
+  const sandboxedHomes = path.join(codexHomes, SANDBOXED_HOMES_FOLDER);
+  const sandboxedParents = (await isRealFolder(sandboxedHomes)) ? [sandboxedHomes, ...await realChildFolders(sandboxedHomes, SANDBOXED_ACCOUNT_HOME_PREFIX)] : [];
+  for (const folderPath of [codexHomes, ...sandboxedParents]) {
+    const acpHome = retiredAcpHome(folderPath);
+    if (!(await isGeneratedAcpHome(acpHome.retiredPath))) continue;
+    await makeFoldersWritable(acpHome.retiredPath);
+    await sweepRetiredPath(acpHome, log);
+  }
+}
+
+export { deleteRetiredAcpHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats };
