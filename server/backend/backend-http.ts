@@ -57,7 +57,10 @@ import { ASSET_INPUT_CAP_BYTES } from '../whiteboard/whiteboard-assets.ts';
 import { BOARD_PAGE_INLINE_BUDGET_BYTES, pageWithInlinedMembers } from '../whiteboard/page-bundle.ts';
 import { BOARD_PAGE_ARROW_KEYS, BOARD_PAGE_ARROW_MESSAGE, BOARD_PAGE_CONTENT_HEIGHT_MESSAGE, BOARD_PAGE_CONTENT_WIDTH_MESSAGE, BOARD_PAGE_ESCAPE_MESSAGE, BOARD_PAGE_PANE_QUERY, BOARD_PAGE_FEED_MESSAGE, BOARD_PAGE_GESTURE_MESSAGE, BOARD_PAGE_PARAMS_MESSAGE, BOARD_PAGE_SCROLL_MESSAGE, BOARD_PAGE_SCROLLED_MESSAGE, BOARD_PAGE_THEME_MESSAGE, BOARD_PAGE_ZOOMED_MESSAGE, BOARD_MIDDLE_MOUSE_BUTTON, BOARD_MEDIA_MOUSE_PAN_BUTTONS, BOARD_MEDIA_MOUSE_PAN_BUTTONS_MASK, BOARD_PRIMARY_MOUSE_BUTTON, WHITEBOARD_ASSET_ROUTE, BOARD_PAGE_ENTRY_PATH, BOARD_PAGE_SAVED_NAME_QUERY, savableFileName } from '../../shared/contracts/whiteboard.ts';
 import { buildUploadFilename, decideUploadType, exceedsUploadCap, imageMimeForUploadFilename, isSafePathSegment } from '../core/upload-core.ts';
-import { declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead } from '../http-body.ts';
+import { declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead, readCappedBytes } from '../http-body.ts';
+import { decideSpeechRequest, isSpeechWav, speechLanguageOf } from '../speech/core/speech-engine-core.ts';
+import { SPEECH_LANGUAGE_HEADER, SPEECH_PHRASE_CAP_BYTES, SPEECH_TRANSCRIBE_ROUTE } from '../../shared/contracts/speech.ts';
+import type { SpeechTranscribeReply } from '../../shared/contracts/speech.ts';
 import { UPLOAD_FAILURE_REPLIES, UPLOAD_OVER_CAP_ERROR, receiveUpload, streamRequestToFile } from './http/backend-http-uploads.ts';
 import { mountFrameOpenRoute, mountKeyedFrameRoutes } from './http/backend-http-frames.ts';
 import type { PackFileSource } from './http/backend-http-frames.ts';
@@ -134,6 +137,7 @@ interface BackendHttpDependencies {
   startCliSession?: StartCliSession;
   isLinkPreviewEnabled?: () => boolean;
   fetchLinkPreview?: LinkPreviewFetcher;
+  transcribeSpeech?: SpeechTranscriber;
   hookRouter: {
     handle: (input: Record<string, unknown>) => HookRouterOutput;
     enrich?: (input: { glimmervoidId: string; event: string; token: string | null; payload: Record<string, unknown> }) => Promise<Record<string, unknown>>;
@@ -324,6 +328,43 @@ function answerLinkPreview({ req, res, remoteListenerPort, listenerPortsFor, tok
     const preview = await fetchLinkPreview(verdict.url);
     res.setHeader('Cache-Control', 'no-store');
     res.json(preview);
+  });
+}
+
+type SpeechTranscriber = (wav: Uint8Array, language: string) => Promise<SpeechTranscribeReply>;
+
+function answerSpeechTranscribe({ req, res, allowedOrigins, remoteListenerPort, listenerPortsFor, tokenMatches, transcribeSpeech }: {
+  req: Request;
+  res: Response;
+  allowedOrigins: string[];
+  remoteListenerPort: () => number | null;
+  listenerPortsFor: BackendHttpDependencies['listenerPortsFor'];
+  tokenMatches: (presented: unknown) => boolean;
+  transcribeSpeech: SpeechTranscriber;
+}): void {
+  const verdict = decideSpeechRequest({
+    trust: classifyRequestOrigin({ localPort: req.socket.localPort, remoteListenerPort: remoteListenerPort() }),
+    origin: req.headers.origin,
+    allowedOrigins,
+    listenerPorts: listenerPortsFor(req.socket),
+    isTokenOk: tokenMatches(req.headers['x-glimmervoid-page-token']),
+  });
+  if (!verdict.ok) {
+    res.status(verdict.status).json({ ok: false, error: verdict.error });
+    req.resume();
+    return;
+  }
+  const answer = (reply: SpeechTranscribeReply) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(reply);
+  };
+  void readCappedBytes(req, SPEECH_PHRASE_CAP_BYTES, () => { res.status(413).json({ ok: false, error: 'phrase too long' }); }).then(async (wav) => {
+    if (wav === null) return;
+    if (!isSpeechWav(wav)) {
+      answer({ trouble: 'bad-audio' });
+      return;
+    }
+    answer(await transcribeSpeech(wav, speechLanguageOf(req.headers[SPEECH_LANGUAGE_HEADER])));
   });
 }
 
@@ -989,6 +1030,7 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
     startCliSession = null,
     isLinkPreviewEnabled = () => false,
     fetchLinkPreview = async () => ({}),
+    transcribeSpeech = async () => ({ trouble: 'not-installed' }),
     getSession,
     frameSecret = crypto.randomBytes(32),
     logger = console,
@@ -1038,6 +1080,10 @@ function createBackendHttpApp(dependencies: BackendHttpDependencies): Express {
   });
 
   mountPrActionReportRoute(app, { getPrActionReports: dependencies.getPrActionReports ?? (() => null), remoteListenerPort, logger });
+
+  app.post(SPEECH_TRANSCRIBE_ROUTE, (request, response) => {
+    answerSpeechTranscribe({ req: request, res: response, allowedOrigins: remote.allowedOrigins, remoteListenerPort, listenerPortsFor, tokenMatches, transcribeSpeech });
+  });
 
   app.post('/upload/:sessionId', (req, res) => {
     const declaredBytes = declaredContentLength(req);

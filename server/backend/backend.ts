@@ -19,6 +19,9 @@ import { execFileAsync, spawn } from '../child-process-safe.ts';
 import { createAgentIngressApp, createBackendHttpApp, serveBoardPageFile } from './backend-http.ts';
 import { isPlanGateEnabled } from '../../session/core/plan-gate-core.ts';
 import { createLinkPreviewFetcher } from '../link-preview-fetcher.ts';
+import { createSpeechEngine } from '../speech/speech-engine.ts';
+import { createSpeechInstaller } from '../speech/speech-install.ts';
+import { DEFAULT_WHISPER_MODEL } from '../../shared/contracts/speech.ts';
 import { createHostUrlOpener } from '../host-url-opener.ts';
 import { createAgentApiWiring } from '../agent-api-wiring.ts';
 import { createFileClaims } from '../file-claims.ts';
@@ -289,6 +292,8 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const frameSecret = crypto.randomBytes(32);
   const boardPackPreviews = createBoardPackPreviews({ env: process.env, homeDir: glimmervoidHomeDir(), pagesDir: path.join(glimmervoidHomeDir(), 'pack-previews') });
+  const speechInstaller = createSpeechInstaller({ speechDir: glimmervoidStatePath('speech') });
+  const speechEngine = createSpeechEngine({ installer: speechInstaller, readModel: () => DEFAULT_WHISPER_MODEL });
   const app = createBackendHttpApp({
     ...agentIngressDependencies,
     staticDir,
@@ -305,6 +310,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     }),
     isLinkPreviewEnabled: () => config.linkPreviews !== false,
     fetchLinkPreview: createLinkPreviewFetcher(),
+    transcribeSpeech: speechEngine.transcribe,
     getPackFile: (packName, fingerprint, filePath) => laneAssembly.packStore.servableFile(packName, fingerprint, filePath),
     packPreviews: boardPackPreviews,
     isPreviewShown: (sessionId, port) => sessionDisplays.isPortShown(sessionId, port),
@@ -903,6 +909,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     workflows: laneAssembly.workflows,
     races: laneAssembly.races,
     starHint: laneAssembly.starHint,
+    speechEngine,
     usage,
     verification: {
       stop: () => {

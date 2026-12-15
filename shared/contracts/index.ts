@@ -9,3 +9,4 @@ export * from './team-review.ts';
 export * from './my-prs.ts';
 export * from './update-journal.ts';
 export * from './link-preview.ts';
+export * from './speech.ts';

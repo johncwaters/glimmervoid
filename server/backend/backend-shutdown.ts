@@ -41,6 +41,7 @@ interface BackendShutdownDependencies {
   usage: Stoppable;
   verification?: Stoppable | null;
   starHint?: Stoppable | null;
+  speechEngine?: Stoppable | null;
   traceWiring?: Stoppable | null;
   uploadsWiring?: Stoppable | null;
   sessionDisplays?: Stoppable | null;
@@ -140,6 +141,8 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     if (verification) stoppers.add('verification', () => verification.stop());
     const starHint = dependencies.starHint;
     if (starHint) stoppers.add('star-hint', () => starHint.stop());
+    const speechEngine = dependencies.speechEngine;
+    if (speechEngine) stoppers.add('speech-engine', () => speechEngine.stop());
     destroySessions([dependencies.investigationSessions], pendingReaps);
     const traceWiring = dependencies.traceWiring;
     if (dependencies.traceChangeBroadcast) dependencies.traceChangeBroadcast.stop();

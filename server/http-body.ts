@@ -3,12 +3,12 @@ import type { Request } from 'express';
 import { createTopLevelAgentIdScanner } from '../shared/hook-oversize-core.ts';
 import { parseJsonRecord } from './core/json-core.ts';
 
-function readCappedBody(
+function readCappedBytes(
   req: IncomingMessage,
   capBytes: number,
   onOversize: (declaredBytes: string) => void,
   { drainBytes = 0 }: { drainBytes?: number } = {},
-): Promise<string | null> {
+): Promise<Buffer | null> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let receivedBytes = 0;
@@ -43,9 +43,19 @@ function readCappedBody(
         return;
       }
       settled = true;
-      resolve(Buffer.concat(chunks).toString('utf8'));
+      resolve(Buffer.concat(chunks));
     });
   });
+}
+
+async function readCappedBody(
+  req: IncomingMessage,
+  capBytes: number,
+  onOversize: (declaredBytes: string) => void,
+  drain: { drainBytes?: number } = {},
+): Promise<string | null> {
+  const bodyBytes = await readCappedBytes(req, capBytes, onOversize, drain);
+  return bodyBytes === null ? null : bodyBytes.toString('utf8');
 }
 
 function parseJsonBody(body: string): Record<string, unknown> {
@@ -115,4 +125,4 @@ function readCappedBodyOrDrainHead(
   });
 }
 
-export { declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead };
+export { declaredContentLength, decodeHeaderText, parseJsonBody, readCappedBody, readCappedBodyOrDrainHead, readCappedBytes };
