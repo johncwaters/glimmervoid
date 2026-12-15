@@ -60,6 +60,7 @@ const STEP_TIMEOUT_MS = 20_000;
 const MODEL_TIMEOUT_MS = 60_000;
 const LONG_HOLD_MS = 2500;
 const SPOKEN_PHRASE_MS = 1200;
+const SYLLABLE_MS = 150;
 const SETTINGS_COLLECTION_URL = '/state/collections/settings.ts';
 const RELEASE_MS = 600;
 const SHORT_DOWNLOAD_MS = 800;
@@ -449,7 +450,7 @@ async function chooseDictationEngine(page: Page, dictationEngine: 'browser' | 'w
 }
 
 async function replaceMicrophone(page: Page): Promise<void> {
-  await page.evaluate(() => {
+  await page.evaluate((syllableMs) => {
     const openCamera = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (constraints) => {
       if (!constraints?.audio) return openCamera(constraints);
@@ -461,10 +462,21 @@ async function replaceMicrophone(page: Page): Promise<void> {
       voice.connect(loudness).connect(microphone);
       voice.start();
       await audioContext.resume();
-      window.harnessVoice = { speak: (isSpeaking) => { loudness.gain.value = isSpeaking ? 0.5 : 0; } };
+      let syllables: ReturnType<typeof setInterval> | undefined;
+      const speak = (isSpeaking: boolean) => {
+        clearInterval(syllables);
+        loudness.gain.value = 0;
+        if (!isSpeaking) return;
+        let isMidSyllable = false;
+        syllables = setInterval(() => {
+          isMidSyllable = !isMidSyllable;
+          loudness.gain.value = isMidSyllable ? 0.5 : 0;
+        }, syllableMs);
+      };
+      window.harnessVoice = { speak };
       return microphone.stream;
     };
-  });
+  }, SYLLABLE_MS);
 }
 
 async function sayPhrase(page: Page, transcriptSoFar: string): Promise<void> {
