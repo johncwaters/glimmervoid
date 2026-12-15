@@ -109,7 +109,7 @@ test('a pack store keeps values per approved pack with panels, refuses a write o
     assert.deepEqual(await first.packData.set('ci', 'sort', null), { ok: true });
     const savedText = fs.readFileSync(savedPath, 'utf8');
     const reopened = createPackData({ homeDir, panelPackDir: (packName) => first.packStore.panelPackDir(packName) });
-    assert.deepEqual(await reopened.get('ci'), { ok: true, data: { filters: { repo: 'acme/api' } } });
+    assert.deepEqual(await reopened.get('ci'), { ok: true, data: { filters: { repo: 'acme/api' } }, engine: { state: null, error: null } });
 
     const oversized = await first.packData.set('ci', 'big', 'x'.repeat(PACK_DATA_MAX_BYTES));
     assert.match(oversized.ok ? '' : oversized.error, /over the 65536 byte limit; nothing was saved/);
@@ -138,7 +138,7 @@ test('a pack store keeps values per approved pack with panels, refuses a write o
   const second = await startPackStorage(homeDir);
   try {
     await second.approvePending();
-    assert.deepEqual(await second.packData.get('ci'), { ok: true, data: {} });
+    assert.deepEqual(await second.packData.get('ci'), { ok: true, data: {}, engine: { state: null, error: null } });
     assert.equal(fs.existsSync(savedPath), true);
     await second.packData.forgetRemovedPacks();
     assert.equal(fs.existsSync(savedPath), false);

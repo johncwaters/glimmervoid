@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
-import { EngineInput, EngineOutput } from '../shared/contracts/pack-engine.ts';
+import { ENGINE_STATE_MAX_BYTES, EngineInput, EngineOutput, JOB_OUTPUT_MAX_BYTES } from '../shared/contracts/pack-engine.ts';
 import type { EngineEvent } from '../shared/contracts/pack-engine.ts';
 
 const ENGINE_PATH = path.join(import.meta.dirname, '..', 'examples', 'packs', 'posthog-community', 'engine.mjs');
@@ -30,7 +30,7 @@ function startEngine() {
   let savedState: unknown = null;
   let nowMs = STARTED_AT_MS;
   async function send(event: EngineEvent) {
-    const answer = EngineOutput.parse(JSON.parse(await enginePrints(EngineInput.parse({ v: 1, nowMs, event, state: savedState }))));
+    const answer = EngineOutput.parse(JSON.parse(await enginePrints(EngineInput.parse({ v: 1, nowMs, event, state: savedState, host: { stateMaxBytes: ENGINE_STATE_MAX_BYTES, jobOutputMaxBytes: JOB_OUTPUT_MAX_BYTES } }))));
     savedState = answer.state;
     return { ...answer, started: answer.start.map(({ key }) => key), community: answer.state as CommunityState };
   }
@@ -108,7 +108,7 @@ test('a page of messages with no text does not stop the next page from being rea
   await engine.endRun('job:discord', 'poll:discord', { output: { items: [], readUntil } });
   const nextPoll = (await engine.wakeAfter(HALF_HOUR_MS)).start.find(({ key }) => key === 'poll:discord');
   assert.ok(nextPoll !== undefined && 'input' in nextPoll);
-  assert.deepEqual(nextPoll.input, { since: readUntil });
+  assert.deepEqual(nextPoll.input, { since: readUntil, outputMaxBytes: Math.floor(JOB_OUTPUT_MAX_BYTES * 0.85) });
 });
 
 test('a first poll that fails does not lose the questions asked until the next one', async () => {

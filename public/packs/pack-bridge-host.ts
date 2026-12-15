@@ -1,5 +1,5 @@
 import { HostToPanel, PACK_LOG_LINES_PER_MINUTE, PanelActionEnvelope, PanelToHost, packStoreAfterSet, packStoreSizeError } from '#shared/contracts/pack-bridge.ts';
-import type { PackBridgeTopic, PackBridgeTopicData, PackPanelAct, PackStoreData, PanelOpenTarget } from '#shared/contracts/pack-bridge.ts';
+import type { PackBridgeTopic, PackBridgeTopicData, PackEngineView, PackPanelAct, PackStoreData, PanelOpenTarget } from '#shared/contracts/pack-bridge.ts';
 import { panelActionDecision, panelActionLogText } from '#shared/contracts/pack-action-core.ts';
 import type { z } from 'zod';
 import { clock } from '#shared/clock.ts';
@@ -15,7 +15,7 @@ import { currentThemeColors, onThemeShown } from '../theme.ts';
 import { uiState } from '../ui-state-core.ts';
 import { subscribeUsage, usageSnapshot } from '../usage/usage-store.ts';
 import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.ts';
-import { onPackStorePushed, packStoreOf, requestPackStore, watchPackStores } from '../state/collections/pack-data.ts';
+import { onPackStorePushed, packEngineOf, packStoreOf, requestPackStore, watchPackStores } from '../state/collections/pack-data.ts';
 import type { ActionFailure } from '../state/define-action.ts';
 import packDataSetAction from '../state/actions/pack-data-set.ts';
 import packEngineAction from '../state/actions/pack-engine-action.ts';
@@ -136,16 +136,21 @@ subscribeUsage(() => notePackTopicsChanged(['usage']));
 onReviewQueueRebuilt(() => notePackTopicsChanged(['reviews']));
 watchPacksCollection(() => notePackTopicsChanged(['providers']));
 
+function storeMessageJsonOf(packName: string): string {
+  return JSON.stringify({ data: packStoreOf(packName), engine: packEngineOf(packName) });
+}
+
 function postStore(bridged: BridgedFrame, error: string | null): void {
-  const packStoreJson = JSON.stringify(packStoreOf(bridged.packName));
-  bridged.lastPostedStoreJson = packStoreJson;
-  post(bridged, { v: 1, kind: 'store', data: JSON.parse(packStoreJson) as PackStoreData, error });
+  const storeMessageJson = storeMessageJsonOf(bridged.packName);
+  bridged.lastPostedStoreJson = storeMessageJson;
+  const { data, engine } = JSON.parse(storeMessageJson) as { data: PackStoreData; engine: PackEngineView };
+  post(bridged, { v: 1, kind: 'store', data, engine, error });
 }
 
 function postChangedStores(): void {
   for (const bridged of bridgedFrameByViewId.values()) {
     if (bridged.lastPostedStoreJson === null) continue;
-    if (bridged.lastPostedStoreJson === JSON.stringify(packStoreOf(bridged.packName))) continue;
+    if (bridged.lastPostedStoreJson === storeMessageJsonOf(bridged.packName)) continue;
     postStore(bridged, null);
   }
 }

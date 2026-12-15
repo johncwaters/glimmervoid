@@ -195,17 +195,17 @@ function isShallowJsonValue(root) {
   return true;
 }
 function saveStoreKey(key, value) {
-  if (preview.hostStoreKeyPrefixes.some((prefix) => key.startsWith(prefix))) return post({ v: 1, kind: 'store', data: savedStore(), error: key + ' is written by Glimmervoid; panels only read it' });
+  if (preview.hostStoreKeyPrefixes.some((prefix) => key.startsWith(prefix))) return post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: savedStore(), error: key + ' is written by Glimmervoid; panels only read it' });
   const next = Object.fromEntries(Object.entries(savedStore()).filter(([existingKey]) => existingKey !== key));
   if (value !== null) next[key] = value;
   const byteCount = new TextEncoder().encode(JSON.stringify(next) + '\\n').length;
-  if (byteCount > preview.storeMaxBytes) return post({ v: 1, kind: 'store', data: savedStore(), error: preview.packName + ' would store ' + byteCount + ' bytes, over the ' + preview.storeMaxBytes + ' byte limit; nothing was saved' });
+  if (byteCount > preview.storeMaxBytes) return post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: savedStore(), error: preview.packName + ' would store ' + byteCount + ' bytes, over the ' + preview.storeMaxBytes + ' byte limit; nothing was saved' });
   try {
     localStorage.setItem(storeKey, JSON.stringify(next));
   } catch {
     storeWithoutStorage = next;
   }
-  post({ v: 1, kind: 'store', data: next, error: null });
+  post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: next, error: null });
 }
 function isStoreSet(request) {
   return request && typeof request === 'object' && Object.keys(request).sort().join() === 'key,kind,v,value'
@@ -265,7 +265,7 @@ window.addEventListener('message', (event) => {
   const refused = request.topics.filter((topic) => !grantedTopics.includes(topic));
   status.textContent = 'Granted: ' + (grantedTopics.join(', ') || 'nothing') + (refused.length > 0 ? '. Not in reads, so never sent: ' + refused.join(', ') : '');
   post({ v: 1, kind: 'hello', granted: grantedTopics });
-  post({ v: 1, kind: 'store', data: savedStore(), error: null });
+  post({ v: 1, kind: 'store', engine: { state: null, error: null }, data: savedStore(), error: null });
   for (const topic of grantedTopics) postTopic(topic);
 });
 setInterval(() => {

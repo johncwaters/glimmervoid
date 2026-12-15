@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { ENGINE_STORE_KEY, PACK_ID_PATTERN, PACK_STORE_MAX_DEPTH, PackStoreValue } from './pack-bridge.ts';
+import { PACK_ID_PATTERN, PACK_STORE_MAX_DEPTH, PackStoreValue } from './pack-bridge.ts';
 import { UNTRUSTED_PAYLOAD_FILENAME, UntrustedItem } from './untrusted-payload.ts';
 
 export const ENGINE_STATE_MAX_BYTES = 4 * 1024 * 1024;
+export const JOB_OUTPUT_MAX_BYTES = 1024 * 1024;
 export const ENGINE_RUNS_AT_ONCE_MAX = 2;
 export const ENGINE_WAITING_RUNS_MAX = 32;
 export const ENGINE_WAITING_ACTIONS_MAX = 16;
@@ -37,6 +38,10 @@ export const EngineInput = z.strictObject({
   nowMs: z.number().describe('The time of the event, as Unix epoch milliseconds'),
   event: EngineEvent,
   state: jsonValue('The state of the last good answer, or null on the first call'),
+  host: z.strictObject({
+    stateMaxBytes: z.number().int().positive().describe('The most bytes the state of an answer may take as JSON; a bigger one fails the call'),
+    jobOutputMaxBytes: z.number().int().positive().describe('The most bytes a job may print; a job that prints more fails'),
+  }).describe('The limits this Glimmervoid holds the engine and its jobs to, so a pack reads them instead of copying them'),
 });
 export type EngineInput = z.infer<typeof EngineInput>;
 
@@ -50,7 +55,7 @@ const EngineStart = z.union([
 export type EngineStart = z.infer<typeof EngineStart>;
 
 export const EngineOutput = z.strictObject({
-  state: jsonValue(`The whole next state, at most ${ENGINE_STATE_MAX_BYTES} bytes as JSON, which panels read in the pack store under the key ${ENGINE_STORE_KEY}; saved before any run starts`),
+  state: jsonValue(`The whole next state, at most ${ENGINE_STATE_MAX_BYTES} bytes as JSON, which panels read as engine.state in each store message; saved before any run starts`),
   start: z.array(EngineStart).max(ENGINE_WAITING_RUNS_MAX).default([]).describe(`Runs to start. At most ${ENGINE_RUNS_AT_ONCE_MAX} go at once and the same run starts at most once every ${ENGINE_WAKE_GAP_MS / 1000} seconds; the rest wait their turn. A key already going or waiting is left as it is`),
   stop: z.array(EngineRunKey).default([]).describe('Keys of runs to stop; a stopped run sends no run-result'),
   wakeAtMs: z.number().optional().describe(`When to call again with a wake event, as Unix epoch milliseconds, at the soonest ${ENGINE_WAKE_GAP_MS / 1000} seconds from now. Each answer replaces the last wake, so leave it out only when nothing needs to wake the engine`),

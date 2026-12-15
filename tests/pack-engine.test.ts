@@ -45,7 +45,7 @@ const JOB_SCRIPT = `
 import fs from 'node:fs';
 const { echo, holdPath, statePath } = JSON.parse(fs.readFileSync(0, 'utf8'));
 while (holdPath && fs.existsSync(holdPath)) await new Promise((resolve) => setTimeout(resolve, 20));
-const savedKeys = JSON.parse(fs.readFileSync(statePath, 'utf8')).data['host:engine'].wanted.map(({ key }) => key);
+const savedKeys = JSON.parse(fs.readFileSync(statePath, 'utf8')).data.state.wanted.map(({ key }) => key);
 process.stdout.write(JSON.stringify({ echo, savedKeys, isTokenReadable: process.env.FEED_TOKEN === 'tok-abcdef', token: process.env.FEED_TOKEN, quotaByToken: { [process.env.FEED_TOKEN]: 1 } }));
 `;
 
@@ -77,7 +77,7 @@ async function engineFixture() {
     vault: { source: () => ({ manager: 'age' }), read: async (_source, name) => (vaultValues.has(name) ? { value: vaultValues.get(name) ?? '' } : { failure: { kind: 'not-found', message: 'missing', detail: '' } }), saveToAgeFile: async (name, value) => { vaultValues.set(name, value); return null; } },
   });
   const pushedKeys: string[] = [];
-  const packData = createPackData({ homeDir, panelPackDir: (packName) => packStore.panelPackDir(packName), packDirInUse: (packName) => packStore.packDirInUse(packName), onWritten: (_packName, key) => pushedKeys.push(key) });
+  const packData = createPackData({ homeDir, panelPackDir: (packName) => packStore.panelPackDir(packName), packDirInUse: (packName) => packStore.packDirInUse(packName), onWritten: (_packName, key) => pushedKeys.push(key), onEngineWritten: (_packName, engine) => pushedKeys.push(engine.error === null ? 'engine' : 'engine-error') });
   const commandSettings: typeof packSettings.commandSettings = (pack, commandRef) => packSettings.commandSettings(pack, commandRef);
   const packJobs = createPackJobRunner({ homeDir, packInUse: (packName) => packStore.packInUse(packName), commandSettings, saveOutput: packData.setFromJob, log: { warn: () => {} } });
   const clock = { nowMs: Date.parse('2026-12-12T09:00:00Z') };
@@ -117,9 +117,9 @@ async function engineFixture() {
   const storeNow = async () => {
     const read = await packData.get('worker');
     assert.ok(read.ok, read.ok ? '' : read.error);
-    return read.data;
+    return read;
   };
-  const stateNow = async () => (await storeNow())['host:engine'] as EngineStateView;
+  const stateNow = async () => (await storeNow()).engine.state as EngineStateView;
   const waitForState = async (isReached: (state: EngineStateView) => boolean, message: string) => {
     let latest = await stateNow();
     const deadline = Date.now() + 20_000;
@@ -142,7 +142,7 @@ async function engineFixture() {
     packStore.stop();
     fs.rmSync(homeDir, { recursive: true, force: true });
   };
-  return { workerRun, notifiedTexts, clock, homeDir, packDir, brokenPath, holdPath, statePath, packStore, packData, pushedKeys, armedTimers, newEngines, fireNextTimer, storeNow, waitForState, runOf, cleanUp };
+  return { workerRun, notifiedTexts, clock, homeDir, packDir, brokenPath, holdPath, statePath, packStore, packData, pushedKeys, armedTimers, newEngines, fireNextTimer, storeNow, stateNow, waitForState, runOf, cleanUp };
 }
 
 const boardAction = (action: unknown) => ({ pack: 'worker', panelId: 'board', action });
@@ -152,16 +152,18 @@ test('an approved pack engine starts by itself, saves its state before the job i
   const engines = fixture.newEngines();
   try {
     engines.sync();
-    await waitFor(() => fixture.pushedKeys.includes('host:engine'));
+    await waitFor(() => fixture.pushedKeys.includes('engine'));
     assert.deepEqual(await engines.panelAction({ ...boardAction({}), panelId: 'viewer' }), { ok: false, error: 'panel viewer of worker is not approved with engine under acts' });
     assert.deepEqual(await engines.panelAction(boardAction({ want: [fixture.runOf('first')] })), { ok: true });
     const done = await fixture.waitForState((state) => 'first' in state.results, 'the engine never got the job result');
     assert.deepEqual(done.results.first, { echo: 'first', savedKeys: ['first'], isTokenReadable: true, token: '[secret]', quotaByToken: { '[secret]': 1 } });
     assert.deepEqual(done.env, { host: 'feed.example', token: null });
     assert.deepEqual(done.events, ['start', 'action', 'run-result']);
-    assert.equal('job:feed' in await fixture.storeNow(), false, 'a run the engine started answers the engine, not the panels');
+    assert.equal('job:feed' in (await fixture.storeNow()).data, false, 'a run the engine started answers the engine, not the panels');
     assert.deepEqual(await engines.panelAction(boardAction({ error: 'that question is gone' })), { ok: false, error: 'that question is gone' });
-    assert.equal((await fixture.packData.set('worker', 'host:engine', {})).ok, false, 'a panel cannot overwrite the engine state');
+    assert.equal((await fixture.packData.set('worker', 'host:engine', { mine: true })).ok, true, 'a pack keeps every key it could save before the engine existed');
+    assert.deepEqual((await fixture.storeNow()).data['host:engine'], { mine: true });
+    assert.deepEqual((await fixture.stateNow()).results.first, done.results.first, 'a panel key never reaches the engine state');
   } finally {
     await fixture.cleanUp(engines);
   }
@@ -185,10 +187,10 @@ test('a failed engine call keeps the saved state, shows its error in the store, 
     await waitFor(() => fixture.armedTimers.length === 1, 'the lost result never failed the engine', 20_000);
     const firstDelayMs = fixture.armedTimers[0].delayMs;
     assert.ok(firstDelayMs >= 30_000 && firstDelayMs <= 60_000, `first retry after ${firstDelayMs}`);
-    await waitFor(() => fixture.pushedKeys.includes('host:engine-error'));
+    await waitFor(() => fixture.pushedKeys.includes('engine-error'));
     const brokenStore = await fixture.storeNow();
-    assert.equal(brokenStore['host:engine-error'], 'failed: the engine is broken');
-    assert.deepEqual((brokenStore['host:engine'] as EngineStateView).events, ['start', 'action', 'start']);
+    assert.equal(brokenStore.engine.error, 'failed: the engine is broken');
+    assert.deepEqual((brokenStore.engine.state as EngineStateView).events, ['start', 'action', 'start']);
     fixture.fireNextTimer();
     await waitFor(() => fixture.armedTimers.length === 1);
     assert.ok(fixture.armedTimers[0].delayMs >= 60_000, `second retry after ${fixture.armedTimers[0].delayMs}`);
@@ -197,7 +199,7 @@ test('a failed engine call keeps the saved state, shows its error in the store, 
     fixture.fireNextTimer();
     const recovered = await fixture.waitForState((state) => 'lost' in state.results, 'the lost run was never started again');
     assert.equal(recovered.results.lost.echo, 'lost');
-    assert.equal('host:engine-error' in await fixture.storeNow(), false);
+    assert.equal((await fixture.storeNow()).engine.error, null);
     fs.writeFileSync(fixture.brokenPath, '');
     assert.equal((await engines.panelAction(boardAction({}))).ok, false);
     assert.ok(fixture.armedTimers[0].delayMs >= 120_000, `a good start event must not reset the growing wait; third retry after ${fixture.armedTimers[0].delayMs}`);
@@ -234,7 +236,7 @@ test('an engine that asks for too much is held: one start of a job per gap, a wa
     assert.match(withoutItems.ok ? '' : withoutItems.error, /start\.0\.items: /);
     const tooLarge = await engines.panelAction(boardAction({ fill: 4 * 1024 * 1024 }));
     assert.match(tooLarge.ok ? '' : tooLarge.error, /would pass 4194304 bytes/);
-    assert.equal((await fixture.storeNow())['host:engine'] !== undefined, true);
+    assert.notEqual((await fixture.storeNow()).engine.state, null);
   } finally {
     await fixture.cleanUp(engines);
   }

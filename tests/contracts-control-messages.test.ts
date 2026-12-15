@@ -318,6 +318,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'pack-data-set-result', requestId: 'pack-2b', ok: true, appliedSeq: 1 },
   { type: 'pack-engine-action-result', requestId: 'pack-2c', ok: false, error: 'the pack engine is busy; try again in a moment', appliedSeq: 1 },
   { type: 'pack-data-changed', pack: 'acme-reviews', key: 'sort', value: 'newest' },
+  { type: 'pack-engine-changed', pack: 'acme-reviews', engine: { state: { queue: [] }, error: null } },
   { type: 'pack-details-result', requestId: 'pack-5', ok: false, error: 'No pack named acme-reviews is installed' },
   { type: 'pack-settings-result', requestId: 'pack-3', ok: true, settings: { manager: 'age', valuesByKey: { FORUM_HOST: 'forum.example' }, secretStateByKey: { FORUM_TOKEN: 'found' }, missingKeys: [] } },
   { type: 'pack-session-send-result', requestId: 'pack-3', ok: false, error: 'No live session s9', appliedSeq: 1 },

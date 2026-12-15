@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PrFlowPendingApproval } from '../pr-flows.ts';
 import { ThemePalette } from '../theme-palette.ts';
-import { PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, PackStoreData, PackStoreKey, PackStoreValue, ProviderStatus } from '../pack-bridge.ts';
+import { PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, PackEngineView, PackStoreData, PackStoreKey, PackStoreValue, ProviderStatus } from '../pack-bridge.ts';
 import { ENGINE_ACTION_MAX_BYTES } from '../pack-engine.ts';
 import { PackSessionStart } from '../pack-launch.ts';
 import { collectionFields, loose, looseCollection, looseMutatingReply, optionalError, requestId, sessionId } from './control-fields.ts';
@@ -126,9 +126,10 @@ export const packServerVariants = [
   PacksStatus.extend(collectionFields),
   looseMutatingReply('pack-approve-result', { requestId, ok: z.boolean(), error: optionalError }),
   loose('pack-request-dismiss-result', { requestId, ok: z.boolean(), error: optionalError }),
-  loose('pack-data-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), error: optionalError }),
+  loose('pack-data-result', { requestId, ok: z.boolean(), data: PackStoreData.optional(), engine: PackEngineView.optional(), error: optionalError }),
   looseMutatingReply('pack-data-set-result', { requestId, ok: z.boolean(), error: optionalError }),
   looseCollection('pack-data-changed', { pack: PackName, key: PackStoreKey, value: z.unknown().describe('The new value; null when the key was deleted') }).describe('One key of a pack store changed, through a panel, another dashboard, a job or the engine, sent to every dashboard so each open panel of that pack shows it'),
+  looseCollection('pack-engine-changed', { pack: PackName, engine: PackEngineView }).describe('What the engine of a pack left changed, sent to every dashboard so each open panel of the pack sees it'),
   loose('pack-details-result', { requestId, ok: z.boolean(), row: PackRow.optional(), readme: z.string().nullable().optional(), error: optionalError }),
   loose('pack-settings-result', { requestId, ok: z.boolean(), settings: PackSettingsView.optional(), error: optionalError }),
   looseMutatingReply('pack-session-send-result', { requestId, ok: z.boolean(), error: optionalError }),

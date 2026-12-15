@@ -18,6 +18,7 @@ Published as the JSON Schema `https://glimmervoid.dev/schema/pack.v1.json`; poin
 | `requires` | object |  | `{"env":[],"programs":[]}` | What this machine needs for the pack; while anything is missing the pack stays off here and its card says what, without counting as a problem in the pack |
 | `requires.env` | array of string, matches `^[A-Za-z_][A-Za-z0-9_]*$` |  | `[]` | Environment variables the Glimmervoid server must have set |
 | `requires.programs` | array of string, matches `^[A-Za-z0-9][A-Za-z0-9._+-]*$` |  | `[]` | Programs that must be on the PATH of the Glimmervoid server, such as gh or node |
+| `requires.glimmervoid` | string, matches `^\d+\.\d+\.\d+$` |  |  | The oldest Glimmervoid release this pack works on. Releases after 0.72.3 read it before anything else in pack.json, keep the pack off and name this version; 0.72.3 and older refuse the manifest. Set it when the pack uses a field a release added |
 | `prFlows` | object |  |  | PR flows this pack adds; one invalid entry skips the whole section See below. |
 | `ui` | object |  |  | Themes and panels this pack adds to the dashboard See below. |
 | `launchers` | array of objects |  |  | Buttons in the Add session picker, each starting a session with its own prompt See below. |
@@ -270,7 +271,7 @@ Save one key of the pack store; the host answers with a store message
 |---|---|---|---|---|
 | `v` | `1` | yes |  | The bridge protocol version; a message with any other v is ignored |
 | `kind` | `"store-set"` | yes |  |  |
-| `key` | string, min length 1, max length 128 | yes |  | Any key the pack picks; panels read but cannot write a key that starts with job: or host:, which Glimmervoid fills: job:<id> (the output of that job), host:engine (the engine state) and host:engine-error (why the last engine call failed, absent after a good one) |
+| `key` | string, min length 1, max length 128 | yes |  | Any key the pack picks; job:<id> keys hold the output of that job, which panels read but cannot write |
 | `value` | any JSON value | yes |  | Any JSON value nested at most 32 levels deep; null deletes the key |
 
 #### `open`
@@ -316,7 +317,10 @@ Sent after hello and whenever a key changes: a store-set from any panel of the p
 |---|---|---|---|---|
 | `v` | `1` | yes |  | The bridge protocol version; a message with any other v is ignored |
 | `kind` | `"store"` | yes |  |  |
-| `data` | object | yes |  | The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most 65536 bytes as JSON besides the host: keys, deleted when the pack folder is removed |
+| `data` | object | yes |  | The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most 65536 bytes as JSON, deleted when the pack folder is removed |
+| `engine` | object | yes |  | What the background engine of the pack left, which panels read but cannot write |
+| `engine.state` | any JSON value | yes |  | The state of the last good engine answer; null before the first one or when the pack has no engine |
+| `engine.error` | string, or null | yes |  | Why the last engine call failed; null after a good one |
 | `error` | string, or null | yes |  | Why the last store-set was not saved, such as the size limit; null when it was |
 
 #### `action-result`
@@ -993,6 +997,9 @@ What `engine.command` reads on stdin and prints on stdout, once per event. `glim
 | `nowMs` | number | yes |  | The time of the event, as Unix epoch milliseconds |
 | `event` | one of the objects below | yes |  | What happened, one of the events below |
 | `state` | any JSON value | yes |  | The state of the last good answer, or null on the first call; nested at most 32 levels deep |
+| `host` | object | yes |  | The limits this Glimmervoid holds the engine and its jobs to, so a pack reads them instead of copying them |
+| `host.stateMaxBytes` | integer, over 0 | yes |  | The most bytes the state of an answer may take as JSON; a bigger one fails the call |
+| `host.jobOutputMaxBytes` | integer, over 0 | yes |  | The most bytes a job may print; a job that prints more fails |
 
 #### `start` event
 
@@ -1059,7 +1066,7 @@ A run this engine started failed
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `state` | any JSON value | yes |  | The whole next state, at most 4194304 bytes as JSON, which panels read in the pack store under the key host:engine; saved before any run starts; nested at most 32 levels deep |
+| `state` | any JSON value | yes |  | The whole next state, at most 4194304 bytes as JSON, which panels read as engine.state in each store message; saved before any run starts; nested at most 32 levels deep |
 | `start` | array of the objects below, max items 32 |  | `[]` | Runs to start. At most 2 go at once and the same run starts at most once every 15 seconds; the rest wait their turn. A key already going or waiting is left as it is |
 | `start[] (shape 1).run` | string, matches `^job:[a-z0-9][a-z0-9-]{0,39}$` | yes |  | What runs: job:<id> |
 | `start[] (shape 1).key` | string, min length 1, max length 200 | yes |  | The name the engine picked for the run; a key names one run at a time |

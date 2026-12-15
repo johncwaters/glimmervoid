@@ -54,6 +54,11 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
           }
+        },
+        "glimmervoid": {
+          "description": "The oldest Glimmervoid release this pack works on. Releases after 0.72.3 read it before anything else in pack.json, keep the pack off and name this version; 0.72.3 and older refuse the manifest. Set it when the pack uses a field a release added",
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
         }
       },
       "additionalProperties": false

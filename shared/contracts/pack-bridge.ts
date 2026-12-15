@@ -102,10 +102,7 @@ export const PanelOpenTarget = z.union([
 export type PanelOpenTarget = z.infer<typeof PanelOpenTarget>;
 
 const JOB_STORE_KEY_PREFIX = 'job:';
-const HOST_STORE_KEY_PREFIX = 'host:';
-export const HOST_WRITTEN_STORE_KEY_PREFIXES: readonly string[] = [JOB_STORE_KEY_PREFIX, HOST_STORE_KEY_PREFIX];
-export const ENGINE_STORE_KEY = `${HOST_STORE_KEY_PREFIX}engine`;
-export const ENGINE_ERROR_STORE_KEY = `${HOST_STORE_KEY_PREFIX}engine-error`;
+export const HOST_WRITTEN_STORE_KEY_PREFIXES: readonly string[] = [JOB_STORE_KEY_PREFIX];
 
 export function jobStoreKey(jobId: string): string {
   return `${JOB_STORE_KEY_PREFIX}${jobId}`;
@@ -115,22 +112,24 @@ export function isHostWrittenStoreKey(key: string): boolean {
   return HOST_WRITTEN_STORE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
-export const PackStoreKey = z.string().min(1).max(128).describe('Any key the pack picks; panels read but cannot write a key that starts with job: or host:, which Glimmervoid fills: job:<id> (the output of that job), host:engine (the engine state) and host:engine-error (why the last engine call failed, absent after a good one)');
+export const PackStoreKey = z.string().min(1).max(128).describe('Any key the pack picks; job:<id> keys hold the output of that job, which panels read but cannot write');
 export const PackStoreValue = z.unknown().refine(isShallowJsonValue, { error: `a JSON value nested at most ${PACK_STORE_MAX_DEPTH} levels deep` });
-export const PackStoreData = z.record(PackStoreKey, z.unknown().describe('A JSON value a panel saved')).describe(`The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most ${PACK_DATA_MAX_BYTES} bytes as JSON besides the host: keys, deleted when the pack folder is removed`);
+export const PackStoreData = z.record(PackStoreKey, z.unknown().describe('A JSON value a panel saved')).describe(`The pack's saved keys and values, shared by all its panels and kept across reloads, browsers and pack updates; at most ${PACK_DATA_MAX_BYTES} bytes as JSON, deleted when the pack folder is removed`);
 export type PackStoreData = z.infer<typeof PackStoreData>;
 
 export function packStoreAfterSet(data: PackStoreData, key: string, value: unknown): PackStoreData {
   return Object.fromEntries([...Object.entries(data).filter(([existingKey]) => existingKey !== key), ...(value === null ? [] : [[key, value] as const])]);
 }
 
-function packStoreText(data: PackStoreData): string {
-  const ownData = Object.fromEntries(Object.entries(data).filter(([key]) => !key.startsWith(HOST_STORE_KEY_PREFIX)));
-  return `${JSON.stringify(ownData)}\n`;
-}
+export const PackEngineView = z.strictObject({
+  state: z.unknown().describe('The state of the last good engine answer; null before the first one or when the pack has no engine'),
+  error: z.string().nullable().describe('Why the last engine call failed; null after a good one'),
+}).describe('What the background engine of the pack left, which panels read but cannot write');
+export type PackEngineView = z.infer<typeof PackEngineView>;
+export const NO_PACK_ENGINE_VIEW: PackEngineView = Object.freeze({ state: null, error: null });
 
 export function packStoreSizeError(packName: string, data: PackStoreData): string | null {
-  const byteCount = new TextEncoder().encode(packStoreText(data)).length;
+  const byteCount = new TextEncoder().encode(`${JSON.stringify(data)}\n`).length;
   if (byteCount <= PACK_DATA_MAX_BYTES) return null;
   return `${packName} would store ${byteCount} bytes, over the ${PACK_DATA_MAX_BYTES} byte limit; nothing was saved`;
 }
@@ -172,7 +171,7 @@ const HostTopicMessages = PackBridgeTopic.options.map((topic) => z.strictObject(
 
 export const HostToPanel = z.union([
   z.strictObject({ v: BridgeVersion, kind: z.literal('hello'), granted: z.array(PackBridgeTopic).describe('The subscribed topics that are also in reads; a topic missing here never arrives') }).describe('The answer to each subscribe'),
-  z.strictObject({ v: BridgeVersion, kind: z.literal('store'), data: PackStoreData, error: z.string().nullable().describe('Why the last store-set was not saved, such as the size limit; null when it was') }).describe('Sent after hello and whenever a key changes: a store-set from any panel of the pack, a job output or a new engine state'),
+  z.strictObject({ v: BridgeVersion, kind: z.literal('store'), data: PackStoreData, engine: PackEngineView, error: z.string().nullable().describe('Why the last store-set was not saved, such as the size limit; null when it was') }).describe('Sent after hello and whenever a key changes: a store-set from any panel of the pack, a job output or a new engine state'),
   z.strictObject({
     v: BridgeVersion, kind: z.literal('action-result'), id: PanelActionId,
     ok: z.boolean().describe('True only when the server ran the action; false when the panel lacks acts, the request is invalid or too large, the server is unreachable or did not answer in time, or the server reply says ok false'),

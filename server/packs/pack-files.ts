@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PackWorkers, PacksState } from '../../shared/contracts/pack.ts';
+import { PackGlimmervoidFloor } from '../../shared/contracts/pr-flows.ts';
 import type { PackHook, PackJob, PackOnDisk, PackSection, PackSetting, PackWorker } from '../../shared/contracts/pack.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
 import { errorMessage } from '../../shared/text.ts';
@@ -9,6 +10,8 @@ import { parseJsonOrNull } from '../core/json-core.ts';
 import { packCommandRefsOf, packPreviewDataUrl, workerPromptSettingKeys } from './core/pack-core.ts';
 import type { z } from 'zod';
 import { firstCommandOnPath } from '../stable-node-path.ts';
+import { packageVersion, runtimeMode } from '../runtime-paths.ts';
+import { compareReleaseVersions } from '../../shared/build-channel.ts';
 
 export const PACK_MAX_TOTAL_BYTES = 1024 * 1024;
 export const PACKS_DIR_NAME = 'packs';
@@ -79,7 +82,14 @@ async function missingRequires(requires: PackHeader['requires'], env: NodeJS.Pro
   for (const program of requires.programs) {
     if (await firstCommandOnPath(program, env) === null) missingPrograms.push(`program ${program}`);
   }
-  return [...requires.env.filter((name) => !commandEnv[name]).map((name) => `env ${name}`), ...missingPrograms];
+  return [...requires.env.filter((name) => !commandEnv[name]).map((name) => `env ${name}`), ...missingPrograms, ...missingGlimmervoid(requires.glimmervoid)];
+}
+
+function missingGlimmervoid(oldestVersion: string | undefined): string[] {
+  if (oldestVersion === undefined) return [];
+  const doesRunCodeAheadOfPackageVersion = runtimeMode === 'source';
+  if (doesRunCodeAheadOfPackageVersion) return [];
+  return compareReleaseVersions(packageVersion(), oldestVersion) < 0 ? [`glimmervoid ${oldestVersion} or newer`] : [];
 }
 
 function previewDataUrlOf(previewPath: string | undefined, filesByPath: ReadonlyMap<string, Buffer>): string | null {
@@ -218,6 +228,8 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   const manifestValue = manifestJson(manifest);
   if (!manifestValue.ok) return { ok: false, errors: [...read.errors, manifestValue.error], filesByPath };
   const header = PackHeader.safeParse(manifestValue.value);
+  const unmetGlimmervoid = missingGlimmervoid(PackGlimmervoidFloor.safeParse(manifestValue.value).data?.requires.glimmervoid);
+  if (!header.success && unmetGlimmervoid.length > 0) return { ok: false, errors: unmetGlimmervoid.map((need) => `this pack needs ${need}`), filesByPath };
   if (!header.success) return { ok: false, errors: [...read.errors, ...header.error.issues.map((issue) => `${PACK_FILE_NAME} ${issue.path.join('.') || '(root)'}: ${issue.message}`)], filesByPath };
   const prFlows = parseSection(PackPrFlows, header.data.prFlows, 'prFlows');
   const ui = withPanelFilesPresent(parseSection(PackUi, header.data.ui, 'ui'), header.data.ui, read.filesByPath);

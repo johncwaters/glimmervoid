@@ -179,9 +179,14 @@ export const PrFlowsState = z.strictObject({
 });
 export type PrFlowsState = z.infer<typeof PrFlowsState>;
 
+const GlimmervoidReleaseVersion = z.string().regex(/^\d+\.\d+\.\d+$/, { error: 'a Glimmervoid version is major.minor.patch, such as 0.73.0' });
+
+export const PackGlimmervoidFloor = z.object({ requires: z.object({ glimmervoid: GlimmervoidReleaseVersion }) });
+
 export const PrFlowPackRequires = z.strictObject({
   env: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, { error: 'an env var name is letters, digits and underscores' })).default([]).describe('Environment variables the Glimmervoid server must have set'),
   programs: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+-]*$/, { error: 'a program is a bare name found on PATH, such as gh' })).default([]).describe('Programs that must be on the PATH of the Glimmervoid server, such as gh or node'),
+  glimmervoid: GlimmervoidReleaseVersion.optional().describe('The oldest Glimmervoid release this pack works on. Releases after 0.72.3 read it before anything else in pack.json, keep the pack off and name this version; 0.72.3 and older refuse the manifest. Set it when the pack uses a field a release added'),
 });
 
 const PrFlowPackApprovalCommand = z.strictObject({

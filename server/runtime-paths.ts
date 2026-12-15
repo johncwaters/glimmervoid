@@ -31,6 +31,7 @@ const runtimePaths: RuntimePaths = computeRuntimePaths({
 const { appIconPath, assetRoot, boardStoreWorkerPath, bundled, cliPath, clientDir, examplePacksDir, layoutWorkerPath, mode, packageRoot, relayPath, seatbeltLauncherPath, workbookWorkerPath } = runtimePaths;
 
 export { appIconPath, mode as runtimeMode, assetRoot, boardStoreWorkerPath, bundled, cliPath, clientDir, examplePacksDir, layoutWorkerPath, packageRoot, relayPath, seatbeltLauncherPath, workbookWorkerPath };
+export { packageVersion };
 
 const SELF_LAUNCHER_COMMAND = mode === 'binary' ? 'glimmervoid' : 'node';
 const BINARY_ARGV_PREFIX_LENGTH = 2;
@@ -210,9 +211,15 @@ function readPinnedFnoxVersion(): string {
   return fnoxRelease.version;
 }
 
+let knownPackageVersion: string | null = null;
+
+function packageVersion(): string {
+  knownPackageVersion ??= (JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')) as { version: string }).version;
+  return knownPackageVersion;
+}
+
 function binaryRuntimeDir(): string {
-  const { version } = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')) as { version: string };
-  return path.join(glimmervoidHomeDir(os.homedir(), process.env), 'runtime', version);
+  return path.join(glimmervoidHomeDir(os.homedir(), process.env), 'runtime', packageVersion());
 }
 
 function extractExecutableFromBinary(snapshotPath: string): string {

@@ -14,7 +14,8 @@ import { packApproval, prFlowsPacksOf } from '../../github/core/pr-flows-core.ts
 import type { PackRead } from '../pack-files.ts';
 
 function packNeeds(pack: PackOnDisk): string[] {
-  return [...pack.header.requires.env.map((name) => `env ${name}`), ...pack.header.requires.programs.map((program) => `program ${program}`)];
+  const { env, programs, glimmervoid } = pack.header.requires;
+  return [...env.map((name) => `env ${name}`), ...programs.map((program) => `program ${program}`), ...(glimmervoid === undefined ? [] : [`glimmervoid ${glimmervoid} or newer`])];
 }
 
 function packThemes(pack: PackOnDisk): PackUi['themes'] {
