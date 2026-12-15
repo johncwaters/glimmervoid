@@ -130,6 +130,7 @@ function binaryPackageIgnores(platform, arch) {
     '**/*.d.{ts,mts,cts}',
     `@img/sharp-!(${target}|libvips-${target})/**`,
     `node-pty/prebuilds/!(${target})/**`,
+    `@datadog/pprof/prebuilds/!(${target})/**`,
     ...(platform === 'win32' ? [] : ['node-pty/third_party/**']),
     `@anthropic-ai/sandbox-runtime/vendor/srt-win/${windowsHelperArchitectures}/**`,
     `@anthropic-ai/sandbox-runtime/vendor/seccomp/${seccompArchitectures}/**`,

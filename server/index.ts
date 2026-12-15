@@ -7,6 +7,10 @@ import { probeNodePty } from './node-pty-preflight.ts';
 import { startProcessLauncher } from './child-process-safe.ts';
 import { packageRoot, selfLaunch } from './runtime-paths.ts';
 import { teeProcessOutputToServerLog } from './server-log-file.ts';
+import { keepProfilerNodeOptionsFromChildren } from './boot-node-options.ts';
+
+keepProfilerNodeOptionsFromChildren();
+if (process.env.GLIMMERVOID_PYROSCOPE_URL) (await import('./profiler.ts')).startProfiler(process.env.GLIMMERVOID_PYROSCOPE_URL);
 
 const bootHomeDir = glimmervoidHomeDir(os.homedir(), process.env);
 let bootHomeLock: Awaited<ReturnType<typeof acquireHomeLockAsync>>;

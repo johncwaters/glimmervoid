@@ -10,7 +10,7 @@ import { runnerConcurrencyEnv } from "../../server/core/memory-admission-core.ts
 import type { HostResourceProfile } from "../../server/core/memory-admission-core.ts";
 
 const GLIMMERVOID_SECRET_KEYS = [...ENV_SECRET_BINDINGS.map((binding) => binding.environmentVariable), "GLIMMERVOID_CLAUDE_OAUTH_TOKEN"];
-const GLIMMERVOID_SCRUB_KEYS = ["GLIMMERVOID_PORT", "GLIMMERVOID_CONFIG", "GLIMMERVOID_SUPERVISOR", "GLIMMERVOID_MANAGED_BY", ALLOW_SHARED_HOME_ENV, HANDOFF_FROM_PID_ENV, "INVOCATION_ID", "SYSTEMD_EXEC_PID", HOOK_URL_ENV, AGENT_URL_ENV, MCP_CREDENTIAL_ENV, SIGN_URL_ENV, GIT_CREDENTIAL_URL_ENV, SANE_YOLO_PATH_ENV, PACK_HOOK_FILES_ENV, ...GLIMMERVOID_SECRET_KEYS];
+const GLIMMERVOID_SCRUB_KEYS = ["GLIMMERVOID_PORT", "GLIMMERVOID_PYROSCOPE_URL", "GLIMMERVOID_CONFIG", "GLIMMERVOID_SUPERVISOR", "GLIMMERVOID_MANAGED_BY", ALLOW_SHARED_HOME_ENV, HANDOFF_FROM_PID_ENV, "INVOCATION_ID", "SYSTEMD_EXEC_PID", HOOK_URL_ENV, AGENT_URL_ENV, MCP_CREDENTIAL_ENV, SIGN_URL_ENV, GIT_CREDENTIAL_URL_ENV, SANE_YOLO_PATH_ENV, PACK_HOOK_FILES_ENV, ...GLIMMERVOID_SECRET_KEYS];
 const SANE_YOLO_GUARD_KEYS = [SANE_YOLO_PATH_ENV, ...Object.keys(saneYoloEnv(""))];
 const SAFETY_NET_ENV_PREFIXES = ["CC_SAFETY_NET_", "SAFETY_NET_"];
 const PASSWORD_MANAGER_SIGN_IN_KEYS = ["OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN"];
@@ -81,8 +81,24 @@ function isPasswordManagerSignInKey(key: string): boolean {
   return PASSWORD_MANAGER_SIGN_IN_KEYS.includes(upperKey) || PASSWORD_MANAGER_SIGN_IN_PREFIXES.some((prefix) => upperKey.startsWith(prefix));
 }
 
+function isProfilerNodeOption(option: string): boolean {
+  const dashedOption = option.replaceAll("_", "-");
+  return dashedOption.startsWith("--perf-basic-prof") || dashedOption.startsWith("--perf-prof") || dashedOption === "--interpreted-frames-native-stack";
+}
+
+function scrubProfilerNodeOptions(env: SpawnEnv): void {
+  if (env.NODE_OPTIONS === undefined) return;
+  const keptNodeOptions = env.NODE_OPTIONS.split(/\s+/).filter((option) => option !== "" && !isProfilerNodeOption(option)).join(" ");
+  if (keptNodeOptions === "") {
+    delete env.NODE_OPTIONS;
+    return;
+  }
+  env.NODE_OPTIONS = keptNodeOptions;
+}
+
 function scrubGlimmervoidSecrets(env: SpawnEnv): void {
   for (const key of GLIMMERVOID_SCRUB_KEYS) delete env[key];
+  scrubProfilerNodeOptions(env);
   for (const key of Object.keys(env)) {
     if (isPasswordManagerSignInKey(key) || key.startsWith(PACK_SECRET_ENV_PREFIX)) delete env[key];
   }
@@ -125,5 +141,5 @@ function withoutGlimmervoidSecrets(env: SpawnEnv): SpawnEnv {
   return scrubbed;
 }
 
-export { DETACHED_DESKTOP_BUS_ADDRESS, buildAgentEnv, withoutGlimmervoidSecrets };
+export { DETACHED_DESKTOP_BUS_ADDRESS, buildAgentEnv, scrubProfilerNodeOptions, withoutGlimmervoidSecrets };
 export type { AgentEnvOptions, AgentEnvProfile, GraphicalSessionState, SpawnEnv };

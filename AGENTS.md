@@ -102,6 +102,8 @@ Runtime: `express`, `ws`, `node-pty` (a real PTY; needs C++ build tools, VS Buil
 
 `croner` parses wake times and cron patterns.
 
+`@pyroscope/nodejs` streams the server's CPU, wall and heap profiles to a local Pyroscope, loaded only when `GLIMMERVOID_PYROSCOPE_URL` is set.
+
 `@anthropic-ai/sandbox-runtime` sandboxes sessions (`sessionSandbox`; on macOS only its proxy), keeping the server's home, vault and credentials from agents.
 
 `solid-js` and `@solidjs/web` provide the Solid 2 component model for dashboard islands (client-only; compiled by `@solidjs/vite-plugin`).

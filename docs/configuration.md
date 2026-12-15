@@ -251,6 +251,7 @@ Rows marked internal are set by Glimmervoid itself for its child processes; they
 | `GLIMMERVOID_HOME` | operator | Directory holding `config.json` and all machine state (pairings, recordings). Defaults to `~/.glimmervoid`. |
 | `GLIMMERVOID_CONFIG` | operator | Path to the config file, winning over `GLIMMERVOID_HOME`. The file must exist or the server exits with `Config file not found`. `--config <path>` sets it. |
 | `GLIMMERVOID_PORT` | operator | Local dashboard port, overriding `port` in `config.json`. `--port <number>` sets it. |
+| `GLIMMERVOID_PYROSCOPE_URL` | operator | A Pyroscope server URL, such as `http://127.0.0.1:4040`. When set, the server streams its CPU, wall and heap profiles there as service `glimmervoid`; unset, the profiler is never loaded. Sessions never inherit it. `harness/profiling/setup-pyroscope.sh` sets up a local one. |
 | `GLIMMERVOID_HOST` | operator | Bind address for both listeners. Defaults to `127.0.0.1`; any non-loopback value is refused unless `GLIMMERVOID_INSECURE_BIND=1`. |
 | `GLIMMERVOID_INSECURE_BIND` | operator | Set to `1` to allow a non-loopback `GLIMMERVOID_HOST`. The local listener has no authentication, so this exposes full control of the machine to anyone who can reach the port. |
 | `GLIMMERVOID_ALLOW_SHARED_HOME` | operator | Set to `1` to let a second Glimmervoid backend share a `GLIMMERVOID_HOME` already held by a live server (for example running a dev server beside an installed server). Spawned sessions, lanes, and pack commands never inherit it. |

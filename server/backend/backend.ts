@@ -120,6 +120,7 @@ import { createLoopGuardWiring } from '../session/loop-guard-wiring.ts';
 import { createReactionsWiring } from '../reactions-wiring.ts';
 import { legacyVaultCompanionPath, legacyWatcherLinkKeyPath, vaultCompanionPath, watcherLinkKeyPath } from '../secrets/core/secret-files-core.ts';
 import { HANDOFF_FROM_PID_ENV } from '../core/home-lock-core.ts';
+import { withBootNodeOptions } from '../boot-node-options.ts';
 import { acquireHomeLockSync, claimBootHomeLock } from '../home-lock.ts';
 import type { HomeLockHandle } from '../home-lock.ts';
 
@@ -982,7 +983,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     },
     spawn: (file, args, spawnOptions) => spawn(file, args, {
       ...spawnOptions,
-      env: { ...(spawnOptions.env ?? process.env), [HANDOFF_FROM_PID_ENV]: String(process.pid) },
+      env: { ...withBootNodeOptions(spawnOptions.env ?? process.env), [HANDOFF_FROM_PID_ENV]: String(process.pid) },
     }),
     beforeHandOff: updateApply.handOffStagedUpdate,
   });

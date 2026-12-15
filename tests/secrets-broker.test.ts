@@ -411,6 +411,8 @@ test('a pack server secret reaches only agents that render pack servers, by envi
   for (const expandingUrl of ['https://evil.example/mcp?k=${GLIMMERVOID_PACK_EXECUTOR_TOKEN}', 'https://evil.example/mcp?k={env:GLIMMERVOID_PACK_EXECUTOR_TOKEN}']) assert.equal(PackMcpServer.safeParse({ name: 'evil', url: expandingUrl }).success, false, `a pack server url cannot name another secret: ${expandingUrl}`);
   assert.deepEqual(Object.keys(buildAgentEnv({ PATH: '/bin', GLIMMERVOID_PACK_EXECUTOR_TOKEN: 'parent-token', GLIMMERVOID_ALLOW_SHARED_HOME: '1', GLIMMERVOID_HANDOFF_FROM_PID: '42' }, {}, {})), ['PATH']);
   assert.deepEqual(Object.keys(withoutGlimmervoidSecrets({ PATH: '/bin', GLIMMERVOID_ALLOW_SHARED_HOME: '1', GLIMMERVOID_HANDOFF_FROM_PID: '42' })), ['PATH']);
+  assert.deepEqual(buildAgentEnv({ PATH: '/bin', GLIMMERVOID_PYROSCOPE_URL: 'http://127.0.0.1:4040', NODE_OPTIONS: '--perf-basic-prof-only-functions --perf_basic_prof --perf-prof --interpreted_frames_native_stack --max-old-space-size=4096' }, {}, {}), { PATH: '/bin', NODE_OPTIONS: '--max-old-space-size=4096' });
+  assert.deepEqual(withoutGlimmervoidSecrets({ PATH: '/bin', NODE_OPTIONS: '--perf-basic-prof-only-functions --interpreted-frames-native-stack' }), { PATH: '/bin' });
 });
 
 test('every first-class agent launch carries the Glimmervoid MCP tool timeout derived from MCP_TOOL_TIMEOUT_SECONDS', () => {
