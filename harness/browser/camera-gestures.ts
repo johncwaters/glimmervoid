@@ -53,6 +53,7 @@ const THUMB_DOWN: HandPlace = { x: 0, y: 0, tiltDegrees: 180 };
 const HAND_SCALE = 0.5;
 const HANGING_LEFT: HandPlace = { x: -150, y: 0, tiltDegrees: 180 };
 const RAISED_RIGHT: HandPlace = { x: 150, y: 0, tiltDegrees: 0 };
+const RAISED_LEFT: HandPlace = { x: -150, y: 0, tiltDegrees: 0 };
 const MOVE_STEP_PX = 4;
 const STEP_TIMEOUT_MS = 20_000;
 const MODEL_TIMEOUT_MS = 60_000;
@@ -532,13 +533,18 @@ async function verifyGrab(page: Page, shotPrefix: string): Promise<void> {
 
 async function verifyTwoHands(page: Page, shotPrefix: string): Promise<void> {
   await selectStart(page);
+  await showOtherHand(page, { photo: 'fist', place: RAISED_LEFT });
+  await page.waitForTimeout(RELEASE_MS);
+  await raisePalm(page, STEP_TIMEOUT_MS, RAISED_RIGHT);
+  await showOtherHand(page, null);
+  await lowerHand(page);
   await showOtherHand(page, { photo: 'palm', place: HANGING_LEFT });
   await page.waitForTimeout(RELEASE_MS);
   await raisePalm(page, STEP_TIMEOUT_MS, RAISED_RIGHT);
   await page.screenshot({ path: `${shotPrefix}-6-two-hands.png` });
   await showHand(page, 'pinch', RAISED_RIGHT);
   await page.locator(BAR, { hasText: 'Choosing:' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-  await showOtherHand(page, { photo: 'palm', place: { ...HANGING_LEFT, tiltDegrees: 0 } });
+  await showOtherHand(page, { photo: 'palm', place: RAISED_LEFT });
   await page.waitForTimeout(LONG_HOLD_MS);
   assert.equal(await page.locator(BAR, { hasText: 'Choosing:' }).count(), 1, 'a palm raised by the other hand does not let go of the grab');
   assert.equal(await openSession(page), START_SESSION_ID, 'the other hand opens nothing');

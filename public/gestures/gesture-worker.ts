@@ -5,6 +5,8 @@ import handModelUrl from './gesture_recognizer.task?url';
 import type { CameraReading } from './gesture-types.ts';
 import { readHandShape } from './hand-shape-core.ts';
 
+const MIN_HAND_PRESENCE_CONFIDENCE = 0.8;
+
 export interface CameraFrame {
   image: ImageBitmap;
   atMs: number;
@@ -34,7 +36,7 @@ function readHands(recognizer: GestureRecognizer, { image, atMs }: CameraFrame):
 async function loadRecognizer() {
   const recognizer = await GestureRecognizer.createFromOptions(
     { wasmLoaderPath: wasmLoaderUrl, wasmBinaryPath: wasmBinaryUrl },
-    { baseOptions: { modelAssetPath: handModelUrl, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2 },
+    { baseOptions: { modelAssetPath: handModelUrl, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2, minHandPresenceConfidence: MIN_HAND_PRESENCE_CONFIDENCE },
   );
   self.onmessage = (event: MessageEvent<CameraFrame>) => {
     try {

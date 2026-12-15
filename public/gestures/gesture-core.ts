@@ -108,7 +108,8 @@ export const GESTURES_OFF: GestureState = {
 
 function idleCandidatesOf(hands: readonly HandSighting[]): readonly HandSighting[] {
   const raisedHands = hands.filter((hand) => hand.isRaised);
-  return raisedHands.length > 0 ? raisedHands : hands;
+  const raisedPalms = raisedHands.filter((hand) => hand.pose === 'palm');
+  return [raisedPalms, raisedHands].find((group) => group.length > 0) ?? hands;
 }
 
 function freshPlace(place: TrackedPoint | null, atMs: number): TrackedPoint | null {
