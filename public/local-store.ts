@@ -46,10 +46,6 @@ function removeKeysWithPrefixFrom(storage: Storage, prefix: string, shouldKeepKe
   }
 }
 
-export function getString(key: string): string {
-  return readStringFrom(localStorage, key);
-}
-
 export function setString(key: string, value: string): void {
   writeStringTo(localStorage, key, value);
 }

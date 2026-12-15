@@ -12,7 +12,7 @@ import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
 import { setSessionSaneYolo } from '../session-card/card-dom.ts';
 import { handleDebugStateRefresh } from '../session-card/card-debug.ts';
-import { resetSessionModelSelections, setSessionAccountId, setSessionModelSelection, setSessionWorkingDirectory } from '../session-card/card-model.ts';
+import { resetSessionModelSelections, setSessionModelSelection } from '../session-card/card-model.ts';
 import { buildSessionCardOptions } from '../session-card/card-options-core.ts';
 import { attentionTally, sessionName, sessionUIs } from '../session-card/card-registry.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
@@ -248,8 +248,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
       setSessionAgent(msg.id, msg.agent, msg.hasTerminal);
     }
     setSessionModelSelection(msg.id, msg.modelSelection ?? null);
-    setSessionAccountId(msg.id, msg.accountId ?? null);
-    setSessionWorkingDirectory(msg.id, msg.workingDirectory);
     refreshFavicon(attentionTally.counts);
     refreshRosterAndAttentionSurfaces();
     syncTraceSessionsFromCards();
@@ -286,8 +284,6 @@ function handleSessionsCollectionMessage(msg: ServerMessage) {
     refreshRosterAndAttentionSurfaces();
     syncTraceSessionsFromCards();
     setSessionModelSelection(msg.id, msg.modelSelection ?? null);
-    setSessionAccountId(msg.id, msg.accountId ?? null);
-    setSessionWorkingDirectory(msg.id, msg.workingDirectory);
     return;
   }
   if (msg.type === 'session-git') {

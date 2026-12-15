@@ -39,35 +39,6 @@
   display: none;
 }
 
-.project-picker {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-  color: var(--text-head);
-  font-family: var(--font-mono);
-  font-size: var(--type-meta);
-  outline: none;
-  cursor: pointer;
-  transition: border-color var(--transition-fast);
-  width: 100%;
-}
-
-.project-picker:focus {
-  border-color: var(--accent);
-}
-
-.project-picker option {
-  background: var(--bg-card);
-  color: var(--text);
-}
-
-.project-picker optgroup {
-  color: var(--text-dim);
-  font-style: normal;
-  font-size: var(--type-meta);
-}
-
 .session-name {
   cursor: default;
 }

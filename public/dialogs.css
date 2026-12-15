@@ -622,16 +622,3 @@ html[data-layout="phone"] .resume-key-hint {
   width: 12em;
 }
 
-.dialog-mode-button {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text-dim);
-  padding: 6px 10px;
-  cursor: pointer;
-}
-
-.dialog-mode-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--text-head);
-}

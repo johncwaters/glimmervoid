@@ -16,7 +16,7 @@ interface GroupedRoster<Row> {
   groups: RosterGroup<Row>[];
 }
 
-export function basename(p: unknown): string {
+function basename(p: unknown): string {
   if (!p) return NO_PATH_KEY;
   const s = String(p).replace(/[/\\]+$/, '');
   const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));

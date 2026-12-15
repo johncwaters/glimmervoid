@@ -6,8 +6,6 @@ import { findSessionUi } from './card-registry.ts';
 import { showSwitchModelDialog } from './SwitchModelDialog.tsx';
 
 const modelSelectionBySessionId = new Map<string, ModelSelection | null>();
-const accountIdBySessionId = new Map<string, string | null>();
-const workingDirectoryBySessionId = new Map<string, string>();
 
 function currentCatalog(): AgentModelCatalog | null {
   const parsed = AgentModelCatalog.safeParse(settingsPayloadSnapshot().agentModels);
@@ -29,28 +27,9 @@ export function setSessionModelSelection(sessionId: string, modelSelection: Mode
   modelSelectionBySessionId.set(sessionId, modelSelection);
 }
 
-export function setSessionAccountId(sessionId: string, accountId: string | null): void {
-  accountIdBySessionId.set(sessionId, accountId);
-}
-
-export function setSessionWorkingDirectory(sessionId: string, workingDirectory: string | null | undefined): void {
-  if (!workingDirectory) return;
-  workingDirectoryBySessionId.set(sessionId, workingDirectory);
-}
-
-export function sessionAccountIdOf(sessionId: string): string | null {
-  return accountIdBySessionId.get(sessionId) ?? null;
-}
-
-export function resetSessionModelSelections(rows: readonly { id: string; modelSelection?: ModelSelection | null; accountId?: string | null; workingDirectory?: string | null }[]): void {
+export function resetSessionModelSelections(rows: readonly { id: string; modelSelection?: ModelSelection | null }[]): void {
   modelSelectionBySessionId.clear();
-  accountIdBySessionId.clear();
-  workingDirectoryBySessionId.clear();
-  for (const row of rows) {
-    setSessionWorkingDirectory(row.id, row.workingDirectory);
-    setSessionModelSelection(row.id, row.modelSelection ?? null);
-    setSessionAccountId(row.id, row.accountId ?? null);
-  }
+  for (const row of rows) setSessionModelSelection(row.id, row.modelSelection ?? null);
 }
 
 function shownSetupOf(catalog: AgentModelCatalog, agent: string, selection: ModelSelection | null): AgentSetup {
@@ -69,7 +48,7 @@ function switchableSetupOf(sessionId: string): { catalog: AgentModelCatalog; set
   return { catalog, setup: shownSetupOf(catalog, agent, modelSelectionBySessionId.get(sessionId) ?? null) };
 }
 
-export function switchSessionModel(sessionId: string, setup: AgentSetup): Promise<string | null> {
+function switchSessionModel(sessionId: string, setup: AgentSetup): Promise<string | null> {
   return switchSessionModelAction({ id: sessionId, setup: selectionOf(setup) })
     .then((result) => (result.ok ? null : switchModelFailureText(result.error.message, result.refusedReply)));
 }

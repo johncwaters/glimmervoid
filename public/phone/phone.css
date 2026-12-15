@@ -229,12 +229,9 @@ html[data-arrow-pad] .phone-key-arrow { display: none; }
 
 .phone-settings > .settings-view { flex: 1 1 auto; min-height: 0; }
 .phone-settings .settings-view-content { overscroll-behavior: contain; }
-html[data-layout="phone"] .usage-section-title { font-size: var(--type-meta); }
 
 html[data-layout="phone"] .pr-view { display: block; overflow-y: auto; font-size: inherit; }
 html[data-layout="phone"] .pr-view[hidden] { display: none; }
-html[data-layout="phone"] .pr-mode-root { display: block; }
-html[data-layout="phone"] .pr-mode-root[hidden] { display: none; }
 html[data-layout="phone"] .pr-queue { overflow: visible; }
 html[data-layout="phone"] .pr-detail-host { overflow: visible; padding-right: 0; }
 html[data-layout="phone"] .pr-columns { display: flex; flex-direction: column; min-height: 0; }
