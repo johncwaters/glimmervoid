@@ -46,7 +46,7 @@ Glimmervoid is no longer published to npm; 0.54.0 was the last npm release. An n
 
 The first start puts a Glimmervoid icon on your desktop. Double-clicking it opens the dashboard, starting Glimmervoid in the background first when it is not running, so after that you never need a terminal; shut it down from Settings when you are done. Deleted the icon? `glimmervoid shortcut` puts it back.
 
-**3. Follow the checklist.** The empty dashboard walks you through three steps: an agent CLI it can find, the folder that holds your git checkouts, and your first session. It suggests folders such as `~/Projects` that already hold git repos, or you can type a path. With no repository yet, it can create one for you. Each subfolder becomes a project. For a folder outside your repository roots, open **Run in a folder outside your repository roots** in the **+ Session** dialog.
+**3. Follow the checklist.** The empty dashboard walks you through three steps: an agent CLI it can find, the folder that holds your git checkouts, and your first session. It suggests folders such as `~/Projects` that already hold git repos, or you can type a path. With no repository yet, it can create one for you. Each subfolder becomes a project. For a folder outside your repository roots, pick **Any folder** in the **+ Session** dialog.
 
 That is the whole setup. Allow notifications when the dashboard asks, and keep a dashboard tab open: a notification appears whenever that tab is in the background.
 
@@ -97,7 +97,11 @@ Cloud is in an invite-only alpha. [Join the waitlist](https://glimmervoid.dev/#c
 | Kimi Code (best effort) | `kimi` | Hooks |
 | OpenCode (best effort) | `opencode` | A plugin Glimmervoid generates for each session |
 | pi (best effort) | `pi` | An extension Glimmervoid generates, which also asks before shell commands and file edits |
+| Gemini CLI (best effort) | `gemini` | Hooks |
+| Qwen Code (best effort) | `qwen` | Hooks |
+| Copilot CLI (best effort) | `copilot` | Hooks |
 | Grok Build (best effort) | `grok` | Hooks, after running `glimmervoid agent setup grok` once |
+| Goose, Cursor CLI (best effort) | `goose`, `agent` | Terminal title only |
 | Any other terminal agent (best effort) | your own | Terminal title only |
 
 Claude Code, Codex and Antigravity CLI are first-class: every feature is checked against live recordings of each, so a waiting prompt, a plan, a question, compaction, sub-agents and `/clear` look the same on each card. Antigravity CLI has no compaction to show.
@@ -107,7 +111,7 @@ Declare another agent under `customAgents` in `config.json` with an `id`, `label
 ## Features
 
 - **Focus view.** A rail of every session on the left, the selected session's live terminal in the middle, its changes on the right. The top of the rail counts what needs you, and `Cmd/Alt+J` jumps straight to the next one from any tab.
-- **A worktree per agent.** Every session in a git repo gets its own worktree, so agents never step on your checkout or each other. Review the diff and merge with one click while the agent keeps working. A conflicted merge parks, and **Resolve in session** hands it back to the agent that wrote it.
+- **A worktree per agent.** Every session in a git repo gets its own worktree, so agents never step on your checkout or each other. Review the diff while the agent keeps working; merging is the agent's job. A conflicted merge parks as **Needs manual merge** for the agent or you to resolve.
 - **Exact status.** Hooks report every state change and the terminal title fills the gaps. The screen is never scraped ([how](#how-status-detection-works)).
 - **Notifications.** Browser notifications when a session needs input, finishes or fails, with your own alert sounds if you like (drop `.ogg`, `.mp3`, `.wav`, `.m4a` or `.webm` files into `~/.glimmervoid/sounds/`). Push notifications on your phone, or Telegram, cover you when no dashboard is open.
 - **Phone layout.** Board, terminal and review screens, attention first, with a terminal that resizes around the keyboard.

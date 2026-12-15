@@ -253,14 +253,6 @@ npm uninstall -g glimmervoid
 
 **Expected:** the version matches, and doctor reports `node-pty  loads OK`. This is the same check the packaged install step in `.github/workflows/test.yml` runs.
 
----
-
-## Environment isolation
-
-`GLIMMERVOID_PORT`, `GLIMMERVOID_CONFIG`, `GLIMMERVOID_HOOK_URL` and `GLIMMERVOID_AGENT_URL` must never leak into an agent the session did not intend to receive them. The scrub is `buildAgentEnv` in `session/core/spawn-env.ts`, pinned by `npm test`; nothing to run by hand.
-
----
-
 ## Checklist
 
 | # | Test | Pass? |

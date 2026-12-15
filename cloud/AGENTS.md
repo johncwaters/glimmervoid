@@ -25,7 +25,7 @@ The watcher, a process that runs the probes the server compiles and nudges the s
 ### Watcher Link
 
 - The watcher holds no lane logic and never parses a response: a probe's answer is only hashed, so a new lane never needs a watcher change and a compromised watcher learns nothing it could act on.
-- `cloud/watcher/` imports only the link contract, the signing core and its own code, so it runs on a box with no server.
+- `cloud/watcher/` runs on a box with no server, so it imports only the link contract, the signing core and its own code (gated).
 - Each direction signs with its own key derived from the link secret, so a captured nudge can never be replayed as a probe set.
 - A GitHub credential only reaches `api.github.com` and a PostHog key only its own host, whatever URL a probe names. `GLIMMERVOID_GITHUB_API_BASE` may move GitHub probes, but only to a loopback address (the end-to-end runs' fake GitHub), so a token never leaves the machine in plain http (`githubApiOrigin`).
 - A lane skips a timed read only while the watcher runs that exact request healthily and the lane already holds its first answer, because the watcher never nudges on a probe's first answer; anything else stays on the lane's timers, so the watcher only ever makes polling cheaper.
@@ -34,4 +34,4 @@ The watcher, a process that runs the probes the server compiles and nudges the s
 - Only the doorman holds the GitHub App key, read at runtime from Secret Manager alias `current`, never a file or env var, because Google's guidance is runtime access to a pinned version and the alias lets rotation move it. Every minted token asks for read permissions only, so a write grant added to the App never reaches a tenant, and names its repositories, because an empty list mints for the whole installation.
 - An installation binds only when the tenant's own user token lists it in `/user/installations`, never from a redirect's `installation_id` or a webhook payload, which anyone can forge: a signed webhook only makes the doorman reread that listing.
 - A hosted doorman hears its state bucket only through Pub/Sub subscription `doorman-state` in its own project and acks a batch only once the reload applied it, so a failed reload is delivered again instead of waiting for a poll.
-- The GCE host adapter awaits an instance's pending operations through zoneOperations.wait, never by polling status, because Google advises waiting on operations; only a transition with no operation (a shutdown from inside the guest) rereads status, bounded by the hold timeout (`settledStatus`).
+- The GCE host adapter awaits an instance's pending operations through each operation's `/wait` call, never by polling status, because Google advises waiting on operations; only a transition with no operation (a shutdown from inside the guest) rereads status, bounded by the hold timeout (`settledStatus`).

@@ -34,13 +34,13 @@ Delete the content-scraping stack and derive status from **structural, machine-e
 - **Primary: Claude Code hooks** (`Stop`, `Notification`, `UserPromptSubmit`, `SessionStart/End`)
   injected at spawn via `claude --settings <file>` (HTTP-type hooks POSTing to Glimmervoid's localhost
   server). Hooks fire at turn boundaries, carry `session_id`/`cwd`, and require no repo mutation.
-- **Fallback: OSC-0 title source** (`detection/osc-title-source.js`), the proven braille-spinner /
+- **Fallback: OSC-0 title source** (`detection/osc-title-source.ts`), the proven braille-spinner /
   idle-glyph signal, but with an *honest* contract: it emits only `working`/`ready`/`unknown`,
   never `awaiting-input`, and an unrecognized glyph is `unknown` (not silently `ready`).
 
 This is "fix the stack we own": use the signals Claude emits intentionally instead of
-reverse-engineering its rendered chrome. See the ADR in the plan for the full rationale and the
-rejected alternatives (status line, OpenTelemetry, stream-json, Agent SDK, pure OSC, pure hooks).
+reverse-engineering its rendered chrome.
+Rejected alternatives: status line, OpenTelemetry, stream-json, Agent SDK, pure OSC, pure hooks.
 
 ## Step 0: live verification findings (2026-05-29, Windows 11, this machine/Claude version)
 
@@ -81,8 +81,8 @@ empirically validated for the YOLO config.
   timeout (about 2 to 5s) and make the `/hook` handler record-and-return-200 immediately.
 - **Managed/enterprise settings outrank `--settings`** (`disableAllHooks`/`allowManagedHooksOnly`)
   and could silently block injected hooks (realistic in the ELM corporate env). Mitigation: startup
-  guard: if no hook callback arrives for a known-working session, fall back to OSC-title + a visible
-  "detection degraded" badge.
+  guard: if no hook callback arrives for a known-working session, fall back to OSC-title, with "detection degraded"
+  shown in the debug overlay.
 - Bun HTTP client fails to *external* URLs (#30613); **localhost works**, Glimmervoid binds `127.0.0.1`.
 
 ## Lessons

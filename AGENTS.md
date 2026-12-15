@@ -21,7 +21,6 @@ Glimmervoid is a local agent orchestrator, not a harness: a Node.js background p
 | `cloud/` | The watcher and the server's link to it (`cloud/AGENTS.md`) |
 | `server/` | Backend runtime and lanes (`server/AGENTS.md`) |
 | `session/` | Session domain (`session/AGENTS.md`) |
-| `session/sessions.ts` | Session lifecycle over a driver |
 | `session/adapters/`, `session/core/` | Agent adapters and pure session cores |
 | `detection/`, `notifications/` | Status signals and notification lifecycle |
 | `shared/` | Shared constants and wire contracts |
@@ -63,11 +62,11 @@ Arena, Radar, Team Review, Usage's data side (`server/usage/` and the usage stor
 
 | Subsystem | Rules live in |
 |---|---|
-| Status Detection, Operator Hooks, Session Recording, Session Trace | `detection/AGENTS.md` |
+| Status Detection, Operator Hooks | `detection/AGENTS.md` |
 | Agent Adapters | `session/adapters/AGENTS.md` |
-| Session Spawning, Auto-Resume and Shutdown | `session/AGENTS.md` |
+| Session Spawning, Auto-Resume and Shutdown, Session Recording | `session/AGENTS.md` |
 | Notifications | `notifications/AGENTS.md` |
-| Worktree Auto-Rebase, Worktree Base Branch, Remote Branch GC, Review Cases and Claude Tokens, Held Questions, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
+| Worktree Auto-Rebase, Worktree Cleanup, Worktree Base Branch, Remote Branch GC, Review Cases, Held Questions, Session Trace, Security: Trust Boundary, Transport and Session Identity, Session Temp Folders, Telemetry | `server/AGENTS.md` |
 | Ephemeral Lane Write Boundaries, Lane PostHog MCP | `server/lanes/AGENTS.md` |
 | Usage Tracking | `server/usage/AGENTS.md` |
 | Team PR Review, Shared GitHub Store | `server/github/AGENTS.md` |

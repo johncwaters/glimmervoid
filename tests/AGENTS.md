@@ -1,5 +1,3 @@
-<!-- Parent: ../AGENTS.md -->
-
 # tests
 
 The automated suite `npm test` runs (node:test, no framework). It holds rules, not a mirror of the code: a test earns its file only by failing on a defect nobody meant to write.
@@ -17,4 +15,4 @@ The automated suite `npm test` runs (node:test, no framework). It holds rules, n
 - Outside `gates/`, drive real components: a booted backend, a temp git repo, real files, a PTY, a child process, or a replay fixture. A test that restates the code or wires fakes together is not added.
 - No real network and no live agent binary; a fake agent binary on PATH is fine.
 - `node --import ./tests/helpers/isolate-home.ts --test <file>` runs one file.
-- Run `npm run check:fast` before landing: it runs the gates, the unused-exports check among them, that only the full `npm test` reaches, and CI runs only before a release, so nothing else catches them before review.
+- Run `npm run check:fast` before landing: CI runs only on release dispatch, so the gates (the unused-exports check among them) otherwise wait for review.

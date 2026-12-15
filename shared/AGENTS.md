@@ -1,10 +1,7 @@
-<!-- Parent: ../AGENTS.md -->
-<!-- Generated: 2026-06-10 | Updated: 2026-06-10 -->
-
 # shared
 
 ## Purpose
-TypeScript ESM modules used by BOTH the server and the browser bundle. Single source of truth for session and notification lifecycle states. The server imports them by relative `.ts` path; the browser imports them through the `#shared/*` package imports map and Vite bundles them. One module, no generated twin, no renderer.
+TypeScript ESM modules used by BOTH the server and the browser bundle. The server imports them by relative `.ts` path; the browser through the `#shared/*` package imports map.
 
 ## Key Files
 
@@ -12,23 +9,14 @@ TypeScript ESM modules used by BOTH the server and the browser bundle. Single so
 |------|-------------|
 | `state-icons.ts` | The status icon each state shows and its SVG shapes, shared by the dashboard and the site |
 | `brand-mark.ts` | The brand mark's geometry and colors (corner brackets around a diamond light), shared by the favicon, the loading screen and the site nav |
-| `states.ts` | Session states: DORMANT, INITIALIZING, STARTING, RUNNING, WAITING, IDLE, COMPLETE, DONE, FAILED; plus BADGE_LABELS and the KILLABLE / RESTARTABLE / MERGEABLE_LIVE state sets |
-| `notification-states.ts` | Notification lifecycle states (IDLE, PENDING, DELIVERED, ...) for `notifications/notification-manager.ts`, table-driven like the session machine |
+| `states.ts` | Session states plus BADGE_LABELS and the KILLABLE / RESTARTABLE / MERGEABLE_LIVE state sets |
+| `notification-states.ts` | Notification lifecycle states and their transition table |
 | `paths.ts` | Pure path helpers, safe for cores: `safePathSegment` (the Windows-legal single path segment a session id or name is sanitized into) |
-| `session-naming.ts` | Pure auto-name rules shared by the dashboard and the task title refiner: `nextSuggestedName`, `isAutoNameOf` |
-| `canonical-paths.ts` | SERVER-ONLY (requires `node:fs`, never import it into a core or the browser bundle): `isSameDirectoryPath` (do two spellings name one directory), `canonicalizePath` (the one spelling every producer agrees on), `comparableDirectoryPath` |
+| `session-naming.ts` | Pure auto-name rules shared by the dashboard and the task title refiner |
+| `canonical-paths.ts` | SERVER-ONLY (requires `node:fs`, never import it into a core or the browser bundle): `canonicalizePath`, the one spelling every producer agrees on |
 
 ## For AI Agents
 
 ### Working In This Directory
-- States are frozen string constants; transitions live in `session/core/state-machine.ts` and `notifications/notification-manager.ts`, never here.
-- `MERGEABLE_LIVE_STATES` is the merge-as-you-go gate shared by server and review sidebar; do not let the two copies drift.
-- Not everything here is browser-safe: `canonical-paths.ts` touches the filesystem and is consumed only by server code. Keep new browser-facing constants in `states.ts`.
-- Any path handed to `fs.watch` goes through `canonicalizePath` first. libuv expands each reported event filename to its long form and asserts it still starts with the watched dir, so an 8.3 short path (a CI runner's `C:\Users\RUNNER~1\...` %TEMP%) ABORTS the process from native code, past every try/catch.
-
-## Dependencies
-
-### Internal
-- Consumed by `session/sessions.ts`, `notifications/notification-manager.ts`, `server/control-handlers.ts`, and the entire `public/` frontend.
-
-<!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->
+- Not everything here is browser-safe: `canonical-paths.ts` touches the filesystem and is consumed only by server code.
+- Any path handed to `fs.watch` goes through `canonicalizePath` first (gated): libuv asserts each event filename starts with the watched dir, so an 8.3 short path (a CI runner's `C:\Users\RUNNER~1\...` %TEMP%) ABORTS the process from native code, past every try/catch.

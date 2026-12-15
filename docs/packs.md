@@ -38,3 +38,7 @@ A pack asks for its values in `settings` instead of `requires.env`, because the 
 ## Pack sources
 
 `glimmervoid packs add <https URL>` clones a team repository of packs with git hooks and symlinks off and only https allowed, so cloning runs no code from the repository. Every pack in it stays off until the operator installs it from its page. `update` pulls and reinstalls the enabled packs; a changed file means a new fingerprint and a new approval. A source never replaces a copy someone else installed since, so a hand-edited pack is not overwritten behind the operator's back.
+
+## Looking native
+
+A panel that wants the dashboard's look gets one stylesheet of the `primitive-layout` and `primitive-look` layers plus the design tokens, not a custom-element kit: a kit needs that same stylesheet and adds the Solid runtime on top (measured 2026-11-28: about 6 KB gzipped against about 17 KB). The stylesheet would be injected for panels that opt in, beside the bridge helper `withBridgeHelper` in `server/packs/core/pack-page-core.ts`, which serves both the dashboard and the pack preview server. Not built yet.

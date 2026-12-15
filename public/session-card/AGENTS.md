@@ -1,10 +1,7 @@
-<!-- Parent: ../AGENTS.md -->
-<!-- Generated: 2026-06-10 | Updated: 2026-07-02 -->
-
 # session-card
 
 ## Purpose
-Session card modules, decomposed from the old monolithic session-card.js. Each session renders as one card owning one xterm.js terminal; these modules cover card DOM, terminal wiring, lifecycle/state application, naming, the shared tick, and the WebGL context pool.
+Session card modules. Each session renders as one card owning one xterm.js terminal; these modules cover card DOM, terminal wiring, lifecycle/state application, naming, the shared tick, and the WebGL context pool.
 
 ## Key Files
 
@@ -26,24 +23,20 @@ Session card modules, decomposed from the old monolithic session-card.js. Each s
 | `session-tick.ts` | Shared 1s tick: working-heartbeat poll and tick subscribers (rail and phone elapsed clocks); no per-session timers |
 | `naming.ts` | Session name suggestion over `shared/session-naming.ts` |
 | `webgl-pool.ts` / `webgl-core.ts` | WebGL context pool with LRU cap; pure core: `pickEvictionVictims` |
-| `modal.ts` | Shared modal overlay scaffold (overlay, Escape-to-close, backdrop click, opener refocus) plus `openConfirmDialog`, THE confirm prompt every destructive action uses. It lives here, not in `dialogs.ts`, because `card-dom.ts` may not import that file; before the fold both sides carried their own copy of the same builder |
+| `modal.ts` | Shared modal overlay scaffold (overlay, Escape-to-close, backdrop click, opener refocus) plus `openConfirmDialog`, THE confirm prompt every destructive action uses. It lives here, not in `dialogs.ts`, because `card-dom.ts` may not import that file |
 
 ## For AI Agents
 
 ### Working In This Directory
-- ANSI is parsed in the browser for display and in the server keeper for attach, because raw bytes are only correct at the width that produced them; `activity.ts` may still use byte-arrival TIMING, never byte CONTENT.
+- `activity.ts` may use byte-arrival TIMING, never byte CONTENT.
 - One xterm per session; the Focus view re-parents the card node, so never assume a fixed parent container.
 - The pty holds one grid and the newest claimant wins, so a viewer bids only while its own document is focused and visible, checked when the claim is SENT, and every active viewer re-syncs on its engagement edge, dropping its stored claim only when it is following; without all of that a background tab steals the phone's grid on any resize, reattach or settle that outlives its focus, and the phone can never win it back.
 - A claim is decided whatever the engagement, remembered as owed when the send is refused, and retried on every engagement edge, socket open and sync, because Android Chrome lies about `document.hasFocus()` around soft-keyboard transitions: dropping the claim silently left the phone following the pty's 80x24 default forever. Focus inside the card counts as engagement for the same reason, but only until a window blur and again from the next focus landing in it, because `document.activeElement` survives an alt-tab and a merely visible desktop tab must never bid (harness `blurred-viewer-never-steals`).
 - A phone layout bids on visibility alone, because Android Chrome reports no window focus across a soft-keyboard transition and the phone was stranded at the keyboard-open grid forever (harness `keyboard-down-after-window-blur`); a backgrounded phone is hidden, so the hidden check is what keeps it from stealing (harness `hidden-phone-never-steals`), and `blurred-viewer-never-steals` is pinned to the desktop companion it was written for.
-- The plan is the card's second face and release always restores the terminal, so a grid tile never owns review UI.
 - WebGL contexts are a scarce resource: always acquire through `webgl-pool.ts`.
 - A WebGL addon attached while the card had no layout box is rebuilt on the card's first reveal, because xterm writes a cell's glyph vertices only when the render model shows that cell changing, so a renderer that latched a hidden box leaves most cells blank until their content happens to change (`shouldReloadWebgl`).
 - No per-session `setInterval`: ride `session-tick.ts`.
 - State is applied via `applyState` + `[data-state]` CSS; do not hand-toggle state classes.
-
-### Testing Requirements
-- Terminal and DOM behavior is verified via `npm run dev`.
 
 ## Dependencies
 
@@ -52,5 +45,3 @@ Session card modules, decomposed from the old monolithic session-card.js. Each s
 
 ### External
 - `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-webgl`
-
-<!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->

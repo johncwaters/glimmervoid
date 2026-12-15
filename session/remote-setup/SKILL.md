@@ -50,7 +50,7 @@ curl -LsSf https://github.com/johncwaters/glimmervoid/releases/latest/download/g
 - `__GLIMMERVOID__`: absolute path of the installed binary (`$HOME/.glimmervoid/bin/glimmervoid` expanded).
 - `__PATH__`: a `PATH` that reaches `glimmervoid`, `git`, the agent CLIs and the `node` they need, built from absolute directories, never `$PATH`.
 
-Write it to `~/.config/systemd/user/glimmervoid.service`, and copy `app-glimmervoid.slice` beside this file unchanged to `~/.config/systemd/user/app-glimmervoid.slice`: the memory and task caps live on that slice so they cover the server and every session scope under it. Then:
+Write it to `~/.config/systemd/user/glimmervoid.service`, and copy `app-glimmervoid.slice` beside this file unchanged to `~/.config/systemd/user/app-glimmervoid.slice`: the memory caps live on that slice so they cover the server and every session scope under it. Then:
 
 ```bash
 systemctl --user daemon-reload
