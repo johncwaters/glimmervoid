@@ -29,6 +29,33 @@ service_pids() {
   cat "/sys/fs/cgroup$control_group/cgroup.procs" 2>/dev/null || true
 }
 
+name_kernel_frames() {
+  local kallsyms_file="$1" perf_script_file="$2"
+  LC_ALL=C sort -k1,1 "$kallsyms_file" | LC_ALL=C awk '
+    FNR == NR {
+      if ($2 !~ /^[TtWw]$/ || $1 !~ /^ffff/ || length($1) != 16) next
+      symbol_count++
+      symbol_address[symbol_count] = $1 ""
+      symbol_name[symbol_count] = $3
+      symbol_module[symbol_count] = $4 == "" ? "[kernel.kallsyms]" : $4
+      next
+    }
+    $1 !~ /^ffff/ || length($1) != 16 || $2 != "[unknown]" { print; next }
+    {
+      frame_address = $1 ""
+      low = 0
+      high = symbol_count
+      while (low < high) {
+        middle = int((low + high + 1) / 2)
+        if (symbol_address[middle] <= frame_address) { low = middle; continue }
+        high = middle - 1
+      }
+      if (low == 0) { print; next }
+      printf "\t%s %s (%s)\n", frame_address, symbol_name[low], symbol_module[low]
+    }
+  ' - "$perf_script_file"
+}
+
 restore_service() {
   local mapped_pids
   mapped_pids=$(service_pids)
@@ -58,14 +85,14 @@ fi
 
 perf record -F 99 -g -p "$recorded_pid" -o "$profile_base.perf.data" -- sleep "$seconds"
 
-kallsyms_arguments=()
-if [ -t 0 ] && sudo cat /proc/kallsyms > "$profile_base.kallsyms"; then
-  kallsyms_arguments=(--kallsyms "$profile_base.kallsyms")
+perf script -i "$profile_base.perf.data" > "$profile_base.perf.txt"
+if [ -t 0 ] && sudo cat /proc/kallsyms > "$profile_base.kallsyms" && [ -s "$profile_base.kallsyms" ]; then
+  name_kernel_frames "$profile_base.kallsyms" "$profile_base.perf.txt" > "$profile_base.named.txt"
+  mv "$profile_base.named.txt" "$profile_base.perf.txt"
 fi
-if [ "${#kallsyms_arguments[@]}" = 0 ]; then
-  echo "perf-record: no root copy of /proc/kallsyms, so kernel frames stay unnamed" >&2
+if ! grep -qF '([kernel.kallsyms])' "$profile_base.perf.txt"; then
+  echo "perf-record: no kernel frame got a name; run it from a terminal and let it copy /proc/kallsyms with sudo" >&2
 fi
-perf script -i "$profile_base.perf.data" "${kallsyms_arguments[@]}" > "$profile_base.perf.txt"
 rm -f "$profile_base.perf.data" "$profile_base.kallsyms"
 
 if [ "$with_js_names" = 1 ]; then
