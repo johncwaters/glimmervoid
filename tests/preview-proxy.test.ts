@@ -23,11 +23,11 @@ function refusedUpgradeStatus(url: string): Promise<number | undefined> {
   });
 }
 
-function listen(server: http.Server): Promise<number> {
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
+function listen(server: http.Server, host = '127.0.0.1'): Promise<number> {
+  return new Promise((resolve) => server.listen(0, host, () => resolve((server.address() as AddressInfo).port)));
 }
 
-test('a preview forwards the full path to the session port, strips operator credentials even behind Expect: 100-continue, drops upstream framing headers, forwards WebSockets the same way, sandboxes the page with CORS for its opaque origin, and needs its key but no pairing cookie', async (t) => {
+test('a preview forwards the full path to the session port on an IPv6-only dev server, strips operator credentials even behind Expect: 100-continue, drops upstream framing headers, forwards WebSockets the same way, sandboxes the page with CORS for its opaque origin, and needs its key but no pairing cookie', async (t) => {
   let openStream: http.ServerResponse | null = null;
   const upstream = http.createServer((request, response) => {
     if (request.url?.endsWith('/stream')) {
@@ -46,7 +46,7 @@ test('a preview forwards the full path to the session port, strips operator cred
   upstreamSockets.on('connection', (socket, request) => {
     socket.on('message', (message) => socket.send(JSON.stringify({ echo: String(message), url: request.url, origin: request.headers.origin, cookie: request.headers.cookie ?? null })));
   });
-  const upstreamPort = await listen(upstream);
+  const upstreamPort = await listen(upstream, '::1');
   const frameSecret = crypto.randomBytes(32);
   const displays = createSessionDisplays({
     broadcastControl: () => {},
@@ -131,7 +131,7 @@ test('a preview forwards the full path to the session port, strips operator cred
   assert.equal(upgradeResponse.headers['set-cookie'], undefined);
   appSocket.send('edited');
   const [echoed] = await once(appSocket, 'message');
-  assert.deepEqual(JSON.parse(String(echoed)), { echo: 'edited', url: `${basePath}?token=dev`, origin: `http://127.0.0.1:${upstreamPort}`, cookie: null });
+  assert.deepEqual(JSON.parse(String(echoed)), { echo: 'edited', url: `${basePath}?token=dev`, origin: `http://localhost:${upstreamPort}`, cookie: null });
   assert.equal(await refusedUpgradeStatus(`ws://127.0.0.1:${dashboardPort}${previewBasePath(frameSecret, { sessionId: SESSION_ID, port: dashboardPort })}`), 404, 'a socket to a Glimmervoid port is refused');
   const appSocketClosed = once(appSocket, 'close');
   displays.close(SESSION_ID, Number.MAX_SAFE_INTEGER);

@@ -1,3 +1,4 @@
+import { Agent } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -5,6 +6,8 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { createProxyServer } from 'httpxy';
 import { OPERATOR_HEADERS_DROPPED, PREVIEW_PREFIX_HEADER, previewBasePath, previewRefusal, previewUpstreamHeaders, verifiedPreviewOf } from './core/preview-proxy-core.ts';
 import { errorMessage } from '../shared/text.ts';
+
+const LOOPBACK_EITHER_FAMILY_AGENT = new Agent({ autoSelectFamily: true });
 
 interface PreviewProxyDependencies {
   secret: Buffer;
@@ -14,7 +17,7 @@ interface PreviewProxyDependencies {
 }
 
 export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimmervoidPortsFor, logger }: PreviewProxyDependencies): void {
-  const proxy = createProxyServer({ xfwd: false, changeOrigin: true });
+  const proxy = createProxyServer({ xfwd: false, changeOrigin: true, agent: LOOPBACK_EITHER_FAMILY_AGENT });
   proxy.on('proxyRes', (upstreamResponse, request, response) => {
     const preview = verifiedPreviewOf(secret, request.url ?? '');
     upstreamResponse.on('data', () => {
@@ -36,7 +39,7 @@ export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimme
     }
     for (const header of OPERATOR_HEADERS_DROPPED) delete request.headers[header];
     request.headers[PREVIEW_PREFIX_HEADER] = previewBasePath(secret, preview).slice(0, -1);
-    proxy.web(request, response, { target: `http://127.0.0.1:${port}` }).catch((forwardError: unknown) => {
+    proxy.web(request, response, { target: `http://localhost:${port}` }).catch((forwardError: unknown) => {
       logger.warn(`[preview] ${sessionId} on port ${port}: ${errorMessage(forwardError)}`);
       if (!response.headersSent) response.status(502).type('text/plain').send(`nothing answered on port ${port}; is the dev server running?`);
     });
@@ -45,7 +48,7 @@ export function mountPreviewProxy(app: Express, { secret, isPreviewShown, glimme
 
 export function createPreviewUpgrades({ secret, isPreviewShown, glimmervoidPortsFor, logger }: PreviewProxyDependencies) {
   const previewByOpenSocket = new Map<Duplex, { sessionId: string; port: number }>();
-  const proxy = createProxyServer({ xfwd: false, changeOrigin: true });
+  const proxy = createProxyServer({ xfwd: false, changeOrigin: true, agent: LOOPBACK_EITHER_FAMILY_AGENT });
   proxy.on('proxyReqWs', (upstreamRequest, _request, socket) => {
     socket.once('close', () => upstreamRequest.destroy());
     upstreamRequest.once('response', (upstreamResponse) => {
@@ -69,7 +72,7 @@ export function createPreviewUpgrades({ secret, isPreviewShown, glimmervoidPorts
       return true;
     }
     for (const header of OPERATOR_HEADERS_DROPPED) delete request.headers[header];
-    const target = `http://127.0.0.1:${port}`;
+    const target = `http://localhost:${port}`;
     request.headers.origin = target;
     request.headers[PREVIEW_PREFIX_HEADER] = previewBasePath(secret, preview).slice(0, -1);
     previewByOpenSocket.set(socket, preview);
