@@ -854,7 +854,7 @@ function createSessionHandlers(context: ControlContext, deps: ControlHandlerDeps
       return listRepoConversations({ repoPath: sess.path, projectsDir: conversationProjectsDir, git: conversationGit, fsMod: conversationFs });
     }
     if (sess.agentId === 'codex') {
-      return listCodexRepoConversations({ repoPath: sess.path, rolloutRoots: codexRolloutRoots(sess.launchEnv()), git: conversationGit, fsMod: conversationFs });
+      return listCodexRepoConversations({ repoPath: sess.path, rolloutRoots: codexRolloutRoots(sess.launchEnv()), git: conversationGit, fsMod: conversationFs.promises });
     }
     throw new Error(`${getAdapter(sess.agentId)?.label ?? sess.agentId} conversations cannot be listed`);
   }
