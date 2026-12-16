@@ -466,6 +466,23 @@ async function verifyKeyboardContextMenu(open: OpenBoard, menu: Locator): Promis
   await menu.waitFor({ state: 'hidden' });
 }
 
+async function verifyMenuCutWaitsForClipboard(open: OpenBoard): Promise<void> {
+  const { page, panel } = open;
+  const stubClipboardWrite = (isRefused: boolean) => page.evaluate((refuse) => {
+    navigator.clipboard.writeText = () => (refuse ? Promise.reject(new DOMException('Clipboard write is not allowed.', 'NotAllowedError')) : Promise.resolve());
+  }, isRefused);
+  await stubClipboardWrite(true);
+  await clickElement(open, 'menu-third');
+  await chooseFromContextMenu(open, centerOf(await screenRectOf(open, 'menu-third')), 'Cut');
+  await panel.locator('.wb-status', { hasText: 'Could not copy' }).waitFor();
+  assert.ok((await boardOf(open)).elements.has('menu-third'), 'a menu Cut the browser refuses keeps the box');
+  await stubClipboardWrite(false);
+  await clickElement(open, 'menu-third');
+  await chooseFromContextMenu(open, centerOf(await screenRectOf(open, 'menu-third')), 'Cut');
+  await boardWithout(open, 'a menu Cut the browser allows removes the box', (element) => element.id === 'menu-third');
+  await page.evaluate(() => { delete (navigator.clipboard as { writeText?: unknown }).writeText; });
+}
+
 async function verifyContextMenu(open: OpenBoard, anchorBoxId: string): Promise<void> {
   const { page, panel, boardId } = open;
   const anchorBox = (await boardOf(open)).elements.get(anchorBoxId);
@@ -509,7 +526,8 @@ async function verifyContextMenu(open: OpenBoard, anchorBoxId: string): Promise<
   await pollFor('undo restores the stacking order before the send to back', BOARD_TIMEOUT_MS, async () => (JSON.stringify(await boxOrderOf(open, boxIds)) === JSON.stringify(['menu-second', 'menu-first', 'menu-third']) ? true : null));
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await pollFor('redo sends the box to the back again', BOARD_TIMEOUT_MS, async () => (JSON.stringify(await boxOrderOf(open, boxIds)) === JSON.stringify(orderBefore) ? true : null));
-  await controlReplyOf(page, 'whiteboard-op', { boardId, ops: boxIds.map((id) => ({ op: 'remove', id })) });
+  await verifyMenuCutWaitsForClipboard(open);
+  await controlReplyOf(page, 'whiteboard-op', { boardId, ops: boxIds.filter((id) => id !== 'menu-third').map((id) => ({ op: 'remove', id })) });
   await boardWithout(open, 'the menu boxes are gone', (element) => element.id === 'menu-first');
   await panel.locator('.wb-viewport').focus();
   await page.keyboard.press('Escape');

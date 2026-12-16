@@ -13,7 +13,7 @@ import { mobileKeyBytes } from '../mobile-keys.ts';
 import { wireTouchScroll } from './touch-scroll.ts';
 import { reacquireWebglIfStale, releaseWebgl, tryLoadWebGL } from './webgl-pool.ts';
 import type { XtermRuntime } from './xterm-runtime.ts';
-import { buildTerminalNotices, copyTextToClipboard, decodeOsc52Payload, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure } from './terminal-notices.ts';
+import { buildTerminalNotices, copyAgentClipboardText, decodeOsc52Payload, offerClipboardCopy, refreshJumpToLatest, reportClipboardFailure } from './terminal-notices.ts';
 import { sendTerminalInput, wireSoftKeyboardInput } from './terminal-input.ts';
 import { ensureConnectingOverlay, isSnapshotDraining } from './terminal-data-socket.ts';
 
@@ -233,7 +233,7 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
       offerClipboardCopy(ui, text);
       return true;
     }
-    copyTextToClipboard(ui, text, 'osc52 write');
+    copyAgentClipboardText(ui, text);
     return true;
   });
 

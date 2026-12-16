@@ -229,14 +229,28 @@ function commandChord(key: string): string {
   return `${SHORTCUT_PLATFORM === 'mac' ? 'Cmd' : 'Ctrl'}+${key}`;
 }
 
-async function copySelectionToClipboard(copiedTextOf: () => string | null | undefined, chordKey: string): Promise<void> {
+async function copySelectionToClipboard(copiedTextOf: () => string | null | undefined, chordKey: string): Promise<boolean> {
   if (!navigator.clipboard?.writeText) {
     status.show('error', `This page cannot reach the clipboard here. Press ${commandChord(chordKey)} on the board instead.`);
-    return;
+    return false;
   }
   const copiedText = copiedTextOf();
-  if (!copiedText) return;
-  await navigator.clipboard.writeText(copiedText).catch(() => status.show('error', 'Could not copy: the browser refused the clipboard.'));
+  if (!copiedText) return false;
+  return navigator.clipboard.writeText(copiedText).then(() => true, () => {
+    status.show('error', 'Could not copy: the browser refused the clipboard.');
+    return false;
+  });
+}
+
+async function cutSelectionToClipboard(activeEditor: BoardEditor): Promise<void> {
+  const copiedText = activeEditor.copySelection();
+  const isCopied = await copySelectionToClipboard(() => copiedText, 'X');
+  if (!isCopied) return;
+  if (activeEditor.copySelection() !== copiedText) {
+    status.show('error', 'Copied, not cut: the selection changed.');
+    return;
+  }
+  activeEditor.cutSelection();
 }
 
 async function pasteFromClipboard(): Promise<void> {
@@ -252,7 +266,7 @@ function selectionMenuGroups(activeEditor: BoardEditor): ContextMenuGroup[] {
   const selectedBoxCount = selectedElementsOfKind('box').length;
   return [
     [
-      { label: 'Cut', shortcut: commandChord('X'), run: () => void copySelectionToClipboard(() => activeEditor.cutSelection(), 'X') },
+      { label: 'Cut', shortcut: commandChord('X'), run: () => void cutSelectionToClipboard(activeEditor) },
       { label: 'Copy', shortcut: commandChord('C'), run: () => void copySelectionToClipboard(() => activeEditor.copySelection(), 'C') },
       { label: 'Paste', shortcut: commandChord('V'), run: () => void pasteFromClipboard() },
       { label: 'Duplicate', shortcut: commandChord('D'), run: () => activeEditor.duplicateSelection() },

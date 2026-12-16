@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cut from the board's right-click menu no longer deletes the selection when the browser refuses the clipboard; the boxes stay and the board says it could not copy.
+- When an agent copies text and the browser refuses the write, the terminal now offers its Copy to clipboard button instead of a failure notice.
 - Ctrl+C on a terminal selection no longer shows "Clipboard copy failed: Clipboard write is not allowed." in Firefox when the text was copied. The copy now goes through the browser's own copy, which needs no clipboard permission.
 - Camera gestures recover when the browser holds a broken saved copy of the hand model: the dashboard downloads it again instead of failing with "Hand reading stopped working" until you clear the site's data. A camera that still fails now records why in the server log.
 
