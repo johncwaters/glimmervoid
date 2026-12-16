@@ -4,7 +4,6 @@
   "public/ui/checkbox.ts",
   "public/ui/empty-state.ts",
   "public/ui/field.ts",
-  "public/ui/popup-menu.ts",
   "public/ui/pressable.ts",
   "public/ui/section-heading.ts",
   "public/ui/select.ts",

@@ -20,14 +20,15 @@ const SOLID_ONLY_CORES = new Set([
   'listbox',
   'meter',
   'notice',
+  'popup-menu',
   'segmented',
   'switch',
   'tabs',
 ]);
 
-const IMPERATIVE_ONLY_CORES = new Set([
-  'popup-menu',
-]);
+const SOLID_SHELL_FILE_BY_CORE: Readonly<Record<string, string>> = {
+  'popup-menu': 'ActionMenu.tsx',
+};
 
 const ALLOWED_OMITTED_INPUTS = new Map<string, string>([
   ['public/ui/Button.tsx|OutlineIconButton|buttonDescriptor|shortcutKey', 'matches button.ts Omit<CommonButtonOptions, shortcutKey>'],
@@ -162,7 +163,7 @@ function buildTypeResolver(rootNode: Node, fallbackLookup?: (typeName: string) =
     if (typeNode.type === 'type_annotation' || typeNode.type === 'parenthesized_type') {
       return resolveNode(firstNamedChild(typeNode), seen);
     }
-    if (typeNode.type === 'object_type') {
+    if (typeNode.type === 'object_type' || typeNode.type === 'interface_body') {
       const keys = new Set<string>();
       for (const child of typeNode.namedChildren) {
         if (child?.type !== 'property_signature') continue;
@@ -577,10 +578,13 @@ test('every public/ui core option and descriptor field is consumed by both imper
     assert.ok(coreTree, `failed to parse ${coreRelPath}`);
     const contracts = extractCoreContracts(coreTree.rootNode);
     assert.ok(contracts.length > 0, `${coreRelPath}: expected at least one exported *Descriptor or *Attributes function`);
+    for (const contract of contracts) {
+      assert.ok(contract.outputKeys.length > 0, `${coreRelPath}: ${contract.fnName}() returned zero resolved descriptor fields`);
+    }
 
-    const solidFile = `${kebabToPascal(baseName)}.tsx`;
+    const solidFile = SOLID_SHELL_FILE_BY_CORE[baseName] ?? `${kebabToPascal(baseName)}.tsx`;
     const solidFullPath = path.join(UI_DIR, solidFile);
-    if (!fs.existsSync(solidFullPath) && !IMPERATIVE_ONLY_CORES.has(baseName)) {
+    if (!fs.existsSync(solidFullPath)) {
       allViolations.push(`${coreRelPath}: missing Solid shell public/ui/${solidFile}`);
     }
     if (fs.existsSync(solidFullPath)) {
@@ -763,4 +767,35 @@ test('ui-shell-parity gate catches dropped inputs, unread outputs, non-first opt
   );
   assert.equal(inlineResult.violations.length, 1);
   assert.match(inlineResult.violations[0], /public\/ui\/Inline\.tsx.*omits options argument carrying "tone"/);
+
+  const interfaceCore = `
+    interface RowOptions { label: string; tone?: 'warning' | 'danger'; }
+    interface RowDescriptor { readonly label: string; readonly tone: 'warning' | 'danger' | null; }
+    export function rowDescriptor(options: RowOptions): RowDescriptor {
+      return { label: options.label, tone: options.tone ?? null };
+    }
+  `;
+  const interfaceCoreTree = tsParser.parse(interfaceCore);
+  assert.ok(interfaceCoreTree);
+  const interfaceContracts = extractCoreContracts(interfaceCoreTree.rootNode);
+  const interfaceShell = `
+    export function Row(props: { label: string }) {
+      const row = createMemo(() => rowDescriptor({ label: props.label }));
+      return <span>{row().label}</span>;
+    }
+  `;
+  const interfaceShellTree = tsxParser.parse(interfaceShell);
+  assert.ok(interfaceShellTree);
+  const interfaceResult = auditShellAgainstCore(
+    'public/ui/row-core.ts',
+    'public/ui/Row.tsx',
+    interfaceContracts,
+    interfaceCoreTree.rootNode,
+    interfaceShellTree.rootNode,
+    new Map(),
+    new Map(),
+  );
+  assert.equal(interfaceResult.violations.length, 2);
+  assert.ok(interfaceResult.violations.some((entry) => entry.includes('drops core input option "tone"')));
+  assert.ok(interfaceResult.violations.some((entry) => entry.includes('ignores core descriptor field "tone"')));
 });

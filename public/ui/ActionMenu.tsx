@@ -3,11 +3,12 @@ import type { JSX } from '@solidjs/web';
 import { MORE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
 import { buttonDescriptor } from './button-core.ts';
 import { Pressable } from './Pressable.tsx';
-import { focusedMenuItemIndex, hasShortcutModifier, holdPagePointerEvents, shownMenuItems } from './popup-menu.ts';
+import { focusedMenuItemIndex, holdPagePointerEvents, shownMenuItems } from './modal-state.ts';
 import {
   EMPTY_MENU_TYPEAHEAD,
   advanceMenuTypeahead,
   findTypeaheadIndex,
+  hasShortcutModifier,
   menuItemDescriptor,
   menuKeyIntent,
   nextMenuItemIndex,
@@ -257,21 +258,27 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
         >
           <For each={props.items} keyed={(item) => item.action}>
             {(item) => {
-              const row = createMemo(() => menuItemDescriptor({ label: item().label, role: item().checked === undefined ? 'menuitem' : 'menuitemcheckbox', checked: item().checked }));
+              const row = createMemo(() => menuItemDescriptor({
+                label: item().label,
+                className: props.itemClass,
+                tone: item().tone,
+                role: item().checked === undefined ? 'menuitem' : 'menuitemcheckbox',
+                checked: item().checked,
+              }));
               return (
                 <>
                   <Show when={item().separatorBefore}><hr class="menu-divider" /></Show>
                   <Pressable
-                    class={props.itemClass}
+                    class={row().className}
                     tabindex={-1}
                     role={row().role}
                     aria-checked={row().ariaChecked}
                     aria-haspopup={item().opensDialog ? 'dialog' : undefined}
                     data-action={item().action}
-                    data-tone={item().tone}
+                    data-tone={row().tone ?? undefined}
                     onClick={() => chooseItem(item())}
                   >
-                    <span class={props.itemTextClass}>{item().label}</span>
+                    <span class={props.itemTextClass}>{row().label}</span>
                   </Pressable>
                 </>
               );

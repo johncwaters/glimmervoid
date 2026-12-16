@@ -127,3 +127,34 @@ export function trapTabWithin(container: HTMLElement, event: KeyboardEvent): voi
     first.focus();
   }
 }
+
+export function focusedMenuItemIndex(items: readonly HTMLElement[]): number {
+  const focusedElement = document.activeElement;
+  return focusedElement instanceof HTMLElement ? items.indexOf(focusedElement) : -1;
+}
+
+let pagePointerHoldCount = 0;
+let pagePointerEventsBeforeHold = '';
+
+export function holdPagePointerEvents(): () => void {
+  if (pagePointerHoldCount === 0) {
+    pagePointerEventsBeforeHold = document.body.style.pointerEvents;
+    document.body.style.pointerEvents = 'none';
+  }
+  pagePointerHoldCount += 1;
+  let isReleased = false;
+  return () => {
+    if (isReleased) return;
+    isReleased = true;
+    pagePointerHoldCount -= 1;
+    if (pagePointerHoldCount === 0) document.body.style.pointerEvents = pagePointerEventsBeforeHold;
+  };
+}
+
+export function shownMenuItems(menu: HTMLElement): HTMLElement[] {
+  return [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].filter((item) => {
+    if (item instanceof HTMLButtonElement && item.disabled) return false;
+    if (item.getAttribute('aria-disabled') === 'true') return false;
+    return item.checkVisibility();
+  });
+}
