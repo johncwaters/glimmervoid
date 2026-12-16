@@ -41,7 +41,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/review/review-store.ts': { el: 0, addEventListener: 1 },
     'public/secrets/github-connect.ts': { el: 0, addEventListener: 1 },
     'public/service-worker.ts': { el: 0, addEventListener: 7 },
-    'public/session-card/card-dom.ts': { el: 11, addEventListener: 0 },
     'public/session-card/card-debug.ts': { el: 0, addEventListener: 1 },
     'public/session-card/lifecycle.ts': { el: 0, addEventListener: 1 },
     'public/session-card/modal.ts': { el: 2, addEventListener: 3 },

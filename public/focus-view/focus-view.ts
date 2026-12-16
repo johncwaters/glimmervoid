@@ -10,7 +10,7 @@ import { buildNextAttentionKeys, setKeyClaimTest, SHORTCUT_PLATFORM } from '../s
 import { railAriaKeyShortcuts } from '../shortcuts-core.ts';
 import type { SessionUi } from '../session-card/card-registry.ts';
 import { sessionIdOf, sessionName, sessionUIs } from '../session-card/card-registry.ts';
-import { queryCardPart } from '../session-card/card-dom.ts';
+import { queryCardPart } from '../session-card/SessionCard.tsx';
 import { writeHiddenIfChanged, writeTextIfChanged } from '../status-paint.ts';
 import { onLiveSessionTick, sessionElapsedText } from '../session-card/session-tick.ts';
 import { setTerminalActiveViewer } from '../session-card/terminal.ts';

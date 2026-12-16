@@ -9,7 +9,7 @@ import { forgetSessionInSavedOrder, refreshFocusRoster, restoreFocusedSession, s
 import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/session-pr-chips.ts';
 import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
-import { setSessionSaneYolo } from '../session-card/card-dom.ts';
+import { setSessionSaneYolo } from '../session-card/SessionCard.tsx';
 import { handleDebugStateRefresh } from '../session-card/card-debug.ts';
 import { resetSessionModelSelections, setSessionModelSelection } from '../session-card/card-model.ts';
 import { buildSessionCardOptions } from '../session-card/card-options-core.ts';

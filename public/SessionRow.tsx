@@ -8,8 +8,8 @@ import { describeOwnership } from './attention-core.ts';
 import { stateChip } from './dom-helpers.ts';
 import { createPrStatusIcon } from './github/pr-status-icon.ts';
 import { removeActionLabel, SHELL_AGENT_ID } from './session-card/agent-core.ts';
-import { paintAgentMark } from './session-card/agent-mark.ts';
-import { paintCardOwnership } from './session-card/card-dom.ts';
+import { AgentMark } from './session-card/AgentMark.tsx';
+import { paintCardOwnership } from './session-card/SessionCard.tsx';
 import { attentionTally, sessionName, sessionUIs } from './session-card/card-registry.ts';
 import type { SessionUi } from './session-card/card-registry.ts';
 import { sessionElapsedText } from './session-card/session-tick.ts';
@@ -92,7 +92,7 @@ type SessionRowProps = {
 };
 
 type SignalPaint = { sessionId: string; mergeStatus: string; splitBoardId: string | null; notice: number; isLinksRevealed: boolean };
-type SessionPartsPaint = { agentId: string | null; activity: string; elapsedText: string; card: HTMLElement; ownershipText: string | null };
+type SessionPartsPaint = { activity: string; elapsedText: string; card: HTMLElement; ownershipText: string | null };
 
 const FOCUSED_LINK_LIMIT = 5;
 const rowSignalNotices = createSyncedSignal(0);
@@ -162,8 +162,7 @@ function paintRowSignals(statusSlot: HTMLElement, linksSlot: HTMLElement, paint:
   paintSignalLine(linksSlot, links, buildLinkListItem, lineOptions);
 }
 
-function paintSessionParts(row: HTMLElement, agentMark: HTMLElement, elapsed: HTMLElement, paint: SessionPartsPaint): void {
-  paintAgentMark(agentMark, paint.agentId);
+function paintSessionParts(row: HTMLElement, elapsed: HTMLElement, paint: SessionPartsPaint): void {
   writeDataIfChanged(row, 'activity', paint.activity);
   writeTextIfChanged(elapsed, paint.elapsedText);
   paintCardOwnership(paint.card, paint.ownershipText);
@@ -174,7 +173,6 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   let rowElement!: HTMLButtonElement;
   let itemElement!: HTMLElement;
   let glyphElement!: HTMLSpanElement;
-  let agentMarkElement!: HTMLSpanElement;
   let statusSignalsElement!: HTMLSpanElement;
   let linksElement!: HTMLSpanElement;
   let elapsedElement!: HTMLSpanElement;
@@ -207,7 +205,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
     const current = source();
     const currentFacts = facts();
     if (!current || currentFacts.variant !== 'session') return null;
-    return { agentId: current.ui.agent ?? null, activity: current.ui._activity || '', elapsedText: sessionElapsedText(current.ui), card: current.ui.card, ownershipText: currentFacts.ownershipText };
+    return { activity: current.ui._activity || '', elapsedText: sessionElapsedText(current.ui), card: current.ui.card, ownershipText: currentFacts.ownershipText };
   });
 
   const signalPaint = (): SignalPaint | null => {
@@ -216,7 +214,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   };
 
   createEffect(glyphIcon, (icon) => { paintGlyph(glyphElement, icon); });
-  createEffect(sessionParts, (paint) => { if (paint) paintSessionParts(rowElement, agentMarkElement, elapsedElement, paint); });
+  createEffect(sessionParts, (paint) => { if (paint) paintSessionParts(rowElement, elapsedElement, paint); });
   createEffect(signalPaint, (paint) => { if (paint) paintRowSignals(statusSignalsElement, linksElement, paint, () => setLinksRevealed(true)); });
   createEffect(isRemovalArmed, (isArmed) => {
     if (!isArmed) return;
@@ -279,7 +277,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
       <span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />
       <span class="session-row-main">
         <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined}>
-          <span ref={(element) => { agentMarkElement = element; }} class="agent-mark session-row-agent" aria-hidden="true" hidden />
+          <AgentMark class="session-row-agent" agentId={source()?.ui.agent ?? null} />
           <span class="session-row-name">{display().title}</span>
         </span>
         <Show when={splitBoard()}>

@@ -1,7 +1,7 @@
 import { Show, createEffect, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { stateChip } from '../dom-helpers.ts';
-import { paintAgentMark } from '../session-card/agent-mark.ts';
+import { AgentMark } from '../session-card/AgentMark.tsx';
 import { promptStatusLabel } from '../session-row/core/session-row-core.ts';
 import { paintStatusIcon } from '../status-icon.ts';
 import { BACK_ICON_PATH, createLineIcon } from '../svg-dom.ts';
@@ -69,13 +69,9 @@ function TerminalBar(props: TerminalScreenProps & { topBar: HTMLElement; slots: 
     return promptStatusLabel(session.pendingPromptKind, limitResetText === null ? null : () => limitResetText) ?? chip()?.label ?? '';
   };
   let glyph: HTMLSpanElement | undefined;
-  let agentMark: HTMLSpanElement | undefined;
   createEffect(() => ({ session: shownSession(), isMonitoring: chip()?.isMonitoring === true }), (bar) => { paintBarStatus(props.topBar, bar.session, bar.isMonitoring); });
   createEffect(() => chip()?.icon ?? null, (icon) => {
     if (glyph && icon) paintStatusIcon(glyph, icon);
-  });
-  createEffect(() => shownSession()?.agentId, (agentId) => {
-    if (agentMark && agentId !== undefined) paintAgentMark(agentMark, agentId);
   });
   return (
     <>
@@ -84,7 +80,7 @@ function TerminalBar(props: TerminalScreenProps & { topBar: HTMLElement; slots: 
         <span ref={(element) => { props.slots.titleHost = element; }} class="session-title-host" />
         <span ref={(element) => { props.slots.badge = element; }} class="phone-terminal-badge">
           <span ref={(element) => { glyph = element; }} class="phone-terminal-glyph" aria-hidden="true" />
-          <span ref={(element) => { agentMark = element; }} class="agent-mark" aria-hidden="true" hidden />
+          <AgentMark agentId={shownSession()?.agentId ?? null} />
           <span ref={(element) => { props.slots.nameHost = element; }} class="session-title-host" />
           <span class="phone-terminal-label">{statusLabel()}</span>
           <span class="phone-terminal-elapsed" aria-hidden="true">{shownSession()?.elapsedText ?? ''}</span>

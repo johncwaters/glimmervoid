@@ -2,7 +2,7 @@ import { For, createMemo, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { SettingsSetting } from '#shared/settings/registry.ts';
 import { DEFAULT_AGENT_ID } from '../session-card/agent-core.ts';
-import { paintAgentMark } from '../session-card/agent-mark.ts';
+import { AgentMark } from '../session-card/AgentMark.tsx';
 import { listAddSessionAgents } from '../state/actions/add-session.ts';
 import { Switch } from '../ui/Switch.tsx';
 import { createSyncedSignal } from '../ui/store-signal.ts';
@@ -46,7 +46,7 @@ export function SettingsAgentVisibilityControl(props: { setting: SettingsSetting
         <For each={display().items} keyed={(item) => item.id}>
           {(item) => (
             <li class="settings-view-agent-visibility-item">
-              <span class="agent-mark" aria-hidden="true" ref={(element) => paintAgentMark(element, item().id, item().label)} />
+              <AgentMark agentId={item().id} label={item().label} />
               <span class="settings-view-agent-visibility-label" id={item().labelId}>{item().label}</span>
               <Switch labelledBy={item().labelId} checked={item().isChecked} disabled={item().isDisabled} onChange={(checked) => commitSetting(props.setting, nextHiddenAgentIds(hiddenIds(), item().id, checked))} />
             </li>

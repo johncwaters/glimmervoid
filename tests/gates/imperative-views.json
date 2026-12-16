@@ -3,8 +3,6 @@
   "public/chart-readout.ts",
   "public/github/pr-status-icon.ts",
   "public/github/session-pr-chips.ts",
-  "public/session-card/agent-mark.ts",
-  "public/session-card/card-dom.ts",
   "public/session-card/modal.ts",
   "public/signal.ts",
   "public/status-icon.ts",

@@ -8,8 +8,8 @@ import { isMonitoringState } from '../dom-helpers.ts';
 import { isPhoneLayout } from '../form-factor.ts';
 import { seedMergeStatus, setMergeStatus } from '../review/review-store.ts';
 import { setRunningActivity } from './activity.ts';
-import type { CardOptions } from './card-dom.ts';
-import { buildCardDOM, queryCardPart } from './card-dom.ts';
+import type { CardOptions } from './SessionCard.tsx';
+import { buildCardDOM, paintCardAgentMark } from './SessionCard.tsx';
 import { closeDebugOverlay, setDebugMode } from './card-debug.ts';
 import type { SessionUi } from './card-registry.ts';
 import { syncLiveSession } from './session-tick.ts';
@@ -24,7 +24,6 @@ import { currentTerminalFontFamily } from '../mono-font.ts';
 import { applyTerminalFontFamily } from '../mono-font-core.ts';
 import { closeCardLines } from './card-problems.ts';
 import { cancelWatchedCompletionDismiss, holdThenDismissWatchedCompletion, isCompletionWatchedAt } from './watched-completion.ts';
-import { paintAgentMark } from './agent-mark.ts';
 import { paintSessionAccount } from './card-account.ts';
 import { clock } from '#shared/clock.ts';
 
@@ -139,8 +138,7 @@ export function setSessionAgent(sessionId: unknown, agent: unknown, hasTerminal:
   ui.agent = typeof agent === 'string' ? agent : null;
   ui.hasTerminal = hasTerminal !== false;
   if (!ui.hasTerminal) closeDataWs(ui, sessionIdOf(sessionId));
-  const agentMarkEl = queryCardPart(ui.card, '.session-agent-mark');
-  if (agentMarkEl) paintAgentMark(agentMarkEl, ui.agent);
+  paintCardAgentMark(ui.card, ui.agent);
   paintSessionAccount(ui);
   ui.menu.refresh();
   noteSessionCardsChanged();

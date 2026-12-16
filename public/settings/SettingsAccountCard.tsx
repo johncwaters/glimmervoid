@@ -1,7 +1,7 @@
 import { For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { openAgentAccountDialog } from '../dialogs.ts';
-import { paintAgentMark } from '../session-card/agent-mark.ts';
+import { AgentMark } from '../session-card/AgentMark.tsx';
 import { Button } from '../ui/Button.tsx';
 import { SettingsAccountRow } from './SettingsAccountRow.tsx';
 import type { agentAccountCardsOf } from './settings-accounts-core.ts';
@@ -15,7 +15,7 @@ export function SettingsAccountCard(props: SettingsAccountCardProps): JSX.Elemen
     <section class="settings-accounts-card">
       <div class="settings-accounts-card-head">
         <h3 class="settings-accounts-card-title">
-          <span class="agent-mark" aria-hidden="true" ref={(element) => paintAgentMark(element, props.card.agent, props.card.agentLabel)} />
+          <AgentMark agentId={props.card.agent} label={props.card.agentLabel} />
           {props.card.agentLabel}
         </h3>
         <Button variant="primary" size="small" label="Add account" action="add-agent-account" onClick={() => openAgentAccountDialog(props.card.agent)} />

@@ -1,6 +1,6 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { paintAgentMark } from '../session-card/agent-mark.ts';
+import { AgentMark } from '../session-card/AgentMark.tsx';
 import { ChartStrip } from './ChartStrip.tsx';
 import { Counter } from './Counter.tsx';
 import { reportedText } from './usage-view-core.ts';
@@ -9,7 +9,7 @@ import type { LimitCardModel } from './usage-view-core.ts';
 export function UsageAgentMark(props: { markId: string | null; label: string }): JSX.Element {
   return (
     <Show when={props.markId}>
-      {(markId) => <span class="agent-mark usage-agent-mark" aria-hidden="true" ref={(element) => paintAgentMark(element, markId(), props.label)} />}
+      {(markId) => <AgentMark class="usage-agent-mark" agentId={markId()} label={props.label} />}
     </Show>
   );
 }

@@ -33,7 +33,7 @@ test('every built-in agent but the shell has a vendored icon', () => {
   const iconDirectory = path.join(import.meta.dirname, '..', 'public', 'agent-icons');
   for (const { adapter, tier } of BUILT_IN_AGENTS) {
     if (tier === 'shell') continue;
-    assert.ok(fs.existsSync(path.join(iconDirectory, `${adapter.id}.svg`)), `${adapter.id}: add public/agent-icons/${adapter.id}.svg from @lobehub/icons-static-svg (MIT, credited in assets/lobe-icons-LICENSE.txt), then import it in public/session-card/agent-mark.ts`);
+    assert.ok(fs.existsSync(path.join(iconDirectory, `${adapter.id}.svg`)), `${adapter.id}: add public/agent-icons/${adapter.id}.svg from @lobehub/icons-static-svg (MIT, credited in assets/lobe-icons-LICENSE.txt), then import it in public/session-card/AgentMark.tsx`);
   }
 });
 
