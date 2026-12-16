@@ -153,12 +153,14 @@
 .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="remove-session"] { position: absolute; top: calc(10px + var(--remove-center)); right: var(--remove-right); z-index: 2; margin: 0; translate: 0 -50%; }
 @media (hover: hover) {
   .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:is(:hover, :focus-within) .session-row-elapsed { visibility: hidden; }
-  .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:is(:hover, :focus-within) :is(.session-row-title, .session-row-split-member) { mask-image: linear-gradient(to left, transparent calc(var(--remove-right) + 20px), black calc(var(--remove-right) + 36px)); }
+  .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item:not([data-closing]):is(:hover, :focus-within) :is(.session-row-title, .session-row-split-member) { mask-image: linear-gradient(to left, transparent calc(var(--remove-right) + 20px), black calc(var(--remove-right) + 36px)); }
 }
 @media (hover: none) {
   .app-body:not([data-rail-collapsed]) .focus-rail .session-row:has(> .session-row-elapsed:not(:empty)) { --elapsed-right: calc(var(--remove-right) + 32px); }
   .app-body:not([data-rail-collapsed]) .focus-rail .session-row:not(:has(> .session-row-elapsed:not(:empty))) > .session-row-main > .session-row-title,
   .app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > .session-row > .session-row-main > .session-row-split-member[data-member] { padding-right: calc(var(--remove-right) + 32px); }
 }
-.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="undo-remove"] { position: absolute; top: 50%; right: 8px; z-index: 2; margin: 0; translate: 0 -50%; background: var(--bg-header); }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item > [data-action="undo-remove"] { align-self: center; margin-top: 0; translate: none; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item[data-closing] .session-row-elapsed { display: none; }
+.app-body:not([data-rail-collapsed]) .focus-rail .session-row-item[data-closing] > .session-row > .session-row-main > :is(.session-row-title, .session-row-split-member) { padding-right: 4px; }
 .app-body:not([data-rail-collapsed]) .attention-banner { width: calc(100% - 16px); }
