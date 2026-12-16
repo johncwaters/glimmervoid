@@ -26,8 +26,6 @@ const MODULE_URLS = {
   checkboxSolid: '/ui/Checkbox.tsx',
   select: '/ui/select.ts',
   selectSolid: '/ui/Select.tsx',
-  segmented: '/ui/segmented.ts',
-  segmentedSolid: '/ui/Segmented.tsx',
   disclosureSolid: '/ui/Disclosure.tsx',
   tag: '/ui/tag.ts',
   tagSolid: '/ui/Tag.tsx',
@@ -71,8 +69,6 @@ interface LoadedParityModules {
   Radio: SolidComponentFn;
   select: (options: Record<string, unknown>) => { element: HTMLSelectElement; setOptions: (options: readonly unknown[]) => void };
   Select: SolidComponentFn;
-  segmented: (options: Record<string, unknown>) => { element: HTMLDivElement; setValue: (value: string) => void; focus: () => void };
-  Segmented: SolidComponentFn;
   Disclosure: SolidComponentFn;
   tag: (options: Record<string, unknown>) => HTMLSpanElement;
   Tag: SolidComponentFn;
@@ -132,8 +128,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       checkboxSolidMod,
       selectMod,
       selectSolidMod,
-      segmentedMod,
-      segmentedSolidMod,
       disclosureSolidMod,
       tagMod,
       tagSolidMod,
@@ -162,8 +156,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.checkboxSolid),
       import(urls.select),
       import(urls.selectSolid),
-      import(urls.segmented),
-      import(urls.segmentedSolid),
       import(urls.disclosureSolid),
       import(urls.tag),
       import(urls.tagSolid),
@@ -203,8 +195,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       Radio: checkboxSolidMod.Radio,
       select: selectMod.select,
       Select: selectSolidMod.Select,
-      segmented: segmentedMod.segmented,
-      Segmented: segmentedSolidMod.Segmented,
       Disclosure: disclosureSolidMod.Disclosure,
       tag: tagMod.tag,
       Tag: tagSolidMod.Tag,
@@ -454,31 +444,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
           missingValue: 'blank',
           labelledBy: 'mode-lbl',
           disabled: true,
-        }),
-      },
-      {
-        name: 'segmented/with-icon-fill',
-        buildImperative: () => modules.segmented({
-          label: 'Layout',
-          options: [
-            { value: 'grid', label: 'Grid', icon: makeIcon() },
-            { value: 'list', label: 'List' },
-          ],
-          value: 'list',
-          width: 'fill',
-          size: 'small',
-          onChange: () => {},
-        }).element,
-        renderSolid: () => modules.Segmented({
-          label: 'Layout',
-          options: [
-            { value: 'grid', label: 'Grid', icon: makeIcon() },
-            { value: 'list', label: 'List' },
-          ],
-          value: 'list',
-          width: 'fill',
-          size: 'small',
-          onChange: () => {},
         }),
       },
       {

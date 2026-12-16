@@ -18,6 +18,7 @@ const SOLID_ONLY_CORES = new Set([
   'listbox',
   'meter',
   'notice',
+  'segmented',
   'switch',
   'tabs',
 ]);

@@ -9,7 +9,6 @@
   "public/ui/popup-menu.ts",
   "public/ui/pressable.ts",
   "public/ui/section-heading.ts",
-  "public/ui/segmented.ts",
   "public/ui/select.ts",
   "public/ui/tag.ts",
   "public/ui/text-input.ts",

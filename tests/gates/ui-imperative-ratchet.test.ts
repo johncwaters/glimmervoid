@@ -60,7 +60,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/ui/keycap.ts': { el: 3, addEventListener: 0 },
     'public/ui/popup-menu.ts': { el: 0, addEventListener: 7 },
     'public/ui/section-heading.ts': { el: 5, addEventListener: 0 },
-    'public/ui/segmented.ts': { el: 1, addEventListener: 2 },
     'public/ui/select.ts': { el: 2, addEventListener: 1 },
     'public/ui/store-signal.ts': { el: 0, addEventListener: 1 },
     'public/ui/tag.ts': { el: 1, addEventListener: 0 },
