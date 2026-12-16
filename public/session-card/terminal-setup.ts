@@ -250,9 +250,7 @@ function setupTerminal(termWrap: HTMLElement, ui: SessionUi, xtermRuntime: Xterm
     if (isDashboardShortcutInActiveView(ev)) return false;
     const ctrl = ev.ctrlKey || ev.metaKey;
     if (ctrl && ev.key === 'c' && term.hasSelection()) {
-      const selection = term.getSelection();
-      term.clearSelection();
-      copyTextToClipboard(ui, selection, 'copy');
+      setTimeout(() => term.clearSelection(), 0);
       return false;
     }
     if (ctrl && ev.key === 'v') {

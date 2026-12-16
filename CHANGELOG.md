@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ctrl+C on a terminal selection no longer shows "Clipboard copy failed: Clipboard write is not allowed." in Firefox when the text was copied. The copy now goes through the browser's own copy, which needs no clipboard permission.
 - Camera gestures recover when the browser holds a broken saved copy of the hand model: the dashboard downloads it again instead of failing with "Hand reading stopped working" until you clear the site's data. A camera that still fails now records why in the server log.
 
 ## [0.73.0] - 2026-12-15
