@@ -33,4 +33,4 @@ Views opened from More have no phone-only module: each screen is a mount contain
 
 ### Internal
 - `../form-factor.ts`, `../card-host.ts`, `../dom-helpers.ts`
-- `../session-actions.ts`, `../session-card/` (registry, tick, terminal input), `../attention-core.ts` (the roster order, shared with the rail), `../focus-view/RosterGroupHeader.tsx` and `../attention-banner.ts` (the project header and Needs you banner, shared with the rail), `../ui-prefs.ts`, `../control-ws.ts`
+- `../session-actions.ts`, `../session-card/` (registry, tick, terminal input), `../attention-core.ts` (the roster order, shared with the rail), `../focus-view/RosterGroupHeader.tsx` and `../focus-view/AttentionBanner.tsx` (the project header and Needs you banner, shared with the rail), `../ui-prefs.ts`, `../control-ws.ts`

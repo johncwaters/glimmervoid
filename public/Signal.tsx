@@ -1,5 +1,5 @@
-import { For, Match, Show, Switch, createMemo, getOwner, onCleanup, runWithOwner } from 'solid-js';
-import { Dynamic, render } from '@solidjs/web';
+import { For, Match, Show, Switch, createMemo, getOwner } from 'solid-js';
+import { Dynamic } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import { createPrStatusIcon } from './github/pr-status-icon.ts';
 import { rankSignals, signalsSignature } from './signal-core.ts';
@@ -42,6 +42,7 @@ interface MountedSlotState {
 }
 
 const slotStateByElement = new WeakMap<HTMLElement, ReturnType<typeof createSyncedSignal<MountedSlotState>>>();
+const pendingStateByElement = new WeakMap<HTMLElement, MountedSlotState>();
 
 function handleSignalClick(event: MouseEvent, onActivate: (() => void) | undefined): void {
   if (!onActivate) return;
@@ -214,20 +215,61 @@ function MountedSignalSlot(props: { state: MountedSlotState }): JSX.Element {
   );
 }
 
+function createOwnedSignalElement(signal: ActivatableSignal): HTMLElement {
+  const className = `signal ${signal.className ?? ''}`.trim();
+  const icon = signal.look ? createPrStatusIcon(signal.look.icon, signal.look.tone) : null;
+  if (signal.linkUrl) {
+    return (
+      <a
+        class={className}
+        href={signal.linkUrl}
+        target="_blank"
+        rel="noopener"
+        aria-label={signal.ariaLabel}
+        data-tone={signal.look?.tone}
+        onClick={(event) => handleSignalClick(event, signal.onActivate)}
+        onKeyDown={(event) => handleSignalKeyDown(event, signal.onActivate)}
+      >
+        {icon}
+        <span class="signal-text">{signal.text}</span>
+      </a>
+    ) as HTMLElement;
+  }
+  if (signal.onActivate) {
+    const rendered = (
+      <Dynamic
+        component="span"
+        class={className}
+        role="button"
+        tabindex={0}
+        aria-label={signal.ariaLabel}
+        data-tone={signal.look?.tone}
+        onClick={(event: MouseEvent) => handleSignalClick(event, signal.onActivate)}
+        onKeyDown={(event: KeyboardEvent) => handleSignalKeyDown(event, signal.onActivate)}
+      >
+        {icon}
+        <span class="signal-text">{signal.text}</span>
+      </Dynamic>
+    ) as unknown;
+    return (typeof rendered === 'function' ? rendered() : rendered) as HTMLElement;
+  }
+  const element = (
+    <span class={className} data-tone={signal.look?.tone}>
+      {icon}
+      <span class="signal-text">{signal.text}</span>
+    </span>
+  ) as HTMLSpanElement;
+  if (signal.ariaLabel) element.setAttribute('aria-label', signal.ariaLabel);
+  return element;
+}
+
 export function createSignal(
   signal: Signal,
   { className = '', linkUrl, ariaLabel, onActivate }: SignalOptions = {},
 ): HTMLElement {
-  const host = (<span />) as HTMLSpanElement;
   const fullSignal: ActivatableSignal = { ...signal, className, linkUrl, ariaLabel, onActivate };
-  const owner = getOwner();
-  if (owner !== null) {
-    const dispose = runWithOwner(owner, () => render(() => (
-      <SignalItem signal={fullSignal} useDetailText={false} itemClassName="" nestedInInteractive={false} />
-    ), host));
-    runWithOwner(owner, () => onCleanup(dispose));
-    return (host.firstElementChild as HTMLElement | null) ?? host;
-  }
+  if (getOwner() !== null) return createOwnedSignalElement(fullSignal);
+  const host = (<span />) as HTMLSpanElement;
   mountIsland(
     host,
     () => <SignalItem signal={fullSignal} useDetailText={false} itemClassName="" nestedInInteractive={false} />,
@@ -258,8 +300,20 @@ export function paintSignalLine<Line extends ActivatableSignal>(
     existing.update(nextState);
     return;
   }
-  const slotState = createSyncedSignal(nextState);
-  slotStateByElement.set(slot, slotState);
-  slot.replaceChildren();
-  mountIsland(slot, () => <MountedSignalSlot state={slotState.read()} />);
+  const hasPendingMount = pendingStateByElement.has(slot);
+  pendingStateByElement.set(slot, nextState);
+  if (hasPendingMount) return;
+  queueMicrotask(() => {
+    const latestState = pendingStateByElement.get(slot);
+    pendingStateByElement.delete(slot);
+    if (!latestState) return;
+    if (!slot.isConnected) {
+      delete slot.dataset.signalSignature;
+      return;
+    }
+    const slotState = createSyncedSignal(latestState);
+    slotStateByElement.set(slot, slotState);
+    slot.replaceChildren();
+    mountIsland(slot, () => <MountedSignalSlot state={slotState.read()} />);
+  });
 }

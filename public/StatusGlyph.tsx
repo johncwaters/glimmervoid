@@ -3,9 +3,8 @@ import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 import type { StatusIcon } from '#shared/state-icons.ts';
 import { STATUS_ICON_SHAPES } from '#shared/state-icons.ts';
-import { mountIsland } from './ui/island.ts';
 
-const disposeStackByContainer = new WeakMap<HTMLElement, () => void>();
+const templateByIcon = new Map<StatusIcon, HTMLSpanElement>();
 
 export function StatusGlyph(props: { icon: StatusIcon }): JSX.Element {
   return (
@@ -34,19 +33,40 @@ export function StatusGlyph(props: { icon: StatusIcon }): JSX.Element {
   );
 }
 
-export function createStatusIconLayers(icon: StatusIcon): SVGSVGElement[] {
+function buildStatusGlyphTemplate(icon: StatusIcon): HTMLSpanElement {
   const host = (<span />) as HTMLSpanElement;
   const dispose = render(() => <StatusGlyph icon={icon} />, host);
   const stack = host.firstElementChild;
-  const layers = stack ? [...stack.children].filter((child): child is SVGSVGElement => child instanceof SVGSVGElement) : [];
-  for (const layer of layers) layer.remove();
+  if (!(stack instanceof HTMLSpanElement)) {
+    dispose();
+    const fallback = (<span class="status-icon" />) as HTMLSpanElement;
+    fallback.dataset.icon = icon;
+    return fallback;
+  }
+  stack.remove();
   dispose();
-  return layers;
+  return stack;
+}
+
+if (typeof document !== 'undefined') {
+  for (const icon of Object.keys(STATUS_ICON_SHAPES) as StatusIcon[]) {
+    templateByIcon.set(icon, buildStatusGlyphTemplate(icon));
+  }
+}
+
+function cloneStatusGlyph(icon: StatusIcon): HTMLSpanElement {
+  const existing = templateByIcon.get(icon);
+  if (existing) return existing.cloneNode(true) as HTMLSpanElement;
+  const created = buildStatusGlyphTemplate(icon);
+  templateByIcon.set(icon, created);
+  return created.cloneNode(true) as HTMLSpanElement;
+}
+
+export function createStatusIconLayers(icon: StatusIcon): SVGSVGElement[] {
+  const stack = cloneStatusGlyph(icon);
+  return [...stack.children].filter((child): child is SVGSVGElement => child instanceof SVGSVGElement);
 }
 
 export function mountStatusIconStack(container: HTMLElement, icon: StatusIcon): void {
-  disposeStackByContainer.get(container)?.();
-  container.replaceChildren();
-  const dispose = mountIsland(container, () => <StatusGlyph icon={icon} />);
-  disposeStackByContainer.set(container, dispose);
+  container.replaceChildren(cloneStatusGlyph(icon));
 }

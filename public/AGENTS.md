@@ -85,7 +85,7 @@ The browser dashboard frontend: ES modules bundled by Vite (dev server with HMR 
 
 - Two first-class layouts, not one responsive shell. `decideLayout` needs a coarse pointer AND a narrow viewport: a narrowed desktop window keeps the three-panel IA, and a coarse-pointer tablet has room for it. All phone styling keys off `[data-layout="phone"]`.
 - Nothing is duplicated; live elements are RE-PARENTED into the phone screens and back, a second copy meaning a second state pipeline for the same facts. The card-borrow seam holds one borrower per slot and moves a card out of the other slot, a session owning one xterm.
-- The Board and the rail share one order (live before dormant, then the saved `sessionOrder`, `orderRoster` in `public/attention-core.ts`), the project group header (`public/focus-view/RosterGroupHeader.tsx`) and the Needs you banner (`public/attention-banner.ts`), one source each so the two cannot drift. The "needs you" RULE lives once, in `public/attention-core.ts`.
+- The Board and the rail share one order (live before dormant, then the saved `sessionOrder`, `orderRoster` in `public/attention-core.ts`), the project group header (`public/focus-view/RosterGroupHeader.tsx`) and the Needs you banner (`public/focus-view/AttentionBanner.tsx`), one source each so the two cannot drift. The "needs you" RULE lives once, in `public/attention-core.ts`.
 - Touch scroll is ours because xterm 6.0.0 has no touch path at all. The alternate buffer re-emits the drag as synthetic wheel notches so xterm's OWN listeners decide the meaning.
 - Predictive text bypasses xterm's input path on PHONE ONLY: xterm 6.0.0 mishandles autocorrect events (upstream `xtermjs/xterm.js#3600`, open). Desktop is untouched, where the same takeover would regress CJK composition.
 

@@ -9,7 +9,6 @@ import type { ImperativeCallCounts, ImperativeCountsByPath } from '../../scripts
 
 const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
   pending: {
-    'public/attention-banner.ts': { el: 8, addEventListener: 3 },
     'public/boot/client-errors.ts': { el: 0, addEventListener: 2 },
     'public/boot/connection-screen.ts': { el: 0, addEventListener: 2 },
     'public/boot/hash-routes.ts': { el: 0, addEventListener: 2 },
@@ -43,7 +42,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/service-worker.ts': { el: 0, addEventListener: 7 },
     'public/session-card/card-debug.ts': { el: 0, addEventListener: 1 },
     'public/session-card/lifecycle.ts': { el: 0, addEventListener: 1 },
-    'public/session-card/modal.ts': { el: 2, addEventListener: 3 },
+    'public/session-card/modal.ts': { el: 0, addEventListener: 1 },
     'public/session-card/session-tick.ts': { el: 0, addEventListener: 1 },
     'public/settings/SettingsPage.tsx': { el: 0, addEventListener: 1 },
     'public/settings/SettingsReadout.tsx': { el: 1, addEventListener: 0 },

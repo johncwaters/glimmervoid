@@ -4,7 +4,7 @@ import type { SessionRow } from '../attention-core.ts';
 import { countAttentionByKind, orderAttentionLine } from '../attention-core.ts';
 import { onSettingsPayloadChanged } from '../state/collections/settings.ts';
 import { wireBoardRowReorder } from './board-row-reorder.ts';
-import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../attention-banner.ts';
+import { buildAttentionBanner, paintAttentionBanner, pressAttentionBanner, sendAttentionTileToRow } from '../focus-view/AttentionBanner.tsx';
 import { pickNeighborOfRemoved } from '../focus-view/roster-groups-core.ts';
 import { memberPaneNamed, rosterGroupHeaderModel } from '../focus-view/focus-rail-core.ts';
 import { boardRowOf, rosterModel, splitMembersOf } from '../focus-view/focus-view.ts';
