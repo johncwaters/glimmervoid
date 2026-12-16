@@ -42,7 +42,7 @@ test('search match spans expose original text without changing partial-word rank
 const SCOPES = new Set(['browser', 'machine']);
 const ACCESS_VALUES = new Set(['editable', 'advanced', 'readout', 'file-only']);
 const EFFECTS = new Set(['now', 'new-sessions', 'restart']);
-const FILE_ONLY_BY_RULE_PATHS = ['port', 'worktree.share', 'customAgents', 'hooks', 'remote', 'projects'];
+const FILE_ONLY_BY_RULE_PATHS = ['port', 'worktree.share', 'hooks', 'remote', 'projects'];
 const EFFECT_OR_SCOPE_PROSE = /applies to every browser|applies (?:now|immediately)|takes effect|(?:after|needs|requires|on) (?:a |the next )?restart|newly (?:started|spawned|created) sessions|only new sessions|new sessions only/i;
 
 interface SchemaDef {
@@ -397,12 +397,6 @@ test('the pre-existing deep links from the banner, the notice and the panels sti
 
 const SECTIONS = SETTINGS_REGISTRY.sections;
 
-function settingById(id: string): SettingsSetting {
-  const setting = SETTINGS_INDEX.byId.get(id);
-  assert.ok(setting, `no registry entry ${id}`);
-  return setting;
-}
-
 function sectionById(id: string) {
   const section = SECTIONS.find((candidate) => candidate.id === id);
   assert.ok(section, `no section ${id}`);
@@ -482,17 +476,10 @@ test('the tuning knobs and diagnostics are the file-only listing', () => {
   assert.ok(editable.length >= 30 && editable.length <= 90, `${editable.length} editable entries`);
 });
 
-test('the agent API row is gone, the custom agents readout sits beside its file-only key, and no section edits a by-rule path', () => {
+test('the agent API row is gone and no section edits a by-rule path', () => {
   assert.equal(ALL_ENTRIES.some((setting) => setting.path.startsWith('agentApi')), false);
   assert.equal(settableFromDashboard('agentApi.enabled'), false);
 
-  const readout = settingById('custom-agents');
-  assert.equal(readout.control, 'readonly');
-  assert.equal(readout.status, 'custom-agents');
-  assert.ok(sectionById('machine-sessions').settings.includes(readout));
-  const key = settingById('file-custom-agents');
-  assert.equal(key.path, 'customAgents');
-  assert.equal(key.access, 'file-only');
   for (const rulePath of FILE_ONLY_BY_RULE_PATHS) {
     assert.equal(settableFromDashboard(rulePath), false, rulePath);
     assert.equal(settingsOf(SECTIONS).some((setting) => setting.path === rulePath || setting.path.startsWith(`${rulePath}.`)), false, rulePath);

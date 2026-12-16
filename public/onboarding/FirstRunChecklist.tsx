@@ -63,7 +63,7 @@ function AgentStepBody(props: ChecklistProps): JSX.Element {
         <Button variant="primary" label="Rescan" disabled={props.state.isLoading.read()} onClick={() => props.actions.rescan()} />
       </div>
       <Show when={props.state.hasRescanFoundNoAgent.read()}>
-        <p class="first-run-step-hint">Still missing after a rescan? Restart Glimmervoid from a terminal where the command runs. Other terminal agents go under customAgents.</p>
+        <p class="first-run-step-hint">Still missing after a rescan? Restart Glimmervoid from a terminal where the command runs. A pack adds any other terminal agent.</p>
       </Show>
     </>
   );

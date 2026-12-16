@@ -19,7 +19,6 @@ export {
   KeptWorkPath,
   GithubTeam,
   pullRequestKeyFromReference,
-  CustomAgentSummaryRow,
   PlanLimitsVendor,
   ConnectableAgent,
   AgentLoginStatus,

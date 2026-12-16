@@ -27,7 +27,8 @@ import type { PathLookupExecFile, PathProbe, ResolvedCommand } from "../core/spa
 import type { AgentEnvOptions, AgentEnvProfile, SpawnEnv } from "../core/spawn-env.ts";
 import type { TaskTitleVocabulary } from "../core/task-title-core.ts";
 import type { AgentHomeProfile } from "../core/agent-home-core.ts";
-import type { CustomAgentDeclaration, HookPayload } from "../../shared/contracts/index.ts";
+import type { HookPayload } from "../../shared/contracts/index.ts";
+import type { AgentCliDeclaration } from "../../shared/contracts/agent-cli.ts";
 import type { PromptContextReply } from "../../shared/contracts/refocus.ts";
 import type { ModelSelection } from "../../shared/contracts/agent-models.ts";
 
@@ -259,7 +260,7 @@ const customAgentFingerprints = new Map<string, string>();
 const resolvedCommands = new Map<string, ResolvedCommand>();
 const scannedAgentIds = new Set<string>();
 
-function declarationFingerprint(declaration: CustomAgentDeclaration): string {
+function declarationFingerprint(declaration: AgentCliDeclaration): string {
   return JSON.stringify([
     declaration.command,
     declaration.args,
@@ -277,8 +278,8 @@ function isBuiltInAgentId(agentId: string): boolean {
   return ADAPTERS.has(agentId);
 }
 
-function setCustomAgents(allDeclared: readonly CustomAgentDeclaration[]): string[] {
-  const isTakenEarlier = (declaration: CustomAgentDeclaration, index: number) => isBuiltInAgentId(declaration.id) || allDeclared.findIndex(({ id }) => id === declaration.id) < index;
+function setCustomAgents(allDeclared: readonly AgentCliDeclaration[]): string[] {
+  const isTakenEarlier = (declaration: AgentCliDeclaration, index: number) => isBuiltInAgentId(declaration.id) || allDeclared.findIndex(({ id }) => id === declaration.id) < index;
   const shadowedIds = allDeclared.filter(isTakenEarlier).map(({ id }) => id);
   const declared = allDeclared.filter((declaration, index) => !isTakenEarlier(declaration, index));
   const nextFingerprintById = new Map<string, string>();
@@ -522,7 +523,6 @@ export {
   scanAgentCommands,
   setCustomAgents,
   spawnableCommandFor,
-  isBuiltInAgentId,
   isFirstClassAgent,
 };
 export type { TerminalPromptKeys, AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate, ScratchAgentHome };

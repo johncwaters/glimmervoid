@@ -13,6 +13,8 @@ import { createBackend } from '../server/backend/backend.ts';
 import { stableLauncherPath } from '../server/runtime-paths.ts';
 import { REFUSAL_REASON } from '../server/core/agent-api-core.ts';
 import { waitFor } from './helpers/wait-for.ts';
+import { installApprovedAgentPack } from './helpers/approved-agent-pack.ts';
+import { isKnownAgentId } from '../session/adapters/index.ts';
 import { mcpCredentialFor } from '../mcp/core/credentials.ts';
 import { spawnReplyForMcp } from '../mcp/core/replies.ts';
 import { boardPicture } from '../mcp/core/board-reading.ts';
@@ -40,6 +42,7 @@ interface BootedBackend {
   mcpUrl: string;
   credential: string;
   projectDir: string;
+  removeAgentPack: () => void;
 }
 
 const booted: { context: BootedBackend | null; previousConfigPath: string | undefined } = { context: null, previousConfigPath: undefined };
@@ -54,8 +57,9 @@ async function boot(): Promise<BootedBackend> {
   const projectDir = path.join(tmpDir, 'project');
   fs.mkdirSync(projectDir);
   const configPath = path.join(tmpDir, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }, { id: DONE_MEANS_OFF_SESSION_ID, name: 'done means off contestant', path: projectDir, raceId: 'race-ab', isDoneMeansOff: true }], customAgents: [{ id: 'stub', label: 'Stub', command: stableLauncherPath(), args: ['-e', 'setInterval(() => {}, 1000)'] }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
+  fs.writeFileSync(configPath, JSON.stringify({ projects: [{ id: SESSION_ID, name: 'mcp endpoint', path: projectDir }, { id: DONE_MEANS_OFF_SESSION_ID, name: 'done means off contestant', path: projectDir, raceId: 'race-ab', isDoneMeansOff: true }], repoRoots: [], autoResume: false, agentRules: { rules: ['Run the targeted tests before claiming done.'] } }), 'utf8');
   process.env.GLIMMERVOID_CONFIG = configPath;
+  const removeAgentPack = await installApprovedAgentPack('stub-agent', { id: 'stub', label: 'Stub', command: stableLauncherPath(), args: ['-e', 'setInterval(() => {}, 1000)'] });
   const server = http.createServer();
   const backend = createBackend(server, { staticDir: null });
   server.on('request', backend.app);
@@ -64,7 +68,8 @@ async function boot(): Promise<BootedBackend> {
   assert.ok(session, 'the boot loop created the configured session');
   session._hooks.inject();
   assert.ok(session.agentToken, 'the session was minted an agent token');
-  return { tmpDir, server, backend, projectDir, mcpUrl: `${await agentIngressBase(backend)}/mcp`, credential: mcpCredentialFor(SESSION_ID, session.agentToken) };
+  await waitFor(() => isKnownAgentId('stub'), 'the approved stub agent pack registered', 5000);
+  return { removeAgentPack, tmpDir, server, backend, projectDir, mcpUrl: `${await agentIngressBase(backend)}/mcp`, credential: mcpCredentialFor(SESSION_ID, session.agentToken) };
 }
 
 function firstTextOf(content: unknown): string {
@@ -109,6 +114,7 @@ test.after(async () => {
     context.server.closeAllConnections();
     await closeServer(context.server);
     fs.rmSync(context.tmpDir, { recursive: true, force: true });
+    context.removeAgentPack();
   }
   if (booted.previousConfigPath === undefined) delete process.env.GLIMMERVOID_CONFIG;
   if (booted.previousConfigPath !== undefined) process.env.GLIMMERVOID_CONFIG = booted.previousConfigPath;

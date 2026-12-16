@@ -112,7 +112,6 @@ import { createFnoxRunner } from '../secrets/fnox-runner.ts';
 import { createWrittenSecretNames } from '../secrets/written-secret-names.ts';
 import { SecretSource, vaultManagerOf } from '../../shared/contracts/secrets.ts';
 import type { SecretSourceTestResult } from '../../shared/contracts/secrets.ts';
-import type { AgentCliDeclaration } from '../../shared/contracts/agent-cli.ts';
 import { readEnvValues, writeEnvFile } from '../secrets/env-file.ts';
 import { wireSecretsBroker } from '../secrets/secrets-wiring.ts';
 import { createVerificationWiring } from '../verification/verification-wiring.ts';
@@ -167,8 +166,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   const configStore = createConfigStore({ settingsDefaults, readTelemetryInstallId: () => telemetry.currentInstallId() });
   const { config } = configStore;
   setOperatorTimezoneSource(() => config.operatorTimezone);
-  let packAgentClisInUse: () => readonly AgentCliDeclaration[] = () => [];
-  applyCustomAgents(config);
   void scanAgentCommands();
   const port = options.localPort ?? resolveLocalPort({ envPort: process.env.GLIMMERVOID_PORT, configPort: config.port, defaultPort: DEFAULT_CONFIG.port });
   homeLock.updatePort(port);
@@ -703,22 +700,20 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
       ledger: laneAssembly.ownedPaths,
     })),
   ];
-  packAgentClisInUse = () => laneAssembly.packStore.agentClisInUse();
   laneAssembly.packStore.on('changed', () => {
-    applyCustomAgents(configStore.config);
+    registerPackAgents();
     sessionRegistry.recreateSessionsWithChangedAgents();
     void scanAgentCommands();
   });
   laneAssembly.startRuntimeLanes();
 
-  function applyCustomAgents(sourceConfig: GlimmervoidConfig): void {
-    for (const shadowedId of setCustomAgents([...(sourceConfig.customAgents ?? []), ...packAgentClisInUse()])) {
-      console.warn(`[glimmervoid] the agent "${shadowedId}" is ignored: a built-in agent or an earlier pack already has that id`);
+  function registerPackAgents(): void {
+    for (const shadowedId of setCustomAgents(laneAssembly.packStore.agentClisInUse())) {
+      console.warn(`[glimmervoid] the pack agent "${shadowedId}" is ignored: a built-in agent already has that id`);
     }
   }
 
   function applyConfigReload(newConfig: GlimmervoidConfig): void {
-    applyCustomAgents(newConfig);
     reconcileProjectsOnReload(newConfig);
     void laneAssembly.packLaunchers.refresh();
   }
@@ -748,7 +743,6 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   function applySettingsReload(newConfig: GlimmervoidConfig): void {
     configStore.applySettings(newConfig);
     telemetry.applyConfig();
-    applyCustomAgents(newConfig);
     updateCheck.applySettings();
     notifications.applySettings();
     laneAssembly.restartServiceLanes();

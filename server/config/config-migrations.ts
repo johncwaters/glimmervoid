@@ -9,6 +9,7 @@ import { DEFAULT_LOCAL_ACCOUNT_LABEL, defaultAccountLabelOf, isEmailShapedLabel,
 import { CONNECT_RECIPES } from '../agent-login/core/agent-connect-core.ts';
 import { ConnectableAgent } from '../../shared/contracts/control-messages.ts';
 import type { GlimmervoidConfig } from './config-types.ts';
+import { PackAgentClis } from '../../shared/contracts/pack.ts';
 import { DEFAULT_CONFIG } from './config-defaults.ts';
 import type { DefaultConfig } from './config-defaults.ts';
 
@@ -552,4 +553,71 @@ function dropStudioAndAcpConfig(config: Record<string, unknown>): string | null 
   return `[config] ${parts.join(' and ')}: Studio and ACP have been removed.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+interface PackOnDiskSummary {
+  folder: string;
+  name: string | null;
+  agentCliIds: readonly string[];
+}
+
+interface CustomAgentsPackTarget {
+  packsDir: string;
+  packsOnDisk: readonly PackOnDiskSummary[];
+  writePackManifest: (packDir: string, manifestText: string) => void;
+  keepDeclarationsWithArgs: (declarationsText: string) => string;
+}
+
+const CUSTOM_AGENTS_PACK_NAME = 'custom-agents';
+
+function freeCustomAgentsPackName(packsDir: string, packsOnDisk: readonly PackOnDiskSummary[]): string {
+  const takenNames = new Set(packsOnDisk.flatMap(({ folder, name }) => [path.basename(folder), ...(name === null ? [] : [name])]));
+  for (let suffix = 1; ; suffix += 1) {
+    const packName = suffix === 1 ? CUSTOM_AGENTS_PACK_NAME : `${CUSTOM_AGENTS_PACK_NAME}-${suffix}`;
+    if (!takenNames.has(packName) && !packsOnDisk.some(({ folder }) => folder === path.join(packsDir, packName))) return packName;
+  }
+}
+
+function customAgentsManifestText(packName: string, declarations: readonly unknown[]): string {
+  return `${JSON.stringify({ name: packName, version: 1, agentClis: declarations }, null, 2)}\n`;
+}
+
+function withoutArgs(declaration: unknown): unknown {
+  if (!isRecord(declaration)) return declaration;
+  const { args: _args, ...rest } = declaration;
+  return rest;
+}
+
+function hasArgs(declaration: unknown): boolean {
+  return isRecord(declaration) && Array.isArray(declaration.args) && declaration.args.length > 0;
+}
+
+function moveCustomAgentsToPack(config: Record<string, unknown>, target: CustomAgentsPackTarget): string | null {
+  if (!Object.hasOwn(config, 'customAgents')) return null;
+  const declarations = Array.isArray(config.customAgents) ? config.customAgents : [];
+  if (declarations.length === 0) {
+    delete config.customAgents;
+    return '[config] Removed the empty customAgents list: a pack adds any agent now.';
+  }
+  const idsInOtherPacks = new Set(target.packsOnDisk.flatMap(({ agentCliIds }) => agentCliIds));
+  const declaredId = (declaration: unknown) => (isRecord(declaration) && typeof declaration.id === 'string' ? declaration.id : null);
+  const movable = declarations.map(withoutArgs).filter((declaration) => !idsInOtherPacks.has(declaredId(declaration) ?? ''));
+  const skippedIds = declarations.map(declaredId).filter((id) => id !== null && idsInOtherPacks.has(id));
+  const packName = freeCustomAgentsPackName(target.packsDir, target.packsOnDisk);
+  const checked = PackAgentClis.safeParse(movable);
+  if (movable.length > 0 && !checked.success) {
+    console.warn(`[config] customAgents stay in config.json, unused, because a pack cannot hold them as they are (${checked.error.issues.map((issue) => issue.message).join('; ')}). Move them into a pack by hand.`);
+    return null;
+  }
+  try {
+    const argsNote = declarations.some(hasArgs) ? ` Their args are left out of the pack, which sessions can read; copy them back from ${target.keepDeclarationsWithArgs(JSON.stringify(declarations, null, 2))} before approving.` : '';
+    if (movable.length > 0) target.writePackManifest(path.join(target.packsDir, packName), customAgentsManifestText(packName, movable));
+    delete config.customAgents;
+    const skippedNote = skippedIds.length > 0 ? ` Left out ${skippedIds.join(', ')}, which another pack already adds.` : '';
+    if (movable.length === 0) return `[config] Removed customAgents: every entry is an agent another pack already adds.${argsNote}`;
+    return `[config] Moved ${movable.length} customAgents entr${movable.length === 1 ? 'y' : 'ies'} into the pack ${packName}; approve it on the Packs tab to use them.${skippedNote}${argsNote}`;
+  } catch (err) {
+    console.warn(`[config] Could not move customAgents into the pack ${packName}, so they stay in config.json until the next start: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+export { moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

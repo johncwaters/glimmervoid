@@ -1,5 +1,5 @@
 import type { SpeechEngineStatus, SpeechInstallTrouble } from '#shared/contracts/speech.ts';
-import { CustomAgentSummaryRow, DeliveryFailure, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
+import { DeliveryFailure, TelegramDeliveryStatus } from '#shared/contracts/control-messages.ts';
 import type { UpdateJournal } from '#shared/contracts/update-journal.ts';
 import { WorkflowsSettings } from '#shared/contracts/workflows.ts';
 import type { WorkflowRule } from '#shared/contracts/workflows.ts';
@@ -55,7 +55,6 @@ const STORED_SECRET_MASK = String.fromCharCode(0x2022).repeat(12);
 const POSTHOG_PROJECTS_ERROR = 'Each line must be a positive whole-number PostHog project id, or the one word none.';
 const SEGMENTED_CHOICE_LIMIT = 3;
 const SEGMENTED_LABEL_CHARACTER_BUDGET = 18;
-const PATHS_SUMMARIZED_IN_PAYLOAD: ReadonlySet<string> = new Set(['customAgents']);
 const INTEGER_TOLERANCE = 1e-9;
 const SETTINGS_NAVIGATION_GROUPS = [
   { heading: '', sectionIds: ['machine-home'] },
@@ -169,7 +168,7 @@ function fileOnlyDefaultText(setting: SettingsSetting): string {
 
 export function fileOnlySearchCard(setting: SettingsSetting, payload: SettingsPayload) {
   const defaultText = fileOnlyDefaultText(setting);
-  const currentValue = PATHS_SUMMARIZED_IN_PAYLOAD.has(setting.path) ? undefined : valueAtPath(payload, setting.path);
+  const currentValue = valueAtPath(payload, setting.path);
   if (currentValue === undefined) return { currentText: null, defaultText, jsonFragment: null };
   const fragment: Record<string, unknown> = {};
   setValueAtPath(fragment, setting.path, currentValue);
@@ -868,7 +867,6 @@ type ReadoutKind =
   | 'lane-accounts'
   | 'remote-setup'
   | 'update-actions'
-  | 'custom-agents'
   | 'workflows'
   | 'speech-engine'
   | 'unavailable';
@@ -879,7 +877,6 @@ export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> =
   'lane-accounts': 'settings-background-jobs',
   'remote-setup': 'settings-view-status-block',
   'update-actions': 'settings-view-status-block settings-update-status',
-  'custom-agents': 'settings-view-status-block',
   workflows: 'settings-view-status-block',
   'speech-engine': 'settings-view-status-block',
   unavailable: 'settings-readonly',
@@ -891,7 +888,6 @@ const READOUT_KIND_BY_STATUS: Readonly<Record<SettingsStatusTag, ReadoutKind>> =
   'lane-accounts': 'lane-accounts',
   'remote-setup': 'remote-setup',
   'update-actions': 'update-actions',
-  'custom-agents': 'custom-agents',
   workflows: 'workflows',
   'speech-engine': 'speech-engine',
   'telegram-delivery': 'unavailable',
@@ -930,29 +926,6 @@ export function statusSlotKindOf(
     kind: 'secret-env',
     envWarningText: `Supplied by ${environmentSource}. Change the server environment and restart to replace this credential.`,
   };
-}
-
-function resolvabilityLabel(resolvable: boolean | null): string {
-  if (resolvable === null) return 'not probed yet';
-  if (resolvable) return 'resolved';
-  return 'not found on PATH';
-}
-
-export function customAgentLinesOf(customAgents: unknown): string[] {
-  if (!Array.isArray(customAgents)) return ['None declared. Add customAgents to config.json.'];
-  const rows: CustomAgentSummaryRow[] = [];
-  for (const entry of customAgents) {
-    const parsed = CustomAgentSummaryRow.safeParse(entry);
-    if (parsed.success) rows.push(parsed.data);
-  }
-  if (rows.length === 0) return ['None declared. Add customAgents to config.json.'];
-  return rows.map((row) => {
-    const invocation = row.args.length > 0 ? `${row.command} ${row.args.join(' ')}` : row.command;
-    const status = row.isShadowedByBuiltIn
-      ? 'ignored: a built-in agent has this id, rename it'
-      : resolvabilityLabel(row.resolvable);
-    return `${row.id}  ${row.label}  ${invocation}  ${status}`;
-  });
 }
 
 interface WorkflowRuleFeedback {

@@ -1,5 +1,4 @@
 import { DEFAULT_BRANCH_GC_PREFIXES } from '../core/branch-gc-core.ts';
-import type { CustomAgentDeclaration } from '../../shared/contracts/index.ts';
 import type { SplitBoardPair, SplitShellPair } from '../../shared/contracts/browser-config.ts';
 import { DEFAULT_WORKFLOW_MAX_CONCURRENT_SESSIONS } from '../../shared/contracts/workflows.ts';
 import type { WorkflowRule } from '../../shared/contracts/workflows.ts';
@@ -68,7 +67,6 @@ const DEFAULT_CONFIG = {
   },
   repoRoots: [] as string[],
 
-  customAgents: [] as CustomAgentDeclaration[],
   packs: [] as string[],
 
   remote: {

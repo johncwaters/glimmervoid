@@ -20,7 +20,9 @@ import type { ClearTimeoutFn, SetTimeoutFn, TimerHandle } from '../shared/timer-
 import type { ProjectEntry, GlimmervoidConfig } from './config/config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config/config-defaults.ts';
 import type { DefaultConfig } from './config/config-defaults.ts';
-import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunity, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, pointAccountsAtMovedFolders, renameEmailNamedAccounts } from './config/config-migrations.ts';
+import { resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, dropRetiredUpdateChannel, dropRetiredBenchmarks, dropRetiredHintCards, dropRetiredIssues, dropRetiredHosts, dropRetiredCoderSessions, dropRetiredPlanReview, dropRetiredCoherence, dropRetiredCommunity, dropRetiredSecretReferences, dropRetiredSessionChat, migrateVaultSettings, migrateRemoteEnabled, dropLegacyCodemapChecks, moveCustomAgentsToPack, pointAccountsAtMovedFolders, renameEmailNamedAccounts } from './config/config-migrations.ts';
+import { PACKS_DIR_NAME } from './packs/pack-files.ts';
+import { PACK_FILE_NAME } from '../shared/contracts/pack.ts';
 import { ABORT_CONFIG_SAVE, CONFIG_FILE_MODE, CONFIG_WRITE_LOCK_ATTEMPTS, takeConfigWriteLock, glimmervoidHomeDir, resolveConfigPath, generateProjectId, validateConfig, normalizeConfigFile, writeBackupContent, removeRetiredBackups, readStoredSecrets, writeStoredSecrets, loadConfigFile, saveConfigFileOnce, isSuspectedExternalWipe, invalidConfigWarning, suspectedWipeWarning, warnSuspectedWipe, ensureProjectIds } from './config/config-file.ts';
 import type { LoadedConfig, FailedConfigLoad } from './config/config-file.ts';
 import { configSecretsPath } from './secrets/core/secret-files-core.ts';
@@ -45,6 +47,37 @@ function storedSecretsAtBoot(configPath: string): StoredSecrets {
     console.error(`[config] ${errorMessage(err)}. Fix it, or delete it and enter the tokens again in Settings, then restart Glimmervoid.`);
     process.exit(1);
   }
+}
+
+function writeCustomAgentsPack(packDir: string, manifestText: string): void {
+  fs.mkdirSync(packDir, { recursive: true });
+  writeTextAtomicSync(path.join(packDir, 'pack.json'), manifestText);
+}
+
+function keepCustomAgentsWithArgs(declarationsText: string): string {
+  const keptPath = path.join(glimmervoidHomeDir(), 'custom-agents-with-args.json');
+  writeTextAtomicSync(keptPath, `${declarationsText}\n`, { mode: CONFIG_FILE_MODE, enforceMode: true });
+  return keptPath;
+}
+
+function packManifestSummary(packDir: string): { folder: string; name: string | null; agentCliIds: string[] } {
+  try {
+    const manifest: unknown = JSON.parse(fs.readFileSync(path.join(packDir, PACK_FILE_NAME), 'utf8'));
+    if (!isRecord(manifest)) return { folder: packDir, name: null, agentCliIds: [] };
+    const agentClis = Array.isArray(manifest.agentClis) ? manifest.agentClis : [];
+    return {
+      folder: packDir,
+      name: typeof manifest.name === 'string' ? manifest.name : null,
+      agentCliIds: agentClis.flatMap((agentCli) => (isRecord(agentCli) && typeof agentCli.id === 'string' ? [agentCli.id] : [])),
+    };
+  } catch {
+    return { folder: packDir, name: null, agentCliIds: [] };
+  }
+}
+
+function packsOnDiskUnder(packsDir: string): ReturnType<typeof packManifestSummary>[] {
+  if (!fs.existsSync(packsDir)) return [];
+  return fs.readdirSync(packsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => packManifestSummary(path.join(packsDir, entry.name)));
 }
 
 function createConfigStore({
@@ -127,7 +160,7 @@ function createConfigStore({
     config.branchGc = resolveBranchGcAndWarn(config.branchGc);
     const retiredGuardrailKeys = retiredGuardrailKeysWarning(config);
     if (retiredGuardrailKeys !== null) console.warn(retiredGuardrailKeys);
-    const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunity(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config), pointAccountsAtMovedFolders(config, { movedFrom: path.join(path.dirname(configPath), 'agent-accounts'), movedTo: glimmervoidStatePath('agent-accounts', glimmervoidStateRootOf({ configPath, glimmervoidHome: glimmervoidHomeDir() })), folderExists: fs.existsSync })].filter((migration) => migration !== null);
+    const configMigrations = [...loadedConfig.renamedKeyMessages, migrateGuardrailsUnreadablePaths(config), dropRetiredUpdateChannel(config), dropRetiredBenchmarks(config), dropRetiredHintCards(config), dropRetiredPlanReview(config), dropRetiredCoherence(config), dropRetiredCommunity(config), dropRetiredIssues(config), dropRetiredHosts(config), dropRetiredCoderSessions(config), dropRetiredSecretReferences(config), dropRetiredSessionChat(config), migrateVaultSettings(config), migrateRemoteEnabled(config), dropLegacyCodemapChecks(config), renameEmailNamedAccounts(config), moveCustomAgentsToPack(config, { packsDir: path.join(glimmervoidHomeDir(), PACKS_DIR_NAME), packsOnDisk: packsOnDiskUnder(path.join(glimmervoidHomeDir(), PACKS_DIR_NAME)), writePackManifest: writeCustomAgentsPack, keepDeclarationsWithArgs: keepCustomAgentsWithArgs }), pointAccountsAtMovedFolders(config, { movedFrom: path.join(path.dirname(configPath), 'agent-accounts'), movedTo: glimmervoidStatePath('agent-accounts', glimmervoidStateRootOf({ configPath, glimmervoidHome: glimmervoidHomeDir() })), folderExists: fs.existsSync })].filter((migration) => migration !== null);
     if (configMigrations.length > 0) {
       try {
         writeConfigFileAtBoot(config, secretsInConfigFile, canWriteConfigFile);
@@ -442,8 +475,6 @@ function createConfigStore({
     if (newConfig.workflows != null) config.workflows = newConfig.workflows;
     if (newConfig.coder == null) delete config.coder;
     if (newConfig.coder != null) config.coder = newConfig.coder;
-    if (newConfig.customAgents == null) delete config.customAgents;
-    if (newConfig.customAgents != null) config.customAgents = newConfig.customAgents;
     if (newConfig.secrets == null) delete config.secrets;
     if (newConfig.secrets != null) config.secrets = newConfig.secrets;
     if (newConfig.agentAccounts == null) delete config.agentAccounts;

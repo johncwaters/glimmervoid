@@ -66,15 +66,6 @@ export const trailSteps = z.array(z.union([
   openObject({ at: timestamp, tool: z.string(), detail: z.string() }),
   openObject({ at: timestamp, note: z.string() }),
 ]));
-export const CustomAgentSummaryRow = z.object({
-  id: z.string(),
-  label: z.string(),
-  command: z.string(),
-  args: z.array(z.string()),
-  resolvable: z.boolean().nullable(),
-  isShadowedByBuiltIn: z.boolean(),
-}).strict();
-export type CustomAgentSummaryRow = z.infer<typeof CustomAgentSummaryRow>;
 
 export const PlanLimitsVendor = z.enum(['claude', 'codex', 'kimi', 'antigravity']);
 export type PlanLimitsVendor = z.infer<typeof PlanLimitsVendor>;

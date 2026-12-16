@@ -24,7 +24,7 @@ import { buildSettingsPayload } from '../server/settings-payload.ts';
 import { TeamReviewEnvironment } from '../shared/contracts/team-review-environment.ts';
 import { currentTeamReviewEnvironment, onTeamReviewEnvironmentChanged, teamReviewScanSettled } from '../server/github/team-review-environment.ts';
 import { cachedAgentResolvability, commandFor, getAdapter, resetCommandCache, setCustomAgents, spawnableCommandFor } from '../session/adapters/index.ts';
-import { CustomAgentDeclaration } from '../shared/contracts/index.ts';
+import { AgentCliDeclaration } from '../shared/contracts/agent-cli.ts';
 import type { PackRow } from '../shared/contracts/control/pack-messages.ts';
 import { packGrantSections } from '../shared/pack-approval.ts';
 import { connectControl, controlDeps, createControlServer, testConfigStore } from './helpers/control-harness.ts';
@@ -441,10 +441,10 @@ test('the browser round trip never sees a credential and never blanks one', asyn
 });
 
 test('a settings payload build reads the resolution cache and spawns no PATH probe, and an agent installed after a probed miss resolves on its next lookup', () => {
-  const warm = CustomAgentDeclaration.parse({ id: 'aider', label: 'Aider', command: 'aider' });
-  const missing = CustomAgentDeclaration.parse({ id: 'ghostcode', label: 'GhostCode', command: 'ghostcode' });
-  const unprobed = CustomAgentDeclaration.parse({ id: 'shadowcode', label: 'ShadowCode', command: 'node' });
-  const shadowedByBuiltIn = CustomAgentDeclaration.parse({ id: 'gemini', label: 'My Gemini', command: 'my-gemini' });
+  const warm = AgentCliDeclaration.parse({ id: 'aider', label: 'Aider', command: 'aider' });
+  const missing = AgentCliDeclaration.parse({ id: 'ghostcode', label: 'GhostCode', command: 'ghostcode' });
+  const unprobed = AgentCliDeclaration.parse({ id: 'shadowcode', label: 'ShadowCode', command: 'node' });
+  const shadowedByBuiltIn = AgentCliDeclaration.parse({ id: 'gemini', label: 'My Gemini', command: 'my-gemini' });
   const realExecFileSync = childProcess.execFileSync;
   let probes = 0;
   childProcess.execFileSync = (): never => {
@@ -458,16 +458,10 @@ test('a settings payload build reads the resolution cache and spawns no PATH pro
     commandFor('gemini', { platform: process.platform, execFile: () => '/usr/local/bin/gemini\n' });
     probes = 0;
     const payload = buildSettingsPayload({
-      configStore: { getSettings: () => ({}), config: { customAgents: [warm, missing, unprobed, shadowedByBuiltIn] } },
+      configStore: { getSettings: () => ({}), config: {} },
     });
     assert.equal(probes, 0, 'a settings payload build never probes PATH');
     assert.ok(TeamReviewEnvironment.safeParse(payload.teamReviewEnvironment).success, 'the team review environment matches its wire contract');
-    assert.deepEqual(payload.customAgents, [
-      { id: 'aider', label: 'Aider', command: 'aider', args: [], resolvable: true, isShadowedByBuiltIn: false },
-      { id: 'ghostcode', label: 'GhostCode', command: 'ghostcode', args: [], resolvable: false, isShadowedByBuiltIn: false },
-      { id: 'shadowcode', label: 'ShadowCode', command: 'node', args: [], resolvable: null, isShadowedByBuiltIn: false },
-      { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: [], resolvable: null, isShadowedByBuiltIn: true },
-    ]);
     const installedLater = commandFor('ghostcode', { platform: process.platform, execFile: () => '/usr/local/bin/ghostcode\n' });
     assert.equal(installedLater.path, '/usr/local/bin/ghostcode');
     assert.equal(cachedAgentResolvability('ghostcode').resolvable, true);

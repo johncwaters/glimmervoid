@@ -32,7 +32,6 @@ interface SettingsLegacyId {
 
 export type SettingsStatusTag =
   | 'agent-accounts'
-  | 'custom-agents'
   | 'lane-accounts'
   | 'remote-setup'
   | 'server-power'
