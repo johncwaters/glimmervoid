@@ -241,7 +241,7 @@ function createBackendWebSockets(dependencies: BackendWebSocketDependencies): Ba
     const isReject = code === 1008;
     const session = sessionId === null ? null : getSession(sessionId);
     const sessionKey = session ? session.id : NO_LIVE_SESSION_KEY;
-    const label = session ? session.name : `unknown session ${sessionId ?? '(invalid id)'}`;
+    const label = session ? `${session.name}, session ${session.id},` : `unknown session ${sessionId ?? '(invalid id)'}`;
     const closer = socketsClosedByServer.has(socket) ? 'server' : 'peer';
     const closeLine = `[data-ws] ${label} closed after ${openMs} ms by ${closer}: code ${code}, reason '${reason}', attach ${attachDescription}`;
     if (openMs >= FAST_TERMINAL_CLOSE_MS && !isReject) {

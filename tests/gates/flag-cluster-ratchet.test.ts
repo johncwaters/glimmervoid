@@ -17,7 +17,7 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['public/doc-editor/doc-editor-ui.ts', 4],
   ['public/flying-animals.ts', 3],
   ['public/render-scheduler.ts', 8],
-  ['public/session-card/terminal-data-socket.ts', 4],
+  ['public/session-card/terminal-data-socket.ts', 3],
   ['public/session-card/terminal-setup.ts', 2],
   ['public/session-card/webgl-pool.ts', 8],
   ['public/settings/settings-view-core.ts', 3],

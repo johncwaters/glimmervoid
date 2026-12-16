@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A dead link says Connection lost in seconds, not after a blank wait.** When the link to a remote dashboard stops answering while a terminal is reconnecting, the dashboard now checks its connection as soon as the terminal's handshake runs past 2 s, so Connection lost and Reconnect show up instead of a blank terminal with held keys for up to 25 s. A slow but working link keeps its connection.
 - **Glimmervoid Cloud opens on any device you are signed in on.** Opening your Cloud dashboard by its address, a bookmark or a notification link on a new device, or one whose pairing ran out, no longer stops at Pairing required: while you are signed in, the device is paired on the spot and the dashboard opens.
 
 ### Changed

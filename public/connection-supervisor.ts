@@ -8,7 +8,7 @@ import { reportTerminalColors } from './terminal-color-report.ts';
 import { startWakeTimeline, noteWakeMark, noteNetworkMark } from './wake-timeline.ts';
 import { holdTerminalInputDuringWakeCheck, releaseHeldTerminalInput } from './session-card/terminal.ts';
 import { flushAllPendingTerminalDrafts } from './session-card/terminal-input.ts';
-import { closeEveryTerminalUntilShown, reconnectShownTerminals } from './session-card/terminal-data-socket.ts';
+import { closeEveryTerminalUntilShown, onTerminalHandshakeOverdue, reconnectShownTerminals } from './session-card/terminal-data-socket.ts';
 import { clock } from '#shared/clock.ts';
 import { DOORMAN_WAKE_POLL_HEADER, DoormanWakeStatus } from '#shared/contracts/doorman.ts';
 
@@ -196,6 +196,7 @@ export function onTenantWakingChange(listener: (isWaking: boolean) => void) {
 
 export function superviseConnection() {
   onControlSocketChange(noteControlSocketChange);
+  onTerminalHandshakeOverdue(() => dispatchConnectionEvent({ kind: 'network-changed' }));
   document.addEventListener('visibilitychange', noteVisibilityChange);
   document.addEventListener('freeze', () => dispatchConnectionEvent({ kind: 'frozen' }));
   document.addEventListener('resume', noteResume);

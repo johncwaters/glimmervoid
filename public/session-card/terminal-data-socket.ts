@@ -16,9 +16,9 @@ import type { DataFrameState } from './grid-core.ts';
 import { dataAttachPath, readDataFrame, shouldRequestDeepHistory } from './grid-core.ts';
 import { isCardBorrowed, uiState } from '../ui-state-core.ts';
 import { decideTerminalLinkState } from './terminal-link-core.ts';
-import { replaceControlSocket, reportEveryLineToServerLog, reportToServerLog } from '../control-ws.ts';
+import { replaceControlSocket, reportEveryLineToServerLog } from '../control-ws.ts';
 import { button } from '../ui/button.ts';
-import { describeDataAttach, FAST_TERMINAL_CLOSE_MS, LOGGED_FAST_CLOSE_COUNTS, SCREEN_RESET } from '#shared/contracts/data-messages.ts';
+import { describeDataAttach, SCREEN_RESET } from '#shared/contracts/data-messages.ts';
 import { BRAND_MARK_BRACKETS, BRAND_MARK_VIEWBOX } from '#shared/brand-mark.ts';
 import { clock } from '#shared/clock.ts';
 import { createSvgShape } from '../svg-dom.ts';
@@ -244,6 +244,12 @@ function notifyTerminalLinkSubscribers() {
   for (const notify of terminalLinkSubscribers) notify();
 }
 
+const terminalHandshakeOverdueSubscribers = new Set<() => void>();
+
+function onTerminalHandshakeOverdue(notify: () => void) {
+  terminalHandshakeOverdueSubscribers.add(notify);
+}
+
 const handshakeRaceBySessionUi = new WeakMap<SessionUi, HandshakeRace<WebSocket>>();
 
 function handshakeRaceOf(ui: SessionUi): HandshakeRace<WebSocket> {
@@ -392,28 +398,10 @@ function claimPrewarmedDataSocket(sessionId: string, attachPath: string): Prewar
   return prewarmed;
 }
 
-const fastCloseCountBySessionUi = new WeakMap<SessionUi, number>();
-
 interface TerminalSocketLife {
   sessionId: string;
   attachDescription: string;
   openedAtMs: number | null;
-  hasReceivedBytes: boolean;
-}
-
-function reportFastTerminalClose(ui: SessionUi, life: TerminalSocketLife, event: CloseEvent) {
-  if (life.openedAtMs === null) return;
-  const openMs = Math.round(performance.now() - life.openedAtMs);
-  if (openMs >= FAST_TERMINAL_CLOSE_MS) {
-    fastCloseCountBySessionUi.delete(ui);
-    return;
-  }
-  const fastCloseCount = (fastCloseCountBySessionUi.get(ui) ?? 0) + 1;
-  fastCloseCountBySessionUi.set(ui, fastCloseCount);
-  if (!LOGGED_FAST_CLOSE_COUNTS.has(fastCloseCount)) return;
-  const cleanliness = event.wasClean ? 'clean' : 'unclean';
-  const bytesSeen = life.hasReceivedBytes ? 'yes' : 'no';
-  reportToServerLog('terminal', `fast close ${fastCloseCount}x, session ${life.sessionId}, code ${event.code}, reason '${event.reason}', ${cleanliness}, open ${openMs} ms, bytes ${bytesSeen}, attach ${life.attachDescription}`);
 }
 
 interface TerminalOutage {
@@ -436,6 +424,12 @@ function beginTerminalOutage(ui: SessionUi, life: TerminalSocketLife, event: Clo
   terminalOutageBySessionUi.set(ui, { startedAtMs: performance.now(), closeCodes: [event.code], closeCount: 1, abandonedHandshakeCount: 0 });
   const openMs = life.openedAtMs === null ? 'never opened' : `open ${Math.round(performance.now() - life.openedAtMs)} ms`;
   reportEveryLineToServerLog('terminal', `outage began, session ${life.sessionId}, code ${event.code}, reason '${event.reason}', ${event.wasClean ? 'clean' : 'unclean'}, ${openMs}, attach ${life.attachDescription}`);
+}
+
+function beginTerminalStall(ui: SessionUi, life: TerminalSocketLife) {
+  if (terminalOutageBySessionUi.has(ui)) return;
+  terminalOutageBySessionUi.set(ui, { startedAtMs: performance.now(), closeCodes: [], closeCount: 0, abandonedHandshakeCount: 0 });
+  reportEveryLineToServerLog('terminal', `outage began, session ${life.sessionId}, handshake overdue after ${HANDSHAKE_DEADLINE_MS} ms, attach ${life.attachDescription}`);
 }
 
 function noteOutageCloseCode(ui: SessionUi, closeCode: number) {
@@ -480,7 +474,7 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   if (isAttachedFlowing) noteWakeMark('terminal-connecting');
   refreshTerminalLink(ui);
   let hasEverOpened = false;
-  const socketLife: TerminalSocketLife = { sessionId, attachDescription: describeDataAttach({ history: isDeepAttach ? 'deep' : 'screen', isOutputPaused: !isAttachedFlowing }), openedAtMs: null, hasReceivedBytes: false };
+  const socketLife: TerminalSocketLife = { sessionId, attachDescription: describeDataAttach({ history: isDeepAttach ? 'deep' : 'screen', isOutputPaused: !isAttachedFlowing }), openedAtMs: null };
   const frameState: DataFrameState = { hasSeenSize: false, lastSeq: 0 };
   const raceAnotherAttempt = () => {
     if (deepHistoryLinesFromBottom !== undefined) deepHistoryLinesFromBottomBySessionUi.set(ui, deepHistoryLinesFromBottom);
@@ -496,7 +490,11 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
   };
   const handshakeTimer = setTimeout(() => {
     if (ws.readyState !== WebSocket.CONNECTING || ui.dataWs !== ws) return;
-    if (isAttachedFlowing) noteWakeMark('terminal-raced');
+    if (isAttachedFlowing) {
+      noteWakeMark('terminal-raced');
+      beginTerminalStall(ui, socketLife);
+      for (const notify of terminalHandshakeOverdueSubscribers) notify();
+    }
     noteAbandonedHandshake(ui);
     raceAnotherAttempt();
   }, HANDSHAKE_DEADLINE_MS);
@@ -507,7 +505,6 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
     if (ui.dataWs !== ws) return;
     const frame = readDataFrame(event.data, frameState);
     if (frame.kind === 'bytes') {
-      socketLife.hasReceivedBytes = true;
       noteSessionOutput(ui);
       const currentFlow = outputFlowBySocket.get(ws);
       const isAwaitingResumeCatchup = currentFlow === 'resuming';
@@ -573,7 +570,6 @@ function connectDataWs(sessionId: string, ui: SessionUi, term: Terminal) {
       return;
     }
     if (!wasRacing && ui.dataWs !== ws) return;
-    reportFastTerminalClose(ui, socketLife, event);
     if (isAttachedFlowing) noteWakeMark('terminal-closed');
     sessionUisReattachingQuietly.delete(ui);
     if (!hasEverOpened) clearPageToken();
@@ -659,4 +655,4 @@ function closeDataWs(ui: SessionUi, sessionId: string) {
   if (closingSocket && closingSocket.readyState <= WebSocket.OPEN) closingSocket.close();
 }
 
-export { closeDataWs, closeEveryTerminalUntilShown, connectDataWs, countShownConnectingTerminals, ensureConnectingOverlay, hasNoTerminal, isSnapshotDraining, isStillCurrentAndDetached, onTerminalLinkChange, prewarmDataSocket, reconnectDataWs, reconnectShownTerminals, refreshTerminalLink, requestDeepHistoryAtTop, sessionUisAwaitingXterm, syncTerminalOutputFlow };
+export { closeDataWs, closeEveryTerminalUntilShown, connectDataWs, countShownConnectingTerminals, ensureConnectingOverlay, hasNoTerminal, isSnapshotDraining, isStillCurrentAndDetached, onTerminalHandshakeOverdue, onTerminalLinkChange, prewarmDataSocket, reconnectDataWs, reconnectShownTerminals, refreshTerminalLink, requestDeepHistoryAtTop, sessionUisAwaitingXterm, syncTerminalOutputFlow };
