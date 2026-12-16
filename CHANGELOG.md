@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A shorter first-run checklist.** The checklist no longer stops to ask about notifications; it goes from your agent and repository straight to your first session. The browser's notification prompt now comes when it is useful: the first time a session needs you while the dashboard tab is in the background, a tip offers Allow notifications. Dismiss it and it does not come back; Settings still turns notifications on or off.
 - **Dashboard drops are logged with their cause.** When the dashboard falls back to Reconnecting, `server.log` now records which check fired (a missed heartbeat reply, a closed connection, or a slow handshake), and how long the outage lasted once it recovers.
 
 ## [0.73.1] - 2026-12-16

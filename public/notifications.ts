@@ -72,16 +72,14 @@ export function notificationPermissionHint(): string | null {
   return null;
 }
 
-export function currentNotificationChoice(): 'on' | 'off' | 'ask' {
-  if (!notificationsSupported() || !isNotificationsEnabled()) return 'off';
-  const permission = notificationPermission();
-  if (permission === 'granted') return 'on';
-  if (permission === 'default') return 'ask';
-  return 'off';
-}
-
 export function canAskNotificationPermission() {
   return isNotificationsEnabled() && notificationPermission() === 'default';
+}
+
+const permissionAskableListeners = new Set<() => void>();
+
+export function onNotificationPermissionAskable(listener: () => void) {
+  permissionAskableListeners.add(listener);
 }
 
 const NOTIFICATIONS_ERROR_SOURCE = 'Notifications';
@@ -191,6 +189,7 @@ export function alertFromNotify(msg: ServerMessageOf<'notify'>) {
     alertWhileFocused(msg);
     return;
   }
+  if (canAskNotificationPermission()) for (const listener of permissionAskableListeners) listener();
   const group = msg.group;
   if (canShowDesktopNotification()) {
     showBanner(msg, group);

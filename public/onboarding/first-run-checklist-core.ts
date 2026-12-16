@@ -8,11 +8,9 @@ import type { BrandMarkSide } from '#shared/brand-mark.ts';
 
 type FirstRunStepState = 'done' | 'current' | 'upcoming';
 
-type FirstRunSteps = { agent: FirstRunStepState; repoRoots: FirstRunStepState; notifications: FirstRunStepState; chooseRepo: FirstRunStepState; start: FirstRunStepState };
+type FirstRunSteps = { agent: FirstRunStepState; repoRoots: FirstRunStepState; chooseRepo: FirstRunStepState; start: FirstRunStepState };
 
-type NotificationChoice = 'on' | 'off' | 'ask';
-
-const UPCOMING_STEPS: FirstRunSteps = { agent: 'upcoming', repoRoots: 'upcoming', notifications: 'upcoming', chooseRepo: 'upcoming', start: 'upcoming' };
+const UPCOMING_STEPS: FirstRunSteps = { agent: 'upcoming', repoRoots: 'upcoming', chooseRepo: 'upcoming', start: 'upcoming' };
 
 function stepStateFor(stepNumber: number, currentStepNumber: number): FirstRunStepState {
   if (stepNumber < currentStepNumber) return 'done';
@@ -37,15 +35,14 @@ function withoutShell(agentListing: unknown): unknown {
   return { ...reply, agents: listedAgents(reply).filter((agent) => !isShellAgent(agent)) };
 }
 
-type FirstRunProgress = { hasAgent: boolean; hasGitCheckout: boolean; notificationChoice: NotificationChoice; hasChosenRepo: boolean; hasStarted: boolean };
+type FirstRunProgress = { hasAgent: boolean; hasGitCheckout: boolean; hasChosenRepo: boolean; hasStarted: boolean };
 
-function currentStepNumberFor({ hasAgent, hasGitCheckout, notificationChoice, hasChosenRepo, hasStarted }: FirstRunProgress): number {
+function currentStepNumberFor({ hasAgent, hasGitCheckout, hasChosenRepo, hasStarted }: FirstRunProgress): number {
   if (!hasAgent) return 1;
   if (!hasGitCheckout) return 2;
-  if (notificationChoice === 'ask') return 3;
-  if (!hasChosenRepo) return 4;
-  if (!hasStarted) return 5;
-  return 6;
+  if (!hasChosenRepo) return 3;
+  if (!hasStarted) return 4;
+  return 5;
 }
 
 function decideFirstRunSteps({ agentListing, ...progress }: Omit<FirstRunProgress, 'hasAgent'> & { agentListing: unknown }): FirstRunSteps {
@@ -54,21 +51,15 @@ function decideFirstRunSteps({ agentListing, ...progress }: Omit<FirstRunProgres
   return {
     agent: stepStateFor(1, currentStepNumber),
     repoRoots: stepStateFor(2, currentStepNumber),
-    notifications: stepStateFor(3, currentStepNumber),
-    chooseRepo: stepStateFor(4, currentStepNumber),
-    start: stepStateFor(5, currentStepNumber),
+    chooseRepo: stepStateFor(3, currentStepNumber),
+    start: stepStateFor(4, currentStepNumber),
   };
-}
-
-function notificationChoiceSummary(notificationChoice: NotificationChoice): string {
-  return notificationChoice === 'on' ? 'On' : 'Off';
 }
 
 function reportedStepStates(steps: FirstRunSteps): ReadonlyArray<readonly [OnboardingStepReport['step'], FirstRunStepState]> {
   return [
     ['agent', steps.agent],
     ['repo_roots', steps.repoRoots],
-    ['notifications', steps.notifications],
     ['first_session', steps.start],
   ];
 }
@@ -127,29 +118,28 @@ function foundReposText(choices: readonly RepoChoice[]): string {
   return `${choices.length} ${repoWord} in ${roots.join(', ')}`;
 }
 
-const BRACKET_SIDE_BY_STEP = [['agent', 'top'], ['chooseRepo', 'right'], ['notifications', 'bottom'], ['start', 'left']] as const satisfies readonly (readonly [keyof FirstRunSteps, BrandMarkSide])[];
+const BRACKET_SIDES_BY_STEP = [['agent', ['top']], ['chooseRepo', ['right']], ['start', ['bottom', 'left']]] as const satisfies readonly (readonly [keyof FirstRunSteps, readonly BrandMarkSide[]])[];
 
 function clampedBracketSides(steps: FirstRunSteps, isStarting: boolean): BrandMarkSide[] {
-  return BRACKET_SIDE_BY_STEP.filter(([step]) => steps[step] === 'done' || (step === 'start' && isStarting)).map(([, side]) => side);
+  return BRACKET_SIDES_BY_STEP.filter(([step]) => steps[step] === 'done' || (step === 'start' && isStarting)).flatMap(([, sides]) => sides);
 }
 
 type SetupStepKey = keyof FirstRunSteps;
 type SetupStepRow = { key: SetupStepKey; title: string; state: FirstRunStepState; summary: string };
-type SetupStepFacts = { steps: FirstRunSteps; agentSummary: string; repoRoots: readonly string[]; notificationChoice: NotificationChoice; chosenRepoName: string; isRepoAdded: boolean };
+type SetupStepFacts = { steps: FirstRunSteps; agentSummary: string; repoRoots: readonly string[]; chosenRepoName: string; isRepoAdded: boolean };
 
-function setupStepRowsOf({ steps, agentSummary, repoRoots, notificationChoice, chosenRepoName, isRepoAdded }: SetupStepFacts): SetupStepRow[] {
+function setupStepRowsOf({ steps, agentSummary, repoRoots, chosenRepoName, isRepoAdded }: SetupStepFacts): SetupStepRow[] {
   const isRepoRootsShown = steps.repoRoots === 'current' || isRepoAdded;
   const rows: Omit<SetupStepRow, 'title'>[] = [
     { key: 'agent', state: steps.agent, summary: agentSummary },
     ...(isRepoRootsShown ? [{ key: 'repoRoots' as const, state: steps.repoRoots, summary: repoRoots.join(', ') }] : []),
-    { key: 'notifications', state: steps.notifications, summary: notificationChoiceSummary(notificationChoice) },
     { key: 'chooseRepo', state: steps.chooseRepo, summary: chosenRepoName },
     { key: 'start', state: steps.start, summary: '' },
   ];
   return rows.map((row, index) => ({ ...row, title: `${index + 1}. ${SETUP_STEP_TITLES[row.key]}`, summary: row.state === 'done' ? row.summary : '' }));
 }
 
-const SETUP_STEP_TITLES: Readonly<Record<SetupStepKey, string>> = { agent: 'Agent CLI', repoRoots: 'Add a repository', notifications: 'Notifications', chooseRepo: 'Choose a repo', start: 'Start a session' };
+const SETUP_STEP_TITLES: Readonly<Record<SetupStepKey, string>> = { agent: 'Agent CLI', repoRoots: 'Add a repository', chooseRepo: 'Choose a repo', start: 'Start a session' };
 
 function chosenRepoOf(choices: readonly RepoChoice[], chosenPath: string | null): RepoChoice | null {
   const picked = choices.find((choice) => choice.path === chosenPath);
@@ -228,4 +218,4 @@ function rootsToAutoSave(hasGitCheckout: boolean, suggestions: readonly { path: 
 }
 
 export { agentChoiceViewOf, agentStepLeadText, chosenRepoOf, firstShownRepoPath, clampedBracketSides, hasGitCheckoutIn, isRepoFilterOffered, decideFirstRunSteps, gitRepoChoicesIn, shownRepoChoices, foundReposText, decideOnboardingStepReports, onboardingStepReportKey, agentSummaryText, gitRepoCountText, repoListHintOf, repoRowAgeText, rootsToAutoSave, setupStepRowsOf, statusLineClassOf, taskScopeText, workplaceText, FIRST_TASKS, UPCOMING_STEPS };
-export type { FirstRunSteps, NotificationChoice, RepoChoice, SetupStepRow, StatusTone };
+export type { FirstRunSteps, RepoChoice, SetupStepRow, StatusTone };

@@ -14,6 +14,7 @@ const CONTROL_WS_URL = '/control-ws.ts';
 const HOST_READY_CHANGES_URL = '/host-ready/host-ready-changes.ts';
 const UI_STATE_URL = '/ui-state-core.ts';
 const FOCUS_VIEW_URL = '/focus-view/focus-view.ts';
+const NOTIFICATIONS_URL = '/notifications.ts';
 const NO_SESSION_THEME_IDS = ['glimmer-light', 'glimmer'];
 const HOST_READY_TEXTS = ['Harness host state one', 'Harness host state two', 'Harness host state three'] as const;
 const HOME_MARK = 'data-harness-first-run-home';
@@ -181,15 +182,6 @@ async function verifyCloneFinishedWhileAway(page: Page, checklist: Locator, fini
   await expectStepState(checklist, 'Add a repository', 'done');
 }
 
-async function answerNotifications(checklist: Locator): Promise<string> {
-  const notificationsRow = stepRow(checklist, 'Notifications');
-  await notificationsRow.waitFor({ timeout: STEP_TIMEOUT_MS });
-  if (await notificationsRow.getAttribute('data-state') !== 'current') return 'notifications already answered by the browser';
-  await notificationsRow.getByRole('button', { name: 'Skip', exact: true }).click();
-  await expectStepState(checklist, 'Notifications', 'done');
-  return 'notifications skipped';
-}
-
 async function verifyRepoFilter(page: Page, checklist: Locator, scanCount: () => number, differences: string[]): Promise<void> {
   await expectStepState(checklist, 'Choose a repo', 'current');
   const filter = checklist.getByRole('searchbox', { name: 'Filter repos' });
@@ -283,6 +275,42 @@ async function showEmptyStateAsShownSessions(page: Page, hasShownSessions: boole
   return emptySelector;
 }
 
+async function notifyInBackground(page: Page): Promise<number> {
+  return page.evaluate(async (url) => {
+    const notifications = await import(url) as { alertFromNotify: (message: object) => void };
+    const askCountOf = () => Number(Reflect.get(window, 'harnessPermissionAsks') ?? 0);
+    if (Reflect.get(window, 'harnessPermissionAsks') === undefined) {
+      Reflect.set(window, 'harnessPermissionAsks', 0);
+      Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'default' });
+      Object.defineProperty(Notification, 'requestPermission', { configurable: true, value: async () => {
+        Reflect.set(window, 'harnessPermissionAsks', askCountOf() + 1);
+        return 'default';
+      } });
+    }
+    const focusCheck = document.hasFocus;
+    document.hasFocus = () => false;
+    try {
+      notifications.alertFromNotify({ type: 'notify', session: 'harness-background', category: 'waiting', message: 'needs you' });
+    } finally {
+      document.hasFocus = focusCheck;
+    }
+    return askCountOf();
+  }, NOTIFICATIONS_URL);
+}
+
+async function verifyNotifyPermissionTip(page: Page, shotPrefix: string): Promise<void> {
+  const tip = page.locator('#notify-permission-notice');
+  assert.equal(await tip.isVisible(), false, 'no notification tip before a session needs the operator');
+  await notifyInBackground(page);
+  await tip.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  await tip.screenshot({ path: `${shotPrefix}--notify-permission-tip.png` });
+  await tip.getByRole('button', { name: 'Allow notifications', exact: true }).click();
+  await tip.waitFor({ state: 'hidden', timeout: STEP_TIMEOUT_MS });
+  assert.equal(await notifyInBackground(page), 1, 'Allow notifications asks the browser once, and a prompt closed unanswered does not bring the tip back');
+  await page.waitForTimeout(SETTLE_MS);
+  assert.equal(await tip.isVisible(), false, 'an answered tip stays closed');
+}
+
 async function verifyReturningBackdrop(page: Page, shotPrefix: string): Promise<void> {
   const emptySelector = await showEmptyStateAsShownSessions(page, true);
   const backdrop = page.locator(`${emptySelector} > .quiet-void`);
@@ -359,21 +387,21 @@ export async function verifyFirstRun({ page, faults, removeSession, shotPrefix }
     phase = 'clone while away';
     await verifyCloneFinishedWhileAway(page, checklist, () => { isCloneFinished = true; });
     await shoot('3-returned');
-    phase = 'notifications step';
-    const notificationsDetail = await answerNotifications(checklist);
     phase = 'choose repo step';
     await verifyRepoFilter(page, checklist, () => scans, differences);
     phase = 'start step';
     await verifyStartKeptAcrossRefresh(page, checklist, () => scans, differences);
     await shoot('4-start');
     await verifyTaskStart(checklist, startFrames);
+    phase = 'notification tip';
+    await verifyNotifyPermissionTip(page, shotPrefix);
     phase = 'returning backdrop';
     await verifyReturningBackdrop(page, shotPrefix);
     const duplicates = duplicateStepReports(await telemetryFrames(page));
     if (duplicates.length > 0) differences.push(`step changes reported more than once: ${duplicates.join(', ')}`);
     const relayTearText = relayTearPhases.length === 0 ? '' : `; ${EFFECT_RELAY_TEAR} on ${[...new Set(relayTearPhases)].join(', ')}`;
     if (differences.length > 0) return { ok: false, detail: `${differences.join('; ')}${relayTearText}` };
-    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, ${notificationsDetail}, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, each step change reported once, a returning browser gets the quiet void backdrop and keeps the Session row${relayTearText}` };
+    return { ok: true, detail: `Rescan sends rescan true and comes back enabled, repository step with GitHub rows, host-ready rows repaint on a host change while shown and show the current state on return after a change while away, a clone finished while the checklist was away is shown done on return, repo filter focus and text kept across a refresh, typed prompt and open prompts kept across a refresh, a task start sends the repo path and a refusal enables the tasks again, a session needing you in a background tab offers Allow notifications once, each step change reported once, a returning browser gets the quiet void backdrop and keeps the Session row${relayTearText}` };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, detail: `${phase}: ${message}${differences.length > 0 ? `; also ${differences.join('; ')}` : ''}` };

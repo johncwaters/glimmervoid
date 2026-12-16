@@ -229,7 +229,7 @@ export const InstallFailureKind = z.enum(INSTALL_FAILURE_KINDS);
 export type InstallFailureKind = z.infer<typeof InstallFailureKind>;
 export const HeaderNoticeTone = z.enum(['error', 'warning']);
 export type HeaderNoticeTone = z.infer<typeof HeaderNoticeTone>;
-const NOTICE_IDS = Object.freeze(['header-error-notice', 'update-notice', 'post-turn-leftovers-notice', 'telemetry-notice', 'star-notice', 'push-notice'] as const);
+const NOTICE_IDS = Object.freeze(['header-error-notice', 'update-notice', 'post-turn-leftovers-notice', 'telemetry-notice', 'star-notice', 'push-notice', 'notify-permission-notice'] as const);
 export const NoticeId = z.enum(NOTICE_IDS);
 export type NoticeId = z.infer<typeof NoticeId>;
 export const NoticeTone = z.enum(['failed', 'warning']);
@@ -250,12 +250,12 @@ export const DASHBOARD_VIEWS = Object.freeze(['focus', 'usage', 'radar', 'displa
 export const OPERATOR_ACTIONS_BY_SURFACE = Object.freeze({
   usage: ['sort', 'range', 'period', 'expand', 'refresh'],
   radar: ['report', 'open-session', 'resolve', 'suppress', 'archive-investigation', 'approve-fix', 'dismiss-fix'],
-  onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session', 'allow-notifications', 'skip-notifications'],
+  onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session'],
   reviews: ['merge', 'keep-mergeable', 'merge-when-ready', 'refresh', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
   star: ['shown', 'open', 'dismiss'],
   'phone-keys': ['more', 'esc', 'left', 'up', 'down', 'right', 'arrow-pad', 'enter', 'attach', 'keyboard', 'alt', 'ctrl', 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output'],
 } as const);
-export const ONBOARDING_STEPS = Object.freeze(['agent', 'repo_roots', 'notifications', 'first_session'] as const);
+export const ONBOARDING_STEPS = Object.freeze(['agent', 'repo_roots', 'first_session'] as const);
 export const ONBOARDING_STEP_STATES = Object.freeze(['current', 'done'] as const);
 export type OnboardingStepReport = { step: (typeof ONBOARDING_STEPS)[number]; state: (typeof ONBOARDING_STEP_STATES)[number] };
 export const OPERATOR_SURFACES = Object.freeze(['usage', 'radar', 'onboarding', 'reviews', 'star', 'phone-keys'] as const);

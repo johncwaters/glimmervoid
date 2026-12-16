@@ -243,3 +243,7 @@ export const claimStarRequest = (now: number) => claimNotification(localStorageB
 const PUSH_TIP_CLAIM_KEY = claimKey('push-tip', 'phone');
 export const isPushTipClaimed = (now: number) => isNotificationClaimed(localStorageBackend, PUSH_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
 export const claimPushTip = (now: number) => claimNotification(localStorageBackend, PUSH_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
+
+const NOTIFY_PERMISSION_TIP_CLAIM_KEY = claimKey('notify-permission-tip', 'desktop');
+export const isNotifyPermissionTipClaimed = (now: number) => isNotificationClaimed(localStorageBackend, NOTIFY_PERMISSION_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);
+export const claimNotifyPermissionTip = (now: number) => claimNotification(localStorageBackend, NOTIFY_PERMISSION_TIP_CLAIM_KEY, now, Number.POSITIVE_INFINITY);

@@ -16,7 +16,6 @@ import { FirstRunMark } from './FirstRunMark.tsx';
 import { FirstRunStart } from './FirstRunStart.tsx';
 
 const AGENT_INSTALL_COMMAND = 'npm install -g @anthropic-ai/claude-code';
-const SAMPLE_NOTIFICATION_TEXT = 'auth-refactor needs attention';
 
 type ChecklistProps = { state: FirstRunChecklistState; actions: FirstRunActions; parts: FirstRunParts };
 
@@ -69,22 +68,6 @@ function AgentStepBody(props: ChecklistProps): JSX.Element {
   );
 }
 
-function NotificationsStepBody(props: ChecklistProps): JSX.Element {
-  return (
-    <>
-      <p class="first-run-step-text">Know when a session needs you.</p>
-      <div class="first-run-sample-notification" aria-hidden="true">
-        <FirstRunMark class="first-run-sample-mark" clampedSides={[]} />
-        <span>{SAMPLE_NOTIFICATION_TEXT}</span>
-      </div>
-      <div class="first-run-step-actions">
-        <Button variant="primary" label="Allow notifications" disabled={props.state.isAskingNotifications.read()} onClick={() => props.actions.answerNotifications('allow')} />
-        <Button variant="quiet" label="Skip" onClick={() => props.actions.answerNotifications('skip')} />
-      </div>
-    </>
-  );
-}
-
 function ChooseRepoStepBody(props: ChecklistProps): JSX.Element {
   const listing = createMemo(() => shownRepoChoices(props.state.repoChoices.read(), props.state.repoQuery.read()));
   const chooseFirstShownOnEnter = (event: KeyboardEvent) => {
@@ -119,7 +102,6 @@ function FirstRunChecklist(props: ChecklistProps): JSX.Element {
     steps: props.state.steps.read(),
     agentSummary: props.state.agentSummary.read(),
     repoRoots: props.state.repoRoots.read(),
-    notificationChoice: props.state.notificationChoice.read(),
     chosenRepoName: chosenRepo()?.name ?? '',
     isRepoAdded: props.state.isRepoAdded.read(),
   }));
@@ -138,7 +120,6 @@ function FirstRunChecklist(props: ChecklistProps): JSX.Element {
               <Switch>
                 <Match when={row().key === 'agent'}><AgentStepBody state={props.state} actions={props.actions} parts={props.parts} /></Match>
                 <Match when={row().key === 'repoRoots'}>{props.parts.repoRootsAdder}{props.state.hostReadyRows.read()}</Match>
-                <Match when={row().key === 'notifications'}><NotificationsStepBody state={props.state} actions={props.actions} parts={props.parts} /></Match>
                 <Match when={row().key === 'chooseRepo'}><ChooseRepoStepBody state={props.state} actions={props.actions} parts={props.parts} /></Match>
                 <Match when={row().key === 'start'}><FirstRunStart state={props.state} actions={props.actions} chosenRepo={chosenRepo()} /></Match>
               </Switch>
