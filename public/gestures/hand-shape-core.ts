@@ -7,10 +7,8 @@ export const PINCH_CLOSED_GAP = 0.3;
 export const PINCH_OPEN_GAP = 0.4;
 const PALM_LENGTH_PER_WIDTH = 1.45;
 const PINCHING_INDEX_REACH = 0.9;
-const SPREAD_THUMB_REACH = 1.35;
 const MAX_HAND_UNIT_OF_FRAME = 0.1;
 const RAISED_COSINE = 0.5;
-const SIDEWAYS_COSINE = 0.7;
 const OUTSTRETCHED_THUMB_REACH = 1.25;
 const CLEARLY_OUTSTRETCHED_THUMB_REACH = 1.5;
 const UPRIGHT_COSINE = 0.8;
@@ -67,13 +65,6 @@ function measureHand(world: readonly HandPoint[], inPixels: readonly HandPoint[]
   };
 }
 
-function isIndexPointingRight(inPixels: readonly HandPoint[]): boolean {
-  const knuckle = inPixels[INDEX_KNUCKLE];
-  const tip = inPixels[INDEX_TIP];
-  const operatorsRightward = knuckle.x - tip.x;
-  return operatorsRightward >= SIDEWAYS_COSINE * distanceBetween(knuckle, tip);
-}
-
 function thumbPoseOf(inPixels: readonly HandPoint[]): Pose | null {
   const knuckle = inPixels[THUMB_KNUCKLE];
   const tip = inPixels[THUMB_TIP];
@@ -83,17 +74,14 @@ function thumbPoseOf(inPixels: readonly HandPoint[]): Pose | null {
 }
 
 function poseFrom({ bends, fingerReaches: [indexReach], thumbReach, fistThumbGap, fingertipGap }: HandMeasures, inPixels: readonly HandPoint[]): Pose | null {
-  const [index, , , pinky] = bends;
+  const [index] = bends;
   const straightCount = bends.filter((bend) => bend === 'straight').length;
   const foldedCount = bends.filter((bend) => bend === 'folded').length;
   if (fingertipGap < PINCH_CLOSED_GAP && indexReach >= PINCHING_INDEX_REACH) return 'pinch';
-  if (pinky === 'straight' && straightCount === 1 && thumbReach > SPREAD_THUMB_REACH) return 'phone';
   if (straightCount === 0 && bends.at(-1) === 'folded' && thumbReach > CLEARLY_OUTSTRETCHED_THUMB_REACH) return thumbPoseOf(inPixels);
   if (foldedCount >= 3 && straightCount === 0 && fistThumbGap < FIST_THUMB_GAP) return 'fist';
   if (foldedCount === bends.length && thumbReach > OUTSTRETCHED_THUMB_REACH) return thumbPoseOf(inPixels);
-  if (index !== 'straight') return null;
-  if (straightCount === 1) return foldedCount >= 2 && isIndexPointingRight(inPixels) ? 'point-right' : null;
-  return straightCount >= 3 ? 'palm' : null;
+  return index === 'straight' && straightCount >= 3 ? 'palm' : null;
 }
 
 export function readHandShape({ screen, world, frameWidth, frameHeight }: HandPoints): HandSighting {

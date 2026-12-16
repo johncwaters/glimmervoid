@@ -49,9 +49,11 @@ const START_HINTS: readonly HintRow[] = [
 ];
 
 const MOVE_HINTS: readonly HintRow[] = [
-  ['point-right', 'Point right', 'Next needing you'],
   ['pinch', 'Pinch', 'Move through sessions'],
-  ['phone', 'Phone hand', 'Dictate'],
+  ['fist', 'Fist', 'Dictate'],
+  [null, 'Flick right', 'Next needing you'],
+  [null, 'Flick up', 'New session'],
+  [null, 'Flick left', 'Close'],
 ];
 const ANSWER_HINTS: readonly HintRow[] = [
   ['thumb-up', 'Thumb up', 'Approve'],
@@ -72,7 +74,8 @@ const GRABBING_HINTS: readonly HintRow[] = [
 ];
 
 const DICTATION_HINTS: readonly HintRow[] = [
-  ['phone', 'Phone hand', 'Send'],
+  ['thumb-up', 'Thumb up', 'Send'],
+  ['thumb-down', 'Thumb down', 'Scrap'],
 ];
 
 interface GestureGuideGroup {

@@ -3,19 +3,26 @@ import type { TerminalPromptAnswer } from '#shared/contracts/terminal-prompt.ts'
 import { holdWheel, isVoiceChoice, leanWheel, openOverWheel, questionOf, wheelAround } from './answer-wheel-core.ts';
 import type { WheelAim } from './answer-wheel-core.ts';
 import type { CameraReading, HandReading, HandSighting, Pose, WaitingPrompt } from './gesture-types.ts';
+import { FLICK_TRAIL_MS, flickOf, palmSpeedOf } from './flick-core.ts';
+import type { FlickDirection, SizedPoint } from './flick-core.ts';
 import { gripFrom, keepHolding, noteOpening, steadyPlaceOf, stepBackToSettledRow, withLatestPlace } from './grip-core.ts';
 import type { Grip, ListRoom, TrackedPoint } from './grip-core.ts';
 
-const POSE_SETTLE_MS = 80;
+const POSE_SETTLE_MS = 45;
 const TRACKING_GAP_MS = 300;
 const HAND_LOST_GRACE_MS = 1000;
-const ATTENTIVE_FRAMES_PER_SECOND = 20;
-const RESTING_FRAMES_PER_SECOND = 10;
+const ENGAGED_LINGER_MS = 5000;
+const ATTENTIVE_FRAMES_PER_SECOND = 30;
+const RESTING_FRAMES_PER_SECOND = 15;
 const LOWERING_PALM_WIDTHS_PER_SECOND = 3;
 const LOWERING_WINDOW_MS = 150;
 const RECENT_PATH_MS = 300;
-const THUMB_HOLD_MS = 800;
+const THUMB_HOLD_MS = 400;
+const FIST_HOLD_MS = 300;
 const PINCH_HOLD_MS = 250;
+const HOLD_STILL_PALM_WIDTHS_PER_SECOND = 1.5;
+const AFTER_FLICK_LOCKOUT_MS = 600;
+const AFTER_GRIP_LOCKOUT_MS = 500;
 
 type GesturePhase = 'off' | 'starting' | 'idle' | 'engaged' | 'grabbing' | 'answering' | 'dictating' | 'failed';
 
@@ -24,6 +31,10 @@ export interface GestureState {
   heldPose: Pose | null;
   heldForMs: number;
   hasActedOnHold: boolean;
+  lastActedAtMs: number;
+  lastFlickAtMs: number;
+  gripEndedAtMs: number;
+  flickTrail: readonly SizedPoint[];
   candidateSinceMs: number | null;
   shownPose: Pose | null;
   lastFrameAtMs: number;
@@ -46,7 +57,7 @@ export type GestureEffect =
   | { kind: 'shortcut'; shortcut: ResolvedDashboardShortcut }
   | { kind: 'aim' | 'settle-aim'; step: number }
   | { kind: 'answer-prompt'; promptId: string; answer: TerminalPromptAnswer }
-  | { kind: 'ask-by-hand' | 'start-aiming' | 'cancel-aim' | 'open-aimed' | 'start-dictation' | 'send-dictation' | 'finish-dictation' | 'discard-words' };
+  | { kind: 'ask-by-hand' | 'start-aiming' | 'cancel-aim' | 'open-aimed' | 'start-dictation' | 'send-dictation' | 'scrap-dictation' | 'finish-dictation' | 'discard-words' };
 
 type FrameEvent = Extract<GestureEvent, { kind: 'frame' }>;
 
@@ -63,19 +74,25 @@ interface PoseOutcome {
 
 const POSE_OUTCOMES_BY_PHASE: Partial<Record<GesturePhase, Partial<Record<Pose, PoseOutcome>>>> = {
   idle: {
-    palm: { holdMs: 300, phase: 'engaged', effects: [] },
+    palm: { holdMs: 0, phase: 'engaged', effects: [] },
   },
   engaged: {
-    'point-right': { holdMs: 500, phase: 'engaged', effects: [{ kind: 'shortcut', shortcut: { action: 'next-attention', step: 0 } }] },
-    phone: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'start-dictation' }] },
+    fist: { holdMs: FIST_HOLD_MS, phase: 'dictating', effects: [{ kind: 'start-dictation' }] },
     pinch: { holdMs: PINCH_HOLD_MS, phase: 'grabbing', effects: [{ kind: 'start-aiming' }] },
   },
   grabbing: {
     palm: { holdMs: 0, phase: 'engaged', effects: [{ kind: 'open-aimed' }] },
   },
   dictating: {
-    phone: { holdMs: 500, phase: 'dictating', effects: [{ kind: 'send-dictation' }] },
+    'thumb-up': { holdMs: THUMB_HOLD_MS, phase: 'dictating', effects: [{ kind: 'send-dictation' }] },
+    'thumb-down': { holdMs: THUMB_HOLD_MS, phase: 'engaged', effects: [{ kind: 'scrap-dictation' }] },
   },
+};
+
+const SHORTCUT_BY_FLICK: Readonly<Record<FlickDirection, ResolvedDashboardShortcut>> = {
+  right: { action: 'next-attention', step: 0 },
+  up: { action: 'quick-session', step: 0 },
+  left: { action: 'close-session', step: 0 },
 };
 
 const GRIP_POSE_BY_PHASE: Partial<Record<GesturePhase, Pose>> = { grabbing: 'pinch', answering: 'pinch' };
@@ -92,6 +109,10 @@ export const GESTURES_OFF: GestureState = {
   heldPose: null,
   heldForMs: 0,
   hasActedOnHold: false,
+  lastActedAtMs: -Infinity,
+  lastFlickAtMs: -Infinity,
+  gripEndedAtMs: -Infinity,
+  flickTrail: [],
   candidateSinceMs: null,
   shownPose: null,
   lastFrameAtMs: -Infinity,
@@ -138,8 +159,12 @@ function isHandLost({ lastFrameAtMs, handLastSeenMs }: GestureState): boolean {
   return handLastSeenMs === -Infinity || lastFrameAtMs - handLastSeenMs >= HAND_LOST_GRACE_MS;
 }
 
+function isLingering({ phase, lastFrameAtMs, lastActedAtMs }: GestureState): boolean {
+  return phase === 'engaged' && lastFrameAtMs - lastActedAtMs < ENGAGED_LINGER_MS;
+}
+
 export function framesPerSecondFor(state: GestureState): number {
-  return state.phase === 'dictating' || !isHandLost(state) ? ATTENTIVE_FRAMES_PER_SECOND : RESTING_FRAMES_PER_SECOND;
+  return state.phase !== 'idle' || !isHandLost(state) ? ATTENTIVE_FRAMES_PER_SECOND : RESTING_FRAMES_PER_SECOND;
 }
 
 export function gripPoseOf({ phase }: Pick<GestureState, 'phase'>): Pose | null {
@@ -197,11 +222,11 @@ function countedPoseOf({ phase, recentPath }: GestureState, hand: HandSighting |
   return gripPoseOf({ phase }) !== null && isLowering(recentPath, hand, atMs) ? null : pose;
 }
 
-function withHeldPose(state: GestureState, shownPose: Pose | null, atMs: number): GestureState {
+function withHeldPose(state: GestureState, shownPose: Pose | null, atMs: number, isHandStill: boolean): GestureState {
   const sinceLastFrameMs = atMs - state.lastFrameAtMs;
   const isUnbroken = shownPose === state.shownPose && sinceLastFrameMs < TRACKING_GAP_MS;
   if (shownPose !== null && shownPose === state.heldPose) {
-    return { ...state, shownPose, candidateSinceMs: null, heldPoseLastShownMs: atMs, heldForMs: state.heldForMs + (isUnbroken ? sinceLastFrameMs : 0) };
+    return { ...state, shownPose, candidateSinceMs: null, heldPoseLastShownMs: atMs, heldForMs: state.heldForMs + (isUnbroken && isHandStill ? sinceLastFrameMs : 0) };
   }
   const sinceMs = isUnbroken ? state.candidateSinceMs ?? atMs : atMs;
   if (shownPose !== null && atMs - sinceMs >= POSE_SETTLE_MS) {
@@ -225,10 +250,17 @@ function withPlace(state: GestureState, hand: HandSighting | null, atMs: number)
   return { recentPlaces, recentPath: steadyPlace ? [...freshPath, steadyPlace] : freshPath };
 }
 
+function withFlickTrail(trail: readonly SizedPoint[], hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
+  if (!hand) return [];
+  return [...trail.filter((point) => atMs - point.atMs <= FLICK_TRAIL_MS), { x: hand.x, y: hand.y, atMs, palmWidth: hand.palmWidth }];
+}
+
 function withReading(state: GestureState, { hand, otherHands, atMs }: HandReading): GestureState {
   const [otherHand] = otherHands;
+  const flickTrail = withFlickTrail(state.flickTrail, hand, atMs);
   return {
-    ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs),
+    ...withHeldPose(state, countedPoseOf(state, hand, atMs), atMs, palmSpeedOf(flickTrail) < HOLD_STILL_PALM_WIDTHS_PER_SECOND),
+    flickTrail,
     lastFrameAtMs: atMs,
     handLastSeenMs: hand ? atMs : state.handLastSeenMs,
     handPlace: hand ? placeOf(hand, atMs) : state.handPlace,
@@ -276,22 +308,48 @@ function withWheel(state: GestureState, { hand, atMs }: HandReading): GestureSta
   return state.shownPose === leaningPose ? { ...state, wheel: leanWheel(state.wheel, question, hand, place) } : state;
 }
 
+function canFlick(state: GestureState, atMs: number): boolean {
+  if (state.phase !== 'engaged' || state.heldPose !== 'palm' || questionOf(state.waitingPrompt)) return false;
+  return atMs - state.lastFlickAtMs >= AFTER_FLICK_LOCKOUT_MS && atMs - state.gripEndedAtMs >= AFTER_GRIP_LOCKOUT_MS;
+}
+
+function flickStepOf(state: GestureState, atMs: number): GestureStep | null {
+  const direction = canFlick(state, atMs) ? flickOf(state.flickTrail) : null;
+  if (direction === null) return null;
+  return {
+    state: { ...state, lastFlickAtMs: atMs, lastActedAtMs: atMs, flickTrail: [], hasActedOnHold: true },
+    effects: [{ kind: 'shortcut', shortcut: SHORTCUT_BY_FLICK[direction] }],
+  };
+}
+
+function withGripEnd(before: GestureState, { state, effects }: GestureStep, atMs: number): GestureStep {
+  if (gripPoseOf(before) === null || gripPoseOf(state) !== null) return { state, effects };
+  return { state: { ...state, gripEndedAtMs: atMs }, effects };
+}
+
 function advanceFrame(state: GestureState, frame: FrameEvent): GestureStep {
+  return withGripEnd(state, advanceFrameAt(state, frame), frame.reading.atMs);
+}
+
+function advanceFrameAt(state: GestureState, frame: FrameEvent): GestureStep {
   const { reading, isBlocked } = frame;
   if (state.phase === 'off' || state.phase === 'starting' || state.phase === 'failed') return unchanged(state);
   const seen = withWheel(withWaitingPrompt(withReading(state, reading), frame.waitingPrompt), reading);
-  if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen)) return letGoInto(seen, 'idle');
+  if (seen.phase !== 'idle' && seen.phase !== 'dictating' && isHandLost(seen) && !isLingering(seen)) return letGoInto(seen, 'idle');
   if (isBlocked) {
     const spent = { ...seen, hasActedOnHold: seen.heldPose !== null };
     return gripPoseOf(spent) !== null ? letGoInto(spent, 'engaged') : unchanged(spent);
   }
+  const flicked = flickStepOf(seen, reading.atMs);
+  if (flicked) return flicked;
   const outcome = readyOutcomeOf(seen);
   if (!outcome) return moveHeldList(seen, frame, state.shownPose === seen.shownPose);
   const place = reading.hand && (steadyPlaceOf(seen.recentPlaces) ?? placeOf(reading.hand, reading.atMs));
   const isTakingAnswer = outcome.phase === 'answering';
   const grip = gripPoseOf(outcome) !== null && !isTakingAnswer && reading.hand && place ? gripFrom(reading.hand, place) : null;
   const wheel = isTakingAnswer && seen.wheel && reading.hand && place ? holdWheel(seen.wheel, reading.hand, place) : null;
-  return { state: { ...seen, phase: outcome.phase, hasActedOnHold: true, grip, wheel, recentPath: [] }, effects: [...settledAimOf(seen), ...outcome.effects] };
+  const lastActedAtMs = outcome.effects.length > 0 ? reading.atMs : seen.lastActedAtMs;
+  return { state: { ...seen, phase: outcome.phase, hasActedOnHold: true, lastActedAtMs, grip, wheel, recentPath: [] }, effects: [...settledAimOf(seen), ...outcome.effects] };
 }
 
 export function advanceGesture(state: GestureState, event: GestureEvent): GestureStep {

@@ -15,9 +15,7 @@ export interface CameraViewState {
 
 const SIGN_NAMES: Readonly<Record<Pose, string>> = {
   palm: 'Open palm',
-  'point-right': 'Point right',
   pinch: 'Pinch',
-  phone: 'Phone hand',
   fist: 'Fist',
   'thumb-up': 'Thumb up',
   'thumb-down': 'Thumb down',
