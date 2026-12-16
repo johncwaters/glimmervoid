@@ -15,7 +15,7 @@ export function keyChord(keys: readonly string[]): HTMLElement {
   return chord;
 }
 
-export function setKeyChordKeys(chord: HTMLElement, keys: readonly string[]): void {
+function setKeyChordKeys(chord: HTMLElement, keys: readonly string[]): void {
   chord.replaceChildren(...keyChordParts(keys).map((part) => (
     part.kind === 'key' ? keycap(part.text) : el('span', part.className, part.text)
   )));

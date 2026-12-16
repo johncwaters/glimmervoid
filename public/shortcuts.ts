@@ -1,7 +1,9 @@
+import { flush } from 'solid-js';
 import type { DashboardShortcutAction } from './shortcuts-core.ts';
 import { shortcutChord, shortcutPlatformFor } from './shortcuts-core.ts';
+import { createNextAttentionKeysElement, createShortcutKeysElement } from './ShortcutKeys.tsx';
 import { getNextAttentionKeyCode } from './ui-prefs.ts';
-import { keyChord, setKeyChordKeys } from './ui/keycap.ts';
+import { createSyncedSignal } from './ui/store-signal.ts';
 
 type ClaimedKeyAction = Extract<DashboardShortcutAction, 'show-board-change' | 'shell-focus'>;
 
@@ -18,30 +20,21 @@ export function canClaimTerminalKey(action: DashboardShortcutAction) {
 
 export const SHORTCUT_PLATFORM = shortcutPlatformFor(navigator.userAgent);
 
-const NEXT_ATTENTION_KEYS_CLASS = 'next-attention-keys';
-
-let nextAttentionKeyCode = getNextAttentionKeyCode();
+const nextAttentionKeyCode = createSyncedSignal(getNextAttentionKeyCode());
 
 export function currentNextAttentionKeyCode() {
-  return nextAttentionKeyCode;
+  return nextAttentionKeyCode.peek();
 }
 
 export function buildShortcutKeys(chord: readonly string[]) {
-  const keys = keyChord(chord);
-  keys.classList.add('shortcut-keys');
-  return keys;
+  return createShortcutKeysElement(chord);
 }
 
 export function buildNextAttentionKeys() {
-  const keys = buildShortcutKeys(shortcutChord('next-attention', SHORTCUT_PLATFORM, nextAttentionKeyCode));
-  keys.classList.add(NEXT_ATTENTION_KEYS_CLASS);
-  return keys;
+  return createNextAttentionKeysElement(() => shortcutChord('next-attention', SHORTCUT_PLATFORM, nextAttentionKeyCode.read()));
 }
 
 export function applyNextAttentionKeyCode(keyCode: string) {
-  nextAttentionKeyCode = keyCode;
-  const chord = shortcutChord('next-attention', SHORTCUT_PLATFORM, keyCode);
-  for (const keys of document.querySelectorAll<HTMLElement>(`.${NEXT_ATTENTION_KEYS_CLASS}`)) {
-    setKeyChordKeys(keys, chord);
-  }
+  nextAttentionKeyCode.update(() => keyCode);
+  flush();
 }

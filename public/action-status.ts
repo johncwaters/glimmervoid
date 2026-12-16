@@ -1,83 +1,26 @@
-import type { HeaderNoticeTone, InstallFailureKind, ServerMessage } from '#shared/contracts/control-messages.ts';
+import { flush } from 'solid-js';
+import type { HeaderNoticeTone, InstallFailureKind, NoticeTone, ServerMessage } from '#shared/contracts/control-messages.ts';
 import { COMPACT_FLOORED_AGO, elapsedText } from '#shared/display-text.ts';
-import type { StatusIcon } from '#shared/state-icons.ts';
-import { sendControlRequest } from './control-ws.ts';
-import { el } from './dom-helpers.ts';
-import { button } from './ui/button.ts';
-import { createNotice, noticeStack } from './ui/notice.ts';
-import type { Notice, NoticeTone } from './ui/notice.ts';
-import { paintStatusIcon } from './status-icon.ts';
+import { reportNoticeShown, sendControlRequest } from './control-ws.ts';
+import { queryTag } from './dom-helpers.ts';
+import { mountHeaderErrorNotice } from './HeaderErrorNotice.tsx';
+import type { HeaderErrorNoticeAction, HeaderErrorNoticeState } from './HeaderErrorNotice.tsx';
+import { createActionStatusElement, paintActionStatusElement } from './ui/ActionStatusLine.tsx';
+import type { ActionStatus, ActionStatusTone } from './ui/ActionStatusLine.tsx';
+import { createSyncedSignal } from './ui/store-signal.ts';
 import { NOT_CONNECTED_TEXT, REQUEST_TIMED_OUT_TEXT } from './updates-view-core.ts';
 import { clock } from '#shared/clock.ts';
 
-export type ActionStatusTone = 'busy' | 'ok' | 'error';
-
-export interface ActionStatus {
-  element: HTMLElement;
-  show: (tone: ActionStatusTone, text: string) => void;
-  clear: () => void;
-}
-
-const TONE_CLASS: Record<ActionStatusTone, string> = {
-  busy: 'text-text-muted',
-  ok: 'text-state-done',
-  error: 'text-state-failed',
-};
+export type { ActionStatus, ActionStatusTone };
 
 export const DEFAULT_REPLY_TIMEOUT_MS = 15000;
 
-const ICON_BY_TONE: Record<ActionStatusTone, StatusIcon> = {
-  busy: 'working',
-  ok: 'complete',
-  error: 'failed',
-};
-
-function actionStatusParts(element: HTMLElement): { iconElement: HTMLElement; textElement: HTMLElement } {
-  const existingIcon = element.querySelector<HTMLElement>(':scope > .action-status-icon');
-  const existingText = element.querySelector<HTMLElement>(':scope > .action-status-text');
-  if (existingIcon && existingText && element.childNodes.length === 2) return { iconElement: existingIcon, textElement: existingText };
-  const iconElement = el('span', 'action-status-icon');
-  iconElement.setAttribute('aria-hidden', 'true');
-  const textElement = el('span', 'action-status-text');
-  element.replaceChildren(iconElement, textElement);
-  return { iconElement, textElement };
-}
-
-function clearActionStatus(element: HTMLElement): void {
-  element.replaceChildren();
-  delete element.dataset.tone;
-}
-
 export function paintActionStatus(element: HTMLElement, tone: ActionStatusTone | null, text: string): void {
-  if (!text) {
-    clearActionStatus(element);
-    return;
-  }
-  if (!tone) {
-    clearActionStatus(element);
-    element.textContent = text;
-    return;
-  }
-  element.dataset.tone = tone;
-  const { iconElement, textElement } = actionStatusParts(element);
-  paintStatusIcon(iconElement, ICON_BY_TONE[tone]);
-  textElement.textContent = text;
+  paintActionStatusElement(element, tone, text);
 }
 
 export function createActionStatus(className = 'action-status'): ActionStatus {
-  const element = el('p', className);
-  element.setAttribute('role', 'status');
-  element.hidden = true;
-  const clear = () => {
-    element.hidden = true;
-    clearActionStatus(element);
-  };
-  const show = (tone: ActionStatusTone, text: string) => {
-    element.className = `${className} text-meta ${TONE_CLASS[tone]}`;
-    paintActionStatus(element, tone, text);
-    element.hidden = !text;
-  };
-  return { element, show, clear };
+  return createActionStatusElement(className);
 }
 
 export function requestFailureText(reason: unknown, timeoutMs: number): string {
@@ -106,12 +49,7 @@ interface HeaderError {
   message: string;
   kind?: InstallFailureKind;
   tone?: HeaderNoticeTone;
-  action?: HeaderErrorAction;
-}
-
-interface HeaderErrorAction {
-  label: string;
-  run: () => void;
+  action?: HeaderErrorNoticeAction;
 }
 
 interface ShownHeaderError {
@@ -120,21 +58,36 @@ interface ShownHeaderError {
   raisedAt: number;
 }
 
+const HIDDEN_HEADER_ERROR: HeaderErrorNoticeState = {
+  shown: false,
+  source: '',
+  message: '',
+  tone: 'failed',
+  action: null,
+  reported: undefined,
+};
+
 let shownHeaderError: ShownHeaderError | null = null;
 const HEADER_ERROR_AGE_REPAINT_MS = 30_000;
 let headerAgeTimer: number | null = null;
-let headerErrorNotice: Notice | null = null;
+let isHeaderErrorNoticeMounted = false;
+const headerErrorState = createSyncedSignal<HeaderErrorNoticeState>(HIDDEN_HEADER_ERROR);
+const headerErrorMeta = createSyncedSignal('');
 
 const NOTICE_TONE_BY_HEADER_TONE: Record<HeaderNoticeTone, NoticeTone> = {
   error: 'failed',
   warning: 'warning',
 };
 
-function ensureHeaderErrorNotice(): Notice {
-  if (headerErrorNotice) return headerErrorNotice;
-  headerErrorNotice = createNotice({ id: 'header-error-notice', dismissLabel: 'Dismiss', onDismiss: dismissHeaderStatus });
-  noticeStack().prepend(headerErrorNotice.element);
-  return headerErrorNotice;
+function ensureHeaderErrorNotice(): void {
+  if (isHeaderErrorNoticeMounted) return;
+  isHeaderErrorNoticeMounted = true;
+  mountHeaderErrorNotice(
+    queryTag(document, '#notice-stack', 'div'),
+    headerErrorState,
+    headerErrorMeta,
+    { onDismiss: dismissHeaderStatus, onShown: reportNoticeShown },
+  );
 }
 
 function headerErrorAgeText(): string {
@@ -143,20 +96,23 @@ function headerErrorAgeText(): string {
 }
 
 function paintHeaderErrorAge() {
-  headerErrorNotice?.setMeta(headerErrorAgeText());
+  headerErrorMeta.update(headerErrorAgeText());
 }
 
 export function reportHeaderError({ source, sessionId, message, kind, tone = 'error', action }: HeaderError) {
-  const notice = ensureHeaderErrorNotice();
+  ensureHeaderErrorNotice();
   shownHeaderError = { source, sessionId: sessionId ?? null, raisedAt: clock.nowMs() };
   headerAgeTimer ??= window.setInterval(paintHeaderErrorAge, HEADER_ERROR_AGE_REPAINT_MS);
-  notice.show({
-    text: [el('strong', null, source), ` ${message}`],
+  headerErrorMeta.update(headerErrorAgeText());
+  headerErrorState.update({
+    shown: true,
+    source,
+    message,
     tone: NOTICE_TONE_BY_HEADER_TONE[tone],
-    actions: action ? [button({ variant: 'secondary', size: 'small', label: action.label, action: 'header-status-action', onClick: action.run })] : [],
-    meta: headerErrorAgeText(),
+    action: action ?? null,
     reported: { source, ...(kind ? { kind } : {}) },
   });
+  flush();
 }
 
 export function clearHeaderError(source: string, sessionId?: string) {
@@ -178,5 +134,7 @@ function dismissHeaderStatus() {
   shownHeaderError = null;
   if (headerAgeTimer !== null) window.clearInterval(headerAgeTimer);
   headerAgeTimer = null;
-  headerErrorNotice?.hide();
+  headerErrorMeta.update('');
+  headerErrorState.update(HIDDEN_HEADER_ERROR);
+  flush();
 }

@@ -9,7 +9,7 @@ import { COMPACT_FLOORED_AGO, elapsedText } from '#shared/display-text.ts';
 import { createActionStatus } from '../action-status.ts';
 import { el, isRealInputOwningKey, markAsNotCredential } from '../dom-helpers.ts';
 import { textInput } from '../ui/text-input.ts';
-import { createSandboxedFrame } from '../sandboxed-frame.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 import { SHEET_WIDTH_HANDLE_PX, sheetWidthHandle, wireSheetWidth } from '../sheet-width.ts';
 import { button, menuButton } from '../ui/button.ts';
 import { createDeckFrame, forwardDeckKey } from './deck-frame.ts';

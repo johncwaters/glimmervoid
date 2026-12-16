@@ -1,7 +1,6 @@
-import { el, isRealInputOwningKey } from './dom-helpers.ts';
+import { isRealInputOwningKey } from './dom-helpers.ts';
 import { isModalOpen } from './ui/modal-state.ts';
-import { createLineIcon } from './svg-dom.ts';
-import { button } from './ui/button.ts';
+export { createSessionPageButtons } from './SessionPageButtons.tsx';
 
 export type SessionPagePlacement = 'overlay' | 'screen';
 
@@ -80,7 +79,7 @@ function canOpenSessionPage(pageId: string, sessionId: string) {
   return !!page && host?.sessionId() === sessionId && page.isAvailableFor(sessionId);
 }
 
-function toggleSessionPage(pageId: string, sessionId: string) {
+export function toggleSessionPage(pageId: string, sessionId: string) {
   if (isSessionPageOpen(pageId, sessionId)) {
     closeSessionPage();
     return;
@@ -134,67 +133,4 @@ function listenForEscape(element: HTMLElement) {
     stepBackInSessionPage();
     event.preventDefault();
   });
-}
-
-interface PageButton {
-  wrap: HTMLElement;
-  control: HTMLButtonElement;
-  dot: HTMLElement;
-}
-
-export function createSessionPageButtons({ style }: { style: ButtonStyle }) {
-  const element = el('div', `session-page-bar session-page-bar-${style}`);
-  const buttonByPageId = new Map<string, PageButton>();
-  let shownSessionId: string | null = null;
-
-  function buildButton(page: SessionPage): PageButton {
-    const isHeader = style === 'header';
-    const icon = createLineIcon(page.iconPath);
-    const action = `${isHeader ? 'open' : 'show'}-${page.id}`;
-    const control = button({ variant: 'icon', size: isHeader ? 'small' : undefined, label: page.label, icon, action });
-    control.addEventListener('click', () => {
-      if (!shownSessionId) return;
-      if (isHeader) {
-        toggleSessionPage(page.id, shownSessionId);
-        return;
-      }
-      openSessionPage(page.id, shownSessionId);
-    });
-    const dot = el('span', 'session-page-dot');
-    dot.setAttribute('aria-hidden', 'true');
-    const wrap = el('span', 'session-page-button');
-    wrap.dataset.page = page.id;
-    wrap.append(control, dot);
-    element.append(wrap);
-    page.attachButton?.(wrap, style);
-    return { wrap, control, dot };
-  }
-
-  function paint(page: SessionPage) {
-    const pageButton = buttonByPageId.get(page.id) ?? buildButton(page);
-    buttonByPageId.set(page.id, pageButton);
-    const isAvailable = shownSessionId !== null && page.isAvailableFor(shownSessionId);
-    pageButton.wrap.toggleAttribute('data-slot-held', !isAvailable);
-    pageButton.dot.hidden = !isAvailable || !shownSessionId || !page.hasUnreadFor(shownSessionId);
-    pageButton.control.setAttribute('aria-pressed', String(shownSessionId !== null && isSessionPageOpen(page.id, shownSessionId)));
-  }
-
-  function paintAll() {
-    for (const page of pages) paint(page);
-  }
-
-  onSessionPageChange((pageId, sessionId) => {
-    if (sessionId !== null && sessionId !== shownSessionId) return;
-    const page = pages.find((registered) => registered.id === pageId);
-    if (page) paint(page);
-  });
-  paintAll();
-
-  return {
-    element,
-    showSession(sessionId: string | null) {
-      shownSessionId = sessionId;
-      paintAll();
-    },
-  };
 }

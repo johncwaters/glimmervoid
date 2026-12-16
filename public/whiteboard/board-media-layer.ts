@@ -13,7 +13,7 @@ import { wheelViewWidthFactor } from './media-zoom-core.ts';
 import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
 import { renderPlanBlocks } from '../plan/PlanRender.tsx';
 import { repostTheme, themePageOnLoad } from '../page-frame-theme.ts';
-import { createSandboxedFrame } from '../sandboxed-frame.ts';
+import { createSandboxedFrame } from '../SandboxedFrame.tsx';
 import { routeWheel, settleReply } from './page-wheel-latch-core.ts';
 import type { WheelLatch } from './page-wheel-latch-core.ts';
 import { parseSheetText, sheetDelimiterOfMime } from '#shared/sheet-csv-core.ts';

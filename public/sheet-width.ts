@@ -1,7 +1,7 @@
 import './sheet-width.css';
 import { wireColumnResizer } from './column-resizer.ts';
 import type { ColumnWidthBounds } from './column-width-core.ts';
-import { el } from './dom-helpers.ts';
+import { createSheetWidthHandle } from './SheetWidthHandle.tsx';
 
 export const SHEET_WIDTH_HANDLE_PX = 8;
 
@@ -18,11 +18,7 @@ interface SheetWidthOptions {
 }
 
 export function sheetWidthHandle(label: string): HTMLElement {
-  const widthHandle = el('div', 'sheet-width-handle');
-  widthHandle.setAttribute('role', 'separator');
-  widthHandle.setAttribute('aria-orientation', 'vertical');
-  widthHandle.setAttribute('aria-label', label);
-  widthHandle.tabIndex = 0;
+  const widthHandle = createSheetWidthHandle(label);
   widthHandle.addEventListener('pointerdown', (event) => event.stopPropagation());
   widthHandle.addEventListener('dblclick', (event) => event.stopPropagation());
   return widthHandle;
