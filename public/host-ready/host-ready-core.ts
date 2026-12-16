@@ -26,7 +26,21 @@ const STATE_WORDS: Readonly<Record<HostReadyState, string>> = Object.freeze({
   unavailable: 'Not available',
 });
 
-const HOST_READY_FIXES = ['connect-github', 'set-up-signing', 'register-signing'] as const satisfies readonly HostReadyFix[];
+const HOST_READY_BUSY_TEXT_BY_FIX: Readonly<Record<Exclude<HostReadyFix, 'connect-github'>, string>> = Object.freeze({
+  'set-up-signing': 'Setting up commit signing.',
+  'register-signing': 'Registering the key on GitHub.',
+});
+
+type HostReadyStatusTone = 'busy' | 'error';
+
+const HOST_READY_STATUS_TONE_CLASS: Readonly<Record<HostReadyStatusTone, string>> = Object.freeze({
+  busy: 'text-text-muted',
+  error: 'text-state-failed',
+});
+
+function hostReadyStatusClassOf(tone: HostReadyStatusTone | null): string {
+  return tone === null ? 'host-ready-status' : `host-ready-status text-meta ${HOST_READY_STATUS_TONE_CLASS[tone]}`;
+}
 
 type HostReadyRowView = {
   id: HostReadyRowId;
@@ -46,5 +60,5 @@ function hostReadyRowViewsOf(hostReady: HostReady | null): readonly HostReadyRow
   return (hostReady?.rows ?? []).map(rowViewOf);
 }
 
-export { FIX_LABELS, HOST_READY_FIXES, hostReadyRowViewsOf };
-export type { HostReadyRowView };
+export { FIX_LABELS, HOST_READY_BUSY_TEXT_BY_FIX, hostReadyRowViewsOf, hostReadyStatusClassOf };
+export type { HostReadyRowView, HostReadyStatusTone };

@@ -2,15 +2,17 @@ import { CHANGES_POLL_INTERVAL_MS } from '#shared/contracts/control-messages.ts'
 import { ReviewState } from '#shared/contracts/review-state.ts';
 import type { VerificationRun } from '#shared/contracts/verification.ts';
 import type { SessionReviewResult } from '#shared/contracts/session-review.ts';
-import { sendControlMsg } from '../control-ws.ts';
+import { sendControlMsg, sendControlRequest } from '../control-ws.ts';
+import { definePersisted } from '../state/persist.ts';
 import runSessionReviewAction from '../state/actions/run-session-review.ts';
 import { onSessionReviewResult, sessionReviewResultOf } from '../state/collections/session-review.ts';
 import { onVerificationRun, verificationRunOf } from '../state/collections/verification.ts';
 import { sessionIdOf, sessionUIs } from '../session-card/card-registry.ts';
 import { shouldDropDiffCache } from './diff-core.ts';
 import type { SessionDiffPayload } from './review-copy-core.ts';
-import type { ReaderFile, ReviewView } from './review-reader-core.ts';
-import { readerFilesOf, reviewViewOf } from './review-reader-core.ts';
+import type { DiffFileContents } from './diff-view.ts';
+import type { DiffLayout, ReaderFile, ReviewView } from './review-reader-core.ts';
+import { readerFilesOf, reviewErrorText, reviewViewOf } from './review-reader-core.ts';
 import { getSelectedId, onSelectionChange, setSelectedId } from './selection.ts';
 
 export interface SessionReview extends ReviewView {
@@ -214,9 +216,14 @@ export function syncWatch() {
   watchRenewTimer = setInterval(() => sendControlMsg({ type: 'watch-session-changes', id: wantedSessionId }), CHANGES_POLL_INTERVAL_MS);
 }
 
-export function watchReviewSurface(surface: Element) {
+export function watchReviewSurface(surface: Element): () => void {
   surfaceObserver ??= startWatchingSurfaces();
   surfaceObserver.observe(surface);
+  return () => {
+    surfaceObserver?.unobserve(surface);
+    onScreenSurfaces.delete(surface);
+    syncWatch();
+  };
 }
 
 function startWatchingSurfaces() {
@@ -232,4 +239,37 @@ function startWatchingSurfaces() {
     }
     syncWatch();
   });
+}
+
+const DIFF_LAYOUT_SCHEMA = {
+  safeParse: (value: unknown): { success: true; data: DiffLayout } | { success: false } =>
+    value === 'split' || value === 'unified' ? { success: true, data: value } : { success: false },
+  parse: (value: unknown): DiffLayout => (value === 'split' ? 'split' : 'unified'),
+};
+
+export const reviewDiffLayoutPref = definePersisted<DiffLayout>({
+  key: 'glimmervoid-review-diff-layout',
+  schema: DIFF_LAYOUT_SCHEMA,
+  fallback: 'unified',
+});
+
+export async function loadDiffFileContents(sessionId: string, file: ReaderFile): Promise<DiffFileContents> {
+  if (!file.contentHash) throw new Error('Changes has no saved copy of this file to compare');
+  const reply = await sendControlRequest('request-diff-file', { id: sessionId, path: file.path, oldBlobId: file.oldBlobId, newBlobId: file.contentHash }, { timeoutMs: 15000 });
+  if (reply.type !== 'diff-file') throw new Error('Could not read the file');
+  if (!reply.ok) throw new Error(reply.error ?? 'Could not read the file');
+  return { oldContents: reply.oldContents, newContents: reply.newContents };
+}
+
+export async function sendReviewRequest(
+  type: 'review-mark-viewed' | 'review-resolve-comment' | 'review-send-comment',
+  payload: Record<string, unknown>,
+): Promise<string | null> {
+  try {
+    const reply = await sendControlRequest(type, payload, { timeoutMs: 15000 });
+    if (reply.type !== 'review-result') return 'The server sent an unexpected reply';
+    return reply.ok ? null : reply.error ?? 'The server refused the change';
+  } catch (error) {
+    return reviewErrorText(error);
+  }
 }

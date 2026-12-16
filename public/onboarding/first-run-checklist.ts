@@ -14,7 +14,7 @@ import addSessionAction from '../state/actions/add-session.ts';
 import { suggestSessionName } from '../session-card/naming.ts';
 import { sessionNameBase } from '../add-session-core.ts';
 import { hasUnsettledCloneJobs, onCloneJobsSettled } from './clone-jobs.ts';
-import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
+import { buildHostReadyRows } from '../host-ready/HostReadyRows.tsx';
 import { createFirstRunChecklist } from './FirstRunChecklist.tsx';
 import { createRepoRootsAdder } from './RepoRootsAdder.tsx';
 import { saveRepoRoots } from './repo-roots-adder.ts';

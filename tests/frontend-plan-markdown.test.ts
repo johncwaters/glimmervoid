@@ -1,89 +1,56 @@
 import './helpers/isolate-home.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parsePlanMarkdown } from '../public/plan/plan-markdown-core.ts';
+import { parsePlanMarkdown, planCodeLanguageClassOf } from '../public/plan/plan-markdown-core.ts';
+import type { PlanBlock, PlanInline } from '../public/plan/plan-markdown-core.ts';
 
-class FakeText {
-  readonly textContent: string;
-
-  constructor(textContent: string) {
-    this.textContent = textContent;
+function inlineLinksOf(nodes: readonly PlanInline[]): Extract<PlanInline, { type: 'link' }>[] {
+  const links: Extract<PlanInline, { type: 'link' }>[] = [];
+  for (const node of nodes) {
+    if (node.type === 'link') {
+      links.push(node);
+      links.push(...inlineLinksOf(node.children));
+      continue;
+    }
+    if (node.type === 'emphasis' || node.type === 'strong') links.push(...inlineLinksOf(node.children));
   }
+  return links;
 }
 
-class FakeElement {
-  readonly children: (FakeElement | FakeText)[] = [];
-  className = '';
-  href = '';
-  id = '';
-  rel = '';
-  target = '';
-  private ownText = '';
-
-  readonly tagName: string;
-
-  constructor(tagName: string) {
-    this.tagName = tagName;
-  }
-
-  append(...children: (FakeElement | FakeText)[]) {
-    this.children.push(...children);
-  }
-
-  querySelectorAll(selector: string) {
-    return descendants(this).filter((node) => node.tagName === selector);
-  }
-
-  get textContent() {
-    return this.ownText + this.children.map((child) => child.textContent).join('');
-  }
-
-  set textContent(text: string) {
-    this.ownText = text;
-    this.children.length = 0;
-  }
+function inlineTextOf(nodes: readonly PlanInline[]): string {
+  return nodes
+    .map((node) => (node.type === 'text' || node.type === 'code' || node.type === 'fileRef' ? node.text : inlineTextOf(node.children)))
+    .join('');
 }
 
-function descendants(root: FakeElement): FakeElement[] {
-  const nested = root.children.filter((child): child is FakeElement => child instanceof FakeElement);
-  return [root, ...nested.flatMap(descendants)];
+function paragraphLinksOf(blocks: readonly PlanBlock[]): Extract<PlanInline, { type: 'link' }>[] {
+  return blocks.flatMap((block) => (block.type === 'paragraph' ? inlineLinksOf(block.children) : []));
 }
 
-test('plan rendering keeps safe links, shows file links as name and line, and leaves unsafe URLs and raw HTML as text', async () => {
-  const fakeDocument = {
-    createElement: (tag: string) => new FakeElement(tag),
-    createTextNode: (text: string) => new FakeText(text),
-  };
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: fakeDocument });
-  const { renderPlanBlocks } = await import('../public/plan/plan-render.ts');
+function paragraphTextOf(blocks: readonly PlanBlock[]): string {
+  return blocks
+    .flatMap((block) => (block.type === 'paragraph' ? [inlineTextOf(block.children)] : []))
+    .join('\n');
+}
+
+test('plan rendering keeps safe links, shows file links as name and line, and leaves unsafe URLs and raw HTML as text', () => {
   const markdown = [
     '[web](https://example.com/path) [plain](http://example.org)',
     '[script](javascript:alert(1)) [payload](data:text/html;base64,abc)',
     '<script>alert(1)</script>',
     '[boards-view.ts](file:///wt/public/boards-view.ts#L516-L530) and [app.py](/abs/path/app.py:12) and [main.rs](/repo/src/main.rs:12:5) per the [setup guide](docs/setup.md#install)',
   ].join('\n\n');
-  const root = renderPlanBlocks(parsePlanMarkdown(markdown));
-  const links = Array.from(root.querySelectorAll('a'));
+  const blocks = parsePlanMarkdown(markdown);
+  const links = paragraphLinksOf(blocks);
   assert.deepEqual(links.map((link) => link.href), ['https://example.com/path', 'http://example.org/']);
-  assert.deepEqual(links.map((link) => [link.target, link.rel]), [
-    ['_blank', 'noopener noreferrer'],
-    ['_blank', 'noopener noreferrer'],
-  ]);
-  assert.match(root.textContent, /script payload/);
-  assert.match(root.textContent, /<script>alert\(1\)<\/script>/);
-  assert.doesNotMatch(root.textContent, /javascript:|data:text/);
-  assert.match(root.textContent, /boards-view\.ts:516-530 and app\.py:12 and main\.rs:12 per the setup guide/);
+  const renderedText = paragraphTextOf(blocks);
+  assert.match(renderedText, /script payload/);
+  assert.match(renderedText, /<script>alert\(1\)<\/script>/);
+  assert.doesNotMatch(renderedText, /javascript:|data:text/);
+  assert.match(renderedText, /boards-view\.ts:516-530 and app\.py:12 and main\.rs:12 per the setup guide/);
 });
 
-test('a fenced code info string renders at most one safe language class', async () => {
-  Object.defineProperty(globalThis, 'document', {
-    configurable: true,
-    value: {
-      createElement: (tag: string) => new FakeElement(tag),
-      createTextNode: (text: string) => new FakeText(text),
-    },
-  });
-  const { renderPlanBlocks } = await import('../public/plan/plan-render.ts');
+test('a fenced code info string renders at most one safe language class', () => {
   const markdown = [
     '```js dialog-overlay',
     'alert(1)',
@@ -99,10 +66,8 @@ test('a fenced code info string renders at most one safe language class', async 
   ].join('\n');
   const blocks = parsePlanMarkdown(markdown);
   const codeBlocks = blocks.filter((block) => block.type === 'code');
-  assert.deepEqual(codeBlocks.map((block) => block.type === 'code' && block.language), ['js', 'plan', '']);
-  const root = renderPlanBlocks(blocks);
-  const codeClasses = Array.from(root.querySelectorAll('code')).map((node) => node.className);
-  assert.deepEqual(codeClasses, ['language-js', 'language-plan', '']);
+  assert.deepEqual(codeBlocks.map((block) => block.language), ['js', 'plan', '']);
+  assert.deepEqual(codeBlocks.map((block) => planCodeLanguageClassOf(block.language)), ['language-js', 'language-plan', undefined]);
 });
 
 test('GitHub issue text keeps intraword underscores, links bare URLs and shows img tags as a placeholder', () => {

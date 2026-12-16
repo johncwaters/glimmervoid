@@ -11,7 +11,7 @@ import { el } from '../dom-helpers.ts';
 import { WHEEL_ZOOM_STEP } from './board-edit.ts';
 import { wheelViewWidthFactor } from './media-zoom-core.ts';
 import { parsePlanMarkdown } from '../plan/plan-markdown-core.ts';
-import { renderPlanBlocks } from '../plan/plan-render.ts';
+import { renderPlanBlocks } from '../plan/PlanRender.tsx';
 import { repostTheme, themePageOnLoad } from '../page-frame-theme.ts';
 import { createSandboxedFrame } from '../sandboxed-frame.ts';
 import { routeWheel, settleReply } from './page-wheel-latch-core.ts';

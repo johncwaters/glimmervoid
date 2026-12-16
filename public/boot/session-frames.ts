@@ -1,5 +1,5 @@
 import type { ServerMessage, ServerMessageOf } from '#shared/contracts/control-messages.ts';
-import { setSessionPlanGate } from '../plan/plan-gate-panel.ts';
+import { setSessionPlanGate } from '../plan/PlanGatePanel.tsx';
 import { STATES } from '#shared/states.ts';
 import { SessionState } from '#shared/contracts/session.ts';
 import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from '../action-status.ts';

@@ -42,7 +42,7 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/host-ready/host-ready-rows.ts": {
+      "public/host-ready/host-ready-changes.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 2,
         "onControlMessage": 0
@@ -134,14 +134,9 @@
         "sendControlRequest": 2,
         "onControlMessage": 0
       },
-      "public/review/review-reader.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
       "public/review/review-store.ts": {
         "sendControlMsg": 5,
-        "sendControlRequest": 0,
+        "sendControlRequest": 1,
         "onControlMessage": 0
       },
       "public/secrets/secrets-settings.ts": {
@@ -201,7 +196,7 @@
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
-      "public/review/review-reader.ts": {
+      "public/review/review-store.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,
         "onControlMessage": 0
@@ -220,7 +215,6 @@
       "public/boot/client-errors.ts": 1,
       "public/boot/connection-screen.ts": 1,
       "public/notifications.ts": 1,
-      "public/review/review-reader.ts": 1,
       "public/ui-prefs.ts": 1,
       "public/ui/store-signal.ts": 1
     }

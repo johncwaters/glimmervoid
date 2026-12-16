@@ -9,7 +9,7 @@ import { FEATURE_SURFACE_RULES, OPTIONAL_FEATURE_SURFACES } from '../feature-sur
 import type { FeatureSurfaceRule } from '../feature-surfaces-core.ts';
 import { renderFlyingAnimalsGallery } from '../flying-animals-gallery.ts';
 import { GESTURE_GUIDE } from '../gestures/gesture-bar-core.ts';
-import { buildHostReadyRows } from '../host-ready/host-ready-rows.ts';
+import { HostReadyRows } from '../host-ready/HostReadyRows.tsx';
 import { CommitSigning } from '../secrets/CommitSigning.tsx';
 import { GithubConnect } from '../secrets/GithubConnect.tsx';
 import { SecretsPage } from '../secrets/SecretsPage.tsx';
@@ -17,7 +17,7 @@ import { PACKS_TAB_HASH } from '../state/packs-core.ts';
 import { createSettingsLink } from '../settings-link.ts';
 import { currentNextAttentionKeyCode, SHORTCUT_PLATFORM } from '../shortcuts.ts';
 import { shortcutGroupsFor } from '../shortcuts-core.ts';
-import { renderPrStatusLegend, renderStatusLegend } from '../status-legend.ts';
+import { StatusLegend } from '../StatusLegend.tsx';
 import { Disclosure } from '../ui/Disclosure.tsx';
 import { KeyChord, Keycap } from '../ui/Keycap.tsx';
 import { Pressable } from '../ui/Pressable.tsx';
@@ -281,12 +281,12 @@ export function SettingsPage(props: { page: SettingsSection; panelState: PanelSt
   return (
     <>
       <SettingsPageHeader page={props.page} />
-      <Show when={props.page.id === MACHINE_HOME.id}>{buildHostReadyRows().element}</Show>
+      <Show when={props.page.id === MACHINE_HOME.id}><HostReadyRows /></Show>
       <Switch>
         <Match when={kind === 'shortcuts'}>
           <SettingsStack page={props.page} panelState={props.panelState} />
           <SettingsShortcutGroups />
-          {[renderStatusLegend(), renderPrStatusLegend()]}
+          <StatusLegend />
         </Match>
         <Match when={kind === 'about'}><SettingsAbout /></Match>
         <Match when={kind === 'features'}><SettingsFeatureList /></Match>
