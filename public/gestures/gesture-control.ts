@@ -4,6 +4,7 @@ import { aimedSessionInRail, aimInRail, getFocusedSessionId, leanAimInRail, open
 import { isPhoneLayout } from '../form-factor.ts';
 import { playInterfaceSound } from '../interface-sound/interface-sound.ts';
 import { findSessionUi, sessionName } from '../session-card/card-registry.ts';
+import type { SessionUi } from '../session-card/card-registry.ts';
 import { isModalOpen } from '../session-card/modal.ts';
 import answerTerminalPromptAction from '../state/actions/answer-terminal-prompt.ts';
 import sessionsCollection from '../state/collections/sessions.ts';
@@ -15,7 +16,7 @@ import { mountAnswerWheel } from './AnswerWheel.tsx';
 import { answerWheelViewOf, questionOf } from './answer-wheel-core.ts';
 import type { AnswerWheelView } from './answer-wheel-core.ts';
 import { mountGestureBar } from './GestureBar.tsx';
-import { installSpeechPack, startDictation, typeIntoOpenPrompt, waitForQuestionToClose } from './dictation.ts';
+import { editPrompt, hasSessionEnded, installSpeechPack, readyPromptOf, startDictation, typeIntoOpenPrompt, waitForQuestionToClose } from './dictation.ts';
 import { DICTATION_NOTICE_TEXT, doesNoticeStay, gestureBarViewOf } from './gesture-bar-core.ts';
 import type { DictationNotice, GestureBarView } from './gesture-bar-core.ts';
 import { advanceGesture, framesPerSecondFor, GESTURES_OFF, isCameraWanted, readingInUse } from './gesture-core.ts';
@@ -48,6 +49,8 @@ interface SpokenWords {
   phase: 'spoken' | 'typing' | 'waiting';
   trouble: PromptTrouble | null;
   shouldSend: boolean;
+  typedText: string;
+  typedSessionId: string | null;
 }
 
 const wheelView = createSyncedSignal<AnswerWheelView | null>(null);
@@ -83,8 +86,8 @@ function refreshBar() {
     isBlocked: isModalOpen(),
     sessionName: targetSessionName,
     openSessionName: shownNameOf(getFocusedSessionId()),
-    transcript: words?.text ?? '',
-    answeredQuestion: words?.answeredQuestion?.question ?? '',
+    transcript: words && words.typedText !== words.text ? words.text : '',
+    boundSessionName: shownNameOf(words?.typedSessionId ?? null),
     wordsTrouble: words?.trouble ?? null,
     isDelivering: words?.phase === 'typing',
     cameraTrouble,
@@ -159,7 +162,7 @@ function beginDictation() {
   }
   aimAt(sessionId);
   const answeredQuestion = questionOf(waitingPromptOfOpenSession());
-  const spokenWords: SpokenWords = { sessionId, text: '', answeredQuestion, phase: 'spoken', trouble: null, shouldSend: false };
+  const spokenWords: SpokenWords = { sessionId, text: '', answeredQuestion, phase: 'spoken', trouble: null, shouldSend: false, typedText: '', typedSessionId: null };
   words = spokenWords;
   const run: DictationRun = { dictation: null };
   dictationRun = run;
@@ -167,6 +170,7 @@ function beginDictation() {
     heard: (transcript) => {
       if (dictationRun !== run) return;
       spokenWords.text = transcript;
+      mirrorWords(spokenWords);
       refreshBar();
     },
     ended: (outcome) => {
@@ -186,6 +190,25 @@ function settleDictation(spokenWords: SpokenWords, { trouble, transcript }: Dict
   refreshBar();
 }
 
+function typeWordsInto(ui: SessionUi, spokenWords: SpokenWords) {
+  editPrompt(ui, spokenWords.typedText, spokenWords.text);
+  spokenWords.typedText = spokenWords.text;
+  spokenWords.typedSessionId = getFocusedSessionId();
+}
+
+function boundSessionOf(spokenWords: SpokenWords): string | null {
+  if (spokenWords.typedSessionId === null || !hasSessionEnded(spokenWords.typedSessionId)) return spokenWords.typedSessionId;
+  spokenWords.typedText = '';
+  spokenWords.typedSessionId = null;
+  return null;
+}
+
+function mirrorWords(spokenWords: SpokenWords) {
+  if (spokenWords.answeredQuestion || words !== spokenWords) return;
+  const ui = readyPromptOf(getFocusedSessionId(), boundSessionOf(spokenWords));
+  if (ui) typeWordsInto(ui, spokenWords);
+}
+
 async function closeAnsweredQuestion({ sessionId, answeredQuestion }: SpokenWords) {
   if (!answeredQuestion || getFocusedSessionId() !== sessionId || sessionsCollection.state.byId[sessionId]?.terminalPrompt?.promptId !== answeredQuestion.promptId) return;
   const closing = await answerTerminalPromptAction({ id: sessionId, promptId: answeredQuestion.promptId, answer: { kind: 'close' } });
@@ -195,10 +218,11 @@ async function closeAnsweredQuestion({ sessionId, answeredQuestion }: SpokenWord
 async function typeWords(typedWords: SpokenWords) {
   await closeAnsweredQuestion(typedWords);
   await typeIntoOpenPrompt({
-    text: typedWords.text,
     shouldPressEnter: typedWords.shouldSend,
     readOpenSessionId: getFocusedSessionId,
+    readBoundSessionId: () => boundSessionOf(typedWords),
     isStillWanted: () => words === typedWords,
+    type: (ui) => typeWordsInto(ui, typedWords),
     noteTrouble: (trouble) => {
       typedWords.phase = 'waiting';
       typedWords.trouble = trouble;

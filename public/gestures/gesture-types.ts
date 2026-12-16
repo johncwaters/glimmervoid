@@ -63,7 +63,7 @@ export type SpeechPackOutcome = 'ready' | 'failed' | 'unsupported' | 'language-u
 
 export type DictationTrouble = 'unsupported' | 'pack-missing' | 'pack-downloading' | 'language-unsupported' | 'microphone-blocked' | 'microphone-missing' | 'speech-failed' | 'engine-missing' | 'engine-failed' | 'session-asking' | 'session-gone' | 'session-starting' | 'terminal-reconnecting';
 
-export type PromptTrouble = DictationTrouble | 'no-session-open';
+export type PromptTrouble = DictationTrouble | 'no-session-open' | 'session-left';
 
 export interface DictationOutcome {
   trouble: DictationTrouble | null;

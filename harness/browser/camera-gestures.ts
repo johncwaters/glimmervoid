@@ -382,7 +382,7 @@ async function recordPastesOfRealSession(page: Page): Promise<string> {
   }, CARD_REGISTRY_URL);
 }
 
-async function dictate(page: Page, transcript: string): Promise<void> {
+async function dictate(page: Page, transcript: string, typedText: string = transcript): Promise<void> {
   const earlierRuns = await page.evaluate(() => window.harnessSpeech?.runs.length ?? 0);
   await raisePalm(page);
   await showHand(page, 'phone');
@@ -390,7 +390,8 @@ async function dictate(page: Page, transcript: string): Promise<void> {
   assert.equal(await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.isOnDevice), true, 'speech is recognised on the device');
   await page.evaluate((spoken) => window.harnessSpeech?.runs.at(-1)?.say(spoken), transcript);
   await page.locator(STATUS, { hasText: 'Listening' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-  await page.locator('.gesture-bar-transcript').waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.waitForFunction((typed) => window.harnessPastes?.at(-1) === typed, typedText, { timeout: STEP_TIMEOUT_MS });
+  assert.equal(await page.locator('.gesture-bar-transcript').count(), 0, 'words typed into the terminal are not copied onto the card');
   await page.waitForTimeout(RELEASE_MS * 2);
 }
 
@@ -420,11 +421,10 @@ async function verifyWordsFollowOpenSession(page: Page, originId: string, readPa
   await page.locator(STATUS, { hasText: 'Listening' }).waitFor({ timeout: STEP_TIMEOUT_MS });
   const otherId = (await railIdsOf(page)).find((id) => id !== originId);
   await page.locator(`#focus-rail .session-row[data-id="${otherId}"]`).click();
-  await finishIntoTrouble(page, 'has ended');
-  assert.equal((await page.locator('.gesture-bar-transcript').textContent())?.trim(), 'follow me', 'words the open session cannot take stay on the bar');
-  assert.deepEqual(await readPastes(), ['run the tests', '\r'], 'words are not typed into the session that was open before');
+  await finishIntoTrouble(page, 'to send');
+  assert.deepEqual(await readPastes(), ['run the tests', '\r', 'follow me'], 'words typed into one session are never typed again into another');
   await page.locator(`#focus-rail .session-row[data-id="${originId}"]`).click();
-  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r'], 'waiting words go into the next open session that can take them');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r'], 'Enter waits until the session holding the words is open again');
 }
 
 async function waitForPastes(page: Page, expected: readonly string[], message: string): Promise<void> {
@@ -514,12 +514,12 @@ async function replaceMicrophone(page: Page): Promise<void> {
   }, SYLLABLE_MS);
 }
 
-async function sayPhrase(page: Page, transcriptSoFar: string): Promise<void> {
+async function sayPhrase(page: Page, typedTail: string): Promise<void> {
   await page.waitForFunction(() => window.harnessVoice !== undefined, undefined, { timeout: STEP_TIMEOUT_MS });
   await page.evaluate(() => window.harnessVoice?.speak(true));
   await page.waitForTimeout(SPOKEN_PHRASE_MS);
   await page.evaluate(() => window.harnessVoice?.speak(false));
-  await page.locator('.gesture-bar-transcript', { hasText: transcriptSoFar }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.waitForFunction((typed) => window.harnessPastes?.at(-1) === typed, typedTail, { timeout: STEP_TIMEOUT_MS });
 }
 
 async function verifyWhisperDictation(page: Page, requestUrls: readonly string[]): Promise<void> {
@@ -541,10 +541,10 @@ async function verifyWhisperDictation(page: Page, requestUrls: readonly string[]
   await sayPhrase(page, 'phrase 1');
   await showHand(page, null);
   await page.waitForTimeout(LONG_HOLD_MS);
-  await sayPhrase(page, 'phrase 1 phrase 2');
-  assert.deepEqual(await readPastes(), sentBefore, 'Whisper keeps listening across a pause with the hand lowered');
+  await sayPhrase(page, ' phrase 2');
+  assert.deepEqual(await readPastes(), [...sentBefore, 'phrase 1', ' phrase 2'], 'Whisper types each phrase as heard and keeps listening across a pause');
   await showHand(page, 'phone');
-  await waitForPastes(page, [...sentBefore, 'phrase 1 phrase 2', '\r'], 'a second phone hand sends the words Whisper heard');
+  await waitForPastes(page, [...sentBefore, 'phrase 1', ' phrase 2', '\r'], 'a second phone hand sends the words Whisper heard');
   const speechWavHeader = `RIFF WAVE ${SPEECH_SAMPLE_RATE_HZ} Hz, over ${SPEECH_PHRASE_CAP_BYTES} bytes: false`;
   assert.deepEqual(phraseHeaders, [speechWavHeader, speechWavHeader], 'each phrase reaches the server as one small 16 kHz WAV, and silence is never sent');
   assert.ok(requestUrls.some((url) => url.includes('/speech/pcm-tap-worklet.ts')), 'the microphone tap loads as an audio worklet');
@@ -572,8 +572,8 @@ async function verifyDictation(page: Page, shotPrefix: string, requestUrls: read
 
   await verifyPackDownload(page, shotPrefix);
 
-  await dictate(page, 'run the\r\ntests');
-  assert.deepEqual(await readPastes(), [], 'holding the first phone hand does not end the dictation');
+  await dictate(page, 'run the\r\ntests', 'run the tests');
+  assert.deepEqual(await readPastes(), ['run the tests'], 'heard words go into the prompt as one line, and holding the phone hand does not send them');
   await page.screenshot({ path: `${shotPrefix}-3-dictating.png` });
   await showHand(page, null);
   await page.waitForTimeout(LONG_HOLD_MS);
@@ -593,26 +593,25 @@ async function verifyDictation(page: Page, shotPrefix: string, requestUrls: read
   await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.endByItself());
   await page.waitForFunction((count) => (window.harnessSpeech?.runs.length ?? 0) > count, runsBeforePause, { timeout: STEP_TIMEOUT_MS });
   await page.evaluate(() => window.harnessSpeech?.runs.at(-1)?.say('after a pause'));
-  await page.locator('.gesture-bar-transcript', { hasText: 'left alone after a pause' }).waitFor({ timeout: STEP_TIMEOUT_MS });
-  assert.deepEqual(await readPastes(), ['run the tests', '\r', 'follow me', '\r'], 'speech that ends by itself keeps listening with the hand lowered');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone', ' after a pause'], 'speech that ends by itself keeps typing with the hand lowered');
   await showHand(page, 'phone');
-  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r'], 'words from before and after a pause go in as one message');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone', ' after a pause', '\r'], 'words from before and after a pause go in as one message');
   await showHand(page, null);
   await page.waitForTimeout(RELEASE_MS);
 
   await dictate(page, 'one');
   await setSession(page, sessionId, 'WAITING');
   await finishIntoTrouble(page, 'is asking you something');
-  assert.deepEqual(await readPastes(), ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r'], 'nothing is typed or sent into a session that is asking');
+  assert.deepEqual(await readPastes(), ['run the tests', '\r', 'follow me', '\r', 'left alone', ' after a pause', '\r', 'one'], 'Enter is never pressed in a session that is asking');
   await page.screenshot({ path: `${shotPrefix}-4-session-asking.png` });
   await setSession(page, sessionId, 'IDLE');
-  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r', 'one', '\r'], 'the words go in once the session stops asking');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone', ' after a pause', '\r', 'one', '\r'], 'the words go in once the session stops asking');
 
   await dictate(page, 'two');
   await setSession(page, sessionId, 'IDLE', WebSocket.CLOSED);
   await finishIntoTrouble(page, 'is reconnecting');
   await setSession(page, sessionId, 'IDLE');
-  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone after a pause', '\r', 'one', '\r', 'two', '\r'], 'the words go in once the terminal link is back');
+  await waitForPastes(page, ['run the tests', '\r', 'follow me', '\r', 'left alone', ' after a pause', '\r', 'one', '\r', 'two', '\r'], 'the words go in once the terminal link is back');
 
   const sentSoFar = await readPastes() ?? [];
   await dictate(page, 'half a thought');
@@ -846,7 +845,8 @@ async function verifyThumbs(page: Page, shotPrefix: string): Promise<void> {
 
   const approved = commandPrompt('Bash: npm test -- --only camera-gestures');
   await setPrompt(page, approved);
-  await page.locator('.gesture-bar-asked', { hasText: 'npm test' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  await page.locator('.gesture-bar-hint', { hasText: 'Approve' }).waitFor({ timeout: STEP_TIMEOUT_MS });
+  assert.equal(await page.locator(BAR, { hasText: 'npm test' }).count(), 0, 'the asked command stays in the terminal, not on the card');
   await page.waitForTimeout(LONG_HOLD_MS);
   assert.deepEqual(await readAnswers(page), [], 'a thumb already up answers no prompt that appears under it');
   await showHand(page, null);

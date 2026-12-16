@@ -23,10 +23,11 @@ const TROUBLE_BY_SPEECH_ERROR: Partial<Record<SpeechRecognitionErrorCode, Dictat
 };
 
 interface OpenPromptTyping {
-  text: string;
   shouldPressEnter: boolean;
   readOpenSessionId(): string | null;
+  readBoundSessionId(): string | null;
   isStillWanted(): boolean;
+  type(ui: SessionUi): void;
   noteTrouble(trouble: PromptTrouble): void;
 }
 
@@ -73,6 +74,32 @@ function findPromptTrouble(ui: SessionUi | undefined): DictationTrouble | null {
   return !ui.term || ui.dataWs?.readyState !== WebSocket.OPEN || isInputHeldForWakeCheck ? 'terminal-reconnecting' : null;
 }
 
+function promptTroubleOf(openSessionId: string | null, boundSessionId: string | null): PromptTrouble | null {
+  if (openSessionId === null) return 'no-session-open';
+  if (boundSessionId !== null && boundSessionId !== openSessionId) return 'session-left';
+  return findPromptTrouble(sessionUIs.get(openSessionId));
+}
+
+export function hasSessionEnded(sessionId: string): boolean {
+  return findPromptTrouble(sessionUIs.get(sessionId)) === 'session-gone';
+}
+
+export function readyPromptOf(openSessionId: string | null, boundSessionId: string | null): SessionUi | null {
+  if (openSessionId === null || promptTroubleOf(openSessionId, boundSessionId)) return null;
+  return sessionUIs.get(openSessionId) ?? null;
+}
+
+export function editPrompt(ui: SessionUi, typedText: string, wantedText: string): void {
+  const typedCharacters = Array.from(typedText);
+  const wantedCharacters = Array.from(wantedText);
+  let sharedLength = 0;
+  while (sharedLength < typedCharacters.length && typedCharacters[sharedLength] === wantedCharacters[sharedLength]) sharedLength += 1;
+  const keys = '\x7f'.repeat(typedCharacters.length - sharedLength) + wantedCharacters.slice(sharedLength).join('');
+  if (!keys) return;
+  ui._resetSoftKeyboardBuffer?.();
+  ui.term?.input(keys);
+}
+
 export async function waitForQuestionToClose(sessionId: string): Promise<void> {
   const giveUpAtMs = performance.now() + QUESTION_CLOSE_LIMIT_MS;
   while (sessionUIs.get(sessionId)?.currentState === STATES.WAITING && performance.now() < giveUpAtMs) await pauseFor(PROMPT_LINK_CHECK_MS);
@@ -88,20 +115,19 @@ async function pressEnterOnceClear(sessionId: string | null, { readOpenSessionId
 }
 
 export async function typeIntoOpenPrompt(typing: OpenPromptTyping): Promise<void> {
-  const { text, shouldPressEnter, readOpenSessionId, isStillWanted, noteTrouble } = typing;
+  const { shouldPressEnter, readOpenSessionId, readBoundSessionId, isStillWanted, noteTrouble } = typing;
   const giveUpAtMs = performance.now() + OPEN_PROMPT_LIMIT_MS;
   let readySinceMs = -Infinity;
   let checkedSessionId = readOpenSessionId();
   while (isStillWanted() && performance.now() < giveUpAtMs) {
     const sessionId = readOpenSessionId();
-    const ui = sessionId === null ? undefined : sessionUIs.get(sessionId);
-    const trouble = sessionId === null ? 'no-session-open' : findPromptTrouble(ui);
+    const trouble = promptTroubleOf(sessionId, readBoundSessionId());
     if (trouble) noteTrouble(trouble);
     if (sessionId !== checkedSessionId) readySinceMs = Infinity;
     checkedSessionId = sessionId;
-    if (!trouble && performance.now() - readySinceMs >= PROMPT_SETTLE_MS) {
-      ui?._resetSoftKeyboardBuffer?.();
-      ui?.term?.paste(text);
+    const ui = sessionId === null ? undefined : sessionUIs.get(sessionId);
+    if (!trouble && ui && performance.now() - readySinceMs >= PROMPT_SETTLE_MS) {
+      typing.type(ui);
       if (shouldPressEnter) await pressEnterOnceClear(sessionId, typing);
       return;
     }

@@ -12,7 +12,6 @@ import type { GestureBarDetail, GestureBarView } from './gesture-bar-core.ts';
 function GestureBarDetailCard(props: { detail: GestureBarDetail; onDownload: () => void }): JSX.Element {
   return (
     <div class="gesture-bar-detail" role="status" data-trouble={props.detail.isTrouble ? '' : undefined}>
-      <Show when={props.detail.asked}><div class="gesture-bar-asked">{props.detail.asked}</div></Show>
       <Show when={props.detail.transcript}><div class="gesture-bar-transcript"><span>{props.detail.transcript}</span></div></Show>
       <Show when={props.detail.notice}><div class="gesture-bar-notice">{props.detail.notice}</div></Show>
       <Show when={props.detail.download}>

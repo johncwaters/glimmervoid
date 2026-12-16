@@ -15,7 +15,6 @@ interface HoldLight {
 
 export interface GestureBarDetail {
   notice: string;
-  asked: string;
   hints: readonly GestureHint[];
   transcript: string;
   isTrouble: boolean;
@@ -36,7 +35,7 @@ interface GestureBarFacts {
   sessionName: string;
   openSessionName: string;
   transcript: string;
-  answeredQuestion: string;
+  boundSessionName: string;
   wordsTrouble: PromptTrouble | null;
   isDelivering: boolean;
   cameraTrouble: CameraTrouble | null;
@@ -118,6 +117,7 @@ export const DICTATION_NOTICE_TEXT: Readonly<Record<DictationNotice, (sessionNam
   'session-starting': (sessionName) => `${sessionName} is not ready yet. Wait for it to start.`,
   'session-gone': (sessionName) => `${sessionName} has ended. Open another session.`,
   'no-session-open': () => 'No session is open. Open one.',
+  'session-left': (sessionName) => `Open ${sessionName} to send.`,
 };
 
 function hintsFrom(rows: readonly HintRow[], { gesture, isBlocked }: GestureBarFacts): readonly GestureHint[] {
@@ -133,30 +133,32 @@ function lightFrom({ gesture, isBlocked }: GestureBarFacts): HoldLight | null {
   return gesture.heldPose === null || !outcome ? null : { pose: gesture.heldPose, fillMs: outcome.holdMs };
 }
 
-function askedOf({ gesture: { phase, waitingPrompt }, isBlocked, isDelivering }: GestureBarFacts): string | null {
-  if (phase !== 'engaged' || isBlocked || isDelivering || waitingPrompt === null || waitingPrompt === 'by-hand') return null;
-  return waitingPrompt.kind === 'permission' ? waitingPrompt.summary : null;
+function isAskingToRun({ gesture: { phase, waitingPrompt }, isBlocked, isDelivering }: GestureBarFacts): boolean {
+  if (phase !== 'engaged' || isBlocked || isDelivering || waitingPrompt === null || waitingPrompt === 'by-hand') return false;
+  return waitingPrompt.kind === 'permission';
 }
 
 function engagedHintsOf(facts: GestureBarFacts): readonly GestureHint[] {
   const heldMoveRows = MOVE_HINTS.filter(([pose]) => pose !== null && pose === facts.gesture.heldPose);
-  const firstRows = askedOf(facts) === null ? [] : ANSWER_HINTS;
+  const firstRows = isAskingToRun(facts) ? ANSWER_HINTS : [];
   return hintsFrom([...firstRows, ...heldMoveRows], facts);
 }
 
+function wordsTroubleText(trouble: PromptTrouble, { openSessionName, boundSessionName }: GestureBarFacts): string {
+  return DICTATION_NOTICE_TEXT[trouble](trouble === 'session-left' ? boundSessionName : openSessionName);
+}
+
 function engagedNoticeOf(facts: GestureBarFacts): string {
-  const { isBlocked, isDelivering, sessionName, openSessionName, wordsTrouble, dictationNotice } = facts;
-  if (isDelivering) return `Typing into ${openSessionName}`;
+  const { isBlocked, sessionName, wordsTrouble, dictationNotice } = facts;
   if (dictationNotice) return DICTATION_NOTICE_TEXT[dictationNotice](sessionName);
-  if (askedOf(facts) !== null) return `${openSessionName} asks to run`;
-  if (wordsTrouble) return DICTATION_NOTICE_TEXT[wordsTrouble](openSessionName);
+  if (wordsTrouble) return wordsTroubleText(wordsTrouble, facts);
   return isBlocked ? 'Close the dialog to use gestures.' : '';
 }
 
-function restingNoticeOf({ isDelivering, wordsTrouble, sessionName, openSessionName, dictationNotice }: GestureBarFacts): string {
-  if (isDelivering) return `Typing into ${openSessionName}`;
+function restingNoticeOf(facts: GestureBarFacts): string {
+  const { wordsTrouble, sessionName, dictationNotice } = facts;
   if (dictationNotice) return DICTATION_NOTICE_TEXT[dictationNotice](sessionName);
-  return wordsTrouble ? DICTATION_NOTICE_TEXT[wordsTrouble](openSessionName) : '';
+  return wordsTrouble ? wordsTroubleText(wordsTrouble, facts) : '';
 }
 
 const DOWNLOAD_BY_NOTICE: Partial<Record<DictationNotice, 'offered' | 'running'>> = {
@@ -189,26 +191,26 @@ function statusOf({ gesture, isBlocked }: GestureBarFacts, phase: keyof typeof S
 }
 
 function detailOf(facts: GestureBarFacts): GestureBarDetail {
-  const { gesture, isBlocked, sessionName, openSessionName, transcript, wordsTrouble, cameraTrouble, dictationNotice } = facts;
+  const { gesture, isBlocked, transcript, wordsTrouble, cameraTrouble, dictationNotice } = facts;
   const isTrouble = wordsTrouble !== null || isNoticeTrouble(dictationNotice);
   const download = dictationNotice === null || facts.isDelivering ? null : DOWNLOAD_BY_NOTICE[dictationNotice] ?? null;
-  const quiet: GestureBarDetail = { notice: '', asked: '', hints: [], transcript: '', isTrouble: false, download: null };
+  const quiet: GestureBarDetail = { notice: '', hints: [], transcript, isTrouble: false, download: null };
   switch (gesture.phase) {
     case 'failed':
-      return cameraTrouble ? { ...quiet, notice: CAMERA_TROUBLE_TEXT[cameraTrouble], transcript, isTrouble: true } : { ...quiet, transcript };
+      return cameraTrouble ? { ...quiet, notice: CAMERA_TROUBLE_TEXT[cameraTrouble], isTrouble: true } : quiet;
     case 'dictating':
-      return { ...quiet, notice: openSessionName, asked: facts.answeredQuestion, hints: hintsFrom(DICTATION_HINTS, facts), transcript };
+      return { ...quiet, hints: hintsFrom(DICTATION_HINTS, facts) };
     case 'grabbing':
-      return { ...quiet, notice: sessionName, hints: hintsFrom(GRABBING_HINTS, facts) };
+      return { ...quiet, transcript: '', hints: hintsFrom(GRABBING_HINTS, facts) };
     case 'engaged':
-      return { notice: engagedNoticeOf(facts), asked: askedOf(facts) ?? '', hints: engagedHintsOf(facts), transcript, isTrouble: isTrouble && !isBlocked, download };
+      return { notice: engagedNoticeOf(facts), hints: engagedHintsOf(facts), transcript, isTrouble: isTrouble && !isBlocked, download };
     default:
-      return { ...quiet, notice: restingNoticeOf(facts), transcript, isTrouble, download };
+      return { ...quiet, notice: restingNoticeOf(facts), isTrouble, download };
   }
 }
 
-function isDetailEmpty({ notice, asked, hints, transcript, download }: GestureBarDetail): boolean {
-  return !notice && !asked && hints.length === 0 && !transcript && download === null;
+function isDetailEmpty({ notice, hints, transcript, download }: GestureBarDetail): boolean {
+  return !notice && hints.length === 0 && !transcript && download === null;
 }
 
 export function gestureBarViewOf(facts: GestureBarFacts, isWheelOpen: boolean): GestureBarView | null {
