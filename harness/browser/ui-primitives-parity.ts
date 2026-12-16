@@ -29,8 +29,6 @@ const MODULE_URLS = {
   disclosureSolid: '/ui/Disclosure.tsx',
   tag: '/ui/tag.ts',
   tagSolid: '/ui/Tag.tsx',
-  keycap: '/ui/keycap.ts',
-  keycapSolid: '/ui/Keycap.tsx',
   meterSolid: '/ui/Meter.tsx',
   emptyState: '/ui/empty-state.ts',
   emptyStateSolid: '/ui/EmptyState.tsx',
@@ -72,10 +70,6 @@ interface LoadedParityModules {
   Disclosure: SolidComponentFn;
   tag: (options: Record<string, unknown>) => HTMLSpanElement;
   Tag: SolidComponentFn;
-  keycap: (text: string, options?: Record<string, unknown>) => HTMLElement;
-  keyChord: (keys: readonly string[]) => HTMLElement;
-  Keycap: SolidComponentFn;
-  KeyChord: SolidComponentFn;
   Meter: SolidComponentFn;
   emptyState: (options: Record<string, unknown>) => HTMLElement;
   EmptyState: SolidComponentFn;
@@ -131,8 +125,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       disclosureSolidMod,
       tagMod,
       tagSolidMod,
-      keycapMod,
-      keycapSolidMod,
       meterSolidMod,
       emptyStateMod,
       emptyStateSolidMod,
@@ -159,8 +151,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.disclosureSolid),
       import(urls.tag),
       import(urls.tagSolid),
-      import(urls.keycap),
-      import(urls.keycapSolid),
       import(urls.meterSolid),
       import(urls.emptyState),
       import(urls.emptyStateSolid),
@@ -198,10 +188,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       Disclosure: disclosureSolidMod.Disclosure,
       tag: tagMod.tag,
       Tag: tagSolidMod.Tag,
-      keycap: keycapMod.keycap,
-      keyChord: keycapMod.keyChord,
-      Keycap: keycapSolidMod.Keycap,
-      KeyChord: keycapSolidMod.KeyChord,
       Meter: meterSolidMod.Meter,
       emptyState: emptyStateMod.emptyState,
       EmptyState: emptyStateSolidMod.EmptyState,
@@ -455,21 +441,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         name: 'tag/pill-warning',
         buildImperative: () => modules.tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
         renderSolid: () => modules.Tag({ text: 'Stale', tone: 'warning', shape: 'pill' }),
-      },
-      {
-        name: 'keycap/neutral',
-        buildImperative: () => modules.keycap('Esc'),
-        renderSolid: () => modules.Keycap({ text: 'Esc' }),
-      },
-      {
-        name: 'keycap/accent',
-        buildImperative: () => modules.keycap('K', { tone: 'accent' }),
-        renderSolid: () => modules.Keycap({ text: 'K', tone: 'accent' }),
-      },
-      {
-        name: 'keycap/chord',
-        buildImperative: () => modules.keyChord(['Cmd', 'Shift', 'K']),
-        renderSolid: () => modules.KeyChord({ keys: ['Cmd', 'Shift', 'K'] }),
       },
       {
         name: 'empty-state/text-only',

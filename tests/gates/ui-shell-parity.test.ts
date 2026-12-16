@@ -15,6 +15,7 @@ const SOLID_ONLY_CORES = new Set([
   'combobox',
   'dialog',
   'disclosure',
+  'keycap',
   'listbox',
   'meter',
   'notice',

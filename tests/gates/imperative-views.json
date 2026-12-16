@@ -5,7 +5,6 @@
   "public/ui/copy-button.ts",
   "public/ui/empty-state.ts",
   "public/ui/field.ts",
-  "public/ui/keycap.ts",
   "public/ui/popup-menu.ts",
   "public/ui/pressable.ts",
   "public/ui/section-heading.ts",
