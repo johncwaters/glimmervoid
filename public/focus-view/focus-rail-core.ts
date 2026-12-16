@@ -8,6 +8,7 @@ export interface RosterGroupHeaderModel {
   sessionCount: number;
   isFolded: boolean;
   hasWaitingSession: boolean;
+  isBoardOpen: boolean;
 }
 
 export const UNSPLIT_SLOT_ITEM = 'unsplit-slot';
@@ -26,7 +27,7 @@ type RowDrop =
   | { kind: 'none' };
 
 const GROUP_HEADER_SELECTOR = '.session-group-header';
-const GROUP_ACTION_SELECTOR = '[data-action="add-group-session"]';
+const GROUP_ACTION_SELECTOR = ':is([data-action="add-group-session"], [data-action="toggle-group-board"])';
 
 interface ClosestTarget {
   closest: (selector: string) => { dataset?: { key?: string } } | null;
@@ -42,8 +43,8 @@ export function foldPressedGroupKey(target: unknown): string | null {
   return header?.dataset?.key || null;
 }
 
-export function rosterGroupHeaderModel(group: RosterGroup<unknown>, { isFolded = false, hasWaitingSession = false }: Partial<Pick<RosterGroupHeaderModel, 'isFolded' | 'hasWaitingSession'>> = {}): RosterGroupHeaderModel {
-  return { key: group.key, label: group.label, projectPath: group.projectPath, sessionCount: group.rows.length, isFolded, hasWaitingSession };
+export function rosterGroupHeaderModel(group: RosterGroup<unknown>, { isFolded = false, hasWaitingSession = false, isBoardOpen = false }: Partial<Pick<RosterGroupHeaderModel, 'isFolded' | 'hasWaitingSession' | 'isBoardOpen'>> = {}): RosterGroupHeaderModel {
+  return { key: group.key, label: group.label, projectPath: group.projectPath, sessionCount: group.rows.length, isFolded, hasWaitingSession, isBoardOpen };
 }
 
 export function groupHeaderAttributes(group: RosterGroupHeaderModel) {
@@ -57,6 +58,7 @@ export function groupHeaderAttributes(group: RosterGroupHeaderModel) {
     count: String(group.sessionCount),
     isCountHidden: group.sessionCount === 0,
     isAddHidden: group.projectPath === null,
+    isBoardToggleHidden: group.projectPath === null,
   };
 }
 

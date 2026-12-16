@@ -2718,6 +2718,7 @@ export async function verifyBoardPane(page: Page, sessionId: string, projectDire
   await verifyPresentWiredCards(open);
   await verifyViewerSurvivesBoardPaneDetach(open, sessionId, projectDirectory);
   await verifyBoardSplitFollowsPicks(page, panel, sessionId, boardTitle);
+  await verifyHeaderBoardToggle(page, panel, sessionId, projectDirectory);
   await verifyBoardFromMore(page, panel, sessionId);
 }
 
@@ -2896,6 +2897,29 @@ async function waitForSplitBoardTitle(page: Page, sessionId: string, boardTitle:
   await pollFor(`the split beside the session shows ${boardTitle ?? 'no board'}`, BOARD_TIMEOUT_MS, async () => (await splitBoardTitleOf(page, sessionId) === boardTitle ? true : null));
 }
 
+async function verifyHeaderBoardToggle(page: Page, panel: Locator, sessionId: string, projectDirectory: string): Promise<void> {
+  const sharedBoardTitle = `Header plan ${sessionId.slice(0, 8)}`;
+  await createGlobalBoard(page, sharedBoardTitle);
+  const header = page.locator(`.focus-rail .session-group-header[data-path="${projectDirectory}"]`);
+  const toggle = header.getByRole('button', { name: 'Board', exact: true });
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'the header Board toggle is unpressed while the shared board is not open');
+  const headerBoxBefore = await header.boundingBox();
+  await toggle.click();
+  await waitForSplitBoardTitle(page, sessionId, sharedBoardTitle);
+  await waitForBoardBesideSession(panel, sharedBoardTitle);
+  assert.equal(await page.locator('#focus-pane-terminal').isVisible(), true, 'the header Board toggle opens the shared board beside the focused session');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true', 'the header Board toggle is pressed while the shared board is open');
+  assert.deepEqual(await header.boundingBox(), headerBoxBefore, 'pressing the header Board toggle does not move its header');
+  await toggle.click();
+  await page.locator('#focus-pane-board').waitFor({ state: 'hidden' });
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'pressing the header Board toggle again closes the board');
+  await toggle.click();
+  await waitForSplitBoardTitle(page, sessionId, sharedBoardTitle);
+  await page.locator('.pane-group[data-pane="board"] [data-action="hide-session-board"]').click();
+  await page.locator('#focus-pane-board').waitFor({ state: 'hidden' });
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false', 'Hide board unpresses the header Board toggle');
+}
+
 async function verifyBoardFromMore(page: Page, panel: Locator, sessionId: string): Promise<void> {
   const sharedBoardTitle = `Shared plan ${sessionId.slice(0, 8)}`;
   const boardId = await createGlobalBoard(page, sharedBoardTitle);
@@ -2969,7 +2993,7 @@ async function goToFarCardAtZoom(page: Page, sessionId: string, boardId: string,
   assert.ok(cameraBefore && zoom.isZoomReady(cameraBefore.scale), `the board is at the zoom the case needs: ${JSON.stringify(cameraBefore)}`);
   const farCard = { x: cameraBefore.x + cameraBefore.width * 3, y: cameraBefore.y + cameraBefore.height * 3, width: cameraBefore.width / 4, height: cameraBefore.height * zoom.cardHeightShare };
   await page.evaluate(async ({ authorId, changedBoardId, rect }) => {
-    const tileStoreUrl = '/whiteboard/board-tile-store.ts';
+    const tileStoreUrl = '/whiteboard/board-agent-change-store.ts';
     const { applyAgentChange } = await import(tileStoreUrl);
     applyAgentChange({ type: 'whiteboard-agent-change', boardId: changedBoardId, version: 1, at: Date.now(), change: { author: { id: authorId, name: 'Claude' }, boxes: [{ id: 'far-card', title: 'Far card', rect }] } });
   }, { authorId: sessionId, changedBoardId: boardId, rect: farCard });
@@ -2984,7 +3008,7 @@ async function goToFarCardAtZoom(page: Page, sessionId: string, boardId: string,
 
 async function verifyShowBoardChangeKey(page: Page, sessionId: string, boardId: string, boardTitle: string): Promise<void> {
   const unshownBoardIdOf = () => page.evaluate(async (authorId) => {
-    const tileStoreUrl = '/whiteboard/board-tile-store.ts';
+    const tileStoreUrl = '/whiteboard/board-agent-change-store.ts';
     const { unshownAgentChangeOf } = await import(tileStoreUrl);
     return unshownAgentChangeOf(authorId)?.boardId ?? null;
   }, sessionId);
@@ -3005,7 +3029,7 @@ async function verifyShowBoardChangeKey(page: Page, sessionId: string, boardId: 
 
 async function applyHarnessAgentChange(page: Page, sessionId: string, boardId: string): Promise<void> {
   await page.evaluate(async ({ authorId, changedBoardId }) => {
-    const tileStoreUrl = '/whiteboard/board-tile-store.ts';
+    const tileStoreUrl = '/whiteboard/board-agent-change-store.ts';
     const { applyAgentChange } = await import(tileStoreUrl);
     applyAgentChange({ type: 'whiteboard-agent-change', boardId: changedBoardId, version: 1, at: Date.now(), change: { author: { id: authorId, name: 'Claude' }, boxes: [{ id: 'changed-card', title: 'Changed card', rect: { x: 0, y: 0, width: 200, height: 100 } }] } });
   }, { authorId: sessionId, changedBoardId: boardId });

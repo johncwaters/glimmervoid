@@ -22,7 +22,7 @@ import { canDropRow, countAttentionByKind, dropAnchorId, orderAttentionLine, ord
 import type { SplitBoardBySession } from './roster-groups-core.ts';
 import { closeSplit, liveShellSplits, liveSplits, openBoardSplit, openSplit, pickNeighborOfRemoved, savedBoardPairsOf, savedShellPairsOf, splitsOfBoards, splitsOfSavedBoardPairs, splitsOfSavedShellPairs, splitsWithoutSession, rosterGroupsOf, sessionRosterOf, visibleOrder } from './roster-groups-core.ts';
 import { raceGroupOf, subscribeRaces } from '../arena/race-store.ts';
-import type { FocusRailGroup } from './focus-rail-core.ts';
+import type { FocusRailGroup, RosterGroupHeaderModel } from './focus-rail-core.ts';
 import { arrowStep, decideRowDrop, dropSideOf, foldPressedGroupKey, foldedKeysAfterToggle, memberPaneNamed, railItemsOf, rosterGroupHeaderModel } from './focus-rail-core.ts';
 import { flush } from 'solid-js';
 import { mountFocusRail } from './FocusRail.tsx';
@@ -259,6 +259,7 @@ export function mountFocusView({ railHost, center, resizer, railParts, showFocus
     railRef: (rail) => { railEl = rail; },
     events: {
       onAdd: quickAddSession,
+      onToggleBoard: (group) => void toggleGlobalBoard(group),
       onToggleCollapsed: toggleRailCollapsed,
       onMouseDown: (event) => { pressedPane = memberPaneOf(event.target); },
       onPointerOver: (event) => tetherRowOf(event.target, event.relatedTarget, true),
@@ -544,9 +545,13 @@ function openOperatorSplit(sessionId: string, boardId: string) {
 const GLOBAL_BOARD_TITLE = 'Board';
 
 export async function openGlobalBoardInFocus() {
+  await openGlobalBoard(centerBoard);
+}
+
+async function openGlobalBoard(arrive: (boardId: string) => void) {
   const boardId = boardIdOfGlobal();
   if (boardId !== null) {
-    inFocus(() => centerBoard(boardId));
+    inFocus(() => arrive(boardId));
     return;
   }
   if (!active) showFocus();
@@ -555,7 +560,42 @@ export async function openGlobalBoardInFocus() {
     reportHeaderError({ source: 'Board', message: created.error });
     return;
   }
-  centerBoard(created.boardId);
+  arrive(created.boardId);
+}
+
+function openBoardIdNow(): string | null {
+  if (!active) return null;
+  return centeredBoardId ?? splitBoardIdOf(getFocusedSessionId());
+}
+
+async function toggleGlobalBoard({ projectPath }: RosterGroupHeaderModel) {
+  const boardId = boardIdOfGlobal();
+  if (boardId !== null && boardId === openBoardIdNow()) {
+    closeOpenBoard();
+    return;
+  }
+  await openGlobalBoard((openedBoardId) => openBoardBesideProjectSession(openedBoardId, projectPath));
+}
+
+function openBoardBesideProjectSession(boardId: string, projectPath: string | null) {
+  if (!active) return;
+  const focusedId = getFocusedSessionId();
+  if (!focusedId || sessionUIs.get(focusedId)?.path !== projectPath) {
+    centerBoard(boardId);
+    return;
+  }
+  openOperatorSplit(focusedId, boardId);
+  refreshFocusRoster();
+}
+
+function closeOpenBoard() {
+  if (centeredBoardId === null) {
+    minimizeFocusedBoard();
+    return;
+  }
+  centeredBoardId = null;
+  refreshFocusRoster();
+  restoreFocusedSession();
 }
 
 function closeOperatorSplit(sessionId: string) {
@@ -902,8 +942,10 @@ export function refreshFocusRoster(dirtySessionIds?: ReadonlySet<string>) {
     return { variant: 'session', key: `session:${id}`, source, isFocused: id === focusedSessionId, rail: { isViewed: id === focusedSessionId }, split: railSplitOf(id, roster.shellSplits) };
   });
 
+  const globalBoardId = boardIdOfGlobal();
+  const isGlobalBoardOpen = globalBoardId !== null && globalBoardId === openBoardIdNow();
   placedRailGroups = roster.sessionGroups.groups.map((group) => ({
-    header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0 }),
+    header: rosterGroupHeaderModel(group, { isFolded: foldedProjectKeys.has(group.key), hasWaitingSession: countAttentionByKind(group.rows).waitingCount > 0, isBoardOpen: isGlobalBoardOpen }),
     sessionNodes: paintRows(group.rows),
   }));
   for (const id of rowSourceById.keys()) {
