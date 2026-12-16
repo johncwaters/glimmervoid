@@ -148,11 +148,20 @@ async function boardOf(sessionId: string, boardId: string) {
 
 const plannerBoardIds: string[] = [];
 
+async function removeGlobalBoards(): Promise<void> {
+  const { whiteboards } = running().backend;
+  for (let globalBoardId = whiteboards.snapshotMessage().globalBoardId; globalBoardId !== null; globalBoardId = whiteboards.snapshotMessage().globalBoardId) {
+    const removed = await whiteboards.handleOperator.remove(globalBoardId);
+    assert.ok(removed.ok, `the operator removed the global board ${globalBoardId}`);
+  }
+}
+
 async function newBoard(title: string): Promise<string> {
   for (const earlierBoardId of plannerBoardIds.splice(0)) {
     await whiteboard(PLANNER_ID, { sub: 'disconnect', board: earlierBoardId });
     await whiteboard(PLANNER_ID, { sub: 'delete', board: earlierBoardId });
   }
+  await removeGlobalBoards();
   const created = await whiteboard(PLANNER_ID, { sub: 'new', title });
   assert.equal(created.status, 200);
   const board = created.body.board as { id: string };
@@ -505,8 +514,16 @@ test('an agent reads a board too large to return whole as an outline with the op
   assert.equal(twoCriteria.status, 400);
 });
 
-test('a session deletes a board of its project and is refused a board of another project', async () => {
-  const boardId = await newBoard('agent made');
+test('any session deletes a board of no project once no other session is on it, and a linked board filed under a project is refused to a session of another project and deleted by its own', async () => {
+  const unfiledBoardId = await newBoard('agent made');
+  assert.equal((await whiteboard(BUILDER_ID, { sub: 'delete', board: unfiledBoardId })).status, 409);
+  await whiteboard(PLANNER_ID, { sub: 'disconnect', board: unfiledBoardId });
+  assert.equal((await whiteboard(BUILDER_ID, { sub: 'delete', board: unfiledBoardId })).status, 200);
+  assert.equal((await whiteboard(PLANNER_ID, { sub: 'get', board: unfiledBoardId })).body.error, 'that board was deleted');
+
+  const boardId = await newBoard('agent linked');
+  assert.equal((await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'board', link: 'boards/filed-delete' }] })).status, 200);
+  assert.equal(Board.parse((await whiteboard(PLANNER_ID, { sub: 'get', board: boardId })).body.board).project, path.join(fixture.tmpDir, PLANNER_ID));
   const refused = await whiteboard(BUILDER_ID, { sub: 'delete', board: boardId });
   assert.equal(refused.status, 403);
   assert.equal((await whiteboard(BUILDER_ID, { sub: 'get', board: boardId })).status, 200);
@@ -1108,18 +1125,17 @@ test('refs are checked in the code session worktree: a missing file, a line past
   assert.deepEqual(review, { codeSessionId: PLANNER_ID, anchorWarnings: expectedWarnings, stepWarnings: [], uncoveredPaths: [], flaggedStepIds: [], notChecked: null, linkStates: [] });
 });
 
-test('a board with no code session takes the first session of its project that connects, a session of another project leaves it, and the other sessions hear of it', async () => {
+test('a board of no project with no code session takes the first session of any project that connects, keeps it while that session lives, and the other sessions hear of it', async () => {
   const boardId = await newBoard('unclaimed');
   assert.equal((await whiteboard(PLANNER_ID, { sub: 'put', board: boardId, ops: [{ op: 'board', codeSessionId: null }] })).status, 200);
 
   assert.equal((await whiteboard(BUILDER_ID, { sub: 'connect', board: boardId })).status, 200);
-  assert.equal(((await boardOf(BUILDER_ID, boardId)).board as { codeSessionId?: string | null }).codeSessionId, null);
+  assert.equal(((await boardOf(BUILDER_ID, boardId)).board as { codeSessionId?: string | null }).codeSessionId, BUILDER_ID);
 
   assert.equal((await whiteboard(PLANNER_ID, { sub: 'connect', board: boardId })).status, 200);
   const plannerRead = await boardOf(PLANNER_ID, boardId);
-  assert.equal((plannerRead.board as { codeSessionId?: string | null }).codeSessionId, PLANNER_ID);
-  const builderRead = await boardOf(BUILDER_ID, boardId);
-  assert.deepEqual(builderRead.changes.map((change) => change.summary), [`Glimmervoid set the code session to ${PLANNER_ID}`]);
+  assert.equal((plannerRead.board as { codeSessionId?: string | null }).codeSessionId, BUILDER_ID);
+  assert.deepEqual(plannerRead.changes.map((change) => change.summary), [`Glimmervoid set the code session to ${BUILDER_ID}`]);
 });
 
 test('a box placed near another keeps its place when that box is removed, and a box with no place is refused', async () => {
@@ -1288,11 +1304,16 @@ test('a box placed near another stays where it was drawn when that box moves, an
 });
 
 test('the operator connects and disconnects a session from the dashboard, and a removed session leaves every board and keeps the boards only it was on', async () => {
-  const boardId = await newBoard('operator links');
+  await removeGlobalBoards();
   const leaverCreated = await whiteboard(LEAVER_ID, { sub: 'new', title: 'leaver only' });
   assert.equal(leaverCreated.status, 200);
   const leaverOnlyBoardId = (leaverCreated.body.board as { id: string }).id;
+  const leaverLinked = await whiteboard(LEAVER_ID, { sub: 'put', board: leaverOnlyBoardId, ops: [{ op: 'board', link: 'boards/leaver-only' }] });
+  assert.equal(leaverLinked.status, 200, JSON.stringify(leaverLinked.body));
+  const leaverOnlyVersion = (leaverLinked.body as { version: number }).version;
   await whiteboard(LEAVER_ID, { sub: 'disconnect', board: leaverOnlyBoardId });
+  const boardId = await newBoard('operator links');
+  assert.notEqual(boardId, leaverOnlyBoardId);
   const client = await dashboardClient(boundPort(running().server));
   const control = await openRecordingSocket<{ type: string; requestId?: string; ok?: boolean; error?: string; summary?: { connectedSessionIds: string[] }; boards?: { id: string; connectedSessionIds: string[] }[] }>(client);
   try {
@@ -1354,7 +1375,7 @@ test('the operator connects and disconnects a session from the dashboard, and a 
       && frame.boards.some((board) => board.id === leaverOnlyBoardId && board.connectedSessionIds.length === 0), 'the snapshot without the removed session, still holding the board only it was on');
     const listed = await whiteboard(PLANNER_ID, { sub: 'list', all: true });
     assert.deepEqual((listed.body.boards as { id: string; connectedSessionIds: string[] }[]).filter((board) => board.id === leaverOnlyBoardId).map((board) => board.connectedSessionIds), [[]]);
-    assert.equal((await boardOf(PLANNER_ID, leaverOnlyBoardId)).board.version, 0);
+    assert.equal((await boardOf(PLANNER_ID, leaverOnlyBoardId)).board.version, leaverOnlyVersion);
   } finally {
     await closeSocket(control.ws);
   }
@@ -1617,21 +1638,22 @@ test('boards and their connections survive a restart', async () => {
   assert.deepEqual(durable.connectedSessionIds.sort(), [BUILDER_ID, PLANNER_ID].sort());
 });
 
-test('a board an agent creates carries its project, and an unfiled board is filed under the first session that acts on it', async () => {
-  const boardId = await newBoard('filed plan');
-  assert.equal(Board.parse((await whiteboard(PLANNER_ID, { sub: 'get', board: boardId })).body.board).project, path.join(fixture.tmpDir, PLANNER_ID));
-
+test('a board an agent or the operator creates carries no project and stays unfiled, while a linked board is filed under the first session that acts on it, even across a restart', async () => {
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'unfiled-'));
   const operatorConnectedProject = path.join(boardsRoot, 'operator-connected');
   const wiring = openWhiteboardWiring({ boardsRoot, projectOf: (sessionId) => (sessionId === 'operator-connected' ? operatorConnectedProject : null) });
+  const creator = { id: 'unfiled-creator', name: 'creator', project: path.join(boardsRoot, 'creator') };
+  const agentBoardId = ((await wiring.handleAgent(creator, { sub: 'new', title: 'filed plan' })).body as { board: { id: string } }).board.id;
+  assert.equal(Board.parse(((await wiring.handleAgent(creator, { sub: 'get', board: agentBoardId })).body as { board: unknown }).board).project, null);
   const operatorConnectedBoardId = ((await wiring.handleOperator.create('connected from the dashboard')) as { summary: { id: string } }).summary.id;
+  assert.equal(operatorConnectedBoardId, agentBoardId, 'the operator opens the board agents share');
   await wiring.handleOperator.connect(operatorConnectedBoardId, 'operator-connected');
-  assert.equal((await wiring.handleOperator.get(operatorConnectedBoardId)).board?.project, operatorConnectedProject);
+  assert.equal((await wiring.handleOperator.get(operatorConnectedBoardId)).board?.project, null);
 
-  const unfiledBoardId = ((await wiring.handleOperator.create('unfiled')) as { summary: { id: string } }).summary.id;
+  assert.equal((await wiring.handleOperator.put(agentBoardId, z.array(Op).parse([{ op: 'board', link: 'boards/filed' }]))).ok, true);
   const firstProject = path.join(boardsRoot, 'first');
   const projectOfBoard = async (project: string) => {
-    const read = await wiring.handleAgent({ id: `reader-${path.basename(project)}`, name: 'reader', project }, { sub: 'get', board: unfiledBoardId });
+    const read = await wiring.handleAgent({ id: `reader-${path.basename(project)}`, name: 'reader', project }, { sub: 'get', board: agentBoardId });
     return Board.parse((read.body as { board: unknown }).board).project;
   };
   assert.equal(await projectOfBoard(firstProject), firstProject);
@@ -1639,10 +1661,17 @@ test('a board an agent creates carries its project, and an unfiled board is file
 
   const restartRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'unfiled-restart-'));
   const beforeFiling = openWhiteboardWiring({ boardsRoot: restartRoot });
-  const knownSessionBoardId = ((await beforeFiling.handleOperator.create('made before filing')) as { summary: { id: string } }).summary.id;
-  const goneSessionBoardId = ((await beforeFiling.handleOperator.create('session gone')) as { summary: { id: string } }).summary.id;
-  await beforeFiling.handleOperator.connect(knownSessionBoardId, 'restored-session');
-  await beforeFiling.handleOperator.connect(goneSessionBoardId, 'gone-session');
+  const linkedBoardOf = async (title: string, link: string, sessionId: string) => {
+    const boardId = ((await beforeFiling.handleOperator.create(title)) as { summary: { id: string } }).summary.id;
+    assert.equal((await beforeFiling.handleOperator.put(boardId, z.array(Op).parse([{ op: 'board', link }]))).ok, true);
+    await beforeFiling.handleOperator.connect(boardId, sessionId);
+    return boardId;
+  };
+  const knownSessionBoardId = await linkedBoardOf('made before filing', 'boards/known', 'restored-session');
+  const goneSessionBoardId = await linkedBoardOf('session gone', 'boards/gone', 'gone-session');
+  const unlinkedBoardId = ((await beforeFiling.handleOperator.create('never linked')) as { summary: { id: string } }).summary.id;
+  await beforeFiling.handleOperator.connect(unlinkedBoardId, 'restored-session');
+  assert.equal(new Set([knownSessionBoardId, goneSessionBoardId, unlinkedBoardId]).size, 3);
   assert.equal((await beforeFiling.handleOperator.get(knownSessionBoardId)).board?.project, null);
   const restoredProject = path.join(restartRoot, 'restored');
   const afterRestart = await restartWhiteboardWiring(beforeFiling, { boardsRoot: restartRoot, projectOf: (sessionId) => (sessionId === 'restored-session' ? restoredProject : null) });
@@ -1656,9 +1685,10 @@ test('a board an agent creates carries its project, and an unfiled board is file
   };
   assert.equal(await projectAfterAnotherRestart(knownSessionBoardId), restoredProject);
   assert.equal(await projectAfterAnotherRestart(goneSessionBoardId), null);
+  assert.equal(await projectAfterAnotherRestart(unlinkedBoardId), null);
 });
 
-test('an agent lists its own project boards in use, all lists every board, a title resolves only in its project, and a board idle 30 days unconnected is archived until a connect or an edit', async () => {
+test('every agent lists and resolves by title a board of no project, a linked board filed under a project is listed and resolved by title only in it while all lists every board, and a board idle 30 days unconnected is archived until a connect or an edit', async () => {
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-scope-'));
   let clockMs = Date.UTC(2026, 0, 1);
   const wiring = openWhiteboardWiring({ boardsRoot, now: () => clockMs });
@@ -1668,6 +1698,12 @@ test('an agent lists its own project boards in use, all lists every board, a tit
   const listedIds = async (caller: typeof planner, all: boolean) => ((await wiring.handleAgent(caller, all ? { sub: 'list', all: true } : { sub: 'list' })).body as { boards: { id: string }[] }).boards.map((board) => board.id);
 
   assert.deepEqual(await listedIds(planner, false), [boardId]);
+  assert.deepEqual(await listedIds(stranger, false), [boardId]);
+  assert.equal((await wiring.handleAgent(stranger, { sub: 'get', board: 'App plan', peek: true })).status, 200);
+
+  assert.equal((await wiring.handleAgent(planner, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'board', link: 'design/app' }]) })).status, 200);
+  assert.equal((await wiring.handleAgent(planner, { sub: 'get', board: boardId, peek: true })).status, 200);
+  assert.deepEqual(await listedIds(planner, false), [boardId]);
   assert.deepEqual(await listedIds(stranger, false), []);
   assert.deepEqual(await listedIds(stranger, true), [boardId]);
   assert.equal((await wiring.handleAgent(stranger, { sub: 'get', board: 'App plan', peek: true })).status, 404);
@@ -1675,7 +1711,7 @@ test('an agent lists its own project boards in use, all lists every board, a tit
   const unfiledBoardId = ((await wiring.handleOperator.create('Dashboard sketch')) as { summary: { id: string } }).summary.id;
   assert.deepEqual(await listedIds(stranger, false), [unfiledBoardId]);
   assert.equal((await wiring.handleAgent(stranger, { sub: 'get', board: 'Dashboard sketch', peek: true })).status, 200);
-  assert.deepEqual(await listedIds(planner, false), [boardId]);
+  assert.deepEqual(await listedIds(planner, false), [boardId, unfiledBoardId]);
 
   const archivedAfterIdleDays = async (idleDays: number) => {
     await wiring.handleAgent(planner, { sub: 'disconnect', board: boardId });
@@ -1694,7 +1730,7 @@ test('an agent lists its own project boards in use, all lists every board, a tit
   assert.deepEqual(await listedIds(planner, false), [boardId]);
 });
 
-test('once its code session is gone a board checks refs against its project, the next session of its project to connect takes over the refs and keeps them while live, and no agent deletes an unfiled board', async () => {
+test('once its code session is gone a linked board checks refs against the project it is filed under, the next session of that project to connect takes over the refs and keeps them while live, and an agent deletes a board only once no other session is on it', async () => {
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-refs-'));
   const project = path.join(boardsRoot, 'app');
   fs.mkdirSync(path.join(project, 'src'), { recursive: true });
@@ -1703,7 +1739,9 @@ test('once its code session is gone a board checks refs against its project, the
   const creator = { id: 'refs-creator', name: 'creator', project };
   const successor = { id: 'refs-successor', name: 'successor', project };
   const boardId = ((await wiring.handleAgent(creator, { sub: 'new', title: 'Refs plan' })).body as { board: { id: string } }).board.id;
+  await wiring.handleAgent(creator, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'board', link: 'design/refs' }]) });
   await wiring.handleAgent(creator, { sub: 'put', board: boardId, ops: z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'parse', title: 'Parse', place: { at: { x: 40, y: 40 } }, refs: ['src/real.ts', 'src/missing.ts'] } }]) });
+  assert.equal((await wiring.handleOperator.get(boardId)).board?.project, project);
 
   const review = (await wiring.handleOperator.review(boardId)).review;
   assert.equal(review?.notChecked, null);
@@ -1726,14 +1764,20 @@ test('once its code session is gone a board checks refs against its project, the
   assert.equal((await wiring.handleOperator.get(boardId)).board?.codeSessionId, successor.id);
 
   const unfiledBoardId = ((await wiring.handleOperator.create('Operator sketch')) as { summary: { id: string } }).summary.id;
-  assert.equal((await wiring.handleAgent(successor, { sub: 'delete', board: unfiledBoardId })).status, 403);
-  assert.equal((await wiring.handleOperator.get(unfiledBoardId)).board?.project, null);
+  assert.notEqual(unfiledBoardId, boardId);
   await wiring.handleOperator.connect(unfiledBoardId, successor.id);
   assert.equal((await wiring.handleOperator.get(unfiledBoardId)).board?.codeSessionId, successor.id);
+  assert.equal((await wiring.handleOperator.get(unfiledBoardId)).board?.project, null);
+  assert.equal((await wiring.handleAgent(successor, { sub: 'delete', board: unfiledBoardId })).status, 200);
 
+  assert.equal((await wiring.handleAgent(successor, { sub: 'delete', board: boardId })).status, 409);
+  await wiring.handleAgent(creator, { sub: 'disconnect', board: boardId });
+  await wiring.handleAgent({ id: 'refs-latecomer', name: 'latecomer', project }, { sub: 'disconnect', board: boardId });
+  await wiring.handleAgent({ id: 'refs-successor', name: 'stranger', project: path.join(boardsRoot, 'other') }, { sub: 'disconnect', board: boardId });
   assert.equal((await wiring.handleAgent(successor, { sub: 'delete', board: boardId })).status, 200);
 
   const movedBoardId = ((await wiring.handleAgent(creator, { sub: 'new', title: 'Moved plan' })).body as { board: { id: string } }).board.id;
+  await wiring.handleAgent(creator, { sub: 'put', board: movedBoardId, ops: z.array(Op).parse([{ op: 'board', link: 'design/moved' }]) });
   await wiring.handleAgent(creator, { sub: 'put', board: movedBoardId, ops: z.array(Op).parse([{ op: 'add', element: { kind: 'box', id: 'parse', title: 'Parse', place: { at: { x: 40, y: 40 } }, refs: ['src/real.ts'] } }]) });
   fs.rmSync(project, { recursive: true, force: true });
   const movedReview = (await wiring.handleOperator.review(movedBoardId)).review;
@@ -1927,7 +1971,9 @@ test('deleting a board sweeps the pictures no live board shows, sparing a pendin
   const onlyOnDoomed = await pictureOf('#22d3ee');
   const released = await pictureOf('#facc15');
   const doomedId = await newBoardId('doomed');
+  assert.equal((await wiring.handleOperator.put(doomedId, z.array(Op).parse([{ op: 'board', link: 'boards/doomed' }]))).ok, true);
   const keptId = await newBoardId('kept');
+  assert.notEqual(keptId, doomedId);
   await putBox(doomedId, 'shared', shared);
   await putBox(doomedId, 'only', onlyOnDoomed);
   await putBox(keptId, 'shared', shared);
@@ -2023,7 +2069,7 @@ test('a board saved with units, panels, columns, lanes and retired fields loads 
   assert.equal(/"kind":"(unit|panel)"|"columns"|"lanes"|"column"|"lane"|"outputs"|"fromOutput"|"back"|"loop"|"linkedBoardId"|"numbered"/.test(JSON.stringify(storedPlanned)), false);
 });
 
-test('sessions of a project share one board, each in an area of its own, even when they first show at once, and a session that disconnects rejoins it', async () => {
+test('every session shares one board, each in an area of its own, even when they first show at once, and a session that disconnects rejoins it', async () => {
   const { default: sharp } = await import('sharp');
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-board-'));
   const project = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-shared-'));
@@ -2073,27 +2119,45 @@ test('sessions of a project share one board, each in an area of its own, even wh
   assert.equal((await wiring.handleAgent(third, { sub: 'delete', board: sharedId })).status, 409, 'a session on a shared board cannot delete the work of the others');
   await wiring.handleAgent(third, { sub: 'disconnect', board: sharedId });
   const rejoined = await wiring.handleAgent(third, { sub: 'new', title: 'third alone' });
-  assert.equal((rejoined.body as { board: { id: string } }).board.id, sharedId, 'disconnecting and creating a new board still rejoins the project board');
+  assert.equal((rejoined.body as { board: { id: string } }).board.id, sharedId, 'disconnecting and creating a new board still rejoins the shared board');
   assert.equal(await showFrom(callerOf('area-fifth'), 'fifth.png'), sharedId);
 });
 
-test('a project keeps one board through idle months and boards filed at once, and the dashboard opens the one agents join', async () => {
+test('every session keeps one global board through idle months and through unlinking another board across a restart, which leaves that board unfiled, the dashboard opens the one agents join, and sessions connecting at once leave it unfiled', async () => {
   const project = fs.mkdtempSync(path.join(fixture.tmpDir, 'project-one-board-'));
   const callerOf = (id: string) => ({ id, name: id, project, cwd: project });
   let nowMs = Date.now();
   const idle = openWhiteboardWiring({ boardsRoot: fs.mkdtempSync(path.join(fixture.tmpDir, 'idle-board-')), now: () => nowMs });
-  const operatorBoardId = (await idle.handleOperator.create('Plan', project)).summary?.id;
+  const operatorBoardId = (await idle.handleOperator.create('Plan')).summary?.id;
   nowMs += 31 * 24 * 60 * 60 * 1000;
   const joined = await idle.handleAgent(callerOf('after-idle'), { sub: 'new', title: 'Another' });
   assert.equal((joined.body as { board: { id: string } }).board.id, operatorBoardId);
-  assert.deepEqual(idle.snapshotMessage().projectBoardIds, [operatorBoardId]);
+  assert.equal(idle.snapshotMessage().globalBoardId, operatorBoardId);
 
-  const unfiled = openWhiteboardWiring({ boardsRoot: fs.mkdtempSync(path.join(fixture.tmpDir, 'unfiled-boards-')) });
-  await unfiled.handleOperator.create('One');
-  await unfiled.handleOperator.create('Two');
+  const unfiledBoardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'unfiled-boards-'));
+  const unfiled = openWhiteboardWiring({ boardsRoot: unfiledBoardsRoot });
+  const firstOpenedId = (await unfiled.handleOperator.create('One')).summary?.id;
+  const secondOpenedId = (await unfiled.handleOperator.create('Two')).summary?.id;
+  assert.equal(secondOpenedId, firstOpenedId);
   const unfiledIds = unfiled.snapshotMessage().boards.map((board) => board.id);
-  await Promise.all(unfiledIds.map((board, index) => unfiled.handleAgent(callerOf(`filer-${index}`), { sub: 'connect', board })));
-  assert.equal(unfiled.snapshotMessage().boards.filter((board) => board.project === project).length, 1);
+  assert.deepEqual(unfiledIds, [firstOpenedId]);
+  await Promise.all(['filer-0', 'filer-1'].map((filerId) => unfiled.handleAgent(callerOf(filerId), { sub: 'connect', board: unfiledIds[0] ?? '' })));
+  assert.deepEqual(unfiled.snapshotMessage().boards.map((board) => board.project), [null]);
+
+  assert.equal((await unfiled.handleOperator.put(firstOpenedId ?? '', z.array(Op).parse([{ op: 'board', link: 'boards/one' }]))).ok, true);
+  await unfiled.handleAgent(callerOf('linked-visitor'), { sub: 'connect', board: firstOpenedId ?? '' });
+  const projectOfFirst = (snapshot: ReturnType<typeof unfiled.snapshotMessage>) => snapshot.boards.find((board) => board.id === firstOpenedId)?.project;
+  assert.equal(projectOfFirst(unfiled.snapshotMessage()), project);
+  const sharedBoardId = (await unfiled.handleOperator.create('Shared')).summary?.id;
+  assert.notEqual(sharedBoardId, firstOpenedId);
+  assert.equal((await unfiled.handleOperator.put(firstOpenedId ?? '', z.array(Op).parse([{ op: 'board', link: null }]))).ok, true);
+  assert.equal(unfiled.snapshotMessage().globalBoardId, sharedBoardId);
+  assert.equal(projectOfFirst(unfiled.snapshotMessage()), null);
+  const restarted = await restartWhiteboardWiring(unfiled, { boardsRoot: unfiledBoardsRoot });
+  await restarted.loaded;
+  assert.equal(restarted.snapshotMessage().globalBoardId, sharedBoardId);
+  assert.equal(restarted.snapshotMessage().boards.find((board) => board.id === firstOpenedId)?.isArchived, false);
+  assert.equal(projectOfFirst(restarted.snapshotMessage()), null);
 });
 
 test('a file card is not shown again in place over an operator edit the change log cap dropped', async () => {
@@ -2297,7 +2361,7 @@ test('show puts each file on a board the session is connected to, creating one n
   assert.match(String((pastOddId.body as { note: string }).note), /as box shown-3 /);
 });
 
-test('a spawned session shows and draws on the board of the session above it, which owns the board made when none has one, a linked card there follows the file in the spawned session worktree, and a spawned session with no board above it uses the board it connected to', async () => {
+test('a spawned session shows and draws on the board of the session above it, which owns the board made when none has one, a linked card there follows the file in the spawned session worktree, a session of another project shows on that same global board, and a spawned session with no board above it uses the board it connected to over the global one', async () => {
   const { default: sharp } = await import('sharp');
   const boardsRoot = fs.mkdtempSync(path.join(fixture.tmpDir, 'family-show-'));
   const childDir = fs.mkdtempSync(path.join(fixture.tmpDir, 'family-child-'));
@@ -2342,13 +2406,16 @@ test('a spawned session shows and draws on the board of the session above it, wh
 
   const orphanShow = await wiring.handleAgent(orphan, { sub: 'show', path: 'login.png' });
   const orphanBoardId = (orphanShow.body as { board: { id: string } }).board.id;
-  assert.notEqual(orphanBoardId, familyBoardId, 'a session of another project keeps off this board');
-  assert.equal(wiring.snapshotMessage().boards.length, 2);
+  assert.equal(orphanBoardId, familyBoardId, 'a session of another project shows on the one global board');
+  assert.equal(wiring.snapshotMessage().boards.length, 1);
 
+  assert.equal((await wiring.handleOperator.put(familyBoardId, z.array(Op).parse([{ op: 'board', link: 'boards/family' }]))).ok, true);
+  const globalBoardId = (await wiring.handleOperator.create('Elsewhere')).summary?.id;
+  assert.notEqual(globalBoardId, familyBoardId);
   const loner = { id: 'loner', name: 'loner', project: childDir, cwd: childDir };
-  assert.equal((await wiring.handleAgent(loner, { sub: 'connect', board: orphanBoardId })).status, 200);
+  assert.equal((await wiring.handleAgent(loner, { sub: 'connect', board: familyBoardId })).status, 200);
   const lonerShow = await wiring.handleAgent(loner, { sub: 'show', path: 'checkout.png' });
-  assert.equal((lonerShow.body as { board: { id: string } }).board.id, orphanBoardId, 'with no board above it a spawned session shows on the board it connected to');
+  assert.equal((lonerShow.body as { board: { id: string } }).board.id, familyBoardId, 'with no board above it a spawned session shows on the board it connected to');
 });
 
 test('a shown page brings the files it refers to by relative path, served beside it, and the reply names each local file that did not load', { skip: process.platform === 'win32' }, async () => {

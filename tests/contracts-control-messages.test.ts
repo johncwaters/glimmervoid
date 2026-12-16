@@ -248,7 +248,7 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'plan-limits', ts: NOW, fiveHour: { pct: 10, resetsAtMs: NOW + 1000 }, sevenDay: null, source: 'statusline' },
   { type: 'account-plan-limits', ts: NOW, fiveHour: { pct: 40, resetsAtMs: NOW + 1000 }, sevenDay: null, source: 'statusline', vendor: 'claude', accountId: 'claude-a1b2c3' },
   { type: 'client-trust', trust: 'local' },
-  { type: 'whiteboards-snapshot', boards: [{ id: 'board-1', title: 'Ingest plan', version: 3, updatedAt: NOW, project: null, isArchived: false, connectedSessionIds: ['session-1'], queuedBySessionId: { 'session-1': 2 }, link: { path: 'boards/ingest', state: 'in-sync', text: 'In sync with the folder' } }], projectBoardIds: [] },
+  { type: 'whiteboards-snapshot', boards: [{ id: 'board-1', title: 'Ingest plan', version: 3, updatedAt: NOW, project: null, isArchived: false, connectedSessionIds: ['session-1'], queuedBySessionId: { 'session-1': 2 }, link: { path: 'boards/ingest', state: 'in-sync', text: 'In sync with the folder' } }], globalBoardId: null },
   { type: 'whiteboard-removed', boardId: 'board-1' },
   {
     type: 'whiteboard-tiles', boardId: 'board-1', version: 4, elementCount: 1, backdrop: null, elementsInView: null,

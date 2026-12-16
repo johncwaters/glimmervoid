@@ -394,6 +394,7 @@ export const BoardSummary = z.object({
 }).strict();
 
 export const BoardAttachments = z.record(z.string(), z.string());
+export const GlobalBoardPin = z.object({ boardId: z.string().min(1) });
 export const BoardSessionAreas = z.object({
   areaLeftByRootSessionIdByBoardId: z.record(z.string(), z.record(z.string(), z.number())).default({}),
   rootIdBySessionId: z.record(z.string(), z.string()).default({}),

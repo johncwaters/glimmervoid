@@ -68,7 +68,7 @@ export const FILE_ONLY_SETTINGS: readonly SettingsSetting[] = Object.freeze([
     id: 'file-split-boards', path: 'splitBoards', title: 'Boards beside sessions', group: 'machine-sessions',
     description: 'Boards shown beside a session in the sidebar on every device, as session id and board id pairs.',
     control: 'json', keywords: ['sidebar', 'rail', 'board', 'split', 'beside'], defaultValue: [], takesEffect: 'now',
-    fileOnlyReason: 'Set by the Project board button on a project in the sidebar, or by opening another board beside a session.', ...FILE_ONLY,
+    fileOnlyReason: 'Set by opening a board beside a session.', ...FILE_ONLY,
   },
   {
     id: 'file-split-shells', path: 'splitShells', title: 'Shells beside sessions', group: 'machine-sessions',

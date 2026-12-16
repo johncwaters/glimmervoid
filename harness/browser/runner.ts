@@ -7,7 +7,7 @@ import { safeTextTail } from '../support/backend-harness.ts';
 import { heightWithKeyboardUp, layoutFor, needsSocketRoute } from './cases-core.ts';
 import type { HarnessCase, Layout, ResolvedStep, Step, ViewerId, Viewport } from './cases-core.ts';
 import { DECEPTIVE_LINK_ROW_NUMBER, DECEPTIVE_LINK_TEXT, DECEPTIVE_LINK_URL, LINK_ROW_LINK_TEXT, LINK_ROW_NUMBER, LINK_ROW_PLAIN_TEXT, MOTION_REPORT_PREFIX, expectedRows, parseStatusRow } from './frame-core.ts';
-import { controlReplyOf, createBoardOverControl, verifyBoardPane, verifyRailDrag, verifyBoardScale, verifyBoards } from './boards.ts';
+import { controlReplyOf, createSeparateBoardOverControl, verifyBoardPane, verifyRailDrag, verifyBoardScale, verifyBoards } from './boards.ts';
 import { verifyFullScreenAppRow, verifyTerminalTyping, verifyTouchSelectCopy, verifyKeyStripContexts, verifyTouchDesktopKeyBar } from './key-strip.ts';
 import { searchTerminalTyping } from './typing-search.ts';
 import type { TypingSearchOptions } from './typing-search.ts';
@@ -1759,10 +1759,10 @@ export async function runCase({
     if (step.kind === 'assert-rail-focus-kept') return passedOutcome('rail-focus-kept', await assertRailFocusKept({ page: viewer.page, sessionId }));
     if (step.kind === 'probe-rail-parity') {
       const connectBoard = async () => {
-        const boardId = await createBoardOverControl(viewer.page, 'Rail parity board');
+        const boardId = await createSeparateBoardOverControl(viewer.page, 'Rail parity board');
         await controlReplyOf(viewer.page, 'whiteboard-connect', { boardId, sessionId });
       };
-      const createBoard = async (title: string) => { await createBoardOverControl(viewer.page, title); };
+      const createBoard = async (title: string) => { await createSeparateBoardOverControl(viewer.page, title); };
       return passedOutcome('rail-parity', await writeRailParity({ page: viewer.page, sessionId, isPhone: viewer.width <= 600, shotPrefix: path.join(artifacts.shotsDir, key), connectBoard, createBoard }));
     }
     if (step.kind === 'assert-card-chrome') return passedOutcome('card-chrome', await verifyCardChrome({ page: viewer.page, faults: viewer.controlFaults, sessionId, shotPrefix: path.join(artifacts.shotsDir, key) }));

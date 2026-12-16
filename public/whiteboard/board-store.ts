@@ -17,7 +17,7 @@ const listListeners: (() => void)[] = [];
 const boardListeners: BoardListener[] = [];
 let boardSummaries: BoardSummary[] = [];
 let boardsBySessionId = new Map<string, BoardSummary[]>();
-let boardByProject = new Map<string, BoardSummary>();
+let globalBoardId: string | null = null;
 const pendingDeleteByBoardId = new Map<string, { timer: number; startedAt: number }>();
 const deletingBoardIds = new Set<string>();
 
@@ -83,14 +83,10 @@ function indexBoardsBySession(): void {
   boardsBySessionId = index;
 }
 
-function indexBoardsByProject(projectBoardIds: ReadonlySet<string>): void {
-  boardByProject = new Map(boardSummaries.flatMap((summary) => (summary.project !== null && projectBoardIds.has(summary.id) ? [[summary.project, summary] as const] : [])));
-}
-
 export function applyWhiteboardsSnapshot(message: ServerMessageOf<'whiteboards-snapshot'>): void {
   boardSummaries = [...message.boards].sort((left, right) => right.updatedAt - left.updatedAt);
   indexBoardsBySession();
-  indexBoardsByProject(new Set(message.projectBoardIds));
+  globalBoardId = message.globalBoardId;
   notifyList();
 }
 
@@ -105,7 +101,7 @@ function forgetBoard(boardId: string): void {
   deletingBoardIds.delete(boardId);
   boardSummaries = boardSummaries.filter((summary) => summary.id !== boardId);
   indexBoardsBySession();
-  indexBoardsByProject(new Set([...boardByProject.values()].map((summary) => summary.id)));
+  if (globalBoardId === boardId) globalBoardId = null;
   notifyBoard(boardId);
   notifyList();
 }
@@ -146,8 +142,8 @@ async function finishPendingBoardDelete(boardId: string): Promise<void> {
   reportHeaderError({ source: 'Delete board', message: outcome.error === ANSWER_UNKNOWN_TEXT ? outcome.error : `${boardName} was not deleted: ${outcome.error}` });
 }
 
-export async function createBoard(title: string, project?: string | null): Promise<{ ok: true; boardId: string } | { ok: false; error: string }> {
-  const outcome = await runBoardCommand('whiteboard-create', project ? { title, project } : { title });
+export async function createBoard(title: string): Promise<{ ok: true; boardId: string } | { ok: false; error: string }> {
+  const outcome = await runBoardCommand('whiteboard-create', { title });
   if (!outcome.ok) return outcome;
   const boardId = outcome.reply.summary?.id;
   if (!boardId) return { ok: false, error: 'The server created no board.' };
@@ -227,9 +223,8 @@ export function openFileInReview(sessionId: string, openPath: string): void {
   openInReview?.(sessionId, openPath);
 }
 
-export function boardIdOfProject(project: string): string | null {
-  const boardId = boardByProject.get(project)?.id ?? null;
-  return boardId !== null && deletingBoardIds.has(boardId) ? null : boardId;
+export function boardIdOfGlobal(): string | null {
+  return globalBoardId !== null && deletingBoardIds.has(globalBoardId) ? null : globalBoardId;
 }
 
 export function boardsConnectedTo(sessionId: string): readonly BoardSummary[] {

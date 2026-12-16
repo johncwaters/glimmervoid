@@ -405,10 +405,10 @@ const PLAN_SUBCOMMANDS: readonly CommandSpec[] = [
 ];
 
 const WHITEBOARD_SUBCOMMANDS: readonly CommandSpec[] = [
-  { name: 'new', summary: 'Join the board the sessions of this project share, or create it when there is none; this session is told when others change it', positionals: requiredText('<title>'), missingArgumentHint: 'a new board needs a title, for example "glimmervoid whiteboard new release plan"' },
+  { name: 'new', summary: 'Join the board every Glimmervoid session shares, or create it when there is none; this session is told when others change it', positionals: requiredText('<title>'), missingArgumentHint: 'a new board needs a title, for example "glimmervoid whiteboard new release plan"' },
   {
     name: 'list',
-    summary: "List this project's boards in use with their connected sessions; --all lists every board, archived ones too",
+    summary: "List the shared board and this project's boards in use with their connected sessions; --all lists every board, archived ones too",
     options: [{ name: 'all', type: 'boolean', summary: 'List every board in every project, archived ones too' }],
   },
   { name: 'connect', summary: 'Be told in this session when others change a board', positionals: BOARD_REFERENCE },

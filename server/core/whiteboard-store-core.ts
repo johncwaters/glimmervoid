@@ -430,27 +430,18 @@ function isBoardArchived(record: BoardRecord, nowMs: number): boolean {
   return Object.keys(record.cursorBySessionId).length === 0 && nowMs - record.board.updatedAt > ARCHIVE_AFTER_IDLE_MS;
 }
 
-function projectBoardsInChoiceOrder(records: Iterable<BoardRecord>, nowMs: number): Map<string, BoardRecord[]> {
-  const candidatesByProjectKey = new Map<string, BoardRecord[]>();
-  for (const record of records) {
-    const { project, link, archivedAt } = record.board;
-    if (project === null || link !== null || archivedAt !== null) continue;
-    const key = caseFoldedPathKey(path.resolve(project));
-    candidatesByProjectKey.set(key, [...candidatesByProjectKey.get(key) ?? [], record]);
-  }
+function unlinkedBoardsInChoiceOrder(records: Iterable<BoardRecord>, nowMs: number): BoardRecord[] {
+  const candidates = [...records].filter((record) => record.board.link === null && record.board.archivedAt === null);
   const idleRankOf = (record: BoardRecord) => Number(isBoardArchived(record, nowMs));
-  for (const candidates of candidatesByProjectKey.values()) {
-    candidates.sort((left, right) => idleRankOf(left) - idleRankOf(right) || right.board.updatedAt - left.board.updatedAt || right.board.createdAt - left.board.createdAt || left.board.id.localeCompare(right.board.id));
-  }
-  return candidatesByProjectKey;
+  return candidates.sort((left, right) => idleRankOf(left) - idleRankOf(right) || right.board.updatedAt - left.board.updatedAt || right.board.createdAt - left.board.createdAt || left.board.id.localeCompare(right.board.id));
 }
 
-function projectBoardIdsOf(records: Iterable<BoardRecord>, nowMs: number): string[] {
-  return [...projectBoardsInChoiceOrder(records, nowMs).values()].flatMap((candidates) => candidates.slice(0, 1).map((record) => record.board.id));
+function globalBoardIdOf(records: Iterable<BoardRecord>, nowMs: number, pinnedBoardId: string | null): string | null {
+  return globalBoardIdsInJoinOrder(records, nowMs, pinnedBoardId)[0] ?? null;
 }
 
-function extraProjectBoardIdsToArchive(records: Iterable<BoardRecord>, nowMs: number): string[] {
-  return [...projectBoardsInChoiceOrder(records, nowMs).values()].flatMap((candidates) => candidates.slice(1).map((record) => record.board.id));
+function unlinkedBoardIdsInChoiceOrder(records: Iterable<BoardRecord>, nowMs: number): string[] {
+  return unlinkedBoardsInChoiceOrder(records, nowMs).map((record) => record.board.id);
 }
 
 function isSameProject(left: string | null, right: string | null): boolean {
@@ -541,8 +532,11 @@ function pickShowBoardId(records: readonly BoardRecord[], sessionId: string): st
   return newestBoardId(createdBySession, (record) => record.board.createdAt) ?? newestBoardId(connectedRecords, (record) => record.board.updatedAt);
 }
 
-function projectBoardIdsInJoinOrder(records: Iterable<BoardRecord>, project: string, nowMs: number): string[] {
-  return (projectBoardsInChoiceOrder(records, nowMs).get(caseFoldedPathKey(path.resolve(project))) ?? []).map((record) => record.board.id);
+function globalBoardIdsInJoinOrder(records: Iterable<BoardRecord>, nowMs: number, pinnedBoardId: string | null): string[] {
+  const candidates = unlinkedBoardsInChoiceOrder(records, nowMs);
+  const pinned = candidates.find((record) => record.board.id === pinnedBoardId);
+  if (pinned) return [pinned.board.id];
+  return candidates.filter((record) => record.board.project === null).map((record) => record.board.id);
 }
 
 function shownBoxNumbers(board: Board): number[] {
@@ -808,6 +802,6 @@ function habitWarningsOf(boardAfter: Board, ops: readonly Op[]): string[] {
   return [...likeTitledWarnings(boardAfter, addedBoxes), ...allWordsWarnings(ops, addedBoxes)];
 }
 
-export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, extraProjectBoardIdsToArchive, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, projectBoardIdsInJoinOrder, projectBoardIdsOf, shownBoxOp, wordCountOf };
+export { agentPutRefusalOf, EMPTY_BOARD_ORIGIN, unlinkedBoardIdsInChoiceOrder, globalBoardIdOf, globalBoardIdsInJoinOrder, habitWarningsOf, ownShownCardIdsOf, pickShowBoardId, shownBoxOp, wordCountOf };
 export type { ShownCard };
 export { ATTACHED_BOARD_NOTE, attachedBoardNoticeLineFor, BOARD_CONTEXT_NOTE, upgradedBoardRecord, changesForReader, unreadChangeRefusalOf, shownCardUpdateRefusalOf, changedSinceRefusalOf, connectSession, disconnectSession, boardNoticeFor, isFiledFor, isListedFor, isSameProject, markRead, recordPut, resolveBoardRef, summarizeBoard };

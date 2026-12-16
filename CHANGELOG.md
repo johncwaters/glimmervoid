@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **One board for every session, opened from More.** All sessions now share a single whiteboard, whatever project they work in, instead of one board per project. Open it with Board under More (pin it for a button of its own); it opens in Focus and is made the first time you open it. The board button on each project header in the Focus sidebar is gone. An agent that asks for a new board joins the shared one, in an area of its own. On the first start after updating, the most recently changed board becomes the shared board and the other project boards are archived, not deleted. New board left the board menu, since it could only open the shared one. Boards linked to a folder stay their own boards.
+
 ### Fixed
 
 - Camera gestures recover when the browser holds a broken saved copy of the hand model: the dashboard downloads it again instead of failing with "Hand reading stopped working" until you clear the site's data. A camera that still fails now records why in the server log.

@@ -440,7 +440,6 @@ function buildBoardMenu(onBoardSettings: () => void) {
   const boardSettingsItem = actionItem('Board settings', onBoardSettings);
   const unlinkItem = actionItem('Unlink folder', unlinkBoardFolder);
   const actionItems = [
-    actionItem('New board', newBoardFromDialog),
     actionItem('Present', () => void presentBoard()),
     actionItem('Link to folder', linkBoardFromDialog),
     unlinkItem,
