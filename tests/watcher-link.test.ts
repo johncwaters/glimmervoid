@@ -1258,6 +1258,10 @@ test('a hosted doorman keeps a tenant with an owner asleep for every request and
   assert.deepEqual(linkedOwners, [owner.workosUserId, owner.workosUserId], 'each open tells the woken tenant its edge-verified owner over the signed link');
   assert.equal((await requestThroughDoorman(doormanPort, { host: tenantHost, method: 'POST', path: OWNER_LINK_PATH, headers: { cookie: edgeCookie }, body: JSON.stringify({ workosUserId: 'user_01STRANGER' }) })).status, 404, 'the public side never reaches the owner link');
   assert.deepEqual((await requestThroughDoorman(doormanPort, { host: tenantHost, path: '/', headers: { cookie: edgeCookie } })).body, 'dashboard');
+  const pageLoadNewDevice = await requestThroughDoorman(doormanPort, { host: tenantHost, path: '/', headers: { cookie: edgeCookie, ...browserHeaders } });
+  assert.deepEqual([pageLoadNewDevice.status, pageLoadNewDevice.headers.location], [303, mintedPath], 'a signed-in page load with no device is paired, not left at Pairing required');
+  assert.equal((await requestThroughDoorman(doormanPort, { host: tenantHost, path: '/', headers: { cookie: `${edgeCookie}; glimmervoid_device=paired.device`, ...browserHeaders } })).body, 'dashboard');
+  assert.equal((await requestThroughDoorman(doormanPort, { host: tenantHost, path: mintedPath, headers: { cookie: edgeCookie, ...browserHeaders } })).body, 'dashboard', 'the pairing link itself reaches the tenant');
   assert.deepEqual(wakeCalls, ['ownedtenant00001']);
 });
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Glimmervoid Cloud opens on any device you are signed in on.** Opening your Cloud dashboard by its address, a bookmark or a notification link on a new device, or one whose pairing ran out, no longer stops at Pairing required: while you are signed in, the device is paired on the spot and the dashboard opens.
+
 ### Changed
 
 - **Dashboard drops are logged with their cause.** When the dashboard falls back to Reconnecting, `server.log` now records which check fired (a missed heartbeat reply, a closed connection, or a slow handshake), and how long the outage lasted once it recovers.
