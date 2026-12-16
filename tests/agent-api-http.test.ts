@@ -62,7 +62,8 @@ import { SUBMIT_DELAY_MS } from '../session/core/input-delivery-core.ts';
 import { WAKE_TURN_START_TIMEOUT_MS } from '../server/core/child-channel-core.ts';
 import { HookRouter } from '../detection/hook-source.ts';
 import { parseRecording } from '../detection/replay.ts';
-import { hookProfileOf, resolveAdapter } from '../session/adapters/index.ts';
+import { hookProfileOf, isKnownAgentId, resolveAdapter } from '../session/adapters/index.ts';
+import { installApprovedAgentPack } from './helpers/approved-agent-pack.ts';
 
 const SESSION_ID = 'agent-api-session';
 const STAND_IN_AGENT_ID = 'stand-in';
@@ -74,6 +75,7 @@ interface BootedBackend {
   backend: Backend;
   base: string;
   token: string;
+  removeAgentPack: () => void;
 }
 
 const booted: { enabled: BootedBackend | null; prevEnv: string | undefined } = {
@@ -95,10 +97,10 @@ async function boot(prefix: string): Promise<BootedBackend> {
     projects: [{ id: SESSION_ID, name: 'agent api', path: projectDir }],
     repoRoots: [],
     autoResume: false,
-    customAgents: [{ id: STAND_IN_AGENT_ID, label: 'Stand-in', command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] }],
     secrets: { byProject: { [projectDir]: { RUN_TOKEN: { isAllowed: true }, UNWRITTEN_TOKEN: { isAllowed: true }, DENIED_TOKEN: { isAllowed: false } } } },
   }, null, 2), 'utf8');
   process.env.GLIMMERVOID_CONFIG = cfgPath;
+  const removeAgentPack = await installApprovedAgentPack('stand-in-agent', { id: STAND_IN_AGENT_ID, label: 'Stand-in', command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] });
 
   const server = http.createServer();
   const backend = createBackend(server, { staticDir: null });
@@ -110,8 +112,9 @@ async function boot(prefix: string): Promise<BootedBackend> {
   session._hooks.inject();
   const token = session.agentToken;
   assert.ok(token, 'the session was minted an agent token');
+  await waitFor(() => isKnownAgentId(STAND_IN_AGENT_ID), 'the approved stand-in agent pack registered', 5000);
 
-  return { tmpDir, server, backend, base: await agentIngressBase(backend), token };
+  return { removeAgentPack, tmpDir, server, backend, base: await agentIngressBase(backend), token };
 }
 
 async function teardown(context: BootedBackend | null): Promise<void> {
@@ -120,6 +123,7 @@ async function teardown(context: BootedBackend | null): Promise<void> {
   context.server.closeAllConnections();
   await closeServer(context.server);
   fs.rmSync(context.tmpDir, { recursive: true, force: true });
+  context.removeAgentPack();
 }
 
 function readTraceRecords(filePath: string): TraceRecord[] {

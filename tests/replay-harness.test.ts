@@ -8,7 +8,7 @@ import { parseRecording, replayDetection, summarize } from '../detection/replay.
 import claudeCode from '../session/adapters/claude-code.ts';
 import kimi from '../session/adapters/kimi.ts';
 import { setCustomAgents } from '../session/adapters/index.ts';
-import { CustomAgentDeclaration } from '../shared/contracts/index.ts';
+import { AgentCliDeclaration } from '../shared/contracts/agent-cli.ts';
 import { Session } from '../session/sessions.ts';
 import { STATES } from '../shared/states.ts';
 import { replayThroughSession } from './helpers/session-replay.ts';
@@ -178,7 +178,7 @@ test('a config-declared custom agent replays title-only: working, then ready, ne
   const { version, agent, records } = load('v2-custom-title-only.jsonl');
   assert.equal(version, 2);
   assert.equal(agent, 'my-agent');
-  setCustomAgents([CustomAgentDeclaration.parse({ id: 'my-agent', label: 'My Agent', command: 'my-agent' })]);
+  setCustomAgents([AgentCliDeclaration.parse({ id: 'my-agent', label: 'My Agent', command: 'my-agent' })]);
   try {
     const { signals } = await replayDetection(records, { ...FAST, agent, titleContext: { cwdBasename: 'project' } });
     const counts = summarize(signals);

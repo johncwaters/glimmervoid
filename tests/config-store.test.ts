@@ -16,7 +16,7 @@ import type { ConfigStore, DefaultConfig, GlimmervoidConfig } from '../server/co
 import { ENV_SECRET_BINDINGS } from '../server/core/config-secrets-core.ts';
 import { configBackupPathOf, glimmervoidStatePath, prepareConfigFolder } from '../server/glimmervoid-state.ts';
 import { settingsBlockSpecFor } from '../server/core/settings-block-core.ts';
-import { getAdapter, setCustomAgents } from '../session/adapters/index.ts';
+import { readPackDir } from '../server/packs/pack-files.ts';
 import { SETTINGS_REGISTRY } from '../shared/settings/registry.ts';
 import { settingsOf } from '../shared/settings/registry-core.ts';
 import { SECRET_PRESENCE_SUFFIX as CLIENT_SECRET_PRESENCE_SUFFIX } from '../public/settings/settings-view-core.ts';
@@ -249,34 +249,21 @@ test('validateConfig rejects a config missing the projects key entirely', () => 
   assert.match((validation.ok ? [] : validation.errors).join('\n'), /projects must be an array/);
 });
 
-test('a loaded config carries the contract defaults, so a bare custom agent declaration reaches the registry intact, and one shadowed by a built-in id survives a save', () => {
-  const shadowedDeclaration = { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: [] };
-  withStore(richConfig({ customAgents: [{ id: 'aider', label: 'Aider', command: 'aider' }, shadowedDeclaration] }), (store) => {
-    assert.deepEqual(store.config.customAgents, [
-      { id: 'aider', label: 'Aider', command: 'aider', args: [] },
-      shadowedDeclaration,
-    ]);
-    try {
-      assert.deepEqual(setCustomAgents(store.config.customAgents ?? []), ['gemini']);
-      assert.deepEqual(getAdapter('aider')?.buildArgs(), []);
-      assert.equal(getAdapter('gemini')?.label, 'Gemini CLI');
-      assert.deepEqual(store.save(() => {})?.customAgents?.[1], shadowedDeclaration);
-    } finally {
-      setCustomAgents([]);
-    }
+test('a config holding customAgents loads, drops the key, and brings the entries back without their args as a custom-agents pack awaiting approval', async () => {
+  const declarations = [{ id: 'aider', label: 'Aider', command: 'aider' }, { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: ['--yolo'] }];
+  const packDir = path.join(glimmervoidHomeDir(), 'packs', 'custom-agents');
+  fs.rmSync(packDir, { recursive: true, force: true });
+  withStore(richConfig({ customAgents: declarations }), (store, configPath) => {
+    assert.equal(Object.hasOwn(store.config, 'customAgents'), false);
+    assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(configPath, 'utf8')), 'customAgents'), false);
   });
-});
-
-test('a dashboard save returns the validated config, so a contract default reaches the runtime without a restart', () => {
-  withStore(richConfig(), (store) => {
-    const saved = store.save((cfg) => {
-      const draft: Record<string, unknown> = cfg;
-      draft.customAgents = [{ id: 'aider', label: 'Aider', command: 'aider' }];
-    });
-    assert.deepEqual(saved?.customAgents, [
-      { id: 'aider', label: 'Aider', command: 'aider', args: [] },
-    ]);
-  });
+  const read = await readPackDir(packDir, process.env);
+  assert.ok(read.ok, JSON.stringify(read));
+  assert.deepEqual(read.pack.agentClis, { ok: true, value: [{ id: 'aider', label: 'Aider', command: 'aider', args: [] }, { id: 'gemini', label: 'My Gemini', command: 'my-gemini', args: [] }] });
+  const keptWithArgsPath = path.join(glimmervoidHomeDir(), 'custom-agents-with-args.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(keptWithArgsPath, 'utf8')), declarations, 'args stay out of the session-readable pack, kept beside config.json');
+  fs.rmSync(keptWithArgsPath, { force: true });
+  fs.rmSync(packDir, { recursive: true, force: true });
 });
 
 test('save refuses a corrupt fresh read and leaves the file as it is', () => {

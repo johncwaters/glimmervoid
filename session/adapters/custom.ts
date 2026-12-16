@@ -7,7 +7,7 @@ import type {
   AgentTitleProfile,
 } from "./index.ts";
 import { pathCommandLaunch } from "./path-command-launch.ts";
-import type { CustomAgentDeclaration } from "../../shared/contracts/index.ts";
+import type { AgentCliDeclaration } from "../../shared/contracts/agent-cli.ts";
 
 const envProfile: AgentEnvProfile = { scrub: [], set: {} };
 
@@ -26,7 +26,7 @@ interface BuiltInLaunch {
   initialPromptArgs?(initialPrompt: string): string[];
 }
 
-function createCustomAdapter(declaration: CustomAgentDeclaration, { initialPromptArgs }: BuiltInLaunch = {}): AgentAdapter {
+function createCustomAdapter(declaration: AgentCliDeclaration, { initialPromptArgs }: BuiltInLaunch = {}): AgentAdapter {
   const declaredArgs = Object.freeze([...declaration.args]);
   const busyTitle = declaration.busyTitle?.trim() || null;
   const idleTitle = declaration.idleTitle?.trim() || null;

@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AGENT_API_VERBS, AGENT_URL_ENV } from '../shared/contracts/session.ts';
-import type { CustomAgentDeclaration } from '../shared/contracts/config.ts';
 import { execSync } from '../server/child-process-safe.ts';
 import { agentCommandHelpLines } from '../server/core/agent-api-core.ts';
 import { renderTable } from '../server/core/ascii-figure-core.ts';
@@ -272,25 +271,6 @@ function resolveConfigPathReadOnly(): string {
   return `${decided.homePath} (created on first run)`;
 }
 
-async function readDeclaredDoctorAgents(): Promise<{
-  customAgents: readonly CustomAgentDeclaration[];
-  error: string | null;
-}> {
-  const decided = decideReadOnlyConfigPath();
-  if (!decided.path) return { customAgents: [], error: null };
-  const { loadConfigFile } = await import('../server/config-store.ts');
-  try {
-    const loaded = loadConfigFile(decided.path, { exitOnError: false });
-    if (!loaded.config) return { customAgents: [], error: loaded.message };
-    return {
-      customAgents: loaded.config.customAgents ?? [],
-      error: null,
-    };
-  } catch (err) {
-    return { customAgents: [], error: `could not read ${decided.path}: ${firstLine(errorText(err))}` };
-  }
-}
-
 async function runDoctor(): Promise<boolean> {
   const platform = process.platform;
   const homedir = os.homedir();
@@ -354,11 +334,8 @@ async function runDoctor(): Promise<boolean> {
 
   switchSection('Agents');
 
-  const declaredDoctorAgents = await readDeclaredDoctorAgents();
   try {
-    const { listAgentIds, describeAgentResolvability, setCustomAgents } = await import('../session/adapters/index.ts');
-    if (declaredDoctorAgents.error) line('config', declaredDoctorAgents.error);
-    setCustomAgents(declaredDoctorAgents.customAgents);
+    const { listAgentIds, describeAgentResolvability } = await import('../session/adapters/index.ts');
     for (const id of listAgentIds()) {
       const { label, path: resolvedPath } = describeAgentResolvability(id);
       line(`${id} (${label})`, resolvedPath ?? missingAgentText(id));

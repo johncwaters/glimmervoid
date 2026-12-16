@@ -106,7 +106,7 @@ Cloud is in an invite-only alpha. [Join the waitlist](https://glimmervoid.dev/#c
 
 Claude Code, Codex and Antigravity CLI are first-class: every feature is checked against live recordings of each, so a waiting prompt, a plan, a question, compaction, sub-agents and `/clear` look the same on each card. Antigravity CLI has no compaction to show.
 
-Declare another agent under `customAgents` in `config.json` with an `id`, `label` and `command`, plus optional `args`, `idleTitle` and `busyTitle`. The **+ Session** dialog offers only the agents it finds on PATH, and a project can default to one with `projects[].agent`.
+Add another agent with a pack: its `agentClis` section names each agent's `id`, `label` and `command`, plus optional `args`, `idleTitle` and `busyTitle`, and the agent appears once you approve the pack. The **+ Session** dialog offers only the agents it finds on PATH, and a project can default to one with `projects[].agent`.
 
 ## Features
 

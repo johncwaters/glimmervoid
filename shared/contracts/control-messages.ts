@@ -18,7 +18,6 @@ export {
   CHANGES_POLL_INTERVAL_MS,
   KeptWorkPath,
   pullRequestKeyFromReference,
-  CustomAgentSummaryRow,
   PlanLimitsVendor,
   ConnectableAgent,
   AgentLoginStatus,

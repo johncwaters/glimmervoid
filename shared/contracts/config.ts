@@ -10,7 +10,7 @@ import { WorkflowsSettingsUpdate } from './workflows.ts';
 import { isLinkUrlSafe } from './watcher-link.ts';
 import { AgentHomeKind, AgentSetup, runsOnRetiredProvider } from './agent-models.ts';
 import { isRecord } from '../coerce.ts';
-import { AGENT_ID_RE, AGENT_ID_SHAPE_MESSAGE, AgentCliDeclaration, AgentCliDeclarations } from './agent-cli.ts';
+import { AGENT_ID_RE, AGENT_ID_SHAPE_MESSAGE } from './agent-cli.ts';
 import { AgentAccountDefaults, AgentAccountId, AgentAccounts, AgentLocalAccountLabels, LaneAccounts } from './agent-accounts.ts';
 import { GitObjectSha, RaceId } from './race.ts';
 import type { BranchGcFileSettings as BranchGcFileSettingsSchema, WorktreeFileSettings } from './browser-config.ts';
@@ -48,8 +48,6 @@ function isGitBranchName(name: string): boolean {
 }
 
 export { AGENT_ID_SHAPE_MESSAGE };
-export const CustomAgentDeclaration = AgentCliDeclaration;
-const CustomAgentDeclarations = AgentCliDeclarations;
 
 export const TaskTitleSources = z.object({
   customTitle: TaskTitle.nullable().optional(),
@@ -145,7 +143,6 @@ const FILE_CONFIG_SHAPE = {
   verification: optionalLooseObject('verification'),
   sessionSandbox: optionalBoolean('sessionSandbox'),
   telemetry: TelemetryFileSettings,
-  customAgents: CustomAgentDeclarations.optional(),
   agentAccounts: AgentAccounts.optional(),
   agentAccountDefaults: AgentAccountDefaults.optional(),
   agentLocalAccountLabels: AgentLocalAccountLabels.optional(),
@@ -196,6 +193,5 @@ export type BrowserConfig = z.infer<typeof BrowserConfig>;
 export type ConfigUpdate = z.infer<typeof ConfigUpdate>;
 export type WorktreeSettings = z.infer<typeof WorktreeFileSettings>;
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
-export type CustomAgentDeclaration = z.infer<typeof CustomAgentDeclaration>;
 export type TaskTitleSources = z.infer<typeof TaskTitleSources>;
 export type PersistedTaskTitle = z.infer<typeof PersistedTaskTitle>;
