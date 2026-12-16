@@ -14,6 +14,7 @@ const DESCRIPTOR_FN_PATTERN = /(?:Descriptor|Attributes)$/;
 const SOLID_ONLY_CORES = new Set([
   'combobox',
   'dialog',
+  'disclosure',
   'listbox',
   'switch',
   'tabs',

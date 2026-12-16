@@ -142,11 +142,11 @@ A static label (a scope, an effect, EXPERIMENTAL, a pack state, the arena's winn
 - **Layout belongs to the parent:** `tag()` takes no class; a caller that needs a spacing hook adds its own class to the returned element.
 
 ### Disclosures
-Every collapsible section is `disclosure()` from `public/ui/disclosure.ts` (look in `public/ui/disclosure.css`), a native `details`/`summary` pair, so keyboard and screen reader behavior come from the platform.
-- **Options:** `summary` (text or nodes), `body` (nodes, or a function the first open renders, for heavy content), `open`, `marker` and `onToggle(open)`; it returns the `details` element, its `summary` and its `body` for the caller to class and fill.
+Every collapsible section is the Solid `Disclosure` from `public/ui/Disclosure.tsx` (look in `public/ui/disclosure.css`), a native `details`/`summary` pair, so keyboard and screen reader behavior come from the platform.
+- **Options:** `summary` (text, nodes, or JSX), `body` (JSX, nodes, or a function the first open renders, for heavy content; or `children`), `open`, `marker`, `class`, `summaryClass`, `bodyClass`, `dataAttributes`, and `onToggle(open)`.
 - **Markers:** `plus` (the default, a mono plus that turns to a minus, for inline reveals such as Show details and trace rows) and `chevron` (a small border-drawn chevron that turns down, for a boxed or headed section). The marker is muted and lifts to the head color on hover; the summary sits 8px from its marker, carries the lavender focus ring, and is at least `--control-height-small` tall (22px), `--control-height` (44px) on the phone for the tap target.
-- **Show details:** `detailsBlock(text)` is the one Show details fold over a bordered, scrolling `pre` for a raw error or command output.
-- **Layout belongs to the parent:** spacing, borders and full-width rows come from the caller's class on the returned elements.
+- **Show details:** `DetailsBlock` (`text`, optional `class`) is the one Show details fold over a bordered, scrolling `pre` for a raw error or command output.
+- **Layout belongs to the parent:** spacing, borders and full-width rows come from the caller's `class`, `summaryClass`, and `bodyClass` props.
 
 ### Checkboxes and Radios
 A labelled checkbox is `checkbox()` and one choice of a radio group is `radio()`, both from `public/ui/checkbox.ts` (look in `public/ui/checkbox.css`). A boolean setting stays a `role="switch"`; these are for picking items and choices.

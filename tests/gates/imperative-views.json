@@ -3,7 +3,6 @@
   "public/ui/button.ts",
   "public/ui/checkbox.ts",
   "public/ui/copy-button.ts",
-  "public/ui/disclosure.ts",
   "public/ui/empty-state.ts",
   "public/ui/field.ts",
   "public/ui/keycap.ts",

@@ -28,7 +28,6 @@ const MODULE_URLS = {
   selectSolid: '/ui/Select.tsx',
   segmented: '/ui/segmented.ts',
   segmentedSolid: '/ui/Segmented.tsx',
-  disclosure: '/ui/disclosure.ts',
   disclosureSolid: '/ui/Disclosure.tsx',
   tag: '/ui/tag.ts',
   tagSolid: '/ui/Tag.tsx',
@@ -76,10 +75,7 @@ interface LoadedParityModules {
   Select: SolidComponentFn;
   segmented: (options: Record<string, unknown>) => { element: HTMLDivElement; setValue: (value: string) => void; focus: () => void };
   Segmented: SolidComponentFn;
-  disclosure: (options: Record<string, unknown>) => { element: HTMLDetailsElement; summary: HTMLElement; body: HTMLDivElement };
-  detailsBlock: (text: string) => HTMLDetailsElement;
   Disclosure: SolidComponentFn;
-  DetailsBlock: SolidComponentFn;
   tag: (options: Record<string, unknown>) => HTMLSpanElement;
   Tag: SolidComponentFn;
   keycap: (text: string, options?: Record<string, unknown>) => HTMLElement;
@@ -142,7 +138,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       selectSolidMod,
       segmentedMod,
       segmentedSolidMod,
-      disclosureMod,
       disclosureSolidMod,
       tagMod,
       tagSolidMod,
@@ -175,7 +170,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.selectSolid),
       import(urls.segmented),
       import(urls.segmentedSolid),
-      import(urls.disclosure),
       import(urls.disclosureSolid),
       import(urls.tag),
       import(urls.tagSolid),
@@ -219,10 +213,7 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       Select: selectSolidMod.Select,
       segmented: segmentedMod.segmented,
       Segmented: segmentedSolidMod.Segmented,
-      disclosure: disclosureMod.disclosure,
-      detailsBlock: disclosureMod.detailsBlock,
       Disclosure: disclosureSolidMod.Disclosure,
-      DetailsBlock: disclosureSolidMod.DetailsBlock,
       tag: tagMod.tag,
       Tag: tagSolidMod.Tag,
       keycap: keycapMod.keycap,
@@ -501,74 +492,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         }),
       },
       {
-        name: 'disclosure/closed-lazy',
-        buildImperative: () => modules.disclosure({
-          summary: 'Advanced',
-          marker: 'chevron',
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Lazy body';
-            return paragraph;
-          },
-        }).element,
-        renderSolid: () => modules.Disclosure({
-          summary: 'Advanced',
-          marker: 'chevron',
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Lazy body';
-            return paragraph;
-          },
-        }),
-      },
-      {
-        name: 'disclosure/open-lazy',
-        buildImperative: () => modules.disclosure({
-          summary: 'Diagnostics',
-          open: true,
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Loaded';
-            return paragraph;
-          },
-        }).element,
-        renderSolid: () => modules.Disclosure({
-          summary: 'Diagnostics',
-          open: true,
-          body: () => {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = 'Loaded';
-            return paragraph;
-          },
-        }),
-      },
-      {
-        name: 'disclosure/classes',
-        buildImperative: () => modules.disclosure({
-          summary: 'Sources',
-          marker: 'chevron',
-          open: true,
-          class: 'packs-sources',
-          summaryClass: 'packs-sources-summary',
-          bodyClass: 'packs-sources-body',
-          body: 'Two sources',
-        }).element,
-        renderSolid: () => modules.Disclosure({
-          summary: 'Sources',
-          marker: 'chevron',
-          open: true,
-          class: 'packs-sources',
-          summaryClass: 'packs-sources-summary',
-          bodyClass: 'packs-sources-body',
-          body: 'Two sources',
-        }),
-      },
-      {
-        name: 'disclosure/details-block',
-        buildImperative: () => modules.detailsBlock('Error: connection refused'),
-        renderSolid: () => modules.DetailsBlock({ text: 'Error: connection refused' }),
-      },
-      {
         name: 'tag/default',
         buildImperative: () => modules.tag({ text: 'Draft' }),
         renderSolid: () => modules.Tag({ text: 'Draft' }),
@@ -733,16 +656,27 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       if (failure) return { ok: false, detail: failure };
     }
 
-    const styledDisclosure = modules.disclosure({
-      summary: 'Sources',
-      class: 'packs-sources',
-      summaryClass: 'packs-sources-summary',
-      bodyClass: 'packs-sources-body',
-    });
-    const disclosureClassNames = [styledDisclosure.element.className, styledDisclosure.summary.className, styledDisclosure.body.className];
-    const expectedDisclosureClassNames = ['ui-disclosure packs-sources', 'ui-disclosure-summary packs-sources-summary', 'ui-disclosure-body packs-sources-body'];
-    if (JSON.stringify(disclosureClassNames) !== JSON.stringify(expectedDisclosureClassNames)) {
-      return { ok: false, detail: `disclosure/classes: expected ${JSON.stringify(expectedDisclosureClassNames)}, got ${JSON.stringify(disclosureClassNames)}` };
+    const disclosureHost = document.createElement('div');
+    document.body.append(disclosureHost);
+    let disposeDisclosure: (() => void) | null = null;
+    try {
+      disposeDisclosure = modules.mountIsland(disclosureHost, () => modules.Disclosure({
+        summary: 'Sources',
+        class: 'packs-sources',
+        summaryClass: 'packs-sources-summary',
+        bodyClass: 'packs-sources-body',
+      }) as never);
+      const styledDisclosure = disclosureHost.querySelector('details');
+      const styledSummary = styledDisclosure?.querySelector('summary');
+      const styledBody = styledDisclosure?.querySelector('div');
+      const disclosureClassNames = [styledDisclosure?.className ?? '', styledSummary?.className ?? '', styledBody?.className ?? ''];
+      const expectedDisclosureClassNames = ['ui-disclosure packs-sources', 'ui-disclosure-summary packs-sources-summary', 'ui-disclosure-body packs-sources-body'];
+      if (JSON.stringify(disclosureClassNames) !== JSON.stringify(expectedDisclosureClassNames)) {
+        return { ok: false, detail: `disclosure/classes: expected ${JSON.stringify(expectedDisclosureClassNames)}, got ${JSON.stringify(disclosureClassNames)}` };
+      }
+    } finally {
+      disposeDisclosure?.();
+      disclosureHost.remove();
     }
 
     const fixedValueFailure = (() => {
