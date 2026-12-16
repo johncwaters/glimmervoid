@@ -510,10 +510,13 @@ test('a Kimi agent that starts a subagent gets the spawn hint with its next prom
   assert.match(diagramReply, /in the Display pane with display, as a flow/);
   assert.doesNotMatch(diagramReply, /whiteboard/);
   assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, DISPLAY_EXPLAIN_LINE);
+  const boardNotification = '<task-notification>\n<status>completed</status>\n<result>draw it on the whiteboard</result>\n</task-notification>';
+  const notificationReply = await postKimiHook('UserPromptSubmit', { ...recordedNextPrompt, prompt: [{ type: 'text', text: boardNotification }] });
+  assert.equal(notificationReply.message, DISPLAY_EXPLAIN_LINE, 'a background task notification is not an operator request');
   const talkPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }] };
   const talkReply = String((await postKimiHook('UserPromptSubmit', talkPrompt)).message);
   assert.match(talkReply, /never publish a Claude artifact/);
-  assert.match(talkReply, /glimmervoid whiteboard new <title>/);
+  assert.match(talkReply, /only when the operator asks you to use the board, glimmervoid whiteboard new <title>/);
   assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, DISPLAY_EXPLAIN_LINE);
   assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'display shown', 'show shown', 'whiteboard shown']);
 });

@@ -2,6 +2,7 @@ import { AGENT_API_VERBS, SESSION_COMMANDS } from '../../shared/contracts/sessio
 import type { AgentApiVerb, SessionCommand, SessionLimits } from '../../shared/contracts/session.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { SUBAGENT_TOOL_NAMES } from '../../shared/subagent-tools.ts';
+import { cleanTaskPrompt } from './task-title-text-core.ts';
 import type { AgentNote } from '../../shared/contracts/hooks.ts';
 
 const SUPERVISION_LINE = "Glimmervoid supervises this session. Run glimmervoid --help for the commands it gives you and this session's limits.";
@@ -270,7 +271,7 @@ const COMMAND_HINTS: Readonly<Record<ToolHintedCommand, { firesOn: (facts: ToolH
 
 const HINTED_COMMANDS = Object.keys(COMMAND_HINTS) as ToolHintedCommand[];
 const BOARD_REQUEST = /\bwhiteboards?\b|\b(?:on|to|onto|in|use) (?:the|a|your|my) boards?\b/i;
-const WHITEBOARD_HINT_TEXT = "Glimmervoid: glimmervoid whiteboard new <title> opens a shared board on the operator's dashboard that the operator can arrange and edit.";
+const WHITEBOARD_HINT_TEXT = "Glimmervoid: only when the operator asks you to use the board, glimmervoid whiteboard new <title> opens a shared board on the operator's dashboard that the operator can arrange and edit. A prompt that only mentions the board or declines it is no such request; show things in the Display pane with display.";
 const DRAWING_REQUEST = /\b(?:draw(?:s|n|ing)?|sketch(?:es|ing)?|visuali[sz]e|plot|diagram(?:s|med|ming)?|flowcharts?|graph(?:ed|ing|ically))\b|\b(?:an? (?:graph|chart|map)s?|(?:graph|chart|map)s? (?:of|showing))\b/i;
 const DISPLAY_DRAWING_HINT_TEXT = 'Glimmervoid: draw a graph or diagram in the Display pane with display, as a flow (boxes and arrows), tree or chart element, rather than in chat.';
 
@@ -288,7 +289,7 @@ function promptTextOf(prompt: unknown): string {
 }
 
 function promptHintsFor(prompt: unknown, gate: Omit<HintGate, 'answers'>): PromptHint[] {
-  const promptText = promptTextOf(prompt);
+  const promptText = cleanTaskPrompt(promptTextOf(prompt));
   return PROMPT_HINTS
     .filter(({ command, asksFor }) => !gate.hintedCommands.has(command) && !gate.ranCommands.has(command) && asksFor(promptText))
     .map(({ command, text }) => ({ command, text }));
