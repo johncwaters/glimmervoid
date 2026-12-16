@@ -34,8 +34,6 @@ const MODULE_URLS = {
   emptyStateSolid: '/ui/EmptyState.tsx',
   sectionHeading: '/ui/section-heading.ts',
   sectionHeadingSolid: '/ui/SectionHeading.tsx',
-  copyButton: '/ui/copy-button.ts',
-  copyButtonSolid: '/ui/CopyButton.tsx',
   noticeSolid: '/ui/Notice.tsx',
   popupMenu: '/ui/popup-menu.ts',
   actionMenu: '/ui/ActionMenu.tsx',
@@ -75,8 +73,6 @@ interface LoadedParityModules {
   EmptyState: SolidComponentFn;
   sectionHeading: (options: Record<string, unknown>) => { element: HTMLDivElement; setCount: (count: number | string | null) => void };
   SectionHeading: SolidComponentFn;
-  copyButton: (options: Record<string, unknown>) => { element: HTMLSpanElement; button: HTMLButtonElement; clearStatus: () => void };
-  CopyButton: SolidComponentFn;
   Notice: SolidComponentFn;
 }
 
@@ -130,8 +126,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       emptyStateSolidMod,
       sectionHeadingMod,
       sectionHeadingSolidMod,
-      copyButtonMod,
-      copyButtonSolidMod,
       noticeSolidMod,
     ] = await Promise.all([
       import(urls.island),
@@ -156,8 +150,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.emptyStateSolid),
       import(urls.sectionHeading),
       import(urls.sectionHeadingSolid),
-      import(urls.copyButton),
-      import(urls.copyButtonSolid),
       import(urls.noticeSolid),
     ]);
 
@@ -193,8 +185,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       EmptyState: emptyStateSolidMod.EmptyState,
       sectionHeading: sectionHeadingMod.sectionHeading,
       SectionHeading: sectionHeadingSolidMod.SectionHeading,
-      copyButton: copyButtonMod.copyButton,
-      CopyButton: copyButtonSolidMod.CopyButton,
       Notice: noticeSolidMod.Notice,
     };
 
@@ -490,25 +480,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         renderSolid: () => modules.SectionHeading({
           title: 'Other',
           level: 'none',
-        }),
-      },
-      {
-        name: 'copy-button/default',
-        buildImperative: () => modules.copyButton({
-          text: () => 'npm test',
-          label: 'Copy command',
-          accessibleLabel: 'Copy test command',
-          action: 'copy-cmd',
-          variant: 'quiet',
-          size: 'small',
-        }).element,
-        renderSolid: () => modules.CopyButton({
-          text: () => 'npm test',
-          label: 'Copy command',
-          accessibleLabel: 'Copy test command',
-          action: 'copy-cmd',
-          variant: 'quiet',
-          size: 'small',
         }),
       },
     ];

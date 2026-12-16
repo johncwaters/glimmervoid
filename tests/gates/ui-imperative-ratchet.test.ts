@@ -54,7 +54,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/ui/Dialog.tsx': { el: 0, addEventListener: 5 },
     'public/ui/button.ts': { el: 2, addEventListener: 1 },
     'public/ui/checkbox.ts': { el: 4, addEventListener: 2 },
-    'public/ui/copy-button.ts': { el: 2, addEventListener: 1 },
     'public/ui/empty-state.ts': { el: 4, addEventListener: 0 },
     'public/ui/field.ts': { el: 4, addEventListener: 0 },
     'public/ui/popup-menu.ts': { el: 0, addEventListener: 7 },
