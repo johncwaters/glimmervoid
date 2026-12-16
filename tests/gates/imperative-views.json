@@ -16,6 +16,5 @@
   "public/ui/select.ts",
   "public/ui/tag.ts",
   "public/ui/text-input.ts",
-  "public/whiteboard/boards-view.ts",
   "public/whiteboard/deck-viewer.ts"
 ]

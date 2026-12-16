@@ -29,6 +29,7 @@ interface ActionMenuItem {
 
 interface ActionMenuProps {
   label: string;
+  menuLabel?: string;
   action: string;
   hidden?: boolean;
   menuClass: string;
@@ -43,6 +44,7 @@ interface OpenMenuSurfaceProps {
   wire: (menu: HTMLDivElement) => () => void;
   id: string;
   labelledBy: string;
+  menuLabel?: string;
   class: string;
   children: JSX.Element;
   onKeyDown: (event: KeyboardEvent) => void;
@@ -60,7 +62,8 @@ function OpenMenuSurface(props: OpenMenuSurfaceProps): JSX.Element {
       id={props.id}
       role="menu"
       popover="auto"
-      aria-labelledby={props.labelledBy}
+      aria-label={props.menuLabel}
+      aria-labelledby={props.menuLabel ? undefined : props.labelledBy}
       data-expanded=""
       class={props.class}
       onKeyDown={props.onKeyDown}
@@ -245,6 +248,7 @@ export function ActionMenu(props: ActionMenuProps): JSX.Element {
           wire={wireOpenMenu}
           id={menuId}
           labelledBy={triggerId}
+          menuLabel={props.menuLabel}
           class={`${props.menuClass} action-menu`}
           onKeyDown={handleMenuKeydown}
           onFocusIn={rememberFocusedRow}

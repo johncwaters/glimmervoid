@@ -24,7 +24,6 @@ const RECORDED_FLAG_COUNTS = new Map<string, number>([
   ['public/trace-store.ts', 3],
   ['public/usage/usage-store.ts', 3],
   ['public/whiteboard/board-edit.ts', 3],
-  ['public/whiteboard/boards-view.ts', 4],
   ['server/agent-api/child-channels.ts', 1],
   ['server/branch-gc-poller.ts', 3],
   ['server/core/transcript-tail-core.ts', 2],
