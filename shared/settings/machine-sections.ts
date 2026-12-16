@@ -283,7 +283,7 @@ export const MACHINE_SERVER: SettingsSection = {
     },
     {
       id: 'pair-phone', path: 'status:pair-phone', title: 'Pair a phone',
-      description: 'Open this dashboard on a phone without a terminal. The link works once and expires in 10 minutes.',
+      description: 'Scan to open this dashboard on a phone. One use, 10 minutes.',
       control: 'readonly', keywords: ['phone', 'mobile', 'pair', 'device', 'qr', 'link', 'remote', 'tailscale'], status: 'pair-phone', ...READOUT,
     },
     {

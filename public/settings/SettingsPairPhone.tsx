@@ -17,7 +17,7 @@ function qrPathOf(text: string): { pathData: string; sideModules: number } | nul
 
 function PairingQrCode(props: { url: string }): JSX.Element {
   return (
-    <Show when={qrPathOf(props.url)} fallback={<p class="text-meta">This link is too long for a QR code; copy it instead.</p>}>
+    <Show when={qrPathOf(props.url)} fallback={<p class="text-meta">Too long for a QR code. Copy the link.</p>}>
       {(qr) => (
         <svg class="settings-pair-phone-qr" viewBox={`0 0 ${qr().sideModules} ${qr().sideModules}`} role="img" aria-label="QR code for the pairing link" shape-rendering="crispEdges">
           <rect width={qr().sideModules} height={qr().sideModules} fill="#fff" />
@@ -55,8 +55,7 @@ export function SettingsPairPhone(): JSX.Element {
           <div class="settings-pair-phone-link">
             <PairingQrCode url={url()} />
             <div class="settings-pair-phone-text">
-              <p class="text-meta">Scan with the phone camera, or send yourself the link. Anyone who opens it gets full control of this machine.</p>
-              <code class="text-meta settings-pair-phone-url">{url()}</code>
+              <p class="text-meta">Anyone with this link controls this machine.</p>
               <CopyButton text={url} label="Copy link" />
             </div>
           </div>

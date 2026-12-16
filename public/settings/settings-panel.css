@@ -634,10 +634,6 @@
   margin: 0;
 }
 
-.settings-pair-phone-url {
-  overflow-wrap: anywhere;
-}
-
 .settings-server-power {
   flex-direction: row;
   flex-wrap: wrap;
