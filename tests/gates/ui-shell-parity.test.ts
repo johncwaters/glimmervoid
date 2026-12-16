@@ -17,6 +17,7 @@ const SOLID_ONLY_CORES = new Set([
   'disclosure',
   'listbox',
   'meter',
+  'notice',
   'switch',
   'tabs',
 ]);
@@ -28,9 +29,6 @@ const IMPERATIVE_ONLY_CORES = new Set([
 const ALLOWED_OMITTED_INPUTS = new Map<string, string>([
   ['public/ui/Button.tsx|OutlineIconButton|buttonDescriptor|shortcutKey', 'matches button.ts Omit<CommonButtonOptions, shortcutKey>'],
   ['public/ui/Checkbox.tsx|Checkbox|choiceDescriptor|name', 'matches checkbox.ts where only Radio accepts name'],
-  ['public/ui/notice.ts|createNotice|noticeDescriptor|tone', 'initial hidden call; show() passes tone'],
-  ['public/ui/notice.ts|createNotice|noticeDescriptor|command', 'initial hidden call; show() passes command'],
-  ['public/ui/notice.ts|createNotice|noticeDescriptor|meta', 'initial hidden call; show() passes meta'],
   ['public/ui/TextInput.tsx|TextInput|textInputDescriptor|value', 'applies props.value via ref and createEffect to avoid Solid 2 uncommitted input overwrites'],
   ['public/ui/TextInput.tsx|TextArea|textAreaDescriptor|value', 'applies props.value via ref and createEffect to avoid Solid 2 uncommitted input overwrites'],
 ]);
@@ -45,8 +43,6 @@ const ALLOWED_UNREAD_OUTPUTS = new Map<string, string>([
   ['public/ui/field.ts|field|fieldDescriptor|errorHidden', 'sets error visibility via setText() calling fieldMessageState()'],
   ['public/ui/field.ts|field|fieldDescriptor|ariaInvalid', 'mutates aria-invalid imperatively via setError()'],
   ['public/ui/Meter.tsx|Meter|meterDescriptor|fraction', 'binds cssValue to --meter-value; fraction is for core unit tests'],
-  ['public/ui/notice.ts|createNotice|noticeDescriptor|shown', 'tracks visibility through element.hidden'],
-  ['public/ui/notice.ts|createNotice|noticeDescriptor|metaHidden', 'sets meta visibility via setMeta() calling noticeMetaState()'],
   ['public/ui/Notice.tsx|Notice|noticeDescriptor|shown', 'tracks visibility through descriptor().hidden'],
   ['public/ui/section-heading.ts|sectionHeading|sectionHeadingDescriptor|count', 'sets initial count via setCount() calling sectionHeadingCountState()'],
   ['public/ui/Segmented.tsx|Segmented|segmentedDescriptor|role', 'Biome a11y lint requires literal role="radiogroup" on the JSX div with onKeyDown and aria-label'],

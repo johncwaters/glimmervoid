@@ -276,4 +276,4 @@ Process (motion, inline feedback, failure and empty states) comes from the `desi
 | Destructive confirm | `openConfirmDialog` (`public/session-card/modal.ts`) |
 | Success | the changed thing shows its new state in place, as settings rows show "saved" |
 
-No toasts: transient corner notices are not used anywhere; an outcome with no local home goes to the status line (`reportUnsourcedError` in `public/action-status.ts`). Information nobody asked for (an error with no local home, an update, the GitHub star request, a Your day tip) is a row in the one notice stack (`public/ui/notice.ts`), which lies over the top of the page on desktop and phone and moves nothing.
+No toasts: transient corner notices are not used anywhere; an outcome with no local home goes to the status line (`reportUnsourcedError` in `public/action-status.ts`). Information nobody asked for (an error with no local home, an update, the GitHub star request, a Your day tip) is a row in the one notice stack (`public/ui/Notice.tsx`), which lies over the top of the page on desktop and phone and moves nothing.

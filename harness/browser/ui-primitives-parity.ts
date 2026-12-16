@@ -40,7 +40,6 @@ const MODULE_URLS = {
   sectionHeadingSolid: '/ui/SectionHeading.tsx',
   copyButton: '/ui/copy-button.ts',
   copyButtonSolid: '/ui/CopyButton.tsx',
-  notice: '/ui/notice.ts',
   noticeSolid: '/ui/Notice.tsx',
   popupMenu: '/ui/popup-menu.ts',
   actionMenu: '/ui/ActionMenu.tsx',
@@ -88,7 +87,6 @@ interface LoadedParityModules {
   SectionHeading: SolidComponentFn;
   copyButton: (options: Record<string, unknown>) => { element: HTMLSpanElement; button: HTMLButtonElement; clearStatus: () => void };
   CopyButton: SolidComponentFn;
-  createNotice: (options: Record<string, unknown>) => { element: HTMLDivElement; show: (content: Record<string, unknown>) => void; hide: () => void };
   Notice: SolidComponentFn;
 }
 
@@ -148,7 +146,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       sectionHeadingSolidMod,
       copyButtonMod,
       copyButtonSolidMod,
-      noticeMod,
       noticeSolidMod,
     ] = await Promise.all([
       import(urls.island),
@@ -179,7 +176,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.sectionHeadingSolid),
       import(urls.copyButton),
       import(urls.copyButtonSolid),
-      import(urls.notice),
       import(urls.noticeSolid),
     ]);
 
@@ -223,7 +219,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       SectionHeading: sectionHeadingSolidMod.SectionHeading,
       copyButton: copyButtonMod.copyButton,
       CopyButton: copyButtonSolidMod.CopyButton,
-      createNotice: noticeMod.createNotice,
       Notice: noticeSolidMod.Notice,
     };
 
@@ -580,48 +575,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
           size: 'small',
         }),
       },
-      {
-        name: 'notice/hidden',
-        buildImperative: () => modules.createNotice({
-          id: 'update-notice',
-          dismissLabel: 'Dismiss',
-          onDismiss: () => {},
-        }).element,
-        renderSolid: () => modules.Notice({
-          id: 'update-notice',
-          dismissLabel: 'Dismiss',
-          onDismiss: () => {},
-        }),
-      },
-      {
-        name: 'notice/shown-with-command-and-meta',
-        buildImperative: () => {
-          const noticeHandle = modules.createNotice({
-            id: 'update-notice',
-            dismissLabel: 'Dismiss',
-            onDismiss: () => {},
-          });
-          noticeHandle.show({
-            text: 'Update available',
-            tone: 'warning',
-            actions: [modules.button({ variant: 'secondary', size: 'small', label: 'Reload' })],
-            command: 'npm i -g glimmervoid',
-            meta: 'v0.67.0',
-          });
-          return noticeHandle.element;
-        },
-        renderSolid: () => modules.Notice({
-          id: 'update-notice',
-          dismissLabel: 'Dismiss',
-          onDismiss: () => {},
-          shown: true,
-          text: 'Update available',
-          tone: 'warning',
-          actions: [modules.button({ variant: 'secondary', size: 'small', label: 'Reload' })],
-          command: 'npm i -g glimmervoid',
-          meta: 'v0.67.0',
-        }),
-      },
     ];
 
     for (const parityCase of cases) {
@@ -686,28 +639,41 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
     })();
     if (fixedValueFailure) return { ok: false, detail: fixedValueFailure };
 
-    const tipReportFailure = await (async () => {
-      const sentFrameTexts: string[] = [];
-      const sendWithoutRecording = WebSocket.prototype.send;
-      WebSocket.prototype.send = function recordSentFrame(frame) {
-        if (typeof frame === 'string') sentFrameTexts.push(frame);
-        sendWithoutRecording.call(this, frame);
-      };
+    const tipReportFailure = (() => {
+      const reportedMessages: string[] = [];
       const runMarker = `parity-${Date.now()}`;
-      const updateNotice = modules.createNotice({ id: 'update-notice', dismissLabel: 'Dismiss', onDismiss: () => {} });
-      const tipNotice = modules.createNotice({ id: 'star-notice', dismissLabel: 'Dismiss', onDismiss: () => {}, isTip: true });
-      document.body.append(updateNotice.element, tipNotice.element);
+      const updateHost = document.createElement('div');
+      const tipHost = document.createElement('div');
+      document.body.append(updateHost, tipHost);
+      let disposeUpdate: (() => void) | null = null;
+      let disposeTip: (() => void) | null = null;
       try {
-        updateNotice.show({ text: `Update ${runMarker}` });
-        tipNotice.show({ text: `Tip ${runMarker}` });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        if (!sentFrameTexts.some((frameText) => frameText.includes(`Update ${runMarker}`))) return 'notice/report: a shown notice sent no report, so the tip check proves nothing';
-        if (sentFrameTexts.some((frameText) => frameText.includes(`Tip ${runMarker}`))) return 'notice/tip: a shown tip was reported to the server';
+        const recordShown = (payload: { message: string }) => { reportedMessages.push(payload.message); };
+        disposeUpdate = modules.mountIsland(updateHost, () => modules.Notice({
+          id: 'update-notice',
+          dismissLabel: 'Dismiss',
+          onDismiss: () => {},
+          shown: true,
+          text: `Update ${runMarker}`,
+          onShown: recordShown,
+        }) as never);
+        disposeTip = modules.mountIsland(tipHost, () => modules.Notice({
+          id: 'star-notice',
+          dismissLabel: 'Dismiss',
+          onDismiss: () => {},
+          isTip: true,
+          shown: true,
+          text: `Tip ${runMarker}`,
+          onShown: recordShown,
+        }) as never);
+        if (!reportedMessages.some((message) => message.includes(`Update ${runMarker}`))) return 'notice/report: a shown notice sent no report, so the tip check proves nothing';
+        if (reportedMessages.some((message) => message.includes(`Tip ${runMarker}`))) return 'notice/tip: a shown tip was reported to the server';
         return null;
       } finally {
-        WebSocket.prototype.send = sendWithoutRecording;
-        updateNotice.element.remove();
-        tipNotice.element.remove();
+        disposeUpdate?.();
+        disposeTip?.();
+        updateHost.remove();
+        tipHost.remove();
       }
     })();
     if (tipReportFailure) return { ok: false, detail: tipReportFailure };
