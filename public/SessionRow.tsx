@@ -6,7 +6,7 @@ import { ownerIdOf } from '#shared/parent-link.ts';
 import { STATES } from '#shared/states.ts';
 import { describeOwnership } from './attention-core.ts';
 import { stateChip } from './dom-helpers.ts';
-import { createPrStatusIcon } from './github/pr-status-icon.ts';
+import { PrStatusIcon } from './github/PrStatusIcon.tsx';
 import { removeActionLabel, SHELL_AGENT_ID } from './session-card/agent-core.ts';
 import { AgentMark } from './session-card/AgentMark.tsx';
 import { paintCardOwnership } from './session-card/SessionCard.tsx';
@@ -15,7 +15,7 @@ import type { SessionUi } from './session-card/card-registry.ts';
 import { sessionElapsedText } from './session-card/session-tick.ts';
 import { CLOSING_ROW_STATE, CONFIRM_REMOVE_ROW_STATE, SESSION_CLOSE_UNDO_WINDOW_MS, armedRemovalReason, confirmArmedRemoval, keepArmedSession, pendingCloseStartedAt } from './session-actions.ts';
 import { closeStartedAtOf, confirmKeyAction, linksWithoutSplitBoard, mergeSignals, promptStatusLabel, removalReasonOf, sessionRowClassName, sessionRowDisplay, shouldKeepWhenFocusLeaves } from './session-row/core/session-row-core.ts';
-import type { SessionRowFacts, SessionRowGlyphIcon } from './session-row/core/session-row-core.ts';
+import type { SessionRowFacts } from './session-row/core/session-row-core.ts';
 import { onSessionRowSignals, signalsFromSlot } from './session-row/session-row-signals.ts';
 import { SignalLine } from './Signal.tsx';
 import type { ActivatableSignal } from './Signal.tsx';
@@ -141,14 +141,6 @@ function rowFactsOf(input: SessionRowSource | BoardRowView | PillRowView): Sessi
   return { variant: 'board', title: input.title, connectedSessionName: input.connectedSessionName, deleteStartedAt: input.deleteStartedAt };
 }
 
-function paintGlyph(glyph: HTMLElement, icon: SessionRowGlyphIcon): void {
-  if (icon !== 'board') {
-    paintStatusIcon(glyph, icon);
-    return;
-  }
-  if (!glyph.firstChild) glyph.append(createPrStatusIcon('board'));
-}
-
 function paintSessionParts(row: HTMLElement, elapsed: HTMLElement, paint: SessionPartsPaint): void {
   writeDataIfChanged(row, 'activity', paint.activity);
   writeTextIfChanged(elapsed, paint.elapsedText);
@@ -159,7 +151,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   const [isLinksRevealed, setLinksRevealed] = createSignal(false);
   let rowElement!: HTMLButtonElement;
   let itemElement!: HTMLElement;
-  let glyphElement!: HTMLSpanElement;
+  let glyphElement: HTMLSpanElement | undefined;
   let elapsedElement!: HTMLSpanElement;
   let countdownElement!: HTMLSpanElement;
   let confirmElement!: HTMLFieldSetElement;
@@ -207,7 +199,9 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
     return linksWithoutSplitBoard(signalsFromSlot(current.sessionId, 'links'), splitBoardId());
   }, { equals: (previous, next) => signalsSignature(previous) === signalsSignature(next) });
 
-  createEffect(glyphIcon, (icon) => { paintGlyph(glyphElement, icon); });
+  createEffect(glyphIcon, (icon) => {
+    if (icon !== 'board' && glyphElement) paintStatusIcon(glyphElement, icon);
+  });
   createEffect(sessionParts, (paint) => { if (paint) paintSessionParts(rowElement, elapsedElement, paint); });
   createEffect(isRemovalArmed, (isArmed) => {
     if (!isArmed) return;
@@ -267,7 +261,14 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
       data-split-board-id={splitBoardId() ?? undefined}
       onClick={(event) => props.onPress(event)}
     >
-      <span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />
+      <Show
+        when={glyphIcon() === 'board'}
+        fallback={<span ref={(element) => { glyphElement = element; }} class="session-row-glyph" aria-hidden="true" />}
+      >
+        <span class="session-row-glyph" aria-hidden="true">
+          <PrStatusIcon icon="board" />
+        </span>
+      </Show>
       <span class="session-row-main">
         <span class="session-row-title" data-member={isSplit() ? 'terminal' : undefined}>
           <AgentMark class="session-row-agent" agentId={source()?.ui.agent ?? null} />
@@ -276,7 +277,7 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
         <Show when={splitBoard()}>
           {(member) => (
             <span class="session-row-split-member" data-member="board" data-member-id={member().id}>
-              {createPrStatusIcon('board')}
+              <PrStatusIcon icon="board" />
               <span class="session-row-split-member-title">{member().title}</span>
             </span>
           )}

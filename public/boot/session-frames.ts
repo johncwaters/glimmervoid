@@ -6,7 +6,7 @@ import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from
 import { openInstallDetailsDialog } from '../dialogs.ts';
 import { refreshFavicon } from '../favicon.ts';
 import { forgetSessionInSavedOrder, refreshFocusRoster, restoreFocusedSession, setFocusMergeStatus } from '../focus-view/focus-view.ts';
-import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/session-pr-chips.ts';
+import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/SessionPrChips.tsx';
 import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
 import { setSessionSaneYolo } from '../session-card/SessionCard.tsx';

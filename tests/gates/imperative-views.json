@@ -1,7 +1,5 @@
 [
   "public/chart-readout.ts",
-  "public/github/pr-status-icon.ts",
-  "public/github/session-pr-chips.ts",
   "public/ui/button.ts",
   "public/ui/checkbox.ts",
   "public/ui/copy-button.ts",

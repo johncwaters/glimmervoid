@@ -21,13 +21,6 @@ import type { SessionMenuAction, SessionMenuEntry } from './session-menu-core.ts
 import { hasPendingWakes, openSessionWakes } from './session-wakes.ts';
 import { openWorkspaceReposDialog } from './WorkspaceReposDialog.tsx';
 
-type LinkedPrsPainter = (slot: HTMLElement, sessionId: string) => void;
-let paintLinkedPrs: LinkedPrsPainter | null = null;
-
-export function setLinkedPrsPainter(painter: LinkedPrsPainter) {
-  paintLinkedPrs = painter;
-}
-
 function snoozeSession(ui: SessionUi, sessionId: string) {
   const sendSnooze = () => { void showSessionActionFailure(sessionId, snoozeSessionAction({ id: sessionId })); };
   if (ui.currentState !== STATES.RUNNING) { sendSnooze(); return; }
@@ -59,7 +52,7 @@ function restartSession(ui: SessionUi, sessionId: string) {
 const RUN_BY_ACTION: Readonly<Record<SessionMenuAction, (ui: SessionUi, sessionId: string) => void>> = {
   'session-workspace-repos': (_ui, sessionId) => openWorkspaceReposDialog(sessionId),
   'session-wakes': (_ui, sessionId) => openSessionWakes(sessionId),
-  'session-pull-requests': (_ui, sessionId) => showLinkPullRequestDialog({ sessionId, paintLinkedPrs: (list) => paintLinkedPrs?.(list, sessionId) }),
+  'session-pull-requests': (_ui, sessionId) => showLinkPullRequestDialog({ sessionId }),
   'session-switch-account': (_ui, sessionId) => openSwitchAccountDialog(sessionId),
   'session-change-model': (_ui, sessionId) => openSwitchModelDialog(sessionId),
   'session-debug': (ui, sessionId) => openDebugOverlay(ui, sessionId),

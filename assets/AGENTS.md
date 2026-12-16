@@ -1,7 +1,7 @@
 # assets
 
 ## Purpose
-Repo-level static assets, served as Vite's `publicDir`. Third-party licences ship beside what they cover: fonts in `fonts/`, plus `octicons-LICENSE.txt` (Octicons paths in `public/github/pr-status-icon.ts`), `mediapipe-LICENSE.txt` (hand model in `public/gestures/`), `lucide-LICENSE.txt` and `lobe-icons-LICENSE.txt`. The tape deck sounds in `public/interface-sound/` are cut from Freesound recordings 423870 and 423874 by albertomarun (keys), 403247 by Nekkowe (switches) and 450524 and 450525 by kyles (door), all CC0 with no licence file needed.
+Repo-level static assets, served as Vite's `publicDir`. Third-party licences ship beside what they cover: fonts in `fonts/`, plus `octicons-LICENSE.txt` (Octicons paths in `public/github/PrStatusIcon.tsx`), `mediapipe-LICENSE.txt` (hand model in `public/gestures/`), `lucide-LICENSE.txt` and `lobe-icons-LICENSE.txt`. The tape deck sounds in `public/interface-sound/` are cut from Freesound recordings 423870 and 423874 by albertomarun (keys), 403247 by Nekkowe (switches) and 450524 and 450525 by kyles (door), all CC0 with no licence file needed.
 
 ## Subdirectories
 

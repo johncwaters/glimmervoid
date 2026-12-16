@@ -1,13 +1,13 @@
 import { For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { stateChip } from './dom-helpers.ts';
-import { createPrStatusIcon } from './github/pr-status-icon.ts';
+import { PrStatusIcon } from './github/PrStatusIcon.tsx';
 import { PR_STATUS_LEGEND } from './github/pr-status-icon-core.ts';
-import type { PrStatusIcon } from './github/pr-status-icon-core.ts';
+import type { PrStatusIcon as PrStatusIconName } from './github/pr-status-icon-core.ts';
 import { paintStatusIcon } from './status-icon.ts';
 import { STATUS_LEGEND } from './status-legend-core.ts';
 
-const PR_STATUS_ICONS = Object.keys(PR_STATUS_LEGEND) as PrStatusIcon[];
+const PR_STATUS_ICONS = Object.keys(PR_STATUS_LEGEND) as PrStatusIconName[];
 
 export function StatusLegend(): JSX.Element {
   return (
@@ -47,7 +47,7 @@ export function StatusLegend(): JSX.Element {
             {(icon) => (
               <div class="status-legend-row">
                 <dt class="status-legend-badge">
-                  {createPrStatusIcon(icon)}
+                  <PrStatusIcon icon={icon} />
                   <span class="status-legend-name">{PR_STATUS_LEGEND[icon].label}</span>
                 </dt>
                 <dd class="status-legend-meaning">{PR_STATUS_LEGEND[icon].meaning}</dd>

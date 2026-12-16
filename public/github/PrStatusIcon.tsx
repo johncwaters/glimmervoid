@@ -1,8 +1,8 @@
-import type { PrStatusIcon } from './pr-status-icon-core.ts';
+import type { JSX } from '@solidjs/web';
 import type { StateTone } from '../state-tone-core.ts';
-import { createSvgIcon, createSvgShape } from '../svg-dom.ts';
+import type { PrStatusIcon as PrStatusIconName } from './pr-status-icon-core.ts';
 
-const OCTICON_PATHS_BY_ICON: Readonly<Record<PrStatusIcon, string>> = {
+const OCTICON_PATHS_BY_ICON: Readonly<Record<PrStatusIconName, string>> = {
   merged: 'M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z',
   draft: 'M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 14a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM14 7.5a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Zm0-4.25a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Z',
   conflict: 'M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
@@ -23,10 +23,17 @@ const OCTICON_PATHS_BY_ICON: Readonly<Record<PrStatusIcon, string>> = {
   board: 'M1.75 0h12.5C15.216 0 16 .784 16 1.75v12.5A1.75 1.75 0 0 1 14.25 16H1.75A1.75 1.75 0 0 1 0 14.25V1.75C0 .784.784 0 1.75 0ZM1.5 1.75v12.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25V1.75a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25ZM11.75 3a.75.75 0 0 1 .75.75v7.5a.75.75 0 0 1-1.5 0v-7.5a.75.75 0 0 1 .75-.75Zm-8.25.75a.75.75 0 0 1 1.5 0v5.5a.75.75 0 0 1-1.5 0ZM8 3a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 3Z',
 };
 
-export function createPrStatusIcon(icon: PrStatusIcon, tone?: StateTone): SVGSVGElement {
-  const svg = createSvgIcon(16, 16);
-  svg.classList.add('pr-status-icon');
-  if (tone) svg.dataset.tone = tone;
-  svg.append(createSvgShape('path', { d: OCTICON_PATHS_BY_ICON[icon], fill: 'currentColor' }));
-  return svg;
+export function PrStatusIcon(props: { icon: PrStatusIconName; tone?: StateTone }): JSX.Element {
+  return (
+    <svg
+      class="pr-status-icon"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      data-tone={props.tone}
+    >
+      <path d={OCTICON_PATHS_BY_ICON[props.icon]} fill="currentColor" />
+    </svg>
+  );
 }
