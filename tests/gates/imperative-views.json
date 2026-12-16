@@ -6,7 +6,6 @@
   "public/ui/empty-state.ts",
   "public/ui/field.ts",
   "public/ui/keycap.ts",
-  "public/ui/meter.ts",
   "public/ui/notice.ts",
   "public/ui/popup-menu.ts",
   "public/ui/pressable.ts",

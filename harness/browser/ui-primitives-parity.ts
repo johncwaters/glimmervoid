@@ -33,7 +33,6 @@ const MODULE_URLS = {
   tagSolid: '/ui/Tag.tsx',
   keycap: '/ui/keycap.ts',
   keycapSolid: '/ui/Keycap.tsx',
-  meter: '/ui/meter.ts',
   meterSolid: '/ui/Meter.tsx',
   emptyState: '/ui/empty-state.ts',
   emptyStateSolid: '/ui/EmptyState.tsx',
@@ -82,7 +81,6 @@ interface LoadedParityModules {
   keyChord: (keys: readonly string[]) => HTMLElement;
   Keycap: SolidComponentFn;
   KeyChord: SolidComponentFn;
-  meter: (options: Record<string, unknown>) => { element: HTMLSpanElement; setValue: (value: number, valueText?: string) => void; setTone: (tone: string) => void };
   Meter: SolidComponentFn;
   emptyState: (options: Record<string, unknown>) => HTMLElement;
   EmptyState: SolidComponentFn;
@@ -143,7 +141,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       tagSolidMod,
       keycapMod,
       keycapSolidMod,
-      meterMod,
       meterSolidMod,
       emptyStateMod,
       emptyStateSolidMod,
@@ -175,7 +172,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       import(urls.tagSolid),
       import(urls.keycap),
       import(urls.keycapSolid),
-      import(urls.meter),
       import(urls.meterSolid),
       import(urls.emptyState),
       import(urls.emptyStateSolid),
@@ -220,7 +216,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       keyChord: keycapMod.keyChord,
       Keycap: keycapSolidMod.Keycap,
       KeyChord: keycapSolidMod.KeyChord,
-      meter: meterMod.meter,
       Meter: meterSolidMod.Meter,
       emptyState: emptyStateMod.emptyState,
       EmptyState: emptyStateSolidMod.EmptyState,
@@ -517,28 +512,6 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
         renderSolid: () => modules.KeyChord({ keys: ['Cmd', 'Shift', 'K'] }),
       },
       {
-        name: 'meter/decorative',
-        buildImperative: () => modules.meter({ value: 0.35 }).element,
-        renderSolid: () => modules.Meter({ value: 0.35 }),
-      },
-      {
-        name: 'meter/labelled-clamped',
-        buildImperative: () => modules.meter({
-          value: 1.4,
-          label: 'Context window',
-          valueText: '100% full',
-          tone: 'waiting',
-          thickness: 'thick',
-        }).element,
-        renderSolid: () => modules.Meter({
-          value: 1.4,
-          label: 'Context window',
-          valueText: '100% full',
-          tone: 'waiting',
-          thickness: 'thick',
-        }),
-      },
-      {
         name: 'empty-state/text-only',
         buildImperative: () => modules.emptyState({ text: 'No sessions yet.' }),
         renderSolid: () => modules.EmptyState({ text: 'No sessions yet.' }),
@@ -696,9 +669,18 @@ async function runUiPrimitivesParity(page: Page): Promise<UiPrimitivesParityResu
       }
       const notesField = modules.textArea({ rows: 5, value: 'notes', placeholder: 'Write', labelledBy: 'notes-lbl' });
       if (notesField.getAttribute('autocomplete') !== 'off') return `text-input/textarea: expected autocomplete="off", got ${notesField.outerHTML}`;
-      const unknownLoadMeter = modules.meter({ value: Number.NaN, label: 'Context window' }).element;
-      if (unknownLoadMeter.getAttribute('aria-valuenow') !== '0' || unknownLoadMeter.style.getPropertyValue('--meter-value') !== '0') {
-        return `meter/not-a-number: an unknown value shows an empty meter, got ${unknownLoadMeter.outerHTML}`;
+      const meterHost = document.createElement('div');
+      document.body.append(meterHost);
+      let disposeMeter: (() => void) | null = null;
+      try {
+        disposeMeter = modules.mountIsland(meterHost, () => modules.Meter({ value: Number.NaN, label: 'Context window' }) as never);
+        const unknownLoadMeter = meterHost.querySelector<HTMLSpanElement>('.ui-meter');
+        if (!unknownLoadMeter || unknownLoadMeter.getAttribute('aria-valuenow') !== '0' || unknownLoadMeter.style.getPropertyValue('--meter-value') !== '0') {
+          return `meter/not-a-number: an unknown value shows an empty meter, got ${unknownLoadMeter?.outerHTML ?? 'none'}`;
+        }
+      } finally {
+        disposeMeter?.();
+        meterHost.remove();
       }
       return null;
     })();

@@ -16,6 +16,7 @@ const SOLID_ONLY_CORES = new Set([
   'dialog',
   'disclosure',
   'listbox',
+  'meter',
   'switch',
   'tabs',
 ]);
@@ -43,10 +44,6 @@ const ALLOWED_UNREAD_OUTPUTS = new Map<string, string>([
   ['public/ui/field.ts|field|fieldDescriptor|hintHidden', 'sets hint visibility via setText() calling fieldMessageState()'],
   ['public/ui/field.ts|field|fieldDescriptor|errorHidden', 'sets error visibility via setText() calling fieldMessageState()'],
   ['public/ui/field.ts|field|fieldDescriptor|ariaInvalid', 'mutates aria-invalid imperatively via setError()'],
-  ['public/ui/meter.ts|meter|meterDescriptor|fraction', 'binds cssValue to --meter-value; fraction is for core unit tests'],
-  ['public/ui/meter.ts|meter|meterDescriptor|cssValue', 'initial value applied via setValue() calling meterValueState()'],
-  ['public/ui/meter.ts|meter|meterDescriptor|ariaValueNow', 'initial value applied via setValue() calling meterValueState()'],
-  ['public/ui/meter.ts|meter|meterDescriptor|ariaValueText', 'initial value applied via setValue() calling meterValueState()'],
   ['public/ui/Meter.tsx|Meter|meterDescriptor|fraction', 'binds cssValue to --meter-value; fraction is for core unit tests'],
   ['public/ui/notice.ts|createNotice|noticeDescriptor|shown', 'tracks visibility through element.hidden'],
   ['public/ui/notice.ts|createNotice|noticeDescriptor|metaHidden', 'sets meta visibility via setMeta() calling noticeMetaState()'],

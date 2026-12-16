@@ -161,7 +161,7 @@ A keyboard key is `keycap(text, { tone })` (tone `neutral` or `accent`) from `pu
 - **Layout belongs to the parent:** neither takes a class; a surface that hides its caps on the phone, which has no keyboard, hides its own container. A button's own shortcut cap (`button({ shortcutKey })`) keeps its own look, and is that button's one outlined shape (see Buttons).
 
 ### Meter
-A horizontal track and fill showing one value from 0 to 1 is `meter()` from `public/ui/meter.ts` (look in `public/ui/meter.css`); it returns `{ element, setValue, setTone }`.
+A horizontal track and fill showing one value from 0 to 1 is the Solid `Meter` from `public/ui/Meter.tsx` (look in `public/ui/meter.css`).
 - **Look:** a `--border-dim` track with 2px corners and a flat fill, no glow, no animation.
 - **Options:** `value` (clamped to 0..1), `label` (the accessible name; given, the bar is a `role="meter"` with `aria-valuenow` in percent and an optional `valueText`; omitted, it is `aria-hidden` and the text beside it must carry the number), `tone` (accent by default; muted for a neutral share; waiting and failed only for a real limit state, per the Earned Signal Rule), `thickness` (hair 2px, thin 4px, default 6px, thick 8px).
 - **Layout belongs to the parent:** the container sizes and places it, as `.usage-share > .ui-meter` sets its width.

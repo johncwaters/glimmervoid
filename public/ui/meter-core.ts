@@ -33,7 +33,7 @@ function clampMeterFraction(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
 
-export function meterValueState(value: number, label?: string, valueText?: string): MeterValueState {
+function meterValueState(value: number, label?: string, valueText?: string): MeterValueState {
   const fraction = clampMeterFraction(value);
   const cssValue = String(fraction);
   if (label === undefined) return { fraction, cssValue };
