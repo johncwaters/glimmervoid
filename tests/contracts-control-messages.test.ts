@@ -164,6 +164,8 @@ const REAL_SERVER_PAYLOADS: ServerPayload[] = [
   { type: 'settings', requestId: 'settings-1', settings: { debugMode: false } },
   { type: 'settings-error', requestId: 'settings-1', message: 'invalid', appliedSeq: 1 },
   { type: 'settings-updated', requestId: 'settings-1', settings: { debugMode: true } },
+  { type: 'pairing-link-minted', requestId: 'pair-1', ok: true, url: 'https://studio.example.ts.net/pair/abc' },
+  { type: 'pairing-link-minted', requestId: 'pair-2', ok: false, error: 'Set remote.publicHost in config.json, then restart.' },
   { type: 'telegram-test-result', requestId: 'telegram-test-1', ok: false, error: 'Telegram answered 401: Unauthorized', telegramDelivery: { setupWarning: null, lastFailure: { message: 'Telegram answered 401: Unauthorized', failedAt: NOW } } },
   { type: 'telegram-test-result', requestId: 'telegram-test-2', ok: false, error: 'Telegram is not running on this server.', telegramDelivery: null },
   { type: 'push-result', requestId: 'push-key-1', ok: true, error: null, publicKey: 'BOr2PublicKey' },

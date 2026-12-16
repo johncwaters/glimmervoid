@@ -34,6 +34,7 @@ export type SettingsStatusTag =
   | 'agent-accounts'
   | 'custom-agents'
   | 'lane-accounts'
+  | 'pair-phone'
   | 'remote-setup'
   | 'server-power'
   | 'speech-engine'

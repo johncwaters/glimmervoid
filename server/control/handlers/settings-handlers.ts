@@ -208,6 +208,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     webPush = null,
     agentAccounts = null,
     remoteSetup = null,
+    mintPhonePairingLink = null,
     githubAppGrants = NO_GITHUB_APP_GRANTS,
     githubUserCredential = async () => null,
   } = deps;
@@ -477,6 +478,13 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     replyApplied(ws, msg, 'create-repository-result', {});
   }
 
+  function handleMintPairingLink(msg: ClientMessageOf<'mint-pairing-link'>, ws: ControlSocket): void {
+    if (!mintPhonePairingLink) { replyTo(ws, msg, 'pairing-link-minted', { ok: false, error: 'Pairing is not available on this server.' }); return; }
+    const outcome = mintPhonePairingLink();
+    if (!outcome.ok) { replyTo(ws, msg, 'pairing-link-minted', { ok: false, error: outcome.error }); return; }
+    replyTo(ws, msg, 'pairing-link-minted', { ok: true, url: outcome.url });
+  }
+
   async function handleTelegramTest(msg: ClientMessageOf<'telegram-test'>, ws: ControlSocket): Promise<void> {
     if (!telegramDelivery) {
       replyTo(ws, msg, 'telegram-test-result', { ok: false, error: 'Telegram is not running on this server.', telegramDelivery: null });
@@ -648,6 +656,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'list-github-repos': handleListGithubRepos,
     'list-folders': handleListFolders,
     'telegram-test': handleTelegramTest,
+    'mint-pairing-link': handleMintPairingLink,
     'request-hooks-report': handleRequestHooksReport,
     'save-hook': handleSaveHook,
     'delete-hook': handleDeleteHook,
@@ -688,6 +697,7 @@ function createSettingsHandlers(context: ControlContext, deps: ControlHandlerDep
     'cancel-repository-clone': (_msg, requestId, message) => ({ type: 'repository-clones-result', requestId, error: message }),
     'list-folders': (_msg, requestId, message) => ({ type: 'folders-listed', requestId, folder: '', entries: [], error: message }),
     'list-github-repos': (_msg, requestId, message) => ({ type: 'github-repos-listed', requestId, source: 'none', repos: [], error: message }),
+    'mint-pairing-link': (_msg, requestId, message) => ({ type: 'pairing-link-minted', requestId, ok: false, error: message }),
     'telegram-test': (_msg, requestId, message) => ({ type: 'telegram-test-result', requestId, ok: false, error: message, telegramDelivery: null }),
     'request-hooks-report': (_msg, requestId, message) => ({ type: 'hooks-report', requestId, error: message }),
     'save-hook': (_msg, requestId, message) => ({ type: 'save-hook-result', requestId, ok: false, error: message }),

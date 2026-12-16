@@ -83,6 +83,7 @@ interface BackendControlDependencies {
   controlReplayLog: ReplayLog;
   agentAccounts: NonNullable<ControlHandlerDeps['agentAccounts']>;
   remoteSetup: NonNullable<ControlHandlerDeps['remoteSetup']>;
+  mintPhonePairingLink: NonNullable<ControlHandlerDeps['mintPhonePairingLink']>;
   telegramDelivery: TelegramDeliveryControl;
   webPush: NonNullable<ControlHandlerDeps['webPush']>;
   phoneAlerts: NonNullable<ControlHandlerDeps['phoneAlerts']>;
@@ -209,6 +210,7 @@ function createBackendControl(dependencies: BackendControlDependencies): { remov
     sessionReview: dependencies.sessionReview,
     agentAccounts: dependencies.agentAccounts,
     remoteSetup: dependencies.remoteSetup,
+    mintPhonePairingLink: dependencies.mintPhonePairingLink,
   });
 
   const sendLaneSnapshotOnConnect = (

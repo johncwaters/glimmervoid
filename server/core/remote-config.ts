@@ -67,4 +67,9 @@ function decideBindHost({ envHost, insecureBind }: { envHost?: unknown; insecure
   return { host, allowed: false, reason: 'non-loopback' };
 }
 
-export { remoteListenerPortPath, resolveLocalPort, normalizeRemoteConfig, validateRemoteConfig, decideBindHost, isLoopbackHost };
+function pairUrlOf(remote: { port: number | null; publicHost: string }, token: string): string {
+  if (remote.publicHost) return `https://${remote.publicHost}/pair/${token}`;
+  return `http://127.0.0.1:${remote.port}/pair/${token}`;
+}
+
+export { pairUrlOf, remoteListenerPortPath, resolveLocalPort, normalizeRemoteConfig, validateRemoteConfig, decideBindHost, isLoopbackHost };

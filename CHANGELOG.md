@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pair a phone from Settings.** Settings > Server > Pair a phone makes a one-time pairing link and shows it as a QR code: scan it with the phone camera, or copy the link, and the phone opens the dashboard with no terminal. It needs `remote.publicHost` set to the address your HTTPS proxy (such as Tailscale) serves; without it, the row says so.
+
 ### Fixed
 
 - **Glimmervoid Cloud opens on any device you are signed in on.** Opening your Cloud dashboard by its address, a bookmark or a notification link on a new device, or one whose pairing ran out, no longer stops at Pairing required: while you are signed in, the device is paired on the spot and the dashboard opens.

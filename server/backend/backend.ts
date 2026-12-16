@@ -1008,6 +1008,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
     controlReplayLog,
     agentAccounts,
     remoteSetup,
+    mintPhonePairingLink: remoteAuth.mintPhonePairingLink,
     telegramDelivery: notifications.telegramDelivery,
     webPush,
     phoneAlerts,

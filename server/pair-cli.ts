@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 
 import { glimmervoidHomeDir, resolveConfigPath } from './config-store.ts';
-import { normalizeRemoteConfig, remoteListenerPortPath, resolveLocalPort } from './core/remote-config.ts';
+import { normalizeRemoteConfig, pairUrlOf, remoteListenerPortPath, resolveLocalPort } from './core/remote-config.ts';
 import { DEFAULT_CONFIG } from './config/config-defaults.ts';
 import {
   REVOCATION_PROPAGATION_SECONDS,
@@ -40,11 +40,6 @@ function readBoundRemotePort(localPort: number): number | null {
   }
 }
 
-function buildPairUrl(remote: RemoteSettings, token: string): string {
-  if (remote.publicHost) return `https://${remote.publicHost}/pair/${token}`;
-  return `http://127.0.0.1:${remote.port}/pair/${token}`;
-}
-
 function runMint(store: PairingsStore, remote: RemoteSettings, name: string | null): number {
   if (!remote.publicHost && remote.port === null) {
     console.error('The remote listener port is not known yet, so a pairing link cannot be built.');
@@ -57,7 +52,7 @@ function runMint(store: PairingsStore, remote: RemoteSettings, name: string | nu
     return 1;
   }
   console.log('');
-  console.log(`  ${buildPairUrl(remote, minted.token)}`);
+  console.log(`  ${pairUrlOf(remote, minted.token)}`);
   console.log('');
   console.log(PASSWORD_WARNING);
   if (!remote.publicHost) {

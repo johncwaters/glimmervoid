@@ -9,6 +9,7 @@ import {
 import {
   DEFAULT_DEVICE_MAX_AGE_MS, decideDeviceAuth, deviceNameFromUserAgent, hashSecret,
 } from './core/pairing-token.ts';
+import { pairUrlOf } from './core/remote-config.ts';
 import type { RemoteConfig } from './core/remote-config.ts';
 import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, normalizePathname } from './core/request-trust.ts';
 import type { RequestTrust } from './core/request-trust.ts';
@@ -27,6 +28,10 @@ interface AuthOutcome {
   device: PairedDevice | null;
 }
 
+type PhonePairingOutcome = { ok: true; url: string } | { ok: false; error: string };
+
+const NO_PUBLIC_HOST_ERROR = 'A phone reaches this computer through an HTTPS proxy such as Tailscale. Set remote.publicHost in config.json, then restart.';
+
 interface RemoteAuthOptions {
   remote: RemoteConfig;
   remoteListenerPort: () => number | null;
@@ -44,6 +49,7 @@ interface RemoteAuth {
   authenticate(req: IncomingMessage): AuthOutcome;
   isDeviceTrusted(deviceId: string): boolean;
   devicePairingFor(presentedCookieHeader: string | null): DevicePairingAnswer | null;
+  mintPhonePairingLink(): PhonePairingOutcome;
   trustOf(req: IncomingMessage): RequestTrust;
   stop(): Promise<void> | null;
 }
@@ -120,6 +126,14 @@ function createRemoteAuth({
     if (minted === null) return null;
     log('[remote] minted a pairing link for a device signed in through Glimmervoid Cloud');
     return { state: 'minted', path: `/pair/${minted.token}` };
+  }
+
+  function mintPhonePairingLink(): PhonePairingOutcome {
+    if (!remote.publicHost) return { ok: false, error: NO_PUBLIC_HOST_ERROR };
+    const minted = pairingsStore.mintPending({ name: '' });
+    if (minted === null) return { ok: false, error: 'Could not write the pairing file, so no link was made.' };
+    log('[remote] minted a pairing link from Settings');
+    return { ok: true, url: pairUrlOf(remote, minted.token) };
   }
 
   function isOwner(req: IncomingMessage): boolean {
@@ -203,7 +217,8 @@ function createRemoteAuth({
     return seenStore?.pending ?? null;
   }
 
-  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, devicePairingFor, trustOf, stop };
+  return { httpMiddleware, isUpgradeAuthorized, mountPairRoutes, authenticate, isDeviceTrusted, devicePairingFor, mintPhonePairingLink, trustOf, stop };
 }
 
 export { createRemoteAuth };
+export type { PhonePairingOutcome };

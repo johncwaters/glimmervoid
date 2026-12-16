@@ -861,6 +861,7 @@ type ReadoutKind =
   | 'server-power'
   | 'agent-accounts'
   | 'lane-accounts'
+  | 'pair-phone'
   | 'remote-setup'
   | 'update-actions'
   | 'custom-agents'
@@ -872,6 +873,7 @@ export const READOUT_HOST_CLASS_BY_KIND: Readonly<Record<ReadoutKind, string>> =
   'server-power': 'settings-view-status-block settings-server-power',
   'agent-accounts': 'settings-accounts',
   'lane-accounts': 'settings-background-jobs',
+  'pair-phone': 'settings-view-status-block',
   'remote-setup': 'settings-view-status-block',
   'update-actions': 'settings-view-status-block settings-update-status',
   'custom-agents': 'settings-view-status-block',
@@ -884,6 +886,7 @@ const READOUT_KIND_BY_STATUS: Readonly<Record<SettingsStatusTag, ReadoutKind>> =
   'server-power': 'server-power',
   'agent-accounts': 'agent-accounts',
   'lane-accounts': 'lane-accounts',
+  'pair-phone': 'pair-phone',
   'remote-setup': 'remote-setup',
   'update-actions': 'update-actions',
   'custom-agents': 'custom-agents',
