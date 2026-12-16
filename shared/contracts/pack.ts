@@ -1,6 +1,8 @@
 import { Cron } from 'croner';
 import { z } from 'zod';
 import { ThemePalette } from './theme-palette.ts';
+import { AgentCliDeclarations } from './agent-cli.ts';
+import type { AgentCliDeclaration } from './agent-cli.ts';
 import { LaunchAgent, LaunchEffort, LaunchModel, LaunchPrompt, LauncherLabel, LauncherProject } from './pack-launch.ts';
 import { PACK_ID_PATTERN, PackBridgeTopic, PackName, PackPanelAct, PackSettingValue, PackSourceSlug, SESSIONS_ACT_GRANT_TEXT, ENGINE_ACT_GRANT_TEXT } from './pack-bridge.ts';
 import { REVIEW_ACTIONS_GRANT_TEXT } from './reviews.ts';
@@ -30,6 +32,7 @@ export const PackHeader = z.strictObject({
   sessions: z.unknown().optional(),
   status: z.unknown().optional(),
   agent: z.unknown().optional(),
+  agentClis: z.unknown().optional(),
   mcp: z.unknown().optional(),
   hooks: z.unknown().optional(),
   settings: z.unknown().optional(),
@@ -328,7 +331,10 @@ export type PackSourcesFile = z.infer<typeof PackSourcesFile>;
 
 export type PackSection<Value> = { ok: true; value: Value } | { ok: false; errors: string[] };
 
-export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'workers'] as const;
+const PACK_AGENT_CLIS_MAX = 8;
+export const PackAgentClis = AgentCliDeclarations.min(1).max(PACK_AGENT_CLIS_MAX);
+
+export const PACK_SECTION_NAMES = ['prFlows', 'ui', 'launchers', 'sessions', 'status', 'agent', 'agentClis', 'mcp', 'hooks', 'settings', 'jobs', 'engine', 'workers'] as const;
 
 export type PackOnDisk = {
   dir: string;
@@ -341,6 +347,7 @@ export type PackOnDisk = {
   sessions: PackSection<PackSessions> | null;
   status: PackSection<PackStatus> | null;
   agent: PackSection<PackAgent> | null;
+  agentClis: PackSection<AgentCliDeclaration[]> | null;
   mcp: PackSection<PackMcp> | null;
   hooks: PackSection<PackHook[]> | null;
   settings: PackSection<PackSetting[]> | null;
@@ -357,6 +364,7 @@ const PackManifestForSchema = PackHeader.extend({
   sessions: PackSessions.optional().describe('Permission settings for every session this pack starts'),
   status: PackStatus.optional().describe('Status pages its panels read through the providers topic'),
   agent: PackAgent.optional().describe('Context and skills every session\'s agent gets once the operator approves the pack'),
+  agentClis: PackAgentClis.optional().describe('Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it'),
   mcp: PackMcp.optional().describe('MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it'),
   hooks: PackHooks.optional().describe(`Checks a session's agent runs before a tool call once the operator approves the pack, on ${PACK_HOOK_AGENTS_TEXT}; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it`),
   settings: PackSettings.optional().describe('Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it'),

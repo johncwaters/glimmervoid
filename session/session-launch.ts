@@ -285,6 +285,7 @@ function createSessionLaunch({ id, usageVendor, adapter, hooks, port }: SessionL
   }
 
   async function prepareAccountAndPacks(isCleanHome: boolean, packMcpLaunch: PackMcpLaunch, isSuperseded: () => boolean): Promise<string | null> {
+    if (adapter.unavailableReason) return adapter.unavailableReason;
     packLaunch = !isCleanHome ? port.getPackAgentLaunch() : null;
     const accountRefusal = await prepareAccountEnv();
     if (isSuperseded()) return null;

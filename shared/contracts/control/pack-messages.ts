@@ -46,6 +46,7 @@ export const PackRow = z.strictObject({
   }).nullable(),
   mcpServers: z.array(z.strictObject({ name: z.string(), url: z.string(), notes: z.array(z.string()) })).default([]),
   hooks: z.array(z.strictObject({ id: z.string(), description: z.string(), tools: z.array(z.string()), command: z.array(z.string()) })).default([]),
+  agentClis: z.array(z.strictObject({ id: z.string(), label: z.string(), command: z.array(z.string()) })).default([]),
   settings: z.array(z.strictObject({ key: z.string(), label: z.string(), kind: z.enum(['text', 'secret']), hint: z.string().nullable(), isOptional: z.boolean(), commands: z.array(z.string()) })).default([]),
   engine: z.strictObject({ command: z.array(z.string()), notifies: z.boolean() }).nullable(),
   workers: z.array(z.strictObject({

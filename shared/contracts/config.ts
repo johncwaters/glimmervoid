@@ -10,6 +10,7 @@ import { WorkflowsSettingsUpdate } from './workflows.ts';
 import { isLinkUrlSafe } from './watcher-link.ts';
 import { AgentHomeKind, AgentSetup, runsOnRetiredProvider } from './agent-models.ts';
 import { isRecord } from '../coerce.ts';
+import { AGENT_ID_RE, AGENT_ID_SHAPE_MESSAGE, AgentCliDeclaration, AgentCliDeclarations } from './agent-cli.ts';
 import { AgentAccountDefaults, AgentAccountId, AgentAccounts, AgentLocalAccountLabels, LaneAccounts } from './agent-accounts.ts';
 import { GitObjectSha, RaceId } from './race.ts';
 import type { BranchGcFileSettings as BranchGcFileSettingsSchema, WorktreeFileSettings } from './browser-config.ts';
@@ -27,20 +28,8 @@ export const ConfigUpdate = z.object({
   shareCommitProvenance: optionalBoolean('shareCommitProvenance'),
   workflows: WorkflowsSettingsUpdate.optional(),
 }).omit({ port: true }).strict();
-const AGENT_ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 export const SHELL_AGENT_ID = 'shell';
 export const BUILTIN_AGENT_IDS = Object.freeze(['claude-code', 'codex', 'gemini', 'grok', 'kimi', 'qwen', 'copilot', 'opencode', 'pi', 'antigravity', 'goose', 'cursor', SHELL_AGENT_ID] as const);
-export const AGENT_ID_SHAPE_MESSAGE = 'an agent id of 2 to 32 characters of lowercase letters, digits and dashes, starting with a letter';
-
-const AGENT_COMMAND_BASENAME_RE = /^[A-Za-z0-9._+-]+$/;
-const AGENT_COMMAND_ABSOLUTE_RE = /^(?:\/|[A-Za-z]:[\\/])[A-Za-z0-9._+\-\\/]*[A-Za-z0-9._+-]$/;
-const AGENT_COMMAND_SHAPE_MESSAGE = 'a bare command name or an absolute path, built only from letters, digits, dot, underscore, plus, dash and path separators';
-
-function isSpawnableCommand(command: string): boolean {
-  if (command === '.' || command === '..' || command.startsWith('-')) return false;
-  if (AGENT_COMMAND_BASENAME_RE.test(command)) return true;
-  return AGENT_COMMAND_ABSOLUTE_RE.test(command);
-}
 
 const GIT_BRANCH_FORBIDDEN_PUNCTUATION_RE = /[~^:?*[\\]/;
 const GIT_BRANCH_FORBIDDEN_SEQUENCES = ['..', '@{', '//'];
@@ -58,34 +47,9 @@ function isGitBranchName(name: string): boolean {
   return name.split('/').every((component) => !component.startsWith('.') && !component.endsWith('.lock'));
 }
 
-export const CustomAgentDeclaration = z.object({
-  id: z.string({ error: 'customAgents[].id must be a string' }).regex(AGENT_ID_RE, { error: `customAgents[].id must be ${AGENT_ID_SHAPE_MESSAGE}` }),
-  label: z.string({ error: 'customAgents[].label must be a string' })
-    .min(1, { error: 'customAgents[].label must not be empty' })
-    .max(60, { error: 'customAgents[].label must be at most 60 characters' }),
-  command: z.string({ error: 'customAgents[].command must be a string' })
-    .min(1, { error: 'customAgents[].command must not be empty' })
-    .refine((command) => command.trim().length > 0, { error: 'customAgents[].command must not be blank' })
-    .refine(isSpawnableCommand, { error: `customAgents[].command must be ${AGENT_COMMAND_SHAPE_MESSAGE}` }),
-  args: z.array(z.string({ error: 'customAgents[].args must be an array of strings' }), { error: 'customAgents[].args must be an array of strings' }).default([]),
-  idleTitle: z.string({ error: 'customAgents[].idleTitle must be a string' }).optional(),
-  busyTitle: z.string({ error: 'customAgents[].busyTitle must be a string' }).optional(),
-  homeEnvName: z.string({ error: 'customAgents[].homeEnvName must be a string' })
-    .regex(/^[A-Z_][A-Z0-9_]*$/, { error: 'customAgents[].homeEnvName must be an environment variable name in capital letters, digits and underscores' })
-    .optional(),
-}).strict();
-
-const CustomAgentDeclarations = z.array(CustomAgentDeclaration, { error: 'customAgents must be an array' })
-  .superRefine((declarations, ctx) => {
-    const claimedIds = new Set<string>();
-    for (const [index, declaration] of declarations.entries()) {
-      if (!claimedIds.has(declaration.id)) {
-        claimedIds.add(declaration.id);
-        continue;
-      }
-      ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `customAgents[${index}].id "${declaration.id}" is declared more than once` });
-    }
-  });
+export { AGENT_ID_SHAPE_MESSAGE };
+export const CustomAgentDeclaration = AgentCliDeclaration;
+const CustomAgentDeclarations = AgentCliDeclarations;
 
 export const TaskTitleSources = z.object({
   customTitle: TaskTitle.nullable().optional(),
@@ -201,25 +165,7 @@ export const Config = z.object({
   }).passthrough().optional(),
   vault: VaultFileSettings,
   projects: z.array(ProjectConfig),
-}).passthrough().superRefine((config, ctx) => {
-  if (!Array.isArray(config.projects)) return;
-  const declaredAgentIds = new Set<string>(BUILTIN_AGENT_IDS);
-  for (const declaration of config.customAgents ?? []) declaredAgentIds.add(declaration.id);
-  for (const [index, project] of config.projects.entries()) {
-    const agent = project?.agent;
-    if (typeof agent === 'string' && AGENT_ID_RE.test(agent) && !declaredAgentIds.has(agent)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['projects', index, 'agent'],
-        message: `projects[${index}].agent "${agent}" names no known agent; declare it under customAgents or use one of ${[...declaredAgentIds].join(', ')}`,
-      });
-    }
-  }
-  for (const [index, account] of (config.agentAccounts ?? []).entries()) {
-    if (declaredAgentIds.has(account.agent)) continue;
-    ctx.addIssue({ code: 'custom', path: ['agentAccounts', index, 'agent'], message: `agentAccounts[${index}].agent "${account.agent}" names no known agent` });
-  }
-});
+}).passthrough();
 
 export const CONFIG_BLOCK_KEYS = Object.freeze([
   'taskTitle', 'branchGc', 'github', 'lanes', 'teamReview', 'posthog', 'usage', 'telegram',
