@@ -11,6 +11,7 @@ const TIMER_CLASS_BY_FILE: Record<string, TimerClass> = {
   'server/workflows-poller.ts': { watcherBackedBy: 'githubStore' },
   'server/radar/radar-poller.ts': { watcherBackedBy: 'posthog' },
   'server/lanes/lane-runner.ts': { awakeOnly: 'the shared tick loop; each lane that starts one is classified in its own file' },
+  'server/tailscale-serve.ts': { awakeOnly: 'tailscale serve status recheck; while asleep no request arrives to auto-pair, and the next tick reads again' },
   'server/github/github-status.ts': { awakeOnly: 'status page refresh for pack panels; a missed read while asleep is fine, the next tick reads again' },
   'server/branch-gc-poller.ts': { awakeOnly: 'housekeeping git fetch; nothing the operator acts on while the host sleeps' },
   'server/usage/usage-wiring.ts': { awakeOnly: 'scans local transcripts and pricing for a view read on an open dashboard' },

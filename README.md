@@ -188,6 +188,8 @@ Remote access is a second listener on `127.0.0.1`, always on and answering paire
 
 A paired device has full control of the machine as your account, so treat pairing links like passwords. Behind HTTP-mode `tailscale serve`, you can also set `"ownerLogin": "you@example.com"` in the `remote` block so only that Tailscale login gets through, on top of pairing. Only HTTP-mode `tailscale serve` strips a forged `Tailscale-User-Login` header; behind any other proxy, or `tailscale serve --tcp` or `--tls-terminated-tcp`, `ownerLogin` proves nothing.
 
+To skip pairing links on Tailscale, also set `"trustTailscaleLogin": true`: your login then pairs a device just by opening the dashboard. Glimmervoid checks `tailscale serve status` every minute and pairs this way only while an HTTP-mode serve handler is what reaches the remote port. Any other proxy you point at the remote port defeats this, since it can pass a forged login header through. The `tailscale` command must be on the server's PATH (on macOS, use Install CLI in the Tailscale app). With this on, `glimmervoid pair --revoke` does not lock a device out while it is still signed in to your Tailscale login; remove it from your tailnet instead.
+
 ## Running as a service (Linux)
 
 A systemd user unit keeps Glimmervoid running after you log out:

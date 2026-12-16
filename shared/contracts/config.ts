@@ -196,6 +196,7 @@ export const Config = z.object({
     publicHost: z.string().optional(),
     allowedOrigins: z.array(z.string()).optional(),
     ownerLogin: z.string().optional(),
+    trustTailscaleLogin: z.boolean().optional(),
     doormanUrl: z.string().refine(isLinkUrlSafe, { error: 'remote.doormanUrl must use https, or http only for this machine' }).optional(),
   }).passthrough().optional(),
   vault: VaultFileSettings,

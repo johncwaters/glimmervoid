@@ -11,9 +11,10 @@ import {
 } from './core/pairing-token.ts';
 import { pairUrlOf } from './core/remote-config.ts';
 import type { RemoteConfig } from './core/remote-config.ts';
-import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, normalizePathname } from './core/request-trust.ts';
+import { classifyRequestOrigin, decideOwnerAccess, decideRequestAccess, isPageNavigation, normalizePathname } from './core/request-trust.ts';
 import type { RequestTrust } from './core/request-trust.ts';
 import type { PairedDevice, PairingsStore, SeenStore } from './pairings-store.ts';
+import type { TailscaleServeWatch } from './tailscale-serve.ts';
 import type { DevicePairingAnswer } from '../shared/contracts/watcher-link.ts';
 import { escapeMarkup } from '../shared/escape-markup.ts';
 import { clock } from '../shared/clock.ts';
@@ -37,6 +38,7 @@ interface RemoteAuthOptions {
   remoteListenerPort: () => number | null;
   pairingsStore: PairingsStore;
   seenStore?: SeenStore | null;
+  tailscaleServeWatch?: TailscaleServeWatch | null;
   now?: () => number;
   onPairingsChanged?: () => void;
   log?: (message: string) => void;
@@ -83,11 +85,18 @@ function describeOwnerCheck(ownerLogin: string): string {
   return `[remote] owner check on: only Tailscale login ${ownerLogin} is answered`;
 }
 
+function rejectUnpaired(response: Response): void {
+  response.status(401)
+    .type('html')
+    .send(htmlPage('Pairing required', 'This device is not paired with Glimmervoid. Run "glimmervoid pair" on the host machine and open the link it prints.'));
+}
+
 function createRemoteAuth({
   remote,
   remoteListenerPort,
   pairingsStore,
   seenStore = null,
+  tailscaleServeWatch = null,
   now = clock.nowMs,
   onPairingsChanged = () => {},
   log = console.log,
@@ -161,9 +170,28 @@ function createRemoteAuth({
       pathname: normalizePathname(req.url).pathname,
       authenticated,
       ownerOk,
+      canAutoPair: ownerLogin !== '' && isPageNavigation(req.method, req.headers.accept) && tailscaleServeWatch?.isTrusted() === true,
     });
     if (decision.allow) {
       next();
+      return;
+    }
+    if (decision.action === 'auto-pair' && tailscaleServeWatch) {
+      tailscaleServeWatch.confirmTrusted()
+        .then((isStillTrusted) => {
+          if (!isStillTrusted) {
+            rejectUnpaired(res);
+            return;
+          }
+          const minted = pairingsStore.mintPending({ ttlMs: SIGNED_IN_PAIRING_TTL_MS });
+          if (minted === null) {
+            rejectUnpaired(res);
+            return;
+          }
+          log(`[remote] minted a pairing link for Tailscale login ${ownerLogin}`);
+          res.redirect(303, `/pair/${minted.token}`);
+        })
+        .catch(next);
       return;
     }
     if (decision.action === 'not-owner') {
@@ -172,9 +200,7 @@ function createRemoteAuth({
         .send(htmlPage('Not the owner', 'This Glimmervoid only answers its owner\'s Tailscale login.'));
       return;
     }
-    res.status(401)
-      .type('html')
-      .send(htmlPage('Pairing required', 'This device is not paired with Glimmervoid. Run "glimmervoid pair" on the host machine and open the link it prints.'));
+    rejectUnpaired(res);
   }
 
   function isUpgradeAuthorized(req: IncomingMessage): boolean {
@@ -214,6 +240,7 @@ function createRemoteAuth({
   function stop(): Promise<void> | null {
     isStopped = true;
     stopWatch();
+    tailscaleServeWatch?.stop();
     return seenStore?.pending ?? null;
   }
 
