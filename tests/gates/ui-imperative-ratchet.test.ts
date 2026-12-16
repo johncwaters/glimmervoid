@@ -74,7 +74,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/whiteboard/MediaViewerHeader.tsx': { el: 0, addEventListener: 1 },
     'public/whiteboard/SheetEditor.tsx': { el: 0, addEventListener: 2 },
     'public/whiteboard/board-edit.ts': { el: 1, addEventListener: 22 },
-    'public/whiteboard/board-media-layer.ts': { el: 18, addEventListener: 3 },
+    'public/whiteboard/board-media-layer.ts': { el: 0, addEventListener: 3 },
     'public/whiteboard/boards-view.ts': { el: 30, addEventListener: 20 },
     'public/whiteboard/deck-frame.ts': { el: 0, addEventListener: 1 },
     'public/whiteboard/deck-viewer.ts': { el: 0, addEventListener: 3 },
