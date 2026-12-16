@@ -2,6 +2,8 @@ import './usage-panel.css';
 import { clock } from '#shared/clock.ts';
 import { isPanelHidden } from '../dom-helpers.ts';
 import { onSessionTick } from '../session-card/session-tick.ts';
+import { accountColourOf } from '../agent-account-colour.ts';
+import { agentAccountOf, onAgentAccountsChanged } from '../agent-logins.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import type { ViewModule, ViewRefreshReason } from '../view-registry-core.ts';
 import {
@@ -34,6 +36,7 @@ function currentView(now: number): UsagePanelView {
     rangeKey: snapshot.rangeValue,
     breakdownTab,
     meterOf: sessionMeterOf,
+    accounts: { labelOf: (accountId) => agentAccountOf(accountId)?.label ?? null, colourOf: accountColourOf },
   }, now);
 }
 
@@ -84,6 +87,9 @@ function mountUsageView(parent: HTMLElement): void {
   panelHost = parent;
   setUsageLookingProbe(isPanelShown);
   subscribeUsage(applyUsageChange);
+  onAgentAccountsChanged(() => {
+    if (isPanelShown()) showCurrentView();
+  });
   onSessionTick(() => {
     if (!isPanelShown()) return;
     state.nowMs.update(clock.nowMs());

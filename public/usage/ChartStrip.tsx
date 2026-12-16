@@ -26,9 +26,6 @@ export function ChartStrip(props: ChartStripProps): JSX.Element {
       <Show when={props.geometry.limitLine}>
         {(line) => <line class="usage-strip-limit" x1={line().x1} y1={line().y1} x2={line().x2} y2={line().y2} />}
       </Show>
-      <Show when={props.geometry.limitLabel}>
-        {(label) => <text class="usage-strip-limit-label" x={label().x} y={label().y} text-anchor={label().anchor}>{label().text}</text>}
-      </Show>
       <For each={props.geometry.axisLabels}>
         {(label) => <text class="usage-strip-axis" x={label.x} y={label.y} text-anchor={label.anchor}>{label.text}</text>}
       </For>

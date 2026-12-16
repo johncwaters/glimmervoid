@@ -4,7 +4,7 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { mountIsland } from '../ui/island.ts';
 import type { createSyncedSignal } from '../ui/store-signal.ts';
 import { CoverageTable } from './CoverageTable.tsx';
-import { LimitCard } from './LimitCard.tsx';
+import { LimitCard, LimitLegend } from './LimitCard.tsx';
 import { RunningTable } from './RunningTable.tsx';
 import { SpendSection } from './SpendSection.tsx';
 import { UsageHeader } from './UsageHeader.tsx';
@@ -40,7 +40,8 @@ function UsagePanel(props: { state: UsagePanelState; actions: UsagePanelActions 
       <Show when={view.unavailableText === null} fallback={<EmptyState title="Usage unavailable" text={view.unavailableText ?? ''} />}>
         <Show when={view.warning}>{(warning) => <div class="usage-warning">{warning()}</div>}</Show>
         <section class="usage-section">
-          <UsageSectionHeading title="Limits" note="ink is used, dashed is pace, the line is the limit" />
+          <UsageSectionHeading title="Limits" />
+          <LimitLegend />
           <Show when={view.limitCards.length > 0} fallback={<p class="usage-note">{NO_LIMITS_TEXT}</p>}>
             <div class="usage-limits-grid">
               <For each={view.limitCards} keyed={(card) => card.key}>{(card) => <LimitCard card={card()} nowMs={nowMs()} />}</For>

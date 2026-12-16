@@ -29,7 +29,7 @@ function limitFrames({ vendor, accountId, fiveHourPct, sevenDayPct }: LimitReadi
 }
 
 function readCardNames(page: Page): Promise<string[]> {
-  return page.locator(`${CARD} .usage-limit-head`).allInnerTexts();
+  return page.locator(`${CARD} .usage-limit-agent`).allInnerTexts();
 }
 
 function markStripNodes(page: Page): Promise<number> {
@@ -59,14 +59,15 @@ export async function verifyUsageLimitsSteady(page: Page, captureDirectory: stri
   for (let pushIndex = 0; pushIndex < PUSH_COUNT; pushIndex += 1) {
     await ingest(page, [
       { type: 'session-meter', id: `harness-meter-${pushIndex % 3}`, ts: Date.now() },
-      ...limitFrames({ vendor: 'codex', accountId: null, fiveHourPct: 5 + pushIndex, sevenDayPct: 8 + pushIndex }, now + pushIndex),
+      ...limitFrames({ vendor: 'codex', accountId: null, fiveHourPct: 5 + pushIndex * 4, sevenDayPct: 8 + pushIndex * 4 }, now + pushIndex),
     ]);
   }
   await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); }));
   await page.screenshot({ path: path.join(captureDirectory, `${capturePrefix}--usage-limits.png`) });
   assert.equal(await countMarkedStripNodes(page), markedCount, 'live pushes update the charts in place instead of redrawing them');
-  const lastFiveHourPct = 5 + PUSH_COUNT - 1;
+  const lastFiveHourPct = 5 + (PUSH_COUNT - 1) * 4;
   assert.equal(await page.locator(`${CARD} .usage-counter[aria-label="5 hour ${lastFiveHourPct}% used"]`).count(), 1, 'the last pushed reading is the one shown');
+  assert.deepEqual(await readCardNames(page), namesBefore, 'cards keep their order when one agent overtakes another');
   assert.deepEqual(await page.evaluate(() => window.harnessLayoutShifts.moves()), [], 'live pushes move nothing on the Usage tab');
   return `${markedCount} chart nodes kept through ${PUSH_COUNT} pushes; order ${namesBefore.join(' / ')}`;
 }
