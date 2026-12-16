@@ -9,9 +9,9 @@ import { runSessionAction } from '../session-card/card-actions.ts';
 import unlinkSessionPrAction from '../state/actions/unlink-session-pr.ts';
 import { setMyPrsSessionLinks } from './my-prs-store.ts';
 import { notifySessionRowSignals } from '../session-row/session-row-signals.ts';
-import { createSignal, paintSignalLine } from '../signal.ts';
+import { createSignal, paintSignalLine } from '../Signal.tsx';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
-import type { ActivatableSignal } from '../signal.ts';
+import type { ActivatableSignal } from '../Signal.tsx';
 import { sessionPrSignals } from './session-pr-chips-core.ts';
 import type { SessionPrChip } from './session-pr-chips-core.ts';
 

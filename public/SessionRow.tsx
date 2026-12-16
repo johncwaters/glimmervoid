@@ -17,8 +17,9 @@ import { CLOSING_ROW_STATE, CONFIRM_REMOVE_ROW_STATE, SESSION_CLOSE_UNDO_WINDOW_
 import { closeStartedAtOf, confirmKeyAction, linksWithoutSplitBoard, mergeSignals, promptStatusLabel, removalReasonOf, sessionRowClassName, sessionRowDisplay, shouldKeepWhenFocusLeaves } from './session-row/core/session-row-core.ts';
 import type { SessionRowFacts, SessionRowGlyphIcon } from './session-row/core/session-row-core.ts';
 import { onSessionRowSignals, signalsFromSlot } from './session-row/session-row-signals.ts';
-import { createSignal as createSignalBadge, paintSignalLine } from './signal.ts';
-import type { ActivatableSignal } from './signal.ts';
+import { SignalLine } from './Signal.tsx';
+import type { ActivatableSignal } from './Signal.tsx';
+import { signalsSignature } from './signal-core.ts';
 import { paintStatusIcon } from './status-icon.ts';
 import { writeDataIfChanged, writeTextIfChanged } from './status-paint.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from './svg-dom.ts';
@@ -91,7 +92,6 @@ type SessionRowProps = {
   itemRef?: (item: HTMLElement) => void;
 };
 
-type SignalPaint = { sessionId: string; mergeStatus: string; splitBoardId: string | null; notice: number; isLinksRevealed: boolean };
 type SessionPartsPaint = { activity: string; elapsedText: string; card: HTMLElement; ownershipText: string | null };
 
 const FOCUSED_LINK_LIMIT = 5;
@@ -149,19 +149,6 @@ function paintGlyph(glyph: HTMLElement, icon: SessionRowGlyphIcon): void {
   if (!glyph.firstChild) glyph.append(createPrStatusIcon('board'));
 }
 
-function buildLinkListItem(signal: ActivatableSignal): HTMLElement {
-  return createSignalBadge({ ...signal, text: signal.detailText ?? signal.text }, { ...signal, className: `${signal.className ?? ''} session-row-link-item`.trim() });
-}
-
-function paintRowSignals(statusSlot: HTMLElement, linksSlot: HTMLElement, paint: SignalPaint, revealLinks: () => void): void {
-  paintSignalLine(statusSlot, [...mergeSignals(paint.mergeStatus), ...signalsFromSlot(paint.sessionId, 'status')]);
-  const links = linksWithoutSplitBoard(signalsFromSlot(paint.sessionId, 'links'), paint.splitBoardId);
-  const lineOptions = paint.isLinksRevealed
-    ? { visibleCount: links.length, variant: 'revealed' }
-    : { visibleCount: FOCUSED_LINK_LIMIT, variant: 'expanded', onRevealOverflow: revealLinks };
-  paintSignalLine(linksSlot, links, buildLinkListItem, lineOptions);
-}
-
 function paintSessionParts(row: HTMLElement, elapsed: HTMLElement, paint: SessionPartsPaint): void {
   writeDataIfChanged(row, 'activity', paint.activity);
   writeTextIfChanged(elapsed, paint.elapsedText);
@@ -173,8 +160,6 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
   let rowElement!: HTMLButtonElement;
   let itemElement!: HTMLElement;
   let glyphElement!: HTMLSpanElement;
-  let statusSignalsElement!: HTMLSpanElement;
-  let linksElement!: HTMLSpanElement;
   let elapsedElement!: HTMLSpanElement;
   let countdownElement!: HTMLSpanElement;
   let confirmElement!: HTMLFieldSetElement;
@@ -208,14 +193,22 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
     return { activity: current.ui._activity || '', elapsedText: sessionElapsedText(current.ui), card: current.ui.card, ownershipText: currentFacts.ownershipText };
   });
 
-  const signalPaint = (): SignalPaint | null => {
+  const statusSignals = createMemo<readonly ActivatableSignal[]>(() => {
     const current = source();
-    return current && { sessionId: current.sessionId, mergeStatus: current.mergeStatus, splitBoardId: splitBoardId(), notice: rowSignalNotices.read(), isLinksRevealed: isLinksRevealed() };
-  };
+    rowSignalNotices.read();
+    if (!current) return [];
+    return [...mergeSignals(current.mergeStatus), ...signalsFromSlot(current.sessionId, 'status')];
+  }, { equals: (previous, next) => signalsSignature(previous) === signalsSignature(next) });
+
+  const linkSignals = createMemo<readonly ActivatableSignal[]>(() => {
+    const current = source();
+    rowSignalNotices.read();
+    if (!current) return [];
+    return linksWithoutSplitBoard(signalsFromSlot(current.sessionId, 'links'), splitBoardId());
+  }, { equals: (previous, next) => signalsSignature(previous) === signalsSignature(next) });
 
   createEffect(glyphIcon, (icon) => { paintGlyph(glyphElement, icon); });
   createEffect(sessionParts, (paint) => { if (paint) paintSessionParts(rowElement, elapsedElement, paint); });
-  createEffect(signalPaint, (paint) => { if (paint) paintRowSignals(statusSignalsElement, linksElement, paint, () => setLinksRevealed(true)); });
   createEffect(isRemovalArmed, (isArmed) => {
     if (!isArmed) return;
     itemElement.scrollIntoView({ block: 'nearest' });
@@ -302,9 +295,18 @@ export function SessionRow(props: SessionRowProps): JSX.Element {
         </Show>
         <span class="session-row-meta">
           <span class="session-row-label">{display().statusLabel}</span>
-          <span ref={(element) => { statusSignalsElement = element; }} class="session-row-signals" hidden />
+          <SignalLine class="session-row-signals" signals={statusSignals()} nestedInInteractive />
         </span>
-        <span ref={(element) => { linksElement = element; }} class="session-row-links" hidden data-links-revealed={isLinksRevealed() ? '' : undefined} />
+        <SignalLine
+          class="session-row-links"
+          signals={linkSignals()}
+          visibleCount={isLinksRevealed() ? linkSignals().length : FOCUSED_LINK_LIMIT}
+          useDetailText
+          itemClassName="session-row-link-item"
+          nestedInInteractive
+          dataLinksRevealed={isLinksRevealed()}
+          onRevealOverflow={isLinksRevealed() ? undefined : () => setLinksRevealed(true)}
+        />
       </span>
       <span ref={(element) => { elapsedElement = element; }} class="session-row-elapsed" aria-hidden="true" />
       <span class="session-row-attention-tab" aria-hidden="true" hidden={display().isAttentionTabHidden}>{display().attentionTab}</span>
