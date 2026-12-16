@@ -129,6 +129,7 @@
   flex: none;
   width: 16px;
   height: 16px;
+  color: var(--agent-brand, var(--text-head));
 }
 
 .usage-agent-cell {
