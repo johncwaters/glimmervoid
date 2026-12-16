@@ -17,7 +17,6 @@
   "public/ui/tag.ts",
   "public/ui/text-input.ts",
   "public/whiteboard/board-edit.ts",
-  "public/whiteboard/board-inspect.ts",
   "public/whiteboard/board-media-layer.ts",
   "public/whiteboard/boards-view.ts",
   "public/whiteboard/deck-viewer.ts"

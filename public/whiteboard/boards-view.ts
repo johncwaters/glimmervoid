@@ -30,11 +30,11 @@ import type { DiffBefore, WhiteboardPatch } from '#shared/contracts/control/whit
 import type { Rect } from '#shared/whiteboard-layout-core.ts';
 import { rectAround } from './board-snap-core.ts';
 import type { UndoDirection, UndoHistory } from '#shared/contracts/whiteboard-undo-core.ts';
-import { createBoardInspector } from './board-inspect.ts';
+import { createBoardInspector } from './BoardInspector.tsx';
 import { createBoardContextMenu } from './BoardContextMenu.tsx';
 import type { BoardContextMenu, ContextMenuGroup } from './BoardContextMenu.tsx';
 import { SHORTCUT_PLATFORM } from '../shortcuts.ts';
-import type { BoardInspector } from './board-inspect.ts';
+import type { BoardInspector } from './BoardInspector.tsx';
 import { createBoardRenderer } from './board-gl-renderer.ts';
 import type { BoardRenderer, Camera } from './board-gl-renderer.ts';
 import { agentChangeSentence, dismissAgentChange, latestAgentChangeOf, onTilesChanged, resendTilesView, ringAgentChange, ringedAgentBoxIdsOf, showTilesFor, tiledBoardOf } from './board-tile-store.ts';
