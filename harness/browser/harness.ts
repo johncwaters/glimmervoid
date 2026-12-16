@@ -23,7 +23,7 @@ import { listen, removeHarnessTempDirectory, reserveListeningPort, safeTextTail 
 import { BROWSER_ENGINES, browserEngineNamed, browserTypeOf } from '../support/browser-engines.ts';
 import { GITHUB_LOGIN_VARIABLES, HOST_LOGIN_COMMAND_NAMES, isolateGithubLogin, listAgentCommandsOnPath, pathWithoutAgentCommands } from '../support/host-isolation.ts';
 import { createProject } from '../site-capture/isolated-glimmervoid.ts';
-import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsTeamReview, selectCases } from './cases-core.ts';
+import { needsEveryPhonePanel, needsGitOrigin, needsPlanGate, needsRepoScan, needsTeamReview, needsUsage, selectCases } from './cases-core.ts';
 import { deviceLogPlugin, withoutIpv4MappedPrefix } from './device-log.ts';
 import type { HarnessCase } from './cases-core.ts';
 import {
@@ -226,7 +226,7 @@ function writeConfigDocument(configPath: string, port: number, cases: HarnessCas
     autoResume: false,
     sessionMemoryReserveMB: 0,
     branchGc: { enabled: false },
-    usage: { enabled: isEveryPhonePanelNeeded },
+    usage: { enabled: isEveryPhonePanelNeeded || cases.some((harnessCase) => needsUsage(harnessCase.scenario)) },
     ...(isEveryPhonePanelNeeded ? { posthog: { enabled: true } } : {}),
     capture: { enabled: false },
     postTurnChecks: { enabled: false },

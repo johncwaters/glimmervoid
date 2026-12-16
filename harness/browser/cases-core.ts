@@ -61,6 +61,7 @@ export type Step =
   | { kind: 'assert-settings-back'; viewer?: ViewerId }
   | { kind: 'assert-phone-more-menu-reach'; viewer?: ViewerId }
   | { kind: 'assert-phone-limit-reset'; viewer?: ViewerId }
+  | { kind: 'assert-usage-limits-steady'; viewer?: ViewerId }
   | { kind: 'assert-settings-search-focus'; viewer?: ViewerId }
   | { kind: 'resize'; width: number; height: number; viewer?: ViewerId }
   | { kind: 'resize-by'; deltaWidth?: number; deltaHeight?: number; viewer?: ViewerId }
@@ -875,6 +876,11 @@ export const SCENARIOS: readonly Scenario[] = [
     steps: [{ kind: 'open' }, { kind: 'assert-confirm-dialog' }],
   },
   {
+    name: 'usage-limits-steady',
+    viewports: ['desktop-1280'],
+    steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-usage-limits-steady' }],
+  },
+  {
     name: 'view-keys',
     viewports: ['desktop-800', 'desktop-1280'],
     steps: [{ kind: 'open' }, { kind: 'settle' }, { kind: 'assert-view-keys' }],
@@ -982,6 +988,10 @@ export function needsPlanGate(scenario: Scenario): boolean {
 
 export function needsTeamReview(scenario: Scenario): boolean {
   return scenario.steps.some((step) => step.kind === 'assert-team-review');
+}
+
+export function needsUsage(scenario: Scenario): boolean {
+  return scenario.steps.some((step) => step.kind === 'assert-usage-limits-steady');
 }
 
 export function needsEveryPhonePanel(scenario: Scenario): boolean {
