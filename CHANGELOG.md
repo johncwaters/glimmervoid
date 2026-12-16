@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Dashboard drops are logged with their cause.** When the dashboard falls back to Reconnecting, `server.log` now records which check fired (a missed heartbeat reply, a closed connection, or a slow handshake), and how long the outage lasted once it recovers.
+
 ## [0.73.1] - 2026-12-16
 
 ### Removed
