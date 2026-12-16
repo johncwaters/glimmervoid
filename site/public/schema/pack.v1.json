@@ -757,6 +757,59 @@
       },
       "additionalProperties": false
     },
+    "agentClis": {
+      "description": "Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it",
+      "minItems": 1,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$",
+            "description": "The agent id sessions and pickers use; an id a built-in agent holds is ignored"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The agent name shown in the add-session picker"
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The agent CLI, a bare command found on PATH or an absolute path"
+          },
+          "args": {
+            "default": [],
+            "description": "Arguments passed before the first prompt, which goes last",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "idleTitle": {
+            "description": "The terminal title the CLI shows while it waits for input",
+            "type": "string"
+          },
+          "busyTitle": {
+            "description": "The terminal title the CLI shows while it works",
+            "type": "string"
+          },
+          "homeEnvName": {
+            "description": "The environment variable that points the CLI at a login folder, so it can run under an agent account",
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]*$"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "command"
+        ]
+      }
+    },
     "mcp": {
       "description": "MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it",
       "type": "object",

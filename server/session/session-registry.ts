@@ -71,6 +71,7 @@ interface SessionRegistry {
   getProjectPathById(projectId: string): string | null;
   getSession(id: string): Session | null;
   initialize(): void;
+  recreateSessionsWithChangedAgents(): void;
   teardownSession(id: string, logLabel: string): boolean;
 }
 
@@ -317,15 +318,24 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
     }
   }
 
-  function applyConfigReload(newConfig: RegistryConfig): void {
-    const assigned = dependencies.ensureProjectIds(newConfig.projects);
-    const diff = diffProjects(sessions, newConfig.projects, {
+  function diffAgainst(newConfig: RegistryConfig) {
+    return diffProjects(sessions, newConfig.projects, {
       ensureProjectIds: dependencies.ensureProjectIds,
       resolveAgentId: dependencies.resolveAgentId,
       agentFingerprintOf,
       capturedAgentFingerprintOf: (sessionId: string) => capturedAgentFingerprints.get(sessionId) ?? null,
       skipPermissionsByDefault: machineSkipsPermissionsByDefault(newConfig),
     });
+  }
+
+  function recreateSessionsWithChangedAgents(): void {
+    const sessionsWithoutLiveAgent = diffAgainst(config).modified.filter((project) => !sessions.get(project.id)?.hasLivePty);
+    modifySessions(sessionsWithoutLiveAgent, config);
+  }
+
+  function applyConfigReload(newConfig: RegistryConfig): void {
+    const assigned = dependencies.ensureProjectIds(newConfig.projects);
+    const diff = diffAgainst(newConfig);
     for (const id of diff.removed) teardownSession(id, '[config] Removed session');
     addSessions(diff.added, newConfig);
     modifySessions(diff.modified, newConfig);
@@ -348,6 +358,7 @@ function createSessionRegistry(dependencies: SessionRegistryDependencies): Sessi
     getProjectPathById,
     getSession,
     initialize,
+    recreateSessionsWithChangedAgents,
     teardownSession,
   };
 }

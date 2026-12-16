@@ -10,7 +10,7 @@ import { errorMessage } from '../../shared/text.ts';
 import { loadJsonStateFile, writeTextAtomic } from '../json-file.ts';
 import { keyedFramePath } from '../core/frame-capability-core.ts';
 import type { ProviderStatus } from '../../shared/contracts/pack-bridge.ts';
-import { NO_OPERATOR_MCP_SERVER_NAMES, packAgentContributions, statusUrlsOf, approvedLauncher, approvedPackLaunchers, approvedPanel, approvedPackPanels, approvedPackThemes, launcherProjects, unmatchedScheduleWarnings, packMcpServers, packMcpServersForAgent, packRow, pendingPackNote, scheduledEntries, withinPreviewBudget } from './core/pack-core.ts';
+import { NO_OPERATOR_MCP_SERVER_NAMES, agentCliClashWarnings, packAgentClis, packAgentContributions, statusUrlsOf, approvedLauncher, approvedPackLaunchers, approvedPanel, approvedPackPanels, approvedPackThemes, launcherProjects, unmatchedScheduleWarnings, packMcpServers, packMcpServersForAgent, packRow, pendingPackNote, scheduledEntries, withinPreviewBudget } from './core/pack-core.ts';
 import type { LauncherProjectResolution, OperatorMcpServerNames, ScheduledPackEntry } from './core/pack-core.ts';
 import { readCodexOperatorServerNames, readOperatorMcpServerNames } from './operator-mcp-servers.ts';
 import { servedPackFile } from './core/pack-page-core.ts';
@@ -52,6 +52,7 @@ export type PackStore = EventEmitter & {
   panelInUse(packName: string, panelId: string): ReturnType<typeof approvedPanel>;
   scheduledEntriesInUse(): ScheduledPackEntry[];
   agentContributionsInUse(): ReturnType<typeof packAgentContributions>;
+  agentClisInUse(): ReturnType<typeof packAgentClis>;
   mcpServersForSession(agentId: string, cwd: string): Promise<PackMcpServer[]>;
   sharedMcpServers(agentId: string): PackMcpServer[];
   freshOperatorMcpServerNames(): Promise<OperatorMcpServerNames>;
@@ -226,7 +227,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
     const inUse = packsInUse();
     return {
       type: 'packs-status', packs: rows(), sources: [...sourceRowsOf()], themes: approvedPackThemes(inUse), panels: approvedPackPanels(inUse, (innerPath) => keyedFramePath(frameSecret, innerPath), (packName) => isAttentionRaisedOf(packName)),
-      launchers: approvedPackLaunchers(inUse, resolveLauncherProject), providers: providerStatusesOf(statusUrlsOf(inUse)), warnings: [...(homeWarning === null ? [] : [homeWarning]), ...unmatchedScheduleWarnings(inUse, resolveLauncherProject)],
+      launchers: approvedPackLaunchers(inUse, resolveLauncherProject), providers: providerStatusesOf(statusUrlsOf(inUse)), warnings: [...(homeWarning === null ? [] : [homeWarning]), ...unmatchedScheduleWarnings(inUse, resolveLauncherProject), ...agentCliClashWarnings(inUse)],
     };
   }
 
@@ -364,6 +365,7 @@ export function createPackStore({ homeDir, statePath, env, log, frameSecret, rel
     panelInUse: (packName: string, panelId: string) => approvedPanel(packsInUse(), packName, panelId),
     scheduledEntriesInUse: () => scheduledEntries(packsInUse()),
     agentContributionsInUse: () => packAgentContributions(packsInUse()),
+    agentClisInUse: () => packAgentClis(packsInUse()),
     mcpServersForSession,
     sharedMcpServers,
   });

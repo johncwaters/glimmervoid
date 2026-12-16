@@ -6,7 +6,8 @@ import { UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.
 import { settingReachesCommand } from '../../../shared/contracts/pack-bridge.ts';
 import { packKindLabels } from '../../../shared/pack-approval.ts';
 import type { z } from 'zod';
-import { PackAgent, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi, PackWorkers } from '../../../shared/contracts/pack.ts';
+import { PackAgent, PackAgentClis, PackEngine, PackHooks, PackJobs, PackLaunchers, PackMcp, PackPrFlows, PackSettings, PackUi, PackWorkers } from '../../../shared/contracts/pack.ts';
+import type { AgentCliDeclaration } from '../../../shared/contracts/agent-cli.ts';
 import type { PackCommandKind, PackHeader, PackHook, PackLauncher, PackMcpLaunch, PackMcpServer, PackOnDisk, PackJob, PackPrFlows as PackPrFlowsSection, PackSessions, PackSetting, PackWorker } from '../../../shared/contracts/pack.ts';
 import { packSecretEnvName, rendersPackServers } from '../../../mcp/core/agent-config.ts';
 import type { PackAgentContribution, PackAgentSkill } from '../../../session/core/pack-session-core.ts';
@@ -189,6 +190,28 @@ function packHooksOf(pack: PackOnDisk): PackHook[] {
   return pack.hooks?.ok ? pack.hooks.value : [];
 }
 
+function packAgentClisOf(pack: PackOnDisk): AgentCliDeclaration[] {
+  return pack.agentClis?.ok ? pack.agentClis.value : [];
+}
+
+function packNamesByAgentCliId(packs: readonly PackOnDisk[]): Map<string, string[]> {
+  const packNamesById = new Map<string, string[]>();
+  for (const pack of packs) {
+    for (const { id } of packAgentClisOf(pack)) packNamesById.set(id, [...(packNamesById.get(id) ?? []), pack.header.name]);
+  }
+  return packNamesById;
+}
+
+export function packAgentClis(packs: readonly PackOnDisk[]): AgentCliDeclaration[] {
+  const packNamesById = packNamesByAgentCliId(packs);
+  return packs.flatMap(packAgentClisOf).filter(({ id }) => packNamesById.get(id)?.length === 1);
+}
+
+export function agentCliClashWarnings(packs: readonly PackOnDisk[]): string[] {
+  return [...packNamesByAgentCliId(packs)].filter(([, packNames]) => packNames.length > 1)
+    .map(([id, packNames]) => `Packs ${packNames.join(' and ')} all add the agent ${id}, so none of them does; remove it from all but one`);
+}
+
 function packAgentSection(pack: PackOnDisk): PackAgent | null {
   return pack.agent?.ok ? pack.agent.value : null;
 }
@@ -353,7 +376,7 @@ function validPackRow(pack: PackOnDisk, approvedFingerprints: ReadonlySet<string
     launchers: packLaunchers(pack).map((launcher) => ({ id: launcher.id, label: launcher.label, project: launcher.project, agent: launcher.agent, model: launcher.model ?? null, effort: launcher.effort ?? null, prompt: launcher.prompt, schedule: launcher.schedule ?? null })),
     sessions: packSessionSettings(pack), statusUrls: packStatusUrls(pack), agent: packAgentRow(pack),
     mcpServers: packMcpServers(pack).map((server) => ({ name: server.name, url: server.url, notes: [...serverSecretNotes(server), ...serverClashNotes(server.name, operatorNames)] })),
-    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), settings: settingRows(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), workers: workerRows(pack), errors: sectionErrors,
+    hooks: packHooksOf(pack).map((hook) => ({ id: hook.id, description: hook.description, tools: hook.tools, command: hook.command })), agentClis: packAgentClisOf(pack).map((agentCli) => ({ id: agentCli.id, label: agentCli.label, command: [agentCli.command, ...agentCli.args] })), settings: settingRows(pack), jobs: packJobsOf(pack).map((job) => ({ id: job.id, label: job.label, schedule: job.schedule ?? null, command: job.command })), engine: engineRow(pack), workers: workerRows(pack), errors: sectionErrors,
   };
 }
 
@@ -361,7 +384,7 @@ export function packRow(packDir: string, read: PackRead, approvedFingerprints: R
   if (read.ok) return { ...validPackRow(read.pack, approvedFingerprints, operatorNames), isPlacedByHand };
   return {
     name: path.basename(packDir), version: null, description: null, dir: packDir, state: 'invalid', fingerprint: null,
-    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], settings: [], jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
+    files: [], needs: [], missingRequires: [], prFlows: null, themes: [], previewDataUrl: null, panels: [], launchers: [], sessions: null, statusUrls: [], agent: null, mcpServers: [], hooks: [], agentClis: [], settings: [], jobs: [], engine: null, workers: [], errors: read.errors, isPlacedByHand,
   };
 }
 
@@ -414,6 +437,7 @@ export function sourcePackDetails(header: PackHeader): SourcePackDetails {
     agent: agent === null ? null : { context: agent.context ?? null, skills: agent.skills },
     mcpServers: parsedOrNull(PackMcp, header.mcp)?.servers ?? [],
     hooks: parsedOrNull(PackHooks, header.hooks) ?? [],
+    agentClis: parsedOrNull(PackAgentClis, header.agentClis) ?? [],
     prFlows: parsedOrNull(PackPrFlows, header.prFlows),
     engine: parsedOrNull(PackEngine, header.engine),
     jobs: parsedOrNull(PackJobs, header.jobs) ?? [],

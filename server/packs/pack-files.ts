@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PackWorkers, PacksState } from '../../shared/contracts/pack.ts';
+import { PACK_DIR_PLACEHOLDER, PACK_FILE_NAME, PACK_SECTION_NAMES, PackAgent, PackAgentClis, PackHeader, PackHooks, PackLaunchers, PackMcp, PackPanel, PackPrFlows, PackEngine, PackJobs, PackSessions, PackSettings, PackStatus, PackUi, PackWorkers, PacksState } from '../../shared/contracts/pack.ts';
 import { PackGlimmervoidFloor } from '../../shared/contracts/pr-flows.ts';
 import type { PackHook, PackJob, PackOnDisk, PackSection, PackSetting, PackWorker } from '../../shared/contracts/pack.ts';
 import { withoutGlimmervoidSecrets } from '../../session/core/spawn-env.ts';
@@ -237,6 +237,7 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   const sessions = parseSection(PackSessions, header.data.sessions, 'sessions');
   const status = parseSection(PackStatus, header.data.status, 'status');
   const agent = withAgentFilesPresent(parseSection(PackAgent, header.data.agent, 'agent'), read.filesByPath);
+  const agentClis = parseSection(PackAgentClis, header.data.agentClis, 'agentClis');
   const mcp = parseSection(PackMcp, header.data.mcp, 'mcp');
   const hooks = withHookFilesPresent(parseSection(PackHooks, header.data.hooks, 'hooks'), read.filesByPath);
   const engine = parseSection(PackEngine, header.data.engine, 'engine');
@@ -244,7 +245,7 @@ async function readPackDirUnguarded(packDir: string, env: NodeJS.ProcessEnv): Pr
   const settings = withSettingCommandsDeclared(parseSection(PackSettings, header.data.settings, 'settings'), prFlows, jobs);
   if (header.data.preview !== undefined && !read.filesByPath.has(header.data.preview)) read.errors.push(`${PACK_FILE_NAME} preview: ${header.data.preview} is not a file in the pack`);
   const workers = withWorkersReady(parseSection(PackWorkers, header.data.workers, 'workers'), { hasEngine: header.data.engine !== undefined, settings, filesByPath: read.filesByPath });
-  const sections = { prFlows, ui, launchers, sessions, status, agent, mcp, hooks, settings, jobs, engine, workers };
+  const sections = { prFlows, ui, launchers, sessions, status, agent, agentClis, mcp, hooks, settings, jobs, engine, workers };
   if (read.errors.length > 0) return { ok: false, errors: [...read.errors, ...PACK_SECTION_NAMES.map((name) => sections[name]).flatMap(sectionErrors)], filesByPath, header: header.data };
   return {
     ok: true,

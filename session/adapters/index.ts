@@ -205,6 +205,7 @@ interface AgentAdapter {
   accountHomeProfile?: AgentHomeProfile;
   accountHomeEnvName?: string;
   credentialEnvNames?: readonly string[];
+  unavailableReason?: string;
 }
 
 type AgentAdapterShape = AgentAdapter & Record<string, unknown>;
@@ -277,8 +278,9 @@ function isBuiltInAgentId(agentId: string): boolean {
 }
 
 function setCustomAgents(allDeclared: readonly CustomAgentDeclaration[]): string[] {
-  const shadowedIds = allDeclared.filter(({ id }) => isBuiltInAgentId(id)).map(({ id }) => id);
-  const declared = allDeclared.filter(({ id }) => !isBuiltInAgentId(id));
+  const isTakenEarlier = (declaration: CustomAgentDeclaration, index: number) => isBuiltInAgentId(declaration.id) || allDeclared.findIndex(({ id }) => id === declaration.id) < index;
+  const shadowedIds = allDeclared.filter(isTakenEarlier).map(({ id }) => id);
+  const declared = allDeclared.filter((declaration, index) => !isTakenEarlier(declaration, index));
   const nextFingerprintById = new Map<string, string>();
   for (const declaration of declared) nextFingerprintById.set(declaration.id, declarationFingerprint(declaration));
   for (const [customId, previousFingerprint] of customAgentFingerprints) {
@@ -330,8 +332,16 @@ function resolveAdapter(
 ): AgentAdapter | null {
   const adapter = getAdapter(agentId);
   if (adapter) return adapter;
-  warn(`[glimmervoid]${label ? ` ${label}:` : ""} unknown agent "${agentId}", falling back to ${DEFAULT_AGENT_ID}`);
-  return ADAPTERS.get(DEFAULT_AGENT_ID) ?? null;
+  warn(`[glimmervoid]${label ? ` ${label}:` : ""} the agent "${agentId}" is not installed`);
+  return missingAgentAdapter(String(agentId));
+}
+
+function missingAgentAdapter(agentId: string): AgentAdapter {
+  return {
+    ...createCustomAdapter({ id: agentId, label: agentId, command: agentId, args: [] }),
+    resolveCommand: () => ({ path: null, kind: "unresolved" }),
+    unavailableReason: `${agentId} is not installed: Glimmervoid runs Claude Code, Codex and Antigravity CLI, and a pack can add any other agent`,
+  };
 }
 
 function commandFor(adapterOrId: AgentAdapter | string, options?: AgentCommandOptions): ResolvedCommand {

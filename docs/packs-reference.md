@@ -25,6 +25,7 @@ Published as the JSON Schema `https://glimmervoid.dev/schema/pack.v1.json`; poin
 | `sessions` | object |  |  | Permission settings for every session this pack starts See below. |
 | `status` | object |  |  | Status pages its panels read through the providers topic See below. |
 | `agent` | object |  |  | Context and skills every session's agent gets once the operator approves the pack See below. |
+| `agentClis` | array of objects |  |  | Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it See below. |
 | `mcp` | object |  |  | MCP servers every session gets once the pack is approved. Glimmervoid releases after 0.62.8 read it; older ones refuse a manifest that sets it See below. |
 | `hooks` | array of objects |  |  | Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, kimi, antigravity, opencode, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it See below. |
 | `settings` | array of objects |  |  | Values the operator fills in the pack Settings once the pack is approved, plain text or vault secrets, each reaching pack commands as an environment variable. Glimmervoid releases after 0.64.0 read it; older ones refuse a manifest that sets it See below. |
@@ -154,6 +155,22 @@ Context and skills every session's agent gets once the operator approves the pac
 |---|---|---|---|---|
 | `agent.context` | string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$` |  |  | A file in the pack that every session's first prompt names, so the agent reads it when the task touches what it covers; the operator reads it word for word before approving |
 | `agent.skills` | array of string, matches `^(?!\/)(?!.*(?:^\|\/)\.\.?(?:\/\|$))[A-Za-z0-9._/-]{1,200}$`, max items 32 |  | `[]` | Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex and Kimi Code |
+
+### `agentClis`
+
+Agent CLIs this pack adds to the add-session picker once the operator approves it. Each runs in a terminal, and Glimmervoid reads its state from the terminal title alone: no hooks, resume, usage or model picker. A running session keeps its agent until it ends. Glimmervoid releases after 0.73.0 read it; older ones refuse a manifest that sets it
+
+A list, min items 1, max items 8, of:
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `agentClis[].id` | string, matches `^[a-z][a-z0-9-]{1,31}$` | yes |  | The agent id sessions and pickers use; an id a built-in agent holds is ignored |
+| `agentClis[].label` | string, min length 1, max length 60 | yes |  | The agent name shown in the add-session picker |
+| `agentClis[].command` | string, min length 1 | yes |  | The agent CLI, a bare command found on PATH or an absolute path |
+| `agentClis[].args` | array of string |  | `[]` | Arguments passed before the first prompt, which goes last |
+| `agentClis[].idleTitle` | string |  |  | The terminal title the CLI shows while it waits for input |
+| `agentClis[].busyTitle` | string |  |  | The terminal title the CLI shows while it works |
+| `agentClis[].homeEnvName` | string, matches `^[A-Z_][A-Z0-9_]*$` |  |  | The environment variable that points the CLI at a login folder, so it can run under an agent account |
 
 ### `mcp`
 
