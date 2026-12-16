@@ -10,7 +10,7 @@ import sessionsCollection from '../state/collections/sessions.ts';
 import { isCameraGesturesEnabled } from '../ui-prefs.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { noteCameraWatching } from './CameraLight.tsx';
-import { mountCameraView, noteReading, showCameraStream } from './CameraView.tsx';
+import { noteReading, showCameraStream } from './CameraView.tsx';
 import { mountAnswerWheel } from './AnswerWheel.tsx';
 import { answerWheelViewOf, questionOf } from './answer-wheel-core.ts';
 import type { AnswerWheelView } from './answer-wheel-core.ts';
@@ -78,7 +78,7 @@ function refreshWheel() {
 
 function refreshBar() {
   refreshWheel();
-  const nextView = wheelView.peek() ? null : gestureBarViewOf({
+  const nextView = gestureBarViewOf({
     gesture,
     isBlocked: isModalOpen(),
     sessionName: targetSessionName,
@@ -89,7 +89,7 @@ function refreshBar() {
     isDelivering: words?.phase === 'typing',
     cameraTrouble,
     dictationNotice,
-  });
+  }, wheelView.peek() !== null);
   if (JSON.stringify(nextView) !== JSON.stringify(barView.peek())) barView.update(nextView);
 }
 
@@ -343,7 +343,6 @@ export function syncGestureControl(): void {
     hasMounted = true;
     mountGestureBar(barView.read, () => { void downloadSpeechPack(); });
     mountAnswerWheel(wheelView.read);
-    mountCameraView();
     document.addEventListener('visibilitychange', syncGestureControl);
   }
   advance(lifecycleEventNow());

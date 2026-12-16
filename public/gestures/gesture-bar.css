@@ -1,35 +1,30 @@
 .camera-light-host { display: contents; }
 
-.gesture-bar-host {
-  position: fixed;
-  inset: auto 16px 24px;
-  z-index: 120;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
 .gesture-bar {
+  position: relative;
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
   border-top: 1px solid var(--border-dim);
   color: var(--text);
   font-size: var(--type-body);
-  animation: gesture-bar-appear 120ms ease-out 120ms backwards;
 }
-@keyframes gesture-bar-appear { from { opacity: 0; } }
+
+.gesture-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 6px 0 12px;
+}
 
 .gesture-bar-light {
   position: relative;
   flex: 0 0 14px;
   height: 14px;
   overflow: hidden;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border-hover);
   border-radius: 50%;
 }
-.gesture-bar-light::before {
-  content: '';
+.gesture-bar-light-fill {
   position: absolute;
   inset: 0;
   border-radius: 50%;
@@ -37,21 +32,45 @@
   animation: gesture-bar-light-fill var(--fill-duration) linear backwards;
 }
 @keyframes gesture-bar-light-fill { from { transform: scale(0); } }
-@media (prefers-reduced-motion: reduce) {
-  .gesture-bar { animation: none; }
-  .gesture-bar-light::before { animation-timing-function: step-end; }
+
+.gesture-bar-status {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--text-head);
+  font-weight: 700;
 }
 
-.gesture-bar-row {
+.gesture-bar-detail {
+  position: absolute;
+  inset: auto 8px calc(100% + 8px);
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  animation: gesture-bar-appear 120ms ease-out;
+}
+.gesture-bar-detail[data-trouble] { border-color: var(--state-failed); }
+@keyframes gesture-bar-appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .gesture-bar-detail { animation: none; }
+  .gesture-bar-light-fill { animation-timing-function: step-end; }
+}
+
+.gesture-bar-notice {
+  color: var(--text-head);
+  overflow-wrap: anywhere;
+}
+
+.gesture-bar-hints {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-}
-
-.gesture-bar-status {
-  color: var(--text-head);
-  font-weight: 700;
 }
 
 .gesture-bar-hint {
@@ -82,8 +101,7 @@
 .camera-view {
   display: grid;
   gap: 8px;
-  padding: 12px;
-  border-top: 1px solid var(--border-dim);
+  padding: 12px 12px 0;
   color: var(--text);
   font-size: var(--type-body);
 }
@@ -157,7 +175,7 @@
   gap: 8px;
   width: 320px;
 }
-.app-body[data-rail-collapsed] :is(.gesture-bar, .camera-view) {
+.app-body[data-rail-collapsed] .gesture-bar {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);

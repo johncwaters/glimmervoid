@@ -2,8 +2,6 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isCameraViewEnabled, onCameraViewEnabledChange } from '../ui-prefs.ts';
 import { CopyButton } from '../ui/CopyButton.tsx';
-import { queryTag } from '../dom-helpers.ts';
-import { mountIsland } from '../ui/island.ts';
 import { createSyncedSignal } from '../ui/store-signal.ts';
 import { cameraViewOf, FINGER_NAMES, LOG_HEADER, logLineOf } from './camera-view-core.ts';
 import type { CameraViewState } from './camera-view-core.ts';
@@ -19,6 +17,9 @@ const isOpen = createSyncedSignal(isCameraViewEnabled());
 const cameraStream = createSyncedSignal<MediaStream | null>(null);
 const view = createSyncedSignal<CameraViewState | null>(null);
 let logLines: readonly string[] = [];
+onCameraViewEnabledChange(() => isOpen.update(isCameraViewEnabled()));
+
+export const isCameraPreviewOpen = (): boolean => isOpen.read();
 
 function GapTrack(props: { gap: number | null }): JSX.Element {
   return (
@@ -32,10 +33,12 @@ function GapTrack(props: { gap: number | null }): JSX.Element {
   );
 }
 
-function CameraPicture(props: { stream: MediaStream; view: CameraViewState | null }): JSX.Element {
+function CameraPicture(props: { stream: MediaStream | null; view: CameraViewState | null }): JSX.Element {
   return (
     <div class="camera-view-picture">
-      <video ref={(element) => { element.srcObject = props.stream; }} muted autoplay playsinline />
+      <Show when={props.stream} keyed>
+        {(stream) => <video ref={(element) => { element.srcObject = stream; }} muted autoplay playsinline />}
+      </Show>
       <Show when={props.view}>
         {(shown) => (
           <svg viewBox={`0 0 ${shown().frameWidth} ${shown().frameHeight}`} aria-hidden="true">
@@ -52,27 +55,25 @@ function CameraPicture(props: { stream: MediaStream; view: CameraViewState | nul
   );
 }
 
-function CameraView(): JSX.Element {
+export function CameraPreview(): JSX.Element {
   return (
-    <Show when={isOpen.read() && cameraStream.read()} keyed>
-      {(stream) => (
-        <section class="camera-view" aria-label="Camera view">
-          <CameraPicture stream={stream} view={view.read()} />
-          <div class="camera-view-sign">{view.read()?.sign}</div>
-          <div class="camera-view-step">{view.read()?.step}</div>
-          <div class="camera-view-tips">
-            <span>Touching</span>
-            <GapTrack gap={view.read()?.fingertipGap ?? null} />
-            <span>Apart</span>
-          </div>
-          <dl class="camera-view-fingers">
-            <For each={FINGER_NAMES}>
-              {(name, index) => <div><dt>{name}</dt><dd>{view.read()?.fingerBends[index()]}</dd></div>}
-            </For>
-          </dl>
-          <CopyButton label="Copy log" size="small" text={() => [navigator.userAgent, LOG_HEADER, ...logLines].join('\n')} />
-        </section>
-      )}
+    <Show when={isOpen.read()}>
+      <section class="camera-view" aria-label="Camera preview">
+        <CameraPicture stream={cameraStream.read()} view={view.read()} />
+        <div class="camera-view-sign">{view.read()?.sign}</div>
+        <div class="camera-view-step">{view.read()?.step}</div>
+        <div class="camera-view-tips">
+          <span>Touching</span>
+          <GapTrack gap={view.read()?.fingertipGap ?? null} />
+          <span>Apart</span>
+        </div>
+        <dl class="camera-view-fingers">
+          <For each={FINGER_NAMES}>
+            {(name, index) => <div><dt>{name}</dt><dd>{view.read()?.fingerBends[index()]}</dd></div>}
+          </For>
+        </dl>
+        <CopyButton label="Copy log" size="small" text={() => [navigator.userAgent, LOG_HEADER, ...logLines].join('\n')} />
+      </section>
     </Show>
   );
 }
@@ -85,12 +86,4 @@ export function showCameraStream(stream: MediaStream | null): void {
 export function noteReading(gesture: GestureState, reading: HandReading, isBlocked: boolean): void {
   if (reading.hand || !logLines.at(-1)?.includes('| no hand |')) logLines = [...logLines.slice(1 - KEPT_LOG_LINES), logLineOf(gesture, reading, isBlocked)];
   if (isOpen.peek()) view.update(cameraViewOf(gesture, reading, isBlocked));
-}
-
-export function mountCameraView(): void {
-  onCameraViewEnabledChange(() => isOpen.update(isCameraViewEnabled()));
-  const host = document.createElement('div');
-  host.className = 'camera-view-dock';
-  queryTag(document, '#rail-gestures', 'div').prepend(host);
-  mountIsland(host, () => <CameraView />);
 }

@@ -1,3 +1,12 @@
+.answer-wheel-host {
+  position: fixed;
+  inset: auto 16px 24px;
+  z-index: 120;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
 .answer-wheel {
   display: grid;
   gap: 8px;

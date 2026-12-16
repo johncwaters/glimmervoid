@@ -40,7 +40,7 @@ function AnswerWheel(props: { view: AnswerWheelView | null }): JSX.Element {
 
 export function mountAnswerWheel(readView: () => AnswerWheelView | null): void {
   const host = document.createElement('div');
-  host.className = 'gesture-bar-host';
+  host.className = 'answer-wheel-host';
   document.body.append(host);
   mountIsland(host, () => <AnswerWheel view={readView()} />);
 }
