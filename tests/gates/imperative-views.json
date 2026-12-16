@@ -1,10 +1,6 @@
 [
   "public/action-status.ts",
   "public/attention-banner.ts",
-  "public/boot/banners.ts",
-  "public/boot/layout-switch.ts",
-  "public/boot/rail-controls.ts",
-  "public/boot/view-registry.ts",
   "public/chart-readout.ts",
   "public/dialogs.ts",
   "public/github/lane-read-token-step.ts",

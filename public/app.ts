@@ -2,7 +2,7 @@ import './tailwind.css';
 
 import { describeFailure } from './client-error-core.ts';
 import { superviseConnection } from './connection-supervisor.ts';
-import { connectControl, reportToServerLog, sendControlMsg } from './control-ws.ts';
+import { connectControl, reportDashboardTelemetry, reportNoticeShown, reportToServerLog, sendControlMsg } from './control-ws.ts';
 import { routeExternalAnchorsThroughHost } from './external-link.ts';
 import { applyFlyingAnimals } from './flying-animals.ts';
 import { trackVisibleViewport } from './visible-viewport.ts';
@@ -27,7 +27,8 @@ import { loadPageToken } from './ws-token.ts';
 import { wireViewerFocus } from './boot/viewer-focus.ts';
 import { mountViewTabs, openBoardsSurface, openDisplayOfSession } from './boot/view-tabs.ts';
 import { wireHashRouting } from './boot/hash-routes.ts';
-import { mountRailControls, mountRailTrays } from './boot/rail-controls.ts';
+import { mountBanners } from './boot/Banners.tsx';
+import { mountRailControls, mountRailTrays } from './boot/RailControls.tsx';
 import { mountConnectionScreen, scheduleServerUnreachableHint } from './boot/connection-screen.ts';
 import { wireSessionsCollection, wireStatusPainters } from './boot/session-frames.ts';
 import { wireSettingsCollection } from './boot/dashboard-settings.ts';
@@ -52,6 +53,7 @@ trackVisibleViewport();
 routeExternalAnchorsThroughHost(document);
 
 mountConnectionScreen();
+mountBanners({ reportTelemetry: reportDashboardTelemetry, reportNoticeShown });
 
 wireStatusPainters();
 wireSessionsCollection();

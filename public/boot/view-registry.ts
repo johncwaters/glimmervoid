@@ -1,6 +1,6 @@
 import { describeFailure } from '../client-error-core.ts';
 import { reportToServerLog } from '../control-ws.ts';
-import { el, queryTag } from '../dom-helpers.ts';
+import { queryTag } from '../dom-helpers.ts';
 import { FEATURE_SURFACE_RULES } from '../feature-surfaces-core.ts';
 import { activateFocusView, deactivateFocusView, mountFocusView, reopenFocusBoard } from '../focus-view/focus-view.ts';
 import type { RailParts } from '../focus-view/FocusRail.tsx';
@@ -21,6 +21,7 @@ import { packsSnapshot, watchPacksCollection } from '../state/collections/packs.
 import { createViewLoader, shouldReloadAfterPreloadError } from '../view-registry-core.ts';
 import type { PrimaryView, PrimaryViewDefinition, ViewAttention, ViewModule, ViewPlacement } from '../view-registry-core.ts';
 import { MORE_VIEW } from './view-keys-core.ts';
+import { mountViewPanel } from './ViewPanel.tsx';
 import { clock } from '#shared/clock.ts';
 
 interface ViewRegistryActions {
@@ -101,14 +102,22 @@ export function reloadOnceIfBundleRetired(entryChunkUrl: string, readStorage: ()
 function buildDashboardView(definition: PrimaryViewDefinition<HTMLElement>, setViewAttention: ViewRegistryActions['setViewAttention']): DashboardView {
   const main = queryTag(document, '#app-main', 'main');
   const panelId = `view-${definition.view}`;
-  const panel = document.getElementById(panelId) ?? el('section');
-  panel.classList.add(definition.panelClass);
-  panel.id = panelId;
-  panel.setAttribute('role', 'region');
-  panel.setAttribute('aria-label', definition.label);
-  panel.hidden = true;
-  if (!panel.parentElement) main.append(panel);
-  panel.classList.toggle('view-panel', definition.hasPanelChrome !== false);
+  const hasPanelChrome = definition.hasPanelChrome !== false;
+  const existingPanel = document.getElementById(panelId);
+  const panel = existingPanel ?? mountViewPanel(main, {
+    id: panelId,
+    panelClass: definition.panelClass,
+    hasPanelChrome,
+    label: definition.label,
+  });
+  if (existingPanel) {
+    existingPanel.classList.add(definition.panelClass);
+    existingPanel.setAttribute('role', 'region');
+    existingPanel.setAttribute('aria-label', definition.label);
+    existingPanel.hidden = true;
+    if (!existingPanel.parentElement) main.append(existingPanel);
+    existingPanel.classList.toggle('view-panel', hasPanelChrome);
+  }
   if (definition.attention) definition.attention.subscribe((attention) => setViewAttention(definition.view, attention));
   return { ...definition, tab: { hidden: definition.gate !== undefined }, el: panel };
 }

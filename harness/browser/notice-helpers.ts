@@ -61,7 +61,7 @@ export async function showTipNoticeUnseen(page: Page): Promise<void> {
         setItemBeforeHarness.call(this, key, value);
       };
     }
-    const bannersUrl = '/boot/banners.ts';
+    const bannersUrl = '/boot/Banners.tsx';
     const { showStarNotice } = await import(bannersUrl);
     showStarNotice();
   }, STAR_CLAIM_KEY);

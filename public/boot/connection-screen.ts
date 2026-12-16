@@ -19,7 +19,7 @@ import { applyDashboardSettings, reportOperatorTimezone } from './dashboard-sett
 import { playLoadingUnlock } from '../loading-unlock.ts';
 import { getSessionStorage } from '../local-store.ts';
 import { syncPushSubscription } from '../web-push.ts';
-import { showPushNotice } from './banners.ts';
+import { showPushNotice } from './Banners.tsx';
 import { activateSettingsHash } from './hash-routes.ts';
 import { VIEW_TABS, refreshViewsIfVisible, resendUnsentShownView } from './view-tabs.ts';
 

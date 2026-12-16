@@ -33,10 +33,22 @@ function wakeShownSessionSnoozedForMemory() {
   requestSessionOpen(sessionId);
 }
 
+const visibilityListeners = new Set<() => void>();
+
+function onDocumentVisibilityChange(listener: () => void): () => void {
+  visibilityListeners.add(listener);
+  return () => {
+    visibilityListeners.delete(listener);
+  };
+}
+
 function wireViewerFocus() {
   window.addEventListener('focus', noteViewerFocusEdge);
   window.addEventListener('blur', noteViewerFocusEdge);
-  document.addEventListener('visibilitychange', noteViewerFocusEdge);
+  document.addEventListener('visibilitychange', () => {
+    noteViewerFocusEdge();
+    for (const listener of [...visibilityListeners]) listener();
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
@@ -50,4 +62,4 @@ function wireViewerFocus() {
   onSessionsServerMessage(wakeShownSessionSnoozedForMemory);
 }
 
-export { markShownPhoneSessionSeen, wireViewerFocus };
+export { markShownPhoneSessionSeen, onDocumentVisibilityChange, wireViewerFocus };

@@ -11,12 +11,11 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
   pending: {
     'public/action-status.ts': { el: 4, addEventListener: 0 },
     'public/attention-banner.ts': { el: 8, addEventListener: 3 },
-    'public/boot/banners.ts': { el: 2, addEventListener: 2 },
     'public/boot/client-errors.ts': { el: 0, addEventListener: 2 },
     'public/boot/connection-screen.ts': { el: 0, addEventListener: 2 },
     'public/boot/hash-routes.ts': { el: 0, addEventListener: 2 },
     'public/boot/shortcuts-dispatch.ts': { el: 0, addEventListener: 1 },
-    'public/boot/view-registry.ts': { el: 1, addEventListener: 1 },
+    'public/boot/view-registry.ts': { el: 0, addEventListener: 1 },
     'public/boot/view-tabs.ts': { el: 0, addEventListener: 1 },
     'public/boot/viewer-focus.ts': { el: 0, addEventListener: 5 },
     'public/chart-readout.ts': { el: 1, addEventListener: 2 },

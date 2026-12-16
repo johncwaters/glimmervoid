@@ -13,7 +13,7 @@ import {
 } from '../state/collections/settings.ts';
 import { applyPhoneArrowPad } from '../theme.ts';
 import { isPhoneArrowPad } from '../ui-prefs.ts';
-import { syncTelemetryBanner } from './banners.ts';
+import { syncTelemetryBanner } from './Banners.tsx';
 import { applyChosenKeys, applySurfaceSettings, applyTabOrder } from './view-tabs.ts';
 
 type DashboardSettings = FeatureSurfaceSettings & Pick<BrowserConfig, 'viewTabOrder' | 'viewKeys' | 'phoneViewKeys' | 'operatorTimezone'>;

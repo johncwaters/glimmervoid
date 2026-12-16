@@ -7,7 +7,7 @@ import { applyAgentsListedBroadcast } from '../../dialogs.ts';
 import { reportSessionProblem } from '../../session-card/card-problems.ts';
 import { applySettingsUpdateError } from '../../settings/settings-panel-bridge.ts';
 import { applyTraceError } from '../../trace-store.ts';
-import { showPostTurnLeftoversBanner, showStarNotice } from '../banners.ts';
+import { showPostTurnLeftoversBanner, showStarNotice } from '../Banners.tsx';
 import { SERVER_ERROR_SOURCE, showServerGoingDown } from '../connection-screen.ts';
 import type { DashboardHandlerTable } from '../core/message-dispatch-core.ts';
 

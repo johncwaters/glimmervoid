@@ -6,12 +6,11 @@ import { phonePanelsFromDesktopViews } from '../phone/phone-panels-core.ts';
 import { activatePhoneShell, deactivatePhoneShell, getPhoneSessionId, isPhoneShellActive, mountPhoneShell, syncPhoneHistory } from '../phone/phone-shell-gate.ts';
 import { queryTag } from '../dom-helpers.ts';
 import { getActiveView } from '../ui-prefs.ts';
-import { noticeStack } from '../ui/notice.ts';
 import { recolorTerminals } from '../session-card/terminal.ts';
 import { isSettingsHash } from '../settings-link.ts';
 import { activateSettingsSection, canReturnToSettingsList, onPhoneSettingsScreenChanged, returnToSettingsList } from '../settings/settings-panel-bridge.ts';
 import { mountedViewModule } from './view-registry.ts';
-import { btnHelp, btnMute } from './rail-controls.ts';
+import { btnHelp, btnMute } from './RailControls.tsx';
 import { VIEW_TABS, acknowledgeViewAttention, clearSettingsHash, refreshViewOnShow, restoreDesktopViews } from './view-tabs.ts';
 
 function mountPhoneLayout() {
@@ -40,7 +39,7 @@ function mountPhoneLayout() {
       btnMute,
     ],
 
-    noticeStack: noticeStack(),
+    noticeStack: queryTag(document, '#notice-stack', 'div'),
   });
   onPhoneSettingsScreenChanged(syncPhoneHistory);
   onPhoneReviewScreenChanged(syncPhoneHistory);
