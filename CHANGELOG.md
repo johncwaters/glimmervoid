@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.1] - 2026-12-16
+
 ### Removed
 
 - **Team Review removed.** The built-in Team Review lane, Reviews tab, `teamReview` settings, and `review`/`reviews` agent commands have been removed. Existing `teamReview.org`, `teamReview.team`, and `teamReview.autoRebaseMyPrs` values in `config.json` move under `github` on load, and old Team Review state and scratch folders are cleaned up automatically. Session PR chips, My PRs automation, workflows, and PR packs keep working.
