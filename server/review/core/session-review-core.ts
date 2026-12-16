@@ -1,8 +1,8 @@
-import { FindingSeverity, ReviewFinding, ReviewVerdict } from '../../../shared/contracts/team-review.ts';
-import { SessionReviewAgent } from '../../../shared/contracts/session-review.ts';
+import { z } from 'zod';
+import { FindingSeverity, ReviewFinding, ReviewVerdict, SessionReviewAgent } from '../../../shared/contracts/session-review.ts';
 import { UNTRUSTED_PAYLOAD_FILENAME, UNTRUSTED_PREAMBLE } from '../../../shared/contracts/untrusted-payload.ts';
 import { isRecord } from '../../../shared/coerce.ts';
-import { parseReviewReport } from '../../github/core/team-review-core.ts';
+import { bulletsIn, sectionAfter as sectionAmongHeadings } from '../../../shared/lane-report-core.ts';
 
 const SESSION_REVIEW_PROMPT_FILENAME = 'session-review-prompt.txt';
 const SESSION_REVIEW_REPORT_FILENAME = 'session-review.md';
@@ -12,7 +12,13 @@ const SESSION_REVIEW_DIFF_MAX_CHARS = 400_000;
 const SESSION_REVIEW_REPORT_MAX_BYTES = 512 * 1024;
 const SESSION_REVIEW_TIMEOUT_MS = 20 * 60_000;
 const SESSION_REVIEW_MODEL_MAX_CHARS = 200;
-const PLACEHOLDER_HEAD = '0'.repeat(40);
+const REPORT_HEADINGS = ['VERDICT:', 'STRUCTURED_FINDINGS:', 'OVERALL_SUMMARY:', 'GAPS:'] as const;
+const FINDING_LINE = /^- file: (.+?) \| line: (\d+|general) \|(?: side: (\w+) \|)? severity: (\w+) \|(?: origin: \w+ \|)? reviewer: (.+?) \|(?: disposition: (\w+) \|)? body: (.+)$/;
+const ParsedSessionReview = z.object({
+  verdict: ReviewVerdict,
+  summary: z.string(),
+  findings: z.array(ReviewFinding),
+});
 
 interface SessionReviewer {
   agent: SessionReviewAgent;
@@ -75,12 +81,56 @@ type SessionReviewOutcome =
   | { ok: true; verdict: ReviewVerdict; summary: string; findings: ReviewFinding[] }
   | { ok: false; reason: string };
 
+function sectionAfter(lines: readonly string[], heading: string): string[] | null {
+  return sectionAmongHeadings(lines, heading, REPORT_HEADINGS);
+}
+
+function parseFindingLine(line: string): Record<string, unknown> | null {
+  const match = FINDING_LINE.exec(line.trim());
+  if (!match) return null;
+  const [, findingPath, lineText, side, severity, reviewer, disposition, body] = match;
+  return {
+    path: findingPath.trim(),
+    line: lineText === 'general' ? null : Number(lineText),
+    side: side ?? 'RIGHT',
+    severity,
+    reviewer: reviewer.trim(),
+    disposition: disposition ?? null,
+    body: body.trim(),
+  };
+}
+
+function parseFindingSection(findingLines: readonly string[]): { findings: Record<string, unknown>[] } | { reason: string } {
+  const findings: Record<string, unknown>[] = [];
+  for (const line of findingLines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed === '(none)') continue;
+    const finding = parseFindingLine(trimmed);
+    if (!finding) return { reason: `unreadable finding line: ${trimmed.slice(0, 120)}` };
+    findings.push(finding);
+  }
+  return { findings };
+}
+
+function failedRunReason(lines: readonly string[]): string {
+  const firstGap = bulletsIn(sectionAfter(lines, 'GAPS:'))[0];
+  return firstGap ? `the review run did not complete: ${firstGap}` : 'the review run did not complete (VERDICT: FAILED)';
+}
+
 function parseSessionReviewReport(report: string | null): SessionReviewOutcome {
   if (report === null) return { ok: false, reason: 'the reviewer wrote no report' };
-  const withoutHeadLines = report.split(/\r?\n/).filter((line) => !/^HEAD_SHA:/.test(line)).join('\n');
-  const parsed = parseReviewReport(`HEAD_SHA: ${PLACEHOLDER_HEAD}\n\n${withoutHeadLines}`);
-  if (!parsed.ok) return parsed;
-  return { ok: true, verdict: parsed.result.verdict, summary: parsed.result.summary, findings: parsed.result.findings };
+  const lines = report.split(/\r?\n/);
+  const verdict = /^VERDICT:\s*(.+?)\s*$/m.exec(report)?.[1];
+  if (!verdict) return { ok: false, reason: 'the report has no VERDICT line' };
+  if (verdict === 'FAILED') return { ok: false, reason: failedRunReason(lines) };
+  const findingsSection = sectionAfter(lines, 'STRUCTURED_FINDINGS:');
+  const summarySection = sectionAfter(lines, 'OVERALL_SUMMARY:');
+  if (!findingsSection || !summarySection) return { ok: false, reason: 'the report is missing STRUCTURED_FINDINGS or OVERALL_SUMMARY' };
+  const parsedFindings = parseFindingSection(findingsSection);
+  if ('reason' in parsedFindings) return { ok: false, reason: parsedFindings.reason };
+  const parsed = ParsedSessionReview.safeParse({ verdict, summary: summarySection.join('\n').trim(), findings: parsedFindings.findings });
+  if (!parsed.success) return { ok: false, reason: `the report is invalid: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}` };
+  return { ok: true, verdict: parsed.data.verdict, summary: parsed.data.summary, findings: parsed.data.findings };
 }
 
 export {

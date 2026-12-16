@@ -7,7 +7,7 @@ const PARK_UNTOUCHED_DAYS = 7;
 const PARKED_REF_RETAIN_DAYS = 30;
 const PARKED_REF_PREFIX = 'refs/glimmervoid/parked/';
 const REF_SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-const RESTART_SURVIVING_LANE_OWNERS: ReadonlySet<string> = new Set(['lane:update-apply', 'lane:team-review']);
+const RESTART_SURVIVING_LANE_OWNERS: ReadonlySet<string> = new Set(['lane:update-apply']);
 
 function isOwnerGone(owner: string, configuredSessionIds: ReadonlySet<string>): boolean {
   if (!owner.startsWith(SESSION_OWNER_PREFIX)) return !RESTART_SURVIVING_LANE_OWNERS.has(owner);

@@ -639,7 +639,7 @@ test('a timer tick still searches a watch the watcher does not cover yet, and le
         return { ok: true, items: [], isComplete: true, totalCount: 0, error: '' };
       },
       prsLightByKey: async () => ({ byKey: new Map(), goneKeys: new Set() }),
-      prDetails: unusedRead, reviewThreadsBatch: unusedRead, viewPr: unusedRead, prDiff: unusedRead, prHead: unusedRead,
+      prDetails: unusedRead, reviewThreadsBatch: unusedRead,
       behindCounts: async () => new Map(),
       notificationsSince: async () => ({ kind: 'unchanged' }),
       rateLimitWaitMs: async () => null,
@@ -673,7 +673,7 @@ test('a nudge on one watch of a group searches the whole group, so a PR that mer
         return { ok: true, items, isComplete: true, totalCount: items.length, error: '' };
       },
       prsLightByKey: async () => ({ byKey: new Map([['a/b#7', mergingPr(isMerged ? 'MERGED' : 'OPEN')]]), goneKeys: new Set() }),
-      prDetails: unusedRead, reviewThreadsBatch: unusedRead, viewPr: unusedRead, prDiff: unusedRead, prHead: unusedRead,
+      prDetails: unusedRead, reviewThreadsBatch: unusedRead,
       behindCounts: async () => new Map(),
       notificationsSince: async () => ({ kind: 'unchanged' }),
       rateLimitWaitMs: async () => null,
@@ -709,7 +709,7 @@ test('a PR read once on request stays out of the probe set', async () => {
         detailReads.push('a/b#7');
         return { byKey: new Map(), goneKeys: new Set(['a/b#7']) };
       },
-      reviewThreadsBatch: unusedRead, viewPr: unusedRead, prDiff: unusedRead, prHead: unusedRead,
+      reviewThreadsBatch: unusedRead,
       behindCounts: async () => new Map(),
       notificationsSince: async () => ({ kind: 'unchanged' }),
       rateLimitWaitMs: async () => null,

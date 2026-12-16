@@ -194,8 +194,6 @@ const BODY_BUILDERS: Record<AgentApiVerb, BodyBuilder> = {
     const lines = doneLinesOf(joinedText(positionals));
     return lines.length === 0 ? null : { lines };
   },
-  review: pullRequestBody,
-  reviews: (parsed) => pullRequestBody(parsed) ?? {},
   prs: () => ({}),
   'link-pr': pullRequestBody,
   settings: ({ positionals: [command, settingPath] }) => ({ command, ...(settingPath === undefined ? {} : { path: settingPath }) }),

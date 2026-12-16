@@ -96,12 +96,6 @@ const VIEW_TABS = createDashboardViews({
     centerSessionInFocus(id);
     openChangesInFocus(openPath);
   },
-  openReviews: () => {
-    if (!isViewAvailable('prs')) return false;
-    if (showPhoneScreen('prs')) return true;
-    activateView('prs');
-    return true;
-  },
   setViewAttention,
   showFocus: () => activateView('focus'),
   mountMoreScreen,

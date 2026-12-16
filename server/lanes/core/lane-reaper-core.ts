@@ -8,8 +8,6 @@ interface ProcessRow {
   cwd: string | null;
 }
 
-type OwnedDirectoryScope = 'run' | 'sweep';
-
 const CLAUDE_BASH_SIGNATURE = '/.claude/shell-snapshots/snapshot-';
 
 function parseProcessTable(output: string): ProcessRow[] {
@@ -48,20 +46,16 @@ function protectedProcessIds(rows: readonly ProcessRow[], ownPid: number): Set<n
   return protectedPids;
 }
 
-function isContainedReviewDirectory(directory: string, reviewRoots: readonly string[], scope: OwnedDirectoryScope): boolean {
+function isOwnedSweepRoot(directory: string, ownedRoots: readonly string[]): boolean {
   const resolvedDirectory = path.resolve(directory);
-  return reviewRoots.some((root) => {
-    const resolvedRoot = path.resolve(root);
-    if (scope === 'sweep') return resolvedDirectory === resolvedRoot;
-    return resolvedDirectory !== resolvedRoot && path.dirname(resolvedDirectory) === resolvedRoot;
-  });
+  return ownedRoots.some((root) => resolvedDirectory === path.resolve(root));
 }
 
 function isInsideOwnedDirectory(cwd: string, ownedDirectories: readonly string[]): boolean {
   return ownedDirectories.some((directory) => isPathInside(directory, cwd));
 }
 
-function selectTeamReviewProcessIds(
+function selectLaneProcessIds(
   rows: readonly ProcessRow[],
   ownedDirectories: readonly string[],
   protectedPids: ReadonlySet<number>,
@@ -93,5 +87,5 @@ function selectTeamReviewProcessIds(
   return [...selectedPids].sort((leftPid, rightPid) => leftPid - rightPid);
 }
 
-export { isContainedReviewDirectory, parseCwdTable, parseProcessTable, protectedProcessIds, selectTeamReviewProcessIds };
-export type { OwnedDirectoryScope, ProcessRow };
+export { isOwnedSweepRoot, parseCwdTable, parseProcessTable, protectedProcessIds, selectLaneProcessIds };
+export type { ProcessRow };

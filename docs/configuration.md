@@ -57,7 +57,7 @@ How sessions start and where projects are found.
 | `autoResume` | Auto-resume sessions on startup | `true` | Resume sessions that were live when Glimmervoid last stopped or crashed. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `spawnedSessionsMax` | Spawned sessions per session | `3` | Most sessions one session should have spawned and live at once; a spawn past it still starts, and its reply recommends queueing work until one finishes. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `viewTabOrder` | View order | `[]` | Order of the dashboard views, set by dragging rows in More. **File-only.** Set by dragging rows in More. |
-| `viewKeys` | View buttons | `["prs","usage"]` | Views with a button between Focus and More on a computer, at most 2, longest pinned first. **File-only.** Set by the pins in More. |
+| `viewKeys` | View buttons | `["usage"]` | Views with a button between Focus and More on a computer, at most 2, longest pinned first. **File-only.** Set by the pins in More. |
 | `phoneViewKeys` | Phone view button | `["display"]` | View with a button between Session and More on a phone, at most 1. **File-only.** Set by the pins in More on the phone. |
 | `debugMode` | Debug mode | `false` | Show session-card diagnostics for state, transitions and detection signals. **File-only.** A diagnostic switch kept out of the Settings view; change it in config.json while investigating. |
 | `sessionOrder` | Session order | `[]` | Order of sessions within each project in the sidebar and the phone Board, as session ids; a session not listed goes after the listed ones. **File-only.** Set by dragging sessions in the sidebar, or pressing and holding them on the phone Board. |
@@ -88,7 +88,7 @@ The GitHub account sessions clone, push and open pull requests as, and the key t
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Team review and the research agents of packs need it. |
+| `github.readToken` | GitHub read token | `""` | Read-only fine-grained GitHub token lanes use for gh. Research agents of packs need it. |
 
 ### Session review
 
@@ -169,32 +169,15 @@ The PostHog lane only starts when `posthog.host`, `posthog.apiKey`, `telegram.bo
 | `posthog.repoPath` | Repository path | `""` | Absolute path of the local checkout investigations read and fixes branch from, for every project the project map does not name. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `posthog.projectMap` | Project map | `{}` | PostHog project id to a label: the name shown for that project, and, when it is an absolute path to a checkout, the repository its issues are investigated in. **File-only.** A structured value with no dashboard control; edit it in config.json. |
 
-### Reviews
-
-Team review drafts reviews of teammates' pull requests for you to post; My pull requests keeps your own moving.
-
-| Key | Setting | Default | Notes |
-|-----|---------|---------|-------|
-| `teamReview.enabled` | Enable team review | `true` | Draft a review of each open team pull request, posting nothing until you approve or comment. |
-| `github.teams` | GitHub teams | `[]` | GitHub teams whose review requests are drafted, as org/team-slug. |
-| `teamReview.org` | GitHub organization | `""` | Organization whose pull requests that request your review directly are drafted. Needed only when no GitHub team is set. |
-| `teamReview.skill` | Review skill | `""` | Skill Claude Code follows for each review, or none when empty. |
-| `teamReview.sandbox.loadMcpServers` | Load my MCP servers | `false` | Give the review agent your own MCP servers. |
-| `teamReview.reReviewAfterHours` | Re-review after | `24` | Review a pull request again after a new push, once this much time has passed. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `teamReview.skipIdleAfterDays` | Skip PRs idle for | `14` | Skip pull requests with no activity for this long. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `teamReview.extraSkills` | Skills the review skill calls | `[]` | Other skills the review skill may run, whose allowed-tools grants then apply to the review. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `teamReview.reviewer.model` | Review model | `""` | Model for reviews, or the agent's default when empty. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `teamReview.reviewer.effort` | Review effort | `""` | Effort for reviews, or the agent's default when empty. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `teamReview.stampReviewer.model` | Docs and tests PR model | `""` | Model for pull requests that only touch docs and tests. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-| `teamReview.stampReviewer.effort` | Docs and tests PR effort | `""` | Effort for pull requests that only touch docs and tests. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
-
 ### My pull requests
 
 Keep your own pull requests rebased, mergeable and merged, and run workflow rules on their events.
 
 | Key | Setting | Default | Notes |
 |-----|---------|---------|-------|
-| `teamReview.autoRebaseMyPrs` | Keep my pull requests rebased | `false` | Rebase your open pull requests when they fall behind their base branch. |
+| `github.teams` | GitHub teams | `[]` | GitHub teams used by workflow rules and pull request queries, as org/team-slug. |
+| `github.org` | GitHub organization | `""` | Organization whose open pull requests of yours are tracked. Needed only when no GitHub team is set. |
+| `github.autoRebaseMyPrs` | Keep my pull requests rebased | `false` | Rebase your open pull requests when they fall behind their base branch. |
 | `workflows.enabled` | Run workflows | `true` | Watch the repositories your rules name and run their actions. |
 | `workflows.maxConcurrentSessions` | Concurrent agent sessions | `2` | Most workflow sessions running at once. **File-only.** A tuning knob kept out of the Settings view; the default suits almost every install. |
 | `workflows.rules` | Workflow rule definitions | `[]` | The rules My pull requests switches on and off: each names its repositories, one pull request event, its filters and its actions. A spawn action with writes also checks out that other repository, pushes commits that change only its named folders to one branch per rule, and opens one pull request for it. **File-only.** Rule definitions are written in config.json; My pull requests only switches each rule on or off. |
@@ -246,7 +229,7 @@ Edit these in `config.json` unless the note names another dashboard surface.
 | `agentAccounts` |  | Added agent accounts, each with `id`, `agent`, `label` and `folder` (the signed-in agent home that account runs from). A Claude Code account folder keeps its own login, `.claude.json` and org policy files, and links everything else to the real `~/.claude`; its `mcpServers` are copied from the real `.claude.json` at each spawn. |
 | `agentAccountDefaults` |  | The account Add session preselects for a new session of each agent, keyed by agent id, for example `{ "claude-code": "claude-a1b2c3" }`. Unset, or naming an account that no longer exists, a new session runs on the machine's own login. Set it with Make default in Settings > General. A session from Quick session keeps its source session's account; sessions opened from an issue, a pull request or Arena run on the machine's own login. |
 | `agentLocalAccountLabels` |  | Custom display names for each agent's built-in local login, keyed by agent id, for example `{ "claude-code": "Personal" }`. Unset, that row shows `Local login`. Set it with Rename in Settings > Accounts. |
-| `laneAccounts` |  | The Claude Code account each lane runs under, keyed by lane (`team-review`, `radar`, `packs`, `task-title`): an `agentAccounts` id, or `null` for the machine's own login. A lane left out runs under the Claude Code entry of `agentAccountDefaults`. Lanes running another agent always use the machine's own login. Set it in Settings > General. |
+| `laneAccounts` |  | The Claude Code account each lane runs under, keyed by lane (`radar`, `packs`, `task-title`): an `agentAccounts` id, or `null` for the machine's own login. A lane left out runs under the Claude Code entry of `agentAccountDefaults`. Lanes running another agent always use the machine's own login. Set it in Settings > General. |
 | `hooks` |  | Operator-defined hooks per project, managed from the dashboard Hooks panel. |
 | `remote` | `{"port":null,"publicHost":"","allowedOrigins":[]}` | Remote listener, always on and answering paired devices only: `port` (a free port the system picks when unset, published in `~/.glimmervoid/remote-listener/<local port>.port`; must differ from the local port), `publicHost`, `allowedOrigins` and `ownerLogin` (when set, only that Tailscale login is answered; trustworthy only when the remote port is reached solely through HTTP-mode `tailscale serve`, since any other proxy, or `tailscale serve --tcp` or `--tls-terminated-tcp`, lets a client send its own `Tailscale-User-Login`), and `doormanUrl` (a doorman on another machine that hosts its watcher, https or http only for this machine; unset, the server starts its own doorman on this machine, kept in `~/.glimmervoid/doorman/<port>/`). Needs a server restart. See [Remote access](../README.md#remote-access). |
 | `projects` | `[]` | Projects shown in the dashboard, added from the Add Session dialog. Each entry has `path` (required), optional `name`, `repos` (two or more member repositories for a workspace session), `baseBranch` (the branch sessions of this project start from and merge back into, set by Open in session on a team review pull request), `agent` (an agent id, see `customAgents`), `accountId` (the `agentAccounts` entry the session runs under; unset, the machine's own login) and `codexBypassHookTrust` (file-only, default off). |
@@ -313,9 +296,6 @@ Every event also carries `app_version`, `os_platform`, `node_major`, `install_fl
 | `notice_shown` | `notice`, `tone`, `source`, `kind` | A notice the dashboard showed under its header: which notice (an error or warning, an available update, old reports left in a repository, or the telemetry notice; never a tip such as the GitHub star request or a Your day tip), whether it was an error or a warning, which part of the dashboard raised it and, for a dependency install warning, the failure kind: tool-missing, failed or timed-out. Never the notice text. Each distinct notice is sent once per page load. |
 | `dashboard_reconnected` | `trigger`, `ms_to_connected`, `handshake_ms`, `handshake_attempts`, `origin_kind`, `hidden_ms`, `was_tenant_waking` | The dashboard got its connection back after losing or replacing it: what started it (a long hide, a resume, a frozen page, a late or missed heartbeat, a slow handshake, a closed connection or a cloud machine waking), how long until connected, how long the handshake that won took and how many it took, whether the dashboard is on this machine, a tailnet or another host, how long the tab was hidden, and whether a cloud machine was waking. Never the host name or URL. |
 | `board_opened` | `total_ms`, `tile_count`, `saved_layout_hit`, `slowest_step`, `slowest_step_ms`, `heap_mb` | The server opened a whiteboard for the dashboard: how long it took in all, how many tiles it sent, whether a saved layout let it skip laying the board out, which step was slowest and how long that took, and the server memory in use. Never the board, its id or its contents. |
-| `team_review_drafted` | `inline_comment_count` | A team review draft became ready, with how many inline comments it drafted. |
-| `team_review_settled` | `duration_ms`, `outcome`, `drafted_comment_count`, `posted_comment_count` | A team review draft was posted (approve, comment or approve-only), discarded, or restored from discarded (which undoes that discard), with how many inline comments were drafted and how many were posted, plus the total action duration in milliseconds. |
-| `team_review_post_refused` | `duration_ms`, `reason` | Posting a team review was refused, with a reason from a fixed list and the total action duration in milliseconds. Never the error text. |
 | `radar_investigation_finished` | `verdict`, `mode`, `error_reason` | A Radar investigation or fix run finished, with its verdict and mode, plus a reason from a fixed list when it ended in ERROR. Never the summary text. |
 | `radar_fix_handoff_failed` | `step` | Committing or checking a Radar fix branch failed, with which step failed. Never the branch or the error text. |
 | `$set` | `$set` | Only on a Glimmervoid Cloud server, each time its owner signs in at the doorman: sets cloud_account, the owner's Glimmervoid Cloud account id (the WorkOS user id the doorman verified), on this install's profile, so usage can be counted per account. The install keeps its own profile, so Delete my data still erases only this install. A self-hosted install never sends it; it is tagged only from the account page after you choose Link to my Glimmervoid account and confirm. |
@@ -347,4 +327,3 @@ Stored in each browser, not in `config.json`, so every device keeps its own. Cha
 | Jump to the next session needing you | `"KeyJ"` | Key held with Cmd on a Mac, or Alt elsewhere, to jump to the next session that needs you. |
 | Camera gestures | `false` | Raise an open palm, then flick right for the next session needing you, up for a new session or left to close one, pinch to move through the session list, or make a fist to dictate. Thumb up means yes and thumb down means no. Video stays in this browser, and so does speech unless Dictation is set to Whisper. The hand icon under the session list turns this on and off. |
 | Camera debug view | `false` | While Camera gestures is on, show what the camera sees and which sign it reads. |
-| Reviewing now limit | `5` | How many pull requests the Reviews Reviewing now column holds at once. 0 means no cap. |

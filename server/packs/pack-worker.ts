@@ -11,18 +11,16 @@ import { WORKER_ITEM_MAX_CHARS } from '../../shared/contracts/pack-engine.ts';
 import { WORKER_RESULT_FILENAME } from '../../shared/contracts/pack.ts';
 import type { PackOnDisk, PackWorker } from '../../shared/contracts/pack.ts';
 import type { UntrustedItem } from '../../shared/contracts/untrusted-payload.ts';
-import { LANE_ENVIRONMENT_ARGS } from '../../shared/lane-report-core.ts';
+import { LANE_ENVIRONMENT_ARGS, absolutePathReadRule } from '../../shared/lane-report-core.ts';
 import { errorMessage } from '../../shared/text.ts';
 import { parseJsonOrNull } from '../core/json-core.ts';
-import { TEAM_REVIEW_SESSION_DENY_RULES, createTeamReviewSpawn } from '../github/team-review-spawn.ts';
-import { absolutePathReadRule } from '../github/core/team-review-core.ts';
 import type { HookToolConfig } from '../hook-tools.ts';
 import { makeHostScratchDirectory } from '../host-scratch.ts';
 import { ACCEPT_EDITS_MODE, laneAccessEnvBlocker } from '../lanes/core/lane-permissions-core.ts';
 import type { LaneAccessConfig } from '../lanes/core/lane-permissions-core.ts';
 import { drainPending, firstLine, raceWithAbort } from '../lanes/ephemeral-session.ts';
 import type { RecordLane, SpawnGate } from '../lanes/ephemeral-session.ts';
-import { LANE_SPAWN_DENY_TOOLS, createLaneSpawn } from '../lanes/lane-spawn.ts';
+import { LANE_SPAWN_DENY_TOOLS, RESEARCH_LANE_DENY_RULES, createLaneSpawn } from '../lanes/lane-spawn.ts';
 import { writeUntrustedPayload } from '../lanes/untrusted-payload.ts';
 import { packFileText, workerPromptText, workerRunRef } from './core/pack-core.ts';
 import { failedRun, firstCharacters } from './pack-command.ts';
@@ -38,7 +36,7 @@ const GLIMMERVOID_MCP_RULE = 'mcp__glimmervoid';
 const CLOSED_WORKER_TOOLS: readonly string[] = Object.freeze(['Read', 'Write']);
 const CLOSED_WORKER_DENY_RULES: readonly string[] = Object.freeze([...LANE_SPAWN_DENY_TOOLS, 'Bash', GLIMMERVOID_MCP_RULE]);
 const RESEARCH_WORKER_TOOLS: readonly string[] = Object.freeze(['Read', 'Write', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch', 'Agent']);
-const RESEARCH_WORKER_DENY_RULES: readonly string[] = Object.freeze([...TEAM_REVIEW_SESSION_DENY_RULES, GLIMMERVOID_MCP_RULE]);
+const RESEARCH_WORKER_DENY_RULES: readonly string[] = Object.freeze([...RESEARCH_LANE_DENY_RULES, GLIMMERVOID_MCP_RULE]);
 const WORKER_BOOTSTRAP_PROMPT = `Read ${WORKER_PROMPT_FILENAME} in the current directory and follow its instructions.`;
 const RESEARCH_ACCESS_KEY = 'github.readToken';
 const BUDGET_KEY = 'usage.budget';
@@ -77,8 +75,10 @@ export function createPackWorkerSpawn(dependencies: PackWorkerSpawnDependencies)
   });
 
   async function spawnResearch({ worker, name, workDir, signal }: Parameters<WorkerSpawn>[0]): Promise<void> {
-    const spawn = createTeamReviewSpawn({
-      reviewSessions: sessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, laneName: PACK_WORKER_LANE_NAME, hookToolConfig, accountHomeFor, prepareMcp: withoutMcp, makeSession,
+    const spawn = createLaneSpawn({
+      sessions, closeSessionDataClients, hookRouter, getHookPort, spawnGate, recordLane, laneName: PACK_WORKER_LANE_NAME,
+      getSaneYoloUnreadablePaths: () => hookToolConfig.saneYoloUnreadablePaths ?? [],
+      accountHomeFor, prepareMcp: withoutMcp, createSession: makeSession,
       getLaneAccessConfig: () => {
         const access = getLaneAccessConfig();
         return { ...access, extraFetchDomains: [...new Set([...access.extraFetchDomains, ...worker.fetchDomains])] };
@@ -88,9 +88,10 @@ export function createPackWorkerSpawn(dependencies: PackWorkerSpawnDependencies)
     await spawn({
       id: `${PACK_WORKER_LANE_NAME}:${randomUUID()}`, name, cwd: workDir, repository: null,
       spawnEnv: { GLIMMERVOID_POSTHOG_API_KEY: '', GLIMMERVOID_TELEGRAM_BOT_TOKEN: '', CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' },
-      extraClaudeArgs: ['-p', ...selectionArgs(choiceSelection(WORKER_AGENT_ID, { model: worker.model ?? null, effort: null })), ...LANE_ENVIRONMENT_ARGS, '--tools', RESEARCH_WORKER_TOOLS.join(','), '--allowedTools', ...workDirReadRules, '--disallowedTools', ...RESEARCH_WORKER_DENY_RULES],
+      extraArgs: ['-p', ...selectionArgs(choiceSelection(WORKER_AGENT_ID, { model: worker.model ?? null, effort: null })), ...LANE_ENVIRONMENT_ARGS, '--tools', RESEARCH_WORKER_TOOLS.join(','), '--allowedTools', ...workDirReadRules, '--disallowedTools', ...RESEARCH_WORKER_DENY_RULES],
       settingsPermissions: { deny: [...RESEARCH_WORKER_DENY_RULES], defaultMode: ACCEPT_EDITS_MODE },
-      signal, initialPrompt: WORKER_BOOTSTRAP_PROMPT,
+      omitDefaultPostureArgs: true,
+      signal, prompt: WORKER_BOOTSTRAP_PROMPT,
     });
   }
 

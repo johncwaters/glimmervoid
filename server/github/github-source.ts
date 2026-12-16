@@ -93,5 +93,5 @@ function createGithubSource({ userCredential, now = clock.nowMs }: GithubSourceD
   return { current };
 }
 
-export { GH_LOGIN_SOURCE, NO_GITHUB_SOURCE_TEXT, createGithubSource, ghLoginAnswerOfViewerRead };
+export { GH_LOGIN_SOURCE, NO_GITHUB_SOURCE_TEXT, createGithubSource };
 export type { GithubSource, GithubSourceKind, GithubSourceReader };

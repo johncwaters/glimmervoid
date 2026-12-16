@@ -21,8 +21,6 @@ import { createPackStore } from '../server/packs/pack-store.ts';
 import { settingsBlockSpecFor, validateSettingsBlock } from '../server/core/settings-block-core.ts';
 import { configSecretsPath } from '../server/secrets/core/secret-files-core.ts';
 import { buildSettingsPayload } from '../server/settings-payload.ts';
-import { TeamReviewEnvironment } from '../shared/contracts/team-review-environment.ts';
-import { currentTeamReviewEnvironment, onTeamReviewEnvironmentChanged, teamReviewScanSettled } from '../server/github/team-review-environment.ts';
 import { cachedAgentResolvability, commandFor, getAdapter, resetCommandCache, setCustomAgents, spawnableCommandFor } from '../session/adapters/index.ts';
 import { CustomAgentDeclaration } from '../shared/contracts/index.ts';
 import type { PackRow } from '../shared/contracts/control/pack-messages.ts';
@@ -461,7 +459,6 @@ test('a settings payload build reads the resolution cache and spawns no PATH pro
       configStore: { getSettings: () => ({}), config: { customAgents: [warm, missing, unprobed, shadowedByBuiltIn] } },
     });
     assert.equal(probes, 0, 'a settings payload build never probes PATH');
-    assert.ok(TeamReviewEnvironment.safeParse(payload.teamReviewEnvironment).success, 'the team review environment matches its wire contract');
     assert.deepEqual(payload.customAgents, [
       { id: 'aider', label: 'Aider', command: 'aider', args: [], resolvable: true, isShadowedByBuiltIn: false },
       { id: 'ghostcode', label: 'GhostCode', command: 'ghostcode', args: [], resolvable: false, isShadowedByBuiltIn: false },
@@ -528,25 +525,6 @@ test('a repo root scan lists a link to a directory once at its real path, skips 
     ]);
   } finally {
     fs.rmSync(workArea, { recursive: true, force: true });
-  }
-});
-
-test('the team review environment announces its skill scan once it lands, so the dashboard need not poll for it', async () => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glimmervoid-review-scan-'));
-  try {
-    const claudeHome = path.join(homeDir, '.claude');
-    fs.mkdirSync(path.join(claudeHome, 'skills', 'reviewing'), { recursive: true });
-    fs.writeFileSync(path.join(claudeHome, 'skills', 'reviewing', 'SKILL.md'), '---\nname: reviewing\ndescription: Reviews a pull request.\n---\nBody.\n');
-    await teamReviewScanSettled();
-    const scanLanded = new Promise<void>((resolve) => {
-      const stopListening = onTeamReviewEnvironmentChanged(() => { stopListening(); resolve(); });
-    });
-    currentTeamReviewEnvironment({ homeDir, env: { CLAUDE_CONFIG_DIR: claudeHome } });
-    await scanLanded;
-    const environment = currentTeamReviewEnvironment({ homeDir, env: { CLAUDE_CONFIG_DIR: claudeHome } });
-    assert.deepEqual(environment.agents[0]?.skills.map((skill) => skill.name), ['reviewing']);
-  } finally {
-    fs.rmSync(homeDir, { recursive: true, force: true });
   }
 });
 

@@ -1,6 +1,6 @@
 import { githubPollingShape } from './github-polling.ts';
 import { z } from 'zod';
-import { CommitSha } from './team-review.ts';
+import { CommitSha } from './github-ids.ts';
 import { NODE_ID_RE, REPO_SLUG_RE } from './github-ids.ts';
 import { PrFlowItem } from './pr-flows.ts';
 

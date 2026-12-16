@@ -6,7 +6,6 @@ import { clearHeaderError, clearHeaderErrorsForSession, reportHeaderError } from
 import { openInstallDetailsDialog } from '../dialogs.ts';
 import { refreshFavicon } from '../favicon.ts';
 import { forgetSessionInSavedOrder, refreshFocusRoster, restoreFocusedSession, setFocusMergeStatus } from '../focus-view/focus-view.ts';
-import { refreshMyPrsSessionState } from '../github/my-prs-store.ts';
 import { forgetSessionLinkedPrs, setSessionLinkedPrs } from '../github/session-pr-chips.ts';
 import { refreshPhoneBoard } from '../phone/phone-shell-gate.ts';
 import { decideReloadOnBuild } from '../server-build-core.ts';
@@ -47,7 +46,6 @@ setBoardSessionFeedReader(() => [...sessionUIs.entries()].flatMap(([sessionId, s
 )));
 
 function refreshAttentionSurfaces() {
-  refreshMyPrsSessionState();
   refreshPhoneBoard();
   notifyBoardSessionFeedChanged();
 }

@@ -30,7 +30,6 @@ interface BackendShutdownDependencies {
   raceSessions?: Map<string, ShutdownSession>;
   branchGc: Stoppable;
   posthog: { stopPoller: () => unknown };
-  teamReview?: { stopPoller: () => unknown } | null;
   myPrs?: { stopPoller: () => unknown } | null;
   packStore?: { stop: () => unknown } | null;
   packSources?: { stop: () => unknown } | null;
@@ -127,8 +126,6 @@ function createBackendShutdown(dependencies: BackendShutdownDependencies): () =>
     stoppers.add('branch-gc', () => dependencies.branchGc.stop());
     destroySessions([dependencies.agentSessions, dependencies.reviewSessions], pendingReaps);
     stoppers.add('posthog', () => dependencies.posthog.stopPoller());
-    const teamReview = dependencies.teamReview;
-    if (teamReview) stoppers.add('team-review', () => teamReview.stopPoller());
     if (dependencies.myPrs) stoppers.add('my-prs', () => dependencies.myPrs?.stopPoller());
     if (dependencies.packStore) stoppers.add('packs', () => dependencies.packStore?.stop());
     if (dependencies.packSources) stoppers.add('pack-sources', () => dependencies.packSources?.stop());

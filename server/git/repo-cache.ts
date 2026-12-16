@@ -1,15 +1,26 @@
 import path from 'node:path';
 import os from 'node:os';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
-import { prBaseRef, prHeadRef } from '../github/core/team-review-core.ts';
-import type { NewWorkRange } from '../github/core/team-review-core.ts';
-import { GH_SEGMENT, repoParts } from '../../shared/contracts/github-ids.ts';
+import { CommitSha, GH_SEGMENT, repoParts } from '../../shared/contracts/github-ids.ts';
 import { runGit } from './git-exec.ts';
 import type { CommandResult } from './git-exec.ts';
 import { createSerialQueue } from '../spawn-gate.ts';
-import { CommitSha } from '../../shared/contracts/team-review.ts';
 import { errorMessage, isMissingFileError } from '../../shared/text.ts';
 import { firstLine } from '../core/text-core.ts';
+
+interface NewWorkRange {
+  priorMergeBase: string;
+  currentMergeBase: string;
+  cloneObjectsDir: string;
+}
+
+function prHeadRef(prNumber: number): string {
+  return `refs/glimmervoid-pr/${prNumber}`;
+}
+
+function prBaseRef(prNumber: number): string {
+  return `refs/glimmervoid-base/${prNumber}`;
+}
 
 type NewWorkIsolation = { ok: true; range: NewWorkRange } | { ok: false; reason: string };
 
@@ -197,5 +208,5 @@ function createRepoCache({ rootDir, commandRunner = defaultCommandRunner, remote
   };
 }
 
-export { createRepoCache };
-export type { CommandResult, CommandRunner, NewWorkIsolation };
+export { createRepoCache, prBaseRef };
+export type { CommandResult, CommandRunner };

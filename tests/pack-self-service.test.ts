@@ -26,7 +26,6 @@ import { createSessionDocsWiring } from '../server/session/session-docs-wiring.t
 import { createMemoryAdmission, createSpawnGate } from '../server/spawn-gate.ts';
 import { memoryReserveBytes } from '../server/core/memory-admission-core.ts';
 import { Session } from '../session/sessions.ts';
-import { TeamReviewStatus } from '../shared/contracts/team-review.ts';
 import { fakePty } from './helpers/fake-pty.ts';
 import { waitFor } from './helpers/wait-for.ts';
 import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
@@ -87,8 +86,6 @@ function selfServiceFixture() {
     spawnGate: createSpawnGate({ memoryAdmission: createMemoryAdmission({ readHeadroom: async () => ({ ok: true as const, headroomBytes: 64 * 1024 ** 3 }), reserveBytesFor: (kind) => memoryReserveBytes(config, kind), warn: () => {} }) }),
     sessionDocs: createSessionDocsWiring({ broadcastControl: () => {} }),
     operatorState: {
-      requestReview: async () => ({ ok: false as const, error: 'not in this fixture' }),
-      teamReviewStatus: () => TeamReviewStatus.parse({ type: 'team-review-status', ts: 0, configured: false, drafts: [], inFlight: [] }),
       myPrsStatus: () => null,
       readSettings: () => ({ ok: false as const, error: 'not in this fixture' }),
       readPacks: (request) => readPacksForAgent(request, {

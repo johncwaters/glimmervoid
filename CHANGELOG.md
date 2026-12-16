@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Team Review removed.** The built-in Team Review lane, Reviews tab, `teamReview` settings, and `review`/`reviews` agent commands have been removed. Existing `teamReview.org`, `teamReview.team`, and `teamReview.autoRebaseMyPrs` values in `config.json` move under `github` on load, and old Team Review state and scratch folders are cleaned up automatically. Session PR chips, My PRs automation, workflows, and PR packs keep working.
+
 ### Changed
 
 - **One board for every session, opened from More.** All sessions now share a single whiteboard, whatever project they work in, instead of one board per project. Open it with Board under More (pin it for a button of its own); it opens in Focus and is made the first time you open it. The Board button on each project header in the Focus sidebar now opens the shared board beside the session you are working in, and pressing it again closes it. An agent that asks for a new board joins the shared one, in an area of its own. On the first start after updating, the most recently changed board becomes the shared board and the other project boards are archived, not deleted. New board left the board menu, since it could only open the shared one. Boards linked to a folder stay their own boards.

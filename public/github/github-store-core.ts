@@ -1,9 +1,9 @@
 import { comparablePrKey } from '#shared/contracts/github-prs.ts';
 import type { GithubPr } from '#shared/contracts/github-prs.ts';
 import type { LinkedPr, MyPr, MyPrLaneEntry, MyPrStage, MyPrsStatus } from '#shared/contracts/my-prs.ts';
-import { DECIDING_REVIEW_STATES, decisionAsIfApprovalRequired, hasStandingViewerApproval } from '#shared/contracts/team-review.ts';
-import type { GithubReview, InFlightReview, QueuedReview, ReviewDraft, TeamReviewStatus, TeamReviewThread } from '#shared/contracts/team-review.ts';
-import { myPrFromGithubPr } from '#shared/contracts/my-pr-merge.ts';
+import { myPrFromGithubPr, myPrMergeBlocker } from '#shared/contracts/my-pr-merge.ts';
+import type { ReviewQueueAction, ReviewQueueGroupId, ReviewQueueItem, ReviewsSnapshot } from '#shared/contracts/reviews.ts';
+import type { z } from 'zod';
 import type { StateTone } from '../state-tone-core.ts';
 import type { PrStatusIcon } from './pr-status-icon-core.ts';
 
@@ -40,7 +40,7 @@ const STAGE_ICONS: Record<MyPrStage, PrStatusIcon> = {
   'needs-approval': 'reviewer', ready: 'ready', unknown: 'unknown',
 };
 
-export interface MyPrStackRow { pr: MyPr; parentKey: string | null; depth: number; stackSize: number; stackHeight: number }
+interface MyPrStackRow { pr: MyPr; parentKey: string | null; depth: number; stackSize: number; stackHeight: number }
 
 type StackWalkRow = Omit<MyPrStackRow, 'stackSize' | 'stackHeight'>;
 
@@ -90,7 +90,7 @@ function mostUrgentSectionTitle(stack: MyPrStack): SectionTitle {
   return SECTION_TITLES_BY_URGENCY[mostUrgentIndex];
 }
 
-export function sectionStackedMyPrs(prs: readonly MyPr[]): MyPrStackSection[] {
+function sectionStackedMyPrs(prs: readonly MyPr[]): MyPrStackSection[] {
   const sectionsByTitle = new Map(SECTION_TITLES_BY_URGENCY.map((title): [SectionTitle, MyPrStackSection] => [title, { title, prs: [], rows: [] }]));
   for (const stack of groupStackedMyPrs(prs)) {
     const section = sectionsByTitle.get(mostUrgentSectionTitle(stack));
@@ -103,26 +103,17 @@ export function sectionStackedMyPrs(prs: readonly MyPr[]): MyPrStackSection[] {
   return SECTION_TITLES_IN_DISPLAY_ORDER.flatMap((title) => sectionsByTitle.get(title) ?? []);
 }
 
-export function myPrStackRowsOf(prs: readonly MyPr[], prKey: string): MyPrStackRow[] {
-  return groupStackedMyPrs(prs).find((stack) => stack.rows.some((row) => row.pr.key === prKey))?.rows ?? [];
-}
-
-export function stackBadgeOf(row: MyPrStackRow): string | null {
-  if (row.stackSize < 2) return null;
-  return `Stack ${row.depth + 1}/${row.stackHeight}`;
-}
-
 export function stageLabel(stage: MyPrStage): string { return STAGE_LABELS[stage]; }
 
 export function stageTone(stage: MyPrStage): StateTone { return STAGE_TONES[stage]; }
 
 export function stageIcon(stage: MyPrStage): PrStatusIcon { return STAGE_ICONS[stage]; }
 
-export function isKeepMergeableFeatureEnabled(status: MyPrsStatus | null): boolean {
+function isKeepMergeableFeatureEnabled(status: MyPrsStatus | null): boolean {
   return status?.isKeepMergeableEnabled !== false;
 }
 
-export function hasFailedKeepMergeableRepair(pr: Pick<MyPr, 'keepMergeable' | 'isKeepMergeableFixInFlight' | 'keepMergeableAttempt'>, isFeatureEnabled: boolean): boolean {
+function hasFailedKeepMergeableRepair(pr: Pick<MyPr, 'keepMergeable' | 'isKeepMergeableFixInFlight' | 'keepMergeableAttempt'>, isFeatureEnabled: boolean): boolean {
   if (!isFeatureEnabled || !pr.keepMergeable || pr.isKeepMergeableFixInFlight) return false;
   const outcome = pr.keepMergeableAttempt?.outcome;
   return outcome !== undefined && outcome !== 'pushed' && outcome !== 'stopped';
@@ -173,132 +164,78 @@ export function mergeCelebrationText(mergedPrs: readonly MyPr[]): MergeCelebrati
   return { message: `Merged ${mergedPrs.length} pull requests`, detailLines };
 }
 
-export function joinTeamReviews(status: TeamReviewStatus | null, findGithubPr: (key: string) => GithubPr | undefined) {
-  if (!status) return null;
-  const joinReview = <Review extends ReviewDraft | InFlightReview | QueuedReview>(review: Review) => {
-    const pr = findGithubPr(review.key);
-    if (!pr) return review;
-    return {
-      ...review,
-      checksState: pr.rollupState,
-      reviewDecision: decisionAsIfApprovalRequired(pr.reviewDecision, pr.opinionatedWriterReviewStates),
-      isDraft: pr.isDraft,
-      isAuthorOrgMember: pr.isAuthorOrgMember,
-      liveHead: pr.headRefOid,
-      prStage: myPrFromGithubPr(pr).stage,
-    };
-  };
+type QueueGroupId = z.infer<typeof ReviewQueueGroupId>;
+type QueueAction = z.infer<typeof ReviewQueueAction>;
+type QueueItem = z.infer<typeof ReviewQueueItem>;
+
+interface MineQueueRow {
+  group: QueueGroupId;
+  attention: 'waiting' | 'finished' | 'failed' | null;
+  action: QueueAction | null;
+}
+
+const MINE_QUEUE_ROW_BY_STAGE: Readonly<Record<MyPrStage, MineQueueRow>> = {
+  conflicts: { group: 'turn', attention: 'waiting', action: 'update' },
+  behind: { group: 'turn', attention: 'waiting', action: 'update' },
+  'checks-failing': { group: 'turn', attention: 'waiting', action: 'update' },
+  'changes-requested': { group: 'turn', attention: 'waiting', action: 'reply' },
+  'unresolved-threads': { group: 'turn', attention: 'waiting', action: 'reply' },
+  ready: { group: 'turn', attention: 'finished', action: 'merge' },
+  'checks-pending': { group: 'waiting', attention: null, action: null },
+  'needs-approval': { group: 'waiting', attention: null, action: null },
+  unknown: { group: 'waiting', attention: null, action: null },
+  draft: { group: 'parked', attention: null, action: null },
+  merged: { group: 'merged', attention: null, action: null },
+};
+
+const QUEUE_GROUP_TITLES: Readonly<Record<QueueGroupId, string>> = {
+  turn: 'Your turn',
+  working: 'Agent working',
+  queued: 'Queued',
+  waiting: 'Waiting on others',
+  merged: 'Merged',
+  parked: 'Parked',
+};
+
+const QUEUE_GROUP_ORDER: readonly QueueGroupId[] = ['turn', 'working', 'queued', 'waiting', 'merged', 'parked'];
+
+function areAllThreadsWithReviewers(pr: Pick<MyPr, 'threads' | 'unresolvedThreads'>, viewer: string | null): boolean {
+  if (!viewer || pr.threads.length === 0 || pr.threads.length < pr.unresolvedThreads) return false;
+  return pr.threads.every((thread) => thread.lastAuthor === viewer);
+}
+
+function mineQueueRow(pr: MyPr, sessionPrKeys: ReadonlySet<string>, isKeepMergeableEnabled: boolean, viewer: string | null): MineQueueRow {
+  const isOpen = pr.state === 'OPEN';
+  if (isOpen && hasFailedKeepMergeableRepair(pr, isKeepMergeableEnabled)) return { group: 'turn', attention: 'failed', action: 'fix' };
+  if (isOpen && isKeepMergeableEnabled && pr.keepMergeable && pr.isKeepMergeableFixInFlight) return { group: 'working', attention: null, action: null };
+  if (pr.stage === 'unresolved-threads' && pr.reviewDecision === 'REVIEW_REQUIRED' && areAllThreadsWithReviewers(pr, viewer)) {
+    return { group: 'waiting', attention: null, action: null };
+  }
+  const row = MINE_QUEUE_ROW_BY_STAGE[pr.stage];
+  if (row.group === 'turn' && pr.stage !== 'ready' && sessionPrKeys.has(comparablePrKey(pr))) {
+    return { group: 'working', attention: null, action: null };
+  }
+  return row;
+}
+
+export function mineReviewsSnapshot(prs: readonly MyPr[], status: MyPrsStatus | null, sessionPrKeys: ReadonlySet<string>): ReviewsSnapshot {
+  const isKeepMergeableEnabled = isKeepMergeableFeatureEnabled(status);
+  const viewer = status?.viewer ?? null;
+  const itemsByGroup = new Map<QueueGroupId, QueueItem[]>(QUEUE_GROUP_ORDER.map((id) => [id, []]));
+  for (const stackRow of sectionStackedMyPrs(prs).flatMap((section) => section.rows)) {
+    const row = mineQueueRow(stackRow.pr, sessionPrKeys, isKeepMergeableEnabled, viewer);
+    itemsByGroup.get(row.group)?.push({
+      source: 'mine',
+      key: `mine:${stackRow.pr.key}`,
+      prKey: comparablePrKey(stackRow.pr),
+      pr: stackRow.pr,
+      stackRow,
+      mergeBlocker: myPrMergeBlocker(stackRow.pr),
+      action: row.action,
+      attention: row.attention,
+    });
+  }
   return {
-    ...status,
-    drafts: status.drafts.map(joinReview),
-    inFlight: status.inFlight.map(joinReview),
-    queued: status.queued.map(joinReview),
+    groups: QUEUE_GROUP_ORDER.map((id) => ({ id, title: QUEUE_GROUP_TITLES[id], items: itemsByGroup.get(id) ?? [] })),
   };
-}
-
-export type QueueRowKind = 'ready' | 'inReview' | 'queued' | 'attention' | 'posted' | 'discarded';
-
-export const PRIORITY_BAND_ORDER = ['blocking-others', 'actionable', 'waiting-on-author', 'not-ready'] as const;
-
-type ReviewPriorityBand = typeof PRIORITY_BAND_ORDER[number];
-
-export type ReviewPriorityReason = 'direct-request' | 'team-request' | 'changes-requested' | 'checks-failing' | 'checks-pending' | 'draft' | 'review-available' | 'approved';
-
-export function classifyReviewPriority(review: Pick<QueuedReview, 'requestSource' | 'isDraft' | 'checksState' | 'reviewDecision'>): { band: ReviewPriorityBand; reason: ReviewPriorityReason } {
-  if (review.isDraft) return { band: 'not-ready', reason: 'draft' };
-  if (review.reviewDecision === 'CHANGES_REQUESTED') return { band: 'waiting-on-author', reason: 'changes-requested' };
-  if (review.checksState === 'FAILURE' || review.checksState === 'ERROR') return { band: 'waiting-on-author', reason: 'checks-failing' };
-  if (review.checksState === 'PENDING' || review.checksState === 'EXPECTED') return { band: 'not-ready', reason: 'checks-pending' };
-  if (review.requestSource === 'direct' && review.reviewDecision === 'REVIEW_REQUIRED') return { band: 'blocking-others', reason: 'direct-request' };
-  if (review.reviewDecision === 'APPROVED') return { band: 'actionable', reason: 'approved' };
-  return { band: 'actionable', reason: review.requestSource === 'direct' ? 'review-available' : 'team-request' };
-}
-
-export function hasAllViewerThreadsResolved(draft: Pick<ReviewDraft, 'viewerThreads'>): boolean {
-  const tally = draft.viewerThreads;
-  return tally !== undefined && tally.total > 0 && tally.resolved === tally.total;
-}
-
-export function isPostedAwaitingViewer(draft: ReviewDraft): boolean {
-  return draft.status === 'posted' && isAwaitingViewerAfterResolvedComments(draft);
-}
-
-export function isAwaitingViewerAfterResolvedComments(draft: ReviewDraft): boolean {
-  if (!hasAllViewerThreadsResolved(draft)) return false;
-  if (hasStandingViewerApproval(draft)) return false;
-  const head = currentHead(draft);
-  if (draft.status === 'posted' && draft.postedEvent === 'APPROVE' && draft.reviewedHead === head) return false;
-  return !(draft.githubReviews ?? []).some((review) => review.isViewer && review.state === 'APPROVED' && review.commit === head);
-}
-
-export interface TeamReviewSections {
-  ready: ReviewDraft[];
-  noReviewNeeded: ReviewDraft[];
-  inReview: InFlightReview[];
-  queued: QueuedReview[];
-  attention: ReviewDraft[];
-  posted: ReviewDraft[];
-  discarded: ReviewDraft[];
-}
-
-function isAwaitingViewerReply(draft: ReviewDraft): boolean {
-  return answeredNonNitThreads(draft).length > 0 || isPostedAwaitingViewer(draft);
-}
-
-export function draftPriorityBand(draft: ReviewDraft): ReviewPriorityBand {
-  return isAwaitingViewerReply(draft) ? 'actionable' : classifyReviewPriority(draft).band;
-}
-
-export function groupDrafts(status: TeamReviewStatus | null | undefined): TeamReviewSections {
-  const sections: TeamReviewSections = { ready: [], noReviewNeeded: [], inReview: [], queued: [], attention: [], posted: [], discarded: [] };
-  if (!status) return sections;
-  const readyByBand: Record<ReviewPriorityBand, ReviewDraft[]> = { 'blocking-others': [], actionable: [], 'waiting-on-author': [], 'not-ready': [] };
-  const queuedByBand: Record<ReviewPriorityBand, QueuedReview[]> = { 'blocking-others': [], actionable: [], 'waiting-on-author': [], 'not-ready': [] };
-  const inFlightKeys = new Set(status.inFlight.map((review) => review.key));
-  sections.inReview.push(...status.inFlight);
-  for (const review of status.queued) {
-    if (inFlightKeys.has(review.key)) continue;
-    queuedByBand[classifyReviewPriority(review).band].push(review);
-  }
-  for (const band of PRIORITY_BAND_ORDER) sections.queued.push(...queuedByBand[band]);
-  const queuedKeys = new Set(sections.queued.map((review) => review.key));
-  for (const draft of status.drafts) {
-    if (inFlightKeys.has(draft.key) || queuedKeys.has(draft.key)) continue;
-    if (isAwaitingViewerReply(draft)) {
-      readyByBand.actionable.push(draft);
-      continue;
-    }
-    const isSettled = (draft.status === 'ready' || draft.status === 'stale' || draft.status === 'error') && !isReviewNeeded(draft);
-    if (isSettled) sections.noReviewNeeded.push(draft);
-    if (draft.status === 'ready' && !isSettled) readyByBand[draftPriorityBand(draft)].push(draft);
-    if ((draft.status === 'stale' || draft.status === 'error') && !isSettled) sections.attention.push(draft);
-    if (draft.status === 'posted') sections.posted.push(draft);
-    if (draft.status === 'discarded') sections.discarded.push(draft);
-  }
-  for (const band of PRIORITY_BAND_ORDER) sections.ready.push(...readyByBand[band]);
-  return sections;
-}
-
-export function settlesReview(review: GithubReview, head: string): boolean {
-  if (review.commit !== head) return false;
-  return review.isViewer || DECIDING_REVIEW_STATES.has(review.state);
-}
-
-export function currentHead(draft: ReviewDraft): string {
-  return draft.liveHead ?? draft.reviewedHead;
-}
-
-export function answeredNonNitThreads(draft: Pick<ReviewDraft, 'threads'>): TeamReviewThread[] {
-  return (draft.threads ?? []).filter((thread) => !thread.isNit && !thread.isResolved);
-}
-
-function isReviewNeeded(draft: ReviewDraft): boolean {
-  if (answeredNonNitThreads(draft).length > 0) return true;
-  if (hasStandingViewerApproval(draft)) return false;
-  if (isAwaitingViewerAfterResolvedComments(draft)) return true;
-  return !(draft.githubReviews ?? []).some((review) => settlesReview(review, currentHead(draft)));
-}
-
-export function pullRequestLabel(repo: string, number: number): string {
-  return `${repo}#${number}`;
 }

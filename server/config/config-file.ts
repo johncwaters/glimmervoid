@@ -15,7 +15,7 @@ import { normalizeLegacyConfigNumbers } from '../../shared/contracts/config-numb
 import { WorktreeFileSettings } from '../../shared/contracts/browser-config.ts';
 import type { GlimmervoidConfig, ConfigValidation, ConfigFileSave, EnvSecrets } from './config-types.ts';
 import { DEFAULT_CONFIG, DEFAULT_CONFIG_BY_KEY } from './config-defaults.ts';
-import { dropRetiredProjectFlags, dropRetiredSettings, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
+import { dropRetiredProjectFlags, dropRetiredSettings, dropRetiredTeamReview, dropRetiredWargamesSeats, dropStudioAndAcpConfig, moveLegacyBranchLinks, moveRenamedKeys, resolveBranchGc } from './config-migrations.ts';
 import { configSecretsPath, retiredConfigBackupPaths } from '../secrets/core/secret-files-core.ts';
 import { configBackupPathOf } from '../glimmervoid-state.ts';
 import { defaultRepoRootOf } from '../core/repository-source-core.ts';
@@ -131,6 +131,8 @@ function normalizeConfigFile(candidate: unknown, renamedKeyMessages: string[] = 
   if (branchLinkMessage !== null) renamedKeyMessages.push(branchLinkMessage);
   const studioMessage = dropStudioAndAcpConfig(draft);
   if (studioMessage !== null) renamedKeyMessages.push(studioMessage);
+  const teamReviewMessage = dropRetiredTeamReview(draft);
+  if (teamReviewMessage !== null) renamedKeyMessages.push(teamReviewMessage);
   replaceInvalidWorktreeLeaves(draft);
   for (const [key, fallback] of Object.entries(DEFAULT_CONFIG_BY_KEY)) {
     if (fallback === null || typeof fallback === 'object') continue;

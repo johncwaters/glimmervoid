@@ -4,7 +4,7 @@ import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
 import type { GithubPr } from '../../shared/contracts/github-prs.ts';
 import type { GithubLaneStore } from './github-store-wiring.ts';
 import { runGit } from '../git/git-exec.ts';
-import { githubRepoSlugFromRemote } from './core/team-review-core.ts';
+import { githubRepoSlugFromRemote } from '../../shared/git-text.ts';
 import {
   candidatesForRepo, commitsAheadArgs, distinctBaseRefNames, hookPrLink, openPrCandidatesByRepo,
   parseRevListShas, partitionByCommitsAhead, shaPrLink, shouldLinkSession, shouldRefreshHookPrs, shouldReleasePrLink,

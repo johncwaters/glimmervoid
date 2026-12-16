@@ -89,4 +89,8 @@ function githubRepoSlugFromRemote(remoteUrl: string): string | null {
   return `${owner}/${name}`;
 }
 
-export { FULL_SHA_RE, GH_SEGMENT, diffHeaderPathsOf, githubRepoSlugFromRemote, isCredentialLikePath, isGithubDirectoryPath, parseRawCommitLog, shortSha };
+function remoteMatchesGithubRepo(remoteUrl: string, repo: string): boolean {
+  return githubRepoSlugFromRemote(remoteUrl)?.toLowerCase() === repo.toLowerCase();
+}
+
+export { FULL_SHA_RE, GH_SEGMENT, diffHeaderPathsOf, githubRepoSlugFromRemote, isCredentialLikePath, isGithubDirectoryPath, parseRawCommitLog, remoteMatchesGithubRepo, shortSha };

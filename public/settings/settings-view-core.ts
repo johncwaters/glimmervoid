@@ -61,7 +61,7 @@ const SETTINGS_NAVIGATION_GROUPS = [
   { heading: '', sectionIds: ['machine-home'] },
   { heading: 'Preferences', sectionIds: ['browser-appearance', 'browser-notifications', 'browser-camera', 'machine-dictation', 'browser-shortcuts'] },
   { heading: 'Agents', sectionIds: ['machine-sessions', 'machine-accounts', 'machine-github', 'machine-hooks', 'machine-packs'] },
-  { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-team-review', 'lanes-posthog'] },
+  { heading: 'Lanes', sectionIds: ['lanes-features', 'lanes-background-jobs', 'lanes-my-prs', 'lanes-posthog'] },
   { heading: 'Privacy and security', sectionIds: ['machine-safety', 'machine-vault', 'machine-privacy'] },
   { heading: 'System', sectionIds: ['machine-usage', 'machine-updates', 'machine-server', 'browser-about'] },
 ] as const;
@@ -655,7 +655,6 @@ interface TextInputMeta {
   placeholder: string;
   isDisabled: boolean;
   ariaDescription: string | undefined;
-  listId: string | undefined;
 }
 
 export function textInputMetaOf(
@@ -670,16 +669,12 @@ export function textInputMetaOf(
   if (isPassword) {
     placeholder = rawStored ? 'Configured' : 'Not configured';
   }
-  if (!isPassword && setting.suggestionsFrom) {
-    placeholder = setting.suggestionsFrom === 'review-skills' ? 'No skill' : 'Agent default';
-  }
   return {
     inputType: isPassword ? 'password' : 'text',
     storedText: isPassword ? '' : rawStored,
     placeholder,
     isDisabled: Boolean(environmentSource),
     ariaDescription: environmentSource ? `Supplied by ${environmentSource}` : undefined,
-    listId: setting.suggestionsFrom ? `${setting.id}-suggestions` : undefined,
   };
 }
 

@@ -1,5 +1,4 @@
-import { REVIEWS_TURN_LIMIT_DEFAULT, REVIEWS_TURN_LIMIT_RANGE } from '../settings-ranges.ts';
-import { BROWSER_NOW, MACHINE_NOW, READOUT } from './registry-fields.ts';
+import { MACHINE_NOW, READOUT } from './registry-fields.ts';
 import type { SettingsSection } from './registry-fields.ts';
 
 export const LANES_BACKGROUND_JOBS: SettingsSection = {
@@ -11,7 +10,7 @@ export const LANES_BACKGROUND_JOBS: SettingsSection = {
     {
       id: 'lane-accounts', path: 'status:lane-accounts', title: 'Lane accounts',
       description: 'A lane that follows the default moves with it when you change the default on the Accounts page.',
-      control: 'readonly', keywords: ['claude', 'account', 'plan', 'billing', 'team review', 'radar', 'packs', 'task titles', 'lanes'], status: 'lane-accounts', ...READOUT,
+      control: 'readonly', keywords: ['claude', 'account', 'plan', 'billing', 'radar', 'packs', 'task titles', 'lanes'], status: 'lane-accounts', ...READOUT,
     },
   ],
 };
@@ -65,64 +64,30 @@ export const LANES_POSTHOG: SettingsSection = {
   ],
 };
 
-export const LANES_TEAM_REVIEW: SettingsSection = {
-  id: 'lanes-team-review',
-  level: 'lanes',
-  title: 'Reviews',
-  description: "Team review drafts reviews of teammates' pull requests for you to post; My pull requests keeps your own moving.",
-  legacyIds: ['team-review', 'reviews'],
-  settings: [
-    {
-      id: 'team-review-enabled', path: 'teamReview.enabled', title: 'Enable team review',
-      description: 'Draft a review of each open team pull request, posting nothing until you approve or comment.',
-      control: 'toggle', keywords: ['pull requests', 'github'], defaultValue: true, ...MACHINE_NOW,
-    },
-    {
-      id: 'github-teams', path: 'github.teams', title: 'GitHub teams',
-      description: 'GitHub teams whose review requests are drafted, as org/team-slug.',
-      control: 'list', keywords: ['github', 'teams', 'review requests'], defaultValue: [],
-      listPlaceholder: 'org/team-slug', listEmptyText: 'No GitHub teams configured.', ...MACHINE_NOW,
-    },
-    {
-      id: 'team-review-org', path: 'teamReview.org', title: 'GitHub organization',
-      description: 'Organization whose pull requests that request your review directly are drafted. Needed only when no GitHub team is set.',
-      control: 'text', keywords: ['github', 'organization', 'org', 'review requests'], defaultValue: '',
-      visibleWhen: { path: 'github.teams', isSet: false }, ...MACHINE_NOW,
-    },
-    {
-      id: 'team-review-skill', path: 'teamReview.skill', title: 'Review skill',
-      description: 'Skill Claude Code follows for each review, or none when empty.',
-      control: 'text', keywords: ['skill', 'claude code', 'pr review'], defaultValue: '', suggestionsFrom: 'review-skills', ...MACHINE_NOW,
-    },
-    {
-      id: 'team-review-sandbox-load-mcp-servers', path: 'teamReview.sandbox.loadMcpServers', title: 'Load my MCP servers',
-      description: 'Give the review agent your own MCP servers.',
-      control: 'toggle', keywords: ['mcp', 'servers', 'tools'], danger: true,
-      warning: 'Enabling this control gives the review agent, which reads untrusted pull request text, every tool your MCP servers expose.', defaultValue: false, ...MACHINE_NOW,
-    },
-    {
-      id: 'reviews-turn-limit', path: 'pref:reviewsTurnLimit', title: 'Reviewing now limit',
-      description: 'How many pull requests the Reviews Reviewing now column holds at once. 0 means no cap.', control: 'number', integer: true, step: 1,
-      range: REVIEWS_TURN_LIMIT_RANGE, keywords: ['reviews', 'board', 'wip', 'limit'], defaultValue: REVIEWS_TURN_LIMIT_DEFAULT,
-      legacyIds: [{ sectionId: 'browser-appearance', settingId: 'reviews-turn-limit' }], ...BROWSER_NOW,
-    },
-  ],
-};
-
 export const LANES_MY_PRS: SettingsSection = {
   id: 'lanes-my-prs',
   level: 'lanes',
-  parent: 'lanes-team-review',
   title: 'My pull requests',
   description: 'Keep your own pull requests rebased, mergeable and merged, and run workflow rules on their events.',
-  legacyIds: ['workflows', 'lanes-workflows'],
+  legacyIds: ['workflows', 'lanes-workflows', 'team-review', 'reviews', 'lanes-team-review'],
   settings: [
     {
-      id: 'team-review-auto-rebase-my-prs', path: 'teamReview.autoRebaseMyPrs', title: 'Keep my pull requests rebased',
+      id: 'github-teams', path: 'github.teams', title: 'GitHub teams',
+      description: 'GitHub teams used by workflow rules and pull request queries, as org/team-slug.',
+      control: 'list', keywords: ['github', 'teams', 'pull requests'], defaultValue: [],
+      listPlaceholder: 'org/team-slug', listEmptyText: 'No GitHub teams configured.', ...MACHINE_NOW,
+    },
+    {
+      id: 'github-org', path: 'github.org', title: 'GitHub organization',
+      description: 'Organization whose open pull requests of yours are tracked. Needed only when no GitHub team is set.',
+      control: 'text', keywords: ['github', 'organization', 'org', 'pull requests'], defaultValue: '',
+      visibleWhen: { path: 'github.teams', isSet: false }, ...MACHINE_NOW,
+    },
+    {
+      id: 'github-auto-rebase-my-prs', path: 'github.autoRebaseMyPrs', title: 'Keep my pull requests rebased',
       description: 'Rebase your open pull requests when they fall behind their base branch.',
       control: 'toggle', keywords: ['rebase', 'update branch', 'behind', 'my prs'], danger: true,
       warning: 'Enabling this control rewrites your pull request branches on GitHub. Pull before you push from a local checkout of one.', defaultValue: false, ...MACHINE_NOW,
-      legacyIds: [{ sectionId: 'lanes-team-review', settingId: 'team-review-auto-rebase-my-prs' }],
     },
     {
       id: 'workflows-enabled', path: 'workflows.enabled', title: 'Run workflows',

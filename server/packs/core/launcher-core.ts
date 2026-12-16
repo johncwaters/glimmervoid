@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { PackLauncher, PackSessions } from '../../../shared/contracts/pack.ts';
 import { choiceSelection } from '../../../shared/agent-models-core.ts';
 import { nextSuggestedName } from '../../../shared/session-naming.ts';
-import { remoteMatchesGithubRepo } from '../../github/core/team-review-core.ts';
+import { remoteMatchesGithubRepo } from '../../../shared/git-text.ts';
 import type { LauncherProjectResolution } from './pack-core.ts';
 
 type LauncherAddSession = {

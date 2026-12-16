@@ -1,8 +1,6 @@
 import { GithubPrDetailNode, GithubPrLightSearchNode } from '../../../shared/contracts/github-prs.ts';
-import { GH_SEGMENT } from '../../../shared/contracts/github-ids.ts';
+import { CommitSha, GH_SEGMENT, NODE_ID_RE } from '../../../shared/contracts/github-ids.ts';
 import { z } from 'zod';
-import { CommitSha } from '../../../shared/contracts/team-review.ts';
-import { GithubTeam } from '../../../shared/contracts/control-messages.ts';
 
 const GITHUB_PR_LIGHT_REPOSITORY = z.object({ pullRequest: GithubPrLightSearchNode.nullable() }).nullable();
 
@@ -29,15 +27,12 @@ const COMPARE_RESPONSE = z.object({ mergeBaseSha: CommitSha, changedFiles: z.arr
 
 const GH_LOGIN = z.string().regex(GH_SEGMENT);
 
-const GH_MEMBERS = z.array(GH_LOGIN);
+const REVIEW_THREAD_ID = z.string().regex(NODE_ID_RE);
 
-const GH_TEAMS = z.array(GithubTeam);
-
-const TEAM_PROFILE = z.object({ data: z.object({ organization: z.object({ team: z.object({ name: z.string(), avatarUrl: z.string().url() }).nullable() }).nullable() }), errors: z.array(z.unknown()).optional() });
-
-const PR_DIFF_MAX_BYTES = 2 * 1024 * 1024;
-
-const CREATED_REVIEW = z.object({ id: z.number().int().positive() }).passthrough();
+const RESOLVE_THREAD_RESPONSE = z.object({
+  data: z.object({ resolveReviewThread: z.object({ thread: z.object({ id: REVIEW_THREAD_ID, isResolved: z.literal(true) }) }) }).nullable(),
+  errors: z.array(z.unknown()).optional(),
+});
 
 const GRAPHQL_BEHIND_REPOSITORY = z.object({
   pullRequest: z.object({ baseRef: z.object({ compare: z.object({ behindBy: z.number().int().nonnegative() }).nullable() }).nullable() }).nullable(),
@@ -49,6 +44,4 @@ const GRAPHQL_ERROR_ALIAS = z.object({ path: z.tuple([z.string()]).rest(z.union(
 
 const GRAPHQL_ALIAS_NOT_FOUND_ERROR = z.object({ type: z.literal('NOT_FOUND'), path: z.union([z.tuple([z.string()]), z.tuple([z.string(), z.string()])]) });
 
-const PR_DIFF = z.string().refine((diff) => Buffer.byteLength(diff, 'utf8') <= PR_DIFF_MAX_BYTES);
-
-export { COMPARE_RESPONSE, CREATED_REVIEW, GH_LOGIN, GH_MEMBERS, GH_TEAMS, GITHUB_NOTIFICATIONS, GITHUB_PRS_LIGHT_RESPONSE, GITHUB_PR_DETAIL_REPOSITORY, GITHUB_PR_LIGHT_REPOSITORY, GRAPHQL_BEHIND_REPOSITORY, GRAPHQL_ALIAS_NOT_FOUND_ERROR, GRAPHQL_ERROR_ALIAS, GRAPHQL_RESPONSE, GRAPHQL_THREADS_REPOSITORY, MERGED_PRS_RESPONSE, PR_DIFF, TEAM_PROFILE };
+export { COMPARE_RESPONSE, GH_LOGIN, GITHUB_NOTIFICATIONS, GITHUB_PRS_LIGHT_RESPONSE, GITHUB_PR_DETAIL_REPOSITORY, GITHUB_PR_LIGHT_REPOSITORY, GRAPHQL_BEHIND_REPOSITORY, GRAPHQL_ALIAS_NOT_FOUND_ERROR, GRAPHQL_ERROR_ALIAS, GRAPHQL_RESPONSE, GRAPHQL_THREADS_REPOSITORY, MERGED_PRS_RESPONSE, RESOLVE_THREAD_RESPONSE, REVIEW_THREAD_ID };

@@ -1,4 +1,4 @@
-import { githubPrByKey, subscribeGithubPrs } from './github-prs-store.ts';
+import { githubPrByKey, watchGithubPrs } from './github-prs-store.ts';
 import { createPressable } from '../ui/pressable.ts';
 import { SessionPrLinks } from '#shared/contracts/my-prs.ts';
 import type { LinkedPr } from '#shared/contracts/my-prs.ts';
@@ -8,7 +8,6 @@ import { openConfirmDialog } from '../session-card/modal.ts';
 import { runSessionAction } from '../session-card/card-actions.ts';
 import unlinkSessionPrAction from '../state/actions/unlink-session-pr.ts';
 import { setMyPrsSessionLinks } from './my-prs-store.ts';
-import { showPrInReviewQueue } from './review-queue-store.ts';
 import { notifySessionRowSignals } from '../session-row/session-row-signals.ts';
 import { createSignal, paintSignalLine } from '../signal.ts';
 import { CLOSE_ICON_PATH, createLineIcon } from '../svg-dom.ts';
@@ -29,9 +28,8 @@ export function sessionRowPrSignals(sessionId: string): PrSignal[] {
     ...chip,
     className: 'session-pr-chip',
     linkUrl: chip.url,
-    ariaLabel: `Show pull request ${chip.key} in Reviews`,
+    ariaLabel: `Open pull request ${chip.key} on GitHub`,
     onActivate: () => {
-      if (showPrInReviewQueue(chip.key)) return;
       openExternalUrl(chip.url);
     },
   }));
@@ -90,7 +88,7 @@ export function forgetSessionLinkedPrs(sessionId: string): void {
   setMyPrsSessionLinks(linksBySessionId);
 }
 
-subscribeGithubPrs(() => {
+watchGithubPrs(() => {
   repaintSlots(document.querySelectorAll<HTMLElement>('[data-pr-rows-for]'));
   notifySessionRowSignals();
 });

@@ -368,7 +368,6 @@ function createConfigStore({
       taskTitle: pickBlock('taskTitle', config.taskTitle ?? DEFAULT_CONFIG.taskTitle),
       branchGc: pickBlock('branchGc', config.branchGc),
       github: pickBlock('github', config.github),
-      teamReview: pickBlock('teamReview', config.teamReview),
       workflows: config.workflows ?? null,
 
       posthog: pickBlock('posthog', config.posthog),
@@ -419,7 +418,6 @@ function createConfigStore({
     if (newConfig.github != null) config.github = newConfig.github;
     if (newConfig.lanes == null) delete config.lanes;
     if (newConfig.lanes != null) config.lanes = newConfig.lanes;
-    if (newConfig.teamReview != null) config.teamReview = newConfig.teamReview;
     if (newConfig.issues != null) config.issues = newConfig.issues;
     if (newConfig.posthog != null) config.posthog = newConfig.posthog;
     if (newConfig.usage != null) config.usage = newConfig.usage;

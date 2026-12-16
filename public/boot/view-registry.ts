@@ -5,15 +5,13 @@ import { FEATURE_SURFACE_RULES } from '../feature-surfaces-core.ts';
 import { activateFocusView, deactivateFocusView, mountFocusView, reopenFocusBoard } from '../focus-view/focus-view.ts';
 import type { RailParts } from '../focus-view/FocusRail.tsx';
 import { setArenaNavigation } from '../arena/race-store.ts';
-import { applyMyPrsConnectionState } from '../github/my-prs-store.ts';
-import { acknowledgeReviewQueueAttention, setReviewQueueActivityCallback, setReviewQueueNavigation } from '../github/review-queue-store.ts';
+import { setPackBridgeNavigation } from '../packs/pack-bridge-host.ts';
 import { acknowledgeRadarAttention, setRadarActivityCallback, setRadarTraceOpener } from '../radar/radar-store.ts';
 import { onDebugModeChanged } from '../session-card/card-debug.ts';
 import { setSettingsRestartHandler } from '../settings/settings-panel-bridge.ts';
-import { applyTeamReviewConnectionState } from '../github/team-review-store.ts';
 import { applyTraceConnectionState, openTraceForSession } from '../trace-store.ts';
 import { setOpenInReview } from '../whiteboard/board-store.ts';
-import { ARENA_ICON_PATH, BOARDS_ICON_PATH, DISPLAY_ICON_PATH, FOCUS_ICON_PATH, MORE_ICON_PATH, PACKS_ICON_PATH, RADAR_ICON_PATH, REVIEWS_ICON_PATH, SETTINGS_ICON_PATH, TRACE_ICON_PATH, USAGE_ICON_PATH } from '../svg-dom.ts';
+import { ARENA_ICON_PATH, BOARDS_ICON_PATH, DISPLAY_ICON_PATH, FOCUS_ICON_PATH, MORE_ICON_PATH, PACKS_ICON_PATH, RADAR_ICON_PATH, SETTINGS_ICON_PATH, TRACE_ICON_PATH, USAGE_ICON_PATH } from '../svg-dom.ts';
 import { acknowledgeUsageAttention, applyUsageConnectionState, setUsageActivityCallback, setUsageNavigation } from '../usage/usage-store.ts';
 import { packPanelModule } from '../packs/pack-views.ts';
 import type { PackPanelView } from '../packs/pack-views.ts';
@@ -28,7 +26,6 @@ interface ViewRegistryActions {
   onRestart: () => void;
   openTerminal: (id: string) => void;
   openReviewFile: (id: string, openPath: string) => void;
-  openReviews: () => boolean;
   setViewAttention: (view: string, attention: ViewAttention) => void;
   showFocus: () => void;
   mountMoreScreen: (panel: HTMLElement) => void;
@@ -142,17 +139,13 @@ function railPartsInPage(): RailParts {
 }
 
 export function createDashboardViews(actions: ViewRegistryActions): DashboardView[] {
-  setReviewQueueNavigation({ openTerminal: actions.openTerminal, openReviews: actions.openReviews });
+  setPackBridgeNavigation({ openTerminal: actions.openTerminal });
   setArenaNavigation({ openTerminal: actions.openTerminal });
   setUsageNavigation({ openTerminal: actions.openTerminal });
   setSettingsRestartHandler(actions.onRestart);
   setOpenInReview(actions.openReviewFile);
   const definitions: PrimaryViewDefinition<HTMLElement>[] = [
     { view: 'focus', label: 'Focus', iconPath: FOCUS_ICON_PATH, panelClass: 'focus-view', placement: { desktop: 'key', phone: 'own-screen' }, hasPanelChrome: false, refreshOn: ['connected'], module: { mount: () => mountFocusView({ railHost: document.getElementById('focus-rail-host'), center: document.getElementById('focus-center'), resizer: document.getElementById('focus-rail-resizer'), railParts: railPartsInPage(), showFocus: actions.showFocus }), activate: activateFocusView, deactivate: deactivateFocusView, refresh: reopenFocusBoard } },
-    { view: 'prs', label: 'Reviews', iconPath: REVIEWS_ICON_PATH, panelClass: 'pr-view', placement: IN_MORE, gate: { fromSettings: FEATURE_SURFACE_RULES.teamReview }, load: () => import('../github/review-queue-panel.ts').then((panel) => panel.view), refreshOn: ['shown'], attention: { subscribe: setReviewQueueActivityCallback, acknowledge: acknowledgeReviewQueueAttention }, onConnectionChange: (isConnected) => {
-      applyMyPrsConnectionState(isConnected);
-      applyTeamReviewConnectionState(isConnected);
-    } },
     { view: 'usage', label: 'Usage', iconPath: USAGE_ICON_PATH, panelClass: 'usage-view', placement: IN_MORE, gate: { fromSettings: FEATURE_SURFACE_RULES.usage }, load: () => import('../usage/usage-panel.ts').then((panel) => panel.view), attention: { subscribe: setUsageActivityCallback, acknowledge: acknowledgeUsageAttention }, onConnectionChange: applyUsageConnectionState, refreshOn: ['shown', 'connected', 'usage-sessions'] },
     { view: 'radar', label: 'Radar', iconPath: RADAR_ICON_PATH, panelClass: 'radar-view', placement: IN_MORE, gate: { fromSettings: FEATURE_SURFACE_RULES.posthog }, load: () => import('../radar/radar-panel.ts').then((panel) => panel.view), attention: { subscribe: setRadarActivityCallback, acknowledge: acknowledgeRadarAttention } },
     { view: 'display', label: 'Display', iconPath: DISPLAY_ICON_PATH, placement: { desktop: 'none', phone: 'more' }, panelClass: 'phone-display-view', hasPanelChrome: false, load: () => import('../phone/DisplayScreen.tsx').then((panel) => panel.view), refreshOn: ['shown', 'snapshot', 'session-removed', 'session-renamed', 'session-displays-changed', 'session-displays-snapshot', 'session-docs-changed', 'session-docs-snapshot'] },

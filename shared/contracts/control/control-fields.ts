@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { PlanGate } from '../plan-gate.ts';
 import { TerminalPrompt } from '../terminal-prompt.ts';
-import { GH_SEGMENT } from '../github-ids.ts';
 import { WHITEBOARD_LIMITS } from '../whiteboard.ts';
 import { AgentDoneLine, AttentionNote, ParentLink, AttentionOwner, CHAT_OUTBOX_MAX_ENTRIES, ChatOutboxEntry, ConversationApproval, SESSION_DOC_PATH_MAX_CHARS, SessionState, SnoozeCause, TaskTitle, UnseenOutcome, UsageLimit } from '../session.ts';
 import { UpdateChannel, UpdateJournalSummary } from '../update-journal.ts';
@@ -21,8 +20,6 @@ export const FORGOTTEN_RESEND_SCOPE = 'forgotten-resend';
 export const sessionId = z.string();
 export const KeptWorkPath = z.object({ path: z.string(), reason: z.string() }).strict();
 export type KeptWorkPath = z.infer<typeof KeptWorkPath>;
-export const GithubTeam = z.object({ org: z.string().regex(GH_SEGMENT), slug: z.string().regex(GH_SEGMENT), name: z.string() });
-export type GithubTeam = z.infer<typeof GithubTeam>;
 
 export const PullRequestKey = SessionPrLinks.shape.unlinkedKeys.unwrap().element;
 
@@ -249,12 +246,12 @@ export const InstallDetail = z.object({
 export type InstallDetail = z.infer<typeof InstallDetail>;
 
 export const DASHBOARD_TELEMETRY_EVENTS = Object.freeze(['view_shown', 'operator_action', 'onboarding_step', 'notice_shown', 'dashboard_reconnected'] as const);
-export const DASHBOARD_VIEWS = Object.freeze(['focus', 'prs', 'usage', 'radar', 'display', 'boards', 'trace', 'benchmarks', 'packs', 'settings', 'more'] as const);
+export const DASHBOARD_VIEWS = Object.freeze(['focus', 'usage', 'radar', 'display', 'boards', 'trace', 'benchmarks', 'packs', 'settings', 'more'] as const);
 export const OPERATOR_ACTIONS_BY_SURFACE = Object.freeze({
   usage: ['sort', 'range', 'period', 'expand', 'refresh'],
   radar: ['report', 'open-session', 'resolve', 'suppress', 'archive-investigation', 'approve-fix', 'dismiss-fix'],
-  onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session', 'allow-notifications', 'skip-notifications', 'check-github-again', 'save-github-teams', 'save-github-org', 'save-lane-read-token', 'save-review-skill'],
-  reviews: ['open-session', 'approve', 'approve-only', 'comment', 'request-changes', 'discard', 'requeue', 'restore', 'resolve-thread', 'merge', 'keep-mergeable', 'merge-when-ready', 'refresh', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
+  onboarding: ['rescan', 'add-root-typed', 'add-root-suggested', 'clone-url', 'clone-github', 'create-repository', 'add-session', 'start-session', 'allow-notifications', 'skip-notifications'],
+  reviews: ['merge', 'keep-mergeable', 'merge-when-ready', 'refresh', 'pr-flow-dismiss', 'pr-flow-fix-local', 'pr-flow-undo', 'pr-flow-save-rule', 'pr-flow-approve', 'pr-flow-run'],
   star: ['shown', 'open', 'dismiss'],
   'phone-keys': ['more', 'esc', 'left', 'up', 'down', 'right', 'arrow-pad', 'enter', 'attach', 'keyboard', 'alt', 'ctrl', 'tab', 'shift-tab', 'slash', 'pipe', 'tilde', 'dash', 'q', 'paste', 'select', 'copy-screen', 'copy-output'],
 } as const);

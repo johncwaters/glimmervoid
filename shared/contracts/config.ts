@@ -166,7 +166,6 @@ const FILE_BLOCKS_KEEPING_UNKNOWN_KEYS = Object.fromEntries(
 const FILE_CONFIG_SHAPE = {
   ...FILE_BLOCKS_KEEPING_UNKNOWN_KEYS,
   branchGc: optionalLooseObject('branchGc'),
-  teamReview: optionalLooseObject('teamReview'),
   posthog: optionalLooseObject('posthog'),
   usage: optionalLooseObject('usage'),
   telegram: optionalLooseObject('telegram'),
@@ -222,7 +221,7 @@ export const Config = z.object({
 });
 
 export const CONFIG_BLOCK_KEYS = Object.freeze([
-  'taskTitle', 'branchGc', 'github', 'lanes', 'teamReview', 'posthog', 'usage', 'telegram',
+  'taskTitle', 'branchGc', 'github', 'lanes', 'posthog', 'usage', 'telegram',
   'telemetry', 'vault', 'workflows', 'worktree', 'loopGuard', 'slack', 'sessionReview', 'planGate', 'agentRules', 'reactions',
 ]);
 export const CONFIG_SCALAR_KEYS = Object.freeze(Object.keys(BROWSER_CONFIG_SHAPE).filter((key) => {

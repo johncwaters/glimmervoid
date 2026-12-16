@@ -17,31 +17,6 @@
         "sendControlRequest": 1,
         "onControlMessage": 0
       },
-      "public/github/my-prs-panel.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 3,
-        "onControlMessage": 0
-      },
-      "public/github/review-setup-card.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
-      "public/github/review-skill-notice.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/github/team-review-detail-parts.ts": {
-        "sendControlMsg": 2,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
-      "public/github/team-review-panel.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
-        "onControlMessage": 0
-      },
       "public/host-ready/host-ready-changes.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 2,
@@ -87,11 +62,6 @@
       "public/doc-editor/doc-editor-ui.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 2,
-        "onControlMessage": 0
-      },
-      "public/github/lane-read-token-step.ts": {
-        "sendControlMsg": 1,
-        "sendControlRequest": 0,
         "onControlMessage": 0
       },
       "public/notifications.ts": {
@@ -186,11 +156,6 @@
         "sendControlRequest": 0,
         "onControlMessage": 0
       },
-      "public/github/my-prs-panel.ts": {
-        "sendControlMsg": 0,
-        "sendControlRequest": 1,
-        "onControlMessage": 0
-      },
       "public/packs/pack-bridge-host.ts": {
         "sendControlMsg": 0,
         "sendControlRequest": 1,
@@ -223,10 +188,6 @@
     "pending": [],
     "frozen": [
       "public/arena/race-store.ts",
-      "public/github/github-prs-store.ts",
-      "public/github/my-prs-store.ts",
-      "public/github/review-queue-store.ts",
-      "public/github/team-review-store.ts",
       "public/radar/radar-store.ts",
       "public/usage/usage-store.ts"
     ],
@@ -237,7 +198,6 @@
   "unconvertedMutatingHandlers": {
     "pending": {},
     "frozen": {
-      "server/control/handlers/github-handlers.ts": 3,
       "server/control/handlers/race-handlers.ts": 4,
       "server/control/handlers/radar-handlers.ts": 5
     },
@@ -251,7 +211,6 @@
   "legacyMutatingRepliesWithoutAppliedSeq": {
     "pending": [],
     "frozen": [
-      "open-team-review-session-result",
       "race-judge-result",
       "race-mine-cases-result",
       "race-pick-winner-result",
@@ -260,21 +219,16 @@
       "radar-archive-investigation-result",
       "radar-dismiss-fix-result",
       "radar-issue-action-result",
-      "radar-open-session-result",
-      "team-review-action-result"
+      "radar-open-session-result"
     ],
     "excluded": []
   },
   "legacyCollections": {
     "pending": [],
     "frozen": [
-      "github-prs",
-      "my-prs",
-      "pr-flows",
       "race",
       "radar",
       "review-state",
-      "team-review",
       "usage"
     ],
     "excluded": [
@@ -288,7 +242,6 @@
       "github-polling-refresh",
       "my-pr-keep-mergeable",
       "my-pr-merge-when-ready",
-      "open-team-review-session",
       "pr-action-run",
       "pr-flow-approve",
       "pr-flow-dispose",
@@ -304,9 +257,7 @@
       "radar-open-session",
       "review-mark-viewed",
       "review-resolve-comment",
-      "review-send-comment",
-      "team-review-action",
-      "team-review-refresh-threads"
+      "review-send-comment"
     ],
     "excluded": [
       "whiteboard-connect",

@@ -41,7 +41,7 @@ const PACK_BRIDGE_TOPIC_DATA = {
       project: z.string().nullable().describe('The absolute path of the project folder the session was started in, which pack-session-start takes as project; null for a workspace of several repositories and for a session Glimmervoid runs for itself'),
     })),
   }),
-  focus: z.strictObject({ sessionId: z.string().nullable().describe('The session in focus; null when none is'), view: z.string().describe('The dashboard view open now, such as focus, prs or usage') }),
+  focus: z.strictObject({ sessionId: z.string().nullable().describe('The session in focus; null when none is'), view: z.string().describe('The dashboard view open now, such as focus or usage') }),
   theme: z.strictObject({
     id: z.string().nullable().describe("The active theme's id; a pack theme's id is <pack name>/<theme id>"),
     colors: z.record(z.string(), z.string()).describe('CSS custom properties to set on the root element, keyed with their leading --: one per theme chrome key (--bg, --bg-card, --bg-header, --bg-surface, --border, --border-dim, --border-hover, --text, --text-dim, --text-head, --text-muted, --accent, --accent-dim) and per session state (--state-<state>, a hex color, and --state-<state>-bg, a translucent color-mix tint of it)'),
@@ -176,7 +176,7 @@ export const HostToPanel = z.union([
     v: BridgeVersion, kind: z.literal('action-result'), id: PanelActionId,
     ok: z.boolean().describe('True only when the server ran the action; false when the panel lacks acts, the request is invalid or too large, the server is unreachable or did not answer in time, or the server reply says ok false'),
     timedOut: z.boolean().describe('True when no reply came in time: the action may still run, so check the reviews topic before sending it again'),
-    result: z.record(z.string(), z.unknown()).nullable().describe('The server reply, such as a team-review-action-result, whenever one arrived'),
+    result: z.record(z.string(), z.unknown()).nullable().describe('The server reply, such as a my-pr-merge-result, whenever one arrived'),
     error: z.string().nullable().describe('Why ok is false; null when it is true'),
   }).describe('The answer to one action message'),
   ...HostTopicMessages,

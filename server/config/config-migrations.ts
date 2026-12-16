@@ -263,9 +263,6 @@ const RETIRED_SETTING_PATHS: readonly string[] = Object.freeze([
   'worktreeRerere',
   'telegramNotifications',
   'slack.enabled',
-  'teamReview.keepMergeableEnabled',
-  'teamReview.mergeQueueEnabled',
-  'teamReview.keepMergeableTimeoutMinutes',
   'usage.yourDay',
   'posthog.intervalMinutes',
   'posthog.investigationTimeoutSeconds',
@@ -298,7 +295,6 @@ const RETIRED_SETTING_PATHS: readonly string[] = Object.freeze([
   'laneAccounts.question-manager',
   'replayBufferKB',
   'cursorBlink',
-  'teamReview.team',
   'workflows.maxActionsPerPoll',
 ]);
 
@@ -382,25 +378,54 @@ function nestWorktreeKeys(config: Record<string, unknown>): string | null {
   return keyMoveMessage(outcome, (move) => ({ from: move.from, to: `worktree.${move.to}` }));
 }
 
-function moveLegacyTeamReviewTeam(config: Record<string, unknown>): string | null {
-  const teamReview = config.teamReview;
-  if (!isRecord(teamReview) || !Object.hasOwn(teamReview, 'team')) return null;
-  const legacyTeam = typeof teamReview.team === 'string' ? teamReview.team.trim() : '';
+function migrateTeamReviewGithubFields(teamReview: Record<string, unknown>, config: Record<string, unknown>): string[] {
+  if (teamReview.enabled === false) return [];
+  const moved: string[] = [];
   const legacyOrg = typeof teamReview.org === 'string' ? teamReview.org.trim() : '';
-  delete teamReview.team;
-  if (Object.keys(teamReview).length === 0) delete config.teamReview;
-  const github = config.github;
-  const existingTeams = isRecord(github) && Array.isArray(github.teams) ? github.teams : [];
-  if (existingTeams.length > 0) return '[config] Dropped teamReview.team (github.teams is already set and takes its place).';
-  if (!legacyOrg || !legacyTeam) return '[config] Removed teamReview.team: github.teams takes its place.';
-  const teamEntry = `${legacyOrg}/${legacyTeam}`;
-  if (repoParts(teamEntry) === null) return '[config] Removed invalid teamReview.team: set github.teams as org/team-slug instead.';
-  blockOf(config, 'github').teams = [teamEntry];
-  return `[config] Moved teamReview.team to github.teams (${teamEntry}).`;
+  const legacyTeam = typeof teamReview.team === 'string' ? teamReview.team.trim() : '';
+  const github = isRecord(config.github) ? config.github : null;
+  const hasExistingTeams = github !== null && Array.isArray(github.teams) && github.teams.length > 0;
+  if (!hasExistingTeams && legacyOrg && legacyTeam) {
+    const teamEntry = `${legacyOrg}/${legacyTeam}`;
+    if (repoParts(teamEntry) !== null) {
+      blockOf(config, 'github').teams = [teamEntry];
+      moved.push(`teamReview.team to github.teams (${teamEntry})`);
+    }
+  }
+  const hasExistingOrg = github !== null && typeof github.org === 'string' && github.org.trim() !== '';
+  if (!hasExistingOrg && legacyOrg) {
+    blockOf(config, 'github').org = legacyOrg;
+    moved.push('teamReview.org to github.org');
+  }
+  const hasExistingAutoRebase = github !== null && typeof github.autoRebaseMyPrs === 'boolean';
+  if (!hasExistingAutoRebase && typeof teamReview.autoRebaseMyPrs === 'boolean') {
+    blockOf(config, 'github').autoRebaseMyPrs = teamReview.autoRebaseMyPrs;
+    moved.push('teamReview.autoRebaseMyPrs to github.autoRebaseMyPrs');
+  }
+  return moved;
+}
+
+function dropRetiredTeamReview(config: Record<string, unknown>): string | null {
+  const hasTeamReview = Object.hasOwn(config, 'teamReview');
+  const laneAccounts = isRecord(config.laneAccounts) ? config.laneAccounts : null;
+  const hasLaneAccount = laneAccounts !== null && Object.hasOwn(laneAccounts, 'team-review');
+  if (!hasTeamReview && !hasLaneAccount) return null;
+  const moved = hasTeamReview && isRecord(config.teamReview) ? migrateTeamReviewGithubFields(config.teamReview, config) : [];
+  if (hasTeamReview) delete config.teamReview;
+  if (hasLaneAccount) {
+    delete laneAccounts['team-review'];
+    if (Object.keys(laneAccounts).length === 0) delete config.laneAccounts;
+  }
+  const removed = [
+    ...(hasTeamReview ? ['teamReview'] : []),
+    ...(hasLaneAccount ? ['laneAccounts.team-review'] : []),
+  ];
+  const movedSuffix = moved.length > 0 ? ` Moved ${moved.join(', ')}.` : '';
+  return `[config] Removed ${removed.join(' and ')}: Team Review has been removed.${movedSuffix}`;
 }
 
 function moveRenamedKeys(config: Record<string, unknown>): string[] {
-  return [moveWatcherUrlToRemote(config), nestWorktreeKeys(config), moveLegacyTeamReviewTeam(config)].filter((message) => message !== null);
+  return [moveWatcherUrlToRemote(config), nestWorktreeKeys(config)].filter((message) => message !== null);
 }
 
 function migrateRemoteEnabled(config: GlimmervoidConfig): string | null {
@@ -552,4 +577,4 @@ function dropStudioAndAcpConfig(config: Record<string, unknown>): string | null 
   return `[config] ${parts.join(' and ')}: Studio and ACP have been removed.`;
 }
 
-export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+export { dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

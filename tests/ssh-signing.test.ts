@@ -23,7 +23,7 @@ import { boundPort, closeServer, listenOnLoopback } from './helpers/http-server.
 import { buildSrtSettings } from '../server/sandbox/core/sandbox-policy-core.ts';
 import { HOST_SIGNING_KEY_FOLDER_NAME } from '../server/core/glimmervoid-state-core.ts';
 import { glimmervoidStatePath, glimmervoidStateRootOf, prepareConfigFolder, secretPathsOf } from '../server/glimmervoid-state.ts';
-import { CREDITED_REVIEW_NOTE, withAutomatedNote } from '../shared/team-review-markdown.ts';
+import { CREDITED_REVIEW_NOTE, withAutomatedNote } from '../server/core/gh-footer-core.ts';
 import { runGhPostCli } from '../server/gh-post-cli.ts';
 
 const UNIX_SOCKET_PATH_MAX_BYTES = process.platform === 'darwin' ? 103 : 107;

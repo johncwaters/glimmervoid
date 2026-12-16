@@ -230,29 +230,6 @@ html[data-arrow-pad] .phone-key-arrow { display: none; }
 .phone-settings > .settings-view { flex: 1 1 auto; min-height: 0; }
 .phone-settings .settings-view-content { overscroll-behavior: contain; }
 
-html[data-layout="phone"] .pr-view { display: block; overflow-y: auto; font-size: inherit; }
-html[data-layout="phone"] .pr-view[hidden] { display: none; }
-html[data-layout="phone"] .pr-queue { overflow: visible; }
-html[data-layout="phone"] .pr-detail-host { overflow: visible; padding-right: 0; }
-html[data-layout="phone"] .pr-columns { display: flex; flex-direction: column; min-height: 0; }
-html[data-layout="phone"] .pr-queue { padding: 8px 0 16px; }
-html[data-layout="phone"] .pr-queue-pane { border-right: 0; border-bottom: 1px solid var(--border-dim); }
-html[data-layout="phone"] .pr-queue-resizer { display: none; }
-html[data-layout="phone"] .pr-queue-row { min-height: 56px; column-gap: 8px; padding: 10px 12px; }
-html[data-layout="phone"] .my-pr-session-focus { padding-inline-start: 36px; }
-html[data-layout="phone"] .my-pr-row-group:has(> .my-pr-session-focus) .pr-queue-glyph::after { bottom: -10px; }
-html[data-layout="phone"] .pr-queue-top { gap: 5px; }
-html[data-layout="phone"] .pr-queue-bottom { gap: 4px; }
-html[data-layout="phone"] .pr-queue-ref { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html[data-layout="phone"] .pr-detail { padding: 20px 16px 0; }
-html[data-layout="phone"] .pr-footer { margin: 0 -16px; padding: 16px; }
-html[data-layout="phone"] .pr-decision-bar { padding-block: 10px; gap: 8px; }
-html[data-layout="phone"] .pr-decision-bar > .pr-decision-spacer { display: none; }
-html[data-layout="phone"] .pr-decision-bar > button { flex: 1 1 auto; }
-html[data-layout="phone"] .review-queue[data-detail-open="true"] .pr-queue-pane { display: none; }
-html[data-layout="phone"] .review-queue:not([data-detail-open="true"]) .pr-detail-host { display: none; }
-html[data-layout="phone"] .pr-link { display: inline-flex; align-items: center; min-height: 44px; }
-
 .phone-empty { margin: auto; padding: 24px; text-align: center; color: var(--text-dim); }
 .phone-empty[hidden] { display: none; }
 .phone-empty-title {

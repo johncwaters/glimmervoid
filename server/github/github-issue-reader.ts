@@ -1,5 +1,5 @@
 import { runGit } from '../git/git-exec.ts';
-import { githubRepoSlugFromRemote } from './core/team-review-core.ts';
+import { githubRepoSlugFromRemote } from '../../shared/git-text.ts';
 import { githubStoreRateLimitedError } from './github-store-poller.ts';
 import type { GithubLaneStore } from './github-store-wiring.ts';
 import type { GithubIssue } from '../../shared/contracts/github-issue.ts';

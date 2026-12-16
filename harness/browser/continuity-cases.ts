@@ -141,7 +141,7 @@ async function openSettingsSection(page: Page, layout: Layout, sectionName: stri
   await navItem.click();
 }
 
-const SETTINGS_TEXT_FIELD_SELECTOR = 'input[aria-labelledby="team-review-org"]';
+const SETTINGS_TEXT_FIELD_SELECTOR = 'input[aria-labelledby="github-org"]';
 const SETTINGS_LIST_FIELD_SELECTOR = 'textarea[aria-labelledby="github-teams"]';
 const SETTINGS_KEY_SETTLE_MS = 300;
 
@@ -174,7 +174,7 @@ async function checkKeydownKeepsDraft(page: Page, faults: ControlFaultController
 }
 
 async function verifySettingsFieldKeys(page: Page, layout: Layout, faults: ControlFaultController): Promise<string | null> {
-  await openSettingsSection(page, layout, 'Reviews');
+  await openSettingsSection(page, layout, 'My pull requests');
   const textField = page.locator(SETTINGS_TEXT_FIELD_SELECTOR).first();
   await textField.waitFor({ state: 'visible', timeout: 5000 });
   const savedText = await textField.inputValue();

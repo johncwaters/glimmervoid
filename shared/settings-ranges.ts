@@ -16,9 +16,6 @@ export const FLYING_ANIMALS_DEFAULTS = Object.freeze({
   flyingAnimalsOnPhone: true,
 });
 
-export const REVIEWS_TURN_LIMIT_RANGE = Object.freeze({ min: 0, max: 50 });
-export const REVIEWS_TURN_LIMIT_DEFAULT = 5;
-
 export const MEMORY_RESERVE_MB_RANGE = Object.freeze({ min: 0, max: 65536 });
 export const WORKTREE_DISK_RESERVE_GB_RANGE = Object.freeze({ min: 0, max: 1024 });
 export const PACK_SCHEDULED_SESSIONS_RANGE = Object.freeze({ min: 1, max: 20 });
@@ -43,14 +40,13 @@ export const WORKFLOWS_MAX_CONCURRENT_SESSIONS_RANGE = Object.freeze({ min: 1, m
 
 export const VIEW_KEYS_MAX = 2;
 export const PHONE_VIEW_KEYS_MAX = 1;
-export const VIEW_KEYS_DEFAULT: readonly string[] = Object.freeze(['prs', 'usage']);
+export const VIEW_KEYS_DEFAULT: readonly string[] = Object.freeze(['usage']);
 export const PHONE_VIEW_KEYS_DEFAULT: readonly string[] = Object.freeze(['display']);
 
 export const SETTINGS_RANGES = Object.freeze({
   PORT_RANGE,
   POSTHOG_MAX_CONCURRENT_RANGE,
   POSTHOG_MIN_USERS_RANGE,
-  REVIEWS_TURN_LIMIT_RANGE,
   MEMORY_RESERVE_MB_RANGE,
   WORKTREE_DISK_RESERVE_GB_RANGE,
   PACK_SCHEDULED_SESSIONS_RANGE,

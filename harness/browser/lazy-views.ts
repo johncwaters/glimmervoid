@@ -8,7 +8,6 @@ const MOUNT_SETTLE_MS = 400;
 const SETTINGS_MODULE_PATH = '/settings/SettingsPanel.tsx';
 const PACKS_MODULE_PATH = '/packs/packs-catalog.ts';
 const LAZY_VIEW_MODULE_PATHS = new Set([
-  '/github/review-queue-panel.ts',
   '/usage/usage-panel.ts',
   '/radar/radar-panel.ts',
   '/whiteboard/boards-view.ts',

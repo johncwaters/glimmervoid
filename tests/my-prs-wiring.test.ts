@@ -8,8 +8,8 @@ import { execFileAsync, execFileSync } from '../server/child-process-safe.ts';
 import { createMyPrMergeabilityFix, createMyPrsStateIo, sweepKeepMergeableLeftovers } from '../server/github/my-prs-wiring.ts';
 import { createRepoCache } from '../server/git/repo-cache.ts';
 import type { CommandResult } from '../server/git/repo-cache.ts';
-import { createTeamReviewSpawn } from '../server/github/team-review-spawn.ts';
-import type { TeamReviewSpawn } from '../server/github/team-review-spawn.ts';
+import { createLaneSpawn } from '../server/lanes/lane-spawn.ts';
+import type { LaneSpawn } from '../server/lanes/lane-spawn.ts';
 import {
   MY_PRS_FIX_BASE_BRANCH, MY_PRS_FIX_CHECKOUT_DIRNAME, keepMergeableTimeoutSeconds,
 } from '../server/github/core/my-prs-core.ts';
@@ -92,7 +92,7 @@ async function resolveConflictAndCommit(checkoutPath: string, extraFile: string 
 }
 
 async function fixHarness(root: string, { spawnSession, timeoutSeconds, setTimeoutFn, clearTimeoutFn, beforeGit = () => {}, trustedGitConfig = [], draftHistory = false }: {
-  spawnSession: TeamReviewSpawn;
+  spawnSession: LaneSpawn;
   draftHistory?: boolean;
   trustedGitConfig?: string[];
   timeoutSeconds?: () => number;
@@ -161,10 +161,10 @@ test('My PRs state uses the existing atomic store and survives a new state IO in
 
 test('keep mergeable pushes the commit on the keep-mergeable branch even when the session leaves HEAD detached at the old head', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'my-prs-fix-detached-'));
-  const spawnSession = createTeamReviewSpawn({
-    reviewSessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
-    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {},
-    makeSession: (options) => {
+  const spawnSession = createLaneSpawn({
+    sessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
+    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {}, getSaneYoloUnreadablePaths: () => [],
+    createSession: (options) => {
       const session = new Session(options);
       session.start = async () => {
         const checkoutPath = path.join(options.path, MY_PRS_FIX_CHECKOUT_DIRNAME);
@@ -190,10 +190,10 @@ test('keep mergeable pushes the commit on the keep-mergeable branch even when th
 
 test('keep mergeable hands off a repair over pull request history whose file contents the partial cache never fetched', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'my-prs-fix-partial-'));
-  const spawnSession = createTeamReviewSpawn({
-    reviewSessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
-    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {},
-    makeSession: (options) => {
+  const spawnSession = createLaneSpawn({
+    sessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
+    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {}, getSaneYoloUnreadablePaths: () => [],
+    createSession: (options) => {
       const session = new Session(options);
       session.start = async () => {
         await resolveConflictAndCommit(path.join(options.path, MY_PRS_FIX_CHECKOUT_DIRNAME));
@@ -217,10 +217,10 @@ test('keep mergeable hands off a repair over pull request history whose file con
 test('keep mergeable re-signs the session commits in the trusted handoff when the operator signs commits', { skip: SSH_KEYGEN_MISSING_REASON }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'my-prs-fix-sign-'));
   const sessionShas: string[] = [];
-  const spawnSession = createTeamReviewSpawn({
-    reviewSessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
-    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {},
-    makeSession: (options) => {
+  const spawnSession = createLaneSpawn({
+    sessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
+    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {}, getSaneYoloUnreadablePaths: () => [],
+    createSession: (options) => {
       const session = new Session(options);
       session.start = async () => {
         const checkoutPath = path.join(options.path, MY_PRS_FIX_CHECKOUT_DIRNAME);
@@ -255,10 +255,10 @@ test('keep mergeable re-signs the session commits in the trusted handoff when th
 
 test('keep mergeable refuses to re-sign and push a session commit whose message is not UTF-8', { skip: SSH_KEYGEN_MISSING_REASON }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'my-prs-fix-sign-latin1-'));
-  const spawnSession = createTeamReviewSpawn({
-    reviewSessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
-    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {},
-    makeSession: (options) => {
+  const spawnSession = createLaneSpawn({
+    sessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
+    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {}, getSaneYoloUnreadablePaths: () => [],
+    createSession: (options) => {
       const session = new Session(options);
       session.start = async () => {
         const checkoutPath = path.join(options.path, MY_PRS_FIX_CHECKOUT_DIRNAME);
@@ -286,10 +286,10 @@ test('keep mergeable refuses to re-sign and push a session commit whose message 
 
 test('keep mergeable refuses to re-sign and push a session commit whose author name is not UTF-8', { skip: SSH_KEYGEN_MISSING_REASON }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'my-prs-fix-sign-latin1-author-'));
-  const spawnSession = createTeamReviewSpawn({
-    reviewSessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
-    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {},
-    makeSession: (options) => {
+  const spawnSession = createLaneSpawn({
+    sessions: new Map(), closeSessionDataClients: () => {}, hookRouter: null, getHookPort: null,
+    spawnGate: { run: async (task) => task() }, laneName: 'my-prs', recordLane: () => {}, getSaneYoloUnreadablePaths: () => [],
+    createSession: (options) => {
       const session = new Session(options);
       session.start = async () => {
         const checkoutPath = path.join(options.path, MY_PRS_FIX_CHECKOUT_DIRNAME);
@@ -544,7 +544,7 @@ test('the keep mergeable start sweep deletes leftover work folders and handoff r
     const prunedClones: string[] = [];
     await sweepKeepMergeableLeftovers({
       workRoot: harness.workRoot, repoCache: harness.repoCache, log: { warn() {} },
-      reapProcesses: async ({ reviewRoots, scope }) => { assert.equal(scope, 'sweep'); reapedRoots.push([...reviewRoots]); },
+      reapProcesses: async ({ ownedDirectories, ownedRoots }) => { reapedRoots.push([...ownedDirectories, ...ownedRoots]); },
       gitWorkspace: { pruneWorktrees: async ({ projectPath }) => { prunedClones.push(projectPath); return { ok: true }; } },
     });
     assert.deepEqual(await fs.readdir(harness.workRoot), []);
@@ -595,6 +595,7 @@ test('keep mergeable aborts a session past its 30-minute deadline and pushes not
       setTimeoutFn: timers.setTimeoutFn,
       clearTimeoutFn: timers.clearTimeoutFn,
       spawnSession: async ({ cwd, signal }) => {
+        assert.ok(signal);
         sessionSignal = signal;
         await resolveConflictAndCommit(path.join(cwd, MY_PRS_FIX_CHECKOUT_DIRNAME));
         assert.equal(signal.aborted, false);
@@ -621,6 +622,7 @@ test('keep mergeable stops a session when its dispatch is cancelled and pushes n
   try {
     const harness = await fixHarness(root, {
       spawnSession: async ({ cwd, signal }) => {
+        assert.ok(signal);
         await resolveConflictAndCommit(path.join(cwd, MY_PRS_FIX_CHECKOUT_DIRNAME));
         cancel.abort();
         assert.equal(signal.aborted, true);

@@ -27,13 +27,16 @@ import { closeServer, listenOnLoopback } from './helpers/http-server.ts';
 import { waitFor } from './helpers/wait-for.ts';
 import { runCommandSafely } from '../server/child-process-safe.ts';
 import { configFileViewOf, readSettingsForAgent } from '../server/core/settings-readout-core.ts';
-import { commandFingerprint, expandPlaceholders, packPathsOf, mergeItems, plannedActions, prFlowsConfig, savedRuleFor, sourceCandidates, teammateThreadItems, threadCandidates } from '../server/github/core/pr-flows-core.ts';
-import { draftsNewestFirst } from '../server/github/core/team-review-core.ts';
-import { ReviewDraft, TeamReviewThreadNode } from '../shared/contracts/team-review.ts';
-import { isIncludedByDefault, otherReviewRows } from '../public/github/team-review-view-core.ts';
+import { commandFingerprint, expandPlaceholders, packPathsOf, mergeItems, plannedActions, prFlowsConfig, savedRuleFor, sourceCandidates, threadCandidates } from '../server/github/core/pr-flows-core.ts';
 import { DEFAULT_CONFIG, validateConfig } from '../server/config-store.ts';
-import { threadRows } from '../public/github/my-prs-view-core.ts';
 import type { DeliverOptions, DeliveryOutcome } from '../session/core/input-delivery-core.ts';
+import type { MyPr } from '../shared/contracts/my-prs.ts';
+import type { PrFlowHandled } from '../shared/contracts/pr-flows.ts';
+
+function unhandledItems(pr: MyPr, handled: readonly PrFlowHandled[]) {
+  const handledKeys = new Set(handled.flatMap((entry) => entry.dismissalKeys));
+  return pr.reviewItems.filter((item) => !item.sources.every((source) => handledKeys.has(source.dismissalKey)));
+}
 
 function openPr(): GithubPrDetailNode {
   return GithubPrDetailNode.parse({
@@ -103,11 +106,11 @@ test('dismissing an item replies and resolves each of its threads once, and the 
   assert.deepEqual(githubCalls, ['reply PRRT_1 Names are validated upstream', 'resolve PRRT_1', 'reply PRRT_2 Names are validated upstream', 'resolve PRRT_2', 'resolve PRRT_2']);
   const handled = frames.at(-1)?.handledByPr['acme/app#1'] ?? [];
   threads = [threadNode('PRRT_9', 'src/a.ts', 14, 'greptile[bot]', 'Null name writes undefined')];
-  assert.deepEqual(threadRows(myPr(), 'operator', handled), []);
+  assert.deepEqual(unhandledItems(myPr(), handled), []);
   threads = [threadNode('PRRT_9', 'src/a.ts', 14, 'greptile[bot]', 'Null name writes undefined'), threadNode('PRRT_10', 'src/a.ts', 15, 'alice', 'This also leaks the token')];
-  assert.equal(threadRows(myPr(), 'operator', handled).length, 1);
+  assert.equal(unhandledItems(myPr(), handled).length, 1);
   threads = [threadNode('PRRT_9', 'src/a.ts', 14, 'greptile[bot]', 'Null name now crashes the export')];
-  assert.equal(threadRows(myPr(), 'operator', handled).length, 1);
+  assert.equal(unhandledItems(myPr(), handled).length, 1);
   assert.deepEqual(await prFlows.dispose({ prKey: 'acme/app#1', itemKey: myPr().reviewItems[0]?.key ?? '', action: 'fix-local' }), { ok: false, error: 'No live session is linked to this pull request.' });
 });
 
@@ -143,7 +146,7 @@ test('a matching rule dismisses an item on the next poll and records it, Undo re
   assert.deepEqual(await prFlows.undo({ prKey: 'acme/app#1', itemKey: handledItemKey }), { ok: true });
   await prFlows.applyRules();
   assert.deepEqual(githubCalls, ['reply PRRT_1 Generated output', 'resolve PRRT_1', 'unresolve PRRT_1']);
-  assert.equal(threadRows(myPr(), 'operator', frames.at(-1)?.handledByPr['acme/app#1'] ?? []).length, 2);
+  assert.equal(unhandledItems(myPr(), frames.at(-1)?.handledByPr['acme/app#1'] ?? []).length, 2);
   threads = [...threads, threadNode('PRRT_3', 'dist/app.js', 4, 'bob', 'Also generated')];
   await prFlows.applyRules();
   assert.deepEqual(githubCalls, ['reply PRRT_1 Generated output', 'resolve PRRT_1', 'unresolve PRRT_1']);
@@ -174,41 +177,6 @@ test('a fix-local rule pastes the comment without submitting it', async () => {
   });
   await prFlows.applyRules();
   assert.deepEqual(pastes, [false]);
-});
-
-function teammateThread(id: string, line: number, login: string, extra: { isResolved?: boolean; viewerDidAuthor?: boolean; diffSide?: 'LEFT' | 'RIGHT' } = {}) {
-  return TeamReviewThreadNode.parse({
-    id, path: 'src/a.ts', line, diffSide: extra.diffSide ?? 'RIGHT', isResolved: extra.isResolved ?? false, viewerCanResolve: false,
-    comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
-      { body: `${login} says line ${line} is wrong`, author: { login }, viewerDidAuthor: extra.viewerDidAuthor ?? false, createdAt: '2026-11-01T10:00:00Z', url: `https://github.com/acme/app/pull/7#discussion_${id}`, originalCommit: null },
-    ] },
-  });
-}
-
-test('on a teammate PR an own finding near a bot thread is marked already flagged and left out of the posting plan, and a resolved thread shows after the open ones without flagging', () => {
-  const teammateThreads = [
-    teammateThread('PRRT_bot', 10, 'greptile[bot]'),
-    teammateThread('PRRT_mine', 30, 'operator', { viewerDidAuthor: true }),
-    teammateThread('PRRT_done', 31, 'copilot[bot]', { isResolved: true }),
-    teammateThread('PRRT_deleted', 29, 'coderabbitai[bot]', { diffSide: 'LEFT' }),
-  ];
-  const otherReviewItems = teammateThreadItems(teammateThreads, 'open');
-  const resolvedOtherReviewItems = teammateThreadItems(teammateThreads, 'resolved');
-  const draft = ReviewDraft.parse({
-    key: 'acme/app#7', repo: 'acme/app', number: 7, title: 'PR 7', url: 'https://github.com/acme/app/pull/7', author: 'teammate', tier: 'full', reasons: [],
-    reviewedHead: 'c'.repeat(40), verdict: 'COMMENT', summary: '', body: '', status: 'ready',
-    comments: [
-      { path: 'src/a.ts', line: 12, side: 'RIGHT', body: 'Off by one', severity: 'HIGH' },
-      { path: 'src/a.ts', line: 30, side: 'RIGHT', body: 'Unrelated', severity: 'HIGH' },
-    ],
-  });
-
-  const [presented] = draftsNewestFirst({ 'acme/app#7': { draft, reviewedHead: draft.reviewedHead, inFlight: false, reviewAttempts: 1, updatedAt: 1, otherReviewItems, resolvedOtherReviewItems } });
-  assert.ok(presented);
-
-  assert.deepEqual(otherReviewRows(presented).map((row) => `${row.location} ${row.reviewers} ${row.isResolved}`), ['src/a.ts coderabbitai[bot] false', 'src/a.ts:10 greptile[bot] false', 'src/a.ts:31 copilot[bot] true']);
-  assert.deepEqual(presented.comments.map((comment) => comment.flaggedBy ?? []), [['greptile[bot]'], []]);
-  assert.deepEqual(presented.comments.map(isIncludedByDefault), [false, true]);
 });
 
 async function frameMatching(frames: readonly PrFlowsStatus[], isWanted: (frame: PrFlowsStatus) => boolean): Promise<PrFlowsStatus> {
