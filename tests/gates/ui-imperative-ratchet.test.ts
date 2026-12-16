@@ -71,6 +71,7 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/visible-viewport.ts': { el: 0, addEventListener: 1 },
     'public/whiteboard/BoardContextMenu.tsx': { el: 0, addEventListener: 1 },
     'public/whiteboard/MediaViewerHeader.tsx': { el: 0, addEventListener: 1 },
+    'public/whiteboard/SheetEditor.tsx': { el: 0, addEventListener: 2 },
     'public/whiteboard/board-edit.ts': { el: 1, addEventListener: 22 },
     'public/whiteboard/board-inspect.ts': { el: 29, addEventListener: 6 },
     'public/whiteboard/board-media-layer.ts': { el: 18, addEventListener: 3 },
@@ -78,7 +79,6 @@ const RECORDED_IMPERATIVE_COUNTS: Buckets<ImperativeCountsByPath> = {
     'public/whiteboard/deck-frame.ts': { el: 0, addEventListener: 1 },
     'public/whiteboard/deck-viewer.ts': { el: 0, addEventListener: 3 },
     'public/whiteboard/media-zoom.ts': { el: 0, addEventListener: 8 },
-    'public/whiteboard/sheet-editor.ts': { el: 2, addEventListener: 3 },
   },
   frozen: {
     'public/arena/arena-panel.ts': { el: 26, addEventListener: 1 },

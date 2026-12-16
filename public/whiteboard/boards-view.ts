@@ -46,8 +46,8 @@ import { disposeMediaViewerIslands, mountMediaViewerHeader } from './MediaViewer
 import type { MediaZoomControl } from './media-zoom.ts';
 import { MAX_MEDIA_SCALE } from './media-zoom-core.ts';
 import { applyDocsToOpenEditor, openDocEditorOn } from '../doc-editor/doc-editor.ts';
-import { openSheetEditor } from './sheet-editor.ts';
-import type { SheetSaveOutcome } from './sheet-editor.ts';
+import { openSheetEditor } from './SheetEditor.tsx';
+import type { SheetSaveOutcome } from './SheetEditor.tsx';
 import type { DocSource } from '../doc-editor/doc-editor.ts';
 import {
   boardSummariesOf, boardsConnectedTo, createBoard, deleteBoard, disconnectSessionFromBoard, onBoardChanged, onBoardListChanged, openFileInReview, requestBoardReview, requestBoardSlides, saveLinkedBoardDoc, onBoardFocusRequested, sendBoardOps, takeBoardFocusFor, takeOpenBoardRequest, uploadBoardMedia,

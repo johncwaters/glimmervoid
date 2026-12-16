@@ -20,6 +20,5 @@
   "public/whiteboard/board-inspect.ts",
   "public/whiteboard/board-media-layer.ts",
   "public/whiteboard/boards-view.ts",
-  "public/whiteboard/deck-viewer.ts",
-  "public/whiteboard/sheet-editor.ts"
+  "public/whiteboard/deck-viewer.ts"
 ]
