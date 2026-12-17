@@ -81,6 +81,7 @@ const FLICK_HIGH: HandPlace = { x: 0, y: -90, tiltDegrees: 0 };
 const FLICK_STILL_MS = 400;
 const HAND_OUT_OF_VIEW_MS = 150;
 const FLICK_STROKE_MS = 180;
+const LOST_STROKE_SPAN: [number, number] = [0.3, 0.7];
 const LEANING_RIGHT: HandPlace = { x: -65, y: -35, tiltDegrees: 0 };
 const LEANING_DOWN: HandPlace = { x: 0, y: 70, tiltDegrees: 0 };
 const LEANING_LEFT: HandPlace = { x: 65, y: -35, tiltDegrees: 0 };
@@ -237,12 +238,12 @@ async function selectStart(page: Page): Promise<void> {
   await waitForSelected(page, START_SESSION_ID, 'a click selects the starting session');
 }
 
-async function flickPalm(page: Page, from: HandPlace, to: HandPlace): Promise<void> {
+async function flickPalm(page: Page, from: HandPlace, to: HandPlace, isLostMidStroke = false): Promise<void> {
   await showHand(page, null);
   await page.waitForTimeout(HAND_OUT_OF_VIEW_MS);
   await showHand(page, 'palm', from);
   await page.waitForTimeout(FLICK_STILL_MS);
-  await page.evaluate(async ({ start, end, strokeMs }) => {
+  await page.evaluate(async ({ start, end, strokeMs, lostSpan }) => {
     const camera = window.harnessCamera;
     if (!camera) throw new Error('the harness camera is not installed');
     const startedAtMs = performance.now();
@@ -250,12 +251,13 @@ async function flickPalm(page: Page, from: HandPlace, to: HandPlace): Promise<vo
       const mover = setInterval(() => {
         const progress = Math.min((performance.now() - startedAtMs) / strokeMs, 1);
         camera.place = { x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress, tiltDegrees: 0 };
+        camera.shownPhoto = lostSpan && progress > lostSpan[0] && progress < lostSpan[1] ? null : 'palm';
         if (progress < 1) return;
         clearInterval(mover);
         resolve();
       }, 10);
     });
-  }, { start: from, end: to, strokeMs: FLICK_STROKE_MS });
+  }, { start: from, end: to, strokeMs: FLICK_STROKE_MS, lostSpan: isLostMidStroke ? LOST_STROKE_SPAN : null });
 }
 
 async function verifyFlicks(page: Page, firstId: string, secondId: string, shotPrefix: string): Promise<void> {
@@ -269,8 +271,8 @@ async function verifyFlicks(page: Page, firstId: string, secondId: string, shotP
   await waitForSelected(page, firstId, 'a flick right opens the next session needing you');
   await page.screenshot({ path: `${shotPrefix}-2-flick-right.png` });
   assert.deepEqual(await selectionsDuring(page, LONG_HOLD_MS), [firstId], 'a palm held still after a flick does nothing more');
-  await flickPalm(page, FLICK_EAST, FLICK_WEST);
-  await waitForSelected(page, secondId, 'flicking right again moves on');
+  await flickPalm(page, FLICK_EAST, FLICK_WEST, true);
+  await waitForSelected(page, secondId, 'flicking right again moves on, even when the blurred hand is lost mid-stroke');
 
   await page.evaluate(() => {
     const sentActions: string[] = [];

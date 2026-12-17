@@ -251,8 +251,10 @@ function withPlace(state: GestureState, hand: HandSighting | null, atMs: number)
 }
 
 function withFlickTrail(trail: readonly SizedPoint[], hand: HandSighting | null, atMs: number): readonly SizedPoint[] {
-  if (!hand) return [];
-  return [...trail.filter((point) => atMs - point.atMs <= FLICK_TRAIL_MS), { x: hand.x, y: hand.y, atMs, palmWidth: hand.palmWidth }];
+  const recentTrail = trail.filter((point) => atMs - point.atMs <= FLICK_TRAIL_MS);
+  if (hand) return [...recentTrail, { x: hand.x, y: hand.y, atMs, palmWidth: hand.palmWidth }];
+  const wasLostMidStroke = palmSpeedOf(recentTrail) >= HOLD_STILL_PALM_WIDTHS_PER_SECOND;
+  return wasLostMidStroke ? recentTrail : [];
 }
 
 function withReading(state: GestureState, { hand, otherHands, atMs }: HandReading): GestureState {

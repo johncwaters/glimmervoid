@@ -23,12 +23,14 @@ const STOP_WITHIN_MS = 150;
 const SPEED_SPAN_MS = 100;
 const STILL_PALM_WIDTHS_PER_SECOND = 1.5;
 const STOPPED_PALM_WIDTHS_PER_SECOND = 2;
-export const FLICK_TRAIL_MS = FLICK_MAX_MS + STOP_WITHIN_MS + 150;
+const LONGEST_STILL_BEFORE_MS = 150;
+const SLOWEST_FRAME_MS = 100;
+export const FLICK_TRAIL_MS = FLICK_MAX_MS + STOP_WITHIN_MS + LONGEST_STILL_BEFORE_MS + 2 * SLOWEST_FRAME_MS;
 
 const FLICK_RULES: readonly FlickRule[] = [
   { direction: 'right', axisX: -1, axisY: 0, travelPalmWidths: 1.5, peakPalmWidthsPerSecond: 6, minCosine: 0.8, stillBeforeMs: 100, mustStop: false },
-  { direction: 'up', axisX: 0, axisY: -1, travelPalmWidths: 1.5, peakPalmWidthsPerSecond: 6, minCosine: 0.8, stillBeforeMs: 150, mustStop: false },
-  { direction: 'left', axisX: 1, axisY: 0, travelPalmWidths: 2, peakPalmWidthsPerSecond: 7, minCosine: 0.85, stillBeforeMs: 150, mustStop: true },
+  { direction: 'up', axisX: 0, axisY: -1, travelPalmWidths: 1.5, peakPalmWidthsPerSecond: 6, minCosine: 0.8, stillBeforeMs: LONGEST_STILL_BEFORE_MS, mustStop: false },
+  { direction: 'left', axisX: 1, axisY: 0, travelPalmWidths: 2, peakPalmWidthsPerSecond: 7, minCosine: 0.85, stillBeforeMs: LONGEST_STILL_BEFORE_MS, mustStop: true },
 ];
 
 function speedBetween(from: SizedPoint, to: SizedPoint): number {
@@ -69,7 +71,7 @@ function matchesRule(trail: readonly SizedPoint[], rule: FlickRule): boolean {
   const startIndex = lastStillIndexOf(trail, rule.stillBeforeMs);
   if (!latest || startIndex < 0) return false;
   const start = trail[startIndex];
-  const strokeMs = latest.atMs - start.atMs;
+  const strokeMs = latest.atMs - trail[startIndex + 1].atMs;
   if (strokeMs > FLICK_MAX_MS + (rule.mustStop ? STOP_WITHIN_MS : 0)) return false;
   const travelX = (latest.x - start.x) / latest.palmWidth;
   const travelY = (latest.y - start.y) / latest.palmWidth;
