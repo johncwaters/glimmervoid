@@ -1,5 +1,5 @@
 # Adapters
 
-Per-CLI vocabulary: one adapter per CLI (Claude Code, Codex, Grok, Kimi Code, the machine shell, custom), tables and pure functions only
+Per-CLI vocabulary: one adapter per CLI (Claude Code, Codex, Antigravity CLI, the machine shell, and pack agent CLIs), tables and pure functions only
 
 ## invariants

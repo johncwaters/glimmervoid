@@ -8,7 +8,7 @@ One change per pull request. A refactor riding along with a fix hides what each 
 
 ## Set up
 
-You need Node.js 24 (the version in `.nvmrc`), git, and an agent CLI such as Claude Code, Codex or Kimi Code to try sessions end to end. On a musl Linux such as Alpine or an older glibc, also `build-essential` and `python3`, since node-pty must compile there. `npm ci` does not run on Windows, because the `@posthog/coherence` dev dependency supports only macOS and Linux: develop in WSL, macOS or Linux.
+You need Node.js 24 (the version in `.nvmrc`), git, and an agent CLI such as Claude Code, Codex or Antigravity CLI to try sessions end to end. On a musl Linux such as Alpine or an older glibc, also `build-essential` and `python3`, since node-pty must compile there. `npm ci` does not run on Windows, because the `@posthog/coherence` dev dependency supports only macOS and Linux: develop in WSL, macOS or Linux.
 
 ```bash
 git clone https://github.com/johncwaters/glimmervoid.git
