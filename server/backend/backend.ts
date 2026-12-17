@@ -34,7 +34,7 @@ import { createRemoteSetupWiring } from '../remote-setup-wiring.ts';
 import type { AgentApiPort } from '../agent-api-wiring.ts';
 import { configFileViewOf, readSettingsForAgent } from '../core/settings-readout-core.ts';
 import { readPacksForAgent } from '../packs/pack-agent.ts';
-import { createPreviewUpgrades } from '../preview-proxy.ts';
+import { createPreviewUpgrades, probePreview } from '../preview-proxy.ts';
 import { createBackendWebSockets } from './backend-websockets.ts';
 import { attachTransferConnections } from './transfer-socket.ts';
 import type { ControlBroadcast } from './backend-websockets.ts';
@@ -376,7 +376,7 @@ function initializeBackend(httpServer: Server, options: CreateBackendOptions, ho
   };
   const sessionDocs = createSessionDocsWiring({ broadcastControl: broadcastControlFromWebSockets });
   const dashboardOrigin = () => webSockets.dashboardOrigin() ?? `http://localhost:${boundDashboardPort()}`;
-  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeUnshown, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), dashboardOrigin });
+  const sessionDisplays = createSessionDisplays({ broadcastControl: broadcastControlFromWebSockets, isSessionLive: (sessionId) => getSessionAny(sessionId) !== null, ingestFile: (sourcePath, sessionId) => whiteboards.assets.ingestFile(sourcePath, sessionId), memberPathsOf: (assetId) => whiteboards.assets.memberPathsOf(assetId), onShownPortsChanged: previewUpgrades.closeUnshown, logger: console, previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }), probePreview, dashboardOrigin });
   const whiteboards = createWhiteboardWiring({
     boardsRoot: glimmervoidStatePath(WHITEBOARDS_FOLDER_NAME),
     displayAssetIds: () => sessionDisplays.assetIds(),

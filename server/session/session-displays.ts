@@ -29,6 +29,7 @@ interface SessionDisplaysDependencies {
   ingestFile: (sourcePath: string, sessionId: string) => Promise<IngestedFile>;
   memberPathsOf: (assetId: string) => readonly string[];
   previewBasePathOf: (sessionId: string, port: number) => string;
+  probePreview: (port: number, basePath: string) => Promise<{ problem: string; isBaseProblem: boolean } | null>;
   onShownPortsChanged: () => void;
   dashboardOrigin: () => string;
   logger: Pick<Console, 'warn'>;
@@ -38,11 +39,15 @@ interface SessionDisplaysDependencies {
 const EMPTY_STATE: SessionDisplayState = { display: null, closedAt: null };
 const REMOVED_SESSION_OUTCOME: DisplayOutcome = { ok: true, reply: { ok: true, note: 'this session was removed, so no display is shown' } };
 
+function serveHintOf(basePath: string, port: number): string {
+  return `serve the app on port ${port} under the base path ${basePath} (for example vite --base ${basePath}, or astro dev --base ${basePath}), since Glimmervoid forwards it unchanged`;
+}
+
 function shownDisplayOf({ display, closedAt }: SessionDisplayState): SessionDisplayState['display'] {
   return display !== null && display.postedAt > (closedAt ?? 0) ? display : null;
 }
 
-export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, onShownPortsChanged, dashboardOrigin, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
+export function createSessionDisplays({ broadcastControl, isSessionLive, ingestFile, memberPathsOf, previewBasePathOf, probePreview, onShownPortsChanged, dashboardOrigin, logger, now = clock.nowMs }: SessionDisplaysDependencies) {
   const stateBySessionId = new Map<string, SessionDisplayState>();
   const latestRequestBySessionId = new Map<string, number>();
   const pageFilesByElementIdBySessionId = new Map<string, Map<string, PageFiles>>();
@@ -102,7 +107,9 @@ export function createSessionDisplays({ broadcastControl, isSessionLive, ingestF
     const shape = { type: 'page' as const, alt, ...(height === undefined ? {} : { height }) };
     if (port !== undefined) {
       const basePath = previewBasePathOf(caller.id, port);
-      return { ok: true, element: { ...shape, source: { kind: 'port', port, basePath } }, note: `Glimmervoid forwards ${basePath} unchanged to port ${port}, so serve the app under that base path (for example vite --base ${basePath}), then show it again once it answers; WebSockets are forwarded too, so the hot reload of a dev server updates the open page by itself, and only a restart of the server needs another show` };
+      const probed = await probePreview(port, basePath);
+      if (probed !== null) return { ok: false, status: 409, error: probed.isBaseProblem ? `${probed.problem}, so nothing was shown; ${serveHintOf(basePath, port)}, then show it again` : `${probed.problem}; nothing was shown` };
+      return { ok: true, element: { ...shape, source: { kind: 'port', port, basePath } }, note: `port ${port} is shown under ${basePath}; WebSockets are forwarded too, so the hot reload of a dev server updates the open page by itself, and only a restart of the server needs another show` };
     }
     if (pagePath === undefined) return { ok: false, status: 400, error: 'a page needs a path or a port' };
     const ingested = await ingestPage(caller.id, path.resolve(caller.cwd, pagePath));

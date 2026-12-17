@@ -2,14 +2,18 @@ import './helpers/isolate-home.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createBackendHttpApp } from '../server/backend/backend-http.ts';
 import { createBackendWebSockets } from '../server/backend/backend-websockets.ts';
 import { previewBasePath } from '../server/core/preview-proxy-core.ts';
-import { createPreviewUpgrades } from '../server/preview-proxy.ts';
+import { createPreviewUpgrades, probePreview } from '../server/preview-proxy.ts';
 import { createSessionDisplays } from '../server/session/session-displays.ts';
 
 const SESSION_ID = '11111111-2222-3333-4444-555555555555';
@@ -53,6 +57,7 @@ test('a preview forwards the full path to the session port on an IPv6-only dev s
     isSessionLive: () => true,
     ingestFile: async () => ({ ok: false, status: 404, error: 'no files here' }),
     previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }),
+    probePreview,
     memberPathsOf: () => [],
     onShownPortsChanged: () => previewUpgrades.closeUnshown(),
     dashboardOrigin: () => 'http://localhost',
@@ -91,7 +96,7 @@ test('a preview forwards the full path to the session port on an IPv6-only dev s
   const dashboardPort = await listen(dashboard);
   const basePath = previewBasePath(frameSecret, { sessionId: SESSION_ID, port: upstreamPort });
   const pageOn = (port: number) => ({ type: 'page' as const, port, alt: 'App' });
-  const shown = await displays.handle({ id: SESSION_ID, cwd: '/' }, { command: 'show', title: 'App', root: 'main', elements: { main: { type: 'stack', children: ['app', 'self'] }, app: pageOn(upstreamPort), self: pageOn(dashboardPort) } });
+  const shown = await displays.handle({ id: SESSION_ID, cwd: '/' }, { command: 'show', title: 'App', root: 'app', elements: { app: pageOn(upstreamPort) } });
   assert.equal(shown.ok, true);
   t.after(() => { upstream.close(); dashboard.close(); });
 
@@ -117,7 +122,6 @@ test('a preview forwards the full path to the session port on an IPv6-only dev s
 
   const selfPointing = await fetch(`http://127.0.0.1:${dashboardPort}${previewBasePath(frameSecret, { sessionId: SESSION_ID, port: dashboardPort })}`);
   assert.equal(selfPointing.status, 404);
-  assert.match(await selfPointing.text(), /own port/);
   const otherPortPath = basePath.replace(`/${upstreamPort}/`, `/${upstreamPort === 1 ? 2 : upstreamPort - 1}/`);
   assert.doesNotMatch(await (await fetch(`http://127.0.0.1:${dashboardPort}${otherPortPath}`)).text(), /url/, 'a key opens only the port it was minted for');
   const streamed = await fetch(`http://127.0.0.1:${dashboardPort}${basePath}stream`);
@@ -141,4 +145,62 @@ test('a preview forwards the full path to the session port on an IPv6-only dev s
   (openStream as http.ServerResponse | null)?.write('after close');
   await assert.rejects(streamReader.read(), 'an open response ends once its display is closed');
   assert.equal((await fetch(`http://127.0.0.1:${dashboardPort}${basePath}`)).status, 404, 'the port closes with its display');
+});
+
+test('a port page is shown only once the app answers under its base path: a dead port, a 404 outside the base and a Vite server with no base are refused, Vite with the base and a prefix-header app are shown', async (t) => {
+  const frameSecret = crypto.randomBytes(32);
+  const displays = createSessionDisplays({
+    broadcastControl: () => {},
+    isSessionLive: () => true,
+    ingestFile: async () => ({ ok: false, status: 404, error: 'no files here' }),
+    previewBasePathOf: (sessionId, port) => previewBasePath(frameSecret, { sessionId, port }),
+    probePreview,
+    memberPathsOf: () => [],
+    onShownPortsChanged: () => {},
+    dashboardOrigin: () => 'http://localhost',
+    logger: { warn: () => {} },
+  });
+  const showPort = async (port: number) => {
+    const outcome = await displays.handle({ id: SESSION_ID, cwd: '/' }, { command: 'show', title: 'App', root: 'app', elements: { app: { type: 'page', port, alt: 'App' } } });
+    return outcome.ok ? null : outcome.error;
+  };
+  const baseOf = (port: number) => previewBasePath(frameSecret, { sessionId: SESSION_ID, port });
+
+  const idleServer = http.createServer();
+  const idlePort = await listen(idleServer);
+  await new Promise((resolve) => idleServer.close(resolve));
+  assert.match(await showPort(idlePort) ?? '', new RegExp(`nothing answers on port ${idlePort}.*${baseOf(idlePort)}`));
+
+  const rootOnly = http.createServer((request, response) => { response.writeHead(request.url === '/' ? 200 : 404).end(); });
+  const rootOnlyPort = await listen(rootOnly);
+  t.after(() => rootOnly.close());
+  assert.match(await showPort(rootOnlyPort) ?? '', new RegExp(`answers 404 at ${baseOf(rootOnlyPort)}`));
+  assert.equal(displays.isPortShown(SESSION_ID, rootOnlyPort), false);
+
+  const prefixAware = http.createServer((request, response) => {
+    const route = (request.url ?? '').slice(String(request.headers['x-forwarded-prefix'] ?? '').length);
+    response.writeHead(route === '/' ? 200 : 404, { 'content-type': 'text/html' }).end('<script src="./app.js"></script>');
+  });
+  const prefixAwarePort = await listen(prefixAware);
+  t.after(() => prefixAware.close());
+  assert.equal(await showPort(prefixAwarePort), null);
+
+  const appRoot = await mkdtemp(path.join(os.tmpdir(), 'preview-vite-'));
+  await writeFile(path.join(appRoot, 'index.html'), '<!doctype html><script type="module" src="/main.js"></script>');
+  await writeFile(path.join(appRoot, 'main.js'), 'document.body.textContent = "app";');
+  const startVite = async (base: (port: number) => string) => {
+    const probeServer = http.createServer();
+    const port = await listen(probeServer);
+    await new Promise((resolve) => probeServer.close(resolve));
+    const vite = await createViteServer({ root: appRoot, configFile: false, logLevel: 'silent', base: base(port), server: { port, strictPort: true, host: '127.0.0.1', hmr: false, ws: false } });
+    await vite.listen();
+    t.after(() => vite.close());
+    return port;
+  };
+  const noBasePort = await startVite(() => '/');
+  assert.match(await showPort(noBasePort) ?? '', /loads \/@vite\/client from outside .* so the app ignores its base path/);
+  const basedPort = await startVite(baseOf);
+  t.after(() => rm(appRoot, { recursive: true, force: true }));
+  assert.equal(await showPort(basedPort), null);
+  assert.equal(displays.isPortShown(SESSION_ID, basedPort), true);
 });

@@ -40,3 +40,24 @@ export function previewUpstreamHeaders(headers: Record<string, string | string[]
   const sandboxed = { ...kept, 'content-security-policy': PREVIEW_CONTENT_POLICY, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', vary: 'Origin' };
   return requestOrigin === OPAQUE_ORIGIN ? { ...sandboxed, 'access-control-allow-origin': OPAQUE_ORIGIN } : sandboxed;
 }
+
+export type PreviewProbeAnswer = { kind: 'answered'; status: number; html: string | null } | { kind: 'silent' } | { kind: 'slow'; waitedMs: number };
+export type PreviewProbeProblem = { problem: string; isBaseProblem: boolean };
+
+const ROOT_ABSOLUTE_REFERENCE_PATTERN = /\b(?:src|href)\s*=\s*["'](\/(?!\/)[^"']*)["']/gi;
+const NOT_FOUND_STATUS = 404;
+const FIRST_SERVER_ERROR_STATUS = 500;
+
+function rootReferencesOutsideBase(html: string, basePath: string): string[] {
+  return [...html.matchAll(ROOT_ABSOLUTE_REFERENCE_PATTERN)].map(([, reference]) => reference ?? '').filter((reference) => !reference.startsWith(basePath));
+}
+
+export function previewProbeProblem(answer: PreviewProbeAnswer, port: number, basePath: string): PreviewProbeProblem | null {
+  if (answer.kind === 'silent') return { problem: `nothing answers on port ${port}`, isBaseProblem: true };
+  if (answer.kind === 'slow') return { problem: `port ${port} did not answer within ${answer.waitedMs / 1000} s; if its dev server is still starting, show it again once it answers`, isBaseProblem: false };
+  if (answer.status === NOT_FOUND_STATUS) return { problem: `port ${port} answers 404 at ${basePath}`, isBaseProblem: true };
+  if (answer.status >= FIRST_SERVER_ERROR_STATUS) return { problem: `port ${port} answers ${answer.status} at ${basePath}; fix the app's error, then show it again`, isBaseProblem: false };
+  const outside = answer.html === null ? [] : rootReferencesOutsideBase(answer.html, basePath);
+  if (outside.length > 0) return { problem: `the page on port ${port} loads ${outside[0]} from outside ${basePath}, which Glimmervoid does not forward, so the app ignores its base path`, isBaseProblem: true };
+  return null;
+}
