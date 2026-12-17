@@ -82,11 +82,11 @@ export function previewSampleTopics(nowMs: number, frameIndex = 0): Omit<PackBri
     sessions: [
       { id: 'sample-1', name: 'deck import', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 4 * 60 * 1000, taskTitle: 'Speed up the deck import', project: '/home/you/deck' },
       { id: 'sample-2', name: 'login bug', agent: 'codex', state: isLoginBugWaiting ? STATES.WAITING : STATES.RUNNING, stateSinceMs: loginBugSinceMs, taskTitle: 'Fix the login redirect', project: '/home/you/deck' },
-      { id: 'sample-3', name: 'docs pass', agent: 'kimi', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, taskTitle: null, project: '/home/you/docs' },
+      { id: 'sample-3', name: 'docs pass', agent: 'antigravity', state: STATES.FAILED, stateSinceMs: nowMs - 20 * 60 * 1000, taskTitle: null, project: '/home/you/docs' },
       { id: 'sample-4', name: 'search index', agent: 'claude-code', state: STATES.RUNNING, stateSinceMs: nowMs - 45 * 60 * 1000, taskTitle: 'Rebuild the search index', project: '/home/you/deck' },
       { id: 'sample-5', name: 'release notes', agent: 'codex', state: STATES.COMPLETE, stateSinceMs: nowMs - 3 * HOUR_MS, taskTitle: 'Draft the release notes', project: '/home/you/docs' },
       { id: 'sample-6', name: 'scratch', agent: null, state: STATES.IDLE, stateSinceMs: nowMs - 26 * HOUR_MS, taskTitle: null, project: null },
-      { id: 'sample-7', name: 'new session', agent: 'kimi', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, taskTitle: null, project: '/home/you/docs' },
+      { id: 'sample-7', name: 'new session', agent: 'antigravity', state: STATES.STARTING, stateSinceMs: nowMs - 5 * 1000, taskTitle: null, project: '/home/you/docs' },
     ],
   },
   focus: { sessionId: 'sample-1', view: 'focus' },
@@ -94,7 +94,6 @@ export function previewSampleTopics(nowMs: number, frameIndex = 0): Omit<PackBri
     planLimits: [
       { vendor: 'claude', fiveHour: { pct: 42 + frameIndex * 3, resetsAtMs: nowMs + 2 * HOUR_MS }, sevenDay: { pct: 91, resetsAtMs: nowMs + 72 * HOUR_MS } },
       { vendor: 'codex', fiveHour: { pct: 100, resetsAtMs: nowMs + HOUR_MS / 3 }, sevenDay: null },
-      { vendor: 'kimi', fiveHour: { pct: null, resetsAtMs: nowMs + 4 * HOUR_MS }, sevenDay: { pct: 5, resetsAtMs: null } },
     ],
   },
   attention: { waiting: isLoginBugWaiting ? 1 : 0, finished: 1, failed: 1 },

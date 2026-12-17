@@ -18,8 +18,6 @@ export interface TaskTitleVocabulary {
   readsTranscriptTitle: boolean;
   genericTitles: readonly string[];
   agentSuffix: string | null;
-  agentPrefix?: string;
-  hookTitleField?: string;
 }
 
 export function extractAiTitle(tail: string, hasPartialFirstLine = false): string | null {
@@ -43,14 +41,10 @@ export function extractAiTitle(tail: string, hasPartialFirstLine = false): strin
 
 export function extractOscTaskTitle(title: string, cwdBasename: string, vocabulary: TaskTitleVocabulary): string | null {
   const withoutDecoration = title.replace(/^[\s\p{S}\u2800-\u28ff]+/u, '').replace(/^\[[^\]]*\]\s*(?:[^|]*\|\s*)?/, '').trim();
-  const prefix = vocabulary.agentPrefix;
-  const withoutPrefix = prefix && withoutDecoration.toLowerCase().startsWith(prefix.toLowerCase())
-    ? withoutDecoration.slice(prefix.length).trim()
-    : withoutDecoration;
   const suffix = vocabulary.agentSuffix;
-  const withoutSuffix = suffix && withoutPrefix.toLowerCase().endsWith(suffix.toLowerCase())
-    ? withoutPrefix.slice(0, -suffix.length)
-    : withoutPrefix;
+  const withoutSuffix = suffix && withoutDecoration.toLowerCase().endsWith(suffix.toLowerCase())
+    ? withoutDecoration.slice(0, -suffix.length)
+    : withoutDecoration;
   return specificTaskTitle(withoutSuffix, cwdBasename, vocabulary);
 }
 
@@ -60,13 +54,6 @@ function specificTaskTitle(title: string, cwdBasename: string, vocabulary: TaskT
   const genericTitles = [cwdBasename, ...vocabulary.genericTitles].map((name) => name.toLowerCase());
   if (genericTitles.includes(taskTitle.toLowerCase())) return null;
   return taskTitle;
-}
-
-export function extractHookTaskTitle(payload: Record<string, unknown>, cwdBasename: string, vocabulary: TaskTitleVocabulary): string | null {
-  if (vocabulary.hookTitleField === undefined) return null;
-  const title = payload[vocabulary.hookTitleField];
-  if (typeof title !== 'string') return null;
-  return specificTaskTitle(title, cwdBasename, vocabulary);
 }
 
 export function resolveTaskTitle(sources: TaskTitleSources): { taskTitle: string | null; isCustom: boolean } {

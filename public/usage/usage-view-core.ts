@@ -29,26 +29,18 @@ const PACE_FAIL_PCT = 100;
 const VENDOR_LABELS: Readonly<Record<string, string>> = Object.freeze({
   claude: 'Claude Code',
   codex: 'Codex',
-  kimi: 'Kimi Code',
   antigravity: 'Antigravity',
-  pi: 'pi',
-  opencode: 'OpenCode',
-  grok: 'Grok',
 });
 
 const AGENT_ID_BY_VENDOR: Readonly<Record<string, string>> = Object.freeze({
   claude: 'claude-code',
   codex: 'codex',
-  kimi: 'kimi',
   antigravity: 'antigravity',
-  pi: 'pi',
-  opencode: 'opencode',
-  grok: 'grok',
 });
 
 const MODEL_MARK_IDS: ReadonlySet<string> = new Set(['gemini']);
 
-const LIMIT_VENDOR_ORDER = ['claude', 'codex', 'antigravity', 'kimi'] as const;
+const LIMIT_VENDOR_ORDER = ['claude', 'codex', 'antigravity'] as const;
 
 const MACHINE_ACCOUNT_LABEL = 'This machine';
 
@@ -60,7 +52,6 @@ const PACE_WINDOW_SPECS: Readonly<Record<'fiveHour' | 'sevenDay', { lengthMs: nu
 const LIMIT_SOURCE_LABELS: Readonly<Record<UsageCoverageRow['limitSource'], string>> = Object.freeze({
   statusline: 'Reported by status line',
   transcript: 'Reported in transcripts',
-  account: 'Read from Kimi account',
   agentstate: 'Reported by AgentState',
   none: 'Not kept locally',
 });
@@ -947,6 +938,6 @@ export function usagePanelView(input: UsagePanelInput, now: number): UsagePanelV
   };
 }
 
-export const NO_LIMITS_TEXT = 'No agent has reported plan limits yet. Limits appear automatically after a Claude Code, Codex or Kimi Code turn.';
+export const NO_LIMITS_TEXT = 'No agent has reported plan limits yet. Limits appear automatically after a Claude Code, Codex or Antigravity CLI turn.';
 
 export { NO_VALUE };

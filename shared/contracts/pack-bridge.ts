@@ -47,7 +47,7 @@ const PACK_BRIDGE_TOPIC_DATA = {
     colors: z.record(z.string(), z.string()).describe('CSS custom properties to set on the root element, keyed with their leading --: one per theme chrome key (--bg, --bg-card, --bg-header, --bg-surface, --border, --border-dim, --border-hover, --text, --text-dim, --text-head, --text-muted, --accent, --accent-dim) and per session state (--state-<state>, a hex color, and --state-<state>-bg, a translucent color-mix tint of it)'),
   }),
   usage: z.strictObject({
-    planLimits: z.array(z.strictObject({ vendor: z.enum(['claude', 'codex', 'kimi']), fiveHour: BridgePlanWindow, sevenDay: BridgePlanWindow })).describe('One entry per agent that has reported plan limits; an agent that has not is absent'),
+    planLimits: z.array(z.strictObject({ vendor: z.enum(['claude', 'codex']), fiveHour: BridgePlanWindow, sevenDay: BridgePlanWindow })).describe('One entry per agent that has reported plan limits; an agent that has not is absent'),
   }),
   attention: z.strictObject({
     waiting: z.number().describe('Sessions waiting on the operator'), finished: z.number().describe('Sessions that finished with an outcome the operator has not seen'), failed: z.number().describe('Sessions that failed'),

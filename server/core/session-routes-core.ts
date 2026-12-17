@@ -295,8 +295,6 @@ function promptHintsFor(prompt: unknown, gate: Omit<HintGate, 'answers'>): Promp
     .map(({ command, text }) => ({ command, text }));
 }
 
-const KIMI_MAIN_AGENT_ID = 'main';
-
 const TOOL_HOOK_EVENTS: ReadonlySet<string> = new Set<ToolHookEvent>(['posttooluse', 'posttoolusefailure']);
 
 function isToolHookEvent(event: string): event is ToolHookEvent {
@@ -307,7 +305,7 @@ function toolHookFactsOf(event: string, payload: Record<string, unknown>): ToolH
   const normalizedEvent = event.toLowerCase();
   if (!isToolHookEvent(normalizedEvent)) return null;
   if (typeof payload.tool_name !== 'string') return null;
-  if (typeof payload.agent_id === 'string' && payload.agent_id !== KIMI_MAIN_AGENT_ID) return null;
+  if (typeof payload.agent_id === 'string') return null;
   return { event: normalizedEvent, toolName: payload.tool_name, toolInput: isRecord(payload.tool_input) ? payload.tool_input : {} };
 }
 

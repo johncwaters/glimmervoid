@@ -41,7 +41,7 @@ function refusalOf(
   const unknownAgent = spec.contestants.find((contestant) => contestant.setup.agent === SHELL_AGENT_ID || !isKnownAgentId(contestant.setup.agent));
   if (unknownAgent) return `"${unknownAgent.setup.agent}" cannot race: a contestant must be a coding agent`;
   const uncleanable = spec.contestants.find((contestant) => contestant.home === 'clean' && !CLEAN_HOME_AGENT_IDS.includes(contestant.setup.agent));
-  if (uncleanable) return `"${uncleanable.setup.agent}" cannot race in a clean home: only Claude Code, Codex and Kimi Code can`;
+  if (uncleanable) return `"${uncleanable.setup.agent}" cannot race in a clean home: only Claude Code and Codex can`;
   const unknownJudge = spec.judges.find((judge) => !RaceJudgeAgent.safeParse(judge.setup.agent).success);
   if (unknownJudge) return `"${unknownJudge.setup.agent}" cannot judge: a judge runs on Claude Code or Codex`;
   if (spec.judges.some((judge) => judge.setup.provider === 'openrouter')) return 'a judge runs on its agent\'s own provider, not OpenRouter';

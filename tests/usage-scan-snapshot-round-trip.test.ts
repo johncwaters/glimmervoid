@@ -9,7 +9,7 @@ import { SCAN_SNAPSHOT_VERSION, SNAPSHOT_ENTRY_BATCH_SIZE, scanConfigKey } from 
 import { createUsageScanner } from '../server/usage/usage-scanner.ts';
 import type { UsageScanSnapshotEntry } from '../shared/contracts/usage-scan-snapshot.ts';
 
-const VENDORS = { codex: false, grok: false, kimi: false, antigravity: false, pi: false, opencode: false };
+const VENDORS = { codex: false, antigravity: false };
 const SCANNER_SETTINGS = { appVersion: 'test', vendors: VENDORS, costMode: 'auto', retainDays: 90 };
 const ENTRY_COUNT = SNAPSHOT_ENTRY_BATCH_SIZE * 2 + 1;
 
@@ -43,7 +43,6 @@ test('a scan snapshot the scanner writes in batches restores to the same entries
     configKey: scanConfigKey({ ...SCANNER_SETTINGS, extraProjectsDirs: [], hasMonthlyBudget: false, env, homeDir }),
     savedAt: new Date(nowMs - 60_000).toISOString(),
     files: {},
-    openCodeCursors: {},
     entries: seededEntries,
     codexRateLimits: null,
   }));
@@ -76,7 +75,6 @@ test('dropping an entry past the retention window keeps every other entry of a h
     configKey: scanConfigKey({ ...SCANNER_SETTINGS, extraProjectsDirs: [], hasMonthlyBudget: false, env, homeDir }),
     savedAt: new Date(nowMs).toISOString(),
     files: {},
-    openCodeCursors: {},
     entries: [...recentEntries, expiredEntry],
     codexRateLimits: null,
   }));

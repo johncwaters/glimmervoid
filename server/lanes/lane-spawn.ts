@@ -7,7 +7,6 @@ import type { ResolvedHookTool } from '../../session/core/hook-tools.ts';
 import { appendUserHooks } from '../../session/core/user-hooks-core.ts';
 import type { UserHook } from '../../session/core/user-hooks-core.ts';
 import { DEFAULT_AGENT_ID } from '../../session/adapters/index.ts';
-import type { ScratchAgentHome } from '../../session/adapters/index.ts';
 import { Session } from '../../session/sessions.ts';
 import type { SessionOptions } from '../../session/sessions.ts';
 import type { SessionAccountHome } from '../../session/core/agent-account-core.ts';
@@ -23,7 +22,6 @@ import type { RecordLane, SpawnGate } from './ephemeral-session.ts';
 
 const SETTINGS_DIR_PREFIX = 'glimmervoid-lane-settings-';
 const GH_CONFIG_DIR_PREFIX = 'glimmervoid-lane-gh-';
-const KIMI_AGENT_ID = 'kimi';
 const CODEX_AGENT_ID = 'codex';
 const CODEX_LANE_PERMISSION_PROFILE = 'glimmervoid_lane';
 const CODEX_PROMPT_FILENAME = 'lane-prompt.md';
@@ -77,21 +75,12 @@ async function writeStandaloneDenySettings(permissions: unknown, userHooks: read
   return { args: ['--settings', settingsPath], cleanup: removeSettingsDirectory };
 }
 
-async function makeEmptyLaneAgentHome(): Promise<{ scratchAgentHome: ScratchAgentHome; cleanup(): Promise<void> }> {
-  const homeParent = await makeHostScratchDirectory(SETTINGS_DIR_PREFIX);
-  return {
-    scratchAgentHome: { home: path.join(homeParent, 'home'), configSuffix: '', files: {} },
-    cleanup: () => fsPromises.rm(homeParent, { recursive: true, force: true }).catch(() => {}),
-  };
-}
-
 async function makeLaneGhConfigDirectory(): Promise<{ path: string; remove(): Promise<void> }> {
   const ghConfigDirectory = await makeHostScratchDirectory(GH_CONFIG_DIR_PREFIX);
   return { path: ghConfigDirectory, remove: () => fsPromises.rm(ghConfigDirectory, { recursive: true, force: true }).catch(() => {}) };
 }
 
 function headlessPromptLaunch(agent: string, prompt: string): { args: string[]; initialPrompt: string | null } {
-  if (agent === KIMI_AGENT_ID) return { args: ['-p', prompt], initialPrompt: null };
   if (agent === CODEX_AGENT_ID) return { args: [CODEX_PROMPT_BOOTSTRAP], initialPrompt: null };
   return { args: [], initialPrompt: prompt };
 }
@@ -122,8 +111,7 @@ function createLaneSpawn({
 }: LaneSpawnOptions): LaneSpawn {
   return async function spawnLaneSession({ id, name, prompt, cwd, repository = null, agent = DEFAULT_AGENT_ID, extraArgs = [], model = null, effort = null, signal = null }) {
     const isCodex = agent === CODEX_AGENT_ID;
-    const isKimi = agent === KIMI_AGENT_ID;
-    const isClaude = !isCodex && !isKimi;
+    const isClaude = !isCodex;
     const guardHookTools = hookRouter ? resolveRequiredSaneYoloHookTools(getSaneYoloUnreadablePaths()) : [];
     if (guardHookTools === null) throw new Error(GUARD_HOOK_UNAVAILABLE_ERROR);
     const laneGhConfig = await makeLaneGhConfigDirectory();
@@ -142,8 +130,6 @@ function createLaneSpawn({
       const unscopedPermissions = settingsPermissions ?? posture?.permissions ?? null;
       const basePermissions = unscopedPermissions && isClaude ? withLaneAccessRules(unscopedPermissions, access) : unscopedPermissions;
       const laneMcp = hookRouter ? await prepareMcp({ laneArgs: posture?.args ?? [], agent }) : null;
-      const emptyLaneHome = isKimi && !laneMcp?.scratchAgentHome ? await makeEmptyLaneAgentHome() : null;
-      const scratchAgentHome = laneMcp?.scratchAgentHome ?? emptyLaneHome?.scratchAgentHome ?? null;
       const permissions = basePermissions && laneMcp ? withAllowRules(basePermissions, laneMcp.posture.allowRules) : basePermissions;
       const standalone = !hookRouter && permissions ? await writeStandaloneDenySettings(permissions, []) : null;
       const hookTools = [...saneYoloHookTools, ...(laneMcp ? [laneMcp.posture.hookTool] : [])];
@@ -169,7 +155,6 @@ function createLaneSpawn({
         replayBufferKB,
         hookRouter,
         getHookPort,
-        ...(scratchAgentHome ? { scratchAgentHome } : {}),
         ...(isCodex ? { isCleanHome: true } : {}),
         ...(accountHomeFor && isClaude ? { resolveAccountHome: () => accountHomeFor(agent) } : {}),
       };
@@ -182,7 +167,6 @@ function createLaneSpawn({
       } finally {
         if (standalone) await standalone.cleanup();
         if (laneMcp) await laneMcp.cleanup();
-        if (emptyLaneHome) await emptyLaneHome.cleanup();
       }
     }
   };

@@ -14,7 +14,7 @@ const LOOP_DELAY_RESOLUTION_MS = 1;
 const APP_VERSION = 'bench';
 const RETAIN_DAYS = 90;
 const COST_MODE = 'auto';
-const VENDORS = { codex: false, grok: false, kimi: false, antigravity: false, pi: false, opencode: false };
+const VENDORS = { codex: false, antigravity: false };
 const FILES_PER_PROJECT = 200;
 const ENTRY_SPREAD_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,7 +62,7 @@ async function seedTranscripts(projectsRoot: string): Promise<UsageScanSnapshot[
     if (index % FILES_PER_PROJECT === 0) await fs.promises.mkdir(path.dirname(file), { recursive: true });
     await fs.promises.writeFile(file, TRANSCRIPT_LINE);
     const { size, mtimeMs } = await fs.promises.stat(file);
-    cursors[file] = { size, mtimeMs, offset: size, carry: '', lineOrdinal: 1, vendorState: null, piState: null };
+    cursors[file] = { size, mtimeMs, offset: size, carry: '', lineOrdinal: 1, vendorState: null };
   }
   return cursors;
 }
@@ -103,7 +103,6 @@ async function run(): Promise<void> {
       configKey: scanConfigKey({ appVersion: APP_VERSION, vendors: VENDORS, extraProjectsDirs: [], costMode: COST_MODE, retainDays: RETAIN_DAYS, hasMonthlyBudget: false, env, homeDir }),
       savedAt: new Date(nowMs - 2 * DAY_MS).toISOString(),
       files,
-      openCodeCursors: {},
       entries: Array.from({ length: entryCount }, (_unused, index) => syntheticEntry(index, nowMs)),
       codexRateLimits: null,
     };

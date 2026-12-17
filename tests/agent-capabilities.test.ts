@@ -166,78 +166,12 @@ test('a session never inherits the password manager sign-in the server holds for
   });
 });
 
-test('Sane YOLO shows on only for an agent whose hooks carry the guard: gemini with hooks on, never opencode', async (t) => {
-  const scratchRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-gemini-hooks-off-'));
-  t.after(() => fsp.rm(scratchRoot, { recursive: true, force: true }));
-  const projectDir = path.join(scratchRoot, 'project');
-  await fsp.mkdir(path.join(scratchRoot, 'gemini-home', '.gemini'), { recursive: true });
-  await fsp.mkdir(path.join(projectDir, '.gemini'), { recursive: true });
-  const hookTools: NonNullable<SessionOptions['hookTools']> = [{ id: 'saneYolo', binPath: '/g/guard.js', launch: ['node', '/g/guard.js'] }];
-  async function saneYoloShownFor(id: string, agent = 'gemini'): Promise<boolean> {
-    const { session } = makeSession({
-      id, name: id, path: projectDir, agent, hookTools,
-      hookRouter: new HookRouter(), getHookPort: () => 41234,
-      spawnEnv: { GEMINI_CLI_HOME: path.join(scratchRoot, 'gemini-home'), GLIMMERVOID_HOME: path.join(scratchRoot, 'glimmervoid') },
-    });
-    try {
-      await session.start();
-      return session.toSnapshot().saneYolo;
-    } finally {
-      session.destroy();
-    }
-  }
-  assert.equal(await saneYoloShownFor('gemini-hooks-on'), true);
-  await fsp.writeFile(path.join(projectDir, '.gemini', 'settings.json'), '{ "hooksConfig": { "enabled": false } }');
-  assert.equal(await saneYoloShownFor('gemini-hooks-off'), false);
-  assert.equal(await saneYoloShownFor('opencode-unguarded', 'opencode'), false);
-});
-
-test('an opencode first prompt starting with a dash reaches opencode as one --prompt= argument and stays out of the spawn log', async (t) => {
-  const prompt = '- fix the login bug';
-  const loggedLines: string[] = [];
-  t.mock.method(console, 'log', (...parts: unknown[]) => { loggedLines.push(parts.join(' ')); });
-  const { session, calls } = makeSession({ id: 'opencode-dash-prompt', name: 'opencode-dash-prompt', agent: 'opencode', initialPrompt: prompt });
-  try {
-    await session.start();
-  } finally {
-    session.destroy();
-  }
-  assert.ok(calls[0].args.includes(`--prompt=${prompt}`));
-  assert.equal(loggedLines.some((line) => line.includes('fix the login bug')), false);
-});
-
-test('a kimi session in a fresh folder starts pre-trusted and gets its initial prompt typed in', async (t) => {
-  const kimiHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-kimi-trust-'));
-  t.after(() => fsp.rm(kimiHome, { recursive: true, force: true }));
-  const writes: string[] = [];
-  const spawnEnvs: Record<string, string | undefined>[] = [];
-  const session = new Session({
-    id: 'kimi-fresh-folder', name: 'kimi-fresh-folder', path: process.cwd(), agent: 'kimi',
-    initialPrompt: 'First kimi task\x1b[201~\r/auto\r',
-    spawnCommand: { path: process.execPath, kind: 'exe' },
-    spawnEnv: { KIMI_CODE_HOME: kimiHome },
-    ptySpawn: (_file, _args, opts) => { spawnEnvs.push(opts.env ?? {}); return capturingPty(writes); },
-  });
-  try {
-    await session.start();
-    session.transition('first_output');
-    await new Promise((resolve) => setTimeout(resolve, 2200));
-  } finally {
-    session.destroy();
-  }
-  assert.equal(spawnEnvs[0]?.KIMI_CODE_TRUST_WORKSPACE, '1');
-  assert.deepEqual(writes, ['\x1b[200~First kimi task[201~/auto\x1b[201~', '\r']);
-});
-
-for (const agent of ['kimi', 'claude-code']) {
-  test(`a prompt pasted into a starting ${agent} session waits until the agent can take input and stays pending meanwhile, so race prompts queued before it is ready all arrive in order ahead of a prompt left for the operator to submit, while a session already ready takes a paste at once and never submits one over a prompt the operator has yet to send`, async (t) => {
-    const agentHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'glimmervoid-paste-settle-'));
-    t.after(() => fsp.rm(agentHome, { recursive: true, force: true }));
+for (const agent of ['claude-code']) {
+  test(`a prompt pasted into a starting ${agent} session waits until the agent can take input and stays pending meanwhile, so race prompts queued before it is ready all arrive in order ahead of a prompt left for the operator to submit, while a session already ready takes a paste at once and never submits one over a prompt the operator has yet to send`, async () => {
     const writes: string[] = [];
     const session = new Session({
       id: `${agent}-paste-settle`, name: `${agent}-paste-settle`, path: process.cwd(), agent,
       spawnCommand: { path: process.execPath, kind: 'exe' },
-      spawnEnv: { KIMI_CODE_HOME: agentHome },
       ptySpawn: () => capturingPty(writes),
     });
     try {

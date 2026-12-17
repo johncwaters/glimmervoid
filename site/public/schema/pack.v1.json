@@ -653,12 +653,9 @@
             "enum": [
               "claude-code",
               "codex",
-              "kimi",
-              "opencode",
-              "pi",
               "antigravity"
             ],
-            "description": "The agent the session runs"
+            "description": "The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section"
           },
           "model": {
             "description": "The model passed to the agent, as its own --model flag takes it; absent uses the agent default",
@@ -746,7 +743,7 @@
         },
         "skills": {
           "default": [],
-          "description": "Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex and Kimi Code",
+          "description": "Skill folders in the pack, each holding a SKILL.md; every session gets them, as /<pack>:<folder name> on Claude Code and <pack>-<folder name> on Codex",
           "maxItems": 32,
           "type": "array",
           "items": {
@@ -836,7 +833,7 @@
                 "description": "The streamable HTTP MCP endpoint; with no secret the agent signs in through its own MCP OAuth login"
               },
               "secret": {
-                "description": "A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a Gemini CLI or Kimi Code session fails its sign-in and any other session leaves the server out",
+                "description": "A bearer token sent to this server: glimmervoid reads the name from the vault at session start once the operator allows it for the project, and passes it by environment variable, never argv; while it is denied or cannot be read, a session leaves the server out",
                 "type": "string",
                 "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
               }
@@ -856,7 +853,7 @@
       "additionalProperties": false
     },
     "hooks": {
-      "description": "Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, kimi, antigravity, opencode, pi; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it",
+      "description": "Checks a session's agent runs before a tool call once the operator approves the pack, on claude, codex, antigravity; one invalid hook skips the whole section. Glimmervoid releases after 0.62.10 read it; older ones refuse a manifest that sets it",
       "minItems": 1,
       "maxItems": 16,
       "type": "array",
@@ -877,7 +874,7 @@
           "event": {
             "type": "string",
             "const": "beforeTool",
-            "description": "beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, kimi, antigravity, opencode, pi"
+            "description": "beforeTool runs the hook before each tool call of a kind it watches, on claude, codex, antigravity"
           },
           "tools": {
             "default": [
@@ -906,7 +903,7 @@
               "minLength": 1,
               "maxLength": 1000
             },
-            "description": "The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {\"version\":1,\"event\":\"beforeTool\",\"agent\":\"claude|codex|kimi|antigravity|opencode|pi\",\"sessionId\",\"cwd\",\"tool\":{\"kind\":\"edit|shell|other\",\"name\",\"command\",\"filePaths\",\"input\"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run"
+            "description": "The program and its arguments, run without a shell in the session folder; an argument after the program may hold {packDir}, the folder of the approved pack copy the session reads, whose files are not executable. It reads one JSON object on stdin: {\"version\":1,\"event\":\"beforeTool\",\"agent\":\"claude|codex|antigravity\",\"sessionId\",\"cwd\",\"tool\":{\"kind\":\"edit|shell|other\",\"name\",\"command\",\"filePaths\",\"input\"}}. Exit 2 blocks the tool call, and the agent reads stderr as the reason; any other exit, a crash or a timeout lets the call run"
           },
           "timeoutSeconds": {
             "default": 10,

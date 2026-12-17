@@ -7,13 +7,6 @@ import type { SessionAgentHomeChoice } from "../agent-home.ts";
 import claudeCode from "./claude-code.ts";
 import codex from "./codex.ts";
 import type { ResolvedCodexShellPolicy } from "./codex.ts";
-import gemini from "./gemini.ts";
-import qwen from "./qwen.ts";
-import copilot from "./copilot.ts";
-import grok from "./grok.ts";
-import kimi from "./kimi.ts";
-import opencode from "./opencode.ts";
-import pi from "./pi.ts";
 import antigravity from "./antigravity.ts";
 import shell from "./shell.ts";
 import { createCustomAdapter } from "./custom.ts";
@@ -96,12 +89,6 @@ interface HomeHooksFileInjection {
   mayContributeHooks(configText: unknown): boolean;
 }
 
-interface ScratchAgentHome {
-  home: string;
-  configSuffix: string;
-  files: Readonly<Record<string, string>>;
-}
-
 interface GeneratedHomeLaunch {
   listenerPort: number;
   folderTrustRoot: string;
@@ -120,7 +107,6 @@ interface GeneratedHomeInjection {
   kind: "generated-home";
   homeEnvName: string;
   prepareHome(env: Record<string, string | undefined>, launch: GeneratedHomeLaunch): { home: string; homeEnvValue?: string; args?: string[]; env?: Record<string, string> } | { refusal: string };
-  prepareScratchHome(env: Record<string, string | undefined>, scratch: ScratchAgentHome): { home: string; homeEnvValue?: string; args?: string[]; env?: Record<string, string> } | { refusal: string };
   releaseHome(home: string): void;
   projectConfigCandidates: readonly ProjectConfigCandidate[];
   userConfigFolders(env: Record<string, string | undefined>): string[];
@@ -217,16 +203,7 @@ function canRunUnderAccount(adapter: Pick<AgentAdapter, "accountHomeProfile" | "
 
 const DEFAULT_AGENT_ID = claudeCode.id;
 
-type AgentTier = "first-class" | "hooked" | "title-only" | "shell";
-
-const GOOSE = createCustomAdapter(
-  { id: "goose", label: "Goose", command: "goose", args: ["session"] },
-  { initialPromptArgs: (initialPrompt) => ["run", "--interactive", `--text=${initialPrompt}`] },
-);
-const CURSOR = createCustomAdapter(
-  { id: "cursor", label: "Cursor CLI", command: "agent", args: [] },
-  { initialPromptArgs: (initialPrompt) => ["--", initialPrompt] },
-);
+type AgentTier = "first-class" | "shell";
 
 interface BuiltInAgent {
   adapter: AgentAdapter;
@@ -237,15 +214,6 @@ const BUILT_IN_AGENTS: readonly BuiltInAgent[] = Object.freeze([
   { adapter: claudeCode, tier: "first-class" },
   { adapter: codex, tier: "first-class" },
   { adapter: antigravity, tier: "first-class" },
-  { adapter: kimi, tier: "hooked" },
-  { adapter: opencode, tier: "hooked" },
-  { adapter: pi, tier: "hooked" },
-  { adapter: gemini, tier: "hooked" },
-  { adapter: qwen, tier: "hooked" },
-  { adapter: copilot, tier: "hooked" },
-  { adapter: grok, tier: "hooked" },
-  { adapter: GOOSE, tier: "title-only" },
-  { adapter: CURSOR, tier: "title-only" },
   { adapter: shell, tier: "shell" },
 ]);
 const ADAPTERS = new Map(BUILT_IN_AGENTS.map(({ adapter }) => [adapter.id, adapter]));
@@ -525,4 +493,4 @@ export {
   spawnableCommandFor,
   isFirstClassAgent,
 };
-export type { TerminalPromptKeys, AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate, ScratchAgentHome };
+export type { TerminalPromptKeys, AgentAdapter, AgentAdapterShape, AgentArgsOptions, AgentCapabilities, AgentCommandOptions, AgentHookProfile, AgentSpawnCommandOptions, AgentTitleProfile, ArgvConfigInjection, GeneratedHomeInjection, GeneratedHomeLaunch, HomeHooksFileInjection, HookedAgentHome, ProjectConfigCandidate };

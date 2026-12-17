@@ -7,7 +7,7 @@ const LAUNCH_PROJECT_PATTERN = /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|\/.+|[A-Za-
 
 export const LauncherLabel = z.string().trim().regex(/^[A-Za-z0-9_\-. ()]{1,24}$/, { error: 'a launcher label is 1 to 24 letters, digits, spaces and _ - . ( )' });
 export const LauncherProject = z.string().max(4096).regex(LAUNCH_PROJECT_PATTERN, { error: 'a launcher project is an owner/name GitHub repository or an absolute folder path' });
-export const LaunchAgent = CatalogAgentId.describe('The agent the session runs');
+export const LaunchAgent = CatalogAgentId.describe('The agent the session runs. Releases up to 0.73.1 also took kimi, opencode and pi, which later releases refuse, skipping the whole launchers section');
 export const LaunchModel = LaunchValue.max(200).optional().describe('The model passed to the agent, as its own --model flag takes it; absent uses the agent default');
 export const LaunchEffort = LaunchValue.max(40).optional().describe('The reasoning effort passed to the agent, such as low, medium or high; absent uses the agent default');
 const PANEL_PROMPT_MAX_CHARS = 32_000;

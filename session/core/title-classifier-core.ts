@@ -47,4 +47,4 @@ function classifyAgentTitle(
   return "unknown";
 }
 
-export { classifyAgentTitle, firstCharOfTitle, isBrailleChar, isPathLikeTitle, isSpinnerChar };
+export { classifyAgentTitle, isBrailleChar, isSpinnerChar };

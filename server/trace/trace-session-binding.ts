@@ -8,7 +8,7 @@ import { errorMessage } from '../../shared/text.ts';
 import { AGENT_MESSAGE_SENT_EVENT, AgentMessageSignal, BACKGROUND_TASK_SIGNAL_EVENT, BackgroundTaskSignal, REBASELINE_EVENT, RebaselineSignal, SUBAGENT_SIGNAL_EVENT, SubagentSignal } from '../../shared/contracts/trace.ts';
 import { MAX_REMEMBERED_CLOSED_SESSIONS, stopFollowingBinding, trimOldest } from './trace-wiring-context.ts';
 import { antigravityRecordsFromStopHook } from '../core/conversation/antigravity-core.ts';
-import { containmentRootFor, relaySourceOf, transcriptSourceOf } from './conversation-sources.ts';
+import { containmentRootFor, transcriptSourceOf } from './conversation-sources.ts';
 import type { TranscriptConversationSource } from './conversation-sources.ts';
 import type { TraceBinding, TraceWiringContext } from './trace-wiring-context.ts';
 import type { TraceRecordStore } from './trace-record-store.ts';
@@ -214,11 +214,6 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
     }
     const hookEvent = typeof eventRecord.event === 'string' ? eventRecord.event.toLowerCase() : '';
     const payload = eventRecord.payload;
-    const relaySource = relaySourceOf(agentIdBySessionId.get(glimmervoidSessionId) ?? '');
-    if (relaySource && hookEvent === relaySource.hookEvent.toLowerCase()) {
-      appendConversationRecords(glimmervoidSessionId, relaySource.recordsFromPayload(payload, nowFn()));
-      return;
-    }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
     const payloadRecord = payload as Record<string, unknown>;
     const isSubagentStop = hookEvent === 'subagentstop'
@@ -300,7 +295,7 @@ function createTraceSessionBinding(context: TraceWiringContext, deps: TraceSessi
 
   function hasConversationSource(glimmervoidSessionId: string): boolean {
     const agentId = agentIdBySessionId.get(glimmervoidSessionId) ?? '';
-    return transcriptSourceOf(agentId) !== null || relaySourceOf(agentId) !== null;
+    return transcriptSourceOf(agentId) !== null;
   }
 
   function appendSessionRecord(glimmervoidSessionId: string, record: Record<string, unknown>): void {

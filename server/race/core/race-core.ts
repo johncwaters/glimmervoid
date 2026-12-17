@@ -63,7 +63,7 @@ interface CheckRun {
   wasKilled: boolean;
 }
 
-const AGENT_CONFIG_FOLDERS = ['.claude', '.codex', '.kimi', '.gemini', '.qwen', '.grok', '.github/copilot'];
+const AGENT_CONFIG_FOLDERS = ['.claude', '.codex', '.gemini'];
 const AGENT_CONFIG_FOLDER_PATTERN = AGENT_CONFIG_FOLDERS.map((folder) => folder.replaceAll('.', '\\.').replaceAll('/', '[\\\\/]')).join('|');
 const AGENT_CONFIG_LINE = new RegExp(`(^|[\\\\/\\s"'\`])(${AGENT_CONFIG_FOLDER_PATTERN})([\\\\/\\s"'\`:,)]|$)`);
 

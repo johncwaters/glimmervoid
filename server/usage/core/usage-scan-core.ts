@@ -1,12 +1,10 @@
 import path from 'node:path';
-import { codexHomes, configDirOverride, expandTilde, normalizeHomeCandidates, projectDirCandidates, resolveHomeDir, vendorHomes } from '../../core/claude-config-paths-core.ts';
+import { codexHomes, configDirOverride, expandTilde, normalizeHomeCandidates, projectDirCandidates, resolveHomeDir } from '../../core/claude-config-paths-core.ts';
 import { nextBackoffMs } from '../../../shared/backoff.ts';
 import { textOr } from '../../../shared/coerce.ts';
 import { ANTIGRAVITY_TRANSCRIPT_FILENAME } from './usage-antigravity-core.ts';
 import { isPathInside } from '../../../shared/paths.ts';
 import { splitLines } from '../../../shared/text.ts';
-import { KIMI_USAGE_FILENAME } from './usage-kimi-core.ts';
-import { openCodeDbPaths } from './usage-opencode-core.ts';
 import { z } from 'zod';
 import { UsageScanSnapshot, UsageScanSnapshotEntry } from '../../../shared/contracts/usage-scan-snapshot.ts';
 
@@ -71,10 +69,6 @@ function resolveProjectsDirs(
   return surviving;
 }
 
-function uniqueStrings(values: string[]): string[] {
-  return Array.from(new Set(values));
-}
-
 function passOutcome(
   { byteLimited, ioFailures }: { byteLimited: boolean; ioFailures: number },
 ): PassOutcome {
@@ -92,7 +86,7 @@ function shouldPersistWarehouse(
 }
 
 const SCAN_SNAPSHOT_VERSION = 1;
-const SCAN_SNAPSHOT_INGEST_DIGEST = '0b286051d45a6ae2';
+const SCAN_SNAPSHOT_INGEST_DIGEST = '15e5c351b3655a67';
 const SCAN_SNAPSHOT_MIN_INTERVAL_MS = 30 * 60 * 1000;
 const SNAPSHOT_ENTRY_BATCH_SIZE = 2000;
 const UsageScanSnapshotWithRawEntries = UsageScanSnapshot.extend({ entries: z.array(z.unknown()) });
@@ -102,7 +96,7 @@ type UsageScanSnapshotHeader = Omit<UsageScanSnapshot, 'entries'>;
 function scanConfigKey(
   { appVersion, vendors, extraProjectsDirs, costMode, retainDays, hasMonthlyBudget, env, homeDir }: {
     appVersion: string;
-    vendors: { codex?: boolean; grok?: boolean; kimi?: boolean; antigravity?: boolean; pi?: boolean; opencode?: boolean } | null | undefined;
+    vendors: { codex?: boolean; antigravity?: boolean } | null | undefined;
     extraProjectsDirs: string[];
     costMode: string;
     retainDays: number;
@@ -115,18 +109,10 @@ function scanConfigKey(
     appVersion,
     ingestDigest: SCAN_SNAPSHOT_INGEST_DIGEST,
     codex: vendors?.codex !== false,
-    grok: vendors?.grok !== false,
-    kimi: vendors?.kimi !== false,
     antigravity: vendors?.antigravity !== false,
-    pi: vendors?.pi !== false,
-    opencode: vendors?.opencode !== false,
     claudeRoots: projectDirCandidates(env, extraProjectsDirs, homeDir),
     codexHomes: codexHomes(env, homeDir),
-    grokHomes: grokHomes(env, homeDir),
-    kimiHomes: kimiHomes(env, homeDir),
     antigravityBrainRoots: antigravityBrainRoots(env, homeDir),
-    piSessionRoots: piSessionRootCandidates(env, homeDir).map((root) => root.dir),
-    openCodeDbPaths: openCodeDbPaths(env, homeDir),
     costMode,
     retainDays,
     hasMonthlyBudget,
@@ -193,14 +179,6 @@ function shouldEvaluateDespiteIoFailures(
   return ioFailureStreak >= limit;
 }
 
-function grokHomes(env: NodeJS.ProcessEnv = process.env, homeDir: string | null = null): string[] {
-  return vendorHomes(env, 'GROK_HOME', '.grok', homeDir);
-}
-
-function kimiHomes(env: NodeJS.ProcessEnv = process.env, homeDir: string | null = null): string[] {
-  return vendorHomes(env, 'KIMI_CODE_HOME', '.kimi-code', homeDir);
-}
-
 const ANTIGRAVITY_BRAIN_FOLDERS = Object.freeze(['antigravity-cli', 'antigravity'] as const);
 
 function antigravityBrainRoots(env: NodeJS.ProcessEnv = process.env, homeDir: string | null = null): string[] {
@@ -219,22 +197,6 @@ function antigravityMetadataPathForBrainRoot(brainRoot: string): string {
   return path.join(path.dirname(brainRoot), 'cache', 'conversation_metadata.json');
 }
 
-function piSessionRootCandidates(env: NodeJS.ProcessEnv = process.env, homeDir: string | null = null): VendorRoot[] {
-  const home = resolveHomeDir(env, homeDir);
-  const agentDirOverride = textOr(env?.PI_CODING_AGENT_DIR, null);
-  const agentDir = agentDirOverride
-    ? expandTilde(agentDirOverride, env, homeDir)
-    : (home ? path.join(home, '.pi', 'agent') : '');
-  const sessionDirOverride = textOr(env?.PI_CODING_AGENT_SESSION_DIR, null);
-  const candidates: string[] = [];
-  if (sessionDirOverride) {
-    const expanded = expandTilde(sessionDirOverride, env, homeDir);
-    if (expanded) candidates.push(expanded);
-  }
-  if (agentDir) candidates.push(path.join(agentDir, 'sessions'));
-  return uniqueStrings(candidates).map((dir) => ({ dir, kind: 'active', home: agentDir || path.dirname(dir) }));
-}
-
 function codexRootCandidates(homes: string[]): VendorRoot[] {
   const candidates: VendorRoot[] = [];
   for (const home of homes) {
@@ -249,16 +211,8 @@ function codexFallbackRoots(homes: string[], survivingRoots: VendorRoot[]): Vend
   return homes.filter((home) => !covered.has(home)).map((home) => ({ dir: home, kind: 'flat', home }));
 }
 
-function sessionsRootCandidates(homes: string[]): VendorRoot[] {
-  return homes.map((home) => ({ dir: path.join(home, 'sessions'), kind: 'active', home }));
-}
-
-const GROK_USAGE_FILENAME = 'updates.jsonl';
-
 function isUsageFile(vendor: string, fileName: unknown): boolean {
   if (typeof fileName !== 'string') return false;
-  if (vendor === 'grok') return fileName === GROK_USAGE_FILENAME;
-  if (vendor === 'kimi') return fileName === KIMI_USAGE_FILENAME;
   if (vendor === 'antigravity') return fileName === ANTIGRAVITY_TRANSCRIPT_FILENAME;
   return fileName.endsWith('.jsonl');
 }
@@ -284,5 +238,5 @@ function codexSessionIdFromPath(filePath: unknown): string | null {
   return base || null;
 }
 
-export { expandTilde, decideFileRead, projectDirCandidates, resolveProjectsDirs, scopedScanRoots, splitLines, passOutcome, shouldPersistWarehouse, SCAN_SNAPSHOT_VERSION, SCAN_SNAPSHOT_INGEST_DIGEST, SCAN_SNAPSHOT_MIN_INTERVAL_MS, scanConfigKey, decodeScanSnapshotHeader, decodeSnapshotEntryBatch, snapshotEntryBatchText, snapshotTextOf, SNAPSHOT_ENTRY_BATCH_SIZE, shouldPersistSnapshot, continuationDelayMs, shouldEvaluateDespiteIoFailures, codexHomes, grokHomes, kimiHomes, antigravityBrainRoots, antigravityBrainRootCandidates, antigravityMetadataPathForBrainRoot, piSessionRootCandidates, codexRootCandidates, codexFallbackRoots, sessionsRootCandidates, codexSessionIdFromPath, dedupeCodexFiles, isUsageFile };
+export { expandTilde, decideFileRead, projectDirCandidates, resolveProjectsDirs, scopedScanRoots, splitLines, passOutcome, shouldPersistWarehouse, SCAN_SNAPSHOT_VERSION, SCAN_SNAPSHOT_INGEST_DIGEST, SCAN_SNAPSHOT_MIN_INTERVAL_MS, scanConfigKey, decodeScanSnapshotHeader, decodeSnapshotEntryBatch, snapshotEntryBatchText, snapshotTextOf, SNAPSHOT_ENTRY_BATCH_SIZE, shouldPersistSnapshot, continuationDelayMs, shouldEvaluateDespiteIoFailures, codexHomes, antigravityBrainRoots, antigravityBrainRootCandidates, antigravityMetadataPathForBrainRoot, codexRootCandidates, codexFallbackRoots, codexSessionIdFromPath, dedupeCodexFiles, isUsageFile };
 export type { UsageScanSnapshotHeader };

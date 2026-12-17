@@ -30,7 +30,6 @@ async function agentReplyOf(response: Response): Promise<Record<string, unknown>
   const replyText = await response.text();
   return replyText ? JSON.parse(replyText) : {};
 }
-const KIMI_SESSION_ID = 'hook-route-kimi-session';
 const CODEX_SESSION_ID = 'hook-route-codex-session';
 const ANTIGRAVITY_SESSION_ID = 'hook-route-antigravity-session';
 
@@ -59,7 +58,7 @@ test.before(async () => {
   fs.mkdirSync(projectDir);
   const cfgPath = path.join(tmpDir, 'config.json');
   fs.writeFileSync(cfgPath, JSON.stringify({
-    projects: [{ id: SESSION_ID, name: 'hook route', path: projectDir }, { id: KIMI_SESSION_ID, name: 'hook route kimi', path: projectDir, agent: 'kimi' }, { id: CODEX_SESSION_ID, name: 'hook route codex', path: projectDir, agent: 'codex' }, { id: ANTIGRAVITY_SESSION_ID, name: 'hook route antigravity', path: projectDir, agent: 'antigravity' }],
+    projects: [{ id: SESSION_ID, name: 'hook route', path: projectDir }, { id: CODEX_SESSION_ID, name: 'hook route codex', path: projectDir, agent: 'codex' }, { id: ANTIGRAVITY_SESSION_ID, name: 'hook route antigravity', path: projectDir, agent: 'antigravity' }],
     teams: [],
     repoRoots: [],
     autoResume: false,
@@ -233,7 +232,6 @@ test('a pretooluse-question hook an agent home still installs answers an empty b
     { sessionId: SESSION_ID, question: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?', options: [{ label: 'Red' }, { label: 'Blue (Recommended)' }] }] } }) },
     { sessionId: CODEX_SESSION_ID, question: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: REQUEST_USER_INPUT_TOOL_NAME, tool_input: { questions: [{ id: 'color', header: 'Color', question: 'Red or blue?', options: [{ label: 'Red', description: 'Red' }, { label: 'Blue (Recommended)', description: 'Blue' }] }] } }) },
     { sessionId: ANTIGRAVITY_SESSION_ID, question: capturedQuestionHookPayload('v2-antigravity-ask-question.jsonl') },
-    { sessionId: KIMI_SESSION_ID, question: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Red or blue?', options: [{ label: 'Red' }, { label: 'Blue (Recommended)' }] }] } }) },
   ];
   for (const { sessionId, question } of askedQuestionByAgent) {
     const session = backend.getSession(sessionId);
@@ -472,53 +470,53 @@ test('a tool hook names a Glimmervoid command once per conversation to the main 
   assert.deepEqual(JSON.parse(relayedToCodex), { hookSpecificOutput: firstReply.hookSpecificOutput }, 'a cleared conversation gets the hint again, and the command relay hands it to Codex');
 });
 
-test('a Kimi agent that starts a subagent gets the spawn hint with its next prompt, since Kimi ignores tool hook output, and only a run after that prompt counts as following it', async () => {
-  const { base } = ctx();
-  const kimiSession = ctx().backend.getSession(KIMI_SESSION_ID);
-  assert.ok(kimiSession);
-  kimiSession._hooks.inject();
-  const kimiToken = kimiSession._hooks.token();
-  async function postKimiHook(event: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const response = await fetch(`${base}/hook/${KIMI_SESSION_ID}/${event}?t=${encodeURIComponent(String(kimiToken))}`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-      headers: { 'content-type': 'application/json' },
-    });
-    assert.equal(response.status, 200);
-    return await agentReplyOf(response) as Record<string, unknown>;
-  }
-  function recordedKimiHooks(fixture: string): { event?: string; payload?: Record<string, unknown> }[] {
-    return fs.readFileSync(path.join(import.meta.dirname, 'fixtures', fixture), 'utf8')
-      .split('\n').filter(Boolean).map((line) => JSON.parse(line) as { event?: string; payload?: Record<string, unknown> });
-  }
-  const recordedAgentCall = recordedKimiHooks('v2-kimi-command-hint.jsonl')
-    .find((record) => record.event === 'posttooluse' && record.payload?.tool_name === 'Agent')?.payload;
-  const recordedNextPrompt = recordedKimiHooks('v2-kimi-command-hint-delivery.jsonl').find((record) => record.event === 'userpromptsubmit')?.payload;
-  assert.ok(recordedNextPrompt, 'the live capture holds the UserPromptSubmit that carried the queued hint');
-  assert.ok(recordedAgentCall, 'the live capture holds the PostToolUse of the Agent tool call');
-  const mainAgentCallAsKimiSendsIt = { ...recordedAgentCall, agent_id: 'main' };
+async function postedHookReply(sessionId: string, event: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const session = ctx().backend.getSession(sessionId);
+  assert.ok(session, sessionId);
+  const response = await fetch(`${ctx().base}/hook/${sessionId}/${event}?t=${encodeURIComponent(String(session._hooks.token()))}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(response.status, 200);
+  return await agentReplyOf(response) as Record<string, unknown>;
+}
+
+test('an Antigravity agent that starts a subagent gets the spawn hint with its next prompt, since Antigravity takes no tool hook context, and only a run after that prompt counts as following it', async () => {
+  const antigravitySession = ctx().backend.getSession(ANTIGRAVITY_SESSION_ID);
+  assert.ok(antigravitySession);
+  antigravitySession._hooks.inject();
+  const injectedMessageOf = (reply: Record<string, unknown>) => (reply as { injectSteps?: { userMessage?: string }[] }).injectSteps?.[0]?.userMessage;
   const commandNotes: string[] = [];
-  kimiSession.on('command-note', ({ command, outcome }: { command: string; outcome: string }) => commandNotes.push(`${command} ${outcome}`));
-  assert.equal((await postKimiHook('PostToolUse', mainAgentCallAsKimiSendsIt)).hookSpecificOutput, undefined);
-  kimiSession.noteCommandRan('spawn');
+  antigravitySession.on('command-note', ({ command, outcome }: { command: string; outcome: string }) => commandNotes.push(`${command} ${outcome}`));
+  assert.deepEqual(await postedHookReply(ANTIGRAVITY_SESSION_ID, 'PostToolUse', { tool_name: 'Agent', tool_input: { prompt: 'look around' } }), {});
+  antigravitySession.noteCommandRan('spawn');
   assert.deepEqual(commandNotes, ['spawn ran']);
-  const promptReply = await postKimiHook('UserPromptSubmit', recordedNextPrompt);
-  assert.match(String(promptReply.message), /glimmervoid spawn <prompt> is also available/);
-  assert.equal((await postKimiHook('UserPromptSubmit', { prompt: 'again' })).message, DISPLAY_EXPLAIN_LINE);
-  const diagramPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: 'create a graph showing how state can transition' }] };
-  const diagramReply = String((await postKimiHook('UserPromptSubmit', diagramPrompt)).message);
+  assert.match(String(injectedMessageOf(await postedHookReply(ANTIGRAVITY_SESSION_ID, 'UserPromptSubmit', { prompt: 'next' }))), /glimmervoid spawn <prompt> is also available/);
+  assert.equal(injectedMessageOf(await postedHookReply(ANTIGRAVITY_SESSION_ID, 'UserPromptSubmit', { prompt: 'again' })), DISPLAY_EXPLAIN_LINE);
+  assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown']);
+});
+
+test('a prompt asking for a drawing or the board gets its hint once, and a background task notification naming the board gets none', async () => {
+  const codexSession = ctx().backend.getSession(CODEX_SESSION_ID);
+  assert.ok(codexSession);
+  codexSession._hooks.inject();
+  const contextOf = async (prompt: unknown) => (await postedHookReply(CODEX_SESSION_ID, 'UserPromptSubmit', { prompt }) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext;
+  const commandNotes: string[] = [];
+  codexSession.on('command-note', ({ command, outcome }: { command: string; outcome: string }) => commandNotes.push(`${command} ${outcome}`));
+  const diagramPrompt = [{ type: 'text', text: 'create a graph showing how state can transition' }];
+  const diagramReply = String(await contextOf(diagramPrompt));
   assert.match(diagramReply, /in the Display pane with display, as a flow/);
   assert.doesNotMatch(diagramReply, /whiteboard/);
-  assert.equal((await postKimiHook('UserPromptSubmit', diagramPrompt)).message, DISPLAY_EXPLAIN_LINE);
+  assert.equal(await contextOf(diagramPrompt), DISPLAY_EXPLAIN_LINE);
   const boardNotification = '<task-notification>\n<status>completed</status>\n<result>draw it on the whiteboard</result>\n</task-notification>';
-  const notificationReply = await postKimiHook('UserPromptSubmit', { ...recordedNextPrompt, prompt: [{ type: 'text', text: boardNotification }] });
-  assert.equal(notificationReply.message, DISPLAY_EXPLAIN_LINE, 'a background task notification is not an operator request');
-  const talkPrompt = { ...recordedNextPrompt, prompt: [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }] };
-  const talkReply = String((await postKimiHook('UserPromptSubmit', talkPrompt)).message);
+  assert.equal(await contextOf([{ type: 'text', text: boardNotification }]), DISPLAY_EXPLAIN_LINE, 'a background task notification is not an operator request');
+  const talkPrompt = [{ type: 'text', text: "use the board to create a brief 'talk' or explanation of the architecture for my team" }];
+  const talkReply = String(await contextOf(talkPrompt));
   assert.match(talkReply, /never publish a Claude artifact/);
   assert.match(talkReply, /only when the operator asks you to use the board, glimmervoid whiteboard new <title>/);
-  assert.equal((await postKimiHook('UserPromptSubmit', talkPrompt)).message, DISPLAY_EXPLAIN_LINE);
-  assert.deepEqual(commandNotes, ['spawn ran', 'spawn shown', 'display shown', 'show shown', 'whiteboard shown']);
+  assert.equal(await contextOf(talkPrompt), DISPLAY_EXPLAIN_LINE);
+  assert.deepEqual(commandNotes, ['display shown', 'show shown', 'whiteboard shown']);
 });
 
 test('a Claude conversation gets the Glimmervoid start line with its first prompt after /clear, once, whatever its launch arguments', async () => {

@@ -917,7 +917,7 @@ test('a trace holding only the first prompt attachments still traces that first 
   fs.rmSync(configDirectory, { recursive: true, force: true });
 });
 
-test('attachments and board-answer emitted before vendor session binding flush ahead of the first prompt for transcript and relay agents', async () => {
+test('attachments and board-answer emitted before vendor session binding flush ahead of the first prompt for transcript agents', async () => {
   const { configDirectory, projectDirectory } = makeWorkspace('attachments-pre-bind-live');
   const transcriptPath = path.join(projectDirectory, 'vendor-session.jsonl');
   fs.writeFileSync(transcriptPath, mainPrompt('/uploads/2026-11-19T23-02-41-516Z-f8f5932a-chat.png first prompt with a screenshot', 'prompt-one'), 'utf8');
@@ -958,33 +958,6 @@ test('attachments and board-answer emitted before vendor session binding flush a
   refusedSession.emit('claude-session-id', { id: 'vendor-refused', vendor: 'claude', transcriptPath: path.join(configDirectory, 'outside.jsonl') });
   await harness.wiring.whenIdle();
   assert.equal(fs.existsSync(harness.tracePath('transcript-refused-pre-bind')), false);
-
-  const relaySession = new TestTraceSession('relay-pre-bind', 'opencode');
-  harness.wiring.attachSession(relaySession);
-  relaySession.emit('chat-attachments-sent', {
-    files: ['2026-11-19T23-02-41-516Z-f8f5932a-chat.png'],
-    pastedPrefix: '/uploads/2026-11-19T23-02-41-516Z-f8f5932a-chat.png',
-    ts: 6,
-  });
-  relaySession.emit('chat-board-answer-sent', { ts: 7 });
-  relaySession.emit('hook-event', {
-    event: 'ConversationEvents',
-    payload: {
-      session_id: 'vendor-relay',
-      events: [{
-        type: 'session.inbox.enqueued',
-        properties: {
-          inboxID: 'inbox-1',
-          item: { type: 'user', payload: { text: '/uploads/2026-11-19T23-02-41-516Z-f8f5932a-chat.png relay prompt' } },
-        },
-      }],
-    },
-  });
-  await harness.wiring.whenIdle();
-  const relayRecords = readTrace(harness.tracePath('relay-pre-bind'));
-  assert.deepEqual(relayRecords.map((record) => record.kind), ['attachments', 'board-answer', 'prompt']);
-  assert.equal(relayRecords[0]?.vendorSessionId, 'vendor-relay');
-  assert.equal(relayRecords[1]?.vendorSessionId, 'vendor-relay');
 
   const customSession = new TestTraceSession('custom-pre-bind', 'custom-agent');
   harness.wiring.attachSession(customSession);
@@ -1291,11 +1264,11 @@ test('the lane serves a byte page of its own trace file and refuses an unsafe se
   fs.rmSync(configDirectory, { recursive: true, force: true });
 });
 
-test('a relayed record that is not a trace record leaves one notice naming the agent and failing field', async () => {
+test('a conversation record that is not a trace record leaves one notice naming the agent and failing field', async () => {
   const { configDirectory } = makeWorkspace('refused-record');
   const harness = createHarness(configDirectory);
   await harness.wiring.start();
-  const session = new TestTraceSession('refused-record-session', 'opencode');
+  const session = new TestTraceSession('refused-record-session', 'codex');
   harness.wiring.attachSession(session);
 
   session.emit('conversation-records', { records: [{ ts: 1, uuid: null, parentUuid: null, kind: 'tool_call', name: 'bash', input: {} }] });
@@ -1304,7 +1277,7 @@ test('a relayed record that is not a trace record leaves one notice naming the a
   const records = readTrace(harness.tracePath('refused-record-session'));
   assert.deepEqual(records.map((record) => record.kind), ['notice']);
   assert.equal(records[0].vendorSessionId, 'unknown');
-  assert.match(records[0].kind === 'notice' ? records[0].text : '', /^opencode record refused at vendorSessionId: /);
+  assert.match(records[0].kind === 'notice' ? records[0].text : '', /^codex record refused at vendorSessionId: /);
 });
 
 function usageLimitReached(uuid: string, resetsAtSeconds: number): string {
@@ -1347,7 +1320,7 @@ test('a full-length hook message that grows when its secret is masked is clipped
   const { configDirectory } = makeWorkspace('masked-hook-message');
   const harness = createHarness(configDirectory);
   await harness.wiring.start();
-  const session = new TestTraceSession('masked-hook-session', 'opencode');
+  const session = new TestTraceSession('masked-hook-session', 'codex');
   harness.wiring.attachSession(session);
   const text = `password=hunter2 ${'x'.repeat(MAX_RAW_LINE_CHARS - 17)}`;
   session.emit('conversation-records', { records: [{ ts: 1, uuid: null, parentUuid: null, vendorSessionId: 'vendor-session', kind: 'hook-message', hookEvent: 'PostToolUse', toolName: 'Edit', text, isError: true }] });
@@ -1363,10 +1336,10 @@ test('a full-length hook message that grows when its secret is masked is clipped
 test('an agent without a transcript source binds no transcript it reports', async () => {
   const { configDirectory, projectDirectory } = makeWorkspace('sourceless-agent');
   const transcriptPath = path.join(projectDirectory, 'vendor-session.jsonl');
-  fs.writeFileSync(transcriptPath, mainPrompt('grok prompt', 'prompt-id'), 'utf8');
+  fs.writeFileSync(transcriptPath, mainPrompt('custom agent prompt', 'prompt-id'), 'utf8');
   const harness = createHarness(configDirectory);
   await harness.wiring.start();
-  const session = new TestTraceSession('sourceless-session', 'grok');
+  const session = new TestTraceSession('sourceless-session', 'custom-agent');
   harness.wiring.attachSession(session);
 
   session.emit('claude-session-id', { id: 'vendor-session', vendor: 'claude', transcriptPath });

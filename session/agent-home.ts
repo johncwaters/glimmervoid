@@ -9,7 +9,7 @@ import { loadFileLocks } from "../server/session-temp/session-temp-locks.ts";
 import { writeTextAtomicSync } from "../server/json-file.ts";
 import { clock } from "../shared/clock.ts";
 import { errorMessage, isMissingFileError } from "../shared/text.ts";
-import { AGENT_HOME_ACCOUNT_CONFIG_NAME, AGENT_HOME_CONFLICTS_NAME, AGENT_HOME_IN_USE_LOCK_NAME, AGENT_HOME_SOURCES_NAME, AGENT_HOME_PROFILES, ANTIGRAVITY_HOME_PROFILE, CLAUDE_HOME_PROFILE, GROK_HOME_PROFILE, PACK_SKILLS_MARKER_NAME, SKILLS_ENTRY_NAME, fileStampKey, resolveRealAgentHome, linkKindFor, planAgentHome } from "./core/agent-home-core.ts";
+import { AGENT_HOME_ACCOUNT_CONFIG_NAME, AGENT_HOME_CONFLICTS_NAME, AGENT_HOME_IN_USE_LOCK_NAME, AGENT_HOME_SOURCES_NAME, AGENT_HOME_PROFILES, ANTIGRAVITY_HOME_PROFILE, CLAUDE_HOME_PROFILE, PACK_SKILLS_MARKER_NAME, SKILLS_ENTRY_NAME, fileStampKey, resolveRealAgentHome, linkKindFor, planAgentHome } from "./core/agent-home-core.ts";
 import { mergeSharedKeys } from "./core/agent-account-core.ts";
 import { takeClaudeConfigLock } from "./adapters/claude-trust.ts";
 import type { AgentHomeLinkKind, AgentHomePlan, AgentHomeProfile, AgentHomeStep, GeneratedAgentHomeEntry, RealAgentHomeEntry } from "./core/agent-home-core.ts";
@@ -43,14 +43,6 @@ interface SessionAgentHomeChoice {
   isSandboxed?: boolean;
 }
 
-interface ScratchAgentHomeOptions {
-  env: AgentHomeEnv;
-  renderBlock: (operatorText: string) => string;
-  home: string;
-  configSuffix: string;
-  files: Readonly<Record<string, string>>;
-}
-
 function realAgentHome(profile: AgentHomeProfile, env: AgentHomeEnv = process.env, homeDir: string = os.homedir()): string {
   return resolveRealAgentHome(profile, env, homeDir, readOptionalText);
 }
@@ -75,7 +67,7 @@ function sessionAgentHomePath(profile: AgentHomeProfile, env: AgentHomeEnv, { is
 }
 
 function everySandboxedHomesRoot(env: AgentHomeEnv = process.env): string[] {
-  return [...new Set([CLAUDE_HOME_PROFILE, GROK_HOME_PROFILE, ANTIGRAVITY_HOME_PROFILE, ...AGENT_HOME_PROFILES].map((profile) => sandboxedHomesRootOf(profile, env)))];
+  return [...new Set([CLAUDE_HOME_PROFILE, ANTIGRAVITY_HOME_PROFILE, ...AGENT_HOME_PROFILES].map((profile) => sandboxedHomesRootOf(profile, env)))];
 }
 
 async function makeFoldersWritable(folder: string): Promise<void> {
@@ -666,38 +658,6 @@ function holdPreparedAgentHome(profile: AgentHomeProfile, env: AgentHomeEnv, ren
   return prepared;
 }
 
-function prepareScratchAgentHome(profile: AgentHomeProfile, { env, renderBlock, home, configSuffix, files }: ScratchAgentHomeOptions): { home: string } | { refusal: string } {
-  if (profile.config?.kind !== "toml") return { refusal: `a ${profile.vendor} lane home is not supported` };
-  const prepared = prepareAgentHome(profile, { env, renderBlock, generatedHome: home });
-  if ("refusal" in prepared) return prepared;
-  try {
-    for (const [name, text] of Object.entries(files)) {
-      fs.rmSync(path.join(home, name), { force: true });
-      fs.writeFileSync(path.join(home, name), text, { mode: GENERATED_FILE_MODE });
-    }
-    fs.appendFileSync(path.join(home, profile.config.configName), configSuffix);
-  } catch (error) {
-    return { refusal: `${home} cannot take the lane files: ${errorMessage(error)}` };
-  }
-  return prepared;
-}
-
-function agentHomeNotes(profile: AgentHomeProfile, generatedHome: string, plan: Extract<AgentHomePlan, { kind: "ready" }>): string[] {
-  const notes: string[] = [];
-  if (plan.hasStaleBlockInRealConfig) notes.push(`the real ${profile.config?.configName ?? "config"} still holds an old Glimmervoid hooks block, which ${profile.vendor} sessions here ignore and you can delete`);
-  if (plan.privateNames.length > 0) notes.push(`kept only in the generated home: ${plan.privateNames.join(", ")}`);
-  const conflictNames = childNamesOf(path.join(generatedHome, AGENT_HOME_CONFLICTS_NAME));
-  if (conflictNames.length > 0) notes.push(`${conflictNames.length} ${profile.vendor} copies set aside after a conflict in ${path.join(generatedHome, AGENT_HOME_CONFLICTS_NAME)}`);
-  return notes;
-}
-
-function describeAgentHome(profile: AgentHomeProfile, hooksBlock: string | null, env: AgentHomeEnv = process.env): string {
-  if (hooksBlock === null) return `refused: the hook relay path cannot be written into a ${profile.vendor} hooks block`;
-  const { generatedHome, realHome, plan } = inspectAgentHome(profile, { env, renderBlock: () => hooksBlock });
-  if (plan.kind === "refused") return `refused: ${plan.reason}`;
-  return [`ready: ${generatedHome} (real ${realHome})`, ...agentHomeNotes(profile, generatedHome, plan)].join("; ");
-}
-
 const liveSessionCountByHome = new Map<string, number>();
 const inUseLockDescriptorByHome = new Map<string, number>();
 
@@ -805,6 +765,6 @@ function releaseEveryUnheldAgentHomeSecrets(env: AgentHomeEnv = process.env, acc
   }
 }
 
-export { describeAgentHome, makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdAgentHome, holdPreparedAgentHome, prepareAccountHome, prepareAgentHome, prepareSandboxedAccountHome, prepareScratchAgentHome, readOptionalText, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets, releaseUnheldAgentHomeSecrets };
+export { makeFoldersWritable, removeEveryPrivateAgentHome, generatedAgentHomePath, sessionAgentHomePath, holdPreparedAgentHome, prepareAccountHome, prepareSandboxedAccountHome, readOptionalText, realAgentHome, releaseAgentHome, releaseEveryUnheldAgentHomeSecrets };
 
 export type { SessionAgentHomeChoice };

@@ -1,6 +1,5 @@
 import { isRecord } from '../../../shared/coerce.ts';
 import { ACCEPT_EDITS_MODE, LANE_ENVIRONMENT_ARGS, READ_ONLY_GIT_SUBCOMMANDS } from '../../../shared/lane-report-core.ts';
-import { HOOK_TOOLS } from '../../../session/core/hook-tools.ts';
 import type { ResolvedHookTool } from '../../../session/core/hook-tools.ts';
 
 const LANE_CREDENTIAL_ENV: Readonly<Record<string, string>> = Object.freeze({
@@ -132,7 +131,6 @@ function laneAccess({ agent, readToken, extraFetchDomains, ghConfigDir, inherite
 
 const MCP_SERVER_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const CODEX_MCP_SERVER_NAME_RE = /^[A-Za-z0-9_-]+$/;
-const KIMI_QUALIFIED_TOOL_NAME_MAX_LENGTH = 64;
 const STRICT_MCP_CONFIG_ARG = '--strict-mcp-config';
 const HOOK_COMMAND_SAFE_PATH_RE = /^[A-Za-z0-9_.:/\\ -]+$/;
 
@@ -146,7 +144,6 @@ interface LaneMcpPosture {
   allowRules: string[];
   hookTool: ResolvedHookTool;
   bypassHookTrust: boolean;
-  laneHome: { configSuffix: string; files: Record<string, string> } | null;
 }
 
 function urlHostname(value: unknown): string | null {
@@ -193,7 +190,6 @@ function laneMcpPosture({ server, mcpConfigPath, gatePath, gateLaunch, laneArgs 
     allowRules: [`mcp__${server.name}__exec`],
     hookTool,
     bypassHookTrust: false,
-    laneHome: null,
   };
 }
 
@@ -208,40 +204,9 @@ function codexLaneMcpPosture({ server, otherServerNames, gatePath, gateLaunch }:
     allowRules: [],
     hookTool,
     bypassHookTrust: true,
-    laneHome: null,
   };
 }
 
-function kimiLaneMcpConfig(server: LaneMcpServer): { mcpServers: Record<string, Record<string, unknown>> } {
-  return { mcpServers: { [server.name]: { ...server.entry, enabledTools: ['exec'] } } };
-}
-
-function kimiGateHookTable(gateHook: { matcher: string; command: string }): string | null {
-  if (/['\r\n]/.test(gateHook.command)) return null;
-  return `\n[[hooks]]\nevent = "PreToolUse"\nmatcher = '${gateHook.matcher}'\ncommand = '${gateHook.command}'\n`;
-}
-
-function keepsKimiToolName(serverName: string): boolean {
-  return !serverName.includes('__') && `mcp__${serverName}__exec`.length <= KIMI_QUALIFIED_TOOL_NAME_MAX_LENGTH;
-}
-
-function kimiLaneMcpPosture({ server, gatePath, gateLaunch }: {
-  server: LaneMcpServer; gatePath: string; gateLaunch: readonly string[];
-}): LaneMcpPosture | null {
-  if (!keepsKimiToolName(server.name)) return null;
-  const hookTool = gatedPosthogTool({ server, gatePath, gateLaunch });
-  if (!hookTool) return null;
-  const gateHook = HOOK_TOOLS.posthogReadGate.claudeEntry(hookTool);
-  const gateHookTable = kimiGateHookTable({ matcher: gateHook.matcher, command: gateHook.hooks[0]?.command ?? '' });
-  if (gateHookTable === null) return null;
-  return {
-    args: [],
-    allowRules: [],
-    hookTool,
-    bypassHookTrust: false,
-    laneHome: { configSuffix: gateHookTable, files: { 'mcp.json': `${JSON.stringify(kimiLaneMcpConfig(server), null, 2)}\n` } },
-  };
-}
 
 function withAllowRules(permissions: Record<string, unknown>, allowRules: readonly string[]): Record<string, unknown> {
   if (allowRules.length === 0) return permissions;
@@ -257,7 +222,7 @@ function withLaneAccessRules(permissions: Record<string, unknown>, access: Pick<
 
 export {
   ACCEPT_EDITS_MODE, CLOSED_LANE_ACCESS_CONFIG, LANE_CONFIG_EDIT_DENY_RULES, LANE_ENVIRONMENT_ARGS, NO_GITHUB_APP_GRANTS, READ_ONLY_GIT_SUBCOMMANDS, buildLanePermissions, canLanesReadGithub,
-  codexLaneMcpPosture, codexMcpServers, findPosthogServer, kimiLaneMcpPosture, laneAccess, laneAccessConfigFor, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
+  codexLaneMcpPosture, codexMcpServers, findPosthogServer, laneAccess, laneAccessConfigFor, laneAccessConfigOf, laneAccessEnvBlocker, laneMcpConfig, laneMcpPosture,
   readOnlyGitAllowRules, withAllowRules, withLaneAccessRules,
 };
 export type { GithubAppGrants, LaneAccess, LaneAccessConfig, LaneMcpPosture };

@@ -56,7 +56,7 @@ body:
     id: agent-cli
     attributes:
       label: Agent CLI and version
-      description: For example the output of `claude --version`, `codex --version` or `grok --version`.
+      description: For example the output of `claude --version`, `codex --version` or `agy --version`.
     validations:
       required: true
   - type: textarea

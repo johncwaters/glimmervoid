@@ -1,4 +1,4 @@
-import { SANE_YOLO_PATH_ENV, saneYoloHostFlag, saneYoloHostPayload } from "./core/sane-yolo.ts";
+import { SANE_YOLO_PATH_ENV, saneYoloHostFlag } from "./core/sane-yolo.ts";
 
 import { PACK_HOOK_FILES_ENV, PACK_HOOK_RELAY_BUDGET_MS, PACK_HOOK_RELAY_TOOL_ID, hooksForCall, packHookDenyOutput, packHookDenyReason, packHookFilesOf, packHookInputOf, resolvedPackHooksOf } from "./core/pack-hook-core.ts";
 import type { ResolvedPackHook } from "./core/pack-hook-core.ts";
@@ -71,7 +71,7 @@ function runHookTool(binPath: string, body: Buffer, agentFlavor = "", toolSpawn:
     child.on("close", (code) => done(code === 0 ? Buffer.concat(chunks).toString("utf8") : ""));
     childStdin.on("error", () => {});
     try {
-      childStdin.end(saneYoloHostPayload(agentFlavor, body));
+      childStdin.end(body);
     } catch {
       done("");
     }

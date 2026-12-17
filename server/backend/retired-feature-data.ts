@@ -13,7 +13,9 @@ const RETIRED_WORKTREES_FOLDER = 'worktrees';
 const RETIRED_ISSUES_CACHE_FILE = 'issues-cache.json';
 const RETIRED_CODER_OWNED_WORKSPACES_FILE = 'coder-owned-workspaces.json';
 const RETIRED_ACP_HOME_FOLDER = 'acp';
-const CODEX_AGENT_HOMES_FOLDER = path.join('agent-homes', 'codex');
+const AGENT_HOMES_FOLDER = 'agent-homes';
+const CODEX_AGENT_HOMES_FOLDER = path.join(AGENT_HOMES_FOLDER, 'codex');
+const RETIRED_AGENT_HOME_VENDORS: readonly string[] = Object.freeze(['kimi', 'gemini', 'qwen', 'copilot', 'grok']);
 const SANDBOXED_HOMES_FOLDER = 'sandboxed';
 const SANDBOXED_ACCOUNT_HOME_PREFIX = 'account-';
 
@@ -158,4 +160,13 @@ async function deleteRetiredAcpHomes(glimmervoidHome: string, log: Pick<Console,
   }
 }
 
-export { deleteRetiredAcpHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats };
+async function deleteRetiredAgentHomes(glimmervoidHome: string, log: Pick<Console, 'warn'> = console): Promise<void> {
+  for (const vendor of RETIRED_AGENT_HOME_VENDORS) {
+    const homePath = path.join(glimmervoidHome, AGENT_HOMES_FOLDER, vendor);
+    if (!(await isRealFolder(homePath))) continue;
+    await makeFoldersWritable(homePath);
+    await sweepRetiredPath({ retiredPath: homePath, kind: 'folder', cause: 'retired-agent', checkPassed: 'built-in-agent-removed' }, log);
+  }
+}
+
+export { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredWargamesSeats };
