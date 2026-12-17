@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { BranchGcFileSettings, configIssueMessage } from '../../shared/contracts/index.ts';
+import { dropRetiredProvider } from '../../shared/retired-provider-core.ts';
 import { repoParts } from '../../shared/contracts/github-ids.ts';
 import { isRecord } from '../../shared/coerce.ts';
 import { isPathInside } from '../../shared/paths.ts';
@@ -425,6 +426,20 @@ function dropRetiredTeamReview(config: Record<string, unknown>): string | null {
   return `[config] Removed ${removed.join(' and ')}: Team Review has been removed.${movedSuffix}`;
 }
 
+function dropRetiredOpenRouterSetup(config: Record<string, unknown>): string | null {
+  if (!Array.isArray(config.projects)) return null;
+  let changedCount = 0;
+  for (const project of config.projects) {
+    if (!isRecord(project)) continue;
+    const dropped = dropRetiredProvider(project.agentSetup);
+    if (dropped === null) continue;
+    changedCount += 1;
+    if (dropped === 'openrouter' && project.agent === 'codex') delete project.resumeSessionId;
+  }
+  if (changedCount === 0) return null;
+  return `[config] Moved ${changedCount} saved agent setup${changedCount === 1 ? '' : 's'} off OpenRouter, which Glimmervoid no longer offers, onto the agent's own default model.`;
+}
+
 function moveRenamedKeys(config: Record<string, unknown>): string[] {
   return [moveWatcherUrlToRemote(config), nestWorktreeKeys(config)].filter((message) => message !== null);
 }
@@ -647,4 +662,4 @@ function moveCustomAgentsToPack(config: Record<string, unknown>, target: CustomA
   }
 }
 
-export { moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };
+export { dropRetiredOpenRouterSetup, moveCustomAgentsToPack, dropLegacyCodemapChecks, dropRetiredBenchmarks, dropRetiredCoderSessions, dropRetiredCoherence, dropRetiredCommunity, dropRetiredHintCards, dropRetiredHosts, dropRetiredIssues, dropRetiredSecretReferences, dropRetiredSessionChat, dropRetiredSettings, dropRetiredTeamReview, dropStudioAndAcpConfig, migrateVaultSettings, dropRetiredPlanReview, dropRetiredProjectFlags, dropRetiredUpdateChannel, dropRetiredWargamesSeats, moveLegacyBranchLinks, resolveBranchGc, resolveBranchGcAndWarn, retiredGuardrailKeysWarning, migrateGuardrailsUnreadablePaths, migrateRemoteEnabled, moveRenamedKeys, pointAccountsAtMovedFolders, renameEmailNamedAccounts };

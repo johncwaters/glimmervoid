@@ -7,7 +7,7 @@ import type { ControlBroadcast, ControlConnectionHandler } from './backend-webso
 import { comparableDirectoryPath } from '../../shared/canonical-paths.ts';
 import { sanitizeWorktreeName } from '../../shared/paths.ts';
 import { comparablePrKey } from '../../shared/contracts/github-prs.ts';
-import { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
+import { moveRacesOffOpenRouter, deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats } from './retired-feature-data.ts';
 import { createRaceWiring } from '../race/race-wiring.ts';
 import { contestantDiff, contestantDiffStats } from '../race/race-diff.ts';
 import { REMOVED_CONTESTANT } from '../../shared/race-core.ts';
@@ -517,7 +517,7 @@ function createBackendLanes(dependencies: BackendLaneDependencies) {
       () => void deleteRetiredIssuesCache(glimmervoidHome, logger),
       () => void deleteRetiredTeamReviewData(glimmervoidHome, logger),
       () => void deleteRetiredRemoteSessionData(glimmervoidHome, glimmervoidStatePath('agent-logins'), logger),
-      () => void races.loadRaces(raceIdsOf(configStore.config.projects)).then(() => races.startWatching()),
+      () => void moveRacesOffOpenRouter(path.join(glimmervoidHome, 'races'), logger).then(() => races.loadRaces(raceIdsOf(configStore.config.projects))).then(() => races.startWatching()),
       () => void deleteRetiredWargamesSeats(configStore.retiredWargamesMatchFolders, logger),
       () => void deleteRetiredAcpHomes(glimmervoidHome, logger),
       () => void deleteRetiredAgentHomes(glimmervoidHome, logger),

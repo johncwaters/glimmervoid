@@ -46,5 +46,11 @@
     "digest": "5563d03be1317436",
     "class": "removal",
     "summary": "the operator asked to delete Team Review; merge-celebration drops its dead callback into the deleted Reviews tab and opens the merged PR URL directly"
+  },
+  {
+    "feature": "arena",
+    "digest": "3d1d37659e52c08e",
+    "class": "removal",
+    "summary": "OpenRouter removal, on the operator's word: the race launcher's OpenRouter judge and contestant refusals are gone, since saved races are rewritten off OpenRouter once at start"
   }
 ]

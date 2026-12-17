@@ -3,6 +3,9 @@ import path from 'node:path';
 import { makeFoldersWritable, removeEveryPrivateAgentHome } from '../../session/agent-home.ts';
 import { AGENT_HOME_IN_USE_LOCK_NAME, AGENT_HOME_SOURCES_NAME } from '../../session/core/agent-home-core.ts';
 import { errorMessage } from '../../shared/text.ts';
+import { isRecord } from '../../shared/coerce.ts';
+import { dropRetiredProvider } from '../../shared/retired-provider-core.ts';
+import { writeJsonAtomic } from '../json-file.ts';
 import type { RemovalCause } from '../../shared/contracts/removal-record.ts';
 import { recordSweptPath } from '../removal-journal.ts';
 
@@ -188,4 +191,22 @@ async function deleteRetiredAgentHomes(glimmervoidHome: string, log: Pick<Consol
   }
 }
 
-export { deleteRetiredAcpHomes, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats };
+function setupsOfRace(race: Record<string, unknown>): unknown[] {
+  const spec = isRecord(race.spec) ? race.spec : {};
+  const entries = [...(Array.isArray(spec.contestants) ? spec.contestants : []), ...(Array.isArray(spec.judges) ? spec.judges : []), spec.judge];
+  return entries.map((entry) => (isRecord(entry) ? entry.setup : null));
+}
+
+async function moveRacesOffOpenRouter(racesFolderPath: string, log: Pick<Console, 'warn'> = console): Promise<void> {
+  const names = await readdir(racesFolderPath).catch(() => []);
+  for (const name of names.filter((fileName) => fileName.endsWith('.json'))) {
+    const racePath = path.join(racesFolderPath, name);
+    const race: unknown = await readFile(racePath, 'utf8').then((text) => JSON.parse(text), () => null);
+    if (!isRecord(race)) continue;
+    const droppedCount = setupsOfRace(race).filter((setup) => dropRetiredProvider(setup) !== null).length;
+    if (droppedCount === 0) continue;
+    await writeJsonAtomic(racePath, race).catch((error: unknown) => log.warn(`[race] could not move ${racePath} off OpenRouter: ${errorMessage(error)}`));
+  }
+}
+
+export { deleteRetiredAcpHomes, moveRacesOffOpenRouter, deleteRetiredAgentHomes, deleteRetiredBenchmarkRuns, deleteRetiredIssuesCache, deleteRetiredPlans, deleteRetiredRemoteSessionData, deleteRetiredTeamReviewData, deleteRetiredWargamesSeats };

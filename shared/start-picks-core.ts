@@ -5,7 +5,7 @@ import type { StartPicks } from './contracts/start-picks.ts';
 const MAX_REMEMBERED_STARTS = 50;
 
 export function emptyStartPicks(): StartPicks {
-  return { version: 2, agentByPath: {}, selectionByAgent: {} };
+  return { version: 3, agentByPath: {}, selectionByAgent: {} };
 }
 
 export type RememberedStart = { path: string | null; agentId: string; selection: ModelSelection | null; configuredAtPick: ConfiguredDefault | null };
@@ -26,7 +26,7 @@ function withSelectionForAgent(picks: StartPicks, start: RememberedStart, nowMs:
 
 export function rememberStart(picks: StartPicks, start: RememberedStart, nowMs: number): StartPicks {
   return {
-    version: 2,
+    version: 3,
     agentByPath: withAgentForPath(picks, start.path, start.agentId, nowMs),
     selectionByAgent: withSelectionForAgent(picks, start, nowMs),
   };
