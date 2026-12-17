@@ -51,7 +51,7 @@ Always paired with a status icon; never carried by hue alone.
 - **Complete** (`--state-complete`): Complete, a finished turn not yet looked at; also success: merged branches, passing checks.
 - **Starting (initializing)** (`--state-initializing`): No status uses it since worktree setup displays as Starting.
 
-Agent marks take their brand color (Claude clay, Gemini and Kimi blue, Qwen Code violet) only on the selected or hovered session row, because Claude clay reads as failed red to a red-green color-blind eye and Claude sits on most rows.
+Agent marks take their brand color (Claude clay, Gemini blue) only on the selected or hovered session row, because Claude clay reads as failed red to a red-green color-blind eye and Claude sits on most rows.
 
 ### Named Rules
 **The One Voice Rule.** Glimmer Violet is the only accent, used on roughly 10% of any screen or less. Its rarity is the point. Never introduce a second decorative hue.
