@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **No more server stalls from file activity on Linux.** On Linux, each file change in a session's worktree made the server check every folder it watched, so an agent's build, checkout or cleanup in a large repo could freeze the server for seconds at a time. The dashboard then dropped and reattached every terminal. A file change now costs the same however many folders are watched. On a devbox with 20,000 watched folders, deleting 7,000 of them held the server for 0.5 s instead of 18 s.
 - **Steadier camera gestures.** Small wobbles no longer interrupt a held pinch or the pause before a flick. A single jump in the camera reading no longer switches sessions, and crossing palms are less likely to swap control.
 
 - **A finished Codex session stops its timer.** Codex 0.178 titles its terminal with the task beside the folder, which Glimmervoid did not read as idle, so a last spinner frame after the turn ended put the card back to working with the timer running. The card now shows done when Codex finishes.

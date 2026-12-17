@@ -203,17 +203,24 @@ async function isLinkedFolder(candidate: string): Promise<boolean> {
   return (linkStats?.isSymbolicLink() ?? false) && await isFolder(candidate);
 }
 
+interface WatchedFolder {
+  stop: StopWatching;
+  realFolder: string;
+  childFolders: Set<string>;
+}
+
 function watchTreeByFolder(walk: TreeWalk): StopWatching {
-  const watchByFolder = new Map<string, { stop: StopWatching; realFolder: string }>();
+  const watchByFolder = new Map<string, WatchedFolder>();
   let hasReportedCap = false;
 
   function forgetSubtree(folder: string): void {
-    for (const [watchedFolder, watched] of watchByFolder) {
-      if (watchedFolder !== folder && !watchedFolder.startsWith(`${folder}${path.sep}`)) continue;
-      watched.stop();
-      walk.watchedRealFolders.delete(watched.realFolder);
-      watchByFolder.delete(watchedFolder);
-    }
+    const watched = watchByFolder.get(folder);
+    if (watched === undefined) return;
+    watchByFolder.delete(folder);
+    watchByFolder.get(path.dirname(folder))?.childFolders.delete(folder);
+    watched.stop();
+    walk.watchedRealFolders.delete(watched.realFolder);
+    for (const childFolder of watched.childFolders) forgetSubtree(childFolder);
   }
 
   async function rewatchIfStillThere(folder: string): Promise<void> {
@@ -250,10 +257,12 @@ function watchTreeByFolder(walk: TreeWalk): StopWatching {
     }
     if (await isIgnoredUnder(walk, folder)) return false;
     const realFolder = await realFolderOrSame(folder);
-    if (walk.stopped.aborted || watchByFolder.has(folder) || walk.watchedRealFolders.has(realFolder)) return false;
+    const parentWatch = folder === walk.root ? null : watchByFolder.get(path.dirname(folder));
+    if (walk.stopped.aborted || watchByFolder.has(folder) || walk.watchedRealFolders.has(realFolder) || parentWatch === undefined) return false;
     walk.watchedRealFolders.add(realFolder);
     const stop = watchRealFolderEntries(realFolder, (changedName) => { void onEntryChange(folder, changedName); }, { onGone: () => { void rewatchIfStillThere(folder); }, onUnwatchable: walk.onUnwatchable });
-    watchByFolder.set(folder, { stop, realFolder });
+    watchByFolder.set(folder, { stop, realFolder, childFolders: new Set() });
+    parentWatch?.childFolders.add(folder);
     return true;
   }
 
