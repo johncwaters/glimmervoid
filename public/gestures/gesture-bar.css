@@ -42,19 +42,12 @@
 }
 
 .gesture-bar-detail {
-  position: absolute;
-  inset: auto 8px calc(100% + 8px);
-  z-index: 2;
   display: grid;
   gap: 8px;
-  padding: 10px 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
+  padding: 10px 12px 0;
   animation: gesture-bar-appear 120ms ease-out;
 }
-.gesture-bar-detail[data-trouble] { border-color: var(--state-failed); }
+.gesture-bar[data-trouble] { border-color: var(--state-failed); }
 @keyframes gesture-bar-appear { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .gesture-bar-detail { animation: none; }
@@ -174,3 +167,4 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
 }
+.app-body[data-rail-collapsed] .gesture-bar[data-trouble] { border-color: var(--state-failed); }
